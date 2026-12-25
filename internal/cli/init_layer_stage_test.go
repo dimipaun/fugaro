@@ -665,37 +665,21 @@ func TestUpdateLayerStageRefusesWhenTheGenerationMovedSinceTheSeed(t *testing.T)
 	}
 }
 
-// TestUpdateLayerStageAdoptsTheGenerationWhenNothingIsRecorded: an installation
-// that carries no layer_generation — every installation this release reaches —
-// publishes as it would and records the generation it read, saying so, rather
-// than refusing once to force a record.
-func TestUpdateLayerStageAdoptsTheGenerationWhenNothingIsRecorded(t *testing.T) {
+// TestUpdateLayerStageRefusesWhenNothingIsRecordedAndTheFileDiffers: with no
+// layer_generation nothing says which side is newer, so neither is written.
+func TestUpdateLayerStageRefusesWhenNothingIsRecordedAndTheFileDiffers(t *testing.T) {
 	r := newLayerRig(t, testProjectLayer)
 	fakeTerminal(t)
-	path := localLayerPath(t)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
+	recordLayer(t, localEdit, "")
+	_, _, err := executeStdin(t, "", "update")
+	if err == nil || !strings.Contains(err.Error(), "fugaro config pull takes the published, fugaro config publish sends yours") {
+		t.Fatalf("the update did not refuse with the two ways on: %v", err)
 	}
-	if err := os.WriteFile(path, []byte(localEdit), 0o600); err != nil {
-		t.Fatal(err)
+	if got, _ := layerObject(t, r); got != testProjectLayer {
+		t.Errorf("the published layer changed: %q", got)
 	}
-
-	out, errOut, err := executeStdin(t, "", "update")
-	if err != nil {
-		t.Fatalf("fugaro update refused an installation with no record: %v\n%s%s", err, out, errOut)
-	}
-	if got, _ := layerObject(t, r); got != layerAfterUpdate(t, localEdit) {
-		t.Errorf("the local layer file was not published: %q", got)
-	}
-	if all := out + errOut; !strings.Contains(all, "adopts") {
-		t.Errorf("the run does not say it adopted the generation:\n%s", all)
-	}
-	cfg, err := localcfg.ReadConfigFile(os.Getenv("FUGARO_CONFIG"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(cfg), "layer_generation:") {
-		t.Errorf("the generation this run published was not recorded:\n%s", cfg)
+	if got := readFileString(t, localLayerPath(t)); got != localEdit {
+		t.Errorf("the local file changed: %q", got)
 	}
 }
 
@@ -703,7 +687,7 @@ func TestUpdateLayerStageAdoptsTheGenerationWhenNothingIsRecorded(t *testing.T) 
 // installation that predates the record — the project's layer was published
 // before `layer_generation` existed, and the local config carries neither it
 // nor a file — ends `fugaro update` with the layer still published and the
-// generation adopted, and not refused for the record it does not have.
+// generation recorded, and not refused for the record it does not have.
 func TestInstallationAtThePreviousVersionConverges(t *testing.T) {
 	r := newLayerRig(t, testProjectLayer)
 	fakeTerminal(t)
@@ -721,7 +705,7 @@ func TestInstallationAtThePreviousVersionConverges(t *testing.T) {
 	}
 	// Release 2's one convergence over release 1's layer is X5's own: the
 	// retired routing key is out of the object and out of the file, and the
-	// layer is still published with the generation adopted.
+	// layer is still published with the generation recorded.
 	converged := layerAfterUpdate(t, testProjectLayer)
 	if got, ok := layerObject(t, r); !ok || got != converged {
 		t.Errorf("the local layer was not published: %q %v\n%s%s", got, ok, out, errOut)
@@ -1435,7 +1419,7 @@ func TestTheLayerStageAfterAWriteSaysWhoReadsIt(t *testing.T) {
 	if !strings.Contains(screen, "published, 3 repositories read it at their next run") {
 		t.Errorf("the screen does not say who reads the layer:\n%s", screen)
 	}
-	for _, hidden := range []string{"copied to", "sha256", "generation", "adopts", "acme/two"} {
+	for _, hidden := range []string{"copied to", "sha256", "generation", "acme/two"} {
 		if strings.Contains(screen, hidden) {
 			t.Errorf("the screen holds %q:\n%s", hidden, screen)
 		}
@@ -1560,33 +1544,33 @@ func TestTheLayerStageAfterAWriteShowsAnUnpublishedHandEdit(t *testing.T) {
 	}
 }
 
-func TestTheLayerStageAfterAWriteShowsTheDiffOfAnAdopt(t *testing.T) {
-	newLayerRig(t, testProjectLayer)
-	fakeTerminal(t)
-	path := localLayerPath(t)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(testProjectLayer), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	screen, err := afterWriteSetBudget(t)
-	if err != nil {
-		t.Fatalf("%v\n%s", err, screen)
-	}
-	// The write differs from the published layer at its key alone, so the diff
-	// below is on the screen for the adopt and for nothing else.
-	if local, err := os.ReadFile(path); err != nil || !layerDiffersOnlyAt([]byte(testProjectLayer), local, "layer.defaults.agent.max_budget_usd") {
-		t.Fatalf("the adopt's write is more than its key (%v):\n%s", err, local)
-	}
-	if !strings.Contains(screen, "replacing the repo settings") {
-		t.Errorf("an adopt published with no diff on the screen:\n%s", screen)
-	}
-	if strings.Contains(screen, "adopts the one it publishes") {
-		t.Errorf("the adopt note is on the screen:\n%s", screen)
-	}
-	if log := newestLog(t, "settings-set"); !strings.Contains(log, "adopts the one it publishes") {
-		t.Errorf("the log lacks the adopt note:\n%s", log)
+// With nothing recorded, a write publishes the one key it set, and is refused
+// over a second difference nobody has answered for.
+func TestTheLayerStageAfterAWriteWithNoRecord(t *testing.T) {
+	for name, tc := range map[string]struct {
+		local   string
+		refused bool
+	}{
+		"its own key alone": {testProjectLayer, false},
+		"another key too":   {testProjectLayer + "governance: { max_subagents: 99, review_ratio: 1 }\n", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newLayerRig(t, testProjectLayer)
+			fakeTerminal(t)
+			recordLayer(t, tc.local, "")
+			screen, err := afterWriteSetBudget(t)
+			got, _ := layerObject(t, r)
+			if published := got != testProjectLayer; published == tc.refused {
+				t.Errorf("published: %v, want %v: %v\n%s", published, !tc.refused, err, screen)
+			}
+			said := screen
+			if err != nil {
+				said += err.Error()
+			}
+			if tc.refused && !strings.Contains(said, "fugaro config pull takes the published") {
+				t.Errorf("the refusal does not name the ways on: %v\n%s", err, screen)
+			}
+		})
 	}
 }
 

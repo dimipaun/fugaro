@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -88,10 +89,9 @@ const (
 	// And this machine's copy of it. The two lines below name the objects they
 	// rewrote and never the word one of the converge's own stages is named by
 	// (planRowOf matches a step by any field of its line, init_report_test.go).
-	layerRoutingFileWarn   = "the local layer file still writes %s: %s (%s)"
+	layerRoutingFileWarn   = "%s still writes %s: %s"
 	layerRoutingObjectLine = "rewrote %s without %s: no release reads it any more"
 	layerRoutingFileLine   = "rewrote %s without %s; backup: %s"
-	layerRoutingMergedLine = "published values won over yours in %s; backup: %s"
 	// And the copies of the object this step wrote: a repository's copy keeps
 	// the retired key without one, and doctor reports every one of them. The
 	// per-repository lines above it name which.
@@ -212,11 +212,17 @@ func (e *initEngine) rewritesTheLayer() bool {
 //
 // The file is stripped whatever became of the object: the layer stage refuses
 // a file that writes one, also where the object is clean, absent or unread.
-func (e *initEngine) stripTheLayerFirst(ctx context.Context) {
-	if e.rewritesTheLayer() {
-		e.rewriteTheLayer(ctx)
-		e.stripTheLocalLayerFile(ctx)
+//
+// An unrecorded file is settled before the object is touched.
+func (e *initEngine) stripTheLayerFirst(ctx context.Context) error {
+	if !e.rewritesTheLayer() {
+		return nil
 	}
+	if err := e.settleUnrecordedLayer(ctx); err != nil && !errors.Is(err, errReposMoveOwed) {
+		return err
+	}
+	e.rewriteTheLayer(ctx)
+	return e.stripTheLocalLayerFile(ctx)
 }
 
 // rewriteLayerRouting is the converge's tail step: the removal of the retired
@@ -391,109 +397,144 @@ func (e *initEngine) fanOutTheLayerCopies(ctx context.Context, b *blobx.Bucket, 
 // hand is backed up first, exactly as the reseed of an older file is. A file
 // it cannot find or read is the layer stage's to refuse, with the cause.
 //
-// A file with no recorded generation may be older than the bucket, and
-// stripped it would be published over it. It takes the published values first,
-// and where it cannot it keeps the key, so that the layer stage refuses it in
-// this run and in the next.
-func (e *initEngine) stripTheLocalLayerFile(ctx context.Context) {
+// A file with no recorded generation is settled first.
+func (e *initEngine) stripTheLocalLayerFile(ctx context.Context) error {
+	if err := e.settleUnrecordedLayer(ctx); errors.Is(err, errReposMoveOwed) {
+		return nil
+	} else if err != nil {
+		return err
+	}
 	r, lc := e.r, e.lc
 	path, err := localcfg.ReposFile(os.Getenv, lc.Name)
 	if err != nil {
-		return
+		return nil
 	}
 	data, err := readReposFile(path)
 	if err != nil {
-		return
+		return nil
 	}
 	out, notes, err := retiredKeysRemoved(data, config.InProject)
+	names, backup := retiredKeyNames(notes), ""
+	if err == nil && !yamledit.Changed(data, out) {
+		return nil
+	}
+	if err == nil {
+		backup, err = backupFile(path, data, time.Now())
+	}
+	if err == nil {
+		err = writeStrippedLayer(path, out)
+	}
 	if err != nil {
-		r.warn(fmt.Sprintf(layerRoutingFileWarn, retiredKeyNames(notes), path, safetext.FieldErr(err)))
-		return
-	}
-	if !yamledit.Changed(data, out) {
-		return
-	}
-	names, gen, replaced := retiredKeyNames(notes), int64(0), false
-	if lc.LayerGeneration == "" {
-		merged, at, err := e.publishedOver(ctx, out)
-		if errors.Is(err, errReposMoveOwed) {
-			return
+		// The line names the file, and an OS error's own path would push its
+		// cause past the limit.
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			err = pe.Err
 		}
-		if err != nil {
-			r.warn(fmt.Sprintf(layerRoutingFileWarn, names, path, safetext.FieldErr(err)))
-			return
-		}
-		if !bytes.Equal(merged, out) {
-			diff, derr := configmerge.Diff(out, merged)
-			out, gen, replaced = merged, at, derr != nil || len(diff) > 0
-		}
-	}
-	backup, err := backupFile(path, data, time.Now())
-	if err != nil {
-		r.warn(fmt.Sprintf(layerRoutingFileWarn, names, path, safetext.FieldErr(err)))
-		return
-	}
-	if err := writeStrippedLayer(path, out); err != nil {
-		r.warn(fmt.Sprintf(layerRoutingFileWarn, names, path, safetext.FieldErr(err)))
-		return
-	}
-	if gen != 0 {
-		if err := layerGenerationRecord(r.w, policyConfigPath(lc), lc, gen); err != nil {
-			// Unrecorded, the next update would take this file for one it may
-			// publish: the key goes back, so that it merges again instead.
-			if werr := writeFileAtomic(path, data); werr != nil {
-				err = errors.Join(err, werr)
-			}
-			r.warn(fmt.Sprintf(layerRoutingFileWarn, names, path, safetext.FieldErr(err)))
-			return
-		}
-	}
-	if replaced {
-		fmt.Fprintf(r.w, layerRoutingMergedLine+"\n", path, filepath.Base(backup))
-		return
+		r.warn(cappedLine(oneLineCLI(fmt.Sprintf(layerRoutingFileWarn, filepath.Base(path), names, safetext.FieldErr(err)))))
+		return nil
 	}
 	fmt.Fprintf(r.w, layerRoutingFileLine+"\n", path, names, filepath.Base(backup))
+	return nil
 }
 
 // errReposMoveOwed: the published object is still under its old name, and the
-// move strips the file once it has moved it (reposMoveStage.Apply).
+// move settles and strips the file once it has moved it (reposMoveStage.Apply).
 var errReposMoveOwed = errors.New("the repo settings are still under their old name")
 
-// publishedOver is ours with the published values over it, as `config pull`
-// merges a file with no recorded generation, and the generation they were read
-// at. With nothing published it is ours.
-func (e *initEngine) publishedOver(ctx context.Context, ours []byte) ([]byte, int64, error) {
+// settleUnrecordedLayer judges a layer file this machine records no generation
+// for against the published one: equal but for the retired keys, the generation
+// is recorded at once; different, the update refuses and changes nothing, since
+// nothing says which of the two is newer. A file or an object that cannot be
+// read or is invalid is the layer stage's to answer for.
+func (e *initEngine) settleUnrecordedLayer(ctx context.Context) error {
+	if !e.rewritesTheLayer() || layerRecorded(e.lc) {
+		return nil
+	}
+	path, err := localcfg.ReposFile(os.Getenv, e.lc.Name)
+	if err != nil {
+		return nil
+	}
+	ours, err := readReposFile(path)
+	if err != nil || isLayerShell(e.lc, ours) {
+		return nil
+	}
+	clean, _, _ := retiredKeysRemoved(ours, config.InProject)
+	if _, ps := projectLayerProblems(clean, e.lc); len(ps) > 0 {
+		return nil
+	}
 	ctx = withConfigPin(ctx, e.r.pin)
 	url := recordReadURL(e.lc)
 	theirs, gen, exists, err := pinnedLayerRead(ctx, e.lc, url)
 	if err != nil {
-		return nil, 0, err
+		return nil
 	}
 	if !exists {
 		b, err := openRecordBucket(ctx, url)
 		if err != nil {
-			return nil, 0, err
+			return nil
 		}
 		defer b.Close()
 		if legacyReposOwed(ctx, b) != nil {
-			return nil, 0, errReposMoveOwed
+			return errReposMoveOwed
 		}
-		return ours, 0, nil
+		return nil
 	}
-	if bytes.Equal(ours, theirs) {
-		return ours, gen, nil
+	if err := unrecordedLayerDiffers(e.lc, ours, theirs); err != nil {
+		return err
 	}
-	if _, notes, _ := retiredKeysRemoved(theirs, config.InProject); len(notes) > 0 {
-		return nil, 0, errors.New("the published copy still writes it")
+	return layerGenerationRecord(e.r.w, policyConfigPath(e.lc), e.lc, gen)
+}
+
+// layerRecorded is whether lc records the generation its layer file was
+// written from.
+func layerRecorded(lc *localcfg.Config) bool {
+	_, err := strconv.ParseInt(lc.LayerGeneration, 10, 64)
+	return err == nil
+}
+
+// unrecordedLayerDiffers refuses two layers that differ in a value, naming the
+// keys and the two ways on. The retired keys are set aside on both sides.
+func unrecordedLayerDiffers(lc *localcfg.Config, ours, theirs []byte) error {
+	ours, _, _ = retiredKeysRemoved(ours, config.InProject)
+	theirs, _, _ = retiredKeysRemoved(theirs, config.InProject)
+	if _, ps := projectLayerProblems(theirs, lc); len(ps) > 0 {
+		return userErr("the published repo settings are invalid: run fugaro config rollback, or fugaro config publish to publish yours")
 	}
-	s := &cfgSession{lc: e.lc}
-	p, err := s.planRead(ctx, &cfgDoc{name: docLayer, ours: ours, hasOurs: true, theirs: theirs, exists: true, gen: gen}, configmerge.Resolution{}, e.r.stageDetail())
+	changes, err := configmerge.Diff(theirs, ours)
 	if err != nil {
-		return nil, 0, err
+		return userErr("the repo settings do not compare with the published: %s", cappedLine(pluginwire.Printable(oneLineCLI(err.Error()))))
 	}
-	// The same keys and values are the published bytes, not another publish.
-	if left, err := configmerge.Diff(theirs, p.merged); err == nil && len(left) == 0 {
-		return theirs, gen, nil
+	if len(changes) == 0 {
+		return nil
 	}
-	return p.merged, gen, nil
+	return userErr("repo settings differ (%s): fugaro config pull takes the published, fugaro config publish sends yours", fewKeys(changes, 40))
+}
+
+// fewKeys names the changed keys that fit in room, at least one, and counts the
+// rest.
+func fewKeys(changes []configmerge.Change, room int) string {
+	rest := func(n int) string {
+		if n == 0 {
+			return ""
+		}
+		return fmt.Sprintf(" and %d more", n)
+	}
+	shown := ""
+	for i, c := range changes {
+		key := pluginwire.Printable(c.ShownKey())
+		next := key
+		if i > 0 {
+			next = shown + ", " + key
+		}
+		if left := rest(len(changes) - i - 1); len([]rune(next+left)) > room {
+			if i > 0 {
+				return shown + rest(len(changes)-i)
+			}
+			k := []rune(key)
+			return "..." + string(k[max(0, len(k)-(room-3-len(left))):]) + left
+		}
+		shown = next
+	}
+	return shown
 }

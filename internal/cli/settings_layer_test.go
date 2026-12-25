@@ -760,7 +760,7 @@ func TestSettingsLayerRowsNameTheLocalFileAndBothShas(t *testing.T) {
 	if own == published {
 		t.Fatal("the two sides are the same bytes, so nothing here can be told apart")
 	}
-	for _, want := range []string{path, shortSHA(own), shortSHA(published), "fugaro update"} {
+	for _, want := range []string{path, shortSHA(own), shortSHA(published), "fugaro config pull", "fugaro config publish"} {
 		if !strings.Contains(src.Note, want) {
 			t.Errorf("the project source's note does not carry %q: %s", want, src.Note)
 		}

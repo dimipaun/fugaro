@@ -176,9 +176,11 @@ type layerPlan struct {
 	// recordGen: the file and the object agree and the record is not the
 	// generation the file is written from.
 	recordGen bool
-	// adopted: nothing was recorded, so this run records the generation it
-	// publishes as the one the file is written from (D854's first-run answer).
-	adopted bool
+	// file is the local file as it was read, before this run's own edits.
+	file []byte
+	// unrecorded refuses a file that differs from the published object while no
+	// generation says which of the two is newer (D854, amended 2026-12-25).
+	unrecorded error
 	// stale: D854's refusal — the published object has moved past the
 	// generation this machine's file was written from, so publishing would
 	// replace someone else's newer layer with this older file.
@@ -305,6 +307,10 @@ func (s *layerStage) plan(ctx context.Context) (*layerPlan, error) {
 			return s.p, nil
 		}
 		s.p, s.err = layerPlanFor(withConfigPin(ctx, s.e.r.pin), s.e.lc, s.rigorMode())
+		// A write that set the one key they differ in has said which side wins.
+		if o := s.e.r.o; s.err == nil && s.p.unrecorded != nil && !(o.afterWrite && layerDiffersOnlyAt(s.p.published, s.p.file, o.afterWriteKey)) {
+			s.p, s.err = nil, s.p.unrecorded
+		}
 	}
 	return s.p, s.err
 }
@@ -354,7 +360,7 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 	data, rerr := readReposFile(path)
 	switch {
 	case rerr == nil:
-		p.exists, p.local = true, data
+		p.exists, p.local, p.file = true, data, data
 	case errors.Is(rerr, os.ErrNotExist):
 	default:
 		return nil, userErr("reading the local layer file %s: %v", path, oneLineCLI(rerr.Error()))
@@ -436,6 +442,9 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 	}
 	recorded, rerr := strconv.ParseInt(p.recorded, 10, 64)
 	hasRecord := p.recorded != "" && rerr == nil
+	if !hasRecord && p.exists && p.pubExists && !isLayerShell(lc, p.local) {
+		p.unrecorded = unrecordedLayerDiffers(lc, p.local, p.published)
+	}
 	// The wizard's rigor answer (task W; D900) is spliced into the file before
 	// the state below is read, and it is read here rather than in Apply because
 	// the check, the plan the operator is shown and the apply are one read: what
@@ -466,7 +475,7 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 		if err := p.rigorAnswer(lc, mode, base, writeBase); err != nil {
 			return nil, err
 		}
-		p.publish, p.adopted = true, !hasRecord
+		p.publish = true
 		return p, nil
 	}
 	// Not under D854's refusal: a re-seed replaces the file with the published
@@ -518,7 +527,6 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 			break
 		}
 		p.publish = true
-		p.adopted = !hasRecord
 	}
 	return p, nil
 }
@@ -764,6 +772,11 @@ func (s *layerStage) writeEffort(p *layerPlan) error {
 	if err := writeFileAtomic(p.path, p.local); err != nil {
 		return userErr("moving the level efforts out of %s: %v", p.path, err)
 	}
+	if p.effort.writeBase {
+		if err := layerGenerationRecord(s.e.r.w, p.configPath, p.lc, p.gen); err != nil {
+			return err
+		}
+	}
 	if err := writeCraftEfforts(p.configPath, p.lc, p.effort.m.set); err != nil {
 		return err
 	}
@@ -795,6 +808,11 @@ func (s *layerStage) writeRigor(env initflow.Env, p *layerPlan) error {
 		}
 		if err := writeFileAtomic(p.path, p.rigor.base); err != nil {
 			return userErr("creating %s: %v", p.path, err)
+		}
+		if p.pubExists {
+			if err := layerGenerationRecord(r.w, p.configPath, p.lc, p.gen); err != nil {
+				return err
+			}
 		}
 	}
 	return r.asking(func() error {
@@ -958,16 +976,16 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	// After a write the screen keeps what a person must act on (the banner, a
 	// conflict, a failed copy) and the log the rest; a run with no log keeps
 	// every line on the screen. The publish sends the whole local layer file,
-	// so its diff stays on the screen when it is a first publish, an adopt or
-	// more than the one key just written: that diff is the only place an
-	// unpublished hand edit shows.
+	// so its diff stays on the screen when it is a first publish or more than
+	// the one key just written: that diff is the only place an unpublished hand
+	// edit shows.
 	screen, log, fanLog := w, w, io.Writer(nil)
 	logOnly := s.e.r.o.afterWrite && s.e.r.repLog != nil
 	if logOnly {
 		screen, log, fanLog = s.e.r.w, s.e.r.repLog, s.e.r.repLog
 	}
 	pubLog := log
-	if logOnly && (p.adopted || !layerDiffersOnlyAt(p.published, p.l.Raw, s.e.r.o.afterWriteKey)) {
+	if logOnly && !layerDiffersOnlyAt(p.published, p.l.Raw, s.e.r.o.afterWriteKey) {
 		pubLog = screen
 	}
 	gen, err := publishLayerSplit(ctx, screen, pubLog, b, p.l, false, at, rec, confirm)
@@ -984,14 +1002,6 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	// claims the document every repository of the project resolves against.
 	s.published = true
 	fmt.Fprintf(log, "published the project layer of %s (generation %d, sha256 %s) from %s\n", p.lc.Name, gen, p.l.SHA256, p.path)
-	if p.adopted {
-		// D854's first-run answer: an installation that records no generation
-		// has no baseline to compare against, so this run records the one it
-		// publishes as the generation the file is written from — and says so,
-		// because the record that appears in the owner's config afterwards is
-		// what their next edit is read against.
-		fmt.Fprintf(log, "this machine's config records no generation for its layer file, so this run adopts the one it publishes (%d) as the generation the file is written from\n", gen)
-	}
 	// The fan-out needs the project's repositories and the bucket this run
 	// already holds: opening a backend it never calls would make the layer
 	// depend on the compute platform being reachable, which the run's own

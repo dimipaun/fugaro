@@ -702,6 +702,11 @@ func (e *initEngine) converge(ctx context.Context) error {
 	if err := e.requireManagedInstallation(); err != nil {
 		return err
 	}
+	// A layer file nothing says the origin of refuses the run here, before it
+	// writes anything (settleUnrecordedLayer).
+	if err := e.settleUnrecordedLayer(ctx); err != nil && !errors.Is(err, errReposMoveOwed) {
+		return err
+	}
 	// D2215's rewrite, and R6's currency with it, in the same place and for the
 	// same reason: an explicit --budget is a figure the record has to agree
 	// with before this run's own apply carries it to the alert, and the figures
@@ -818,7 +823,9 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// The retired routing keys leave the published layer before any stage
 	// resolves against it: this release refuses a layer that writes one
 	// (update_layer_routing.go).
-	e.stripTheLayerFirst(ctx)
+	if err := e.stripTheLayerFirst(ctx); err != nil {
+		return err
+	}
 	// The door's note about the runs that are running while it converges, and
 	// the last thing the run prints before its own confirmation and before any
 	// stage writes: a person deciding whether it is safe to update now reads it

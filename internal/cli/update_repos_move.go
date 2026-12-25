@@ -139,7 +139,9 @@ func (s *reposMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Ou
 		// The layer stage planned before the rename, for a file that was not there.
 		s.forgetLayer()
 		if s.e.rewritesTheLayer() {
-			s.e.stripTheLocalLayerFile(ctx)
+			if err := s.e.stripTheLocalLayerFile(ctx); err != nil {
+				return initflow.Outcome{}, err
+			}
 		}
 	case p.fileBoth:
 		fmt.Fprintf(r.w, "warning: kept %s; compare it with %s, then delete the old file\n", p.newPath, p.oldPath)
@@ -168,8 +170,11 @@ func (s *reposMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Ou
 		}
 		changed = true
 		// The object was not where the first strip read it.
-		s.e.stripTheLayerFirst(ctx)
+		err := s.e.stripTheLayerFirst(ctx)
 		s.e.layer.forget()
+		if err != nil {
+			return initflow.Outcome{}, err
+		}
 	}
 	return initflow.Outcome{Changed: changed, Detail: "moved the repo settings", Summary: "moved the repo settings"}, nil
 }

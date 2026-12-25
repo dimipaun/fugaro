@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -39,6 +40,13 @@ func newLocalRetiredRig(t *testing.T) *localRetiredRig {
 	old := sharedBucketOpener
 	t.Cleanup(func() { sharedBucketOpener = old })
 	sharedBucketOpener = openRecordBucket
+	oldCloud := openCloudBucket
+	t.Cleanup(func() { openCloudBucket = oldCloud })
+	openCloudBucket = openRecordBucket
+	marker := readFileString(t, filepath.Join(r.runs, filepath.FromSlash(infra.ProjectMarkerObject)))
+	if _, err := b.b.Create(t.Context(), infra.ProjectMarkerObject, []byte(marker), "application/json"); err != nil {
+		t.Fatal(err)
+	}
 	base := b.moveBucket(t, retiredLayer())
 	gen := b.moveBucket(t, layerAfterUpdate(t, retiredLayer()))
 	return &localRetiredRig{layerRig: r, b: b, path: localLayerPath(t), base: base, gen: gen}
@@ -278,67 +286,6 @@ func layerNewer(rounds string) string {
 	return strings.Replace(plain, layerMergeRounds, "review_rounds: "+rounds+", "+layerMergeRounds, 1)
 }
 
-// TestUpdateKeepsThePublishedLayerOverAnUnrecordedStrippedFile: with no
-// recorded generation nothing says the file is newer than the bucket, so the
-// published keys win over a file this run strips.
-func TestUpdateKeepsThePublishedLayerOverAnUnrecordedStrippedFile(t *testing.T) {
-	for name, published := range map[string]string{
-		"the bucket is clean":          layerAfterUpdate(t, layerNewer("7")),
-		"the bucket still has the key": layerNewer("7"),
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := newLocalRetiredRig(t)
-			fakeTerminal(t)
-			r.b.moveBucket(t, published)
-			recordLayer(t, layerNewer("2"), "")
-			said := r.converges(t)
-			if got := r.b.bucketText(t); got != layerAfterUpdate(t, published) {
-				t.Errorf("the update changed the published settings:\n%s", got)
-			}
-			r.backedUp(t, layerNewer("2"))
-			if !strings.Contains(said, "published values won over yours in "+r.path) || !strings.Contains(said, "backup: aurora.repos.yaml.bak-") {
-				t.Errorf("no line says the local values were replaced and where they are:\n%s", said)
-			}
-		})
-	}
-}
-
-// TestUpdateKeepsALocalOnlyKeyOfAnUnrecordedStrippedFile: published keys win,
-// and a key only this file has stays, as in `config pull`.
-func TestUpdateKeepsALocalOnlyKeyOfAnUnrecordedStrippedFile(t *testing.T) {
-	r := newLocalRetiredRig(t)
-	fakeTerminal(t)
-	r.b.moveBucket(t, layerAfterUpdate(t, layerNewer("7")))
-	recordLayer(t, strings.TrimSuffix(layerNewer("2"), "\n")+"\n  rigor: { default: critical }\n", "")
-	r.converges(t)
-	got := r.b.bucketText(t)
-	if !strings.Contains(got, "review_rounds: 7") || !strings.Contains(got, "default: critical") {
-		t.Errorf("a published value or the local-only key is lost:\n%s", got)
-	}
-}
-
-// TestUpdateStopsWhenAnUnrecordedFileCannotBeMerged: the file keeps the key, so
-// neither this update nor the next publishes it over the bucket.
-func TestUpdateStopsWhenAnUnrecordedFileCannotBeMerged(t *testing.T) {
-	r := newLocalRetiredRig(t)
-	fakeTerminal(t)
-	published := layerAfterUpdate(t, layerNewer("7")) + "nonsense: 1\n"
-	r.b.moveBucket(t, published)
-	recordLayer(t, layerNewer("2"), "")
-	for range 2 {
-		out, errOut, err := executeStdin(t, "", "update")
-		if err == nil {
-			t.Errorf("the update went on:\n%s%s", out, errOut)
-		}
-		if got := r.b.bucketText(t); got != published {
-			t.Fatalf("the older file was published:\n%s", got)
-		}
-		if got := readFileString(t, r.path); got != layerNewer("2") {
-			t.Fatalf("the file was changed:\n%s", got)
-		}
-	}
-}
-
 // TestUpdateStillRefusesARealLayerConflict: a retired key hides no other key
 // changed on both sides, at the pin and at the publish.
 func TestUpdateStillRefusesARealLayerConflict(t *testing.T) {
@@ -388,10 +335,9 @@ func TestUpdateMovesAndStripsInOneRun(t *testing.T) {
 		"old object clean, older record":        {[]string{retiredLayer(), clean}, "", true, true, clean},
 		"old object clean, file renamed":        {[]string{retiredLayer(), clean}, "", true, false, clean},
 		"key back in the old object":            {[]string{clean, retiredLayer()}, "", true, true, clean},
-		"old object newer, no record":           {[]string{layerAfterUpdate(t, layerNewer("7"))}, "", false, true, layerAfterUpdate(t, layerNewer("7"))},
-		"old object newer, no record, renamed":  {[]string{layerAfterUpdate(t, layerNewer("7"))}, "", false, false, layerAfterUpdate(t, layerNewer("7"))},
+		"old object, no record":                 {[]string{clean}, "", false, true, clean},
+		"old object, no record, file renamed":   {[]string{clean}, "", false, false, clean},
 		"new object":                            {nil, clean, false, true, clean},
-		"new object with the key, newer":        {nil, layerNewer("7"), false, true, layerAfterUpdate(t, layerNewer("7"))},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newLocalRetiredRig(t)
@@ -419,17 +365,13 @@ func TestUpdateMovesAndStripsInOneRun(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			local := retiredLayer()
-			if strings.Contains(tc.want, "review_rounds") {
-				local = layerNewer("2")
-			}
-			recordLayer(t, local, recorded)
+			recordLayer(t, retiredLayer(), recorded)
 			if tc.oldFile {
 				if err := os.Rename(r.path, legacyPath(t)); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if said := r.converges(t); strings.Contains(said, "nothing was published") || strings.Contains(said, "layer file still writes") {
+			if said := r.converges(t); strings.Contains(said, "nothing was published") || strings.Contains(said, "aurora.repos.yaml still writes") {
 				t.Errorf("an update that worked warned that it did not:\n%s", said)
 			}
 			if got := r.b.bucketText(t); got != tc.want {
@@ -475,49 +417,6 @@ func TestUpdateMovesEffortsOutOfAFileThatOnlyDiffersByThem(t *testing.T) {
 				t.Errorf("the efforts did not reach the crafts: %+v", c)
 			}
 		})
-	}
-}
-
-// TestAFailedRecordPutsTheRetiredKeyBack: merged and unrecorded, the file would
-// be one the next update publishes.
-func TestAFailedRecordPutsTheRetiredKeyBack(t *testing.T) {
-	r := newLocalRetiredRig(t)
-	r.b.moveBucket(t, layerAfterUpdate(t, layerNewer("7")))
-	recordLayer(t, layerNewer("2"), "")
-	lc, err := localcfg.Load(r.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out strings.Builder
-	e := &initEngine{r: &initRun{o: &initOptions{}, w: &out, lc: lc}, lc: lc}
-	// The config's directory takes no backup, so the record is refused.
-	dir := filepath.Dir(r.cfg)
-	if err := os.Chmod(dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
-	e.stripTheLocalLayerFile(t.Context())
-	if !strings.Contains(out.String(), "still writes") {
-		t.Errorf("the failed record is not said:\n%s", out.String())
-	}
-	if got := readFileString(t, r.path); got != layerNewer("2") {
-		t.Errorf("the file was left merged with no record:\n%s", got)
-	}
-}
-
-// TestAnAgentsSessionKeepsAnUnrecordedFile: with the key still published, a
-// session cannot merge, so the file waits for the owner's update.
-func TestAnAgentsSessionKeepsAnUnrecordedFile(t *testing.T) {
-	r := newLocalRetiredRig(t)
-	r.b.moveBucket(t, layerNewer("7"))
-	r.agentSession(t)
-	recordLayer(t, layerNewer("2"), "")
-	out, errOut, err := executeStdin(t, "", "update")
-	if err == nil || !strings.Contains(out+errOut, "the published copy still writes it") {
-		t.Errorf("the cause is not named: %v\n%s%s", err, out, errOut)
-	}
-	if got := readFileString(t, r.path); got != layerNewer("2") {
-		t.Errorf("the file was changed:\n%s", got)
 	}
 }
 
@@ -600,54 +499,36 @@ func TestUpdateRefusesAConflictWithABucketThatHoldsTheKey(t *testing.T) {
 	}
 }
 
-// TestAFailedStripIsSafeInTheNextUpdate: the first update stops with the file
-// unmerged, so no generation is recorded for it, and the next one merges it.
+// TestAFailedStripIsSafeInTheNextUpdate: the generation is recorded before the
+// file is stripped, so an update that stops between the two leaves a file the
+// next one merges, wherever the bucket moved meanwhile.
 func TestAFailedStripIsSafeInTheNextUpdate(t *testing.T) {
-	for name, tc := range map[string]struct {
-		extra string
-		fail  func(*testing.T, *localRetiredRig) (fix func())
-	}{
-		"the backup fails": {fail: func(t *testing.T, r *localRetiredRig) func() {
-			dir := filepath.Dir(r.path)
-			if err := os.Chmod(dir, 0o500); err != nil {
-				t.Fatal(err)
-			}
-			restore := func() { _ = os.Chmod(dir, 0o700) }
-			t.Cleanup(restore)
-			return restore
-		}},
-		"the write fails": {fail: func(t *testing.T, _ *localRetiredRig) func() {
-			old := writeStrippedLayer
-			restore := func() { writeStrippedLayer = old }
-			t.Cleanup(restore)
-			writeStrippedLayer = func(string, []byte) error { return errors.New("disk full") }
-			return restore
-		}},
-		"the merge fails, and the owner fixes the file": {extra: "nonsense: 1\n", fail: func(t *testing.T, r *localRetiredRig) func() {
-			return func() {
-				if err := os.WriteFile(r.path, []byte(strings.Replace(readFileString(t, r.path), "nonsense: 1\n", "", 1)), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}},
+	const path = "/Users/owner/.config/fugaro/projects/aurora.repos.yaml"
+	for name, fail := range map[string]func(string, []byte) error{
+		"the write fails": func(string, []byte) error {
+			return &os.PathError{Op: "open", Path: path, Err: errors.New("no space left on device")}
+		},
+		"killed after the write": func(p string, b []byte) error {
+			_ = writeFileAtomic(p, b)
+			return errors.New("killed")
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newLocalRetiredRig(t)
 			fakeTerminal(t)
-			r.b.moveBucket(t, layerNewer("7"))
-			local := layerNewer("2") + tc.extra
-			recordLayer(t, local, "")
-			fix := tc.fail(t, r)
-			if out, errOut, err := executeStdin(t, "", "update"); err == nil {
-				t.Errorf("the first update went on:\n%s%s", out, errOut)
+			r.b.moveBucket(t, layerNewer("2"))
+			recordLayer(t, layerNewer("2"), "")
+			old := writeStrippedLayer
+			t.Cleanup(func() { writeStrippedLayer = old })
+			writeStrippedLayer = fail
+			out, errOut, _ := executeStdin(t, "", "update")
+			writeStrippedLayer = old
+			_, line, said := strings.Cut(out+errOut, "aurora.repos.yaml still writes")
+			line, _, _ = strings.Cut(line, "\n")
+			if !said || len("warning: aurora.repos.yaml still writes"+line) > 140 {
+				t.Errorf("the failed strip is not said in one short line: %q\n%s%s", line, out, errOut)
 			}
-			if got := readFileString(t, r.path); got != local {
-				t.Errorf("the first update changed the file:\n%s", got)
-			}
-			if lc, err := localcfg.Load(r.cfg); err != nil || lc.LayerGeneration != "" {
-				t.Errorf("a generation is recorded for a file that was not merged: %v, %v", lc, err)
-			}
-			fix()
+			r.b.moveBucket(t, layerAfterUpdate(t, layerNewer("7")))
 			r.converges(t)
 			if got := r.b.bucketText(t); !strings.Contains(got, "review_rounds: 7") {
 				t.Errorf("the second update published the older file:\n%s", got)
@@ -656,24 +537,237 @@ func TestAFailedStripIsSafeInTheNextUpdate(t *testing.T) {
 	}
 }
 
-// TestTheStrippedFileLineIsTrueAndShort: values are said to be replaced only
-// where some were, and the backup is named beside the file it is in.
-func TestTheStrippedFileLineIsTrueAndShort(t *testing.T) {
+// failsAStage makes the installation's plan fail until the returned func runs.
+func (r *localRetiredRig) failsAStage(t *testing.T) (fix func()) {
+	t.Helper()
+	plan, had := r.script["plan"]
+	r.script["plan"] = map[string]any{"exit": 1, "stderr": "Error: quota exceeded"}
+	r.save(t)
+	return func() {
+		delete(r.script, "plan")
+		if had {
+			r.script["plan"] = plan
+		}
+		r.save(t)
+	}
+}
+
+// TestAStrippedFileIsRecordedBeforeAStageFails: a file equal to the published
+// copy is recorded as it is stripped. A stage then fails and the bucket moves:
+// the next update merges, and does not publish the older file.
+func TestAStrippedFileIsRecordedBeforeAStageFails(t *testing.T) {
+	for name, published := range map[string]string{
+		"the bucket is clean":          layerAfterUpdate(t, layerNewer("2")),
+		"the bucket still has the key": layerNewer("2"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newLocalRetiredRig(t)
+			fakeTerminal(t)
+			r.b.moveBucket(t, published)
+			recordLayer(t, layerNewer("2"), "")
+			fix := r.failsAStage(t)
+			if out, errOut, err := executeStdin(t, "", "update"); err == nil {
+				t.Fatalf("no stage failed:\n%s%s", out, errOut)
+			}
+			if got := readFileString(t, r.path); got != layerAfterUpdate(t, layerNewer("2")) {
+				t.Fatalf("the first update did not strip the file:\n%s", got)
+			}
+			fix()
+			r.b.moveBucket(t, layerAfterUpdate(t, layerNewer("7")))
+			r.converges(t)
+			if got := r.b.bucketText(t); !strings.Contains(got, "review_rounds: 7") {
+				t.Errorf("the older file was published:\n%s", got)
+			}
+		})
+	}
+}
+
+// refuses runs update twice and checks that each run names keys and the two
+// ways on, and leaves the file's text, the object and the record as they were.
+func (r *localRetiredRig) refuses(t *testing.T, local, published, keys string) {
+	t.Helper()
+	for range 2 {
+		out, errOut, err := executeStdin(t, "", "update")
+		if err == nil {
+			t.Fatalf("the update went on:\n%s%s", out, errOut)
+		}
+		if msg := err.Error(); !strings.Contains(msg, "("+keys+"): fugaro config pull takes the published, fugaro config publish sends yours") || len(msg) > 140 {
+			t.Errorf("the refusal is long or does not name the keys %s (%d): %s", keys, len(msg), msg)
+		}
+		if got := readFileString(t, r.path); got != local {
+			t.Errorf("the refusal changed the file:\n%s", lineDiff(local, got))
+		}
+		if got := r.b.bucketText(t); got != published {
+			t.Errorf("the refusal changed the object:\n%s", lineDiff(published, got))
+		}
+		if lc, err := localcfg.Load(r.cfg); err != nil || lc.LayerGeneration != "" {
+			t.Errorf("the refusal recorded a generation: %v", err)
+		}
+	}
+}
+
+// TestUpdateRefusesAnUnrecordedFileThatDiffers: nothing says which side is
+// newer, so neither wins. Both named commands work from there, and the update
+// after each converges on the side the person took.
+func TestUpdateRefusesAnUnrecordedFileThatDiffers(t *testing.T) {
+	clean := func(s string) string { return layerAfterUpdate(t, s) }
+	const rounds, rigor = "defaults.agent.review_rounds", "defaults.rigor"
+	for name, tc := range map[string]struct {
+		local, published, keys string
+		oldFile, oldObject     bool
+	}{
+		"clean on both sides":          {clean(layerNewer("2")), clean(layerNewer("7")), rounds, false, false},
+		"the key here":                 {layerNewer("2"), clean(layerNewer("7")), rounds, false, false},
+		"the key in the bucket":        {clean(layerNewer("2")), layerNewer("7"), rounds, false, false},
+		"the key on both sides":        {layerNewer("2"), layerNewer("7"), rounds, false, false},
+		"only a key of this file":      {layerNewerWith("7"), clean(layerNewer("7")), rigor, false, false},
+		"only a key of the bucket":     {layerNewer("7"), clean(layerNewerWith("7")), rigor, false, false},
+		"a conflict and a key of ours": {layerNewerWith("2"), clean(layerNewer("7")), rounds + " and 1 more", false, false},
+		"a file under its old name":    {clean(layerNewer("2")), clean(layerNewer("7")), rounds, true, false},
+		"an object under its old name": {clean(layerNewer("2")), clean(layerNewer("7")), rounds, false, true},
+		"both under their old names":   {layerNewer("2"), clean(layerNewer("7")), rounds, true, true},
+	} {
+		for _, way := range []string{"pull", "publish"} {
+			t.Run(name+", "+way, func(t *testing.T) {
+				r := newLocalRetiredRig(t)
+				fakeTerminal(t)
+				r.b.moveBucket(t, tc.published)
+				if tc.oldObject {
+					if err := r.b.b.Delete(t.Context(), config.ReposKey); err != nil {
+						t.Fatal(err)
+					}
+					if _, err := r.b.b.Create(t.Context(), legacyReposKey, []byte(tc.published), "application/yaml"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				recordLayer(t, tc.local, "")
+				if tc.oldFile {
+					if err := os.Rename(r.path, legacyPath(t)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				r.refuses(t, tc.local, tc.published, tc.keys)
+				if out, errOut, err := executeStdin(t, "", "config", way); err != nil {
+					t.Fatalf("config %s does not work from the refusal: %v\n%s%s", way, err, out, errOut)
+				}
+				want := clean(tc.published)
+				if way == "publish" {
+					want = clean(tc.local)
+				} else {
+					r.backedUp(t, tc.local)
+				}
+				r.converges(t)
+				if got := r.b.bucketText(t); got != want {
+					t.Errorf("the side the person took is not the published one:\n%s", lineDiff(want, got))
+				}
+			})
+		}
+	}
+}
+
+// TestUpdateRefusesBeforeItAppliesAnything: no Terraform root is planned.
+func TestUpdateRefusesBeforeItAppliesAnything(t *testing.T) {
 	r := newLocalRetiredRig(t)
 	fakeTerminal(t)
-	respelled := strings.Replace(retiredLayer(), "agent: { ", "agent: {   ", 1)
-	recordLayer(t, respelled, "")
-	said := r.converges(t)
-	if strings.Contains(said, "won over yours") || !strings.Contains(said, "rewrote "+r.path) {
-		t.Errorf("a respelled file is said to have lost values:\n%s", said)
+	r.failsAStage(t)
+	published := layerAfterUpdate(t, layerNewer("7"))
+	r.b.moveBucket(t, published)
+	recordLayer(t, layerNewer("2"), "")
+	r.refuses(t, layerNewer("2"), published, "defaults.agent.review_rounds")
+}
+
+// TestAFirstPublishThatLostItsRaceIsRefused: an update stripped the file of a
+// project that had published nothing, a stage failed, and a teammate published.
+func TestAFirstPublishThatLostItsRaceIsRefused(t *testing.T) {
+	r := newLocalRetiredRig(t)
+	fakeTerminal(t)
+	if err := r.b.b.Delete(t.Context(), config.ReposKey); err != nil {
+		t.Fatal(err)
 	}
-	const file, backup = "/Users/owner/.config/fugaro/projects/aurora.repos.yaml", "aurora.repos.yaml.bak-20261225T000000Z"
-	for _, line := range []string{
-		fmt.Sprintf(layerRoutingFileLine, file, projectRetiredKeyNames(), backup),
-		fmt.Sprintf(layerRoutingMergedLine, file, backup),
+	recordLayer(t, layerNewer("2"), "")
+	fix := r.failsAStage(t)
+	if out, errOut, err := executeStdin(t, "", "update"); err == nil {
+		t.Fatalf("no stage failed:\n%s%s", out, errOut)
+	}
+	fix()
+	published := layerAfterUpdate(t, layerNewer("7"))
+	if _, err := r.b.b.Create(t.Context(), config.ReposKey, []byte(published), "application/yaml"); err != nil {
+		t.Fatal(err)
+	}
+	r.refuses(t, layerAfterUpdate(t, layerNewer("2")), published, "defaults.agent.review_rounds")
+}
+
+// TestAnAgentsSessionRefusesAnUnrecordedFile: as the owner's update does; the
+// pull it names is one the session can run.
+func TestAnAgentsSessionRefusesAnUnrecordedFile(t *testing.T) {
+	r := newLocalRetiredRig(t)
+	published := layerAfterUpdate(t, layerNewer("7"))
+	r.b.moveBucket(t, published)
+	r.agentSession(t)
+	recordLayer(t, layerNewer("2"), "")
+	r.refuses(t, layerNewer("2"), published, "defaults.agent.review_rounds")
+	if out, errOut, err := executeStdin(t, "", "config", "pull"); err != nil {
+		t.Fatalf("a session cannot pull: %v\n%s%s", err, out, errOut)
+	}
+	r.converges(t)
+}
+
+// TestFormattingAloneIsNoDifference: an unrecorded file that differs only in
+// spelling, comments and the retired key is recorded, and never refused.
+func TestFormattingAloneIsNoDifference(t *testing.T) {
+	r := newLocalRetiredRig(t)
+	fakeTerminal(t)
+	recordLayer(t, "# another comment\n"+strings.Replace(retiredLayer(), "agent: { ", "agent: {   ", 1), "")
+	said := r.converges(t)
+	if !strings.Contains(said, "rewrote "+r.path+" without defaults."+retiredAuthKey) {
+		t.Errorf("no line says the file was rewritten:\n%s", said)
+	}
+	if !strings.Contains(readFileString(t, r.path), "# another comment") {
+		t.Error("the file lost its own comment")
+	}
+	line := fmt.Sprintf(layerRoutingFileLine, "/Users/owner/.config/fugaro/projects/aurora.repos.yaml", projectRetiredKeyNames(), "aurora.repos.yaml.bak-20261225T000000Z")
+	if len(line) > 140 {
+		t.Errorf("%d characters: %s", len(line), line)
+	}
+}
+
+// TestAFailedRecordStopsTheUpdate: unrecorded, the file is left as it was.
+func TestAFailedRecordStopsTheUpdate(t *testing.T) {
+	r := newLocalRetiredRig(t)
+	recordLayer(t, retiredLayer(), "")
+	lc, err := localcfg.Load(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &initEngine{r: &initRun{o: &initOptions{door: updateDoor.name}, w: io.Discard, lc: lc}, lc: lc}
+	// The config's directory takes no backup, so the record is refused.
+	dir := filepath.Dir(r.cfg)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if err := e.stripTheLocalLayerFile(t.Context()); err == nil || !strings.Contains(err.Error(), "generation") {
+		t.Errorf("the failed record is not the error: %v", err)
+	}
+	if got := readFileString(t, r.path); got != retiredLayer() {
+		t.Errorf("the file was stripped with no record:\n%s", got)
+	}
+}
+
+func TestFewKeysFitsItsRoom(t *testing.T) {
+	change := func(keys ...string) (out []configmerge.Change) {
+		for _, k := range keys {
+			out = append(out, configmerge.Change{Path: strings.Split(k, ".")})
+		}
+		return out
+	}
+	for want, in := range map[string][]configmerge.Change{
+		"a.b, c":                           change("a.b", "c"),
+		"a.b, c.d.e.f.g.h.i.j and 2 more":  change("a.b", "c.d.e.f.g.h.i.j", "kkkkkkkk", "l"),
+		"...eview_cycle_limit and 11 more": change(append([]string{"defaults.governance.review_cycle_limit"}, strings.Split("abcdefghijk", "")...)...),
 	} {
-		if len(line) > 140 {
-			t.Errorf("%d characters: %s", len(line), line)
+		if got := fewKeys(in, 32); got != want || len(got) > 32 {
+			t.Errorf("fewKeys = %q (%d), want %q", got, len(got), want)
 		}
 	}
 }

@@ -157,6 +157,10 @@ func newConfigPublishCmd() *cobra.Command {
 			if local, lerr := localcfg.ReposFile(os.Getenv, env.lc.Name); lerr == nil && filepath.Clean(local) == filepath.Clean(file) {
 				rec = layerRecord{path: policyConfigPath(env.lc), lc: env.lc, file: file, resolve: resolve}
 			}
+			if rec.lc != nil {
+				// The next update takes these out of the file itself.
+				data, _, _ = retiredKeysRemoved(data, config.InProject)
+			}
 			// at is the read the gate judged the layer document against, and the
 			// write below is conditioned on THAT read (the same rule D1024 gives
 			// the two mark reads, one step further out): a publisher that landed

@@ -473,6 +473,7 @@ func newConfigPullCmd() *cobra.Command {
 		Short: "Merge the published repo settings and project config into this machine's files",
 		Long: "Merge the published documents into this machine's working copies and record the generations " +
 			"they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. " +
+			"With no recorded generation the published repo settings replace the file, which is backed up. " +
 			"A key of this machine's own <project>.local.yaml is never touched.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -529,6 +530,11 @@ func (s *cfgSession) planPull(ctx context.Context, d *cfgDoc, resolve configmerg
 	if err := s.read(ctx, d); err != nil {
 		return nil, err
 	}
+	if d.name == docLayer {
+		// The next update takes these out of the bucket; they do not keep a
+		// machine from the settings beside them.
+		d.theirs, _, _ = retiredKeysRemoved(d.theirs, config.InProject)
+	}
 	return s.planRead(ctx, d, resolve, out)
 }
 
@@ -548,6 +554,7 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 	if err != nil {
 		return nil, err
 	}
+	toOurs := resolve.All == configmerge.SideOurs || len(resolve.Keys) > 0
 	if !known {
 		// No recorded base (R7): the published keys win.
 		base, resolve = []byte("{}\n"), configmerge.Resolution{All: configmerge.SideTheirs}
@@ -558,6 +565,11 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 	}
 	if d.name == docLayer && !d.hasOurs {
 		return &pullPlan{d: d, merged: d.theirs}, nil
+	}
+	if _, perr := strconv.ParseInt(d.baseGen, 10, 64); d.name == docLayer && perr != nil && !toOurs {
+		// Nothing says which side a key was removed on, so the pull is the
+		// published layer whole; the file it replaces is backed up.
+		return &pullPlan{d: d, ours: ours, merged: d.theirs}, nil
 	}
 	theirs := d.theirs
 	if baseGen, perr := strconv.ParseInt(d.baseGen, 10, 64); d.name == docProject && known && perr == nil {
