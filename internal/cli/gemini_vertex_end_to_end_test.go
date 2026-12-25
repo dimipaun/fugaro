@@ -82,7 +82,6 @@ const (
 	// service account Cloud Run IAM admits, which is what binds the call to one
 	// repository.
 	gvJob = "fugaro-gemini-job"
-	gvRun = "20261130-052844-e4b7"
 	// gvModel is the canonical id the coder's calls name, gvSpelling is how the
 	// map writes it on Vertex, and gvRegion and gvGCPProject are the two facts a
 	// Vertex call is built from (FUGARO_REGION, FUGARO_GCP_PROJECT).
@@ -99,6 +98,9 @@ const (
 	// writes it.
 	gvOutputTokens = 130
 )
+
+// Minted now: the service refuses a run ID past credsvc's maxRunDays.
+var gvRun = computeRunID(time.Now(), "e4b7")
 
 // gvCallBody is one coder call: a Gemini model, the caller's own `stream`
 // member and a tool with an object schema — the members a harness really sends
