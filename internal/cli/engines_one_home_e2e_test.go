@@ -86,6 +86,7 @@ func TestEnginesOneHomeEndToEnd(t *testing.T) {
 			t.Errorf("a second update wrote %s:\n%s\nwas:\n%s", names[i], now, before[i])
 		}
 	}
+	// Today a returned error, which r.update fails on: this holds if it becomes a warning.
 	for _, out := range []string{first, second} {
 		if strings.Contains(out, "still does not carry what the local config states") {
 			t.Errorf("an update reports drift:\n%s", out)
