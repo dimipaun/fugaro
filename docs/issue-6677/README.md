@@ -1,6 +1,6 @@
 # Removing one pool member (#6677)
 
-Status: plan only; nothing is implemented; no task approved.
+Status: plan only; nothing is implemented; T1 to T3 approved on 2026-12-25, none started.
 
 Owner: Dimi Paun. Filed by paulkore. Reconciled and planned on 2026-12-25.
 

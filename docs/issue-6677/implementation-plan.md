@@ -4,7 +4,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 
 ## Status
 
-Nothing is implemented. **No task is approved**: each needs the owner's explicit go. D5090 to D5092 shaped the plan.
+Nothing is implemented. T1, T2 and T3 are approved (2026-12-25, Dimi); none is started. D5090 to D5092 shaped the plan.
 
 ## Conventions
 

@@ -35,7 +35,7 @@ One capability, so no capability map.
 | --- | --- | --- | --- |
 | D5090 | How is replacing the whole list spelled? | `pool add --replace`: no new command. Alternative: `pool set`, which reads better and costs a command | 2026-12-25, Dimi: `pool set`; not the recommendation |
 | D5091 | Do a person's own pools change too? | Yes: one command, one meaning. Alternative: shared only | 2026-12-25, Dimi: as recommended |
-| D5092 | Which commands check the publish's rules before they write? | `accounts rm`, `pool add` and `pool rm`. Alternatives: `accounts rm` alone, or none | 2026-12-25, Dimi: as recommended. **Amended after review**: the question spoke of the routing table; F14 shows the publish refuses for other reasons too, so the check is the publish's whole plan. The three commands and "nothing written or deleted" stand |
+| D5092 | Which commands check the publish's rules before they write? | `accounts rm`, `pool add` and `pool rm`. Alternatives: `accounts rm` alone, or none | 2026-12-25, Dimi: as recommended. **Amended after review**: the question spoke of the routing table; F14 shows the publish refuses for other reasons too, so the check is the publish's whole plan. The three commands and "nothing written or deleted" stand. 2026-12-25, Dimi: confirmed as amended |
 
 ## Resolutions
 
@@ -45,7 +45,7 @@ One capability, so no capability map.
   - A pool that does not exist is refused, naming `pool add`. So is an empty list, naming `pool rm`.
   - An agent's session may run it with `--shared`, as it may run `pool add --shared`, and is refused for its own pools, as today.
 - **D5091, applied.** `accounts pool add NAME MEMBER...` appends the members the pool lacks, in the order given, and leaves the rest in place. One already there is not an error. One named twice on the command line is refused, as today. A new pool is created as today. `--allow-user` still states the whole list of people: the issue does not ask for that.
-- **D5092, applied.** One check: the policy stage's own plan (`policyMigrateStage.plan`), run on the config the command would write. It only reads, and it is what the publish at the owner's terminal runs, so the two cannot disagree on the plan (O3 is what comes after it).
+- **D5092, applied.** One check: the policy stage's own plan (`policyMigrateStage.plan`), run on the config the command would write. It only reads, and it is what the publish at the owner's terminal runs, so the two cannot disagree on the plan (O2 is what comes after it).
   - It judges the project keys of the config being written, in an agent's session too. `initRun.setProject` would replace them there with the published ones (`pullAgentView`), and the check would then pass an edit the owner's `fugaro apply` refuses (**reproduced in review**).
   - `accounts rm` asks it before the bundle entry goes, and refuses on any error it returns and on a node newer than this file (`policyMigration.generations`), naming `fugaro update`. The pool commands ignore that second state: they delete nothing, and the publish asks about it as today.
   - `pool add`, `pool set` and `pool rm`, with `--shared`, refuse only when the config **before** the edit passes and the one after does not. Otherwise a config with two problems could not be repaired one command at a time.
@@ -63,8 +63,7 @@ None.
 ## Open items
 
 - O1. `accounts switch FROM TO` refuses while FROM is in a pool and says to take it out first. On a project with a routing table, that leaves FROM in no pool, which is refused unless another pool holds it. The switch had this problem before #6677. It needs its own issue.
-- O2. Confirm D5092 as amended.
-- O3. With no terminal, a publish that loosens can still be refused after `accounts rm` has deleted the token: that refusal is made at the publish's confirmation, not in its plan. It is so today. A person at a terminal is not affected, and an agent's session is refused the command.
+- O2. With no terminal, a publish that loosens can still be refused after `accounts rm` has deleted the token: that refusal is made at the publish's confirmation, not in its plan. It is so today. A person at a terminal is not affected, and an agent's session is refused the command.
 
 ## UNVERIFIED
 
