@@ -3632,9 +3632,9 @@ Explain how a run went: status, tests, review findings, the agent's last word, l
 Gather what is known about RUN (a run ID, <repo-slug>/<run-id>, or the last
 four or more characters of a run ID): its status and reason, the last test
 run's failed and flaky tests, the last
-review's findings, the agent's final message, the newest log lines, its cost
-and its pull request. Everything printed is redacted of the credentials in
-this environment, on top of the runner's own redaction.
+review's findings, the agent's final message and its account of the work, the
+newest log lines, its cost and its pull request. Everything printed is redacted
+of the credentials in this environment, on top of the runner's own redaction.
 
 Usage: `fugaro diagnose RUN`
 
@@ -9504,10 +9504,11 @@ they have all opened a pull request, compare them with fugaro run --recipe pick.
 It takes no --pr, --run-id or --retry.
 
 --title TEXT names the run: one line, at most 100 characters. It is what
-fugaro watch and runs ls list the run by, and the title (with the body's first
-heading) of the pull request the run opens when the agent writes no pr.md of
-its own. Without it the run is named by the task's first line, so briefs that
-start with the same preamble all read alike. A follow-up (--pr) keeps its run's
+fugaro watch and runs ls list the run by, and the title of the pull request the
+run opens: the agent's own title replaces it when the run ends, unless the
+agent wrote no pr.md or a person renamed the pull request. Without --title the
+run is named by the task's first line, so briefs that start with the same
+preamble all read alike. A follow-up (--pr) keeps its run's
 title (the first line of its brief when it had none) unless --title is given; one
 whose chain names nothing and which has no task of its own is refused, naming
 --title, and so is any launch left with no title. A review launch with neither is
@@ -9608,7 +9609,7 @@ Flags:
 | `--spec` | string | "" | no | review against the task in this FILE instead of the task of the run that opened the pull request: the way to review a pull request no run produced. Its text is redacted like any other a launcher adds, and a file over 16384 bytes is refused with its size. Needs a mode: review recipe and --pr, and refused with --code-only |
 | `--task-file` | string | "" | no | read the task from this file, or - for stdin |
 | `--tier` | string | "" | no | the expectation tier to dispatch this run at: trivial, small, medium, large. It is what the run is expected to cost and take (governance.tiers in fugaro.yaml and the project layer), and never a cap: the run's own budget cap stays the ceiling. A --pr follow-up keeps the tier its PR's runs recorded; without this flag a run carries no expectation at all |
-| `--title` | string | "" | no | the run's title, one line: what fugaro watch and runs ls list the run by, and the pull request's title unless the agent wrote its own pr.md (default: the task's first line); a follow-up (--pr) keeps its run's title unless this is given, and one whose chain names nothing and which has no task of its own is refused, naming --title |
+| `--title` | string | "" | no | the run's title, one line: what fugaro watch and runs ls list the run by, and the pull request's title until the agent's own replaces it when the run ends (default: the task's first line); a follow-up (--pr) keeps its run's title unless this is given, and one whose chain names nothing and which has no task of its own is refused, naming --title |
 | `--token` | string | "" | no | retired for --pool: the routing table picks a run's credential, and a value is refused |
 | `--total-timeout` | string | "" | no | override the workflow's timeouts.total for this run, such as 45m |
 | `--used-review-rounds` | string | "" | no | state that the chain has already spent N review rounds, such as 2: tighten-only like --used-usd |

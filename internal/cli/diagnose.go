@@ -361,9 +361,9 @@ func newDiagnoseCmd() *cobra.Command {
 		Long: "Gather what is known about RUN (a run ID, <repo-slug>/<run-id>, or the last\n" +
 			"four or more characters of a run ID): its status and reason, the last test\n" +
 			"run's failed and flaky tests, the last\n" +
-			"review's findings, the agent's final message, the newest log lines, its cost\n" +
-			"and its pull request. Everything printed is redacted of the credentials in\n" +
-			"this environment, on top of the runner's own redaction.",
+			"review's findings, the agent's final message and its account of the work, the\n" +
+			"newest log lines, its cost and its pull request. Everything printed is redacted\n" +
+			"of the credentials in this environment, on top of the runner's own redaction.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return runDiagnose(cmd, &o, args[0]) },
 	}

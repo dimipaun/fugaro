@@ -1053,6 +1053,8 @@ func TestDiagnoseShowsTheAccount(t *testing.T) {
 			[]string{"  account line 40\n  … full text: runs/"}, []string{"account line 41"}},
 		{"too many bytes", map[string]string{"pr.md": strings.Repeat("é", 40_000)}, "pr.md",
 			[]string{"  … full text: runs/"}, nil},
+		{"a secret across the cut", map[string]string{"pr.md": strings.Repeat("x", 59_990) + secret + strings.Repeat("x", 100)}, "pr.md",
+			[]string{"  … full text: runs/"}, []string{secret[:5]}},
 		{"hostile", map[string]string{"pr.md": "red \x1b[31mtext\x1b[0m " + secret}, "pr.md",
 			[]string{"  red text [REDACTED]\n"}, []string{"\x1b", secret}},
 	} {
@@ -1087,7 +1089,7 @@ func TestDiagnoseShowsTheAccount(t *testing.T) {
 			if d.Path != "runs/"+appSlug+"/"+id+"/"+tc.file {
 				t.Errorf("account_path = %q, want the run's %s", d.Path, tc.file)
 			}
-			if d.Account == "" || len(d.Account) > 60_000 || !utf8.ValidString(d.Account) || strings.Contains(d.Account, secret) {
+			if d.Account == "" || len(d.Account) > 60_000 || !utf8.ValidString(d.Account) || strings.Contains(d.Account, secret[:5]) {
 				t.Errorf("account = %d bytes: %.80q", len(d.Account), d.Account)
 			}
 		})

@@ -562,10 +562,11 @@ func newRunCmd() *cobra.Command {
 			"they have all opened a pull request, compare them with fugaro run --recipe pick.\n" +
 			"It takes no --pr, --run-id or --retry.\n\n" +
 			"--title TEXT names the run: one line, at most 100 characters. It is what\n" +
-			"fugaro watch and runs ls list the run by, and the title (with the body's first\n" +
-			"heading) of the pull request the run opens when the agent writes no pr.md of\n" +
-			"its own. Without it the run is named by the task's first line, so briefs that\n" +
-			"start with the same preamble all read alike. A follow-up (--pr) keeps its run's\n" +
+			"fugaro watch and runs ls list the run by, and the title of the pull request the\n" +
+			"run opens: the agent's own title replaces it when the run ends, unless the\n" +
+			"agent wrote no pr.md or a person renamed the pull request. Without --title the\n" +
+			"run is named by the task's first line, so briefs that start with the same\n" +
+			"preamble all read alike. A follow-up (--pr) keeps its run's\n" +
 			"title (the first line of its brief when it had none) unless --title is given; one\n" +
 			"whose chain names nothing and which has no task of its own is refused, naming\n" +
 			"--title, and so is any launch left with no title. A review launch with neither is\n" +
@@ -620,7 +621,7 @@ func newRunCmd() *cobra.Command {
 	f.BoolVar(&o.fanOut, "fan-out", false, "launch one independent run of the brief per repository --repo and --repo-glob select, under one batch label (--batch, else fanout-<first run id>): every member is judged before the first run starts, and a refused one stops the launch. Each --context ref is pinned once, so every run reads the same commit. Refused with --change-set, --pr, --attempts, --run-id, --retry, --continues and --plan-task")
 	f.StringArrayVar(&o.repoGlobs, "repo-glob", nil, "with --fan-out, every repository of the project matching this pattern (x/* is every repository of owner x); repeatable")
 	f.StringVar(&o.batch, "batch", "", "batch label, to group runs in fugaro runs ls")
-	f.StringVar(&o.title, "title", "", "the run's title, one line: what fugaro watch and runs ls list the run by, and the pull request's title unless the agent wrote its own pr.md (default: the task's first line); a follow-up (--pr) keeps its run's title unless this is given, and one whose chain names nothing and which has no task of its own is refused, naming --title")
+	f.StringVar(&o.title, "title", "", "the run's title, one line: what fugaro watch and runs ls list the run by, and the pull request's title until the agent's own replaces it when the run ends (default: the task's first line); a follow-up (--pr) keeps its run's title unless this is given, and one whose chain names nothing and which has no task of its own is refused, naming --title")
 	f.StringVar(&o.planTask, "plan-task", "", "record the plan task this run works on, as <plan>/<task> (for example setup-wizard/W1.3): the id the console's graph joins this run to a node by; it changes nothing about what the run does, and a follow-up (--pr) records one only when given. A plan task that a run in flight, or a pull request a run of it left behind, already holds is refused (--allow-duplicate launches it anyway)")
 	f.BoolVar(&o.allowDuplicate, "allow-duplicate", false, "launch even though the plan task named by --plan-task is already being worked on: a run of it in flight, or a pull request a run of it left behind. It turns that one refusal off, for a second attempt that is deliberate (the redundant attempts of a hard task); it records nothing, and with no --plan-task there is nothing to duplicate and it changes nothing")
 	f.StringVar(&o.tf, "task-file", "", "read the task from this file, or - for stdin")

@@ -2,6 +2,8 @@
 
 Checked against `main` at `e91588d60b`, 2026-12-22. Where this disagrees with [spec.md](spec.md), this wins.
 
+Since 2026-12-24 ([pr-description](../pr-description/README.md)) one function, `prTitle` (`internal/runner/prflow.go`), applies the rule to every title the runner writes. `rawPRText`, `earlyPRText`, `prText` and `descDigest` below are gone.
+
 One capability (two config keys, used by one runner path, checked by one validator): no capability map.
 
 ## Assumptions
