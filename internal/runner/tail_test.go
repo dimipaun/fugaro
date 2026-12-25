@@ -32,7 +32,7 @@ func TestFailedStageLogTailInDraft(t *testing.T) {
 	if rec.Outcome != runstore.OutcomeDraft || rec.Reason != "stage implement failed: claude exited with status 1" {
 		t.Fatalf("record = %+v", rec)
 	}
-	report := onlyPR(t, h.provider).Comments[0]
+	report := firstReport(t, h.provider)
 	for _, want := range []string{"**Log tail** (stage implement-1, stderr):", "line 12", "line 50", "fatal: bad key [REDACTED]"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("report lacks %q:\n%s", want, report)
@@ -55,7 +55,7 @@ func TestFailedVerifyLogTailInDraft(t *testing.T) {
 	if rec.Reason != "tests failing on the final commit" {
 		t.Fatalf("record = %+v", rec)
 	}
-	report := onlyPR(t, h.provider).Comments[0]
+	report := firstReport(t, h.provider)
 	if !strings.Contains(report, "**Log tail** (fugaro verify test #2):") || !strings.Contains(report, "running the suite") {
 		t.Fatalf("report lacks the verify tail:\n%s", report)
 	}
@@ -66,7 +66,7 @@ func TestReadyReportHasNoLogTail(t *testing.T) {
 	if _, err := h.run(t, implement("feature"), review("ship", 0)); err != nil {
 		t.Fatal(err)
 	}
-	if report := onlyPR(t, h.provider).Comments[0]; strings.Contains(report, "Log tail") {
+	if report := firstReport(t, h.provider); strings.Contains(report, "Log tail") {
 		t.Fatalf("a ready PR's report has a log tail:\n%s", report)
 	}
 }
@@ -84,7 +84,7 @@ func TestReviewDraftWithPassingTestsHasNoLogTail(t *testing.T) {
 	if err != nil || rec.Outcome != runstore.OutcomeDraft {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	if report := onlyPR(t, h.provider).Comments[0]; strings.Contains(report, "Log tail") {
+	if report := firstReport(t, h.provider); strings.Contains(report, "Log tail") {
 		t.Fatalf("report has a log tail:\n%s", report)
 	}
 }
@@ -139,7 +139,7 @@ func TestVerifyLogTailRedactedBeforeClipping(t *testing.T) {
 	if _, err := h.run(t, implement("feature"), review("ship", 0)); err != nil {
 		t.Fatal(err)
 	}
-	report := onlyPR(t, h.provider).Comments[0]
+	report := firstReport(t, h.provider)
 	if !strings.Contains(report, "**Log tail** (fugaro verify test #2):") {
 		t.Fatalf("report lacks the verify tail:\n%s", report)
 	}

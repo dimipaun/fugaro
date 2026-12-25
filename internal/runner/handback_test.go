@@ -252,10 +252,11 @@ func TestFollowUpCommentHandBackPerLevel(t *testing.T) {
 				t.Fatal(err)
 			}
 			posted := h.posted(t)
-			if len(posted) != 2 {
-				t.Fatalf("posted %d comments; want the first run's report and the follow-up's", len(posted))
+			// A follow-up launched with no text posts no brief of its own.
+			if rest := afterBrief(t, posted, runID); len(rest) != 2 {
+				t.Fatalf("posted %d comments after the brief; want the first run's report and the follow-up's", len(rest))
 			}
-			handBackGolden(t, "fucomment_"+level, posted[1])
+			handBackGolden(t, "fucomment_"+level, posted[2])
 		})
 	}
 }
@@ -281,10 +282,10 @@ func TestFollowUpCommentHandBackIsTheLevelsOwn(t *testing.T) {
 				t.Fatal(err)
 			}
 			posted := h.posted(t)
-			if len(posted) != 2 {
-				t.Fatalf("posted %d comments, want 2", len(posted))
+			if rest := afterBrief(t, posted, runID); len(rest) != 2 {
+				t.Fatalf("posted %d comments after the brief, want 2", len(rest))
 			}
-			report := posted[1]
+			report := posted[2]
 			if !strings.Contains(report, "**What the agent says it did** (`followup.md`):") {
 				t.Fatalf("the report no longer quotes followup.md; the test proves nothing:\n%s", report)
 			}

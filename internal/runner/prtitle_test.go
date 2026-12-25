@@ -150,7 +150,7 @@ func TestTitleRuleFollowUpSendsNoTitle(t *testing.T) {
 	rec, err := h.run(t, implement("again"), review("ship", 0))
 	mustReady(t, rec, err)
 	pr := h.state(t).PRs[0]
-	if pr.Title != "A person's title!" || strings.Contains(strings.Join(pr.Comments[1:], "\n")+pr.Body, titleNote) {
+	if pr.Title != "A person's title!" || strings.Contains(strings.Join(afterBrief(t, pr.Comments, runID)[1:], "\n")+pr.Body, titleNote) {
 		t.Fatalf("title %q, body %q", pr.Title, pr.Body)
 	}
 }

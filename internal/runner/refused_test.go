@@ -573,7 +573,7 @@ func TestRefusedPushAfterTheEarlyDraft(t *testing.T) {
 	if !pr.Draft {
 		t.Error("the PR is not a draft")
 	}
-	if n := len(pr.Comments); n != 1 || !strings.Contains(pr.Comments[0], "GitHub refused the push") {
+	if rest := afterBrief(t, pr.Comments, runID); len(rest) != 1 || !strings.Contains(rest[0], "GitHub refused the push") {
 		t.Fatalf("comments = %q", pr.Comments)
 	}
 	if !strings.Contains(pr.Body, "**Stopped:** GitHub refused the push") || strings.Contains(pr.Body, "**Running**") {
@@ -593,7 +593,7 @@ func TestRefusedPushNoNoteOnAClosedPR(t *testing.T) {
 		return workflowCommit()(t, ctx, req)
 	}
 	runRefused(t, h, implement("feature"), review("changes", 1), closeIt, review("ship", 0))
-	if n := len(h.provider.State.PRs[0].Comments); n != 0 {
+	if n := len(afterBrief(t, h.provider.State.PRs[0].Comments, runID)); n != 0 {
 		t.Fatalf("a closed PR got %d comments", n)
 	}
 }

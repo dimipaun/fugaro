@@ -76,6 +76,10 @@ type prFlow struct {
 	// titleMissed: the last title sent does not match git.pr.title_pattern.
 	titleMissed bool
 	desc        string // the digest notePR records with a new PR (see descDigest)
+	// briefDone: the task brief is on the pull request (postBrief), at briefURL,
+	// which is empty when the host could not say which comment is Fugaro's.
+	briefDone bool
+	briefURL  string
 }
 
 // notePR records a first run's pull request, and saves the record at once.
@@ -301,6 +305,7 @@ func (r *run) openDraftPR(ctx context.Context, stage string, during bool) {
 		r.d.Log.Warn("the host has no draft pull requests: the early PR is a normal one marked [DRAFT]", "pr", pr.Number)
 	}
 	r.d.Log.Info("early draft pull request opened", "pr", pr.Number, "url", pr.URL, "checkpoint", during)
+	r.postBrief(ctx, pr)
 }
 
 func (r *run) warnTruncated(trunc bool) {

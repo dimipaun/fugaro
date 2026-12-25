@@ -20,6 +20,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
+// bbSelf is the account the stand-in's token belongs to.
+const bbSelf = "{99999999-8888-7777-6666-555555555555}"
+
 // bitbucketAPI is a minimal stateful stand-in for the Bitbucket Cloud pull
 // request API: exactly the calls the bitbucket provider makes on a new run.
 type bitbucketAPI struct {
@@ -146,6 +149,14 @@ func (a *bitbucketAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.comments = append(a.comments, in.Content.Raw)
 		w.WriteHeader(http.StatusCreated)
 		json.NewEncoder(w).Encode(map[string]any{"id": len(a.comments)})
+	case r.Method == http.MethodGet && r.URL.Path == "/2.0/user":
+		json.NewEncoder(w).Encode(map[string]any{"uuid": bbSelf})
+	case r.Method == http.MethodGet && r.URL.Path == prs+"/1/comments":
+		values := []any{}
+		for i, raw := range a.comments {
+			values = append(values, map[string]any{"id": i + 1, "content": map[string]any{"raw": raw}, "user": map[string]any{"uuid": bbSelf}})
+		}
+		json.NewEncoder(w).Encode(map[string]any{"values": values})
 	default:
 		a.t.Errorf("unexpected %s %s", r.Method, r.URL)
 		http.Error(w, "unexpected", http.StatusNotFound)
@@ -250,7 +261,7 @@ func bitbucketRun(t *testing.T, early bool) {
 	api.mu.Lock()
 	prs, comments, writes := api.prs, api.comments, api.log
 	api.mu.Unlock()
-	if len(prs) != 1 || prs[0].Draft || prs[0].Title != "Add feature" || len(comments) != 1 || !strings.Contains(comments[0], "ready for review") {
+	if len(prs) != 1 || prs[0].Draft || prs[0].Title != "Add feature" || len(comments) != 2 || !strings.HasPrefix(comments[0], "### Task brief\n") || !strings.Contains(comments[1], "ready for review") {
 		t.Fatalf("PRs %+v, comments %q", prs, comments)
 	}
 	if early {
