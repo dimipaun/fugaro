@@ -23,12 +23,10 @@ package cli
 // access.PathNode and access.PathMigrated, under the same fence config/admin
 // carries (read and write denied to every client token, reached over IAM), and
 // it holds the `user:<address>` members that have been removed, each in the
-// spelling the command that removed it held — offboarding and a grant fold the
-// address through access.Member, `fugaro user rm` keeps the case its argument
-// carried, because the lists it edits hold that spelling and an exact match
-// against it is what removes the member. No canonicalisation is done to the
-// record, and none is needed: the READERS are what make one address one person,
-// and every one of them folds the case (RemovalRecorded, dropMemberFromBindings).
+// spelling access.Member gives it: offboarding, a revoke and a demoting grant
+// write it, and `fugaro user rm` does not, because it changes nothing where there
+// is a roster. The READERS make one address one person, and every one of them
+// folds the case (RemovalRecorded, dropMemberFromBindings).
 // It is the one thing DG0's classifier reads as `people []string`: an IAM removal
 // of a person's grant is admitted only when the record names that person, and
 // refused in one line naming the command to re-run otherwise.
@@ -89,7 +87,7 @@ type removalDoc struct {
 // function drives it against internal/gcpfake (TestUserRmRevokesAtOnce).
 var revokeMemberGrants = revokeMemberGrantsOn
 
-// memberRevokeAtOnce is the one sequence every membership command runs, in the
+// memberRevokeAtOnce is the one sequence every roster command runs, in the
 // order the acceptance pins: the reachable IAM grants first, and the roster's
 // record of the removal second. db is the roster the caller already opened, or
 // nil and a client is made for it here when the installation has one; an

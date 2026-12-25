@@ -6847,6 +6847,11 @@ digest is not the item's now is refused, and an edit to the spec revokes it.
 No flag, environment variable or field of the document makes this command the
 daemon or the decision agent: the daemon's bookkeeping is the daemon's.
 
+--plan and --backlog land work_item_cancel and work_item_archive ops on one
+imported plan's node or the standing backlog's; `fugaro orchestrator state`
+takes the same flags and prints the revision to build on. A running item is
+cancelled only when its run never started or has ended.
+
 --name lands the document on one of the project's named orchestrators instead of
 the project's own: `--name night` writes `<project>~night`'s nodes.
 
@@ -6856,12 +6861,14 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
+| `--backlog` | bool | `false` | no | cancel or archive items of the standing backlog's node |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `-f`, `--file` | string | "" | no | the patch document to apply, or - to read it from stdin |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for patch |
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--plan` | string | "" | no | cancel or archive items of one imported plan's node, named by the plan's folder under `docs/` |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
@@ -6930,6 +6937,9 @@ network at all, showing the stamp the daemon wrote it with; with no cache yet it
 says so rather than reading the node. --json prints a versioned document
 (schemas/orchestrator-output.schema.json).
 
+--plan reads one imported plan's node instead, and --backlog the standing
+backlog's: the items `fugaro orchestrator patch` changes under the same flag.
+
 --name reads one of the project's named orchestrators instead of the project's
 own: `--name night` reads `<project>~night`, its node and its cached brief.
 
@@ -6939,6 +6949,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
+| `--backlog` | bool | `false` | no | read the standing backlog's node |
 | `--brief` | bool | `false` | no | print only the generated summary |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
@@ -6946,6 +6957,7 @@ Flags:
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
 | `--offline` | bool | `false` | no | print the brief the daemon cached at session start, reaching no network (goes with --brief) |
+| `--plan` | string | "" | no | read one imported plan's node, named by the plan's folder under `docs/` |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--sizes` | bool | `false` | no | print the node's bytes per section and its biggest entries, over its size target or under it |

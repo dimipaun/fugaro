@@ -20,10 +20,13 @@ func TestSpecToPRKeepsItsGuards(t *testing.T) {
 		{specToPRSkillPath, "### 7. Review and fix, at most three rounds"},
 		{specToPRSkillPath, "Exit when a round returns no Wrong, Missing or Unordered finding, or after round three; whatever is still open goes in the pull request under **Open items**."},
 		{specToPRSkillPath, "**Show the user a short summary and wait for approval before writing the plan.**"},
+		{specToPRSkillPath, "When every decision was already answered in this conversation, those answers are the approval of the reconciliation; the plan's own approval still stands."},
 		{reviewPath, "never a diff against the last round, and never by the agent that wrote them"},
 		{reviewPath, "A round of fixes adds no scope: a finding that needs a new behaviour or a product decision is reported to the user, not fixed."},
 		{reviewPath, "Stop when a round returns no Wrong, Missing or Unordered finding, or after round three."},
 		{reviewPath, "Do not start a fourth round."},
+		{specToPRPlanPath, "a line that decides nothing and names no open decision"},
+		{specToPRPlanPath, "so is a name neither the repository nor a task defines"},
 	} {
 		if !strings.Contains(readRepoFile(t, g.path), g.text) {
 			t.Errorf("%s no longer says %q", g.path, g.text)
