@@ -628,10 +628,10 @@ func TestCoalescesWithin20s(t *testing.T) {
 	}
 }
 
-// TestHumanEditOutsideMarkersKept: a person's edit of the description survives
+// TestHumanEditIsKeptWhileRunningThenReplaced: a person's edit of the description survives
 // the status updates while the run works, and finalize writes the account over
 // it (docs/pr-description).
-func TestHumanEditOutsideMarkersKept(t *testing.T) {
+func TestHumanEditIsKeptWhileRunningThenReplaced(t *testing.T) {
 	clk := newClock()
 	h := prHarness(t, prCfg(t, 2, ""))
 	h.deps.Now = clk.Now
