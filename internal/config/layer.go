@@ -18,10 +18,12 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/orchestrator/sensitivity"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/rigor"
+	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 // The project layer (docs/layered-config/spec.md): one object per project
@@ -787,8 +789,9 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 				continue
 			}
 			delete(d, key)
-			// layerShape refused every alias, so the cut cannot fail.
-			decoded, _, _ = dropRetiredGradesBytes(decoded, "defaults", key)
+			// A cut that fails leaves the bytes as they were, and the strict
+			// decode then refuses the file for the block.
+			decoded, _ = cutLayerDefaultsKey(decoded, key)
 			ignored = append(ignored, IgnoredKeyNote{Path: "defaults." + key, Why: "defaults." + key + " is ignored: set " + key + " in the local config"})
 		}
 	}
@@ -1363,6 +1366,36 @@ func validateProfile(p string, pr Profile) []Problem {
 		r.Check = "daily"
 	}
 	return append(ps, validateRebuild(p+".rebuild", r)...)
+}
+
+// cutLayerDefaultsKey is a layer's bytes without defaults.<key>. The key is
+// spliced out of the text so the rest reads as written: a plain re-render
+// changes a folded scalar's value, and a profile command that moved would be
+// an executable change nobody made. Only a splice that fails is re-rendered,
+// by the writers' own renderer.
+func cutLayerDefaultsKey(data []byte, key string) ([]byte, error) {
+	if out, err := yamledit.RemoveKey(data, []string{"defaults", key}); err == nil {
+		return out, nil
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) == 0 {
+		return data, err
+	}
+	d := mappingChild(doc.Content[0], "defaults")
+	if d == nil {
+		return data, nil
+	}
+	for i := 0; i+1 < len(d.Content); i += 2 {
+		if d.Content[i].Value == key {
+			d.Content = slices.Delete(d.Content, i, i+2)
+			break
+		}
+	}
+	out, err := configmerge.Marshal(&doc)
+	if err != nil {
+		return data, err
+	}
+	return out, nil
 }
 
 // clearLocalCraftKeys zeroes what the tree drop took from the decoded defaults,

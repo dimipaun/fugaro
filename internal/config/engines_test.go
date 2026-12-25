@@ -77,14 +77,21 @@ func TestLayerDropsRetiredEngineBlocks(t *testing.T) {
 		"broken": "  engines:\n    Bad Name:\n      extends: nobody\n      crafts: {wizard: {model: vendor/model-a, access: main}}\n" +
 			"  engine:\n    default: missing\n    unknown_key: [1]\n",
 		"not a mapping": "  engines: 7\n  engine: [a]\n",
+		"null":          "  engines:\n  engine: ~\n",
+		"flow":          "  engines: {fast: {crafts: {coder: {model: vendor/model-a}}}}\n  engine: {default: fast}\n",
+		"alone":         "alone",
 	} {
 		t.Run(name, func(t *testing.T) {
-			l, ps := ParseProjectRepos([]byte(enginesHead+"defaults:\n  rigor:\n    default: pro\n"+body), testAnchor)
+			text, rigor := enginesHead+"defaults:\n  rigor:\n    default: pro\n"+body, "pro"
+			if body == "alone" {
+				text, rigor = enginesHead+"defaults:\n  engines: {}\n  engine:\n    default: fast\n", ""
+			}
+			l, ps := ParseProjectRepos([]byte(text+"default_profile: p\nprofiles:\n  p:\n    description: after the blocks\n"), testAnchor)
 			if len(ps) > 0 {
 				t.Fatalf("the layer is refused for a retired block: %v", ps)
 			}
-			if l.Defaults.Rigor.Default != "pro" {
-				t.Errorf("defaults.rigor.default = %q, want pro: the rest of the file is read", l.Defaults.Rigor.Default)
+			if string(l.Defaults.Rigor.Default) != rigor || l.Profiles["p"].Description != "after the blocks" {
+				t.Errorf("rigor %q, profiles %+v: the rest of the file is not read", l.Defaults.Rigor.Default, l.Profiles)
 			}
 			_, res, ps := Resolve([]byte(liftFileHead+liftFileWorkflows), l)
 			if len(ps) > 0 {
@@ -105,5 +112,22 @@ func TestLayerDropsRetiredEngineBlocks(t *testing.T) {
 				t.Errorf("notes = %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+// TestLayerDropsRetiredEngineBlocksAsWritten: the blocks are spliced out of the
+// text, not re-rendered. yaml re-emits a folded scalar with a more-indented
+// line as another value, and a profile command that read differently with the
+// blocks than without is an executable change nobody made, which stops
+// `fugaro update`.
+func TestLayerDropsRetiredEngineBlocksAsWritten(t *testing.T) {
+	const profiles = "default_profile: p\nprofiles:\n  p:\n    commands:\n      build: >\n        mvn install\n          -DskipTests\n      test: mvn test\n"
+	const blocks = "defaults:\n  engines:\n    fast:\n      crafts: {coder: {model: vendor/model-a}}\n  engine:\n    default: fast\n"
+	with, without := mustLayer(t, enginesHead+blocks+profiles), mustLayer(t, enginesHead+profiles)
+	if got, want := with.Profiles["p"].Commands.Build, without.Profiles["p"].Commands.Build; got != want {
+		t.Errorf("build = %q with the retired blocks, %q without", got, want)
+	}
+	if !reflect.DeepEqual(with.Profiles, without.Profiles) {
+		t.Errorf("profiles = %+v with the retired blocks, %+v without", with.Profiles, without.Profiles)
 	}
 }
