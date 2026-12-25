@@ -279,6 +279,10 @@ type Record struct {
 	ScopeFilter string `json:"scope_filter,omitempty"`
 	// FailedCases is held in memory alone: what the runner selects again.
 	FailedCases []TestCase `json:"-"`
+	// NoDocker is set when a command of this verify failed because no Docker
+	// daemon could be reached: the failed test's ID, or "" when the command
+	// wrote no test result and its output says so.
+	NoDocker *string `json:"-"`
 	// TestSelection is nil for a verify handed no selection.
 	TestSelection *RecordSelection `json:"test_selection,omitempty"`
 
@@ -590,9 +594,10 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	}
 	defer cancel()
 	tail := logtail.New(logtail.DefaultLines, storedLineBytes)
+	var stdout, stderr dockerMatcher
 	code, runErr := procgroup.Run(runCtx, procgroup.Cmd{
 		Name: "sh", Args: []string{"-c", command}, Fence: o.Fence, Dir: s.RepoDir, Env: env,
-		Stdout: tee(o.Stdout, tail), Stderr: tee(o.Stderr, tail), Grace: commandGrace,
+		Stdout: io.MultiWriter(&stdout, tee(o.Stdout, tail)), Stderr: io.MultiWriter(&stderr, tee(o.Stderr, tail)), Grace: commandGrace,
 	})
 	timedOut := errors.Is(runErr, context.DeadlineExceeded)
 	if runErr != nil && !timedOut {
@@ -648,6 +653,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 		}
 	}
 	rec.Passed = code == 0 && !timedOut && rec.Failures == 0
+	rec.NoDocker = missingDocker(code, timedOut, cases, &stdout, &stderr)
 	if err := writeRecord(o.StateDir, &rec); err != nil {
 		return Record{}, err
 	}
