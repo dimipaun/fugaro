@@ -595,6 +595,15 @@ const (
 	holdFactValue  = "nothing starts for this item until the hold is cleared"
 )
 
+// BacklogLastIDFact is the last id `fugaro backlog add` gave out. No compaction
+// drops it: once the archive forgets an item, this alone says its id was used.
+const BacklogLastIDFact = "backlog_last_id"
+
+// keptFact reports a fact no compaction may drop.
+func keptFact(key string) bool {
+	return strings.HasPrefix(key, HoldFactPrefix) || key == BacklogLastIDFact
+}
+
 // HoldFactKey is the key of the fact that pauses the work item id, and the one
 // key a reader of this package goes by that no daemon writes: `work_item_upsert`
 // carrying a hold writes it (a person's, or a session's for them) and carrying
@@ -1270,7 +1279,7 @@ func countedDecision(d Decision, now time.Time) bool {
 func dayStart(now time.Time) time.Time { return now.UTC().Truncate(24 * time.Hour) }
 
 // retainFacts keeps the facts whose keys sort first past keptFacts, and every
-// hold whatever its key sorts as. A fact has no age to sort by — the document
+// kept fact (keptFact) whatever its key sorts as. A fact has no age to sort by — the document
 // keeps none, a fact being durable by definition — so the order is the key
 // order, which is at least the same answer everywhere and at every run; but a
 // hold is a control rather than history, and a compaction that dropped one
@@ -1281,7 +1290,7 @@ func retainFacts(facts map[string]Fact) map[string]Fact {
 	}
 	kept := make(map[string]Fact, keptFacts)
 	for k, f := range facts {
-		if strings.HasPrefix(k, HoldFactPrefix) {
+		if keptFact(k) {
 			kept[k] = f
 		}
 	}
@@ -1421,7 +1430,7 @@ func shrinkOne(s *State, now time.Time) (string, bool) {
 	if len(s.Facts) > 0 {
 		keys := sortedKeys(s.Facts)
 		for i := len(keys) - 1; i >= 0; i-- {
-			if strings.HasPrefix(keys[i], HoldFactPrefix) {
+			if keptFact(keys[i]) {
 				continue
 			}
 			delete(s.Facts, keys[i])

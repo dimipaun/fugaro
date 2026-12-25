@@ -302,15 +302,18 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 	stopped := 0
 	resend := func() {
 		if stopped > 0 {
-			fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %d %s stopped but not cancelled here: send the patch again now\n", stopped, plural(stopped, "run is", "runs are"))
+			fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %d %s told to stop but not cancelled here: send the patch again\n", stopped, plural(stopped, "run was", "runs were"))
 		}
 	}
 	for _, run := range runs.unstarted {
-		if err := fenceUnstarted(ctx, run.store, run.id); err != nil {
+		fenced, err := fenceUnstarted(ctx, run.store, run.id)
+		if fenced {
+			stopped++
+		}
+		if err != nil {
 			resend()
 			return err
 		}
-		stopped++
 	}
 	if err := node.Save(ctx, next, etag); err != nil {
 		resend()
@@ -420,7 +423,7 @@ func endedRuns(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, db 
 			// The repository may be what changed, and the run belongs to the old one.
 			return runs, userErr("%s was edited after its attempt began: send the patch again once the orchestrator has closed that attempt", safetext.Field(w.ID))
 		}
-		going, err := launchedExecutions{env: runs.env}.RunGoing(ctx, w, it.RunID)
+		going, err := launchedExecutions{env: runs.env}.RunGoing(ctx, it.RunID)
 		if err != nil {
 			return runs, err
 		}
@@ -439,23 +442,24 @@ func endedRuns(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, db 
 
 // fenceUnstarted keeps a run that never started from starting, with the marker
 // every launch checks before and after its claim. A launch past both checks
-// holds a fresh claim or left its record, and refuses the patch.
-func fenceUnstarted(ctx context.Context, run *runstore.Store, id string) error {
+// holds a fresh claim or left its record, and refuses the patch. fenced is
+// whether the run was told to stop and the error, if any, does not say so.
+func fenceUnstarted(ctx context.Context, run *runstore.Store, id string) (fenced bool, err error) {
 	if err := run.RequestCancel(ctx); err != nil {
-		return remote(fmt.Errorf("writing the cancel marker: %w", err))
+		return false, remote(fmt.Errorf("writing the cancel marker: %w", err))
 	}
 	claim, err := absent(run.ReadClaim(ctx))
 	if err != nil {
-		return remote(err)
+		return true, remote(err)
 	}
 	launch, err := absent(run.ReadLaunch(ctx))
 	if err != nil {
-		return remote(err)
+		return true, remote(err)
 	}
 	if launch != nil || claim != nil && time.Since(claim.At) < runstore.ClaimTTL {
-		return userErr("run %s is starting, and was told to stop: send the patch again in ten minutes", safetext.Field(id))
+		return false, userErr("run %s is starting, and was told to stop: send the patch again in ten minutes", safetext.Field(id))
 	}
-	return nil
+	return true, nil
 }
 
 func newOrchestratorAnswerCmd() *cobra.Command {
