@@ -202,6 +202,7 @@ func (s *verifyServer) serve(q verify.Request) verify.Response {
 	// final stays false even for --final: only the runner's own last verify
 	// is the run's final one (F9).
 	r.noteRunnerVerify(rec, false)
+	r.stopForDocker(rec)
 	return verify.Response{Output: r.redact(out.String()), Summary: r.redact(rec.Summary()), Passed: rec.Passed}
 }
 
