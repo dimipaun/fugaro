@@ -186,3 +186,19 @@ func TestPreflightFailedProperties(t *testing.T) {
 		t.Errorf("PropertiesOf(%q) = %+v, %v, want %+v", PreflightFailed, p, ok, want)
 	}
 }
+
+// TestEnvironmentProperties: a test that needs Docker fails on every run until
+// a person changes the repository, so a rerun is never the answer.
+func TestEnvironmentProperties(t *testing.T) {
+	if string(Environment) != "environment" {
+		t.Errorf("the class is spelled %q, want %q", Environment, "environment")
+	}
+	classes := Classes()
+	if i := slices.Index(classes, Environment); i < 1 || classes[i-1] != PreflightFailed {
+		t.Errorf("%q is not listed after %q: %v", Environment, PreflightFailed, classes)
+	}
+	want := Properties{Kind: KindInfra, Retryable: false, NeedsOwner: true}
+	if p, ok := PropertiesOf(Environment); !ok || p != want {
+		t.Errorf("PropertiesOf(%q) = %+v, %v, want %+v", Environment, p, ok, want)
+	}
+}

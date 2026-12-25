@@ -492,7 +492,7 @@ func TestRunScopeEndToEnd(t *testing.T) {
 	otherSlug := w.slug(rsE2EOtherProv, rsE2EOtherRepo)
 	appJob := gcp.ProfileJobName(rsE2EAppProfile, rsE2EEntry)
 	otherJob := gcp.ProfileJobName(rsE2EOtherProfile, rsE2EOtherEntry)
-	app := rsE2ERun{slug: w.appSlug(), repo: w.appCanonical(), run: "20261130-051158-aa11", claims: rsE2ECodeClaims(rsE2EWorkflow, appJob)}
+	app := rsE2ERun{slug: w.appSlug(), repo: w.appCanonical(), run: computeRunID(time.Now(), "aa11"), claims: rsE2ECodeClaims(rsE2EWorkflow, appJob)}
 	appWeb := w.value(rsE2EAppProv, rsE2EAppRepo, rsE2EWorkflow)
 	appNightly := w.value(rsE2EAppProv, rsE2EAppRepo, rsE2EOtherWorkflow)
 	otherWeb := w.value(rsE2EOtherProv, rsE2EOtherRepo, rsE2EWorkflow)
@@ -565,7 +565,7 @@ func TestRunScopeEndToEnd(t *testing.T) {
 		}
 		// And the repository is the RUN's: the sibling repository's run on its
 		// own job is served its own record's value and never this one's.
-		otherRun := rsE2ERun{slug: otherSlug, repo: w.canonical(rsE2EOtherProv, rsE2EOtherRepo), run: "20261130-051158-cc33", claims: rsE2ECodeClaims(rsE2EWorkflow, otherJob)}
+		otherRun := rsE2ERun{slug: otherSlug, repo: w.canonical(rsE2EOtherProv, rsE2EOtherRepo), run: computeRunID(time.Now(), "cc33"), claims: rsE2ECodeClaims(rsE2EWorkflow, otherJob)}
 		resp, body = w.call(t, credsvc.WorkflowSecretsPath, `{"env":"`+rsE2EEnv+`"}`, otherRun)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("the sibling repository's own run was refused its own workflow's secret: HTTP %d %s", resp.StatusCode, body)
@@ -621,7 +621,7 @@ func TestRunScopeEndToEnd(t *testing.T) {
 		// is signed, and the mapping is what refuses it (profileJobScope).
 		before := len(w.side.outside.answered())
 		exchanges := w.sts.exchanges()
-		stray := rsE2ERun{slug: otherSlug, repo: w.canonical(rsE2EOtherProv, rsE2EOtherRepo), run: "20261130-051158-bb22", claims: rsE2ECodeClaims(rsE2EWorkflow, appJob)}
+		stray := rsE2ERun{slug: otherSlug, repo: w.canonical(rsE2EOtherProv, rsE2EOtherRepo), run: computeRunID(time.Now(), "bb22"), claims: rsE2ECodeClaims(rsE2EWorkflow, appJob)}
 		for _, route := range []struct{ path, body string }{
 			{credsvc.MintPath, `{"app_id":"4242"}`},
 			{credsvc.WorkflowSecretsPath, `{"env":"` + rsE2EEnv + `"}`},

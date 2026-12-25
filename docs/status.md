@@ -153,7 +153,6 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 
 | Spec | State |
 | --- | --- |
-| fatal-environment | 0 of 5 merged; spec, reconciliation and plan written 2026-12-24 (#6700, ask 1), all 5 tasks approved 2026-12-24; docs/fatal-environment |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | issue-6668 | 0 merged of 2: T1 (the personal writes) and T2 (`accounts pool ls`), neither approved nor started; docs/issue-6668 |
 | pr-description | 0 of 7 merged; spec approved 2026-12-24 (#6690), all 7 tasks approved 2026-12-24, none started; docs/pr-description |
@@ -198,6 +197,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | doctor-output | none (Checks 1400 and 1401 waived 2026-12-24) |
 | ee-reorg | owner E3.4 (Checks 200 and 201, scripts on main, not yet run); E4.1 deferred |
 | failure-classes | none (not counted; Check 350 steps 1 to 4 passed 2026-12-23, steps 5 and 6 waived) |
+| fatal-environment | none (5/5); docs/fatal-environment |
 | feature-matrix | CR1 is not raised, so it is not counted; D2440–D2449 answered; no check taken; no after-deploy step |
 | fixes-after-0-43-0 | none (20/20; Check 980 passed 2026-12-20; D4420–D4428 answered); docs/fixes-after-0-43-0 |
 | fixes-after-0-43-0-followups | none (31/31; released in 0.45.0; #5897 closed 2026-12-22); docs/fixes-after-0-43-0-followups |
