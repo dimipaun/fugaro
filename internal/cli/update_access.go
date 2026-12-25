@@ -144,8 +144,10 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 		}
 		// An outage changes no roles: this machine's lists may lack someone the
 		// roster holds, and the installation's own are the last it applied.
-		e.r.warn(accessOutage)
 		e.readInstalled(ctx)
+		if roles := e.unnamedRoles(); roles != "" && e.accessInstalled != nil {
+			e.r.warn(fmt.Sprintf(accessOutage, roles))
+		}
 		operators, admins := e.previewedLists()
 		for _, m := range admins { // as deriveAccess lists a person who is one
 			if isUserMember(m) && !slices.Contains(operators, m) {
@@ -235,11 +237,23 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 	return nil
 }
 
-// rosterOutage reports whether err is the budget database out of reach, and not
-// its answer that it is another installation's.
+// rosterOutage reports whether err is the budget database out of reach, or
+// closed to this caller, and not its answer that it is another installation's.
 func rosterOutage(err error) bool {
 	var refused *infra.UserError
-	return err != nil && !errors.As(err, &refused)
+	return err != nil && (!errors.As(err, &refused) || errors.Is(err, rtdb.ErrPermission))
+}
+
+// unnamedRoles is the lists no flag of this run names, "" when both are named.
+func (e *initEngine) unnamedRoles() string {
+	var roles []string
+	if !e.r.o.operatorsChanged {
+		roles = append(roles, "operators")
+	}
+	if !e.r.o.adminsChanged {
+		roles = append(roles, "admins")
+	}
+	return strings.Join(roles, " and ")
 }
 
 // warnFlagsLeaveOut is warnLeftOut where the run derives from no roster and
@@ -301,7 +315,7 @@ func (e *initEngine) readInstalled(ctx context.Context) {
 	switch {
 	case e.r.o.operatorsChanged && e.r.o.adminsChanged:
 	case e.r.rosterUnread:
-		msg += accessAllLocal
+		msg += fmt.Sprintf(accessAllLocal, e.unnamedRoles())
 	default:
 		msg += accessCarriesLocal
 	}
@@ -1143,11 +1157,14 @@ func (e *initEngine) warnLeftOut(operators, admins []string) {
 	for _, l := range []struct {
 		role              accesslib.Role
 		held, now, roster []string
-		installed         []string
+		installed         []string // as canonicalMember spells them
 	}{
 		{accesslib.RoleOperator, heldOperators, slices.Concat(operators, admins), rosterOperators, slices.Concat(installed.Launchers, installed.Operators)},
-		{accesslib.RoleAdmin, heldAdmins, admins, rosterAdmins, installed.Operators},
+		{accesslib.RoleAdmin, heldAdmins, admins, rosterAdmins, slices.Clone(installed.Operators)},
 	} {
+		for i, m := range l.installed {
+			l.installed[i] = canonicalMember(m)
+		}
 		var lacking, unnamed, never []string
 		for _, m := range leftOut(l.held, l.now) {
 			key := string(l.role) + "\x00" + canonicalMember(m)
@@ -1161,11 +1178,11 @@ func (e *initEngine) warnLeftOut(operators, admins []string) {
 			// Naming the whole list keeps someone the flags left out. Someone the
 			// node had already lost, or a group the installation had, was removed
 			// elsewhere and may be meant to stay so.
-			gone := e.accessInstalled != nil && !slices.Contains(l.installed, m)
+			gone := e.accessInstalled != nil && !slices.Contains(l.installed, canonicalMember(m))
 			if isUserMember(m) {
 				gone = !slices.Contains(l.roster, canonicalMember(m))
 			}
-			if e.r.rosterUnread && e.accessInstalled != nil && !slices.Contains(l.installed, m) {
+			if e.r.rosterUnread && e.accessInstalled != nil && !slices.Contains(l.installed, canonicalMember(m)) {
 				never = append(never, m)
 			} else if e.accessRoster != nil && gone {
 				lacking = append(lacking, m)
@@ -1294,11 +1311,11 @@ const accessLeftOut = "this run's lists leave out %s as %s: they lose that role;
 const accessCarriesLocal = "; groups and accounts are this machine's"
 
 // accessAllLocal is accessCarriesLocal with the roster out of reach too.
-const accessAllLocal = "; the roles applied are this machine's"
+const accessAllLocal = "; the %s applied are this machine's: run fugaro update again later"
 
 // accessOutage is a run that could not read the roster. The installation still
 // holds someone revoked since its last apply, whom this one grants again.
-const accessOutage = "the roster could not be read, so the installation's roles stay: run fugaro update again later, or a recent revoke is undone"
+const accessOutage = "the roster could not be read, so the installation's %s stay: run fugaro update again later, or a recent revoke is undone"
 
 // accessNeverHeld is someone only this machine lists, in such a run.
 const accessNeverHeld = "the installation lacks %s as %s, so they do not get that role; if they should, name the whole list (--operator/--admin)"

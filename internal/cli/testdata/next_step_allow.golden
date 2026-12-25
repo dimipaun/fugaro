@@ -185,7 +185,6 @@ upgrade_cloud.go	run picks a mount change up at the next fugaro update
 user.go	Run %s to keep those (a plain fugaro update
 user.go	fugaro update applies this
 user.go	next fugaro update
-user.go	run fugaro update
 user_grant.go	next fugaro update
 user_grant.go	run fugaro update
 user_ls.go	next fugaro update
