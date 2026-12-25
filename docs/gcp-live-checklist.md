@@ -30266,7 +30266,7 @@ echo "Check 1380 ready"
 **Restore.** Nothing to undo: the update is the change this check makes.
 
 **RUN 2026-12-24 (owner, 0.48.0, `sandbox`): PASS.** `update` changed nothing (43 steps unchanged) and `cmp` printed
-nothing. `sandbox.local.yaml` holds the generation records and no `user`; `sandbox.yaml` has no `user` either. 10
+nothing. `sandbox.local.yaml` holds the generation records and no `user`; `sandbox.yaml` has no `user` either. No `user` is set on this installation, so step 3's `user` does not apply, and the failure it guards against (`user` left in `sandbox.yaml`) does not occur. 10
 backups.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
