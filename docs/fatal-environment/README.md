@@ -1,6 +1,6 @@
 # Stop a run whose tests need Docker (#6700, ask 1)
 
-Status: plan only; nothing is implemented; all 5 tasks approved by the owner 2026-12-24.
+Status: implemented; all 5 tasks merged 2026-12-24, not in a release yet.
 
 Owner: Dimi Paun. Reconciled and planned on 2026-12-24.
 
