@@ -455,3 +455,26 @@ func TestConflictKeysAreCapped(t *testing.T) {
 		t.Errorf("conflictKeys = %q", got)
 	}
 }
+
+// An invalid working copy is named, never a panic and never "no executable change".
+func TestStatusRefusesAnInvalidWorkingCopy(t *testing.T) {
+	check := func(name string, m *cfgMachine, text, want string) {
+		t.Helper()
+		m.writeLayer(text)
+		for _, args := range [][]string{{"config", "status"}, {"config", "status", "--json"}} {
+			out, err := m.run(args...)
+			if err == nil || ExitCode(err) != ExitUserError || err.Error() != want || out != "" {
+				t.Errorf("%s %v: %v\n%s\nwant %q", name, args, err, out, want)
+			}
+		}
+	}
+	bogus := belongLayer() + "bogus_" + strings.Repeat("k", 200) + ": 1\n"
+	long := "fix belong.repos.yaml: bogus_" + strings.Repeat("k", 67) + "..."
+	_, b := newCfgMachines(t)
+	check("published", b, bogus, long)
+	check("retired key", b, strings.Replace(belongLayer(), "agent: { ", "agent: { auth: api-key, ", 1),
+		"fix belong.repos.yaml: delete retired defaults.agent.auth")
+	// The next rig replaces the fake bucket, so it comes after the cases above.
+	r := newPubRig(t, projProjectKeys+projPersonalKeys)
+	check("never published", &cfgMachine{r: r, cfg: r.path, xdg: t.TempDir()}, bogus, long)
+}
