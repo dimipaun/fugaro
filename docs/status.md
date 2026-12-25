@@ -146,6 +146,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | --- | --- |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | issue-6668 | 0 merged of 2: T1 (the personal writes) and T2 (`accounts pool ls`), neither approved nor started; docs/issue-6668 |
+| issue-6677 | 0 merged of 3: T1 (`accounts rm`), T2 (the pool commands) and T3 (the shared check), none approved nor started; docs/issue-6677 |
 | update-progress | 0/9 merged; plan written 2026-12-24 (#6661), no task approved, not launched; docs/update-progress |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
