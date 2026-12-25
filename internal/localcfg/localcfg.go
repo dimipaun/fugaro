@@ -1116,6 +1116,11 @@ type Config struct {
 	// judged at; no file carries either.
 	workflowMapped map[string]bool
 	workflowGone   map[string]string
+	// workflowSettled is the project config's generation this run judged
+	// workflow_images against, and workflowRestated whether this config states an
+	// entry that generation no longer holds; no file carries either.
+	workflowSettled  string
+	workflowRestated bool
 }
 
 // SetEffortHold records, for the publishes made from this value, why the node
@@ -3309,6 +3314,18 @@ func (c *Config) DropWorkflowImage(key, published string) {
 		c.WorkflowImages = next
 	}
 	c.workflowGone = withKey(c.workflowGone, key, published)
+}
+
+// SettleWorkflowImages records the project config's generation this run judged
+// workflow_images against ("" when it could not), and whether this config states
+// an entry that config lost.
+func (c *Config) SettleWorkflowImages(gen string, restated bool) {
+	c.workflowSettled, c.workflowRestated = gen, restated
+}
+
+// WorkflowImagesSettled is what SettleWorkflowImages recorded.
+func (c *Config) WorkflowImagesSettled() (gen string, restated bool) {
+	return c.workflowSettled, c.workflowRestated
 }
 
 // WorkflowImageMapped is whether this run mapped the key itself.

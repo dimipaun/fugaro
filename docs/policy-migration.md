@@ -204,9 +204,18 @@ clears the map at every publish until `fugaro update` drops it.
 
 Remove an entry with `fugaro update`, not `fugaro project policy publish` alone:
 only `update` also takes it out of the project config, from which another machine
-could publish it again. An entry the node holds and this file does not name is
-removed by adding its line, running `fugaro update`, deleting the line and running
-`fugaro update` again.
+could publish it again.
+
+A removal can reach the project config and not the node: an update that was
+interrupted, or `fugaro config rollback` past the generation that added the entry.
+The next `fugaro update` on any machine finishes it, except in a coding agent's
+session. The node's `workflow_images_base` names the project config generation its
+map was last settled with. An entry that generation held with the node's value, and
+the current project config lacks, is removed. An entry published to the node since
+then stays. Where nothing proves a removal (no base on the node, a generation the
+bucket cannot give, a value changed since) the entry stays and `update` says so; to
+remove it, add its line, run `fugaro update`, delete it and run `fugaro update`
+again.
 
 A member a single file edit cannot re-seed is refused **by name** rather than
 skipped: a value the node leaves out, which the file would have to drop, a

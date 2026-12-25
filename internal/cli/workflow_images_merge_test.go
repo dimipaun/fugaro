@@ -241,7 +241,7 @@ func TestPublishKeepsAnotherMachinesKeys(t *testing.T) {
 			w.own(t, map[string]string{ownImageKey: "base"})
 			out := w.run(t, strings.Fields(door)...)
 			w.wantNode(t, map[string]string{mateImageKey: "base", ownImageKey: "base"})
-			const kept = "workflow_images: kept entries this config does not name (1); to remove one, add its line, run fugaro update, delete it, run fugaro update"
+			const kept = "workflow_images: kept entries this config does not name (1)"
 			if door != "update" && !strings.Contains(out, kept+"\n") {
 				t.Errorf("the publish does not say what it kept:\n%s", out)
 			}
@@ -588,6 +588,186 @@ func TestKeptEntryRemovalAsTheLineSays(t *testing.T) {
 			w.run(t, "update")
 			w.own(t, own)
 			w.converge(t, own)
+		})
+	}
+}
+
+// settledWorld is both machines' map settled by one update, then a project config
+// that lost mate: another machine's interrupted update, or its rollback. This
+// config neither names mate nor was written from a project config that did.
+func settledWorld(t *testing.T) (*imagesWorld, *blobx.Bucket) {
+	t.Helper()
+	both := map[string]string{ownImageKey: "base", mateImageKey: "base"}
+	own := map[string]string{ownImageKey: "base"}
+	w := newImagesWorld(t, both)
+	w.own(t, both)
+	b := w.shareDocument(t)
+	w.run(t, "update")
+	lost := moveDocument(t, b, func(data []byte) ([]byte, error) {
+		return yamledit.RemoveKey(data, []string{"workflow_images", mateImageKey})
+	})
+	w.own(t, own)
+	w.edit(t, func(data []byte) ([]byte, error) {
+		return yamledit.SetScalar(data, []string{"project_config_generation"}, strconv.FormatInt(lost, 10))
+	})
+	return w, b
+}
+
+const unnamedImage = "workflow_images: kept entries not in the project config (1); to remove one, add its line, run fugaro update, delete it, run fugaro update"
+
+// TestUpdateFinishesARemoval: the project config lost an entry and the node never
+// heard of it; one update takes it out, from a file current with the node or not.
+func TestUpdateFinishesARemoval(t *testing.T) {
+	for _, gen := range []string{"recorded", "behind", "absent"} {
+		t.Run(gen, func(t *testing.T) {
+			w, _ := settledWorld(t)
+			w.record(t, map[string]string{"recorded": nodeEtagOf(t, w.convergeRig), "behind": generationOld}[gen])
+			out := w.converge(t, map[string]string{ownImageKey: "base"})
+			if strings.Contains(out, "workflow_images: kept") {
+				t.Errorf("update says it kept what it removed:\n%s", out)
+			}
+		})
+	}
+}
+
+// TestUpdateAfterARollback: a rollback past the generation that added an entry
+// removes it at the next update, and one that brings it back keeps it.
+func TestUpdateAfterARollback(t *testing.T) {
+	own := map[string]string{ownImageKey: "base"}
+	both := map[string]string{ownImageKey: "base", mateImageKey: "base"}
+	w := newImagesWorld(t, own)
+	w.own(t, own)
+	w.shareDocument(t)
+	w.run(t, "update")
+	without := w.localConfig(t).ProjectConfigGeneration
+	w.own(t, both)
+	w.converge(t, both)
+	with := w.localConfig(t).ProjectConfigGeneration
+	if with == without {
+		t.Fatal("update did not publish the project config")
+	}
+	w.run(t, "config", "rollback", without)
+	w.converge(t, own)
+	w.run(t, "config", "rollback", with)
+	w.converge(t, both)
+}
+
+// TestUpdateKeepsAnEntryNothingProvesRemoved: no proof is no deletion, and
+// update says what it kept.
+func TestUpdateKeepsAnEntryNothingProvesRemoved(t *testing.T) {
+	setBase := func(v any) func(*testing.T, *imagesWorld) {
+		return func(t *testing.T, w *imagesWorld) {
+			node := maps.Clone(w.db.Value(projectpolicy.PathShared()).(map[string]any))
+			delete(node, "workflow_images_base")
+			if v != nil {
+				node["workflow_images_base"] = v
+			}
+			w.db.Set(projectpolicy.PathShared(), node)
+		}
+	}
+	for name, spoil := range map[string]func(*testing.T, *imagesWorld){
+		"no base on the node":          setBase(nil),
+		"a base that is no string":     setBase(7),
+		"a generation the bucket lost": setBase("999999"),
+		"a base that cannot be read": func(t *testing.T, w *imagesWorld) {
+			base, old := convergeNode(t, w.convergeRig).WorkflowImagesBase, cfgReadGeneration
+			cfgReadGeneration = func(ctx context.Context, b *blobx.Bucket, key string, gen int64) ([]byte, error) {
+				if strconv.FormatInt(gen, 10) == base {
+					return nil, errors.New("unavailable")
+				}
+				return old(ctx, b, key, gen)
+			}
+			t.Cleanup(func() { cfgReadGeneration = old })
+		},
+		"an entry changed since": func(t *testing.T, w *imagesWorld) {
+			w.publish(t, map[string]string{ownImageKey: "base", mateImageKey: "team"})
+		},
+		"an entry no generation held": func(t *testing.T, w *imagesWorld) {
+			w.publish(t, map[string]string{ownImageKey: "base", "github/acme/other/api": "base"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, _ := settledWorld(t)
+			spoil(t, w)
+			w.record(t, nodeEtagOf(t, w.convergeRig))
+			out := w.converge(t, convergeNode(t, w.convergeRig).WorkflowImages)
+			if !strings.Contains(out, unnamedImage) {
+				t.Errorf("update does not say what it kept:\n%s", out)
+			}
+		})
+	}
+}
+
+// TestEntryPutBackAfterItsRemovalStays: another machine's policy publish states
+// the entry again, once its removal reached the node or before it did.
+func TestEntryPutBackAfterItsRemovalStays(t *testing.T) {
+	both := map[string]string{ownImageKey: "base", mateImageKey: "base"}
+	for name, finished := range map[string]bool{"after the removal": true, "before it reached the node": false} {
+		t.Run(name, func(t *testing.T) {
+			w, _ := settledWorld(t)
+			own := w.localConfig(t).WorkflowImages
+			if finished {
+				w.converge(t, own)
+			}
+			w.own(t, both) // the other machine's file
+			w.run(t, "project", "policy", "publish")
+			w.wantNode(t, both)
+			w.own(t, own)
+			w.converge(t, both)
+		})
+	}
+}
+
+// TestAgentPublishFinishesNoRemoval: the removal waits for a person's update.
+func TestAgentPublishFinishesNoRemoval(t *testing.T) {
+	w, _ := settledWorld(t)
+	both := convergeNode(t, w.convergeRig).WorkflowImages
+	t.Setenv("CLAUDECODE", "1")
+	w.run(t, "project", "policy", "publish")
+	w.wantNode(t, both)
+	t.Setenv("CLAUDECODE", "")
+	w.converge(t, map[string]string{ownImageKey: "base"})
+}
+
+// TestUpdateReadsNoSettledConfigWhileTheTwoAgree: the generation the node names
+// is read only for an entry the project config lacks.
+func TestUpdateReadsNoSettledConfigWhileTheTwoAgree(t *testing.T) {
+	both := map[string]string{ownImageKey: "base", mateImageKey: "base"}
+	w := newImagesWorld(t, both)
+	w.own(t, both)
+	b := w.shareDocument(t)
+	w.run(t, "update")
+	settled := convergeNode(t, w.convergeRig).WorkflowImagesBase
+	moved := moveDocument(t, b, func(data []byte) ([]byte, error) { return append(data, "\n# moved\n"...), nil })
+	w.edit(t, func(data []byte) ([]byte, error) {
+		return yamledit.SetScalar(data, []string{"project_config_generation"}, strconv.FormatInt(moved, 10))
+	})
+	old := cfgReadGeneration
+	cfgReadGeneration = func(ctx context.Context, b *blobx.Bucket, key string, gen int64) ([]byte, error) {
+		if strconv.FormatInt(gen, 10) == settled {
+			t.Errorf("update read generation %s", settled)
+		}
+		return old(ctx, b, key, gen)
+	}
+	t.Cleanup(func() { cfgReadGeneration = old })
+	w.converge(t, both)
+}
+
+// TestUpdateNamesAPublishedValueItReplaces: the change reached the node alone and
+// this file is not behind it, so this file wins and update says over what.
+func TestUpdateNamesAPublishedValueItReplaces(t *testing.T) {
+	for _, gen := range []string{"recorded", "absent"} {
+		t.Run(gen, func(t *testing.T) {
+			base := map[string]string{mateImageKey: "base"}
+			w := newImagesWorld(t, base)
+			w.own(t, base)
+			w.shareDocument(t)
+			w.publish(t, map[string]string{mateImageKey: "team"})
+			w.record(t, map[string]string{"recorded": nodeEtagOf(t, w.convergeRig)}[gen])
+			out := w.converge(t, base)
+			if want := "workflow_images[" + mateImageKey + "]: this config's base replaces the published team\n"; !strings.Contains(out, want) {
+				t.Errorf("update does not name the value it replaces:\n%s", out)
+			}
 		})
 	}
 }
