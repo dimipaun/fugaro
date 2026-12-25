@@ -176,11 +176,6 @@ type layerPlan struct {
 	// recordGen: the file and the object agree and the record is not the
 	// generation the file is written from.
 	recordGen bool
-	// file is the local file as it was read, before this run's own edits.
-	file []byte
-	// unrecorded refuses a file that differs from the published object while no
-	// generation says which of the two is newer (D854, amended 2026-12-25).
-	unrecorded error
 	// stale: D854's refusal — the published object has moved past the
 	// generation this machine's file was written from, so publishing would
 	// replace someone else's newer layer with this older file.
@@ -307,10 +302,6 @@ func (s *layerStage) plan(ctx context.Context) (*layerPlan, error) {
 			return s.p, nil
 		}
 		s.p, s.err = layerPlanFor(withConfigPin(ctx, s.e.r.pin), s.e.lc, s.rigorMode())
-		// A write that set the one key they differ in has said which side wins.
-		if o := s.e.r.o; s.err == nil && s.p.unrecorded != nil && !(o.afterWrite && layerDiffersOnlyAt(s.p.published, s.p.file, o.afterWriteKey)) {
-			s.p, s.err = nil, s.p.unrecorded
-		}
 	}
 	return s.p, s.err
 }
@@ -360,7 +351,12 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 	data, rerr := readReposFile(path)
 	switch {
 	case rerr == nil:
-		p.exists, p.local, p.file = true, data, data
+		// The update takes the retired keys out of the file; a plan or another
+		// door judges it as the update will leave it.
+		if clean, _, err := retiredKeysRemoved(data, config.InProject); err == nil {
+			data = clean
+		}
+		p.exists, p.local = true, data
 	case errors.Is(rerr, os.ErrNotExist):
 	default:
 		return nil, userErr("reading the local layer file %s: %v", path, oneLineCLI(rerr.Error()))
@@ -443,7 +439,10 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 	recorded, rerr := strconv.ParseInt(p.recorded, 10, 64)
 	hasRecord := p.recorded != "" && rerr == nil
 	if !hasRecord && p.exists && p.pubExists && !isLayerShell(lc, p.local) {
-		p.unrecorded = unrecordedLayerDiffers(lc, p.local, p.published)
+		// Nothing says which of the two is newer (D854, amended 2026-12-25).
+		if err := unrecordedLayerDiffers(lc, p.local, p.published); err != nil {
+			return nil, err
+		}
 	}
 	// The wizard's rigor answer (task W; D900) is spliced into the file before
 	// the state below is read, and it is read here rather than in Apply because
@@ -466,7 +465,8 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 	if mode != "" {
 		base, writeBase := p.local, false
 		switch {
-		case p.exists:
+		// A shell is what a setup cut short leaves, not a file of the owner's.
+		case p.exists && !(p.pubExists && isLayerShell(lc, p.local)):
 		case p.pubExists:
 			base, writeBase = p.published, true
 		default:
@@ -758,16 +758,25 @@ func (s *layerStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outc
 	return initflow.Outcome{Detail: fmt.Sprintf("the local layer file is the published project layer (generation %d)", p.gen)}, nil
 }
 
-// writeEffort writes the layer without its level efforts, then the efforts into
-// the local config. The layer file it replaces is backed up first; the publish
-// that follows is the stage's ordinary one, confirmed as any other.
+// writeEffortCrafts is a seam for the test that fails the write.
+var writeEffortCrafts = writeCraftEfforts
+
+// writeEffort writes the layer's level efforts into the local config, then the
+// layer without them: a write that fails leaves them in the file for the next
+// run. The layer file it replaces is backed up first; the publish that follows
+// is the stage's ordinary one, confirmed as any other.
 func (s *layerStage) writeEffort(p *layerPlan) error {
+	if err := writeEffortCrafts(p.configPath, p.lc, p.effort.m.set); err != nil {
+		return err
+	}
 	if p.effort.writeBase {
 		if err := os.MkdirAll(filepath.Dir(p.path), 0o700); err != nil {
 			return userErr("creating %s: %v", p.path, err)
 		}
-	} else if _, err := backupFile(p.path, p.effort.base, time.Now()); err != nil {
+	} else if backup, err := backupFile(p.path, p.effort.base, time.Now()); err != nil {
 		return userErr("backing up %s before moving its level efforts: %v", p.path, err)
+	} else {
+		p.effort.m.lines = append(p.effort.m.lines, fmt.Sprintf("moved the level efforts out of %s; backup: %s", filepath.Base(p.path), filepath.Base(backup)))
 	}
 	if err := writeFileAtomic(p.path, p.local); err != nil {
 		return userErr("moving the level efforts out of %s: %v", p.path, err)
@@ -776,9 +785,6 @@ func (s *layerStage) writeEffort(p *layerPlan) error {
 		if err := layerGenerationRecord(s.e.r.w, p.configPath, p.lc, p.gen); err != nil {
 			return err
 		}
-	}
-	if err := writeCraftEfforts(p.configPath, p.lc, p.effort.m.set); err != nil {
-		return err
 	}
 	for _, line := range p.effort.m.lines {
 		fmt.Fprintln(s.e.r.w, line)

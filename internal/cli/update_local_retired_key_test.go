@@ -3,6 +3,7 @@ package cli
 //fugaro:labels update,layer
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -768,6 +770,223 @@ func TestFewKeysFitsItsRoom(t *testing.T) {
 	} {
 		if got := fewKeys(in, 32); got != want || len(got) > 32 {
 			t.Errorf("fewKeys = %q (%d), want %q", got, len(got), want)
+		}
+	}
+}
+
+// TestUpdateNamesWhatThePublishedSettingsNeed: settings a teammate published
+// may only lack an entry here, or be a newer release's. Neither is a reason to
+// replace them, and the named way on works.
+func TestUpdateNamesWhatThePublishedSettingsNeed(t *testing.T) {
+	newer := layerAfterUpdate(t, layerNewer("7"))
+	t.Run("an entry missing here", func(t *testing.T) {
+		r := newLocalRetiredRig(t)
+		fakeTerminal(t)
+		published := newer + "profiles:\n  svc:\n    secrets: [{ name: nexus-username, env: NEXUS_USERNAME }]\n"
+		r.b.moveBucket(t, published)
+		recordLayer(t, layerNewer("2"), "")
+		_, _, err := executeStdin(t, "", "update")
+		if err == nil || !strings.Contains(err.Error(), "add workflow_secrets.nexus-username") || strings.Contains(err.Error(), "fugaro config") || len(err.Error()) > 140 {
+			t.Fatalf("the refusal does not name the missing entry alone: %v", err)
+		}
+		r.appendConfig(t, "workflow_secrets:\n  nexus-username: { allow_data_to: [acme/sandbox] }\n")
+		if out, errOut, err := executeStdin(t, "", "config", "pull"); err != nil {
+			t.Fatalf("config pull with the entry added: %v\n%s%s", err, out, errOut)
+		}
+		r.converges(t)
+		if got := r.b.bucketText(t); got != published {
+			t.Errorf("the teammate's settings changed:\n%s", lineDiff(published, got))
+		}
+	})
+	t.Run("a key this release does not read", func(t *testing.T) {
+		r := newLocalRetiredRig(t)
+		fakeTerminal(t)
+		r.b.moveBucket(t, newer+"brand_new_key: 1\n")
+		recordLayer(t, layerNewer("2"), "")
+		_, _, err := executeStdin(t, "", "update")
+		if err == nil || !strings.Contains(err.Error(), "brand_new_key") || !strings.Contains(err.Error(), "upgrade fugaro") || strings.Contains(err.Error(), "publish yours") || len(err.Error()) > 140 {
+			t.Fatalf("the refusal does not name the key and the upgrade: %v", err)
+		}
+		if out, errOut, err := executeStdin(t, "", "config", "rollback", strconv.FormatInt(r.gen, 10), "--document", "layer", "--executable-changes"); err != nil {
+			t.Fatalf("the named rollback: %v\n%s%s", err, out, errOut)
+		}
+		if out, errOut, err := executeStdin(t, "", "config", "pull"); err != nil {
+			t.Fatalf("config pull after the rollback: %v\n%s%s", err, out, errOut)
+		}
+		r.converges(t)
+	})
+}
+
+// TestAFailedCraftsWriteKeepsTheEfforts: the file loses its level efforts only
+// once the crafts hold them.
+func TestAFailedCraftsWriteKeepsTheEfforts(t *testing.T) {
+	r := newLocalRetiredRig(t)
+	fakeTerminal(t)
+	local := retiredLayerComment + levelEffortLayer()
+	lc, err := localcfg.Load(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gen := r.b.moveBucket(t, string(migrateLevelEffort([]byte(local), lc).layer))
+	recordLayer(t, local, strconv.FormatInt(gen, 10))
+	old := writeEffortCrafts
+	t.Cleanup(func() { writeEffortCrafts = old })
+	writeEffortCrafts = func(string, *localcfg.Config, map[string]string) error { return errors.New("disk full") }
+	if _, _, err := executeStdin(t, "", "update"); err == nil {
+		t.Fatal("the failed write is no error")
+	}
+	writeEffortCrafts = old
+	if got := readFileString(t, r.path); got != local {
+		t.Errorf("the file lost the efforts nothing else holds:\n%s", got)
+	}
+	if said := r.converges(t); !strings.Contains(said, "backup: aurora.repos.yaml.bak-") {
+		t.Errorf("the backup is not named:\n%s", said)
+	}
+	if c := craftsOfConfig(t); c.Review.Effort != "low" || c.SeniorReview.Effort != "high" {
+		t.Errorf("the efforts did not reach the crafts: %+v", c)
+	}
+}
+
+// TestASeedCutShortIsRecorded: a file seeded from the published copy is
+// recorded as it is written, so an update that stops there is no refusal later.
+func TestASeedCutShortIsRecorded(t *testing.T) {
+	newer := layerAfterUpdate(t, layerNewer("7"))
+	shell := func(lc *localcfg.Config) string { return string(layerRigorShell(lc)) }
+	for name, tc := range map[string]struct {
+		published string
+		local     func(*localcfg.Config) string
+		pending   string
+	}{
+		"an effort move":               {retiredLayerComment + levelEffortLayer(), nil, ""},
+		"a rigor answer":               {newer, nil, "rigor_pending: critical\n"},
+		"a rigor answer after a shell": {newer, shell, "rigor_pending: critical\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newLocalRetiredRig(t)
+			fakeTerminal(t)
+			r.b.moveBucket(t, tc.published)
+			lc, err := localcfg.Load(r.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.local != nil {
+				recordLayer(t, tc.local(lc), "")
+			}
+			r.appendConfig(t, tc.pending)
+			old := layerPublishRace
+			t.Cleanup(func() { layerPublishRace = old })
+			layerPublishRace = func(ctx context.Context, b *blobx.Bucket) {
+				old(ctx, b)
+				data, gen, err := b.Read(ctx, config.ReposKey)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := b.ReplaceIfType(ctx, config.ReposKey, append(data, "# a teammate\n"...), "application/yaml", gen, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if out, errOut, err := executeStdin(t, "", "update"); err == nil {
+				t.Fatalf("the publish was not cut short:\n%s%s", out, errOut)
+			}
+			layerPublishRace = old
+			r.converges(t)
+			got := r.b.bucketText(t)
+			if !strings.Contains(got, retiredLayerComment) || (tc.pending != "") != strings.Contains(got, "default: critical") {
+				t.Errorf("the published settings or the answer are lost:\n%s", got)
+			}
+		})
+	}
+}
+
+// TestARefusalChangesNoLocalFile: the update refuses at its head, before the
+// steps that rewrite this machine's own config.
+func TestARefusalChangesNoLocalFile(t *testing.T) {
+	r := newLocalRetiredRig(t)
+	fakeTerminal(t)
+	r.b.moveBucket(t, layerAfterUpdate(t, layerNewer("7")))
+	recordLayer(t, layerNewer("2"), "")
+	r.appendConfig(t, "pause: { mode: off }\n")
+	before := readFileString(t, r.cfg)
+	if _, _, err := executeStdin(t, "", "update"); err == nil {
+		t.Fatal("the update went on")
+	}
+	if got := readFileString(t, r.cfg); got != before {
+		t.Errorf("a refused update rewrote the config:\n%s", lineDiff(before, got))
+	}
+}
+
+// TestPlanOnlyReadsPastALocalRetiredKey: a real update succeeds from here.
+func TestPlanOnlyReadsPastALocalRetiredKey(t *testing.T) {
+	r := newLocalRetiredRig(t)
+	fakeTerminal(t)
+	recordLayer(t, retiredLayer(), strconv.FormatInt(r.gen, 10))
+	if out, errOut, err := executeStdin(t, "", "update", "--plan-only"); err != nil {
+		t.Errorf("the plan fails: %v\n%s%s", err, out, errOut)
+	}
+	if got := readFileString(t, r.path); got != retiredLayer() {
+		t.Errorf("a plan changed the file:\n%s", got)
+	}
+}
+
+// TestPullWithNoRecord: a pull says what it did with the file, and what status
+// names from that state is what works.
+func TestPullWithNoRecord(t *testing.T) {
+	for _, flag := range []string{"", "--ours"} {
+		t.Run("pull "+flag, func(t *testing.T) {
+			r := newLocalRetiredRig(t)
+			fakeTerminal(t)
+			r.b.moveBucket(t, layerAfterUpdate(t, layerNewer("7")))
+			recordLayer(t, layerNewerWith("2"), "")
+			args := []string{"config", "pull"}
+			cleanStatus := func() (string, string, error) {
+				if err := os.WriteFile(r.path, []byte(layerAfterUpdate(t, layerNewerWith("2"))), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = os.WriteFile(r.path, []byte(layerNewerWith("2")), 0o600) }()
+				return executeStdin(t, "", "config", "status")
+			}
+			if flag != "" {
+				args = append(args, flag)
+			} else if out, _, err := cleanStatus(); err != nil || !strings.Contains(out, "differs from the published copy (fugaro config pull or fugaro config publish)") {
+				t.Errorf("status does not name what works: %v\n%s", err, out)
+			}
+			out, errOut, err := executeStdin(t, "", args...)
+			if err != nil {
+				t.Fatalf("the pull: %v\n%s%s", err, out, errOut)
+			}
+			if replaced := strings.Contains(out, "replaced "+r.path+" with the published settings (backup at "); replaced != (flag == "") {
+				t.Errorf("said to replace the file: %v\n%s", replaced, out)
+			}
+			r.backedUp(t, layerNewerWith("2"))
+			if got := readFileString(t, r.path); strings.Contains(got, "default: critical") != (flag != "") || strings.Contains(got, "auth:") {
+				t.Errorf("the pulled file:\n%s", got)
+			}
+			r.converges(t)
+		})
+	}
+}
+
+// TestAnUnrecordedWriteIsNotRefusedByTheNextUpdate: a write into a file equal
+// to the published copy records it first, whatever kind of value it sets.
+func TestAnUnrecordedWriteIsNotRefusedByTheNextUpdate(t *testing.T) {
+	for name, args := range map[string][]string{
+		"a scalar": {"rigor", "set", "critical"},
+		"a list":   {"rigor", "set", "critical", "--area", "billing/**", "--name", "billing"},
+	} {
+		for key, published := range map[string]string{"clean": layerAfterUpdate(t, layerNewer("7")), "with the key": layerNewer("7")} {
+			t.Run(name+", bucket "+key, func(t *testing.T) {
+				r := newLocalRetiredRig(t)
+				fakeTerminal(t)
+				r.b.moveBucket(t, published)
+				recordLayer(t, layerAfterUpdate(t, layerNewer("7")), "")
+				if out, errOut, err := executeStdin(t, "", args...); err != nil {
+					t.Fatalf("the write: %v\n%s%s", err, out, errOut)
+				}
+				r.converges(t)
+				if got := r.b.bucketText(t); !strings.Contains(got, "critical") || !strings.Contains(got, "review_rounds: 7") {
+					t.Errorf("the write or a published value is lost:\n%s", got)
+				}
+			})
 		}
 	}
 }

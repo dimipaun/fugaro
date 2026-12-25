@@ -300,7 +300,7 @@ func (s layerLocalState) unpublishedText() string {
 		return fmt.Sprintf("unpublished: the local layer file %s (sha256 %s) differs from %s (sha256 %s), and this file was written from generation %s, which is not the published one, so it is %s — run fugaro update to re-seed it from the published one",
 			s.Path, shortSHA(s.SHA256), pub, shortSHA(s.PublishedSHA), generationText(s.Recorded), layerLocalStale)
 	case layerLocalUnrecorded:
-		return fmt.Sprintf("unpublished: the local layer file %s (sha256 %s) differs from %s (sha256 %s), and no generation is recorded for this file, so it is %s — run fugaro config pull to take the published one, or fugaro config publish to publish this one",
+		return fmt.Sprintf("unpublished: the local layer file %s (sha256 %s) differs from %s (sha256 %s), and no generation is recorded for this file, so it is %s",
 			s.Path, shortSHA(s.SHA256), pub, shortSHA(s.PublishedSHA), layerLocalUnrecorded)
 	}
 	return fmt.Sprintf("unpublished: the local layer file %s (sha256 %s) differs from %s (sha256 %s): this is %s — run fugaro update to publish it",

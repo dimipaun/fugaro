@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -498,8 +499,14 @@ func layerRecorded(lc *localcfg.Config) bool {
 func unrecordedLayerDiffers(lc *localcfg.Config, ours, theirs []byte) error {
 	ours, _, _ = retiredKeysRemoved(ours, config.InProject)
 	theirs, _, _ = retiredKeysRemoved(theirs, config.InProject)
+	if _, ps := config.ParseProjectRepos(theirs, config.ReposAnchor{Project: lc.Name, GCPProject: lc.GCPProject}); len(ps) > 0 {
+		// A newer release's key reads the same as a mistake here.
+		return userErr("published repo settings: %s; upgrade fugaro, else run fugaro config rollback GEN --document layer", clipped(ps[0].String(), 45))
+	}
 	if _, ps := projectLayerProblems(theirs, lc); len(ps) > 0 {
-		return userErr("the published repo settings are invalid: run fugaro config rollback, or fugaro config publish to publish yours")
+		// Valid settings that need an entry this machine lacks: the problem
+		// names it, and replacing them would drop a teammate's work.
+		return userErr("published repo settings: %s", clipped(ps[0].Message, 115))
 	}
 	changes, err := configmerge.Diff(theirs, ours)
 	if err != nil {
@@ -509,6 +516,29 @@ func unrecordedLayerDiffers(lc *localcfg.Config, ours, theirs []byte) error {
 		return nil
 	}
 	return userErr("repo settings differ (%s): fugaro config pull takes the published, fugaro config publish sends yours", fewKeys(changes, 40))
+}
+
+// clipped is unvalidated text as one printable run of at most room characters.
+func clipped(s string, room int) string {
+	r := []rune(pluginwire.Printable(oneLineCLI(s)))
+	if len(r) > room {
+		return string(r[:room-3]) + "..."
+	}
+	return string(r)
+}
+
+// recordEqualLayer records the published generation for an unrecorded layer
+// file that holds the published values, before a command edits it: afterwards
+// nothing says the difference is that edit.
+func recordEqualLayer(ctx context.Context, lc *localcfg.Config, ours []byte) error {
+	if layerRecorded(lc) || isLayerShell(lc, ours) {
+		return nil
+	}
+	theirs, gen, exists, err := layerPublishedRead(ctx, lc, recordReadURL(lc))
+	if err != nil || !exists || unrecordedLayerDiffers(lc, ours, theirs) != nil {
+		return nil
+	}
+	return layerGenerationRecord(io.Discard, policyConfigPath(lc), lc, gen)
 }
 
 // fewKeys names the changed keys that fit in room, at least one, and counts the

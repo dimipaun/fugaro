@@ -285,7 +285,7 @@ func reposMergeBeforeMove(ctx context.Context, w io.Writer, b *blobx.Bucket, lc 
 		return err
 	}
 	if merged {
-		return writeMergedLayer(w, file, local, next.Raw)
+		return writeMergedLayer(w, layerMergedLine, file, local, next.Raw)
 	}
 	return nil
 }

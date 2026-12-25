@@ -17,7 +17,6 @@ import (
 	"google.golang.org/api/storage/v1"
 	"gopkg.in/yaml.v3"
 
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -170,11 +169,6 @@ func (r *initRun) pinDoc(ctx context.Context, s *cfgSession, d *cfgDoc, pin *con
 	} else if err := s.check(d, d.theirs); err != nil {
 		r.warn("the published project layer is invalid; it is not pinned")
 		return nil
-	}
-	if d.name == docLayer {
-		// This update strips the retired keys from the file (stripTheLayerFirst),
-		// so one the bucket already lost is no conflict.
-		d.ours, _, _ = retiredKeysRemoved(d.ours, config.InProject)
 	}
 	if r.agentPub == nil {
 		if _, err := s.planRead(ctx, d, configmerge.Resolution{}, io.Discard); err != nil {

@@ -97,7 +97,7 @@ on the first. No task here waits for them.
 
 ### LS: the layer stage under `afterWrite`
 - Acceptance: under `afterWrite`, the layer stage calls LP's split form (the banner and the conflict refusal stay on
-  screen), sends `fanOutLayer`'s copies and its own "published … (generation, sha256)" and "adopts" lines to its
+  screen), sends `fanOutLayer`'s copies and its own "published … (generation, sha256)" line to its
   reporter's log, its Outcome reads `published, N repositories read it at their next run` with N =
   `len(lc.Repos) - failed` (`published` when N is 0), a failed copy is `N copies failed; see <log>` in place of
   "(listed above)", and

@@ -849,6 +849,7 @@ func newLayerStageRigFor(t *testing.T, published, local, generation string, o *i
 	}
 	out := &syncBuf{}
 	cmd := NewRootCmd()
+	cmd.SetContext(t.Context())
 	cmd.SetOut(out)
 	cmd.SetErr(&syncBuf{})
 	cmd.SetIn(strings.NewReader(""))
@@ -1552,6 +1553,7 @@ func TestTheLayerStageAfterAWriteWithNoRecord(t *testing.T) {
 		refused bool
 	}{
 		"its own key alone": {testProjectLayer, false},
+		"equal values":      {"# respelled\n" + testProjectLayer, false},
 		"another key too":   {testProjectLayer + "governance: { max_subagents: 99, review_ratio: 1 }\n", true},
 	} {
 		t.Run(name, func(t *testing.T) {
