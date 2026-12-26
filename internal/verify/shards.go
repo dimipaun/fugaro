@@ -397,8 +397,8 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 	rec := Record{
 		Kind: KindTest, Rerun: o.Rerun, Scope: scope, HeadSHA: sha, CleanTree: clean,
 		BaseSHA: &base, Retried: retried, Selection: selection, StartedAt: start.UTC(),
-		Picked: len(o.Pick) > 0, ShardEnv: shardEnvPairs(s.ShardEnv),
-		ScopeFilter: scopeFilterText(s.VerifyRun, s.VerifyPackages),
+		Picked: len(o.Pick) > 0, ShardEnv: ShardEnvPairs(s.ShardEnv),
+		ScopeFilter: ScopeFilterText(s.VerifyRun, s.VerifyPackages),
 		Runner:      o.Runner,
 	}
 	if o.Rerun && prev.Picked {
@@ -526,7 +526,7 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 // variables beside them, so a shard's command sees both (R3, R6).
 func shardCommandEnv(env []string, base string, scope Scope, s Settings, sh Shard) []string {
 	out := envWithSelection(env, base, scope, s.VerifyRun, s.VerifyPackages)
-	for _, pair := range shardEnvPairs(s.ShardEnv) {
+	for _, pair := range ShardEnvPairs(s.ShardEnv) {
 		name, _, _ := strings.Cut(pair, "=")
 		out = append(removeEnv(out, name), pair)
 	}
@@ -576,9 +576,9 @@ func globsSelected(globs, paths []string) bool {
 	return false
 }
 
-// shardEnvPairs is a launch's variables as sorted NAME=VALUE, the shape a
+// ShardEnvPairs is a launch's variables as sorted NAME=VALUE, the shape a
 // record carries them in.
-func shardEnvPairs(m map[string]string) []string {
+func ShardEnvPairs(m map[string]string) []string {
 	if len(m) == 0 {
 		return nil
 	}
