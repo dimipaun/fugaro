@@ -17,6 +17,20 @@ const enginesStaleLocalYAML = "\nengines:\n  deep:\n    crafts:\n      coder: {m
 
 const enginesTookDeep = "engine deep: took the published one; change it with `fugaro engines set`"
 
+// wantNoTake asks for the cause on the line under the replace's, whole.
+func wantNoTake(t *testing.T, all, replaced, cause string) {
+	t.Helper()
+	wantLines(t, all, "; replaced on the node: "+replaced+"\n  no published engine taken: "+cause+"\n")
+}
+
+// wantNoTakeUnsaid: where no take was possible the update names no cause.
+func wantNoTakeUnsaid(t *testing.T, all string) {
+	t.Helper()
+	if strings.Contains(all, "engine taken") {
+		t.Errorf("the update names a cause for a take that was never possible:\n%s", all)
+	}
+}
+
 // staleEngines leaves the rig's file behind a node on which a teammate changed
 // deep and added theirs, and which lacks this machine's mine.
 func (r *enginesMoveRig) staleEngines(t *testing.T) {
@@ -42,6 +56,7 @@ func TestUpdateStaleMachineTakesTheNodesEngine(t *testing.T) {
 		all := r.update(t)
 
 		wantLines(t, all, enginesTookDeep, "added to the node: mine")
+		wantNoTakeUnsaid(t, all)
 		if strings.Contains(all, "replaced on the node") {
 			t.Errorf("the update says it replaced an engine on the node:\n%s", all)
 		}
@@ -141,6 +156,7 @@ func TestUpdateStaleMachineTakesTheNodesEngine(t *testing.T) {
 		if strings.Contains(out+errOut, "took the published one") {
 			t.Errorf("an agent's session took the node's engine:\n%s", out+errOut)
 		}
+		wantNoTakeUnsaid(t, out+errOut)
 		if now := string(readJoined(t, r.cfg)); now != file {
 			t.Errorf("an agent's session wrote this machine's file:\n%s\nwas:\n%s", now, file)
 		}
@@ -162,7 +178,9 @@ func TestUpdateStaleMachineTakesTheNodesEngine(t *testing.T) {
 
 		all := r.update(t)
 
-		wantLines(t, all, "replaced on the node: b")
+		// The line as main prints it, with nothing under it.
+		wantLines(t, all, "  engines merged with this machine's entries; replaced on the node: b\nnote: ")
+		wantNoTakeUnsaid(t, all)
 		if strings.Contains(all, "took the published one") {
 			t.Errorf("the update took the node's engine where the project file merged:\n%s", all)
 		}
@@ -183,6 +201,30 @@ func TestEnginesTookLineWithinTheCap(t *testing.T) {
 	}
 	if got := enginesTookLine("a\x1b[31mb"); strings.Contains(got, "\x1b") {
 		t.Errorf("the line prints an unvalidated name raw: %q", got)
+	}
+}
+
+// TestEnginesNoTakeLineWithinTheCap: the cause's line at a 32-character engine
+// name and a long model keeps its head and its fix, and a plan that replaces
+// no engine gains no line.
+func TestEnginesNoTakeLineWithinTheCap(t *testing.T) {
+	name := strings.Repeat("n", 32)
+	replace := projectpolicy.Change{Changed: "engines merged with this machine's entries; replaced on the node: " + name}
+	m := &policyMigration{changes: []projectpolicy.Change{{Changed: "workflow_images merged with this machine's entries"}, replace}}
+	m.noteNoTake("engines." + name + ".crafts.coder.model: no routing entry matches `" + strings.Repeat("v", 60) + "/a\x1b[31mb`: add one with `fugaro routing` (nothing written)\nmore")
+	if len(m.changes) != 3 || m.changes[1].Changed != replace.Changed {
+		t.Fatalf("the cause is not the line under the replace's: %+v", m.changes)
+	}
+	line := m.changes[2].Changed
+	if len(line) > withheldLineMax || !strings.HasPrefix(line, "no published engine taken: engines."+name+".crafts") ||
+		!strings.HasSuffix(line, "...: add one with `fugaro routing`") || strings.Contains(line, "\x1b") {
+		t.Errorf("the line is %d characters, or lost its engine or its fix, or prints a raw byte: %q", len(line), line)
+	}
+
+	none := &policyMigration{changes: []projectpolicy.Change{{Changed: "engines merged with this machine's entries; added to the node: mine"}}}
+	none.noteNoTake("a pool is held")
+	if len(none.changes) != 1 {
+		t.Errorf("a plan that replaces no engine names a cause: %+v", none.changes)
 	}
 }
 
@@ -299,7 +341,7 @@ func TestUpdateStaleMachineTakesAnEngineThisFileLoads(t *testing.T) {
 
 			all := twice(t, r)
 
-			wantLines(t, all, "replaced on the node: deep")
+			wantNoTake(t, all, "deep", "engines.deep.crafts.coder.model: no routing entry matches `vendor/model-x`: add one with `fugaro routing`")
 			if strings.Contains(all, "took the published one") {
 				t.Errorf("the update took an engine the node cannot be published with:\n%s", all)
 			}
@@ -322,7 +364,7 @@ func TestUpdateStaleMachineTakesAnEngineThisFileLoads(t *testing.T) {
 
 		all := twice(t, r)
 
-		wantLines(t, all, "replaced on the node: deep")
+		wantNoTake(t, all, "deep", "local config: engines.deep.crafts.coder.models[1]: no OpenRouter provider serves it: add it or drop it")
 		if strings.Contains(all, "took the published one") {
 			t.Errorf("the update took an engine this file cannot load:\n%s", all)
 		}
@@ -345,7 +387,7 @@ func TestUpdateStaleMachineTakesAnEngineThisFileLoads(t *testing.T) {
 
 		all := twice(t, r)
 
-		wantLines(t, all, "replaced on the node: a, c")
+		wantNoTake(t, all, "a, c", "local config: engines.c.strength: engines a and c share strength 3: give one another strength")
 		if strings.Contains(all, "took the published one") {
 			t.Errorf("the update took a tie this file cannot load:\n%s", all)
 		}
@@ -448,6 +490,7 @@ func TestUpdateStaleMachineWithAHeldPoolKeepsItsOwnEngine(t *testing.T) {
 
 	all := r.update(t)
 
+	wantNoTake(t, all, "deep", "a pool is held")
 	if strings.Contains(all, "took the published one") {
 		t.Errorf("the update took the node's engine over the owner's edit:\n%s", all)
 	}
@@ -475,6 +518,7 @@ func TestUpdateStaleMachineTakesNoEngineWhileGradesWait(t *testing.T) {
 
 	all := r.update(t)
 
+	wantNoTake(t, all, "deep", "grades wait to migrate")
 	if strings.Contains(all, "took the published one") {
 		t.Errorf("the update took an engine beside the grades' publish:\n%s", all)
 	}
@@ -571,6 +615,8 @@ func TestUpdateStaleMachineTakesNoEngineARefusedReseedLeaves(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "base_branch cannot be re-seeded") {
 				t.Fatalf("update: %v, want the re-seed's refusal\n%s", err, out+errOut)
 			}
+			// The refusal above is the cause: no replace prints to carry another.
+			wantNoTakeUnsaid(t, out+errOut)
 			if strings.Contains(out+errOut, "took the published one") {
 				t.Errorf("a refused update took the node's engine:\n%s", out+errOut)
 			}
@@ -592,6 +638,7 @@ func TestUpdateStaleMachineTakesNoEngineARefusedReseedLeaves(t *testing.T) {
 
 		all := out + errOut
 		wantLines(t, all, "a widening needs a terminal")
+		wantNoTakeUnsaid(t, all)
 		if strings.Contains(all, "took the published one") || strings.Contains(all, "cannot be re-seeded") {
 			t.Errorf("the cut update took an engine or stopped at the re-seed (%v):\n%s", err, all)
 		}
@@ -619,6 +666,7 @@ func TestUpdateStaleMachineTakesNoEngineUnderJSON(t *testing.T) {
 	if !strings.Contains(all, "a widening needs a terminal") {
 		t.Errorf("the update does not cut the plan (%v):\n%s", err, all)
 	}
+	wantNoTakeUnsaid(t, all)
 	if strings.Contains(all, "needs a real terminal") || strings.Contains(all, "took the published one") {
 		t.Errorf("the update stopped at a confirmation or took an engine (%v):\n%s", err, all)
 	}
