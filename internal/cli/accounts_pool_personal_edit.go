@@ -19,9 +19,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 )
 
-// personalPoolEdit runs the refusals of one edit, makes the call and prints
-// the result (docs/pool-management/contract-personal-edit.md). A move may leave Pool empty: it is then the one pool listing the
-// member.
+// personalPoolEdit runs the refusals of one edit, makes the call and prints the
+// result (docs/pool-management/contract-personal-edit.md). A move may leave Pool
+// empty: it is then the one pool listing the member.
 func personalPoolEdit(cmd *cobra.Command, req credsvc.PersonalPoolEditRequest) error {
 	if err := secretsIntakeRefusal(os.Getenv, "recorded"); err != nil {
 		return err

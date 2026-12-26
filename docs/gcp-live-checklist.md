@@ -30965,31 +30965,94 @@ fugaro update --project fugaro 2>&1 | tee ~/check1730-2.txt
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
-## Check 1740: move, empty, refill and rename pools (a sandbox project, never `belong`; run by you; NOT RUN)
+## Check 1740: move, empty, refill and rename pools (project `sandbox`, never `belong`; run by you; NOT RUN)
 
 **NOT RUN.** [`docs/pool-management/`](pool-management/implementation-plan.md), its **Check 1740**, U1 of the
 reconciliation. **Owner-run**, on a release build carrying it (a development build always holds an empty
-pool), after `fugaro update`. Set `A` and `B` to two shared Claude accounts of the sandbox that are in no
-pool a run uses, and `OWNER` to your email.
+pool), after `fugaro update`. Run every step in one shell. First set `A` and `B` to two shared Claude accounts
+that `fugaro accounts ls --project sandbox` lists and no run is using.
 
 ```bash
 # === Check 1740: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
 set -u
+cd /Users/dimi/git.lattica/fugarosandbox2 || exit 1
+unset FUGARO_CONFIG; export FUGARO_PROJECT=sandbox
 [ -z "${CLAUDECODE:-}" ] || { echo "Check 1740 stopped: you run this, not a coding agent" >&2; exit 1; }
 command -v fugaro >/dev/null || { echo "Check 1740 stopped: no fugaro on PATH" >&2; exit 1; }
 fugaro config show 2>&1 | grep -qi belong && { echo "Check 1740 stopped: never belong" >&2; exit 1; }
+: "${A:?set A}" "${B:?set B}"
+OWNER="$(gcloud config get-value account)"
 echo "Check 1740 ready"
 ```
 
-1. `fugaro routing ls`, and record the entry for `claude-*`. Then `fugaro accounts pool add check-a "$A" --shared --owner "$OWNER"`, `fugaro accounts pool add check-b "$B" --shared --owner "$OWNER"`, `fugaro accounts pool move "$A" --to check-b --shared`. **FACT:** `fugaro accounts pool ls` shows `check-a` empty and `check-b` with both.
-2. `fugaro routing set 'claude-*' pool:check-a`, `fugaro update`, then `fugaro run --repo <repo> --task-file brief.md`. **FACT:** the launch prints `pool check-a is empty: add an account`. Cancel the run.
-3. `fugaro accounts pool move "$A" --from check-b --to check-a --shared`, then launch again. **FACT:** no warning, and `fugaro diagnose <id> --json` shows the Claude stages served by `check-a`. Let the run end.
-4. `fugaro accounts pool rename check-a check-c --shared`. **FACT:** it succeeds (U1: the publisher reads the runs' records and writes the designations), and `fugaro routing ls` names `check-c`.
-5. `fugaro accounts add check-own-token --pool check-own`, then `fugaro accounts pool rename check-own check-mine`. **FACT:** `fugaro accounts pool ls` shows `check-mine` with the token and no `check-own`.
+1. Make two pools and move `A`. `routing ls` must show `claude-*` on `pool:cascade`; if it shows other sources, write them down for **Restore**.
+
+   ```sh
+   fugaro routing ls
+   fugaro accounts pool add check-a "$A" --shared --owner "$OWNER"
+   fugaro accounts pool add check-b "$B" --shared --owner "$OWNER"
+   fugaro accounts pool move "$A" --from check-a --to check-b --shared
+   fugaro accounts pool ls
+   ```
+
+   **FACT:** `check-a` is empty and `check-b` holds both.
+2. Launch on the empty pool, then cancel.
+
+   ```sh
+   fugaro routing set 'claude-*' pool:check-a
+   fugaro update
+   printf '# Task: Check 1740 launch on an empty pool\n\nAdd one line to README.md.\n' > ~/check1740-empty.md
+   R1=$(fugaro run --task-file ~/check1740-empty.md --json | jq -r .run_id)
+   fugaro cancel "${R1:?}"
+   ```
+
+   **FACT:** the launch prints `pool check-a is empty: add an account`.
+3. Refill and launch again. Let the run end (`fugaro runs ls`) before `diagnose`.
+
+   ```sh
+   fugaro accounts pool move "$A" --from check-b --to check-a --shared
+   printf '# Task: Check 1740 launch on a refilled pool\n\nAdd one line to README.md.\n' > ~/check1740-full.md
+   R2=$(fugaro run --task-file ~/check1740-full.md --json | jq -r .run_id)
+   fugaro runs ls
+   fugaro diagnose "${R2:?}" --json
+   ```
+
+   **FACT:** no warning, and the Claude stages' `source` names `check-a`.
+4. Rename the shared pool.
+
+   ```sh
+   fugaro accounts pool rename check-a check-c --shared
+   fugaro routing ls
+   ```
+
+   **FACT:** the rename succeeds (U1: the publisher reads the runs' records and writes the designations) and `claude-*` names `check-c`.
+5. Rename a pool of your own.
+
+   ```sh
+   fugaro accounts add check-own-token --pool check-own
+   fugaro accounts pool rename check-own check-mine
+   fugaro accounts pool ls
+   ```
+
+   **FACT:** `check-mine` walks `check-own-token` and there is no `check-own`.
 
 **Passes when** all five hold. **Fails when** any command is refused, or a run is served by another source.
 
-**Restore.** Put the `claude-*` entry back with `fugaro routing set` and the sources recorded in step 1, then `fugaro accounts pool rm check-mine`, `fugaro accounts pool rm check-c --shared`, `fugaro accounts pool rm check-b --shared`, `fugaro update`.
+**Restore**, also after a stop at any step (re-run the guard; a `pool rm` of a pool that was never made or already
+renamed is refused, which is fine). If step 1 showed other sources for `claude-*`, give those instead of `pool:cascade`.
+
+```sh
+fugaro routing set 'claude-*' pool:cascade
+fugaro update
+fugaro accounts pool rm check-mine
+fugaro accounts pool rm check-own
+fugaro accounts pool rm check-a --shared
+fugaro accounts pool rm check-c --shared
+fugaro accounts pool rm check-b --shared
+rm -f ~/check1740-empty.md ~/check1740-full.md
+```
+
+The container of `check-own-token` stays.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
