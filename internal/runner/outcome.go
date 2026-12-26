@@ -50,7 +50,7 @@ func latestVerifiedTest(records []verify.Record, sha, base string) *verify.Recor
 			continue
 		}
 		switch {
-		case !r.Passed:
+		case !r.Good():
 		case r.Picked:
 			continue
 		case r.Scope == verify.ScopeFailed:
@@ -129,7 +129,7 @@ func verifiedChainOn(records []verify.Record, head, base string) []verify.Record
 // failedTest says whether a record is a test that failed on its commit: on a
 // clean tree, whatever it measured.
 func failedTest(r verify.Record) bool {
-	return r.Kind == verify.KindTest && !r.Passed && r.CleanTree
+	return r.Kind == verify.KindTest && !r.Good() && r.CleanTree
 }
 
 // linkRecord says whether a record can be a link of a chain (recordChain).
