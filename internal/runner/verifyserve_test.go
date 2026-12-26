@@ -14,6 +14,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitops"
+	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
@@ -75,6 +76,7 @@ func newServed(t *testing.T, test string, shards ...verify.Shard) *servedFixture
 	wf.Timeouts.Verify.Duration = time.Minute
 	f.r = &run{
 		d:              Deps{StateDir: state, Log: slog.New(slog.DiscardHandler), Local: true},
+		rec:            &runstore.Record{},
 		repo:           repo,
 		wf:             wf,
 		budget:         Budget{Start: time.Now(), Total: time.Hour, Reserve: time.Minute, Now: time.Now},
@@ -389,5 +391,81 @@ func TestServedRerunAndPickStillRun(t *testing.T) {
 	f.mustPass(t, verify.Request{Kind: verify.KindBuild})
 	if got := strings.Count(f.seen(), "freeze"); got != 4 {
 		t.Errorf("the agent was frozen %d times, want one for each of the 4 requests", got)
+	}
+}
+
+// TestServedFailureDropsTheInheritedPass: a failed test that dirtied the tree
+// stands for no commit in the records, yet it contradicts the inherited pass
+// when it started on that commit.
+func TestServedFailureDropsTheInheritedPass(t *testing.T) {
+	for name, tc := range map[string]struct {
+		command string
+		dirty   bool
+		kept    bool
+	}{
+		"left the tree dirty":     {command: "echo x > made.txt; exit 1"},
+		"left the tree clean":     {command: "exit 1"},
+		"started on a dirty tree": {command: "exit 1", dirty: true, kept: true},
+		"passed":                  {command: "true", kept: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newServed(t, tc.command)
+			f.r.rec = &runstore.Record{InheritedVerify: &runstore.InheritedVerify{RunID: inheritOld, N: 1}}
+			f.r.inherited = []verify.Record{{N: 1, Kind: verify.KindTest, Passed: true, FromRun: inheritOld}}
+			if tc.dirty {
+				if err := os.WriteFile(filepath.Join(f.repo, "wip.txt"), []byte("x"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := f.ask(verify.Request{Kind: verify.KindTest}); err != nil {
+				t.Fatal(err)
+			}
+			if n := len(f.r.runnerVerifyRecords()); n != 1 {
+				t.Fatalf("%d records, want the one test", n)
+			}
+			if kept := len(f.r.inherited) == 1 && f.r.rec.InheritedVerify != nil; kept != tc.kept {
+				t.Fatalf("inherited kept = %v, want %v", kept, tc.kept)
+			}
+		})
+	}
+}
+
+// TestServedErrorDropsTheInheritedPass: a verify that ends in an error leaves no
+// record, so nothing else would say its command may have failed.
+func TestServedErrorDropsTheInheritedPass(t *testing.T) {
+	unreadable := func(t *testing.T, f *servedFixture) {
+		if err := os.WriteFile(filepath.Join(f.repo, ".git", "index"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		prep func(t *testing.T, f *servedFixture)
+		req  verify.Request
+		kept bool
+	}{
+		"the checkout cannot be read":          {prep: unreadable},
+		"the checkout cannot be read, a rerun": {prep: unreadable, req: verify.Request{Rerun: true}},
+		"the record cannot be written": {prep: func(t *testing.T, f *servedFixture) {
+			dir := filepath.Join(f.r.d.StateDir, "verify")
+			f.r.verifySettings.Test = "rm -rf " + dir + "; touch " + dir + "; exit 1"
+		}},
+		"a rerun with nothing to rerun": {prep: func(*testing.T, *servedFixture) {}, req: verify.Request{Rerun: true}, kept: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newServed(t, "true")
+			f.r.rec = &runstore.Record{InheritedVerify: &runstore.InheritedVerify{RunID: inheritOld, N: 1}}
+			f.r.inherited = []verify.Record{{N: 1, Kind: verify.KindTest, Passed: true, FromRun: inheritOld}}
+			tc.prep(t, f)
+			tc.req.Kind = verify.KindTest
+			if resp, err := f.ask(tc.req); err == nil {
+				t.Fatalf("response = %+v, want an error", resp)
+			}
+			if n := len(f.r.runnerVerifyRecords()); n != 0 {
+				t.Fatalf("%d records, want none", n)
+			}
+			if kept := len(f.r.inherited) == 1 && f.r.rec.InheritedVerify != nil; kept != tc.kept {
+				t.Fatalf("inherited kept = %v, want %v", kept, tc.kept)
+			}
+		})
 	}
 }

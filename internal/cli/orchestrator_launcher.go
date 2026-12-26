@@ -539,7 +539,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec, c
 		// (PR4, D3189) — so a task carrying `resumes` is a task no launch of
 		// THIS item wrote, exactly as the follow-up fields above it are.
 		{ts.Resumes != "", "a resumed run's pause"},
-		{spec.PR == 0 && (ts.Branch != "" || ts.PR != 0 || ts.PreviousRun != ""), "the pull request of a follow-up"},
+		{spec.PR == 0 && (ts.Branch != "" || ts.PR != 0 || ts.PreviousRun != "" || ts.PreviousRunNewest), "the pull request of a follow-up"},
 		{len(ts.ReviewPRs) > 0, "review pull requests"},
 		{ts.ChangeSet != nil, "a change set"},
 		{len(ts.Inputs) > 0, "attached inputs"},
@@ -574,6 +574,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec, c
 		}
 	}
 	if spec.PR != 0 && (chain == nil || ts.PR != spec.PR || ts.Branch != chain.Branch || ts.PreviousRun != chain.Previous.RunID ||
+		ts.PreviousRunNewest && !chain.PreviousNewest ||
 		ts.Ref != chain.Ref || ts.BaseBranch != specBaseBranch(chain.Ref)) {
 		return userErr("run %s/%s: the stored task does not follow up PR #%d as its runs stand; nothing was started", slug, ts.RunID, spec.PR)
 	}

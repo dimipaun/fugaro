@@ -24,7 +24,9 @@ import (
 // for — a rerun of a `since` or `failed` record keeps that scope instead
 // (internal/verify.Run). A picked record is skipped whatever its scope says
 // (R5, F5): the agent narrowed it to the shards it named, so it measured the
-// selection it chose rather than the whole change. The run's own last verify
+// selection it chose rather than the whole change. Those rules are a pass's:
+// any test that failed on a clean tree is its commit's latest, so an older pass
+// never hides a newer failure. The run's own last verify
 // leaves one on the commit it ships (finalVerify, gate.go); a report run's step
 // leaves one on the commit its step made (digest.go, reports_commit.go).
 //
@@ -37,17 +39,20 @@ import (
 // base is the base branch commit bootstrap froze: a chain ends only at a
 // record measured from it (recordChain), and an empty base ends none.
 //
-// The records it is given are the runner's own (R8, D3980): an agent-written
-// file is never among them, so nothing a stage can write makes a commit
-// verified.
+// The records it is given are the runner's own (R8, D3980), this run's or ones
+// inherited from an earlier run's stored record (inheritVerifies), which is
+// only as sound as that store (D5145). A file in the state directory never is one.
 func latestVerifiedTest(records []verify.Record, sha, base string) *verify.Record {
 	var latest *verify.Record
 	for i := range records {
 		r := &records[i]
-		if r.Kind != verify.KindTest || r.HeadSHA != sha || !r.CleanTree || r.Picked {
+		if r.Kind != verify.KindTest || r.HeadSHA != sha || !r.CleanTree {
 			continue
 		}
 		switch {
+		case !r.Passed:
+		case r.Picked:
+			continue
 		case r.Scope == verify.ScopeFailed:
 			// The tests that failed alone: clearing them leaves the rest of
 			// the change unmeasured.
@@ -109,7 +114,7 @@ func recordChain(records []verify.Record, r *verify.Record, base string) []verif
 	}
 }
 
-// verifiedChainOn is the chain of this run's own records that verifies head, or
+// verifiedChainOn is the chain of the records given that verifies head, or
 // nil when none does: what finalVerify reads before it decides it has a verify
 // left to run (D3503, TV6). A passing record is required: one that failed on
 // the head is exactly what the run's last verify is there to re-run.
@@ -119,6 +124,12 @@ func verifiedChainOn(records []verify.Record, head, base string) []verify.Record
 		return nil
 	}
 	return recordChain(records, rec, base)
+}
+
+// failedTest says whether a record is a test that failed on its commit: on a
+// clean tree, whatever it measured.
+func failedTest(r verify.Record) bool {
+	return r.Kind == verify.KindTest && !r.Passed && r.CleanTree
 }
 
 // linkRecord says whether a record can be a link of a chain (recordChain).
@@ -150,10 +161,14 @@ func wholeChangeRecord(r verify.Record, base string) bool {
 
 // newestLink is the newest record that can be the link whose commit is sha: the
 // same launch scope as the chain's head, in the shape of a link (linkRecord).
-// A commit verified by several records is verified by the newest of them.
+// A commit verified by several records is verified by the newest of them, and by
+// none that a newer test failed on.
 func newestLink(records []verify.Record, sha, scopeFilter string) *verify.Record {
 	for i := len(records) - 1; i >= 0; i-- {
 		r := &records[i]
+		if r.HeadSHA == sha && failedTest(*r) {
+			return nil
+		}
 		if r.HeadSHA == sha && r.ScopeFilter == scopeFilter && linkRecord(*r) {
 			return r
 		}
@@ -162,12 +177,16 @@ func newestLink(records []verify.Record, sha, scopeFilter string) *verify.Record
 }
 
 // chainText names a chain of records for the log line that says which records
-// a skipped verify trusted: the newest first, each by number, commit and what
-// it measured.
+// a skipped verify trusted: the newest first, each by number, commit, what it
+// measured and, for an inherited one, the run it is of.
 func chainText(chain []verify.Record) string {
 	parts := make([]string, 0, len(chain))
 	for _, r := range chain {
-		parts = append(parts, fmt.Sprintf("#%d on %s (%s)", r.N, shortSHA(r.HeadSHA), r.Selection))
+		part := fmt.Sprintf("#%d on %s (%s)", r.N, shortSHA(r.HeadSHA), r.Selection)
+		if r.FromRun != "" {
+			part += " from run " + r.FromRun
+		}
+		parts = append(parts, part)
 	}
 	return strings.Join(parts, ", ")
 }

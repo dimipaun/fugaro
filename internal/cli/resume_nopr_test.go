@@ -95,10 +95,10 @@ func TestOrchestratorResumeNoPR(t *testing.T) {
 // TestResumeWithPRUnchanged: a pause with a pull request keeps carrying the
 // record's number into the resumed task.
 func TestResumeWithPRUnchanged(t *testing.T) {
-	ts := &task.Spec{Version: 1, Repo: "acme/app", Branch: "fugaro/x"}
+	ts := &task.Spec{Version: 1, Repo: "acme/app", Branch: "fugaro/x", PreviousRunNewest: true}
 	rec := &runstore.Record{Branch: "fugaro/y", PR: &runstore.PRRef{Number: 7}}
 	next := resumeTask(ts, rec, "20261206-000100-abcd", "20261206-000200-abcd")
-	if next.PR != 7 || next.Branch != "fugaro/x" || next.Resumes != "20261206-000100-abcd" || next.PreviousRun != next.Resumes || next.RunID != "20261206-000200-abcd" {
+	if next.PR != 7 || next.Branch != "fugaro/x" || next.Resumes != "20261206-000100-abcd" || next.PreviousRun != next.Resumes || next.PreviousRunNewest || next.RunID != "20261206-000200-abcd" {
 		t.Errorf("task = %+v; want the record's pr, the task's branch and the pause named twice", next)
 	}
 	rec.PR = nil
