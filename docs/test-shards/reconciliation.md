@@ -81,7 +81,7 @@ One capability; no capability map. It builds on `docs/command-lists` (version 2,
   - Fail closed: an unresolved base or a change that can't be read selects every shard, and the record says why.
   - Final verify (`run` scope): `changed` against the base, plus shards without `when`, plus shards a variable selects. A pick is refused.
   - Other verifies with no pick (`since` scope): the same, with `changed` against the change since the last passing head, or the base when there is none (D3970). `lastPassingHead` skips picked records (F15).
-  - `failed` and `retry` scopes: each failing shard re-runs its failures with its own `rerun_failed`, else the workflow's, else the whole shard (F17).
+  - `failed` and `retry` scopes: each failing shard re-runs its failures with its own `rerun_failed`, else the workflow's, else the whole shard (F17). A shard that failed naming no test runs whole. A rerun of a picked verify is itself picked, and `--rerun-failed` refuses a verify that timed out.
   - A pick (`--shard`): exactly the named shards.
   - Each shard runs with `FUGARO_VERIFY_BASE` and `FUGARO_VERIFY_SCOPE` plus the launch's variables. On the final verify, `FUGARO_VERIFY_BASE` is the base SHA, sharded or not (D3981).
 - **R4. Running.** Shards run in sequence; a failing shard doesn't stop the next (D3971). The verify passes when every shard that ran passed. Nothing selected: nothing runs, and the record passes with the selection "no shard selected". `timeouts.verify` bounds the whole verify. Each shard reads its own reports, fresh since its own start. On the final verify, flaky and failed are compared per shard, over the shards that ran (F16).

@@ -19,10 +19,10 @@ import (
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 )
 
-// personalPoolEditCall runs the refusals of one edit, makes the call and prints
-// the result. A move may leave Pool empty: it is then the one pool listing the
-// member.
-func personalPoolEditCall(cmd *cobra.Command, req credsvc.PersonalPoolEditRequest) error {
+// personalPoolEdit runs the refusals of one edit, makes the call and prints the
+// result (docs/pool-management/contract-personal-edit.md). A move may leave Pool
+// empty: it is then the one pool listing the member.
+func personalPoolEdit(cmd *cobra.Command, req credsvc.PersonalPoolEditRequest) error {
 	if err := secretsIntakeRefusal(os.Getenv, "recorded"); err != nil {
 		return err
 	}
@@ -97,12 +97,8 @@ func personalPoolListing(pools []credsvc.PersonalPoolRecord, members []string, t
 func writePersonalPoolEdit(w io.Writer, req credsvc.PersonalPoolEditRequest, a credsvc.PersonalPoolEditAnswer) error {
 	pool := pluginwire.Printable(req.Pool)
 	to := pluginwire.Printable(req.To)
-	if req.Op == "rename" {
-		fmt.Fprintf(w, "renamed your pool %s to %s\n", pool, to)
-		return nil
-	}
 	name := req.Pool
-	if req.Op == "move" {
+	if req.Op == "move" || req.Op == "rename" {
 		name = req.To
 	}
 	rec, ok := personalPoolNamed(a.Pools, name)
@@ -112,6 +108,9 @@ func writePersonalPoolEdit(w io.Writer, req credsvc.PersonalPoolEditRequest, a c
 	walks := personalPoolMembersText(rec.Members)
 	named := strings.Join(printableAll(req.Members), ", ")
 	switch req.Op {
+	case "rename":
+		fmt.Fprintf(w, "renamed your pool %s to %s\n", pool, to)
+		return nil
 	case "add":
 		fmt.Fprintf(w, "recorded your pool %s (%s) walking %s: the runs you launch for this project may be served from it, and no other person's may\n",
 			pool, personalPoolRuleWord(rec.Rule), walks)

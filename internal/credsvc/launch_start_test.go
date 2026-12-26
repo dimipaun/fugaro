@@ -896,13 +896,16 @@ func TestAResumeWithNoSlipKeepsTodaysWord(t *testing.T) {
 	r.nothingStarted(t)
 }
 
-// A resume with no context repositories needs neither a grant nor a record.
+// A resume with no context repositories needs neither a grant nor a record, only
+// a pause that stands.
 func TestLaunchResumeWithNoContextReposIsSignedAsBefore(t *testing.T) {
 	for _, who := range []string{"a person", "the orchestrator"} {
 		for _, slip := range []string{"", "slipresume"} {
 			t.Run(who+" "+slip, func(t *testing.T) {
 				r := newResumeRig(t)
-				r.db.Set(creds.PathPause(r.slug, resumedRun), nil)
+				if slip == "" {
+					r.putPause(t, func(p *creds.Pause) { p.ResumedBy = "" })
+				}
 				r.db.Set(identitywire.PathRecord(r.slug, resumedRun), nil)
 				r.putResumeTask(resumedRun)
 				a := r.resumeAsks()[who]
@@ -914,6 +917,77 @@ func TestLaunchResumeWithNoContextReposIsSignedAsBefore(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A service with no record store answers its own failure, and judges nothing.
+func TestAResumeWithNoRecordStoreIsUnavailable(t *testing.T) {
+	r := newResumeRig(t)
+	r.server.cfg.Identity.Store = nil
+	for _, a := range r.resumeAsks() {
+		r.answered(t, a.bearer, a.req, StatusUnavailable, ErrorStateUnavailable)
+	}
+}
+
+// The launch reads the pause again once its record is written: one that is
+// cancelled, missing or unreadable starts nothing and leaves no record.
+func TestALaunchOfACancelledPauseStartsNothing(t *testing.T) {
+	for name, spoil := range map[string]func(*testing.T, *launchRig){
+		"cancelled":  func(t *testing.T, r *launchRig) { r.putPause(t, func(p *creds.Pause) { p.Cancelled = true }) },
+		"missing":    func(_ *testing.T, r *launchRig) { r.db.Set(creds.PathPause(r.slug, resumedRun), nil) },
+		"unreadable": func(t *testing.T, r *launchRig) { r.putPause(t, func(p *creds.Pause) { p.Chain = "" }) },
+	} {
+		for _, slip := range []string{"", "slipresume"} {
+			t.Run(name+" "+slip, func(t *testing.T) {
+				r := newResumeRig(t)
+				r.putResumeTask(resumedRun)
+				spoil(t, r)
+				word := identitywire.LaunchNoScope
+				if slip != "" {
+					word = identitywire.LaunchResumeRefused
+				}
+				for _, a := range r.resumeAsks() {
+					a.req.Slip = slip
+					r.answered(t, a.bearer, a.req, StatusRequestRefused, word)
+				}
+				r.nothingStarted(t)
+			})
+		}
+	}
+	t.Run("a retry of an ambiguous start", func(t *testing.T) {
+		r := newResumeRig(t)
+		r.putResumeTask(resumedRun)
+		a := r.resumeAsks()["a person"]
+		r.be.failWith(errors.New("the platform did not answer"))
+		r.answered(t, a.bearer, a.req, StatusUnavailable, identitywire.LaunchUnknown)
+		r.putPause(t, func(p *creds.Pause) { p.Cancelled = true })
+		r.answered(t, a.bearer, a.req, StatusRequestRefused, identitywire.LaunchResumeRefused)
+		// The first start may exist, so its mark stays ambiguous.
+		if m, _ := r.mark(t); m.State != launchAmbiguous || len(r.be.launches()) != 1 {
+			t.Errorf("the mark is %+v after %d starts, want ambiguous and 1", m, len(r.be.launches()))
+		}
+		if _, found, err := r.store.Get(context.Background(), r.slug, r.run); err != nil || found {
+			t.Errorf("the refused retry left a record: %v, %v", found, err)
+		}
+	})
+	t.Run("a newer launch's record is kept", func(t *testing.T) {
+		r := newResumeRig(t)
+		r.putResumeTask(resumedRun)
+		a := r.resumeAsks()["a person"]
+		newer := identitywire.Digest("a-newer-ticket")
+		r.server.cfg.Slips = &steppedPauses{RTDBStore: r.slips, before: func() {
+			rec, _, err := r.store.Get(context.Background(), r.slug, r.run)
+			if err != nil {
+				t.Error(err)
+			}
+			rec.TicketHash = newer
+			r.db.Set(identitywire.PathRecord(r.slug, r.run), rec)
+			r.putPause(t, func(p *creds.Pause) { p.Cancelled = true })
+		}}
+		r.answered(t, a.bearer, a.req, StatusRequestRefused, identitywire.LaunchResumeRefused)
+		if got := r.recordOf(t).TicketHash; got != newer {
+			t.Errorf("the record's ticket is %q, want the newer launch's", got)
+		}
+	})
 }
 
 func TestAResumeLosesARepoTheProjectDropped(t *testing.T) {

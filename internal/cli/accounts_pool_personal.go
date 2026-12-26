@@ -276,7 +276,7 @@ func personalPoolCall(ctx context.Context, serviceURL, path string, req any, did
 	// An older service answers this route a typed 404 listing every route it
 	// does serve, so the status is judged before the body.
 	if path == credsvc.PersonalPoolEditPath && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed) {
-		return userErr("the installation's credentials service cannot edit a pool yet (%d): run `fugaro update`, then try again", resp.StatusCode)
+		return userErr("the credentials service cannot edit a pool yet (%d): run `fugaro update`", resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return personalPoolRefusal(resp)
@@ -375,7 +375,7 @@ func runAccountsPoolAddPersonal(cmd *cobra.Command, name string, members []strin
 	// An add is applied by the service to the pool as it stands (#6832); only
 	// `set` sends a whole list.
 	if !o.replace {
-		return personalPoolEditCall(cmd, credsvc.PersonalPoolEditRequest{Op: "add", Pool: name, Rule: o.rule, Members: members})
+		return personalPoolEdit(cmd, credsvc.PersonalPoolEditRequest{Op: "add", Pool: name, Rule: o.rule, Members: members})
 	}
 	if err := secretsIntakeRefusal(os.Getenv, "recorded"); err != nil {
 		return err
@@ -484,7 +484,7 @@ func runAccountsAddPersonal(cmd *cobra.Command, name string, o accountsAddOption
 	}
 	edited, err := accountsPoolPersonalEditDo(ctx, serviceURL, credsvc.PersonalPoolEditRequest{Op: "add", Pool: pool, Members: []string{name}})
 	if err != nil {
-		return err
+		return fmt.Errorf("%w; %s is stored, then `fugaro accounts pool add %s %s`", err, pluginwire.Printable(name), quoteWord(pool), quoteWord(name))
 	}
 	rec, ok := personalPoolNamed(edited.Pools, pool)
 	if !ok {

@@ -225,14 +225,7 @@ func runEnginesSet(cmd *cobra.Command, name string, o enginesSetOptions) error {
 				if ok {
 					e = held
 				}
-				for craft, c := range e.Crafts {
-					// The loader refuses this pair, and a run drops the effort (D5101).
-					served := config.Engines{name: {Crafts: map[string]config.Craft{craft: c}}}
-					if errs, _ := config.CraftEffortProblems(config.Crafts{}, served, prev.Providers); len(errs) > 0 {
-						c.Effort = ""
-						e.Crafts[craft] = c
-					}
-				}
+				e = withoutRefusedEfforts(name, e, prev.Providers)
 			}
 			set(e.Description, "description")
 			set(e.Extends, "extends")
@@ -259,6 +252,22 @@ func runEnginesSet(cmd *cobra.Command, name string, o enginesSetOptions) error {
 			return next, nil
 		},
 	})
+}
+
+// withoutRefusedEfforts is the node's engine as this machine's file can hold
+// it: the loader refuses an effort on a craft whose model one of providers
+// serves, and a run drops that effort anyway (D5101).
+func withoutRefusedEfforts(name string, e config.Engine, providers map[string]config.ModelProvider) config.Engine {
+	crafts := maps.Clone(e.Crafts)
+	for craft, c := range crafts {
+		served := config.Engines{name: {Crafts: map[string]config.Craft{craft: c}}}
+		if errs, _ := config.CraftEffortProblems(config.Crafts{}, served, providers); len(errs) > 0 {
+			c.Effort = ""
+			crafts[craft] = c
+		}
+	}
+	e.Crafts = crafts
+	return e
 }
 
 // enginesNodeCatalog is the engines of the node lc's own database publishes.
