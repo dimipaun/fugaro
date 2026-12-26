@@ -110,8 +110,8 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 		}
 	}
 	tasks, _ := s.cfg.ConfigObjects.(launchTasks)
-	if s.cfg.Identity.Scope == nil || s.cfg.Slips == nil || tasks == nil {
-		unavailable("the launch route is not wired", errors.New("scope, slips or runs reader missing"))
+	if s.cfg.Identity.Scope == nil || s.cfg.Identity.Store == nil || s.cfg.Slips == nil || tasks == nil {
+		unavailable("the launch route is not wired", errors.New("scope, record store, slips or runs reader missing"))
 		return
 	}
 	cl, err := readCall(r, nil)
@@ -245,19 +245,23 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 		return
 	default:
 		s.log.Warn("credsvc: a resume's launch was refused", "repository", req.Slug, "run", req.Run, "error", err)
-		// An older daemon asks with no slip, and reads a word it does not know
-		// as an unknown outcome that keeps its claim and its task.
-		typ := identitywire.LaunchNoScope
-		if req.Slip != "" {
-			typ = identitywire.LaunchResumeRefused
-		}
-		refuse(StatusRequestRefused, typ)
+		refuse(StatusRequestRefused, resumeRefusal(req))
 		return
 	}
 	s.startLaunch(ctx, w, launchedAsk{
 		Request: req, Spec: spec, Canonical: canonical, Job: job, Account: account, Generation: gen,
 		ContextRepos: contextRepos, Caller: caller,
 	})
+}
+
+// resumeRefusal is the word a refused resume is answered with. An older daemon
+// asks with no slip, and reads a word it does not know as an unknown outcome
+// that keeps its claim and its task.
+func resumeRefusal(req identitywire.LaunchRequest) string {
+	if req.Slip != "" {
+		return identitywire.LaunchResumeRefused
+	}
+	return identitywire.LaunchNoScope
 }
 
 // samePause holds the ask, the held slip and the task to one pause, or to none.
@@ -268,28 +272,39 @@ func samePause(req identitywire.LaunchRequest, spec task.Spec, held creds.Slip, 
 		(class != identitywire.ClassOrchestrator || req.Resumes == spec.Resumes)
 }
 
+// standingPause is the pause a resume continues. One that is cancelled, missing
+// or unreadable is an error: nothing starts on it.
+func (s *Server) standingPause(ctx context.Context, slug, resumes string) (creds.Pause, error) {
+	pauses := s.pauseStore()
+	if pauses == nil {
+		return creds.Pause{}, &ScopeFault{What: "the pause records", Err: errors.New("this service holds none")}
+	}
+	if !resumeValid(resumes) {
+		return creds.Pause{}, errors.New("the pause named is not a run id")
+	}
+	p, found, err := pauses.Pause(ctx, slug, resumes)
+	switch {
+	case err != nil:
+		return creds.Pause{}, fmt.Errorf("the pause could not be read: %w", err)
+	case !found:
+		return creds.Pause{}, errors.New("this service recorded no such pause")
+	case p.Cancelled:
+		return creds.Pause{}, errors.New("the pause was cancelled")
+	}
+	return p, nil
+}
+
 // resumedContext is the context list the run that continues a pause is signed:
 // the paused run's own recorded one, never the asked one, which a job can write
 // (D5181). An entry that is no longer admitted refuses the whole ask. A
 // *ScopeFault is the policy or the roles that could not be read; any other error
 // is a refusal, a pause or a record that cannot be read included.
 func (s *Server) resumedContext(ctx context.Context, caller IdentityCaller, slug, run, resumes string, asked []string) ([]string, error) {
-	pauses := s.pauseStore()
-	if pauses == nil {
-		return nil, &ScopeFault{What: "the pause records", Err: errors.New("this service holds none")}
+	p, err := s.standingPause(ctx, slug, resumes)
+	if err != nil {
+		return nil, err
 	}
-	if !resumeValid(resumes) {
-		return nil, errors.New("the pause named is not a run id")
-	}
-	p, found, err := pauses.Pause(ctx, slug, resumes)
-	switch {
-	case err != nil:
-		return nil, fmt.Errorf("the pause could not be read: %w", err)
-	case !found:
-		return nil, errors.New("this service recorded no such pause")
-	case p.Cancelled:
-		return nil, errors.New("the pause was cancelled")
-	case p.ResumedBy != run:
+	if p.ResumedBy != run {
 		return nil, errors.New("the pause is not held by this run")
 	}
 	rec, found, err := s.cfg.Identity.Store.Get(ctx, slug, resumes)

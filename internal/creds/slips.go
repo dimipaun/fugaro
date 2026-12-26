@@ -752,31 +752,29 @@ func (s *RTDBStore) Pause(ctx context.Context, slug, run string) (Pause, bool, e
 // that stops it ever being resumed: the resume refuses a record carrying it, and
 // so does the orchestrator's own gate. It is written under the same
 // compare-and-set the resume mark is, so a cancel racing a resume is decided by
-// whichever write reaches the record first — and a cancel that finds the pause
-// already resumed is refused, because a chain that is in flight again is not one
-// this mark can end.
+// whichever write reaches the record first. A held pause is marked too, because
+// its resumer may never have started (D5188): the caller asks that before it
+// cancels, and takes the holder from the record this returns, which is the one
+// the mark was written on and never an earlier read.
 //
 // A pause already cancelled is the mark and nothing else: the write is
 // idempotent, because a caller that lost the answer to its own cancel may ask
 // again, and the second ask sets the same mark rather than inventing a state to
 // report.
-func (s *RTDBStore) Cancel(ctx context.Context, slug, run string) error {
+func (s *RTDBStore) Cancel(ctx context.Context, slug, run string) (Pause, error) {
 	if slug == "" || run == "" {
-		return ErrPauseMalformed
+		return Pause{}, ErrPauseMalformed
 	}
-	_, err := cas(ctx, s.db(), PathPause(slug, run), s.attempts(), func(prev Pause, found bool) (Pause, error) {
+	return cas(ctx, s.db(), PathPause(slug, run), s.attempts(), func(prev Pause, found bool) (Pause, error) {
 		switch {
 		case !found:
 			return Pause{}, ErrNoPause
 		case prev.checkWritable() != nil:
 			return Pause{}, ErrPauseMalformed
-		case prev.ResumedBy != "":
-			return Pause{}, ErrPauseResumed
 		}
 		prev.Cancelled = true
 		return prev, nil
 	})
-	return err
 }
 
 // Resume marks a pause resumed by one run, and it is the whole of "once": the

@@ -22,6 +22,11 @@ package credsvc
 // about the pause the mark is set on. A cancel is idempotent: a mark set twice
 // is the mark, and a caller that lost the answer to its own call may ask again.
 //
+// A HELD pause is cancelled too, while its resumer has not started (D5188): the
+// mark first, then the resumer's unclaimed identity is withdrawn, so whatever
+// the order of cancel, grant, launch and claim, a run whose pause was cancelled
+// gets no identity unless it had claimed it, and then the answer names it.
+//
 // The route is the LAUNCHER class's, like the slip grant and the designation: a
 // launcher holds no run identity — the run it cancels is one it launched, and it
 // presents its own Google ID token rather than a run's — so it is answered ahead
@@ -35,6 +40,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -80,7 +86,7 @@ type PauseCancelRequest struct {
 // mark refuses a cancel rather than writing the node alone — a node marked
 // cancelled with no record behind it would leave a resume admissible.
 type pauseCancels interface {
-	Cancel(ctx context.Context, slug, run string) error
+	Cancel(ctx context.Context, slug, run string) (creds.Pause, error)
 }
 
 // pauseCancelStore is the deployment's own record store, as this route writes
@@ -100,10 +106,50 @@ const (
 	pauseCancelNoRunIdentity = "this route takes no run identity: a cancel is the launcher's own act, and a caller presenting one is a call of a shape it does not have"
 	pauseCancelNoPause       = "this service recorded no pause of that run, so there is nothing to cancel"
 	pauseCancelNotTheirs     = "the pause of that run was recorded for another launcher, and only the launcher whose run paused may cancel its pause"
-	pauseCancelResumed       = "the pause of that run has already been resumed, and cancelling it would stop nothing"
 	pauseCancelNoStore       = "this service holds no record of the pauses it decided"
 	pauseCancelUnwritten     = "the pause could not be marked cancelled"
+	pauseCancelUnread        = "whether the run that resumed this pause has started could not be read"
+	pauseCancelUnwithdrawn   = "the pause is cancelled, but the run resuming it may still get an identity; run the command again"
 )
+
+// The two refusals that name a run: the caller is the pause's own launcher, and
+// that run is the one it has to end instead.
+func pauseCancelGoing(run string) string {
+	return run + " already resumed this pause; cancel that run instead"
+}
+
+func pauseCancelTooLate(run string) string {
+	return "the pause is cancelled, but " + run + " had already started; cancel that run too"
+}
+
+// resumerStarted reports whether the run that holds a pause has started: its
+// launch mark says so, or its identity was claimed. An ambiguous launch is not
+// one: nothing says that it started.
+func (s *Server) resumerStarted(ctx context.Context, slug, run string) (bool, error) {
+	marks, ok := s.cfg.Identity.Store.(LaunchMarks)
+	if !ok {
+		return false, errors.New("this service keeps no launch marks")
+	}
+	m, _, found, err := marks.GetLaunchMark(ctx, slug, run)
+	if err != nil {
+		return false, err
+	}
+	if found && m.State == launchStarted {
+		return true, nil
+	}
+	rec, found, err := s.cfg.Identity.Store.Get(ctx, slug, run)
+	return found && rec.Claimed.Account != "", err
+}
+
+// withdrawResumer withdraws the unclaimed identity of the run that holds a
+// cancelled pause.
+func (s *Server) withdrawResumer(ctx context.Context, slug, run string) error {
+	marks, ok := s.cfg.Identity.Store.(LaunchMarks)
+	if !ok {
+		return errors.New("this service keeps no launch marks")
+	}
+	return marks.Withdraw(ctx, slug, run, "")
+}
 
 // readPauseCancelRequest reads the route's body out of the call the handler
 // already read (readCall), which is where the launcher's own token was
@@ -203,25 +249,39 @@ func (s *Server) pauseCancel(ctx context.Context, w http.ResponseWriter, r *http
 		// the answer: what the caller is told is whose act this is.
 		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+pauseCancelNotTheirs)
 		return
-	case rec.ResumedBy != "":
-		// The chain is in flight again as the run that continued this pause, and
-		// that run is a new one this pause's cancel cannot reach.
-		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+pauseCancelResumed)
+	}
+	// A pause already cancelled skips this: the second cancel finishes the first
+	// one's withdrawal, whatever its resumer did since.
+	if rec.ResumedBy != "" && !rec.Cancelled {
+		started, err := s.resumerStarted(ctx, req.Slug, rec.ResumedBy)
+		if err != nil {
+			s.log.Error("credsvc: the resumer of a cancelled pause could not be read", "repository", req.Slug, "run", req.Run, "resumer", rec.ResumedBy, "error", err)
+			refuse(StatusUnavailable, ErrorStateUnavailable, pauseCancelUnread)
+			return
+		}
+		if started {
+			refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+pauseCancelGoing(rec.ResumedBy))
+			return
+		}
+	}
+	rec, err = cancels.Cancel(ctx, req.Slug, req.Run)
+	if err != nil {
+		s.log.Error("credsvc: the pause of a cancelled run could not be marked", "repository", req.Slug, "run", req.Run, "error", err)
+		// A record that is gone is the ask's; anything else is this service's
+		// state.
+		if errors.Is(err, creds.ErrNoPause) {
+			refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+pauseCancelNoPause)
+			return
+		}
+		refuse(StatusUnavailable, ErrorStateUnavailable, pauseCancelUnwritten)
 		return
 	}
-	if err := cancels.Cancel(ctx, req.Slug, req.Run); err != nil {
-		s.log.Error("credsvc: the pause of a cancelled run could not be marked", "repository", req.Slug, "run", req.Run, "error", err)
-		// The three the record itself answers are the ask's and are named as
-		// such; anything else is this service's state.
-		switch {
-		case errors.Is(err, creds.ErrNoPause):
-			refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+pauseCancelNoPause)
-		case errors.Is(err, creds.ErrPauseResumed):
-			refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+pauseCancelResumed)
-		default:
-			refuse(StatusUnavailable, ErrorStateUnavailable, pauseCancelUnwritten)
-		}
-		return
+	// The holder is the one on the record the mark was written on: a grant can
+	// land after the first read. Withdrawn before the node is written, so a node
+	// that fails leaves no identity standing, and answered after it.
+	var withdrawn error
+	if rec.ResumedBy != "" {
+		withdrawn = s.withdrawResumer(ctx, req.Slug, rec.ResumedBy)
 	}
 	// The node last, and it is the gate the orchestrator's tick reads: rebuilt
 	// from the record the mark was just set on, so the node and the record cannot
@@ -247,7 +307,16 @@ func (s *Server) pauseCancel(ctx context.Context, w http.ResponseWriter, r *http
 		refuse(StatusUnavailable, ErrorStateUnavailable, pauseCancelUnwritten)
 		return
 	}
-	s.log.Info("credsvc: a launcher cancelled the pause of its run", "repository", req.Slug, "run", req.Run, "launcher", rec.Launcher.ID)
+	switch {
+	case errors.Is(withdrawn, identitywire.ErrClaimed):
+		refuse(StatusRequestRefused, ErrorRequestRefused, pauseCancelTooLate(rec.ResumedBy))
+		return
+	case withdrawn != nil:
+		s.log.Error("credsvc: the identity of a cancelled pause's resumer could not be withdrawn", "repository", req.Slug, "run", req.Run, "resumer", rec.ResumedBy, "error", withdrawn)
+		refuse(StatusUnavailable, ErrorStateUnavailable, pauseCancelUnwithdrawn)
+		return
+	}
+	s.log.Info("credsvc: a launcher cancelled the pause of its run", "repository", req.Slug, "run", req.Run, "launcher", rec.Launcher.ID, "resumer", rec.ResumedBy)
 	w.WriteHeader(http.StatusOK)
 }
 
