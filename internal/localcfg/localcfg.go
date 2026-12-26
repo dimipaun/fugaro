@@ -401,8 +401,8 @@ type Config struct {
 	// types the policy node's engines and engine members are
 	// decoded into, so a catalog written here is the catalog published there.
 	// The load below asks them the catalog's rules (config.ValidateEngines):
-	// this file is the engines' one home (D5090), and nothing else that
-	// states them is read.
+	// this file is the engines' one home (D5090), and `fugaro update` moves
+	// here what an earlier release wrote to the repos file.
 	//
 	// They belong here for the grades' reason: an engine is a block of exact
 	// model IDs, which is a model choice, and this machine's file is where the
@@ -3897,9 +3897,9 @@ func (c *Config) validate() error {
 		bad("%v", err)
 	}
 	// The catalog and the pick are held to the catalog's rules here
-	// (config.ValidateEngines), and nowhere after it, so a catalog written
-	// here must be one the node can carry: a publish carries this file's
-	// engines onto the node a run reads.
+	// (config.ValidateEngines), as this file alone states them: a publish
+	// carries them onto the node a run reads, so a mistake is refused at
+	// the path the owner wrote.
 	for _, p := range config.ValidateEngines(c.Engines, c.Engine, "engines", "engine") {
 		bad("%s: %s", p.Path, p.Message)
 	}

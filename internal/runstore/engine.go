@@ -22,7 +22,7 @@ package runstore
 // gave it and the rank that chose it.
 type EngineRecord struct {
 	// Name is the engine's name, one of the published catalog's (`engines`)
-	// keys (internal/config's Engine.Validate: [A-Za-z0-9-], 1 to 32 of them).
+	// keys (internal/config's ValidateEngines: [A-Za-z0-9-], 1 to 32 of them).
 	// It is the value report --by engine groups by, runs ls's ENGINE column
 	// shows and the console filters on.
 	Name string `json:"name"`
