@@ -134,6 +134,19 @@
       "maxItems": 4,
       "uniqueItems": true
     },
+    "known_failures": {
+      "type": "object",
+      "description": "The tests failing in CI that the run leaves alone (task.Spec.KnownFailures; docs/known-failing-tests/contract.md). Absent for a launch with none. A runner older than the field refuses the task.",
+      "additionalProperties": false,
+      "properties": {
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" },
+        "ran_at": { "type": "string", "format": "date-time" },
+        "tests": { "type": "array", "maxItems": 200, "items": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]*$" } },
+        "fix_ci": { "type": "boolean" }
+      },
+      "if": { "properties": { "fix_ci": { "const": true } }, "required": ["fix_ci"] },
+      "then": { "properties": { "tests": { "maxItems": 0 } } }
+    },
     "publish": {
       "type": "array",
       "description": "The publications the run publishes once it is ready (fugaro run --publish; docs/upstream-handoff, D4873). A runner older than the field refuses the task.",

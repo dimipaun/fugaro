@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/dimipaun/fugaro/internal/config"
@@ -828,6 +829,56 @@ type Spec struct {
 	// ReleaseBump names the inputs whose pin this run replaces with the
 	// upstream's release.
 	ReleaseBump []ReleaseBump `json:"release_bump,omitempty"`
+	// KnownFailures is what the launch read from CI, or --fix-ci
+	// (docs/known-failing-tests/contract.md). Nil when there is neither; a
+	// runner older than the field refuses a task carrying it.
+	KnownFailures *KnownFailures `json:"known_failures,omitempty"`
+}
+
+// The bounds of KnownFailures: as many names as config.MaxKnownFailuresMax
+// lets a launch through with, each at most this long.
+const (
+	MaxKnownFailures     = config.MaxKnownFailuresMax
+	MaxKnownFailureBytes = 512
+)
+
+// KnownFailures lists the tests failing in CI that the run leaves alone, with
+// the commit and time of the CI run that named them. FixCI is a run launched to
+// fix CI: it carries no list, and follow-ups inherit it.
+type KnownFailures struct {
+	Commit string    `json:"commit,omitempty"`
+	RanAt  time.Time `json:"ran_at,omitzero"`
+	Tests  []string  `json:"tests,omitempty"`
+	FixCI  bool      `json:"fix_ci,omitempty"`
+}
+
+var knownFailuresCommitRE = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+
+// Problem reports what is wrong with k, "" when nothing is. Test names are
+// untrusted text that reaches the agent's prompt and the pull request.
+func (k KnownFailures) Problem() string {
+	switch {
+	case k.Commit != "" && !knownFailuresCommitRE.MatchString(k.Commit):
+		return "commit must be a lower-case hex commit ID"
+	case len(k.Tests) > MaxKnownFailures:
+		return fmt.Sprintf("tests must name at most %d tests", MaxKnownFailures)
+	case k.FixCI && len(k.Tests) > 0:
+		return "fix_ci goes without tests"
+	}
+	for i, name := range k.Tests {
+		switch {
+		case name == "":
+			return fmt.Sprintf("tests[%d] is empty", i)
+		case len(name) > MaxKnownFailureBytes:
+			return fmt.Sprintf("tests[%d] is longer than %d bytes", i, MaxKnownFailureBytes)
+		}
+		for _, r := range name {
+			if unicode.IsControl(r) || r == 0x2028 || r == 0x2029 {
+				return fmt.Sprintf("tests[%d] holds a control character (U+%04X)", i, r)
+			}
+		}
+	}
+	return ""
 }
 
 // PublicationInput is one upstream publication a run takes: its name, the
@@ -2595,6 +2646,11 @@ func (s *Spec) Validate() error {
 	if s.ReviewLevels != nil {
 		if err := s.ReviewLevels.Validate(); err != nil {
 			bad("task spec: review_levels: %v", err)
+		}
+	}
+	if k := s.KnownFailures; k != nil {
+		if p := k.Problem(); p != "" {
+			bad("task spec: known_failures.%s", p)
 		}
 	}
 	return errors.Join(errs...)

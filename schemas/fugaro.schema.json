@@ -647,6 +647,16 @@
             }
           }
         },
+        "known_failures": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["workflow"],
+          "description": "Tests failing in CI that runs leave alone (docs/known-failing-tests); absent is off. Add it only after `fugaro update`: an older release refuses the key.",
+          "properties": {
+            "workflow": { "type": "string", "pattern": "\\S", "description": "The CI workflow whose base-branch runs are read." },
+            "max": { "type": "integer", "minimum": 0, "maximum": 200, "description": "More failing tests than this refuses new runs; default 10." }
+          }
+        },
         "inputs": {
           "type": "object",
           "additionalProperties": false,
