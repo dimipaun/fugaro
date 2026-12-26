@@ -636,11 +636,8 @@ func installOptions(o *initOptions, lc *localcfg.Config) (infra.InstallationSpec
 // this is the only copy readable without the runs bucket. Having no value along
 // every other way — no file, a file this CLI does not read (a symlink, an
 // oversized one), a file that does not parse — is the defaults, not an answer
-// of its own. An unreadable file is not silently accepted as an answer — it is
-// not an answer at all, and the layer stage refuses it moments later with the
-// message that names it — and the value a schedule takes by accident may be
-// neither one: the job's own default is the figure its schedule was designed
-// around.
+// of its own. Those defaults are never applied for a file that cannot be read or
+// is invalid: installationPlanInputs refuses it, and an update does before that.
 //
 // The installation's own apply does not stop at that silence: where this run's
 // layer stage will not leave the local file's bytes in place — the file is not
@@ -648,19 +645,8 @@ func installOptions(o *initOptions, lc *localcfg.Config) (infra.InstallationSpec
 // re-seeded from it (D854) — the published object is the project's answer, and
 // publishedJobsPaused takes it, because that stage runs after this one.
 func jobsPaused(lc *localcfg.Config) (*bool, *bool) {
-	path, err := localcfg.ReposFile(os.Getenv, lc.Name)
-	if err != nil {
-		return nil, nil
-	}
-	data, err := readReposFile(path)
-	if err != nil {
-		return nil, nil
-	}
-	// The update strips the retired keys from this file later in the run, so
-	// they do not hide the schedules the file states.
-	data, _, _ = retiredKeysRemoved(data, config.InProject)
-	l, ps := projectLayerProblems(data, lc)
-	if len(ps) > 0 || l == nil {
+	_, _, l, err := localLayer(lc)
+	if err != nil || l == nil {
 		return nil, nil
 	}
 	reports, catalog := l.ReportsPaused(), l.CatalogCheckPaused()
@@ -1808,6 +1794,14 @@ func (r *initRun) installationPlanInputs(ctx context.Context, c *infra.Clients, 
 	// local layer file cannot answer where this run's layer stage will not keep
 	// its bytes — a file that is not there, or one the published object has
 	// moved past (D854).
+	//
+	// A broken file states no schedule, and its jobs' defaults would start or
+	// stop one: the root is not planned.
+	if spec.CatalogCheck != nil || spec.Reports != nil {
+		if _, _, _, err := localLayer(lc); err != nil {
+			return spec, infra.Imports{}, nil, nil, err
+		}
+	}
 	spec = r.publishedJobsPaused(ctx, lc, spec)
 	spec, err := r.refinedJobs(ctx, c, lc, spec)
 	if err != nil {

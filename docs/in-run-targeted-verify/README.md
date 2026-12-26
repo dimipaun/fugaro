@@ -6,6 +6,8 @@
 
 A run's stages verify only what changed since the last passing verify; the last verify before the outcome runs the whole run's selection. The memory peak that stalled a probe is cut first.
 
+**Overridden where `test_selection` is on** ([test-selector](../test-selector/README.md), the owner's decision of 2026-12-23): a run then tests what its change is likely to break within a time budget, the last verify included, and full CI is the backstop. The rule here that the last verify runs the whole run's selection holds everywhere else.
+
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received |

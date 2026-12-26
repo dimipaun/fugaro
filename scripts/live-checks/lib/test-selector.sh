@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# What Checks 1700 and 1701 share: the arguments, the refusals, one paid run on
-# a sandbox repository with `test_selection` on, and the result block. The check
-# sets CHECK (its number) and PLAN (its --dry-run lines), then sources this.
+# What Checks 1700, 1701 and 1702 share: the arguments, the refusals, one paid run
+# on a repository with `test_selection` on, and the result block. The check sets
+# CHECK (its number), PLAN (its --dry-run lines) and, for another task than adding
+# a file, LIVE_CHECK_TASK, then sources this.
 PROG=${0##*/}
 say() { printf '%s: %s\n' "$PROG" "$*" >&2; }
 
@@ -115,7 +116,7 @@ launch() {
   cat >"$SCRATCH/task.md" <<TASK
 # Task: check$CHECK $(date -u +%Y%m%d-%H%M%S)
 
-Add the file check$CHECK.txt holding one line, the output of \`date\`. Change nothing else. Run \`fugaro verify test\` once, then commit.
+${LIVE_CHECK_TASK:-Add the file check$CHECK.txt holding one line, the output of \`date\`. Change nothing else. Run \`fugaro verify test\` once, then commit.}
 TASK
   say "launching one run (paid, bounded by the repository's per-run cap)"
   (cd "$CHECKOUT" && fugaro run --task-file "$SCRATCH/task.md" --ref "$BASE_REF" ${WORKFLOW:+--workflow "$WORKFLOW"} --json) >"$SCRATCH/launch.json" 2>"$SCRATCH/launch.err" ||

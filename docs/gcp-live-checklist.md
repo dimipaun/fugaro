@@ -1297,6 +1297,7 @@ probe account carries predefined grants only).
 | 1625 | **An agent hands work to the daemon and asks its health; only you can give the word that lands it** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 4 to 6 and `fugaro update` | See "Check 1625" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small run. **OWNER-RUN, NOT RUN.** |
 | 1700 | **A run reads the repository's full CI with a token that holds only `actions: read`** ([`docs/test-selector/`](test-selector/implementation-plan.md), its **Check 1700**, U1): after the release carrying test selection and `fugaro update`, with the App's Actions permission accepted and one full CI run uploaded, a run counts that CI run into the test registry | See "Check 1700" below; **you** run it, at your own terminal, on a sandbox installation, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
 | 1701 | **A run's storage token folds and deletes test history under `cache2/<repo>/_tests/`** ([`docs/test-selector/`](test-selector/implementation-plan.md), its **Check 1701**, U2): after Check 1700, a second run folds what the first left pending and deletes it | See "Check 1701" below; **you** run it, at your own terminal, on a sandbox installation, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
+| 1702 | **A run on this repository stays within its test budgets on a change to a core package** ([`docs/test-selector/`](test-selector/implementation-plan.md), its **Check 1702**, D5000): after `test_selection` is on `main` and a full CI run is in the registry, at most 10m of test time a loop verify and 30m at the end | See "Check 1702" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
 | 1703 | **`fugaro update` reads many Bitbucket repositories faster, with a line on screen at once** ([`docs/update-progress/`](update-progress/implementation-plan.md), its **Check 1703**, U1 and U2): after the release carrying it, the step list comes sooner and no read is throttled | See "Check 1703" below; **you** run it, at your own terminal, on an installation with many Bitbucket repositories; **no script**, and **no agent runs any step of it** | No run. Two `fugaro update`. **OWNER-RUN, NOT RUN.** |
 | 1710 | **A teammate with no local config stores and lists their own token** ([`docs/issue-6668/`](issue-6668/implementation-plan.md), its **Check 1710**, U1): after the release carrying it, `accounts add` and `accounts pool ls` work from a checkout alone | See "Check 1710" below; **you** or a teammate run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | No run. One Claude token. **OWNER-RUN, NOT RUN.** |
 | 1730 | **An engine set on 0.44.0 to 0.48.0 reaches the node with its models** ([`docs/engines-one-home/`](engines-one-home/implementation-plan.md), its **Check 1730** and task **CK1**, U1; #6790): after the release carrying it, `fugaro update` on project `fugaro` ends with no policy error and names each engine it moved, `fugaro engines list` shows every moved engine that had a model or `extends`, and a second `fugaro update` moves nothing and publishes no policy beyond a held craft effort | See "Check 1730" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: two updates and one read. **OWNER-RUN, NOT RUN.** |
@@ -30860,6 +30861,25 @@ bash scripts/live-checks/check1701.sh --checkout /Users/dimi/git.lattica/fugaros
 **Restore.** Close the run's pull request and delete its branch.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check1701_test.sh`, run by `go test ./scripts`.
+
+## Check 1702: a run stays within its test budgets (project `fugaro`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/test-selector/`](test-selector/implementation-plan.md) task **T18**, D5000. **Owner-run**, after T18 is merged. It launches **one paid run**, which adds a comment to `internal/config/config.go`.
+
+**Setup**, once: the steps of Check 1700 on this repository (the App's Actions permission, `docs/pending-workflows/ci-test-junit.yml.snippet` copied into `ci.yml`, one full CI run on `main`), then one finished run, which reads that CI run into the registry. Without history every file costs a guess.
+
+```bash
+cd /Users/dimi/git.lattica/Fugaro
+bash scripts/live-checks/check1702.sh --checkout /Users/dimi/git.lattica/Fugaro --dry-run   # calls NOTHING
+git -C /Users/dimi/git.lattica/Fugaro fetch origin
+bash scripts/live-checks/check1702.sh --checkout /Users/dimi/git.lattica/Fugaro
+```
+
+**Passes when** the loop's verifies average at most 10m of test time and the last one takes at most 30m, or was skipped because the loop had passed its list. Compile time is printed apart. It refuses what Check 1700 refuses, and its block ends the same way.
+
+**Restore.** Close the run's pull request and delete its branch.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check1702_test.sh`, run by `go test ./scripts`.
 
 ## Check 1703: `fugaro update` on many Bitbucket repositories (an installation that has them; run by you; NOT RUN)
 

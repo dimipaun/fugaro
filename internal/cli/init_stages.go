@@ -706,8 +706,11 @@ func (e *initEngine) converge(ctx context.Context) error {
 	if err := e.requireManagedInstallation(); err != nil {
 		return err
 	}
-	// A layer file nothing says the origin of refuses the run here, before it
-	// writes anything (settleUnrecordedLayer).
+	// A layer file that is broken, or that nothing says the origin of, refuses
+	// the run here, before it writes anything (settleUnrecordedLayer).
+	if _, _, _, err := localLayer(e.lc); err != nil {
+		return err
+	}
 	if err := e.settleUnrecordedLayer(ctx); err != nil && !errors.Is(err, errReposMoveOwed) {
 		return err
 	}
