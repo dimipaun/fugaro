@@ -530,6 +530,8 @@ func (r *run) passedFiles(ctx context.Context) (files map[string]bool, newest *v
 			for _, f := range v.TestSelection.Files {
 				files[f] = true
 			}
+			// The answer that names the newest speaks for all of them.
+			v.Excused = v.Excused || newest != nil && newest.Excused
 			newest = &v
 		}
 	}

@@ -538,11 +538,18 @@ func TestAServedFailureDropsAnInheritedSelection(t *testing.T) {
 // good for the run that made it, as a whole one is (D5408).
 func TestKnownFailuresSelectionCountsWithinTheRun(t *testing.T) {
 	f, _ := selectedServed(t)
-	f.r.noteRunnerVerify(verify.Record{N: 1, Kind: verify.KindTest, Scope: verify.ScopeSince, CleanTree: true, HeadSHA: f.head(t), Excused: true,
+	f.r.noteRunnerVerify(verify.Record{N: 7, Kind: verify.KindTest, Scope: verify.ScopeSince, CleanTree: true, HeadSHA: f.head(t), Excused: true,
 		TestSelection: &verify.RecordSelection{Selected: 1, Total: 2, Files: []string{"new_test.go"}}}, false)
 	f.r.finalVerify(context.Background())
-	if n := len(f.r.runnerVerifyRecords()); n != 1 || f.r.rec.FinalVerifyReused != 1 {
+	if n := len(f.r.runnerVerifyRecords()); n != 1 || f.r.rec.FinalVerifyReused != 7 {
 		t.Fatalf("%d records, reused %d", n, f.r.rec.FinalVerifyReused)
+	}
+	f.grow("other_test.go")
+	if rec := f.verify(t); len(f.r.runnerVerifyRecords()) != 2 || !rec.Passed {
+		t.Fatalf("record = %+v, want a second verify that passed", rec)
+	}
+	if resp := f.mustPass(t, verify.Request{Kind: verify.KindTest}); !strings.Contains(resp.Summary, "only known failures") {
+		t.Errorf("summary = %q, want the known failures named", resp.Summary)
 	}
 }
 

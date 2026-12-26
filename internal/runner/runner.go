@@ -756,6 +756,8 @@ type run struct {
 	// the agent rewrites reaches neither the command nor the shard selection
 	// (R8, D3977). Nil for a run that resolved none.
 	verifySettings *verify.Settings
+	// knownNonce fences the known-failing names in every stage's system prompt.
+	knownNonce string
 	// runnerVerifies are the records this run's own verifies returned in this
 	// process, appended as they come back (noteRunnerVerify). They are the only
 	// records readiness counts (R8, D3980): the files in the state directory
@@ -5406,6 +5408,10 @@ func (r *run) systemPromptData() PromptData {
 		NoImageReads:      r.denyBinaryReads("implement"),
 		PublicationInputs: r.spec.PublicationInputs,
 		ReleaseBump:       r.spec.ReleaseBump, Released: r.released}
+	if k := r.spec.KnownFailures; k != nil {
+		r.knownNonce = cmp.Or(r.knownNonce, followup.NewNonce())
+		pd.KnownFailures, pd.KnownFailuresNonce = k.Tests, r.knownNonce
+	}
 	if r.follow != nil {
 		pd.FollowUp = followup.SystemPromptLines(r.promptData())
 	}

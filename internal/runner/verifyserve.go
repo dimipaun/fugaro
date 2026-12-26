@@ -244,12 +244,16 @@ func (s *verifyServer) serve(q verify.Request) verify.Response {
 
 // passedAlready is the answer to a repeated test of a commit chain verifies.
 func (r *run) passedAlready(chain []verify.Record) string {
+	how := "already passed"
+	if slices.ContainsFunc(chain, func(r verify.Record) bool { return r.Excused }) {
+		how = "already run, only known failures,"
+	}
 	from := fmt.Sprintf("verify #%d", chain[0].N)
 	if chain[0].FromRun != "" {
 		// An inherited number is the other run's, so the run is named instead.
 		from = "from run " + task.ShortRun(r.redact(chain[0].FromRun))
 	}
-	return fmt.Sprintf("fugaro verify test: already passed on %s (%s); not run again", shortSHA(chain[0].HeadSHA), from)
+	return fmt.Sprintf("fugaro verify test: %s on %s (%s); not run again", how, shortSHA(chain[0].HeadSHA), from)
 }
 
 // cappedBuffer keeps the first max bytes of what two pipes write at once.

@@ -355,7 +355,7 @@ func TestPaddleClientQuotesTheMerchantsRefusal(t *testing.T) {
 // act changed. The quantity is the whole one, so a lost answer can be sent
 // again.
 func TestPaddleClientSetsTheSubscriptionsWholeQuantity(t *testing.T) {
-	m := &paddleMerchant{status: http.StatusOK, answer: `{"data":{"id":"sub_01","items":[{"price_id":"pri_team_monthly","quantity":3}]}}`}
+	m := &paddleMerchant{status: http.StatusOK, answer: `{"data":{"id":"sub_01","items":[{"price":{"id":"pri_team_monthly"},"quantity":3}]}}`}
 	client := m.merchant(t, Staging)
 
 	if err := client.SetSeats(context.Background(), "sub_01", 7); err != nil {
@@ -377,6 +377,7 @@ func TestPaddleClientSetsTheSubscriptionsWholeQuantity(t *testing.T) {
 			PriceID  string `json:"price_id"`
 			Quantity int    `json:"quantity"`
 		} `json:"items"`
+		Proration string `json:"proration_billing_mode"`
 	}
 	if err := json.Unmarshal([]byte(asked.body), &body); err != nil {
 		t.Fatalf("reading the update %q: %v", asked.body, err)
@@ -386,12 +387,14 @@ func TestPaddleClientSetsTheSubscriptionsWholeQuantity(t *testing.T) {
 		t.Errorf("the update asks for %+v, want one item of seven seats", body.Items)
 	case body.Items[0].PriceID != "pri_team_monthly":
 		t.Errorf("the update names the price %q, want the subscription's own", body.Items[0].PriceID)
+	case body.Proration != "prorated_immediately":
+		t.Errorf("the update is billed %q, want the difference now: Paddle refuses an item change that states none", body.Proration)
 	}
 
 	// A subscription carrying something other than the one price this portal
 	// sells is not this service's to change, and it is refused before anything
 	// is written.
-	two := &paddleMerchant{status: http.StatusOK, answer: `{"data":{"items":[{"price_id":"pri_a"},{"price_id":"pri_b"}]}}`}
+	two := &paddleMerchant{status: http.StatusOK, answer: `{"data":{"items":[{"price":{"id":"pri_a"}},{"price":{"id":"pri_b"}}]}}`}
 	client = two.merchant(t, Staging)
 	if err := client.SetSeats(context.Background(), "sub_02", 7); err == nil {
 		t.Fatal("a two-item subscription was changed")
