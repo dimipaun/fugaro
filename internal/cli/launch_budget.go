@@ -725,7 +725,7 @@ func (e *cloudEnv) oauthServiceGate(ctx context.Context, spec *task.Spec) error 
 }
 
 // routes is the project's table as a launch reads it: the file's, with the
-// routes the published policy keeps for models this file no longer names.
+// published route of each model the policy states and the file does not route.
 func (e *cloudEnv) routes(ctx context.Context) routing.Table {
 	if e.lc == nil || len(e.lc.ModelRouting) == 0 {
 		return nil
@@ -734,7 +734,9 @@ func (e *cloudEnv) routes(ctx context.Context) routing.Table {
 	if err != nil || !found || p == nil {
 		return e.lc.ModelRouting
 	}
-	return withKeptRoutes(e.lc, p).ModelRouting
+	// The table alone: a run reads the policy's crafts and engines, whatever this
+	// file states or removes and has not published.
+	return withKeptRoutes(&localcfg.Config{ModelRouting: e.lc.ModelRouting}, p).ModelRouting
 }
 
 // chainRoutingGate refuses a launch of a repository whose project publishes a
