@@ -1455,25 +1455,167 @@ func TestEnginesMoveSkipsARemovedEngine(t *testing.T) {
 				wantLines(t, all, "engine.default is not moved: it names deep, which was removed")
 			}
 
-			state := func() string {
-				now := r.local(t)
-				return jsonText(now.Engines) + jsonText(now.Engine) + jsonText(now.EnginesRemoved) + string(readFile(t, localLayerPath(t)))
+			if !r.local(t).EnginesRemoved["deep"] {
+				t.Errorf("the update took the removal back: %+v", r.local(t).EnginesRemoved)
 			}
-			before := state()
-			if !strings.Contains(before, `"deep":true`) {
-				t.Errorf("the update took the removal back: %s", before)
-			}
-			again := r.update(t)
-			for _, said := range []string{"removed engine", "is not moved", "moved from the repos file"} {
-				if strings.Contains(again, said) {
-					t.Errorf("a second update says %q:\n%s", said, again)
-				}
-			}
-			if now := state(); now != before {
-				t.Errorf("a second update wrote:\n%s\nwas:\n%s", now, before)
-			}
+			r.quietAgain(t)
 		})
 	}
+}
+
+// quietAgain runs the update once more over a plain rig: it says nothing of
+// the move and leaves the engines, the pick, the removed list and the repos
+// file as they are.
+func (r *enginesMoveRig) quietAgain(t *testing.T) {
+	t.Helper()
+	state := func() string {
+		now := r.local(t)
+		return jsonText(now.Engines) + jsonText(now.Engine) + jsonText(now.EnginesRemoved) + string(readFile(t, localLayerPath(t)))
+	}
+	before := state()
+	again := r.update(t)
+	for _, said := range []string{"removed engine", "is not moved", "which was removed", "moved from the repos file", "in the repos file"} {
+		if strings.Contains(again, said) {
+			t.Errorf("a second update says %q:\n%s", said, again)
+		}
+	}
+	if now := state(); now != before {
+		t.Errorf("a second update wrote:\n%s\nwas:\n%s", now, before)
+	}
+}
+
+// The move drops what names a removed engine and nothing else, and goes quiet.
+func TestEnginesMoveKeepsWhatNobodyRemoved(t *testing.T) {
+	const (
+		removed = "engines_removed:\n  deep: true\n"
+		deep    = "  engines:\n    deep:\n      description: thorough\n      crafts:\n        coder: {model: claude-opus-5}\n"
+		wide    = "    wide:\n      crafts:\n        review: {model: claude-sonnet-5-5}\n"
+		line    = "removed engine deep is not moved: fugaro engines set deep"
+		flat    = "engine wide holds the crafts of deep, which was removed"
+	)
+
+	t.Run("one area rule names it", func(t *testing.T) {
+		r := newEnginesMovePlainRig(t)
+		r.reposFile(t, deep+wide+"  engine:\n    areas:\n      - {name: web, match: \"web/**\", engine: wide}\n      - {name: api, match: \"api/**\", engine: deep}\n")
+		r.appendLocal(t, removed)
+		r.base(t)
+		all := r.update(t)
+		if got := r.local(t).Engine.Areas; len(got) != 1 || got[0].Name != "web" || got[0].Engine != "wide" {
+			t.Errorf("the local areas = %+v, want the web rule alone:\n%s", got, all)
+		}
+		wantLines(t, all, line, "engine.areas rule api is not moved: it names deep, which was removed")
+		r.quietAgain(t)
+	})
+
+	// Owner, 2026-12-26: the engine runs the models it ran.
+	t.Run("an engine that extends it moves flattened", func(t *testing.T) {
+		r := newEnginesMovePlainRig(t)
+		r.reposFile(t, deep+"    wide:\n      extends: deep\n      crafts:\n        review: {model: claude-sonnet-5-5}\n  engine:\n    repos:\n      acme/app: wide\n")
+		r.appendLocal(t, removed)
+		r.base(t)
+		all := r.update(t)
+		lc := r.local(t)
+		want := config.Engines{"wide": {Crafts: map[string]config.Craft{"coder": {Model: "claude-opus-5"}, "review": {Model: "claude-sonnet-5-5"}}}}
+		if !reflect.DeepEqual(lc.Engines, want) || lc.Engine.Repos["acme/app"] != "wide" {
+			t.Errorf("the local engines = %+v and pick = %+v, want wide alone with both models:\n%s", lc.Engines, lc.Engine, all)
+		}
+		if file, pub := r.repos(t); file.found || pub.found {
+			t.Errorf("the repos file (%v) or the published layer (%v) still holds an engine key", file.found, pub.found)
+		}
+		wantLines(t, all, line, flat)
+		r.quietAgain(t)
+	})
+
+	// The removed parent stays in the repos file while its child waits there:
+	// cut, the child could never take its crafts.
+	t.Run("a child that waits keeps its parent", func(t *testing.T) {
+		r := newEnginesMoveRig(t, removed)
+		r.reposFile(t, deep+"    wide:\n      extends: deep\n      crafts:\n        review: {model: vendor/model-x}\n")
+		all := r.update(t)
+		if file, _ := r.repos(t); len(file.engines) != 2 || len(r.local(t).Engines) != 0 || strings.Contains(all, line) || strings.Contains(all, flat) {
+			t.Fatalf("the repos file holds %+v and the local config %+v, want both engines waiting and no line for deep:\n%s", file.engines, r.local(t).Engines, all)
+		}
+		wantLines(t, all, "engine wide stays in the repos file: no routing entry matches vendor/model-x")
+
+		if err := localcfg.WriteConfigFile(r.cfg, []byte(strings.ReplaceAll(string(readJoined(t, r.cfg)), "deepseek/*", "vendor/*"))); err != nil {
+			t.Fatal(err)
+		}
+		all = r.update(t)
+		want := config.Engines{"wide": {Crafts: map[string]config.Craft{"coder": {Model: "claude-opus-5"}, "review": {Model: "vendor/model-x"}}}}
+		if got := r.local(t).Engines; !reflect.DeepEqual(got, want) {
+			t.Errorf("the local engines = %+v, want wide alone with both models:\n%s", got, all)
+		}
+		if file, pub := r.repos(t); file.found || pub.found {
+			t.Errorf("the repos file (%v) or the published layer (%v) still holds an engine key", file.found, pub.found)
+		}
+		wantLines(t, all, line, flat)
+		r.secondUpdateWritesNothing(t)
+	})
+
+	t.Run("a repos file with a pick alone", func(t *testing.T) {
+		r := newEnginesMovePlainRig(t)
+		r.reposFile(t, "  engine:\n    default: deep\n")
+		r.appendLocal(t, removed)
+		r.base(t)
+		all := r.update(t)
+		if got := r.local(t).Engine; got.Default != "" {
+			t.Errorf("the local pick = %+v, want none:\n%s", got, all)
+		}
+		if file, pub := r.repos(t); file.found || pub.found {
+			t.Errorf("the repos file (%v) or the published layer (%v) still holds an engine key", file.found, pub.found)
+		}
+		wantLines(t, all, "engine.default is not moved: it names deep, which was removed")
+		r.quietAgain(t)
+	})
+
+	// D5164: this machine took the name back with engines set and has not
+	// published; the bucket's list still holds it.
+	t.Run("an engine this file states is not removed", func(t *testing.T) {
+		r := newEnginesMovePlainRig(t)
+		r.reposFile(t, deep+wide+"  engine:\n    default: deep\n    repos:\n      acme/app: wide\n")
+		r.base(t)
+		r.publishProject(t, removed)
+		r.appendLocal(t, "engines:\n  deep:\n    crafts:\n      coder: {model: claude-sonnet-5-5}\n")
+		all := r.update(t)
+		lc := r.local(t)
+		if got := lc.Engines["deep"]; got.Description != "thorough" || got.Crafts["coder"].Model != "claude-sonnet-5-5" {
+			t.Errorf("the local deep = %+v, want its own model and the moved description:\n%s", got, all)
+		}
+		if lc.Engines["wide"].Crafts["review"].Model == "" || lc.Engine.Default != "deep" || lc.Engine.Repos["acme/app"] != "wide" {
+			t.Errorf("the local engines = %+v and pick = %+v, want wide and both picks moved", lc.Engines, lc.Engine)
+		}
+		if strings.Contains(all, "removed engine") || strings.Contains(all, "which was removed") {
+			t.Errorf("the update calls a stated engine removed:\n%s", all)
+		}
+		r.quietAgain(t)
+	})
+
+	// A teammate removed the engine this file still states. The first update
+	// waits, as the project file's merge takes the removal; the second moves
+	// the rest without it.
+	t.Run("a stale machine", func(t *testing.T) {
+		r := newEnginesMovePlainRig(t)
+		r.appendLocal(t, "engines:\n  deep:\n    crafts:\n      coder: {model: claude-opus-5}\n")
+		r.reposFile(t, deep+wide+"  engine:\n    default: deep\n")
+		r.base(t)
+		r.publishProjectWith(t, func(lc *localcfg.Config) { lc.Engines, lc.EnginesRemoved = nil, map[string]bool{"deep": true} }, "")
+		all := r.update(t)
+		if file, _ := r.repos(t); len(file.engines) != 2 || file.pick.Default != "deep" {
+			t.Errorf("the first update cut the repos file to %+v and %+v:\n%s", file.engines, file.pick, all)
+		}
+		wantLines(t, all, "the engines wait in the repos file: the published project config changed the same keys")
+
+		all = r.update(t)
+		lc := r.local(t)
+		if _, ok := lc.Engines["deep"]; ok || len(lc.Engines) != 1 || lc.Engines["wide"].Crafts["review"].Model == "" || lc.Engine.Default != "" {
+			t.Errorf("the local engines = %+v and pick = %+v, want wide alone and no default:\n%s", lc.Engines, lc.Engine, all)
+		}
+		if file, pub := r.repos(t); file.found || pub.found {
+			t.Errorf("the repos file (%v) or the published layer (%v) still holds an engine key", file.found, pub.found)
+		}
+		wantLines(t, all, line, "engine.default is not moved: it names deep, which was removed")
+		r.quietAgain(t)
+	})
 }
 
 // What the move reads of engines_removed and of a stated empty areas list.
@@ -1527,22 +1669,79 @@ func TestEnginesMoveReadsTheRemovedValue(t *testing.T) {
 		}
 	})
 
-	// Moved, it would name a parent no file holds, and the local config would
-	// not load.
-	t.Run("an engine that extends it goes with it", func(t *testing.T) {
-		repos := reposEngines{hasEngines: true, hasPick: true, engines: config.Engines{"deep": engine(""), "wide": engine("deep"), "flat": engine("")},
-			pick: config.LayerEngine{Repos: config.EngineRepos{"acme/app": "wide", "acme/web": "flat"}}}
-		mv := mergeReposEngines(local, withRemoved(map[string]bool{"deep": true}), repos, routed)
-		if got := slices.Sorted(maps.Keys(mv.engines)); !slices.Equal(got, []string{"flat"}) || !reflect.DeepEqual(mv.pick.Repos, config.EngineRepos{"acme/web": "flat"}) {
-			t.Errorf("moved the engines %v and the pick %+v, want flat alone", got, mv.pick)
+	// What extends carries is the parent's model and effort, craft by craft and
+	// field by field, under the child's own (engine.Lineup).
+	t.Run("an engine that extends it moves flattened", func(t *testing.T) {
+		deep, wide := strings.Repeat("d", 32), strings.Repeat("w", 32)
+		repos := reposEngines{hasEngines: true, hasPick: true, pick: config.LayerEngine{Repos: config.EngineRepos{"acme/app": wide}},
+			engines: config.Engines{
+				deep: {Description: "thorough", Crafts: map[string]config.Craft{config.CraftCoder: {Model: "claude-opus-5", MaxOutputTokens: 9}, config.CraftSecurityReview: {Model: "claude-opus-5", Effort: "high"}}},
+				wide: {Extends: deep, Crafts: map[string]config.Craft{config.CraftSecurityReview: {Model: "claude-sonnet-5-5"}}},
+			}}
+		mv := mergeReposEngines(local, withRemoved(map[string]bool{deep: true}), repos, routed)
+		want := config.Engines{wide: {Crafts: map[string]config.Craft{config.CraftCoder: {Model: "claude-opus-5"}, config.CraftSecurityReview: {Model: "claude-sonnet-5-5"}}}}
+		if !reflect.DeepEqual(mv.engines, want) || mv.pick.Repos["acme/app"] != wide {
+			t.Errorf("moved %+v and the pick %+v, want the child alone, flattened", mv.engines, mv.pick)
 		}
-		for _, want := range []string{"engine wide is not moved: it extends deep, which was removed", "engine.repos.acme/app is not moved: it names wide, which is not moved"} {
-			if !slices.Contains(mv.named, want) {
-				t.Errorf("no line is %q:\n%s", want, strings.Join(mv.named, "\n"))
-			}
+		// A repos-file effort is never moved, the inherited one included: it is
+		// named with its command, as the child's own would be.
+		if effort := " --effort " + config.CraftSecurityReview + "=high"; !slices.ContainsFunc(mv.named, func(l string) bool { return strings.HasSuffix(l, "fugaro engines set "+wide+effort) }) {
+			t.Errorf("no line names the inherited effort:\n%s", strings.Join(mv.named, "\n"))
+		}
+		flat := "engine " + wide + " holds the crafts of " + deep + ", which was removed"
+		if !slices.Contains(mv.named, flat) || len([]rune(flat))+len("fugaro update: ") > 140 || enginesLine(flat) != flat {
+			t.Errorf("no line is %q, or it is over 140 characters with its prefix:\n%s", flat, strings.Join(mv.named, "\n"))
 		}
 		if want := [][]string{{"defaults", "engines"}, {"defaults", "engine"}}; !reflect.DeepEqual(mv.cut, want) {
 			t.Errorf("cut = %v, want both blocks whole", mv.cut)
+		}
+
+		waits := mergeReposEngines(local, withRemoved(map[string]bool{deep: true}), repos, func(m string) bool { return m == "claude-sonnet-5-5" })
+		if len(waits.engines) > 0 || len(waits.cut) > 0 {
+			t.Errorf("a waiting child: moved %+v, cut %v, want nothing moved and nothing cut", waits.engines, waits.cut)
+		}
+		if slices.ContainsFunc(waits.named, func(l string) bool { return strings.Contains(l, "removed") }) {
+			t.Errorf("a waiting child's parent is named before it is cut:\n%s", strings.Join(waits.named, "\n"))
+		}
+
+		// The parent already left the repos file: the child still loads.
+		delete(repos.engines, deep)
+		mv = mergeReposEngines(local, withRemoved(map[string]bool{deep: true}), repos, routed)
+		if got := mv.engines[wide]; got.Extends != "" || !slices.Contains(mv.named, "engine "+wide+" no longer extends "+deep+", which was removed") {
+			t.Errorf("without its parent the child moved as %+v:\n%s", got, strings.Join(mv.named, "\n"))
+		}
+	})
+
+	t.Run("only the area rules that name it are dropped", func(t *testing.T) {
+		rules := []config.EngineArea{{Name: "web", Match: "web/**", Engine: "wide"}, {Name: "api", Match: "api/**", Engine: "deep"}, {Name: "ops", Match: "ops/**", Engine: "wide"}}
+		repos := reposEngines{hasEngines: true, hasPick: true, engines: config.Engines{"deep": engine(""), "wide": engine("")}, pick: config.LayerEngine{Areas: rules}}
+		mv := mergeReposEngines(withRemoved(map[string]bool{"deep": true}), nil, repos, routed)
+		if want := []config.EngineArea{rules[0], rules[2]}; !reflect.DeepEqual(mv.pick.Areas, want) || !slices.Contains(mv.named, "engine.areas rule api is not moved: it names deep, which was removed") {
+			t.Errorf("areas = %+v, want %+v in order and the api rule named:\n%s", mv.pick.Areas, want, strings.Join(mv.named, "\n"))
+		}
+		repos.pick.Areas = rules[1:2]
+		mv = mergeReposEngines(withRemoved(map[string]bool{"deep": true}), nil, repos, routed)
+		if mv.pick.Areas != nil || slices.Contains(mv.picks, "engine.areas") || !reflect.DeepEqual(mv.cut, [][]string{{"defaults", "engines"}, {"defaults", "engine"}}) {
+			t.Errorf("with no rule left: areas = %+v, picks = %v, cut = %v, want the list cut and nothing moved", mv.pick.Areas, mv.picks, mv.cut)
+		}
+	})
+
+	t.Run("a pick alone", func(t *testing.T) {
+		repos := reposEngines{hasPick: true, pick: config.LayerEngine{Default: "deep"}}
+		mv := mergeReposEngines(local, withRemoved(map[string]bool{"deep": true}), repos, routed)
+		if mv.pick.Default != "" || !reflect.DeepEqual(mv.cut, [][]string{{"defaults", "engine"}}) || !slices.Equal(mv.named, []string{"engine.default is not moved: it names deep, which was removed"}) {
+			t.Errorf("pick = %+v, cut = %v, named = %q", mv.pick, mv.cut, mv.named)
+		}
+	})
+
+	// D5164.
+	t.Run("an engine this file states is not removed", func(t *testing.T) {
+		stated := *local
+		stated.Engines = config.Engines{"deep": {Crafts: map[string]config.Craft{config.CraftCoder: {Model: "claude-sonnet-5-5"}}}}
+		repos := reposEngines{hasEngines: true, hasPick: true, engines: config.Engines{"deep": {Description: "thorough"}, "wide": engine("deep")}, pick: config.LayerEngine{Default: "deep"}}
+		mv := mergeReposEngines(&stated, withRemoved(map[string]bool{"deep": true}), repos, routed)
+		if mv.engines["deep"].Description != "thorough" || mv.engines["wide"].Extends != "deep" || mv.pick.Default != "deep" || len(mv.named) > 0 {
+			t.Errorf("engines = %+v, pick = %+v, named = %q, want all of it moved as with no list", mv.engines, mv.pick, mv.named)
 		}
 	})
 
