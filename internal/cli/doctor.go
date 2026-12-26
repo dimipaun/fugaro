@@ -78,9 +78,9 @@ type doctorCheck struct {
 	// Skipped marks a check `fugaro doctor --offline` did not run, because its
 	// answer needs a credential, Terraform or the network (D945, D946, spec §7
 	// of docs/plugin-user-scope). It is the one member that flag adds to this
-	// document, it is absent on every ordinary run, and it is additive within
-	// the document's existing version: no member changes meaning, so every
-	// reader outside this binary (the console's §6.4) is unaffected.
+	// document, and it is additive within the document's existing version: no
+	// member changes meaning, so every reader outside this binary (the
+	// console's §6.4) is unaffected.
 	//
 	// A check the caller's role does not ask for (terraform, D5303) is skipped
 	// too.

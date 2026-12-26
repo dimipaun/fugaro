@@ -26,9 +26,9 @@ On a machine with no config for the installation it takes the project's name fro
 
 A caller whose role is not `admin` and who cannot write the Terraform state bucket is asked only for their own work.
 
-- `fugaro doctor` does not check Terraform. An admin's findings are not shown and do not fail. A problem only an admin can fix that would stop your runs is listed under `Ask an admin`. Such checks that could not be read are counted on one line.
+- `fugaro doctor` does not check Terraform. An admin's findings are not shown and do not fail. A problem only an admin can fix that would stop your runs is listed under `Ask an admin`, and an error there still makes `doctor` exit 1. An admin's checks, and those listed there, that could not be read are counted on one line and do not fail.
 - `fugaro doctor --all` shows everything.
-- `fugaro update` updates this machine only: the plugin, and the orchestrator login unit if one is installed (none is added). It does not update the project and makes no cloud write. Rewriting a unit that served one project also writes `orchestrator_daemon: true` into that project's local config.
+- `fugaro update` updates this machine only: the plugin, and the orchestrator login unit if one is installed (none is added). It does not update the project and makes no cloud write. Rewriting a unit that served one project also writes `orchestrator_daemon: true` into that project's local config. With any flag other than `--project`, `--config`, `--json` or `--verbose`, `update` runs as usual.
 
 If the role cannot be read, both commands behave as for an admin.
 

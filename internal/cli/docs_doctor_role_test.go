@@ -23,6 +23,7 @@ func TestDocsDoctorByRole(t *testing.T) {
 		"plugin/skills/update/SKILL.md": {
 			"this run updates this machine only",
 			"makes no cloud write",
+			"Exit 0 is not a completed upgrade: tell them the project was not updated and that an admin runs `fugaro update` for it.",
 		},
 	} {
 		doc := readDoc(t, path)
