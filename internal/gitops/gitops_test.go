@@ -524,6 +524,46 @@ func TestIsCleanSeesPastAReplaceRefThatMatchesTheIndex(t *testing.T) {
 	}
 }
 
+// TestIsCleanReadsTheWholeCheckout: an edited tracked file is never clean, and
+// CommitAll still finds nothing to commit where git stages nothing.
+func TestIsCleanReadsTheWholeCheckout(t *testing.T) {
+	for _, flag := range []string{"--assume-unchanged", "--skip-worktree"} {
+		t.Run(flag, func(t *testing.T) {
+			repo, _ := setup(t)
+			testutil.Git(t, repo.Dir, "update-index", flag, "README.md")
+			testutil.WriteFiles(t, repo.Dir, map[string]string{"README.md": "edited\n"})
+			if clean, err := repo.IsClean(ctx); err != nil || clean {
+				t.Fatalf("IsClean = %v, %v; want a changed tree", clean, err)
+			}
+			if clean, err := repo.TrackedClean(ctx); err != nil || clean {
+				t.Fatalf("TrackedClean = %v, %v; want a changed tree", clean, err)
+			}
+			if changed, err := repo.CommitAll(ctx, "nothing"); err != nil || changed {
+				t.Fatalf("CommitAll = %v, %v; want nothing to commit", changed, err)
+			}
+		})
+	}
+}
+
+func TestIsCleanPinsTheWorkTreeAndTheUntrackedListing(t *testing.T) {
+	repo, _ := setup(t)
+	testutil.Git(t, repo.Dir, "config", "status.showUntrackedFiles", "no")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"a.txt": "a\n"})
+	if clean, err := repo.IsClean(ctx); err != nil || clean {
+		t.Fatalf("IsClean with an untracked file = %v, %v; want a changed tree", clean, err)
+	}
+	if clean, err := repo.TrackedClean(ctx); err != nil || !clean {
+		t.Fatalf("TrackedClean with an untracked file = %v, %v; want true", clean, err)
+	}
+	other := t.TempDir()
+	testutil.WriteFiles(t, other, map[string]string{"README.md": "hello\n", ".gitignore": "build/\nnode_modules/\n"})
+	testutil.Git(t, repo.Dir, "config", "core.worktree", other)
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"README.md": "edited\n"})
+	if clean, err := repo.TrackedClean(ctx); err != nil || clean {
+		t.Fatalf("TrackedClean with an edited file = %v, %v; want a changed tree", clean, err)
+	}
+}
+
 func TestCommitAllAheadAndClean(t *testing.T) {
 	repo, _ := setup(t)
 	if err := repo.CheckoutNewBranch(ctx, "main", "fugaro/x"); err != nil {

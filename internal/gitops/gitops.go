@@ -795,10 +795,27 @@ func (r *Repo) HeadSHA(ctx context.Context) (string, error) {
 // the tree of HEAD's commit, so a refs/replace/<sha> the agent plants in the
 // checkout it writes makes a clean tree read as changed (and the other way
 // round), and the callers that decide what to commit have to see the tree this
-// checkout actually has.
+// checkout actually has. Ignored files stay outside it: an accepted risk (D4305).
 func (r *Repo) IsClean(ctx context.Context) (bool, error) {
-	out, err := r.git(ctx, "--no-replace-objects", "status", "--porcelain")
-	return out == "", err
+	return r.treeClean(ctx, "--untracked-files=normal")
+}
+
+// TrackedClean is IsClean without untracked files or submodules, whose checkout a rebase leaves behind.
+func (r *Repo) TrackedClean(ctx context.Context) (bool, error) {
+	return r.treeClean(ctx, "--untracked-files=no", "--ignore-submodules=all")
+}
+
+// treeClean pins the work tree to r.Dir, where git runs: the checkout's configuration may name another.
+func (r *Repo) treeClean(ctx context.Context, statusArgs ...string) (bool, error) {
+	pin := []string{"--work-tree=.", "-c", "core.fsmonitor=false", "--no-replace-objects"}
+	entries, err := r.gitRaw(ctx, append(slices.Clone(pin), "ls-files", "-v", "-z")...)
+	if err != nil || slices.ContainsFunc(nulPaths(entries), func(e string) bool {
+		return e[0] == 'S' || (e[0] >= 'a' && e[0] <= 'z')
+	}) {
+		return false, err
+	}
+	out, err := r.git(ctx, append(append(pin, "status", "--porcelain"), statusArgs...)...)
+	return err == nil && out == "", err
 }
 
 // CommitAll commits every change, skipping repository hooks, under the stamp
@@ -808,7 +825,8 @@ func (r *Repo) CommitAll(ctx context.Context, msg string) (bool, error) {
 	if _, err := r.git(ctx, "add", "-A"); err != nil {
 		return false, err
 	}
-	if clean, err := r.IsClean(ctx); err != nil || clean {
+	// Plain status, not IsClean: an entry git skips leaves nothing to commit.
+	if out, err := r.git(ctx, "--no-replace-objects", "status", "--porcelain"); err != nil || out == "" {
 		return false, err
 	}
 	_, err := r.gitCommit(ctx, "commit", "--quiet", "--no-verify", "-m", msg)

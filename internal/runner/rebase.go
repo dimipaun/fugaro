@@ -97,7 +97,17 @@ func (r *run) rebaseStep(ctx context.Context) {
 	// the one the branch is on now, not the merge base bootstrap froze.
 	settings := *r.verifySettings
 	settings.BaseSHA = baseSHA
-	rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: verify.KindTest, Final: true, Settings: &settings, Fence: r.childFence(), Env: r.stageVars(r.env, "", verifyFinal), Runner: true, Held: r.runnerVerifyRecords(), BeforeShards: r.lazyRestore, Tests: r.selectTests(ctx, baseSHA, true)})
+	tests := r.selectTests(ctx, baseSHA, true)
+	// The push carries the commit, so the tests must run on its tracked files.
+	if clean, err := r.repo.TrackedClean(ctx); err != nil {
+		r.endRebase(ctx, runstore.StatusInfraError, failure.InfraError, fmt.Errorf("reading the checkout after the rebase: %w", err).Error(), nil)
+		return
+	} else if !clean {
+		r.endRebase(ctx, runstore.StatusFailed, failure.Unclassified, fmt.Sprintf(
+			"the checkout of %s does not match its commit after the rebase: nothing was pushed", branch), nil)
+		return
+	}
+	rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: verify.KindTest, Final: true, Settings: &settings, Fence: r.childFence(), Env: r.stageVars(r.env, "", verifyFinal), Runner: true, Held: r.runnerVerifyRecords(), BeforeShards: r.lazyRestore, Tests: tests})
 	if err != nil {
 		r.endRebase(ctx, runstore.StatusInfraError, failure.InfraError, fmt.Errorf("running the workflow's tests after the rebase: %w", err).Error(), nil)
 		return
