@@ -3837,10 +3837,13 @@ This command has no subcommands.
 
 Remove one engine from this machine's project config, unless something still points at it
 
-Remove `engines.NAME` from this machine's project config. It refuses,
-naming them, while the default, a repository, an area or another engine's
---extends points at it, and writes nothing. It asks nothing, and is refused in
-a coding agent's session.
+Remove `engines.NAME` from this machine's project config and record the
+name in `engines_removed`, so the next `fugaro update` takes the engine off
+the published policy too; an engine only the published policy holds is
+recorded the same way. `fugaro engines set NAME` takes the name back. It
+refuses, naming them, while the default, a repository, an area or another
+engine's --extends points at it, and writes nothing. It asks nothing, and is
+refused in a coding agent's session.
 
 Usage: `fugaro engines rm NAME`
 
