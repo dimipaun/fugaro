@@ -730,3 +730,202 @@ func TestLaunchTicketOlderServiceFallsBack(t *testing.T) {
 		}
 	}
 }
+
+// resumeLaunch is a resume on the Batch world: what the launch did, in order,
+// each step marked where it held no launch claim.
+type resumeLaunch struct {
+	*batchLaunchWorld
+	events  []string
+	grants  []credsvc.SlipGrantRequest
+	refuse  error // of the grant
+	answers map[string]ticketAnswer
+}
+
+const pausedID = "20260926-100000-beef"
+
+func newResumeLaunch(t *testing.T, contexts ...string) *resumeLaunch {
+	t.Helper()
+	r := &resumeLaunch{answers: batchAnswers(time.Now().Add(30 * time.Minute))}
+	r.batchLaunchWorld = newBatchLaunchWorld(t, nil)
+	projectJobCheckoutYAML(t, cascadeLaunchYAML)
+	r.spec.Resumes, r.spec.ContextRepos = pausedID, contexts
+	r.env.personResume = true
+	r.svc.onAsk = func(a ticketAsked) ticketAnswer {
+		r.step(map[string]string{identitywire.TicketPath: "ticket", identitywire.JobPath: "register"}[a.Path])
+		return r.answers[a.Path]
+	}
+	prev := slipGrant
+	slipGrant = func(_ context.Context, _ string, req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+		r.step("grant")
+		r.grants = append(r.grants, req)
+		return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, r.refuse
+	}
+	t.Cleanup(func() { slipGrant = prev })
+	return r
+}
+
+func (r *resumeLaunch) step(name string) {
+	if !r.claimed() {
+		name += " (no claim)"
+	}
+	r.events = append(r.events, name)
+}
+
+func (r *resumeLaunch) claimed() bool {
+	_, _, err := r.env.bucket.Read(context.Background(), runstore.Open(r.env.bucket.Bucket, appSlug, r.spec.RunID).ClaimKey())
+	return err == nil
+}
+
+// startedNothing holds a refused resume to no job and no claim.
+func (r *resumeLaunch) startedNothing(t *testing.T) {
+	t.Helper()
+	if n := len(r.bf.Creates()); n != 0 || r.claimed() {
+		t.Errorf("a refused resume created %d jobs; its claim is held: %v", n, r.claimed())
+	}
+}
+
+func (r *resumeLaunch) ticketAsk(t *testing.T) identitywire.TicketRequest {
+	t.Helper()
+	for _, a := range r.svc.asked() {
+		if a.Path == identitywire.TicketPath {
+			return ticketAskOf(t, a)
+		}
+	}
+	t.Fatal("no ticket was asked for")
+	return identitywire.TicketRequest{}
+}
+
+func TestATicketResumeClaimsThenAsksItsGrantFirst(t *testing.T) {
+	for name, tc := range map[string]struct {
+		contexts []string
+		person   bool
+		resumes  string
+		want     string
+	}{
+		"context repositories, a person":    {[]string{"acme/lib"}, true, pausedID, "grant ticket register"},
+		"context repositories, the daemon":  {[]string{"acme/lib"}, false, pausedID, "grant ticket register"},
+		"no context repository, a person":   {nil, true, "", "ticket grant register"},
+		"no context repository, the daemon": {nil, false, pausedID, "ticket grant register"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newResumeLaunch(t, tc.contexts...)
+			r.env.personResume = tc.person
+			if _, err := r.launch(t); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(r.events, " "); got != tc.want {
+				t.Errorf("the resume did %q, want %q", got, tc.want)
+			}
+			ask := r.ticketAsk(t)
+			if ask.Resumes != tc.resumes || len(ask.ContextRepos) != len(tc.contexts) {
+				t.Errorf("the ask names resumes %q and %v, want %q and the task's list", ask.Resumes, ask.ContextRepos, tc.resumes)
+			}
+		})
+	}
+	t.Run("not a resume", func(t *testing.T) {
+		r := newResumeLaunch(t, "acme/lib")
+		r.spec.Resumes, r.env.personResume = "", false
+		if _, err := r.launch(t); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := strings.Join(r.events, " "), "ticket (no claim) grant register"; got != want {
+			t.Errorf("the launch did %q, want %q", got, want)
+		}
+	})
+}
+
+// Any refusal, a failed ask too, starts nothing and lets the claim go.
+func TestATicketResumeRefusedReleasesItsClaim(t *testing.T) {
+	reason := func(code, message string) ticketAnswer {
+		return ticketAnswer{Status: http.StatusBadRequest, Body: `{"error":"` + code + `","message":"` + credsvc.RequestRefusedPrefix + message + `"}`}
+	}
+	for name, tc := range map[string]struct {
+		contexts []string
+		spoil    func(*resumeLaunch)
+		want     []string
+		short    bool
+	}{
+		"the grant": {[]string{"acme/lib"}, func(r *resumeLaunch) { r.refuse = errors.New("the pause was cancelled") }, []string{"the pause was cancelled"}, false},
+		"the ticket": {[]string{"acme/lib"}, func(r *resumeLaunch) {
+			r.answers[identitywire.TicketPath] = reason(identitywire.RefusalIdentityRefused, "the pause is not held by this run")
+		}, []string{"the pause is not held by this run"}, false},
+		"an answer that is none": {[]string{"acme/lib"}, func(r *resumeLaunch) {
+			r.answers[identitywire.TicketPath] = ticketAnswer{Body: "{}"}
+		}, nil, false},
+		"another caller's ticket": {nil, func(r *resumeLaunch) {
+			r.answers[identitywire.TicketPath] = reason(identitywire.RefusalRecordTaken, ticketRecordReason)
+		}, []string{"this run is another caller's record;", "`fugaro cancel " + pausedID + "`"}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newResumeLaunch(t, tc.contexts...)
+			tc.spoil(r)
+			_, err := r.launch(t)
+			if err == nil {
+				t.Fatal("a refused resume went through")
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("the refusal %q does not say %q", err, w)
+				}
+			}
+			if strings.Contains(err.Error(), "Batch opt-in") {
+				t.Errorf("a resume's refusal is blamed on the opt-in: %v", err)
+			}
+			if tc.short {
+				wantShortLine(t, err)
+				if !errors.Is(err, errLaunchTicketRefused) {
+					t.Errorf("the refusal lost its kind: %v", err)
+				}
+			}
+			r.startedNothing(t)
+		})
+	}
+	t.Run("the registration", func(t *testing.T) {
+		r := newResumeLaunch(t, "acme/lib")
+		r.answers[identitywire.JobPath] = reason(identitywire.RefusalIdentityRefused, "this run has no record")
+		_, err := r.launch(t)
+		if err == nil || !strings.Contains(err.Error(), "pause may be cancelled") || !strings.Contains(err.Error(), "fugaro resume "+pausedID) {
+			t.Fatalf("the refused registration says %v, want the pause and the retry", err)
+		}
+		wantShortLine(t, err)
+		if r.claimed() {
+			t.Error("the claim is still held")
+		}
+	})
+}
+
+// A cancel that lands before the grant: the plain resume holds a ticket by then,
+// and starts nothing with it.
+func TestACancelledPlainResumeStartsNothingOnATicket(t *testing.T) {
+	r := newResumeLaunch(t)
+	r.refuse = errors.New("the pause was cancelled")
+	if _, err := r.launch(t); err == nil || !strings.Contains(err.Error(), "the pause was cancelled") {
+		t.Fatalf("the resume of a cancelled pause is answered %v", err)
+	}
+	if got := strings.Join(r.events, " "); got != "ticket grant" {
+		t.Errorf("the resume did %q, want the grant last", got)
+	}
+	r.startedNothing(t)
+}
+
+// The second launcher takes no ticket: one would kill the first's.
+func TestTwoTicketLaunchersOfOneResumeStartOneRun(t *testing.T) {
+	for name, contexts := range map[string][]string{"context repositories": {"acme/lib"}, "none": nil} {
+		t.Run(name, func(t *testing.T) {
+			r := newResumeLaunch(t, contexts...)
+			setHooks(t, func() {
+				launchHooks.beforeClaim = nil
+				if _, err := r.launch(t); err != nil {
+					t.Errorf("the first launcher: %v", err)
+				}
+			}, nil, nil)
+			creates, err := r.launch(t)
+			if err != nil || len(creates) != 1 {
+				t.Errorf("the second launcher is answered %v and %d jobs were created, want 1", err, len(creates))
+			}
+			if n := strings.Count(strings.Join(r.events, " "), "ticket"); n != 1 || len(r.grants) != 1 {
+				t.Errorf("%d tickets and %d grants were asked for, want one each: %v", n, len(r.grants), r.events)
+			}
+		})
+	}
+}

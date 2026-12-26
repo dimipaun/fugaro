@@ -245,12 +245,11 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
 			requestRefused+"the attempt the ask names is not one the orchestrator's own spelling could have written")
 		return
-	case caller.Class != identitywire.ClassOrchestrator && req.Resumes != "":
-		// The resume reference is the orchestrator's own (D3189), as the
-		// attempt reference is: it names a paused run of this installation, and
-		// the class is the one that continues one.
+	case caller.Class == identitywire.ClassServiceAccount && req.Resumes != "":
+		// The orchestrator resumes any pause and a person their own (D5181); a
+		// service account's run never pauses.
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
-			requestRefused+"the ask names a resume, which is the resident orchestrator's own reference to the pause it continues")
+			requestRefused+"the ask names a resume, and a service account resumes no run")
 		return
 	case req.Resumes != "" && (!task.ValidRunID(req.Resumes) || budget.Key(req.Resumes) != req.Resumes):
 		// A resume names a run of this installation, so it is held to the shape
@@ -276,8 +275,15 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 	// verified and before anything is written (identity_config.go), and the whole
 	// ask travels with it because what the orchestrator's class may be issued is
 	// bound to its own record and to the attempt it names.
+	//
+	// The orchestrator's class is refused any context list there. A resume's is
+	// ticketResumeContext's to judge, below (D5181).
+	scoped := req
+	if caller.Class == identitywire.ClassOrchestrator && req.Resumes != "" {
+		scoped.ContextRepos = nil
+	}
 	var fault *ScopeFault
-	switch err := s.cfg.Identity.Scope.Check(withProjects(ctx, s), caller, req); {
+	switch err := s.cfg.Identity.Scope.Check(withProjects(ctx, s), caller, scoped); {
 	case err == nil:
 	case errors.As(err, &fault):
 		// A fault is the SCOPE's failure and not a verdict about the caller
@@ -366,6 +372,13 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 			return
 		}
 	}
+	contextRepos := req.ContextRepos
+	if req.Resumes != "" {
+		if contextRepos, err = s.ticketResumeContext(ctx, caller, req); err != nil {
+			s.refuseTicketResume(ctx, w, caller, req, err)
+			return
+		}
+	}
 	// The claims the record will carry (R3): the signer's own rules are applied
 	// HERE, because what the record holds is exactly what the service signs at
 	// the claim — and a set the signer refuses is refused there, inside the run,
@@ -386,7 +399,7 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		RB:           req.Launcher,
 		Branch:       req.Branch,
 		PRs:          append([]int(nil), req.PullRequests...),
-		ContextRepos: append([]string(nil), req.ContextRepos...),
+		ContextRepos: append([]string(nil), contextRepos...),
 		// D3740: the repository the run belongs to, resolved above and signed
 		// with the rest. It is what a reader resolves the run's repository from
 		// (R1), and since T8 it is the only source of one — so it is never
@@ -491,6 +504,15 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 			"no ticket could be issued for this ask")
 		return
 	}
+	// Read again now that the record is written: a cancel marks the pause before
+	// it withdraws the record, so one of the two always sees the other (D5188).
+	if req.Resumes != "" {
+		if _, err := s.standingPause(ctx, req.Slug, req.Resumes); err != nil {
+			s.withdrawTicket(ctx, req, rec.TicketHash)
+			s.refuseTicketResume(ctx, w, caller, req, err)
+			return
+		}
+	}
 	body, err := json.Marshal(identitywire.TicketResponse{Ticket: ticket, ExpiresAt: ticketExpiry(rec)})
 	if err != nil {
 		// The answer is built after the record is written, and a failure here
@@ -515,6 +537,63 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		"run", req.Run, "repository", req.Slug, "account", req.Account,
 		"caller", caller.Address, "class", string(caller.Class), "expires_at", ticketExpiry(rec))
 	writeSlipAnswer(w, body)
+}
+
+// ticketResumeContext judges an ask that names a pause, and answers the context
+// list its run is signed (D5181). A person may name only a pause of their own
+// that this run holds. The orchestrator's ask with no list comes before its
+// grant, so the pause need not name the run yet; it is refused where the paused
+// run had a list, which a 0.49.0 daemon leaves out.
+func (s *Server) ticketResumeContext(ctx context.Context, caller IdentityCaller, req identitywire.TicketRequest) ([]string, error) {
+	if caller.Class != identitywire.ClassOrchestrator {
+		p, err := s.standingPause(ctx, req.Slug, req.Resumes)
+		switch {
+		case err != nil:
+			return nil, err
+		case p.Launcher != caller.Principal:
+			return nil, errors.New("the pause is another launcher's")
+		case p.ResumedBy != req.Run:
+			return nil, errors.New("the pause is not held by this run")
+		}
+	}
+	if len(req.ContextRepos) > 0 {
+		return s.resumedContext(ctx, caller, req.Slug, req.Run, req.Resumes, req.ContextRepos)
+	}
+	paused, _, err := s.cfg.Identity.Store.Get(ctx, req.Slug, req.Resumes)
+	if err != nil {
+		return nil, resumeReadErr(fmt.Errorf("the paused run's record could not be read: %w", err))
+	}
+	if len(paused.Claims.ContextRepos) > 0 {
+		return nil, errors.New("the paused run reads context repositories and the ask names none: run `fugaro update`")
+	}
+	return nil, nil
+}
+
+// refuseTicketResume answers a resume that was not issued its ticket: a read
+// that failed is this service's own failure, and anything else says its reason.
+func (s *Server) refuseTicketResume(ctx context.Context, w http.ResponseWriter, caller IdentityCaller, req identitywire.TicketRequest, err error) {
+	s.log.Warn("credsvc: a resume's ticket was refused", "repository", req.Slug, "run", req.Run, "resumes", req.Resumes, "error", err)
+	if errors.As(err, new(*ScopeFault)) || errors.As(err, new(*resumeUnread)) {
+		s.refuseTicket(ctx, w, caller, StatusUnavailable, ErrorStateUnavailable, ErrorStateUnavailable,
+			"the resume this ask names could not be judged, so no ticket is issued for it")
+		return
+	}
+	if errors.Is(err, errResumeUnusable) {
+		err = errResumeUnusable // the rest names the record's path
+	}
+	s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused, requestRefused+err.Error())
+}
+
+// withdrawTicket takes back the record this ask wrote, and no newer one. Its
+// ticket was given to nobody, so one that stays can be claimed by nobody either.
+func (s *Server) withdrawTicket(ctx context.Context, req identitywire.TicketRequest, ticketHash string) {
+	err := errors.New("this service's record store withdraws nothing")
+	if marks, ok := s.cfg.Identity.Store.(LaunchMarks); ok {
+		err = marks.Withdraw(ctx, req.Slug, req.Run, ticketHash)
+	}
+	if err != nil {
+		s.log.Error("credsvc: a refused resume's record could not be withdrawn", "repository", req.Slug, "run", req.Run, "error", err)
+	}
 }
 
 // localRunRefusal is why the repository may not run on a person's machine, or

@@ -277,13 +277,17 @@ type resumeUnread struct{ err error }
 func (e *resumeUnread) Error() string { return e.err.Error() }
 func (e *resumeUnread) Unwrap() error { return e.err }
 
+// errResumeUnusable is a record of a resume that is there and that this release
+// cannot use.
+var errResumeUnusable = errors.New("a record of this resume is not one this release can read")
+
 // resumeReadErr sorts a failed read from a record that is there and is not one
 // this release can use.
 func resumeReadErr(err error) error {
 	if errors.As(err, new(*rtdb.Error)) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return &resumeUnread{err}
 	}
-	return err
+	return fmt.Errorf("%w: %w", errResumeUnusable, err)
 }
 
 // samePause holds the ask, the held slip and the task to one pause, or to none.
