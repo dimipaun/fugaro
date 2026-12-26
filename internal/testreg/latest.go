@@ -19,7 +19,7 @@ type Failures struct {
 	RanAt  time.Time
 	// Tests are the failing case IDs, sorted. CI wrote them: untrusted text.
 	Tests []string
-	// Unnamed is a red CI that names no failing test (D5404).
+	// Unnamed is a newest run that is red and names no failing test (D5404).
 	Unnamed bool
 }
 
@@ -38,19 +38,21 @@ func Latest(ctx context.Context, ci CIRuns, repo, workflow, branch string) (Fail
 		return !strings.EqualFold(r.HeadRepo, repo) || !slices.Contains(gitprov.FullCIEvents, r.Event) || r.Conclusion == "cancelled"
 	})
 	slices.SortFunc(runs, func(a, b gitprov.CIRun) int { return cmp.Compare(b.ID, a.ID) })
-	for _, r := range runs[:min(len(runs), latestLookBack)] {
+	for i, r := range runs[:min(len(runs), latestLookBack)] {
 		cases, err := Ingest{CI: ci}.read(ctx, r.ID)
 		if err != nil {
 			return Failures{}, fmt.Errorf("reading CI run %d: %w", r.ID, err)
 		}
-		red := r.Conclusion == "failure" || r.Conclusion == "timed_out" || r.Conclusion == "startup_failure"
+		// Only the newest run's colour counts: a later green one clears an older red.
+		red := i == 0 && (r.Conclusion == "failure" || r.Conclusion == "timed_out" || r.Conclusion == "startup_failure")
 		if len(cases) == 0 && !red {
 			continue
 		}
 		f := Failures{Commit: r.SHA, RanAt: r.At}
 		for _, c := range cases {
-			// A package that did not build or ran nothing is no test (A3).
-			if c.Failed && !strings.HasSuffix(c.ID, ".[build failed]") && !strings.HasSuffix(c.ID, ".[no test results]") {
+			// Build breaks are listed so they count toward the limit; only the runner
+			// refuses to excuse them (D5408).
+			if c.Failed {
 				f.Tests = append(f.Tests, c.ID)
 			}
 		}

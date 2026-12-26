@@ -41,15 +41,17 @@ func TestLatestFailures(t *testing.T) {
 		reports map[int64]string
 		want    Failures
 	}{
-		"two failures":                  {[]gitprov.CIRun{run(1, "failure")}, map[int64]string{1: string(real)}, of(1, false, two...)},
-		"newest report, any order":      {[]gitprov.CIRun{run(1, "failure"), run(2, "success")}, map[int64]string{1: report("!TestA"), 2: report("TestA")}, of(2, false)},
-		"newer green keeps the list":    {[]gitprov.CIRun{run(2, "success"), run(1, "failure")}, map[int64]string{1: string(real)}, of(1, false, two...)},
-		"newer red without reports":     {[]gitprov.CIRun{run(2, "failure"), run(1, "failure")}, map[int64]string{1: string(real)}, of(2, true)},
-		"red report naming no test":     {[]gitprov.CIRun{run(1, "failure")}, map[int64]string{1: report("TestA")}, of(1, true)},
-		"a build failure is not a test": {[]gitprov.CIRun{run(1, "failure")}, map[int64]string{1: report("![build failed]", "![no test results]")}, of(1, true)},
-		"runs that do not count":        {[]gitprov.CIRun{fork, pr, cancelled, run(1, "failure")}, map[int64]string{1: string(real), 7: report("!TestA"), 8: report("!TestA"), 9: report("!TestA")}, of(1, false, two...)},
-		"out of reach":                  {append(deep, run(1, "failure")), map[int64]string{1: string(real)}, Failures{}},
-		"no runs":                       {nil, nil, Failures{}},
+		"two failures":               {[]gitprov.CIRun{run(1, "failure")}, map[int64]string{1: string(real)}, of(1, false, two...)},
+		"newest report, any order":   {[]gitprov.CIRun{run(1, "failure"), run(2, "success")}, map[int64]string{1: report("!TestA"), 2: report("TestA")}, of(2, false)},
+		"newer green keeps the list": {[]gitprov.CIRun{run(2, "success"), run(1, "failure")}, map[int64]string{1: string(real)}, of(1, false, two...)},
+		"newer red without reports":  {[]gitprov.CIRun{run(2, "failure"), run(1, "failure")}, map[int64]string{1: string(real)}, of(2, true)},
+		"red report naming no test":  {[]gitprov.CIRun{run(1, "failure")}, map[int64]string{1: report("TestA")}, of(1, true)},
+		"build breaks are listed":    {[]gitprov.CIRun{run(1, "failure")}, map[int64]string{1: report("![build failed]", "![no test results]")}, of(1, false, "example.com/m/pkg.[build failed]", "example.com/m/pkg.[no test results]")},
+		"a later green clears a red": {[]gitprov.CIRun{run(3, "success"), run(2, "failure"), run(1, "failure")}, map[int64]string{1: string(real)}, of(1, false, two...)},
+		"and a red naming no test":   {[]gitprov.CIRun{run(2, "success"), run(1, "failure")}, map[int64]string{1: report("TestA")}, of(1, false)},
+		"runs that do not count":     {[]gitprov.CIRun{fork, pr, cancelled, run(1, "failure")}, map[int64]string{1: string(real), 7: report("!TestA"), 8: report("!TestA"), 9: report("!TestA")}, of(1, false, two...)},
+		"out of reach":               {append(deep, run(1, "failure")), map[int64]string{1: string(real)}, Failures{}},
+		"no runs":                    {nil, nil, Failures{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := Latest(context.Background(), &fakeCI{runs: c.runs, reports: c.reports}, "O/R", "ci.yml", "main")
