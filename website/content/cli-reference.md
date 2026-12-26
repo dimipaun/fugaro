@@ -3867,9 +3867,10 @@ Write one engine into this machine's project config: `engines.NAME`,
 replaced whole, efforts included, when --craft or --extends is given. --craft
 CRAFT=MODEL gives a craft its model and may repeat; crafts left out come from
 --extends, one level only. --strength N orders the engine for the escalation
-ladder; given alone, it sets only the strength of an engine the file holds, or
-copies one only the published policy holds. --effort given alone sets only
-that effort.
+ladder; given alone, it sets only the strength of an engine the file holds.
+--effort given alone sets only that effort. On an engine only the published
+policy holds, either flag copies the engine whole first, less an effort on a
+craft whose model this machine's providers serve.
 
 The catalog is checked before a byte is written. The write ends with
 `next: fugaro update`, which publishes it; it asks nothing. In a coding agent's

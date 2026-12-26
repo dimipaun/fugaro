@@ -64,6 +64,42 @@ func TestEnginesRmRefusalNamesTheClear(t *testing.T) {
 	}
 }
 
+// Two pointers at a 32-character name: the list is cut, never the fix.
+func TestEnginesRmRefusalFitsALineWithTwoPointers(t *testing.T) {
+	engine := "engines:\n  " + rmLongName + ":\n    crafts:\n      coder:\n        model: vendor/model-a\n"
+	for local, want := range map[string]string{
+		engine + "engine:\n  default: " + rmLongName + "\n  repos:\n    acme/app: " + rmLongName + "\n":                                                       "`fugaro engines use --none`",
+		engine + "engine:\n  repos:\n    acme/app: " + rmLongName + "\n    acme/a-much-longer-repository-name: " + rmLongName + "\n":                          "move them first",
+		engine + "  " + strings.Repeat("a", 32) + ":\n    extends: " + rmLongName + "\n  " + strings.Repeat("b", 32) + ":\n    extends: " + rmLongName + "\n": "move them first",
+	} {
+		path := enginesLocal(t, local)
+		noAgentSession(t)
+		noTerminal(t)
+		before := readFileString(t, path)
+		_, _, err := execute(t, "engines", "rm", rmLongName)
+		if err == nil || !strings.Contains(err.Error(), want) || !strings.HasSuffix(err.Error(), "; nothing was removed") {
+			t.Fatalf("err = %v, want %q and that nothing was removed", err, want)
+		}
+		rmOneLine(t, err.Error())
+		if readFileString(t, path) != before {
+			t.Error("a refused rm changed the file")
+		}
+	}
+}
+
+// A `false` entry is not a record: the value is read, never the key's presence.
+func TestEnginesRmFalseEntryIsNotARemoval(t *testing.T) {
+	_, path := rmNodeOnly(t, "engines_removed:\n  ghost: false\n")
+	before := readFileString(t, path)
+	_, _, err := execute(t, "engines", "rm", "ghost")
+	if err == nil || !strings.Contains(err.Error(), "no engine named ghost") {
+		t.Fatalf("err = %v, want the unknown engine refused", err)
+	}
+	if readFileString(t, path) != before {
+		t.Error("a refused rm changed the file")
+	}
+}
+
 // TestEnginesSetTakesTheRemovalBack: the entry goes in the write that states
 // the engine (D5164), and the last one leaves the mapping stated empty, since a
 // deleted key would conflict with a teammate's added name at the next merge.

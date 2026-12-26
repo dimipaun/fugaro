@@ -71,7 +71,7 @@ func TestEnginesRmRefusesWhileUsed(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "the default") || !strings.Contains(err.Error(), "lean") {
 		t.Fatalf("err = %v, want the default and lean named", err)
 	}
-	if !strings.Contains(err.Error(), "the default with `fugaro engines use --none`") {
+	if !strings.Contains(err.Error(), "`fugaro engines use --none`, move the rest; nothing was removed") {
 		t.Errorf("err = %v, want the command that clears the default", err)
 	}
 	if readFileString(t, path) != before {
@@ -323,5 +323,20 @@ func TestEnginesRefuseAnAgentSessionWhole(t *testing.T) {
 	}
 	if readFileString(t, path) != local || readFileString(t, layer) != repos {
 		t.Error("a refused write changed a file")
+	}
+}
+
+// A key a newer teammate's CLI wrote is left as it is, so a write that changes
+// nothing still exits 0 on such a file.
+func TestEnginesUseToleratesAnUnknownKey(t *testing.T) {
+	path := enginesLocal(t, "newer_key: 1\nengines:\n  fast:\n    crafts:\n      coder:\n        model: vendor/model-a\nengine:\n  default: fast\n")
+	noAgentSession(t)
+	noTerminal(t)
+	before := readFileString(t, path)
+	if out, _, err := execute(t, "engines", "use", "fast"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if readFileString(t, path) != before {
+		t.Error("a write that changes nothing changed the file")
 	}
 }
