@@ -535,6 +535,10 @@ type runOptions struct {
 	// releaseBump is --release-bump, repeatable: the inputs a follow-up
 	// replaces the pin of (D4947).
 	releaseBump []string
+	// fixCI is --fix-ci: the run fixes CI, so nothing is read or refused.
+	fixCI bool
+	// ciReads is each CI this launch has read, so its runs read once.
+	ciReads map[string]ciRead
 }
 
 func newRunCmd() *cobra.Command {
@@ -660,6 +664,7 @@ func newRunCmd() *cobra.Command {
 	f.BoolVar(&o.codeOnly, "code-only", false, "review the pull request's code alone: the reviewer is given no task and judges the diff on its own merits (the per-launch switch beside the repository's agent.review_against_task and the project's published key). Needs a mode: review recipe and --pr, and refused with --spec")
 	f.StringVar(&o.specFile, "spec", "", "review against the task in this FILE instead of the task of the run that opened the pull request: the way to review a pull request no run produced. Its text is redacted like any other a launcher adds, and a file over "+fmt.Sprint(task.MaxReviewSpecBytes)+" bytes is refused with its size. Needs a mode: review recipe and --pr, and refused with --code-only")
 	f.IntVar(&o.attempts, "attempts", 0, "launch N (2 to 4) independent runs of the same task, workflow, ref and recipe as a best-of-N batch (bestof-<first run id> unless --batch is given); refused with --pr, --run-id, --retry or a review-mode recipe")
+	f.BoolVar(&o.fixCI, "fix-ci", false, "the run fixes CI: launch however many tests are failing and give it no list of them. Follow-ups inherit it. It applies where fugaro.yaml sets known_failures")
 	f.BoolVar(&o.security, "security", false, "ask for the strongest review this run can get: it turns review level 3 on for the run whatever paths it changed, over the repository's own security: rows and the project layer's always_level_3. It only ever turns the level on — there is no way to ask for less — where --mode settles a mode up or down (LD3), and a run that says nothing resolves its levels from its configuration alone")
 	f.BoolVar(&o.writeReadonly, "write-readonly", false, "let this run change the paths fugaro.yaml's readonly_paths names, which a coding run otherwise restores before every push; a follow-up does not inherit it")
 	f.BoolVar(&o.noCompression, "no-compression", false, "turn agent.compression off for this run only, overriding fugaro.yaml; there is no flag to turn it on, which is a reviewed fugaro.yaml change")
@@ -671,7 +676,7 @@ func newRunCmd() *cobra.Command {
 }
 
 // taskFlags are the flags --retry excludes: the stored task.json supplies them.
-var taskFlags = []string{"repo", "change-set", "fan-out", "repo-glob", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "engine", "draft", "security", "write-readonly", "no-compression", "review-levels", "review-run", "verify-run", "verify-packages", "env", "publish", "publication-from", "release-bump", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
+var taskFlags = []string{"fix-ci", "repo", "change-set", "fan-out", "repo-glob", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "engine", "draft", "security", "write-readonly", "no-compression", "review-levels", "review-run", "verify-run", "verify-packages", "env", "publish", "publication-from", "release-bump", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
 
 // prFlags are the flags --pr excludes: the previous run on the PR supplies them.
 var prFlags = []string{"ref", "workflow"}
@@ -1122,6 +1127,9 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 				// no verify of its own, so the variables would reach no shard.
 				if err := refuseShardEnvOnReview(o, rr.Name); err != nil {
 					return err
+				}
+				if o.fixCI {
+					return userErr("--fix-ci: --recipe %s reviews a pull request and fixes nothing; drop the flag", rr.Name)
 				}
 				if len(o.publish) > 0 {
 					return userErr("--publish: --recipe %s reviews a pull request and publishes nothing; drop the flag", rr.Name)
@@ -1736,6 +1744,14 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 		caps, err := freshLaunchGates(ctx, env, o, slug, s, spec, compressionGate, warn, skipBudget)
 		if err != nil {
 			return launchResult{}, err
+		}
+		if err := knownFailuresGate(ctx, env, o, slug, spec, warn); err != nil {
+			return launchResult{}, err
+		}
+		if o.retry != "" && gatesKnownFailures(ctx, spec) {
+			if err := restampKnownFailures(ctx, env, s, spec, warn); err != nil {
+				return launchResult{}, err
+			}
 		}
 		// The upload, last of everything an --attach launch does and still
 		// before createTask: every refusal this launcher can make from what
@@ -4904,6 +4920,7 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 	// different project_layer into the in-memory spec than what launchRun
 	// and the --json report actually describe.
 	spec.ProjectLayer, spec.Skills, spec.RunBranch, spec.PreviousRunNewest = have.ProjectLayer, have.Skills, have.RunBranch, have.PreviousRunNewest
+	spec.KnownFailures = have.KnownFailures
 	return nil
 }
 
@@ -4922,6 +4939,8 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 func repeatTaskBytes(spec *task.Spec) ([]byte, error) {
 	clone := *spec
 	clone.ProjectLayer, clone.Skills = nil, nil
+	// What CI says is read anew by every launch, and is no part of the request.
+	clone.KnownFailures = nil
 	clone.CLIVersion = ""
 	clone.RunBranch = ""
 	// Read again on every call too; a stored one that no longer holds is refused

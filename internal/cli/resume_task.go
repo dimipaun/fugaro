@@ -32,6 +32,13 @@ func resumeTask(ts *task.Spec, rec *runstore.Record, pausedID, runID string) tas
 	}
 	next.PreviousRun = pausedID
 	next.PreviousRunNewest = false // the paused task's own, about another run
+	// The stored list is never reused; fix_ci is inherited.
+	if next.KnownFailures != nil {
+		next.KnownFailures = nil
+		if ts.KnownFailures.FixCI {
+			next.KnownFailures = &task.KnownFailures{FixCI: true}
+		}
+	}
 	next.Resumes = pausedID
 	return next
 }
@@ -64,12 +71,21 @@ func prepareResume(ctx context.Context, env *cloudEnv, slug, paused string, ts *
 	case err != nil && !errors.Is(err, runstore.ErrNotFound):
 		return next, false, remote(err)
 	}
+	if err := knownFailuresGate(ctx, env, &runOptions{}, slug, &next, warn); err != nil {
+		return next, false, err
+	}
+	fresh := next.KnownFailures
 	err = createTask(ctx, env, s, &next, warn)
 	if errors.Is(err, errDifferentTask) || corruptObject(err) {
 		return next, false, userErr("run %s holds another task than the resume of %s, so nothing started; `fugaro cancel %s` ends the pause",
 			task.ShortRun(run), task.ShortRun(paused), paused)
 	}
-	return next, false, err
+	if err != nil {
+		return next, false, err
+	}
+	// createTask keeps a stored task, and its list may be the job's own writing.
+	next.KnownFailures = fresh
+	return next, false, restampKnownFailures(ctx, env, s, &next, warn)
 }
 
 // pauseResumer is the run a pause's index entry names, written first for a pause
