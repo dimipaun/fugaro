@@ -1,6 +1,6 @@
 # Reconciliation: a paused run is resumed even when a start fails
 
-Checked against `origin/main` at `a88c311734`, 2026-12-25; amended 2026-12-26 after review rounds 1 and 2. It wins over [spec.md](spec.md).
+Checked against `origin/main` at `a88c311734`, 2026-12-25; amended 2026-12-26 after review rounds 1, 2 and 3. It wins over [spec.md](spec.md).
 
 One capability, so no capability map.
 
@@ -34,8 +34,8 @@ One capability, so no capability map.
 | F18 | Gap | A holder that can never start keeps the pause for good: one whose run was cancelled before launch (`launchRun` answers "was cancelled; start a new one"), one begun by another caller (`launchMarkExit`, `ErrAnotherCaller`), a Batch job already registered (`ErrJobAlreadyRegistered`), a run ID past its age limit. `resolvePR` refuses a follow-up while the pause stands. | D5188, D5184 |
 | F19 | Rule | A refused slip does not stop a run: `claimSlip` (`internal/runner/budget_session.go`) logs a warning and goes on. A refused identity does: every token, model call and push needs it. | D5188 withdraws the identity |
 | F20 | Wrong, in the question of D5189 | A service account's run never pauses: `pauseAction` halts it, and the pause request refuses it (`pauseRequestLauncherIsMachine`). | D5189 builds nothing |
-| F21 | Rule | On the ticket route (Batch, local Docker) `launchRun` asks for the ticket before the grant, so at that moment no slip exists and `resumed_by` is unset; the ask carries no slip. The service cannot tell there which run holds the pause. | D5181's limit |
-| F22 | Rule | A refusal of the launch route is one of a closed set of words (`launchReasons`, `internal/identitywire/launch.go`), and none fits a refused resume. An older CLI still refuses a word it does not know. | One new word, T3 |
+| F21 | Rule | On the ticket route (Batch, local Docker) `launchRun` asks for the ticket before the grant, so at that moment `resumed_by` is unset. The ask's `resumes` field exists, and `identityTicket` refuses it from a person. | D5190, T7 |
+| F22 | Rule | A refusal of the launch route is one of a closed set of words (`launchReasons`, `internal/identitywire/launch.go`), and none fits a refused resume. An older CLI reads an unlisted word as an unknown outcome (`readRouteAnswer`, `lrUnknown`): it keeps the claim and the task. A 0.49.0 daemon, which asks with no slip and a new run ID each tick, would leave one of each per tick. | One new word, sent only to an ask that holds a slip, T3 |
 | F23 | Gap | `routeRefusalErr` (`internal/cli/launch_route.go`) flattens every refusal to text, so the daemon cannot recognise `launched`. | T4 |
 | F24 | Gap | `pauseUses` (`internal/creds/pool_users.go`) stops counting a pause as a user of its pool once `resumed_by` is set. | Accepted: a pool removed meanwhile makes the retry fail with that cause, and D5188 is the way out |
 
@@ -47,31 +47,33 @@ One capability, so no capability map.
 | D5181 | What does a paused run with context repositories get? | The same access, copied from the service's own record of the paused run and checked against today's `allow_repos`. Amends D3136 and D3189 for a resume. Alternatives: never pause such a run; resume without them | 2026-12-25, Dimi: as recommended |
 | D5182 | Which release? | 0.50.0 if it lands in time; it does not hold the cut, else 0.51.0 | 2026-12-25, Dimi: as recommended |
 | D5188 | A holder that can never start (F18): how does a person get out? | `fugaro cancel` on the paused run works while the holder has not started; `fugaro run --pr N` continues. Alternatives: `fugaro resume` takes the pause over (stricter locking against two runs on one branch); `doctor` reports it and nothing more | 2026-12-26, Dimi: as recommended |
+| D5190 | Context runs on Batch or local Docker (F21) | Refuse them before the grant, with a reason. Alternative: support them too (one more task in the credentials path) | 2026-12-26, Dimi: support them too (not the recommendation). The question said this needs a new wire field; it does not, `resumes` exists |
 | D5189 | Do a service account's paused runs keep their context repositories? | Refuse with a reason. Alternative: grant them too | 2026-12-26, Dimi: grant them too (not the recommendation). **Amended after review: there is no such pause (F20), so nothing is built.** Making CI runs pausable is a new feature, not planned here |
 
 ## Resolutions
 
 - **D5180, applied.** `Resume` answers success, and writes nothing, when `resumed_by` is already the asking run. Every other rule is asked first, as today: the launcher, the cancellation, the instant. A second slip for the same run is what an ordinary retry already gets.
-- **D5181, applied, amended after review.** One rule for both callers, on the launch route: a resumed run is signed the **paused run's recorded list**, only when
+- **D5181 and D5190, applied, amended after review.** One rule for both callers and both routes: a resumed run is signed the **paused run's recorded list**, only when
   - the pause record names this run in `resumed_by` and is not cancelled (F15),
   - the pause named by the ask, the held slip and the task is one and the same,
   - the task's list is no wider than the recorded one, and
-  - every entry is in today's `allow_repos`, and for a person's resume within that person's viewer role.
+  - every entry of the recorded list is in today's `allow_repos` (`Server.admits`), and for a person's resume within that person's viewer role (`Scope.Check`).
 
-  Anything else refuses the launch with its reason (`resume_refused`, F22); an entry is never dropped in silence.
-  *Limit 1:* a context run placed on Batch or on local Docker is not resumed (F21). It is refused before the grant, so the pause is not spent, with one line that says why. Today it fails after spending it.
-  *Limit 2, stated in `SECURITY.md`:* the orchestrator's arm does not ask again whether the original launcher may still read the repository. Removing it from `allow_repos` does stop it.
+  A launch is a resume when the ask, the held slip or the task names a pause. Only a person's ask on the launch route may leave it out; a task that names none where the slip or the ask names one is a mismatch, and refused.
+  Anything else refuses the launch with its reason; an entry is never dropped in silence. The word is `resume_refused` for an ask that holds a slip, and today's `no_scope` for one that holds none (F22).
+  *On the ticket route* a resume takes its grant before its ticket, so the record names the run by then. A person's ask may name `resumes`; the CLI sends it only for a run with context repositories, so an older service still serves every other resume by hand.
+  *Limit, stated in `SECURITY.md`:* the orchestrator's arm does not ask again whether the original launcher may still read the repository. Removing it from `allow_repos` does stop it.
 - **D5183.** The index entry is written before the grant and then read back, and the run it names is the one used. If the write or the read-back fails, or the entry cannot be used, nothing is asked for and nothing starts: one line says so. The entry gives a run ID only. The task is always derived again with `resumeTask`; a stored task that differs starts nothing. What a forged entry can do is hold up this repository's own resume; D5188 is the way out.
 - **D5184.** One shared rule for the four readers (F8): a pause counts as resumed once its resumer has a launch record, a result or a cancel marker. Until then the pause stands, the guards refuse a follow-up, the daemon retries and `pause-overdue` reports it. `resumed_by` in the JSON keeps its meaning, the run that picked the pause up; the contract's sentence says when that is known.
 - **D5185.** The daemon reads the earlier attempt's launch claim before `launchRun`; while it is live (`runstore.ClaimTTL`), the tick starts nothing and prints nothing. The service's `launched` answer means an execution may exist: also not an error.
 - **D5186, amended after review.** A start begun by one caller and retried by another is not told apart on the wire, and no wire type is added. `pause-overdue` is the report, and its fix names `fugaro cancel`.
-- **D5187.** No version gate. A newer CLI against an older service meets today's refusals. An older daemon against a newer service launches a context run with no grant and is refused, as today (F15). An older CLI shows `resume_refused` as an unknown refusal and starts nothing.
+- **D5187.** No version gate. A newer CLI against an older service: a context resume is refused as today, but after the grant, so its pause is held until `fugaro update` runs and the next tick retries it. An older daemon against a newer service launches a context run with no grant and gets `no_scope`, as today (F15, F22).
 - **D5188, applied, amended after review.** The service's cancel of a held pause:
   1. refuses, naming the run that is going, when the holder's launch mark is `started` or its issuance record is claimed;
-  2. else marks the pause cancelled;
-  3. then withdraws the holder's unclaimed issuance record, under its ETag. If the claim won that race, it answers with the run that is going.
+  2. else marks the pause cancelled, and takes the holder from the record that write returned, not from the first read: a grant can land between them;
+  3. then withdraws that holder's unclaimed issuance record, under its ETag. If the claim won that race, it answers with the run that is going.
 
-  The launch reads the pause again after it wrote the record and before it starts anything, and refuses a cancelled one. On the ticket route the grant comes after the record and is refused. So whichever comes first, a run whose pause was cancelled gets no identity, unless it had claimed it already, and then the person is told so. If step 3 fails, the answer says the pause is cancelled and to run the command again; a second cancel repeats step 3. A resumer with no grant (no holder) is as today. Only the pause's launcher may cancel (D3197).
+  Both routes read the pause again after they wrote the record and before anything starts, and refuse one that is cancelled, missing or unreadable. So whichever comes first, a run whose pause was cancelled gets no identity, unless it had claimed it already, and then the person is told so. If step 3 fails, the answer says the pause is cancelled and to run the command again; a second cancel repeats step 3. A resumer with no grant (no holder) is as today. Only the pause's launcher may cancel (D3197). After a start whose outcome is unknown, the resumer's launch claim still holds the pull request for up to `runstore.ClaimTTL` (10 minutes); `fugaro run --pr N` says "still launching" until then.
 
 ## Open tensions
 
@@ -79,7 +81,8 @@ None.
 
 ## Open items
 
-- For the owner to confirm: D5189's amended text, and D5181's limit 1 (Batch and local Docker).
+- For the owner to confirm: D5189's amended text.
+- D5190 and task T7 came after review round 3, the last one: no independent reviewer has read them.
 - A pause stranded before this change is reported by `doctor` after T2, and ended with `fugaro cancel` after T5.
 
 ## UNVERIFIED
