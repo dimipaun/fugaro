@@ -2434,8 +2434,13 @@ func doctorPauseChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 	if problem := pauseOverdueProblem(fig.overdue); problem != "" {
 		oldest := fig.overdue[0]
 		fix := "run `fugaro resume " + task.ShortRun(oldest.run) + "`"
-		if oldest.updateFirst {
+		switch {
+		case oldest.updateFirst:
 			fix = "run `fugaro update`"
+		case oldest.newer:
+			fix = oldest.runNow()
+		case oldest.unread:
+			fix = "run `fugaro doctor` again"
 		}
 		if run := oldest.cancel; run != "" {
 			// One command, or the screen prints none (doctorOneCommand).

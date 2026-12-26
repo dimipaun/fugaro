@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"slices"
 	"strconv"
@@ -639,8 +640,8 @@ type overduePause struct {
 	// cancel is the run whose `fugaro cancel` ends the pause, this one or its
 	// resumer, "" where `fugaro resume` continues it (pauseHold).
 	cancel string
-	// updateFirst, retried and cancelNow are pauseHold's.
-	updateFirst, retried, cancelNow bool
+	// updateFirst, retried, cancelNow, newer and unread are pauseHold's.
+	updateFirst, retried, cancelNow, newer, unread bool
 	// holds is whether the phase-2 gate waits for this pause.
 	holds bool
 }
@@ -697,9 +698,15 @@ type pauseHold struct {
 	updateFirst bool
 	// retried is an attempt the orchestrator began and still retries by itself.
 	retried bool
-	// cancelNow is a pause nobody holds whose task does not decode: nothing can
+	// cancelNow is a pause nobody holds whose task is not JSON: nothing can
 	// resume it, and every release's service cancels it.
 	cancelNow bool
+	// newer is a pause whose own task or whose resume's this release cannot use,
+	// and a newer one may.
+	newer bool
+	// unread is a pause nobody holds whose task could not be read now: whether
+	// `fugaro resume` is safe for it is not known.
+	unread bool
 }
 
 // pauseHolderOf is the run the credentials service granted a pause to, "" for
@@ -738,21 +745,25 @@ func pauseHolder(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, slug, ru
 	}
 	resumer := cmp.Or(holder, next)
 	if resumer == "" {
-		return h, h.readUnheld(ctx, b, slug, run)
+		err = h.readUnheld(ctx, b, slug, run)
+		return h, err
 	}
 	s := runstore.Open(b.Bucket, slug, resumer)
-	spec, err := s.ReadTask(ctx)
+	spec, taskErr := s.ReadTask(ctx)
 	switch {
-	case errors.Is(err, runstore.ErrNotFound):
+	case errors.Is(taskErr, runstore.ErrNotFound):
 		if holder == "" {
 			// An index entry alone: nothing was asked for yet.
-			return h, h.readUnheld(ctx, b, slug, run)
+			err = h.readUnheld(ctx, b, slug, run)
+			return h, err
 		}
-	case corruptObject(err), err == nil && spec.Resumes != run:
+	case taskUnusable(taskErr):
+		// It may be a newer release's, and its run a healthy one.
+	case taskErr != nil:
+		return h, taskErr
+	case spec.Resumes != run:
 		// Another run's ID on the pause: whatever that run did, it resumed nothing.
 		return pauseHold{stranded: true, cancel: run}, nil
-	case err != nil:
-		return h, err
 	}
 	// The claim before the launch: a launch that ends between the two reads has its
 	// record by the second.
@@ -775,10 +786,12 @@ func pauseHolder(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, slug, ru
 		// The service refuses to end the pause of a run it started; that run's own
 		// cancel ends both.
 		h.cancel = resumer
-	case holder != "" && holder != next:
+	case holder != "" && holder != next, taskNotJSON(taskErr):
 		h.cancel = run
 	case orchestrators:
 		h.cancel, h.retried = run, true
+	case taskUnusable(taskErr):
+		h.newer = true
 	case holder == "":
 		err = h.readUnheld(ctx, b, slug, run)
 	}
@@ -789,14 +802,31 @@ func pauseHolder(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, slug, ru
 func (h *pauseHold) readUnheld(ctx context.Context, b *blobx.Bucket, slug, run string) error {
 	spec, err := runstore.Open(b.Bucket, slug, run).ReadTask(ctx)
 	switch {
-	case corruptObject(err):
+	case taskNotJSON(err):
 		h.cancel, h.cancelNow = run, true
 		return err
+	case taskUnusable(err):
+		h.newer = true
+		return nil
 	case err != nil:
+		h.unread = !errors.Is(err, runstore.ErrNotFound)
 		return err
 	}
 	h.updateFirst = len(spec.ContextRepos) > 0
 	return nil
+}
+
+// taskUnusable is a task.json that was read and that this release cannot use.
+// corruptObject also takes a read cut short, which the next read may not be.
+func taskUnusable(err error) bool {
+	return errors.Is(err, runstore.ErrCorrupt) || errors.Is(err, runstore.ErrTooLarge) || errors.Is(err, blobx.ErrTooLarge)
+}
+
+// taskNotJSON is an unusable task that no release can use.
+func taskNotJSON(err error) bool {
+	var syn *json.SyntaxError
+	return errors.Is(err, runstore.ErrCorrupt) &&
+		(errors.As(err, &syn) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF))
 }
 
 const pauseReadsAtOnce = 8
@@ -940,7 +970,8 @@ func pauseFigures(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, warn fu
 			}
 			if overdue {
 				fig.overdue = append(fig.overdue, overduePause{slug: j.slug, run: j.run, at: at,
-					cancel: hold.cancel, updateFirst: hold.updateFirst, retried: hold.retried, cancelNow: hold.cancelNow, holds: holds})
+					cancel: hold.cancel, updateFirst: hold.updateFirst, retried: hold.retried, cancelNow: hold.cancelNow,
+					newer: hold.newer, unread: hold.unread, holds: holds})
 			}
 		}()
 	}
@@ -987,6 +1018,12 @@ func pauseOverdueProblem(overdue []overduePause) string {
 		}
 		return fmt.Sprintf("%d paused runs are past their resume time; the updated orchestrator resumes the oldest by itself", len(overdue))
 	}
+	if overdue[0].newer {
+		if len(overdue) == 1 {
+			return "1 paused run is past its resume time and needs a newer fugaro"
+		}
+		return fmt.Sprintf("%d paused runs are past their resume time; the oldest needs a newer fugaro", len(overdue))
+	}
 	if len(overdue) == 1 {
 		return "1 paused run is past its resume time and nothing has resumed it"
 	}
@@ -1022,8 +1059,15 @@ func pauseOverdueLine(overdue []overduePause) string {
 	return problem + ", so " + overdue[0].runNow()
 }
 
-// runNow is the command for a pause that needs no update first.
+// runNow is what `fugaro update` says to run for a pause that needs no update
+// first.
 func (p overduePause) runNow() string {
+	if p.newer {
+		return "run `brew upgrade dimipaun/tap/fugaro`"
+	}
+	if p.unread {
+		return "run `fugaro update` again"
+	}
 	if p.cancel != "" {
 		return "run `fugaro cancel " + safetext.Field(p.cancel) + "`"
 	}

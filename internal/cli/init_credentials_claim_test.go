@@ -444,6 +444,11 @@ func TestCredentialsPhaseTwoGateReadsWhoHoldsAPauseNoTaskNames(t *testing.T) {
 		"held by nobody, its task unreadable": {func(*imagesRig) {
 			records[runstore.Open(nil, slug, pausedRunID).Prefix()+"task.json"] = "{"
 		}, false, "holds it back: run `fugaro cancel " + pausedRunID + "`", "fugaro resume"},
+		"held by nobody, its task from a newer fugaro": {func(*imagesRig) {
+			pausedTask()
+			key := runstore.Open(nil, slug, pausedRunID).Prefix() + "task.json"
+			records[key] = `{"later_field":true,` + records[key][1:]
+		}, false, "holds it back: run `brew upgrade dimipaun/tap/fugaro`", "fugaro cancel"},
 		"the record cannot be read": {func(r *imagesRig) {
 			r.db.Set(mark, resumedRunID)
 			r.db.DenyRead(mark)

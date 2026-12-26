@@ -111,6 +111,18 @@ func TestDoctorNamesAPauseNothingHasResumed(t *testing.T) {
 		"held by nobody, and it reads another repository": {func(r *stuckPause) { r.readsContext() },
 			(*stuckPause).update, "the updated orchestrator resumes it by itself  ["},
 		"held by nobody, its task does not decode": {func(r *stuckPause) { r.pausedTask([]byte("{")) }, (*stuckPause).cancelPause, ""},
+		"held by nobody, its task is from a newer fugaro": {func(r *stuckPause) { r.pausedTask(r.newer(firstRunSpec(r.run))) },
+			(*stuckPause).upgrade, "needs a newer fugaro  ["},
+		"its resume is from a newer fugaro and never started": {func(r *stuckPause) {
+			r.index(r.next)
+			r.hold(r.next)
+			r.put(r.next, r.newer(r.resumeSpec(r.run)))
+		}, (*stuckPause).upgrade, "needs a newer fugaro  ["},
+		"its resume never started, and its task does not decode": {func(r *stuckPause) {
+			r.index(r.next)
+			r.hold(r.next)
+			r.put(r.next, []byte("{"))
+		}, (*stuckPause).cancelPause, ""},
 		"indexed only, and it reads another repository": {func(r *stuckPause) { r.index(r.next); r.readsContext() },
 			(*stuckPause).update, "the updated orchestrator resumes it by itself  ["},
 		"never held, and it reads another repository": {func(r *stuckPause) { r.index(r.next); r.task(r.run); r.readsContext() },
@@ -154,16 +166,58 @@ func TestDoctorNamesAPauseNothingHasResumed(t *testing.T) {
 			if n := len(c.Problem) + 1 + len(c.Fix); n > 140 {
 				t.Errorf("the line is %d characters: %s %s", n, c.Problem, c.Fix)
 			}
-			b := r.bucket()
-			db, err := newBudgetClient(context.Background(), f.budget.DB.URL, true)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if l := pauseOverdueLine(pauseFigures(context.Background(), b, db, nil, time.Now()).overdue); want != r.update() && !strings.Contains(l, "`"+want+"`") || want == r.update() && strings.Contains(l, "fugaro ") || len(l) > 140 {
+			if l := pauseOverdueLine(r.figures().overdue); want != r.update() && !strings.Contains(l, "`"+want+"`") || want == r.update() && strings.Contains(l, "fugaro ") || len(l) > 140 {
 				t.Errorf("the update's line is %d characters, want %q in it, or no command where the update is it: %s", len(l), want, l)
 			}
 		})
 	}
+
+	t.Run("resumed by a run whose task is from a newer fugaro", func(t *testing.T) {
+		f := newCloudFixture(t)
+		r := &stuckPause{t: t, f: f, run: seedPausedRun(t, f, "170700", "b5b6", pauseOverdue+time.Minute), next: wallRunID(t, 0, "b7b8")}
+		r.index(r.next)
+		r.hold(r.next)
+		r.put(r.next, r.newer(r.resumeSpec(r.run)))
+		if err := runstore.Open(r.bucket().Bucket, appSlug, r.next).WriteLaunch(context.Background(), &runstore.Launch{Version: 1, RunID: r.next, LaunchedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		if c, ok := doctorCheckByID(doctorJSON(t).Checks, pauseOverdueCheckID); ok {
+			t.Errorf("doctor names a pause a healthy run continues: %+v", c)
+		}
+		if fig := r.figures(); fig.paused != 0 || len(fig.overdue) != 0 {
+			t.Errorf("the update counts a pause a healthy run continues: %+v", fig)
+		}
+	})
+
+	t.Run("held by nobody, and the read of its task fails", func(t *testing.T) {
+		f := newCloudFixture(t)
+		r := &stuckPause{t: t, f: f, run: seedPausedRun(t, f, "170800", "b5b7", pauseOverdue+time.Minute)}
+		gen := genObjectsOf(t, f)
+		gen.failing = map[string]bool{runstore.Open(nil, appSlug, r.run).Prefix() + "task.json": true}
+		installGenBucket(t, f, gen)
+		checks := doctorJSON(t).Checks
+		c, _ := doctorCheckByID(checks, pauseOverdueCheckID)
+		if want := "run `fugaro doctor` again"; c.Fix != want {
+			t.Errorf("fix = %q, want %q", c.Fix, want)
+		}
+		if c, _ := doctorCheckByID(checks, pauseUnreadCheckID); !strings.Contains(c.Problem, "the bucket did not answer") {
+			t.Errorf("the cause is not said: %+v", c)
+		}
+		b, err := openRecordBucket(context.Background(), genBucketScheme+"://runs")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer b.Close()
+		fig := r.figuresIn(b)
+		if len(fig.overdue) != 1 || fig.holderUnread == nil {
+			t.Fatalf("figures = %+v, want the pause and the cause", fig)
+		}
+		for _, l := range []string{pauseOverdueLine(fig.overdue), pauseHoldingLine(fig.overdue)} {
+			if !strings.Contains(l, "run `fugaro update` again") || strings.Contains(l, "fugaro resume") || len(l) > 140 {
+				t.Errorf("the update's line is %d characters, want the same command again and no resume: %s", len(l), l)
+			}
+		}
+	})
 
 	t.Run("its holder is not this person's to read", func(t *testing.T) {
 		f := newCloudFixture(t)
@@ -220,6 +274,29 @@ func (r *stuckPause) update() string        { return "fugaro update" }
 func (r *stuckPause) resume() string        { return "fugaro resume " + task.ShortRun(r.run) }
 func (r *stuckPause) cancelPause() string   { return "fugaro cancel " + r.run }
 func (r *stuckPause) cancelResumer() string { return "fugaro cancel " + r.next }
+func (r *stuckPause) upgrade() string       { return "brew upgrade dimipaun/tap/fugaro" }
+
+// figures is the walk `fugaro update` makes.
+func (r *stuckPause) figures() pauseCounts { return r.figuresIn(r.bucket()) }
+
+func (r *stuckPause) figuresIn(b *blobx.Bucket) pauseCounts {
+	r.t.Helper()
+	db, err := newBudgetClient(context.Background(), r.f.budget.DB.URL, true)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return pauseFigures(context.Background(), b, db, nil, time.Now())
+}
+
+// newer is the task as a release with one more field writes it.
+func (r *stuckPause) newer(spec *task.Spec) []byte {
+	r.t.Helper()
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return append([]byte(`{"later_field":true,`), raw[1:]...)
+}
 
 func (r *stuckPause) bucket() *blobx.Bucket {
 	r.t.Helper()
@@ -243,9 +320,11 @@ func (r *stuckPause) readsContext() {
 	r.pausedTask(raw)
 }
 
-func (r *stuckPause) pausedTask(raw []byte) {
+func (r *stuckPause) pausedTask(raw []byte) { r.put(r.run, raw) }
+
+func (r *stuckPause) put(run string, raw []byte) {
 	r.t.Helper()
-	if err := runstore.Open(r.bucket().Bucket, appSlug, r.run).PutFile(context.Background(), "task.json", raw, "application/json"); err != nil {
+	if err := runstore.Open(r.bucket().Bucket, appSlug, run).PutFile(context.Background(), "task.json", raw, "application/json"); err != nil {
 		r.t.Fatal(err)
 	}
 }
@@ -266,9 +345,13 @@ func (r *stuckPause) index(run string) {
 // task stores next's task, which continues the pause of the run named.
 func (r *stuckPause) task(resumes string) {
 	r.t.Helper()
-	spec := firstRunSpec(r.next)
-	spec.Branch, spec.PR, spec.PreviousRun, spec.Resumes = "fugaro/"+resumes, 7, resumes, resumes
-	if err := runstore.Open(r.bucket().Bucket, appSlug, r.next).CreateTask(context.Background(), spec); err != nil {
+	if err := runstore.Open(r.bucket().Bucket, appSlug, r.next).CreateTask(context.Background(), r.resumeSpec(resumes)); err != nil {
 		r.t.Fatal(err)
 	}
+}
+
+func (r *stuckPause) resumeSpec(resumes string) *task.Spec {
+	spec := firstRunSpec(r.next)
+	spec.Branch, spec.PR, spec.PreviousRun, spec.Resumes = "fugaro/"+resumes, 7, resumes, resumes
+	return spec
 }
