@@ -1171,95 +1171,55 @@ func TestSignInFlowTokenFromAnotherProjectIsRefused(t *testing.T) {
 	}
 }
 
-// TestTokenFromARefundedSubscriptionStillSignsIn: the gap §8 leaves, stated and
-// measured rather than hidden. A refund or a chargeback revokes the key its event
-// names and leaves the subscription uncancelled (merchant.go's `withdrawn`, whose
-// own comment says why: what a refund ends is the owner's decision), and the
-// sign-in mints from the subscription's record — so the customer who was
-// refunded signs back in and collects a fresh key for the rest of the term, and
-// that key is named by no revocation at all.
-//
-// This test pins today's behaviour on purpose, and it is the one to turn around
-// when the merchant's half closes the gap: if the refund records the withdrawal
-// on the subscription — the smaller fix, which accountLicence's comment argues
-// for — the sign-in below is refused instead, and if it revokes the sign-in's own
-// issuances, the key below is revoked too. Either way this test fails and says
-// which of the two happened.
-//
-// A security review of this task asked for exactly that: the withdrawal recorded
-// on the subscription, the sign-in refusing a subscription whose issuance is
-// revoked, this test turned around, or the owner's decision that the deploy
-// always pairs a refund with a cancellation (S3.7). The first two are
-// merchant.go's and store.go's (K2.5, K2.2); the second is also the one the
-// refusal cannot be built from, because a leaked key is revoked and reissued
-// under a new key_id (§8), so it would refuse a customer who is entitled to sign
-// in. The pairing is what the end of this test shows in code: the merchant's
-// cancellation, and nothing else, is the event that stops the same sign-in.
-func TestTokenFromARefundedSubscriptionStillSignsIn(t *testing.T) {
+// TestARevokedLicenceGetsNoKeyAtSignIn: a refund leaves the subscription running
+// (`withdrawn`), so what stops the sign-in is the licence's own status.
+func TestARevokedLicenceGetsNoKeyAtSignIn(t *testing.T) {
 	f, spy := signingIn(t)
-	refunded := f.purchase("evt-signin", signInOrg, 5, 365)
-	// The merchant's own refund of the subscription the purchase began, signed as
-	// the merchant signs: Paddle names the subscription and never a key, and what
-	// the event resolves to is the licence whose binding minted the key above
-	// (F16). The one thing that happens is §8's entry for that key.
-	if rec := f.event(Event{ID: "evt-refund", Type: EventRefund, Subscription: "sub-" + signInOrg}); rec.Code != http.StatusOK {
-		t.Fatalf("the refund answered %d, want %d: %s", rec.Code, http.StatusOK, rec.Body.String())
-	}
-	listed := f.revocations()
-	if len(listed) != 1 || listed[0].KeyID != refunded.KeyID {
-		t.Fatalf("the refund wrote %+v, want one entry for the key it named", listed)
-	}
-	// The subscription itself is untouched, which is the gap: nothing about it
-	// says the money came back.
-	sub, held, err := f.store.Subscription(context.Background(), "sub-"+signInOrg)
-	if err != nil || !held {
-		t.Fatalf("reading the subscription back (%v, held=%v)", err, held)
-	}
-	if sub.Cancelled {
-		t.Fatalf("the refund cancelled the subscription: this test is the statement of a gap that is now closed by the merchant's half, turn it around")
-	}
-	// And the refunded address signs in, which is the gap: a key minted after the
-	// money went back, for the rest of a term nobody is paying for, and the
-	// revocation list does not know its name.
-	verifier := freshVerifier(t)
-	code, _, _ := redirected(t, f.signedIn(t, f.acceptedToken(t), verifier))
-	fresh := decodeBundle(t, f.exchanged(code, verifier))
-	if spy.minted() != 1 {
-		t.Errorf("the refunded address's sign-in minted %d key(s), want one: the flow reaches a subscription nothing cancelled", spy.minted())
-	}
-	claims := v1Verified(t, f, fresh.Key)
-	records := f.records()
-	last := records[len(records)-1]
-	if last.Source != signInSource("sub-"+signInOrg, claims.KeyID) || last.Email != signInAddress {
-		t.Errorf("the sign-in wrote %q for %q, want the refunded subscription's own record for %q", last.Source, last.Email, signInAddress)
-	}
-	for _, entry := range listed {
-		if entry.KeyID == claims.KeyID {
-			t.Fatalf("the sign-in's key %s is on the revocation list: the gap is closed, and this test is the one to turn around", claims.KeyID)
+	f.purchase("evt-signin", signInOrg, 5, 365)
+	f.advance(time.Minute)
+	newer := purchaseEvent("evt-newer", signInOrg, 5, 365)
+	newer.Subscription, newer.WorkspaceID, newer.Email, newer.OccurredAt = "sub-newer", "ws-newer", signInAddress, f.now
+	f.boughtEvent(t, newer)
+	refund := func(subscription string) {
+		t.Helper()
+		if rec := f.event(Event{ID: "evt-refund-" + subscription, Type: EventRefund, Subscription: subscription}); rec.Code != http.StatusOK {
+			t.Fatalf("the refund answered %d, want %d: %s", rec.Code, http.StatusOK, rec.Body.String())
 		}
 	}
-	// And it is not once: nothing counts the sign-ins or the keys a subscription
-	// has handed out, so the same address takes a fresh bundle every time it asks,
-	// which is what makes the hole self-serve rather than merely open.
-	again := f.signInBundle(t)
-	if spy.minted() != 2 {
-		t.Errorf("a second sign-in after the refund left the mint count at %d, want two: nothing bounds how often a refunded address takes a key", spy.minted())
+
+	// The newest licence is refunded, so the one that still runs is answered.
+	refund("sub-newer")
+	v1Verified(t, f, f.signInBundle(t).Key)
+	records := f.records()
+	if last := records[len(records)-1]; last.Subscription != "sub-"+signInOrg {
+		t.Errorf("the sign-in minted for %q, want the licence that still runs", last.Subscription)
 	}
-	if again.Key == fresh.Key {
-		t.Errorf("the second sign-in answered the key %s again, so the count above is not the customer asking twice", again.Key)
+
+	// The refund lands between the code and its exchange.
+	verifier := freshVerifier(t)
+	code, _, _ := redirected(t, f.signedIn(t, f.acceptedToken(t), verifier))
+	refund("sub-" + signInOrg)
+	minted := spy.minted()
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"the exchange of an earlier code": f.exchanged(code, verifier),
+		"a new sign-in":                   f.signedIn(t, f.acceptedToken(t), freshVerifier(t)),
+	} {
+		if body := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusForbidden || body != refuseNoLicence {
+			t.Errorf("%s was answered %d %q, want %d %q", name, rec.Code, body, http.StatusForbidden, refuseNoLicence)
+		}
 	}
-	// What the gap is, exactly: the event that does reach the record — the
-	// merchant's own cancellation — stops the same sign-in dead, so a refund that
-	// recorded the withdrawal here would be caught by this test rather than
-	// silently closing the hole.
+	if spy.minted() != minted {
+		t.Errorf("a revoked licence minted %d key(s), want none", spy.minted()-minted)
+	}
+}
+
+func TestACancelledSubscriptionGetsNoKeyAtSignIn(t *testing.T) {
+	f, _ := subscribed(t)
 	f.event(Event{ID: "evt-cancel", Type: EventCancellation, Organisation: signInOrg})
 	f.advance(time.Hour)
-	after := f.signedIn(t, f.acceptedToken(t), freshVerifier(t))
-	if after.Code != http.StatusForbidden {
-		t.Errorf("a sign-in for a cancelled subscription answered %d, want %d: the cancellation is the event that reaches this record", after.Code, http.StatusForbidden)
-	}
-	if body := strings.TrimSpace(after.Body.String()); body != refuseNoLicence {
-		t.Errorf("the cancelled subscription was refused with %q, want %q", body, refuseNoLicence)
+	rec := f.signedIn(t, f.acceptedToken(t), freshVerifier(t))
+	if body := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusForbidden || body != refuseNoLicence {
+		t.Errorf("the sign-in was answered %d %q, want %d %q", rec.Code, body, http.StatusForbidden, refuseNoLicence)
 	}
 }
 
