@@ -1,13 +1,13 @@
 # Engines: a default engine and a removal that sticks
 
-**Status: plan only; nothing is implemented; no task approved.** See [docs/status.md](../status.md).
+**Status: nothing is implemented; all 20 tasks approved by the owner 2026-12-26, built by local agents on `main`.** See [docs/status.md](../status.md).
 
 `fugaro engines use --none` clears a pick by writing the reserved word `none`, and `fugaro engines rm` reaches the published policy and sticks on every upgraded machine. It also settles #6833 and schedules #6834 to #6837. The spec's weakest-engine fallback was dropped by the owner after review (D5168).
 
 - Owner: Dimi Paun. Written 2026-12-25, from a brainstorm in the owner's session and issues #6833 to #6837.
 - [spec.md](spec.md): the spec as received, byte for byte (no typo fixed).
 - [reconciliation.md](reconciliation.md): checked against `integration/0.50.0` at `d3bb34439d` and again against `main` at `dbd9ddb0fb`, which now holds that branch, with the owner's answers; amended after review rounds 1, 2 and 3. Where it disagrees with the spec, it wins.
-- [implementation-plan.md](implementation-plan.md) and [its graph](implementation-plan.graph.json): 20 tasks in 6 levels. Nothing in it is approved.
+- [implementation-plan.md](implementation-plan.md) and [its graph](implementation-plan.graph.json): 20 tasks in 6 levels, all approved 2026-12-26.
 
 Numbers taken: decisions **D5150–D5179** (all used), above reuse-passed-tests' D5140–D5149. **Checks 1750–1759** (1750 used), above pool-management's Check 1740.
 
