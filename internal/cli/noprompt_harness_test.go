@@ -259,6 +259,11 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 		reaches: "remove pools.claude-pool",
 		seed:    closedStdinPoolSeed,
 	},
+	"fugaro accounts pool move": {
+		args:    []string{"team-a", "--to", "spare", "--shared"},
+		reaches: "move team-a from pools.claude-pool to pools.spare",
+		seed:    closedStdinPoolMoveSeed,
+	},
 	// The two alias writes are one edit of the block and one converge, and the
 	// sentence each fixture reads is the diff line of the entry that moved: the
 	// set's is the new target, the rm's the entry on its way out. Both need the
@@ -634,7 +639,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro accounts cascade":  "is a name for set: a bare run prints its own usage and returns",
 	"fugaro accounts craft":    "is a name for set and rm: a bare run prints its own usage and returns",
 	"fugaro accounts ls":       "selects no project and names the two ways to (--repo, an origin remote)",
-	"fugaro accounts pool":     "is a name for ls, add, set, rm, designate, contribute, withdraw and rm-member: a bare run prints its own usage and returns",
+	"fugaro accounts pool":     "is a name for ls, add, set, rm, move, designate, contribute, withdraw and rm-member: a bare run prints its own usage and returns",
 	"fugaro accounts pool ls":  "reads the selected project's own config, which this world's has no pools in, and prints that none are defined",
 	"fugaro backends":          "is a name for ls, use and opt-out: a bare run prints its own usage and returns",
 	"fugaro backends ls":       "lists every backend a project may name, which needs no project",
@@ -1020,6 +1025,13 @@ func closedStdinBinariesSeed(t *testing.T, f *budgetFixture) {
 func closedStdinPoolSeed(t *testing.T, f *budgetFixture) {
 	t.Helper()
 	f.appendConfig(t, "credentials:\n  - name: team-a\n    type: claude-oauth\n  - name: team-b\n    type: claude-oauth\npools:\n  - name: claude-pool\n    members:\n      - team-a\n")
+}
+
+// closedStdinPoolMoveSeed leaves the pool moved from non-empty: an empty one
+// waits for an update.
+func closedStdinPoolMoveSeed(t *testing.T, f *budgetFixture) {
+	t.Helper()
+	f.appendConfig(t, "credentials:\n  - name: team-a\n    type: claude-oauth\n  - name: team-b\n    type: claude-oauth\npools:\n  - name: claude-pool\n    members:\n      - team-a\n      - team-b\n  - name: spare\n    members:\n      - team-b\n")
 }
 
 // closedStdinRoutingSeed gives the world the entry the routing rm takes away: a

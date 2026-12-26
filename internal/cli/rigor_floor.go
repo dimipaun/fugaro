@@ -344,15 +344,15 @@ func runRigorFloor(cmd *cobra.Command, o rigorFloorOptions, modeArg, levelsArg s
 	// against is the file's own, and a file whose floor does not read back is
 	// refused here rather than resolved as an empty one, which would find no
 	// lowering at all.
-	prev, err := localcfg.Parse(old)
+	seeded, prev, err := seedPublished(cmd.Context(), lc, target.path, old, rigorFloorKey)
 	if err != nil {
-		return userErr("%s: %v", target.path, err)
+		return err
 	}
-	next, taking, err := rigorFloorEdit(old, prev.ReviewFloor, mode, levels, remove)
+	next, taking, err := rigorFloorEdit(seeded, prev.ReviewFloor, mode, levels, remove)
 	if err != nil {
 		return rigorFloorError(target, mode, err)
 	}
-	if !yamledit.Changed(old, next) {
+	if !yamledit.Changed(seeded, next) {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", target.path, rigorFloorNoChange(mode, remove))
 		return nil
 	}

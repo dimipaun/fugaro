@@ -2224,7 +2224,11 @@ func newValidateCmd() *cobra.Command {
 				// for them — the guard budgetProblems and providerProblems
 				// carry.
 				if lc != nil && lc.Name == cfg.Project {
-					tp, tw := modelRoutingProblems(lc, []string{repo}, craftModels(cr.crafts))
+					judged := lc
+					if !offline {
+						judged = publishedPoolsOr(cmd.Context(), lc)
+					}
+					tp, tw := modelRoutingProblems(judged, []string{repo}, craftModels(cr.crafts))
 					problems = append(problems, routingProblemLines(tp)...)
 					warnings = append(warnings, routingProblemLines(tw)...)
 				}

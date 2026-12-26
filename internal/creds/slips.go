@@ -667,8 +667,11 @@ var (
 	// mistake is, rather than at a resume days later.
 	ErrPauseMalformed = errors.New("creds: the pause record is not one this service could have written")
 	// ErrPauseResumed is a pause that has already been resumed. A pause is
-	// resumed at most once (contract-pause, "Once").
+	// resumed by at most one run (contract-pause, "Once").
 	ErrPauseResumed = errors.New("creds: that pause has already been resumed")
+	// errPauseHeld ends the compare-and-set of a mark the asking run already
+	// holds, so nothing is written; Resume answers it as success.
+	errPauseHeld = errors.New("creds: that run already holds the pause")
 	// ErrPauseCancelled is a pause its launcher cancelled: nothing resumes it.
 	ErrPauseCancelled = errors.New("creds: that pause was cancelled by its launcher")
 	// ErrPauseEarly is a resume asked for before the instant the service
@@ -782,7 +785,11 @@ func (s *RTDBStore) Cancel(ctx context.Context, slug, run string) error {
 // refused (ErrPauseResumed). The three refusals that are not about the mark are
 // asked in the same read for that reason — a pause its launcher cancelled, or
 // one whose resume instant has not passed, is refused by the write that would
-// have resumed it and not only by the check before it.
+// have resumed it and not only by the check before it. They come before the
+// holder, so the run that holds a pause is held to them too.
+//
+// The run that already holds the mark is answered nil and nothing is written: a
+// start that failed after the grant is retried as the same run (D5180).
 func (s *RTDBStore) Resume(ctx context.Context, slug, run, by string, now time.Time) error {
 	if slug == "" || run == "" || by == "" {
 		return ErrPauseMalformed
@@ -795,13 +802,18 @@ func (s *RTDBStore) Resume(ctx context.Context, slug, run, by string, now time.T
 			return Pause{}, ErrPauseMalformed
 		case prev.Cancelled:
 			return Pause{}, ErrPauseCancelled
-		case prev.ResumedBy != "":
-			return Pause{}, ErrPauseResumed
 		case now.UnixMilli() < prev.ResumeAt:
 			return Pause{}, ErrPauseEarly
+		case prev.ResumedBy == by:
+			return Pause{}, errPauseHeld
+		case prev.ResumedBy != "":
+			return Pause{}, ErrPauseResumed
 		}
 		prev.ResumedBy = by
 		return prev, nil
 	})
+	if errors.Is(err, errPauseHeld) {
+		return nil
+	}
 	return err
 }

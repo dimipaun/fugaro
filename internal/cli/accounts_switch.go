@@ -212,14 +212,15 @@ func accountsSwitchRefusals(lc *localcfg.Config, from, to string) error {
 		return userErr("claude_account_aliases.%s is an alias, and every key naming it is meant to keep naming it: an alias IS the indirection, so what moves is the block's one entry, and one command moves it for every key — run `%s` to make them all choose %s; nothing was written",
 			pluginwire.Printable(from), accountsAliasSetCommand(from, to), pluginwire.Printable(to))
 	}
-	if slices.ContainsFunc(lc.Pools, func(p config.Pool) bool { return p.Name == from }) {
+	// Asked first: a pool named after its one account is left by the command
+	// below, and an empty pool then stands in nobody's way (F18).
+	if pool := accountsSwitchPoolNaming(lc, from); pool != "" {
+		return userErr("pools.%s.members lists %s: run `fugaro accounts pool rm %s %s --shared`, then this switch again; nothing was written",
+			pluginwire.Printable(pool), pluginwire.Printable(from), quoteWord(pool), quoteWord(from))
+	}
+	if slices.ContainsFunc(lc.Pools, func(p config.Pool) bool { return p.Name == from && len(p.Members) > 0 }) {
 		return userErr("pools.%s is a pool, and a pool is a list of credentials whose members are chosen inside a run, at the stage boundary: pointing the craft that names it at one account would change which credential this project spends without changing the pool's own answer, and a run already going resolves its member from the node — point the craft at the account itself, or change the pool with `fugaro accounts pool add --shared` and `fugaro accounts pool rm --shared`; nothing was written",
 			pluginwire.Printable(from))
-	}
-	if slices.ContainsFunc(lc.Pools, func(p config.Pool) bool { return slices.Contains(p.Members, from) }) {
-		return userErr("pools.%s.members names %s, and a switch moves the account-choice keys alone: the pool would still spend %s after the switch, whatever the keys say, because a pool's members are the pool's own — declare the pool again without it (`%s`), then run this switch again; nothing was written",
-			accountsSwitchPoolNaming(lc, from), pluginwire.Printable(from), pluginwire.Printable(from),
-			accountsPoolAddCommand(accountsSwitchPoolNaming(lc, from), accountsSwitchMembersWithout(lc, from, to), accountsPoolWriteOptions{replace: true}))
 	}
 	// TO is a declaration this file already holds, never "default": the default
 	// account is the unsuffixed secret, which no claude_accounts entry declares
@@ -236,10 +237,8 @@ func accountsSwitchRefusals(lc *localcfg.Config, from, to string) error {
 	return nil
 }
 
-// accountsSwitchPoolNaming is the pool whose members name the account, in the
-// file's own order, and the first such pool is the one both sentences name: a
-// switch moves no pool's list, so one named pool is enough to tell the person
-// what stands between them and the switch.
+// accountsSwitchPoolNaming is the first pool, in the file's order, whose members
+// name the account.
 func accountsSwitchPoolNaming(lc *localcfg.Config, from string) string {
 	for _, p := range lc.Pools {
 		if slices.Contains(p.Members, from) {
@@ -247,29 +246,6 @@ func accountsSwitchPoolNaming(lc *localcfg.Config, from string) string {
 		}
 	}
 	return ""
-}
-
-// accountsSwitchMembersWithout is that pool's members with the account taken out:
-// what `accounts pool set` has to be given to declare the pool without it. A pool
-// of one gets to instead: a pool may not be empty.
-func accountsSwitchMembersWithout(lc *localcfg.Config, from, to string) []string {
-	name := accountsSwitchPoolNaming(lc, from)
-	for _, p := range lc.Pools {
-		if p.Name != name {
-			continue
-		}
-		out := make([]string, 0, len(p.Members))
-		for _, m := range p.Members {
-			if m != from {
-				out = append(out, m)
-			}
-		}
-		if len(out) == 0 {
-			out = append(out, to)
-		}
-		return out
-	}
-	return nil
 }
 
 // accountsSwitchLines is the one line per key the command prints before it

@@ -4765,8 +4765,25 @@ func (c *Config) Marshal() ([]byte, error) {
 		src = &cp
 	}
 	out, err := yaml.Marshal(src)
-	if err != nil || c.retiredGrades == nil {
-		return out, err
+	if err != nil {
+		return nil, err
+	}
+	// omitempty drops a written `{}`, and a block that is gone keeps the
+	// published one where `{}` takes it away.
+	for _, b := range []struct {
+		key   string
+		empty bool
+	}{
+		{"clone_urls", c.CloneURLs != nil && len(c.CloneURLs) == 0},
+		{"model_prices", c.ModelPrices != nil && len(c.ModelPrices) == 0},
+		{"review_floor", c.ReviewFloor != nil && len(c.ReviewFloor) == 0},
+	} {
+		if b.empty {
+			out = append(out, b.key+": {}\n"...)
+		}
+	}
+	if c.retiredGrades == nil {
+		return out, nil
 	}
 	// Expanded first: an alias inside the block would otherwise be written
 	// without the anchor it names, which stays in the typed half. A copy, not a
