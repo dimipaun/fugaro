@@ -7,7 +7,7 @@ One capability, so no capability map.
 ## Assumptions
 
 - A1. "The chain" is the runs reached from the task's `previous_run`, each through its own task's `previous_run`, and only while the task says `previous_run_newest` (F14).
-- A2. A resumed run is a follow-up too, and inherits by the same rule. A paused run stores no verify record (F1), so its resume inherits nothing: the walk ends there.
+- A2. A resumed run is a follow-up too, but its task leaves `previous_run_newest` out, so it inherits nothing (F14). Nothing is lost: a paused run stores no verify record (F1).
 
 ## What the repository already has
 
@@ -57,7 +57,8 @@ One capability, so no capability map.
 - **The size of the lists.** `ReadRecord` refuses a record over 1 MiB (`MaxRecordBytes`). A run's stored lists total at most 256 KiB; a record past that stores no `files`, and is not inherited.
 - **A newer failure wins.** `latestVerifiedTest` reads any failed test on a clean tree as its commit's latest. The load, the served answer, the last verify and readiness all read it there.
 - **What matches.** `workflow`, `config_sha256`, `scope_filter` and `shard_env` from the record; `publication_inputs` from the stored task. A run with no `config_sha256` matches nothing. This run's `scope_filter` and `shard_env` are redacted before the comparison, and a value redaction changed matches nothing. A run with a `release_bump`, on either side, matches nothing.
-- **Who never inherits.** A first run, a review or evaluate run, and a run of an A/B pair.
+- **An accepted race.** Two launchers may each read the runs before either stores its task. If one run then fails the suite and ends before the other's container starts, the other still inherits the older pass.
+- **Who never inherits.** A first run, a resumed run, a review or evaluate run, and a run of an A/B pair.
 - **Who reads inherited records.** Readiness (`Decide` in `finalize`), the last verify, the change-set verdict, the files already passed, and the base of every test but the gate's and the rebase step's. They are held oldest first, before this run's own.
 - **A red test gate** drops the inherited records and `inherited_verify`, for the rest of the run. So does a served test that started on a clean HEAD and failed, even one that left the tree dirty.
 - **The served answer.** For `fugaro verify test`, `--final` included, on a clean HEAD with a passing chain or no file left to run. `--rerun-failed`, `--shard`, build and lint run as today. It runs nothing, freezes nothing and writes no record. Its line: `fugaro verify test: already passed on abc1234 (verify #2); not run again`, or `(from run <id>)`.

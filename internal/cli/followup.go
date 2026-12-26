@@ -150,10 +150,8 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 	// a cached object is what a listing saw rather than what the bucket
 	// holds. The window is one pull request's runs, so reading them from the
 	// bucket costs little and decides on the bucket.
-	// A warning of the listing may be about a run it could not place.
-	var warned strings.Builder
 	partial := false
-	rows, resumers, err := loadRowsResumers(ctx, env, lsFilter{slugs: []string{slug}, since: now.Add(-followUpLookback), pr: pr, warn: io.MultiWriter(warn, &warned), noCache: true, prPartial: &partial}, now)
+	rows, resumers, err := loadRowsResumers(ctx, env, lsFilter{slugs: []string{slug}, since: now.Add(-followUpLookback), pr: pr, warn: warn, noCache: true, prPartial: &partial}, now)
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +243,7 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 		return nil, userErr("no run on PR #%d has pushed to %s, so there is nothing to follow up; start a new run instead", pr, c.Branch)
 	}
 	c.Previous = runs[i]
-	c.PreviousNewest = rows[0].RunID == c.Previous.RunID && !partial && warned.Len() == 0
+	c.PreviousNewest = rows[0].RunID == c.Previous.RunID && !partial
 	if err := checkBranchLock(ctx, env, slug, c.Branch, now, warn); err != nil {
 		return nil, err
 	}

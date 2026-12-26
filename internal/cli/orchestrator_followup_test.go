@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/lock"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/runindex"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -83,7 +84,7 @@ func TestOrchestratorFollowUpTask(t *testing.T) {
 }
 
 // A newer run that pushed nothing: the task names the older one and claims
-// nothing, and a stored task that does claim it waits.
+// nothing, and a stored task that does claim it is refused: no wait clears that.
 func TestOrchestratorFollowUpAfterARunThatPushedNothing(t *testing.T) {
 	ctx := context.Background()
 	for _, stored := range []bool{false, true} {
@@ -93,7 +94,7 @@ func TestOrchestratorFollowUpAfterARunThatPushedNothing(t *testing.T) {
 			spec := followUpSpec(fuID, rootID, rootID, 7)
 			spec.PreviousRunNewest = true
 			seedSpec(t, f.cloudFixture, spec, false)
-			wantFollowUpBusy(t, f, l, req, "may be newer")
+			wantFollowUpRefused(t, f, l, req, "is newer")
 			continue
 		}
 		if err := l.LaunchFollowUp(ctx, req); err != nil {
@@ -103,6 +104,18 @@ func TestOrchestratorFollowUpAfterARunThatPushedNothing(t *testing.T) {
 			t.Fatalf("task = %+v, want %s named and not as the newest", got, rootID)
 		}
 	}
+}
+
+// A listing that may miss a run is a doubt that passes by itself.
+func TestOrchestratorFollowUpWaitsOutADoubt(t *testing.T) {
+	f, l, req := followUpFixture(t)
+	spec := followUpSpec(fuID, rootID, rootID, 7)
+	spec.PreviousRunNewest = true
+	seedSpec(t, f.cloudFixture, spec, false)
+	stale := time.Now().Add(-2 * time.Hour)
+	lsIndex(t, &indexFake{entries: []runindex.Entry{{Slug: appSlug, RunID: rootID, PR: 7, UpdatedAt: stale}},
+		summary: runindex.Summary{Version: runindex.Version, Complete: true, FoldedThrough: &stale}})
+	wantFollowUpBusy(t, f, l, req, "may be newer")
 }
 
 // A task the release behind stored says nothing of the newest run: its re-issue

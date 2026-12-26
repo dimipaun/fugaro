@@ -1632,8 +1632,15 @@ func TestNothingIsInheritedOnAnyDoubt(t *testing.T) {
 			c.mid.Verify = append([]verify.Record{gate}, c.mid.Verify...)
 		},
 		"a later failure on a link": fails(func(v *verify.Record) { v.HeadSHA, v.Scope = chainA, verify.ScopeFailed }),
-		"unclean":                   func(c *inheritCase) { c.mid.Verify[0].CleanTree = false },
-		"picked":                    func(c *inheritCase) { c.mid.Verify[0].Picked = true },
+		"an earlier run's red gate on a link": func(c *inheritCase) {
+			c.mid.Verify = append(c.mid.Verify, chainRecord(8, verify.ScopeRun, chainA, chainBase(chainFrozen), false))
+		},
+		"an unmarked pass over a failed link": func(c *inheritCase) {
+			c.old.Verify[0].Passed = false
+			c.mid.Verify = append(c.mid.Verify, chainRecord(8, verify.ScopeRun, chainB, chainBase(chainFrozen), true))
+		},
+		"unclean": func(c *inheritCase) { c.mid.Verify[0].CleanTree = false },
+		"picked":  func(c *inheritCase) { c.mid.Verify[0].Picked = true },
 		"selected": func(c *inheritCase) {
 			c.mid.Verify[0].TestSelection = &verify.RecordSelection{Selected: 1, Total: 1, End: true}
 		},

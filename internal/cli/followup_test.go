@@ -862,6 +862,37 @@ func TestRunPRSaysWhetherThePreviousRunIsNewest(t *testing.T) {
 	}
 }
 
+// vmBackend is a backend whose executions ran on a machine no table prices.
+type vmBackend struct{ backend.Backend }
+
+func (b vmBackend) List(ctx context.Context, f backend.ListFilter) ([]backend.Execution, error) {
+	list, err := b.Backend.List(ctx, f)
+	for i := range list {
+		list[i].MachineType = "no-such-machine"
+	}
+	return list, err
+}
+
+// TestAPriceWarningIsNoDoubtAboutTheRuns: the listing warns, and still read
+// every run.
+func TestAPriceWarningIsNoDoubtAboutTheRuns(t *testing.T) {
+	f := newCloudFixture(t)
+	rec := prRecord(rootID, seedSpec(t, f, firstRunSpec(rootID), true), 7, 1)
+	rec.StartedAt = time.Now().Add(-72 * time.Hour)
+	writeRecord(t, f, rootID, rec)
+	f.run.SetState(rec.Execution, backend.StateSucceeded)
+	env := fileEnv(t, f)
+	env.be = vmBackend{env.be}
+	var warn strings.Builder
+	c, err := resolvePR(t.Context(), env, "acme/app", appSlug, 7, "", false, &warn)
+	if err != nil || !strings.Contains(warn.String(), "compute is not estimated") {
+		t.Fatalf("err = %v, warnings = %q, want the price warning", err, warn.String())
+	}
+	if !c.PreviousNewest {
+		t.Fatal("a price warning left the newest run in doubt")
+	}
+}
+
 // TestRetryRefusesAStoredNewestThatNoLongerHolds: the job reads the stored task.
 func TestRetryRefusesAStoredNewestThatNoLongerHolds(t *testing.T) {
 	for _, newest := range []bool{true, false} {
