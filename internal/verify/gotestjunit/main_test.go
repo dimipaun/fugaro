@@ -379,12 +379,12 @@ func TestReportNamesAPackageThatEndedEarly(t *testing.T) {
 	for _, tc := range []struct{ what, stream, want string }{
 		{"a test failed", start + passA + failB + bareFail + summary + fail, "TestA TestB"},
 		{"a test panicked", start + passA + failB + summary + fail, "TestA TestB [incomplete]"},
-		{"the binary exited between tests", start + passA + summary + fail, "TestA [incomplete]"},
+		{"the binary exited between tests", start + passA + summary + fail, "TestA [no test results]"},
 		{"a test printed both words", start + failB + text("TestB", "FAIL\n") + text("TestB", "PASS\n") + summary + fail, "TestB [incomplete]"},
 		{"the package printed the word before its tests", start + text("", "FAIL\n") + failB + summary + fail, "TestB [incomplete]"},
 		{"the package printed the word with no newline", start + failB + text("", "FAIL") + summary + fail, "TestB [incomplete]"},
 		{"TestMain printed with no newline around the tests", start + text("", "setup") + failB + bareFail + text("", "bye\n") + summary + fail, "TestB"},
-		{"TestMain failed after the tests passed", start + passA + barePass + summary + fail, "TestA"},
+		{"TestMain failed after the tests passed", start + passA + barePass + summary + fail, "TestA [no test results]"},
 		{"the package passed", start + passA + `{"Action":"pass","Package":"p"}` + "\n", "TestA"},
 		{"no test files", start + text("", "?   \tp\t[no test files]\n") + `{"Action":"skip","Package":"p"}` + "\n", ""},
 		{"no test ran", start + summary + fail, "[no test results]"},
@@ -523,5 +523,19 @@ func TestBuildFailedBodyStaysEmpty(t *testing.T) {
 		`{"Action":"fail","Package":"probe/dead","Elapsed":0,"FailedBuild":"probe/dead"}`+"\n")
 	if name != "[build failed]" || body != "" {
 		t.Errorf("the case is %q with the body %q, want [build failed] and none", name, body)
+	}
+}
+
+// TestPackageFailingAfterItsTestsPassIsReported: a TestMain that exits non-zero
+// after every test passed leaves no failing case, so the package gets one.
+func TestPackageFailingAfterItsTestsPassIsReported(t *testing.T) {
+	rep, err := read(strings.NewReader(`{"Action":"run","Package":"probe/dead","Test":"TestA"}`+"\n"+
+		`{"Action":"pass","Package":"probe/dead","Test":"TestA"}`+"\n"+packageFailed), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := rep.suites[0].results()
+	if len(got) != 2 || got[0].failed || got[1].name != "[no test results]" || !got[1].failed {
+		t.Fatalf("cases = %+v", got)
 	}
 }

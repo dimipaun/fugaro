@@ -180,7 +180,7 @@ export const VOCAB = {
 export const VERIFY_KINDS = ['build', 'test', 'lint'] as const
 /** VERIFY_STATUSES mirrors verify.go's `Record.Summary`: the failure word is
  * upper case there, and the passing one lower. */
-export const VERIFY_STATUSES = ['passed', 'FAILED'] as const
+export const VERIFY_STATUSES = ['passed', 'excused', 'FAILED'] as const
 /** VERIFY_RERUN_FLAG is verify.go's own suffix for a `--rerun-failed` run. */
 export const VERIFY_RERUN_FLAG = '--rerun-failed'
 /** VERIFY_CLEAN_TREE is verify.go's note for a run that found the tree dirty. */

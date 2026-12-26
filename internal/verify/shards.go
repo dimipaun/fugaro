@@ -51,6 +51,7 @@ type ShardResult struct {
 	Why       string   `json:"why,omitempty"`
 	ExitCode  int      `json:"exit_code,omitempty"`
 	Passed    bool     `json:"passed,omitempty"`
+	Excused   bool     `json:"excused,omitempty"`
 	Tests     int      `json:"tests,omitempty"`
 	Failures  int      `json:"failures,omitempty"`
 	Skipped   int      `json:"skipped,omitempty"`
@@ -83,6 +84,9 @@ type shardPlan struct {
 	command string
 	retried []string
 	whole   bool
+	// carried is an excused shard's earlier result: not run again, its
+	// failures still the record's, so the record cannot claim they passed.
+	carried *ShardResult
 }
 
 // validatePick refuses an agent's `--shard` where it does not apply: over the
@@ -152,7 +156,7 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 		if err := rerunPrev(p, s, sha, clean); err != nil {
 			return Record{}, err
 		}
-		prev, retried = p, p.Failed
+		prev, retried = p, Unknown(s.Known, p.Failed)
 		scope, base = ScopeRetry, p.HeadSHA
 		rb := baseOf(p)
 		recBase = &rb
@@ -190,10 +194,13 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 			return Record{}, err
 		}
 		if p != nil {
-			prev, retried = p, p.Failed
+			plans = failedPlans(s, p)
+		}
+		// With only known tests left to clear, no shard runs by name.
+		if slices.ContainsFunc(plans, func(p shardPlan) bool { return p.ran }) {
+			prev, retried = p, Unknown(s.Known, p.Failed)
 			scope, base = ScopeFailed, p.HeadSHA
 			selection = selectionFailed
-			plans = failedPlans(s, p)
 		} else {
 			scope = ScopeSince
 			b, err := lastPassingHead(ctx, repo, o, sha)
@@ -236,7 +243,7 @@ func retryAfterFailureSharded(ctx context.Context, repo *gitops.Repo, o Options,
 	if err != nil {
 		return nil, err
 	}
-	if prev == nil || prev.Passed || !prev.CleanTree || prev.HeadSHA == "" || prev.HeadSHA == head || len(prev.Failed) == 0 {
+	if prev == nil || prev.Good() || !prev.CleanTree || prev.HeadSHA == "" || prev.HeadSHA == head || len(prev.Failed) == 0 {
 		return nil, nil
 	}
 	on, err := repo.IsAncestor(ctx, prev.HeadSHA, head)
@@ -259,7 +266,7 @@ func rerunPrev(prev *Record, s Settings, sha string, clean bool) error {
 	if prev.TimedOut {
 		return errRerunTimedOut
 	}
-	if len(prev.Failed) == 0 {
+	if len(prev.Failed) == 0 || prev.Excused {
 		return errors.New("the previous test run has no failed tests to rerun")
 	}
 	if prev.HeadSHA != sha || !prev.CleanTree || !clean {
@@ -342,6 +349,10 @@ func failedPlans(s Settings, prev *Record) []shardPlan {
 		if ps == nil {
 			ps = &ShardResult{Ran: true} // nothing says it passed, so it runs whole
 		}
+		if ps.Excused {
+			plans = append(plans, shardPlan{shard: sh, carried: ps})
+			continue
+		}
 		if ps.Passed || (!ps.Ran && ps.Why == "") {
 			plans = append(plans, shardPlan{shard: sh})
 			continue
@@ -350,12 +361,13 @@ func failedPlans(s Settings, prev *Record) []shardPlan {
 		if rf == nil {
 			rf = s.RerunFailed
 		}
-		whole := rf == nil || len(ps.Failed) == 0
+		failed := Unknown(s.Known, ps.Failed)
+		whole := rf == nil || len(failed) == 0
 		command := joinRun(sh.Run)
 		if !whole {
-			command = RerunCommand(*rf, ps.Failed)
+			command = RerunCommand(*rf, failed)
 		}
-		plans = append(plans, shardPlan{shard: sh, ran: true, why: whyFailed, command: command, retried: ps.Failed, whole: whole})
+		plans = append(plans, shardPlan{shard: sh, ran: true, why: whyFailed, command: command, retried: failed, whole: whole})
 	}
 	return plans
 }
@@ -423,6 +435,9 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 			timedOut = true
 		}
 		if !p.ran || runCtx.Err() != nil {
+			if c := p.carried; c != nil {
+				sr.Excused, sr.Failed, sr.Failures = true, c.Failed, len(c.Failed)
+			}
 			results = append(results, sr)
 			continue
 		}
@@ -461,7 +476,7 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 			// earlier failure, per shard, so a test that failed before and
 			// passes now is recorded flaky (F16).
 			sr.Tests, sr.Skipped, _ = summarize(cases)
-			sr.Flaky, sr.Failed = compareWhole(prevShardFailed(prev, p.shard.Name), cases, code == 0 && !shTimedOut)
+			sr.Flaky, sr.Failed = compareWhole(prevShardFailed(prev, p.shard.Name), cases, !shTimedOut && finished(p.command, code, cases))
 		default:
 			if p.whole {
 				sr.Tests, sr.Skipped, _ = summarize(cases)
@@ -474,14 +489,11 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 			rec.NoDocker = missingDocker(code, shTimedOut, cases, &stdout, &stderr)
 		}
 		if rec.Incomplete == "" {
-			lines := len(p.shard.Run)
-			if len(p.retried) > 0 && !p.whole {
-				lines = 1
-			}
-			rec.Incomplete = incomplete(lines, code, cases)
+			rec.Incomplete = incomplete(p.command, code, cases)
 		}
 		sr.Failures = len(sr.Failed)
 		sr.Passed = code == 0 && !shTimedOut && sr.Failures == 0
+		sr.Excused = !sr.Passed && len(p.shard.Run) <= 1 && excused(s.Known, sr.Failed, code, shTimedOut, cases)
 		timedOut = timedOut || shTimedOut
 		anyRan = true
 		casesTotal += len(cases)
@@ -490,14 +502,14 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 
 	rec.Shards = results
 	for _, sr := range results {
-		if !sr.Ran {
+		if !sr.Ran && !sr.Excused {
 			continue
 		}
 		rec.Tests += sr.Tests
 		rec.Skipped += sr.Skipped
 		rec.Failed = append(rec.Failed, sr.Failed...)
 		rec.Flaky = append(rec.Flaky, sr.Flaky...)
-		if !sr.Passed && rec.ExitCode == 0 {
+		if sr.Ran && !sr.Passed && rec.ExitCode == 0 {
 			if rec.ExitCode = sr.ExitCode; rec.ExitCode == 0 {
 				rec.ExitCode = 1
 			}
@@ -506,11 +518,15 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 	rec.Failures = len(rec.Failed)
 	rec.TimedOut = timedOut
 	rec.Passed = !timedOut
+	// Excused: every shard that did not pass is excused, and no timeout.
+	rec.Excused = !timedOut
 	for _, sr := range results {
-		if sr.Ran && !sr.Passed {
+		if (sr.Ran || sr.Excused) && !sr.Passed {
 			rec.Passed = false
+			rec.Excused = rec.Excused && sr.Excused
 		}
 	}
+	rec.Excused = rec.Excused && !rec.Passed && rec.Incomplete == ""
 	if !anyRan {
 		rec.Selection = selectionNone
 	} else if casesTotal == 0 {

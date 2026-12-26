@@ -44,9 +44,6 @@ type Settings struct {
 	RepoDir string `json:"repo_dir"`
 	Build   string `json:"build"`
 	Test    string `json:"test"`
-	// TestLines is how many lines commands.test lists; the list stops at the
-	// first that fails (Record.Incomplete).
-	TestLines int `json:"test_lines,omitempty"`
 	// Lint is the check step's gate command (design generic-tool.md §1,
 	// G10); "" means the recipe may not name a check step over lint.
 	Lint        string              `json:"lint,omitempty"`
@@ -93,6 +90,9 @@ type Settings struct {
 	// TestHistory keeps each test verify's cases for the run's test history
 	// (the workflow's test_selection).
 	TestHistory bool `json:"test_history,omitempty"`
+	// Known is the tests failing in CI that the run excuses (D5408). Held in
+	// memory alone: the agent can write the settings file.
+	Known []string `json:"-"`
 }
 
 // WriteSettings stores settings in stateDir and prepares the records directory.
@@ -250,12 +250,15 @@ type Record struct {
 	// passing records a commit's verification is read from (D3503,
 	// latestVerifiedTest, internal/runner). Nil on a build, sharded or not, and a
 	// lint, which select nothing of their own.
-	BaseSHA   *string   `json:"base_sha,omitempty"`
-	HeadSHA   string    `json:"head_sha"`
-	CleanTree bool      `json:"clean_tree"`
-	ExitCode  int       `json:"exit_code"`
-	TimedOut  bool      `json:"timed_out,omitempty"`
-	Passed    bool      `json:"passed"`
+	BaseSHA   *string `json:"base_sha,omitempty"`
+	HeadSHA   string  `json:"head_sha"`
+	CleanTree bool    `json:"clean_tree"`
+	ExitCode  int     `json:"exit_code"`
+	TimedOut  bool    `json:"timed_out,omitempty"`
+	Passed    bool    `json:"passed"`
+	// Excused is a test record that did not pass but failed only known tests
+	// (D5408). Passed keeps its meaning.
+	Excused   bool      `json:"excused,omitempty"`
 	Tests     int       `json:"tests"`
 	Failures  int       `json:"failures"`
 	Skipped   int       `json:"skipped"`
@@ -340,7 +343,10 @@ func (r Record) Summary() string {
 		kind += " --rerun-failed"
 	}
 	status := "passed"
-	if !r.Passed {
+	switch {
+	case r.Excused:
+		status = "excused"
+	case !r.Passed:
 		status = "FAILED"
 	}
 	s := fmt.Sprintf("fugaro verify %s #%d: %s (exit %d", kind, r.N, status, r.ExitCode)
@@ -505,7 +511,6 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	// handed, or for a rerun the base of the record it clears the failures of.
 	var recBase *string
 	var selected *RecordSelection
-	lines := 1
 	switch o.Kind {
 	case KindBuild:
 		if o.Rerun {
@@ -514,14 +519,13 @@ func Run(ctx context.Context, o Options) (Record, error) {
 		command = s.Build
 		env = withoutSelection(env)
 	case KindTest:
-		command, lines = s.Test, s.TestLines
+		command = s.Test
 		switch {
 		case o.Rerun:
 			if prev, command, err = rerunCommand(o, s, sha, clean); err != nil {
 				return Record{}, err
 			}
-			scope, base, retried, selection = ScopeRetry, prev.HeadSHA, prev.Failed, selectionFailed
-			lines = 1
+			scope, base, retried, selection = ScopeRetry, prev.HeadSHA, Unknown(s.Known, prev.Failed), selectionFailed
 			b := baseOf(prev)
 			recBase = &b
 			// A retry stands for the whole change only when the verify whose
@@ -557,15 +561,16 @@ func Run(ctx context.Context, o Options) (Record, error) {
 				if prev == nil {
 					prev = firstAttempt(o, sha)
 				}
-			case prev != nil:
+			case prev != nil && len(retried) > 0:
 				// Between rounds, a fix round re-runs only the failures: the
 				// change since the failing record was never run, so the record
 				// must not stand for the whole change.
 				scope, base = ScopeFailed, prev.HeadSHA
-				command, lines = RerunCommand(*s.RerunFailed, prev.Failed), 1
+				command = RerunCommand(*s.RerunFailed, retried)
 				selection = selectionFailed
 			default:
-				scope = ScopeSince
+				// Only known tests failed: nothing to re-run by name.
+				prev, scope = nil, ScopeSince
 				if base, err = lastPassingHead(ctx, repo, o, sha); err != nil {
 					return Record{}, err
 				}
@@ -662,8 +667,8 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			// and passes now is recorded flaky, never dropped as fixed.
 			rec.Tests, rec.Skipped, _ = summarize(cases)
 			// A selection made for another commit may leave the package out.
-			finished := code == 0 && !timedOut && (selected == nil || prev.HeadSHA == sha)
-			rec.Flaky, rec.Failed = compareWhole(prev.Failed, cases, finished)
+			here := selected == nil || prev.HeadSHA == sha
+			rec.Flaky, rec.Failed = compareWhole(prev.Failed, cases, here && !timedOut && finished(command, code, cases))
 		default:
 			rec.Tests, rec.Skipped = prev.Tests, prev.Skipped
 			rec.Flaky, rec.Failed = compareRerun(prev.Failed, cases)
@@ -673,7 +678,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			rec.Incomplete = prev.Incomplete
 		}
 		if rec.Incomplete == "" {
-			rec.Incomplete = incomplete(lines, code, cases)
+			rec.Incomplete = incomplete(command, code, cases)
 		}
 		for _, c := range cases {
 			if c.Failed {
@@ -685,6 +690,8 @@ func Run(ctx context.Context, o Options) (Record, error) {
 		}
 	}
 	rec.Passed = code == 0 && !timedOut && rec.Failures == 0
+	// An excuse says which failures count, never that the rest ran.
+	rec.Excused = !rec.Passed && rec.Incomplete == "" && !stopsEarly(s.Test) && excused(s.Known, rec.Failed, code, timedOut, cases)
 	rec.NoDocker = missingDocker(code, timedOut, cases, &stdout, &stderr)
 	if err := writeRecord(o.StateDir, &rec); err != nil {
 		return Record{}, err
@@ -839,13 +846,14 @@ func rerunCommand(o Options, s Settings, sha string, clean bool) (*Record, strin
 	if prev.TimedOut {
 		return nil, "", errRerunTimedOut
 	}
-	if len(prev.Failed) == 0 {
+	failed := Unknown(s.Known, prev.Failed)
+	if len(failed) == 0 {
 		return nil, "", errors.New("the previous test run has no failed tests to rerun")
 	}
 	if prev.HeadSHA != sha || !prev.CleanTree || !clean {
 		return nil, "", errors.New("--rerun-failed needs the previous test run to be on the current commit with a clean working tree; run `fugaro verify test` first")
 	}
-	return prev, RerunCommand(*s.RerunFailed, prev.Failed), nil
+	return prev, RerunCommand(*s.RerunFailed, failed), nil
 }
 
 // baseOf is what a record measured against: the base it recorded, or, for one
@@ -874,7 +882,7 @@ func retryAfterFailure(ctx context.Context, repo *gitops.Repo, o Options, s Sett
 	if err != nil {
 		return nil, nil, err
 	}
-	if prev == nil || prev.Passed || !prev.CleanTree || prev.HeadSHA == "" || prev.HeadSHA == head || len(prev.Failed) == 0 {
+	if prev == nil || prev.Good() || !prev.CleanTree || prev.HeadSHA == "" || prev.HeadSHA == head || len(prev.Failed) == 0 {
 		return nil, nil, nil
 	}
 	on, err := repo.IsAncestor(ctx, prev.HeadSHA, head)
@@ -884,7 +892,7 @@ func retryAfterFailure(ctx context.Context, repo *gitops.Repo, o Options, s Sett
 	if !on {
 		return nil, nil, nil
 	}
-	return prev, prev.Failed, nil
+	return prev, Unknown(s.Known, prev.Failed), nil
 }
 
 // The words a record uses to say what a test verify measured.
@@ -1009,16 +1017,25 @@ func firstAttempt(o Options, head string) *Record {
 	return nil
 }
 
-// incomplete is why a test command of that many lines, which exited with code
-// and reported cases, did not finish; "" when it did.
-func incomplete(lines, code int, cases []TestCase) string {
+// incomplete is why a test command, which exited with code and reported cases,
+// did not finish; "" when nothing says so.
+func incomplete(command string, code int, cases []TestCase) string {
 	switch {
 	case slices.ContainsFunc(cases, func(c TestCase) bool { return c.Failed && unfinishedPackage(c.ID) }):
 		return "a package did not finish"
-	case lines > 1 && code != 0:
+	case stopsEarly(command) && code != 0:
 		return "the command list did not finish"
+	case killed(code):
+		return "the command was killed"
 	}
 	return ""
+}
+
+// finished is whether the command ran to its end: it exited well, or its own
+// reports name the failure it exited on.
+func finished(command string, code int, cases []TestCase) bool {
+	return incomplete(command, code, cases) == "" &&
+		(code == 0 || slices.ContainsFunc(cases, func(c TestCase) bool { return c.Failed }))
 }
 
 // unfinishedPackage is whether id is one of the cases gotestjunit and gotestsum
@@ -1133,7 +1150,7 @@ func lastPassingHead(ctx context.Context, repo *gitops.Repo, o Options, head str
 	}
 	for i := len(recs) - 1; i >= 0; i-- {
 		r := recs[i]
-		if r.Kind != KindTest || !r.Passed || r.Scope == ScopeFailed || r.Picked || r.Incomplete != "" || r.HeadSHA == "" {
+		if r.Kind != KindTest || !r.Good() || r.Scope == ScopeFailed || r.Picked || r.Incomplete != "" || r.HeadSHA == "" {
 			continue
 		}
 		on, err := repo.IsAncestor(ctx, r.HeadSHA, head)

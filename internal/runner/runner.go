@@ -4762,7 +4762,6 @@ func (r *run) bootstrap(ctx context.Context) error {
 	baseBranch, baseHead := r.verifyBaseRefs(cfg)
 	settings := verify.Settings{
 		RepoDir: r.d.WorkDir, Build: wf.Commands.Build, Test: wf.Commands.Test, Lint: wf.Commands.Lint,
-		TestLines:   len(wf.Commands.Items("test")),
 		RerunFailed: wf.Commands.RerunFailed, Reports: wf.Commands.Reports,
 		// Whether the workflow declared these reports or they are
 		// config.DefaultReports filled in: a test run that then finds no report
@@ -4781,6 +4780,10 @@ func (r *run) bootstrap(ctx context.Context) error {
 		Shards: verifyShards(wf.Commands.Shards), BuildShards: verifyShards(wf.Commands.BuildShards), BaseSHA: r.verifyBase(ctx, repo, baseBranch, baseHead),
 		ShardEnv:    r.spec.ShardEnv,
 		TestHistory: wf.TestSelection != nil,
+	}
+	// From the task read at bootstrap, never from a file the agent can write.
+	if k := r.spec.KnownFailures; k != nil {
+		settings.Known = k.Tests
 	}
 	if err := verify.WriteSettings(r.d.StateDir, settings); err != nil {
 		return fmt.Errorf("writing verify settings: %w", err)
@@ -8058,7 +8061,7 @@ func (r *run) logTail(ready bool, records []verify.Record) *LogTail {
 	}
 	for i := len(records) - 1; i >= 0; i-- {
 		last := records[i]
-		if last.Passed {
+		if last.Good() {
 			return nil
 		}
 		text, err := verify.LogTail(r.d.StateDir, last.N)

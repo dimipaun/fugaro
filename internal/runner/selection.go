@@ -240,7 +240,8 @@ func (r *run) previousFailures(ctx context.Context) (failed []string, unplaced b
 
 // lastTestVerify says how the last test verify a run's own records hold ended,
 // and whether it was of the whole command. A rerun of the failed tests is the
-// end of the verify it completes.
+// end of the verify it completes. It reads an earlier run's records, so only
+// Passed counts, never Excused (D5409).
 func lastTestVerify(records []verify.Record) (passed, whole, ran bool) {
 	selected := false
 	for _, v := range records {
@@ -440,7 +441,7 @@ func selectionKey(dir string, changed []string) string {
 func (r *run) failedTestFiles() []string {
 	var out []string
 	for _, rec := range r.runnerVerifyRecords() {
-		if rec.Kind != verify.KindTest || rec.Passed {
+		if rec.Kind != verify.KindTest || rec.Good() {
 			continue
 		}
 		files, unmapped := testreg.MapCases(r.d.WorkDir, rec.FailedCases)
@@ -567,7 +568,7 @@ func (r *run) coveredEnd(ctx context.Context, files []string) bool {
 		if v.Kind != verify.KindTest || v.HeadSHA != head {
 			continue
 		}
-		if !v.Passed {
+		if !v.Good() {
 			passed, n = map[string]bool{}, 0
 			continue
 		}

@@ -61,8 +61,9 @@ handle of a thing it did not mint.
 
 `TicketRequest` names the ingredients of the claims and never the claim set: `slug`, `run`,
 `account` (the job account the launch will run as), `launcher` (the self-asserted `rb`, R11),
-`branch` (`fb`), `pull_requests` (`fpr`), `context_repos` (`fcr`), `max_runtime_seconds` and, for
-the orchestrator alone, `attempt` or `resumes` — one of the two and never both. The service
+`branch` (`fb`), `pull_requests` (`fpr`), `context_repos` (`fcr`), `max_runtime_seconds`, for the
+orchestrator alone `attempt`, and `resumes` for the orchestrator or for a person who continues their
+own paused run (D5181) — one of the two and never both. The service
 derives the expiry, refuses a runtime beyond its configured maximum rather than clamping it,
 refuses an `account` that is not this repository's job's account, and judges each context
 repository for the view action and against the policy's allow-list before the list is signed
@@ -111,8 +112,8 @@ that names none is refused.
 
 An orchestrator's ask may carry `Resumes` instead of `Attempt`: the id of the paused run it
 continues — the same reference a resumed run's task names (`runstore.PauseMemberResumes`), so that
-the ask and the task that run is launched with call the paused run the same thing. It is the
-orchestrator's own, exactly as `Attempt` is, and an ask names one of the two and never both: a run
+the ask and the task that run is launched with call the paused run the same thing. A person's ask may
+carry it too, for a pause of their own (D5181), and an ask names one of the two and never both: a run
 either re-issues an attempt of the orchestrator's own record or continues a pause the credentials
 service recorded.
 

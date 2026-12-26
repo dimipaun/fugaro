@@ -270,7 +270,7 @@ func (r *run) runGate(ctx context.Context, steps []recipe.Step) (gateResult, err
 		if err != nil {
 			return gateResult{}, err
 		}
-		if rec.Passed {
+		if rec.Good() {
 			continue
 		}
 		if kind == verify.KindTest {
@@ -592,18 +592,20 @@ func (r *run) finalVerify(ctx context.Context) {
 	}
 	settings := r.verifySettings
 	rec, ok := r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings, Tests: tests}, what)
-	if !ok || rec.Passed || r.stoppedForDocker() || r.haltValue() != nil {
+	if !ok || rec.Good() || r.stoppedForDocker() || r.haltValue() != nil {
 		return
 	}
+	// Known tests alone would only fail again.
+	onlyKnown := len(rec.Failed) > 0 && len(verify.Unknown(r.verifySettings.Known, rec.Failed)) == 0
 	switch {
-	case rec.TimedOut || rec.Incomplete != "":
+	case rec.TimedOut || rec.Incomplete != "" && !onlyKnown:
 		if ctx.Err() != nil {
 			return
 		}
 		r.d.Log.Info("the final verify did not finish; running it once more", "timed_out", rec.TimedOut, "incomplete", rec.Incomplete)
 		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings, Prev: &rec, Tests: tests}, what+" (run again whole)")
 	case len(rec.Failed) > 0:
-		if !r.canRerunFailed() || ctx.Err() != nil {
+		if onlyKnown || !r.canRerunFailed() || ctx.Err() != nil {
 			return
 		}
 		r.d.Log.Info("the final verify failed; rerunning the failed tests once", "failed", len(rec.Failed))

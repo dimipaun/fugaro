@@ -34,7 +34,7 @@ func testLines(t *testing.T, f fixture, shard bool, rerun string, lines ...strin
 	t.Helper()
 	s := shardedSettings(f, nil, testutil.Git(t, f.repoDir, "rev-parse", "HEAD"), nil)
 	s.RerunFailed = &config.RerunFailed{Command: scriptFile(t, "rerun.sh", rerun), Each: "{id}"}
-	s.Test, s.TestLines = joinRun(lines), len(lines)
+	s.Test = joinRun(lines)
 	if shard {
 		s.Shards = []Shard{{Name: "s", Run: lines}, togglingShard(t, "other", ShardWhen{}, never(t))}
 	}
@@ -63,6 +63,7 @@ func TestATestThatDidNotFinishIsIncomplete(t *testing.T) {
 		"a failed build":                {lines: []string{reportLine("p.A", "-q.[build failed]") + "; exit 1"}, want: true},
 		"no test results":               {lines: []string{reportLine("p.A", "-q.[no test results]") + "; exit 1"}, want: true},
 		"a package cut short":           {lines: []string{reportLine("-p.B", "-p.[incomplete]") + "; exit 1"}, want: true},
+		"a killed command":              {lines: []string{reportLine("-p.B") + "; kill -9 $$"}, want: true},
 		"a test named in brackets":      {lines: []string{reportLine("p.A", "-p.[0]") + "; exit 1"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -173,6 +174,52 @@ func TestTheWholeSelectionAgainClearsWhatPassed(t *testing.T) {
 				check("on the same commit")
 				commitFile(t, f, "fix.txt")
 				check("on a later commit")
+			})
+		})
+	}
+}
+
+// TestAnUnfinishedFailureIsNotExcused: whatever a rerun leaves, the excuse is
+// for a test that finished, and the whole selection again can still earn it.
+func TestAnUnfinishedFailureIsNotExcused(t *testing.T) {
+	for name, tc := range map[string]struct {
+		first   string
+		excused bool // the rerun after it
+	}{
+		"finished":   {first: reportLine("-p.Known", "-p.B") + "; exit 1", excused: true},
+		"unfinished": {first: reportLine("-p.Known", "-q.[build failed]") + "; exit 1"},
+		"killed":     {first: reportLine("-p.Known", "-p.B") + "; kill -9 $$"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachForm(t, func(t *testing.T, shard bool) {
+				f := setup(t)
+				seen := filepath.Join(t.TempDir(), "seen")
+				testLines(t, f, shard, reportLine("p.B", "q.A"), "if [ ! -f "+shellQuote(seen)+" ]; then : > "+shellQuote(seen)+"; "+
+					tc.first+"; fi; "+reportLine("-p.Known", "p.B")+"; exit 1")
+				s := known(t, f, "p.Known")
+				o := Options{StateDir: f.stateDir, Kind: KindTest, Settings: &s, Final: true}
+				first := runOpts(t, o)
+				if first.Good() {
+					t.Fatalf("first = %+v, want it failed", first)
+				}
+				o.Prev, o.Final, o.Rerun = &first, false, true
+				rerun := runOpts(t, o)
+				if rerun.Good() != tc.excused || (rerun.Incomplete == "") != tc.excused || rerun.Passed {
+					t.Fatalf("rerun = %+v, want excused %v", rerun, tc.excused)
+				}
+				o.Final, o.Rerun = true, false
+				if whole := runOpts(t, o); !whole.Excused || whole.Incomplete != "" || !slices.Equal(whole.Failed, []string{"p.Known"}) {
+					t.Fatalf("whole = %+v, want it excused", whole)
+				}
+				// A later commit has nothing to re-run by name, so its selection runs.
+				o.Prev, o.Final = &rerun, false
+				commitFile(t, f, "more.txt")
+				if tc.excused {
+					return
+				}
+				if next := runOpts(t, o); next.Scope != ScopeSince || next.Tests == 0 {
+					t.Fatalf("next = %+v, want the selection run", next)
+				}
 			})
 		})
 	}

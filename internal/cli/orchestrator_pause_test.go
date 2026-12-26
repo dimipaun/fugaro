@@ -760,8 +760,8 @@ func (f *daemonFixture) pausesBucket(t *testing.T) *blob.Bucket {
 }
 
 // The daemon resumes on the pool the pause recorded, so it asks for the slip as
-// itself. Where the service would refuse the grant, or the launch after it, no
-// grant is asked: the grant is what spends the pause.
+// itself, whatever the run reads. Where the service would refuse the grant, or
+// the launch after it, no grant is asked: the grant is what spends the pause.
 func TestAPauseTheDaemonResumesGetsItsSlip(t *testing.T) {
 	const daemonToken = "fake-daemon-identity-token-not-a-real-credential"
 	for name, tc := range map[string]struct {
@@ -773,7 +773,7 @@ func TestAPauseTheDaemonResumesGetsItsSlip(t *testing.T) {
 		"another person's":                    {launcher: "100000000000000000002", slips: 1},
 		"a service account's":                 {launcher: "ci@proj-1234.iam.gserviceaccount.com"},
 		"a daemon with no identity":           {launcher: "100000000000000000002", noIdentity: true},
-		"a run that reads another repository": {launcher: "100000000000000000002", contexts: []string{"acme/lib"}},
+		"a run that reads another repository": {launcher: "100000000000000000002", contexts: []string{"acme/lib"}, slips: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newDaemonFixture(t)

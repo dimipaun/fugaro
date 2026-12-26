@@ -127,8 +127,7 @@ func TestServedRerunOfAnUnfinishedTest(t *testing.T) {
 func TestAnUnfinishedLastVerifyWithNoTimeLeft(t *testing.T) {
 	for _, spent := range []bool{false, true} {
 		ran := filepath.Join(t.TempDir(), "ran")
-		f := newServed(t, "[ -f '"+ran+"' ] || { : > '"+ran+"'; exit 1; }")
-		f.r.verifySettings.TestLines = 2
+		f := newServed(t, "[ -f '"+ran+"' ] || { : > '"+ran+"'; kill -9 $$; }")
 		f.r.wf.Commands.RerunFailed = &config.RerunFailed{Command: "true", Each: "{id}"}
 		f.r.verifySettings.RerunFailed = f.r.wf.Commands.RerunFailed
 		f.r.budget.Now = func() time.Time {
