@@ -1,0 +1,498 @@
+{
+  "schema_version": 3,
+  "plan": "docs/engines-default/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "T2",
+      "title": "engines use --none",
+      "run": null,
+      "version": "0.50",
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/engines_use.go",
+          "internal/cli/engines_write_test.go",
+          "internal/config/engines_validate.go",
+          "internal/config/engines_validate_test.go",
+          "scripts/live-checks/lib/fugaro-surface.tsv",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T21",
+      "title": "the publish carries a cleared pick",
+      "run": null,
+      "version": "0.50",
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/project_cmd.go",
+          "internal/cli/update_engines_none_test.go",
+          "internal/settings/registry.go",
+          "schemas/settings.schema.json"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "the engines_removed key",
+      "run": null,
+      "version": "0.50",
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/config-management/README.md",
+          "docs/config-management/reconciliation.md",
+          "internal/cli/docs_config_management_test.go",
+          "internal/cli/sharedcfg.go",
+          "internal/cli/sharedcfg_test.go",
+          "internal/cli/testdata/writer_gaps.golden",
+          "internal/localcfg/engines_removed_test.go",
+          "internal/localcfg/localcfg.go",
+          "internal/localcfg/shared.go",
+          "internal/settings/registry.go",
+          "schemas/settings.schema.json"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "engines rm records, engines set takes back",
+      "run": null,
+      "version": "0.50",
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/engines_rm_removed_test.go",
+          "internal/cli/engines_set.go",
+          "internal/cli/engines_write_test.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "the publish drops a removed engine",
+      "run": null,
+      "version": "0.50",
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/design/update-in-flight.md",
+          "internal/cli/init_policy_migrate.go",
+          "internal/cli/init_policy_publish.go",
+          "internal/cli/project_cmd.go",
+          "internal/cli/update_engines_removed_test.go",
+          "internal/cli/update_in_flight.go",
+          "internal/runner/engine_removed_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "the move skips a removed engine",
+      "run": null,
+      "version": "0.50",
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_engines_move.go",
+          "internal/cli/update_engines_move_test.go"
+        ]
+      }
+    },
+    {
+      "id": "E1",
+      "title": "a removal, end to end",
+      "run": null,
+      "version": "0.50",
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/engines_removed_e2e_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T8",
+      "title": "a stale machine takes the node's engine",
+      "run": null,
+      "version": "0.50",
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_policy_migrate.go",
+          "internal/cli/update_engines_move_test.go",
+          "internal/cli/update_engines_stale_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T9",
+      "title": "an effort-only edit says the models were kept",
+      "run": null,
+      "version": "0.50",
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/design/update-in-flight.md",
+          "internal/cli/update_effort_only_test.go",
+          "internal/cli/update_effort_publish_stage.go"
+        ]
+      }
+    },
+    {
+      "id": "T10",
+      "title": "--effort copies the node's engine",
+      "run": null,
+      "version": "0.50",
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/engines_set.go",
+          "internal/cli/engines_strength_test.go",
+          "internal/cli/models_use.go",
+          "internal/cli/writers_labels.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T11",
+      "title": "the merged catalog is validated before it is published",
+      "run": null,
+      "version": "0.50",
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_policy_migrate.go",
+          "internal/cli/init_policy_publish.go",
+          "internal/cli/update_engines_validate_test.go",
+          "internal/projectpolicy/engines.go",
+          "internal/projectpolicy/engines_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T12",
+      "title": "the move's convergence edges",
+      "run": null,
+      "version": "0.50",
+      "tier": "large",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_engines_move.go",
+          "internal/cli/update_engines_move_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T13",
+      "title": "the move's printed lines",
+      "run": null,
+      "version": "0.50",
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_engines_move.go",
+          "internal/cli/update_engines_move_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T15",
+      "title": "the engine move's test gaps",
+      "run": null,
+      "version": "0.50",
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/engines_one_home_e2e_test.go",
+          "internal/cli/update_engines_move_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T16",
+      "title": "the launch refusals",
+      "run": null,
+      "version": "0.50",
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/recipes_skew.go",
+          "internal/cli/run_engine_test.go",
+          "internal/runner/engine.go",
+          "internal/runner/engine_internal_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T17",
+      "title": "the repos-file cut, hardened",
+      "run": null,
+      "version": "0.50",
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/layer.go",
+          "internal/config/layer_test.go",
+          "internal/config/retired.go",
+          "internal/config/retired_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T18",
+      "title": "guarded decodes",
+      "run": null,
+      "version": "0.50",
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/craft_max_output_strip.go",
+          "internal/config/craft_max_output_strip_test.go",
+          "internal/config/retired_grades.go",
+          "internal/config/retired_grades_test.go",
+          "internal/configmerge/merge.go",
+          "internal/configmerge/merge_test.go",
+          "internal/yamledit/yamledit.go",
+          "internal/yamledit/yamledit_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T19",
+      "title": "Check 1730's wording and the stale comments",
+      "run": null,
+      "version": "0.50",
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/engines-one-home/implementation-plan.md",
+          "docs/engines-one-home/reconciliation.md",
+          "docs/gcp-live-checklist.md",
+          "internal/cli/docs_engines_one_home_test.go",
+          "internal/cli/update_engines_test.go",
+          "internal/config/engines.go",
+          "internal/craft/model.go",
+          "internal/engine/engine.go",
+          "internal/engine/resolve.go",
+          "internal/localcfg/engines_test.go",
+          "internal/localcfg/localcfg.go",
+          "internal/projectpolicy/policy.go",
+          "internal/runstore/engine.go",
+          "internal/task/task.go"
+        ]
+      }
+    },
+    {
+      "id": "T20",
+      "title": "the documents say the new behaviour",
+      "run": null,
+      "version": "0.50",
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/engines/README.md",
+          "docs/gcp-live-checklist.md",
+          "docs/multi-model.md",
+          "docs/repo-settings.md",
+          "internal/cli/docs_engines_test.go"
+        ]
+      }
+    },
+    {
+      "id": "CK1",
+      "title": "Check 1750 (owner-run)",
+      "run": null,
+      "version": "0.50",
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T5",
+      "needs": "T4",
+      "reason": "the writer writes a key that must load first"
+    },
+    {
+      "task": "T6",
+      "needs": "T4",
+      "reason": "the publish reads Config.EnginesRemoved"
+    },
+    {
+      "task": "T7",
+      "needs": "T4",
+      "reason": "the move reads Config.EnginesRemoved"
+    },
+    {
+      "task": "T6",
+      "needs": "T8",
+      "reason": "one file: internal/cli/init_policy_migrate.go"
+    },
+    {
+      "task": "T6",
+      "needs": "T11",
+      "reason": "one file: internal/cli/init_policy_publish.go"
+    },
+    {
+      "task": "T6",
+      "needs": "T9",
+      "reason": "one file: docs/design/update-in-flight.md"
+    },
+    {
+      "task": "T8",
+      "needs": "T11",
+      "reason": "one file: internal/cli/init_policy_migrate.go"
+    },
+    {
+      "task": "T10",
+      "needs": "T5",
+      "reason": "two files: internal/cli/engines_set.go and website/content/cli-reference.md"
+    },
+    {
+      "task": "T12",
+      "needs": "T7",
+      "reason": "one file: internal/cli/update_engines_move.go"
+    },
+    {
+      "task": "T13",
+      "needs": "T12",
+      "reason": "one file: internal/cli/update_engines_move.go"
+    },
+    {
+      "task": "T15",
+      "needs": "T13",
+      "reason": "one file, and the tests pin T13's final lines"
+    },
+    {
+      "task": "E1",
+      "needs": "T5",
+      "reason": "the test drives engines rm and engines set"
+    },
+    {
+      "task": "E1",
+      "needs": "T6",
+      "reason": "the test drives the publish"
+    },
+    {
+      "task": "E1",
+      "needs": "T7",
+      "reason": "the test drives the move on a second machine"
+    },
+    {
+      "task": "T19",
+      "needs": "T4",
+      "reason": "one file: internal/localcfg/localcfg.go"
+    },
+    {
+      "task": "T20",
+      "needs": "T19",
+      "reason": "one file: docs/gcp-live-checklist.md"
+    },
+    {
+      "task": "CK1",
+      "needs": "T20",
+      "reason": "the owner runs the check T20 writes"
+    },
+    {
+      "task": "T5",
+      "needs": "T2",
+      "reason": "two files: internal/cli/engines_write_test.go and website/content/cli-reference.md"
+    },
+    {
+      "task": "T7",
+      "needs": "T8",
+      "reason": "one file: internal/cli/update_engines_move_test.go"
+    },
+    {
+      "task": "T20",
+      "needs": "T2",
+      "reason": "the document quotes --none's final lines"
+    },
+    {
+      "task": "T20",
+      "needs": "T5",
+      "reason": "the document quotes engines rm's final lines"
+    },
+    {
+      "task": "T20",
+      "needs": "T6",
+      "reason": "the document quotes update's removal lines"
+    },
+    {
+      "task": "CK1",
+      "needs": "E1",
+      "reason": "the check runs only on a release with the whole removal"
+    },
+    {
+      "task": "T21",
+      "needs": "T2",
+      "reason": "a file whose pick is none must load, and T21 reads config.EngineNone"
+    },
+    {
+      "task": "T21",
+      "needs": "T4",
+      "reason": "two files: internal/settings/registry.go and schemas/settings.schema.json"
+    },
+    {
+      "task": "T6",
+      "needs": "T21",
+      "reason": "one file and one function: publishedEngines in internal/cli/project_cmd.go"
+    },
+    {
+      "task": "T20",
+      "needs": "T21",
+      "reason": "the document says how a cleared pick reaches the node"
+    }
+  ],
+  "decoupling": []
+}
