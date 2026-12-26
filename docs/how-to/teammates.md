@@ -22,6 +22,16 @@ fugaro update --gcp-project <gcp-project> --region <region>
 
 On a machine with no config for the installation it takes the project's name from the installation, writes the local config from its outputs (the launchers, operators and budget backend included) and applies nothing; it then names the roles you may lack and the one command an owner runs to grant them. `fugaro setup` is never that command: it adopts only a project that holds nothing of Fugaro's, so it refuses a GCP project that already holds an installation.
 
+## `doctor` and `update` for a non-admin
+
+A caller whose role is not `admin` and who cannot write the Terraform state bucket is asked only for their own work.
+
+- `fugaro doctor` does not check Terraform. An admin's findings are not shown and do not fail. A problem only an admin can fix that would stop your runs is listed under `Ask an admin`. Such checks that could not be read are counted on one line.
+- `fugaro doctor --all` shows everything.
+- `fugaro update` updates this machine only: the plugin, and the orchestrator login unit if one is installed (none is added). It does not update the project and makes no cloud write. Rewriting a unit that served one project also writes `orchestrator_daemon: true` into that project's local config.
+
+If the role cannot be read, both commands behave as for an admin.
+
 ## The cache
 
 The first command caches the validated shared config under `$XDG_CACHE_HOME/fugaro/shared-config/<project>.json`, else under `~/.cache`, and uses it as is for 24 hours; after that the bucket is read again. If the bucket cannot be reached at all, a cache up to 7 days old is used with a warning that says how old it is, and after that the command fails. A refused access never falls back to the cache.

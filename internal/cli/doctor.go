@@ -82,6 +82,9 @@ type doctorCheck struct {
 	// the document's existing version: no member changes meaning, so every
 	// reader outside this binary (the console's §6.4) is unaffected.
 	//
+	// A check the caller's role does not ask for (terraform, D5303) is skipped
+	// too.
+	//
 	// A skipped check is never ok — `ok: false` with a problem saying what
 	// could not be read — and it is never a failure either: its severity is
 	// "info", so checksFail passes it with or without --strict. That pair is
@@ -360,6 +363,14 @@ a problem saying what could not be read, and it fails nothing, with or without
 --strict. A reader of --json should take ok true as "checked and fine" and
 skipped true as "not checked"; that pair is the whole contract. It is the
 check the Fugaro skills run at the start of a session.
+
+A caller who is not an admin and cannot write the Terraform state bucket is
+asked only for their own work. Terraform is not checked, an admin's findings are
+not shown and do not fail, and a problem only an admin can fix that would stop
+your runs is listed under "Ask an admin". Checks of either kind that could not be
+read are counted on one line and do not fail. --all shows everything, --security
+prints the sweep, and --json adds role and each check's audience. If the role
+cannot be read, doctor behaves as for an admin.
 
 With no local Fugaro installation configured, doctor says so and names
 fugaro setup as the fix, rather than guessing at a project.
