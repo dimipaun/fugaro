@@ -292,3 +292,43 @@ func TestClearReconciledRemovalsRewritesWhatTheSpliceRefuses(t *testing.T) {
 		t.Errorf("got %#v\nwant %#v\n%s", got, want, out)
 	}
 }
+
+// A tab-indented root is one the splice refuses outright: the key still goes in.
+func TestPublishSetsAKeyOnATabIndentedFlowRoot(t *testing.T) {
+	file := strings.ReplaceAll(strings.Replace(flowRoots["pretty JSON"], ",\n  \"clone_urls\": {\n    \"github/acme/app\": \"https://github.com/acme/app.git\"\n  }", "", 1), "  ", "\t")
+	if strings.Contains(file, "clone_urls") || !strings.Contains(file, "\n\t\"name\"") {
+		t.Fatalf("the fixture is not a tab-indented root without clone_urls:\n%s", file)
+	}
+	r := newPubRig(t, projProjectKeys)
+	if err := os.WriteFile(r.path, []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lc := r.lc()
+	lc.CloneURLs = map[string]string{"github/acme/app": "https://github.com/acme/moved.git"}
+	if _, err := publishProjectConfig(context.Background(), lc, projectPublishOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	out := mustObject(r)
+	dec := yaml.NewDecoder(bytes.NewReader(out))
+	var got, want, more map[string]any
+	if err := dec.Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if err := dec.Decode(&more); !errors.Is(err, io.EOF) {
+		t.Fatalf("the result holds more than one document (%v):\n%s", err, out)
+	}
+	if err := yaml.Unmarshal([]byte(file), &want); err != nil {
+		t.Fatal(err)
+	}
+	want["clone_urls"] = map[string]any{"github/acme/app": "https://github.com/acme/moved.git"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %#v\nwant %#v\n%s", got, want, out)
+	}
+}
+
+func TestSetTopLevelKeyNeverDropsASecondDocument(t *testing.T) {
+	node := &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle}
+	if out, err := setTopLevelKey([]byte("{name: belong}\n---\nregion: us-east5\n"), "clone_urls", node, ""); err == nil || out != nil {
+		t.Errorf("setTopLevelKey = %q, %v; want a refusal and nothing to write", out, err)
+	}
+}

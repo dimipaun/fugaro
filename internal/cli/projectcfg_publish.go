@@ -1268,12 +1268,10 @@ func setTopLevelKey(src []byte, key string, node *yaml.Node, text string) ([]byt
 		return set, nil
 	}
 	// Text after a flow root is not read: the key goes in through a re-render,
-	// of a document the splice finds whole, so no second document is dropped.
-	if _, err := yamledit.RemoveKey(out, []string{key}); err != nil {
-		return nil, err
-	}
-	var doc yaml.Node
-	if yaml.Unmarshal(out, &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+	// of one whole document, so a second one is never dropped.
+	var doc, more yaml.Node
+	dec := yaml.NewDecoder(bytes.NewReader(out))
+	if dec.Decode(&doc) != nil || !errors.Is(dec.Decode(&more), io.EOF) || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
 		return nil, errNoReadBack
 	}
 	root := doc.Content[0]
