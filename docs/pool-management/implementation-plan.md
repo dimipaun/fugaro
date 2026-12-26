@@ -89,7 +89,7 @@ All twelve tasks approved by the owner on 2026-12-25. The answers that shaped it
 - Reviewer tier: opus with a mandatory independent review (the credentials service).
 
 ### T5: a launch says a pool is empty
-- Acceptance: a launch is refused as D5127 says, before anything is written; a chain with another source is not. A craft's retired access that names an empty pool stops no run the table can serve (U3).
+- Acceptance: a launch with only empty pools warns and goes on (D5127, amended); a chain with another source does not warn. A craft's retired access that names an empty pool stops no run the table can serve (U3).
 - Files: `internal/cli/launch_budget.go`, `internal/cli/run_chain_test.go`; `internal/cli/run.go` if U3 needs it.
 - Reuses: `chainRoutingGate`, `launchRunModels`.
 - Interfaces: none.

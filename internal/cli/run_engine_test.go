@@ -305,7 +305,7 @@ func TestFollowUpRemovedEngineIsRefused(t *testing.T) {
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("the follow-up: err = %v (exit %d), want the carried engine refused", err, ExitCode(err))
 	}
-	for _, want := range []string{`the pull request's runs recorded engine "gone"`, "no longer holds", "pass --engine with one of fast"} {
+	for _, want := range []string{`the pull request's engine "gone" is gone`, "pass --engine as one of fast"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q: %v", want, err)
 		}
@@ -341,5 +341,44 @@ func TestLaunchRunModelsCarryTheEnginesModels(t *testing.T) {
 		if !slices.Contains(models, want) {
 			t.Errorf("launchRunModels = %v, want the engine's %s in it", models, want)
 		}
+	}
+}
+
+// TestUnknownEngineErrFitsTheLine: each of the four refusals is one line of at
+// most 140 characters at the longest engine name, with twelve engines of that
+// length published, and still ends in its fix. The two that list the catalog
+// cut the list and count the rest; no name is cut in half.
+func TestUnknownEngineErrFitsTheLine(t *testing.T) {
+	long := strings.Repeat("e", 32)
+	cat := config.Engines{}
+	for i := 0; i < 12; i++ {
+		cat[strings.Repeat(string(rune('a'+i)), 32)] = config.Engine{}
+	}
+	first := strings.Repeat("a", 32)
+	for _, tt := range []struct {
+		name  string
+		cat   config.Engines
+		asked bool
+		want  []string
+	}{
+		{"asked, none published", nil, true, []string{"--engine " + long, "`fugaro engines set`", "`fugaro update`", ", or drop --engine"}},
+		{"asked, a catalog", cat, true, []string{"--engine " + long, first + ", and 11 more", ", or drop --engine"}},
+		{"carried, none published", nil, false, []string{`the pull request's engine "` + long + `"`, "`fugaro engines set`", "`fugaro update`"}},
+		{"carried, a catalog", cat, false, []string{`the pull request's engine "` + long + `"`, "pass --engine as one of " + first + ", and 11 more"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := unknownEngineErr(long, tt.cat, tt.asked).Error()
+			if len(e) > 140 || strings.Contains(e, "\n") {
+				t.Errorf("the refusal is %d characters, want one line of at most 140: %s", len(e), e)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(e, want) {
+					t.Errorf("the refusal does not say %q: %s", want, e)
+				}
+			}
+			if !tt.asked && strings.Contains(e, "drop --engine") {
+				t.Errorf("the refusal tells the reader to drop a flag the launch never passed: %s", e)
+			}
+		})
 	}
 }

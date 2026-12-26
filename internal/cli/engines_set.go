@@ -112,6 +112,9 @@ func runEnginesSet(cmd *cobra.Command, name string, o enginesSetOptions) error {
 	if err := enginesRefuseAgentSession(cmd, "set"); err != nil {
 		return err
 	}
+	if name == config.EngineNone {
+		return userErr("`none` is reserved: it is the word that clears a pick, so name the engine otherwise; nothing was written")
+	}
 	parts := []string{"fugaro", "engines", "set", quoteWord(name)}
 	want := config.Engine{Description: o.description, Extends: o.extends, Crafts: map[string]config.Craft{}}
 	for _, c := range o.crafts {

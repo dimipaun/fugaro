@@ -54,7 +54,7 @@ var mutateTestRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // EngineNameRE is the form of an engine's name (Spec.Engine): 1 to 32
 // characters of ASCII letters, digits and '-' (D4131). It is config's own rule
-// for a catalog key, which the project layer, this package and
+// for a catalog key, which the local config, this package and
 // schemas/task.schema.json all spell a name with, so the two cannot drift. A
 // model ID carries '/' or '.', so the rule keeps a model out of a field that
 // names a catalog entry. It is a shape rule and nothing more: a credential
@@ -682,9 +682,9 @@ type Spec struct {
 	// --engine. It stays in the schema so the task format keeps its version.
 	ModelGrade string `json:"model_grade,omitempty"`
 	// Engine is the engine this run runs (fugaro run --engine, docs/engines):
-	// the NAME of one engine in the project layer's catalog (defaults.engines),
+	// the NAME of one engine in the local config's catalog (`engines`),
 	// never a model and never a credential (D4130). The task carries the name
-	// alone: the models are the project layer's, published on the policy node,
+	// alone: the models are the local config's, published on the policy node,
 	// and the runner resolves the name against that node and never the layer
 	// the task carries, so an edited local file cannot put models into a run.
 	// The launcher checks the name against the same node before it writes the
@@ -2292,7 +2292,7 @@ func (s *Spec) Validate() error {
 		bad("task spec: tier %q must be one of %s or empty", s.Tier, tier.List())
 	}
 	// The engine this run runs (Spec.Engine, fugaro run --engine): a NAME of
-	// the project layer's catalog, and never a model or a credential (D4130,
+	// the published catalog, and never a model or a credential (D4130,
 	// D4131). The shape rule is EngineNameRE's, which
 	// schemas/task.schema.json carries as its own pattern, so a model ID is
 	// refused here rather than resolved against the node. An absent engine is

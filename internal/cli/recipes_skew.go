@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -860,22 +861,20 @@ func engineNodeCatalog(node *projectpolicy.Policy, found bool) config.Engines {
 // because the fix differs: a flag a launcher typed can be dropped, a name the
 // pull request's runs recorded cannot be dropped by anyone, and a refusal that
 // told its reader to drop nothing would be naming a cause that is not there.
+//
+// The catalog is cut to the names that fit the line (withheldLine), so twelve
+// engines do not push the fix off its end; `fugaro engines list` has them all.
 func unknownEngineErr(name string, cat config.Engines, asked bool) error {
-	names := make([]string, 0, len(cat))
-	for n := range cat {
-		names = append(names, n)
-	}
-	slices.Sort(names)
-	held := strings.Join(names, ", ")
+	names := slices.Sorted(maps.Keys(cat))
 	switch {
-	case asked && held == "":
-		return userErr("--engine %s: no engine is published — define one with `fugaro engines set`, or drop --engine", name)
+	case asked && len(names) == 0:
+		return userErr("--engine %s: none is published; add it with `fugaro engines set`, then `fugaro update`, or drop --engine", name)
 	case asked:
-		return userErr("--engine %s: the project's published catalog holds %s — pass --engine with one of them, or drop --engine", name, held)
-	case held == "":
-		return userErr("the pull request's runs recorded engine %q, and no engine is published: add it with `fugaro engines set`", name)
+		return userErr("%s", withheldLine(fmt.Sprintf("--engine %s is not published: pass one of ", name), names, ", or drop --engine"))
+	case len(names) == 0:
+		return userErr("the pull request's engine %q is not published: add it with `fugaro engines set`, then `fugaro update`", name)
 	default:
-		return userErr("the pull request's runs recorded engine %q, which the project's published catalog no longer holds — pass --engine with one of %s", name, held)
+		return userErr("%s", withheldLine(fmt.Sprintf("the pull request's engine %q is gone: pass --engine as one of ", name), names, ""))
 	}
 }
 
