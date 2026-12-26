@@ -48,6 +48,7 @@ One capability: no module map.
 - **F19 (Gap).** The effort stage patches the node with no routing check, while the next update reads the node strictly and refuses one with an unrouted model. Publishing an unrouted list would block every later update. The test-selector craft, which that stage copies whole, has this hole today. → T5, T6.
 - **F20 (Gap).** Under the hold a list is not published, so going back from a list to its first model must drop the node's list at once, or runs keep choosing from it. → D5333.
 - **F21 (Gap).** [engines-default](../engines-default/README.md), 20 tasks approved on 2026-12-26 and landing now, changes the same engine writers and publish. Its T8 copies the node's engine into the local file and its T10 copies a node's engine for `--effort`; either would lose a list if it copies field by field. → T5, T8, and the order in the plan.
+- **F22 (Gap).** `mergeProject` (`projectcfg_publish.go`) merges the shared project config key by key. A published `model` and a local `models` can both survive, and `checkProjectDocument` then refuses the merged file, so nothing publishes. Found after landing. → T5.
 
 ### The formula against real charges
 
