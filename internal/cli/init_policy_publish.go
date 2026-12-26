@@ -1887,7 +1887,7 @@ func effortWidening(old, new *projectpolicy.Policy) []policyCeiling {
 	for _, craft := range config.CraftNames {
 		add("crafts "+craft+".effort", was.Inherited(craft).Effort, now.Inherited(craft).Effort)
 	}
-	// A removed engine is unknownWidening's.
+	// A removed engine is no widening.
 	for _, name := range slices.Sorted(maps.Keys(new.Engines)) {
 		a, b := engine.Lineup(old.Engines, name), engine.Lineup(new.Engines, name)
 		for _, craft := range config.CraftNames {

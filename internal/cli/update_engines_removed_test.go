@@ -6,7 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"maps"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -777,5 +779,82 @@ func TestPolicyLooseningARemovedEngine(t *testing.T) {
 				t.Errorf("the write widens %v, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestPolicyPublishRetryAsksTheHoldAgain: the teammate's take-back lands after
+// this publish read the node, so its write is refused and it reads again. The
+// hold is asked with the node it guards: the retry keeps the engine and still
+// drops this machine's own removal.
+func TestPolicyPublishRetryAsksTheHoldAgain(t *testing.T) {
+	r := newEnginesTeammateRig(t)
+	r.nodeOnlyEngine(t, "gone", 7)
+	r.nodeOnlyEngine(t, "mine", 8)
+	r.enginesRm(t, "gone")
+	r.update(t)
+	r.enginesRm(t, "mine")
+	carry, landed := budgetTransport, false
+	budgetTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodPut && strings.Contains(req.URL.Path, "policy/shared") && !landed {
+			landed = true
+			r.teammateTakesBack(t, "gone", 7)
+		}
+		return carry.RoundTrip(req)
+	})
+
+	out, errOut, err := execute(t, "project", "policy", "publish")
+	if err != nil {
+		t.Fatalf("project policy publish: %v\n%s", err, out+errOut)
+	}
+
+	all := out + errOut
+	if !landed || !strings.Contains(all, "changed by someone else meanwhile") {
+		t.Fatalf("the publish met no refused write, so nothing here retried:\n%s", all)
+	}
+	p := convergeNode(t, r.conv)
+	if _, held := p.Engines["gone"]; !held || strings.Contains(all, goneDroppedLine) {
+		t.Errorf("the retry deleted the engine a teammate took back:\n%s", all)
+	}
+	if _, held := p.Engines["mine"]; held {
+		t.Errorf("the retry kept this machine's own removal:\n%s", all)
+	}
+}
+
+// TestHoldRemovalsAsksAgainForANewPlan: a plan made again asks the project
+// file again, so a take-back that landed since the first plan is held; a
+// caller that only reads the run's answer gets the newest one.
+func TestHoldRemovalsAsksAgainForANewPlan(t *testing.T) {
+	r := removedEngineRig(t)
+	r.enginesRm(t, "gone")
+	e := &initEngine{lc: r.local(t), r: &initRun{o: &initOptions{}}}
+	ctx := context.Background()
+
+	e.holdRemovals(ctx, true)
+	if e.lc.RemovalHeld("gone") {
+		t.Fatal("the removal is held before anyone took it back")
+	}
+	r.teammateTakesBack(t, "gone", 7)
+	e.holdRemovals(ctx, false)
+	if e.lc.RemovalHeld("gone") {
+		t.Error("a caller that makes no plan asked the project file again")
+	}
+	e.holdRemovals(ctx, true)
+	e.holdRemovals(ctx, false)
+	if !e.lc.RemovalHeld("gone") {
+		t.Error("a new plan did not take the teammate's take-back")
+	}
+}
+
+// TestCutToNamedSaysNoRemovalItDidNotMake: a write cut to the command's own
+// edit keeps the engine, so it carries no line that says it was removed.
+func TestCutToNamedSaysNoRemovalItDidNotMake(t *testing.T) {
+	node := []byte(nodeJSONOf(t, removedEngineRig(t).conv))
+	m := &policyMigration{raw: node, moved: node, before: node, after: node,
+		enginesDropped: []string{"gone"}, removalLines: []string{goneDroppedLine}}
+	if !m.cutToNamed(io.Discard, "a widening needs a terminal", "run fugaro update at a terminal", false) {
+		t.Fatal("the write was not cut to the command's own edit")
+	}
+	if len(m.removalLines) != 0 {
+		t.Errorf("the cut write still says %q", m.removalLines)
 	}
 }

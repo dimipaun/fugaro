@@ -235,13 +235,7 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 	// confirmation has been answered, so a retry of the write loop does not ask
 	// the operator the same question again.
 	var emptyAllowListConfirmed bool
-	if !o.delete {
-		hold, unchecked := takenBackRemovals(ctx, lc, projectPublishOptions{})
-		lc.SetRemovalHold(hold)
-		if unchecked != "" {
-			fmt.Fprintln(out, unchecked)
-		}
-	}
+	var uncheckedSaid bool
 	// Each attempt judges the config as written, never what the last one read.
 	stated := *lc
 	for attempt := 1; attempt <= setAttempts; attempt++ {
@@ -293,6 +287,15 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		old, err := publishedPolicyOf(raw, exists)
 		if err != nil {
 			return err
+		}
+		// Asked after the node's read, on every attempt: a teammate's take-back
+		// writes the project file before the node, so it is either seen here or
+		// the node's ETag refuses this write.
+		hold, unchecked := takenBackRemovals(ctx, lc, projectPublishOptions{})
+		lc.SetRemovalHold(hold)
+		if unchecked != "" && !uncheckedSaid {
+			uncheckedSaid = true
+			fmt.Fprintln(out, unchecked)
 		}
 		// The identities the node's bitbucket_tokens key carries (R12) are read
 		// here, once, and handed to the build both doors share: the state store

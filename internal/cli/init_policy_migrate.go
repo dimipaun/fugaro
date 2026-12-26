@@ -2455,7 +2455,7 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		// config that did would change the infra plan of the very update that
 		// migrates (ChainPlanFor reads it). The copy is built once per run and
 		// the run's own config is left as it is.
-		s.e.holdRemovals(ctx)
+		s.e.holdRemovals(ctx, true)
 		from := s.e.lc
 		if s.lifted != nil {
 			from = s.lifted
