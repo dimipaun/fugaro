@@ -40,7 +40,8 @@
           "schemas/schemas_test.go",
           "internal/runner/outcome_test.go",
           "SECURITY.md",
-          "internal/verify/shards_test.go"
+          "internal/verify/shards_test.go",
+          "website/content/security.md"
         ]
       }
     },
@@ -122,7 +123,10 @@
           "schemas/result.schema.json",
           "schemas/schemas_test.go",
           "docs/repo-settings.md",
-          "docs/test-selector/reconciliation.md"
+          "docs/test-selector/reconciliation.md",
+          "docs/design/v1.md",
+          "internal/runner/testhistory.go",
+          "internal/runner/testhistory_test.go"
         ]
       }
     }
