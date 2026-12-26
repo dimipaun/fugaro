@@ -393,29 +393,6 @@ pools:
 	}
 }
 
-// The command a pooled FROM is sent to replaces the list, so it is `pool set`,
-// and a pool of one is handed TO: a pool may not be empty.
-func TestAccountsSwitchNamesPoolSet(t *testing.T) {
-	// With no routing table: one refuses to leave team-a in no pool.
-	accounts, _, _ := strings.Cut(poolCheckAccounts, "model_routing:")
-	for _, tc := range []struct{ members, want, left string }{
-		{"      - team-a\n      - team-c\n", "accounts pool set paid --shared team-c", "team-c"},
-		{"      - team-a\n", "accounts pool set paid --shared team-b", "team-b"},
-	} {
-		typed(t)
-		r := newAddRigWith(t, accounts+"pools:\n  - name: paid\n    owner: test@example.com\n    members:\n"+tc.members)
-		if _, _, err := execute(t, "accounts", "switch", "team-a", "team-b"); err == nil || !strings.Contains(err.Error(), "`fugaro "+tc.want+"`") {
-			t.Errorf("got %v, want %s", err, tc.want)
-		}
-		if out, errOut, err := execute(t, strings.Fields(tc.want)...); err != nil {
-			t.Errorf("fugaro %s: %v\n%s%s", tc.want, err, out, errOut)
-		}
-		if p, _ := accountsPoolOf(r.addLocal(t), "paid"); !slices.Equal(p.Members, []string{tc.left}) {
-			t.Errorf("fugaro %s left the members %v, want [%s]", tc.want, p.Members, tc.left)
-		}
-	}
-}
-
 // TestAccountsSwitchRefusesATargetItMayNotUse: TO is a declaration this file
 // already holds — an account of the claude_accounts block, never an alias
 // standing for one and never a name nothing here defines — because the switch

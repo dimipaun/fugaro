@@ -1514,7 +1514,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		AllowRepos:              nonNil(allow),
 		BaseBranch:              lc.BaseBranch,
 		Providers:               policyProviders(lc),
-		Prices:                  policyPrices(lc),
+		Prices:                  pricesForPublish(lc, old),
 		Profiles:                profiles,
 		Accounts:                accounts,
 		BitbucketToken:          token,
@@ -2064,6 +2064,8 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 			continue
 		}
 		c := lc.Crafts.Of(name)
+		// No run reads a list yet, and an older reader refuses the node over one.
+		c.Models = ""
 		if held {
 			c.Effort, c.MaxOutputTokens = "", 0
 			// An older reader refuses the whole node over a craft it does not
@@ -2351,12 +2353,12 @@ func engineMaxOutputWarns(lc *localcfg.Config) []string {
 	return out
 }
 
-// withoutEngineMaxOutput is the file's engine with no craft output limit, and a
-// craft that held only one dropped.
+// withoutEngineMaxOutput is the file's engine with no craft output limit or
+// model list, and a craft that held nothing else dropped.
 func withoutEngineMaxOutput(e config.Engine) config.Engine {
 	crafts := make(map[string]config.Craft, len(e.Crafts))
 	for name, c := range e.Crafts {
-		c.MaxOutputTokens = 0
+		c.MaxOutputTokens, c.Models = 0, ""
 		if c != (config.Craft{}) {
 			crafts[name] = c
 		}
@@ -2556,6 +2558,15 @@ func policyProfiles(lc *localcfg.Config) map[string]projectpolicy.Profile {
 		out[name] = projectpolicy.Profile{JobProfile: jp}
 	}
 	return out
+}
+
+// pricesForPublish keeps the published prices for a file that states none; a
+// written `model_prices: {}` publishes none.
+func pricesForPublish(lc *localcfg.Config, old *projectpolicy.Policy) projectpolicy.Prices {
+	if lc.ModelPrices == nil && old != nil {
+		return old.Prices
+	}
+	return policyPrices(lc)
 }
 
 // policyPrices is the operator's model_prices overrides, in the policy's own

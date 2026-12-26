@@ -172,7 +172,7 @@ func (e *initEngine) newMachineGuard(stage string) error {
 func newMachineNotes(outs infra.InstallationOutputs, door string) []string {
 	lines := []string{
 		"the local config was copied from the installation's outputs: operators, admins, registry cleanup (on, or dry-run when the outputs say a dry run), log isolation and the budget backend's history account; they do not carry the alert email, the scheduler region, whether cleanup is dry-run or off, or the Firebase project,",
-		"so a plan from this machine can differ from what the owner applied and look noisy: do not apply an installation plan from here; ask an owner to run fugaro update, passing --alert-email, --scheduler-region, --registry-cleanup and --firebase-project as they did",
+		"so a plan from this machine can differ from what the owner applied and look noisy: do not apply an installation plan from here; an owner (you, if you are one) runs fugaro update, passing --alert-email, --scheduler-region, --registry-cleanup and --firebase-project as they did",
 	}
 	return append(lines, roleNotes(outs, door)...)
 }

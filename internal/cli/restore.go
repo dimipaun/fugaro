@@ -1210,7 +1210,7 @@ func (rr *restoreRun) anchor(cmd *cobra.Command) error {
 	if err := writeFileAtomic(path, out); err != nil {
 		return fail(userErr("writing %s: %v", path, err))
 	}
-	step.Done(fmt.Sprintf("moved gcp_project to %s in %s", rr.newID, path))
+	step.Done(fmt.Sprintf("moved gcp_project to %s in %s; change it in the project's other checkouts too", rr.newID, path))
 	rr.say("Review it with git diff and commit it like any change: every teammate's CLI and every CI job or pin that runs fugaro against the repository reads the shared config from this line.\n")
 	return nil
 }

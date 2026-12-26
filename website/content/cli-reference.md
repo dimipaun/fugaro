@@ -705,7 +705,8 @@ Subcommands:
 - `fugaro accounts pool contribute` -- Contribute your own token to a pool that takes contributions
 - `fugaro accounts pool designate` -- Record which pool of the project's your own runs go out on
 - `fugaro accounts pool ls` -- List the named pools and the members each one walks
-- `fugaro accounts pool rm` -- Remove a pool of your own, or with --shared one from this project's config
+- `fugaro accounts pool move` -- Move one account from a pool to another, in one edit
+- `fugaro accounts pool rm` -- Remove a pool, or take accounts out of it
 - `fugaro accounts pool rm-member` -- Remove a member from a pool, as an admin
 - `fugaro accounts pool set` -- Replace a pool's whole member list, in this order
 - `fugaro accounts pool withdraw` -- Withdraw your own contribution from a pool
@@ -773,7 +774,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--allow-user` | stringArray | `[]` | no | another person the pool is served to, by email; repeat the flag for each. Left out, a pool that exists keeps the users it has |
+| `--allow-user` | stringArray | `[]` | no | another person the pool is served to, by email; repeat the flag for each. The people named replace the pool's list; left out, a pool that exists keeps the users it has |
 | `-h`, `--help` | bool | `false` | no | help for add |
 | `--layer` | string | "" | no | the layer to write (local, project, repo) |
 | `--owner` | string | "" | no | the person the pool is served to, by email: the owner a craft's access is checked against. Left out, a pool that exists keeps the owner it has |
@@ -918,11 +919,42 @@ Subcommands:
 
 This command has no subcommands.
 
+## `fugaro accounts pool move`
+
+Move one account from a pool to another, in one edit
+
+Move ACCOUNT out of one pool and into --to, which must exist. --from may be
+left out when one pool lists the account. An account --to already lists only
+leaves the other pool. The pool left may end empty, and stays.
+
+Without --shared the pools are your own, edited at the credentials service, and
+a coding agent's session is refused. With --shared both are pools of this
+project's config, written in one edit and published once.
+
+Usage: `fugaro accounts pool move ACCOUNT --to POOL [--from POOL]`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--from` | string | "" | no | the pool to take the account from; needed when several list it |
+| `-h`, `--help` | bool | `false` | no | help for move |
+| `--shared` | bool | `false` | no | move between pools of this project's config instead of your own |
+| `--to` | string | "" | no | the pool the account joins |
+
+Subcommands:
+
+This command has no subcommands.
+
 ## `fugaro accounts pool rm`
 
-Remove a pool of your own, or with --shared one from this project's config
+Remove a pool, or take accounts out of it
 
-Without --shared, remove your own pool NAME at the credentials service: your
+With ACCOUNT, take those accounts out of pool NAME: the rest keep their order,
+and a pool left with none stays, empty. An account the pool does not list is
+refused. Without --shared the pool is your own; with it, this project's.
+
+With NAME alone, the pool goes. Without --shared, remove your own pool NAME at the credentials service: your
 designation of it goes too, and the tokens in it stay. A coding agent's session
 is refused.
 
@@ -944,7 +976,7 @@ A removal takes no account away — the credentials a pool named stay declared �
 so a coding agent's session makes it like any other local-config write (D3425
 as amended, AG3).
 
-Usage: `fugaro accounts pool rm NAME`
+Usage: `fugaro accounts pool rm NAME [ACCOUNT...]`
 
 Flags:
 
@@ -3744,6 +3776,14 @@ a problem saying what could not be read, and it fails nothing, with or without
 skipped true as "not checked"; that pair is the whole contract. It is the
 check the Fugaro skills run at the start of a session.
 
+A caller who is not an admin and cannot write the Terraform state bucket is
+asked only for their own work. Terraform is not checked, an admin's findings are
+not shown and do not fail, and a problem only an admin can fix that would stop
+your runs is listed under "Ask an admin". Checks of either kind that could not be
+read are counted on one line and do not fail. --all shows everything, --security
+prints the sweep, and --json adds role and each check's audience. If the role
+cannot be read, doctor behaves as for an admin.
+
 With no local Fugaro installation configured, doctor says so and names
 fugaro setup as the fix, rather than guessing at a project.
 
@@ -6326,7 +6366,9 @@ Stop letting this project run a model: drop its claim, price and allow-list entr
 Remove a model from this project's own config.
 
 The model's exact entry is dropped from the route's models, its model_prices
-entry and its budget.allowed_models entry. A pattern that claims the model
+entry, its budget.allowed_models entry and the model_routing entry models add
+wrote; the last stays while a craft or a pin still runs the model. A pattern
+that claims the model
 is left, and the command says so: the model stays usable until the route's
 own list stops covering it.
 
@@ -7497,7 +7539,7 @@ The pattern is held to the rule the node itself is held to (`projectpolicy.Valid
 
 Admitting paths is the widening direction: the write is refused in a coding agent's session, whatever the gate would have said, and your own terminal writes it and asks nothing.
 
-The block this file states is the whole block this write publishes, so a file that stated none replaces the published one with this list — which is why the sentence beside this write names the paths it admits.
+A file that states no block starts from the published one, so the patterns already admitted stay.
 
 Usage: `fugaro project binaries allow <pattern>`
 
@@ -7519,7 +7561,7 @@ Remove one pattern from the binaries.allow list of this machine's project config
 
 The pattern is taken away whole and compared as written, so it is the exact entry the file carries — `fugaro project binaries deny brand/*.png` removes that entry and does not re-aim another one at those paths.
 
-A pattern this file does not carry is not a failure and nothing is written: the list this file states is the grant a publish carries, so a file that states one admits no path but the ones in it. A file that states no `binaries:` block at all is refused instead, because there is no entry beside the node's to take away: the published list is what stands until this file states one, and the only edit a removal could make there would take the whole admission away rather than one pattern.
+A pattern this file does not carry is not a failure and nothing is written: the list this file states is the grant a publish carries, so a file that states one admits no path but the ones in it. A file that states no `binaries:` block starts from the published one; where neither states one, the removal is refused.
 
 Taking a pattern away narrows the grant and is not the widening step, so it meets the fence every write to this file meets: a coding agent's session is refused it unless the project's own marks admit a removing write. The block this file states is the whole block that reaches the node, and the change reaches a run through this write's own publish.
 
@@ -7543,7 +7585,7 @@ Write binaries.max_bytes in this machine's project config: the largest a single 
 
 The cap may only be lowered. `projectpolicy.ValidBinariesMaxBytes` is the rule and it refuses anything above 2097152 (2 MiB), which is the ceiling the rule ships; a project that writes no cap at all is held to that ceiling, and a cap of zero is refused rather than read as the absent member, because zero is the one value that would silently raise the cap to it.
 
-Lowering the cap from the one this file states narrows the grant and is not the widening step, so it meets the fence every write to this file meets: a coding agent's session is refused it unless the project's own marks admit a removing write. Raising it back, or writing a cap into a file that states no binaries block at all, is the widening direction, refused in a session whatever the gate says: the published cap is what a file that states none leaves in force and cannot be read here, so that write is the owner's own step — and the block this file states is the whole block that reaches the node, so a first write of one member beside it is a statement about the other member as well.
+Lowering the cap from the one this file states narrows the grant and is not the widening step, so it meets the fence every write to this file meets: a coding agent's session is refused it unless the project's own marks admit a removing write. Raising it back, or writing a cap where neither the file nor the published policy states a binaries block, is the widening direction, refused in a session whatever the gate says. A file that states no block starts from the published one, so the admitted paths stay.
 
 Usage: `fugaro project binaries max-bytes <n>`
 
@@ -12033,6 +12075,14 @@ the local config from the installation's outputs (its launchers, operators and
 budget backend included) and applies nothing; it then names the roles you may
 lack and the one command an owner runs to grant them. The next fugaro update
 is the ordinary re-converge.
+
+For a caller who is not an admin and cannot write the Terraform state bucket,
+update changes this machine only: the plugin, and the orchestrator daemon's login
+unit if one is installed (none is added). It prints one line saying the project
+was not updated and makes no cloud write. Rewriting a unit that served one
+project also writes orchestrator_daemon: true into that project's local config.
+This applies with no flags beyond --project, --config, --json and --verbose, and
+needs no local config. If the role cannot be read, update runs as usual.
 
 It creates nothing. The flags that do — --create-project, --display-name,
 --parent, --link-billing and --provision-batch — are fugaro setup's,

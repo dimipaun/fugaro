@@ -293,6 +293,9 @@ func (n *namedPool) into(node, merged, now map[string]any) error {
 		if have == nil {
 			return fmt.Errorf("the published policy does not hold pool %s yet", n.name)
 		}
+		if l, ok := have["members"].([]any); ok && len(l) == 0 {
+			delete(have, "members") // an empty pool has no key (D5134)
+		}
 		for _, k := range n.keys {
 			if v, ok := want[k]; ok {
 				have[k] = v
