@@ -1000,8 +1000,9 @@ func engineFixLine(full, short, name, tail string) string {
 	return short + fix
 }
 
-// mergedEnginesError is a tie or a chain the merge adds: the one refusal a
-// plan on the project file's merged engines can cure.
+// mergedEnginesError is a tie or a chain the merge adds: the one refusal whose
+// retry is the answer even when refused too, because the apply publishes the
+// merged catalog.
 type mergedEnginesError struct{ error }
 
 func (e *mergedEnginesError) Unwrap() error { return e.error }

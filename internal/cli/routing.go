@@ -329,7 +329,9 @@ func routingModels(cmd *cobra.Command, lc *localcfg.Config) ([]routingModel, err
 		out = append(out, m)
 	}
 	for _, name := range config.CraftNames {
-		add(eff[name].Model, name)
+		for _, model := range eff[name].Models.Or(eff[name].Model) {
+			add(model, name)
+		}
 	}
 	for _, agent := range agents {
 		for _, model := range agent.PinnedModels() {

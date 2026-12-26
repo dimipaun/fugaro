@@ -547,10 +547,11 @@ func runModelsPriceSet(cmd *cobra.Command, id string, o *modelsPriceSetOptions) 
 	if err != nil {
 		return err
 	}
-	next, stated, err := seedPublished(cmd.Context(), lc, sel.Path, old, "model_prices")
+	seeded, stated, err := seedPublished(cmd.Context(), lc, sel.Path, old, "model_prices")
 	if err != nil {
 		return err
 	}
+	next := seeded
 	entry, exists := stated.ModelPrices[id]
 	complete := exists && entry.InputPerM != nil && entry.OutputPerM != nil
 	if !complete && !(cmd.Flags().Changed(modelsPriceInputFlag) && cmd.Flags().Changed(modelsPriceOutputFlag)) {
@@ -588,6 +589,9 @@ func runModelsPriceSet(cmd *cobra.Command, id string, o *modelsPriceSetOptions) 
 	// current price back into itself.
 	if len(wrote) == 0 {
 		return userErr("models price set %s: pass at least one leaf to write (%s)", oneLine(id), modelsPriceFlagList())
+	}
+	if !yamledit.Changed(seeded, next) {
+		next = old
 	}
 	if next, err = keepAllowList(cmd.Context(), lc, sel.Path, old, next); err != nil {
 		return err

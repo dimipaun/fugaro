@@ -2542,7 +2542,7 @@ type Repo struct {
 	// Vertex records that the repository's runs reach Vertex AI at all —
 	// a chain of the project's own routing table that may serve it naming
 	// Vertex — so fugaro update enables the Vertex AI API. fugaro update sets it, from
-	// infra.RepoSpec.UsesVertex.
+	// infra.RepoSpec.UsesVertex; with no table this record is itself the answer.
 	Vertex bool `yaml:"vertex,omitempty"`
 }
 

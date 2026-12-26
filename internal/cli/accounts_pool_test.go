@@ -818,7 +818,7 @@ func TestPoolFamilyUnknownSubcommand(t *testing.T) {
 	if err == nil {
 		t.Fatal("an unknown pool subcommand was accepted")
 	}
-	if !strings.Contains(err.Error(), "want ls, add, set, rm, move, designate, contribute, withdraw or rm-member") {
+	if !strings.Contains(err.Error(), "want ls, add, set, rm, move, rename, designate, contribute, withdraw or rm-member") {
 		t.Errorf("the refusal does not name the subcommands there are: %v", err)
 	}
 }
