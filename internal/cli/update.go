@@ -3,14 +3,18 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	roleaccess "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/orchestrator/service"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -147,10 +151,136 @@ func newUpdateCmdWith(o *initOptions) *cobra.Command {
 	// which checkout the run converged, and PostRunE is the only place the
 	// door still has them.
 	cmd.PostRunE = func(cmd *cobra.Command, args []string) error {
-		updateRetryHint(cmd, o, args)
+		// A run that did not update the project fixed nothing to retry.
+		if !o.machineOnly {
+			updateRetryHint(cmd, o, args)
+		}
 		return nil
 	}
 	return cmd
+}
+
+// machineOnlyFlags are the only flags a non-admin's update takes: any other one
+// asks for something this path does not do, so it gets today's answer.
+var machineOnlyFlags = map[string]bool{
+	"project": true, "config": true, "json": true, "verbose": true,
+}
+
+// runUpdateMachineOnly is `fugaro update` for a caller known to be unable to
+// converge (D5303): this machine's plugin and installed login unit, and no cloud
+// write. done is false whenever that is not known, so an owner's update is never
+// skipped.
+func runUpdateMachineOnly(r *initRun) (done bool, err error) {
+	cmd, o := r.cmd, r.o
+	allowed := true
+	cmd.Flags().Visit(func(f *pflag.Flag) { allowed = allowed && machineOnlyFlags[f.Name] })
+	if !allowed || refuseHTTP2Debug(os.Getenv) != nil {
+		return false, nil
+	}
+	ctx := cmd.Context()
+	co, err := resolveCheckout(ctx, "")
+	if err != nil {
+		return false, nil // the run refuses it in its own words
+	}
+	cloud := o.cloud
+	cloud.sharedOK = true
+	sel, lc, err := selectWith(ctx, cloud, co, false, "")
+	if err != nil || lc == nil {
+		return false, nil
+	}
+	// The door's fence reads a local config only.
+	if sel.From == "shared config" {
+		if err := refuseBelowStampOf(cmd, lc); err != nil {
+			return true, err
+		}
+	}
+	who := callerRole(ctx, lc)
+	if who.Converges {
+		return false, nil
+	}
+	o.machineOnly = true
+	if err := announce(cloud, sel, lc); err != nil {
+		return true, err
+	}
+	r.res.Project, r.res.GCPProject = lc.Name, lc.GCPProject
+	line := fmt.Sprintf("%s has role %s on %s: updating this machine only, the project is not updated",
+		safetext.Field(who.Member), who.Role, lc.Name)
+	r.res.Notices = []initflow.Notice{{Step: "update", Detail: line}}
+	fmt.Fprintln(r.w, line)
+
+	// No config path: nothing on this path writes the local config.
+	e := &initEngine{r: r, lc: lc}
+	pluginErr := updatePlugin(ctx, e)
+	unitErr := rerenderInstalledUnit(ctx, e)
+	if err := errors.Join(pluginErr, unitErr); err != nil {
+		return true, userErr("%v", err)
+	}
+	return true, r.printResult()
+}
+
+func updatePlugin(ctx context.Context, e *initEngine) error {
+	s := newPluginStage(e)
+	st, err := s.Check(ctx)
+	if err != nil {
+		return fmt.Errorf("plugin: %w", err)
+	}
+	if st.State != initflow.Todo {
+		printStep(e.r.w, stepResult{name: "plugin", state: stepState(st.State), reason: st.Detail})
+		return nil
+	}
+	out, err := s.Apply(ctx, initflow.Env{Yes: e.r.o.yes})
+	if err != nil {
+		return fmt.Errorf("plugin: %w", err)
+	}
+	// Apply leaves a plain install's line to the loop.
+	if out.Summary != "" {
+		printStep(e.r.w, stepResult{name: "plugin", state: stepDone, reason: out.Detail})
+	}
+	return nil
+}
+
+// rerenderInstalledUnit re-renders the login unit a machine already has (D5306);
+// a machine without one stays without.
+func rerenderInstalledUnit(ctx context.Context, e *initEngine) error {
+	u, err := orchestratorUnit()
+	var unsupported *service.UnsupportedError
+	if errors.As(err, &unsupported) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("unit: %w", err)
+	}
+	was, installed, err := unitTextOnDisk(u)
+	if err != nil {
+		return fmt.Errorf("unit: %w", err)
+	}
+	if !installed || was == u.Text {
+		return nil
+	}
+	s := newUpdateUnitStage(e)
+	st, err := s.Check(ctx)
+	if err != nil {
+		return fmt.Errorf("unit: %w", err)
+	}
+	if st.State != initflow.Todo {
+		printStep(e.r.w, stepResult{name: "unit", state: stepState(st.State), reason: st.Detail})
+		return nil
+	}
+	out, err := s.Apply(ctx, initflow.Env{})
+	var needsYou *initflow.NeedsYouError
+	if errors.As(err, &needsYou) {
+		e.r.res.LeftForYou = []initflow.Left{needsYou.Left}
+		fmt.Fprintf(e.r.w, "unit: %s\n", st.Detail)
+		return fmt.Errorf("unit: left for you: run `%s` in your own terminal", needsYou.Left.Text)
+	}
+	if err == nil {
+		err = s.Verify(ctx)
+	}
+	if err != nil {
+		return fmt.Errorf("unit: %w", err)
+	}
+	printStep(e.r.w, stepResult{name: "unit", state: stepDone, reason: out.Detail})
+	return nil
 }
 
 // creatingRun is whether this converge made the project, or resumed the one an
