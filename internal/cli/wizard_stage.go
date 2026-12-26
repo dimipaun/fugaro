@@ -267,7 +267,10 @@ func (s *wizardStage) ask(ctx context.Context) error {
 			return s.answer(s.settleBudget())
 		}
 		// A project config is selected: this run's inputs are already settled
-		// and nothing is asked. Nothing is created either.
+		// and nothing is asked. A plain run creates nothing either; one that
+		// names --create-project does, which settleCreation keeps on the run
+		// (setupCreates is false for it, so the flag's own field is what
+		// stands) and the project stage is the one that acts on.
 		//
 		// --rigor is refused here rather than ignored (task W): the mode of a
 		// project that already exists is the project's own, and the one command
@@ -285,7 +288,21 @@ func (s *wizardStage) ask(ctx context.Context) error {
 		if err := setupRigorRefusal(o.rigor); err != nil {
 			return err
 		}
-		return r.settleCreation(r.selectedPending(ctx))
+		if err := r.settleCreation(r.selectedPending(ctx)); err != nil {
+			return s.answer(err)
+		}
+		// A run that creates with a project config already on this machine
+		// asks no question, so it never reaches the settleBudget the two paths
+		// above end at — and without it a wrong --budget-currency would be
+		// refused by accountCurrency only once the project stage had created
+		// the project and linked its billing (the wizard's read is here; the
+		// installation stage's is the project's own, and too late). The check
+		// is the questions' own, made while the account's currency can still be
+		// read and before anything is created.
+		if o.createProject {
+			return s.answer(s.settleBudget())
+		}
+		return nil
 	}
 	if len(s.missing) > 0 && !r.canAsk() {
 		// Nobody can be asked: the flags are the answer. --non-interactive
@@ -491,6 +508,14 @@ const budgetNoAccount = "no billing account is linked, so this run creates no bu
 // object needs a billing account ID,
 // deploy/terraform/gcp/modules/installation/variables.tf) or an alert on an
 // account nobody chose.
+//
+// It is the phase's one currency check too. A creating run whose project config
+// is already on this machine asks no question and reaches it from ask's own
+// config-selected branch, so a wrong --budget-currency is refused there, before
+// the project stage creates anything, rather than later by accountCurrency — the
+// account's currency is read here through the wizard's own source (currencyOf),
+// and wherever that cannot answer the installation stage's read is still the
+// one that decides.
 //
 // The figures the answer left on the run's own fields stay there: they are the
 // budget the creation fact records and the amount the one command that adds the

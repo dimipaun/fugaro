@@ -45,6 +45,22 @@ func TestSetupRefusesAnotherCurrencyThanTheAccounts(t *testing.T) {
 	}
 }
 
+// A run that names --create-project on a machine that already has the project's
+// config asks no question, and the wizard's own currency check must still run:
+// without it the wrong --budget-currency is refused by accountCurrency only
+// after the project stage has created the project and linked its billing. This
+// is the review finding on #6674; nothingDone is what says the refusal came
+// before anything was made.
+func TestSetupRefusesAWrongCurrencyBeforeCreating(t *testing.T) {
+	r, _ := newManagedCreateRig(t)
+	r.bill.SetCurrency(billingAcc, "CAD")
+	out, errOut, err := r.run(t, true, createStdin, "--create-project", "--link-billing", billingAcc, "--budget", "7", "--budget-currency", "USD")
+	if s := refusalText(out, errOut, err); err == nil || !strings.Contains(s, "billed in CAD, not USD: pass --budget 7 --budget-currency CAD") {
+		t.Fatalf("err %v:\n%s", err, s)
+	}
+	r.nothingDone(t, "a wrong budget currency is refused before the project is created")
+}
+
 // The currency a failed setup saved before it knew the account's is corrected.
 func TestAResumedSetupCorrectsTheSavedCurrency(t *testing.T) {
 	r := &initRun{o: &initOptions{createProject: true, linkBilling: billingAcc}, w: &strings.Builder{}, cmd: NewRootCmd(),
