@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -258,7 +259,8 @@ func craftLsConfig(cmd *cobra.Command, o cloudOptions) (*localcfg.Config, error)
 	}
 	sel, lc, err := selectFrom(o, co, false)
 	if err != nil {
-		if o.config != "" || o.project != "" || os.Getenv("FUGARO_PROJECT") != "" || os.Getenv("FUGARO_CONFIG") != "" {
+		var me *localcfg.MismatchError
+		if errors.As(err, &me) || o.config != "" || o.project != "" || os.Getenv("FUGARO_PROJECT") != "" || os.Getenv("FUGARO_CONFIG") != "" {
 			return nil, err
 		}
 		return nil, nil
