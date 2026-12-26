@@ -68,6 +68,7 @@
           "internal/cli/accounts_switch_test.go",
           "internal/cli/testdata/laconic_allowlist.txt",
           "internal/cli/laconic_census_test.go",
+          "internal/cli/agentview_sources_test.go",
           "internal/cli/root.go",
           "internal/cli/report_exempt.go",
           "internal/cli/noprompt_harness_test.go",
@@ -91,6 +92,7 @@
           "internal/cli/accounts_pool_rename_test.go",
           "internal/cli/accounts_pool_test.go",
           "internal/cli/accounts_rm.go",
+          "internal/cli/agentview_sources_test.go",
           "internal/cli/root.go",
           "internal/cli/report_exempt.go",
           "internal/cli/noprompt_harness_test.go",
@@ -117,7 +119,8 @@
           "internal/credsvc/scope_installation.go",
           "internal/credsvc/scope_installation_test.go",
           "internal/credsvc/scope_workspace_test.go",
-          "internal/credsvc/slip_test.go"
+          "internal/credsvc/slip_test.go",
+          "internal/credsvc/mobile_e2e_test.go"
         ]
       }
     },
@@ -147,6 +150,7 @@
       "footprint": {
         "prediction": true,
         "paths": [
+          "internal/cli/projectcfg_publish.go",
           "internal/cli/accounts_rm.go",
           "internal/cli/accounts_rm_test.go",
           "internal/cli/accounts_pool_check.go",
@@ -271,7 +275,7 @@
     {
       "task": "T3",
       "needs": "T6",
-      "reason": "one file: accounts_rm.go"
+      "reason": "the conflict its dry run reports, and accounts_rm.go"
     },
     {
       "task": "T4",
