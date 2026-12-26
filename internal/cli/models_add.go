@@ -631,11 +631,7 @@ func modelsAddRouting(cmd *cobra.Command, sel localcfg.Selection, next *[]byte, 
 	if err != nil {
 		return modelsAddNote{}, nil, err
 	}
-	names := make([]string, 0, len(full)+1)
-	for _, m := range full {
-		names = append(names, m.model)
-	}
-	if err := routingRefuse(cmd, lc, table, names); err != nil {
+	if err := routingRefuse(cmd, lc, table, routingJudged(full, lc.ModelRouting)); err != nil {
 		return modelsAddNote{}, nil, err
 	}
 	written, err := localcfg.SetModelRouting(*next, table)

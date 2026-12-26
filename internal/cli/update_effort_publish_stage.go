@@ -200,6 +200,12 @@ func (s *effortPublishStage) read(ctx context.Context) (*effortPublishPlan, erro
 		}
 		p.body = body
 	}
+	if p.body != nil && (!s.e.r.stdinTerminal() || s.e.r.cmd != nil && boolFlag(s.e.r.cmd, "json")) {
+		// A body that does not read back is reported just below.
+		if after, err := decodedNode(p.body); err == nil && len(policyLooseningBetween(node, after, lc)) > 0 {
+			return nil, &effortPublishSkip{reason: "a raised craft effort or limit, a model list, a new engine or a test selector change needs a terminal: run " + selfCommand() + " update at one", undone: true}
+		}
+	}
 	if p.body != nil {
 		// The next update reads the node strictly and refuses a craft whose
 		// model no entry routes, so it is never written.
@@ -209,12 +215,6 @@ func (s *effortPublishStage) read(ctx context.Context) (*effortPublishPlan, erro
 		}
 		if problems, _ := after.ModelRoutingProblems(); len(problems) > 0 {
 			return nil, &effortPublishSkip{reason: enginesLine(problems[0].Path+": "+problems[0].Message, "; fix it with fugaro routing"), undone: true}
-		}
-	}
-	if p.body != nil && (!s.e.r.stdinTerminal() || s.e.r.cmd != nil && boolFlag(s.e.r.cmd, "json")) {
-		after, err := decodedNode(p.body)
-		if err != nil || len(policyLooseningBetween(node, after, lc)) > 0 {
-			return nil, &effortPublishSkip{reason: "a raised craft effort or limit, a model list, a new engine or a test selector change needs a terminal: run " + selfCommand() + " update at one", undone: true}
 		}
 	}
 	return p, nil
