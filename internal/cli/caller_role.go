@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"os"
 	"time"
@@ -9,8 +8,8 @@ import (
 	storage "google.golang.org/api/storage/v1"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	managedmode "github.com/dimipaun/fugaro/internal/managed"
 )
 
 // callerRoleAnswer is who the caller is, for shaping output only: nothing is
@@ -55,12 +54,13 @@ func callerRole(ctx context.Context, lc *localcfg.Config) callerRoleAnswer {
 	if role == accesslib.RoleAdmin {
 		return a
 	}
-	svc, err := storage.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.Storage)...)
+	// No quota project: a launcher may use services only on the Firebase
+	// project, and naming the installation's would turn the probe into a 403.
+	svc, err := storage.NewService(ctx, doctorAPIOptsQuota(lc, lc.Endpoints.Storage, false)...)
 	if err != nil {
 		return unknown
 	}
-	bucket := cmp.Or(lc.Terraform.StateBucket, managedmode.InstallationsStateBucket(lc.GCPProject))
-	r, err := svc.Buckets.TestIamPermissions(bucket, []string{"storage.objects.create"}).Context(ctx).Do()
+	r, err := svc.Buckets.TestIamPermissions(infra.StateBucketName("", lc), []string{"storage.objects.create"}).Context(ctx).Do()
 	if err != nil {
 		return unknown
 	}
