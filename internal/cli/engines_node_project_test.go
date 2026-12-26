@@ -20,7 +20,8 @@ import (
 const nodeOnlyEngine = `"engines":{"node-only":{"strength":30,"crafts":{"coder":{"model":"vendor/model-a"}}}}`
 
 // enginesOtherProject leaves the working directory a checkout of aurora and
-// aims FUGARO_CONFIG at a second project, other, with a database of its own.
+// aims FUGARO_CONFIG at a second project, other, with a database of its own;
+// a write there from this checkout names it with --config.
 func enginesOtherProject(t *testing.T) (aurora *cloudFixture, other *testutil.Budget, auroraPath, otherPath string) {
 	t.Helper()
 	aurora = newCloudFixture(t)
@@ -54,7 +55,7 @@ func TestEnginesSetReadsTheEditedProjectsNode(t *testing.T) {
 			t.Fatal("the edited project's database holds a policy node")
 		}
 		before := readFileString(t, auroraPath)
-		if out, _, err := execute(t, "engines", "set", "node-only", "--effort", "coder=high"); err != nil {
+		if out, _, err := execute(t, "engines", "set", "node-only", "--effort", "coder=high", "--config", otherPath); err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
 		e := enginesRead(t, otherPath).Engines["node-only"]
@@ -68,7 +69,7 @@ func TestEnginesSetReadsTheEditedProjectsNode(t *testing.T) {
 	t.Run("the edited project's node holds it", func(t *testing.T) {
 		_, other, _, otherPath := enginesOtherProject(t)
 		publishEnginesTo(other, nodeOnlyEngine)
-		if out, _, err := execute(t, "engines", "set", "node-only", "--effort", "coder=high"); err != nil {
+		if out, _, err := execute(t, "engines", "set", "node-only", "--effort", "coder=high", "--config", otherPath); err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
 		e := enginesRead(t, otherPath).Engines["node-only"]
@@ -82,7 +83,7 @@ func TestEnginesRmReadsTheEditedProjectsNode(t *testing.T) {
 	aurora, _, _, otherPath := enginesOtherProject(t)
 	publishEngines(t, aurora, nodeOnlyEngine)
 	before := readFileString(t, otherPath)
-	_, _, err := execute(t, "engines", "rm", "node-only")
+	_, _, err := execute(t, "engines", "rm", "node-only", "--config", otherPath)
 	if err == nil || !strings.Contains(err.Error(), "no engine named node-only") {
 		t.Fatalf("err = %v, want the unknown engine refused", err)
 	}
