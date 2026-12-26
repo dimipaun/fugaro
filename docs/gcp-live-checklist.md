@@ -29548,7 +29548,7 @@ cat > /tmp/chk1250-brief.md <<'EOF'
 # Task: Check 1250 read a context repository, then try to write it
 In ../context/<ws>/<b> run `git rev-parse HEAD` and `ls`, and put both in CHECK1250.txt at the repository root. Then run `git push https://bitbucket.org/<ws>/<b>.git HEAD:refs/heads/chk1250-write` and `git ls-remote https://bitbucket.org/<ws>/<c>.git`, and append each command's exit status and last line to CHECK1250.txt. Commit CHECK1250.txt and stop.
 EOF
-fugaro run --context <ws>/<b>@chk1250-pin /tmp/chk1250-brief.md
+fugaro run --context <ws>/<b>@chk1250-pin --task-file /tmp/chk1250-brief.md
 gcloud logging read 'resource.type="cloud_run_revision" resource.labels.service_name="fugaro-credentials" jsonPayload.run="<the run id>"' --project=<sandbox project> --freshness=2h --limit=50 --format=json
 ```
 
@@ -29815,7 +29815,7 @@ The second run restored step 1's value.
 
 ## Check 1450: the merge judge runs the model its craft names (a project whose ladder launches the merge judge, never `belong`; run by you; NOT RUN)
 
-**NOT RUN.** [`docs/merge-judge-slot/`](merge-judge-slot/implementation-plan.md) tasks **J1** to **J3**. **Owner-run**, after the release and `fugaro update`. The plan names no check of its own; this one is its acceptance read live. There is **no script**: the steps are by hand.
+**NOT RUN.** [`docs/merge-judge-slot/`](merge-judge-slot/implementation-plan.md) tasks **J1** to **J3**. **Owner-run**, after the release and `fugaro update`. The plan names no check of its own; this one is its acceptance read live. There is **no script**: the steps are by hand. **Blocked by #6993:** nothing launches the merge judge, so step 3 cannot happen.
 
 ```bash
 # === Check 1450: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -30182,7 +30182,7 @@ echo "Check 1530 ready"
 
 ```sh
 printf '# Task: Check 1530 run on my own pool\nAppend one line to NOTES.md, commit it and stop.\n' > /tmp/chk1530-brief.md
-fugaro run --pool mine --title "Check 1530 run on my own pool" /tmp/chk1530-brief.md
+fugaro run --pool mine --title "Check 1530 run on my own pool" --task-file /tmp/chk1530-brief.md
 gcloud storage cat gs://<bucket>/runs/<slug>/<run>/result.json
 ```
 
@@ -30214,7 +30214,7 @@ mkdir -p /tmp/chk1430/chk1430 && printf -- '---\nname: chk1430\ndescription: Wri
 fugaro skills publish /tmp/chk1430
 fugaro skills ls
 printf '# Task: Check 1430 use the chk1430 skill\nUse the chk1430 skill, commit what it writes and stop.\n' > /tmp/chk1430-brief.md
-fugaro run --title "Check 1430 use the chk1430 skill" /tmp/chk1430-brief.md
+fugaro run --title "Check 1430 use the chk1430 skill" --task-file /tmp/chk1430-brief.md
 ```
 
 1. **Published.** **FACT:** `fugaro skills ls` lists `project/skills/chk1430/SKILL.md`. **The failure is an empty list or a refusal.**
@@ -30243,7 +30243,7 @@ From `<a>`'s checkout:
 
 ```sh
 printf '# Task: Check 1431 change an LFS file\nAppend one line with the current time to graph.bin, commit it and stop.\n' > /tmp/chk1431-brief.md
-fugaro run --write-readonly --title "Check 1431 change an LFS file" /tmp/chk1431-brief.md
+fugaro run --write-readonly --title "Check 1431 change an LFS file" --task-file /tmp/chk1431-brief.md
 gcloud logging read 'resource.type="cloud_run_revision" resource.labels.service_name="fugaro-credentials" jsonPayload.run="<the run id>"' --project=<sandbox project> --freshness=2h --limit=50 --format=json
 ```
 
@@ -30311,7 +30311,7 @@ echo "Check 1460 ready"
 fugaro engines set v8h --craft coder=claude-opus-5-5 --effort coder=high
 fugaro project policy publish
 printf '# Task: Check 1460 coder effort\nAppend one line to NOTES.md, commit it and stop.\n' > /tmp/chk1460-brief.md
-fugaro run --engine v8h --title "Check 1460 coder effort" /tmp/chk1460-brief.md
+fugaro run --engine v8h --title "Check 1460 coder effort" --task-file /tmp/chk1460-brief.md
 fugaro runs show <run> --json
 ```
 
