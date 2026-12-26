@@ -805,9 +805,10 @@ func (r *Repo) TrackedClean(ctx context.Context) (bool, error) {
 	return r.treeClean(ctx, "--untracked-files=no", "--ignore-submodules=all")
 }
 
-// treeClean pins the work tree to r.Dir, where git runs: the checkout's configuration may name another.
+// treeClean pins the work tree to r.Dir, where git runs, and the settings the checkout's configuration may change.
 func (r *Repo) treeClean(ctx context.Context, statusArgs ...string) (bool, error) {
-	pin := []string{"--work-tree=.", "-c", "core.fsmonitor=false", "--no-replace-objects"}
+	pin := []string{"--work-tree=.", "-c", "core.fsmonitor=false", "-c", "core.trustctime=true",
+		"-c", "core.checkStat=default", "-c", "core.fileMode=true", "--no-replace-objects"}
 	entries, err := r.gitRaw(ctx, append(slices.Clone(pin), "ls-files", "-v", "-z")...)
 	if err != nil || slices.ContainsFunc(nulPaths(entries), func(e string) bool {
 		return e[0] == 'S' || (e[0] >= 'a' && e[0] <= 'z')

@@ -545,6 +545,42 @@ func TestIsCleanReadsTheWholeCheckout(t *testing.T) {
 	}
 }
 
+func TestIsCleanIgnoresTheCheckoutsStatSettings(t *testing.T) {
+	for name, edit := range map[string]func(t *testing.T, repo *Repo, path string){
+		"timestamp": func(t *testing.T, repo *Repo, path string) {
+			old := time.Now().Add(-time.Hour)
+			if err := os.Chtimes(path, old, old); err != nil {
+				t.Fatal(err)
+			}
+			testutil.Git(t, repo.Dir, "status")
+			time.Sleep(1100 * time.Millisecond) // the edit is later than the index
+			testutil.Git(t, repo.Dir, "config", "core.trustctime", "false")
+			testutil.Git(t, repo.Dir, "config", "core.checkStat", "minimal")
+			testutil.WriteFiles(t, repo.Dir, map[string]string{"README.md": "HELLO\n"})
+			if err := os.Chtimes(path, old, old); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"mode": func(t *testing.T, repo *Repo, path string) {
+			testutil.Git(t, repo.Dir, "config", "core.fileMode", "false")
+			if err := os.Chmod(path, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, _ := setup(t)
+			edit(t, repo, filepath.Join(repo.Dir, "README.md"))
+			if clean, err := repo.IsClean(ctx); err != nil || clean {
+				t.Fatalf("IsClean = %v, %v; want a changed tree", clean, err)
+			}
+			if clean, err := repo.TrackedClean(ctx); err != nil || clean {
+				t.Fatalf("TrackedClean = %v, %v; want a changed tree", clean, err)
+			}
+		})
+	}
+}
+
 func TestIsCleanPinsTheWorkTreeAndTheUntrackedListing(t *testing.T) {
 	repo, _ := setup(t)
 	testutil.Git(t, repo.Dir, "config", "status.showUntrackedFiles", "no")
