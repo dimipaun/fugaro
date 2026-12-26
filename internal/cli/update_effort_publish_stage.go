@@ -565,6 +565,9 @@ func (s *effortPublishStage) Apply(ctx context.Context, env initflow.Env) (initf
 		}
 	}
 	out, err := s.applyEfforts(ctx, env)
+	if err == nil && out.Changed && pools.Warned {
+		out.Warned, out.Detail = true, pools.Detail+"; "+out.Detail
+	}
 	if err != nil || out.Changed || pools.Detail == "" {
 		return out, err
 	}
