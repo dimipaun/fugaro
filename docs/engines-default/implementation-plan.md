@@ -2,7 +2,7 @@
 
 Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), on `main`, which holds `integration/0.50.0`. **Nothing is implemented. No task is approved**: each needs the owner's explicit go.
 
-Answers that shaped it (owner, 2026-12-25): the default stays the `engine.default` scalar (D5140) and `engines use --none` clears it (D5141); **the weakest fallback is dropped** after review round 1 (D5158); a removal reaches the node, sticks on every upgraded machine and is recorded in the shared `engines_removed` (D5145–D5147); it is dropped even while a run carries it, and `update` says so (D5163); a pick that still names it keeps it (D5153); a merge that would make the catalog invalid is refused (D5160); a stale machine does not overwrite (D5148); the unpublished-edit refusal stays (D5149); an effort-only edit gets a line (D5150); `--effort` copies the node's engine (D5151); `userSave` gets its own spec (D5159).
+Answers that shaped it (owner, 2026-12-25): the default stays the `engine.default` scalar (D5140) and `engines use --none` clears it (D5141) by writing the reserved word `none` (D5167); **the weakest fallback is dropped** after review round 1 (D5158); a removal reaches the node, sticks on every upgraded machine and is recorded in the shared `engines_removed` (D5145–D5147); it is dropped even while a run carries it, and `update` says so (D5163); a pick that still names it keeps it (D5153); a merge that would make the catalog invalid is refused (D5160); a stale machine does not overwrite and takes the node's engine into its file (D5148, D5168); the unpublished-edit refusal stays (D5149); an effort-only edit gets a line (D5150); `--effort` copies the node's engine (D5151); `userSave` gets its own spec (D5159).
 
 ## Conventions
 
@@ -17,16 +17,19 @@ Answers that shaped it (owner, 2026-12-25): the default stays the `engine.defaul
 - A line a person reads is at most 140 characters with a 32-character engine name in it; a long name shortens the line, never cuts the fix off its end.
 - No node version bump and no `*Since` gate: the node's shape does not change.
 - `update` asks nothing and waits for no run. It gains one refusal, T11's, at the place the routing refusal already is, and only for a problem the merge adds (D5160). Every other new outcome is a printed line.
-- One new config key, `engines_removed`, and no other.
+- One new config key, `engines_removed`, and no other. No `localcfg.ConfigVersion` bump: a 0.49.0 CLI refuses a newer version outright.
+- `none` never reaches the node (D5169). A 0.49.0 CLI cannot load a project file whose pick is `none` (F38): the release notes say so.
 - An agent's session cannot delete an engine: the three writers stay refused there before any read (D5091, D5093), and no publish from it drops an engine for `engines_removed` (D5164). T6 pins the second, with and without a published project document.
-- A removal can end a paused run that carries the engine (D5163): `update` names it in its in-flight lines. T6 pins that line, that the run's record, ledger and counters are untouched, and what the resume meets.
+- A removal can end a paused run whose task names the engine (D5163, F19): `update` names it in its in-flight lines. T6 pins that line, that the run's record, ledger and counters are untouched, and what the resume meets.
 - Not tested by any single task: a second `update` after a removal writes nothing, and a second machine's stale repos file does not bring the engine back. E1 pins both.
 
 ## Slices
 
-1. **The clear** (T2). Useful alone.
+1. **The clear** (T2, T21).
 2. **A removal that sticks** (T4, T5, T6, T7, E1).
 3. **The other rulings** (T8, T9, T10).
+
+`website/content/cli-reference.md` is generated: a task that changes a command's help runs `go run ./ee/clidoc` and commits the result.
 4. **The follow-ups** (T11, T12, T13, T15 to T20, CK1).
 
 Considered and declined, with their ids retired: **T1** (the weakest fallback) and **T3** (`update`'s line for it), by D5158; **T14** (`userSave`'s compare-and-swap and comments), by D5159. Spec §1.8's "marks the default" is already true: `engines list` prints `default: NAME` or `default: none`.
@@ -34,19 +37,31 @@ Considered and declined, with their ids retired: **T1** (the weakest fallback) a
 ## Tasks
 
 ### T2: `engines use --none`
-- Acceptance: `fugaro engines use --none` removes `engine.default`; with `--repo` that `engine.repos` entry; with `--area GLOB --name RULE` the rule whose `match` is GLOB, refused when that rule's name is not RULE. A NAME with `--none`, neither, or `--repo` with `--area` under `--none`, is refused in one line that says nothing was written. `--name` without `--area` stays refused. Clearing what is not set writes nothing, says so and exits 0. The agent-session refusal is unchanged (D5141, D5156).
-- Files: `internal/cli/engines_use.go`, `internal/cli/engines_write_test.go`, `scripts/live-checks/lib/fugaro-surface.tsv`, `website/content/cli-reference.md` (F29).
-- Reuses: `yamledit.RemoveKeyWithOptions` with `DropEmptyParents` for the two scalars; `yamledit.RemoveSeqItemByKeyWithOptions(path, "match", GLOB, ...)` for the rule; `runEnginesWrite`; `enginesRefuseAgentSession`.
-- Interfaces: none.
-- Tests: new `TestEnginesUseNoneClears` (the three shapes, the refusals, the nothing-set case), `TestEnginesRefuseAnAgentSessionWhole` (gains `use --none`).
-- Command: `go test ./internal/cli/ -run 'TestEnginesUse|TestEnginesRefuse|TestEnginesWrite|Docs' -count=1 && go test ./scripts -run TestLiveCheckCLISurface -count=1`
+- Acceptance: `fugaro engines use --none` writes `engine.default: none`; with `--repo`, `engine.repos.REPO: none`; with `--area GLOB --name RULE` it removes the rule whose `match` is GLOB, refused when that rule's name is not RULE, and leaves `areas: []` when it was the last; with `--name RULE` alone it removes the rule of that name that has no `match`. A NAME with `--none`, neither, or `--repo` with `--area` under `--none`, is refused in one line that says nothing was written. Without `--none`, `--name` without `--area` stays refused. Clearing what is already clear writes nothing, says so and exits 0. `config.ValidateEngines` accepts `none` as the default and as a repos value, never as an area's engine. `fugaro engines set none` is refused; where the catalog holds an engine named `none`, `use --none` is refused naming it. The agent-session refusal is unchanged (D5141, D5156, D5167, D5169).
+- Files: `internal/cli/engines_use.go`, `internal/config/engines_validate.go` (the `set none` refusal lives here too: the write's reparse already runs it), `internal/config/engines_validate_test.go`, `internal/cli/engines_write_test.go`, `scripts/live-checks/lib/fugaro-surface.tsv`, `website/content/cli-reference.md` (F29). Six files: the command cannot write a word the loader refuses.
+- Reuses: `yamledit.SetScalar` for the two scalars; `yamledit.RemoveSeqItemByKeyWithOptions` by `match` and by `name`; `runEnginesWrite`; `enginesRefuseAgentSession`.
+- Interfaces: produces the constant `config.EngineNone = "none"`, which T21 reads.
+- Tests: new `TestEnginesUseNoneClears` (the four shapes, the refusals, the already-clear case, a catalog holding `none`), new `TestValidateEnginesAcceptsNoneAsAPick`, `TestEnginesRefuseAnAgentSessionWhole` (gains `use --none`).
+- Command: `go test ./internal/config/ -run 'Engines' -count=1 && go test ./internal/cli/ -run 'TestEnginesUse|TestEnginesRefuse|TestEnginesWrite|TestCliReference|Docs' -count=1 && go test ./scripts -run TestLiveCheckCLISurface -count=1`
 - Red step: `TestEnginesUseNoneClears` fails with "unknown flag: --none".
 - Depends on: none.
 - Commit: `feat(engines): engines use --none clears a pick (D5141)`
 - Reviewer tier: opus (a write fence).
 
+### T21: the publish carries a cleared pick
+- Acceptance: `publishedEngines` reads `engine.default: none` and `engine.repos.REPO: none` as a statement and writes the node without that member; it reads a stated empty `engine.areas: []` as no areas. The word `none` is never written to the node. Its four callers agree, so `update` (the policy stage and the generation-behind patch) and `fugaro project policy publish` clear the pick, `policyConfigDrift` reports no drift after it, and a second `update` writes no policy. `fugaro engines list` then prints `default: none`. The registry rows and schema entries of `engine.default` and `engine.repos.*` say that `none` clears the pick (D5167, D5169, F37, U6).
+- Files: `internal/cli/project_cmd.go`, `internal/cli/update_engines_none_test.go` (new), `internal/settings/registry.go`, `schemas/settings.schema.json`.
+- Reuses: `publishedEngines`, `enginePickStated`; `config.EngineNone` (T2).
+- Interfaces: consumes `config.EngineNone` (T2).
+- Tests: new `TestUpdateClearsTheDefault`, `TestUpdateClearsARepoPick`, `TestUpdateClearsTheLastArea`, `TestPolicyPublishClearsTheDefault`, each ending with a second publish that writes nothing; `TestPublishEngines*`.
+- Command: `go test ./internal/cli/ -run 'TestUpdateClears|TestPolicyPublishClearsTheDefault|TestPublishEngines|TestUpdatePublishingEngines|Docs' -count=1 && go test ./internal/settings/ -count=1 && go test ./schemas -run TestSettingsSchema -count=1`
+- Red step: `TestUpdateClearsTheDefault` finds the old default on the node.
+- Depends on: T2 (a file with `none` must load); T4 (two files, `registry.go` and the schema).
+- Commit: `feat(update): a cleared engine pick reaches the node (D5167)`
+- Reviewer tier: opus, independent review (the policy publish path).
+
 ### T4: the `engines_removed` key
-- Acceptance: `localcfg.Config.EnginesRemoved map[string]bool` (`engines_removed`, a mapping of engine name to `true`) loads and saves and is a project key (`KeyHome`); two files that each add a different name merge with no conflict. It has its registry row, its schema entry, the bumped row count and its line in the writer-gaps list until T5 proves its writer. The legacy shared config never carries it: it is dropped in `shared.go` beside `engines`, and named in `sharedForbidden` and `sharedNeverPublished`, so `ParseShared` refuses a shared config that holds it. A name both stated in `engines` and listed is no load error. The pull request answers U5 (D5147, D5154, D5165, F12, F18, F34).
+- Acceptance: `localcfg.Config.EnginesRemoved map[string]bool` (`engines_removed`, a mapping of engine name to `true`) loads and saves and is a project key (`KeyHome`); two files that each add a different name merge with no conflict. It has its registry row, its schema entry, the bumped row count and its line in the writer-gaps list, as the `engines` rows have. The legacy shared config never carries it: it is dropped in `shared.go` beside `engines`, and named in `sharedForbidden` and `sharedNeverPublished`, so `ParseShared` refuses a shared config that holds it. A name both stated in `engines` and listed is no load error (D5147, D5154, D5165, F12, F18, F34).
 - Files: `internal/localcfg/localcfg.go`, `internal/localcfg/shared.go`, `internal/localcfg/engines_removed_test.go` (new), `internal/settings/registry.go`, `schemas/settings.schema.json`, `internal/cli/sharedcfg.go`, `internal/cli/sharedcfg_test.go` (the table of `TestSharedNeverPublishedCatchesTheDecodedSections`), `internal/cli/testdata/writer_gaps.golden`, `internal/cli/docs_config_management_test.go` (`cfmRegistryRows`), `docs/config-management/README.md`, `docs/config-management/reconciliation.md` (the stated count). Forced together: `TestRegistryCoversEveryConfigField` and `TestWriterConformanceStrict` fail on the field alone, and the count is pinned in three places.
 - Reuses: the rows and entries `engines` and `node_removals` already have in each of those files; `configmerge.Merge3` for the merge test.
 - Interfaces: produces `Config.EnginesRemoved`, which T5 writes and T6 and T7 read.
@@ -58,26 +73,26 @@ Considered and declined, with their ids retired: **T1** (the weakest fallback) a
 - Reviewer tier: opus, independent review (a key whose publication deletes).
 
 ### T5: `engines rm` records, `engines set` takes back
-- Acceptance: `engines rm NAME` removes `engines.NAME` and sets `engines_removed.NAME` in one `runEnginesWrite` edit (its `keyPath` stays `engines.NAME`, or `engines_removed.NAME` for a node-only name). On an engine only the node holds it sets the name alone, after this file's pointer check; on a name in neither it says "no engine named NAME here or in the published policy; nothing was removed"; with the node unreadable it fails with the read's own error and writes nothing. `engines set NAME ...` removes `engines_removed.NAME` in the same write. The pointer refusal names `fugaro engines use --none` when the default is the pointer. Each new line is within the cap. `writer_gaps.golden` loses the key's line if the writer is now proven (D5145, D5146, D5153, D5154, F34).
-- Files: `internal/cli/engines_set.go`, `internal/cli/engines_rm_removed_test.go` (new), `internal/cli/engines_write_test.go` (`TestEnginesRmRefusesWhileUsed`), `internal/cli/testdata/writer_gaps.golden`, `website/content/cli-reference.md` (`rm`'s help, F29).
+- Acceptance: `engines rm NAME` removes `engines.NAME` and sets `engines_removed.NAME` in one `runEnginesWrite` edit (its `keyPath` stays `engines.NAME`, or `engines_removed.NAME` for a node-only name). On an engine only the node holds it sets the name alone, after this file's pointer check; on a name in neither it says "no engine named NAME here or in the published policy; nothing was removed"; with the node unreadable it fails with the read's own error and writes nothing. `engines set NAME ...` removes `engines_removed.NAME` in the same write. The pointer refusal names `fugaro engines use --none` when the default is the pointer. Each new line is within the cap (D5145, D5146, D5153, D5154).
+- Files: `internal/cli/engines_set.go`, `internal/cli/engines_rm_removed_test.go` (new), `internal/cli/engines_write_test.go` (`TestEnginesRmRefusesWhileUsed`), `website/content/cli-reference.md` (`rm`'s help, F29).
 - Reuses: `enginePointers`; `yamledit.SetScalar`, `RemoveKeyWithOptions` with `DropEmptyParents`; `publishedNode` and `engineNodeCatalog` for the node read (not `enginesNodeEngine`, whose error says "give --craft").
 - Interfaces: consumes `Config.EnginesRemoved` (T4).
-- Tests: new `TestEnginesRmRecordsTheRemoval`, `TestEnginesSetTakesTheRemovalBack`, `TestEnginesRmOnANodeOnlyEngine` (held by the node; in neither; node unreadable); `TestEnginesRmRefusesWhileUsed` (gains the wording); `TestWriterConformanceStrict`.
-- Command: `go test ./internal/cli/ -run 'TestEnginesRm|TestEnginesSet|TestWriterConformanceStrict|Docs' -count=1`
+- Tests: new `TestEnginesRmRecordsTheRemoval`, `TestEnginesSetTakesTheRemovalBack`, `TestEnginesRmOnANodeOnlyEngine` (held by the node; in neither; node unreadable); `TestEnginesRmRefusesWhileUsed` (gains the wording).
+- Command: `go test ./internal/cli/ -run 'TestEnginesRm|TestEnginesSet|TestWriterConformanceStrict|TestCliReference|Docs' -count=1`
 - Red step: `TestEnginesRmRecordsTheRemoval` finds no `engines_removed` in the file.
-- Depends on: T4 (the key must load before a writer can write it, and one file, `writer_gaps.golden`); T2 (two files, `engines_write_test.go` and `cli-reference.md`).
+- Depends on: T4 (the key must load before a writer can write it); T2 (two files, `engines_write_test.go` and `cli-reference.md`).
 - Commit: `feat(engines): rm records the removal and set takes it back (D5145)`
 - Reviewer tier: opus (a write fence).
 
 ### T6: the publish drops a removed engine
-- Acceptance: `publishedEngines` leaves out an engine the file lists in `engines_removed` and does not state, on any machine, merged or not. One the node's pick or an `extends` still names stays, with one line naming the pointer; each engine dropped gets one line. Its four callers agree: `update`'s policy stage and its generation-behind patch, `fugaro project policy publish` (the same lines), `policyConfigDrift` (no drift row for a dropped engine), and the effort stage, which does not add a dropped engine back (F30). `takeMergedEngines` takes the merged file's `EnginesRemoved` with its engines (F28). In an agent's session nothing is dropped, with or without a published project document (D5164). With runs in flight, an `update` that drops an engine prints one in-flight line naming it (`inFlightSteps`); the run's record, ledger and counters are untouched, and a resume on that engine ends `config_invalid` naming it (D5163, U1). A second `update` writes no policy. `docs/design/update-in-flight.md` says all of this. `publishedEngines`' comment names the effort-only exception (#6835) (D5145, D5153).
+- Acceptance: `publishedEngines` leaves out an engine the file lists in `engines_removed` and does not state, on any machine, merged or not. One the node's pick or an `extends` still names stays, with one line naming the pointer; each engine dropped gets one line. Its four callers agree: `update`'s policy stage and its generation-behind patch, `fugaro project policy publish` (the same lines), `policyConfigDrift` (no drift row for a dropped engine), and the effort stage, which does not add a dropped engine back (F30). `takeMergedEngines` takes the merged file's `EnginesRemoved` with its engines (F28). In an agent's session nothing is dropped: with a published project document that holds the key, with one that lacks it, and with none (D5164). With runs in flight, an `update` that drops an engine prints one line naming it: at the door (`inFlightSteps`) for this file's own removal, and from the policy stage for one a teammate's merge brought. The run's record, ledger and counters are untouched; a resume whose task names that engine ends `config_invalid` naming it, and one whose engine came from a pick resumes on what the node resolves (D5163, F19). A second `update` writes no policy. `docs/design/update-in-flight.md` says all of this. `publishedEngines`' comment names the effort-only exception (#6835) (D5145, D5153).
 - Files: `internal/cli/project_cmd.go`, `internal/cli/init_policy_publish.go`, `internal/cli/init_policy_migrate.go`, `internal/cli/update_in_flight.go`, `internal/cli/update_engines_removed_test.go` (new), `internal/runner/engine_removed_test.go` (new), `docs/design/update-in-flight.md`. Seven files: the publish and the in-flight line are one behaviour and ship together.
 - Reuses: `publishedEngines`; `withheldLine`; `projectpolicy.Change`; `inFlightSteps`; the session mark `settingsEditConditions` reads; `TestUpdateLeavesARunInFlightRunning`'s rig.
 - Interfaces: consumes `Config.EnginesRemoved` (T4).
-- Tests: new `TestUpdateDropsARemovedEngine`, `TestUpdateKeepsARemovedEngineStillNamed`, `TestUpdateDropsARemovedEngineBehindTheNode`, `TestUpdateTakesATeammatesRemoval`, `TestPolicyPublishDropsARemovedEngine`, `TestEffortStageLeavesARemovedEngineOff`, `TestAgentSessionRemovalDeletesNothing` (a published document; none), `TestUpdateRemovalNamesTheRunInFlight`; in `internal/runner`, `TestResumeOnARemovedEngineEndsConfigInvalid`.
-- Command: `go test ./internal/cli/ -run 'TestUpdateDropsARemovedEngine|TestUpdateKeepsARemovedEngine|TestUpdateTakesATeammatesRemoval|TestPolicyPublishDropsARemovedEngine|TestEffortStageLeavesARemovedEngineOff|TestAgentSessionRemoval|TestUpdateRemovalNamesTheRunInFlight|TestPublishEngines|TestUpdateLeavesARunInFlightRunning|Docs' -count=1 && go test ./internal/runner/ -run 'TestResumeOnARemovedEngine' -count=1`
+- Tests: new `TestUpdateDropsARemovedEngine`, `TestUpdateKeepsARemovedEngineStillNamed`, `TestUpdateDropsARemovedEngineBehindTheNode`, `TestUpdateTakesATeammatesRemoval`, `TestPolicyPublishDropsARemovedEngine`, `TestEffortStageLeavesARemovedEngineOff`, `TestAgentSessionRemovalDeletesNothing` (the three cases), `TestUpdateRemovalNamesTheRunInFlight`; in `internal/runner`, `TestResumeOnARemovedEngineEndsConfigInvalid` (the task names it) and `TestResumeAfterARemovalResolvesAgain` (it came from a pick).
+- Command: `go test ./internal/cli/ -run 'TestUpdateDropsARemovedEngine|TestUpdateKeepsARemovedEngine|TestUpdateTakesATeammatesRemoval|TestPolicyPublishDropsARemovedEngine|TestEffortStageLeavesARemovedEngineOff|TestAgentSessionRemoval|TestUpdateRemovalNamesTheRunInFlight|TestPublishEngines|TestUpdateLeavesARunInFlightRunning|Docs' -count=1 && go test ./internal/runner/ -run 'TestResumeOnARemovedEngine|TestResumeAfterARemoval' -count=1`
 - Red step: `TestUpdateDropsARemovedEngine` finds the engine still on the node.
-- Depends on: T4 (the key); T11 and T8 (one file each, `init_policy_publish.go` and `init_policy_migrate.go`); T9 (one file, `update-in-flight.md`, and the effort stage's final text).
+- Depends on: T4 (the key); T21 (one file, `project_cmd.go`, and one function, `publishedEngines`); T11 and T8 (one file each, `init_policy_publish.go` and `init_policy_migrate.go`); T9 (one file, `update-in-flight.md`, and the effort stage's final text).
 - Commit: `feat(update): a removed engine leaves the node (D5145)`
 - Reviewer tier: opus, independent review (the policy publish path, a deletion).
 
@@ -105,17 +120,17 @@ Considered and declined, with their ids retired: **T1** (the weakest fallback) a
 - Commit: `test(engines): a removal sticks across two machines`
 - Reviewer tier: standard.
 
-### T8: a stale machine does not replace a teammate's engine
-- Acceptance: in the generation-behind patch of `policyMigrationForIn`, when this `update` is the owner's session and its project-file publish returned no merged document (`publishProjectConfig`'s `Merged` is nil), an engine the node holds with a different value keeps the node's value, and `update` prints one line naming it and `fugaro engines set`. An engine the node lacks is still added and named in one line (D5162). In an agent's session, and where the merge ran, today's replace and its `replaced on the node` line stand. The fact reaches the patch as a field of the stage, set where `takeMergedEngines` is called; no signature outside `init_policy_migrate.go` changes. The policy stage's `Check` takes the merged engines from a dry run of `publishProjectConfig` before its first plan, so a teammate's route removal converges in one run (D5148; amends D5103; #6834; F33).
-- Files: `internal/cli/init_policy_migrate.go`, `internal/cli/update_engines_stale_test.go` (new), `internal/cli/update_engines_move_test.go` (`TestUpdateEngineMovePublishesPastAStaleGeneration` and the stale-generation tests beside it, which pin the replace on a rig with no merge).
-- Reuses: `takeMergedEngines`; `publishProjectConfig`; `withheldLine`. Not `enginesMoveStage.mergeRefusal`, which is the move's.
+### T8: a stale machine takes the node's engine
+- Acceptance: in the generation-behind patch of `policyMigrationForIn`, when this `update` is the owner's session and its project-file publish returned no merged document (`publishProjectConfig`'s `Merged` is nil), an engine the node holds with a different value keeps the node's value, and `update` writes the node's engine over this file's and prints "engine NAME: took the published one; change it with `fugaro engines set`". File and node then agree: `policyConfigDrift` reports no `engines` row, the generation is recorded, and a second `update` writes nothing and prints no such line. An engine the node lacks is still added and named in one line (D5162). In an agent's session, and where the merge ran, today's replace and its `replaced on the node` line stand. The fact reaches the patch as a field of the stage, set where `takeMergedEngines` is called. The policy stage's `Check` takes the merged engines from a dry run of `publishProjectConfig` before its first plan, so a teammate's route removal converges in one run (D5148, D5168; amends D5103; #6834; F33, F39).
+- Files: `internal/cli/init_policy_migrate.go`, `internal/cli/update_engines_stale_test.go` (new), `internal/cli/update_engines_move_test.go` (`TestUpdateEngineMovePublishesPastAStaleGeneration` and the stale-generation tests beside it, which pin the replace on a rig with no merge). Any other test that pins it (U7) is added and named in the pull request.
+- Reuses: `takeMergedEngines`; `publishProjectConfig`; `withheldLine`; the local-config write `enginesMoveStage.Apply` makes, called and not edited. Not `enginesMoveStage.mergeRefusal`.
 - Interfaces: none.
-- Tests: new `TestUpdateStaleMachineKeepsTheNodesEngine` (a non-default runs bucket; an engine the node lacks; a merge that ran; an agent's session), `TestUpdateRouteRemovalConvergesInOneRun`; `TestUpdateEngineMovePublishesPastAStaleGeneration` (rewritten to the kept engine and its line).
-- Command: `go test ./internal/cli/ -run 'TestUpdateStaleMachine|TestUpdateRouteRemoval|TestUpdatePublishingEngines|TestUpdateEngineMove|TestPolicyStageTakesTheMergedEngines' -count=1`
+- Tests: new `TestUpdateStaleMachineTakesTheNodesEngine` (a non-default runs bucket; an engine the node lacks; a merge that ran; an agent's session; a second `update`; `engines set` after it publishes), `TestUpdateRouteRemovalConvergesInOneRun`; `TestUpdateEngineMovePublishesPastAStaleGeneration` (rewritten).
+- Command: `go test ./internal/cli/ -run 'TestUpdateStaleMachine|TestUpdateStaleFile|TestUpdateRouteRemoval|TestUpdatePublishingEngines|TestUpdateEngineMove|TestPolicyStageTakesTheMergedEngines|TestEnginesOneHomeEndToEnd' -count=1`
 - Red step: the first new test finds the local value on the node.
 - Depends on: T11 (one file, `init_policy_migrate.go`).
-- Commit: `fix(update): with no merge, the node's engine stays (D5148)`
-- Reviewer tier: opus, independent review (the policy publish path).
+- Commit: `fix(update): with no merge, a stale machine takes the node's engine (D5148)`
+- Reviewer tier: opus, independent review (the policy publish path, a write into the owner's config).
 
 ### T9: an effort-only edit says the models were kept
 - Acceptance: when the file states an engine with efforts alone and the node holds that engine, `update` prints "engine NAME keeps its published models; replace them with `fugaro engines set`", once per engine. `effortPublishWhat`, the stage's Todo and Done text and `docs/design/update-in-flight.md` name an engine the stage adds; a test pins the `--json` skip of an added engine (D5150; amends D5095; #6835).
@@ -123,7 +138,7 @@ Considered and declined, with their ids retired: **T1** (the weakest fallback) a
 - Reuses: `effortOnlyEngine`; `effortsOnto`; `unknownWidening`.
 - Interfaces: none.
 - Tests: new `TestUpdateEffortOnlyEngineSaysModelsKept`, `TestEffortStageSkipsAnAddedEngineUnderJSON`.
-- Command: `go test ./internal/cli/ -run 'TestUpdateEffortOnly|TestEffortStage|TestEffortPublish|TestUpdateHoldsEffort|TestUpdateHeldEffortOnlyEngineIsNoDrift|Docs' -count=1`
+- Command: `go test ./internal/cli/ -run 'TestUpdateEffortOnly|TestEffortStage|TestEffortPublish|TestUpdateHoldsEffort|TestUpdateHeldEffortOnlyEngine|Docs' -count=1`
 - Red step: the first new test finds no such line.
 - Depends on: none.
 - Commit: `fix(update): say when an effort-only engine keeps the node's models (D5150)`
@@ -135,7 +150,7 @@ Considered and declined, with their ids retired: **T1** (the weakest fallback) a
 - Reuses: `enginesNodeEngine`; `config.CraftEffortProblems`; the `bareStrength` case.
 - Interfaces: none.
 - Tests: new `TestEnginesSetEffortCopiesANodeOnlyEngine`, `TestEnginesSetCopySkipsAServedCraftsEffort`; `TestEnginesSetStrengthCopiesANodeOnlyEngine`.
-- Command: `go test ./internal/cli/ -run 'TestEnginesSet|TestCraftEffort|Docs' -count=1`
+- Command: `go test ./internal/cli/ -run 'TestEnginesSet|TestCraftEffort|TestCliReference|Docs' -count=1`
 - Red step: `TestEnginesSetEffortCopiesANodeOnlyEngine` finds an engine with no model.
 - Depends on: T5 (two files, `engines_set.go` and `cli-reference.md`).
 - Commit: `fix(engines): a bare --effort copies the node's engine (D5151)`
@@ -154,7 +169,7 @@ Considered and declined, with their ids retired: **T1** (the weakest fallback) a
 - Reviewer tier: opus (the policy publish path).
 
 ### T12: the move's convergence edges
-- Acceptance, each with its own test (#6834; six cases kept in one task because each rewrites `plan` or `mergeReposEngines`): a null published `defaults:` reads as an absent one where the move compares the two layers (`configmerge` itself is not changed, F32); a published layer with no engines and every local engine unrouted neither conflicts nor drops them with a fix that leads nowhere; a teammate's removal of all of `defaults` wins where it would have without the cut; a pick or an `extends` taken from the published file brings the engine it names in the same run; a kill between the seeding write and the config save leaves a backup a line names; a probe error that is not a failed read moves the engines and names the cause.
+- Acceptance, each with its own test (#6834; six cases kept in one task because each rewrites `plan` or `mergeReposEngines`): a null published `defaults:` no longer conflicts in the layer stage's merge: the move's cut leaves `defaults:` null where the published layer holds it null, so the two sides are equal (`configmerge` itself is not changed, F32, F40); a published layer with no engines and every local engine unrouted neither conflicts nor drops them with a fix that leads nowhere; a teammate's removal of all of `defaults` wins where it would have without the cut; a pick or an `extends` taken from the published file brings the engine it names in the same run; a kill between the seeding write and the config save leaves a backup a line names; a probe error that is not a failed read moves the engines and names the cause.
 - Files: `internal/cli/update_engines_move.go`, `internal/cli/update_engines_move_test.go`.
 - Reuses: `enginesMoveStage.plan`, `mergeReposEngines`, `writeReposFile`, `unrouted`.
 - Interfaces: none.
@@ -167,11 +182,11 @@ Considered and declined, with their ids retired: **T1** (the weakest fallback) a
 
 ### T13: the move's printed lines
 - Acceptance, each pinned (#6834): the `access` line prints only a validated engine and craft name; the unrouted line prints a model only when it passes the check the effort line uses, and `config.ModelIDProblem` is not changed (D5161); `named` picks the longer fix before the 140 cap, so "fugaro engines set" keeps its end; the pick line no longer says "which stays"; "kept X from this machine's config" prints only when X is what the merge left; the wait line names `fugaro config pull` or `fugaro config rollback` when that is the fix, and an invalid merge's problem survives the cap; a block of the wrong type prints its type error, not "yaml: unmarshal errors:".
-- Files: `internal/cli/update_engines_move.go`, `internal/cli/update_engines_move_test.go`, `internal/cli/update_grades_migrate.go` (`named`).
+- Files: `internal/cli/update_engines_move.go`, `internal/cli/update_engines_move_test.go` (`named` is the closure in the move, F40).
 - Reuses: `enginesLine`, `oneLineCLI`, `safetext.Field`.
 - Interfaces: none.
 - Tests: new `TestEnginesMoveLines` (a table, one row per bullet, one of them a model with shell characters).
-- Command: `go test ./internal/cli/ -run 'TestEnginesMove|TestUpdateEngineMove|TestUpdateMovesReposFileEngines|TestEnginesLine|TestPolicyStageTakesTheMergedEngines|TestGrade|TestUpdateGrades' -count=1`
+- Command: `go test ./internal/cli/ -run 'TestEnginesMove|TestUpdateEngineMove|TestUpdateMovesReposFileEngines|TestEnginesLine|TestPolicyStageTakesTheMergedEngines' -count=1`
 - Red step: the `named` row fails with a line cut inside the fix.
 - Depends on: T12 (one file).
 - Commit: `fix(update): the engine move's lines say the right thing (#6834)`
@@ -190,7 +205,7 @@ Considered and declined, with their ids retired: **T1** (the weakest fallback) a
 - Reviewer tier: standard.
 
 ### T16: the launch refusals
-- Acceptance: every case of `unknownEngineErr` and `resolveEngine`'s refusal stays within 140 characters at a 32-character engine name; the two cases that list the catalog cut the list the way `withheldLine` does, and the two that do not take the forms #6835 gives. `resolveEngine`'s names `fugaro engines set`, is pinned by a test and does not offer another published engine (D5166). `engineConfig` no longer reads an unreadable node as "not published": the run ends with the read's own error.
+- Acceptance: every case of `unknownEngineErr` and `resolveEngine`'s refusal stays within 140 characters at a 32-character engine name; the two cases that list the catalog cut the list the way `withheldLine` does, and the two that do not take the forms #6835 gives. `resolveEngine`'s names `fugaro engines set`, is pinned by a test and does not offer another published engine (D5166). `engineConfig` returns the policy read error instead of dropping it. If `resolvePolicy` already ends the run on that error before `applyEngine` runs, the change is that return and its test alone, and the pull request says so.
 - Files: `internal/cli/recipes_skew.go`, `internal/cli/run_engine_test.go`, `internal/runner/engine.go`, `internal/runner/engine_internal_test.go`.
 - Reuses: `unknownEngineErr`; `withheldLine`'s shape; `run.projectPolicy`'s error.
 - Interfaces: none.
@@ -219,7 +234,7 @@ Considered and declined, with their ids retired: **T1** (the weakest fallback) a
 - Reuses: `yamledit.SafeDecode`; the sibling check the layer cut already has.
 - Interfaces: none.
 - Tests: one per function: an alias bomb through each decode; a cut that would take a sibling.
-- Command: `go test ./internal/yamledit/ ./internal/configmerge/ -count=1 && go test ./internal/config/ -run 'Strip|RetiredGrades' -count=1`
+- Command: `go test ./internal/yamledit/ ./internal/configmerge/ -count=1 && go test ./internal/config/ -run 'Strip|RetiredGrades' -count=1 && go test ./internal/cli/ -run 'TestEngines|TestRigor|TestAccounts' -count=1` (the last runs `RemoveKeyWithOptions`' callers)
 - Red step: the alias test on `StripCraftMaxOutput` exceeds its bound.
 - Depends on: none.
 - Commit: `fix(config): guard the remaining decodes of the publish path (#6836)`
@@ -238,14 +253,14 @@ Considered and declined, with their ids retired: **T1** (the weakest fallback) a
 - Reviewer tier: standard.
 
 ### T20: the documents say the new behaviour
-- Acceptance: `docs/repo-settings.md` documents `engines_removed` and that a pick is cleared with `fugaro engines use --none`; `docs/multi-model.md` says how an engine is removed, that the removal reaches every upgraded machine, that a pick still naming it keeps it, and that a paused run on it fails when it resumes; `docs/gcp-live-checklist.md` gains Check 1750 as CK1 writes it, every line complete; `docs/engines/README.md` links this folder.
+- Acceptance: `docs/repo-settings.md` documents `engines_removed` and that a pick is cleared with `fugaro engines use --none`; `docs/multi-model.md` says how an engine is removed, that the removal reaches every upgraded machine, that a pick still naming it keeps it, and that a paused run launched with `--engine` on it fails when it resumes; that `none` clears a pick and needs every machine on this release; `docs/gcp-live-checklist.md` gains Check 1750 as CK1 writes it, every line complete, under the guard block Check 1730 has; `docs/engines/README.md` links this folder.
 - Files: `docs/repo-settings.md`, `docs/multi-model.md`, `docs/gcp-live-checklist.md`, `docs/engines/README.md`, `internal/cli/docs_engines_test.go` (the pins).
 - Reuses: none.
 - Interfaces: none.
 - Tests: `TestDocsEngines*`.
 - Command: `go test ./internal/cli/ -run Docs -count=1`
 - Red step: a new pin in `docs_engines_test.go` for the `engines_removed` sentence fails first.
-- Depends on: T19 (one file, `gcp-live-checklist.md`); T2, T5 and T6 (it documents what they shipped, with their final lines).
+- Depends on: T19 (one file, `gcp-live-checklist.md`); T2, T21, T5 and T6 (it documents what they shipped, with their final lines).
 - Commit: `docs(engines): --none and a removal that sticks`
 - Reviewer tier: standard.
 
@@ -265,18 +280,18 @@ Considered and declined, with their ids retired: **T1** (the weakest fallback) a
 
 ## Parallel execution
 
-Edges: T4 → T5, T6, T7, T19; T2 → T5 → T10; T11 → T8 → T6, T7; T11, T9 → T6; T7 → T12 → T13 → T15; T5, T6, T7 → E1; T2, T5, T6, T19 → T20; T20, E1 → CK1.
+Edges: T4 → T5, T6, T7, T19, T21; T2 → T5 → T10; T2 → T21 → T6; T11 → T8 → T6, T7; T11, T9 → T6; T7 → T12 → T13 → T15; T5, T6, T7 → E1; T2, T21, T5, T6, T19 → T20; T20, E1 → CK1.
 
 | Level | Tasks |
 | --- | --- |
 | 0 | T2, T4, T9, T11, T16, T17, T18 |
-| 1 | T5, T8, T19 |
+| 1 | T5, T8, T19, T21 |
 | 2 | T6, T7, T10 |
 | 3 | T12, T20, E1 |
 | 4 | T13, CK1 |
 | 5 | T15 |
 
-Critical path: T11 → T8 → T7 → T12 → T13 → T15, six levels. Four of its five edges are one file, the move's test or the move itself.
+Critical path: T11 → T8 → T7 → T12 → T13 → T15, six levels. Each of its five edges is one file, the move or its test.
 
 Shared files, one writer per level, each pair joined by an edge:
 
@@ -286,7 +301,8 @@ Shared files, one writer per level, each pair joined by an edge:
 | `internal/cli/init_policy_publish.go` | T11, T6 | 0, 2 |
 | `internal/cli/engines_set.go` | T5, T10 | 1, 2 |
 | `internal/cli/engines_write_test.go` | T2, T5 | 0, 1 |
-| `internal/cli/testdata/writer_gaps.golden` | T4, T5 | 0, 1 |
+| `internal/cli/project_cmd.go` | T21, T6 | 1, 2 |
+| `internal/settings/registry.go`, `schemas/settings.schema.json` | T4, T21 | 0, 1 |
 | `website/content/cli-reference.md` | T2, T5, T10 | 0, 1, 2 |
 | `internal/cli/update_engines_move_test.go` | T8, T7, T12, T13, T15 | 1, 2, 3, 4, 5 |
 | `internal/cli/update_engines_move.go` | T7, T12, T13 | 2, 3, 4 |
@@ -311,7 +327,7 @@ Contract changes anticipated: none, as there is no contract. A task that finds `
 
 ## The graph read
 
-`fugaro plan graph --plan docs/engines-default/implementation-plan.md` (the installed 0.49.0, and the branch's own build) reads the graph with no refusal: 19 nodes, 6 levels, critical path T11 → T8 → T7 → T12 → T13 → T15, no edge broken. Neither build printed an estimate line, so the plan quotes none.
+`fugaro plan graph --plan docs/engines-default/implementation-plan.md` (the installed 0.49.0, and the branch's own build) reads the graph with no refusal: 20 nodes, 6 levels, critical path T11 → T8 → T7 → T12 → T13 → T15, no edge broken. Neither build printed an estimate line, so the plan quotes none.
 
 ## Checks the plan takes
 
@@ -319,4 +335,4 @@ Contract changes anticipated: none, as there is no contract. A task that finds `
 
 ## After-deploy steps
 
-None beyond `fugaro update`. The 0.50.0 notes are written when the release is cut (`docs/releases/README.md`); their `### For operators` is that one command.
+None beyond `fugaro update`. The 0.50.0 notes are written when the release is cut (`docs/releases/README.md`); their `### For operators` is that one command, and they say that `fugaro engines use --none` needs every machine of the project on this release (F38).

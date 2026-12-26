@@ -8,15 +8,34 @@
       "title": "engines use --none",
       "run": null,
       "version": "0.50",
-      "tier": "small",
-      "size": 1,
+      "tier": "medium",
+      "size": 2,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/cli/engines_use.go",
           "internal/cli/engines_write_test.go",
+          "internal/config/engines_validate.go",
+          "internal/config/engines_validate_test.go",
           "scripts/live-checks/lib/fugaro-surface.tsv",
           "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T21",
+      "title": "the publish carries a cleared pick",
+      "run": null,
+      "version": "0.50",
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/project_cmd.go",
+          "internal/cli/update_engines_none_test.go",
+          "internal/settings/registry.go",
+          "schemas/settings.schema.json"
         ]
       }
     },
@@ -57,7 +76,6 @@
           "internal/cli/engines_rm_removed_test.go",
           "internal/cli/engines_set.go",
           "internal/cli/engines_write_test.go",
-          "internal/cli/testdata/writer_gaps.golden",
           "website/content/cli-reference.md"
         ]
       }
@@ -113,7 +131,7 @@
     },
     {
       "id": "T8",
-      "title": "a stale machine does not replace a teammate's engine",
+      "title": "a stale machine takes the node's engine",
       "run": null,
       "version": "0.50",
       "tier": "medium",
@@ -205,8 +223,7 @@
         "prediction": true,
         "paths": [
           "internal/cli/update_engines_move.go",
-          "internal/cli/update_engines_move_test.go",
-          "internal/cli/update_grades_migrate.go"
+          "internal/cli/update_engines_move_test.go"
         ]
       }
     },
@@ -327,7 +344,7 @@
     },
     {
       "id": "CK1",
-      "title": "Check 1740 (owner-run)",
+      "title": "Check 1750 (owner-run)",
       "run": null,
       "version": "0.50",
       "tier": "trivial",
@@ -344,7 +361,7 @@
     {
       "task": "T5",
       "needs": "T4",
-      "reason": "the writer writes a key that must load first, and one file: writer_gaps.golden"
+      "reason": "the writer writes a key that must load first"
     },
     {
       "task": "T6",
@@ -455,6 +472,26 @@
       "task": "CK1",
       "needs": "E1",
       "reason": "the check runs only on a release with the whole removal"
+    },
+    {
+      "task": "T21",
+      "needs": "T2",
+      "reason": "a file whose pick is none must load, and T21 reads config.EngineNone"
+    },
+    {
+      "task": "T21",
+      "needs": "T4",
+      "reason": "two files: internal/settings/registry.go and schemas/settings.schema.json"
+    },
+    {
+      "task": "T6",
+      "needs": "T21",
+      "reason": "one file and one function: publishedEngines in internal/cli/project_cmd.go"
+    },
+    {
+      "task": "T20",
+      "needs": "T21",
+      "reason": "the document says how a cleared pick reaches the node"
     }
   ],
   "decoupling": []
