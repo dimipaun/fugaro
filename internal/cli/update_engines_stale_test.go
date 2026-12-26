@@ -315,8 +315,8 @@ func TestUpdateRouteRemovalConvergesInOneRun(t *testing.T) {
 			t.Errorf("%s runs d's coder on %q, want the teammate's claude-opus-5:\n%s", where, got, all)
 		}
 	}
-	// The file is not compared: the second update seeds the node's routing
-	// chain into it, whichever retry planned the first.
+	// The file is not compared: the second update puts launcher-pool first in
+	// its routing chain (putLauncherPoolFirst), as it does on main.
 	was := nodeJSONOf(t, r.conv)
 	again := r.update(t)
 	if now := nodeJSONOf(t, r.conv); now != was {
@@ -324,5 +324,44 @@ func TestUpdateRouteRemovalConvergesInOneRun(t *testing.T) {
 	}
 	if got := coderOf(r.local(t).Engines, "d"); got != "claude-opus-5" || strings.Contains(again, "replaced on the node") {
 		t.Errorf("a second update left d's coder on %q in this machine's file, or replaced an engine:\n%s", got, again)
+	}
+}
+
+// TestUpdateStaleMachineWithAHeldPoolKeepsItsOwnEngine: a held empty pool
+// leaves the file behind the node on every update, so a take there would put
+// the node's engine over each `engines set` the owner makes.
+func TestUpdateStaleMachineWithAHeldPoolKeepsItsOwnEngine(t *testing.T) {
+	r := newEnginesMoveRig(t, "\nengines:\n  deep:\n    crafts:\n      coder: {model: claude-opus-5}\n"+
+		"credentials:\n  - name: a\n    type: claude-oauth\npools:\n  - name: team\n    owner: o@example.com\n    members: [a]\n")
+	// The node's pool is this file's own publish; then the file empties it.
+	r.staleMachine(t, func(map[string]any) {})
+	lc := r.local(t)
+	if len(lc.Pools) != 1 || len(convergeNode(t, r.conv).CraftPools) != 1 {
+		t.Fatalf("the rig published no pool: file %s", jsonText(lc.Pools))
+	}
+	lc.Pools[0].Members = nil
+	data, err := lc.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := localcfg.WriteConfigFile(r.cfg, data); err != nil {
+		t.Fatal(err)
+	}
+	if out, errOut, err := execute(t, "engines", "set", "deep", "--craft", "coder=claude-sonnet-5-5"); err != nil {
+		t.Fatalf("engines set: %v\n%s", err, out+errOut)
+	}
+
+	all := r.update(t)
+
+	if strings.Contains(all, "took the published one") {
+		t.Errorf("the update took the node's engine over the owner's edit:\n%s", all)
+	}
+	if r.local(t).PolicyGeneration != "an-older-generation" {
+		t.Fatalf("the file records %q, so it is not the machine a held pool keeps behind:\n%s", r.local(t).PolicyGeneration, all)
+	}
+	for where, engines := range map[string]config.Engines{"the node": convergeNode(t, r.conv).Engines, "this machine's file": r.local(t).Engines} {
+		if got := coderOf(engines, "deep"); got != "claude-sonnet-5-5" {
+			t.Errorf("%s runs deep's coder on %q, want the owner's claude-sonnet-5-5:\n%s", where, got, all)
+		}
 	}
 }

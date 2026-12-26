@@ -408,7 +408,9 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		// over the node's, and no other member of the node is touched. It asks
 		// the file and the node alone, so an update that stopped before this
 		// write is finished by the next one.
-		if keepNodeEngines {
+		// A held pool keeps this file behind on every update (m.stale), so a
+		// take there would undo each `engines set`: the replace stands.
+		if keepNodeEngines && !holdsPool(lc, old) {
 			// No merge of the project file ran, so an engine that differs may
 			// be a teammate's edit this machine never read: the node's stands
 			// (D5158), on a copy the stage then writes into the file (D5178).
