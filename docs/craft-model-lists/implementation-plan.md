@@ -1,6 +1,6 @@
 # Craft model lists: implementation plan
 
-Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Status: in progress ([docs/status.md](../status.md)); all ten tasks approved by the owner 2026-12-26, built by local agents on `main`.** Check 1760 is the owner's.
+Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Status: all ten tasks merged 2026-12-26 ([docs/status.md](../status.md)).** Check 1760 is the owner's. Check 1760 is the owner's.
 
 Answers that shaped it: Fugaro picks once per run from live OpenRouter prices (D5330); lists on crafts and engines (D5331); one fixed token mix (D5337); a follow-up keeps the earlier model (D5338).
 

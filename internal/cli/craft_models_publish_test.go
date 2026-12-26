@@ -335,8 +335,8 @@ func TestPreviousReleaseReadsAnEngineList(t *testing.T) {
 	}
 }
 
-// A machine behind the node takes the list a teammate published on an engine,
-// and the update after it leaves both copies alone.
+// A machine's file can be older than the node, and its update must not drop a
+// list a teammate published on an engine.
 func TestStaleMachineKeepsTheNodesList(t *testing.T) {
 	r := newEnginesMoveRig(t, enginesStaleLocalYAML)
 	r.staleMachine(t, func(node map[string]any) {
