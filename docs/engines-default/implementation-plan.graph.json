@@ -35,6 +35,7 @@
           "internal/cli/docs_config_management_test.go",
           "internal/cli/sharedcfg.go",
           "internal/cli/sharedcfg_test.go",
+          "internal/cli/testdata/writer_gaps.golden",
           "internal/localcfg/engines_removed_test.go",
           "internal/localcfg/localcfg.go",
           "internal/localcfg/shared.go",
@@ -56,6 +57,7 @@
           "internal/cli/engines_rm_removed_test.go",
           "internal/cli/engines_set.go",
           "internal/cli/engines_write_test.go",
+          "internal/cli/testdata/writer_gaps.golden",
           "website/content/cli-reference.md"
         ]
       }
@@ -74,7 +76,9 @@
           "internal/cli/init_policy_migrate.go",
           "internal/cli/init_policy_publish.go",
           "internal/cli/project_cmd.go",
-          "internal/cli/update_engines_removed_test.go"
+          "internal/cli/update_engines_removed_test.go",
+          "internal/cli/update_in_flight.go",
+          "internal/runner/engine_removed_test.go"
         ]
       }
     },
@@ -118,6 +122,7 @@
         "prediction": true,
         "paths": [
           "internal/cli/init_policy_migrate.go",
+          "internal/cli/update_engines_move_test.go",
           "internal/cli/update_engines_stale_test.go"
         ]
       }
@@ -185,9 +190,7 @@
         "prediction": true,
         "paths": [
           "internal/cli/update_engines_move.go",
-          "internal/cli/update_engines_move_test.go",
-          "internal/configmerge/merge.go",
-          "internal/configmerge/merge_test.go"
+          "internal/cli/update_engines_move_test.go"
         ]
       }
     },
@@ -293,7 +296,6 @@
           "internal/cli/docs_engines_one_home_test.go",
           "internal/cli/update_engines_test.go",
           "internal/config/engines.go",
-          "internal/config/engines_validate.go",
           "internal/craft/model.go",
           "internal/engine/engine.go",
           "internal/engine/resolve.go",
@@ -342,7 +344,7 @@
     {
       "task": "T5",
       "needs": "T4",
-      "reason": "the writer writes a key that must load first"
+      "reason": "the writer writes a key that must load first, and one file: writer_gaps.golden"
     },
     {
       "task": "T6",
@@ -383,11 +385,6 @@
       "task": "T12",
       "needs": "T7",
       "reason": "one file: internal/cli/update_engines_move.go"
-    },
-    {
-      "task": "T12",
-      "needs": "T18",
-      "reason": "one file and its test: internal/configmerge/merge.go"
     },
     {
       "task": "T13",
@@ -433,6 +430,31 @@
       "task": "T5",
       "needs": "T2",
       "reason": "two files: internal/cli/engines_write_test.go and website/content/cli-reference.md"
+    },
+    {
+      "task": "T7",
+      "needs": "T8",
+      "reason": "one file: internal/cli/update_engines_move_test.go"
+    },
+    {
+      "task": "T20",
+      "needs": "T2",
+      "reason": "the document quotes --none's final lines"
+    },
+    {
+      "task": "T20",
+      "needs": "T5",
+      "reason": "the document quotes engines rm's final lines"
+    },
+    {
+      "task": "T20",
+      "needs": "T6",
+      "reason": "the document quotes update's removal lines"
+    },
+    {
+      "task": "CK1",
+      "needs": "E1",
+      "reason": "the check runs only on a release with the whole removal"
     }
   ],
   "decoupling": []
