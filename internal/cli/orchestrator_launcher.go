@@ -636,7 +636,7 @@ type orchestratorLauncher struct {
 // it stores is named by that id, and launchRun's answer for a run that already
 // went is that same id, so a re-issued intent after a crash reports the run
 // that exists rather than starting a second one.
-func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spec, runID string) (string, error) {
+func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spec, runID string) (_ string, err error) {
 	if spec.PR != 0 && l.chain == nil {
 		return "", userErr("item %s follows up PR #%d; the item launcher starts no follow-up", oneLine(spec.ItemID), spec.PR)
 	}
@@ -672,6 +672,11 @@ func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spe
 	// mints where spec.md §6 allows one (D904). `fugaro run` installs one in
 	// the same place and for the same reason (finishLaunch).
 	ctx = withServiceReadCache(ctx)
+	defer func() {
+		if held := l.refusedOverCutLaunch(ctx, spec.Repo, runID, err); held != nil {
+			err = held
+		}
+	}()
 	// The brief is built before anything else of the launch, and for an item
 	// that came from a GitHub issue that means the ticket is read back and
 	// checked against the body the item was approved with (briefFor, B9,

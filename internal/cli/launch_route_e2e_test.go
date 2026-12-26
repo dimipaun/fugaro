@@ -781,8 +781,9 @@ func TestLaunchEndToEndRefused(t *testing.T) {
 }
 
 // TestLaunchEndToEndLostAnswerRetriesOnce: the service started the run and its
-// answer was lost. The launcher keeps its claim and points at --retry, and the
-// retry meets `launched`, never a second execution.
+// answer was lost. The launcher keeps its claim and points at --retry. A retry
+// is held while the run is going and meets `launched` once it ended, never a
+// second execution.
 func TestLaunchEndToEndLostAnswerRetriesOnce(t *testing.T) {
 	w := newJoinWorld(t)
 	s := w.spec()
@@ -799,7 +800,12 @@ func TestLaunchEndToEndLostAnswerRetriesOnce(t *testing.T) {
 	w.mu.Lock()
 	w.dropAnswer = false
 	w.mu.Unlock()
-	_, err = launchRun(context.Background(), w.env, appSlug, s, w.now.Add(claimTTL+time.Second))
+	retry := w.now.Add(claimTTL + time.Second)
+	if _, err := launchRun(context.Background(), w.env, appSlug, s, retry); !errors.As(err, new(*orchestrator.LaunchHeld)) {
+		t.Fatalf("the retry over a live run = %v, want it held", err)
+	}
+	w.f.run.SetState(w.f.run.Executions()[0], backend.StateFailed)
+	_, err = launchRun(context.Background(), w.env, appSlug, s, retry)
 	if err == nil || err.Error() != routeRefusalErr(identitywire.LaunchLaunched).Error() {
 		t.Fatalf("the retry = %v, want the launched line", err)
 	}

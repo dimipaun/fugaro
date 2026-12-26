@@ -13,6 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // TestSweepOverTheRealRunView: a run whose execution cannot be read is left
@@ -121,4 +122,121 @@ func TestRunDeadline(t *testing.T) {
 	if !runDeadline(nil, nil, nil).IsZero() {
 		t.Error("a run nothing shows started has a deadline")
 	}
+}
+
+// cutLaunch starts runID and takes its launch record away, with the claim aged
+// past its window: what a launcher that died after the platform's answer leaves.
+func cutLaunch(t *testing.T, f *launcherFixture, l *orchestratorLauncher, spec orchestrator.Spec, runID string) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := l.Launch(ctx, spec, runID); err != nil {
+		t.Fatal(err)
+	}
+	s := f.runStore(t, runID)
+	if err := s.DeleteFile(ctx, "launch.json"); err != nil {
+		t.Fatal(err)
+	}
+	old, _ := json.Marshal(runstore.Claim{Holder: "dead/1/1", At: time.Now().Add(-2 * claimTTL)})
+	if err := s.PutFile(ctx, "launching", old, "application/json"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestCutLaunchIsNotStartedTwice: every re-issue takes the stale claim over, so
+// a launch that is going with no record is found there, twice in a row.
+func TestCutLaunchIsNotStartedTwice(t *testing.T) {
+	f := newLauncherFixture(t)
+	l := f.launcher(t)
+	const runID = "20261109-101500-abcd"
+	spec := orchestrator.Spec{ItemID: "wi-1", Title: "Start the run", Repo: "acme/app", Recipe: "standard", Brief: "Start the run."}
+	cutLaunch(t, f, l, spec, runID)
+	for range 2 {
+		_, err := l.Launch(context.Background(), spec, runID)
+		var held *orchestrator.LaunchHeld
+		if !errors.As(err, &held) || !held.CycleGoesOn || !strings.Contains(err.Error(), "still going") {
+			t.Fatalf("a re-issue over a live run answered %v, want it held", err)
+		}
+	}
+	if n := len(f.run.Executions()); n != 1 {
+		t.Fatalf("%d executions, want the first launch's own", n)
+	}
+	// The item's own refusal closes an attempt, so it waits for the run too.
+	bad := spec
+	bad.Title = "Start  the run"
+	if _, err := l.Launch(context.Background(), bad, runID); errors.As(err, new(*orchestrator.ItemRefused)) || !errors.As(err, new(*orchestrator.LaunchHeld)) {
+		t.Errorf("a refused item over a live run answered %v, want it held", err)
+	}
+	for _, x := range f.run.Executions() {
+		f.run.SetState(x, backend.StateFailed)
+	}
+	if _, err := l.Launch(context.Background(), bad, runID); !errors.As(err, new(*orchestrator.ItemRefused)) {
+		t.Errorf("a refused item once the run ended: %v", err)
+	}
+	if got, err := l.Launch(context.Background(), spec, runID); err != nil || got != runID {
+		t.Fatalf("once the run ended Launch = %q, %v", got, err)
+	}
+	if n := len(f.run.Executions()); n != 2 {
+		t.Errorf("%d executions, want the attempt started again", n)
+	}
+}
+
+// TestCutFollowUpIsNotRefusedOverALiveRun: a refusal would close the attempt.
+func TestCutFollowUpIsNotRefusedOverALiveRun(t *testing.T) {
+	f, l, req := followUpFixture(t)
+	ctx := context.Background()
+	seedSpec(t, f.cloudFixture, followUpSpec(fuID, rootID, wallRunIDAt(2, "000000", "eeee"), 7), false)
+	wantFollowUpRefused(t, f, l, req, "updated")
+	old, _ := json.Marshal(runstore.Claim{Holder: "dead/1/1", At: time.Now().Add(-2 * claimTTL)})
+	if err := f.runStore(t, fuID).PutFile(ctx, "launching", old, "application/json"); err != nil {
+		t.Fatal(err)
+	}
+	x := f.run.StartWithEnv(testutil.JobNamed(appSlug, "web"), map[string]string{"FUGARO_RUN": appSlug + "/" + fuID})
+	f.run.SetState(x, backend.StateRunning)
+	wantFollowUpBusy(t, f, l, req, "still going")
+	f.run.SetState(x, backend.StateFailed)
+	wantFollowUpRefused(t, f, l, req, "updated")
+}
+
+// TestCutLaunchKeepsItsClaimAndTask: the refusal leaves the claim for the next
+// launch to ask again, and a resume's task for the run that may be reading it.
+func TestCutLaunchKeepsItsClaimAndTask(t *testing.T) {
+	for name, unreadable := range map[string]bool{"going": false, "unreadable": true} {
+		t.Run(name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			env := memEnv(t, f)
+			ctx := context.Background()
+			spec := raceSpec(t, env)
+			spec.Resumes = "20260927-090000-aaaa"
+			s := runstore.Open(env.bucket.Bucket, appSlug, spec.RunID)
+			now := time.Now()
+			if ok, _, err := s.Claim(ctx, "dead/1/1", now.Add(-2*claimTTL)); !ok || err != nil {
+				t.Fatal(ok, err)
+			}
+			f.run.SetState(f.run.StartWithEnv(testutil.JobNamed(appSlug, "web"), map[string]string{"FUGARO_RUN": appSlug + "/" + spec.RunID}), backend.StateRunning)
+			want, code := "still going", ExitUserError
+			if unreadable {
+				env.be = unlistable{env.be}
+				want, code = "could not be read", ExitRemoteError
+			}
+			_, err := launchRun(ctx, env, appSlug, spec, now)
+			if err == nil || !strings.Contains(err.Error(), want) || ExitCode(err) != code {
+				t.Fatalf("err = %v (exit %d), want %q", err, ExitCode(err), want)
+			}
+			if n := len(f.run.Executions()); n != 1 {
+				t.Errorf("%d executions, want 1", n)
+			}
+			if c, err := s.ReadClaim(ctx); err != nil || c.Holder != "dead/1/1" {
+				t.Errorf("the claim is %+v, %v, want the cut launch's own", c, err)
+			}
+			if _, err := s.ReadTask(ctx); err != nil {
+				t.Errorf("the task is gone: %v", err)
+			}
+		})
+	}
+}
+
+type unlistable struct{ backend.Backend }
+
+func (unlistable) List(context.Context, backend.ListFilter) ([]backend.Execution, error) {
+	return nil, errors.New("no list")
 }

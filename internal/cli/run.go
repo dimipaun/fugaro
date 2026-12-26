@@ -5951,6 +5951,8 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	for round := 0; ; round++ {
 		won, other, err := takeClaim(ctx, env, s, holder, now)
 		if err != nil {
+			// The cut launch's execution may still read the task.
+			atBackend = errors.As(err, new(*orchestrator.LaunchHeld))
 			return res, err
 		}
 		if won {
@@ -7206,6 +7208,10 @@ const reportIntentTimeout = 15 * time.Second
 // takeover's ReplaceIf matches that read's generation, so nobody can
 // replace a claim that turned fresh after we judged it stale. A
 // claim that vanished before the read counts as absent.
+//
+// A stale claim is also all a launch cut before launch.json leaves, so the
+// platform is asked first, and a refusal leaves the claim for the next launch
+// to ask again.
 func takeClaim(ctx context.Context, env *cloudEnv, s *runstore.Store, holder string, now time.Time) (won bool, other runstore.Claim, err error) {
 	key := s.ClaimKey()
 	someone := runstore.Claim{Holder: "another CLI", At: now}
@@ -7231,6 +7237,9 @@ func takeClaim(ctx context.Context, env *cloudEnv, s *runstore.Store, holder str
 		var cur runstore.Claim
 		if json.Unmarshal(prev, &cur) == nil && now.Sub(cur.At) < claimTTL {
 			return false, cur, nil // fresh: someone is launching
+		}
+		if err := heldByCutLaunch(ctx, env, s.RunID()); err != nil {
+			return false, other, err
 		}
 		// Stale (or unreadable): its holder presumably died. Take it over.
 		hook(launchHooks.beforeTakeover)
