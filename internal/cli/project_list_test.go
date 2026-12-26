@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // Each verb, from a file that states no block, published end to end.
@@ -146,5 +148,54 @@ func TestAReplacementShowsWhatItDrops(t *testing.T) {
 func TestSettingsUnique(t *testing.T) {
 	if got := settingsUnique([]string{"a", "b", "a"}); !slices.Equal(got, []string{"a", "b"}) {
 		t.Errorf("got %v", got)
+	}
+}
+
+// add writes a new entry and refuses one that exists, published or not.
+func TestNamedAddRefusesAnExistingEntry(t *testing.T) {
+	for _, tc := range []struct{ fresh, held []string }{
+		{[]string{"rigor", "floor", "add", "startup", "l1"}, []string{"rigor", "floor", "add", "pro", "l1"}},
+		{[]string{"project", "clone-url", "add", "github/acme/web", "https://github.com/acme/web.git"}, []string{"project", "clone-url", "add", "github/acme/app", "https://github.com/acme/app"}},
+		{[]string{"routing", "add", "claude-*", "anthropic"}, []string{"routing", "add", "claude-*", "vertex"}},
+	} {
+		t.Run(strings.Join(tc.fresh[:3], " "), func(t *testing.T) {
+			f := collectionFixture(t)
+			if out, errOut, err := execute(t, tc.fresh...); err != nil {
+				t.Fatalf("%v\n%s\n%s", err, out, errOut)
+			}
+			before := readFileString(t, f.cfg)
+			if _, _, err := execute(t, tc.held...); err == nil || !strings.Contains(err.Error(), "already") {
+				t.Errorf("err = %v, want the refusal of an entry that exists", err)
+			}
+			if got := readFileString(t, f.cfg); got != before {
+				t.Errorf("the refused add wrote:\n%s", got)
+			}
+		})
+	}
+}
+
+func TestImageMapVerbs(t *testing.T) {
+	f := collectionFixture(t)
+	n := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+	n["repo_images"] = map[string]any{"github%2Facme%2Fapp": "oldimg", "github%2Facme%2Fgone": "oldimg"}
+	f.db.Set(projectpolicy.PathShared(), n)
+
+	if out, errOut, err := execute(t, "image", "map", "rm", "acme/gone"); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	out, _, err := execute(t, "image", "map", "ls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"github/acme/app  oldimg\n", "github/acme/gone  oldimg  (not in this"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("ls does not say %q:\n%s", want, out)
+		}
+	}
+	if _, _, err := execute(t, "image", "map", "rm", "acme/gone"); err == nil {
+		t.Error("a mapping that is not there was removed")
+	}
+	if _, _, err := execute(t, "image", "map", "rm", "acme/app"); err == nil {
+		t.Error("the last mapping's removal reads as done, and the published map would stand")
 	}
 }
