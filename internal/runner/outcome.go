@@ -40,8 +40,8 @@ import (
 // record measured from it (recordChain), and an empty base ends none.
 //
 // The records it is given are the runner's own (R8, D3980), this run's or ones
-// inherited from an earlier run (inheritVerifies): an agent-written file is
-// never among them, so nothing a stage can write makes a commit verified.
+// inherited from an earlier run's stored record (inheritVerifies), which is
+// only as sound as that store (D5145). A file in the state directory never is one.
 func latestVerifiedTest(records []verify.Record, sha, base string) *verify.Record {
 	var latest *verify.Record
 	for i := range records {

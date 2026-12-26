@@ -16,7 +16,7 @@ func (r *run) inheritVerifies(ctx context.Context) {
 	base := r.frozenBase()
 	// A pair is scored from its own records alone, and a release bump changes
 	// the inputs while the run goes.
-	if r.follow == nil || r.review || r.evaluate || r.spec.AB != nil || len(r.spec.ReleaseBump) > 0 ||
+	if r.follow == nil || !r.spec.PreviousRunNewest || r.review || r.evaluate || r.spec.AB != nil || len(r.spec.ReleaseBump) > 0 ||
 		base == "" || r.rec.ConfigSHA256 == "" {
 		return
 	}
@@ -29,7 +29,7 @@ func (r *run) inheritVerifies(ctx context.Context) {
 	head := r.follow.startSHA
 	var records []verify.Record
 	id := r.spec.PreviousRun
-	for n := 0; id != "" && n < publishChainDepth; n++ {
+	for range publishChainDepth {
 		store := r.d.Store.Sibling(id)
 		rec, err := store.ReadRecord(ctx)
 		if err != nil {
@@ -48,19 +48,19 @@ func (r *run) inheritVerifies(ctx context.Context) {
 		tested := false
 		var kept []verify.Record
 		for _, v := range rec.Verify {
-			failed := failedTest(v)
 			switch {
 			case v.Kind != verify.KindTest:
 				continue
-			case failed && v.HeadSHA == head:
-				// Marked or not: a red gate's test carries no mark.
+			case !v.Passed && v.HeadSHA == head:
+				// Marked or not, clean or not: a red gate's test carries no mark,
+				// and one that dirtied the tree may have started on the commit.
 				return
 			case v.Runner:
 				if v.ScopeFilter != filter || !slices.Equal(v.ShardEnv, env) {
 					return
 				}
 				tested = true
-			case !failed:
+			case !failedTest(v):
 				continue
 			}
 			v.FromRun = id
@@ -78,10 +78,11 @@ func (r *run) inheritVerifies(ctx context.Context) {
 			}
 			return
 		}
-		id = ""
-		if rec.FollowUp != nil {
-			id = rec.FollowUp.PreviousRun
+		if !spec.PreviousRunNewest {
+			// A run between the two may have failed and pushed nothing.
+			return
 		}
+		id = spec.PreviousRun
 	}
 }
 
@@ -109,9 +110,13 @@ func (r *run) trustedVerifyRecords() []verify.Record {
 	return append(slices.Clone(r.inherited), own...)
 }
 
-// dropInherited forgets what was inherited, for the rest of the run.
+// dropInherited forgets what was inherited, for the rest of the run. The verify
+// server calls it off the run's goroutine, so the record is written under mu.
 func (r *run) dropInherited() {
 	r.verifiesMu.Lock()
-	defer r.verifiesMu.Unlock()
-	r.inherited, r.rec.InheritedVerify = nil, nil
+	r.inherited = nil
+	r.verifiesMu.Unlock()
+	r.mu.Lock()
+	r.rec.InheritedVerify = nil
+	r.mu.Unlock()
 }

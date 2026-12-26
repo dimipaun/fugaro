@@ -6,7 +6,7 @@ One capability, so no capability map.
 
 ## Assumptions
 
-- A1. "The chain" is the runs reached from the task's `previous_run`, each through its record's `follow_up.previous_run`.
+- A1. "The chain" is the runs reached from the task's `previous_run`, each through its own task's `previous_run`, and only while the task says `previous_run_newest` (F14).
 - A2. A resumed run is a follow-up too, and inherits by the same rule. A paused run stores no verify record (F1), so its resume inherits nothing: the walk ends there.
 
 ## What the repository already has
@@ -34,6 +34,7 @@ One capability, so no capability map.
 | F10 | Gap | Whoever holds a job's identity or a launcher's grant can write any run's stored record, in any repository of the project (`SECURITY.md`). Today a run's readiness rests only on tests it made in its own process. | Accepted and stated (D5145) |
 | F12 | Gap | `latestVerifiedTest` skips a failed test that was picked, of scope `failed`, a loop selection, or a `since` with no chain; a plain re-test of a passed commit makes the last. The older pass would then win over a newer failure. | Any test that failed on a clean tree is its commit's latest test (T2). A failed re-test then needs the whole suite, or the run ends a draft |
 | F13 | Gap | A follow-up can take other upstream versions (`publication_inputs`), which reach every command's environment, and a release bump replaces them during the run. | Both must match, read from the stored task |
+| F14 | Wrong | `previous_run` is the newest run that pushed (`resolvePR`), not the newest run. A run after it that failed on the same commit and pushed nothing is never read, so its failure would be missed. | The launcher writes `previous_run_newest` in the task when it read every run of the pull request and none is newer. A run inherits, and the walk goes one run further, only where the task says it (T2). A resume leaves it out. A stored task whose claim no longer holds is not launched |
 | F11 | Exists | `Store.ReadRecord` skips an unknown field, so a run or CLI of the release behind reads a record with the new one. | No version gate, no migration, no operator step |
 
 ## Decisions
@@ -49,7 +50,7 @@ One capability, so no capability map.
 
 ## Resolutions
 
-- **Which records.** Only those marked `runner`. The runs are read newest first, at most `publishChainDepth` of them. The walk ends when a chain is found. It ends at a test that failed on a clean tree of the starting commit, marked `runner` or not, before anything of that run is taken: only a pass needs the mark, and a red gate's test has none. It also ends at the first run that does not match or cannot be read. A run that stores no test marked `runner` ends it too, unless that run has `inherited_verify` and its outcome is `ready` or `draft`: any other was paused, crashed or red at its gate, and may hide a failure.
+- **Which records.** Only those marked `runner`. The runs are read newest first, at most `publishChainDepth` of them, and each only when the task that names it says `previous_run_newest`: absent, the suite runs. The walk ends when a chain is found. It ends at a test that failed on the starting commit, on a clean tree or not, marked `runner` or not, before anything of that run is taken: only a pass needs the mark, and a red gate's test has none. It also ends at the first run that does not match or cannot be read. A run that stores no test marked `runner` ends it too, unless that run has `inherited_verify` and its outcome is `ready` or `draft`: any other was paused, crashed or red at its gate, and may hide a failure.
 - **The rule for a whole pass.** After each run read, the records so far, oldest first, go through `verifiedChainOn` for the starting commit and this run's frozen base. The chain it returns is inherited whole or not at all. Its last record must also have `base_sha` equal to this run's frozen base, whatever its scope. An empty frozen base inherits no chain.
 - **The rule for a selection.** With no chain, the selected passes on the starting commit are inherited, each for the files it lists. The base does not matter: a file passed on the commit. The load clears `end` and `covered` on them, so an inherited selection alone never makes a commit ready: only this run's own check of its list does. They stay out of `Options.Held`, so none is a base for a later commit.
 - **Files already passed.** With `test_selection` on, a test's list leaves out every file that a passed, clean, unpicked selected record on HEAD lists, with no failed test on HEAD since. The whole list runs when no passed record was used. The files are taken out in `finalVerify` and in the served verify, never in `selectTests`, which the rebase step calls too. A retry after a timeout keeps the shortened list: the rest passed on this commit. None left means the test is not run: the served one answers at once, and the last one is skipped as `coveredEnd` does today, with `covered` on the newest record used, an inherited one too. The record keeps `selected` as the files handed to the command, and gains `files` and `passed_before`, the count left out. A covered record keeps today's meaning, `selected` the whole list, and has no `passed_before`. The report reads `Tests: 3 of 900 selected, 39 passed before`.
@@ -58,14 +59,14 @@ One capability, so no capability map.
 - **What matches.** `workflow`, `config_sha256`, `scope_filter` and `shard_env` from the record; `publication_inputs` from the stored task. A run with no `config_sha256` matches nothing. This run's `scope_filter` and `shard_env` are redacted before the comparison, and a value redaction changed matches nothing. A run with a `release_bump`, on either side, matches nothing.
 - **Who never inherits.** A first run, a review or evaluate run, and a run of an A/B pair.
 - **Who reads inherited records.** Readiness (`Decide` in `finalize`), the last verify, the change-set verdict, the files already passed, and the base of every test but the gate's and the rebase step's. They are held oldest first, before this run's own.
-- **A red test gate** drops the inherited records and `inherited_verify`, for the rest of the run.
+- **A red test gate** drops the inherited records and `inherited_verify`, for the rest of the run. So does a served test that started on a clean HEAD and failed, even one that left the tree dirty.
 - **The served answer.** For `fugaro verify test`, `--final` included, on a clean HEAD with a passing chain or no file left to run. `--rerun-failed`, `--shard`, build and lint run as today. It runs nothing, freezes nothing and writes no record. Its line: `fugaro verify test: already passed on abc1234 (verify #2); not run again`, or `(from run <id>)`.
 - **The record.** `inherited_verify`: `run_id`, `n`, `head_sha`, `tests`, `flaky`, and for a selection `selected` and `total`, of the newest record inherited. Absent when nothing was inherited or a red gate dropped it.
 - **The text.** The status section, the report, `diagnose` and `runs show` name the inherited pass when the run made no test of its own on the head it reports. A test of this run's own always wins.
 
 ## The trust boundary
 
-An earlier run's stored record can now make a pull request ready. The owner accepted who can write one (D5145); `SECURITY.md` says so:
+An earlier run's stored record can now make a pull request ready, and it is the base of later commits' tests, which then measure only what changed since. A `check: test` gate still runs. The owner accepted who can write one (D5145); `SECURITY.md` says so:
 
 - **An agent in its own run:** an agent that defeats its own run's tests now has that pass inherited by later runs on the same commit.
 - **An agent with no fence, and any job on a shared project account:** yes, for every repository of the project.

@@ -77,6 +77,7 @@ func wantFollowUpFenced(t *testing.T, want string, change func(*orchestrator.Spe
 func TestResidentFenceRefusesOtherBranch(t *testing.T) {
 	wantFollowUpFenced(t, "does not follow up", func(_ *orchestrator.Spec, ts *task.Spec) { ts.Branch = "fugaro/" + fuID })
 	wantFollowUpFenced(t, "does not follow up", func(_ *orchestrator.Spec, ts *task.Spec) { ts.PreviousRun = fuID })
+	wantFollowUpFenced(t, "does not follow up", func(_ *orchestrator.Spec, ts *task.Spec) { ts.PreviousRunNewest = true })
 }
 
 func TestResidentFenceRefusesOtherPR(t *testing.T) {

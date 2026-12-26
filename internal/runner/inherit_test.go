@@ -9,6 +9,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
 
@@ -120,6 +121,25 @@ func TestAnInheritedOnlyRunIsWalkedPast(t *testing.T) {
 	}
 }
 
+// TestAFailedRunThatPushedNothingIsNotSkipped: a rebase run fails the tests of
+// the commit the first run passed and pushes nothing, so a follow-up still names
+// the first run and its task does not say that run is the newest.
+func TestAFailedRunThatPushedNothingIsNotSkipped(t *testing.T) {
+	h := passedHarness(t)
+	h.fails(t, "beta")
+	h.followUpRecipe(t, followID, runID, "Put it back on main.", rebaseTask(t))
+	failed, err := h.run(t)
+	if err != nil || failed.PushedHead != "" || len(failed.Verify) != 1 || failed.Verify[0].Passed || failed.Verify[0].HeadSHA != h.first.HeadSHA {
+		t.Fatalf("rebase = %+v, err = %v, want a failed test of %s and no push", failed, err, h.first.HeadSHA)
+	}
+	notNewest := func(s *task.Spec) { s.PreviousRunNewest = false }
+	h.followUpRecipe(t, follow2ID, runID, "Check it.", nil, notNewest)
+	rec, err := h.run(t, idle, review("ship", 0))
+	if err != nil || rec.Outcome != runstore.OutcomeDraft || rec.InheritedVerify != nil || len(h.testsRun(t)) == 0 {
+		t.Fatalf("rec = %+v, err = %v, want a draft on its own failed test", rec, err)
+	}
+}
+
 // TestARedGateDropsTheInheritedPass: the gate's failure is in no record
 // readiness reads, so what it contradicts must go.
 func TestARedGateDropsTheInheritedPass(t *testing.T) {
@@ -140,8 +160,13 @@ func TestARedGateDropsTheInheritedPass(t *testing.T) {
 				}
 				return agent.Result{CostUSD: 1}, nil
 			}, review("ship", 0))
-			if tests := h.testsRun(t); len(tests) != tc.tests {
+			tests := h.testsRun(t)
+			if len(tests) != tc.tests {
 				t.Fatalf("tests = %+v, want %d", tests, tc.tests)
+			}
+			// The gate tests the whole change: the inherited pass is no base for it.
+			if base := testutil.Git(t, h.remote, "rev-parse", "refs/heads/main"); tests[0].BaseSHA == nil || *tests[0].BaseSHA != base {
+				t.Fatalf("the gate's test = %+v, want it from the frozen base %s", tests[0], base)
 			}
 			if rec.InheritedVerify != nil {
 				t.Fatalf("inherited_verify = %+v after a red test gate", rec.InheritedVerify)

@@ -67,7 +67,7 @@ func TestOrchestratorFollowUpTask(t *testing.T) {
 	}
 	got := readSpec(t, f.cloudFixture, fuID)
 	if got.Task != "Do the work." || got.Title != "bump the upstream" || got.PlanTask != "wait/F1" || got.Repo != "acme/app" ||
-		got.Branch != "fugaro/"+rootID || got.PR != 7 || got.PreviousRun != rootID || got.Ref != "main" || got.BaseBranch != specBaseBranch("main") ||
+		got.Branch != "fugaro/"+rootID || got.PR != 7 || got.PreviousRun != rootID || !got.PreviousRunNewest || got.Ref != "main" || got.BaseBranch != specBaseBranch("main") ||
 		got.Workflow != "web" || len(got.ContextRepos) != 0 || len(got.PublicationInputs) != 1 ||
 		len(got.ReleaseBump) != 1 || got.ReleaseBump[0] != (task.ReleaseBump{Name: "sdk"}) {
 		t.Fatalf("task = %+v", got)
@@ -79,6 +79,49 @@ func TestOrchestratorFollowUpTask(t *testing.T) {
 	}
 	if n := len(f.run.Executions()); n != 1 {
 		t.Fatalf("%d executions", n)
+	}
+}
+
+// A newer run that pushed nothing: the task names the older one and claims
+// nothing, and a stored task that does claim it waits.
+func TestOrchestratorFollowUpAfterARunThatPushedNothing(t *testing.T) {
+	ctx := context.Background()
+	for _, stored := range []bool{false, true} {
+		f, l, req := followUpFixture(t)
+		seedFollowUp(t, f.cloudFixture, wallRunIDAt(0, "000100", "bbbb"), rootID, rootID, time.Now().Add(-time.Minute), runstore.StatusFailed, false)
+		if stored {
+			spec := followUpSpec(fuID, rootID, rootID, 7)
+			spec.PreviousRunNewest = true
+			seedSpec(t, f.cloudFixture, spec, false)
+			wantFollowUpBusy(t, f, l, req, "may be newer")
+			continue
+		}
+		if err := l.LaunchFollowUp(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		if got := readSpec(t, f.cloudFixture, fuID); got.PreviousRun != rootID || got.PreviousRunNewest {
+			t.Fatalf("task = %+v, want %s named and not as the newest", got, rootID)
+		}
+	}
+}
+
+// A task the release behind stored says nothing of the newest run: its re-issue
+// is the same task, and the stored one stands.
+func TestOrchestratorFollowUpKeepsAStoredTaskThatClaimsNothing(t *testing.T) {
+	ctx := context.Background()
+	f, l, req := followUpFixture(t)
+	if err := l.LaunchFollowUp(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	old := readSpec(t, f.cloudFixture, fuID)
+	old.PreviousRunNewest = false
+	f, l, req = followUpFixture(t)
+	seedSpec(t, f.cloudFixture, old, false)
+	if err := l.LaunchFollowUp(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	if got := readSpec(t, f.cloudFixture, fuID); got.PreviousRunNewest || len(f.run.Executions()) != 1 {
+		t.Fatalf("task = %+v, %d executions", got, len(f.run.Executions()))
 	}
 }
 

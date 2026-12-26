@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -1536,7 +1537,7 @@ func newInheritCase(t *testing.T) *inheritCase {
 		s := &task.Spec{Version: 1, RunID: id, Repo: "acme/app", Ref: "main", Workflow: "app", Task: "x",
 			PublicationInputs: []task.PublicationInput{{Name: "lib", Version: "1.2.3", Run: inheritOld}}}
 		if previous != "" {
-			s.PreviousRun, s.PR, s.Branch = previous, 1, "fugaro/"+inheritOld
+			s.PreviousRun, s.PreviousRunNewest, s.PR, s.Branch = previous, true, 1, "fugaro/"+inheritOld
 		}
 		return s
 	}
@@ -1668,7 +1669,10 @@ func TestNothingIsInheritedOnAnyDoubt(t *testing.T) {
 		"an unreadable task": func(c *inheritCase) {
 			c.after = func(t *testing.T, c *inheritCase) { c.spoil(t, inheritMid, "task.json") }
 		},
-		"a chain that ends early": func(c *inheritCase) { c.mid.FollowUp = nil },
+		"a newer run may exist":           func(c *inheritCase) { c.r.spec.PreviousRunNewest = false },
+		"a newer run may exist on a link": func(c *inheritCase) { c.midTask.PreviousRunNewest = false },
+		// A test that dirties the tree may have started on the commit itself.
+		"a later failure on a dirty tree": fails(func(v *verify.Record) { v.CleanTree = false }),
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newInheritCase(t)
@@ -1684,6 +1688,30 @@ func TestNothingIsInheritedOnAnyDoubt(t *testing.T) {
 		c.load(t)
 		c.wantBoth(t)
 	})
+	for depth, want := range map[int]bool{publishChainDepth: true, publishChainDepth + 1: false} {
+		t.Run(fmt.Sprintf("a pass %d runs back", depth), func(t *testing.T) {
+			c := newInheritCase(t)
+			between(runstore.OutcomeReady, iv)(c)
+			c.after = func(t *testing.T, c *inheritCase) {
+				previous := inheritOld
+				for i := range depth - 1 {
+					rec, spec := *c.mid, *c.midTask
+					rec.RunID = fmt.Sprintf("20260928-100000-%04x", i)
+					spec.RunID, spec.PreviousRun = rec.RunID, previous
+					s := c.store.Sibling(rec.RunID)
+					if err := errors.Join(s.WriteRecord(context.Background(), &rec), s.WriteTask(context.Background(), &spec)); err != nil {
+						t.Fatal(err)
+					}
+					previous = rec.RunID
+				}
+				c.r.spec.PreviousRun = previous
+			}
+			c.load(t)
+			if got := c.r.rec.InheritedVerify != nil; got != want {
+				t.Fatalf("inherited = %v, want %v", got, want)
+			}
+		})
+	}
 	t.Run("a ready run that inherited is walked past", func(t *testing.T) {
 		c := newInheritCase(t)
 		between(runstore.OutcomeReady, iv)(c)

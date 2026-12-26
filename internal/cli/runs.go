@@ -154,6 +154,10 @@ type lsFilter struct {
 	// than naming the window it did not walk (runs_pr.go). It is the listing's
 	// own and nil for every other reader.
 	prIndexed *bool
+	// prPartial is where a --pr read reports that the indexes answered it and
+	// may name fewer runs than the bucket holds, for the launch that must know
+	// no newer run exists; nil for every other reader.
+	prPartial *bool
 }
 
 // lsRef names one run a listing means to read.

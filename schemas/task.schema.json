@@ -117,6 +117,7 @@
     "draft": { "type": "boolean", "description": "Keep the run's pull request a draft on request (fugaro run --draft)." },
     "pr": { "type": "integer", "minimum": 1 },
     "previous_run": { "type": "string", "pattern": "^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$" },
+    "previous_run_newest": { "type": "boolean", "description": "True when the launcher read the pull request's runs and found none newer than previous_run, the last one that pushed. Absent when it does not know, and then the run inherits no earlier run's tests." },
     "resumes": {
       "type": "string",
       "pattern": "^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$",
@@ -549,6 +550,7 @@
     "branch": ["previous_run"],
     "pr": ["branch", "previous_run"],
     "previous_run": ["branch"],
+    "previous_run_newest": ["previous_run"],
     "resumes": ["branch", "previous_run"],
     "owner_ruled": ["branch", "pr", "previous_run"],
     "mutate": ["review_prs"],
