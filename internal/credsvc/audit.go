@@ -636,6 +636,11 @@ func repositoryOnlyPurpose(purpose string) bool {
 // an issuance, or a probe that succeeded.
 const StatusOK = "ok"
 
+// StatusProviderUnreachable is a call the model provider never answered. It is
+// a log word only: the run is answered the model API's error envelope
+// (refuseSend), so the wire has no type for it.
+const StatusProviderUnreachable = "provider_unreachable"
+
 // ValidStatus reports whether status is one an audit line carries. A status is
 // the wire contract's own vocabulary plus StatusOK, and not a set of its own:
 // the two are read together — the runner's halt message
@@ -650,7 +655,7 @@ const StatusOK = "ok"
 // workflow_secret_unmarked, workflow_secrets_off,
 // multiple_personal_pools).
 func ValidStatus(status string) bool {
-	return status == StatusOK || ValidReason(status) || validErrorType(status)
+	return status == StatusOK || status == StatusProviderUnreachable || ValidReason(status) || validErrorType(status)
 }
 
 // validErrorType reports whether s is one of the refusal body's error types

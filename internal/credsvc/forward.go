@@ -20,9 +20,11 @@ import (
 	"io"
 	mrand "math/rand/v2"
 	"net/http"
+	"net/http/httptrace"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
@@ -349,7 +351,9 @@ func (s *Server) sendRequest(ctx context.Context, cl *call, req sentRequest) (*a
 	for _, tok := range cl.scrubs {
 		gateway.RedactHeaders(req.header, tok)
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, req.dest, bytes.NewReader(req.body))
+	var sent atomic.Bool
+	traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }})
+	httpReq, err := http.NewRequestWithContext(traced, http.MethodPost, req.dest, bytes.NewReader(req.body))
 	if err != nil {
 		return nil, errors.New("credsvc: the upstream request could not be built")
 	}
@@ -373,16 +377,52 @@ func (s *Server) sendRequest(ctx context.Context, cl *call, req sentRequest) (*a
 		// The reservation stands and is settled at what the call was charged
 		// for it, which is the fail-closed direction: whether the request
 		// reached the upstream is exactly what a transport error does not say.
-		// The refusal the run gets is the unreachable-upstream one either way
-		// (the call did not go out), so a settle that fails here is the
-		// service's log line and nothing else.
+		// A settle that cannot be written refuses the call: the agent retries
+		// an unreachable provider, and each retry would spend past a cap that
+		// never heard of this attempt.
 		if fail := s.settleCall(ctx, cl, nil); fail != nil {
-			s.log.Error("credsvc: a metered call's reservation could not be settled after the upstream could not be reached",
-				"credential", fail.credential, "tier", fail.tier)
+			cl.fail = fail
+			return nil, errMeterRefused
 		}
-		return nil, errors.New("credsvc: the upstream could not be reached")
+		if ctx.Err() != nil {
+			return nil, errors.New("credsvc: the caller ended the call before the provider answered")
+		}
+		return nil, &providerUnreachable{sent: sent.Load(), tier: req.tier}
 	}
 	return &answer{resp: resp, credential: req.credential}, nil
+}
+
+// providerUnreachable is a call that got no answer from the model provider.
+// sent is whether any of the request may have reached it.
+type providerUnreachable struct {
+	sent bool
+	tier creds.Tier
+}
+
+func (*providerUnreachable) Error() string { return "credsvc: the provider could not be reached" }
+
+// refuseSend answers a call whose send failed. An unreachable provider is
+// answered as the model API's own error envelope on a retryable status, and not
+// as a typed refusal: every gateway relays the envelope and the agent retries
+// it, while a refusal type a gateway does not know halts the run. Every other
+// failure is the service's own and halts as state_unavailable.
+func (s *Server) refuseSend(ctx context.Context, w http.ResponseWriter, id Identity, purpose, credential, tier string, err error) {
+	cause := labelRead(readUpstream, err)
+	var gone *providerUnreachable
+	if !errors.As(err, &gone) {
+		s.refuseCallCause(ctx, w, id, purpose, credential, tier, StatusUnavailable, ErrorStateUnavailable, err.Error(), cause)
+		return
+	}
+	if aerr := s.auditCall(ctx, id, purpose, credential, tier, StatusProviderUnreachable); aerr != nil {
+		s.log.Error("credsvc: a refused call could not be audited", "error", aerr)
+	}
+	s.logRefusal(ctx, id, StatusProviderUnreachable, http.StatusBadGateway, err.Error(), cause, nil)
+	if gone.sent {
+		w.Header().Set(gateway.UnansweredHeader, wireTier(gone.tier))
+	}
+	w.Header().Set("Content-Type", contentTypeJSON)
+	w.WriteHeader(http.StatusBadGateway)
+	_, _ = io.WriteString(w, `{"type":"error","error":{"type":"api_error","message":"fugaro: the model provider could not be reached"}}`)
 }
 
 // The workspace's cap, taken where the money is spent (WS8, D1301, F10, F18,
@@ -1866,8 +1906,7 @@ func (s *Server) providerCall(ctx context.Context, w http.ResponseWriter, r *htt
 	}
 	ans, err := s.send(ctx, cl, e)
 	if err != nil {
-		s.refuseCallCause(ctx, w, id, purpose, "", "", StatusUnavailable, ErrorStateUnavailable,
-			err.Error(), labelRead(readUpstream, err))
+		s.refuseSend(ctx, w, id, purpose, "", "", err)
 		return
 	}
 	// What the provider's answer carried is deliberately NOT recorded here: a
