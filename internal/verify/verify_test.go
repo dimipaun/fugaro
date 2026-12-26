@@ -269,6 +269,20 @@ func TestTestIgnoresStaleReports(t *testing.T) {
 	}
 }
 
+func TestDirtyTreeRecordedForAnyTrackedEdit(t *testing.T) {
+	for _, flag := range []string{"--assume-unchanged", "--skip-worktree"} {
+		t.Run(flag, func(t *testing.T) {
+			f := setup(t)
+			name := strings.Split(testutil.Git(t, f.repoDir, "ls-files"), "\n")[0]
+			testutil.Git(t, f.repoDir, "update-index", flag, name)
+			testutil.WriteFiles(t, f.repoDir, map[string]string{name: "edited\n"})
+			if rec := run(t, f, KindTest, false); rec.CleanTree {
+				t.Fatalf("record = %+v, want a tree that is not clean", rec)
+			}
+		})
+	}
+}
+
 func TestDirtyTreeRecorded(t *testing.T) {
 	f := setup(t)
 	testutil.WriteFiles(t, f.repoDir, map[string]string{"untracked.txt": "x\n"})

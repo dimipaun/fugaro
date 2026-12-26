@@ -64,6 +64,13 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 	if stored != nil && (stored.Branch != l.chain.Branch || stored.PR != req.Spec.PR || stored.PreviousRun != l.chain.Previous.RunID) {
 		return followUpRefused(userErr("PR #%d was updated since run %s was stored", req.Spec.PR, task.ShortRun(req.RunID)))
 	}
+	if stored != nil && stored.PreviousRunNewest && !l.chain.PreviousNewest {
+		// A newer run stays newer, while a doubt of the listing passes by itself.
+		if newest := l.chain.Runs[0]; newest.RunID != l.chain.Previous.RunID {
+			return followUpRefused(userErr("run %s on PR #%d is newer than the one run %s follows", task.ShortRun(newest.RunID), req.Spec.PR, task.ShortRun(req.RunID)))
+		}
+		return followUpBusy(userErr("a run on PR #%d may be newer than the one run %s follows", req.Spec.PR, task.ShortRun(req.RunID)))
+	}
 	// A failed launch is asked again, and blocked after 24h, rather than
 	// failing every cycle for ever.
 	if _, err = l.Launch(ctx, req.Spec, req.RunID); err != nil && !errors.Is(err, orchestrator.ErrFollowUpRefused) {
@@ -109,6 +116,7 @@ func followUpBusy(err error) error {
 // the refusals `fugaro run --pr` makes over the recipe.
 func followUpFields(ts *task.Spec, spec orchestrator.Spec, c *prChain) error {
 	ts.Branch, ts.PR, ts.PreviousRun = c.Branch, spec.PR, c.Previous.RunID
+	ts.PreviousRunNewest = c.PreviousNewest
 	ts.BaseBranch = specBaseBranch(c.Ref)
 	for _, b := range spec.ReleaseBump {
 		ts.ReleaseBump = append(ts.ReleaseBump, task.ReleaseBump{Name: b.Name})

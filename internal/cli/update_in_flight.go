@@ -164,7 +164,7 @@ func (e *initEngine) announceRunsInFlight(ctx context.Context) error {
 			step.Done("")
 		}
 	}
-	if problem := pauseUnreadProblem(e.inFlightPauses.unread); problem != "" {
+	if problem := pauseUnreadProblem(e.inFlightPauses); problem != "" {
 		r.warn(problem)
 	}
 	if err != nil || n == 0 {

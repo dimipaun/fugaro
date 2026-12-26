@@ -331,6 +331,11 @@ func settingsMetaLayerDoc(t *testing.T, key string, value any) (settingsTarget, 
 			project: "aurora",
 		}
 	}
+	// known_failures is judged whole: max alone would answer about the missing
+	// workflow.
+	if key == "workflows.*.known_failures.max" {
+		settingsMetaLayerSet(doc, []string{"workflows", "web", "known_failures", "workflow"}, "ci.yml")
+	}
 	settingsMetaLayerSet(doc, path, value)
 	data, err := yaml.Marshal(doc)
 	if err != nil {

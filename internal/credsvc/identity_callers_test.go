@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/routing"
 )
 
 // testRosterSA is the roster's service account in these tests (D3123): a
@@ -111,7 +112,8 @@ func TestCallerClassesAdmitPersonServiceAccountOrchestrator(t *testing.T) {
 			// account's credentials can mint at all (GcloudAudience).
 			name: "a person on the roster",
 			tok:  f.launcherToken(),
-			want: IdentityCaller{Address: testLauncherAccount, Class: identitywire.ClassPerson},
+			want: IdentityCaller{Address: testLauncherAccount, Class: identitywire.ClassPerson,
+				Principal: routing.Principal{Kind: routing.PrincipalPerson, ID: testLauncherSub}},
 		},
 		{
 			// A roster service account's token is minted for this service's

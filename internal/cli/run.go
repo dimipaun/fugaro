@@ -2018,10 +2018,7 @@ func plannedRun(ctx context.Context, env *cloudEnv, o *runOptions, slug string, 
 	// that has not migrated has none, and a machine with no local config at all
 	// has none either — both are the release-1 bridge, and the planner answers
 	// as it always has.
-	var table routing.Table
-	if env.lc != nil {
-		table = env.lc.ModelRouting
-	}
+	table := env.routes(ctx)
 	run := PlannedRun{
 		Slug: slug, Repo: spec.Repo, Commit: launchCommit(ctx, spec.Repo, spec.Ref),
 		Spec: copied, Chosen: o.runID != "", Config: cfg,
@@ -4830,10 +4827,13 @@ func adoptStoredProjectLayer(ctx context.Context, s *runstore.Store, spec *task.
 		return err
 	}
 	if string(a) == string(b) {
-		spec.ProjectLayer, spec.Skills, spec.RunBranch = have.ProjectLayer, have.Skills, have.RunBranch
+		spec.ProjectLayer, spec.Skills, spec.RunBranch, spec.PreviousRunNewest = have.ProjectLayer, have.Skills, have.RunBranch, have.PreviousRunNewest
 	}
 	return nil
 }
+
+// errDifferentTask is a run ID whose stored task is not the one asked for.
+var errDifferentTask = errors.New("already holds a different task")
 
 // createTask stores task.json once. A repeated run ID must repeat its task.
 func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *task.Spec, warn io.Writer) error {
@@ -4894,7 +4894,7 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 		return err
 	}
 	if string(a) != string(b) {
-		return userErr("run ID %s already holds a different task", spec.RunID)
+		return userErr("run ID %s %w", spec.RunID, errDifferentTask)
 	}
 	// The stored task is what the job actually reads: a repeat keeps its
 	// project layer exactly as first launched, however spec just resolved
@@ -4903,7 +4903,7 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 	// between the first launch and the repeat would make this call embed a
 	// different project_layer into the in-memory spec than what launchRun
 	// and the --json report actually describe.
-	spec.ProjectLayer, spec.Skills, spec.RunBranch = have.ProjectLayer, have.Skills, have.RunBranch
+	spec.ProjectLayer, spec.Skills, spec.RunBranch, spec.PreviousRunNewest = have.ProjectLayer, have.Skills, have.RunBranch, have.PreviousRunNewest
 	return nil
 }
 
@@ -4924,6 +4924,9 @@ func repeatTaskBytes(spec *task.Spec) ([]byte, error) {
 	clone.ProjectLayer, clone.Skills = nil, nil
 	clone.CLIVersion = ""
 	clone.RunBranch = ""
+	// Read again on every call too; a stored one that no longer holds is refused
+	// before this (recheckFollowUp, LaunchFollowUp).
+	clone.PreviousRunNewest = false
 	return clone.Marshal()
 }
 
@@ -5733,53 +5736,23 @@ func unservedProfileFix(ctx context.Context, env *cloudEnv, spec *task.Spec) str
 //     claim; after an ambiguous error the execution may exist, so the claim
 //     stays until it goes stale, by which time the runner's result.json says
 //     whether it started. A RESUME that failed before the backend started
-//     nothing at all, and releases both its claim and the task it wrote: see
-//     the defer at the head of the function.
+//     nothing at all, and releases its claim: see the defer at the head of the
+//     function.
 //
 // file:// buckets are single-user: fileblob's IfNotExist is not atomic.
 func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec, now time.Time) (res launchResult, err error) {
 	s := runstore.Open(env.bucket.Bucket, slug, spec.RunID)
-	// Whether this launch reached the backend at all, which is set at the one
-	// call that can leave an execution behind (below). Everything before it
-	// started nothing — the claim was not won, a gate refused, the slip the
-	// resume asked for was not granted — and the defer below reads it: a
-	// RESUME that started nothing leaves no task behind.
-	//
-	// The task is what the whole tree reads a resume from: the run that
-	// continues a pause is the run whose task names it under `resumes`
-	// (runstore.PauseMemberResumes), so a task left by a resume that never
-	// started reads as a resumed pause to doctor, update and a diagnosis
-	// (resumersOf), which stop naming it — exactly the stranding a resume
-	// exists to end. An ORDINARY launch's task stays where a refusal leaves
-	// it, because it is what `fugaro run --retry` reads back, and it names no
-	// pause for anything to be misread from.
+	// Whether an execution may exist, set at the one call that can leave one. A
+	// RESUME that started nothing releases its claim, so that the next attempt of
+	// the same run can go at once; several exits below rely on this alone. Its
+	// task stays: another launcher may be starting the same run, and a task with
+	// no launch beside it resumes nothing (resumerStarted).
 	atBackend := false
-	// holder is the claim this launch takes, empty until it takes one: the
-	// cleanup below releases it with the task, so that a resume that started
-	// nothing leaves no run of the tree at all — the claim alone would be a
-	// row in `runs ls` for a run nobody will ever launch.
 	holder := ""
 	defer func() {
-		if err == nil || atBackend || spec.Resumes == "" {
+		if err == nil || atBackend || spec.Resumes == "" || holder == "" {
 			return
 		}
-		// Another launch's claim means its run may be going, and reading the
-		// task. So does one that cannot be read.
-		cctx, ccancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		c, cerr := s.ReadClaim(cctx)
-		ccancel()
-		if !errors.Is(cerr, runstore.ErrNotFound) && (cerr != nil || holder == "" || c.Holder != holder) {
-			return
-		}
-		// DeleteFile detaches the context itself: the launch's own may already
-		// be cancelled by the failure this is cleaning up after.
-		if derr := s.DeleteFile(ctx, "task.json"); derr != nil {
-			fmt.Fprintf(launchWarn, "warning: the resume of %s started no run and its task could not be removed, so the pause reads as resumed until it is resumed again: %s\n",
-				task.ShortRun(oneLine(spec.Resumes)), oneLine(derr.Error()))
-		}
-		// The claim goes with the task, and only one this launch still holds:
-		// releaseClaim reads the holder back out of the object, so a claim
-		// somebody else took over in the meantime is left to them.
 		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		releaseClaim(rctx, env, s, holder)
 		rcancel()
@@ -5901,9 +5874,9 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		return res, userErr("workflow %s is not a plain workflow name, so no per-repository job can be derived from it; nothing started", oneLineCLI(spec.Workflow))
 	}
 	// The run's identity, asked of the installation's credentials service
-	// before this launch takes its claim and before it writes anything of the
-	// run (launch_identity.go): the ticket is what the execution carries to the
-	// run, and the launcher signs nothing and writes no object at all. R7's
+	// before this launch writes anything of the run, and before it takes its
+	// claim unless it is a resume (launch_identity.go): the ticket is what the
+	// execution carries to the run, and the launcher signs nothing and writes no object at all. R7's
 	// three answers — no service configured, a service whose revision holds no
 	// issuer, a service of a release behind — were the bridge LM18 removed, and
 	// each one is a refusal of the launch now.
@@ -5916,7 +5889,6 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	}
 	// Local first (D4524). The launch route starts cloud executions only, so a
 	// local placement asks its own ticket.
-	var ticket *launchTicket
 	placing := time.Now()
 	local := env.placeLocally(ctx, slug, spec, job, reviewJob)
 	release := func() {}
@@ -5928,31 +5900,67 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		// An image pull must not eat the claim's hold.
 		now = now.Add(time.Since(placing))
 	}
-	if local != nil {
-		ticket, err = env.launchTicketFor(withLocalPlacement(ctx), slug, spec, account, variant, job, deployedReview, now)
-		switch {
-		case refusedLocally(launchWarn, err):
-			release()
-			local = nil
-		case err != nil:
-			return res, err
-		default:
-			// The container runs as the person, and its slip must name who the
-			// service will see.
-			account = local.person
-		}
-	}
 	routed := false
 	if local == nil {
-		// The route starts the run and its ticket is the service's own, so a
-		// launch it serves asks for none here.
 		if routed, err = env.launchRouteFor(ctx, slug, spec, job, deployedReview, now); err != nil {
 			return res, err
 		}
-		if !routed {
-			if ticket, err = env.launchTicketFor(ctx, slug, spec, account, variant, job, deployedReview, now); err != nil {
-				return res, err
+	}
+	var ticket *launchTicket
+	var serviceEnv, slipEnv []string
+	granted := false
+	grant := func(ctx context.Context) (err error) {
+		slipEnv, err = launchSlipEnv(ctx, env, spec, slug, account, serviceEnv, deployedReview)
+		granted = err == nil
+		return err
+	}
+	// askTicket takes the ticket, and around it the grant of a resume that takes
+	// one: before it where the service signs the paused run's context
+	// repositories, for it signs them only to the run that holds the pause; after
+	// it otherwise, so that a cancelled pause is refused last (D5187).
+	askTicket := func(ctx context.Context) (err error) {
+		contextResume := spec.Resumes != "" && len(spec.ContextRepos) > 0
+		if contextResume {
+			if err := grant(ctx); err != nil {
+				return err
 			}
+		}
+		if ticket, err = env.launchTicketFor(ctx, slug, spec, account, variant, job, deployedReview, now); err != nil {
+			return err
+		}
+		if spec.Resumes != "" && !contextResume {
+			return grant(ctx)
+		}
+		return nil
+	}
+	ask := func(ctx context.Context) error {
+		if local != nil {
+			cloud := account
+			// The container runs as the person, and its slip must name who the
+			// service will see.
+			account = local.person
+			err := askTicket(withLocalPlacement(ctx))
+			if !refusedLocally(launchWarn, err) {
+				return err
+			}
+			release()
+			// The local run's slip names the person, so the cloud run takes its own.
+			local, account, granted = nil, cloud, false
+			if routed, err = env.launchRouteFor(ctx, slug, spec, job, deployedReview, now); err != nil {
+				return err
+			}
+		}
+		if routed {
+			// The route starts the run and its ticket is the service's own.
+			return nil
+		}
+		return askTicket(ctx)
+	}
+	// A resume asks once it holds the claim: a second launcher's ticket would
+	// replace the one the winner started with.
+	if spec.Resumes == "" {
+		if err := ask(ctx); err != nil {
+			return res, err
 		}
 	}
 	hook(launchHooks.beforeClaim)
@@ -5972,7 +5980,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 			if round < claimRounds-1 {
 				continue
 			}
-			return res, userErr("the launch claim of %s keeps being released by other launches that were refused; fugaro run --retry %s tries again", task.ShortRun(oneLine(res.Run)), oneLine(res.Run))
+			return res, userErr("the launch claim of %s keeps being released by other launches that were refused; %s tries again", task.ShortRun(oneLine(res.Run)), retryLine(spec, res.Run))
 		}
 		if err != nil {
 			return res, err
@@ -6035,6 +6043,25 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 			return res, err
 		}
 	}
+	// The credentials service, when its switch is on for this repository: a
+	// repository's own job and, since B5.2, the shared project job a switched
+	// profile's launch runs on — judged on the PROFILE, which is the switch
+	// B5.7's drop is taken on (see the helper). A review on a deployed
+	// review-only job is told nothing: that job carries the address; a review
+	// on a profile job is told like any run on one, its job carries none. The
+	// auth argument is the one the launch reads no more (R1, D3762): the empty
+	// pair is the documentless arm both the execution and the proxy gate that
+	// has to know whether this launch is a proxied one (proxiedRepo) take.
+	jobProfile := ""
+	if job != nil {
+		jobProfile = job.Profile
+	}
+	serviceEnv = credentialsServiceLaunchEnv(env.serviceConfig(), jobProfile, spec.Repo, env.policyMode(hctx), deployedReview)
+	if spec.Resumes != "" {
+		if err := ask(hctx); err != nil {
+			return res, err
+		}
+	}
 	// The launch declares itself to the coordinator's record (P4), beside the
 	// claim it just won: the caller the task already names, the branch the run
 	// is about to work on and the release that branch targets. It is a
@@ -6069,20 +6096,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 			lspec.Timeout = job.RunTimeout
 		}
 	}
-	// The credentials service, when its switch is on for this repository: a
-	// repository's own job and, since B5.2, the shared project job a switched
-	// profile's launch runs on — judged on the PROFILE, which is the switch
-	// B5.7's drop is taken on (see the helper). A review on a deployed
-	// review-only job is told nothing: that job carries the address; a review
-	// on a profile job is told like any run on one, its job carries none. The
-	// auth argument is the one the launch reads no more (R1, D3762): the empty
-	// pair is the documentless arm both the execution and the proxy gate that
-	// has to know whether this launch is a proxied one (proxiedRepo) take.
-	jobProfile := ""
-	if job != nil {
-		jobProfile = job.Profile
-	}
-	lspec.Env = credentialsServiceLaunchEnv(env.serviceConfig(), jobProfile, spec.Repo, env.policyMode(ctx), deployedReview)
+	lspec.Env = serviceEnv
 	// A launch on a shared project job writes no model environment: the job is
 	// shared by every repository of its profile, so the routes, the prices and
 	// the allow-list a run goes by are the owner's published policy node's, and
@@ -6118,13 +6132,14 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// not a second derivation of it: the claim is checked against the account
 	// the grant named (slipIsThisRuns, D1937), so a slip naming another account
 	// is one the run can never claim.
-	slipEnv, slipErr := launchSlipEnv(hctx, env, spec, slug, account, lspec.Env, deployedReview)
-	if slipErr != nil {
-		cancel()
-		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		releaseClaim(rctx, env, s, holder)
-		rcancel()
-		return res, slipErr
+	if !granted {
+		if err := grant(hctx); err != nil {
+			cancel()
+			rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			releaseClaim(rctx, env, s, holder)
+			rcancel()
+			return res, err
+		}
 	}
 	lspec.Env = append(lspec.Env, slipEnv...)
 	if !deployedReview {
@@ -6167,8 +6182,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		lspec.Env = append(lspec.Env, identitywire.TicketEnv+"="+ticket.value)
 	}
 	// From here an execution may exist even where the call fails (the unknown
-	// answers below), so a task this launch wrote is the run's own from now on:
-	// the defer at the head of this function reads this flag.
+	// answers below): the defer at the head of this function reads this flag.
 	atBackend = true
 	var ref backend.ExecutionRef
 	be := env.be
@@ -6183,15 +6197,15 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		rcancel()
 		switch {
 		case refusal == identitywire.LaunchLaunched:
-			// An execution exists: its claim stays, and the line is the fixed one.
+			// An execution may exist: its claim stays, and the line is the fixed one.
+			if spec.Resumes != "" {
+				return res, resumeInFlight(spec, now)
+			}
 			return res, err
 		case refusal != "":
 			dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			releaseClaim(dctx, env, s, holder)
 			dcancel()
-			// As the platform's own refusal leaves it: only rejected and
-			// not_deployed reached Cloud Run, so only they keep a resume's task.
-			atBackend = refusal == identitywire.LaunchRejected || refusal == identitywire.LaunchNotDeployed
 			if refusal == identitywire.LaunchNotDeployed {
 				if fix := env.unbuiltImageFix(ctx, job); fix != "" {
 					err = remote(fmt.Errorf("%s; nothing started", fix))
@@ -6227,7 +6241,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 					err = errors.New(fix)
 				}
 			}
-			return res, remote(fmt.Errorf("the launch of %s was refused, so nothing started; fix the cause, then fugaro run --retry %s: %w", task.ShortRun(oneLine(res.Run)), oneLine(res.Run), err))
+			return res, remote(fmt.Errorf("the launch of %s was refused, so nothing started; fix the cause, then %s: %w", task.ShortRun(oneLine(res.Run)), retryLine(spec, res.Run), err))
 		}
 		// Ambiguous (timeout, 5xx, dropped connection, unreadable reply): the
 		// execution may exist. Keep the claim, and the token object: an
@@ -6245,8 +6259,12 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		// failure of this launch's own.
 		if launchBackend(env.be) == backend.CloudBatch {
 			if rerr := registerBatchJob(ctx, env, slug, variant, spec); rerr != nil && !errors.Is(rerr, errNoBatchJob) {
-				return res, remote(fmt.Errorf("launching %s: the outcome is unknown (%w), and the Batch job it may have created could not be registered either (%s), so a job the create made can never claim this run's identity; the claim is kept, so nothing relaunches it on its own: check the platform and the installation's credentials service, then fugaro run --retry %s", res.Run, err, oneLine(rerr.Error()), res.Run))
+				return res, remote(fmt.Errorf("launching %s: the outcome is unknown (%w), and its Batch job could not be registered (%s); check both, then %s", res.Run, err, oneLine(rerr.Error()), retryLine(spec, res.Run)))
 			}
+		}
+		if spec.Resumes != "" {
+			// No time in it: the daemon says a failure once, by its text.
+			return res, remote(fmt.Errorf("whether %s started is unknown (%w); `%s` starts it if it did not", task.ShortRun(oneLine(res.Run)), err, retryLine(spec, res.Run)))
 		}
 		return res, remote(fmt.Errorf("launching %s: the outcome is unknown (%w); don't relaunch before %s: fugaro run --retry %s launches the task only if it never started, and refuses with nothing launched, naming the run's pull request, if it did",
 			res.Run, err, now.Add(claimTTL).UTC().Format(time.RFC3339), res.Run))
@@ -6277,7 +6295,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	} else if err != nil {
 		// The claim stays: nobody may relaunch until it goes stale, by which
 		// time the runner has written result.json's execution for --retry.
-		return res, remote(fmt.Errorf("launched %s but could not record launch.json (fugaro run --retry %s records it from result.json): %w", ref.Name, res.Run, err))
+		return res, remote(fmt.Errorf("launched %s but could not record launch.json (%s records it from result.json): %w", ref.Name, retryLine(spec, res.Run), err))
 	}
 	return done(l, "launched") // the claim stays in place for good
 }
@@ -6797,7 +6815,7 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	// no table sends the member not at all (omitempty), so an unmigrated
 	// installation's grant is byte for byte the one it always was.
 	if env.lc != nil && len(env.lc.ModelRouting) > 0 {
-		req.Sources = chainGrantSources(env.lc.ModelRouting, launchRunModels(ctx, env, spec), spec.Repo)
+		req.Sources = chainGrantSources(env.routes(ctx), launchRunModels(ctx, env, spec), spec.Repo)
 		// The pool the launch named with --pool (C2's named_pool, D3176 as
 		// amended), in the same breath as the sources: a service this new is the
 		// one that knows both members (CS14), and a launch that named no pool
@@ -6848,7 +6866,7 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 		// chain pays for.
 		switch {
 		case err != nil:
-			return nil, fmt.Errorf("the slip that continues the pause %s was not granted, so this run is not started: %w", task.ShortRun(oneLine(spec.Resumes)), err)
+			return nil, fmt.Errorf("the resume of %s was not granted: %w", task.ShortRun(oneLine(spec.Resumes)), err)
 		case !slipIDUsable(ans.Slip):
 			return nil, fmt.Errorf("the credentials service answered the resume's grant call with no usable slip id, so the run that continues the pause %s is not started", task.ShortRun(oneLine(spec.Resumes)))
 		}
@@ -6910,7 +6928,7 @@ func slipCredentialNames(ctx context.Context, env *cloudEnv, spec *task.Spec) ([
 	co := cascadeRefConfig(ctx, env, spec)
 	if co == nil {
 		if co = forgeRefConfig(ctx, env, spec); co != nil &&
-			len(chainGrantSources(env.lc.ModelRouting, launchRunModels(ctx, env, spec), spec.Repo)) == 0 {
+			len(chainGrantSources(env.routes(ctx), launchRunModels(ctx, env, spec), spec.Repo)) == 0 {
 			// The service refuses every call of a slip that covers no source,
 			// where a run with no slip is served the project's own.
 			return nil, "no source of its models can be named without a checkout"
@@ -7109,7 +7127,7 @@ func chainRequiresPool(table routing.Table, models []string, repo string) bool {
 // pool is the paused run's (D3191).
 func (e *cloudEnv) requiresPool(ctx context.Context, spec *task.Spec) bool {
 	return spec.Resumes == "" && e.lc != nil && len(e.lc.ModelRouting) > 0 &&
-		chainRequiresPool(e.lc.ModelRouting, launchRunModels(ctx, e, spec), spec.Repo)
+		chainRequiresPool(e.routes(ctx), launchRunModels(ctx, e, spec), spec.Repo)
 }
 
 // poolGate refuses a `--pool` no chain can resolve (CS12, D3176 as amended):
@@ -7125,11 +7143,7 @@ func (e *cloudEnv) poolGate(ctx context.Context, o *runOptions, spec *task.Spec)
 	if o == nil || o.pool == "" {
 		return nil
 	}
-	var table routing.Table
-	if e.lc != nil {
-		table = e.lc.ModelRouting
-	}
-	if !chainNamesTheLaunchersPool(table, launchRunModels(ctx, e, spec), spec.Repo) {
+	if !chainNamesTheLaunchersPool(e.routes(ctx), launchRunModels(ctx, e, spec), spec.Repo) {
 		return userErr("--pool %s: no chain of this run's models names the launcher's pool: add a %s source with fugaro routing set", oneLineCLI(o.pool), routing.KindLauncherPool)
 	}
 	return nil
@@ -7300,8 +7314,8 @@ func waitForLaunch(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *
 			return nil, errClaimReleased
 		}
 		if !time.Now().Before(deadline) {
-			return nil, userErr("a launch of %s by %s (claimed %s) is still in flight after %s; run fugaro runs ls, or fugaro run --retry %s after %s",
-				run, holder.Holder, holder.At.UTC().Format(time.RFC3339), claimWait, run, holder.At.Add(claimTTL).UTC().Format(time.RFC3339))
+			return nil, userErr("%w", &launchGoing{fmt.Sprintf("a launch of %s by %s (claimed %s) is still in flight after %s; run fugaro runs ls, or %s after %s",
+				run, holder.Holder, holder.At.UTC().Format(time.RFC3339), claimWait, retryLine(spec, run), holder.At.Add(claimTTL).UTC().Format(time.RFC3339))})
 		}
 		select {
 		case <-ctx.Done():

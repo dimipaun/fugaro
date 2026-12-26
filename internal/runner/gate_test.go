@@ -174,6 +174,19 @@ func TestLintAutofixCommitsAndSkipsImplement(t *testing.T) {
 	}
 }
 
+// TestLintAutofixThatChangesNothingIsClean: a fix that leaves no change is no fix.
+func TestLintAutofixThatChangesNothingIsClean(t *testing.T) {
+	cfg := gateCfg(t, "lint-fix", 1, "true", "true", "true")
+	h := newHarnessFiles(t, cfg, nil, gateFiles("lint-fix", lintFixRecipe))
+	rec, err := h.run(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Gate != "clean" {
+		t.Fatalf("gate = %q, want clean", rec.Gate)
+	}
+}
+
 // TestLintAutofixSkipsImplementWritesItsHandBack: on the Fixed-gate path the
 // autofix is the run's whole work and no coder stage ever runs, so no agent
 // writes the hand-back file the run's level owes — and readiness refuses every

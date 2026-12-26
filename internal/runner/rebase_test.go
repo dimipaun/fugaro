@@ -232,6 +232,39 @@ func TestRebaseStoresItsVerifyRecord(t *testing.T) {
 	}
 }
 
+// TestRebaseRefusesAnEditedTrackedFile: what the rebase pushes is the commit,
+// so a checkout whose tracked files differ from it pushes nothing.
+func TestRebaseRefusesAnEditedTrackedFile(t *testing.T) {
+	for _, flag := range []string{"--assume-unchanged", "--skip-worktree"} {
+		t.Run(flag, func(t *testing.T) {
+			_, rec, stored := rebasedRecord(t, map[string]string{"notes.txt": "a note\n"}, func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+				shell(t, req, "git update-index "+flag+" notes.txt && echo edited > notes.txt")
+				return resolveTheConflict(t, ctx, req)
+			})
+			if rec.Status != runstore.StatusFailed || rec.PushedHead != "" || !strings.Contains(rec.Reason, "(notes.txt): nothing was pushed") || len(rec.Reason) > 140 {
+				t.Fatalf("rec = %+v, want failed with nothing pushed", rec)
+			}
+			for _, v := range stored.Verify {
+				if v.Passed && v.CleanTree {
+					t.Fatalf("verify = %+v, want no clean pass", v)
+				}
+			}
+		})
+	}
+}
+
+// TestRebasePushesPastAnUntrackedFile: a file the stage left untracked is not
+// in the commit, and does not stop the push.
+func TestRebasePushesPastAnUntrackedFile(t *testing.T) {
+	_, rec, _ := rebasedRecord(t, map[string]string{}, func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		shell(t, req, "echo note > untracked.txt")
+		return resolveTheConflict(t, ctx, req)
+	})
+	if rec.Status != runstore.StatusSucceeded || rec.PushedHead == "" {
+		t.Fatalf("rec = %+v, want the rebased branch pushed", rec)
+	}
+}
+
 // TestRebaseStoresAFailedVerify: a rebase whose tests fail pushes nothing, and
 // still stores the failure.
 func TestRebaseStoresAFailedVerify(t *testing.T) {

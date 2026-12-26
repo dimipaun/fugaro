@@ -138,11 +138,8 @@ type cloudEnv struct {
 	noSlip string
 	// personResume is set by `fugaro resume` and nowhere else (resume.go): this
 	// launch is the pause's own launcher starting the run that continues it by
-	// hand. It decides two things and nothing more — the slip asks the manual
-	// resume route rather than the grant route, and the identity ticket carries
-	// no resume reference, which the ticket route admits to the orchestrator's
-	// class alone (D3189), because the caller's authority for this resume is
-	// the pause's own launcher rather than the class.
+	// hand. Its identity ticket names the pause only where the run keeps context
+	// repositories (launchTicketRequest).
 	personResume bool
 }
 

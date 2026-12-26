@@ -87,6 +87,21 @@
       }
     },
     "final_verify_reused": { "type": "integer", "minimum": 1, "description": "The n of the verify the run's last verify reused instead of running its own." },
+    "inherited_verify": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_id", "n", "head_sha", "tests"],
+      "description": "The earlier run's passed test this follow-up trusts instead of running its own. Absent when it inherited none.",
+      "properties": {
+        "run_id": { "type": "string", "pattern": "^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$", "description": "The run that made the test." },
+        "n": { "type": "integer", "minimum": 1, "description": "The number of the verify in that run, never one of this record's." },
+        "head_sha": { "type": "string" },
+        "tests": { "type": "integer" },
+        "flaky": { "type": "array", "items": { "type": "string" } },
+        "selected": { "type": "integer", "minimum": 1, "description": "How many test files a selection ran; absent for the whole change." },
+        "total": { "type": "integer", "minimum": 1 }
+      }
+    },
     "verify": {
       "type": "array",
       "items": {

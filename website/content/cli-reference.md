@@ -8073,7 +8073,11 @@ what hands a run the project's other credentials. A config that writes a
 routing block naming no Claude switch in the same state is refused too.
 --remove-routing is how the operator says the block goes away on purpose.
 
-Usage: `fugaro project policy publish [--seed-repos] [--delete] [--remove-routing]`
+A config with no budget.allowed_models keeps the published list.
+--remove-allowed-models drops it: a run then keeps the list its job was
+deployed with, and with none every model is allowed.
+
+Usage: `fugaro project policy publish [--seed-repos] [--delete] [--remove-routing] [--remove-allowed-models]`
 
 Flags:
 
@@ -8085,6 +8089,7 @@ Flags:
 | `-h`, `--help` | bool | `false` | no | help for publish |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--remove-allowed-models` | bool | `false` | no | drop the published budget.allowed_models (a run then keeps the list its job was deployed with, if any) |
 | `--remove-routing` | bool | `false` | no | drop the published policy's routing block on purpose (an active route stops being taken) |
 | `--seed-repos` | bool | `false` | no | seed allow_repos from the operator's repositories again |
 
@@ -9383,8 +9388,9 @@ your own pool resolves.
 Only the launcher of the paused run may resume it, and this command presents
 your own identity exactly as fugaro cancel does: the credentials service holds
 it to the launcher it recorded for that run's pause. A pause whose resume time
-has not come yet is refused, and the refusal names the instant. A pause the
-orchestrator has already resumed, or that you cancelled, is refused too.
+has not come yet is refused, and the refusal names the instant, and so is one
+you cancelled. A resume that failed is tried again as the same run, and one
+that already started is named and not started twice.
 
 resume asks for nothing and waits on no input: a RUN that matches several runs
 is refused with the full IDs to paste.

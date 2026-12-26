@@ -169,7 +169,7 @@ func aheadOfTheSharedParse(r *http.Request) bool {
 		return r.Header.Get(HeaderRunIdentity) == ""
 	}
 	switch r.URL.Path {
-	case VerifyPath, GitHubReadPath, MergeMintPath, LabelPath, BuildTokenPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, PersonalPoolEditPath, PauseCancelPath, PauseResumePath, PauseRequestPath, PersonProjectsPath:
+	case VerifyPath, GitHubReadPath, PersonActionsTokenPath, MergeMintPath, LabelPath, BuildTokenPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, PersonalPoolEditPath, PauseCancelPath, PauseResumePath, PauseRequestPath, PersonProjectsPath:
 		return true
 	}
 	if _, isIdentity := identitywire.RouteFor(r.URL.Path); isIdentity {

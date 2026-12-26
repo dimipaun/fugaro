@@ -329,6 +329,14 @@ func Validate(c *Config) []Problem {
 				add(p+".test_selection", "does not work with a sharded commands.test yet; remove one of them")
 			}
 		}
+		if k := w.KnownFailures; k != nil {
+			if strings.TrimSpace(k.Workflow) == "" {
+				add(p+".known_failures.workflow", "must name the CI workflow")
+			}
+			if k.Max != nil && (*k.Max < 0 || *k.Max > MaxKnownFailuresMax) {
+				add(p+".known_failures.max", "must be from 0 to %d", MaxKnownFailuresMax)
+			}
+		}
 	}
 	secrets, pubs := map[string][]Secret{}, map[string][]Publication{}
 	for name, w := range c.Workflows {

@@ -111,7 +111,7 @@ func (h *fuHarness) followUp(t *testing.T, id, previous, text string) {
 func (h *fuHarness) followUpRecipe(t *testing.T, id, previous, text string, rcp *task.Recipe, edit ...func(*task.Spec)) {
 	t.Helper()
 	spec := &task.Spec{Version: 1, RunID: id, Repo: "acme/app", Ref: "main", Workflow: h.first.Workflow, Task: text,
-		Branch: "fugaro/" + runID, PR: 1, PreviousRun: previous, Recipe: rcp}
+		Branch: "fugaro/" + runID, PR: 1, PreviousRun: previous, PreviousRunNewest: true, Recipe: rcp}
 	for _, e := range edit {
 		e(spec)
 	}

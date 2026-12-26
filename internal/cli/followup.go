@@ -115,6 +115,10 @@ type prChain struct {
 	// both (D4880), so a downstream fix round keeps its versions.
 	Publish           []string
 	PublicationInputs []task.PublicationInput
+	// PreviousNewest is whether the bucket shows no run on the pull request
+	// newer than Previous, which is only the last that pushed. It is false on
+	// any doubt (task.Spec.PreviousRunNewest).
+	PreviousNewest bool
 	// Bumped is every input pin the runs on the pull request recorded as
 	// replaced, newest run first (R10).
 	Bumped []runstore.Bump
@@ -146,7 +150,8 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 	// a cached object is what a listing saw rather than what the bucket
 	// holds. The window is one pull request's runs, so reading them from the
 	// bucket costs little and decides on the bucket.
-	rows, resumers, err := loadRowsResumers(ctx, env, lsFilter{slugs: []string{slug}, since: now.Add(-followUpLookback), pr: pr, warn: warn, noCache: true}, now)
+	partial := false
+	rows, resumers, err := loadRowsResumers(ctx, env, lsFilter{slugs: []string{slug}, since: now.Add(-followUpLookback), pr: pr, warn: warn, noCache: true, prPartial: &partial}, now)
 	if err != nil {
 		return nil, err
 	}
@@ -237,6 +242,7 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 		return nil, userErr("no run on PR #%d has pushed to %s, so there is nothing to follow up; start a new run instead", pr, c.Branch)
 	}
 	c.Previous = runs[i]
+	c.PreviousNewest = rows[0].RunID == c.Previous.RunID && !partial
 	if err := checkBranchLock(ctx, env, slug, c.Branch, now, warn); err != nil {
 		return nil, err
 	}
@@ -1064,7 +1070,7 @@ func newFollowUpSpec(ctx context.Context, env *cloudEnv, o *runOptions, repo str
 		PlanTask:       o.planTask,
 		Draft:          o.draft,
 		CompressionOff: c.CompressionOff,
-		Branch:         c.Branch, PR: o.pr[0], PreviousRun: c.Previous.RunID, RequestedBy: me, Batch: o.batch, Recipe: rcp,
+		Branch:         c.Branch, PR: o.pr[0], PreviousRun: c.Previous.RunID, PreviousRunNewest: c.PreviousNewest, RequestedBy: me, Batch: o.batch, Recipe: rcp,
 		OwnerRuled: o.ownerRuled, ChangeSet: c.ChangeSet,
 		Rigor: mode, Paths: promotePaths(promote, o.paths), Promote: promote, Tier: cmp.Or(tier.Tier(o.tier), c.Tier),
 		Engine:    cmp.Or(o.engine, c.Engine),
@@ -1243,6 +1249,10 @@ func recheckFollowUp(ctx context.Context, env *cloudEnv, slug string, spec *task
 	if c.Previous.RunID != spec.PreviousRun {
 		return userErr("run %s follows %s, but run %s has updated PR #%d since; start a new follow-up: fugaro run --pr %d",
 			task.ShortRun(slug+"/"+spec.RunID), task.ShortRun(oneLine(spec.PreviousRun)), task.ShortRun(oneLine(c.Previous.Run)), spec.PR, spec.PR)
+	}
+	if spec.PreviousRunNewest && !c.PreviousNewest {
+		return userErr("a run on PR #%d may be newer than %s, which run %s follows; start a new follow-up: fugaro run --pr %d",
+			spec.PR, task.ShortRun(oneLine(spec.PreviousRun)), task.ShortRun(slug+"/"+spec.RunID), spec.PR)
 	}
 	// The raise-only rule again, on the request the stored task itself carries
 	// (T5.2, D6, F14), after the two checks above because both read the chain

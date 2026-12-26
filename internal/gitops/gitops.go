@@ -2,8 +2,14 @@
 package gitops
 
 import (
+	"bufio"
 	"bytes"
+	"cmp"
+	"compress/zlib"
 	"context"
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +17,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -795,10 +802,283 @@ func (r *Repo) HeadSHA(ctx context.Context) (string, error) {
 // the tree of HEAD's commit, so a refs/replace/<sha> the agent plants in the
 // checkout it writes makes a clean tree read as changed (and the other way
 // round), and the callers that decide what to commit have to see the tree this
-// checkout actually has.
+// checkout actually has. Ignored files stay outside it: an accepted risk (D4305).
 func (r *Repo) IsClean(ctx context.Context) (bool, error) {
-	out, err := r.git(ctx, "--no-replace-objects", "status", "--porcelain")
-	return out == "", err
+	changed, err := r.treeChanges(ctx, "--untracked-files=normal")
+	return err == nil && len(changed) == 0, err
+}
+
+// TrackedChanges names the tracked files that differ from HEAD, without submodules, whose checkout a rebase leaves behind.
+func (r *Repo) TrackedChanges(ctx context.Context) ([]string, error) {
+	return r.treeChanges(ctx, "--untracked-files=no", "--ignore-submodules=all")
+}
+
+// treeChanges reads the checkout against HEAD in an index and an object directory of
+// its own. The checkout's index only ever answers "changed": that reading is the cheap one.
+func (r *Repo) treeChanges(ctx context.Context, statusArgs ...string) (changed []string, err error) {
+	dir, err := os.MkdirTemp("", "fugaro-index-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
+	objects := filepath.Join(dir, "objects")
+	if err := os.Mkdir(objects, 0o700); err != nil {
+		return nil, err
+	}
+	// Only the copies copyObjects verified: no alternate and no lazy fetch adds another.
+	env := append(r.processEnv(), "GIT_OBJECT_DIRECTORY="+objects, "GIT_ALTERNATE_OBJECT_DIRECTORIES=", "GIT_NO_LAZY_FETCH=1")
+	fresh := append(slices.Clone(env), "GIT_INDEX_FILE="+filepath.Join(dir, "index"))
+	git := func(env []string, in string, args ...string) ([]string, error) {
+		var out bytes.Buffer
+		err := r.gitRun(ctx, env, append(slices.Clone(noHooks), "--work-tree=.", "--no-optional-locks", "--no-replace-objects",
+			"-c", "core.fsmonitor=false", "-c", "core.fileMode=true", "-c", "core.symlinks=true",
+			"-c", "core.attributesFile="+os.DevNull, "-c", "attr.tree=HEAD", "-c", "core.commitGraph=false", "-c", "core.splitIndex=false"), strings.NewReader(in), &out, args...)
+		return nulPaths(out.Bytes()), err
+	}
+	// No commit carries these attributes.
+	attrs, err := r.git(ctx, "rev-parse", "--git-path", "info/attributes")
+	if err != nil {
+		return nil, err
+	}
+	if !filepath.IsAbs(attrs) {
+		attrs = filepath.Join(r.Dir, attrs)
+	}
+	// Lstat: a link or a pipe there is no empty file, whatever size it gives.
+	if st, err := os.Lstat(attrs); err == nil && (st.Size() > 0 || !st.Mode().IsRegular()) {
+		return []string{".git/info/attributes"}, nil
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	type entry struct{ mode, kind, id, path string }
+	list := func(env []string) (entries []entry, err error) {
+		lines, err := git(env, "", "ls-tree", "-r", "-t", "-z", "HEAD")
+		for _, l := range lines {
+			meta, p, _ := strings.Cut(l, "\t")
+			f := strings.Fields(meta)
+			if len(f) != 3 {
+				return nil, fmt.Errorf("git ls-tree answered %q", l)
+			}
+			entries = append(entries, entry{f[0], f[1], f[2], p})
+		}
+		return entries, err
+	}
+	head, err := git(r.processEnv(), "", "rev-parse", "HEAD", "HEAD^{tree}")
+	if err != nil {
+		return nil, err
+	}
+	need := strings.Fields(strings.Join(head, ""))
+	entries, err := list(r.processEnv())
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		if e.kind == "tree" {
+			need = append(need, e.id)
+		}
+	}
+	if err := r.copyObjects(ctx, objects, need); err != nil {
+		return nil, err
+	}
+	// Listed again: only a verified tree says which blobs the reading needs.
+	if entries, err = list(env); err != nil {
+		return nil, err
+	}
+	need = nil
+	var tracked []string
+	blobs := map[string]string{}
+	for _, e := range entries {
+		if e.kind == "tree" {
+			continue
+		}
+		tracked = append(tracked, e.path)
+		if e.kind == "blob" {
+			blobs[e.path] = e.id
+			if e.mode == "120000" || path.Base(e.path) == ".gitattributes" {
+				need = append(need, e.id)
+			}
+		}
+	}
+	if err := r.copyObjects(ctx, objects, need); err != nil {
+		return nil, err
+	}
+	if _, err := git(fresh, "", "read-tree", "HEAD"); err != nil {
+		return nil, err
+	}
+	// asWritten reports whether every path is the file a checkout of HEAD writes.
+	asWritten := func(paths []string) (bool, error) {
+		// shortcut: at most 1000 files are written out to compare, raise it if an honest checkout holds more.
+		if len(paths) > 1000 {
+			return false, nil
+		}
+		var ids []string
+		for _, p := range paths {
+			if blobs[p] == "" { // a submodule
+				return false, nil
+			}
+			ids = append(ids, blobs[p])
+		}
+		if err := r.copyObjects(ctx, objects, ids); err != nil {
+			return false, err
+		}
+		out, err := os.MkdirTemp(dir, "")
+		if err != nil {
+			return false, err
+		}
+		defer os.RemoveAll(out)
+		// No LFS program: it may not reach the network here.
+		if _, err := git(fresh, strings.Join(paths, "\x00")+"\x00",
+			"-c", "filter.lfs.required=false", "-c", "filter.lfs.process=", "-c", "filter.lfs.smudge=",
+			"checkout-index", "-z", "--stdin", "--prefix="+out+"/"); err != nil {
+			return false, nil
+		}
+		for _, p := range paths {
+			if !sameFile(filepath.Join(r.Dir, p), filepath.Join(out, p)) {
+				return false, nil
+			}
+		}
+		return true, nil
+	}
+	status := append([]string{"status", "--porcelain", "--no-renames", "-z"}, statusArgs...)
+	// A file is unchanged if it matches HEAD after its attributes' conversion, byte for byte, or as a checkout writes it.
+	differs := func(env []string) ([]string, error) {
+		entries, err := git(env, "", status...)
+		if err != nil || len(entries) == 0 {
+			return nil, err
+		}
+		none, err := r.git(ctx, "hash-object", "-t", "tree", os.DevNull)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := git(env, "", append([]string{"--attr-source=" + none}, status...)...)
+		var exit *exec.ExitError
+		switch {
+		case errors.As(err, &exit) && exit.ExitCode() == 129:
+			raw = entries // git before 2.41 has no --attr-source
+		case err != nil:
+			return nil, err
+		}
+		var paths []string
+		edits := true
+		for _, e := range entries {
+			if slices.Contains(raw, e) {
+				paths = append(paths, e[3:])
+				edits = edits && e[:2] == " M"
+			}
+		}
+		if edits && len(paths) > 0 {
+			if same, err := asWritten(paths); err != nil || same {
+				return nil, err
+			}
+		}
+		return paths, ctx.Err()
+	}
+	if changed, err := differs(env); err != nil || len(changed) > 0 {
+		return changed, err
+	}
+	if changed, err := git(env, "", "diff", "--cached", "--ita-visible-in-index", "--ignore-submodules=none", "--name-only", "-z", "HEAD"); err != nil || len(changed) > 0 {
+		return changed, err
+	}
+	if changed, err := differs(fresh); err != nil || len(changed) > 0 {
+		return changed, err
+	}
+	return nil, r.readable(tracked)
+}
+
+// copyObjects writes the checkout's objects into the object directory dir. It fails
+// unless each hashes to its id, which git does not check when it reads one.
+func (r *Repo) copyObjects(ctx context.Context, dir string, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	pr, pw := io.Pipe()
+	defer pr.Close()
+	go func() {
+		pw.CloseWithError(r.gitRun(ctx, append(r.processEnv(), "GIT_NO_LAZY_FETCH=1"), append(slices.Clone(noHooks), "--no-replace-objects"),
+			strings.NewReader(strings.Join(ids, "\n")+"\n"), pw, "cat-file", "--batch", "--buffer"))
+	}()
+	out := bufio.NewReader(pr)
+	z, err := zlib.NewWriterLevel(nil, zlib.BestSpeed)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		head, err := out.ReadString('\n')
+		if err != nil {
+			return fmt.Errorf("reading object %s: %w", id, err)
+		}
+		f := strings.Fields(head)
+		if len(f) != 3 || f[0] != id {
+			return fmt.Errorf("reading object %s: git answered %q", id, strings.TrimSpace(head))
+		}
+		size, err := strconv.ParseInt(f[2], 10, 64)
+		if err != nil {
+			return fmt.Errorf("reading object %s: %w", id, err)
+		}
+		h := sha1.New()
+		if len(id) == 2*sha256.Size {
+			h = sha256.New()
+		}
+		loose := filepath.Join(dir, id[:2], id[2:])
+		if err := os.MkdirAll(filepath.Dir(loose), 0o700); err != nil {
+			return err
+		}
+		file, err := os.Create(loose)
+		if err != nil {
+			return err
+		}
+		z.Reset(file)
+		w := io.MultiWriter(h, z)
+		_, errHead := fmt.Fprintf(w, "%s %d\x00", f[1], size)
+		_, errBody := io.CopyN(w, out, size)
+		if err := errors.Join(errHead, errBody, z.Close(), file.Close()); err != nil {
+			return fmt.Errorf("copying object %s: %w", id, err)
+		}
+		if hex.EncodeToString(h.Sum(nil)) != id {
+			return fmt.Errorf("object %s does not match its id", id)
+		}
+		if _, err := out.Discard(1); err != nil {
+			return fmt.Errorf("reading object %s: %w", id, err)
+		}
+	}
+	if _, err := out.ReadByte(); err != io.EOF {
+		return fmt.Errorf("reading objects: %w", cmp.Or(err, errors.New("git answered more than was asked")))
+	}
+	return nil
+}
+
+// sameFile reports whether a and b are regular files with one content and one executable bit.
+func sameFile(a, b string) bool {
+	sa, errA := os.Lstat(a)
+	sb, errB := os.Lstat(b)
+	if errA != nil || errB != nil || !sa.Mode().IsRegular() || !sb.Mode().IsRegular() ||
+		sa.Size() != sb.Size() || (sa.Mode()^sb.Mode())&0o100 != 0 {
+		return false
+	}
+	ca, errA := os.ReadFile(a)
+	cb, errB := os.ReadFile(b)
+	return errA == nil && errB == nil && bytes.Equal(ca, cb)
+}
+
+// readable fails on a tracked path or directory that cannot be read, which git
+// status skips; one that is missing it does report.
+func (r *Repo) readable(paths []string) error {
+	seen := map[string]bool{}
+	for _, p := range paths {
+		if _, err := os.Lstat(filepath.Join(r.Dir, p)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		for d := filepath.Dir(p); !seen[d]; d = filepath.Dir(d) {
+			seen[d] = true
+			if f, err := os.Open(filepath.Join(r.Dir, d)); err == nil {
+				f.Close()
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // CommitAll commits every change, skipping repository hooks, under the stamp
@@ -808,7 +1088,8 @@ func (r *Repo) CommitAll(ctx context.Context, msg string) (bool, error) {
 	if _, err := r.git(ctx, "add", "-A"); err != nil {
 		return false, err
 	}
-	if clean, err := r.IsClean(ctx); err != nil || clean {
+	// Plain status, not IsClean: an entry git skips leaves nothing to commit.
+	if out, err := r.git(ctx, "--no-replace-objects", "status", "--porcelain"); err != nil || out == "" {
 		return false, err
 	}
 	_, err := r.gitCommit(ctx, "commit", "--quiet", "--no-verify", "-m", msg)

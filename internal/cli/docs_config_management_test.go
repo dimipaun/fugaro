@@ -520,8 +520,8 @@ const (
 // C1 of docs/craft-model-lists/ adds seven rows and none of the named half: a
 // craft's `models`, in `crafts` and in an engine.
 const (
-	cfmRegistryRows   = 617
-	cfmAllowlistNamed = 146
+	cfmRegistryRows   = 619
+	cfmAllowlistNamed = 148
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {
@@ -820,6 +820,9 @@ func TestDocsConfigManagementRelativeCitationsResolve(t *testing.T) {
 //
 // T6 of docs/test-selector/ is the last mover, by three rows and by three: the
 // repository's three `test_selection` keys, named.
+//
+// C1 of docs/known-failing-tests/ adds two rows and two named: a workflow's
+// `known_failures` keys.
 //
 // #6674 is the last mover, by one row and by none: the local config's
 // `budget_pending.currency_chosen`, written by setup alone.

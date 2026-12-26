@@ -200,6 +200,11 @@ func (s *verifyServer) serve(q verify.Request) verify.Response {
 	after, okAfter := s.state()
 	doResume()
 	if err != nil {
+		if q.Kind == verify.KindTest && !(q.Rerun && okBefore) {
+			// No record says whether the command failed. A rerun follows a
+			// failure this run already saw, or ran nothing.
+			r.dropInherited()
+		}
 		return verifyRefusal(r.redact(err.Error()))
 	}
 	// A record is clean only if the head and the tree held still for the
@@ -210,6 +215,11 @@ func (s *verifyServer) serve(q verify.Request) verify.Response {
 	// final stays false even for --final: only the runner's own last verify
 	// is the run's final one (F9).
 	r.noteRunnerVerify(rec, false)
+	if q.Kind == verify.KindTest && !rec.Passed && (before.clean || !okBefore) {
+		// It started on the commit, and one that left the tree dirty is in no
+		// record readiness reads.
+		r.dropInherited()
+	}
 	r.stopForDocker(rec)
 	return verify.Response{Output: r.redact(out.String()), Summary: r.redact(rec.Summary()), Passed: rec.Passed}
 }

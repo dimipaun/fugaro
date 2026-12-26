@@ -22,6 +22,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/lock"
+	"github.com/dimipaun/fugaro/internal/runindex"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -126,7 +127,7 @@ func TestRunPRLaunchesFollowUp(t *testing.T) {
 		}
 	}
 	spec := readSpec(t, f, fuID)
-	if spec.Branch != "fugaro/"+rootID || spec.PR != 7 || spec.PreviousRun != rootID || spec.Ref != "main" || spec.Workflow != "web" ||
+	if spec.Branch != "fugaro/"+rootID || spec.PR != 7 || spec.PreviousRun != rootID || !spec.PreviousRunNewest || spec.Ref != "main" || spec.Workflow != "web" ||
 		spec.RequestedBy != "someone@example.com" || spec.Task != "also rename x" || spec.Repo != "acme/app" {
 		t.Fatalf("task = %+v", spec)
 	}
@@ -814,6 +815,99 @@ func TestRunPRWarnsUnlaunched(t *testing.T) {
 	}
 	if got := readSpec(t, f, fuID); got.PreviousRun != rootID {
 		t.Fatalf("task = %+v", got)
+	}
+}
+
+// TestRunPRSaysWhetherThePreviousRunIsNewest: previous_run is the last run that
+// pushed, and the task says no newer one exists only when the launcher read them
+// all and found none.
+func TestRunPRSaysWhetherThePreviousRunIsNewest(t *testing.T) {
+	newer := wallRunIDAt(0, "000100", "bbbb")
+	index := func(folded time.Duration, complete bool) func(*testing.T, *cloudFixture) {
+		return func(t *testing.T, _ *cloudFixture) {
+			at := time.Now().Add(-folded)
+			lsIndex(t, &indexFake{entries: []runindex.Entry{{Slug: appSlug, RunID: rootID, PR: 7, UpdatedAt: at}},
+				summary: runindex.Summary{Version: runindex.Version, Complete: complete, FoldedThrough: &at}})
+		}
+	}
+	for name, tc := range map[string]struct {
+		prep func(*testing.T, *cloudFixture)
+		want bool
+	}{
+		"no newer run": {func(*testing.T, *cloudFixture) {}, true},
+		"a newer run that pushed nothing": {func(t *testing.T, f *cloudFixture) {
+			seedFollowUp(t, f, newer, rootID, rootID, time.Now().Add(-time.Hour), runstore.StatusFailed, false)
+		}, false},
+		"a newer run that never launched": {func(t *testing.T, f *cloudFixture) {
+			seedSpec(t, f, followUpSpec(newer, rootID, rootID, 7), false)
+		}, false},
+		"a newer run that cannot be placed": {func(t *testing.T, f *cloudFixture) {
+			putBuildObject(t, f, "runs/"+appSlug+"/"+newer+"/result.json", []byte("{not json"))
+		}, false},
+		"a fresh index":          {index(time.Minute, true), true},
+		"an index folded before": {index(2*time.Hour, true), false},
+		"an index half built":    {index(time.Minute, false), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			seedRoot(t, f, rootID, time.Now().Add(-72*time.Hour))
+			tc.prep(t, f)
+			if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID); err != nil {
+				t.Fatal(err)
+			}
+			if got := readSpec(t, f, fuID); got.PreviousRun != rootID || got.PreviousRunNewest != tc.want {
+				t.Fatalf("previous_run = %s, newest %v, want %s, %v", got.PreviousRun, got.PreviousRunNewest, rootID, tc.want)
+			}
+		})
+	}
+}
+
+// vmBackend is a backend whose executions ran on a machine no table prices.
+type vmBackend struct{ backend.Backend }
+
+func (b vmBackend) List(ctx context.Context, f backend.ListFilter) ([]backend.Execution, error) {
+	list, err := b.Backend.List(ctx, f)
+	for i := range list {
+		list[i].MachineType = "no-such-machine"
+	}
+	return list, err
+}
+
+// TestAPriceWarningIsNoDoubtAboutTheRuns: the listing warns, and still read
+// every run.
+func TestAPriceWarningIsNoDoubtAboutTheRuns(t *testing.T) {
+	f := newCloudFixture(t)
+	rec := prRecord(rootID, seedSpec(t, f, firstRunSpec(rootID), true), 7, 1)
+	rec.StartedAt = time.Now().Add(-72 * time.Hour)
+	writeRecord(t, f, rootID, rec)
+	f.run.SetState(rec.Execution, backend.StateSucceeded)
+	env := fileEnv(t, f)
+	env.be = vmBackend{env.be}
+	var warn strings.Builder
+	c, err := resolvePR(t.Context(), env, "acme/app", appSlug, 7, "", false, &warn)
+	if err != nil || !strings.Contains(warn.String(), "compute is not estimated") {
+		t.Fatalf("err = %v, warnings = %q, want the price warning", err, warn.String())
+	}
+	if !c.PreviousNewest {
+		t.Fatal("a price warning left the newest run in doubt")
+	}
+}
+
+// TestRetryRefusesAStoredNewestThatNoLongerHolds: the job reads the stored task.
+func TestRetryRefusesAStoredNewestThatNoLongerHolds(t *testing.T) {
+	for _, newest := range []bool{true, false} {
+		f := newCloudFixture(t)
+		t.Chdir(t.TempDir())
+		seedRoot(t, f, rootID, time.Now().Add(-2*time.Hour))
+		spec := followUpSpec(fuID, rootID, rootID, 7)
+		spec.PreviousRunNewest = newest
+		seedSpec(t, f, spec, false)
+		seedFollowUp(t, f, wallRunIDAt(0, "000100", "bbbb"), rootID, rootID, time.Now().Add(-time.Hour), runstore.StatusFailed, false)
+		if newest {
+			wantRefused(t, f, "may be newer", "run", "--retry", fuID)
+		} else if _, _, err := execute(t, "run", "--retry", fuID); err != nil {
+			t.Fatalf("a task that claims nothing was refused: %v", err)
+		}
 	}
 }
 

@@ -416,8 +416,8 @@ func (l *residentLauncher) start(ctx context.Context, spec orchestrator.Spec, ru
 // the base branch the repository's configuration names, the workflow that
 // decides the job, the project layer and skill set the launch embeds, the mode the resolved
 // recipe carries, the account a named token mounts, the author the launch
-// records, the release the launch stamps (cli_version), and an override of the
-// run's wall clock. An honest task carries them
+// records, the release the launch stamps (cli_version), the failing tests it
+// read from CI (known_failures), and an override of the run's wall clock. An honest task carries them
 // and no item does, so they are neither compared nor refused — refusing them
 // would refuse every honest re-issue — and what a rewritten one could do with
 // them (a run on another ref, on the job of another workflow, under a layer or a
@@ -539,7 +539,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec, c
 		// (PR4, D3189) — so a task carrying `resumes` is a task no launch of
 		// THIS item wrote, exactly as the follow-up fields above it are.
 		{ts.Resumes != "", "a resumed run's pause"},
-		{spec.PR == 0 && (ts.Branch != "" || ts.PR != 0 || ts.PreviousRun != ""), "the pull request of a follow-up"},
+		{spec.PR == 0 && (ts.Branch != "" || ts.PR != 0 || ts.PreviousRun != "" || ts.PreviousRunNewest), "the pull request of a follow-up"},
 		{len(ts.ReviewPRs) > 0, "review pull requests"},
 		{ts.ChangeSet != nil, "a change set"},
 		{len(ts.Inputs) > 0, "attached inputs"},
@@ -574,6 +574,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec, c
 		}
 	}
 	if spec.PR != 0 && (chain == nil || ts.PR != spec.PR || ts.Branch != chain.Branch || ts.PreviousRun != chain.Previous.RunID ||
+		ts.PreviousRunNewest && !chain.PreviousNewest ||
 		ts.Ref != chain.Ref || ts.BaseBranch != specBaseBranch(chain.Ref)) {
 		return userErr("run %s/%s: the stored task does not follow up PR #%d as its runs stand; nothing was started", slug, ts.RunID, spec.PR)
 	}

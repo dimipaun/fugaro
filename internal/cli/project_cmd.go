@@ -91,12 +91,14 @@ type projectPolicyPublishOptions struct {
 	seedRepos     bool
 	delete        bool
 	removeRouting bool
+	// removeAllowedModels lifts the published model limit.
+	removeAllowedModels bool
 }
 
 func newProjectPolicyPublishCmd() *cobra.Command {
 	var o projectPolicyPublishOptions
 	cmd := &cobra.Command{
-		Use:   "publish [--seed-repos] [--delete] [--remove-routing]",
+		Use:   "publish [--seed-repos] [--delete] [--remove-routing] [--remove-allowed-models]",
 		Short: "Publish the project's policy from the operator's config (budget admins)",
 		Long: "Build the project's policy from this machine's project config — the budget\n" +
 			"block, the providers (their secrets by NAME, never a value), the model_prices\n" +
@@ -135,7 +137,10 @@ func newProjectPolicyPublishCmd() *cobra.Command {
 			"which credential carries a Claude call, never where the call goes, and it is\n" +
 			"what hands a run the project's other credentials. A config that writes a\n" +
 			"routing block naming no Claude switch in the same state is refused too.\n" +
-			"--remove-routing is how the operator says the block goes away on purpose.",
+			"--remove-routing is how the operator says the block goes away on purpose.\n\n" +
+			"A config with no budget.allowed_models keeps the published list.\n" +
+			"--remove-allowed-models drops it: a run then keeps the list its job was\n" +
+			"deployed with, and with none every model is allowed.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runProjectPolicyPublish(cmd, &o) },
 	}
@@ -143,6 +148,7 @@ func newProjectPolicyPublishCmd() *cobra.Command {
 	f.BoolVar(&o.seedRepos, "seed-repos", false, "seed allow_repos from the operator's repositories again")
 	f.BoolVar(&o.delete, "delete", false, "remove the published policy (project-centric mode off again)")
 	f.BoolVar(&o.removeRouting, "remove-routing", false, "drop the published policy's routing block on purpose (an active route stops being taken)")
+	f.BoolVar(&o.removeAllowedModels, "remove-allowed-models", false, "drop the published budget.allowed_models (a run then keeps the list its job was deployed with, if any)")
 	addCloudFlags(cmd, &o.cloud)
 	return cmd
 }
@@ -320,7 +326,19 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 				unenrolled = dropUnenrolledWorkflowImages(lc, old)
 			}
 		}
+		if o.removeAllowedModels && lc.Budget != nil && lc.Budget.AllowedModels != nil {
+			return userErr("--remove-allowed-models: this config sets budget.allowed_models; unset it first")
+		}
+		// The build sees no published list to keep; the gate and the diff
+		// below still compare with the one there is.
+		var published []string
+		if o.removeAllowedModels && old != nil {
+			published, old.Budget.AllowedModels = old.Budget.AllowedModels, nil
+		}
 		body, pol, sources, warns, err := policyNodeForPublish(ctx, lc, old, raw, exists, o.seedRepos, o.removeRouting, identities)
+		if published != nil {
+			old.Budget.AllowedModels = published
+		}
 		if err != nil {
 			return err
 		}
@@ -1520,7 +1538,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		DefaultClaudeAccount:    defaultAccount,
 		ClaudeAccountStages:     stageAccounts,
 		Version:                 projectpolicy.Version,
-		Budget:                  projectpolicy.Budget{Mode: publishedMode(lc.BudgetMode()), PerRunUSD: lc.Budget.PerRunUSD, AllowedModels: lc.Budget.AllowedModels, MaxRunTokens: lc.Budget.MaxRunTokens},
+		Budget:                  projectpolicy.Budget{Mode: publishedMode(lc.BudgetMode()), PerRunUSD: lc.Budget.PerRunUSD, AllowedModels: allowedModelsForPublish(lc, old), MaxRunTokens: lc.Budget.MaxRunTokens},
 		AllowRepos:              nonNil(allow),
 		BaseBranch:              lc.BaseBranch,
 		Providers:               policyProviders(lc),
@@ -2081,8 +2099,10 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 		if held {
 			c.Effort, c.MaxOutputTokens, c.Models = "", 0, ""
 			// An older reader refuses the whole node over a craft it does not
-			// know, so the test selector's block waits as a whole.
-			if name == config.CraftTestSelector {
+			// know, so a node without the test selector waits for it whole. One
+			// that has it takes the model now: the routing table beside it moves
+			// in this publish and may not route the old one (#6957).
+			if name == config.CraftTestSelector && (node == nil || node.TestSelector == (config.Craft{})) {
 				c = config.Craft{}
 			}
 		}
@@ -2706,6 +2726,15 @@ func policyProfiles(lc *localcfg.Config) map[string]projectpolicy.Profile {
 		out[name] = projectpolicy.Profile{JobProfile: jp}
 	}
 	return out
+}
+
+// allowedModelsForPublish keeps the published list for a file that states none:
+// a node with no list allows every model.
+func allowedModelsForPublish(lc *localcfg.Config, old *projectpolicy.Policy) []string {
+	if lc.Budget.AllowedModels == nil && old != nil {
+		return old.Budget.AllowedModels
+	}
+	return lc.Budget.AllowedModels
 }
 
 // pricesForPublish keeps the published prices for a file that states none; a

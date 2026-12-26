@@ -20,7 +20,9 @@ type CIRun struct {
 	// HeadRepo is owner/name; a fork's differs from the repository's.
 	HeadRepo string
 	Event    string
-	At       time.Time
+	// Conclusion is the host's word for how the run ended: "success", "failure"...
+	Conclusion string
+	At         time.Time
 }
 
 // CIArtifact is one downloaded artifact. Its files carry no names: nothing

@@ -12,7 +12,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"gopkg.in/yaml.v3"
 )
 
 // emptyPoolUpdate is the update's policy stage and then its effort stage, on one
@@ -256,5 +258,58 @@ func TestUpdatePublishesNoHeldPoolFromAStaleFile(t *testing.T) {
 	}
 	if _, err := newEffortPublishStage(h.s.e).Apply(t.Context(), initflow.Env{Yes: true}); err != nil || nodeETag(t, f) != before {
 		t.Errorf("the node was written from a stale file: %v", err)
+	}
+}
+
+// A published craft whose access names a removed credential keeps it on the node.
+func TestUpdateInAnAgentSessionKeepsACredentialACraftNames(t *testing.T) {
+	releaseBuild(t, "0.50.0")
+	f := agentFixture(t)
+	n := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+	n["crafts"] = map[string]any{"coder": map[string]any{"access": "gone"}}
+	f.db.Set(projectpolicy.PathShared(), n)
+	out, _ := emptyPoolUpdate(t, f, func(h *migrationRig) {
+		t.Setenv("CLAUDECODE", "1")
+		agentGate(t, h)
+	})
+	wantEmptied(t, f, out)
+	if !slices.ContainsFunc(publishedPolicy(t, f).CraftCredentials, func(c config.Credential) bool { return c.Name == "gone" }) {
+		t.Errorf("a credential a craft names left the node\n%s", out)
+	}
+}
+
+// A hand-written flow list is cleared after the publish, not refused (#6951).
+func TestClearReconciledRemovalsFromAFlowList(t *testing.T) {
+	for _, src := range []string{
+		"node_removals:\n  craft_credentials: [gone, held]\n  pools: [old]\n",
+		"node_removals: {craft_credentials: [gone, held], pools: [old]}\n",
+	} {
+		lc := &localcfg.Config{NodeRemovals: &localcfg.NodeRemovals{CraftCredentials: []string{"gone", "held"}, Pools: []string{"old"}}}
+		out, _, err := clearReconciledRemovals([]byte(src), lc, &projectpolicy.Policy{CraftCredentials: []config.Credential{{Name: "held"}}})
+		if err != nil {
+			t.Errorf("%q: %v", src, err)
+			continue
+		}
+		var got struct {
+			R localcfg.NodeRemovals `yaml:"node_removals"`
+		}
+		if err := yaml.Unmarshal(out, &got); err != nil || !slices.Equal(got.R.CraftCredentials, []string{"held"}) || len(got.R.Pools) != 0 {
+			t.Errorf("%q left %q (%v)", src, out, err)
+		}
+	}
+}
+
+// The pool publish's warning is not lost to the efforts that changed with it.
+func TestUpdateKeepsThePoolWarningBesideTheEfforts(t *testing.T) {
+	releaseBuild(t, "0.50.0")
+	f := routedPoolFixture(t, heldPoolYAML+"crafts:\n  coder: { effort: high }\n"+
+		"terraform:\n  launchers: ['"+policyGateOperator+"']\n  operators: ['"+policyGateAdmin+"']\n")
+	userPairAs(t, policyGateOperator)
+	out, res := emptyPoolUpdate(t, f, nil)
+	if publishedPolicy(t, f).Crafts.Coder.Effort != "high" {
+		t.Fatalf("no effort published\n%s", out)
+	}
+	if st := res.Stages[0]; !st.Warned {
+		t.Errorf("stage %+v, want warned\n%s", st, out)
 	}
 }

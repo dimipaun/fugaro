@@ -94,6 +94,17 @@ func TestActionsRunsArtifacts(t *testing.T) {
 	}
 }
 
+// A re-run lists every attempt's artifacts; an older one's failures must not
+// survive a green re-run.
+func TestActionsRunsRerunArtifacts(t *testing.T) {
+	const older = `{"id":0,"name":"fugaro-junit-a","size_in_bytes":10}`
+	listing := strings.Replace(oneArtifact, "[", "["+older+",", 1)
+	a := actionsServer(t, listing, zipOf(t, 0o644, map[string]string{"a.xml": "<a/>"}))
+	if got, err := a.Artifacts(context.Background(), 7, "fugaro-junit"); err != nil || len(got) != 1 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
 // Part of a run's reports is not a full run; a run with none left is no error.
 func TestActionsRunsExpiredArtifacts(t *testing.T) {
 	const expired = `{"id":3,"name":"fugaro-junit-old","expired":true}`
@@ -179,7 +190,7 @@ func TestActionsRunsListing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].ID != 1 || got[0].SHA != "abc" || got[0].HeadRepo != "fork/r" || got[0].Event != "schedule" || got[0].At.IsZero() || got[1].ID != 3 || got[1].HeadRepo != "" {
+	if len(got) != 2 || got[0].ID != 1 || got[0].SHA != "abc" || got[0].HeadRepo != "fork/r" || got[0].Event != "schedule" || got[0].Conclusion != "failure" || got[0].At.IsZero() || got[1].ID != 3 || got[1].HeadRepo != "" {
 		t.Fatalf("got %+v", got)
 	}
 	if _, err := newActions(t, srv.URL).Runs(context.Background(), "..", "main"); err == nil {

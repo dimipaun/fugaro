@@ -104,29 +104,38 @@ workflows:
     timeouts: { total: 5m, stage: 2m, verify: 1m, finalize_reserve: 30s }
 `
 
-func TestLocalPlacementEndToEnd(t *testing.T) {
+// localWorld is an installation whose first launch runs on this machine.
+type localWorld struct {
+	f       *cloudFixture
+	d       *localFakeDocker
+	route   *routeFake
+	job     string
+	asked   []identitywire.TicketRequest
+	granted []string // the account of every slip asked for
+	warned  bytes.Buffer
+}
+
+func newLocalWorld(t *testing.T) *localWorld {
+	t.Helper()
 	f := newCloudFixture(t)
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
 	projectJobCheckoutYAML(t, localYAML)
 	f.appendConfig(t, "local_runs:\n  max_jobs: 1\n")
 	// The route serves the cloud launches; the local one asks its own ticket.
-	route := serveRoute(t, okStart)
-	var asked []identitywire.TicketRequest
+	w := &localWorld{f: f, d: &localFakeDocker{}, route: serveRoute(t, okStart), job: gcp.ProfileJobName("standard", projectJobMappedEntry)}
 	launchAskTicket = func(_ context.Context, _ *launchIssuer, req identitywire.TicketRequest) (identitywire.TicketResponse, error) {
-		asked = append(asked, req)
+		w.asked = append(w.asked, req)
 		return identitywire.TicketResponse{Ticket: strings.Repeat("t", 32), ExpiresAt: time.Now().Add(time.Hour)}, nil
 	}
-	d := &localFakeDocker{}
 	prevRun, prevRelay, prevArch, prevToken := localDocker, localRelayEnsure, localArch, localPullToken
 	localPullToken = func(context.Context) (string, error) { return "t", nil }
-	var granted []string
 	prevSlip := slipGrant
 	slipGrant = func(_ context.Context, _ string, req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
-		granted = append(granted, req.Account)
+		w.granted = append(w.granted, req.Account)
 		return credsvc.SlipGrantResponse{}, errSlipRouteAbsent
 	}
 	t.Cleanup(func() { slipGrant = prevSlip })
-	localDocker, localArch = docker.Runner(d.run), "amd64"
+	localDocker, localArch = docker.Runner(w.d.run), "amd64"
 	localRelayEnsure = func(context.Context, *cloudEnv) (string, string, error) {
 		return "127.0.0.1:4567", "someone@example.com", nil
 	}
@@ -134,31 +143,35 @@ func TestLocalPlacementEndToEnd(t *testing.T) {
 		localDocker, localRelayEnsure, localArch, localPullToken = prevRun, prevRelay, prevArch, prevToken
 	})
 	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(withLaunchJob(`{"version":9,"allow_repos":["*"],"local_runs":{"mode":"no-secrets"}}`)))
-	job := gcp.ProfileJobName("standard", projectJobMappedEntry)
-	f.run.SetJob(job, nil, "us-east5-docker.pkg.dev/proj-1234/"+gcp.SharedRegistryRepoID()+"/catalog-"+projectJobMappedEntry+":latest")
-	f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
+	f.run.SetJob(w.job, nil, "us-east5-docker.pkg.dev/proj-1234/"+gcp.SharedRegistryRepoID()+"/catalog-"+projectJobMappedEntry+":latest")
+	f.run.SetJobTimeout(w.job, projectJobTimeout+backend.TaskTimeoutSlack)
 	key, err := gcp.CatalogRecordKey(projectJobMappedEntry)
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeBucketFile(t, f, key, `{"imageDigest":"sha256:`+strings.Repeat("a", 64)+`","image_digest":"sha256:`+strings.Repeat("a", 64)+`"}`)
 
-	var warned bytes.Buffer
 	prevWarn := launchWarn
-	launchWarn = &warned
+	launchWarn = &w.warned
 	t.Cleanup(func() { launchWarn = prevWarn })
+	return w
+}
+
+func TestLocalPlacementEndToEnd(t *testing.T) {
+	w := newLocalWorld(t)
+	f, d, route, job := w.f, w.d, w.route, w.job
 	launch := func(id string) string {
 		t.Helper()
 		_, errOut, err := execute(t, "run", "--repo", "acme/app", "--run-id", id, "do the thing")
 		if err != nil {
 			t.Fatalf("%v\n%s", err, errOut)
 		}
-		return errOut + warned.String()
+		return errOut + w.warned.String()
 	}
 	const first, second = "20261222-100000-aaaa", "20261222-100001-bbbb"
 	out := launch(first)
-	if len(d.argv) != 1 || len(asked) != 1 || asked[0].Placement != identitywire.PlacementLocal || len(route.reqs) != 0 {
-		t.Fatalf("the first launch is not local (docker %d, asks %+v, route %d, %s/%s):\n%s", len(d.argv), asked, len(route.reqs), runtime.GOOS, runtime.GOARCH, out)
+	if len(d.argv) != 1 || len(w.asked) != 1 || w.asked[0].Placement != identitywire.PlacementLocal || len(route.reqs) != 0 {
+		t.Fatalf("the first launch is not local (docker %d, asks %+v, route %d, %s/%s):\n%s", len(d.argv), w.asked, len(route.reqs), runtime.GOOS, runtime.GOARCH, out)
 	}
 	if env := strings.Join(d.env[0], "\n"); !strings.Contains(env, "FUGARO_CREDENTIALS_SERVICE_URL=http://host.docker.internal:4567\n") {
 		t.Errorf("the container is not pointed at the relay:\n%s", env)
@@ -175,8 +188,8 @@ func TestLocalPlacementEndToEnd(t *testing.T) {
 	if err != nil || l.Backend != backend.DockerLocal {
 		t.Fatalf("launch.json = %+v, %v", l, err)
 	}
-	if len(granted) != 1 || granted[0] != "someone@example.com" {
-		t.Errorf("a local run's slip is granted to %q, not to the person", granted)
+	if len(w.granted) != 1 || w.granted[0] != "someone@example.com" {
+		t.Errorf("a local run's slip is granted to %q, not to the person", w.granted)
 	}
 	// Retrying the same run reads its local record back.
 	launch(first)
@@ -226,8 +239,8 @@ func TestLocalPlacementEndToEnd(t *testing.T) {
 
 	// Two launches that both saw room start one container between them.
 	d.runs, d.labels = nil, nil
-	warned.Reset()
-	launchWarn = &lockedWriter{w: &warned}
+	w.warned.Reset()
+	launchWarn = &lockedWriter{w: &w.warned}
 	var wg sync.WaitGroup
 	var took atomic.Int32
 	spec := &task.Spec{Version: 1, RunID: first, Repo: "acme/app", Ref: "main", Workflow: "web", Task: "x"}
@@ -247,12 +260,12 @@ func TestLocalPlacementEndToEnd(t *testing.T) {
 	}
 	wg.Wait()
 	if took.Load() != 1 {
-		t.Fatalf("%d launches took the machine's one place:\n%s", took.Load(), warned.String())
+		t.Fatalf("%d launches took the machine's one place:\n%s", took.Load(), w.warned.String())
 	}
 
 	// A local ticket the service refuses sends the launch to the cloud.
 	d.runs, d.labels = nil, nil
-	launchWarn = &warned
+	launchWarn = &w.warned
 	launchAskTicket = func(context.Context, *launchIssuer, identitywire.TicketRequest) (identitywire.TicketResponse, error) {
 		return identitywire.TicketResponse{}, errLaunchTicketRefused
 	}
@@ -260,6 +273,36 @@ func TestLocalPlacementEndToEnd(t *testing.T) {
 	out = launch("20261222-100002-cccc")
 	if len(d.argv) != started || len(route.reqs) == routed || !strings.Contains(out, "refused a local run's ticket") {
 		t.Fatalf("a refused local ticket did not go to the cloud:\n%s", out)
+	}
+}
+
+// The first grant names the person the container runs as; the cloud run is
+// another account's, so it takes its own.
+func TestALocalRefusalAfterTheGrantFallsBack(t *testing.T) {
+	w := newLocalWorld(t)
+	var steps []string
+	slipGrant = func(_ context.Context, _ string, req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+		steps = append(steps, "grant "+req.Run+" "+req.Account)
+		return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, nil
+	}
+	launchAskTicket = func(_ context.Context, _ *launchIssuer, req identitywire.TicketRequest) (identitywire.TicketResponse, error) {
+		steps = append(steps, "ticket "+string(req.Placement)+" "+req.Resumes)
+		return identitywire.TicketResponse{}, errLaunchTicketRefused
+	}
+	env := fileEnv(t, w.f)
+	env.personResume = true
+	spec := raceSpec(t, env)
+	spec.Resumes, spec.ContextRepos = pausedID, []string{"acme/lib"}
+	if _, err := launchRun(context.Background(), env, appSlug, spec, time.Now()); err != nil {
+		t.Fatalf("%v\n%s", err, w.warned.String())
+	}
+	want := []string{"grant " + spec.RunID + " someone@example.com", "ticket local " + pausedID,
+		"grant " + spec.RunID + " " + identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com"}
+	if !slices.Equal(steps, want) {
+		t.Errorf("the resume did %q, want %q", steps, want)
+	}
+	if n := len(w.route.reqs); len(w.d.argv) != 0 || n != 2 || w.route.reqs[n-1].Slip != fakeSlipID {
+		t.Errorf("%d containers and the route's calls are %+v, want a probe and one start with the slip", len(w.d.argv), w.route.reqs)
 	}
 }
 
