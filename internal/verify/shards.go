@@ -337,7 +337,10 @@ func failedPlans(s Settings, prev *Record) []shardPlan {
 	plans := make([]shardPlan, 0, len(s.Shards))
 	for _, sh := range s.Shards {
 		ps := prevShardResult(prev, sh.Name)
-		if ps == nil || ps.Passed || (!ps.Ran && ps.Why == "") {
+		if ps == nil {
+			ps = &ShardResult{Ran: true} // nothing says it passed, so it runs whole
+		}
+		if ps.Passed || (!ps.Ran && ps.Why == "") {
 			plans = append(plans, shardPlan{shard: sh})
 			continue
 		}
@@ -423,6 +426,9 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 			// Measured from the current head, a whole shard could select nothing.
 			cmdBase, cmdScope = commandBase(base, s.BaseSHA), ScopeRun
 		}
+		// Shards can share report paths: a report written before this one
+		// starts must fall outside the slack, or it is read as its own.
+		time.Sleep(mtimeSlack)
 		shStart := now()
 		var stdout, stderr dockerMatcher
 		code, runErr := procgroup.Run(runCtx, procgroup.Cmd{

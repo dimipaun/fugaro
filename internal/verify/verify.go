@@ -588,6 +588,10 @@ func Run(ctx context.Context, o Options) (Record, error) {
 		return Record{}, fmt.Errorf("unknown verify kind %q (want build, test or lint)", o.Kind)
 	}
 
+	if o.Kind == KindTest {
+		// An earlier verify's report must fall outside the slack (executeShards).
+		time.Sleep(mtimeSlack)
+	}
 	start := now()
 	runCtx, cancel := ctx, context.CancelFunc(func() {})
 	if s.TimeoutS > 0 {

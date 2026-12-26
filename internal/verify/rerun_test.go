@@ -113,3 +113,66 @@ func TestARerunRefusesAVerifyThatTimedOut(t *testing.T) {
 		})
 	}
 }
+
+// sharedReports is two shards that take the workflow's reports and its
+// rerun_failed: a names its failure, b dies at once with no report. ran holds a
+// line for each time b's own command ran.
+func sharedReports(t *testing.T, f fixture) (s Settings, ran string) {
+	t.Helper()
+	report := func(body string) string {
+		return "mkdir -p build/r; echo '<testsuite><testcase classname=\"a\" name=\"t\">" + body + "</testcase></testsuite>' > build/r/TEST.xml"
+	}
+	ran = filepath.Join(t.TempDir(), "ran")
+	s = shardedSettings(f, []Shard{
+		{Name: "a", Run: []string{report("<failure/>") + "; exit 1"}},
+		{Name: "b", Run: []string{"echo b >> " + shellQuote(ran) + "; exit 1"}},
+	}, testutil.Git(t, f.repoDir, "rev-parse", "HEAD"), nil)
+	s.RerunFailed = &config.RerunFailed{Command: scriptFile(t, "rerun.sh", report("")+"\n"), Each: "{id}"}
+	return s, ran
+}
+
+// TestAShardNeverReadsAnotherShardsReport: with shared report paths, a shard
+// that named no test is recorded so, and the rerun runs it whole.
+func TestAShardNeverReadsAnotherShardsReport(t *testing.T) {
+	f := setup(t)
+	s, ran := sharedReports(t, f)
+	writeShards(t, f, s)
+	first := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Final: true})
+	if a, b := shardOf(t, first, "a"), shardOf(t, first, "b"); !slices.Equal(a.Failed, []string{"a.t"}) || b.Passed || len(b.Failed) != 0 {
+		t.Fatalf("shards = %+v, want a.t named by shard a alone", first.Shards)
+	}
+	rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Rerun: true})
+	if a, b := shardOf(t, rec, "a"), shardOf(t, rec, "b"); rec.Passed || !a.Passed || b.Passed {
+		t.Fatalf("rerun = %+v, want a.t cleared and shard b still failing", rec)
+	}
+	if got, err := os.ReadFile(ran); err != nil || strings.Count(string(got), "b") != 2 {
+		t.Fatalf("shard b's own command ran %q (err %v), want twice", got, err)
+	}
+}
+
+// TestARerunRunsAShardThePreviousRecordLacks: nothing says such a shard passed.
+func TestARerunRunsAShardThePreviousRecordLacks(t *testing.T) {
+	f := setup(t)
+	s, _ := sharedReports(t, f)
+	writeShards(t, f, s)
+	first := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Final: true})
+	first.Shards = first.Shards[:1]
+	rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Rerun: true, Prev: &first})
+	if b := shardOf(t, rec, "b"); rec.Passed || !b.Ran {
+		t.Fatalf("rerun = %+v, want shard b run", rec)
+	}
+}
+
+// TestAVerifyNeverReadsAnEarlierVerifysReport: a report written just before the
+// command starts is not that command's.
+func TestAVerifyNeverReadsAnEarlierVerifysReport(t *testing.T) {
+	f := setup(t)
+	s, _ := sharedReports(t, f)
+	s.Test, s.Shards = "exit 1", nil
+	writeShards(t, f, s)
+	stale := `<testsuite><testcase classname="a" name="t"><failure/></testcase></testsuite>`
+	testutil.WriteFiles(t, f.repoDir, map[string]string{"build/r/TEST.xml": stale})
+	if rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest}); rec.Passed || len(rec.Failed) != 0 {
+		t.Fatalf("record = %+v, want a failure naming no test", rec)
+	}
+}
