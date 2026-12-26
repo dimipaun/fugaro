@@ -1961,47 +1961,6 @@ func TestEnginesMoveLetsARemovalOfDefaultsWin(t *testing.T) {
 	r.secondUpdateWritesNothing(t)
 }
 
-// #6834: a pick or an extends the published project file states wins over the
-// repos file's, and names an engine only that file holds. The engine comes
-// with it, so the config loads and everything moves in one update.
-func TestEnginesMoveBringsTheEngineAPublishedPickNames(t *testing.T) {
-	const fast = "engines:\n  fast:\n    crafts:\n      coder: {model: claude-sonnet-5-5}\n"
-	for name, c := range map[string]struct{ block, theirs, extends string }{
-		"a pick":     {enginesMoveBlock, fast + "engine:\n  default: fast\n", "deep"},
-		"an extends": {enginesMoveBlock, fast + "  wide:\n    extends: fast\n", "fast"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := newEnginesMovePlainRig(t)
-			r.base(t)
-			r.reposFile(t, c.block)
-			r.publishProject(t, c.theirs)
-
-			all := r.update(t)
-			noLayerConflict(t, all)
-			lc := r.local(t)
-			if lc.Engines["fast"].Crafts["coder"].Model != "claude-sonnet-5-5" || lc.Engines["deep"].Crafts["coder"].Model != "claude-opus-5" || lc.Engines["wide"].Extends != c.extends {
-				t.Errorf("the local engines = %+v, want fast, deep and wide on %s after one update:\n%s", lc.Engines, c.extends, all)
-			}
-			if file, _ := r.repos(t); file.found {
-				t.Errorf("the repos file still holds an engine key after one update:\n%s", all)
-			}
-			r.quietAgain(t)
-		})
-	}
-
-	// T7 holds: an engine this machine removed is not brought back by a name.
-	local := parseLocalConfigBytes(t, []byte("version: 1\nname: aurora\ngcp_project: proj-1234\nregion: us-east5\nbucket_url: file:///tmp/none\nengines_removed:\n  fast: true\n"))
-	coder := func(m string) config.Engine {
-		return config.Engine{Crafts: map[string]config.Craft{config.CraftCoder: {Model: m}}}
-	}
-	pub := &localcfg.Config{Engines: config.Engines{"fast": coder("claude-sonnet-5-5")}, Engine: config.LayerEngine{Default: "fast"}}
-	repos := reposEngines{hasEngines: true, hasPick: true, engines: config.Engines{"deep": coder("claude-opus-5")}, pick: config.LayerEngine{Default: "deep"}}
-	got := mergeReposEngines(local, pub, repos, func(string) bool { return false })
-	if _, ok := got.engines["fast"]; ok {
-		t.Errorf("the move brought back a removed engine: %+v", got.engines)
-	}
-}
-
 // #6834: the published layer holds no engines and replaces this file, and the
 // run stops before the config is saved. The engines are then in the backup
 // alone, so the line that names it is printed with the write, not after the save.
@@ -2165,67 +2124,6 @@ func TestEnginesMoveWaitsWhenTheMergeProbeCannotRunOverAChangedFile(t *testing.T
 	r.quietAgain(t)
 }
 
-// #6834: the engine and the pick that names it were deleted here by hand, at
-// the generation the bucket still holds. The published file's copy is then the
-// stale one: the engine is not brought back, and the publish takes the deletion.
-func TestEnginesMoveLeavesAnEngineDeletedHereDeleted(t *testing.T) {
-	r := newEnginesMovePlainRig(t)
-	before := readJoined(t, r.cfg)
-	r.appendLocal(t, "engines:\n  fast:\n    crafts:\n      coder: {model: claude-sonnet-5-5}\nengine:\n  default: fast\n")
-	gen := r.publishProject(t, "")
-	if err := localcfg.WriteConfigFile(r.cfg, before); err != nil {
-		t.Fatal(err)
-	}
-	r.appendLocal(t, "project_config_generation: "+strconv.FormatInt(gen, 10)+"\n")
-	r.reposFile(t, enginesMoveBlock)
-
-	all := r.update(t) + r.update(t)
-	lc := r.local(t)
-	if _, back := lc.Engines["fast"]; back || lc.Engine.Default != "deep" || lc.Engines["deep"].Crafts["coder"].Model != "claude-opus-5" {
-		t.Errorf("the local config holds %+v and %+v, want deep picked and no fast:\n%s", lc.Engines, lc.Engine, all)
-	}
-	if file, _ := r.repos(t); file.found {
-		t.Errorf("the repos file still holds an engine key:\n%s", all)
-	}
-	r.quietAgain(t)
-}
-
-// #6834: the engine and its pick were deleted here by hand, and a teammate has
-// since published another engine, so this machine is behind. The base still
-// tells the deletion: the engine is not brought back, and the publish takes it.
-func TestEnginesMoveLeavesAnEngineDeletedHereDeletedWhenBehind(t *testing.T) {
-	r := newEnginesMovePlainRig(t)
-	r.appendLocal(t, "engines:\n  keep:\n    crafts:\n      coder: {model: claude-opus-5}\n  fast:\n    crafts:\n      coder: {model: claude-sonnet-5-5}\nengine:\n  default: fast\n")
-	gen := r.publishProject(t, "")
-	r.publishProjectWith(t, func(lc *localcfg.Config) {
-		lc.Engines["other"] = config.Engine{Crafts: map[string]config.Craft{"coder": {Model: "claude-opus-5"}}}
-	}, "")
-	lc := r.local(t)
-	delete(lc.Engines, "fast")
-	lc.Engine = config.LayerEngine{}
-	data, err := lc.Marshal()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := localcfg.WriteConfigFile(r.cfg, data); err != nil {
-		t.Fatal(err)
-	}
-	r.appendLocal(t, "project_config_generation: \""+strconv.FormatInt(gen, 10)+"\"\n")
-	r.reposFile(t, enginesMoveBlock)
-
-	all := r.update(t)
-	wantLines(t, all, "the repos file's engines were not moved: local config: engine.default: names no engine")
-	all += r.update(t)
-	lc = r.local(t)
-	if _, back := lc.Engines["fast"]; back || lc.Engine.Default != "deep" || lc.Engines["deep"].Crafts["coder"].Model != "claude-opus-5" || len(lc.Engines["other"].Crafts) != 1 {
-		t.Errorf("the local config holds %+v and %+v, want deep picked, the teammate's other and no fast:\n%s", lc.Engines, lc.Engine, all)
-	}
-	if file, _ := r.repos(t); file.found {
-		t.Errorf("the repos file still holds an engine key:\n%s", all)
-	}
-	r.quietAgain(t)
-}
-
 // #6834: the published project file is a newer version, so the update pins the
 // generation this machine last pulled, and that file changed the engine the
 // move writes. The pin then says nothing of the bucket: with the merge's dry
@@ -2296,4 +2194,83 @@ func projectDocVersionOf(t *testing.T, r *enginesMoveRig) int {
 		t.Fatalf("the project file states no version (%v):\n%s", err, data)
 	}
 	return doc.Version
+}
+
+// #6834, not built (owner, 2026-12-26): a pick the published project file
+// states wins over the repos file's and names an engine only that file holds.
+// The move copies no engine in. It waits one update, whose publish merges the
+// engine into this machine's config, and the next one moves.
+func TestEnginesMoveWaitsOneUpdateForAPublishedPicksEngine(t *testing.T) {
+	r := newEnginesMovePlainRig(t)
+	r.base(t)
+	r.reposFile(t, enginesMoveBlock)
+	r.publishProject(t, "engines:\n  fast:\n    crafts:\n      coder: {model: claude-sonnet-5-5}\nengine:\n  default: fast\n")
+
+	all := r.update(t)
+	wantLines(t, all, "the repos file's engines were not moved: local config: engine.default: names no engine")
+	if file, _ := r.repos(t); !file.found || r.local(t).Engines["deep"].Crafts["coder"].Model != "" {
+		t.Fatalf("the first update moved an engine:\n%s", all)
+	}
+
+	all = r.update(t)
+	noLayerConflict(t, all)
+	lc := r.local(t)
+	if lc.Engines["fast"].Crafts["coder"].Model != "claude-sonnet-5-5" || lc.Engines["deep"].Crafts["coder"].Model != "claude-opus-5" || lc.Engine.Default != "fast" {
+		t.Errorf("the local config holds %+v and %+v, want fast picked beside the moved deep:\n%s", lc.Engines, lc.Engine, all)
+	}
+	if file, _ := r.repos(t); file.found {
+		t.Errorf("the repos file still holds an engine key after the second update:\n%s", all)
+	}
+	r.quietAgain(t)
+}
+
+// #6834: a teammate published an engine, its pick and the route that serves
+// its model, and this machine's repos file still holds engines. An engine
+// copied in ahead of the route stopped the update at the policy stage; left to
+// the project file's merge, every update completes.
+func TestEnginesMoveCompletesOverAnEngineThisMachineDoesNotRouteYet(t *testing.T) {
+	r := newEnginesTeammateRig(t)
+	r.reposFile(t, "  rigor:\n    default: pro\n")
+	r.update(t)
+	r.update(t)
+	ctx := context.Background()
+	data, gen, err := r.bucket.ReadMaxStrict(ctx, infra.ProjectConfigObject, projectConfigMaxBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["engines"].(map[string]any)["fast"] = map[string]any{"crafts": map[string]any{"coder": map[string]any{"model": "qwen/model-q"}}}
+	doc["engine"] = map[string]any{"default": "fast"}
+	doc["model_routing"] = append(doc["model_routing"].([]any), map[string]any{"match": "qwen/*", "chain": []any{map[string]any{"kind": "provider", "provider": "openrouter"}}})
+	openrouter := doc["providers"].(map[string]any)["openrouter"].(map[string]any)
+	openrouter["models"] = append(openrouter["models"].([]any), "qwen/*")
+	next, err := yaml.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.bucket.ReplaceIfType(ctx, infra.ProjectConfigObject, next, "application/yaml", gen, nil); err != nil {
+		t.Fatal(err)
+	}
+	path := localLayerPath(t)
+	text := string(readFile(t, path))
+	with := strings.Replace(text, "defaults:\n", "defaults:\n"+enginesMoveBlock, 1)
+	if with == text {
+		t.Fatalf("the repos file states no defaults:\n%s", text)
+	}
+	if err := os.WriteFile(path, []byte(with), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	all := r.update(t) + r.update(t)
+	lc := r.local(t)
+	if lc.Engines["fast"].Crafts["coder"].Model != "qwen/model-q" || lc.Engines["deep"].Crafts["coder"].Model != "claude-opus-5" || lc.Engine.Default != "fast" {
+		t.Errorf("the local config holds %+v and %+v, want the teammate's fast picked beside the moved deep:\n%s", lc.Engines, lc.Engine, all)
+	}
+	if file, _ := r.repos(t); file.found {
+		t.Errorf("the repos file still holds an engine key after two updates:\n%s", all)
+	}
+	r.update(t)
 }

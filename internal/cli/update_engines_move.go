@@ -354,7 +354,7 @@ func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.
 		r.warn(line)
 		return initflow.Outcome{Warned: true, Detail: line}, nil
 	}
-	mv := mergeReposEngines(cur, pub, p.found, unrouted, s.projectBase(ctx, pub))
+	mv := mergeReposEngines(cur, pub, p.found, unrouted)
 	next := *cur
 	next.Engines, next.Engine = mv.engines, mv.pick
 	if p.record != "" {
@@ -595,35 +595,6 @@ func (s *enginesMoveStage) publishedProject(ctx context.Context) (*localcfg.Conf
 	return pub, ""
 }
 
-// projectBase is the engines of the project file at the generation this
-// machine recorded, the base of the publish's merge: none where it recorded
-// none. Where that generation does not read it is pub's own, so that every
-// engine counts as held then and the move brings none.
-func (s *enginesMoveStage) projectBase(ctx context.Context, pub *localcfg.Config) config.Engines {
-	lc := s.e.lc
-	if pub == nil || lc.ProjectConfigGeneration == "" {
-		return nil
-	}
-	gen, err := strconv.ParseInt(lc.ProjectConfigGeneration, 10, 64)
-	if err != nil {
-		return pub.Engines
-	}
-	b, err := sharedBucketOpener(ctx, lc.BucketURL())
-	if err != nil {
-		return pub.Engines
-	}
-	defer b.Close()
-	data, err := b.ReadGeneration(ctx, infra.ProjectConfigObject, gen)
-	if err != nil {
-		return pub.Engines
-	}
-	base, err := parseProjectDoc(data, SharedAnchor{Name: lc.Name, GCPProject: lc.GCPProject, Bucket: "fugaro-runs-" + lc.GCPProject, ImageSource: lc.ImageSource})
-	if err != nil {
-		return pub.Engines
-	}
-	return base.Engines
-}
-
 // mergeRefusal is why the project file's publish would refuse this machine's
 // config once it holds the moved engines, "" when it would not: the publish's
 // own merge, run dry before either file is written. A conflict or an invalid
@@ -749,9 +720,8 @@ type enginesMerge struct {
 // meets equal values, else the repos file's. pub is nil when no project file
 // is published. An engine either file's engines_removed names is not moved
 // and is cut all the same (D5156): a stale repos file is how one comes back.
-// What names it is dropped, and nothing else is. base is the engines of the
-// project file this machine last recorded, where the caller read them.
-func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted func(string) bool, base ...config.Engines) *enginesMerge {
+// What names it is dropped, and nothing else is.
+func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted func(string) bool) *enginesMerge {
 	if pub == nil {
 		pub = &localcfg.Config{}
 	}
@@ -1071,38 +1041,6 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 	}
 	if repos.hasPick {
 		out.cut = append(out.cut, pickCut...)
-	}
-
-	// A pick or an extends taken from the published project file can name an
-	// engine only that file holds. It comes as that file states it, the value
-	// the project file's merge would bring: without it the config does not load
-	// and nothing moves in this run. A removed engine is not brought back, and
-	// nor is one the base held: it was here and is gone, so it was deleted
-	// here, and the publish takes the deletion.
-	deletedHere := func(name string) bool {
-		return slices.ContainsFunc(base, func(b config.Engines) bool { _, was := b[name]; return was })
-	}
-	bring := func(name string) {
-		for name != "" {
-			e, theirs := pub.Engines[name]
-			if _, held := out.engines[name]; held || !theirs || removed(name) || deletedHere(name) {
-				return
-			}
-			if out.engines == nil {
-				out.engines = config.Engines{}
-			}
-			out.engines[name], name = e, e.Extends
-		}
-	}
-	bring(out.pick.Default)
-	for _, name := range out.pick.Repos {
-		bring(name)
-	}
-	for _, a := range out.pick.Areas {
-		bring(a.Engine)
-	}
-	for _, name := range slices.Sorted(maps.Keys(out.engines)) {
-		bring(out.engines[name].Extends)
 	}
 	return out
 }
