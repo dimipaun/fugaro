@@ -866,7 +866,7 @@ func (s *layerStage) clearRigorPending(p *layerPlan) error {
 	if err != nil {
 		return userErr("clearing the wizard's rigor answer from %s: %v", p.configPath, err)
 	}
-	out, err := yamledit.RemoveKey(old, []string{"rigor_pending"})
+	out, err := cutKey(old, []string{"rigor_pending"})
 	if err != nil {
 		return userErr("clearing the wizard's rigor answer from %s: %v", p.configPath, err)
 	}

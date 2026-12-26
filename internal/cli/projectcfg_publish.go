@@ -728,7 +728,7 @@ func projectOurs(lc *localcfg.Config, optIn string, base []byte) ([]byte, error)
 		// The Secret Manager mounts are retired (R10): a teammate's bootstrap
 		// must never be handed one.
 		if pairAt(b, "secrets") >= 0 {
-			if data, err = yamledit.RemoveKey(data, []string{"batch", "secrets"}); err != nil {
+			if data, err = cutKey(data, []string{"batch", "secrets"}); err != nil {
 				return nil, err
 			}
 		}
@@ -780,7 +780,7 @@ func withMemoryChanges(data []byte, path string, lc *localcfg.Config) ([]byte, e
 	}
 	for key := range have {
 		if _, ok := want[key]; !ok {
-			if data, err = yamledit.RemoveKey(data, []string{key}); err != nil {
+			if data, err = cutKey(data, []string{key}); err != nil {
 				return nil, err
 			}
 		}
@@ -1252,7 +1252,7 @@ func setTopLevelKey(src []byte, key string, node *yaml.Node, text string) ([]byt
 	out := src
 	if _, present := projectKeyTexts(src)[key]; present {
 		var err error
-		if out, err = yamledit.RemoveKey(src, []string{key}); err != nil {
+		if out, err = cutKey(src, []string{key}); err != nil {
 			return nil, err
 		}
 	}

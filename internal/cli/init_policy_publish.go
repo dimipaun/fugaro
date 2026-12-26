@@ -2840,7 +2840,7 @@ func clearReconciledRemovals(src []byte, lc *localcfg.Config, published *project
 		return src, nil, nil
 	}
 	if remaining.IsZero() {
-		out, err := yamledit.RemoveKey(src, []string{"node_removals"})
+		out, err := cutKey(src, []string{"node_removals"})
 		if err != nil {
 			return nil, nil, err
 		}
