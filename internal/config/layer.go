@@ -778,7 +778,7 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 			hadGrades, retired = true, append(retired, "model_grades")
 			var err error
 			if decoded, _, err = dropRetiredGradesBytes(data, "defaults", "model_grades"); err != nil {
-				return nil, retiredGradesProblem("defaults.model_grades")
+				return nil, retiredGradesProblem("defaults.model_grades", err)
 			}
 		}
 	}

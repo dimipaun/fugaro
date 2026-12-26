@@ -101,3 +101,16 @@ func TestRetiredGradesKeepAFoldedCommand(t *testing.T) {
 		t.Errorf("reads as %#v, want %#v:\n%s", got, want, out)
 	}
 }
+
+// A document no render keeps is refused for that, not for model_grades as an
+// unknown field (#6905).
+func TestRetiredGradesRenderErrorIsReported(t *testing.T) {
+	doc := []byte("model_grades: {strong: {model: m}}\nnote: >+\n\u2028\n")
+	if _, dropped, err := dropRetiredGradesBytes(doc, "model_grades"); err == nil || dropped {
+		t.Fatalf("dropped %v, err %v, want the render's refusal", dropped, err)
+	}
+	_, ps := decodeBytes(doc)
+	if len(ps) != 1 || ps[0].Path != "model_grades" || !strings.Contains(ps[0].Message, "read back") || strings.Contains(ps[0].Message, "alias") {
+		t.Errorf("problems = %v, want the render's refusal at model_grades", ps)
+	}
+}

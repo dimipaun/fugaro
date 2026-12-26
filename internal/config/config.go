@@ -1916,7 +1916,7 @@ func decodeBytes(data []byte) (*Config, []Problem) {
 	}
 	data, _, err := dropRetiredGradesBytes(dropped, "model_grades")
 	if err != nil {
-		return nil, retiredGradesProblem("model_grades")
+		return nil, retiredGradesProblem("model_grades", err)
 	}
 	var c Config
 	dec := yaml.NewDecoder(bytes.NewReader(data))
