@@ -81,6 +81,9 @@ type projectPublishResult struct {
 	Moved bool
 	// Pending is a dry run's answer: a write is due.
 	Pending bool
+	// Conflict is the conflict a dry run met: the write it is due would be
+	// refused.
+	Conflict error
 	// Merged is the document the bucket holds, or would hold, after the publish.
 	Merged []byte
 }
@@ -238,7 +241,7 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		}
 	} else if merged, err = mergeProject(base, ours, theirs, resolve, o.Out, baseBad, o.ConvergeRead, false); err != nil {
 		if o.DryRun && errors.As(err, new(*projectConflictError)) {
-			res.Pending = true
+			res.Pending, res.Conflict = true, err
 			return res, gen, false, nil
 		}
 		return res, gen, false, fmt.Errorf("nothing was published: %w", err)

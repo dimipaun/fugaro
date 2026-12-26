@@ -62,6 +62,14 @@ budget backend included) and applies nothing; it then names the roles you may
 lack and the one command an owner runs to grant them. The next fugaro update
 is the ordinary re-converge.
 
+For a caller who is not an admin and cannot write the Terraform state bucket,
+update changes this machine only: the plugin, and the orchestrator daemon's login
+unit if one is installed (none is added). It prints one line saying the project
+was not updated and makes no cloud write. Rewriting a unit that served one
+project also writes orchestrator_daemon: true into that project's local config.
+This applies with no flags beyond --project, --config, --json and --verbose, and
+needs no local config. If the role cannot be read, update runs as usual.
+
 It creates nothing. The flags that do — --create-project, --display-name,
 --parent, --link-billing and --provision-batch — are fugaro setup's,
 and update refuses each by name rather than ignoring it, so a re-converge

@@ -19,9 +19,12 @@ A stage with no shell — the independent review job denies Bash, Edit and Write
 this section and the next and says which it skipped. Every other review has one:
 
 - Run the targeted tests by name, as in
-  `GOFLAGS=-p=2 go test ./internal/runner -run 'TestX|TestY' -count=1`. Never run a
+  `GOFLAGS=-p=1 go test ./internal/runner -run 'TestX|TestY' -count=1`. Never run a
   whole package: `internal/cli` and `internal/runner` take about 25 minutes each.
 - `fugaro verify test` is the runner's own command, not yours: do not run it.
+- The job has 8 GiB and its disk is memory. Run `sh scripts/verify-rerun.sh --free-cache`
+  once before your first compile, compile one thing at a time, and never `go clean -cache`:
+  it drops the image's cache too. A compile that is killed again is reported, not looped.
 
 ## Mutation-check a security-sensitive change
 
@@ -29,12 +32,16 @@ For a change touching credentials, secrets, the managed settings or the gateway,
 Terraform or IAM, the agent's environment, git tokens, the console's spawn or IPC
 allow-list, a prompt, a recipe, CLAUDE.md, a plugin skill, `.github/` or `ee/`:
 
-- The brief's `Do not modify any files` is about the tree you were handed; do the
-  mutation in a scratch tree of your own and never in the run's own worktree:
-  `git worktree add --detach "$(mktemp -d)/mut" HEAD`, or `cp -a` the checkout into a
-  temporary directory when a worktree is refused.
+- The brief's `Do not modify any files` is about the tree you were handed: never edit it.
+  Mutate a Go file through an overlay, which recompiles only what the file reaches. Write
+  the changed copy to `/tmp/m.go` and
+  `{"Replace":{"<absolute path of the file>":"/tmp/m.go"}}` to `/tmp/m.json`, then run
+  `GOFLAGS=-p=1 go test -overlay /tmp/m.json ./internal/cli -run 'TestX' -count=1`.
+- Only a file a test reads at run time (Terraform, a skill, a doc, a source a lint parses)
+  needs a scratch tree: `git worktree add --detach "$(mktemp -d)/mut" HEAD`, or `cp -a`
+  where a worktree is refused. Go recompiles every package there, so keep it for those.
 - Break the guard the change adds and confirm that a named test fails; remove the
-  scratch tree (`git worktree remove --force`) when you are done.
+  scratch files (`git worktree remove --force`) when you are done.
 - Report the mutation and the test that caught it.
 
 ## Probe each new trust boundary as an attacker

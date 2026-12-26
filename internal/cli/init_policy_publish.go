@@ -349,7 +349,7 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 	add("budget.per_run_usd", lc.Budget.PerRunUSD, p.Budget.PerRunUSD, true)
 	add("budget.max_run_tokens", lc.Budget.MaxRunTokens, p.Budget.MaxRunTokens, true)
 	add("budget.allowed_models", lc.Budget.AllowedModels, p.Budget.AllowedModels, false)
-	add("model_prices", policyPrices(lc), p.Prices, false)
+	add("model_prices", pricesForPublish(lc, p), p.Prices, false)
 	add("base_branch", lc.BaseBranch, p.BaseBranch, true)
 	if lc.Routing != nil && lc.Routing.Claude != nil {
 		add("routing", lc.Routing, p.Routing, false)
@@ -1000,6 +1000,12 @@ func engineFixLine(full, short, name, tail string) string {
 	return short + fix
 }
 
+// mergedEnginesError is a tie or a chain the merge adds: the one refusal a
+// plan on the project file's merged engines can cure.
+type mergedEnginesError struct{ error }
+
+func (e *mergedEnginesError) Unwrap() error { return e.error }
+
 // mergedEngineProblems judges the catalog a publish would write (D5170). Only a
 // strength tie and a two-level extends are asked, and only one the merge adds
 // refuses: one the node holds already is returned as a line, because refusing
@@ -1014,7 +1020,7 @@ func mergedEngineProblems(pol, old *projectpolicy.Policy) (string, error) {
 	var line string
 	problem := func(isNew bool, full, short, name string) error {
 		if isNew {
-			return userErr("%s", engineFixLine(full, short, name, enginesNothingWritten))
+			return &mergedEnginesError{userErr("%s", engineFixLine(full, short, name, enginesNothingWritten))}
 		}
 		if line == "" {
 			line = engineFixLine(full, short, name, enginesAlreadyPublished)

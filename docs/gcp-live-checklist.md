@@ -13615,8 +13615,8 @@ it.**
 **RUN 2026-12-24: PASS, accepted by the owner** on a block that read FAIL (exit 1), fugaro 0.48.0, installation
 `fugaro`, runs 0193 and 0194. The service's `forward` lines: every Claude call was served an OAuth account (tier A, 3
 calls a run), and the OpenRouter key (tier C) served exactly 13 calls a run, the DeepSeek coder's and first-line
-reviewer's (11 + 2 and 10 + 3 in the run records). The script reads every call as Claude's, so it fails a repository
-with a non-Claude coder. 0194 ended `failed` only because that sandbox's test command is Check 191's probe, which
+reviewer's (11 + 2 and 10 + 3 in the run records). The script then read every call as Claude's, so it failed a
+repository with a non-Claude coder (fixed since, #6671). 0194 ended `failed` only because that sandbox's test command is Check 191's probe, which
 exits 1 on purpose. Written by task **B2.5** of the secrets-brokering plan
 ([secrets-brokering/implementation-plan.md](secrets-brokering/implementation-plan.md), its "B2.5: Check
 193 written"; the reconciliation's **D2070 (a)**), and **run by the owner** in task **B2.6**. Its steps
@@ -13640,9 +13640,10 @@ installation, so there is no record to narrow it by.
   two credential rows below it **INFO** — a row nobody could measure is not the installation being wrong.
 - **The credential a model call is served, and its tier.** The run's own `forward` lines — the one
   purpose a proxied model call is recorded under — are read out of Cloud Logging filtered by
-  `jsonPayload.run`: every one of them must name an OAuth account (**tier A**) or the project's Anthropic
-  key (`anthropic-api-key`, **tier B**), and **never a provider's key**: tier C, or a credential that is
-  neither, is a FAIL — the rule the check exists for. A tier-A line names the **account** itself,
+  `jsonPayload.run`: every Claude call must be served an OAuth account (**tier A**) or the project's
+  Anthropic key (`anthropic-api-key`, **tier B**), and **never a provider's key**: tier C, or a credential
+  that is neither, is a FAIL — the rule the check exists for. A `forward` line names no model, so the lines
+  are counted against the run's own `model call` lines, which do: another model's call may be on tier C. A tier-A line names the **account** itself,
   `default` for the unsuffixed token and the bare account name for a named one, never the
   `claude-oauth-token[-<account>]` Secret Manager container the token is stored in. The run's own
   `git`/`bitbucket-api` lines are its git traffic and are not read here.
@@ -30291,9 +30292,9 @@ does not; `gs://fugaro-runs-fugaro-sandbox/fugaro/project-repos.yaml` is listed 
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
-## Check 1460: an engine's coder effort reaches the implement stage and the record (the sandbox installation, never `belong`; run by you; NOT RUN)
+## Check 1460: an engine's coder effort reaches the implement stage and the record (the sandbox installation, never `belong`; run by you; RUN 2026-12-26: PASS)
 
-**NOT RUN.** [`docs/craft-effort/`](craft-effort/implementation-plan.md) task **D1**. **Owner-run**, after the release carrying the craft-effort tasks and `fugaro update`.
+**RUN 2026-12-26 by the owner: PASS.** Run 81d4: `stage_efforts.implement` was `high` (it ended `draft`, not judged here). [`docs/craft-effort/`](craft-effort/implementation-plan.md) task **D1**. **Owner-run**, after the release carrying the craft-effort tasks and `fugaro update`.
 
 ```bash
 # === Check 1460: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -30308,7 +30309,7 @@ echo "Check 1460 ready"
 fugaro engines set v8h --craft coder=claude-opus-5-5 --effort coder=high
 fugaro project policy publish
 printf '# Task: Check 1460 coder effort\nAppend one line to NOTES.md, commit it and stop.\n' > /tmp/chk1460-brief.md
-fugaro run --title "Check 1460 coder effort" /tmp/chk1460-brief.md
+fugaro run --engine v8h --title "Check 1460 coder effort" /tmp/chk1460-brief.md
 fugaro runs show <run> --json
 ```
 
@@ -30319,7 +30320,7 @@ fugaro runs show <run> --json
 
 **Restore.** Close the run's pull request and delete its branch; `rm /tmp/chk1460-brief.md`.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1510: a Bitbucket project pattern admits its project and no other (a sandbox installation whose Bitbucket workspace has projects `core` and `archive`, never `belong`; run by you; NOT RUN)
 
