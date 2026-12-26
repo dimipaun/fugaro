@@ -183,6 +183,10 @@ type policyMigration struct {
 	// waits is set where a held pool left this run nothing of the file's to
 	// publish.
 	waits bool
+	// stale is set where the file is behind the node and a held pool hid what
+	// differs: no generation is recorded, or the next publish would put the
+	// file over another admin's change.
+	stale bool
 	// partial is set where the write was narrowed to that edit, so the node
 	// does not state all the config does.
 	partial bool
@@ -312,10 +316,8 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		var waits *publishWaits
 		if errors.As(err, &waits) {
 			_, lines := publishedCraftPools(lc, nil, publishedCraftCredentials(lc, nil))
+			sayHeld(say, lines)
 			for _, f := range say {
-				for _, line := range lines {
-					f(strings.TrimSpace(line))
-				}
 				f(waits.line())
 			}
 			return nil, false, nil
@@ -437,6 +439,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 			m.changes = append(m.changes, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version, Changed: changed})
 		}
 	}
+	m.stale = behind && holdsPool(lc, old)
 	// The map `update` still has to migrate (U1b, R14): the effective one is the
 	// legacy member, so this run publishes repo_images and rewrites this
 	// machine's file into it. Everything below is planned from the migrated
@@ -510,11 +513,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	}
 	if m.pub == nil {
 		_, lines := publishedCraftPools(lc, old, publishedCraftCredentials(lc, old))
-		for _, line := range lines {
-			for _, f := range say {
-				f(strings.TrimSpace(line))
-			}
-		}
+		sayHeld(say, lines)
 		if waits != nil {
 			for _, f := range say {
 				f(waits.line())
@@ -540,7 +539,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	// hand-fixed re-seed refusal would refuse the operator's next legitimate edit
 	// and offer to re-seed the file over it, which is the overwrite D854 exists
 	// to prevent, one round later.
-	if !writes && !m.waits && m.generations == nil && m.path != "" && m.recorded != etag {
+	if !writes && !m.waits && !m.stale && m.generations == nil && m.path != "" && m.recorded != etag {
 		m.record = etag
 	}
 	if writes {
@@ -1030,13 +1029,29 @@ func (w *publishWaits) line() string {
 
 // heldByUpdate is whether the update's own hold keeps a pool of lc off node.
 func heldByUpdate(lc *localcfg.Config, node *projectpolicy.Policy) bool {
-	if why, _ := lc.EmptyPoolHold(); why != effortHeldInUpdate {
-		return false
-	}
+	why, _ := lc.EmptyPoolHold()
+	return why == effortHeldInUpdate && holdsPool(lc, node)
+}
+
+// holdsPool is whether an empty pool of lc is held and node's copy of it is not
+// empty too.
+func holdsPool(lc *localcfg.Config, node *projectpolicy.Policy) bool {
 	return slices.ContainsFunc(lc.Pools, func(p config.Pool) bool {
 		q, held := craftPoolNamed(node, p.Name)
 		return emptyPoolHeld(lc, p) && !(held && len(q.Members) == 0)
 	})
+}
+
+// sayHeld says the lines of the pools held for being empty: with nothing
+// published, a pool left off for another reason is no news (a settled update).
+func sayHeld(say []func(string), lines []string) {
+	for _, line := range lines {
+		if strings.Contains(line, emptyPoolCause) {
+			for _, f := range say {
+				f(strings.TrimSpace(line))
+			}
+		}
+	}
 }
 
 // migratesTheNodesOwnMap is whether the only thing this run has left to do is
@@ -1570,6 +1585,9 @@ func (m *policyMigration) doneDetail() string {
 // It is a no-op for a run with nothing of its own to record, which is the run
 // whose file already records the generation the node is at.
 func (m *policyMigration) recordGeneration(ctx context.Context, cmd *cobra.Command) error {
+	if m.stale {
+		return nil
+	}
 	w := m.detailOr(cmd.OutOrStdout())
 	if m.writesNode() {
 		// The node the run built is handed on so the record of what it removed
@@ -1636,6 +1654,9 @@ func (m *policyMigration) confirmReseed(ctx context.Context, cmd *cobra.Command,
 		// Verify to read back either, which is the whole of what it asks
 		// (writesNode): a re-seed that carries a migration with it does write the
 		// node and is verified like any other write.
+		if m.stale {
+			return m.importPolicyNodeCloneURLs(w)
+		}
 		if err := policyGenerationRecord(m.detailOr(w), m.path, m.lc, m.generations.published); err != nil {
 			return err
 		}

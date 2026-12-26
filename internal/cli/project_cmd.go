@@ -1887,9 +1887,13 @@ func publishedCraftPools(lc *localcfg.Config, old *projectpolicy.Policy, creds [
 		if emptyPoolHeld(lc, p) {
 			switch {
 			case !held:
-				lines = append(lines, fmt.Sprintf("  craft_pools %s not published: an older release cannot read an empty pool%s", p.Name, emptyPoolFix(lc)))
+				table := ""
+				if routesPool(lc.ModelRouting, p.Name) {
+					table = "; the routing table waits too"
+				}
+				lines = append(lines, fmt.Sprintf("  craft_pools %s not published: %s%s%s", p.Name, emptyPoolCause, table, emptyPoolFix(lc)))
 			case len(q.Members) > 0:
-				lines = append(lines, fmt.Sprintf("  craft_pools %s kept as published: an older release cannot read an empty pool%s", p.Name, emptyPoolFix(lc)))
+				lines = append(lines, fmt.Sprintf("  craft_pools %s kept as published: %s%s", p.Name, emptyPoolCause, emptyPoolFix(lc)))
 			}
 			if held {
 				out = append(out, q)
@@ -1962,6 +1966,8 @@ func publishedCraftPools(lc *localcfg.Config, old *projectpolicy.Policy, creds [
 	}
 	return out, lines
 }
+
+const emptyPoolCause = "an older release cannot read an empty pool"
 
 // emptyPoolHeld is whether p, empty in the file, waits off the node. As with
 // effortHeld, a hold nobody asked about counts as held.

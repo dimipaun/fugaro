@@ -4727,3 +4727,67 @@ func TestPublishOfAnUndecidedHoldKeepsThePoolWhole(t *testing.T) {
 		t.Errorf("model_routing.pools %+v, want the published entry whole", got)
 	}
 }
+
+// A file behind the node, with a pool held that the node has members of, is not
+// recorded as current: the next publish would put it over the other admin's
+// change.
+func TestUpdatesPolicyStageLeavesAStaleFileStale(t *testing.T) {
+	releaseBuild(t, "0.50.0")
+	team := func(n map[string]any) {
+		n["craft_pools"] = []any{map[string]any{"name": "team", "owner": "o@example.com", "members": []any{"a", "b"}}}
+	}
+	const routed = poolCredsYAML + "pools:\n  - { name: fresh, owner: o@example.com }\n  - { name: old, owner: o@example.com, members: [a] }\n" +
+		"model_routing:\n  - match: \"claude-*\"\n    chain: [{ kind: pool, pool: fresh }]\n"
+	table := func(match string) map[string]any {
+		return map[string]any{"migrated_release": 2, "entries": []any{map[string]any{"match": match, "chain": []any{map[string]any{"kind": "pool", "pool": "old"}}}},
+			"pools": []any{map[string]any{"name": "old", "owner": "o@example.com", "members": []any{"a"}}}}
+	}
+	for _, tc := range []struct {
+		name, yaml string
+		node       map[string]any
+		other      func(map[string]any)
+		kept       func(*projectpolicy.Policy) bool
+	}{
+		{"another admin's members", heldPoolYAML,
+			poolNode(map[string]any{"name": "team", "owner": "o@example.com", "members": []any{"a"}}), team,
+			func(p *projectpolicy.Policy) bool { return slices.Equal(p.CraftPools[0].Members, []string{"a", "b"}) }},
+		{"the re-seed", heldPoolYAML,
+			poolNode(map[string]any{"name": "team", "owner": "o@example.com", "members": []any{"a"}}),
+			func(n map[string]any) { team(n); n["budget"] = map[string]any{"mode": "enforce", "per_run_usd": 3} },
+			func(p *projectpolicy.Policy) bool { return slices.Equal(p.CraftPools[0].Members, []string{"a", "b"}) }},
+		{"a table behind a held new pool", routed,
+			func() map[string]any {
+				n := poolNode(map[string]any{"name": "old", "owner": "o@example.com", "members": []any{"a"}})
+				n["model_routing"] = table("claude-*")
+				return n
+			}(),
+			func(n map[string]any) { n["model_routing"] = table("claude-opus-*") },
+			func(p *projectpolicy.Policy) bool { return p.ModelRouting.Entries[0].Match == "claude-opus-*" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newProjectFixture(t, tc.yaml)
+			f.db.Set(projectpolicy.PathShared(), tc.node)
+			run := func(o *initOptions) string {
+				out, err := newMigrationRig(t, f, o).apply(t, true)
+				t.Log(err, out)
+				return out
+			}
+			out := run(&initOptions{})
+			if tc.yaml == routed && !strings.Contains(out, "the routing table waits too") {
+				t.Errorf("no line says the table waits:\n%s", out)
+			}
+			recorded := recordedGeneration(t, f)
+			n := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+			tc.other(n)
+			f.db.Set(projectpolicy.PathShared(), n)
+			run(&initOptions{})
+			run(&initOptions{afterWrite: true})
+			if got := recordedGeneration(t, f); got != recorded {
+				t.Errorf("recorded %q, want it left at %q", got, recorded)
+			}
+			if p := publishedPolicy(t, f); !tc.kept(p) {
+				t.Errorf("the other admin's change is gone: %+v %+v", p.CraftPools, p.ModelRouting)
+			}
+		})
+	}
+}

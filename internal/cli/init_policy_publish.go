@@ -1214,9 +1214,14 @@ func routesAHeldNewPool(lc *localcfg.Config, old *projectpolicy.Policy) bool {
 		if _, held := craftPoolNamed(old, p.Name); held || !emptyPoolHeld(lc, p) {
 			return false
 		}
-		return slices.ContainsFunc(lc.ModelRouting, func(e routing.Entry) bool {
-			return slices.ContainsFunc(e.Chain, func(s routing.Source) bool { return s.Kind == routing.KindPool && s.Pool == p.Name })
-		})
+		return routesPool(lc.ModelRouting, p.Name)
+	})
+}
+
+// routesPool is whether a source of table names the pool.
+func routesPool(table routing.Table, pool string) bool {
+	return slices.ContainsFunc(table, func(e routing.Entry) bool {
+		return slices.ContainsFunc(e.Chain, func(s routing.Source) bool { return s.Kind == routing.KindPool && s.Pool == pool })
 	})
 }
 
