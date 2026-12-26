@@ -288,7 +288,192 @@ func (s *effortPublishStage) skipOf(err error) (*effortPublishSkip, bool) {
 	return skip, errors.As(err, &skip)
 }
 
+// heldPublish writes what the policy stage held back with an empty pool.
+type heldPublish func(context.Context, initflow.Env) (initflow.Outcome, error)
+
+func heldSkip(why string) error {
+	return &effortPublishSkip{reason: "the emptied pool stays as published: " + why, undone: true}
+}
+
+// heldPools is the publish an empty pool waited for (D5135), nil when nothing
+// waits. A person gets the policy stage's own publish with the hold lifted, so
+// the pools, their removals, the routing table and the other edits that waited
+// go out together. A coding agent's session gets the emptied pools alone: the
+// publisher's fence refuses it the rest.
+func (s *effortPublishStage) heldPools(ctx context.Context) (heldPublish, error) {
+	empty := func(p config.Pool) bool { return len(p.Members) == 0 }
+	if !slices.ContainsFunc(s.e.lc.Pools, empty) || policyNodeUnreachable(s.e.lc) {
+		return nil, nil
+	}
+	// Read again: earlier stages record their writes in the file.
+	file, err := s.e.r.loadView(ctx, s.e.path)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(file.Pools, empty) {
+		return nil, nil
+	}
+	lc, db, err := budgetDBFor(ctx, file)
+	if err != nil {
+		return nil, err
+	}
+	if why := budgetDBUnadopted(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "this stage publishes no pool there", s.e.r.o.doorProgram()); why != "" {
+		return nil, &effortPublishSkip{reason: why, undone: true}
+	}
+	etag, found, raw, err := readPolicyNode(ctx, db, lc)
+	if err != nil {
+		return nil, err
+	}
+	var node *projectpolicy.Policy
+	if found {
+		var ok bool
+		if node, ok, err = projectpolicy.DecodeStrict(raw); err != nil || !ok {
+			return nil, heldSkip("the policy stage rewrites the published policy first")
+		}
+	}
+	// The file's hold is undecided, so every empty pool counts as held: this is
+	// whether the node lacks any of them.
+	if !holdsPool(file, node) {
+		return nil, nil
+	}
+	if why := effortHold(ctx, s.e.images); why != "" {
+		return nil, heldSkip(why)
+	}
+	// A publish from a file behind the node would undo another admin's change.
+	if found && file.PolicyGeneration != "" && file.PolicyGeneration != etag {
+		return nil, heldSkip("this machine's config is behind the policy")
+	}
+	file.SetEmptyPoolHold("")
+	if agentMarker(os.Getenv, s.e.r.stdinTerminal()) != "" {
+		if !s.e.r.gateUnderway() || node == nil {
+			return nil, heldSkip("run " + selfCommand() + " update in your own terminal")
+		}
+		return s.emptiedAlone(file, db, node, etag, raw)
+	}
+
+	ps := &policyMigrateStage{e: s.e, lifted: file}
+	if s.e.policy != nil {
+		ps.heldRepos = s.e.policy.heldRepos
+	}
+	// The tail reads the policy stage's grades: a plan alone may not replace them.
+	grades := s.e.r.gradeMig
+	m, _, err := ps.plan(ctx)
+	s.e.r.gradeMig = grades
+	if err != nil {
+		return nil, err
+	}
+	if m == nil || !m.writesNode() || sameNode(m.payload(), raw) {
+		return nil, nil
+	}
+	if m.raisesVersion() {
+		if why := s.e.credentialsMoveHeld(); why != "" {
+			return nil, heldSkip(why)
+		}
+	}
+	return func(ctx context.Context, env initflow.Env) (initflow.Outcome, error) {
+		out, err := ps.Apply(ctx, env)
+		if err == nil && ps.wrote && m.grades != nil {
+			s.e.r.gradeMig = m.grades
+		}
+		return out, err
+	}, nil
+}
+
+// emptiedAlone patches the node under the ETag it was read at, taking away only:
+// the members of the pools file holds empty, and the credentials file records as
+// removed that nothing published names any more.
+func (s *effortPublishStage) emptiedAlone(file *localcfg.Config, db *rtdb.Client, node *projectpolicy.Policy, etag string, raw []byte) (heldPublish, error) {
+	emptied := map[string]bool{}
+	for _, p := range file.Pools {
+		if len(p.Members) == 0 && !slices.Contains(removedNames(file).Pools, p.Name) {
+			emptied[p.Name] = true
+		}
+	}
+	listed := map[string]bool{}
+	empty := func(pools []config.Pool) []config.Pool {
+		out := slices.Clone(pools)
+		for i := range out {
+			if emptied[out[i].Name] {
+				out[i].Members = nil
+			}
+			for _, m := range out[i].Members {
+				listed[m] = true
+			}
+		}
+		return out
+	}
+	body := raw
+	var err error
+	patch := func(key string, val any) {
+		if err == nil {
+			body, err = patchPolicyJSON(body, key, val)
+		}
+	}
+	if len(node.CraftPools) > 0 {
+		patch("craft_pools", empty(node.CraftPools))
+	}
+	if node.ModelRouting != nil {
+		table := *node.ModelRouting
+		table.Pools = empty(table.Pools)
+		patch("model_routing", &table)
+	}
+	if node.Crafts != nil {
+		for _, name := range config.CraftNames {
+			listed[node.Crafts.Of(name).Access] = true
+		}
+	}
+	removed := nameSet(removedNames(file).CraftCredentials)
+	creds := slices.DeleteFunc(slices.Clone(node.CraftCredentials), func(c config.Credential) bool { return removed[c.Name] && !listed[c.Name] })
+	if len(creds) != len(node.CraftCredentials) {
+		patch("craft_credentials", creds)
+	}
+	if err == nil {
+		err = checkPolicyBytes(body)
+	}
+	if err != nil {
+		return nil, userErr("emptying a pool of %s: %v; nothing was written", projectpolicy.PathShared(), err)
+	}
+	if sameNode(body, raw) {
+		return nil, nil
+	}
+	pol, _, err := projectpolicy.DecodeStrict(body)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, _ initflow.Env) (initflow.Outcome, error) {
+		for _, line := range emptyPoolWarnings(&localcfg.Config{Pools: node.CraftPools, Credentials: node.CraftCredentials}, file, node) {
+			s.e.r.warn(line)
+		}
+		if err := db.PutIfMatch(ctx, projectpolicy.PathShared(), etag, json.RawMessage(body)); err != nil {
+			if errors.Is(err, rtdb.ErrPrecondition) {
+				return initflow.Outcome{Detail: "the policy changed during this update: run " + selfCommand() + " update again", Warned: true}, nil
+			}
+			return initflow.Outcome{}, dbErr(file, err, true)
+		}
+		if err := recordPublishedGeneration(ctx, s.e.r.cmd.OutOrStdout(), db, file, s.e.path, body, pol); err != nil {
+			return initflow.Outcome{}, err
+		}
+		return initflow.Outcome{Changed: true, Detail: "published the emptied pool"}, nil
+	}, nil
+}
+
 func (s *effortPublishStage) Check(ctx context.Context) (initflow.Status, error) {
+	publish, perr := s.heldPools(ctx)
+	pools, held := s.skipOf(perr)
+	if perr != nil && !held {
+		return initflow.Status{}, perr
+	}
+	if publish != nil {
+		return initflow.Status{State: initflow.Todo, Detail: "an emptied pool is not on the published policy"}, nil
+	}
+	st, err := s.checkEfforts(ctx)
+	if held && err == nil && st.State != initflow.Todo {
+		return initflow.Status{State: initflow.Skipped, Detail: pools.reason, Undone: true}, nil
+	}
+	return st, err
+}
+
+func (s *effortPublishStage) checkEfforts(ctx context.Context) (initflow.Status, error) {
 	p, err := s.read(ctx)
 	if skip, ok := s.skipOf(err); ok {
 		return initflow.Status{State: initflow.Skipped, Detail: skip.reason, Undone: skip.undone}, nil
@@ -306,6 +491,22 @@ func (s *effortPublishStage) Check(ctx context.Context) (initflow.Status, error)
 }
 
 func (s *effortPublishStage) Plan(ctx context.Context, env initflow.Env) (initflow.Plan, error) {
+	publish, perr := s.heldPools(ctx)
+	pools, held := s.skipOf(perr)
+	if perr != nil && !held {
+		return initflow.Plan{}, perr
+	}
+	if publish != nil {
+		return initflow.Plan{Detail: "publish the emptied pool and what waited with it"}, nil
+	}
+	plan, err := s.planEfforts(ctx)
+	if held && err == nil && plan.NothingToDo {
+		plan.Detail = pools.reason
+	}
+	return plan, err
+}
+
+func (s *effortPublishStage) planEfforts(ctx context.Context) (initflow.Plan, error) {
 	p, err := s.read(ctx)
 	if skip, ok := s.skipOf(err); ok {
 		return initflow.Plan{NothingToDo: true, Detail: skip.reason}, nil
@@ -319,7 +520,32 @@ func (s *effortPublishStage) Plan(ctx context.Context, env initflow.Env) (initfl
 	return initflow.Plan{Detail: "publish the local config's craft efforts, limits and test selector"}, nil
 }
 
+// Apply publishes the held pools first, then patches the efforts onto the node
+// that write left.
 func (s *effortPublishStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outcome, error) {
+	publish, perr := s.heldPools(ctx)
+	skip, held := s.skipOf(perr)
+	if perr != nil && !held {
+		return initflow.Outcome{}, perr
+	}
+	var pools initflow.Outcome
+	if held {
+		pools = initflow.Outcome{Detail: skip.reason}
+	}
+	if publish != nil {
+		var err error
+		if pools, err = publish(ctx, env); err != nil {
+			return initflow.Outcome{}, err
+		}
+	}
+	out, err := s.applyEfforts(ctx, env)
+	if err != nil || out.Changed || pools.Detail == "" {
+		return out, err
+	}
+	return pools, nil
+}
+
+func (s *effortPublishStage) applyEfforts(ctx context.Context, env initflow.Env) (initflow.Outcome, error) {
 	p, err := s.read(ctx)
 	if skip, ok := s.skipOf(err); ok {
 		return initflow.Outcome{Detail: skip.reason}, nil

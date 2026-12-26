@@ -2266,6 +2266,9 @@ type policyMigrateStage struct {
 	// a copy (withMergedEngines), which it does only after this machine's own
 	// config was refused.
 	plannedOnMerge bool
+	// lifted is set for the effort stage's publish, made after the images and
+	// the service moved: the config to publish from, its pool hold lifted.
+	lifted *localcfg.Config
 }
 
 // documentPending is whether the project document has a change to publish: the
@@ -2406,11 +2409,15 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		// config that did would change the infra plan of the very update that
 		// migrates (ChainPlanFor reads it). The copy is built once per run and
 		// the run's own config is left as it is.
-		lc := s.e.r.routingForPublish(s.e.lc)
+		from := s.e.lc
+		if s.lifted != nil {
+			from = s.lifted
+		}
+		lc := s.e.r.routingForPublish(from)
 		s.plannedOnMerge = false
 		lc.SetEffortHold(effortHeldInUpdate)
 		// The update's images move after this stage; every other door asks.
-		if !s.e.r.o.afterWrite && s.e.r.o.doorName() == updateDoor.name {
+		if s.lifted == nil && !s.e.r.o.afterWrite && s.e.r.o.doorName() == updateDoor.name {
 			lc.SetEmptyPoolHold(effortHeldInUpdate)
 		}
 		m, published, err := policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc), s.e.r.warn)
