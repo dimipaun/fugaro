@@ -565,6 +565,9 @@ type launchResolution struct {
 	craftErr error
 	// lineup is the engine's models, which the run's grant must cover (D4136).
 	lineup config.Crafts
+	// listed is every model a list of the resolved crafts names, before the
+	// engine: the grant covers the published node's lists (D5335).
+	listed []string
 }
 
 func launchReviewLevels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, rcp *recipe.Recipe, warn io.Writer, engineAsked bool) (config.Levels, []policy.Level, bool, error) {
@@ -627,6 +630,10 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 	name, lineup, engineErr := launchEngine(node, foundNode, spec, engineAsked)
 	if engineErr != nil {
 		return launchResolution{craftErr: engineErr, raised: fromTask || fromSwitch, floor: floor}
+	}
+	var listed []string
+	for _, cn := range config.CraftNames {
+		listed = append(listed, cr.eff[cn].Models.IDs()...)
 	}
 	launchEngineCrafts(&cr, name, lineup, engineNodeCatalog(node, foundNode))
 	claimed := providers
@@ -695,7 +702,7 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 				strings.Join(lines, "; "))
 		}
 	}
-	return launchResolution{levels: levels, floor: floor, raised: fromTask || fromSwitch, err: err, craftErr: craftErr, lineup: lineup}
+	return launchResolution{levels: levels, floor: floor, raised: fromTask || fromSwitch, err: err, craftErr: craftErr, lineup: lineup, listed: listed}
 }
 
 // launchCraftsRead is the crafts whose model the run this launch resolved
@@ -895,20 +902,17 @@ func launchEngineCrafts(cr *craftResolution, name string, lineup config.Crafts, 
 	}
 	raw := engineRawCrafts(cat, name)
 	for _, cn := range config.CraftNames {
-		m := lineup.Of(cn).Model
-		if m == "" {
+		c := lineup.Of(cn)
+		if c.Model == "" {
 			continue
 		}
-		cr.models[cn] = m
+		cr.models[cn] = c.Model
 		e := cr.eff[cn]
-		e.Model, e.ModelFrom = m, craft.SourceProject
+		e.Model, e.Models, e.ModelFrom = c.Model, c.Models, craft.SourceProject
 		cr.eff[cn] = e
-		path := "engines." + name + ".crafts." + engineModelOwner(raw, cn) + ".model"
-		for i := range cr.crafts {
-			if cr.crafts[i].Craft == cn {
-				cr.crafts[i].Model, cr.crafts[i].Path = m, path
-			}
-		}
+		at := slices.IndexFunc(cr.crafts, func(m config.CraftModel) bool { return m.Craft == cn })
+		cr.crafts = slices.DeleteFunc(cr.crafts, func(m config.CraftModel) bool { return m.Craft == cn })
+		cr.crafts = slices.Insert(cr.crafts, at, craftEntries(cn, e, "engines."+name+".crafts."+engineModelOwner(raw, cn)+".model")...)
 	}
 }
 
@@ -1026,7 +1030,7 @@ func launchCatalogDefault(spec *task.Spec) bool {
 // installation's own config is not among these layers because a run has none:
 // the job carries what the owner published.
 func launchCraftLayers(cfg *config.Config, node *projectpolicy.Policy, found bool) []craft.Layer {
-	layers := []craft.Layer{{Name: craft.SourceRepo, Crafts: cfg.Agent.Crafts}}
+	layers := []craft.Layer{{Name: craft.SourceRepo, Crafts: craftNoEffort(cfg.Agent.Crafts)}}
 	if !found || node == nil {
 		return layers
 	}

@@ -80,23 +80,24 @@ func newProjectBinariesCmd() *cobra.Command {
 		Short: "The paths a run may add a binary at, and the cap one is held to",
 		Long: `Write the binaries block this machine's project config carries: the paths a run of the project may add a binary at, and how large one may be.
 
-The block is the owner's grant, and a run of the project is the only reader: each of the three writes below publishes it into the project's policy node, where the run's finalize holds an added file to it — one at a path no pattern admits, or one above the cap, fails the run and is held out of the commit. No branch can widen the grant: ` + "`fugaro.yaml`" + ` carries no such key, and the shared config refuses it.
+The block is the owner's grant, and a run of the project is the only reader: each write below publishes it into the project's policy node, where the run's finalize holds an added file to it — one at a path no pattern admits, or one above the cap, fails the run and is held out of the commit. No branch can widen the grant: ` + "`fugaro.yaml`" + ` carries no such key, and the shared config refuses it.
 
-` + "`allow PATTERN`" + ` admits the paths one doublestar glob matches, relative to the repository root; ` + "`deny PATTERN`" + ` takes one pattern away. Admitting is the widening write, so it is refused in a coding agent's session whatever the gate says and written at your own terminal, where it says what it widens and asks nothing. Taking a pattern away narrows the grant and is not the widening step, so what it meets is the fence every write to this file meets: a coding agent's session is refused it unless the project's own marks admit a removing write.
+` + "`ls`" + ` lists the grant. ` + "`add PATTERN`" + ` admits the paths one doublestar glob matches, relative to the repository root; ` + "`rm PATTERN`" + ` takes one pattern away; ` + "`set PATTERN...`" + ` replaces the list. The older names, ` + "`allow`" + ` and ` + "`deny`" + `, still work. Admitting is the widening write, so it is refused in a coding agent's session whatever the gate says and written at your own terminal, where it says what it widens and asks nothing. Taking a pattern away narrows the grant and is not the widening step, so what it meets is the fence every write to this file meets: a coding agent's session is refused it unless the project's own marks admit a removing write.
 
 ` + "`max-bytes N`" + ` writes the cap in bytes. It may only be lowered, to at most 2097152 (2 MiB, the ceiling the rule ships); lowering it from a cap this file states narrows the grant and meets the fence every write to this file meets, while raising it back, or writing a cap into a file that states no block at all, is the widening direction and refused in a session whatever the gate says — the published cap and grant cannot be read off this file, so that write is the owner's own step.
 
 The block this file states is the whole block that reaches the project's policy node: a file that carries a ` + "`binaries:`" + ` block replaces the published one, while a file that says nothing keeps it.`,
 		Args: cobra.NoArgs,
 	}
-	cmd.AddCommand(newProjectBinariesAllowCmd(), newProjectBinariesDenyCmd(), newProjectBinariesMaxBytesCmd())
+	cmd.AddCommand(newProjectBinariesLsCmd(), newProjectBinariesSetCmd(), newProjectBinariesAllowCmd(), newProjectBinariesDenyCmd(), newProjectBinariesMaxBytesCmd())
 	return cmd
 }
 
 func newProjectBinariesAllowCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "allow <pattern>",
-		Short: "Admit the paths one pattern of the project's grant matches",
+		Use:     "add <pattern>",
+		Aliases: []string{"allow"},
+		Short:   "Admit the paths one pattern of the project's grant matches",
 		Long: `Add one pattern to the binaries.allow list of this machine's project config: the paths a run of the project may add a file at, one doublestar glob relative to the repository root.
 
 The pattern is held to the rule the node itself is held to (` + "`projectpolicy.ValidBinariesAllow`" + `): non-empty, relative, with no parent component, at most 128 characters, and a glob the matcher reads. A misspelt pattern is refused here rather than written, because a pattern the matcher cannot read is a lock that is not there — it admits nothing while looking like a grant.
@@ -142,24 +143,25 @@ func runProjectBinariesAllow(cmd *cobra.Command, pattern string) error {
 		What:     fmt.Sprintf("binaries.allow → add %s", safetext.Field(pattern)),
 		Typed:    true,
 		TypedWhy: projectBinariesAllowWhy(pattern),
-		Command:  fmt.Sprintf("fugaro project binaries allow %s", quoteWord(pattern)),
+		Command:  fmt.Sprintf("fugaro project binaries add %s", quoteWord(pattern)),
 	}, binariesAllowKey)
 }
 
 // projectBinariesAllowWhy is the sentence a widening allow prints at the
 // owner's terminal, and the whole of what the refusal in a coding agent's
 // session says beside the diff.
-func projectBinariesAllowWhy(pattern string) string {
-	return fmt.Sprintf("this widens the project's binary admission by admitting every path %s matches: a run of the project may add a file there, within the cap, instead of failing finalize", safetext.Field(pattern))
+func projectBinariesAllowWhy(patterns ...string) string {
+	return fmt.Sprintf("this widens the project's binary admission by admitting every path %s matches: a run of the project may add a file there, within the cap, instead of failing finalize", safetext.Field(strings.Join(patterns, ", ")))
 }
 
 func newProjectBinariesDenyCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "deny <pattern>",
-		Short: "Take one pattern away from the project's binary admission",
+		Use:     "rm <pattern>",
+		Aliases: []string{"deny"},
+		Short:   "Take one pattern away from the project's binary admission",
 		Long: `Remove one pattern from the binaries.allow list of this machine's project config, so a run may no longer add a file at the paths it matches. Every other pattern stands.
 
-The pattern is taken away whole and compared as written, so it is the exact entry the file carries — ` + "`fugaro project binaries deny brand/*.png`" + ` removes that entry and does not re-aim another one at those paths.
+The pattern is taken away whole and compared as written, so it is the exact entry the file carries — ` + "`fugaro project binaries rm brand/*.png`" + ` removes that entry and does not re-aim another one at those paths.
 
 A pattern this file does not carry is not a failure and nothing is written: the list this file states is the grant a publish carries, so a file that states one admits no path but the ones in it. A file that states no ` + "`binaries:`" + ` block starts from the published one; where neither states one, the removal is refused.
 
@@ -206,7 +208,7 @@ func runProjectBinariesDeny(cmd *cobra.Command, pattern string) error {
 		Old:     old,
 		New:     next,
 		What:    fmt.Sprintf("binaries.allow → remove %s", safetext.Field(pattern)),
-		Command: fmt.Sprintf("fugaro project binaries deny %s", quoteWord(pattern)),
+		Command: fmt.Sprintf("fugaro project binaries rm %s", quoteWord(pattern)),
 	}, binariesAllowKey)
 }
 
@@ -348,4 +350,68 @@ func projectBinariesSplice(path string, edit func() ([]byte, error)) ([]byte, er
 		return nil, err
 	}
 	return nil, userErr("%s cannot be changed by one edit (%s), and this command keeps every comment and key order it does not touch, so it wrote nothing: write the entry in by hand, or put that block in block style — one item per line — and repeat the command", path, reason)
+}
+
+func newProjectBinariesSetCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "set <pattern>...",
+		Short: "Replace the patterns of the project's binary admission",
+		Long: `Make the patterns named the whole binaries.allow list: one not named is taken away. The cap stays.
+
+A list with a new pattern widens the grant and is refused in a coding agent's session, as ` + "`add`" + ` is; a shorter one meets the fence ` + "`rm`" + ` meets.`,
+		Args: cobra.MinimumNArgs(1),
+		RunE: runProjectBinariesSet,
+	}
+}
+
+func runProjectBinariesSet(cmd *cobra.Command, args []string) error {
+	patterns := settingsUnique(args)
+	sel, lc, err := settingsLocalFile("fugaro project binaries edits")
+	if err != nil {
+		return err
+	}
+	if err := projectpolicy.ValidBinariesAllow(patterns); err != nil {
+		return userErr("%v; nothing was written", err)
+	}
+	old, err := settingsReadDocument(settingsTarget{kind: settingsDocLocal, path: sel.Path})
+	if err != nil {
+		return err
+	}
+	seeded, stated, err := seedPublished(cmd.Context(), lc, sel.Path, old, "binaries")
+	if err != nil {
+		return err
+	}
+	var have, added []string
+	if stated.Binaries != nil {
+		have = stated.Binaries.Allow
+	}
+	for _, p := range patterns {
+		if !projectBinariesAdmits(have, p) {
+			added = append(added, p)
+		}
+	}
+	if len(added) == 0 && len(have) == len(patterns) {
+		fmt.Fprintf(cmd.OutOrStdout(), "%s: binaries.allow already holds these patterns; nothing was written\n", sel.Path)
+		return nil
+	}
+	next, err := projectBinariesSplice(sel.Path, func() ([]byte, error) {
+		return yamledit.SetSequence(seeded, projectBinariesPath(binariesAllowKey), patterns)
+	})
+	if err != nil {
+		return err
+	}
+	edit := settingsEdit{
+		Old:     old,
+		New:     next,
+		What:    fmt.Sprintf("binaries.allow → %s", safetext.Field(strings.Join(patterns, ", "))),
+		Command: settingsWords("fugaro project binaries set", patterns),
+	}
+	if len(added) > 0 {
+		edit.Typed, edit.TypedWhy = true, projectBinariesAllowWhy(added...)
+	}
+	return projectBinariesWrite(cmd, sel, lc, old, next, edit, binariesAllowKey)
+}
+
+func newProjectBinariesLsCmd() *cobra.Command {
+	return newProjectListLsCmd("binaries.allow", "List the patterns a run may add a binary at", projectListBinaries)
 }

@@ -264,6 +264,11 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 		reaches: "move team-a from pools.claude-pool to pools.spare",
 		seed:    closedStdinPoolMoveSeed,
 	},
+	"fugaro accounts pool rename": {
+		args:    []string{"claude-pool", "new-pool", "--shared"},
+		reaches: "rename pools.claude-pool to new-pool",
+		seed:    closedStdinPoolSeed,
+	},
 	// The two alias writes are one edit of the block and one converge, and the
 	// sentence each fixture reads is the diff line of the entry that moved: the
 	// set's is the new target, the rm's the entry on its way out. Both need the
@@ -330,8 +335,16 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 		args:    []string{"--backoff-cap", "1h"},
 		reaches: "write the credentials cascade: backoff.cap = 1h",
 	},
-	"fugaro settings set":   {args: []string{"base_branch", "main"}, reaches: "base_branch → main"},
-	"fugaro settings unset": {args: []string{"base_branch"}, reaches: "remove base_branch from", seed: closedStdinSetBaseBranch},
+	"fugaro settings add":          {args: []string{"followup.trusted", "1002", "--layer", "local"}, reaches: "followup.trusted → add 1002"},
+	"fugaro settings rm":           {args: []string{"followup.trusted", "1001", "--layer", "local"}, reaches: "followup.trusted → remove 1001", seed: closedStdinListsSeed},
+	"fugaro project trusted add":   {args: []string{"1002"}, reaches: "followup.trusted → add 1002"},
+	"fugaro project trusted rm":    {args: []string{"1001"}, reaches: "followup.trusted → remove 1001", seed: closedStdinListsSeed},
+	"fugaro project trusted set":   {args: []string{"1002", "1003"}, reaches: "followup.trusted → 1002, 1003"},
+	"fugaro project verifiers add": {args: []string{"b@acme.test"}, reaches: "verifier_accounts → add b@acme.test"},
+	"fugaro project verifiers rm":  {args: []string{"a@acme.test"}, reaches: "verifier_accounts → remove a@acme.test", seed: closedStdinListsSeed},
+	"fugaro project verifiers set": {args: []string{"b@acme.test"}, reaches: "verifier_accounts → b@acme.test"},
+	"fugaro settings set":          {args: []string{"base_branch", "main"}, reaches: "base_branch → main"},
+	"fugaro settings unset":        {args: []string{"base_branch"}, reaches: "remove base_branch from", seed: closedStdinSetBaseBranch},
 	// The two workflow writes are repository-scoped, so their fixture's world
 	// is a checkout of a repository of the world's own project, whose file
 	// already defines the workflows they work on — and what they write there is
@@ -369,15 +382,16 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// and whose cap the fixture lowers — a removal from a file that states no
 	// block is this command's own refusal, and a sentence naming the change is
 	// the proof each run reached its write rather than one of them.
-	"fugaro project binaries allow": {
+	"fugaro project binaries add": {
 		args:    []string{"brand/*.png"},
 		reaches: "binaries.allow → add brand/*.png",
 	},
-	"fugaro project binaries deny": {
+	"fugaro project binaries rm": {
 		args:    []string{"brand/*.png"},
 		reaches: "binaries.allow → remove brand/*.png",
 		seed:    closedStdinBinariesSeed,
 	},
+	"fugaro project binaries set": {args: []string{"brand/*.png", "docs/*.png"}, reaches: "binaries.allow → brand/*.png, docs/*.png"},
 	"fugaro project binaries max-bytes": {
 		args:    []string{"1048576"},
 		reaches: "binaries.max_bytes → 1048576",
@@ -639,7 +653,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro accounts cascade":  "is a name for set: a bare run prints its own usage and returns",
 	"fugaro accounts craft":    "is a name for set and rm: a bare run prints its own usage and returns",
 	"fugaro accounts ls":       "selects no project and names the two ways to (--repo, an origin remote)",
-	"fugaro accounts pool":     "is a name for ls, add, set, rm, move, designate, contribute, withdraw and rm-member: a bare run prints its own usage and returns",
+	"fugaro accounts pool":     "is a name for ls, add, set, rm, move, rename, designate, contribute, withdraw and rm-member: a bare run prints its own usage and returns",
 	"fugaro accounts pool ls":  "reads the selected project's own config, which this world's has no pools in, and prints that none are defined",
 	"fugaro backends":          "is a name for ls, use and opt-out: a bare run prints its own usage and returns",
 	"fugaro backends ls":       "lists every backend a project may name, which needs no project",
@@ -746,6 +760,9 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro skills ls":                "prints the no-project-config refusal",
 	"fugaro report":                   "refuses: the edition is not in this build",
 	"fugaro review":                   "refuses from inside its body: --pr is required, and a bare run names it rather than launching a review",
+	"fugaro project binaries ls":      "reads the published list and the config, and prints both",
+	"fugaro project trusted ls":       "reads the published list and the config, and prints both",
+	"fugaro project verifiers ls":     "reads the published list and the config, and prints both",
 	"fugaro rigor floor show":         "reads the selected project's own config and prints the floor it carries, which is the whole of what a bare run does",
 	"fugaro routing ls":               "prints this world's project's routing table — empty, since the config writes no model_routing block — and one row per model it can be served on, which is the whole of what a bare run does",
 	"fugaro runs digest":              "prints the no-project-config refusal",
@@ -1014,6 +1031,11 @@ func closedStdinCloneURLSeed(t *testing.T, f *budgetFixture) {
 // writes take a member out of: the pattern the deny removes, and a cap above
 // the one the fixture writes, so the write is the lowering direction — the one
 // a session may make and the one whose sentence names the member (D2617).
+func closedStdinListsSeed(t *testing.T, f *budgetFixture) {
+	t.Helper()
+	f.appendConfig(t, "followup:\n  trusted:\n    - \"1001\"\n    - \"1009\"\nverifier_accounts:\n  - a@acme.test\n  - z@acme.test\n")
+}
+
 func closedStdinBinariesSeed(t *testing.T, f *budgetFixture) {
 	t.Helper()
 	f.appendConfig(t, "binaries:\n  allow:\n    - brand/*.png\n  max_bytes: 2097152\n")
