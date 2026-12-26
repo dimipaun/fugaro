@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 
@@ -277,7 +276,7 @@ func writePoolMembers(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Sele
 		Command: command,
 	}, key, named...)
 	// A publish that fails leaves the file written, and the pool empty in it.
-	if now, readErr := os.ReadFile(target.path); readErr == nil && string(now) != string(old) {
+	if now, readErr := settingsReadDocument(target); readErr == nil && string(now) != string(old) {
 		for _, w := range warnings {
 			fmt.Fprintln(cmd.ErrOrStderr(), "warning: "+w)
 		}

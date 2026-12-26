@@ -4,6 +4,7 @@ package cli
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -57,6 +58,32 @@ func TestPoolRmOfTheLastAccountLeavesThePool(t *testing.T) {
 	}
 	if want := "pool claude is empty: claude-* now uses the project's Anthropic key (paid)"; !strings.Contains(errOut, want) {
 		t.Errorf("want %q:\n%s", want, errOut)
+	}
+}
+
+// The config is read as its two files joined, so an edit that wrote nothing is
+// not taken for one that did.
+func TestPoolRmThatWritesNothingWarnsOfNothing(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only directory")
+	}
+	releaseBuild(t, "0.50.0")
+	path := accountsPoolHome(t, poolMoveRoute)
+	if err := os.WriteFile(strings.TrimSuffix(path, ".yaml")+".local.yaml", []byte("commit_name: Dev\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(path)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	before := readFileString(t, path)
+	out, errOut, err := execute(t, "accounts", "pool", "rm", "claude", "oauth-one", "key-one", "--shared")
+	if err == nil || readFileString(t, path) != before {
+		t.Fatalf("the write went through: %v\n%s%s", err, out, errOut)
+	}
+	if strings.Contains(errOut, "pool claude is empty") {
+		t.Errorf("warns of a pool that is not empty:\n%s", errOut)
 	}
 }
 
