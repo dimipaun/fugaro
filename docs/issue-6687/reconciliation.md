@@ -61,7 +61,7 @@ One capability, so no capability map.
 
   A launch is a resume when the ask, the held slip or the task names a pause. Only a person's ask on the launch route may leave it out; a task that names none where the slip or the ask names one is a mismatch, and refused.
   Anything else refuses the launch with its reason; an entry is never dropped in silence. The word is `resume_refused` for an ask that holds a slip, and today's `no_scope` for one that holds none (F22).
-  *On the ticket route* a resume with context repositories takes its claim, its grant, then its ticket, so the record names the run by then. Its ask carries `resumes` and the task's list. A person may name `resumes` only for a pause of their own. Every other resume asks as today.
+  *On the ticket route* a resume with context repositories takes its claim, its grant, then its ticket, so the record names the run by then. Its ask carries `resumes` and the task's list. A person may name `resumes` only for a pause of their own. Every other resume takes its claim, its ticket, then its grant, and asks as today.
   *Limit, stated in `SECURITY.md`:* the orchestrator's arm does not ask again whether the original launcher may still read the repository. Removing it from `allow_repos` does stop it.
 - **D5183.** The index entry is written before the grant and then read back, and the run it names is the one used. If the write or the read-back fails, or the entry cannot be used, nothing is asked for and nothing starts: one line says so. The entry gives a run ID only. The task is always derived again with `resumeTask`; a stored task that differs starts nothing. What a forged entry can do is hold up this repository's own resume; D5188 is the way out.
 - **D5184.** One shared rule for the four readers (F8): a pause counts as resumed once its resumer has a launch record, a result or a cancel marker. Until then the pause stands, the guards refuse a follow-up, the daemon retries and `pause-overdue` reports it. `resumed_by` in the JSON keeps its meaning, the run that picked the pause up; the contract's sentence says when that is known.
@@ -82,7 +82,7 @@ None.
 ## Open items
 
 - For the owner to confirm: D5189's amended text.
-- D5190 and task T7 came after review round 3. An independent check on 2026-12-26 found seven faults in T7, all corrected here; nobody has read the correction.
+- D5190 and task T7 came after review round 3. An independent check on 2026-12-26 found seven faults in T7, all corrected here; the same reviewer read the correction, and its four edits are in.
 - A pause stranded before this change is reported by `doctor` after T2, and ended with `fugaro cancel` after T5.
 
 ## UNVERIFIED

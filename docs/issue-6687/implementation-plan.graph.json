@@ -37,7 +37,8 @@
      "internal/identitywire/launch_test.go",
      "internal/credsvc/launch_test.go",
      "internal/credsvc/launch_start_test.go",
-     "docs/job-launch-grant/contract-launch.md"
+     "docs/job-launch-grant/contract-launch.md",
+     "internal/credsvc/identity_resume_test.go"
     ]
    }
   },
@@ -106,7 +107,8 @@
      "schemas/resume-index.schema.json",
      "internal/cli/run.go",
      "internal/cli/launch_route.go",
-     "internal/cli/launch_route_test.go"
+     "internal/cli/launch_route_test.go",
+     "internal/cli/orchestrator_sweep_test.go"
     ]
    }
   },
