@@ -304,6 +304,11 @@ type Record struct {
 	// verified test (latestVerifiedTest, F5) and is no base for a later since
 	// verify (lastPassingHead, F15).
 	Picked bool `json:"picked,omitempty"`
+	// Incomplete is why a failed test did not finish, or why the one a rerun
+	// follows did not. A rerun counts when the test it follows finished, so a
+	// record with it is skipped wherever a picked one is. Empty on every record
+	// written before the field existed.
+	Incomplete string `json:"incomplete,omitempty"`
 	// ShardEnv is the launch's variables this verify ran under, as sorted
 	// NAME=VALUE (R5): what a shard's when.env matched and what every shard's
 	// command was handed. Empty when the launch set none, and on a build: a
@@ -359,6 +364,9 @@ func (r Record) Summary() string {
 	}
 	if r.Warning != "" {
 		s += "; warning: " + r.Warning
+	}
+	if r.Rerun && (r.Passed || len(r.Flaky) > 0) && r.Incomplete != "" {
+		s += "; the first test did not finish, so this rerun does not count for the commit"
 	}
 	if !r.CleanTree {
 		s += "; working tree not clean, so this run cannot mark the PR ready: commit first"
@@ -550,6 +558,9 @@ func Run(ctx context.Context, o Options) (Record, error) {
 				// the agent writes can move.
 				scope, base, retried = ScopeRun, s.BaseSHA, nil
 				selection = selectionWholeChange
+				if prev == nil {
+					prev = firstAttempt(o, sha)
+				}
 			case prev != nil && len(retried) > 0:
 				// Between rounds, a fix round re-runs only the failures: the
 				// change since the failing record was never run, so the record
@@ -655,12 +666,23 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			// compare against the earlier failure, so a test that failed before
 			// and passes now is recorded flaky, never dropped as fixed.
 			rec.Tests, rec.Skipped, _ = summarize(cases)
-			rec.Flaky, rec.Failed = compareRerun(prev.Failed, cases)
+			// A selection made for another commit may leave the package out.
+			here := selected == nil || prev.HeadSHA == sha
+			rec.Flaky, rec.Failed = compareWhole(prev.Failed, cases, !timedOut && finished(command, code, cases), here)
 		default:
 			rec.Tests, rec.Skipped = prev.Tests, prev.Skipped
 			rec.Flaky, rec.Failed = compareRerun(prev.Failed, cases)
 		}
 		rec.Failures = len(rec.Failed)
+		if o.Rerun {
+			rec.Incomplete = prev.Incomplete
+		}
+		if rec.Incomplete == "" {
+			rec.Incomplete = incomplete(command, code, cases)
+		}
+		if rec.Incomplete == "" && !o.Rerun && len(rec.Failed) > 0 && !finished(command, code, cases) {
+			rec.Incomplete = unnamedFailure
+		}
 		for _, c := range cases {
 			if c.Failed {
 				rec.FailedCases = append(rec.FailedCases, c)
@@ -671,7 +693,8 @@ func Run(ctx context.Context, o Options) (Record, error) {
 		}
 	}
 	rec.Passed = code == 0 && !timedOut && rec.Failures == 0
-	rec.Excused = !rec.Passed && !stopsEarly(s.Test) && excused(s.Known, rec.Failed, code, timedOut, cases)
+	// An excuse is for a test that finished.
+	rec.Excused = !rec.Passed && rec.Incomplete == "" && !stopsEarly(s.Test) && excused(s.Known, rec.Failed, code, timedOut, cases)
 	rec.NoDocker = missingDocker(code, timedOut, cases, &stdout, &stderr)
 	if err := writeRecord(o.StateDir, &rec); err != nil {
 		return Record{}, err
@@ -903,7 +926,8 @@ func shortSHA(sha string) string {
 // goes as the record holds it, in the gotestjunit shape a report writes it:
 // commands.rerun_failed is handed the raw ID, and its own command knows how to
 // re-run what it names — including a package-level ID ("[build failed]", "[no
-// test results]"), which is that package's build again.
+// test results]"), which is that package's build again, or "[incomplete]",
+// which it reports failed again.
 func RerunCommand(rf config.RerunFailed, ids []string) string {
 	parts := []string{rf.Command}
 	for _, id := range ids {
@@ -935,7 +959,9 @@ func summarize(cases []TestCase) (tests, skipped int, failed []string) {
 // exception: a run that produces no case at all for a package writes one
 // named "[build failed]" or "[no test results]" (gotestjunit, gotestsum), and
 // that ID can never reappear in a later report -- so it stands only while its
-// package's own cases say so, and a fresh case of that package clears it.
+// package's own cases say so, and a fresh case of that package clears it. A
+// package whose test binary ended early is "[incomplete]" beside its cases, so
+// the rerun command writes that ID again to keep it failed.
 func compareRerun(prevFailed []string, cases []TestCase) (flaky, failed []string) {
 	ran, failedNow := map[string]bool{}, map[string]bool{}
 	for _, c := range cases {
@@ -964,6 +990,71 @@ func compareRerun(prevFailed []string, cases []TestCase) (flaky, failed []string
 		}
 	}
 	return flaky, failed
+}
+
+// compareWhole is compareRerun for a verify that ran the whole selection. When
+// that finished and reported tests, a package's whole result it did not report
+// again is cleared: a package with no test never writes a case of its own. When
+// the selection may leave packages out (all is false), only the whole command's
+// result is.
+func compareWhole(prevFailed []string, cases []TestCase, finished, all bool) (flaky, failed []string) {
+	flaky, failed = compareRerun(prevFailed, cases)
+	if !finished || len(cases) == 0 {
+		return flaky, failed
+	}
+	failed = slices.DeleteFunc(failed, func(id string) bool {
+		cleared := (all || id == CommandIncomplete) && unfinishedPackage(id) && !slices.ContainsFunc(cases, func(c TestCase) bool { return c.ID == id })
+		if cleared {
+			flaky = append(flaky, id)
+		}
+		return cleared
+	})
+	return flaky, failed
+}
+
+// firstAttempt is the record the second attempt of the run's last verify
+// follows on the same commit, so that what passes now is recorded flaky. One
+// that timed out is not compared with: what it named may be the clock's doing.
+func firstAttempt(o Options, head string) *Record {
+	if p := o.Prev; p != nil && !p.Passed && !p.TimedOut && p.HeadSHA == head {
+		return p
+	}
+	return nil
+}
+
+// incomplete is why a test command, which exited with code and reported cases,
+// did not finish; "" when nothing says so.
+func incomplete(command string, code int, cases []TestCase) string {
+	switch {
+	case slices.ContainsFunc(cases, func(c TestCase) bool { return c.Failed && unfinishedPackage(c.ID) }):
+		return "a package did not finish"
+	case stopsEarly(command) && code != 0:
+		return "the command list did not finish"
+	case killed(code):
+		return "the command was killed"
+	}
+	return ""
+}
+
+// unnamedFailure is Incomplete for a whole test that failed and named no failure
+// of its own: the failures on its record are an earlier one's.
+const unnamedFailure = "the command named no failed test"
+
+// finished is whether the command ran to its end: it exited well, or its own
+// reports name the failure it exited on.
+func finished(command string, code int, cases []TestCase) bool {
+	return incomplete(command, code, cases) == "" &&
+		(code == 0 || slices.ContainsFunc(cases, func(c TestCase) bool { return c.Failed }))
+}
+
+// CommandIncomplete is the case gotestjunit writes for a test command that ended
+// before it named a package.
+const CommandIncomplete = "command.[incomplete]"
+
+// unfinishedPackage is whether id is one of the cases gotestjunit and gotestsum
+// write for a package that did not finish.
+func unfinishedPackage(id string) bool {
+	return strings.HasSuffix(id, ".[build failed]") || strings.HasSuffix(id, ".[no test results]") || strings.HasSuffix(id, ".[incomplete]")
 }
 
 // packageResult is whether id names a package's whole result rather than one
@@ -1062,8 +1153,8 @@ func Records(stateDir string) ([]Record, error) {
 // so its own tree is not certified and a later verify based on it would be
 // short by the fix committed after the failure. A picked record is skipped for
 // the same reason (F15): it ran only the shards the agent named, so shards it
-// left out would be skipped from every later verify that measured from it. No
-// such record yields "", which the command reads the way it reads an unset
+// left out would be skipped from every later verify that measured from it. An
+// incomplete one is skipped too (Record.Incomplete). No such record yields "", which the command reads the way it reads an unset
 // variable.
 func lastPassingHead(ctx context.Context, repo *gitops.Repo, o Options, head string) (string, error) {
 	recs, err := o.records()
@@ -1072,7 +1163,7 @@ func lastPassingHead(ctx context.Context, repo *gitops.Repo, o Options, head str
 	}
 	for i := len(recs) - 1; i >= 0; i-- {
 		r := recs[i]
-		if r.Kind != KindTest || !r.Good() || r.Scope == ScopeFailed || r.Picked || r.HeadSHA == "" {
+		if r.Kind != KindTest || !r.Good() || r.Scope == ScopeFailed || r.Picked || r.Incomplete != "" || r.HeadSHA == "" {
 			continue
 		}
 		on, err := repo.IsAncestor(ctx, r.HeadSHA, head)

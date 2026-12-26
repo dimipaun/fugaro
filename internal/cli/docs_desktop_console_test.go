@@ -7996,6 +7996,9 @@ func TestDocsDesktopConsoleScrubVocabularyMatchesTheGoSource(t *testing.T) {
 	sameSet(t, "verify clean-tree note", sourceValues(t, "internal/verify/verify.go", verifyGo,
 		"s \\+= \"; ([^\"]*)\"\n\t}\n\treturn s"), []string{tsConst(t, scrub, "VERIFY_CLEAN_TREE")})
 
+	sameSet(t, "verify incomplete note", sourceValues(t, "internal/verify/verify.go", verifyGo,
+		`r\.Incomplete != "" \{\n\t\ts \+= "; ([^"]*)"`), []string{tsConst(t, scrub, "VERIFY_INCOMPLETE")})
+
 	// The clip internal/runner puts on the summary before the document carries
 	// it: `verifySummaryRunes`, which is also what scrub.ts calls
 	// VERIFY_CLIP_RUNES. The scrub needs the number because a clipped line is a

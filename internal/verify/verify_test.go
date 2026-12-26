@@ -216,6 +216,21 @@ func TestRerunClearsAPackageResultItsPackageOutgrew(t *testing.T) {
 	}
 }
 
+// TestRerunKeepsAnIncompletePackage: the rerun command writes the [incomplete]
+// case again beside the named test that passed, and a whole test of the package
+// clears it.
+func TestRerunKeepsAnIncompletePackage(t *testing.T) {
+	prev := []string{"pkg.TestB", "pkg.[incomplete]"}
+	flaky, failed := compareRerun(prev, []TestCase{{ID: "pkg.TestB"}, {ID: "pkg.[incomplete]", Failed: true}})
+	if !slices.Equal(flaky, prev[:1]) || !slices.Equal(failed, prev[1:]) {
+		t.Errorf("after a rerun: flaky = %v, failed = %v", flaky, failed)
+	}
+	flaky, failed = compareRerun(prev, []TestCase{{ID: "pkg.TestA"}, {ID: "pkg.TestB"}})
+	if !slices.Equal(flaky, prev) || len(failed) != 0 {
+		t.Errorf("after a whole test: flaky = %v, failed = %v", flaky, failed)
+	}
+}
+
 func TestRerunStillFailing(t *testing.T) {
 	f := setup(t)
 	f.fails(t, "beta")

@@ -24,7 +24,8 @@ import (
 // for — a rerun of a `since` or `failed` record keeps that scope instead
 // (internal/verify.Run). A picked record is skipped whatever its scope says
 // (R5, F5): the agent narrowed it to the shards it named, so it measured the
-// selection it chose rather than the whole change. Those rules are a pass's:
+// selection it chose rather than the whole change. An incomplete one is skipped
+// too: a rerun counts when the test it follows finished. Those rules are a pass's:
 // any test that failed on a clean tree is its commit's latest, so an older pass
 // never hides a newer failure. The run's own last verify
 // leaves one on the commit it ships (finalVerify, gate.go); a report run's step
@@ -47,6 +48,9 @@ func latestVerifiedTest(records []verify.Record, sha, base string) *verify.Recor
 	for i := range records {
 		r := &records[i]
 		if r.Kind != verify.KindTest || r.HeadSHA != sha || !r.CleanTree {
+			continue
+		}
+		if r.Good() && r.Incomplete != "" {
 			continue
 		}
 		switch {
@@ -77,8 +81,8 @@ func latestVerifiedTest(records []verify.Record, sha, base string) *verify.Recor
 // whole change — or nil when no chain does, which is when a run's last verify
 // still has to run (D3503, TV6).
 //
-// A link is a test that passed on a clean tree, was not picked, and did not run
-// the failures alone: whatever a record measures, one that failed or that the
+// A link is a test that passed on a clean tree, was not picked or incomplete,
+// and did not run the failures alone: whatever a record measures, one that failed or that the
 // agent narrowed stands for nothing but itself. Every link must carry the same
 // scope filter as the chain's head: two verifies scoped differently did not run
 // the same tests, so the older one cannot vouch for the newer one's remainder.
@@ -134,7 +138,7 @@ func failedTest(r verify.Record) bool {
 
 // linkRecord says whether a record can be a link of a chain (recordChain).
 func linkRecord(r verify.Record) bool {
-	return r.Kind == verify.KindTest && r.Good() && r.CleanTree && !r.Picked &&
+	return r.Kind == verify.KindTest && r.Good() && r.CleanTree && !r.Picked && r.Incomplete == "" &&
 		r.HeadSHA != "" && r.Scope != verify.ScopeFailed && !selfBased(r) &&
 		// A selected record ran its files, never the whole change (D5006).
 		r.TestSelection == nil

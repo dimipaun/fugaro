@@ -545,16 +545,18 @@ func (r *run) verifyAttempt(ctx context.Context, o verify.Options, what string) 
 //     first, whatever else the record holds: the tests it did name ran in an
 //     invocation that was cut, so the packages that never ran are not in its
 //     Failed list at all, and re-running the named tests alone would decide
-//     readiness on a suite nothing measured.
+//     readiness on a suite nothing measured. One that failed and did not finish
+//     (verify.Record.Incomplete) is run again whole the same way: a rerun counts
+//     when the test it follows finished.
 //   - a run that failed on tests re-runs those tests through the repository's
 //     commands.rerun_failed. A test that passes the second time is recorded
 //     flaky and counts as passed for readiness (verify.compareRerun), and a
 //     test that fails both times stays failed (item 4 of the ruling).
 //
 // A repository without commands.rerun_failed and without shards cannot re-run
-// a failed set, so it keeps the old behavior: one attempt, the record it
-// leaves. No retry is made when the attempt needed Docker, which a second one
-// would not have, nor when the run itself was cancelled or halted:
+// a failed set, so it keeps the old behavior after a test that finished: one
+// attempt, the record it leaves. No retry is made when the attempt needed
+// Docker, which a second one would not have, nor when the run itself was cancelled or halted:
 // verifyAttempt's fresh deadline and the guard here keep a dead context from
 // spawning one.
 //
@@ -593,19 +595,17 @@ func (r *run) finalVerify(ctx context.Context) {
 	if !ok || rec.Good() || r.stoppedForDocker() || r.haltValue() != nil {
 		return
 	}
+	// Known tests alone would only fail again.
+	onlyKnown := len(rec.Failed) > 0 && len(verify.Unknown(r.verifySettings.Known, rec.Failed)) == 0
 	switch {
-	case rec.TimedOut:
+	case rec.TimedOut || rec.Incomplete != "" && !onlyKnown:
 		if ctx.Err() != nil {
 			return
 		}
-		r.d.Log.Info("the final verify timed out; running it once more")
-		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings, Prev: &rec, Tests: tests}, what+" (rerun after the timeout)")
+		r.d.Log.Info("the final verify did not finish; running it once more", "timed_out", rec.TimedOut, "incomplete", rec.Incomplete)
+		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings, Prev: &rec, Tests: tests}, what+" (run again whole)")
 	case len(rec.Failed) > 0:
-		if len(verify.Unknown(r.verifySettings.Known, rec.Failed)) == 0 {
-			// Only known tests are named: there is nothing to re-run.
-			return
-		}
-		if !r.canRerunFailed() || ctx.Err() != nil {
+		if onlyKnown || !r.canRerunFailed() || ctx.Err() != nil {
 			return
 		}
 		r.d.Log.Info("the final verify failed; rerunning the failed tests once", "failed", len(rec.Failed))

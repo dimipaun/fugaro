@@ -635,6 +635,10 @@ func TestPairVerifiedNeedsACleanTree(t *testing.T) {
 		{"a test that failed and then passed", []verify.Record{
 			at(verify.KindTest, true, false), at(verify.KindTest, true, true),
 		}, true},
+		{"a rerun of a test that did not finish", []verify.Record{
+			at(verify.KindTest, true, false),
+			{Kind: verify.KindTest, HeadSHA: pairHeadSHA, CleanTree: true, Passed: true, Rerun: true, Incomplete: "a list"},
+		}, false},
 		{"a test that passed and then failed on a clean tree", []verify.Record{
 			at(verify.KindTest, true, true), at(verify.KindTest, true, false),
 		}, false},

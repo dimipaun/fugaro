@@ -182,7 +182,9 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 		if err != nil {
 			return Record{}, err
 		}
-		prev = p
+		if prev = p; prev == nil {
+			prev = firstAttempt(o, sha)
+		}
 		scope, base = ScopeRun, s.BaseSHA
 		selection = selectionWholeChange
 		plans, selection = selectPlans(ctx, repo, s, base, selection)
@@ -192,10 +194,13 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 			return Record{}, err
 		}
 		if p != nil {
+			plans = failedPlans(s, p)
+		}
+		// With only known tests left to clear, no shard runs by name.
+		if slices.ContainsFunc(plans, func(p shardPlan) bool { return p.ran }) {
 			prev, retried = p, Unknown(s.Known, p.Failed)
 			scope, base = ScopeFailed, p.HeadSHA
 			selection = selectionFailed
-			plans = failedPlans(s, p)
 		} else {
 			scope = ScopeSince
 			b, err := lastPassingHead(ctx, repo, o, sha)
@@ -414,6 +419,9 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 		// The shards the pick left out never ran.
 		rec.Picked = true
 	}
+	if o.Rerun {
+		rec.Incomplete = prev.Incomplete
+	}
 	results := make([]ShardResult, 0, len(plans))
 	anyRan, timedOut, casesTotal := false, false, 0
 	for _, p := range plans {
@@ -468,7 +476,7 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 			// earlier failure, per shard, so a test that failed before and
 			// passes now is recorded flaky (F16).
 			sr.Tests, sr.Skipped, _ = summarize(cases)
-			sr.Flaky, sr.Failed = compareRerun(prevShardFailed(prev, p.shard.Name), cases)
+			sr.Flaky, sr.Failed = compareWhole(prevShardFailed(prev, p.shard.Name), cases, !shTimedOut && finished(p.command, code, cases), true)
 		default:
 			if p.whole {
 				sr.Tests, sr.Skipped, _ = summarize(cases)
@@ -479,6 +487,12 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 		}
 		if rec.NoDocker == nil {
 			rec.NoDocker = missingDocker(code, shTimedOut, cases, &stdout, &stderr)
+		}
+		if rec.Incomplete == "" {
+			rec.Incomplete = incomplete(p.command, code, cases)
+		}
+		if rec.Incomplete == "" && !o.Rerun && len(sr.Failed) > 0 && !finished(p.command, code, cases) {
+			rec.Incomplete = unnamedFailure
 		}
 		sr.Failures = len(sr.Failed)
 		sr.Passed = code == 0 && !shTimedOut && sr.Failures == 0
@@ -515,7 +529,7 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 			rec.Excused = rec.Excused && sr.Excused
 		}
 	}
-	rec.Excused = rec.Excused && !rec.Passed
+	rec.Excused = rec.Excused && !rec.Passed && rec.Incomplete == ""
 	if !anyRan {
 		rec.Selection = selectionNone
 	} else if casesTotal == 0 {

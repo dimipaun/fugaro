@@ -338,6 +338,8 @@ The merge rules (design §4):
 
 In a version-2 file the six `commands` keys (`build`, `test`, `lint`, `fix`, `render`, `probe`) are lists, so both rules apply to each: a repository's `commands.test` replaces its profile's own list, and `[]` on `lint`, `fix`, `render` or `probe` clears a command the profile set. `test` needs at least one item; `build` may be left out or `[]` (no build). In a version-1 file the six keys are strings, as they always were.
 
+A rerun counts when the test it follows finished, so every test suite writes its own report or has its own line in `commands.test`; after a failed list of two or more lines, the last verify runs the whole test once more.
+
 A version-2 `commands.test` or `commands.build`, in a repository or in a profile, may instead be a list of named shards, each run only when its `when` matches (never mixed with plain lines; the replace rule above holds for the whole list):
 
 ```yaml

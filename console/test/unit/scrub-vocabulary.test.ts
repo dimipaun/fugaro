@@ -177,6 +177,7 @@ describe('the scrub: the verify line verify.go writes', () => {
     ['a command killed by a signal without a timeout', 'fugaro verify lint #13: FAILED (exit -1)'],
     ['a warning', 'fugaro verify test #9: passed (exit 0, 0 tests, 0 failures; warning: no JUnit reports found under **/junit*.xml)'],
     ['the warning of a workflow that declared no reports', 'fugaro verify test #9: passed (exit 0, 0 tests, 0 failures; warning: this workflow declares no test report paths, so the record carries no test counts)'],
+    ['a rerun of an unfinished test', 'fugaro verify test --rerun-failed #12: passed (exit 0, 41 tests, 0 failures; flaky: TestB; the first test did not finish, so this rerun does not count for the commit)'],
     ['a dirty tree', 'fugaro verify lint #10: passed (exit 0; working tree not clean, so this run cannot mark the PR ready: commit first)'],
     ['every tail at once', 'fugaro verify test --rerun-failed #11: FAILED (exit 1, 41 tests, 2 failures: TestA; flaky: TestB; timed out; warning: no JUnit reports found under **/junit*.xml; working tree not clean, so this run cannot mark the PR ready: commit first)'],
   ]

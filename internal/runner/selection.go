@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -254,6 +255,8 @@ func lastTestVerify(records []verify.Record) (passed, whole, ran bool) {
 			whole = v.TestSelection == nil && v.ScopeFilter == "" && v.Scope != verify.ScopeFailed &&
 				!(v.Scope == verify.ScopeSince && selected)
 		}
+		// A rerun is no more whole than the test it follows.
+		whole = whole && (!v.Passed || v.Incomplete == "")
 		passed, ran = v.Passed, true
 	}
 	return passed, whole, ran
@@ -264,9 +267,19 @@ func lastTestVerify(records []verify.Record) (passed, whole, ran bool) {
 // names no file.
 func (r *run) lastFailures() (files []string, unplaced bool) {
 	byID := map[string]verify.TestCase{}
+	// cleared is what passed again since the last verify that ran a selection.
+	var cleared []verify.TestCase
 	for _, v := range r.runnerVerifyRecords() {
 		if v.Kind != verify.KindTest {
 			continue
+		}
+		if !v.Rerun && v.Scope != verify.ScopeFailed {
+			cleared = nil
+		}
+		for _, id := range v.Flaky {
+			if c, ok := byID[id]; ok {
+				cleared = append(cleared, c)
+			}
 		}
 		for _, c := range v.FailedCases {
 			byID[c.ID] = c
@@ -286,7 +299,7 @@ func (r *run) lastFailures() (files []string, unplaced bool) {
 				cases = append(cases, c)
 			}
 		}
-		placed, missing := testreg.MapCases(r.d.WorkDir, cases)
+		placed, missing := testreg.MapCases(r.d.WorkDir, placeIncomplete(cases, cleared))
 		unplaced = v.TimedOut || missing > 0 || len(cases) == 0
 		for _, f := range slices.Sorted(maps.Keys(placed)) {
 			if strings.HasSuffix(f, ".go") && !strings.HasSuffix(f, "_test.go") {
@@ -298,6 +311,39 @@ func (r *run) lastFailures() (files []string, unplaced bool) {
 		}
 	}
 	return files, unplaced
+}
+
+// goTestName starts what follows the package in a Go test's ID.
+var goTestName = regexp.MustCompile(`^(Test|Fuzz|Example)`)
+
+// placeIncomplete is the failed cases with each package's [incomplete] replaced
+// by the tests of that package that failed too, or else by the cleared ones that
+// had: their files stand for it.
+func placeIncomplete(cases, cleared []verify.TestCase) []verify.TestCase {
+	var out []verify.TestCase
+	for _, c := range cases {
+		pkg, incomplete := strings.CutSuffix(c.ID, "[incomplete]")
+		if !incomplete {
+			out = append(out, c)
+			continue
+		}
+		of := func(from []verify.TestCase) (tests []verify.TestCase) {
+			for _, o := range from {
+				if name, same := strings.CutPrefix(o.ID, pkg); same && goTestName.MatchString(name) {
+					tests = append(tests, o)
+				}
+			}
+			return tests
+		}
+		switch tests := of(cleared); {
+		case len(of(cases)) > 0:
+		case len(tests) > 0:
+			out = append(out, tests...)
+		default:
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // applyLostFailures keeps a run a draft when an earlier run's failures could
@@ -526,7 +572,7 @@ func (r *run) coveredEnd(ctx context.Context, files []string) bool {
 			passed, n = map[string]bool{}, 0
 			continue
 		}
-		if v.TestSelection == nil || !v.CleanTree || v.Picked || v.Rerun || v.Scope == verify.ScopeFailed {
+		if v.TestSelection == nil || !v.CleanTree || v.Picked || v.Incomplete != "" || v.Rerun || v.Scope == verify.ScopeFailed {
 			continue
 		}
 		for _, f := range v.TestSelection.Files {
