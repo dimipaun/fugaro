@@ -47,7 +47,7 @@ One capability: no module map.
 - **F18 (Gap).** `crafts` and `engines` are also published in the bucket's `fugaro/project-config.yaml`. `parseProjectDoc` drops unknown top-level keys only, then decodes strictly, at 0.47, 0.48 and 0.49. A teammate's CLI, or an installation job on an old image, refuses the whole document once it holds a list. A coding run does not read it. → D5344.
 - **F19 (Gap).** The effort stage patches the node with no routing check, while the next update reads the node strictly and refuses one with an unrouted model. Publishing an unrouted list would block every later update. The test-selector craft, which that stage copies whole, has this hole today. → T5, T6.
 - **F20 (Gap).** Under the hold a list is not published, so going back from a list to its first model must drop the node's list at once, or runs keep choosing from it. → D5333.
-- **F21 (Gap).** [engines-default](../engines-default/README.md), 20 tasks approved on 2026-12-26 and none built, changes the same engine writers and publish. Its T8 copies the node's engine into the local file and its T10 copies a node's engine for `--effort`; either would lose a list if it copies field by field. → T5, T8, and the order in the plan.
+- **F21 (Gap).** [engines-default](../engines-default/README.md), 20 tasks approved on 2026-12-26 and landing now, changes the same engine writers and publish. Its T8 copies the node's engine into the local file and its T10 copies a node's engine for `--effort`; either would lose a list if it copies field by field. → T5, T8, and the order in the plan.
 
 ### The formula against real charges
 
