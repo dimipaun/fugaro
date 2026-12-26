@@ -154,7 +154,7 @@ func TestCutLaunchIsNotStartedTwice(t *testing.T) {
 	for range 2 {
 		_, err := l.Launch(context.Background(), spec, runID)
 		var held *orchestrator.LaunchHeld
-		if !errors.As(err, &held) || !held.CycleGoesOn || !strings.Contains(err.Error(), "still going") {
+		if !errors.As(err, &held) || !held.CycleGoesOn || !held.AskPerson || !strings.Contains(err.Error(), "still going") {
 			t.Fatalf("a re-issue over a live run answered %v, want it held", err)
 		}
 	}
@@ -247,10 +247,13 @@ func (unlistable) List(context.Context, backend.ListFilter) ([]backend.Execution
 func TestAResumesTaskOutlivesAnotherLaunchsClaim(t *testing.T) {
 	for name, tc := range map[string]struct {
 		claim bool
-		fail  func(*cloudFixture, *cloudEnv, *task.Spec)
+		// corrupt is a claim no launcher can read.
+		corrupt bool
+		fail    func(*cloudFixture, *cloudEnv, *task.Spec)
 	}{
 		"in flight elsewhere":            {claim: true},
 		"refused, in flight elsewhere":   {claim: true, fail: func(_ *cloudFixture, _ *cloudEnv, s *task.Spec) { s.Workflow = "../web" }},
+		"refused, over a corrupt claim":  {corrupt: true, fail: func(_ *cloudFixture, _ *cloudEnv, s *task.Spec) { s.Workflow = "../web" }},
 		"refused, never launched before": {fail: func(_ *cloudFixture, _ *cloudEnv, s *task.Spec) { s.Workflow = "../web" }},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -267,6 +270,11 @@ func TestAResumesTaskOutlivesAnotherLaunchsClaim(t *testing.T) {
 					t.Fatal(ok, err)
 				}
 			}
+			if tc.corrupt {
+				if err := s.PutFile(ctx, "launching", []byte("{"), "application/json"); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if tc.fail != nil {
 				tc.fail(f, env, spec)
 			}
@@ -277,8 +285,8 @@ func TestAResumesTaskOutlivesAnotherLaunchsClaim(t *testing.T) {
 				t.Errorf("%d executions, want none", n)
 			}
 			_, err := s.ReadTask(ctx)
-			if kept := err == nil; kept != tc.claim {
-				t.Errorf("the task is kept: %v (%v), want %v", kept, err, tc.claim)
+			if kept := err == nil; kept != (tc.claim || tc.corrupt) {
+				t.Errorf("the task is kept: %v (%v), want %v", kept, err, !kept)
 			}
 			if c, err := s.ReadClaim(ctx); tc.claim && (err != nil || c.Holder != "other/1/1") {
 				t.Errorf("the claim is %+v, %v, want the other launch's", c, err)

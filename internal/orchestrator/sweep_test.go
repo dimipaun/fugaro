@@ -532,6 +532,12 @@ func TestSweepSaysAnEditedItemsRunIsNotClosed(t *testing.T) {
 // the question closes when the run starts.
 func TestSweepAsksAboutALaunchHeldForADay(t *testing.T) {
 	h := openSweep(t, time.Hour)
+	// A refusal counted before the hold began must not silence the question.
+	h.launcher.refuse = errors.New("still in flight")
+	_ = h.cycle(time.Minute)
+	if n := h.node().Refused; len(n) != 1 || n[0].Count != 1 {
+		t.Fatalf("counts %+v, want one refusal", n)
+	}
 	hold := &orchestrator.LaunchHeld{By: "an earlier launch of it", Err: errors.New("Docker does not answer"), CycleGoesOn: true, AskPerson: true}
 	h.launcher.refuse = hold
 	for range 24 {
@@ -551,11 +557,18 @@ func TestSweepAsksAboutALaunchHeldForADay(t *testing.T) {
 			t.Fatalf("past a day: %+v, want overdue since %s", got, since)
 		}
 	}
+	// An hour behind something else is not a new wait.
+	for _, err := range []error{heldPool(), hold} {
+		h.launcher.refuse = err
+		if err := h.cycle(time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
 	q := h.questions()
 	if len(q) != 1 || !strings.Contains(q[0].Question, "on hold for a day: Docker does not answer") {
 		t.Fatalf("questions %+v, want the one", q)
 	}
-	if w, _ := h.state().Item("wi-1"); w.Phase != orchestrator.PhaseRunning || len(h.node().Refused) != 0 {
+	if w, _ := h.state().Item("wi-1"); w.Phase != orchestrator.PhaseRunning || h.node().Refused[0].Count != 1 {
 		t.Errorf("the item is %s, counts %+v", w.Phase, h.node().Refused)
 	}
 	h.launcher.refuse = nil
@@ -566,5 +579,26 @@ func TestSweepAsksAboutALaunchHeldForADay(t *testing.T) {
 	}
 	if len(h.questions()) != 0 {
 		t.Errorf("the question stands after the start: %+v", h.questions())
+	}
+}
+
+// Time spent waiting on something else is not time under a hold that asks.
+func TestSweepCountsOnlyTheHoldThatAsks(t *testing.T) {
+	for name, before := range map[string]error{"a pool": heldPool(), "an error": errors.New("the task no longer parses")} {
+		t.Run(name, func(t *testing.T) {
+			h := openSweep(t, time.Hour)
+			h.launcher.refuse = before
+			_ = h.cycle(time.Minute)
+			_ = h.cycle(30 * time.Hour)
+			h.launcher.refuse = &orchestrator.LaunchHeld{By: "an earlier launch of it", Err: errors.New("Docker does not answer"), CycleGoesOn: true, AskPerson: true}
+			for range 2 {
+				if err := h.cycle(time.Hour); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := h.waiting("wi-1"); got.Overdue || got.HeldBy == "" || len(h.questions()) != 0 {
+				t.Errorf("two hours in: %+v, questions %+v, want held and no question", got, h.questions())
+			}
+		})
 	}
 }

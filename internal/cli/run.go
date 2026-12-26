@@ -5767,7 +5767,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		cctx, ccancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		c, cerr := s.ReadClaim(cctx)
 		ccancel()
-		if !errors.Is(cerr, runstore.ErrNotFound) && (cerr != nil || c.Holder != holder) {
+		if !errors.Is(cerr, runstore.ErrNotFound) && (cerr != nil || holder == "" || c.Holder != holder) {
 			return
 		}
 		// DeleteFile detaches the context itself: the launch's own may already

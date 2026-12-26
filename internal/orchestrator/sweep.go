@@ -410,11 +410,13 @@ func (x *wait) clock(was map[string]WaitingItem, now time.Time) {
 	switch {
 	case x.fixed, !seen && x.HeldBy == "":
 		x.Since = x.base
-	case !seen, (prev.HeldBy == "") != (x.HeldBy == "") && !(x.asks && prev.Overdue):
+	// Once asked about, such a hold keeps its clock, and so its one question.
+	case !seen, x.asks && !prev.AskSince, (prev.HeldBy == "") != (x.HeldBy == "") && !(prev.AskSince && prev.Overdue):
 		x.Since = now
 	default:
-		x.Since = prev.Since
+		x.Since, x.AskSince = prev.Since, prev.AskSince
 	}
+	x.AskSince = x.AskSince || x.asks
 }
 
 // waits is what the bound node's item waits on, and false for one that waits on
@@ -447,12 +449,12 @@ func (c *cycle) waits(w WorkItem, was map[string]WaitingItem) (wait, bool) {
 		x.State, x.base, x.deadline = WaitStarting, it.At, d.ReadyDeadline()
 		c.stopped(&x, w, why)
 		// Recovery first: a refusal still being counted asks nobody.
-		if n := c.tick.sweep.refusals(it.RunID); n == 0 || n >= maxRefusedReissues || classify(why).Kind != FailureWork {
+		if n := c.tick.sweep.refusals(it.RunID); n == 0 || n >= maxRefusedReissues || x.asks || classify(why).Kind != FailureWork {
 			x.ask = fmt.Sprintf("Run %s of %s never started: %s. Fix it, and the run starts by itself.", it.RunID, id, x.Reason)
 			if SpecDigest(w) != it.SpecDigest {
 				x.ask = fmt.Sprintf("%s was edited after its run %s began, and that run is not closed: %s. It closes by itself once that clears.", id, it.RunID, x.Reason)
 			} else if x.asks {
-				x.ask = fmt.Sprintf("Run %s of %s is on hold for a day: %s. Fix it, and the run starts by itself.", it.RunID, id, x.Reason)
+				x.ask = fmt.Sprintf("Run %s of %s is on hold for a day: %s. Once that clears, the run starts by itself.", it.RunID, id, x.Reason)
 			}
 		}
 		return x, true
