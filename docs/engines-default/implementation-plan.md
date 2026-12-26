@@ -1,6 +1,6 @@
 # Implementation plan: a default engine, a removal that sticks, and the engines-one-home follow-ups
 
-Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), on `main`, which holds `integration/0.50.0`. **Nothing is implemented. All 20 tasks were approved by the owner on 2026-12-26**, to be built by local agents on `main`; CK1 stays the owner's to run.
+Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), on `main`, which holds `integration/0.50.0`. **19 of 20 tasks are merged; the one left is CK1, the owner's Check 1750, after the 0.50.0 release.** All 20 were approved by the owner 2026-12-26 and built by local agents on `main`.
 
 Answers that shaped it (owner, 2026-12-25): the default stays the `engine.default` scalar (D5150) and `engines use --none` clears it (D5151) by writing the reserved word `none` (D5177); **the weakest fallback is dropped** after review round 1 (D5168); a removal reaches the node, sticks on every upgraded machine and is recorded in the shared `engines_removed` (D5155–D5157); it is dropped even while a run carries it, and `update` says so (D5173); a pick that still names it keeps it (D5163); a merge that would make the catalog invalid is refused (D5170); a stale machine does not overwrite and takes the node's engine into its file (D5158, D5178); the unpublished-edit refusal stays (D5159); an effort-only edit gets a line (D5160); `--effort` copies the node's engine (D5161); `userSave` gets its own spec (D5169).
 
@@ -275,7 +275,7 @@ Considered and declined, with their ids retired: **T1** (the weakest fallback) a
   1. `fugaro engines set check-1750 --craft coder=claude-opus-5-5 --project fugaro`, then `fugaro engines use check-1750 --project fugaro`, then `fugaro update --project fugaro`: `fugaro engines list --project fugaro` shows `default: check-1750`.
   2. `fugaro engines rm check-1750 --project fugaro` is refused and names `fugaro engines use --none`.
   3. `fugaro engines use --none --project fugaro`, then `fugaro update --project fugaro`: the list shows `default: none`.
-  4. `fugaro engines rm check-1750 --project fugaro`, then `fugaro update --project fugaro`: the update names the removal, and the list shows no engine.
+  4. `fugaro engines rm check-1750 --project fugaro`, then `fugaro update --project fugaro`: the update names the removal, and the list shows no `check-1750`.
   5. A second `fugaro update --project fugaro` publishes no policy.
 
 ## Parallel execution
