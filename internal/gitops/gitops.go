@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"cmp"
+	"compress/zlib"
 	"context"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -812,15 +813,20 @@ func (r *Repo) TrackedChanges(ctx context.Context) ([]string, error) {
 	return r.treeChanges(ctx, "--untracked-files=no", "--ignore-submodules=all")
 }
 
-// treeChanges reads the checkout against HEAD in an index of its own. The checkout's
-// index only ever answers "changed": that reading is the cheap one.
+// treeChanges reads the checkout against HEAD in an index and an object directory of
+// its own. The checkout's index only ever answers "changed": that reading is the cheap one.
 func (r *Repo) treeChanges(ctx context.Context, statusArgs ...string) (changed []string, err error) {
 	dir, err := os.MkdirTemp("", "fugaro-index-")
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
-	env := r.processEnv()
+	objects := filepath.Join(dir, "objects")
+	if err := os.Mkdir(objects, 0o700); err != nil {
+		return nil, err
+	}
+	// Only the copies copyObjects verified: no alternate and no lazy fetch adds another.
+	env := append(r.processEnv(), "GIT_OBJECT_DIRECTORY="+objects, "GIT_ALTERNATE_OBJECT_DIRECTORIES=", "GIT_NO_LAZY_FETCH=1")
 	fresh := append(slices.Clone(env), "GIT_INDEX_FILE="+filepath.Join(dir, "index"))
 	git := func(env []string, in string, args ...string) ([]string, error) {
 		var out bytes.Buffer
@@ -829,7 +835,6 @@ func (r *Repo) treeChanges(ctx context.Context, statusArgs ...string) (changed [
 			"-c", "core.attributesFile="+os.DevNull, "-c", "attr.tree=HEAD", "-c", "core.commitGraph=false", "-c", "core.splitIndex=false"), strings.NewReader(in), &out, args...)
 		return nulPaths(out.Bytes()), err
 	}
-	written := map[string]bool{}
 	// No commit carries these attributes.
 	attrs, err := r.git(ctx, "rev-parse", "--git-path", "info/attributes")
 	if err != nil {
@@ -838,38 +843,100 @@ func (r *Repo) treeChanges(ctx context.Context, statusArgs ...string) (changed [
 	if !filepath.IsAbs(attrs) {
 		attrs = filepath.Join(r.Dir, attrs)
 	}
-	if st, err := os.Stat(attrs); err == nil && st.Size() > 0 {
+	// Lstat: a link or a pipe there is no empty file, whatever size it gives.
+	if st, err := os.Lstat(attrs); err == nil && (st.Size() > 0 || !st.Mode().IsRegular()) {
 		return []string{".git/info/attributes"}, nil
 	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	type entry struct{ mode, kind, id, path string }
+	list := func(env []string) (entries []entry, err error) {
+		lines, err := git(env, "", "ls-tree", "-r", "-t", "-z", "HEAD")
+		for _, l := range lines {
+			meta, p, _ := strings.Cut(l, "\t")
+			f := strings.Fields(meta)
+			if len(f) != 3 {
+				return nil, fmt.Errorf("git ls-tree answered %q", l)
+			}
+			entries = append(entries, entry{f[0], f[1], f[2], p})
+		}
+		return entries, err
+	}
+	head, err := git(r.processEnv(), "", "rev-parse", "HEAD", "HEAD^{tree}")
+	if err != nil {
+		return nil, err
+	}
+	need := strings.Fields(strings.Join(head, ""))
+	entries, err := list(r.processEnv())
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		if e.kind == "tree" {
+			need = append(need, e.id)
+		}
+	}
+	if err := r.copyObjects(ctx, objects, need); err != nil {
+		return nil, err
+	}
+	// Listed again: only a verified tree says which blobs the reading needs.
+	if entries, err = list(env); err != nil {
+		return nil, err
+	}
+	need = nil
+	var tracked []string
+	blobs := map[string]string{}
+	for _, e := range entries {
+		if e.kind == "tree" {
+			continue
+		}
+		tracked = append(tracked, e.path)
+		if e.kind == "blob" {
+			blobs[e.path] = e.id
+			if e.mode == "120000" || path.Base(e.path) == ".gitattributes" {
+				need = append(need, e.id)
+			}
+		}
+	}
+	if err := r.copyObjects(ctx, objects, need); err != nil {
 		return nil, err
 	}
 	if _, err := git(fresh, "", "read-tree", "HEAD"); err != nil {
 		return nil, err
 	}
 	// asWritten reports whether every path is the file a checkout of HEAD writes.
-	asWritten := func(paths []string) bool {
+	asWritten := func(paths []string) (bool, error) {
 		// shortcut: at most 1000 files are written out to compare, raise it if an honest checkout holds more.
 		if len(paths) > 1000 {
-			return false
+			return false, nil
+		}
+		var ids []string
+		for _, p := range paths {
+			if blobs[p] == "" { // a submodule
+				return false, nil
+			}
+			ids = append(ids, blobs[p])
+		}
+		if err := r.copyObjects(ctx, objects, ids); err != nil {
+			return false, err
 		}
 		out, err := os.MkdirTemp(dir, "")
 		if err != nil {
-			return false
+			return false, err
 		}
 		defer os.RemoveAll(out)
-		// No LFS program and no lazy fetch: neither may reach the network here.
-		if _, err := git(append(slices.Clone(fresh), "GIT_NO_LAZY_FETCH=1"), strings.Join(paths, "\x00")+"\x00",
+		// No LFS program: it may not reach the network here.
+		if _, err := git(fresh, strings.Join(paths, "\x00")+"\x00",
 			"-c", "filter.lfs.required=false", "-c", "filter.lfs.process=", "-c", "filter.lfs.smudge=",
 			"checkout-index", "-z", "--stdin", "--prefix="+out+"/"); err != nil {
-			return false
+			return false, nil
 		}
 		for _, p := range paths {
 			if !sameFile(filepath.Join(r.Dir, p), filepath.Join(out, p)) {
-				return false
+				return false, nil
 			}
-			written[p] = true
 		}
-		return true
+		return true, nil
 	}
 	status := append([]string{"status", "--porcelain", "--no-renames", "-z"}, statusArgs...)
 	// A file is unchanged if it matches HEAD after its attributes' conversion, byte for byte, or as a checkout writes it.
@@ -898,8 +965,10 @@ func (r *Repo) treeChanges(ctx context.Context, statusArgs ...string) (changed [
 				edits = edits && e[:2] == " M"
 			}
 		}
-		if edits && len(paths) > 0 && asWritten(paths) {
-			return nil, nil
+		if edits && len(paths) > 0 {
+			if same, err := asWritten(paths); err != nil || same {
+				return nil, err
+			}
 		}
 		return paths, ctx.Err()
 	}
@@ -912,38 +981,17 @@ func (r *Repo) treeChanges(ctx context.Context, statusArgs ...string) (changed [
 	if changed, err := differs(fresh); err != nil || len(changed) > 0 {
 		return changed, err
 	}
-	ids, err := git(env, "", "rev-parse", "HEAD", "HEAD^{tree}")
-	if err != nil {
-		return nil, err
-	}
-	need := strings.Fields(strings.Join(ids, ""))
-	entries, err := git(env, "", "ls-tree", "-r", "-t", "-z", "HEAD")
-	if err != nil {
-		return nil, err
-	}
-	var paths []string
-	for _, e := range entries {
-		meta, p, _ := strings.Cut(e, "\t")
-		f := strings.Fields(meta)
-		if len(f) != 3 {
-			return nil, fmt.Errorf("git ls-tree answered %q", e)
-		}
-		if f[1] == "tree" || f[1] == "blob" && (written[p] || path.Base(p) == ".gitattributes") {
-			need = append(need, f[2])
-		}
-		if f[1] != "tree" {
-			paths = append(paths, p)
-		}
-	}
-	// Checking after the reads is enough: the agent is frozen or has ended during any read that counts.
-	if err := r.verifyObjects(ctx, need); err != nil {
-		return nil, err
-	}
-	return nil, r.readable(paths)
+	return nil, r.readable(tracked)
 }
 
-// verifyObjects fails unless every object hashes to its id, which git does not check when it reads one.
-func (r *Repo) verifyObjects(ctx context.Context, ids []string) error {
+// copyObjects writes the checkout's objects into the object directory dir. It fails
+// unless each hashes to its id, which git does not check when it reads one.
+func (r *Repo) copyObjects(ctx context.Context, dir string, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
 	pr, pw := io.Pipe()
 	defer pr.Close()
 	go func() {
@@ -951,6 +999,10 @@ func (r *Repo) verifyObjects(ctx context.Context, ids []string) error {
 			strings.NewReader(strings.Join(ids, "\n")+"\n"), pw, "cat-file", "--batch", "--buffer"))
 	}()
 	out := bufio.NewReader(pr)
+	z, err := zlib.NewWriterLevel(nil, zlib.BestSpeed)
+	if err != nil {
+		return err
+	}
 	for _, id := range ids {
 		head, err := out.ReadString('\n')
 		if err != nil {
@@ -968,9 +1020,20 @@ func (r *Repo) verifyObjects(ctx context.Context, ids []string) error {
 		if len(id) == 2*sha256.Size {
 			h = sha256.New()
 		}
-		fmt.Fprintf(h, "%s %d\x00", f[1], size)
-		if _, err := io.CopyN(h, out, size); err != nil {
-			return fmt.Errorf("reading object %s: %w", id, err)
+		loose := filepath.Join(dir, id[:2], id[2:])
+		if err := os.MkdirAll(filepath.Dir(loose), 0o700); err != nil {
+			return err
+		}
+		file, err := os.Create(loose)
+		if err != nil {
+			return err
+		}
+		z.Reset(file)
+		w := io.MultiWriter(h, z)
+		_, errHead := fmt.Fprintf(w, "%s %d\x00", f[1], size)
+		_, errBody := io.CopyN(w, out, size)
+		if err := errors.Join(errHead, errBody, z.Close(), file.Close()); err != nil {
+			return fmt.Errorf("copying object %s: %w", id, err)
 		}
 		if hex.EncodeToString(h.Sum(nil)) != id {
 			return fmt.Errorf("object %s does not match its id", id)
