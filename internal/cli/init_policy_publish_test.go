@@ -29,6 +29,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/settings"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
@@ -4600,5 +4601,57 @@ func TestPublishOfAnEmptyPoolSettles(t *testing.T) {
 	st, err := newMigrationRig(t, f, &initOptions{}).s.Check(t.Context())
 	if err != nil || st.State != initflow.Done || nodeETag(t, f) != before {
 		t.Errorf("the second publish: %s %q %v", st.State, st.Detail, err)
+	}
+}
+
+// A route to a pool held off the node waits with it: publishing the table would
+// name a pool the node does not declare, and stop every update.
+func TestUpdatesPolicyStageHoldsARouteToANeverPublishedPool(t *testing.T) {
+	releaseBuild(t, "0.50.0")
+	const yaml = poolCredsYAML + "pools:\n  - { name: fresh, owner: o@example.com }\n" +
+		"model_routing:\n  - match: \"claude-*\"\n    chain: [{ kind: pool, pool: fresh }]\n"
+	held := func(t *testing.T, p *projectpolicy.Policy) {
+		t.Helper()
+		if p.ModelRouting != nil || len(p.CraftPools) != 0 {
+			t.Errorf("table %+v, pools %+v, want neither yet", p.ModelRouting, p.CraftPools)
+		}
+	}
+	t.Run("a published node", func(t *testing.T) {
+		f := newProjectFixture(t, yaml)
+		f.db.Set(projectpolicy.PathShared(), poolNode())
+		if out, err := newMigrationRig(t, f, &initOptions{}).apply(t, true); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		held(t, publishedPolicy(t, f))
+	})
+	// A first publish seeds the allow-list, which takes a terminal to write, so
+	// the plan is what is read.
+	t.Run("no node", func(t *testing.T) {
+		h := newMigrationRig(t, newProjectFixture(t, yaml), &initOptions{})
+		m, _, err := h.s.plan(t.Context())
+		if err != nil || m == nil || m.pub == nil {
+			t.Fatalf("plan: %+v %v", m, err)
+		}
+		held(t, m.pub.pol)
+	})
+}
+
+// A publish from a config nobody asked the hold of keeps the published pool,
+// and takes its routing-table entry whole.
+func TestPublishOfAnUndecidedHoldKeepsThePoolWhole(t *testing.T) {
+	releaseBuild(t, "0.50.0")
+	node := config.Pool{Name: "team", Owner: "o@example.com", Members: []string{"a"}, Rule: config.PoolRules[0]}
+	craft := config.Pool{Name: "team", Owner: "o@example.com", Members: []string{"a"}}
+	old := &projectpolicy.Policy{CraftPools: []config.Pool{craft}, ModelRouting: &projectpolicy.ModelRouting{
+		Entries: routing.Table{{Match: "claude-*", Chain: []routing.Source{{Kind: routing.KindPool, Pool: "team"}}}},
+		Pools:   []config.Pool{node},
+	}}
+	lc := &localcfg.Config{Pools: []config.Pool{{Name: "team", Rule: "stated", Strategy: "round-robin"}}}
+	pools, _ := publishedCraftPools(lc, old, nil)
+	if !reflect.DeepEqual(pools, []config.Pool{craft}) {
+		t.Errorf("craft_pools %+v, want the published one", pools)
+	}
+	if got := modelRoutingForPublish(lc, old, pools, nil).Pools; !reflect.DeepEqual(got, []config.Pool{node}) {
+		t.Errorf("model_routing.pools %+v, want the published entry whole", got)
 	}
 }

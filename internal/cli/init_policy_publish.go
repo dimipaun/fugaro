@@ -1163,7 +1163,8 @@ func modelRoutingForPublish(lc *localcfg.Config, old *projectpolicy.Policy, pool
 	// travel together — the job-model switch reads the marker as "release 2's
 	// migration ran" (update_job_model.go), and a publish that stamped it on its
 	// own would open that gate for a node whose retired members are still there.
-	if len(lc.ModelRouting) > 0 {
+	// A table naming a pool held off the node waits with it.
+	if len(lc.ModelRouting) > 0 && !routesAHeldNewPool(lc, old) {
 		out.Entries = lc.ModelRouting
 	}
 	if len(out.Entries) == 0 && (old == nil || old.ModelRouting == nil) {
@@ -1204,6 +1205,19 @@ func modelRoutingForPublish(lc *localcfg.Config, old *projectpolicy.Policy, pool
 		out.Pools = append(out.Pools, pub)
 	}
 	return &out
+}
+
+// routesAHeldNewPool is whether the file's table names an empty pool that is
+// held and that the node has never had, so no publish would declare it.
+func routesAHeldNewPool(lc *localcfg.Config, old *projectpolicy.Policy) bool {
+	return slices.ContainsFunc(lc.Pools, func(p config.Pool) bool {
+		if _, held := craftPoolNamed(old, p.Name); held || !emptyPoolHeld(lc, p) {
+			return false
+		}
+		return slices.ContainsFunc(lc.ModelRouting, func(e routing.Entry) bool {
+			return slices.ContainsFunc(e.Chain, func(s routing.Source) bool { return s.Kind == routing.KindPool && s.Pool == p.Name })
+		})
+	})
 }
 
 // pauseForPublish is the node's `pause` member: how long a run waits inside its

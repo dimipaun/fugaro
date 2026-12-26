@@ -574,3 +574,24 @@ func TestNoTerminalPublishCarriesTwoNamedPools(t *testing.T) {
 		t.Errorf("err %v, craft_pools %s, model_prices %s:\n%s", err, j, jsonText(got["model_prices"]), out.String())
 	}
 }
+
+// The command's own edit is built under the hold of the run that publishes it,
+// here the update's, though a release build would ask and hear no.
+func TestNameOwnEditKeepsTheRunsEmptyPoolHold(t *testing.T) {
+	releaseBuild(t, "0.50.0")
+	noAgentSession(t)
+	f := heldPoolFixture(t, "")
+	old, err := localcfg.ReadConfigFile(f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newMigrationRig(t, f, &initOptions{wroteOver: old, wrote: old})
+	m, _, err := h.s.plan(t.Context())
+	if err != nil || m == nil {
+		t.Fatalf("plan: %v %v", m, err)
+	}
+	h.s.nameOwnEdit(t.Context(), m)
+	if !strings.Contains(string(m.after), `"members":["a","gone"]`) {
+		t.Errorf("after %s, want the published members", m.after)
+	}
+}
