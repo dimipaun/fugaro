@@ -748,3 +748,12 @@ func TestLaunchBranchOnlyForImplementingModes(t *testing.T) {
 		}
 	}
 }
+
+// A retry pushes the failed run's branch, under its own later run ID.
+func TestLaunchBranchOfARetryIsTheFailedRuns(t *testing.T) {
+	const first = "fugaro/20260101-000000-ab12"
+	spec := task.Spec{RunID: "20260101-010000-cd34", Branch: first, PR: 12, PreviousRun: "20260101-000000-ab12"}
+	if got, ok := launchBranch(spec); !ok || got != first {
+		t.Errorf("launchBranch = %q, %v, want %q", got, ok, first)
+	}
+}

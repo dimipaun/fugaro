@@ -1000,6 +1000,12 @@ func engineFixLine(full, short, name, tail string) string {
 	return short + fix
 }
 
+// mergedEnginesError is a tie or a chain the merge adds: the one refusal a
+// plan on the project file's merged engines can cure.
+type mergedEnginesError struct{ error }
+
+func (e *mergedEnginesError) Unwrap() error { return e.error }
+
 // mergedEngineProblems judges the catalog a publish would write (D5170). Only a
 // strength tie and a two-level extends are asked, and only one the merge adds
 // refuses: one the node holds already is returned as a line, because refusing
@@ -1014,7 +1020,7 @@ func mergedEngineProblems(pol, old *projectpolicy.Policy) (string, error) {
 	var line string
 	problem := func(isNew bool, full, short, name string) error {
 		if isNew {
-			return userErr("%s", engineFixLine(full, short, name, enginesNothingWritten))
+			return &mergedEnginesError{userErr("%s", engineFixLine(full, short, name, enginesNothingWritten))}
 		}
 		if line == "" {
 			line = engineFixLine(full, short, name, enginesAlreadyPublished)

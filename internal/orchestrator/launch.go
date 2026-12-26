@@ -65,7 +65,8 @@ type Spec struct {
 	// PublicationInputs is what the attempt's launch pinned for the item's
 	// publications_from.
 	PublicationInputs []PublicationInput
-	// PR and ReleaseBump are the attempt's intent's, set on a follow-up.
+	// PR and ReleaseBump are the attempt's intent's: PR is set on a retry that
+	// continues a pull request and on a bump, ReleaseBump on a bump alone.
 	PR          int
 	ReleaseBump []ReleaseBump
 }
@@ -756,6 +757,9 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 		}
 		pins, inputs, pr, releases = a.Spec.Context, a.Spec.PublicationInputs, a.Spec.PR, a.Spec.ReleaseBump
 	} else if w, ok := s.Item(a.ItemID); ok && !d.unpinned {
+		if pr = a.Spec.PR; pr != 0 && d.FollowUp == nil {
+			return s, fmt.Errorf("%w: item %q: this starter has no follow-up launcher", ErrInvalid, safetext.OneLine(w.ID))
+		}
 		var err error
 		if pins, inputs, err = d.pins(ctx, s, w); err != nil {
 			return s, fmt.Errorf("%w: item %q: %w", ErrContextPin, safetext.OneLine(w.ID), err)
@@ -820,8 +824,8 @@ func (d Starter) launch(ctx context.Context, s State, spec Spec, runID, intentID
 		return d.abandon(ctx, s, Action{ItemID: spec.ItemID, IntentID: intentID, Reason: safetext.OneLine(err.Error())}, now)
 	}
 	if errors.Is(err, ErrFollowUpBusy) {
-		if it, ok := openBump(s, spec.ItemID); ok && now.Sub(it.At) >= bumpBusyLimit {
-			return d.abandon(ctx, s, Action{ItemID: spec.ItemID, IntentID: intentID, Reason: "the bump could not start for 24h: " + safetext.OneLine(strings.TrimPrefix(err.Error(), ErrFollowUpBusy.Error()+": "))}, now)
+		if it, ok := openIntentOf(s, spec.ItemID); ok && now.Sub(it.At) >= followUpBusyLimit {
+			return d.abandon(ctx, s, Action{ItemID: spec.ItemID, IntentID: intentID, Reason: "the follow-up could not start for 24h: " + safetext.OneLine(strings.TrimPrefix(err.Error(), ErrFollowUpBusy.Error()+": "))}, now)
 		}
 	}
 	return d.refused(ctx, s, spec, intentID, now, err)

@@ -185,6 +185,25 @@ func TestClaudeRunNoResult(t *testing.T) {
 	}
 }
 
+// 137 is the fence's code for a claude killed by SIGKILL, and -1 is procgroup's
+// for one a signal ended with no fence around it.
+func TestClaudeRunKilledIsNamed(t *testing.T) {
+	for call, code := range map[string]int{
+		`{"no_result":true,"exit":137}`:              137,
+		`{"shell":"kill -9 $PPID","no_result":true}`: -1,
+	} {
+		bin := testutil.FakeClaude(t, `{"calls":[`+call+`]}`)
+		res, err := Claude{Bin: bin}.Run(context.Background(), Request{SessionID: "s", Env: []string{"PATH=" + os.Getenv("PATH")}})
+		if !errors.Is(err, ErrKilled) || res.ExitCode != code {
+			t.Errorf("%s: err = %v, code = %d, want ErrKilled and %d", call, err, res.ExitCode, code)
+		}
+	}
+	bin := testutil.FakeClaude(t, `{"calls":[{"no_result":true,"exit":1}]}`)
+	if _, err := (Claude{Bin: bin}).Run(context.Background(), Request{SessionID: "s", Env: []string{"PATH=" + os.Getenv("PATH")}}); errors.Is(err, ErrKilled) {
+		t.Errorf("err = %v: an ordinary exit is no kill", err)
+	}
+}
+
 func TestClaudeRunNilEnvRefused(t *testing.T) {
 	bin := testutil.FakeClaude(t, `{"calls":[{"text":"hello"}]}`)
 	_, err := Claude{Bin: bin}.Run(context.Background(), Request{SessionID: "s"})

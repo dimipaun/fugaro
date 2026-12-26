@@ -806,8 +806,13 @@ func doctorOfflineChecks(ctx context.Context, o cloudOptions, loc pluginwire.Loc
 	// cannot see.
 	var lc *localcfg.Config
 	if co, err := resolveCheckout(ctx, ""); err == nil {
-		if _, c, err := selectFrom(o, co, false); err == nil {
+		_, c, err := selectFrom(o, co, false)
+		var me *localcfg.MismatchError
+		switch {
+		case err == nil:
 			lc = c
+		case errors.As(err, &me):
+			fmt.Fprintf(o.errw(), "fugaro: warning: %v\n", me)
 		}
 	}
 	if lc == nil {

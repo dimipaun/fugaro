@@ -3,6 +3,7 @@ package localcfg
 //fugaro:labels config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,6 +35,17 @@ func TestSelectRefusesAGCPProjectMismatch(t *testing.T) {
 		_, _, err := Select(SelectInput{Checkout: co, Getenv: getenv})
 		if got := err != nil && strings.Contains(err.Error(), "fix the wrong one"); got != refused || (!refused && err != nil) {
 			t.Errorf("gcp_project %q: %v", gcp, err)
+		}
+		if refused {
+			var me *MismatchError
+			for name, in := range map[string]SelectInput{
+				"FUGARO_CONFIG": {EnvConfig: path, Checkout: co, Getenv: getenv},
+				"creating":      {Checkout: co, Getenv: getenv, Creating: true},
+			} {
+				if _, _, err := Select(in); !errors.As(err, &me) || me.Config == nil {
+					t.Errorf("%s: %v", name, err)
+				}
+			}
 		}
 		if _, _, err := Select(SelectInput{Config: path, Checkout: co, Getenv: getenv}); err != nil {
 			t.Errorf("--config, gcp_project %q: %v", gcp, err)
