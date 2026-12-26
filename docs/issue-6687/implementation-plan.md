@@ -4,7 +4,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 
 ## Status
 
-Nothing is implemented. **No task is approved**: each needs the owner's explicit go. D5180 to D5182 and D5188 to D5190 shaped the plan. It aims at 0.50.0 and does not hold that cut (D5182).
+Nothing is implemented. **All seven tasks were approved by the owner on 2026-12-26**, built by local agents; T7 starts after an independent check of its design. D5180 to D5182 and D5188 to D5190 shaped the plan. It aims at 0.50.0 and does not hold that cut (D5182).
 
 ## Conventions
 
