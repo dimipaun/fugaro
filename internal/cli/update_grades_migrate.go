@@ -249,6 +249,10 @@ func cutKey(old []byte, key []string) ([]byte, error) {
 	if err == nil {
 		return next, nil
 	}
+	// The re-render reads one well-formed document: anything else stays whole.
+	if r := yamledit.ReasonOf(err); r == yamledit.ReasonMultiDocument || r == yamledit.ReasonMalformed {
+		return next, err
+	}
 	var doc yaml.Node
 	if yaml.Unmarshal(old, &doc) == nil && len(doc.Content) == 1 && doc.Content[0].Kind == yaml.MappingNode {
 		if out, rerr := renderedWithout(&doc, func(p []string) bool { return slices.Equal(p, key) }); rerr == nil {

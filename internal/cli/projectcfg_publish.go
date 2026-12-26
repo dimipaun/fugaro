@@ -1263,7 +1263,22 @@ func setTopLevelKey(src []byte, key string, node *yaml.Node, text string) ([]byt
 	if len(out) > 0 && !bytes.HasSuffix(out, []byte("\n")) {
 		out = append(out[:len(out):len(out)], '\n')
 	}
-	return append(out[:len(out):len(out)], entry...), nil
+	set := append(out[:len(out):len(out)], entry...)
+	if projectKeyNodes(set)[key] != nil {
+		return set, nil
+	}
+	// Text after a flow root is not read: the key goes in through a re-render,
+	// of a document the splice finds whole, so no second document is dropped.
+	if _, err := yamledit.RemoveKey(out, []string{key}); err != nil {
+		return nil, err
+	}
+	var doc yaml.Node
+	if yaml.Unmarshal(out, &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+		return nil, errNoReadBack
+	}
+	root := doc.Content[0]
+	root.Content = append(root.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, node)
+	return renderedWithout(&doc, func([]string) bool { return false })
 }
 
 // projectKeyNodes maps each top-level key of a document to its value node.

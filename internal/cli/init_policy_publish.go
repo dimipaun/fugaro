@@ -2878,7 +2878,7 @@ func clearReconciledRemovals(src []byte, lc *localcfg.Config, published *project
 
 // rewriteNodeRemovals replaces the whole node_removals block with r.
 func rewriteNodeRemovals(src []byte, r localcfg.NodeRemovals) ([]byte, error) {
-	out, err := yamledit.RemoveKey(src, []string{"node_removals"})
+	out, err := cutKey(src, []string{"node_removals"})
 	for _, l := range []struct {
 		key   string
 		names []string
