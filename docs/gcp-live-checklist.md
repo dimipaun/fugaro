@@ -1301,6 +1301,7 @@ probe account carries predefined grants only).
 | 1703 | **`fugaro update` reads many Bitbucket repositories faster, with a line on screen at once** ([`docs/update-progress/`](update-progress/implementation-plan.md), its **Check 1703**, U1 and U2): after the release carrying it, the step list comes sooner and no read is throttled | See "Check 1703" below; **you** run it, at your own terminal, on an installation with many Bitbucket repositories; **no script**, and **no agent runs any step of it** | No run. Two `fugaro update`. **OWNER-RUN, NOT RUN.** |
 | 1710 | **A teammate with no local config stores and lists their own token** ([`docs/issue-6668/`](issue-6668/implementation-plan.md), its **Check 1710**, U1): after the release carrying it, `accounts add` and `accounts pool ls` work from a checkout alone | See "Check 1710" below; **you** or a teammate run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | No run. One Claude token. **OWNER-RUN, NOT RUN.** |
 | 1730 | **An engine set on 0.44.0 to 0.48.0 reaches the node with its models** ([`docs/engines-one-home/`](engines-one-home/implementation-plan.md), its **Check 1730** and task **CK1**, U1; #6790): after the release carrying it, `fugaro update` on project `fugaro` ends with no policy error and names each engine it moved, `fugaro engines list` shows every moved engine that had a model or `extends`, and a second `fugaro update` moves nothing and publishes no policy beyond a held craft effort | See "Check 1730" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: two updates and one read. **OWNER-RUN, NOT RUN.** |
+| 1750 | **`engines use --none` clears the default, and a removed engine leaves the published policy** ([`docs/engines-default/`](engines-default/implementation-plan.md), its **Check 1750** and task **CK1**): after 0.50.0 and `fugaro update` on project `fugaro`, `fugaro engines rm` is refused while the default names the engine, `fugaro engines use --none` clears it, the next `fugaro update` names the removal, and a second one publishes no policy | See "Check 1750" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: four updates on one engine made for the check. **OWNER-RUN, NOT RUN.** |
 | 1200 | **The 0.41.x update reads every repository of a Bitbucket-served project** ([`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md), its **Check 1200** and task **T6**; #5495, #5496, #5497, #5499): after 0.41.2 and `fugaro update`, the checkout and secrets stages read every enrolled repository with no `unread`, the update from a `master` checkout warns nothing about `origin/main`, and a context listing past one page is not refused | See "Check 1200" below; **you** run it at your own terminal, from a checkout of the project whose base branch is `master`, **never `belong`**; **no agent runs any step of it** | `fugaro update` (idempotent, the update you run anyway), `fugaro update --check` and one `fugaro image build`, a paid Cloud Build only if the entry's image is stale. **OWNER-RUN, NOT RUN. WAIVED 2026-12-24.** |
 | 1160 | **The fence's passwd: a fenced Maven build finds `$HOME/.m2`, not `/root/.m2`** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1160** and task **K1**; **U3**, **P1**, #5289): after 0.39.1 and `fugaro update`, with no `MAVEN_OPTS` override, a run's `fugaro verify build` gets past `Could not create local repository at /root/.m2/repository` | See "Check 1160" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1160-fence-passwd.sh --checkout <the Maven repository's checkout>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 | 1162 | **The fence's egress: a fenced build reaches the Nexus through the runner's relay, and the metadata server does not resolve** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1162** and task **K2**; **U3**, **R2**, **F9**, #5288): after the fence-egress work and `fugaro update`, with the Nexus host in the image's catalog `egress` and no `warm`, a run's `fugaro verify build` PASSES (so it resolved from the Nexus through the relay), a fenced `getent hosts metadata.google.internal` prints nothing, a fenced write of `metadata.google.internal:80` straight to `egress.sock` is refused and the runner logs it, and the runner's log carries no refusal for the Nexus host | See "Check 1162" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1162-fence-egress.sh --checkout <the Maven repository's checkout> --nexus-host <the host in the image's catalog egress>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
@@ -30962,6 +30963,58 @@ fugaro update --project fugaro 2>&1 | tee ~/check1730-2.txt
 **Passes when:** all four pass. Record both screens' engine and policy lines.
 
 **Restore.** `rm ~/check1730-1.txt ~/check1730-2.txt`. The move stays, and a moved pick now applies to the next runs.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1750: `engines use --none` clears the default and `update` removes an engine from the published policy (project `fugaro`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/engines-default/`](engines-default/implementation-plan.md) task **CK1**. **Owner-run**, after `brew upgrade` to 0.50.0 and `fugaro update`, on every machine of the project: an earlier release cannot load a project config whose default is `none`. Project `fugaro` holds no engine and routes `claude-opus-5-5`. It starts no run.
+
+```bash
+# === Check 1750: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1750 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1750 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1750 stopped: never belong" >&2; exit 1; }
+echo "Check 1750 ready"
+```
+
+1. **The default.** **FACT:** the list shows `default: check-1750`.
+
+   ```sh
+   fugaro engines set check-1750 --craft coder=claude-opus-5-5 --project fugaro
+   fugaro engines use check-1750 --project fugaro
+   fugaro update --project fugaro 2>&1 | tee ~/check1750-1.txt
+   fugaro engines list --project fugaro
+   ```
+2. **The refusal.** **FACT:** it is refused with ``engine check-1750 is used by the default: clear it with `fugaro engines use --none`; nothing was removed``.
+
+   ```sh
+   fugaro engines rm check-1750 --project fugaro
+   ```
+3. **The clear.** **FACT:** the list shows `default: none`.
+
+   ```sh
+   fugaro engines use --none --project fugaro
+   fugaro update --project fugaro 2>&1 | tee ~/check1750-3.txt
+   fugaro engines list --project fugaro
+   ```
+4. **The removal.** **FACT:** the update prints `engine check-1750 removed from the published policy`, and the list prints `no engines are defined`.
+
+   ```sh
+   fugaro engines rm check-1750 --project fugaro
+   fugaro update --project fugaro 2>&1 | tee ~/check1750-4.txt
+   fugaro engines list --project fugaro
+   ```
+5. **The second update.** **FACT:** it prints no `removed from the published policy` line and publishes no policy.
+
+   ```sh
+   fugaro update --project fugaro 2>&1 | tee ~/check1750-5.txt
+   ```
+
+**Passes when:** all five pass. Record each update's engine and policy lines.
+
+**Restore.** `rm ~/check1750-1.txt ~/check1750-3.txt ~/check1750-4.txt ~/check1750-5.txt`. The project config keeps `engine.default: none` and `engines_removed.check-1750`; `fugaro engines set check-1750` would take the name back.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
