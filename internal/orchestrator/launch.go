@@ -824,8 +824,8 @@ func (d Starter) launch(ctx context.Context, s State, spec Spec, runID, intentID
 		return d.abandon(ctx, s, Action{ItemID: spec.ItemID, IntentID: intentID, Reason: safetext.OneLine(err.Error())}, now)
 	}
 	if errors.Is(err, ErrFollowUpBusy) {
-		if it, ok := openBump(s, spec.ItemID); ok && now.Sub(it.At) >= bumpBusyLimit {
-			return d.abandon(ctx, s, Action{ItemID: spec.ItemID, IntentID: intentID, Reason: "the bump could not start for 24h: " + safetext.OneLine(strings.TrimPrefix(err.Error(), ErrFollowUpBusy.Error()+": "))}, now)
+		if it, ok := openIntentOf(s, spec.ItemID); ok && now.Sub(it.At) >= followUpBusyLimit {
+			return d.abandon(ctx, s, Action{ItemID: spec.ItemID, IntentID: intentID, Reason: "the follow-up could not start for 24h: " + safetext.OneLine(strings.TrimPrefix(err.Error(), ErrFollowUpBusy.Error()+": "))}, now)
 		}
 	}
 	return d.refused(ctx, s, spec, intentID, now, err)

@@ -3,6 +3,7 @@ package orchestrator_test
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -158,6 +159,52 @@ func TestBusyRetryHoldsItsSlot(t *testing.T) {
 	wantFollowed(t, h, f, 1, retryRun)
 	if w := h.state().WorkItems[0]; w.Phase != orchestrator.PhaseRunning {
 		t.Fatalf("item %+v", w)
+	}
+}
+
+// A retry that cannot start for a day blocks its item with the cause, and its
+// slot goes to the next approved item.
+func TestBusyRetryBlocksAfter24h(t *testing.T) {
+	h, f := retryHarness(t, 12, orchestrator.MergeOpen)
+	f.refuse = fmt.Errorf("%w: branch busy", orchestrator.ErrFollowUpBusy)
+	s := h.state()
+	s.WorkItems = append(s.WorkItems, o6Item("wi-2", orchestrator.PhaseQueued, o6Now()))
+	_, etag, err := h.node.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.node.Save(t.Context(), s, etag); err != nil {
+		t.Fatal(err)
+	}
+	h.tick.Caps.MaxRunning = 1
+	h.step()
+	h.clock.at = o6Now().Add(24*time.Hour - time.Second)
+	h.step()
+	if w := h.state().WorkItems[0]; w.Phase != orchestrator.PhaseRunning || len(h.launcher.asked) != 0 {
+		t.Fatalf("before the limit: item %+v, runs %v", w, h.launcher.asked)
+	}
+	// The cycle that blocks it still counts its slot; the next one hands it on.
+	h.clock.at = o6Now().Add(24 * time.Hour)
+	h.step()
+	h.step()
+	s = h.state()
+	w := s.WorkItems[0]
+	if w.Phase != orchestrator.PhaseBlocked || w.Note != "the follow-up could not start for 24h: branch busy" || s.Intents[1].Outcome != orchestrator.OutcomeAbandoned {
+		t.Fatalf("item %+v, intent %+v", w, s.Intents[1])
+	}
+	if len(h.launcher.asked) != 1 || h.launcher.asked[0] != retryThirdRun || s.WorkItems[1].Phase != orchestrator.PhaseRunning {
+		t.Fatalf("the slot was not handed on: runs %v, item %+v", h.launcher.asked, s.WorkItems[1])
+	}
+}
+
+// A state this release does not know is no answer: nothing starts.
+func TestRetryWaitsForAnUnknownPullRequestState(t *testing.T) {
+	h, f := retryHarness(t, 12, "queued-for-merge")
+	rep := h.step()
+	s := h.state()
+	if len(f.got)+len(h.launcher.asked) != 0 || len(s.Intents) != 1 || s.WorkItems[0].Approved == nil ||
+		!errors.Is(rep.BusyErr, orchestrator.ErrFollowUpBusy) || !strings.Contains(rep.BusyErr.Error(), "queued-for-merge") {
+		t.Fatalf("item %+v, follow-ups %+v, runs %v, busy %v", s.WorkItems[0], f.got, h.launcher.asked, rep.BusyErr)
 	}
 }
 
