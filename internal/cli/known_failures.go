@@ -121,6 +121,9 @@ func knownFailuresGate(ctx context.Context, env *cloudEnv, o *runOptions, slug s
 		limit = *k.Max
 	}
 	if n := len(r.f.Tests); n > limit {
+		if spec.Resumes != "" {
+			return userErr("CI has %d failing tests on %s (max %d): fix CI, then resume (or cancel)", n, oneLineCLI(branch), limit)
+		}
 		return userErr("CI has %d failing tests on %s (max %d): fix CI, or launch the fix with --fix-ci", n, oneLineCLI(branch), limit)
 	}
 	var names []string

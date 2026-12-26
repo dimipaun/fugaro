@@ -223,3 +223,43 @@ func TestKnownFailuresReaderMints(t *testing.T) {
 		t.Fatalf("err = %v, paths = %v", err, mint.paths)
 	}
 }
+
+// A resume keeps the fresh read over a list the job planted in the resumer's
+// task, and its refusal names no flag resume lacks.
+func TestKnownFailuresOnResume(t *testing.T) {
+	const paused = "20261206-000100-abd1"
+	r := newResumeRig(t)
+	pausedRunDue(t, r.f, paused, time.Now().UTC().Add(-pauseOverdue-time.Minute))
+	projectJobCheckoutYAML(t, projectJobRepoYAML+"    known_failures: { workflow: ci, max: 1 }\n")
+
+	fakeCIRead(t, testreg.Failures{Tests: []string{"a", "b"}}, nil)
+	_, _, err := execute(t, "resume", paused)
+	if err == nil || !strings.Contains(err.Error(), "then resume") || strings.Contains(err.Error(), "--fix-ci") || len(err.Error()) > 140 {
+		t.Fatalf("err = %v", err)
+	}
+
+	fakeCIRead(t, testreg.Failures{Tests: []string{"real"}}, nil)
+	r.refuse = errors.New("the credentials service did not answer")
+	if _, _, err := execute(t, "resume", paused); err == nil {
+		t.Fatal("the spoiled resume succeeded")
+	}
+	b, _ := blob.OpenBucket(context.Background(), r.f.bucket)
+	defer b.Close()
+	s := runstore.Open(b, appSlug, r.req.Run)
+	spec, err := s.ReadTask(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.KnownFailures = &task.KnownFailures{Tests: []string{"planted"}}
+	if err := s.WriteTask(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	r.refuse = nil
+	if _, _, err := execute(t, "resume", paused); err != nil {
+		t.Fatal(err)
+	}
+	spec, err = s.ReadTask(context.Background())
+	if err != nil || spec.KnownFailures == nil || !slices.Equal(spec.KnownFailures.Tests, []string{"real"}) {
+		t.Fatalf("known_failures = %+v, %v", spec.KnownFailures, err)
+	}
+}
