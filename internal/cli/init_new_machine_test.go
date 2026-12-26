@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -435,5 +436,26 @@ func TestNewMachineWithFirebaseProjectAppliesNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(e.path); err != nil {
 		t.Errorf("the local config was not written: %v %+v", err, res.Stages)
+	}
+}
+
+// With no flag, the Firebase stage of a first run follows an installation
+// stage that may have just created the installation and written the config:
+// that is not a new machine.
+func TestFirstRunFirebaseStageWithoutTheFlagIsNotANewMachine(t *testing.T) {
+	r := newFBRig(t)
+	r.installationState(t)
+	e := newMachineEngine(t, r.initRig, &initOptions{yes: true})
+	if err := os.MkdirAll(filepath.Dir(e.path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(e.path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var buf strings.Builder
+	e.r.w = &buf
+	res, err := initflow.Run(t.Context(), []initflow.Stage{&preflightStage{e}, newFirebaseStage(e)}, e.options())
+	if out := fmt.Sprint(err, res.Stages, buf.String()); strings.Contains(out, "new machine") || strings.Contains(out, "already exists: a new machine") || res.Stages[1].State == initflow.Skipped {
+		t.Errorf("%s", out)
 	}
 }

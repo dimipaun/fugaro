@@ -3734,7 +3734,7 @@ func newFirebaseStage(e *initEngine) *engineStage {
 			if err := e.setup(ctx); err != nil {
 				return err
 			}
-			if e.firstRun() { // a first run with --firebase-project: the same default, unless the installation exists
+			if e.r.o.firebase != "" && e.firstRun() { // a first run with --firebase-project: the same default, unless the installation exists. With no flag the installation stage has decided, and may have just created it
 				ok, err := e.r.installationExists(ctx, e.c, e.spec)
 				if err != nil {
 					return err
