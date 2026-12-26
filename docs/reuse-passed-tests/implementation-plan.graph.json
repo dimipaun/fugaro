@@ -1,0 +1,122 @@
+{
+  "schema_version": 3,
+  "plan": "docs/reuse-passed-tests/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "a rebase run stores a test record a later run can trust",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/rebase.go",
+          "internal/runner/rebase_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "a follow-up inherits an earlier run's passed test",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/inherit.go",
+          "internal/runner/inherit_test.go",
+          "internal/runner/runner.go",
+          "internal/runner/gate.go",
+          "internal/runner/prflow.go",
+          "internal/runner/shadow.go",
+          "internal/runner/outcome.go",
+          "internal/verify/verify.go",
+          "internal/verify/shards.go",
+          "internal/runstore/runstore.go",
+          "schemas/result.schema.json",
+          "schemas/schemas_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "a repeated test of a passed commit answers at once",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/verifyserve.go",
+          "internal/runner/verifyserve_test.go",
+          "docs/design/v1.md"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "say which run's tests passed",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/prflow.go",
+          "internal/runner/report.go",
+          "internal/runner/report_verify_test.go",
+          "internal/cli/diagnose.go",
+          "internal/cli/diagnose_test.go",
+          "internal/cli/runs_show.go",
+          "internal/cli/runs_show_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "join them, and prove the reported case",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/verifyserve.go",
+          "internal/runner/inherit_e2e_test.go",
+          "docs/design/v1.md",
+          "docs/in-run-targeted-verify/README.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T4",
+      "needs": "T2",
+      "reason": "one file: both write internal/runner/prflow.go, and T4 reads the field T2 adds"
+    },
+    {
+      "task": "T5",
+      "needs": "T1",
+      "reason": "behaviour: the end-to-end test reads the record a rebase run stores"
+    },
+    {
+      "task": "T5",
+      "needs": "T2",
+      "reason": "behaviour: the follow-up inherits that record"
+    },
+    {
+      "task": "T5",
+      "needs": "T3",
+      "reason": "behaviour: the served answer T5 gives the inherited records, in the same file"
+    }
+  ]
+}
