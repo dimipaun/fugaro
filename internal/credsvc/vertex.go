@@ -255,8 +255,7 @@ func (s *Server) serveVertex(ctx context.Context, w http.ResponseWriter, id Iden
 			s.refuseMeter(ctx, w, id, PurposeForward, cl.fail)
 			return true, Tried{}
 		}
-		s.refuseCallCause(ctx, w, id, PurposeForward, name, tier, StatusUnavailable, ErrorStateUnavailable,
-			err.Error(), labelRead(readUpstream, err))
+		s.refuseSend(ctx, w, id, PurposeForward, name, tier, err)
 		return true, Tried{}
 	}
 	// A Gemini answer is Vertex's Google-publisher wire — a
