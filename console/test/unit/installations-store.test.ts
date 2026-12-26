@@ -551,7 +551,7 @@ describe('validation', () => {
     // of `test/unit/configread.test.ts`'s scan, held as behaviour rather than as
     // a line scan.
     const directory = freshDirectory()
-    const stub = installStub(directory, { commands: { version: { stdout: '1.4.2\n' }, doctor: { stdout: '{}\n' } } })
+    const stub = installStub(directory, { commands: { version: { stdout: '1.4.2\n' }, 'models ls': { stdout: '{}\n' } } })
     const fs = recordingFs()
     const result = await validateInstallation(
       { project: 'fugaro', binaryPath: stub.binary, configPath: join(directory, 'no-such-config.toml') },
@@ -572,7 +572,7 @@ describe('validation', () => {
 
   it('refuses a checkout that is not a directory', async () => {
     const directory = freshDirectory()
-    const stub = installStub(directory, { commands: { version: { stdout: '1.4.2\n' }, doctor: { stdout: '{}\n' } } })
+    const stub = installStub(directory, { commands: { version: { stdout: '1.4.2\n' }, 'models ls': { stdout: '{}\n' } } })
     const result = await validateInstallation(
       { project: 'fugaro', binaryPath: stub.binary, checkout: stub.binary },
       { verify, appEnv: {} },
@@ -585,7 +585,7 @@ describe('validation', () => {
     // The plan's red step for this half: a store that kept a `0.5.0` stub. The
     // console's floor is 0.6.0, so this is a refusal and not a reduced mode.
     const directory = freshDirectory()
-    const stub = installStub(directory, { commands: { version: { stdout: '0.5.0\n' }, doctor: { stdout: '{}\n' } } })
+    const stub = installStub(directory, { commands: { version: { stdout: '0.5.0\n' }, 'models ls': { stdout: '{}\n' } } })
     let verified = 0
     const result = await validateInstallation(
       { project: 'fugaro', binaryPath: stub.binary },
@@ -609,7 +609,7 @@ describe('validation', () => {
     // every spawn is in the operator's spawn log with the candidate's project.
     const directory = freshDirectory()
     const stub = installStub(join(directory, 'bin'), {
-      commands: { version: { stdout: '0.8.1\n' }, doctor: { stdout: '{}\n' } },
+      commands: { version: { stdout: '0.8.1\n' }, 'models ls': { stdout: '{}\n' } },
     })
     const logPath = join(directory, 'spawn.jsonl')
     const appEnv = { [SPAWN_LOG_ENV]: logPath }
@@ -721,7 +721,7 @@ describe('validation', () => {
     // stored, and marked, because the console may drive it but withholds views.
     const directory = freshDirectory()
     const stub = installStub(directory, {
-      commands: { version: { stdout: '0.9.2\n' }, doctor: { stdout: '{}\n' } },
+      commands: { version: { stdout: '0.9.2\n' }, 'models ls': { stdout: '{}\n' } },
     })
     const result = await validateInstallation(
       { project: 'fugaro', binaryPath: stub.binary },
@@ -748,7 +748,7 @@ describe('validation', () => {
     // rejected promise, and one that swallowed it would fail on `result.ok`.
     const directory = freshDirectory()
     const stub = installStub(directory, {
-      commands: { version: { stdout: '1.4.2\n' }, doctor: { code: 1, stderr: 'fugaro: this checkout belongs to project acme; --project says fugaro\n' } },
+      commands: { version: { stdout: '1.4.2\n' }, 'models ls': { code: 1, stderr: 'fugaro: this checkout belongs to project acme; --project says fugaro\n' } },
     })
     let stored = 0
     const result = await validateInstallation(
@@ -1256,7 +1256,7 @@ describe('a stored installation’s distribution', () => {
   })
 
   itHostRoute('is handed to `deps.verify`, so the pairing check runs inside the distribution', async () => {
-    // The brief's carry-over: `doctor --json` is the CLI's statement about the
+    // The brief's carry-over: `models ls --json` is the CLI's statement about the
     // checkout it was started in, so a WSL installation's pairing check has to
     // run **where the checkout is** (T-D1). `verify` is handed the distro, and a
     // `verify` that does not pass it on starts the CLI on the host, in a Linux

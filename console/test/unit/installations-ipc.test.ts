@@ -178,7 +178,7 @@ function seededStub(): Stub {
   const stub = installStub(join(directory, 'bin'), {
     commands: {
       version: { stdout: `${CLOCKED}\n` },
-      doctor: { stdout: '{"ok":true,"checks":[]}\n' },
+      'models ls': { stdout: '{"ok":true,"checks":[]}\n' },
       // The picker's one read. A scenario that did not answer it would leave the
       // discovery to the stub's default, which is exit 1 -- and a test that
       // wanted to see a *list* has to seed one.
@@ -390,7 +390,7 @@ function listableStub(): Stub {
   const stub = installStub(join(directory, 'bin'), {
     commands: {
       version: { stdout: `${CLOCKED}\n` },
-      doctor: { stdout: '{"ok":true,"checks":[]}\n' },
+      'models ls': { stdout: '{"ok":true,"checks":[]}\n' },
       'config list': { stdout: `${JSON.stringify(LISTED)}\n` },
     },
   })
@@ -760,7 +760,7 @@ describe('the picker’s list', () => {
     const stub = installStub(join(root, 'bin'), {
       commands: {
         version: { stdout: `${CLOCKED}\n` },
-        doctor: { stdout: '{"ok":true,"checks":[]}\n' },
+        'models ls': { stdout: '{"ok":true,"checks":[]}\n' },
         'config list': { stdout: '{"installations":[],"warnings":[]}\n' },
       },
     })
@@ -986,7 +986,7 @@ describe('the picker’s checkout', () => {
     const stub = installStub(join(freshDirectory(), 'bin'), {
       commands: {
         version: { stdout: `${CLOCKED}\n` },
-        doctor: { stdout: '{"ok":true,"checks":[]}\n' },
+        'models ls': { stdout: '{"ok":true,"checks":[]}\n' },
         'config list': {
           stdout: `${JSON.stringify({ installations: [{ name: 'sandbox', gcp_project: 'p', region: 'r', checkouts: [{ repository: 'github/o/r', path: checkout, enrolled: true, valid: true }] }], warnings: [] })}\n`,
         },
@@ -1021,7 +1021,7 @@ describe('the picker’s checkout', () => {
     const stub = installStub(join(freshDirectory(), 'bin'), {
       commands: {
         version: { stdout: `${CLOCKED}\n` },
-        doctor: { stdout: '{"ok":true,"checks":[]}\n' },
+        'models ls': { stdout: '{"ok":true,"checks":[]}\n' },
         'config list': {
           stdout: `${JSON.stringify({ installations: [{ name: 'sandbox', gcp_project: 'p', region: 'r', checkouts: [{ repository: 'github/o/r', path: link, enrolled: true, valid: true }] }], warnings: [] })}\n`,
         },
@@ -1052,7 +1052,7 @@ describe('the picker’s checkout', () => {
     if (!invented.ok) expect(invented.reason).toContain('not one of the checkouts the CLI listed')
     // ...and the one it did list is accepted, which is what makes the refusal a
     // decision rather than a checkout that never works. It runs rule 7's pairing
-    // check, which is the stub's `doctor`.
+    // check, which is the stub's `models ls`.
     const accepted = await answer(ipcMain, 'checkout', { project: 'sandbox', checkout })
     expect(accepted.ok).toBe(true)
     if (accepted.ok) {
@@ -1066,7 +1066,7 @@ describe('the picker’s checkout', () => {
         'config list': {
           stdout: `${JSON.stringify({ installations: [{ name: 'sandbox', checkouts: [{ repository: 'github/o/r', path: checkout, enrolled: true, valid: true }] }], warnings: [] })}\n`,
         },
-        doctor: { stderr: 'the checkout is not the project named\n', code: 1 },
+        'models ls': { stderr: 'the checkout is not the project named\n', code: 1 },
       },
     })
     const other = pickerOver({ prefixes: [refusing.directory] })
@@ -1081,7 +1081,7 @@ describe('the picker’s checkout', () => {
     // `setInstallationCheckout` validated `{ project, checkout }` alone: the
     // record's own `binaryPath` and `configPath` were not part of the candidate,
     // so rule 4's walk decided which CLI the version handshake and rule 7's
-    // pairing `doctor` ran. Two installations go wrong at once, and this case
+    // pairing `models ls` ran. Two installations go wrong at once, and this case
     // holds both halves:
     //
     //   - one whose **only** `fugaro` is the override it carries is refused, by a
@@ -1096,7 +1096,7 @@ describe('the picker’s checkout', () => {
     const override = installStub(join(root, 'own'), {
       commands: {
         version: { stdout: `${CLOCKED}\n` },
-        doctor: { stdout: '{"ok":true,"checks":[]}\n' },
+        'models ls': { stdout: '{"ok":true,"checks":[]}\n' },
         'config list': {
           stdout: `${JSON.stringify({ installations: [{ name: 'sandbox', checkouts: [{ repository: 'github/o/r', path: checkout, enrolled: true, valid: true }] }], warnings: [] })}\n`,
         },
@@ -1133,13 +1133,13 @@ describe('the picker’s checkout', () => {
     expect(
       [...new Set(override.reports().map((report) => report.argv[0]))].sort(),
       'the record’s own binary did not run the read, the handshake and the pairing check',
-    ).toEqual(['config', 'doctor', 'version'])
+    ).toEqual(['config', 'models', 'version'])
     expect(decoy.calls(), 'a binary this console does not drive was asked to validate the checkout').toBe(0)
     // ...and the pairing check ran with the record's own config path, which is a
     // field of the record for exactly this reason: rule 3's `--config` names the
     // config `doctor` reads, and a checkout validated without it is validated
     // against whatever the CLI would have read otherwise.
-    const doctor = override.reports().find((report) => report.argv[0] === 'doctor')
+    const doctor = override.reports().find((report) => report.argv[0] === 'models')
     expect(doctor, 'the pairing check did not run').toBeDefined()
     expect(doctor?.argv, 'the pairing check ran without the record’s config path').toContain(config)
     expect(doctor?.argv).toContain('--config')

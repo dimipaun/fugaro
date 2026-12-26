@@ -2320,7 +2320,7 @@ export function createInstallationStore(deps: {
 
 /**
  * verifyCandidate runs the one allow-listed read that proves an installation is
- * usable: `doctor --json`, with the installation's `--project`, its `--config`
+ * usable: `models ls --json`, with the installation's `--project`, its `--config`
  * when it has one, and **the checkout as the child's working directory** (which
  * is also the `--dir` it is given). Nothing here opens `fugaro.yaml`: the CLI
  * reads it, and the CLI's refusal -- `this checkout belongs to project %s;
@@ -2362,7 +2362,7 @@ export async function verifyCandidate(
  *
  * **It runs on the installation's own route** (T-D1, D2(a)): a candidate with a
  * `distro` is checked *inside* that distribution -- the resolution and the
- * `doctor --json` read both go through `wsl.exe`, exactly as the app's own reads
+ * `models ls --json` read both go through `wsl.exe`, exactly as the app's own reads
  * do (T-C5) -- and a candidate without one is checked on the host, unchanged.
  * The property the pairing check exists for is the CLI's own statement about the
  * checkout it was started in, so the read has to happen where the checkout is. */
@@ -2391,8 +2391,7 @@ async function verifyWith(
       log,
     })
     if (!resolution.ok) throw new SourceRefusal(resolution.reason)
-    const plan = planFor('environment.report', {}, {
-      offline: true,
+    const plan = planFor('models.list', {}, {
       target,
       binaryPath: resolution.path,
       directory,
@@ -2408,10 +2407,10 @@ async function verifyWith(
       ...(deps.spawner === undefined ? {} : { spawner: deps.spawner }),
     })
     if (result.code !== 0) {
-      throw refusalFrom('doctor', cliSentence(result.stderr))
+      throw refusalFrom('models ls', cliSentence(result.stderr))
     }
     if (parseStdout(result.stdout).document === null) {
-      throw refusalFrom('doctor', cliSentence(result.stderr) ?? 'doctor printed no JSON document')
+      throw refusalFrom('models ls', cliSentence(result.stderr) ?? 'models ls printed no JSON document')
     }
     return
   }
@@ -2426,8 +2425,7 @@ async function verifyWith(
   })
   if (!resolution.ok) throw new SourceRefusal(resolution.reason)
 
-  const plan = planFor('environment.report', {}, {
-      offline: true,
+  const plan = planFor('models.list', {}, {
     target,
     binaryPath: resolution.path,
     directory,
@@ -2438,9 +2436,9 @@ async function verifyWith(
     ...(deps.spawner === undefined ? {} : { spawner: deps.spawner }),
   })
   if (result.code !== 0) {
-    throw refusalFrom('doctor', cliSentence(result.stderr))
+    throw refusalFrom('models ls', cliSentence(result.stderr))
   }
   if (parseStdout(result.stdout).document === null) {
-    throw refusalFrom('doctor', cliSentence(result.stderr) ?? 'doctor printed no JSON document')
+    throw refusalFrom('models ls', cliSentence(result.stderr) ?? 'models ls printed no JSON document')
   }
 }

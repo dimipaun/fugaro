@@ -5996,16 +5996,16 @@ describe('the live subscription', () => {
 })
 
 describe('the installation store', () => {
-  itHostRoute('stores an installation whose checkout matches, after one doctor read', async () => {
+  itHostRoute('stores an installation whose checkout matches, after one models read', async () => {
     const directory = freshDirectory()
     const checkout = freshDirectory('fugaro-checkout-')
-    const stub = installStub(directory, { commands: { version: { stdout: '1.4.2\n' }, doctor: { stdout: '{"checks":[]}\n' } } })
+    const stub = installStub(directory, { commands: { version: { stdout: '1.4.2\n' }, 'models ls': { stdout: '{"checks":[]}\n' } } })
     const store = createInstallationStore({ appEnv: {} })
     await store.add({ project: PROJECT, binaryPath: stub.binary, checkout })
     expect(store.list()).toEqual([{ project: PROJECT, binaryPath: stub.binary, checkout }])
-    const doctor = stub.reports().find((report) => report.argv[0] === 'doctor')
+    const doctor = stub.reports().find((report) => report.argv[0] === 'models')
     expect(doctor?.cwd).toBe(checkout)
-    expect(doctor?.argv).toEqual(['doctor', '--json', '--project', PROJECT, '--offline', '--dir', checkout])
+    expect(doctor?.argv).toEqual(['models', 'ls', '--json', '--project', PROJECT])
   })
 
   itHostRoute('refuses to store a checkout that belongs to another project, showing the CLI’s sentence', async () => {
@@ -6014,7 +6014,7 @@ describe('the installation store', () => {
     const stub = installStub(directory, {
       commands: {
         version: { stdout: '1.4.2\n' },
-        doctor: {
+        'models ls': {
           stderr: 'fugaro: this checkout belongs to project acme; --project says fugaro\n',
           code: 1,
         },
@@ -6045,7 +6045,7 @@ describe('the installation store', () => {
     const directory = freshDirectory()
     const checkout = freshDirectory('fugaro-checkout-')
     mkdirSync(join(checkout, 'fugaro.yaml'), { recursive: true })
-    const stub = installStub(directory, { commands: { version: { stdout: '1.4.2\n' }, doctor: { stdout: '{}\n' } } })
+    const stub = installStub(directory, { commands: { version: { stdout: '1.4.2\n' }, 'models ls': { stdout: '{}\n' } } })
     const store = createInstallationStore({ appEnv: {} })
     await store.add({ project: PROJECT, binaryPath: stub.binary, checkout })
     expect(store.list()).toHaveLength(1)
@@ -6066,7 +6066,7 @@ describe('the installation store', () => {
   itHostRoute('starts from what it loaded, and saves the whole list after a verified add', async () => {
     const directory = freshDirectory()
     const checkout = freshDirectory('fugaro-checkout-')
-    const stub = installStub(directory, { commands: { version: { stdout: '1.4.2\n' }, doctor: { stdout: '{}\n' } } })
+    const stub = installStub(directory, { commands: { version: { stdout: '1.4.2\n' }, 'models ls': { stdout: '{}\n' } } })
     const held: InstallationCandidate = { project: 'held', binaryPath: stub.binary }
     const saved: (readonly InstallationCandidate[])[] = []
     const store = createInstallationStore({
@@ -6087,7 +6087,7 @@ describe('the installation store', () => {
     const stub = installStub(directory, {
       commands: {
         version: { stdout: '1.4.2\n' },
-        doctor: { stderr: 'fugaro: this checkout belongs to project acme; --project says fugaro\n', code: 1 },
+        'models ls': { stderr: 'fugaro: this checkout belongs to project acme; --project says fugaro\n', code: 1 },
       },
     })
     let saves = 0
@@ -6112,7 +6112,7 @@ describe('the installation store', () => {
     // the assertion below is what says so.
     const directory = freshDirectory()
     const checkout = freshDirectory('fugaro-checkout-')
-    const stub = installStub(directory, { commands: { version: { stdout: '1.4.2\n' }, doctor: { stdout: '{}\n' } } })
+    const stub = installStub(directory, { commands: { version: { stdout: '1.4.2\n' }, 'models ls': { stdout: '{}\n' } } })
     const store = createInstallationStore({
       appEnv: {},
       persistence: {
