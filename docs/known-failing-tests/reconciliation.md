@@ -43,14 +43,17 @@
 ## Resolutions
 
 - D5405. Config is its own key per workflow, `known_failures: {workflow, max}` (F8); unset means off. `max` is 0 to 200, default 10. Added only after `fugaro update` (F7).
-- D5406. The list is the newest full run with `fugaro-junit*` reports: this repository, never a fork, `FullCIEvents`, base branch, not cancelled, looking back at most 20 runs. It names that run's commit and date (F4).
-- D5407. Task field `known_failures: {commit, ran_at, tests}`. A retry or resume keeps the stored list; a follow-up reads afresh.
-- D5408. A test verify is excused when its reports hold at least one failure, every failed ID is listed, and it did not time out. A `[build failed]` or `[no test results]` case is never excused (F9).
-- D5409. The record keeps `passed: false` and gains `excused: true` (F6). The run treats excused as good; `fugaro verify` exits 0. A later run never inherits it. Listed tests are not re-run.
+- D5406. The list is the newest full run with `fugaro-junit*` reports: this repository, never a fork, `FullCIEvents`, base branch, not cancelled, looking back at most 20 runs. It names that run's commit and date (F4). A newer finished run that is red and has no reports means warn, no list (D5404). A newer green one without reports keeps the list.
+- D5407. Task field `known_failures: {commit, ran_at, tests, fix_ci}`. Every launch, retry, resume and follow-up reads CI afresh: a stored list is never trusted again, since a run's job account can write `task.json`. `fix_ci` alone is inherited. A repeated `--run-id` ignores the field when comparing and keeps the stored task.
+- D5408. A test verify is excused when it did not time out and every failing command or shard names at least one failure and only listed ones. A `[build failed]` or `[no test results]` case is never excused (F9).
+- D5409. The record keeps `passed: false` and gains `excused: true` (F6). Within a run, every reader treats excused as good (one method); `fugaro verify` exits 0 and listed tests are not re-run. Across runs only `passed` counts, so nothing inherits it.
 - D5410. Test names are untrusted text: capped, control characters dropped, fenced in the prompt.
 - D5411. A person gets an `actions: read` token for one repository from a new service route, under the read mint's admission (F1). The service never parses artifacts.
 - D5412. Anything unreadable (no service, no permission, Bitbucket, expired report, older service) warns with the cause and launches with no list (F10).
-- D5413. `--fix-ci` reads nothing: no refusal, no list, no task field. Any launcher may pass it.
+- D5413. `--fix-ci` reads nothing: no refusal and no list. It is recorded on the task, and follow-ups inherit it, so they cannot excuse the tests being fixed. Any launcher may pass it.
+- D5415. Only a real launch reads CI: not `troubleshoot` or other dry probes, not review or rebase jobs. A fan-out or A/B launch reads once.
+- D5416. The daemon checks before it commits its intent; a refused item waits with the reason and is checked again next cycle. Console, mobile and daemon have no `--fix-ci` in this version: fix runs are launched from the CLI.
+- D5417. The new route admits a person and the orchestrator; a coordinator or a run is refused.
 - D5414. A PR whose only failures are listed is ready; its report names them. (Approved with the spec.)
 
 ## Open tensions and items
@@ -60,5 +63,5 @@ None.
 ## UNVERIFIED
 
 - U1. That this repository's job and CI reports give one test the same ID. Settled by T3's fixture from a real CI artifact and Check 1800.
-- U2. That the resident orchestrator's identity is admitted to the new route. Settled in T4.
+- U2. Answered in review: the read mint admits the orchestrator (`credsvc/githubread.go`). See D5417.
 - U3. That a launch without a checkout has the repository's `known_failures` at hand. Settled in T5.

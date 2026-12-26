@@ -17,7 +17,12 @@
      "internal/task/task.go",
      "schemas/fugaro.schema.json",
      "schemas/task.schema.json",
-     "docs/known-failing-tests/contract.md"
+     "docs/known-failing-tests/contract.md",
+     "internal/config/validate.go",
+     "internal/config/scope.go",
+     "internal/settings/registry.go",
+     "internal/settings/meta_workflows.go",
+     "schemas/settings.schema.json"
     ]
    },
    "kind": "contract"
@@ -69,7 +74,8 @@
      "internal/cli/known_failures.go",
      "internal/cli/run.go",
      "plugin/skills/working/reference/launch.md",
-     "docs/design/v1.md"
+     "docs/design/v1.md",
+     "website/content/cli-reference.md"
     ]
    }
   },
@@ -86,7 +92,15 @@
      "internal/verify/verify.go",
      "internal/runner/gate.go",
      "internal/runner/outcome.go",
-     "internal/runner/verifyserve.go"
+     "internal/runner/verifyserve.go",
+     "internal/runner/rebase.go",
+     "internal/runner/selection.go",
+     "internal/runner/report.go",
+     "internal/verify/shards.go",
+     "internal/failure/verify.go",
+     "internal/cli/verify.go",
+     "internal/cli/runs_show.go",
+     "schemas/result.schema.json"
     ]
    }
   },
@@ -117,7 +131,8 @@
     "paths": [
      "internal/cli/known_failures.go",
      "internal/cli/known_failures_e2e_test.go",
-     "internal/cli/orchestrator_launcher.go"
+     "internal/cli/orchestrator_launcher.go",
+     "internal/orchestrator/launch.go"
     ]
    },
    "kind": "integration"

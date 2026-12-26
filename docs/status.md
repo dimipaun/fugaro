@@ -138,6 +138,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 
 | Spec | Merged | Left |
 | --- | --- | --- |
+| known-failing-tests | 0/8 | every task (C1, T3 to T8, I1) waits on the owner's approval; docs/known-failing-tests |
 | orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after `fugaro update` on 0.49.0, which carries slices 1 to 3; not passed. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
 
 ## To do or parked
