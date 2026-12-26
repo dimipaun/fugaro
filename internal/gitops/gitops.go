@@ -797,45 +797,108 @@ func (r *Repo) HeadSHA(ctx context.Context) (string, error) {
 // round), and the callers that decide what to commit have to see the tree this
 // checkout actually has. Ignored files stay outside it: an accepted risk (D4305).
 func (r *Repo) IsClean(ctx context.Context) (bool, error) {
-	return r.treeClean(ctx, "--untracked-files=normal")
+	changed, err := r.treeChanges(ctx, "--untracked-files=normal")
+	return err == nil && len(changed) == 0, err
 }
 
-// TrackedClean is IsClean without untracked files or submodules, whose checkout a rebase leaves behind.
-func (r *Repo) TrackedClean(ctx context.Context) (bool, error) {
-	return r.treeClean(ctx, "--untracked-files=no", "--ignore-submodules=all")
+// TrackedChanges names the tracked files that differ from HEAD, without submodules, whose checkout a rebase leaves behind.
+func (r *Repo) TrackedChanges(ctx context.Context) ([]string, error) {
+	return r.treeChanges(ctx, "--untracked-files=no", "--ignore-submodules=all")
 }
 
-// treeClean reads the checkout against HEAD in an index of its own. The checkout's
-// index only ever answers "not clean": that reading is the cheap one.
-func (r *Repo) treeClean(ctx context.Context, statusArgs ...string) (clean bool, err error) {
+// treeChanges reads the checkout against HEAD in an index of its own. The checkout's
+// index only ever answers "changed": that reading is the cheap one.
+func (r *Repo) treeChanges(ctx context.Context, statusArgs ...string) (changed []string, err error) {
 	env := r.processEnv()
-	empty := func(args ...string) (bool, error) {
+	git := func(args ...string) ([]string, error) {
 		var out bytes.Buffer
 		err := r.gitRun(ctx, env, append(slices.Clone(noHooks), "--work-tree=.", "--no-optional-locks", "--no-replace-objects",
-			"-c", "core.fsmonitor=false", "-c", "core.fileMode=true", "-c", "core.splitIndex=false"), nil, &out, args...)
-		return err == nil && out.Len() == 0, err
+			"-c", "core.fsmonitor=false", "-c", "core.fileMode=true", "-c", "core.symlinks=true", "-c", "core.splitIndex=false"), nil, &out, args...)
+		return nulPaths(out.Bytes()), err
 	}
-	status := append([]string{"status", "--porcelain"}, statusArgs...)
-	if same, err := empty(status...); err != nil || !same {
-		return false, err
+	// No commit carries these attributes.
+	attrs, err := r.git(ctx, "rev-parse", "--git-path", "info/attributes")
+	if err != nil {
+		return nil, err
 	}
-	if same, err := empty("diff", "--cached", "--ita-visible-in-index", "--ignore-submodules=none", "--name-only", "HEAD"); err != nil || !same {
-		return false, err
+	if !filepath.IsAbs(attrs) {
+		attrs = filepath.Join(r.Dir, attrs)
+	}
+	if st, err := os.Stat(attrs); err == nil && st.Size() > 0 {
+		return []string{".git/info/attributes"}, nil
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	status := append([]string{"status", "--porcelain", "--no-renames", "-z"}, statusArgs...)
+	// A file is unchanged if it matches HEAD after its attributes' conversion or byte for byte.
+	differs := func() ([]string, error) {
+		entries, err := git(status...)
+		if err != nil || len(entries) == 0 {
+			return nil, err
+		}
+		none, err := r.git(ctx, "hash-object", "-t", "tree", os.DevNull)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := git(append([]string{"--attr-source=" + none}, status...)...)
+		var exit *exec.ExitError
+		switch {
+		case errors.As(err, &exit) && exit.ExitCode() == 129:
+			raw = entries // git before 2.41 has no --attr-source
+		case err != nil:
+			return nil, err
+		}
+		var paths []string
+		for _, e := range entries {
+			if slices.Contains(raw, e) {
+				paths = append(paths, e[3:])
+			}
+		}
+		return paths, nil
+	}
+	if changed, err := differs(); err != nil || len(changed) > 0 {
+		return changed, err
+	}
+	if changed, err := git("diff", "--cached", "--ita-visible-in-index", "--ignore-submodules=none", "--name-only", "-z", "HEAD"); err != nil || len(changed) > 0 {
+		return changed, err
 	}
 	dir, err := os.MkdirTemp("", "fugaro-index-")
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	defer func() {
-		if rmErr := os.RemoveAll(dir); rmErr != nil {
-			clean, err = false, errors.Join(err, rmErr)
-		}
-	}()
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
 	env = append(env, "GIT_INDEX_FILE="+filepath.Join(dir, "index"))
-	if _, err := empty("read-tree", "HEAD"); err != nil {
-		return false, err
+	if _, err := git("read-tree", "HEAD"); err != nil {
+		return nil, err
 	}
-	return empty(status...)
+	if changed, err := differs(); err != nil || len(changed) > 0 {
+		return changed, err
+	}
+	paths, err := git("ls-files", "-z")
+	if err != nil {
+		return nil, err
+	}
+	return nil, r.readable(paths)
+}
+
+// readable fails on a tracked path or directory that cannot be read, which git
+// status skips; one that is missing it does report.
+func (r *Repo) readable(paths []string) error {
+	seen := map[string]bool{}
+	for _, p := range paths {
+		if _, err := os.Lstat(filepath.Join(r.Dir, p)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		for d := filepath.Dir(p); !seen[d]; d = filepath.Dir(d) {
+			seen[d] = true
+			if f, err := os.Open(filepath.Join(r.Dir, d)); err == nil {
+				f.Close()
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // CommitAll commits every change, skipping repository hooks, under the stamp

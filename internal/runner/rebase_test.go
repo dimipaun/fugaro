@@ -241,7 +241,7 @@ func TestRebaseRefusesAnEditedTrackedFile(t *testing.T) {
 				shell(t, req, "git update-index "+flag+" notes.txt && echo edited > notes.txt")
 				return resolveTheConflict(t, ctx, req)
 			})
-			if rec.Status != runstore.StatusFailed || rec.PushedHead != "" || !strings.Contains(rec.Reason, "nothing was pushed") {
+			if rec.Status != runstore.StatusFailed || rec.PushedHead != "" || !strings.Contains(rec.Reason, "(notes.txt): nothing was pushed") || len(rec.Reason) > 140 {
 				t.Fatalf("rec = %+v, want failed with nothing pushed", rec)
 			}
 			for _, v := range stored.Verify {

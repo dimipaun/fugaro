@@ -535,8 +535,8 @@ func TestIsCleanReadsTheWholeCheckout(t *testing.T) {
 			if clean, err := repo.IsClean(ctx); err != nil || clean {
 				t.Fatalf("IsClean = %v, %v; want a changed tree", clean, err)
 			}
-			if clean, err := repo.TrackedClean(ctx); err != nil || clean {
-				t.Fatalf("TrackedClean = %v, %v; want a changed tree", clean, err)
+			if clean, err := trackedClean(repo); err != nil || clean {
+				t.Fatalf("TrackedChanges = %v, %v; want a changed tree", clean, err)
 			}
 			if changed, err := repo.CommitAll(ctx, "nothing"); err != nil || changed {
 				t.Fatalf("CommitAll = %v, %v; want nothing to commit", changed, err)
@@ -574,8 +574,8 @@ func TestIsCleanIgnoresTheCheckoutsStatSettings(t *testing.T) {
 			if clean, err := repo.IsClean(ctx); err != nil || clean {
 				t.Fatalf("IsClean = %v, %v; want a changed tree", clean, err)
 			}
-			if clean, err := repo.TrackedClean(ctx); err != nil || clean {
-				t.Fatalf("TrackedClean = %v, %v; want a changed tree", clean, err)
+			if clean, err := trackedClean(repo); err != nil || clean {
+				t.Fatalf("TrackedChanges = %v, %v; want a changed tree", clean, err)
 			}
 		})
 	}
@@ -598,8 +598,8 @@ func TestIsCleanComparesContents(t *testing.T) {
 		if clean, err := repo.IsClean(ctx); err != nil || clean {
 			t.Fatalf("IsClean = %v, %v; want a changed tree", clean, err)
 		}
-		if clean, err := repo.TrackedClean(ctx); err != nil || clean {
-			t.Fatalf("TrackedClean = %v, %v; want a changed tree", clean, err)
+		if clean, err := trackedClean(repo); err != nil || clean {
+			t.Fatalf("TrackedChanges = %v, %v; want a changed tree", clean, err)
 		}
 	}
 }
@@ -623,8 +623,8 @@ func TestIsCleanReadsTheIndexToo(t *testing.T) {
 			if clean, err := repo.IsClean(ctx); err != nil || clean {
 				t.Fatalf("IsClean = %v, %v; want a changed tree", clean, err)
 			}
-			if clean, err := repo.TrackedClean(ctx); err != nil || clean {
-				t.Fatalf("TrackedClean = %v, %v; want a changed tree", clean, err)
+			if clean, err := trackedClean(repo); err != nil || clean {
+				t.Fatalf("TrackedChanges = %v, %v; want a changed tree", clean, err)
 			}
 		})
 	}
@@ -701,6 +701,166 @@ func TestIsCleanLeavesNoTemporaryFile(t *testing.T) {
 	}
 }
 
+func trackedClean(repo *Repo) (bool, error) {
+	changed, err := repo.TrackedChanges(ctx)
+	return err == nil && len(changed) == 0, err
+}
+
+// commitRaw commits name with content as its blob, whatever its attributes say.
+func commitRaw(t *testing.T, repo *Repo, attributes, name, content string) {
+	t.Helper()
+	testutil.WriteFiles(t, repo.Dir, map[string]string{name: content})
+	testutil.Git(t, repo.Dir, "add", name)
+	testutil.WriteFiles(t, repo.Dir, map[string]string{".gitattributes": attributes})
+	testutil.Git(t, repo.Dir, "add", ".gitattributes")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "files")
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(repo.Dir, name), old, old); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestIsCleanAcceptsAFileCommittedUnconverted(t *testing.T) {
+	for name, tc := range map[string]struct{ attributes, file, content, edited string }{
+		"line endings": {"*.bat text eol=crlf\n", "run.bat", "one\r\ntwo\r\n", "one\r\nTWO\r\n"},
+		"lfs pattern":  {"*.bin filter=lfs -text\n", "a.bin", "raw bytes\n", "RAW bytes\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, _ := setup(t)
+			if tc.file == "a.bin" {
+				if _, err := exec.LookPath("git-lfs"); err != nil {
+					t.Skip("git-lfs is not installed")
+				}
+				testutil.Git(t, repo.Dir, "lfs", "install", "--local")
+			}
+			commitRaw(t, repo, tc.attributes, tc.file, tc.content)
+			for what, read := range map[string]func() (bool, error){
+				"IsClean":        func() (bool, error) { return repo.IsClean(ctx) },
+				"TrackedChanges": func() (bool, error) { return trackedClean(repo) },
+			} {
+				if clean, err := read(); err != nil || !clean {
+					t.Errorf("%s with nothing edited = %v, %v; want true", what, clean, err)
+				}
+			}
+			path := filepath.Join(repo.Dir, tc.file)
+			for what, change := range map[string]func() error{
+				"edit":      func() error { return os.WriteFile(path, []byte(tc.edited), 0o644) },
+				"mode":      func() error { return os.Chmod(path, 0o644) },
+				"delete":    func() error { return os.Remove(path) },
+				"symlink":   func() error { return errors.Join(os.Remove(path), os.Symlink("README.md", path)) },
+				"untracked": func() error { return os.WriteFile(filepath.Join(repo.Dir, "new-"+tc.file), []byte(tc.content), 0o644) },
+			} {
+				if err := change(); err != nil {
+					t.Fatal(err)
+				}
+				if clean, err := repo.IsClean(ctx); err != nil || clean {
+					t.Errorf("IsClean after %s = %v, %v; want a changed tree", what, clean, err)
+				}
+				testutil.Git(t, repo.Dir, "clean", "-fdq")
+				// Put back as git add found it: a checkout would convert it.
+				if err := os.RemoveAll(path); err != nil {
+					t.Fatal(err)
+				}
+				testutil.WriteFiles(t, repo.Dir, map[string]string{tc.file: tc.content})
+			}
+		})
+	}
+}
+
+func TestIsCleanWithoutAttrSourceStaysStrict(t *testing.T) {
+	repo, _ := setup(t)
+	commitRaw(t, repo, "*.bat text eol=crlf\n", "run.bat", "one\r\n")
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\ncase \"$*\" in *--attr-source*) echo 'unknown option: --attr-source' >&2; exit 129 ;; esac\nexec '" + git + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if clean, err := repo.IsClean(ctx); err != nil || clean {
+		t.Fatalf("IsClean = %v, %v; want a changed tree", clean, err)
+	}
+}
+
+func TestIsCleanNeedsReadableDirectories(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every directory")
+	}
+	for _, mode := range []os.FileMode{0, 0o300, 0o600} {
+		t.Run(mode.String(), func(t *testing.T) {
+			repo, _ := setup(t)
+			testutil.WriteFiles(t, repo.Dir, map[string]string{"a/b/c.txt": "c\n"})
+			testutil.Git(t, repo.Dir, "add", "a")
+			testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "a")
+			dir := filepath.Join(repo.Dir, "a")
+			if err := os.Chmod(dir, mode); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+			if clean, _ := repo.IsClean(ctx); clean {
+				t.Fatal("IsClean = true with a directory it cannot read")
+			}
+			if clean, _ := trackedClean(repo); clean {
+				t.Fatal("TrackedChanges found nothing with a directory it cannot read")
+			}
+		})
+	}
+}
+
+func TestIsCleanPinsSymlinks(t *testing.T) {
+	repo, _ := setup(t)
+	link := filepath.Join(repo.Dir, "link")
+	if err := os.Symlink("README.md", link); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, repo.Dir, "add", "link")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "link")
+	testutil.Git(t, repo.Dir, "config", "core.symlinks", "false")
+	if err := errors.Join(os.Remove(link), os.WriteFile(link, []byte("README.md"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	if clean, err := repo.IsClean(ctx); err != nil || clean {
+		t.Fatalf("IsClean = %v, %v; want a changed tree", clean, err)
+	}
+}
+
+func TestIsCleanNeedsNoAttributesOutsideTheTree(t *testing.T) {
+	repo, _ := setup(t)
+	linked := &Repo{Dir: filepath.Join(t.TempDir(), "linked"), Env: repo.Env}
+	testutil.Git(t, repo.Dir, "worktree", "add", "--quiet", "--detach", linked.Dir)
+	attributes := filepath.Join(repo.Dir, ".git", "info", "attributes")
+	for content, want := range map[string]bool{"": true, "* text\n": false} {
+		if err := os.WriteFile(attributes, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range []*Repo{repo, linked} {
+			if clean, err := r.IsClean(ctx); err != nil || clean != want {
+				t.Errorf("IsClean of %s with attributes %q = %v, %v; want %v", r.Dir, content, clean, err, want)
+			}
+		}
+	}
+}
+
+func TestTrackedChangesIgnoresAMissingSubmodule(t *testing.T) {
+	repo, _ := setup(t)
+	testutil.Git(t, repo.Dir, "update-index", "--add", "--cacheinfo", "160000,"+testutil.Git(t, repo.Dir, "rev-parse", "HEAD")+",sub")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "sub")
+	if clean, err := trackedClean(repo); err != nil || !clean {
+		t.Fatalf("TrackedChanges found a change = %v, %v; want none", !clean, err)
+	}
+}
+
+func TestTrackedChangesSeesAStagedSubmodule(t *testing.T) {
+	repo, _ := setup(t)
+	testutil.Git(t, repo.Dir, "update-index", "--add", "--cacheinfo", "160000,"+testutil.Git(t, repo.Dir, "rev-parse", "HEAD")+",sub")
+	if changed, err := repo.TrackedChanges(ctx); err != nil || !slices.Equal(changed, []string{"sub"}) {
+		t.Fatalf("TrackedChanges = %v, %v; want the staged submodule", changed, err)
+	}
+}
+
 func TestIsCleanPinsTheWorkTreeAndTheUntrackedListing(t *testing.T) {
 	repo, _ := setup(t)
 	testutil.Git(t, repo.Dir, "config", "status.showUntrackedFiles", "no")
@@ -708,15 +868,15 @@ func TestIsCleanPinsTheWorkTreeAndTheUntrackedListing(t *testing.T) {
 	if clean, err := repo.IsClean(ctx); err != nil || clean {
 		t.Fatalf("IsClean with an untracked file = %v, %v; want a changed tree", clean, err)
 	}
-	if clean, err := repo.TrackedClean(ctx); err != nil || !clean {
-		t.Fatalf("TrackedClean with an untracked file = %v, %v; want true", clean, err)
+	if clean, err := trackedClean(repo); err != nil || !clean {
+		t.Fatalf("TrackedChanges with an untracked file = %v, %v; want true", clean, err)
 	}
 	other := t.TempDir()
 	testutil.WriteFiles(t, other, map[string]string{"README.md": "hello\n", ".gitignore": "build/\nnode_modules/\n"})
 	testutil.Git(t, repo.Dir, "config", "core.worktree", other)
 	testutil.WriteFiles(t, repo.Dir, map[string]string{"README.md": "edited\n"})
-	if clean, err := repo.TrackedClean(ctx); err != nil || clean {
-		t.Fatalf("TrackedClean with an edited file = %v, %v; want a changed tree", clean, err)
+	if clean, err := trackedClean(repo); err != nil || clean {
+		t.Fatalf("TrackedChanges with an edited file = %v, %v; want a changed tree", clean, err)
 	}
 }
 
