@@ -1123,7 +1123,17 @@ type Config struct {
 	// judged at; no file carries either.
 	workflowMapped map[string]bool
 	workflowGone   map[string]string
+	// removalHold is the engines_removed names a publish made from this value
+	// leaves on the node (SetRemovalHold); no file carries it.
+	removalHold map[string]bool
 }
+
+// SetRemovalHold records the listed engines a publish made from this value
+// must not drop: the project file no longer removes them, or could not be asked.
+func (c *Config) SetRemovalHold(names map[string]bool) { c.removalHold = names }
+
+// RemovalHeld is whether SetRemovalHold named the engine.
+func (c *Config) RemovalHeld(name string) bool { return c.removalHold[name] }
 
 // SetEffortHold records, for the publishes made from this value, why the node
 // does not yet take a craft effort ("" when it may).

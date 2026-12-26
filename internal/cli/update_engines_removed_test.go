@@ -5,10 +5,12 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -175,8 +177,8 @@ func TestUpdateDropsARemovedEngineBehindTheNode(t *testing.T) {
 		}
 	}
 	wantLines(t, all, goneDroppedLine)
-	if strings.Contains(all, "replaced on the node") {
-		t.Errorf("the patch calls a dropped engine replaced:\n%s", all)
+	if strings.Contains(all, "replaced on the node") || strings.Contains(all, "nothing is removed") {
+		t.Errorf("the patch calls a dropped engine replaced, or says nothing is removed:\n%s", all)
 	}
 	before := r.nodeEngines(t)
 	r.update(t)
@@ -514,5 +516,266 @@ func TestEngineRemovalLinesFitTheCap(t *testing.T) {
 		if strings.ContainsAny(line, "\x1b\n") {
 			t.Errorf("a line prints an engine's name raw: %q", line)
 		}
+	}
+}
+
+// screenUpdate is the rig's update with the screen alone: the run log is left
+// out, so a line found here is one the person saw.
+func (r *enginesMoveRig) screenUpdate(t *testing.T) string {
+	t.Helper()
+	out, errOut, err := executeScreen(t, "aurora\n", "update")
+	// With no terminal this rig's update ends with a step left, removal or not.
+	if err != nil && (stdinIsTerminal(nil) || !strings.Contains(err.Error(), "is not finished")) {
+		t.Fatalf("fugaro update stopped at %s: %v\n%s", stoppedStage(out), err, out+errOut)
+	}
+	return out + errOut
+}
+
+// nodeOnlyEngine puts an engine on the node that no file states, at the
+// generation this machine recorded.
+func (r *enginesMoveRig) nodeOnlyEngine(t *testing.T, name string, strength int) {
+	t.Helper()
+	r.teammateNode(t, func(node map[string]any) { node["engines"].(map[string]any)[name] = tieEngine(strength) })
+}
+
+// teammateTakesBack is a teammate's `engines set NAME` and update after this
+// machine removed NAME: their project file states the engine and lists it no
+// more, and the node holds it again.
+func (r *enginesMoveRig) teammateTakesBack(t *testing.T, name string, strength int) {
+	t.Helper()
+	r.publishProjectWith(t, func(lc *localcfg.Config) {
+		if lc.Engines == nil {
+			lc.Engines = config.Engines{}
+		}
+		lc.Engines[name] = config.Engine{Strength: &strength, Crafts: map[string]config.Craft{"coder": {Model: "deepseek/model-a"}}}
+		delete(lc.EnginesRemoved, name)
+	}, "")
+	var node map[string]any
+	if err := json.Unmarshal([]byte(nodeJSONOf(t, r.conv)), &node); err != nil {
+		t.Fatal(err)
+	}
+	if node["engines"] == nil {
+		node["engines"] = map[string]any{}
+	}
+	node["engines"].(map[string]any)[name] = tieEngine(strength)
+	r.conv.db.Set(projectpolicy.PathShared(), node)
+}
+
+// TestUpdateDropsARemovedEngineThroughTheMerge: on an installation whose
+// project file really merges, the removal reaches the node and the bucket's
+// file, and the person reads its line on the screen, once.
+func TestUpdateDropsARemovedEngineThroughTheMerge(t *testing.T) {
+	r := newEnginesTeammateRig(t)
+	r.nodeOnlyEngine(t, "gone", 7)
+	r.enginesRm(t, "gone")
+
+	screen := r.screenUpdate(t)
+
+	if _, held := convergeNode(t, r.conv).Engines["gone"]; held {
+		t.Fatalf("the engine is still on the node after the update:\n%s", screen)
+	}
+	if n := strings.Count(screen, goneDroppedLine); n != 1 {
+		t.Errorf("the screen names the removal %d times, want once:\n%s", n, screen)
+	}
+	doc, _, err := r.bucket.Read(context.Background(), infra.ProjectConfigObject)
+	if err != nil || !strings.Contains(string(doc), "engines_removed") {
+		t.Errorf("the bucket's project file does not carry the removal (%v):\n%s", err, doc)
+	}
+	before := nodeJSONOf(t, r.conv)
+	if again := r.screenUpdate(t); nodeJSONOf(t, r.conv) != before || strings.Contains(again, "engine gone") {
+		t.Errorf("a second update wrote the node or named the engine again:\n%s", again)
+	}
+}
+
+// TestUpdateShowsAKeptEngineWhenItPublishes: the update publishes something
+// else, so the kept engine's line is in the publish's own diff, which is the
+// log's. The person still reads it on the screen.
+func TestUpdateShowsAKeptEngineWhenItPublishes(t *testing.T) {
+	r := removedEngineRig(t)
+	r.teammateNode(t, func(node map[string]any) {
+		node["engine"].(map[string]any)["repos"] = map[string]any{"acme/other": "gone"}
+	})
+	r.enginesRm(t, "gone")
+	if out, _, err := execute(t, "engines", "set", "added", "--craft", "coder=deepseek/model-a"); err != nil {
+		t.Fatalf("engines set added: %v\n%s", err, out)
+	}
+
+	screen := r.screenUpdate(t)
+
+	p := convergeNode(t, r.conv)
+	if _, held := p.Engines["added"]; !held {
+		t.Fatalf("the update published nothing else:\n%s", screen)
+	}
+	if _, held := p.Engines["gone"]; !held {
+		t.Errorf("the update dropped an engine a teammate's pick names:\n%s", screen)
+	}
+	if n := strings.Count(screen, "engine gone stays published, still used by repo acme/other"); n != 1 {
+		t.Errorf("the screen names the kept engine %d times, want once:\n%s", n, screen)
+	}
+}
+
+// TestPolicyPublishKeepsAnEngineATeammateTookBack: this machine removed the
+// engine and published that; a teammate set it again. This machine's file still
+// lists it, and its `project policy publish` reads the merged project file
+// before it deletes: only this machine's own newer removal is dropped.
+func TestPolicyPublishKeepsAnEngineATeammateTookBack(t *testing.T) {
+	r := newEnginesTeammateRig(t)
+	r.nodeOnlyEngine(t, "gone", 7)
+	r.nodeOnlyEngine(t, "mine", 8)
+	r.enginesRm(t, "gone")
+	r.update(t)
+	if _, held := convergeNode(t, r.conv).Engines["gone"]; held {
+		t.Fatal("this machine's update did not drop the engine it removed")
+	}
+	r.teammateTakesBack(t, "gone", 7)
+	r.enginesRm(t, "mine")
+
+	out, errOut, err := execute(t, "project", "policy", "publish")
+	if err != nil {
+		t.Fatalf("project policy publish: %v\n%s", err, out+errOut)
+	}
+
+	p := convergeNode(t, r.conv)
+	if _, held := p.Engines["gone"]; !held {
+		t.Errorf("the publish deleted the engine a teammate took back:\n%s", out+errOut)
+	}
+	if _, held := p.Engines["mine"]; held {
+		t.Errorf("the publish kept this machine's own removal, which the merge carries:\n%s", out+errOut)
+	}
+	if strings.Contains(out+errOut, goneDroppedLine) {
+		t.Errorf("the publish says it removed the engine:\n%s", out+errOut)
+	}
+}
+
+// TestUpdateKeepsAnEngineTakenBackWhereTheMergeIsSkipped: this installation's
+// project file is not merged, so this machine's list never takes a teammate's
+// take-back. The bucket's file states the engine, and the update leaves it:
+// two such machines would otherwise delete and restore it in turn.
+func TestUpdateKeepsAnEngineTakenBackWhereTheMergeIsSkipped(t *testing.T) {
+	r := removedEngineRig(t)
+	r.enginesRm(t, "gone")
+	r.update(t)
+	if _, held := convergeNode(t, r.conv).Engines["gone"]; held {
+		t.Fatal("this machine's update did not drop the engine it removed")
+	}
+	r.teammateTakesBack(t, "gone", 7)
+	// With a run in flight the door would name the removal before the stage.
+	startRunInFlight(t, r.conv)
+
+	for _, run := range []string{"the first update", "the second update"} {
+		all := r.update(t)
+		if _, held := convergeNode(t, r.conv).Engines["gone"]; !held {
+			t.Fatalf("%s deleted the engine a teammate took back:\n%s", run, all)
+		}
+		if strings.Contains(all, goneDroppedLine) || strings.Contains(all, "engines removed: gone") {
+			t.Errorf("%s says it removed the engine:\n%s", run, all)
+		}
+	}
+}
+
+// TestTakenBackRemovalsHoldsAllUnchecked: a project file that cannot be asked
+// drops nothing, and the line says the read's own cause within the cap.
+func TestTakenBackRemovalsHoldsAllUnchecked(t *testing.T) {
+	fakeTerminal(t)
+	old := sharedBucketOpener
+	sharedBucketOpener = func(context.Context, string) (*blobx.Bucket, error) {
+		return nil, errors.New("dial tcp: " + strings.Repeat("no route to host ", 20))
+	}
+	t.Cleanup(func() { sharedBucketOpener = old })
+	lc, _ := mergedEnginesPair(t)
+	lc.EnginesRemoved = map[string]bool{"gone": true, "kept": false}
+
+	hold, why := takenBackRemovals(context.Background(), lc, projectPublishOptions{})
+
+	if !hold["gone"] || hold["kept"] || !strings.Contains(why, "no route to host") || len([]rune(why)) > 140 {
+		t.Fatalf("held %v with the line %q (%d characters), want gone held and the cause within 140", hold, why, len([]rune(why)))
+	}
+	lc.SetRemovalHold(hold)
+	node := &projectpolicy.Policy{Engines: config.Engines{"gone": lc.Engines["deep"], "deep": lc.Engines["deep"]}}
+	if _, _, dropped, _ := engineRemovals(lc, node); dropped != nil {
+		t.Errorf("a publish would drop %v with the project file unchecked", dropped)
+	}
+}
+
+// TestUpdateDropsARemovedEngineWithNoTerminal: a removal is no widening (owner,
+// 2026-12-26), so a cron update takes the engine off the node, says so once,
+// and the next one is quiet.
+func TestUpdateDropsARemovedEngineWithNoTerminal(t *testing.T) {
+	r := removedEngineRig(t)
+	r.enginesRm(t, "gone")
+	noTerminal(t)
+
+	screen := r.screenUpdate(t)
+
+	if _, held := convergeNode(t, r.conv).Engines["gone"]; held {
+		t.Fatalf("the update with no terminal left the removed engine on the node:\n%s", screen)
+	}
+	if strings.Contains(screen, "a widening needs a terminal") {
+		t.Errorf("the update reads the removal as a widening:\n%s", screen)
+	}
+	wantLines(t, screen, goneDroppedLine)
+	before := nodeJSONOf(t, r.conv)
+	if again := r.screenUpdate(t); nodeJSONOf(t, r.conv) != before || strings.Contains(again, "engine gone") || strings.Contains(again, "a widening needs a terminal") {
+		t.Errorf("a second update with no terminal wrote the node or was not quiet:\n%s", again)
+	}
+}
+
+// TestUpdateCutsARemovalWithAnAddedEngineWithNoTerminal: an added engine is
+// still a widening, and the publish it cuts takes the removal with it.
+func TestUpdateCutsARemovalWithAnAddedEngineWithNoTerminal(t *testing.T) {
+	r := removedEngineRig(t)
+	r.enginesRm(t, "gone")
+	if out, _, err := execute(t, "engines", "set", "added", "--craft", "coder=deepseek/model-a"); err != nil {
+		t.Fatalf("engines set added: %v\n%s", err, out)
+	}
+	noTerminal(t)
+
+	screen := r.screenUpdate(t)
+
+	p := convergeNode(t, r.conv)
+	if _, held := p.Engines["added"]; held {
+		t.Fatalf("the update with no terminal published an added engine:\n%s", screen)
+	}
+	if _, held := p.Engines["gone"]; !held {
+		t.Errorf("the cut publish dropped the engine:\n%s", screen)
+	}
+	wantLines(t, screen, "a widening needs a terminal")
+	if strings.Contains(screen, goneDroppedLine) {
+		t.Errorf("the update says it removed an engine its cut publish kept:\n%s", screen)
+	}
+}
+
+// TestPolicyLooseningARemovedEngine: an engine gone from the node is no
+// widening; one the write's pick or an extends still names, a changed or added
+// engine, and a pick cleared in the same write, all are.
+func TestPolicyLooseningARemovedEngine(t *testing.T) {
+	coder := config.Engine{Crafts: map[string]config.Craft{"coder": {Model: "claude-opus-5"}}}
+	other := config.Engine{Crafts: map[string]config.Craft{"coder": {Model: "claude-sonnet-5"}}}
+	old := &projectpolicy.Policy{
+		Engines: config.Engines{"a": coder, "b": coder, "child": {Extends: "b"}},
+		Engine:  &config.LayerEngine{Default: "a"},
+	}
+	for name, tc := range map[string]struct {
+		engines config.Engines
+		pick    *config.LayerEngine
+		want    string
+	}{
+		"a removal":                    {config.Engines{"a": coder, "b": coder}, old.Engine, ""},
+		"a parent and its child":       {config.Engines{"a": coder}, old.Engine, ""},
+		"a removal and an addition":    {config.Engines{"a": coder, "b": coder, "new": coder}, old.Engine, "engines"},
+		"a removal and a change":       {config.Engines{"a": other, "b": coder}, old.Engine, "engines"},
+		"a parent still extended":      {config.Engines{"a": coder, "child": {Extends: "b"}}, old.Engine, "engines"},
+		"the default's engine":         {config.Engines{"b": coder}, old.Engine, "engines"},
+		"a removal and a cleared pick": {config.Engines{"b": coder}, nil, "engine"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got []string
+			for _, c := range unknownWidening(old, &projectpolicy.Policy{Engines: tc.engines, Engine: tc.pick}) {
+				got = append(got, c.Member)
+			}
+			if strings.Join(got, ",") != tc.want {
+				t.Errorf("the write widens %v, want %q", got, tc.want)
+			}
+		})
 	}
 }

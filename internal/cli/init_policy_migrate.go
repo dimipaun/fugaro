@@ -166,6 +166,8 @@ type policyMigration struct {
 	// enginesDropped is the engines this write takes off the node for
 	// engines_removed.
 	enginesDropped []string
+	// removalLines is engineRemovalLines for this write, for the screen.
+	removalLines []string
 	// grades is what the retired grades' migration found (update_grades_migrate.go).
 	grades *gradeMigration
 	// gradeEngines is the engines catalog the publish writes: the file's own
@@ -408,7 +410,8 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		// write is finished by the next one.
 		// A removal lands with them (D5155), on any machine.
 		if cat, pick, gone, kept := engineRemovals(lc, old); jsonText(cat) != jsonText(old.Engines) || jsonText(pick) != jsonText(old.Engine) {
-			m.derivedWarns = append(m.derivedWarns, engineRemovalLines(gone, kept)...)
+			m.removalLines = engineRemovalLines(gone, kept)
+			m.derivedWarns = append(m.derivedWarns, m.removalLines...)
 			m.enginesDropped, removalsSaid = gone, true
 			probe := *old
 			probe.Engines, probe.Engine = cat, pick
@@ -526,6 +529,9 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	}
 	if m.pub != nil && len(gone) > 0 {
 		m.enginesDropped = gone
+	}
+	if lines := engineRemovalLines(gone, kept); m.pub != nil && len(lines) > 0 {
+		m.removalLines = lines
 	}
 	if m.pub == nil && !removalsSaid {
 		// No publish prints it, and the engine a removal left on the node is
@@ -2109,15 +2115,20 @@ func (m *policyMigration) printWarns(w io.Writer) {
 
 func (m *policyMigration) printBody(w io.Writer) {
 	if m.moved != nil {
+		// A patch that drops an engine names it in its own line.
+		kept := "; nothing is removed"
+		if len(m.enginesDropped) > 0 {
+			kept = ""
+		}
 		if m.sameVersion() {
 			// The step runs at the version rather than across two (AB8a): the
 			// node's number does not move, so a line naming two versions would
 			// be a diff of a change that is not there.
-			fmt.Fprintf(w, "%s: rewritten in place at version %d; nothing is removed\n",
-				projectpolicy.PathShared(), m.from)
+			fmt.Fprintf(w, "%s: rewritten in place at version %d%s\n",
+				projectpolicy.PathShared(), m.from, kept)
 		} else {
-			fmt.Fprintf(w, "%s: published (version %d) and rewritten in place as version %d; nothing is removed\n",
-				projectpolicy.PathShared(), m.from, projectpolicy.Version)
+			fmt.Fprintf(w, "%s: published (version %d) and rewritten in place as version %d%s\n",
+				projectpolicy.PathShared(), m.from, projectpolicy.Version, kept)
 		}
 		for _, ch := range m.changes {
 			head := fmt.Sprintf("%d to %d: %s", ch.From, ch.To, ch.Changed)
@@ -2441,6 +2452,7 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		// config that did would change the infra plan of the very update that
 		// migrates (ChainPlanFor reads it). The copy is built once per run and
 		// the run's own config is left as it is.
+		s.e.holdRemovals(ctx)
 		lc := s.e.r.routingForPublish(s.e.lc)
 		s.plannedOnMerge = false
 		lc.SetEffortHold(effortHeldInUpdate)
@@ -2755,6 +2767,12 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 	// held, which is what RepoLines reports. A confirmation whose whole work was
 	// the generation record writes no node (writesNode) and sets nothing.
 	s.wrote = m.writesNode()
+	if s.wrote {
+		// The diff is the log's; a write that was cut carries no line.
+		for _, line := range m.removalLines {
+			s.e.r.warn(line)
+		}
+	}
 	if m.grades != nil && s.wrote {
 		m.grades.published = true
 	}

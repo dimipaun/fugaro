@@ -655,6 +655,7 @@ func (e *initEngine) policyReadsLive(ctx context.Context, db *rtdb.Client) bool 
 // one whose task names a dropped engine ends config_invalid there. A removal
 // the project file's merge brings later is the policy stage's to name.
 func (e *initEngine) enginesRemovedNow(ctx context.Context, db *rtdb.Client) []string {
+	e.holdRemovals(ctx)
 	p, found, err := projectpolicy.ReadCarriedForward(ctx, db)
 	if err != nil || !found || p == nil {
 		return nil
@@ -662,6 +663,20 @@ func (e *initEngine) enginesRemovedNow(ctx context.Context, db *rtdb.Client) []s
 	_, _, gone, _ := engineRemovals(e.lc, p)
 	e.enginesRemovedSaid = gone
 	return gone
+}
+
+// holdRemovals puts takenBackRemovals' answer on the run's config, which a
+// stage may have replaced since it was asked.
+func (e *initEngine) holdRemovals(ctx context.Context) {
+	if !e.removalChecked {
+		e.removalChecked = true
+		var why string
+		e.removalHold, why = takenBackRemovals(withConfigPin(ctx, e.r.pin), e.lc, projectPublishOptions{Resolve: e.r.o.layerMerge, ConvergeRead: e.r.convergeRead})
+		if why != "" {
+			e.r.warn(why)
+		}
+	}
+	e.lc.SetRemovalHold(e.removalHold)
 }
 
 // profileProviderGoes is whether this update takes a profile's provider, or a

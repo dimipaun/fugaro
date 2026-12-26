@@ -82,6 +82,8 @@ type projectPublishResult struct {
 	Pending bool
 	// Merged is the document the bucket holds, or would hold, after the publish.
 	Merged []byte
+	// Published is the document the bucket held when it was read, nil with none.
+	Published []byte
 }
 
 // projectAgentLine is the one line an agent session's publish prints.
@@ -170,6 +172,7 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		}
 	}
 
+	res.Published = theirs
 	// base is what this machine last published or pulled; resolution is how a
 	// key that differs on both sides is settled when no flag did it.
 	var base []byte

@@ -235,6 +235,13 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 	// confirmation has been answered, so a retry of the write loop does not ask
 	// the operator the same question again.
 	var emptyAllowListConfirmed bool
+	if !o.delete {
+		hold, unchecked := takenBackRemovals(ctx, lc, projectPublishOptions{})
+		lc.SetRemovalHold(hold)
+		if unchecked != "" {
+			fmt.Fprintln(out, unchecked)
+		}
+	}
 	// Each attempt judges the config as written, never what the last one read.
 	stated := *lc
 	for attempt := 1; attempt <= setAttempts; attempt++ {
@@ -2260,7 +2267,7 @@ func engineRemovals(lc *localcfg.Config, node *projectpolicy.Policy) (cat config
 	gone := map[string]bool{}
 	for name, removed := range lc.EnginesRemoved {
 		_, stated := lc.Engines[name]
-		if _, held := cat[name]; removed && held && !stated {
+		if _, held := cat[name]; removed && held && !stated && !lc.RemovalHeld(name) {
 			gone[name] = true
 		}
 	}
@@ -2296,6 +2303,48 @@ func engineRemovals(lc *localcfg.Config, node *projectpolicy.Policy) (cat config
 		left = nil
 	}
 	return left, pick, slices.Sorted(maps.Keys(gone)), kept
+}
+
+// takenBackRemovals is the listed engines a person's publish from lc must
+// leave on the node, asked of the project file's merge, run dry: this machine's
+// list can be older than a teammate's `engines set`, which took the removal
+// back and put the engine on the node again. Only a name the merged file still
+// lists and does not state is dropped; this machine's own unmerged removal is
+// in that merge. Where the merge is skipped, a name the bucket's file states is
+// held. why is the cause when the file could not be asked: every name is held.
+func takenBackRemovals(ctx context.Context, lc *localcfg.Config, o projectPublishOptions) (hold map[string]bool, why string) {
+	listed := enginesRemovedNames(lc)
+	if len(listed) == 0 {
+		return nil, ""
+	}
+	o.DryRun, o.Out, o.Warn = true, io.Discard, nil
+	res, err := publishProjectConfig(ctx, lc, o)
+	doc := res.Merged
+	if doc == nil {
+		doc = res.Published
+	}
+	var file *localcfg.Config
+	if err == nil && doc != nil {
+		file, err = parseProjectDoc(doc, SharedAnchor{Name: lc.Name, GCPProject: lc.GCPProject, Bucket: "fugaro-runs-" + lc.GCPProject, ImageSource: lc.ImageSource})
+	}
+	hold = map[string]bool{}
+	if err != nil {
+		for _, name := range listed {
+			hold[name] = true
+		}
+		const head = "removed engines stay published, the project config could not be checked: "
+		cause := []rune(oneLineCLI(err.Error()))
+		return hold, head + string(cause[:min(len(cause), withheldLineMax-len(head))])
+	}
+	if file == nil {
+		return nil, ""
+	}
+	for _, name := range listed {
+		if _, stated := file.Engines[name]; stated || res.Merged != nil && !file.EnginesRemoved[name] {
+			hold[name] = true
+		}
+	}
+	return hold, ""
 }
 
 // engineRemovalLines is one line per engine a publish drops and one per listed

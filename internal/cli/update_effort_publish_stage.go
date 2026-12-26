@@ -181,6 +181,8 @@ func (s *effortPublishStage) read(ctx context.Context) (*effortPublishPlan, erro
 	p := &effortPublishPlan{lc: lc, db: db, etag: etag, raw: raw}
 	p.why = effortHold(ctx, s.e.images)
 	lc.SetEffortHold(p.why)
+	s.e.holdRemovals(ctx)
+	lc.SetRemovalHold(s.e.removalHold)
 	crafts, engines := effortsOnto(node, publishedCrafts(lc, node), publishedEnginesCatalog(lc, node))
 	if p.why != "" {
 		return p, nil
