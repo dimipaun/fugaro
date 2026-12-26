@@ -3302,3 +3302,54 @@ func TestSettingsSetLevelEffortNamesTheCraftKey(t *testing.T) {
 		}
 	}
 }
+
+// A write never lands in another project than the checkout's because the
+// environment or the saved default said so; a read, a flag and a directory
+// outside a checkout are as before.
+func TestAWriteRefusesAnotherProjectThanTheCheckouts(t *testing.T) {
+	isolateProjects(t, t.TempDir())
+	writeProject(t, "aurora", "proj-1")
+	borealis := writeProject(t, "borealis", "proj-2")
+	for _, k := range agentMarkers {
+		t.Setenv(k, "")
+	}
+	checkout := gitCheckout(t, filepath.Join(t.TempDir(), "app"), "version: 1\nproject: aurora\n")
+
+	for _, c := range []struct{ name, envProject, envConfig, def, says string }{
+		{name: "FUGARO_PROJECT", envProject: "borealis", says: "FUGARO_PROJECT says borealis"},
+		{name: "FUGARO_CONFIG", envConfig: borealis, says: "FUGARO_CONFIG says borealis"},
+		{name: "saved default", def: "borealis", says: "the saved default says borealis"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", os.Getenv("XDG_CONFIG_HOME"))
+			t.Setenv("FUGARO_PROJECT", c.envProject)
+			t.Setenv("FUGARO_CONFIG", c.envConfig)
+			if c.def != "" {
+				if err := localcfg.WriteDefaultProject(os.Getenv, c.def); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Chdir(checkout)
+			_, _, err := settingsSelection()
+			want := "this checkout belongs to project aurora; " + c.says
+			if err == nil || !strings.Contains(err.Error(), want) || len(err.Error()) > 140 {
+				t.Fatalf("write: want %q within 140 characters, got %v", want, err)
+			}
+			if _, _, err := settingsReadSelection(settingsWriteOptions{}); err != nil {
+				t.Errorf("read: %v", err)
+			}
+			if c.envProject == "" { // FUGARO_PROJECT refuses every selection given the checkout
+				if _, lc, err := settingsAimedSelection(settingsWriteOptions{project: "borealis"}); err != nil || lc.Name != "borealis" {
+					t.Errorf("--project: %v", err)
+				}
+			}
+			if _, lc, err := settingsAimedSelection(settingsWriteOptions{config: borealis}); err != nil || lc.Name != "borealis" {
+				t.Errorf("--config: %v", err)
+			}
+			t.Chdir(t.TempDir())
+			if _, lc, err := settingsSelection(); err != nil || lc.Name != "borealis" {
+				t.Errorf("outside a checkout: %v", err)
+			}
+		})
+	}
+}

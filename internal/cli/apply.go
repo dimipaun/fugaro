@@ -205,7 +205,11 @@ type applyRow struct {
 }
 
 func runApply(cmd *cobra.Command, o applyOptions) error {
-	sel, lc, err := settingsAimedSelection(settingsWriteOptions{config: o.config, project: o.project})
+	selection := settingsAimedSelection
+	if o.status {
+		selection = settingsReadSelection
+	}
+	sel, lc, err := selection(settingsWriteOptions{config: o.config, project: o.project})
 	if err != nil {
 		return err
 	}
