@@ -476,9 +476,6 @@ func (s *effortPublishStage) emptiedAlone(file *localcfg.Config, db *rtdb.Client
 		return nil, err
 	}
 	return func(ctx context.Context, _ initflow.Env) (initflow.Outcome, error) {
-		for _, line := range emptyPoolWarnings(&localcfg.Config{Pools: node.CraftPools, Credentials: node.CraftCredentials}, file, node) {
-			s.e.r.warn(line)
-		}
 		mg, err := s.e.r.gate.g.admit(ctx, managedmode.ConvergeAdmitted(body, emptiedPoolAdmittedRules))
 		if err != nil || !mg.Admitted {
 			why := "the project is no longer managed"
@@ -487,23 +484,25 @@ func (s *effortPublishStage) emptiedAlone(file *localcfg.Config, db *rtdb.Client
 			}
 			return initflow.Outcome{Detail: "the emptied pool stays as published: " + why, Warned: true}, nil
 		}
+		for _, line := range emptyPoolWarnings(&localcfg.Config{Pools: node.CraftPools, Credentials: node.CraftCredentials}, file, node) {
+			s.e.r.warn(line)
+		}
 		if err := db.PutIfMatch(ctx, projectpolicy.PathShared(), etag, json.RawMessage(body)); err != nil {
 			if errors.Is(err, rtdb.ErrPrecondition) {
 				return initflow.Outcome{Detail: "the policy changed during this update: run " + selfCommand() + " update again", Warned: true}, nil
 			}
 			return initflow.Outcome{}, dbErr(file, err, true)
 		}
-		// A warning, not D1014's failure: a rerun would find nothing to publish
-		// or record, and the update must not fail on the trail alone.
-		unrecorded := false
-		if err := s.e.r.gateApplied(ctx); err != nil {
-			unrecorded = true
-			s.e.r.warn("the emptied pool is published, but its audit record was not written: " + report.Short(oneLineCLI(err.Error())))
-		}
+		// The generation is recorded even when the audit record fails (D1014):
+		// the node is written, and this file must not read as behind it.
+		rerr := s.e.r.gateApplied(ctx)
 		if err := recordPublishedGeneration(ctx, s.e.r.cmd.OutOrStdout(), db, file, s.e.path, body, pol); err != nil {
-			return initflow.Outcome{}, err
+			return initflow.Outcome{}, errors.Join(rerr, err)
 		}
-		return initflow.Outcome{Changed: true, Detail: "published the emptied pool", Warned: unrecorded}, nil
+		if rerr != nil {
+			return initflow.Outcome{}, rerr
+		}
+		return initflow.Outcome{Changed: true, Detail: "published the emptied pool"}, nil
 	}, nil
 }
 

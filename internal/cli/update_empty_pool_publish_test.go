@@ -23,6 +23,16 @@ import (
 // engine, as the run orders them.
 func emptyPoolUpdate(t *testing.T, f *projectFixture, edit func(*migrationRig)) (string, *initflow.Result) {
 	t.Helper()
+	out, res, err := emptyPoolRun(t, f, edit)
+	if err != nil {
+		t.Fatalf("effort stage: %v\n%s", err, out)
+	}
+	return out + fmt.Sprintf("%+v", res.Stages), res
+}
+
+// emptyPoolRun is emptyPoolUpdate for a test that expects the stage to fail.
+func emptyPoolRun(t *testing.T, f *projectFixture, edit func(*migrationRig)) (string, *initflow.Result, error) {
+	t.Helper()
 	fakeTerminal(t)
 	h := newMigrationRig(t, f, &initOptions{})
 	if edit != nil {
@@ -34,10 +44,7 @@ func emptyPoolUpdate(t *testing.T, f *projectFixture, edit func(*migrationRig)) 
 		t.Fatalf("policy stage: %v\n%s", err, h.out.String())
 	}
 	res, err := initflow.Run(t.Context(), []initflow.Stage{newEffortPublishStage(e)}, e.options())
-	if err != nil {
-		t.Fatalf("effort stage: %v\n%s", err, h.out.String())
-	}
-	return h.out.String() + fmt.Sprintf("%+v", res.Stages), res
+	return h.out.String(), res, err
 }
 
 func routedPoolFixture(t *testing.T, yaml string) *projectFixture {
@@ -234,18 +241,40 @@ func auditRecords(t *testing.T, gcs *gcpfake.GCS, bucket string) []managedmode.A
 	return recs
 }
 
-// The pool is published by then, and a second update would find nothing to
-// record: a record that fails warns and does not fail the update.
-func TestUpdateInAnAgentSessionWarnsOfAnUnrecordedPool(t *testing.T) {
+// An audit record that cannot be written fails the command (D1014), with the
+// pool published and its generation recorded.
+func TestUpdateInAnAgentSessionFailsOnAnUnrecordedPool(t *testing.T) {
 	releaseBuild(t, "0.50.0")
 	f := agentFixture(t)
-	out, _ := emptyPoolUpdate(t, f, func(h *migrationRig) {
+	out, res, err := emptyPoolRun(t, f, func(h *migrationRig) {
 		t.Setenv("CLAUDECODE", "1")
 		agentGate(t, h).DenyWrites(h.s.e.lc.RunsBucketName(), managedmode.AuditPrefix)
 	})
+	if err != nil || res.Failed == nil || !strings.Contains(res.Failed.Error, "audit record") {
+		t.Errorf("result %+v, %v: want the stage failed on the unwritten audit record\n%s", res, err, out)
+	}
 	wantEmptied(t, f, out)
-	if !strings.Contains(out, "audit record was not written") {
-		t.Errorf("no warning of the missing record\n%s", out)
+	if file := readFileString(t, f.path); !strings.Contains(file, nodeETag(t, f)) {
+		t.Errorf("the published generation was not recorded:\n%s", file)
+	}
+}
+
+// The marks are read again before the write: a project no longer managed by
+// then keeps its pool.
+func TestUpdateInAnAgentSessionWritesNoPoolAfterTheMarkIsGone(t *testing.T) {
+	releaseBuild(t, "0.50.0")
+	f := agentFixture(t)
+	h := newMigrationRig(t, f, &initOptions{})
+	h.s.e.images = newImagesStage(h.s.e)
+	gcs := agentGate(t, h)
+	if err := gcs.Bucket(t, initRunsBucket).Bucket.Delete(t.Context(), managed.MarkerObject); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDECODE", "1")
+	before := nodeETag(t, f)
+	out, err := newEffortPublishStage(h.s.e).Apply(t.Context(), initflow.Env{Yes: true})
+	if err != nil || !out.Warned || nodeETag(t, f) != before {
+		t.Errorf("outcome %+v, %v: want the node untouched and a warning", out, err)
 	}
 }
 
