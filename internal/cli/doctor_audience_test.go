@@ -50,6 +50,8 @@ func TestDoctorAudienceOf(t *testing.T) {
 		"bundle-bitbucket-token":     doctorAudienceRuns,
 		"bitbucket-token-valid":      doctorAudienceRuns,
 		"bitbucket-token-valid--x":   doctorAudienceRuns,
+		"routing-table":              doctorAudienceRuns,
+		"project-secret-scope-stale": doctorAudienceRuns,
 		"batch-cost":                 doctorAudienceAdmin,
 		"batch-log-sink":             doctorAudienceAdmin,
 		"batch-reaper-job":           doctorAudienceAdmin,

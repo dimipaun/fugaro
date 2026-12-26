@@ -30,10 +30,10 @@ var doctorAudiences = map[string]string{
 		batch-block batch-apis batch-opt-in batch-link-grant batch-budget-seal
 		batch-job-definition batch-image-family batch-network batch-subnetwork batch-job-image
 		batch-launcher-iam batch-run-accounts batch-run-account-roles
-		workspace-service workspace-node workspace-pool workspace-route workspace-firebase`,
+		workspace-service workspace-node workspace-pool workspace-route workspace-firebase
+		routing-table project-secret-scope-stale`,
 	doctorAudienceAdmin: `terraform iam-policy runs-bucket-iam* token-signers* secret-readers-unexpected
-		credentials-service-deployers security-list project-secret-extra-accessors
-		project-secret-scope-stale shared-config-differs provider-* secrets-intake
+		credentials-service-deployers security-list project-secret-extra-accessors shared-config-differs provider-* secrets-intake
 		batch-* workspace-* orchestrator-identity* docker orchestrator-state-size default-service-accounts
 		managed-audit run-index-incomplete orphan-project-accounts pools-legacy-open review-signing-orphan
 		base-image cosign build-budget shared-image-cap shared-image-unread spend-drift policy-unknown-keys
