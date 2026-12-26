@@ -2434,6 +2434,7 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	if err := env.chainRoutingGate(ctx, spec); err != nil {
 		return config.Inputs{}, err
 	}
+	env.warnEmptyPools(ctx, spec, warn)
 	if err := env.poolGate(ctx, o, spec); err != nil {
 		return config.Inputs{}, err
 	}

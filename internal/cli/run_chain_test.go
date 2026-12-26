@@ -3,7 +3,6 @@ package cli
 //fugaro:labels run
 
 import (
-	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -217,8 +215,8 @@ func TestRunGrantsNothingWithoutATable(t *testing.T) {
 	}
 }
 
-// emptyPoolLocal declares the pool team with no account and the pool spare with
-// one, and a key for a route to go on to.
+// emptyPoolLocal declares the pools team and other with no account and the pool
+// spare with one.
 const emptyPoolLocal = `credentials:
     - {name: spare-token, type: claude-oauth}
 pools:
@@ -228,194 +226,87 @@ pools:
       members: [spare-token]
 `
 
-func emptyPoolLaunch(t *testing.T, config string, node *projectpolicy.Policy) (*launchBudgetFixture, error) {
-	t.Helper()
-	noAgentSession(t)
-	f := newLaunchBudget(t, "off")
-	chainCheckout(t, f.cloudFixture, chainLaunchYAML)
-	f.appendConfig(t, emptyPoolLocal+config)
-	publishEmptyPoolNode(t, f, node)
-	_, _, err := runBudget(t)
-	return f, err
-}
-
-// emptyPoolNode publishes emptyPoolLocal's pools with crafts: a run reads the
-// published crafts, never the local file's.
-func emptyPoolNode(crafts config.Crafts) *projectpolicy.Policy {
-	return &projectpolicy.Policy{
-		Version:          projectpolicy.Version,
-		Budget:           projectpolicy.Budget{Mode: "observe"},
-		AllowRepos:       []string{"github/acme/app"},
-		CraftCredentials: []config.Credential{{Name: "spare-token", Type: config.CredentialTypeClaudeOAuth}},
-		CraftPools:       []config.Pool{{Name: "team", LegacyOpen: true}, {Name: "spare", Members: []string{"spare-token"}, LegacyOpen: true}},
-		Crafts:           &crafts,
-	}
-}
-
-func publishEmptyPoolNode(t *testing.T, f *launchBudgetFixture, node *projectpolicy.Policy) {
-	t.Helper()
-	if node == nil {
-		return
-	}
-	b, err := json.Marshal(node)
-	if err != nil {
-		t.Fatal(err)
-	}
-	publishPolicy(t, f, string(b))
-}
-
 func emptyPoolRoute(sources string) string {
 	return "model_routing:\n    - match: claude-*\n      chain: [" + sources + "]\n"
 }
 
-// TestALaunchOnAnEmptyPoolIsRefused: a launch with nowhere but an empty pool to
-// go is refused before anything is written (D5127).
-func TestALaunchOnAnEmptyPoolIsRefused(t *testing.T) {
-	for name, tc := range map[string]struct {
-		local  string
-		crafts config.Crafts
-	}{
-		"the route's only pool":      {emptyPoolRoute("{kind: pool, pool: team}"), config.Crafts{}},
-		"two empty pools":            {emptyPoolRoute("{kind: pool, pool: team}, {kind: pool, pool: other}"), config.Crafts{}},
-		"a craft's access, no table": {"", config.Crafts{Coder: config.Craft{Access: "team"}}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f, err := emptyPoolLaunch(t, tc.local, emptyPoolNode(tc.crafts))
-			if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "pool team is empty: add an account") {
-				t.Fatalf("err = %v, want the empty pool refusal", err)
-			}
-			if n := len(f.run.Executions()); n != 0 {
-				t.Errorf("%d executions were created for a refused launch", n)
-			}
-			if storedTask(t, f.cloudFixture) {
-				t.Error("the refused launch stored its task")
-			}
-		})
-	}
-}
-
-// TestALaunchWithASourceAfterAnEmptyPoolGoesOn: a chain that also names the
-// launcher's pool, a key or a pool with members is not refused (D5127).
-func TestALaunchWithASourceAfterAnEmptyPoolGoesOn(t *testing.T) {
-	for name, next := range map[string]string{
-		"a key":               "{kind: anthropic}",
-		"the launcher's pool": "{kind: launcher-pool}",
-		"a pool with members": "{kind: pool, pool: spare}",
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := emptyPoolLaunch(t, emptyPoolRoute("{kind: pool, pool: team}, "+next), nil); err != nil {
-				t.Fatal(err)
-			}
-		})
-	}
-}
-
-// TestARetiredAccessToAnEmptyPoolStopsNoRun: where the table serves the run, a
-// craft's retired access decides nothing (U3).
-func TestARetiredAccessToAnEmptyPoolStopsNoRun(t *testing.T) {
-	if _, err := emptyPoolLaunch(t, emptyPoolRoute("{kind: pool, pool: spare}"), emptyPoolNode(config.Crafts{Coder: config.Craft{Access: "team"}})); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// emptyPoolGate asks the launch's gate about spec over a checkout of yaml and
-// the local config, with node published where it is not nil.
-func emptyPoolGate(t *testing.T, yaml, config string, node *projectpolicy.Policy, spec task.Spec) error {
+// emptyPoolLaunch launches over local appended to emptyPoolLocal, with a
+// published pool where one is given, and returns the lines that say a pool is
+// empty.
+func emptyPoolLaunch(t *testing.T, local string, published ...config.Pool) []string {
 	t.Helper()
 	noAgentSession(t)
 	f := newLaunchBudget(t, "off")
-	chainCheckout(t, f.cloudFixture, yaml)
-	f.appendConfig(t, emptyPoolLocal+config)
-	publishEmptyPoolNode(t, f, node)
-	spec.Version, spec.Repo, spec.Ref, spec.Workflow, spec.Task = 1, "acme/app", "main", "web", "x"
-	spec.ProjectLayer = chainLayer(yaml)
-	return fileEnv(t, f.cloudFixture).chainRoutingGate(context.Background(), &spec)
+	chainCheckout(t, f.cloudFixture, chainLaunchYAML)
+	f.appendConfig(t, local)
+	if len(published) > 0 {
+		b, err := json.Marshal(&projectpolicy.Policy{
+			Version:          projectpolicy.Version,
+			Budget:           projectpolicy.Budget{Mode: "observe"},
+			AllowRepos:       []string{"github/acme/app"},
+			CraftCredentials: []config.Credential{{Name: "spare-token", Type: config.CredentialTypeClaudeOAuth}},
+			CraftPools:       published,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		publishPolicy(t, f, string(b))
+	}
+	_, stderr, err := runBudget(t)
+	if err != nil {
+		t.Fatalf("the launch did not go on: %v", err)
+	}
+	if n := len(f.run.Executions()); n != 1 {
+		t.Fatalf("%d executions, want 1", n)
+	}
+	var lines []string
+	for line := range strings.Lines(stderr) {
+		if strings.Contains(line, "is empty") {
+			lines = append(lines, strings.TrimSpace(line))
+		}
+	}
+	return lines
 }
 
-const emptyPoolCoderRoutes = `model_routing:
-    - match: gpt-*
-      chain: [{kind: pool, pool: team}]
-    - match: claude-*
-      chain: [{kind: pool, pool: spare}]
-`
+const teamIsEmpty = "warning: pool team is empty: add an account"
 
-// TestALaunchJudgesOnlyTheCraftsItOpens: D5127 refuses for a model the run can
-// call, so a review run is not refused for the coder's.
-func TestALaunchJudgesOnlyTheCraftsItOpens(t *testing.T) {
-	coder := emptyPoolCoderRoutes + "crafts:\n    coder: {model: gpt-5}\n"
-	background := strings.Replace(chainLaunchYAML, "agent:\n", "agent:\n  models: {background: gpt-5}\n", 1)
+// TestALaunchOnAnEmptyPoolWarns: a launch with only empty pools to go to goes
+// on and says so, one line per pool (D5127).
+func TestALaunchOnAnEmptyPoolWarns(t *testing.T) {
 	for name, tc := range map[string]struct {
-		yaml, config string
-		spec         task.Spec
-		refused      bool
-		published    string
+		local string
+		want  []string
 	}{
-		"a review run, the coder's model": {chainLaunchYAML, coder, task.Spec{Mode: recipe.ModeReview}, false, "gpt-5"},
-		"an implement run":                {chainLaunchYAML, coder, task.Spec{}, true, "gpt-5"},
-		"the task's model override":       {chainLaunchYAML, emptyPoolCoderRoutes, task.Spec{Overrides: task.Overrides{Model: "gpt-5"}}, true, ""},
-		"the background pin":              {background, emptyPoolCoderRoutes, task.Spec{}, true, ""},
+		"the route's only pool": {emptyPoolRoute("{kind: pool, pool: team}"), []string{teamIsEmpty}},
+		"two empty pools": {emptyPoolRoute("{kind: pool, pool: team}, {kind: pool, pool: other}"),
+			[]string{"warning: pool other is empty: add an account", teamIsEmpty}},
+		"a craft's access, no table": {"crafts:\n    coder: {access: team}\n", []string{teamIsEmpty}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if err := emptyPoolGate(t, tc.yaml, tc.config, emptyPoolNode(config.Crafts{Coder: config.Craft{Model: tc.published}}), tc.spec); (err != nil) != tc.refused {
-				t.Errorf("err = %v, want refused %v", err, tc.refused)
+			if got := emptyPoolLaunch(t, emptyPoolLocal+tc.local); !slices.Equal(got, tc.want) {
+				t.Errorf("warned %q, want %q", got, tc.want)
 			}
 		})
 	}
 }
 
-// TestALaunchIsNotRefusedForAModelItsRunNeverCalls: each of these runs calls
-// no model that routes to the empty pool.
-func TestALaunchIsNotRefusedForAModelItsRunNeverCalls(t *testing.T) {
-	catalog := func(name string) *task.Recipe {
-		text, ok := recipe.CatalogText(name)
-		if !ok {
-			t.Fatalf("no catalog recipe %s", name)
-		}
-		return &task.Recipe{Name: name, Source: string(recipe.SourceCatalog), SHA256: recipe.Sum(text), YAML: string(text)}
-	}
-	gpt := config.Craft{Model: "gpt-5"}
-	coder := config.Crafts{Coder: gpt}
-	both := config.Crafts{Coder: gpt, SeniorReview: gpt}
-	const catchAll = `model_routing:
-    - match: claude-*
-      chain: [{kind: pool, pool: spare}]
-    - match: "*"
-      chain: [{kind: pool, pool: team}]
-`
-	selection := strings.Replace(chainLaunchYAML, "    timeouts:", "    test_selection: { loop_budget: 1m, final_budget: 2m }\n    timeouts:", 1)
-	premium := strings.Replace(chainLaunchYAML, "agent:\n", "agent:\n  models: {coder: gpt-5, reviewer: claude-sonnet-5-5}\n", 1)
-	for name, tc := range map[string]struct {
-		yaml, routes string
-		crafts       config.Crafts
-		spec         task.Spec
-	}{
-		"a catch-all route and no background": {chainLaunchYAML, catchAll, config.Crafts{}, task.Spec{}},
-		"--pr with a review recipe":           {chainLaunchYAML, emptyPoolCoderRoutes, coder, task.Spec{ReviewPRs: []int{7}, Recipe: catalog("review-only")}},
-		"a review with test selection": {selection, emptyPoolCoderRoutes, config.Crafts{TestSelector: gpt},
-			task.Spec{Mode: recipe.ModeReview, ReviewPRs: []int{7}, Recipe: catalog("review-only")}},
-		"premium ignores the coder slot": {premium, emptyPoolCoderRoutes, config.Crafts{}, task.Spec{Recipe: catalog("premium")}},
-		"merge-judge": {chainLaunchYAML, emptyPoolCoderRoutes, config.Crafts{Coder: gpt, SeniorReview: gpt, MergeJudge: config.Craft{Model: "claude-sonnet-5-5"}},
-			task.Spec{Recipe: catalog("merge-judge")}},
-		"troubleshoot":   {chainLaunchYAML, emptyPoolCoderRoutes, both, task.Spec{Recipe: catalog("troubleshoot")}},
-		"commit-reports": {chainLaunchYAML, emptyPoolCoderRoutes, coder, task.Spec{Recipe: catalog("commit-reports")}},
-		"run-digest":     {chainLaunchYAML, emptyPoolCoderRoutes, coder, task.Spec{Recipe: catalog("run-digest")}},
-		"rebase":         {chainLaunchYAML, emptyPoolCoderRoutes, config.Crafts{SeniorReview: gpt}, task.Spec{Recipe: catalog("rebase")}},
-		"a stale local craft model": {chainLaunchYAML, emptyPoolCoderRoutes + "crafts:\n    coder: {model: gpt-5}\n",
-			config.Crafts{Coder: config.Craft{Model: "claude-sonnet-5-5"}}, task.Spec{}},
+// TestALaunchWithAnotherSourceDoesNotWarnOfAnEmptyPool: another source with an
+// account, a retired access the table overrides (U3), a credential of the
+// pool's name, and a catch-all route no unset model goes to.
+func TestALaunchWithAnotherSourceDoesNotWarnOfAnEmptyPool(t *testing.T) {
+	named := strings.Replace(emptyPoolLocal, "credentials:\n", "credentials:\n    - {name: team, type: claude-oauth}\n", 1)
+	for name, local := range map[string]string{
+		"a key":               emptyPoolLocal + emptyPoolRoute("{kind: pool, pool: team}, {kind: anthropic}"),
+		"the launcher's pool": emptyPoolLocal + emptyPoolRoute("{kind: pool, pool: team}, {kind: launcher-pool}"),
+		"a pool with members": emptyPoolLocal + emptyPoolRoute("{kind: pool, pool: team}, {kind: pool, pool: spare}"),
+		"a retired access":    emptyPoolLocal + emptyPoolRoute("{kind: pool, pool: spare}") + "crafts:\n    coder: {access: team}\n",
+		"a credential's name": named + "crafts:\n    coder: {access: team}\n",
+		"a catch-all route": emptyPoolLocal + emptyPoolRoute("{kind: pool, pool: spare}") +
+			"    - match: \"*\"\n      chain: [{kind: pool, pool: team}]\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			// The local file holds what was published, unless the case wrote its own.
-			routes := tc.routes
-			if !strings.Contains(routes, "crafts:") {
-				b, err := json.Marshal(tc.crafts)
-				if err != nil {
-					t.Fatal(err)
-				}
-				routes += "crafts: " + string(b) + "\n"
-			}
-			err := emptyPoolGate(t, tc.yaml, routes, emptyPoolNode(tc.crafts), tc.spec)
-			if err != nil {
-				t.Error(err)
+			if got := emptyPoolLaunch(t, local); got != nil {
+				t.Errorf("warned %q", got)
 			}
 		})
 	}
@@ -425,43 +316,19 @@ func TestALaunchIsNotRefusedForAModelItsRunNeverCalls(t *testing.T) {
 // policy, so a stale local file decides nothing it states.
 func TestALaunchAsksThePublishedPoolFirst(t *testing.T) {
 	for name, tc := range map[string]struct {
-		pool    string
-		members []string
-		refused bool
+		pool config.Pool
+		want []string
 	}{
-		"published with an account, local empty": {"team", []string{"spare-token"}, false},
-		"published empty, local with an account": {"spare", nil, true},
+		"published with an account, local empty": {config.Pool{Name: "team", Members: []string{"spare-token"}, LegacyOpen: true}, nil},
+		"published empty, local with an account": {config.Pool{Name: "spare", LegacyOpen: true},
+			[]string{"warning: pool spare is empty: add an account"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			node := &projectpolicy.Policy{
-				Version:          projectpolicy.Version,
-				Budget:           projectpolicy.Budget{Mode: "observe"},
-				CraftCredentials: []config.Credential{{Name: "spare-token", Type: config.CredentialTypeClaudeOAuth}},
-				CraftPools:       []config.Pool{{Name: tc.pool, Members: tc.members, LegacyOpen: true}},
-			}
-			err := emptyPoolGate(t, chainLaunchYAML, emptyPoolRoute("{kind: pool, pool: "+tc.pool+"}"), node, task.Spec{})
-			if (err != nil) != tc.refused {
-				t.Errorf("err = %v, want refused %v", err, tc.refused)
+			got := emptyPoolLaunch(t, emptyPoolLocal+emptyPoolRoute("{kind: pool, pool: "+tc.pool.Name+"}"), tc.pool)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("warned %q, want %q", got, tc.want)
 			}
 		})
-	}
-}
-
-// TestACredentialWinsOverAnEmptyPoolOfItsName: an emptied pool may keep the
-// name of a credential (D5125), and the access then means the credential.
-func TestACredentialWinsOverAnEmptyPoolOfItsName(t *testing.T) {
-	named := config.Credential{Name: "team", Type: config.CredentialTypeClaudeOAuth}
-	access := config.Crafts{Coder: config.Craft{Access: "team"}}
-	local := strings.Replace(emptyPoolLocal, "credentials:\n", "credentials:\n    - {name: team, type: claude-oauth}\n", 1)
-	noAgentSession(t)
-	f := newLaunchBudget(t, "off")
-	chainCheckout(t, f.cloudFixture, chainLaunchYAML)
-	f.appendConfig(t, local+"crafts:\n    coder: {access: team}\n")
-	node := emptyPoolNode(access)
-	node.CraftCredentials = append(node.CraftCredentials, named)
-	publishEmptyPoolNode(t, f, node)
-	if _, _, err := runBudget(t); err != nil {
-		t.Fatal(err)
 	}
 }
 
