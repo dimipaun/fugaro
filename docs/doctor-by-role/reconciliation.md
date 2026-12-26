@@ -41,6 +41,7 @@ Checked against `origin/main` at `25c1f0c1a7`, 2026-12-25. Where this disagrees 
 | D5305 | An ID that can be either's? | Author's call: audience `everyone`, so its command is never hidden. |
 | D5306 | A non-admin's stale orchestrator login unit? | Their `fugaro update` also re-renders an installed unit. 2026-12-25, the recommendation; extends D5301. |
 | D5307 | `--security` for a non-admin? | As today: the sweep prints for anyone who asks. `--security` changes no exit code; the audience does. 2026-12-25, the recommendation. |
+| D5309 | A non-admin's one-project login unit, rewritten to `run --all`? | Their `fugaro update` also writes `orchestrator_daemon: true` into that project's local config, or the project silently stops being served. 2026-12-25, the recommendation; amends D5306's "never writes the local config". |
 
 ### Resolutions
 
@@ -48,7 +49,7 @@ Checked against `origin/main` at `25c1f0c1a7`, 2026-12-25. Where this disagrees 
 - It selects the project read-only, with the shared config as fallback (F5308). That selection feeds this path only.
 - Order: the required-version stamp fence first, checked on the shared selection too (`refuseUpdateBelowTheStamp` alone passes a machine with no local config), then the role, then the plugin step and the installed unit, then stop: before the managed and agent-session refusals, with no retry offer. It writes nothing in the cloud, so it cannot reach a run in flight.
 - Its line names the account, its role, and that the project was not updated: an owner signed in as a second account must not read it as an upgrade.
-- The unit step only re-renders: with no unit on disk it writes nothing, and it never writes the local config. A step left for the person (a stale unit in an agent session) prints the step's own line and exits 1.
+- The unit step only re-renders: with no unit on disk it writes nothing. It writes the local config only when it rewrites a one-project unit (`orchestrator run`, before 0.36.0): `orchestrator_daemon: true`, as the full update does (D5309). A step left for the person (a stale unit in an agent session) prints the step's own line and exits 1.
 - A failed step exits 1; a skipped one prints its reason. The guard for a binary in a temporary directory (`leavesThisMachinesPluginAlone`) applies.
 - A failed probe means unknown, so `role` is omitted from `--json`, as when the role is unread.
 - An ID the table does not know is `everyone` at run time; the test stops it from shipping.

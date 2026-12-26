@@ -126,7 +126,7 @@ func TestUpdateNonAdminUnit(t *testing.T) {
 		r, _ := nonAdminRig(t)
 		typed(t)
 		config, _ := os.ReadFile(r.cfg)
-		path := unitFileAt(t, previousTemplate, time.Now())
+		path := unitFileAt(t, previousTemplate+"ExecStart=/usr/local/bin/fugaro orchestrator run --all\n", time.Now())
 		out, errOut, err := executeStdin(t, "", "update")
 		if err != nil {
 			t.Fatalf("update: %v\n%s%s", err, out, errOut)
@@ -136,6 +136,24 @@ func TestUpdateNonAdminUnit(t *testing.T) {
 		}
 		if after, _ := os.ReadFile(r.cfg); string(after) != string(config) {
 			t.Errorf("the local config was written:\n%s", after)
+		}
+	})
+	t.Run("one-project unit opts the project in", func(t *testing.T) {
+		r, _ := nonAdminRig(t)
+		typed(t)
+		path := unitFileAt(t, previousTemplate, time.Now())
+		out, errOut, err := executeStdin(t, "", "update")
+		if err != nil {
+			t.Fatalf("update: %v\n%s%s", err, out, errOut)
+		}
+		if data, _ := os.ReadFile(path); string(data) != currentUnit(t).Text {
+			t.Errorf("the unit was not re-rendered:\n%s", out)
+		}
+		if lc, err := localcfg.Load(r.cfg); err != nil || !lc.OrchestratorDaemon {
+			t.Errorf("orchestrator_daemon was not written (%v):\n%s", err, out)
+		}
+		if strings.Contains(out+errOut, "plan this update showed") {
+			t.Errorf("the line names a plan this path never shows:\n%s", out)
 		}
 	})
 	t.Run("stale in an agent session is left", func(t *testing.T) {
@@ -160,8 +178,8 @@ func TestUpdateNonAdminPlugin(t *testing.T) {
 	old := claudeLookPath
 	claudeLookPath = func(string) (string, error) { return "/nonexistent/claude", nil }
 	t.Cleanup(func() { claudeLookPath = old })
-	out, errOut, err := executeStdin(t, "", "update", "--yes")
-	if err == nil || ExitCode(err) != ExitUserError {
+	out, errOut, err := executeStdin(t, "", "update")
+	if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "plugin:") {
 		t.Fatalf("a failed plugin step: err = %v, want exit 1\n%s%s", err, out, errOut)
 	}
 }

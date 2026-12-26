@@ -208,10 +208,9 @@ func runUpdateMachineOnly(r *initRun) (done bool, err error) {
 	r.res.Notices = []initflow.Notice{{Step: "update", Detail: line}}
 	fmt.Fprintln(r.w, line)
 
-	// No config path: nothing on this path writes the local config.
 	e := &initEngine{r: r, lc: lc}
 	pluginErr := updatePlugin(ctx, e)
-	unitErr := rerenderInstalledUnit(ctx, e)
+	unitErr := rerenderInstalledUnit(ctx, e, sel.Path)
 	if err := errors.Join(pluginErr, unitErr); err != nil {
 		return true, userErr("%v", err)
 	}
@@ -240,8 +239,9 @@ func updatePlugin(ctx context.Context, e *initEngine) error {
 }
 
 // rerenderInstalledUnit re-renders the login unit a machine already has (D5306);
-// a machine without one stays without.
-func rerenderInstalledUnit(ctx context.Context, e *initEngine) error {
+// a machine without one stays without. config is the local config's path, "" for
+// the shared one.
+func rerenderInstalledUnit(ctx context.Context, e *initEngine, config string) error {
 	u, err := orchestratorUnit()
 	var unsupported *service.UnsupportedError
 	if errors.As(err, &unsupported) {
@@ -256,6 +256,11 @@ func rerenderInstalledUnit(ctx context.Context, e *initEngine) error {
 	}
 	if !installed || was == u.Text {
 		return nil
+	}
+	// A one-project unit becomes `run --all`, which serves only opted-in
+	// configs (D5309). No other rewrite touches the config.
+	if !unitServesEveryProject(was) {
+		e.path = config
 	}
 	s := newUpdateUnitStage(e)
 	st, err := s.Check(ctx)
