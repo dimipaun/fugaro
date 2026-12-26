@@ -193,6 +193,55 @@ func TestPlanOnlyShowsEnsure(t *testing.T) {
 	}
 }
 
+// The Firestore step's plan lines are part of the block a person reads before
+// confirming the database write, so `fugaro update` shows them on the screen
+// above that step's CONFIRM banner. `fugaro setup`'s screen stays short
+// (#6674): there the same lines are the log's.
+//
+// The security review of #6674 routed the lines to the stage's detail alone,
+// which hid them from update as well.
+func TestTheFirestorePlanIsShownWithTheConfirmationOnUpdate(t *testing.T) {
+	const create = "Cloud Firestore database: CREATE"
+	confirm := "⚠ CONFIRM (project " + initProjectName + ", GCP project " + initProject + "): writes the database as listed"
+
+	t.Run("update", func(t *testing.T) {
+		newFBRig(t)
+		fakeTerminal(t)
+		out, _, err := executeStdin(t, "", "update", "--firebase-project", fpID)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		screen := screenOf(out)
+		i := strings.Index(screen, confirm)
+		if i < 0 {
+			t.Fatalf("the database step's confirmation is not on the update screen:\n%s", screen)
+		}
+		for _, want := range []string{create, "Firestore mark: write meta/installation", "Firestore security rules: deploy deny-all rules"} {
+			switch j := strings.Index(screen, want); {
+			case j < 0:
+				t.Errorf("the update screen does not show %q:\n%s", want, screen)
+			case j > i:
+				t.Errorf("the update screen shows %q after its confirmation, not above it:\n%s", want, screen)
+			}
+		}
+	})
+
+	t.Run("setup", func(t *testing.T) {
+		newFBRig(t)
+		fakeTerminal(t)
+		out, _, err := executeStdin(t, "", "setup", "--firebase-project", fpID)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if screen := screenOf(out); strings.Contains(screen, create) {
+			t.Errorf("setup's screen shows the Firestore plan it keeps short:\n%s", screen)
+		}
+		if !strings.Contains(out, create) {
+			t.Errorf("setup's log leaves out the Firestore plan the screen does not show:\n%s", out)
+		}
+	})
+}
+
 func TestRulesDenyAll(t *testing.T) {
 	r := newFBRig(t)
 	fakeTerminal(t)

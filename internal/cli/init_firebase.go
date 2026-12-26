@@ -1191,8 +1191,15 @@ func (r *initRun) deployDatabase(ctx context.Context, db *infra.DB, fp string, i
 	} else {
 		fmt.Fprintln(r.w, "  Identity Platform: already initialized, left as it is")
 	}
+	// The Firestore plan is part of the block a person confirms, so on update it
+	// goes to r.w and is replayed above the CONFIRM banner. Setup's screen stays
+	// short (#6674): there the lines are the log's.
+	w := r.w
+	if r.o.door == setupDoor.name {
+		w = r.stageDetail()
+	}
 	for _, l := range fsLines {
-		fmt.Fprintf(r.stageDetail(), "  %s\n", l)
+		fmt.Fprintf(w, "  %s\n", l)
 	}
 	what := "writes the database as listed, as you (project owner, editor or budget admin), and then the local config"
 	if idp.missing {
