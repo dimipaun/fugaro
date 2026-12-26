@@ -3140,6 +3140,14 @@ func parse(data []byte) (*Config, error) {
 		return nil, fmt.Errorf("local config: version %d is newer than the %d this Fugaro writes: upgrade Fugaro (brew upgrade dimipaun/tap/fugaro), then run fugaro update", c.Version, ConfigVersion)
 	}
 	c.Version = ConfigVersion
+	if ps := config.CraftModelBesideModels(c.Crafts, c.Engines); len(ps) > 0 {
+		var errs []error
+		for _, p := range ps {
+			errs = append(errs, fmt.Errorf("local config: %s: %s", p.Path, p.Message))
+		}
+		return nil, errors.Join(errs...)
+	}
+	config.FillCraftModels(&c.Crafts, c.Engines)
 	// The old cache keys draw their note in the owner's own file and nowhere
 	// else: the published copy keeps them as the multipliers they are by
 	// design (D2646 as amended), so a note on every read of it would be noise
@@ -3874,9 +3882,13 @@ func (c *Config) validate() error {
 	// the same key may not mean two things in two files, and the gateway prices
 	// and pins the value wherever the layer it came from was written.
 	for _, name := range config.CraftNames {
-		if msg := config.ModelIDProblem(c.Crafts.Of(name).Model); msg != "" {
+		cr := c.Crafts.Of(name)
+		if msg := config.ModelIDProblem(cr.Model); msg != "" && cr.Models == "" {
 			bad("crafts.%s.model: %s", name, msg)
 		}
+	}
+	for _, p := range config.ValidateCraftModels(c.Crafts, c.Engines, c.Providers) {
+		bad("%s: %s", p.Path, p.Message)
 	}
 	// The cascade this file carries is held to projectpolicy's own rule for the
 	// block, asked with this file's key as the block's path so the refusal
