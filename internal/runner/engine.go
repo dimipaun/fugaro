@@ -39,7 +39,7 @@ const engineLayerSource = "engine"
 
 // engineRead memoizes one run's engine resolution: the published node cannot
 // change under the run, and a resolution reads it once. The error is the
-// refusal a name the node lacks raises, kept so applyEngine answers the same
+// node's failed read or the refusal a name the node lacks raises, kept so applyEngine answers the same
 // thing however often it is asked.
 type engineRead struct {
 	done   bool
@@ -52,11 +52,16 @@ type engineRead struct {
 // the catalog and the project's own picks, read from the published policy node
 // and never from the layer the task carries. A run with no node, or a project
 // that publishes no catalog, is the empty configuration — resolution answers no
-// engine, and the run behaves exactly as it did before engines existed.
-func (r *run) engineConfig(ctx context.Context) engine.Config {
-	p, found, _ := r.projectPolicy(ctx)
+// engine, and the run behaves exactly as it did before engines existed. A node
+// the run could not read is neither: the read's error is answered, so a task's
+// engine is not refused as "not published" over a failed read.
+func (r *run) engineConfig(ctx context.Context) (engine.Config, error) {
+	p, found, err := r.projectPolicy(ctx)
+	if err != nil {
+		return engine.Config{}, err
+	}
 	if !found || p == nil {
-		return engine.Config{}
+		return engine.Config{}, nil
 	}
 	cfg := engine.Config{Catalog: p.Engines}
 	if p.Engine != nil {
@@ -64,13 +69,13 @@ func (r *run) engineConfig(ctx context.Context) engine.Config {
 		cfg.ProjectRepos = p.Engine.Repos
 		cfg.ProjectAreas = p.Engine.Areas
 	}
-	return cfg
+	return cfg, nil
 }
 
 // resolveEngine is the run's one engine resolution: engine.Resolve over the
 // published node's catalog, the repository, the paths the task declared and the
 // name the task carries. It is memoized, and the error it answers is the
-// refusal a name the node lacks raises — read by applyEngine, and ignored by
+// node's failed read or the refusal a name the node lacks raises — read by applyEngine, and ignored by
 // every other reader, which reads the lineup alone (a name the node lacks
 // yields the empty one).
 func (r *run) resolveEngine(ctx context.Context) (engine.Resolved, config.Crafts, error) {
@@ -79,7 +84,11 @@ func (r *run) resolveEngine(ctx context.Context) (engine.Resolved, config.Crafts
 		return c.res, c.crafts, c.err
 	}
 	c.done = true
-	cfg := r.engineConfig(ctx)
+	cfg, err := r.engineConfig(ctx)
+	if err != nil {
+		c.err = err
+		return engine.Resolved{}, config.Crafts{}, err
+	}
 	res, crafts := engine.Resolve(cfg, engine.Request{
 		Engine: r.spec.Engine,
 		// A follow-up's name was carried from the pull request's latest run
@@ -101,7 +110,7 @@ func (r *run) resolveEngine(ctx context.Context) (engine.Resolved, config.Crafts
 			// it does not carry. The class is config_invalid: what is refused is
 			// the run's resolved configuration, a known field with a bad value,
 			// before any stage could start.
-			c.err = fmt.Errorf("engine %q is not published: add it to `engines` in the local config (`fugaro engines set`), then `fugaro update`", r.spec.Engine)
+			c.err = fmt.Errorf("engine %q is not published: add it with `fugaro engines set`, then `fugaro update`", r.spec.Engine)
 			return res, crafts, c.err
 		}
 	}

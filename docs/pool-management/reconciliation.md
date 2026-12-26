@@ -20,7 +20,7 @@ One capability, so no capability map.
 | F4 | Gap | A pool may share a credential's name only while that credential is its one member (`PoolMayTakeItsOnlyMembersName`), and `accounts add` writes such pools. Emptying one by a move would make the config unreadable. | D5125 |
 | F5 | Rule | A token in no pool is a problem, not a warning (`loneSubscriptionProblems`, D3176). `routing.Problems` already returns warnings, and nothing uses them today. | D5126 |
 | F6 | Gap | A route to an empty pool is refused as `no_reach` (`poolReaches`), and a craft whose access names one is refused by `craftAccessRefusal`. | D5126 |
-| F7 | Gap | `craft.Access.check` refuses to hand a run a pool with no member. | The launch refuses first (D5127) |
+| F7 | Gap | `craft.Access.check` refuses to hand a run a pool with no member. | The launch warns first (D5127, amended) |
 | F8 | Wrong | The spec updates "the person's designation". **Every** person who designated a shared pool has a record naming it (`creds/designations`). | D5128 |
 | F9 | Gap | A slip covers a pool by its name (`grantCovers`). After a rename its run skips the pool and can go to a paid key. A run whose launcher only designated the pool has no name in its slip. | D5122, D5128 |
 | F10 | Gap | A paused run stores the pool's name (`creds.Pause.Pool`, `ResolvedPool`) and resolves it when it resumes. | D5122 |
@@ -70,6 +70,7 @@ One capability, so no capability map.
 - **D5125.** An empty pool may keep the name of a credential. Adding a different account to it is refused as today; `pool rename` is the way out, and the refusal names it.
 - **D5126.** `routing.Problems` returns three things as warnings: a token in no pool, a route to an empty pool, and a table whose route has no other source. A pool that has members, none of which serve the model, is still a problem. `doctor` shows the warnings as warnings.
 - **D5127.** A launch is refused when a model it can call has only empty pools to go to: "pool X is empty: add an account". A chain that also names the launcher's pool, a key or another pool that has members is not refused. The same holds for a craft whose access names an empty pool on a project with no routing table.
+- **D5127, amended** (owner, 2026-12-25). The launch warns, one line per pool, "pool X is empty: add an account", and goes on; a spare warning is accepted.
 - **D5133, applied.** The warning is one line per route: "pool X is empty: MODEL now uses SOURCE", with "(paid)" for a key or a provider, or "no source is left for MODEL". The routes are the config's, or the published ones when the config states none. It covers a `launcher-pool` route too: "runs served from X by designation now use SOURCE". An edit that empties a person's own pool prints "your pool X is empty: your runs use another source until you add an account".
 - **D5122, who may use a pool.** `creds.PoolUsers` finds the runs:
   - Live: a claimed slip inside `Expires()` whose run has no outcome. Paused: a pause with neither `ResumedBy` nor `Cancelled`.

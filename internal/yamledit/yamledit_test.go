@@ -2225,6 +2225,28 @@ func TestSetEmptyMappingIsANoOpWhenTheEmptyMappingIsAlreadyThere(t *testing.T) {
 	}
 }
 
+// TestSetEmptySequenceLeavesAStatedEmptyList: a block list becomes `[]` where
+// it stands, a second call changes nothing, and a value that is no block list
+// is refused rather than replaced.
+func TestSetEmptySequenceLeavesAStatedEmptyList(t *testing.T) {
+	const doc = "engine:\n  # the rules\n  areas:\n    - name: docs\n      match: 'docs/**'\n  default: fast\n"
+	path := []string{"engine", "areas"}
+	got, err := yamledit.SetEmptySequence([]byte(doc), path)
+	if err != nil {
+		t.Fatalf("SetEmptySequence: %v", err)
+	}
+	if want := "engine:\n  # the rules\n  areas: []\n  default: fast\n"; string(got) != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	again, err := yamledit.SetEmptySequence(got, path)
+	if err != nil || yamledit.Changed(got, again) {
+		t.Fatalf("a second call: err = %v, got %q", err, again)
+	}
+	if _, err := yamledit.SetEmptySequence([]byte("engine:\n  areas: text\n"), path); yamledit.ReasonOf(err) != yamledit.ReasonReplacesCollection {
+		t.Fatalf("a scalar was replaced: %v", err)
+	}
+}
+
 // TestSetEmptyMappingRefusesWhatItCannotReplaceSafely is the other half: a value
 // this operation has no business dropping. A scalar and a sequence are
 // RemoveKey's, and a flow collection with members is a shape the package does
