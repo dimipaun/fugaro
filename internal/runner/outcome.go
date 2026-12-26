@@ -120,7 +120,7 @@ func recordChain(records []verify.Record, r *verify.Record, base string) []verif
 // the head is exactly what the run's last verify is there to re-run.
 func verifiedChainOn(records []verify.Record, head, base string) []verify.Record {
 	rec := latestVerifiedTest(records, head, base)
-	if rec == nil || !rec.Passed {
+	if rec == nil || !rec.Good() {
 		return nil
 	}
 	return recordChain(records, rec, base)
@@ -134,7 +134,7 @@ func failedTest(r verify.Record) bool {
 
 // linkRecord says whether a record can be a link of a chain (recordChain).
 func linkRecord(r verify.Record) bool {
-	return r.Kind == verify.KindTest && r.Passed && r.CleanTree && !r.Picked &&
+	return r.Kind == verify.KindTest && r.Good() && r.CleanTree && !r.Picked &&
 		r.HeadSHA != "" && r.Scope != verify.ScopeFailed && !selfBased(r) &&
 		// A selected record ran its files, never the whole change (D5006).
 		r.TestSelection == nil
@@ -403,7 +403,7 @@ func Decide(records []verify.Record, finalSHA string, last *runstore.ReviewSumma
 	switch {
 	case latest == nil:
 		return blockedDecision(ReasonNoVerifiedTest, failure.ClassForVerify(verify.Record{}, finalSHA))
-	case !latest.Passed:
+	case !latest.Good():
 		if latest.TimedOut {
 			// A stopped suite left no result to call failing: it is the
 			// setting's clock, not the work, and the class says so

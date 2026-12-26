@@ -30,7 +30,7 @@ func ClassForVerify(rec verify.Record, sha string) Class {
 	if rec.TimedOut {
 		return VerifyTimeout
 	}
-	if !rec.Passed {
+	if !rec.Good() {
 		return TestsFailed
 	}
 	return ""

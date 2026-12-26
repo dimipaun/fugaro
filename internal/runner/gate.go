@@ -270,7 +270,7 @@ func (r *run) runGate(ctx context.Context, steps []recipe.Step) (gateResult, err
 		if err != nil {
 			return gateResult{}, err
 		}
-		if rec.Passed {
+		if rec.Good() {
 			continue
 		}
 		if kind == verify.KindTest {
@@ -590,7 +590,7 @@ func (r *run) finalVerify(ctx context.Context) {
 	}
 	settings := r.verifySettings
 	rec, ok := r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings, Tests: tests}, what)
-	if !ok || rec.Passed || r.stoppedForDocker() || r.haltValue() != nil {
+	if !ok || rec.Good() || r.stoppedForDocker() || r.haltValue() != nil {
 		return
 	}
 	switch {
@@ -601,6 +601,10 @@ func (r *run) finalVerify(ctx context.Context) {
 		r.d.Log.Info("the final verify timed out; running it once more")
 		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings, Prev: &rec, Tests: tests}, what+" (rerun after the timeout)")
 	case len(rec.Failed) > 0:
+		if len(verify.Unknown(r.verifySettings.Known, rec.Failed)) == 0 {
+			// Only known tests are named: there is nothing to re-run.
+			return
+		}
 		if !r.canRerunFailed() || ctx.Err() != nil {
 			return
 		}
