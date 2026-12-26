@@ -639,8 +639,10 @@ type overduePause struct {
 	// cancel is the run whose `fugaro cancel` ends the pause, this one or its
 	// resumer, "" where `fugaro resume` continues it (pauseHold).
 	cancel string
-	// updateFirst and retried are pauseHold's.
-	updateFirst, retried bool
+	// updateFirst, retried and cancelNow are pauseHold's.
+	updateFirst, retried, cancelNow bool
+	// holds is whether the phase-2 gate waits for this pause.
+	holds bool
 }
 
 // pauseCounts is what pauseFigures answers.
@@ -695,6 +697,9 @@ type pauseHold struct {
 	updateFirst bool
 	// retried is an attempt the orchestrator began and still retries by itself.
 	retried bool
+	// cancelNow is a pause nobody holds whose task does not decode: nothing can
+	// resume it, and every release's service cancels it.
+	cancelNow bool
 }
 
 // pauseHolderOf is the run the credentials service granted a pause to, "" for
@@ -733,8 +738,7 @@ func pauseHolder(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, slug, ru
 	}
 	resumer := cmp.Or(holder, next)
 	if resumer == "" {
-		h.updateFirst, err = pauseReadsContext(ctx, b, slug, run)
-		return h, err
+		return h, h.readUnheld(ctx, b, slug, run)
 	}
 	s := runstore.Open(b.Bucket, slug, resumer)
 	spec, err := s.ReadTask(ctx)
@@ -742,8 +746,7 @@ func pauseHolder(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, slug, ru
 	case errors.Is(err, runstore.ErrNotFound):
 		if holder == "" {
 			// An index entry alone: nothing was asked for yet.
-			h.updateFirst, err = pauseReadsContext(ctx, b, slug, run)
-			return h, err
+			return h, h.readUnheld(ctx, b, slug, run)
 		}
 	case corruptObject(err), err == nil && spec.Resumes != run:
 		// Another run's ID on the pause: whatever that run did, it resumed nothing.
@@ -777,19 +780,23 @@ func pauseHolder(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, slug, ru
 	case orchestrators:
 		h.cancel, h.retried = run, true
 	case holder == "":
-		h.updateFirst, err = pauseReadsContext(ctx, b, slug, run)
+		err = h.readUnheld(ctx, b, slug, run)
 	}
 	return h, err
 }
 
-// pauseReadsContext is whether the paused run's own task names context
-// repositories.
-func pauseReadsContext(ctx context.Context, b *blobx.Bucket, slug, run string) (bool, error) {
+// readUnheld is what the paused run's own task says of a pause nobody holds.
+func (h *pauseHold) readUnheld(ctx context.Context, b *blobx.Bucket, slug, run string) error {
 	spec, err := runstore.Open(b.Bucket, slug, run).ReadTask(ctx)
-	if err != nil {
-		return false, err
+	switch {
+	case corruptObject(err):
+		h.cancel, h.cancelNow = run, true
+		return err
+	case err != nil:
+		return err
 	}
-	return len(spec.ContextRepos) > 0, nil
+	h.updateFirst = len(spec.ContextRepos) > 0
+	return nil
 }
 
 const pauseReadsAtOnce = 8
@@ -927,12 +934,13 @@ func pauseFigures(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, warn fu
 			}
 			fig.paused++
 			overdue := now.Sub(at) > pauseOverdue
-			if unstarted != "" || hold.stranded || overdue && hold.updateFirst {
+			holds := unstarted == "" && !hold.stranded && !(overdue && hold.updateFirst)
+			if !holds {
 				fig.unstarted++
 			}
 			if overdue {
 				fig.overdue = append(fig.overdue, overduePause{slug: j.slug, run: j.run, at: at,
-					cancel: hold.cancel, updateFirst: hold.updateFirst, retried: hold.retried})
+					cancel: hold.cancel, updateFirst: hold.updateFirst, retried: hold.retried, cancelNow: hold.cancelNow, holds: holds})
 			}
 		}()
 	}
@@ -973,11 +981,17 @@ func pauseOverdueProblem(overdue []overduePause) string {
 		}
 		return fmt.Sprintf("%d paused runs are overdue; the orchestrator retries the oldest itself", len(overdue))
 	}
+	if overdue[0].updateFirst {
+		if len(overdue) == 1 {
+			return "1 paused run is past its resume time; the updated orchestrator resumes it by itself"
+		}
+		return fmt.Sprintf("%d paused runs are past their resume time; the updated orchestrator resumes the oldest by itself", len(overdue))
+	}
 	if len(overdue) == 1 {
 		return "1 paused run is past its resume time and nothing has resumed it"
 	}
 	problem := fmt.Sprintf("%d paused runs are past their resume time and nothing has resumed them", len(overdue))
-	if overdue[0].cancel != "" || overdue[0].updateFirst {
+	if overdue[0].cancel != "" {
 		return problem
 	}
 	return problem + ", the oldest being " + task.ShortRun(overdue[0].run)
@@ -988,8 +1002,9 @@ func pauseOverdueProblem(overdue []overduePause) string {
 // stays under 140 characters — a run id is spelled short (task.ShortRun) and the
 // count is a number. A pause nothing can resume is ended instead: `fugaro cancel`
 // takes no short ID, and only the service this update brings accepts it for a
-// pause a run holds. A resumer that started is cancelled as any run is. A pause
-// only the updated service resumes in full is resumed after the update.
+// pause a run holds. A resumer that started is cancelled as any run is. A
+// pause only the updated service resumes in full names no command: this line is
+// printed before it is known whether this update moves the service.
 func pauseOverdueLine(overdue []overduePause) string {
 	problem := pauseOverdueProblem(overdue)
 	if problem == "" {
@@ -997,16 +1012,33 @@ func pauseOverdueLine(overdue []overduePause) string {
 	}
 	switch oldest := overdue[0]; {
 	case oldest.updateFirst:
-		return fmt.Sprintf("%s; after the update, run `fugaro resume %s`", problem, task.ShortRun(oldest.run))
-	case oldest.cancel == "":
+		return problem
+	case oldest.cancel == "", oldest.cancelNow:
 	case oldest.retried:
 		return fmt.Sprintf("%s; to give up, run `fugaro cancel %s` after updating", problem, safetext.Field(oldest.run))
 	case oldest.cancel == oldest.run:
 		return fmt.Sprintf("%s; after the update, run `fugaro cancel %s`", problem, safetext.Field(oldest.run))
-	default:
-		return fmt.Sprintf("%s, so run `fugaro cancel %s`", problem, safetext.Field(oldest.cancel))
 	}
-	return fmt.Sprintf("%s, so run `fugaro resume %s`", problem, task.ShortRun(overdue[0].run))
+	return problem + ", so " + overdue[0].runNow()
+}
+
+// runNow is the command for a pause that needs no update first.
+func (p overduePause) runNow() string {
+	if p.cancel != "" {
+		return "run `fugaro cancel " + safetext.Field(p.cancel) + "`"
+	}
+	return "run `fugaro resume " + task.ShortRun(p.run) + "`"
+}
+
+// pauseHoldingLine names the oldest overdue pause the phase-2 gate waits for,
+// which may not be the oldest of all, "" for none.
+func pauseHoldingLine(overdue []overduePause) string {
+	for _, p := range overdue {
+		if p.holds {
+			return "the overdue paused run " + task.ShortRun(p.run) + " holds it back: " + p.runNow()
+		}
+	}
+	return ""
 }
 
 // pauseStamp is how a pause's resume instant is written wherever a person reads

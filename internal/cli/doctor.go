@@ -2435,7 +2435,6 @@ func doctorPauseChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 		oldest := fig.overdue[0]
 		fix := "run `fugaro resume " + task.ShortRun(oldest.run) + "`"
 		if oldest.updateFirst {
-			problem += "; update, then resume " + task.ShortRun(oldest.run)
 			fix = "run `fugaro update`"
 		}
 		if run := oldest.cancel; run != "" {
@@ -2444,7 +2443,7 @@ func doctorPauseChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 			if oldest.retried {
 				problem += "; cancel to end it"
 			}
-			if run == oldest.run {
+			if run == oldest.run && !oldest.cancelNow {
 				// Services up to 0.49.0 refuse to end a pause a run holds.
 				fix += ", after any due update"
 			}

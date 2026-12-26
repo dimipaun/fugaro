@@ -1832,7 +1832,7 @@ func (e *initEngine) ensureCredentialsService(ctx context.Context) error {
 					if err := e.writeCredentialsBlock(image); err != nil {
 						return err
 					}
-					fmt.Fprintf(e.r.w, "the credentials service's image is not moved: %s\n", why)
+					e.sayServiceHeld(why)
 					return nil
 				}
 				skipGate = deployed
@@ -2217,6 +2217,15 @@ func (e *initEngine) credentialsClaimGate(ctx context.Context) (why string, byRu
 	return "", false
 }
 
+// sayServiceHeld says the gate left the service's image where it is, and names
+// the pause a person can end the wait by.
+func (e *initEngine) sayServiceHeld(why string) {
+	fmt.Fprintf(e.r.w, "the credentials service's image is not moved: %s\n", why)
+	if line := pauseHoldingLine(e.inFlightPauses.overdue); line != "" {
+		fmt.Fprintln(e.r.w, line)
+	}
+}
+
 // runsUnreadable is the gate's refusal when one of the reads it counts on
 // could not be made — the registry, the paused walk's own bucket
 // (inFlightPausedErr), or the runs bucket's launch records: the count is the
@@ -2467,7 +2476,7 @@ func (e *initEngine) moveCredentialsImage(ctx context.Context) error {
 	// is.
 	if credentialsImageStale(ver, recImage) {
 		if why := e.credentialsClaimHeld(ctx); why != "" {
-			fmt.Fprintf(e.r.w, "the credentials service's image is not moved: %s\n", why)
+			e.sayServiceHeld(why)
 			return nil
 		}
 	}

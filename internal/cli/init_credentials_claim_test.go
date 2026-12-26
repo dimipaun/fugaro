@@ -440,10 +440,10 @@ func TestCredentialsPhaseTwoGateReadsWhoHoldsAPauseNoTaskNames(t *testing.T) {
 		// The daemon up to 0.49.0 asks no grant for it and deletes its own task, so
 		// it waits for the service this update brings.
 		"held by nobody, and it reads another repository": {func(*imagesRig) { pausedTask("acme/lib") }, true,
-			"; after the update, run `fugaro resume " + task.ShortRun(pausedRunID) + "`", "so run"},
+			"the updated orchestrator resumes it by itself", "fugaro resume"},
 		"held by nobody, its task unreadable": {func(*imagesRig) {
 			records[runstore.Open(nil, slug, pausedRunID).Prefix()+"task.json"] = "{"
-		}, false, unread, "after the update"},
+		}, false, "holds it back: run `fugaro cancel " + pausedRunID + "`", "fugaro resume"},
 		"the record cannot be read": {func(r *imagesRig) {
 			r.db.Set(mark, resumedRunID)
 			r.db.DenyRead(mark)
@@ -482,14 +482,77 @@ func TestCredentialsPhaseTwoGateReadsWhoHoldsAPauseNoTaskNames(t *testing.T) {
 	}
 }
 
+// TestAHeldBackUpdateNamesNoResumeOfAContextRun: beside a pause the gate waits
+// for, the service stays at 0.49.0, where a resume of the context run would lose
+// its work. The pause that holds the service is the one named.
+func TestAHeldBackUpdateNamesNoResumeOfAContextRun(t *testing.T) {
+	slug, err := task.Slug("github", "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const other = "20261109-043000-3c4d"
+	for name, tc := range map[string]struct {
+		due  time.Time
+		says string
+	}{
+		"a pause still waiting":     {time.Now().Add(time.Hour), "held by a pause that still stands"},
+		"an ordinary overdue pause": {pausedRunAt.Add(time.Minute), "the overdue paused run 3c4d holds it back: run `fugaro resume 3c4d`"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := credentialsRigAt(t, "1.2.4")
+			r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRefAt("1.2.4"))...)
+			credentialsOutputs(t, r)
+			seedCredentialsService(t, r, oldCredentialsRef("1.2.3"))
+			seedRepoClaimDeploy(t, r)
+			fakeRunsBucket(t)
+			startPausedRunWith(t, r.db, false, runstore.StatusPaused, pausedRunAt)
+			plant := func(run, object string, v any) {
+				raw, err := json.Marshal(v)
+				if err != nil {
+					t.Fatal(err)
+				}
+				records[runstore.Open(nil, slug, run).Prefix()+object] = string(raw)
+			}
+			spec := firstRunSpec(pausedRunID)
+			spec.ContextRepos = []string{"acme/lib"}
+			plant(pausedRunID, "task.json", spec)
+			plant(other, "task.json", firstRunSpec(other))
+			plant(other, "result.json", &runstore.Record{Version: 1, RunID: other, Repo: "acme/app", Workflow: "app",
+				Status: runstore.StatusPaused, Stage: "implement", Outcome: runstore.OutcomeNone})
+			raw, err := (&runstore.PauseNode{Launcher: inFlightOwner, ResumeAt: tc.due.UnixMilli(), Chain: other}).Bytes()
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.db.Set(runstore.PauseNodePath(slug, other), json.RawMessage(raw))
+
+			out, errOut, err := executeStdin(t, "", "update")
+			s := out + errOut
+			if err != nil {
+				t.Fatalf("update: %v\n%s", err, s)
+			}
+			if got := credentialsServiceEntry(t, r)["image"]; got != oldCredentialsRef("1.2.3") {
+				t.Fatalf("the image moved to %v past a pause the gate waits for\n%s", got, s)
+			}
+			for _, want := range []string{"image is not moved: 1 run in flight", "the updated orchestrator resumes", tc.says} {
+				if !strings.Contains(s, want) {
+					t.Errorf("want %q said:\n%s", want, s)
+				}
+			}
+			if strings.Contains(s, "fugaro resume "+task.ShortRun(pausedRunID)) {
+				t.Errorf("the context run's resume is named while the service is old:\n%s", s)
+			}
+		})
+	}
+}
+
 // TestAStrandedPausesLinesAreShort: the two doors name the command that works on
 // a stranded pause, and each line stays under 140 characters.
 func TestAStrandedPausesLinesAreShort(t *testing.T) {
 	cancel := "`fugaro cancel " + pausedRunID + "`"
 	for want, stranded := range map[string]overduePause{
-		"after the update, run " + cancel:                                          {cancel: pausedRunID},
-		"itself; to give up, run " + cancel + " after updating":                    {cancel: pausedRunID, retried: true},
-		"after the update, run `fugaro resume " + task.ShortRun(pausedRunID) + "`": {updateFirst: true},
+		"after the update, run " + cancel:                       {cancel: pausedRunID},
+		"itself; to give up, run " + cancel + " after updating": {cancel: pausedRunID, retried: true},
+		"by itself": {updateFirst: true},
 	} {
 		stranded.slug, stranded.run, stranded.at = "s", pausedRunID, pausedRunAt
 		for _, overdue := range [][]overduePause{{stranded}, append([]overduePause{stranded}, make([]overduePause, 98)...)} {

@@ -260,15 +260,17 @@ a cancelled pause.
 | The pause | The command |
 |---|---|
 | nothing holds it, or the run `fugaro resume` asks for does | `fugaro resume` of the pause |
-| nothing holds it, and the paused run reads context repositories | `fugaro update`, then `fugaro resume` of the pause if the orchestrator has not resumed it |
+| nothing holds it, and the paused run reads context repositories | `fugaro update`: the updated orchestrator resumes it by itself |
+| nothing holds it, and its task does not decode | `fugaro cancel` of the pause |
 | another run holds it and never started | `fugaro cancel` of the pause, after `fugaro update` where a release up to 0.49.0 still serves it |
 | the orchestrator began the attempt | none: the orchestrator retries by itself. The same `fugaro cancel` is only for giving up on it |
 | the service started its resumer, and neither a launch record nor a result was written | `fugaro cancel` of the resumer |
 
 A daemon up to 0.49.0 never resumes a context run's pause, and `fugaro resume` against a service that
 old starts a run that cannot read its repositories, so the work is lost. `fugaro update` therefore does
-not wait for such a pause once it is overdue. A paused task that cannot be read is waited for, and the
-cause is said.
+not wait for such a pause once it is overdue, and names no `fugaro resume` for it, because another run
+can still hold the service at the old release. A paused task that cannot be read is waited for, and the
+cause is said. Where the service is held back, the update names the overdue pause that holds it.
 
 **Before `fugaro update`,** a newer CLI beside a 0.49.0 daemon: a `fugaro resume` that fails leaves an
 index entry and a task, and that daemon stops retrying the pause until `fugaro update` or another

@@ -109,11 +109,12 @@ func TestDoctorNamesAPauseNothingHasResumed(t *testing.T) {
 			r.f.budget.DB.Set(identitywire.PathRecord(appSlug, r.next), map[string]any{"class": identitywire.ClassOrchestrator})
 		}, (*stuckPause).cancelPause, "the orchestrator retries it itself; cancel to end it  ["},
 		"held by nobody, and it reads another repository": {func(r *stuckPause) { r.readsContext() },
-			(*stuckPause).update, "; update, then resume b5b5  ["},
+			(*stuckPause).update, "the updated orchestrator resumes it by itself  ["},
+		"held by nobody, its task does not decode": {func(r *stuckPause) { r.pausedTask([]byte("{")) }, (*stuckPause).cancelPause, ""},
 		"indexed only, and it reads another repository": {func(r *stuckPause) { r.index(r.next); r.readsContext() },
-			(*stuckPause).update, "; update, then resume b5b5  ["},
+			(*stuckPause).update, "the updated orchestrator resumes it by itself  ["},
 		"never held, and it reads another repository": {func(r *stuckPause) { r.index(r.next); r.task(r.run); r.readsContext() },
-			(*stuckPause).update, "; update, then resume b5b5  ["},
+			(*stuckPause).update, "the updated orchestrator resumes it by itself  ["},
 		"started, and never recorded": {func(r *stuckPause) {
 			r.index(r.next)
 			r.hold(r.next)
@@ -153,16 +154,13 @@ func TestDoctorNamesAPauseNothingHasResumed(t *testing.T) {
 			if n := len(c.Problem) + 1 + len(c.Fix); n > 140 {
 				t.Errorf("the line is %d characters: %s %s", n, c.Problem, c.Fix)
 			}
-			if want == r.update() {
-				want = r.resume()
-			}
 			b := r.bucket()
 			db, err := newBudgetClient(context.Background(), f.budget.DB.URL, true)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if l := pauseOverdueLine(pauseFigures(context.Background(), b, db, nil, time.Now()).overdue); !strings.Contains(l, "`"+want+"`") || len(l) > 140 {
-				t.Errorf("the update's line is %d characters, want %q in it: %s", len(l), want, l)
+			if l := pauseOverdueLine(pauseFigures(context.Background(), b, db, nil, time.Now()).overdue); want != r.update() && !strings.Contains(l, "`"+want+"`") || want == r.update() && strings.Contains(l, "fugaro ") || len(l) > 140 {
+				t.Errorf("the update's line is %d characters, want %q in it, or no command where the update is it: %s", len(l), want, l)
 			}
 		})
 	}
@@ -242,6 +240,11 @@ func (r *stuckPause) readsContext() {
 	if err != nil {
 		r.t.Fatal(err)
 	}
+	r.pausedTask(raw)
+}
+
+func (r *stuckPause) pausedTask(raw []byte) {
+	r.t.Helper()
 	if err := runstore.Open(r.bucket().Bucket, appSlug, r.run).PutFile(context.Background(), "task.json", raw, "application/json"); err != nil {
 		r.t.Fatal(err)
 	}
