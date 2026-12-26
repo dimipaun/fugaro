@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -681,6 +682,11 @@ func enforceToolpath(t *testing.T) (planted, ran string) {
 	t.Helper()
 	if os.Getuid() == 0 {
 		t.Skip("root owns the planted directory too")
+	}
+	// A job's fence maps only the run's own user, so root's files there read as
+	// nobody's and no git passes. The runner's git runs outside the fence.
+	if ids, err := os.ReadFile("/proc/self/uid_map"); err == nil && !regexp.MustCompile(`(?m)^\s*0\s`).Match(ids) {
+		t.Skip("this user namespace does not map root, so no file reads as root's; CI runs this test outside one")
 	}
 	planted, ran = t.TempDir(), filepath.Join(t.TempDir(), "ran")
 	testutil.WriteFiles(t, planted, map[string]string{"git": "#!/bin/sh\ntouch '" + ran + "'\nexit 1\n", "root-tools": ""})
