@@ -858,3 +858,30 @@ func TestCutToNamedSaysNoRemovalItDidNotMake(t *testing.T) {
 		t.Errorf("the cut write still says %q", m.removalLines)
 	}
 }
+
+// TestUpdateTakeLeavesARemovedEngineRemoved: a stale machine with no merge
+// takes the node's value of an engine its file states (D5158) and, in the same
+// update, still drops the one it lists as removed: the take puts no removed
+// engine back into the file.
+func TestUpdateTakeLeavesARemovedEngineRemoved(t *testing.T) {
+	r := newEnginesMoveRig(t, enginesRemovedYAML)
+	r.staleMachine(t, func(node map[string]any) {
+		node["engines"].(map[string]any)["keep"] = tieEngine(4)
+	})
+	r.enginesRm(t, "gone")
+
+	all := r.update(t)
+
+	p := convergeNode(t, r.conv)
+	if _, held := p.Engines["gone"]; held {
+		t.Fatalf("the update that took an engine left the removed one on the node:\n%s", all)
+	}
+	lc := r.local(t)
+	if keep := p.Engines["keep"]; keep.Strength == nil || *keep.Strength != 4 || lc.Engines["keep"].Strength == nil {
+		t.Errorf("the node's keep was not taken: node %s, file %s\n%s", jsonText(keep), jsonText(lc.Engines["keep"]), all)
+	}
+	if _, stated := lc.Engines["gone"]; stated || !lc.EnginesRemoved["gone"] {
+		t.Errorf("the take put the removed engine back into the file: %s, removed %v", jsonText(lc.Engines), lc.EnginesRemoved)
+	}
+	wantLines(t, all, goneDroppedLine)
+}
