@@ -4,7 +4,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 
 ## Status
 
-Nothing is implemented. **No task is approved**; each needs the owner's explicit go. The answers that shaped it: D5120 to D5124 and D5133. D5136 is this plan's own call, for the owner to confirm. Every task branches from and lands on `integration/0.50.0` (D5123).
+Nothing is implemented. **No task is approved**; each needs the owner's explicit go. The answers that shaped it: D5120 to D5124 and D5133. D5136 is open: T3 waits for it. Every task branches from and lands on `integration/0.50.0` (D5123).
 
 ## Conventions
 
@@ -19,6 +19,8 @@ Nothing is implemented. **No task is approved**; each needs the owner's explicit
 - No write leaves an account in neither pool, and no failure between two writes does (T2, T4).
 - An empty pool never reaches the published policy while an older release reads it (T1, T7).
 - A second publish of an unchanged empty pool writes nothing (T7).
+- A held empty pool is published by the end of the update that lifts the hold (T10).
+- A renamed pool keeps its owner, users and principal when only the published policy has them (T3).
 - A rename while a run is live, paused, or served through a designation is refused (T4, T3).
 - A caller of the service edits only their own pools, whatever the body says (T4).
 - A move to a paid key is always announced, through a designation too (T1, T2, T6, T8).
@@ -42,9 +44,9 @@ Nothing is implemented. **No task is approved**; each needs the owner's explicit
 - Acceptance: a config with a pool that has no `members` loads and writes back without the key; it may keep its credential's name (D5125). A token in no pool, a route to an empty pool and a route with no source left are warnings (D5126); a pool with members that cannot serve the model is still a problem. A craft whose access names an empty pool validates. `doctor` prints the warnings as warnings. `emptyPoolHold` gives `effortHold`'s reason.
 - Files: `internal/config/craft.go`, `internal/config/craft_test.go`, `internal/config/pins.go`, `internal/config/pins_test.go`, `internal/routing/checks.go`, `internal/routing/checks_test.go`, `internal/cli/doctor_routing.go`, `internal/cli/doctor_routing_test.go`, `internal/cli/empty_pool.go` (new), `internal/cli/empty_pool_test.go` (new), `internal/settings/registry.go`, `schemas/settings.schema.json`. The tests that pin the old refusal: `internal/cli/accounts_pool_check.go`, `internal/cli/accounts_pool_check_test.go`, `internal/cli/accounts_switch_test.go`, `internal/cli/init_policy_publish_test.go`, `internal/cli/accounts_add_test.go`. Over five files: one rule, and what pins it.
 - Reuses: `routing.Problems`' second result; `effortHold`; `decideEffortHold` for how it is asked outside an update.
-- Interfaces: produces `emptyPoolHold(ctx context.Context, lc *localcfg.Config) string` and `emptyPoolWarnings(before, after *localcfg.Config) []string`, D5133's lines for the pools the edit empties, `launcher-pool` routes included.
+- Interfaces: produces `emptyPoolHold(ctx context.Context, lc *localcfg.Config) string` and `emptyPoolWarnings(before, after *localcfg.Config, node *projectpolicy.Policy) []string`, D5133's lines for the pools the edit empties, `launcher-pool` routes included.
 - Tests: `TestAPoolMayBeEmpty`, `TestAnEmptyPoolMayKeepItsCredentialsName`, `TestAnIdleTokenIsAWarning`, `TestARouteToAnEmptyPoolIsAWarning`, `TestAPoolThatServesNoneOfTheModelIsStillRefused`, `TestEmptyPoolWarningsNameTheNextSource` (a paid one, a free one, none, and a `launcher-pool` route). In `accounts_pool_check_test.go` the case "an account only the node types, in no pool" stays as it is and must still pass: `accountsRmPublishable` asks the published policy itself (F22), an edit of `internal/cli/accounts_pool_check.go` made here so that no level is unsafe.
-- Command: `go test ./internal/config/ ./internal/routing/ ./internal/settings/ ./schemas/ -run 'Pool|Lone|Idle|Route|Settings|Schema' -count=1 & go test ./internal/cli/ -run 'TestEmptyPool|TestDoctorRouting|TestPool|TestAccountsRm|TestAccountsSwitch|TestAccountsAdd|TestLaconic' -count=1 & wait`
+- Command: `go test ./internal/config/ ./internal/routing/ ./internal/settings/ ./schemas/ -run 'Pool|Lone|Idle|Route|Settings|Schema' -count=1 & go test ./internal/cli/ -run 'TestEmptyPool|TestDoctorRouting|TestPool|TestAccountsRm|TestAccountsSwitch|TestAccountsAdd|TestPolicyPublish|TestPublishRefusal|TestLaconic' -count=1 & wait`
 - Red step: `TestAPoolMayBeEmpty` fails with "a pool with no members serves nothing".
 - Depends on: none.
 - Commit: `feat(config): a pool may be empty, and an idle token is a warning`
@@ -63,11 +65,11 @@ Nothing is implemented. **No task is approved**; each needs the owner's explicit
 - Reviewer tier: standard.
 
 ### T3: rename a shared pool
-- Acceptance: `pool rename OLD NEW --shared` renames the pool in place, with its members, rule, strategy, owner and users, and rewrites every `model_routing` source and craft access that names it; records OLD in `node_removals`; publishes; then moves the designations, all in D5128's order and with its refusals. It is refused, with the runs listed, while `creds.PoolUsers` finds one, when that read fails, and in an agent's session (D5136). Run again after a failed publish or designation, it finishes. The one line on `fugaro.yaml` is printed. Without `--shared` it calls `personalPoolEdit`. The help of `accounts rm` says a pool it empties stays.
+- Acceptance: `pool rename OLD NEW --shared` renames the pool in the published policy, then in the config, in place, then moves the designations: D5128's order, refusals and printed lines. The pool keeps everything either document holds for it, an empty one too, held or not. It is refused, with the runs and their launchers listed, while `creds.PoolUsers` finds one, when that read fails, and in an agent's session (D5136). Run again after a stop at any step, it finishes, with a live designated run too. Without `--shared` it calls `personalPoolEdit`. The help of `accounts rm` says a pool it empties stays.
 - Files: `internal/cli/accounts_pool.go` (the registration), `internal/cli/accounts_pool_rename.go` (new), `internal/cli/accounts_pool_rename_test.go` (new), `internal/cli/accounts_pool_test.go` (the list of subcommands), `internal/cli/accounts_rm.go` (the help text alone), `internal/cli/root.go`, `internal/cli/report_exempt.go`, `internal/cli/noprompt_harness_test.go`, `scripts/live-checks/lib/fugaro-surface.tsv`, `website/content/cli-reference.md` (generated).
-- Reuses: `task.DisplayRuns` for the list of runs, as `accountsRmServed` does; `readPolicyNode` for the read back; T7's list of named pools; the block writer of `fugaro routing set`.
+- Reuses: `task.DisplayRuns` for the list of runs, as `accountsRmServed` does; `readPolicyNode`, `checkPolicyBytes` and `PutIfMatch` for the policy's write, and `recordPublishedGeneration` after it, as `effortPublishStage.Apply` does; the block writer of `fugaro routing set`.
 - Interfaces: consumes `creds.PoolUsers`, `creds.PersonalPoolNamed` and `creds.RenameDesignations` (T4).
-- Tests: `TestPoolRenameRewritesRoutesAndCrafts`, `TestPoolRenameRefusesWhileARunMayUseIt` (live and named, live through a designation, paused), `TestPoolRenameRefusesWhenTheRunsCannotBeRead`, `TestPoolRenameFinishesAfterAFailedDesignation`, `TestPoolRenameRerunPublishesBeforeItMovesADesignation`, `TestPoolRenameOfAnUnknownPoolMovesNothing`, `TestPoolRenameRefusesATakenName` (the config, the published policy, a person's own pool), `TestPoolRenameRefusesAPublishedCraftThatNamesIt`, `TestPoolRenameRefusesAnAgentSession`, `TestNoTerminalPoolRenamePublishesTheWholeRename`.
+- Tests: `TestPoolRenameRewritesRoutesAndCrafts`, `TestPoolRenameRefusesWhileARunMayUseIt` (live and named, live through a designation, paused), `TestPoolRenameRefusesWhenTheRunsCannotBeRead`, `TestPoolRenameFinishesAfterAFailedDesignation`, `TestPoolRenameRerunFinishesWithALiveDesignatedRun`, `TestPoolRenameKeepsWhatOnlyThePolicyHolds` (owner, users, principal, `legacy_open`, routes, a craft), `TestPoolRenameOfAPoolOneDocumentHolds`, `TestPoolRenameOfAnUnknownPoolMovesNothing`, `TestPoolRenameRefusesATakenName` (the config, the published policy, a person's own pool), `TestPoolRenameRefusesAnAgentSession`, `TestPoolRenamePublishesNothingElseThatWaits`.
 - Command: T2's.
 - Red step: `TestPoolRenameRewritesRoutesAndCrafts` fails: no such command.
 - Depends on: T2, for the files both write; T4, for the behaviour of `PoolUsers`; T6, for `accounts_rm.go`, which both write.
@@ -76,11 +78,11 @@ Nothing is implemented. **No task is approved**; each needs the owner's explicit
 
 ### T4: the service edits a person's pools
 - Acceptance: the route does the four edits as D5130 says. Two adds at once keep both members. No reader sees an account in neither pool, or a designation of a pool that is gone. An unreadable record beside the edited one survives byte for byte. A rename refuses while the caller's own run may use the pool. A name the policy publishes, another person's container, a run identity and a service account are refused, as on the old routes, which are unchanged.
-- Files: `internal/creds/pool_users.go` (new), `internal/creds/pool_users_test.go` (new), `internal/credsvc/personalpool_edit.go` (new), `internal/credsvc/personalpool_edit_test.go` (new), `internal/credsvc/server.go`, `internal/credsvc/scope_installation.go`, `internal/credsvc/scope_installation_test.go`, `internal/credsvc/scope_workspace_test.go`. Over five files: a new route is listed in the last four.
+- Files: `internal/creds/pool_users.go` (new), `internal/creds/pool_users_test.go` (new), `internal/credsvc/personalpool_edit.go` (new), `internal/credsvc/personalpool_edit_test.go` (new), `internal/credsvc/server.go`, `internal/credsvc/scope_installation.go`, `internal/credsvc/scope_installation_test.go`, `internal/credsvc/scope_workspace_test.go`, `internal/credsvc/slip_test.go`. Over five files: a new route is listed in the last five.
 - Reuses: `personalPoolCaller`, `personalPoolRecord`, `checkPersonalPool`, `cas` in `internal/creds`; the day scan of `Authenticator.checkLive` for an outcome.
 - Interfaces: consumes C1's wire. Produces `creds.PoolUsers(ctx context.Context, db DB, pool string, owner *routing.Principal, now time.Time) (live, paused []creds.Run, err error)`, `owner` nil for a shared pool; `creds.PersonalPoolNamed(ctx context.Context, db DB, name string) (bool, error)`; and `creds.RenameDesignations(ctx context.Context, db DB, project, from, to string) (int, error)`, which leaves out a person with a pool of their own named `from`.
-- Tests: `TestPersonalPoolEditTwoAddsKeepBoth`, `TestPersonalPoolEditMoveIsOneWrite`, `TestPersonalPoolEditRenameNeverLeavesADesignationBehind` (stopped at each write, then repeated), `TestPersonalPoolEditKeepsAnUnreadableSibling`, `TestPersonalPoolEditRenamesAHiddenPool`, `TestRenameDesignationsLeavesAPersonsOwnPool`, `TestPersonalPoolEditRefusesAnothersContainer`, `TestPersonalPoolEditRefusesWhileARunMayUseIt`, `TestPoolUsersFindsARunByItsDesignation`, `TestPoolUsersLeavesOutWhatEnded` (an outcome, an expired slip, a resumed and a cancelled pause), `TestPoolUsersRefusesAnUnreadableRecord`.
-- Command: `go test ./internal/creds/ -run 'TestPoolUsers|TestDesignation|TestRenameDesignations' -count=1 & go test ./internal/credsvc/ -run 'TestPersonalPool|TestScope|TestAScope' -count=1 & wait`
+- Tests: `TestPersonalPoolEditTwoAddsKeepBoth`, `TestPersonalPoolEditMoveIsOneWrite`, `TestPersonalPoolEditRenameNeverLeavesADesignationBehind` (stopped at each write, then repeated), `TestPersonalPoolEditRenameRefusesATakenName`, `TestPersonalPoolEditKeepsAnUnreadableSibling`, `TestPersonalPoolEditRenamesAHiddenPool`, `TestRenameDesignationsLeavesAPersonsOwnPool`, `TestPersonalPoolEditRefusesAnothersContainer`, `TestPersonalPoolEditRefusesWhileARunMayUseIt`, `TestPoolUsersFindsARunByItsDesignation`, `TestPoolUsersLeavesOutWhatEnded` (an outcome, an expired slip, a resumed and a cancelled pause), `TestPoolUsersRefusesABadNeededField`, `TestPoolUsersSkipsAFieldItDoesNotKnow`, `TestPoolUsersFindsAPauseByItsDesignation`.
+- Command: `go test ./internal/creds/ -run 'TestPoolUsers|TestDesignation|TestRenameDesignations' -count=1 & go test ./internal/credsvc/ -run 'TestPersonalPool|TestInstallationScope|TestScope|TestAScope|TestServedRoutes' -count=1 & wait`
 - Red step: `TestPersonalPoolEditTwoAddsKeepBoth` gets a 404.
 - Depends on: C1, for the wire.
 - Commit: `feat(credsvc): one atomic edit of a person's own pools (#6832)`
@@ -111,11 +113,11 @@ Nothing is implemented. **No task is approved**; each needs the owner's explicit
 - Reviewer tier: opus with a mandatory independent review (it deletes a credential).
 
 ### T7: what a publish says about a pool
-- Acceptance: a pool whose config states no strategy keeps the published one, at a terminal and without one (D5121). While the hold of D5135 stands, a pool the file holds empty leaves the published pool as it is, with one line; `fugaro update`'s own policy stage holds. Publishing an unchanged empty pool a second time writes nothing (D5134). With no terminal, a publish carries every pool the command names and nothing else waiting (D5129).
+- Acceptance: a pool whose config states no strategy keeps the published one, at a terminal and without one (D5121). While the hold of D5135 stands, a pool the file holds empty leaves the published pool as it is, with one line, and a credential that pool lists stays published and its removal stays recorded; `fugaro update`'s own policy stage holds. Publishing an unchanged empty pool a second time writes nothing (D5134). With no terminal, a publish carries every pool the command names and nothing else waiting (D5129).
 - Files: `internal/cli/project_cmd.go`, `internal/cli/init_policy_publish.go`, `internal/cli/init_policy_publish_test.go`, `internal/cli/init_policy_migrate.go`, `internal/cli/init_policy_named.go`, `internal/cli/init_policy_named_test.go`, `internal/cli/init.go`, `internal/cli/after_write.go`, `internal/cli/accounts_pool.go` (its one `Named:` argument), `internal/localcfg/localcfg.go`. Over five files: the two values are carried through all of them.
-- Reuses: `publishedCraftPools`, beside the owner it already carries; `SetEffortHold` and `decideEffortHold` as the pattern of the hold.
+- Reuses: `publishedCraftPools`, for every pool the policy holds and outside its `!sharedByProject` branch (F29); `SetEffortHold` and `decideEffortHold` as the pattern of the hold.
 - Interfaces: consumes `emptyPoolHold`. `afterWriteChange.Named`, `initOptions.named` and `policyMigration.pool` become `[]*namedPool`, and `ownEdit` applies each. Produces `SetEmptyPoolHold(why string)` and `EmptyPoolHold() (why string, decided bool)` on `localcfg.Config`.
-- Tests: `TestPublishKeepsThePublishedStrategy`, `TestPublishHoldsAnEmptyPoolBeforeTheUpdate`, `TestUpdatesPolicyStageHoldsAnEmptyPool`, `TestPublishOfAnEmptyPoolSettles`, `TestNoTerminalPublishCarriesTwoNamedPools`.
+- Tests: `TestPublishKeepsThePublishedStrategy` (an owned pool, and one of the project's own), `TestPublishKeepsACredentialAHeldPoolLists`, `TestPublishHoldsAnEmptyPoolBeforeTheUpdate`, `TestUpdatesPolicyStageHoldsAnEmptyPool`, `TestPublishOfAnEmptyPoolSettles`, `TestNoTerminalPublishCarriesTwoNamedPools`.
 - Command: `go test ./internal/cli/ -run 'TestPublish|TestUpdatesPolicyStage|TestNoTerminal|TestOwnEdit' -count=1`
 - Red step: `TestPublishKeepsThePublishedStrategy` finds failover.
 - Depends on: T1, for the hold and for `init_policy_publish_test.go`, which both write.
@@ -124,13 +126,13 @@ Nothing is implemented. **No task is approved**; each needs the owner's explicit
 
 ### T8: a person's own pools use the edit
 - Acceptance: with the service's fake, `pool add` and `accounts add` on a person's own pools each make one edit call and never send a whole list; `pool set` still does. `personalPoolEditCall` makes the call for each of the four ops, works out a `From` left out, and prints D5133's line when a pool is left empty. An agent's session is refused before a call. A 404 says "run `fugaro update`".
-- Files: `internal/cli/accounts_pool_personal.go`, `internal/cli/accounts_pool_personal_edit.go` (new), `internal/cli/accounts_pool_personal_test.go`.
+- Files: `internal/cli/accounts_pool_personal.go`, `internal/cli/accounts_pool_personal_edit.go` (new), `internal/cli/accounts_pool_personal_test.go`, `internal/cli/accounts_teammate_test.go`, `internal/cli/personal_pools_default_end_to_end_test.go`.
 - Reuses: `personalPoolCall`, `secretsIntakeRefusal`, `personalPoolConfig`.
 - Interfaces: consumes C1's wire. Produces `personalPoolEditCall`, which I1 puts behind `personalPoolEdit`.
 - Tests: `TestPersonalPoolAddSendsOneEdit`, `TestAccountsAddJoinsThePoolByAnEdit`, `TestPersonalPoolEditCallOfEachOp`, `TestPersonalPoolEditSaysAPoolIsEmpty`, `TestPersonalPoolEditOnAnOlderService`, `TestPersonalPoolEditRefusesAnAgentSession`.
-- Command: `go test ./internal/cli/ -run 'TestPersonalPool|TestAPerson|TestAccountsAdd|TestLaconic' -count=1`
+- Command: `go test ./internal/cli/ -run 'TestPersonalPool|TestAPerson|TestTeammate|TestAccountsAdd|TestLaconic' -count=1`
 - Red step: `TestPersonalPoolAddSendsOneEdit` sees a whole list sent.
-- Depends on: C1, for the wire.
+- Depends on: C1, for the wire; T4, since `TestPersonalPoolsByDefaultEndToEnd` runs `accounts add` against the real handler.
 - Commit: `fix(accounts): edit a person's own pool in one call (#6832)`
 - Reviewer tier: opus with a mandatory independent review (it stores a person's token).
 
@@ -146,6 +148,18 @@ Nothing is implemented. **No task is approved**; each needs the owner's explicit
 - Commit: `fix(checks): Check 631 names the shared pool (#6831)`
 - Reviewer tier: standard.
 
+### T10: `fugaro update` publishes a held empty pool
+- Acceptance: on an installation at the previous version, one `fugaro update` with an empty pool in the file ends with it empty in the published policy, in both blocks, and with the held removals published and cleared from the file. The policy is readable by the release behind until the images and the service moved. An agent's session does the same and leaves the efforts (D5135).
+- Files: `internal/cli/update_effort_publish_stage.go`, `internal/cli/update_empty_pool_publish_test.go` (new).
+- Reuses: `effortPublishStage`: its read, its patch under the ETag and its record of the generation; `clearReconciledRemovals`, which already keeps a name the policy still holds.
+- Interfaces: consumes T7's `EmptyPoolHold` and T1's `emptyPoolHold`.
+- Tests: `TestUpdatePublishesAHeldEmptyPool`, `TestUpdateAfterAnUnappliedAccountsRm`, `TestUpdateInAnAgentSessionPublishesTheEmptyPoolAlone`.
+- Command: `go test ./internal/cli/ -run 'TestUpdatePublishes|TestUpdateAfterAn|TestUpdateInAn|TestEffort|TestUpdateEffort|TestLaconic' -count=1`
+- Red step: `TestUpdatePublishesAHeldEmptyPool` finds the old members published.
+- Depends on: T7, whose hold it lifts.
+- Commit: `feat(update): publish an empty pool once every reader can read it`
+- Reviewer tier: opus with a mandatory independent review (it changes the published policy).
+
 ### I1: join the sides, and the documents
 - Acceptance: the stub is gone and `personalPoolEdit` calls T8's code; an end-to-end test drives the CLI against the real service handler for add, remove, move and rename, and for two adds at once. The documents say what the commands do.
 - Files: `internal/cli/accounts_pool_edit_stub.go` (deleted), `internal/cli/accounts_pool_personal_edit.go`, `internal/cli/pool_management_end_to_end_test.go` (new), `docs/project-claude-accounts.md` (§2, §13), `docs/policy-migration.md`, `docs/gcp-live-checklist.md` (Check 1740), `docs/releases/v0.50.0.md` (its lines, if the file exists by then).
@@ -154,27 +168,26 @@ Nothing is implemented. **No task is approved**; each needs the owner's explicit
 - Tests: `TestPoolManagementEndToEnd`.
 - Command: `go test ./internal/cli/ -run 'TestPoolManagementEndToEnd|TestPersonalPool|Docs' -count=1`
 - Red step: the end-to-end test meets the stub's refusal.
-- Depends on: C1, T2, T3, T4, T8 (it wires them); T5, T6, T7 and T9, whose behaviour it documents and whose checklist it edits.
+- Depends on: C1, T2, T3, T4, T8 (it wires them); T5, T6, T7, T9 and T10, whose behaviour it documents and whose checklist it edits.
 - Commit: `feat(accounts): pool management, end to end`
 - Reviewer tier: opus with a mandatory independent review.
 
 ## Parallel execution
 
-- Level 1: C1, T1, T9. Level 2: T4, T5, T6, T7, T8. Level 3: T2. Level 4: T3. Level 5: I1.
+- Level 1: C1, T1, T9. Level 2: T4, T5, T6, T7. Level 3: T2, T8, T10. Level 4: T3. Level 5: I1.
 - Critical path: T1, T7, T2, T3, I1.
 
-Edges broken, both by C1 and joined again by I1:
+One edge is broken, by C1, and joined again by I1: T2 needed T8, but it needs a function to call, not what the call does.
 
-- T2 needed T8: it needs a function to call, not what the call does.
-- T8 needed T4: it needs the wire, and its tests use a fake.
-
-The graph carries C1 and I1 as ordinary tasks, with no broken edge recorded: `fugaro plan graph` accepts no edge from a contract's provider, and T4 must wait for the types it compiles against.
+The graph carries C1 and I1 as ordinary tasks and records no broken edge: `fugaro plan graph` accepts none while T4, the contract's provider, waits on C1, and T4 must wait for the types it compiles against.
 
 Edges kept:
 
 - T2, T5, T6 and T7 on T1: their fixtures hold an empty pool, which only T1's rules load.
 - T2 on T7: its no-terminal test asserts what the publish writes, and both write `accounts_pool.go`.
 - T3 on T2: shared files. T3 on T4: its tests assert which runs block. T3 on T6: one file.
+- T8 on T4: an existing test of T8's drives the real handler.
+- T10 on T7: it lifts the hold T7 builds.
 
 Shared files, none within a level:
 
@@ -186,7 +199,7 @@ Shared files, none within a level:
 | `internal/cli/accounts_pool_check.go`, `accounts_pool_check_test.go` | T1 (1), T6 (2) |
 | `internal/cli/accounts_switch_test.go` | T1 (1), T2 (3) |
 | `internal/cli/init_policy_publish_test.go` | T1 (1), T7 (2) |
-| `internal/cli/accounts_pool_personal_edit.go` | T8 (2), I1 (5) |
+| `internal/cli/accounts_pool_personal_edit.go` | T8 (3), I1 (5) |
 | `docs/gcp-live-checklist.md` | T9 (1), I1 (5) |
 
 Contract changes anticipated: none. A person's pools sit under one node, so a rename and a move are one conditional write of it.

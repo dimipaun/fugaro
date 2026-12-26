@@ -116,7 +116,8 @@
           "internal/credsvc/server.go",
           "internal/credsvc/scope_installation.go",
           "internal/credsvc/scope_installation_test.go",
-          "internal/credsvc/scope_workspace_test.go"
+          "internal/credsvc/scope_workspace_test.go",
+          "internal/credsvc/slip_test.go"
         ]
       }
     },
@@ -188,7 +189,9 @@
         "paths": [
           "internal/cli/accounts_pool_personal.go",
           "internal/cli/accounts_pool_personal_edit.go",
-          "internal/cli/accounts_pool_personal_test.go"
+          "internal/cli/accounts_pool_personal_test.go",
+          "internal/cli/accounts_teammate_test.go",
+          "internal/cli/personal_pools_default_end_to_end_test.go"
         ]
       }
     },
@@ -205,6 +208,21 @@
           "scripts/live-checks/check631.sh",
           "scripts/live-checks/check631_test.sh",
           "docs/gcp-live-checklist.md"
+        ]
+      }
+    },
+    {
+      "id": "T10",
+      "title": "`fugaro update` publishes a held empty pool",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_effort_publish_stage.go",
+          "internal/cli/update_empty_pool_publish_test.go"
         ]
       }
     },
@@ -328,6 +346,21 @@
     {
       "task": "I1",
       "needs": "T7",
+      "reason": "documents what it does"
+    },
+    {
+      "task": "T8",
+      "needs": "T4",
+      "reason": "behaviour: an existing test drives the real handler"
+    },
+    {
+      "task": "T10",
+      "needs": "T7",
+      "reason": "behaviour: the hold it lifts"
+    },
+    {
+      "task": "I1",
+      "needs": "T10",
       "reason": "documents what it does"
     }
   ]
