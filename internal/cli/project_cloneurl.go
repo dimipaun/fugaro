@@ -37,7 +37,7 @@ func newProjectCloneURLCmd() *cobra.Command {
 		Short: "The clone URL each of the project's repositories clones from",
 		Args:  cobra.NoArgs,
 	}
-	cmd.AddCommand(newProjectCloneURLLsCmd(), newProjectCloneURLSetCmd(), newProjectCloneURLRmCmd())
+	cmd.AddCommand(newProjectCloneURLLsCmd(), newProjectCloneURLAddCmd(), newProjectCloneURLSetCmd(), newProjectCloneURLRmCmd())
 	return cmd
 }
 
@@ -140,6 +140,21 @@ func runProjectCloneURLLs(cmd *cobra.Command, asJSON bool) error {
 // projectCloneURLOptions are the two write commands' shared flags.
 type projectCloneURLOptions struct {
 	yes bool
+	// add refuses a repository that has a URL already.
+	add bool
+}
+
+func newProjectCloneURLAddCmd() *cobra.Command {
+	o := projectCloneURLOptions{add: true}
+	return &cobra.Command{
+		Use:   "add <provider>/<owner>/<name> <url>",
+		Short: "Give a repository with no clone URL one",
+		Long: `Write one new entry of the project's clone_urls block. ` + "`fugaro project clone-url set`" + ` changes one that exists, and says what a URL may be.
+
+` + "`fugaro update`" + ` publishes it.`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error { return runProjectCloneURLSet(cmd, args[0], args[1], &o) },
+	}
 }
 
 func newProjectCloneURLSetCmd() *cobra.Command {
@@ -186,9 +201,12 @@ func runProjectCloneURLSet(cmd *cobra.Command, canonical, url string, o *project
 	if err != nil {
 		return err
 	}
-	seeded, _, err := seedPublished(cmd.Context(), lc, sel.Path, old, "clone_urls")
+	seeded, stated, err := seedPublished(cmd.Context(), lc, sel.Path, old, "clone_urls")
 	if err != nil {
 		return err
+	}
+	if have, ok := stated.CloneURLs[canonical]; ok && o.add {
+		return userErr("%s clones from %s already: fugaro project clone-url set changes it; nothing was written", canonical, have)
 	}
 	next, err := projectCloneURLSplice(sel.Path, func() ([]byte, error) {
 		return yamledit.SetScalar(seeded, []string{"clone_urls", canonical}, url)
