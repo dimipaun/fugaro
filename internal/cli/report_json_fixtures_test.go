@@ -863,6 +863,83 @@ var jsonCases = map[string]jsonCase{
 			return []string{"settings", "get", "default_claude_account"}
 		},
 	},
+	"settings add": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			jsonCloud(t)
+			return []string{"settings", "add", "followup.trusted", "1002", "--layer", "local", "--dry-run"}
+		},
+	},
+	"settings rm": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			jsonCloud(t)
+			return []string{"settings", "rm", "followup.trusted", "1002", "--layer", "local", "--dry-run"}
+		},
+	},
+	"project trusted add": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			jsonCloud(t)
+			return []string{"project", "trusted", "add", "1002", "--dry-run"}
+		},
+	},
+	"project trusted rm": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			jsonCloud(t)
+			return []string{"project", "trusted", "rm", "1002", "--dry-run"}
+		},
+	},
+	"project trusted set": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			jsonCloud(t)
+			return []string{"project", "trusted", "set", "1002", "--dry-run"}
+		},
+	},
+	"project verifiers add": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			jsonCloud(t)
+			return []string{"project", "verifiers", "add", "b@acme.test", "--dry-run"}
+		},
+	},
+	"project verifiers rm": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			jsonCloud(t)
+			return []string{"project", "verifiers", "rm", "b@acme.test", "--dry-run"}
+		},
+	},
+	"project verifiers set": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			jsonCloud(t)
+			return []string{"project", "verifiers", "set", "b@acme.test", "--dry-run"}
+		},
+	},
+	"project binaries ls": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			jsonCloud(t)
+			return []string{"project", "binaries", "ls"}
+		},
+	},
+	"project trusted ls": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			jsonCloud(t)
+			return []string{"project", "trusted", "ls"}
+		},
+	},
+	"project verifiers ls": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			jsonCloud(t)
+			return []string{"project", "verifiers", "ls"}
+		},
+	},
 	"settings set": {
 		reads: true,
 		run: func(t *testing.T) []string {
