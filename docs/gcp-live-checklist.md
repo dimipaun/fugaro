@@ -31116,7 +31116,7 @@ echo "Check 1750 ready"
 
 **Passes when:** all five pass. Record each update's engine and policy lines.
 
-**Restore.** `rm ~/check1750-1.txt ~/check1750-3.txt ~/check1750-4.txt ~/check1750-5.txt`. The project config keeps `engine.default: none` and `engines_removed.check-1750`; `fugaro engines set check-1750` would take the name back.
+**Restore.** `rm ~/check1750-1.txt ~/check1750-3.txt ~/check1750-4.txt ~/check1750-5.txt`. The project config keeps `engine.default: none` and `engines_removed.check-1750`; `fugaro engines set check-1750 --craft coder=claude-opus-5-5 --project fugaro` takes the name back and defines the engine again. If you stop early, run the commands of steps 3 and 4.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
