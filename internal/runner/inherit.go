@@ -55,6 +55,10 @@ func (r *run) inheritVerifies(ctx context.Context) {
 				// Marked or not, clean or not: a red gate's test carries no mark,
 				// and one that dirtied the tree may have started on the commit.
 				return
+			case v.Rerun && v.Passed:
+				// A runner of an earlier release may have rerun less than its
+				// record says. Left out, the failure it cleared is the newest.
+				continue
 			case v.Runner:
 				if v.ScopeFilter != filter || !slices.Equal(v.ShardEnv, env) {
 					return

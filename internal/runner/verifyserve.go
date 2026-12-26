@@ -200,6 +200,11 @@ func (s *verifyServer) serve(q verify.Request) verify.Response {
 	after, okAfter := s.state()
 	doResume()
 	if err != nil {
+		if q.Kind == verify.KindTest && !(q.Rerun && okBefore) {
+			// No record says whether the command failed. A rerun follows a
+			// failure this run already saw, or ran nothing.
+			r.dropInherited()
+		}
 		return verifyRefusal(r.redact(err.Error()))
 	}
 	// A record is clean only if the head and the tree held still for the

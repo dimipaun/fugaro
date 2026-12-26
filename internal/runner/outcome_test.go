@@ -1635,6 +1635,10 @@ func TestNothingIsInheritedOnAnyDoubt(t *testing.T) {
 		"an earlier run's red gate on a link": func(c *inheritCase) {
 			c.mid.Verify = append(c.mid.Verify, chainRecord(8, verify.ScopeRun, chainA, chainBase(chainFrozen), false))
 		},
+		// A runner of an earlier release may have rerun less than its record says.
+		"a link passed by a rerun": func(c *inheritCase) {
+			c.old.Verify[0].Rerun, c.old.Verify[0].Scope = true, verify.ScopeRetry
+		},
 		"an unmarked pass over a failed link": func(c *inheritCase) {
 			c.old.Verify[0].Passed = false
 			c.mid.Verify = append(c.mid.Verify, chainRecord(8, verify.ScopeRun, chainB, chainBase(chainFrozen), true))
