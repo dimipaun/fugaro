@@ -431,8 +431,8 @@ func TestAnAuditLineNeverCarriesACredentialValue(t *testing.T) {
 		})
 
 		resp, body := s.call(t, callBody("error-echo"))
-		if resp.StatusCode != StatusUnavailable {
-			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
+		if resp.StatusCode != http.StatusBadGateway {
+			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, http.StatusBadGateway, body)
 		}
 		if strings.Contains(string(body), value) {
 			t.Errorf("the refusal carries the credential's value:\n%s", body)
@@ -443,8 +443,8 @@ func TestAnAuditLineNeverCarriesACredentialValue(t *testing.T) {
 		}
 		line := lines[0]
 		checkAuditShape(t, line)
-		if got := line["status"]; got != ErrorStateUnavailable {
-			t.Errorf("the refusal's audit line status is %v, want %q", got, ErrorStateUnavailable)
+		if got := line["status"]; got != StatusProviderUnreachable {
+			t.Errorf("the refusal's audit line status is %v, want %q", got, StatusProviderUnreachable)
 		}
 		if got := line["credential"]; got == "" || got == value {
 			t.Errorf("the refusal's audit line names %v, want the credential it would have used and never its value", got)

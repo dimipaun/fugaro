@@ -129,7 +129,8 @@
      "internal/cli/update_effort_publish_stage.go",
      "internal/cli/update_engines_move.go",
      "internal/cli/craft_models_publish_test.go",
-     "internal/cli/craft_models_fence_test.go"
+     "internal/cli/craft_models_fence_test.go",
+     "internal/cli/projectcfg_publish.go"
     ]
    }
   },
@@ -167,7 +168,9 @@
     "paths": [
      "internal/runner/modelchoice.go",
      "internal/runner/modelchoice_test.go",
-     "internal/runner/policy.go"
+     "internal/runner/policy.go",
+     "internal/modelprice/modelprice.go",
+     "internal/modelprice/modelprice_test.go"
     ]
    }
   },

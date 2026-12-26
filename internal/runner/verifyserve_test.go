@@ -276,3 +276,118 @@ func TestServedVerifyMarksAFreezeThatDidNotHold(t *testing.T) {
 		t.Fatalf("a freeze that did not hold is stored clean: %+v", recs)
 	}
 }
+
+// newCountedServed is a served fixture one clean commit past its frozen base,
+// whose test command leaves a line in the file runs counts on each run.
+func newCountedServed(t *testing.T) (f *servedFixture, runs func() int) {
+	t.Helper()
+	counter := filepath.Join(t.TempDir(), "runs")
+	command := "echo ran >> " + counter
+	f = newServed(t, command, verify.Shard{Name: "cli", Run: []string{command}})
+	f.r.verifySettings.BaseSHA = strings.TrimSpace(testutil.Git(t, f.repo, "rev-parse", "HEAD"))
+	testutil.Git(t, f.repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "--allow-empty", "-m", "work")
+	return f, func() int {
+		b, err := os.ReadFile(counter)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		return strings.Count(string(b), "ran")
+	}
+}
+
+func (f *servedFixture) mustPass(t *testing.T, req verify.Request) verify.Response {
+	t.Helper()
+	resp, err := f.ask(req)
+	if err != nil || !resp.Passed {
+		t.Fatalf("%+v: response = %+v, err = %v", req, resp, err)
+	}
+	return resp
+}
+
+func TestServedVerifyAnswersAtOnceOnAPassedCommit(t *testing.T) {
+	for _, first := range []bool{false, true} {
+		f, runs := newCountedServed(t)
+		f.mustPass(t, verify.Request{Kind: verify.KindBuild})
+		f.mustPass(t, verify.Request{Kind: verify.KindTest, Final: first})
+		ran, events := runs(), f.seen()
+		head := strings.TrimSpace(testutil.Git(t, f.repo, "rev-parse", "HEAD"))
+		want := "fugaro verify test: already passed on " + head[:7] + " (verify #2); not run again"
+		for _, final := range []bool{false, true} {
+			resp := f.mustPass(t, verify.Request{Kind: verify.KindTest, Final: final})
+			if resp.Summary != want || resp.Output != "" {
+				t.Errorf("first final %v, repeat final %v: response = %+v, want the line %q", first, final, resp, want)
+			}
+		}
+		if got := runs(); got != ran {
+			t.Errorf("the command ran %d times, want %d", got, ran)
+		}
+		if got := f.seen(); got != events {
+			t.Errorf("the repeat froze the agent: %s", got)
+		}
+		if n := len(f.r.runnerVerifyRecords()); n != 2 {
+			t.Errorf("%d records, want the build's and the first test's", n)
+		}
+		files, err := verify.Records(f.r.d.StateDir)
+		if err != nil || len(files) != 2 {
+			t.Errorf("%d record files (err %v), want 2", len(files), err)
+		}
+	}
+}
+
+func TestServedVerifyRunsOnAnUncleanTree(t *testing.T) {
+	f, runs := newCountedServed(t)
+	f.mustPass(t, verify.Request{Kind: verify.KindTest})
+	ran := runs()
+	if err := os.WriteFile(filepath.Join(f.repo, "wip.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.mustPass(t, verify.Request{Kind: verify.KindTest})
+	if runs() == ran {
+		t.Fatal("uncommitted changes were answered from the commit's pass")
+	}
+}
+
+func TestServedVerifyRunsAgainAfterAFailure(t *testing.T) {
+	for name, failed := range map[string]verify.Record{
+		"run":       {Scope: verify.ScopeRun},
+		"since":     {Scope: verify.ScopeSince},
+		"failed":    {Scope: verify.ScopeFailed},
+		"picked":    {Scope: verify.ScopeSince, Picked: true},
+		"selection": {Scope: verify.ScopeSince, TestSelection: &verify.RecordSelection{Selected: 1, Total: 2}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, runs := newCountedServed(t)
+			f.mustPass(t, verify.Request{Kind: verify.KindTest})
+			ran := runs()
+			failed.N, failed.Kind, failed.CleanTree = 2, verify.KindTest, true
+			failed.HeadSHA = strings.TrimSpace(testutil.Git(t, f.repo, "rev-parse", "HEAD"))
+			f.r.noteRunnerVerify(failed, false)
+			f.mustPass(t, verify.Request{Kind: verify.KindTest, Final: true})
+			if runs() == ran {
+				t.Fatal("the older pass was served over a newer failure")
+			}
+			ran = runs()
+			f.mustPass(t, verify.Request{Kind: verify.KindTest})
+			if runs() != ran {
+				t.Fatal("a whole pass newer than the failure was not served")
+			}
+		})
+	}
+}
+
+func TestServedRerunAndPickStillRun(t *testing.T) {
+	f, runs := newCountedServed(t)
+	f.mustPass(t, verify.Request{Kind: verify.KindTest})
+	ran := runs()
+	f.mustPass(t, verify.Request{Kind: verify.KindTest, Shard: []string{"cli"}})
+	if runs() == ran {
+		t.Error("--shard was answered from the commit's pass")
+	}
+	if resp, err := f.ask(verify.Request{Kind: verify.KindTest, Rerun: true}); err == nil && strings.Contains(resp.Summary, "already passed") {
+		t.Errorf("--rerun-failed was answered from the commit's pass: %+v", resp)
+	}
+	f.mustPass(t, verify.Request{Kind: verify.KindBuild})
+	if got := strings.Count(f.seen(), "freeze"); got != 4 {
+		t.Errorf("the agent was frozen %d times, want one for each of the 4 requests", got)
+	}
+}
