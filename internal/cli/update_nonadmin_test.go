@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"reflect"
 	"strings"
@@ -154,6 +155,57 @@ func TestUpdateNonAdminUnit(t *testing.T) {
 		}
 		if strings.Contains(out+errOut, "plan this update showed") {
 			t.Errorf("the line names a plan this path never shows:\n%s", out)
+		}
+	})
+	t.Run("a failed reload keeps the opt-in", func(t *testing.T) {
+		r, _ := nonAdminRig(t)
+		typed(t)
+		fakeUnitService(t).reloadErr = errors.New("no bus")
+		unitFileAt(t, previousTemplate, time.Now())
+		out, errOut, err := executeStdin(t, "", "update")
+		if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "no bus") {
+			t.Fatalf("err = %v, want the reload's\n%s%s", err, out, errOut)
+		}
+		if lc, err := localcfg.Load(r.cfg); err != nil || !lc.OrchestratorDaemon {
+			t.Errorf("orchestrator_daemon was lost (%v):\n%s", err, out)
+		}
+	})
+	t.Run("the key goes to the project the old unit served", func(t *testing.T) {
+		r, _ := nonAdminRig(t)
+		typed(t)
+		data, err := os.ReadFile(r.cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		selected, err := localcfg.ProjectPath(os.Getenv, initProjectName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		served, err := localcfg.ProjectPath(os.Getenv, "borealis")
+		if err != nil {
+			t.Fatal(err)
+		}
+		other := strings.ReplaceAll(string(data), "name: "+initProjectName, "name: borealis")
+		for path, body := range map[string]string{selected: string(data), served: other} {
+			checkoutFile(t, path, body)
+		}
+		if err := localcfg.WriteDefaultProject(os.Getenv, "borealis"); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("FUGARO_CONFIG", "")
+		os.Unsetenv("FUGARO_CONFIG")
+		unitFileAt(t, previousTemplate, time.Now())
+		out, errOut, err := executeStdin(t, "", "update", "--project", initProjectName)
+		if err != nil {
+			t.Fatalf("update: %v\n%s%s", err, out, errOut)
+		}
+		for path, want := range map[string]bool{served: true, selected: false} {
+			if lc, err := localcfg.Load(path); err != nil || lc.OrchestratorDaemon != want {
+				t.Errorf("%s: orchestrator_daemon is not %v (%v):\n%s", path, want, err, out)
+			}
+		}
+		if !strings.Contains(out+errOut, "opting in project borealis") {
+			t.Errorf("the line does not name the project:\n%s%s", out, errOut)
 		}
 	})
 	t.Run("stale in an agent session is left", func(t *testing.T) {

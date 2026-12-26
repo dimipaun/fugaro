@@ -14,6 +14,7 @@ import (
 	roleaccess "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator/service"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -259,8 +260,18 @@ func rerenderInstalledUnit(ctx context.Context, e *initEngine, config string) er
 	}
 	// A one-project unit becomes `run --all`, which serves only opted-in
 	// configs (D5309). No other rewrite touches the config.
-	if !unitServesEveryProject(was) {
+	old := !unitServesEveryProject(was)
+	var served string
+	if old {
 		e.path = config
+		// It served what a bare selection finds, whatever this run selected.
+		sel, _, err := localcfg.Select(localcfg.SelectInput{Getenv: os.Getenv, Terminal: processTerminal()})
+		if err == nil && sel.Path != "" {
+			e.path = sel.Path
+			if sel.Name != e.r.projectName {
+				served = sel.Name
+			}
+		}
 	}
 	s := newUpdateUnitStage(e)
 	st, err := s.Check(ctx)
@@ -271,7 +282,19 @@ func rerenderInstalledUnit(ctx context.Context, e *initEngine, config string) er
 		printStep(e.r.w, stepResult{name: "unit", state: stepState(st.State), reason: st.Detail})
 		return nil
 	}
+	if served != "" && optInMissing(e.path) {
+		fmt.Fprintf(e.r.w, "unit: opting in project %s, which the old unit served\n", safetext.Field(served))
+	}
 	out, err := s.Apply(ctx, initflow.Env{})
+	// The rewritten file is what loses the project, loaded or not: a failed
+	// reload must not take the key with it, since no later run sees an old unit.
+	if err != nil && old {
+		if now, _, rerr := unitTextOnDisk(u); rerr == nil && now == u.Text {
+			if _, werr := optProjectIn(e.path); werr != nil {
+				err = fmt.Errorf("%w; add `orchestrator_daemon: true` to %s (%v)", err, safetext.Field(e.path), werr)
+			}
+		}
+	}
 	var needsYou *initflow.NeedsYouError
 	if errors.As(err, &needsYou) {
 		e.r.res.LeftForYou = []initflow.Left{needsYou.Left}

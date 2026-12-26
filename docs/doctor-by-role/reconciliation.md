@@ -46,7 +46,7 @@ Checked against `origin/main` at `25c1f0c1a7`, 2026-12-25. Where this disagrees 
 
 ### Resolutions
 
-- The non-admin `update` path applies when the only flags set are among `--project`, `--config`, `--json`, `--verbose`, `--yes`, `--non-interactive`. Any other flag, `--repo`, `--gcp-project` and `--region` (the second-machine join) included, behaves as today.
+- The non-admin `update` path applies when the only flags set are among `--project`, `--config`, `--json`, `--verbose`. Any other flag, `--repo`, `--gcp-project` and `--region` (the second-machine join) included, behaves as today.
 - It selects the project read-only, with the shared config as fallback (F5308). That selection feeds this path only.
 - Order: the required-version stamp fence first, checked on the shared selection too (`refuseUpdateBelowTheStamp` alone passes a machine with no local config), then the role, then the plugin step and the installed unit, then stop: before the managed and agent-session refusals, with no retry offer. It writes nothing in the cloud, so it cannot reach a run in flight.
 - Its line names the account, its role, and that the project was not updated: an owner signed in as a second account must not read it as an upgrade.
