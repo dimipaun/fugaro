@@ -4,7 +4,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 
 ## Status
 
-Nothing is implemented. **All seven tasks were approved by the owner on 2026-12-26**, built by local agents; T7 starts after an independent check of its design. D5180 to D5182 and D5188 to D5190 shaped the plan. It aims at 0.50.0 and does not hold that cut (D5182).
+Nothing is implemented. **All seven tasks were approved by the owner on 2026-12-26**, built by local agents; T7's design was checked independently that day and its text corrected. D5180 to D5182 and D5188 to D5190 shaped the plan. It aims at 0.50.0 and does not hold that cut (D5182).
 
 ## Conventions
 
@@ -60,18 +60,6 @@ Nothing is implemented. **All seven tasks were approved by the owner on 2026-12-
 - Commit: `fix(credsvc): cancel ends a pause whose resumer never started (#6687)`
 - Reviewer tier: opus with a mandatory independent review.
 
-### T7: the same on Batch and local Docker
-- Acceptance: a resume that `launchRun` starts through a ticket takes its grant before it asks for the ticket; a refused grant still starts nothing. The ask of a run with context repositories names `resumes`, a person's too; the service admits that from a person only when the pause record names the run, and signs what T3's helper answers. After the record is written the route reads the pause again; one that is cancelled, missing or unreadable is refused and leaves no record. A ticket ask that lists context repositories beside `resumes` is still refused: the service supplies the list. A local placement refused after the grant falls back to the cloud with a second grant for the same run (D5180). A resume with no context repositories asks as today. Launches that are not resumes keep their order.
-- Files: `internal/cli/run.go`, `internal/cli/launch_identity.go`, `internal/cli/launch_identity_test.go`, `internal/credsvc/identity_ticket.go`, `internal/credsvc/identity_resume_test.go`.
-- Reuses: `resumedContext` (T3), T5's withdrawal and re-read, `launchSlipEnv`, `launchTicketFor`.
-- Interfaces: `identitywire.TicketRequest.Resumes` exists; no field is added.
-- Tests: `TestATicketResumeTakesItsGrantFirst`, `TestAPersonsTicketMayNameTheirResume`, `TestAPersonsTicketMayNotNameAnothersPause`, `TestATicketResumeIsSignedTheRecordedList`, `TestATicketOfACancelledPauseIsRefused`, `TestALocalRefusalAfterTheGrantFallsBack`.
-- Command: `go test ./internal/cli/ -run 'TestATicketResume|TestALocalRefusal|TestResidentLauncherAsks|TestLaunchTicket' -count=1 && go test ./internal/credsvc/ -run 'TestATicket|TestAPersonsTicket|TestAResume' -count=1`
-- Red step: `TestATicketResumeIsSignedTheRecordedList` reads an empty claim.
-- Depends on: T3 (its helper) and T5 (the re-read and the withdrawal it relies on).
-- Commit: `fix(launch): a resumed run on Batch or Docker keeps its context repositories (#6687)`
-- Reviewer tier: opus with a mandatory independent review. No plan review has read this task: check its order against a cancel first.
-
 ### T2: a pause counts as resumed once its resumer started
 - Acceptance: one shared rule (D5184) answers for `resumersOf`, the daemon's `resumedBy`, the resumer map of `runs ls` and `watch`: a launch record, a result or a cancel marker. With a resumer that has only a task: `pause-overdue` reports the pause, `fugaro run --pr N` and the duplicate guard refuse, `runs ls` and `watch --json` carry no `resumed_by`. A missing resumer task prints no warning. The launch record is read first and the result only when it is absent, so a resumed pause costs one more read.
 - Files: `internal/cli/runs_prstate.go`, `internal/cli/runs.go`, `internal/cli/watch_queued.go`, `internal/cli/orchestrator_pause.go`, their tests `internal/cli/runs_prstate_test.go`, `internal/cli/watch_queued_test.go`, `internal/cli/orchestrator_pause_test.go`, `internal/cli/doctor_pause_test.go`, `internal/cli/update_in_flight_test.go` (the last two plant a resumer with a task alone), `internal/cli/followup.go` (`resolvePR`'s refusal names `fugaro cancel`), `console/docs/json-contract.md` (`resumed_by`, twice). Over five files: four readers must change together or they disagree.
@@ -85,15 +73,33 @@ Nothing is implemented. **All seven tasks were approved by the owner on 2026-12-
 - Reviewer tier: opus.
 
 ### T4: a failed resume is retried as the same run
-- Acceptance: the daemon and `fugaro resume` share one helper that writes the index entry before the grant, reads it back and uses the run it names (D5183). The task is derived again each time. `createTask`'s repeat check compares it with a stored one, all but `project_layer`, `skills`, `run_branch` and `cli_version`, which it adopts as for any retry; any other difference starts nothing. After a start that failed, was lost, or was cut after the grant, the next tick starts that run, once. While its claim is live, or where the service answers `launched`, the tick starts nothing and prints nothing (D5185); `fugaro resume` prints one line, that the run was already launched, and names it. If the entry cannot be written, read back or used, nothing is asked for and one line says so.
-- Files: `internal/cli/orchestrator_pause.go`, `internal/cli/orchestrator_pause_test.go`, `internal/cli/resume.go`, `internal/cli/resume_test.go`, `internal/runstore/resumeindex.go` (comments: the entry now precedes the launch), `schemas/resume-index.schema.json` (its two sentences that say "launched"), `internal/cli/launch_route.go` and `internal/cli/launch_route_test.go` (`routeRefusalErr` keeps the refusal's word, F23). Over five files: the two commands share the helper, and the word is what makes `launched` quiet.
+- Acceptance: the daemon and `fugaro resume` share one helper that writes the index entry before the grant, reads it back and uses the run it names (D5183). The task is derived again each time. `createTask`'s repeat check compares it with a stored one, all but `project_layer`, `skills`, `run_branch` and `cli_version`, which it adopts as for any retry; any other difference starts nothing. After a start that failed, was lost, or was cut after the grant, the next tick starts that run, once. While its claim is live, or where the service answers `launched`, the tick starts nothing and prints nothing (D5185); `fugaro resume` prints one line, that the run was already launched, and names it. If the entry cannot be written, read back or used, nothing is asked for and one line says so. A refused launch no longer deletes a resume's `task.json`: two launchers may share it, and T2 makes an unstarted one harmless.
+- Files: `internal/cli/orchestrator_pause.go`, `internal/cli/orchestrator_pause_test.go`, `internal/cli/resume.go`, `internal/cli/resume_test.go`, `internal/runstore/resumeindex.go` (comments: the entry now precedes the launch), `schemas/resume-index.schema.json` (its two sentences that say "launched"), `internal/cli/run.go` (`launchRun`'s clean-up), `internal/cli/launch_route.go` and `internal/cli/launch_route_test.go` (`routeRefusalErr` keeps the refusal's word, F23). Over five files: the two commands share the helper, and the word is what makes `launched` quiet.
 - Reuses: `runstore.PutResumeIndex`, `runstore.ReadResumeIndex`, `resumeTask`, `createTask`'s repeat check, `existingLaunch`, `launchRun`'s claim.
 - Interfaces: consumes T2's rule. It relies on T1 in production; its tests drive a fake that grants the holder again.
-- Tests: `TestAFailedResumeIsRetriedAsTheSameRun` (a refusal, a 503, a cut after the grant), `TestTwoCallersResumeAsOneRun`, `TestAStartedResumeIsNotStartedAgain`, `TestALiveClaimHoldsTheRetryQuietly`, `TestAForgedIndexEntryStartsNothing`, `TestAForgedTaskIsNotLaunched`, `TestAnUnreadableIndexEntryAsksForNothing`, `TestResumeByHandRetriesItsOwnRun`.
+- Tests: `TestAFailedResumeIsRetriedAsTheSameRun` (a refusal, a 503, a cut after the grant), `TestTwoCallersResumeAsOneRun`, `TestARefusedResumeKeepsItsTask`, `TestAStartedResumeIsNotStartedAgain`, `TestALiveClaimHoldsTheRetryQuietly`, `TestAForgedIndexEntryStartsNothing`, `TestAForgedTaskIsNotLaunched`, `TestAnUnreadableIndexEntryAsksForNothing`, `TestResumeByHandRetriesItsOwnRun`.
 - Command: `go test ./internal/cli/ -run 'TestAFailedResume|TestTwoCallers|TestAStartedResume|TestALiveClaim|TestAForged|TestAnUnreadableIndex|TestResume|TestARefusedResume|TestAPause|TestLaconic|TestMessagesAreLaconic' -count=1 && go test ./internal/runstore/ -run ResumeIndex -count=1`
 - Red step: `TestAFailedResumeIsRetriedAsTheSameRun` sees a second run ID.
 - Depends on: T2, for its behaviour (without it a kept task reads as resumed and is never retried) and for `orchestrator_pause.go`. It must not ship without T1.
 - Commit: `fix(orchestrator): retry a failed resume as the same run (#6687)`
+- Reviewer tier: opus with a mandatory independent review.
+
+### T7: the same on Batch and local Docker
+- Acceptance: a resume whose task lists context repositories, started through a ticket, takes the launch claim, then its grant, then its ticket; any refusal releases the claim and starts nothing. `placeLocally` stays before the claim: an image pull must not eat the hold.
+  - Its ask names `resumes` and the task's list, a person's too. The service admits `resumes` from a person only when the pause's launcher is that person (the principal, not the address) and `resumed_by` is this run; a service account stays refused.
+  - It signs what `resumedContext` answers for the asked list. For the orchestrator `Scope.Check` gets a copy of the ask with no list, as T3 does. An orchestrator's ask with no list is signed as today, unless the paused run's record holds one: then it is refused (a 0.49.0 daemon).
+  - After writing the record, an ask that names `resumes` reads the pause again; one cancelled, missing or unreadable is refused, and the record is withdrawn only while its `TicketHash` is this ask's.
+  - A refusal is `identity_refused` with its reason, which the CLI prints on Batch too; a failed read is a 503. A Batch registration refused after a resume says the pause may have been cancelled.
+  - A local placement refused after the grant falls back to the cloud with a second grant for the same run.
+  - Every other launch, a resume with no context repositories included, keeps today's order and ask: its grant follows its ticket and refuses a cancelled pause.
+- Files: `internal/cli/run.go`, `internal/cli/launch_identity.go`, `internal/cli/launch_batch.go`, `internal/cli/launch_identity_test.go`, `internal/cli/placement_e2e_test.go` (the fallback test's rig), `internal/credsvc/identity_ticket.go`, `internal/credsvc/identity_config.go` (the caller's principal), `internal/credsvc/identity_callers.go`, `internal/credsvc/identity_resume_test.go`, `internal/identitywire/wire.go` (two comments). Over five files: three are tests, and the order, the ask and its check are only safe together.
+- Reuses: `resumedContext` (T3), T5's withdrawal and re-read, `launchSlipEnv`, `launchTicketFor`, `takeClaim`.
+- Interfaces: `identitywire.TicketRequest.Resumes` exists; no wire field is added. `IdentityCaller` gains the principal `VerifyLauncher` already answers.
+- Tests: `TestATicketResumeClaimsThenAsksItsGrantFirst`, `TestTwoTicketLaunchersOfOneResumeStartOneRun`, `TestACancelledPlainResumeStartsNothingOnATicket`, `TestAPersonsTicketMayNameTheirResume`, `TestAPersonsTicketMayNotNameAnothersPause`, `TestATicketResumeIsSignedTheRecordedList`, `TestATicketResumeWithNoListIsRefusedWhereTheRecordHasOne`, `TestATicketOfACancelledPauseIsRefused` (and keeps a newer ask's record), `TestALocalRefusalAfterTheGrantFallsBack`. `TestTicketRefusesAResumeOfAnotherClassOrShape` is rewritten for a person; T3's `TestATicketAskWithResumesAndContextIsRefused` becomes the refusal of a list wider than the recorded one.
+- Command: `go test ./internal/cli/ -run 'TestATicketResume|TestACancelledPlainResume|TestTwoTicketLaunchers|TestALocalRefusal|TestLocalPlacement|TestResidentLauncherAsks|TestLaunchTicket|TestTheTicket|TestTheJobIs|TestTheLaunch' -count=1 && go test ./internal/credsvc/ -run 'TestATicket|TestTicket|TestLocalTicket|TestAPersonsTicket|TestAResume|TestTheIssuer|TestCallerClasses' -count=1 && go test ./internal/identitywire/ -count=1`
+- Red step: `TestATicketResumeIsSignedTheRecordedList` reads an empty claim.
+- Depends on: T3 (its helper), T5 (the re-read and the withdrawal) and T4: a ticket refused after the grant leaves the pause held, and only T4 retries that run.
+- Commit: `fix(launch): a resumed run on Batch or Docker keeps its context repositories (#6687)`
 - Reviewer tier: opus with a mandatory independent review.
 
 ### T6: end to end, and the documents
@@ -110,10 +116,10 @@ Nothing is implemented. **All seven tasks were approved by the owner on 2026-12-
 
 ## Parallel execution
 
-- Levels: T1 and T3 together; T5; T2 and T7 together; T4; T6. Critical path: T3, T5, T2, T4, T6.
+- Levels: T1 and T3 together; T5; T2; T4; T7; T6. Critical path: T3, T5, T2, T4, T7, T6.
 - It is nearly a chain because each step must not leave `main` worse than today: the guards may only tighten (T2) once cancel is a way out (T5), and a retry is only reached once an unstarted resumer reads as one (T4 after T2). A contract would not free either: both need the behaviour.
 - Edges broken: none. T4 needs only that the grant route keeps its shape, so no edge is drawn to T1.
-- Shared files, always in different levels: `internal/cli/launch_route_e2e_test.go` is T5's alone; `internal/cli/orchestrator_pause.go` (T2, T4, T6), `internal/cli/runs_prstate.go` (T2, T6), `internal/cli/doctor_pause_test.go` (T2, T6), `internal/cli/resume.go` (T4, T6), `internal/creds/slips.go` (T1, T5), `internal/credsvc/launch_start.go` (T3, T5), `docs/model-credentials-routing/contract-pause.md` (T1, T5, T6).
+- Shared files, always in different levels: `internal/cli/launch_route_e2e_test.go` is T5's alone; `internal/cli/run.go` (T4, T7), `internal/cli/orchestrator_pause.go` (T2, T4, T6), `internal/cli/runs_prstate.go` (T2, T6), `internal/cli/doctor_pause_test.go` (T2, T6), `internal/cli/resume.go` (T4, T6), `internal/creds/slips.go` (T1, T5), `internal/credsvc/launch_start.go` (T3, T5), `docs/model-credentials-routing/contract-pause.md` (T1, T5, T6).
 - Contract changes anticipated: none.
 
 ## Checks

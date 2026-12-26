@@ -65,24 +65,6 @@
    }
   },
   {
-   "id": "T7",
-   "title": "the same on Batch and local Docker",
-   "run": null,
-   "version": null,
-   "tier": "medium",
-   "size": 2,
-   "footprint": {
-    "prediction": true,
-    "paths": [
-     "internal/cli/run.go",
-     "internal/cli/launch_identity.go",
-     "internal/cli/launch_identity_test.go",
-     "internal/credsvc/identity_ticket.go",
-     "internal/credsvc/identity_resume_test.go"
-    ]
-   }
-  },
-  {
    "id": "T2",
    "title": "a pause counts as resumed once its resumer started",
    "run": null,
@@ -122,8 +104,32 @@
      "internal/cli/resume_test.go",
      "internal/runstore/resumeindex.go",
      "schemas/resume-index.schema.json",
+     "internal/cli/run.go",
      "internal/cli/launch_route.go",
      "internal/cli/launch_route_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T7",
+   "title": "the same on Batch and local Docker",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run.go",
+     "internal/cli/launch_identity.go",
+     "internal/cli/launch_batch.go",
+     "internal/cli/launch_identity_test.go",
+     "internal/cli/placement_e2e_test.go",
+     "internal/credsvc/identity_ticket.go",
+     "internal/credsvc/identity_config.go",
+     "internal/credsvc/identity_callers.go",
+     "internal/credsvc/identity_resume_test.go",
+     "internal/identitywire/wire.go"
     ]
    }
   },
@@ -195,6 +201,11 @@
    "task": "T6",
    "needs": "T7",
    "reason": "behaviour: its test resumes a context run on Batch and locally"
+  },
+  {
+   "task": "T7",
+   "needs": "T4",
+   "reason": "behaviour: only the retry frees a pause whose ticket was refused after the grant"
   }
  ]
 }
