@@ -9383,8 +9383,9 @@ your own pool resolves.
 Only the launcher of the paused run may resume it, and this command presents
 your own identity exactly as fugaro cancel does: the credentials service holds
 it to the launcher it recorded for that run's pause. A pause whose resume time
-has not come yet is refused, and the refusal names the instant. A pause the
-orchestrator has already resumed, or that you cancelled, is refused too.
+has not come yet is refused, and the refusal names the instant, and so is one
+you cancelled. A resume that failed is tried again as the same run, and one
+that already started is named and not started twice.
 
 resume asks for nothing and waits on no input: a RUN that matches several runs
 is refused with the full IDs to paste.

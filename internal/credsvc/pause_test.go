@@ -251,7 +251,7 @@ type recordingPools struct {
 func (p *recordingPools) LauncherPool(_ context.Context, principal routing.Principal, named string) (routing.PoolRef, bool, error) {
 	p.reads++
 	p.principal, p.named = principal, named
-	return routing.PoolRef{Pool: p.pool}, true, nil
+	return routing.PoolRef{Pool: p.pool}, p.pool != "", nil
 }
 
 // designatePools installs that lookup for the duration of one test. The service

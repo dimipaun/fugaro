@@ -380,3 +380,24 @@ func TestTheManualResumeAsksAreRefusedBeforeAnythingIsRead(t *testing.T) {
 		wantOneResumeLine(t, s, before, ErrorStateUnavailable, testLauncherAccount, pausedRunForResume, s.slug)
 	})
 }
+
+// TestARegrantWithNoPoolIsRefused: a held pause no longer counts as a user of its
+// pool, so the pool can be gone when its run asks again. That run would start on
+// none; the grant fails with the cause instead, and writes nothing (F24).
+func TestARegrantWithNoPoolIsRefused(t *testing.T) {
+	s := pausedWith(t, -time.Minute)
+	pools := &recordingPools{pool: "cascade"}
+	designatePools(t, pools)
+	ask := resumeBody(t, s.slug, resumedRunForTest, pausedRunForResume)
+	s.resumeAnswerOK(t, s.launcherToken(), ask)
+	pools.pool = ""
+	before := s.audit.Len()
+	resp, body := s.resumeAs(t, ask, s.launcherToken())
+	wantRefusal(t, resp, body, StatusRequestRefused, ErrorNoPool)
+	if !strings.Contains(string(body), pauseResumePoolGone) {
+		t.Errorf("the refusal is %s, want the cause", body)
+	}
+	wantOneResumeLine(t, s, before, ErrorNoPool, testLauncherAccount, pausedRunForResume, s.slug)
+	pools.pool = "cascade"
+	s.resumeAnswerOK(t, s.launcherToken(), ask)
+}

@@ -242,8 +242,8 @@ func (unlistable) List(context.Context, backend.ListFilter) ([]backend.Execution
 	return nil, errors.New("no list")
 }
 
-// TestAResumesTaskOutlivesAnotherLaunchsClaim: a retry that starts nothing
-// removes a resume's task only when no other launch may have started the run.
+// TestAResumesTaskOutlivesAnotherLaunchsClaim: a retry that starts nothing keeps
+// a resume's task and every claim but its own.
 func TestAResumesTaskOutlivesAnotherLaunchsClaim(t *testing.T) {
 	for name, tc := range map[string]struct {
 		claim bool
@@ -284,12 +284,14 @@ func TestAResumesTaskOutlivesAnotherLaunchsClaim(t *testing.T) {
 			if n := len(f.run.Executions()); n != 0 {
 				t.Errorf("%d executions, want none", n)
 			}
-			_, err := s.ReadTask(ctx)
-			if kept := err == nil; kept != (tc.claim || tc.corrupt) {
-				t.Errorf("the task is kept: %v (%v), want %v", kept, err, !kept)
+			if _, err := s.ReadTask(ctx); err != nil {
+				t.Errorf("the task is gone: %v", err)
 			}
-			if c, err := s.ReadClaim(ctx); tc.claim && (err != nil || c.Holder != "other/1/1") {
+			switch c, err := s.ReadClaim(ctx); {
+			case tc.claim && (err != nil || c.Holder != "other/1/1"):
 				t.Errorf("the claim is %+v, %v, want the other launch's", c, err)
+			case !tc.claim && !tc.corrupt && !errors.Is(err, runstore.ErrNotFound):
+				t.Errorf("the claim is %+v, %v, want this launch's own released", c, err)
 			}
 		})
 	}
