@@ -84,6 +84,9 @@ export const NO_CHECKOUT_CHOICE_LABEL = 'Choose a checkout'
  * (`no-checkout.test.ts`). */
 export const NO_CHECKOUT_USE_LABEL = 'Use this checkout'
 
+/** The write is answered after a health check that takes seconds. */
+export const NO_CHECKOUT_BUSY_LABEL = 'Checking…'
+
 /** NO_CHECKOUT_AUTO_SENTENCE is what the card says when the installation records
  * **exactly one** usable checkout: the console chooses it by itself and says so
  * once, because a menu with one entry is a control that can only be pressed one

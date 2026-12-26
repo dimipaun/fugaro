@@ -749,6 +749,11 @@ button.installation-issue-choose {
   border-color: var(--accent);
 }
 
+button.installation-issue-checkout:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
 button.installation-issue-checkout {
   font-family: var(--font-mono);
   overflow-wrap: anywhere;

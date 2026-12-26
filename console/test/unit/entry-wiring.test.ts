@@ -132,6 +132,7 @@ import {
   NO_CHECKOUT_EMPTY_SENTENCE,
   NO_CHECKOUT_HEADLINE,
   NO_CHECKOUT_KIND,
+  NO_CHECKOUT_BUSY_LABEL,
   NO_CHECKOUT_USE_LABEL,
 } from '../../src/renderer/screens/nocheckout'
 import { CHECKOUT_SELECT_CLASS, checkoutLabel } from '../../src/renderer/checkout'
@@ -7242,8 +7243,11 @@ describe('the Graph’s no-checkout state', () => {
       '/home/operator/src/scratch',
     ])
     ;(menu as unknown as { value: string }).value = '/home/operator/src/scratch'
-    buttonLabelled(card, NO_CHECKOUT_USE_LABEL).click()
+    const button = buttonLabelled(card, NO_CHECKOUT_USE_LABEL)
+    button.click()
     await flush()
+    expect(button.textContent, 'a press that takes seconds showed nothing').toBe(NO_CHECKOUT_BUSY_LABEL)
+    expect((button as unknown as { disabled: boolean }).disabled).toBe(true)
     expect(rail.at(-1), 'the menu sent a directory it was not offering').toEqual({
       name: 'setInstallationCheckout',
       args: { project: 'acme', checkout: '/home/operator/src/scratch' },
