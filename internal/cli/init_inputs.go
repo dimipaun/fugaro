@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -338,6 +339,46 @@ func (r *initRun) firstRunMissing(ctx context.Context) (name, fromCheckout strin
 	return name, fromCheckout, missing, true
 }
 
+// takeCheckoutInstallation is `fugaro update` on a machine with no local
+// config, in a checkout whose fugaro.yaml names the project and its GCP
+// project: the published config answers, so nothing is asked. `setup` creates
+// an installation and never takes either from the file.
+func (r *initRun) takeCheckoutInstallation(ctx context.Context) (bool, error) {
+	o := r.o
+	// --forget removes what it names and --firebase-project and --budget write
+	// to the cloud, so a file never names their target; --print-vars
+	// keeps stdout to itself; and a run whose flags answer everything, or name
+	// another runs bucket, needs no fetch.
+	if o.door != updateDoor.name || o.forget || o.firebase != "" || o.budget != 0 || o.printVars || o.runsBucket != "" ||
+		(o.cloud.gcpProject != "" && o.cloud.region != "") {
+		return false, nil
+	}
+	_, name, _, creating := r.firstRunMissing(ctx)
+	if !creating || name == "" {
+		return false, nil
+	}
+	co, err := checkoutProject(ctx, "")
+	if err != nil || co == nil || co.GCPProject == "" || (o.cloud.gcpProject != "" && o.cloud.gcpProject != co.GCPProject) {
+		return false, nil
+	}
+	// The fetch refuses an installation whose marker names another project.
+	lc, note, err := sharedFetch(ctx, os.Getenv, time.Now(), name, co.GCPProject)
+	if err != nil {
+		return false, fmt.Errorf("reading project %s from GCP project %s (to skip the read, pass --gcp-project %s and --region): %w", name, co.GCPProject, co.GCPProject, err)
+	}
+	if note != "" {
+		r.warn(note)
+	}
+	o.name, o.cloud.gcpProject = lc.Name, lc.GCPProject
+	if o.cloud.region == "" {
+		o.cloud.region = lc.Region
+	}
+	r.printRunHeader(o.name, o.name)
+	fmt.Fprintf(r.w, "%sno local config for project %s: writing it from GCP project %s, and applying nothing\n",
+		o.programPrefix(), pluginwire.Printable(o.name), pluginwire.Printable(o.cloud.gcpProject))
+	return true, o.settleLocation()
+}
+
 // selectedPending is whether the project config this run selects is the one a
 // first run of fugaro setup wrote when it paused for billing
 // (localcfg.Config.SetupPending).
@@ -382,6 +423,9 @@ func (r *initRun) canAsk() bool {
 // question cannot be a row `missing` holds. With a project config nothing is
 // asked at all.
 func (r *initRun) gatherInputs(ctx context.Context) error {
+	if taken, err := r.takeCheckoutInstallation(ctx); taken || err != nil {
+		return err
+	}
 	res, err := r.runStages(ctx, wizardStages(ctx, r), r.wizardOptions())
 	if err != nil {
 		// The loop's own refusal, before a stage ran: --non-interactive's one
