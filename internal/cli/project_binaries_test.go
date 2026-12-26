@@ -155,6 +155,9 @@ func TestBinariesAllowRefusedInAnAgentSession(t *testing.T) {
 			_, path := settingsWriteHome(t)
 			before := readFileString(t, path)
 			t.Setenv(marker, "1")
+			if _, _, err := execute(t, "project", "binaries", "set", "brand/*.png"); err == nil || !strings.Contains(err.Error(), "refusing to write") {
+				t.Errorf("a replacement with a new pattern: err = %v, want the refusal", err)
+			}
 			_, _, err := execute(t, "project", "binaries", "allow", "brand/*.png")
 			if err == nil {
 				t.Fatal("a coding agent's session widened the project's binary admission")

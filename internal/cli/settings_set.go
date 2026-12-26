@@ -3088,6 +3088,9 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 		}
 	}
 	mode := "set"
+	// drops is whether a replacement takes an item away, which its one-line
+	// account does not say.
+	drops := false
 	var newData []byte
 	// removed is how a removal's own refusal names what it takes away, and
 	// entryAddr is the entry an entry write is about, nil for every other write:
@@ -3106,10 +3109,20 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 		mode = "remove"
 		have := settingsListIn(start, target.keyPath)
 		for _, item := range o.replace {
-			if !slices.Contains(have, item) {
-				mode = "add"
+			if slices.Contains(have, item) {
+				continue
+			}
+			mode = "add"
+			if item == "" {
+				return userErr("an empty item names nothing")
+			}
+			// The console sends its text field as one argument, so a list
+			// typed there would land as one item that matches nothing.
+			if settingsJoinedItems(item) {
+				return userErr("%s takes one argument per item, not a comma-separated list; nothing was written", key)
 			}
 		}
+		drops = slices.ContainsFunc(have, func(item string) bool { return !slices.Contains(o.replace, item) })
 		newData = start
 		if !slices.Equal(have, o.replace) {
 			newData, err = yamledit.SetSequence(start, target.keyPath, o.replace)
@@ -3311,6 +3324,9 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 		Ask:          o.ask,
 		Collect:      &details,
 	}
+	if drops {
+		edit.Collect = nil
+	}
 	if o.dryRun {
 		dry := &settingsDryRun{key: key, layer: target.layer, oldValue: oldValue, newValue: newValue, jsonOut: o.jsonOut}
 		if entryDoc != nil {
@@ -3384,6 +3400,24 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 		return err
 	}
 	return settingsChainDetails(cmd, lc, sel, target, checked.Key, o, strings.Join(details, ""), old, newData)
+}
+
+// settingsJoinedItems is whether item holds a comma outside a glob's braces.
+func settingsJoinedItems(item string) bool {
+	depth := 0
+	for _, r := range item {
+		switch r {
+		case '{':
+			depth++
+		case '}':
+			depth--
+		case ',':
+			if depth <= 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // settingsShownValue is what the What line shows after the arrow: the item a

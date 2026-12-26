@@ -91,23 +91,55 @@ func TestProjectListLsMarksWhatThePublishChanges(t *testing.T) {
 
 // A replacement with one new member is an addition, whatever verb spells it.
 func TestListReplacementMeetsTheAdditionsFence(t *testing.T) {
+	f, repoFile := followupFence(t, settingsCloudFollowupNode([]string{"1", "2"}, false), "followup:\n  trusted:\n    - \"1\"\n    - \"2\"\n")
+	f.appendConfig(t, "followup:\n  trusted:\n    - \"1\"\n    - \"2\"\n")
+	before, localBefore := readFileString(t, repoFile), readFileString(t, os.Getenv("FUGARO_CONFIG"))
 	for _, args := range [][]string{
-		{"project", "trusted", "set", "1001", "1002"},
-		{"settings", "set", "followup.trusted", "1002", "--layer", "local"},
-		{"project", "binaries", "set", "old/*.png", "new/*.png"},
-		{"settings", "set", "budget.allowed_models", "vendor/new", "--layer", "local"},
+		{"project", "trusted", "set", "1", "3"},
+		{"project", "trusted", "set", "1", "3", "--repo", "acme/app"},
+		{"settings", "set", "followup.trusted", "3", "--layer", "local"},
 	} {
-		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			f := collectionFixture(t)
-			t.Setenv("CLAUDECODE", "1")
-			before := readFileString(t, f.cfg)
-			if out, _, err := execute(t, args...); err == nil {
-				t.Errorf("an agent session widened the list:\n%s", out)
-			}
-			if got := readFileString(t, f.cfg); got != before {
-				t.Errorf("the refused write landed:\n%s", got)
-			}
-		})
+		_, _, err := execute(t, args...)
+		followupFenceRefused(t, err, "followup.trusted")
+	}
+	if readFileString(t, repoFile) != before || readFileString(t, os.Getenv("FUGARO_CONFIG")) != localBefore {
+		t.Error("a refused replacement changed a file")
+	}
+	// The same session may shorten the list, so the refusals above are the
+	// addition's and not the file's.
+	if out, _, err := execute(t, "project", "trusted", "set", "1", "--repo", "acme/app"); err != nil {
+		t.Errorf("a shorter list was refused: %v\n%s", err, out)
+	}
+}
+
+// The console sends a list typed in its text field as one argument.
+func TestAReplacementRefusesJoinedItems(t *testing.T) {
+	f := settingsCloudFixture(t)
+	repoFile := settingsCheckout(t, f.dir, "acme/app", settingsRepoYAML("readonly_paths:\n  - gen/**\n  - vendor/**\n")) + "/fugaro.yaml"
+	before := readFileString(t, repoFile)
+	for item, want := range map[string]string{"gen/**, vendor/**, infra/**": "one argument per item", "": "empty item"} {
+		_, _, err := execute(t, "settings", "set", "readonly_paths", "--layer", "repo", "--repo", "acme/app", "--", item)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err = %v, want %q", item, err, want)
+		}
+	}
+	if got := readFileString(t, repoFile); got != before {
+		t.Errorf("a refused replacement wrote:\n%s", got)
+	}
+	if out, _, err := execute(t, "settings", "set", "readonly_paths", "--layer", "repo", "--repo", "acme/app", "--", "gen/*.{ts,go}"); err != nil {
+		t.Errorf("a brace glob was refused: %v\n%s", err, out)
+	}
+}
+
+func TestAReplacementShowsWhatItDrops(t *testing.T) {
+	f := collectionFixture(t)
+	f.appendConfig(t, "verifier_accounts:\n  - a@p.iam.gserviceaccount.com\n  - b@p.iam.gserviceaccount.com\n")
+	out, errOut, err := execute(t, "project", "verifiers", "set", "b@p.iam.gserviceaccount.com")
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	if !strings.Contains(out, "a@p.iam") {
+		t.Errorf("the answer does not show the account it removed:\n%s", out)
 	}
 }
 
