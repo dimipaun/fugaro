@@ -49,17 +49,6 @@ describe('the stub’s command keys', () => {
       // the command word, because `--source` and its value are the row's own
       // argument and never a word of the key.
       'graph',
-      // The graph plan's CG9b (`graph.watch` / `graphWatch`): the same document
-      // as a live feed, on a long-lived child. It shares the read's command
-      // word, so `--watch` is what tells the two apart -- and a key shared with
-      // the read above would leave this row's scenarios answered by `default`.
-      'graph --watch',
-      // The dependency-graph plan's GV3.2 (`roadmap.move` /
-      // `moveRoadmapTask`): `coordinator roadmap move`, the console's third
-      // write and the one this table's group prefix narrows -- the key is the
-      // command's three words, because the task, `--to` and `--expect` are the
-      // row's own arguments and never words of the key.
-      'coordinator roadmap move',
       'diagnose',
       'logs',
       'logs --url',
@@ -149,8 +138,7 @@ describe('the stub’s command keys', () => {
       'apply',
       // The console improvements' eight rows (task AL). Four of them are a
       // **second row on a command word already above**, and the mode word is
-      // what tells the pair apart -- the same arrangement `logs --url` and
-      // `graph --watch` have: the live read of the runs list (`runs ls
+      // what tells the pair apart -- the same arrangement `logs --url` has: the live read of the runs list (`runs ls
       // --stream`), the spend report (`report --stream`), the caps
       // (`budget show --stream`) and the caller's own role (`user ls --me`).
       // A key shared with the one-shot read above would leave these rows'

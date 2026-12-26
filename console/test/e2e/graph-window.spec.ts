@@ -145,7 +145,6 @@ const MODULES: readonly string[] = Object.freeze([
   'renderer/graph/model.js',
   'renderer/graph/layout-client.js',
   'renderer/graph/layout.js',
-  'renderer/graph/move.js',
   'renderer/skeleton.js',
   'renderer/screens/reading.js',
   'renderer/section.js',
@@ -336,7 +335,7 @@ test.describe('the graph window in a window', () => {
     await expect(page.locator(`section.graph [data-key$=":#done"]`)).toHaveCount(0)
     // And nothing was refused: a read the stub refused draws its sentence in
     // place of the canvas, and the canvas is here.
-    await expect(page.locator('section.graph .graph-scope-notice')).toHaveCount(0)
+    await expect(page.locator('section.graph .graph-notice')).toHaveCount(0)
   })
 
   test('draws only the window of a thousand tasks, and expands one done page in place', async () => {

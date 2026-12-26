@@ -7,9 +7,8 @@
 // installation. The first is one mapping from the verifier's answer about the key
 // an installation holds to the five states of the design's table, and the gate
 // that takes away exactly the operations the design's refused set names in the
-// state the design calls the lapse: the launch, the configuration change -- the
-// write itself and the window that drives it -- and the record's move (GV3.2's
-// `roadmap.move`). The second, at the end of this file, is the reader of the
+// state the design calls the lapse: the launch and the configuration change -- the
+// write itself and the window that drives it. The second, at the end of this file, is the reader of the
 // **project's** key as `fugaro licence status --json` answers it (licence-key-v2
 // plan K3.6; D2137, D2143 and K3.5's warning field) -- the key that belongs to
 // the installation rather than to one machine. Everything else -- every read,

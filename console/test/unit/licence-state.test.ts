@@ -6,9 +6,9 @@
 // What this file holds, and why each part is a test rather than an argument:
 //
 //   - **the refused class is the table's, not a list of names.** The lapse takes
-//     the launch, the configuration change -- `settings.edit` and the window that
-//     drives it, `settings.editor.open` -- and the record's move (GV3.2's
-//     `roadmap.move`) away, and it must classify them by the column their own
+//     the launch and the configuration change -- `settings.edit` and the window that
+//     drives it, `settings.editor.open` --
+//     away, and it must classify them by the column their own
 //     rows carry (`refusedAfterLapse`),
 //     because the design's rule is that a later cancel, whose row differs from
 //     the launch's in exactly that field, must not be refused the day it is
@@ -149,7 +149,6 @@ const OPERATIONS: readonly ConsoleOperation[] = CONSOLE_OPERATIONS
 const THE_REFUSED: readonly OperationName[] = [
   'run.launch',
   'settings.edit',
-  'roadmap.move',
   'setup.apply',
   'models.add.open',
   'models.add',
@@ -177,15 +176,11 @@ const EMPTY_PAYLOADS: readonly OperationName[] = THE_KEPT.filter((name) => {
  * WELL_FORMED is what the registrar's own schema accepts for the refused
  * operations. The tests that go through the bridge for a refusal are about the
  * gate, and a payload the schema refuses would answer a refusal this file is not
- * about; `ipc.test.ts` holds the same payloads for the same reason. The move's
- * two ids are a document key and a release key as the graph document spells them
- * (contract section 6.22) -- the gate never reads them, and the source behind
- * this fake handler is never reached.
+ * about; `ipc.test.ts` holds the same payloads for the same reason.
  */
 const WELL_FORMED: Readonly<Record<string, Record<string, unknown>>> = Object.freeze({
   'run.launch': { installation: 'sandbox', repository: 'acme/app', task: 'do the thing' },
   'settings.edit': { op: 'set', key: 'budget.cap_usd', value: '25' },
-  'roadmap.move': { node: 'coordinator:plans/gv/T1', toRelease: 'a'.repeat(64), confirmed: true },
   // The apply carries nothing at all (AL): the answers file it hands the child
   // is the one main held when it showed the plan window, so the empty payload is
   // the well-formed one and the gate is what the refusal can be about.
@@ -326,7 +321,7 @@ describe('the refused class is the table\'s column', () => {
   it('names the target installation on the launch row, and on none of the other seven', () => {
     // The second column the gate reads, and the reason the rows are not
     // decided the same way: the launch acts on the installation its payload
-    // names, and the settings write and the roadmap move act on the installation
+    // names, and the settings write act on the installation
     // the console is driving. `assertReachableSurface` (`ipc.ts`) holds the column's *shape*
     // -- a required `installationName` argument of the same row -- and this
     // holds the *set*: a settings write given an installation argument would ask
@@ -341,7 +336,6 @@ describe('the refused class is the table\'s column', () => {
     ).toEqual([
       ['run.launch', 'installation'],
       ['settings.edit', undefined],
-      ['roadmap.move', undefined],
       ['setup.apply', undefined],
       ['models.add.open', undefined],
       ['models.add', undefined],
@@ -392,7 +386,7 @@ describe('the refused class is the table\'s column', () => {
 })
 
 describe('the lapse, at the handler', () => {
-  it('refuses the whole class -- the launch, the settings write and its window, the roadmap move, the wizard’s apply and the two writes -- and reaches no source', async () => {
+  it('refuses the whole class -- the launch, the settings write and its window, the wizard’s apply and the two writes -- and reaches no source', async () => {
     const { bridge, reached } = lapsedConsole(() => AT['lapsed'] as LicenceReply)
     for (const name of THE_REFUSED) {
       const reply = await bridgeMethod(bridge, name)(WELL_FORMED[name])
@@ -509,7 +503,6 @@ describe('the lapse, at the handler', () => {
     }
     expect(reached).not.toContain('run.launch')
     expect(reached).not.toContain('settings.edit')
-    expect(reached).not.toContain('roadmap.move')
     expect(reached).not.toContain('setup.apply')
     // ...and the wizard's plan is among the kept: the lapse keeps the screen
     // that shows what an apply would do.

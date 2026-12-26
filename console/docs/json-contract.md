@@ -2387,12 +2387,10 @@ the console does not pass), `--json`, and the cloud flags `--project`,
 **Command:** `internal/cli/run.go` (`newRunCmd`), printed by `printLaunch` with
 `json.Encoder` and `SetIndent("", "  ")`: **one indented object**, the shape
 every command in the console's set prints (§9.2). **This was the one write in the
-whole console, and it is the first of the three it has now** — the operation
+whole console, and it is the first of the writes it has now** — the operation
 `run.launch`, the row V2.5.1a added to the IPC allow-list (2026-10-28/29), the
-surface's twenty-fourth; the settings edit (§6.20) is the second, and the
-record's move (§6.25, design §5.1 rule 14, the dependency-graph plan's GV3.2)
-the third — and it is one
-of the three documents below that a write produces rather than a read. The argv the console builds from the form's
+surface's twenty-fourth; and the settings edit (§6.20) is the second — and it is one
+of the documents below that a write produces rather than a read. The argv the console builds from the form's
 five fields, and the confirmation window the main process owns, are design §5.1
 rule 11's and are not repeated here; what this section settles is the shape of
 the answer those fields come back as.
@@ -3444,7 +3442,7 @@ built by
 (`ee/graph/key.go`). Cited by symbol, not by line, for §6.11's reason.
 
 **`fugaro graph --json`, its stream and the console's one-shot read have
-landed; the console's live half has not.** CG1 (the document, the key and the
+landed.** CG1 (the document, the key and the
 scope pattern), CG3 (`graph --json`, the coordinator scope), CG7 (`graph
 --watch --json`, the stream) and CG9a (the console's own read of this document —
 the `graph.read` spawn row, its operation and bridge method, and the decoder
@@ -3456,10 +3454,7 @@ is down as a state — are what the released CLI writes. The one exit is a
 *withdrew* is not one of them — that scope goes `down` and the child stays alive
 with its last graph and its clock, which is the rule §10.6 gives `watch` for the
 same event and the rule the graph plan's CG7 pins for this scope, so a withdrawn
-feed is a state a screen ages rather than a child it waits to exit. The
-console's subscription to that stream, and the
-drawing of what it carries (CG9b, CG11), are the tasks that follow: the read the
-console makes today is the one-shot one. **The coordinator scope is two
+feed is a state a screen ages rather than a child it waits to exit. The console makes the one-shot read only, from its Coordinator tab. **The coordinator scope is two
 documents and not one.** The sweep's stored view is the one CG2 landed, and the
 project's own **roadmap record** — its published tasks, its release boxes and
 the dependencies between them — is the one the coordinator's front door writes
@@ -3497,8 +3492,8 @@ entry to set — a refusal of the whole read, with no document, which the consol
 answers as it answers any other (T3, keep the plan scope and show the sentence),
 and never a `down` or `unreadable` state. Onboarding writes every repository's
 provider, so this is the hand-edited entry and not the ordinary one. **The plan
-scope keeps its checkout and its card**; the new scopes are what the dropdown
-adds beside it (D1356).
+scope keeps its checkout and its card**; the new scopes are added
+beside it (D1356).
 
 **`--source` selects the scope, and the set is closed.** `all` is the default
 and is the union of the scopes that exist — the coordinator's stored view, and
@@ -3662,11 +3657,8 @@ within a bounded time, then one document per change, at most one a second
 per line** — so §10's guarantees and the console's reader apply to it unchanged:
 a slow reader makes the child block and never drops a document (§10.3), and a
 closed stdout ends the child on its next write (§10.4). **A lost document needs
-no repair**: the next one is the whole graph. §9 rule 2 counts the
-line-delimited commands of the console's own set, and the graph's stream is in
-that set since CG9b put its spawn row there — `graph --watch --json`, the row
-the console counts in `MAX_LIVE_FEEDS` and stops when the Graph tab is hidden
-(H6).
+no repair**: the next one is the whole graph. The console does not spawn this
+stream.
 
 **`stream_id` and `seq`, and why both.** Each child draws a `stream_id` once and
 prints it in every document it writes; `seq` starts at `1` and rises by one per
@@ -3943,9 +3935,8 @@ over the same queue-and-wait path as the group's other writes
 (`runCoordinatorRoadmapWrite`, `ee/coordinator/cli/roadmap.go`). Cited by
 symbol, not by line, for §6.11's reason. **Document:** `coordinatorOutcomeDoc` —
 **§6.24's document, unchanged**, with `kind` `move`, so a console that decodes
-one of the group's writes decodes this one. The section is a section of its own
-because the argv is the console's — GV3.2's drag spawns exactly this command —
-and not because the answer has a shape of its own.
+one of the group's writes decodes this one. The console spawns no `move`; the section
+is the command's own.
 
 **The task is the command's one positional argument**, `<plan>/<task>`, and the
 release is a flag:
@@ -4881,27 +4872,22 @@ table against the live constructors.
 
 ## 9. What the console may do with all this
 
-1. **Every document in the console's set is read-only** — with **six
-   exceptions, and all six are writes the console's own confirmation
+1. **Every document in the console's set is read-only** — with **five
+   exceptions, and all five are writes the console's own confirmation
    answers**: the launch (§6.14, design §5.1 rule 11), which was the console's
-   **first write**; the settings edit (§6.20, design §5.1 rule 12, the
-   settings-edit plan's C3), which is its **second write**; the record's
-   move (§6.25, design §5.1 rule 14, the dependency-graph plan's GV3.2), which
-   is its **third write** — the first two behind a window the main process opens
-   (rules 11 and 12), and the move behind a sheet of the Graph screen's own
-   whose every word is still the main process's, so a confirmation authorises
-   nothing the preview did not draw; the first run's apply (§6.32, design
-   §5.1 rule 5, the console improvements plan's SW3a), which is its **fourth
+   **first write**; the settings edit (§6.20, design §5.1 rule 12, the settings-edit plan's C3), which is its **second write** — both behind a
+   window the main process opens (rules 11 and 12); the first run's apply (§6.32, design
+   §5.1 rule 5, the console improvements plan's SW3a), which is its **third
    write** — behind the same window rule 11 opens, on the plan that window drew
    and the answers main held, so no renderer word reaches the child and a
    different project, region or rigor cannot be slipped in between the plan and
    the write (design §3.4 rule 3's amendment, D2904); and the two Manage writes,
    the models add (§6.33, design §5.1 rule 6, the plan's MW1) and the image add
-   (§6.34, the plan's MW2), which are its **fifth** and **sixth** — both behind
+   (§6.34, the plan's MW2), which are its **fourth** and **fifth** — both behind
    rule 11's window, drawn from the CLI's own `--dry-run` document, whose SHA-256
    and exact argv main holds and re-runs, so the command line the operator
    confirmed is the one that runs and no renderer value reaches the child
-   (D2903). **A seventh write reads no document of this file at all**, so it
+   (D2903). **A sixth write reads no document of this file at all**, so it
    neither widens nor narrows this sentence: `licence.editor.open` (design §5.1
    rule 5, the console-fixes plan's ED2a, which replaced the subscriptions plan's
    S2.7 `licence.save`) opens the confirmation window on the licence key's own
@@ -4912,20 +4898,20 @@ table against the live constructors.
    the one it opens because there is no child and no cloud object to confirm —
    what it writes is a file of the console's own, and what it refuses is a key
    that does not verify. The allow-list is by
-   exact argv (design §5.1 rule 6), and all six are on it: `run.launch`,
-   `settings.edit`, `roadmap.move`, `setup.apply`, `models.add` and `image.add`
-   are the six **spawning** operations of
+   exact argv (design §5.1 rule 6), and all five are on it: `run.launch`,
+   `settings.edit`, `setup.apply`, `models.add` and `image.add`
+   are the five **spawning** operations of
    the surface that write — four of them showing the operator a document first,
    from a dry run of the same command they then run (`settings.edit`'s
    `--dry-run --json` phase, `setup.plan`, `models.add.plan` and
-   `image.add.plan`) — and `licence.editor.open` is the seventh that writes and spawns
+   `image.add.plan`) — and `licence.editor.open` is the sixth that writes and spawns
    nothing, which is why
    there is no row of §8 for it (V2.5.1a,
    2026-10-28/29, took the surface to twenty-four; K2a's
    `link.openPullRequest` took it to twenty-five and writes nothing, and C4c's
    `coordinator.intents` took it to twenty-six and writes nothing — **the
    counts in this parenthesis are the history up to that commit, and rule 5's
-   fifty-three is today's**: the console-fixes plan's I-ORCH took four back
+   count is today's**: the console-fixes plan's I-ORCH took four back
    (2026-11-25) — `coordinator.status`, `coordinator.show`,
    `coordinator.intents` and `link.openPullRequest`, none of which any screen
    reaches — so the surface shrank from fifty-seven to fifty-three and this
@@ -4936,19 +4922,17 @@ table against the live constructors.
    console spawns, and `fugaro accounts clear NAME` (§6.5a, credentials-service
    C1.21), the operator's own write to the cascade's state. Nothing else here
    names a write.
-2. **Seven of the commands in the console's set are line-delimited:
-   `watch --json`, `logs RUN --json`, `graph --watch --json` and the console
-   improvements' four** (§2, §6.2, §6.22, §5, §4, §3, §6.32 — the feed through
+2. **Six of the commands in the console's set are line-delimited:
+   `watch --json`, `logs RUN --json` and the console
+   improvements' four** (§2, §6.2, §5, §4, §3, §6.32 — the feed through
    `json.NewEncoder` with no `SetIndent`, the log lines through
-   `json.Marshal`, the graph's stream through `WriteDoc`, which marshals the
-   whole document and writes one newline, and the improvements' four through
+   `json.Marshal`, and the improvements' four through
    the shared writer RS1 landed, which marshals one line at a time, and
    `setup --events`'s own event writer). **Every other command in that set is indented over several
    lines** — `version` is the exception that is no document at all: it prints
-   one plain line (§6.7) — so a line-based parser is right for those seven and
-   wrong for the rest of the set. **The graph's one-shot read is not one of
-   them**: `graph --json` prints §6.22's document indented, and the stream is
-   the sibling argv that carries `--watch`. **Each of the console improvements'
+   one plain line (§6.7) — so a line-based parser is right for those six and
+   wrong for the rest of the set. **`graph --json` is not one of
+   them**: it prints §6.22's document indented. **Each of the console improvements'
    three live reads is a new argv on a command whose one-shot read is indented**,
    so the same command is on both sides of this sentence: `runs ls --stream
    --json` is line-delimited while `runs ls --json` (§5) is not, `report
