@@ -139,7 +139,8 @@ func newProjectPolicyPublishCmd() *cobra.Command {
 			"routing block naming no Claude switch in the same state is refused too.\n" +
 			"--remove-routing is how the operator says the block goes away on purpose.\n\n" +
 			"A config with no budget.allowed_models keeps the published list.\n" +
-			"--remove-allowed-models drops it, and every model is then allowed.",
+			"--remove-allowed-models drops it: a run then keeps the list its job was\n" +
+			"deployed with, and with none every model is allowed.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runProjectPolicyPublish(cmd, &o) },
 	}
@@ -147,7 +148,7 @@ func newProjectPolicyPublishCmd() *cobra.Command {
 	f.BoolVar(&o.seedRepos, "seed-repos", false, "seed allow_repos from the operator's repositories again")
 	f.BoolVar(&o.delete, "delete", false, "remove the published policy (project-centric mode off again)")
 	f.BoolVar(&o.removeRouting, "remove-routing", false, "drop the published policy's routing block on purpose (an active route stops being taken)")
-	f.BoolVar(&o.removeAllowedModels, "remove-allowed-models", false, "drop the published budget.allowed_models: every model is then allowed")
+	f.BoolVar(&o.removeAllowedModels, "remove-allowed-models", false, "drop the published budget.allowed_models (a run then keeps the list its job was deployed with, if any)")
 	addCloudFlags(cmd, &o.cloud)
 	return cmd
 }

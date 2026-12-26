@@ -14,6 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -343,6 +344,17 @@ func TestAnEmptiedBlockSurvivesAnotherWriter(t *testing.T) {
 	}
 	if got := f.member(t, "review_floor"); strings.Contains(got, "pro") {
 		t.Errorf("the removed floor came back: %s", got)
+	}
+}
+
+// A silent file agrees with the node: a row here is one no publish settles.
+func TestASilentAllowListIsNoDrift(t *testing.T) {
+	lc := &localcfg.Config{Budget: &localcfg.Budget{}}
+	p := &projectpolicy.Policy{Budget: projectpolicy.Budget{AllowedModels: []string{"claude-opus-5-6"}}}
+	for _, d := range policyConfigDrift(lc, p, nil) {
+		if d.Member == "budget.allowed_models" {
+			t.Errorf("drift = %+v, want no row for the list", d)
+		}
 	}
 }
 

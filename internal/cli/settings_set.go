@@ -3621,7 +3621,7 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 		return err
 	}
 	if row.Key == settingsAllowedModelsKey && target.layer == settingsLayerLocal {
-		fmt.Fprintln(cmd.OutOrStdout(), "a published list still applies: `fugaro project policy publish --remove-allowed-models` drops it")
+		fmt.Fprintln(cmd.OutOrStdout(), "a published list, if any, still applies: `fugaro project policy publish --remove-allowed-models` drops it")
 	}
 	return settingsChain(cmd, lc, sel, target, row.Key, o, old, newData)
 }

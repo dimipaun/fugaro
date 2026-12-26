@@ -8074,7 +8074,8 @@ routing block naming no Claude switch in the same state is refused too.
 --remove-routing is how the operator says the block goes away on purpose.
 
 A config with no budget.allowed_models keeps the published list.
---remove-allowed-models drops it, and every model is then allowed.
+--remove-allowed-models drops it: a run then keeps the list its job was
+deployed with, and with none every model is allowed.
 
 Usage: `fugaro project policy publish [--seed-repos] [--delete] [--remove-routing] [--remove-allowed-models]`
 
@@ -8088,7 +8089,7 @@ Flags:
 | `-h`, `--help` | bool | `false` | no | help for publish |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
-| `--remove-allowed-models` | bool | `false` | no | drop the published budget.allowed_models: every model is then allowed |
+| `--remove-allowed-models` | bool | `false` | no | drop the published budget.allowed_models (a run then keeps the list its job was deployed with, if any) |
 | `--remove-routing` | bool | `false` | no | drop the published policy's routing block on purpose (an active route stops being taken) |
 | `--seed-repos` | bool | `false` | no | seed allow_repos from the operator's repositories again |
 
