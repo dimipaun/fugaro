@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -255,9 +256,11 @@ func stageTable(rec *runstore.Record) string {
 // The footer gives the time all the records add up to beside the run's own wall
 // clock, so a reader can see whether making the suite faster is worth anything
 // (verifyTimeLine). "" for a record carrying no verify records, which is every
-// run that never called the wrapper and every review class run.
+// run that never called the wrapper and every review class run, unless an
+// earlier run's test stands for its final commit.
 func verifyTable(rec *runstore.Record) string {
-	if len(rec.Verify) == 0 {
+	_, inherited := finalTest(rec)
+	if len(rec.Verify) == 0 && inherited == nil {
 		return ""
 	}
 	var b strings.Builder
@@ -290,8 +293,18 @@ func verifyTable(rec *runstore.Record) string {
 	if rec.FinalVerifyReused > 0 {
 		fmt.Fprintf(&b, "| final | %s | reused verify %d | | |\n", tableCode(inlineText(shortSHA(rec.HeadSHA))), rec.FinalVerifyReused)
 	}
+	if inherited != nil {
+		count := ""
+		if inherited.Tests > 0 {
+			count = Plural(inherited.Tests, "test")
+		}
+		fmt.Fprintf(&b, "| inherited | `%s` | passed (from run %s, verify %d) | %s | |\n",
+			shortGitHead(inherited.HeadSHA), tableCode(inlineText(task.ShortRun(inherited.RunID))), inherited.N, count)
+	}
 	b.WriteString("\n")
-	b.WriteString(verifyTimeLine(rec, total))
+	if len(rec.Verify) > 0 {
+		b.WriteString(verifyTimeLine(rec, total))
+	}
 	return b.String()
 }
 
@@ -879,15 +892,10 @@ func cellText(s string) string {
 // test run on the final commit" is about, and a record the agent wrote to the
 // state directory never stands in for the runner's own (F26, R8).
 func testsLine(rec *runstore.Record) string {
-	last := runnerVerifiedTest(rec.Verify, rec.HeadSHA, "")
-	if rec.FinalVerifyReused > 0 {
-		// The record holds no frozen base to rebuild the chain from, so the
-		// reuse the run recorded names the verify it trusted.
-		for i := range rec.Verify {
-			if v := &rec.Verify[i]; v.Runner && v.N == rec.FinalVerifyReused && v.HeadSHA == rec.HeadSHA {
-				last = v
-			}
-		}
+	last, inherited := finalTest(rec)
+	if inherited != nil {
+		return fmt.Sprintf("**Tests:** passed on %s (from run `%s`; %s%s)\n\n", shortGitHead(inherited.HeadSHA),
+			inlineText(task.ShortRun(inherited.RunID)), Plural(inherited.Tests, "test"), flakyText(inherited.Flaky))
 	}
 	if last == nil {
 		return "**Tests:** no recorded test run on the final commit\n\n"
@@ -914,6 +922,42 @@ func testsLine(rec *runstore.Record) string {
 		s += "; full CI is the backstop"
 	}
 	return s + "\n\n"
+}
+
+// finalTest is the test that stands for the final commit: the run's own, else
+// the inherited one of that commit. Both are nil when there is none.
+func finalTest(rec *runstore.Record) (*verify.Record, *runstore.InheritedVerify) {
+	last := runnerVerifiedTest(rec.Verify, rec.HeadSHA, "")
+	if rec.FinalVerifyReused > 0 {
+		// The record holds no frozen base to rebuild the chain from, so the
+		// reuse the run recorded names the verify it trusted.
+		for i := range rec.Verify {
+			if v := &rec.Verify[i]; v.Runner && v.N == rec.FinalVerifyReused && v.HeadSHA == rec.HeadSHA {
+				last = v
+			}
+		}
+	}
+	if iv := rec.InheritedVerify; last == nil && iv != nil && iv.HeadSHA == rec.HeadSHA {
+		return nil, iv
+	}
+	return last, nil
+}
+
+// ShownInherited is the inherited test a reader is shown in place of own, the
+// run's own records: nil when the head the run reports is another, or own holds
+// a test of it. A run still going reports no head yet, so any test of its own
+// is the newer news.
+func ShownInherited(rec *runstore.Record, own []verify.Record) *runstore.InheritedVerify {
+	iv := rec.InheritedVerify
+	if iv == nil || cmp.Or(rec.HeadSHA, rec.PushedHead, iv.HeadSHA) != iv.HeadSHA {
+		return nil
+	}
+	if slices.ContainsFunc(own, func(v verify.Record) bool {
+		return v.Kind == verify.KindTest && (rec.HeadSHA == "" || v.HeadSHA == iv.HeadSHA)
+	}) {
+		return nil
+	}
+	return iv
 }
 
 // PublicationLines is one `name version status` line per publication of a
