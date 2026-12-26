@@ -27,7 +27,7 @@ D2194 puts everything in `fugaro-prod`, which is where TN3 already put the sign-
 **Follow-up of that amendment, 2026-11-15 (P3.5 built the pages and found this).** The amendment above
 makes the authorize and device-approve pages the SPA's, and those pages let a person choose which of
 the organisation's unbound entitlements the installation is bound to. **The key is not minted for the
-licence the person chooses.** K2.4's mint reads `accountLicence` — the newest uncancelled subscription
+licence the person chooses.** K2.4's mint reads `accountLicence` — the newest uncancelled, unrevoked subscription
 recorded for the **verified address** — for both the exchange (`token`) and the device poll
 (`devicePoll`), nothing in `AuthorizeCall` or `DeviceCall` names a licence, and neither page sends one,
 so an account holding two subscriptions is handed a key for the newer one whichever entitlement it

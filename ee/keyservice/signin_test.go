@@ -1213,6 +1213,41 @@ func TestARevokedLicenceGetsNoKeyAtSignIn(t *testing.T) {
 	}
 }
 
+// refundedMidMint is a store whose refund lands after the key is made and before
+// it is recorded.
+type refundedMidMint struct {
+	*Memory
+	refund func()
+}
+
+func (s *refundedMidMint) SaveKeyState(ctx context.Context, state KeyState) error {
+	s.refund()
+	return s.Memory.SaveKeyState(ctx, state)
+}
+
+func TestARefundDuringTheSignInWithdrawsItsKey(t *testing.T) {
+	f, spy := subscribedWithStore(t, func(f *fixture, store *Memory) Store {
+		return &refundedMidMint{Memory: store, refund: func() {
+			if rec := f.event(Event{ID: "evt-refund", Type: EventRefund, Subscription: "sub-" + signInOrg}); rec.Code != http.StatusOK {
+				t.Errorf("the refund answered %d, want %d: %s", rec.Code, http.StatusOK, rec.Body.String())
+			}
+		}}
+	})
+	verifier := freshVerifier(t)
+	code, _, _ := redirected(t, f.signedIn(t, f.acceptedToken(t), verifier))
+	if rec := f.exchanged(code, verifier); rec.Code != http.StatusForbidden || spy.minted() != 1 {
+		t.Errorf("the exchange was answered %d after %d mint(s), want %d after one", rec.Code, spy.minted(), http.StatusForbidden)
+	}
+	records := f.records()
+	last, withdrawn := records[len(records)-1], false
+	for _, entry := range f.revocations() {
+		withdrawn = withdrawn || entry.KeyID == last.KeyID
+	}
+	if !strings.HasPrefix(last.Source, "signin:") || !withdrawn {
+		t.Errorf("the key of %q is not on the revocation list", last.Source)
+	}
+}
+
 func TestACancelledSubscriptionGetsNoKeyAtSignIn(t *testing.T) {
 	f, _ := subscribed(t)
 	f.event(Event{ID: "evt-cancel", Type: EventCancellation, Organisation: signInOrg})
@@ -2117,9 +2152,25 @@ func TestSignInKeyIsBoundToTheCustomersProject(t *testing.T) {
 	if again.WorkspaceID != workspaceID {
 		t.Errorf("the new licence's key is bound to %q, want the project %q", again.WorkspaceID, workspaceID)
 	}
-	// Its first binding may name another project, so that key ends with it.
+	// Its first binding moves nothing, so a terminal's new key stays good.
 	f.bind(signInOrg, "sub-again")
-	if listed := f.revocations(); len(listed) != 1 || listed[0].KeyID != again.KeyID {
-		t.Errorf("the first binding revoked %+v, want only the sign-in key %s", listed, again.KeyID)
+	if listed := f.revocations(); len(listed) != 0 {
+		t.Errorf("a first binding to the same project revoked %+v, want nothing", listed)
+	}
+
+	// One that names another project ends the key of the project it leaves.
+	f.advance(time.Minute)
+	bought.ID, bought.Subscription, bought.OccurredAt = "evt-moved", "sub-moved", f.now
+	f.boughtEvent(t, bought)
+	left := v1Verified(t, f, f.signInBundle(t).Key)
+	origin, _, err := f.svc.origin(context.Background(), "sub-moved")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.bindEntitlement(context.Background(), f.signIn.caller, origin.EntitlementID, "acme-other"); err != nil {
+		t.Fatalf("binding to another project: %v", err)
+	}
+	if listed := f.revocations(); len(listed) != 1 || listed[0].KeyID != left.KeyID {
+		t.Errorf("the binding to another project revoked %+v, want only the sign-in key %s", listed, left.KeyID)
 	}
 }

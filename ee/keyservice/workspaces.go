@@ -491,8 +491,13 @@ func (s *Service) bindEntitlement(ctx context.Context, actor Caller, entitlement
 		// revokes nothing at all — which is the whole of what keeps a winner's key
 		// live. Each withdrawal is made through this transaction, so it lands with
 		// the binding or not at all.
-		if err := s.revokeReplacedBindingKeys(ctx, tx, replacing, now); err != nil {
-			return err
+		//
+		// A first binding to the project the workspace is already linked to moves
+		// nothing, and a terminal may just have been handed one of those keys.
+		if rebinding || current.ProjectID == nil || *current.ProjectID != projectID {
+			if err := s.revokeReplacedBindingKeys(ctx, tx, replacing, now); err != nil {
+				return err
+			}
 		}
 		project := projectID
 		current.ProjectID = &project

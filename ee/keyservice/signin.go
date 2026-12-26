@@ -1360,6 +1360,14 @@ func (s *Service) signInMint(ctx context.Context, subscriptionID, account string
 	if err := s.store.SaveIssuance(ctx, record); err != nil {
 		return MintedV1{}, err
 	}
+	// A refund that ran during the mint could not see this key to withdraw it.
+	licence, _, err = s.boughtLicence(ctx, sub.ID)
+	if err != nil {
+		return MintedV1{}, err
+	}
+	if licence.Status == entitlementRevoked {
+		return MintedV1{}, errors.Join(fmt.Errorf("%w: the licence %s is revoked", ErrNoLicence, licence.ID), s.withdrawUnrecorded(ctx, record.KeyID))
+	}
 	return minted, nil
 }
 
