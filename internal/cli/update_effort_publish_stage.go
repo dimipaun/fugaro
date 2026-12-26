@@ -15,7 +15,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	managedmode "github.com/dimipaun/fugaro/internal/managed"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
@@ -406,6 +408,12 @@ func (s *effortPublishStage) heldPools(ctx context.Context) (heldPublish, error)
 	}, nil
 }
 
+// emptiedPoolAdmittedRules is what the audit record says admitted the patch.
+var emptiedPoolAdmittedRules = []string{
+	"the caller is a project admin (#5825)",
+	"the patch only takes away: emptied pools' members and removed credentials nothing names",
+}
+
 // emptiedAlone patches the node under the ETag it was read at, taking away only:
 // the members of the pools file holds empty, and the credentials file records as
 // removed that nothing published names any more.
@@ -471,16 +479,31 @@ func (s *effortPublishStage) emptiedAlone(file *localcfg.Config, db *rtdb.Client
 		for _, line := range emptyPoolWarnings(&localcfg.Config{Pools: node.CraftPools, Credentials: node.CraftCredentials}, file, node) {
 			s.e.r.warn(line)
 		}
+		mg, err := s.e.r.gate.g.admit(ctx, managedmode.ConvergeAdmitted(body, emptiedPoolAdmittedRules))
+		if err != nil || !mg.Admitted {
+			why := "the project is no longer managed"
+			if err != nil {
+				why = report.Short(oneLineCLI(err.Error()))
+			}
+			return initflow.Outcome{Detail: "the emptied pool stays as published: " + why, Warned: true}, nil
+		}
 		if err := db.PutIfMatch(ctx, projectpolicy.PathShared(), etag, json.RawMessage(body)); err != nil {
 			if errors.Is(err, rtdb.ErrPrecondition) {
 				return initflow.Outcome{Detail: "the policy changed during this update: run " + selfCommand() + " update again", Warned: true}, nil
 			}
 			return initflow.Outcome{}, dbErr(file, err, true)
 		}
+		// A warning, not D1014's failure: a rerun would find nothing to publish
+		// or record, and the update must not fail on the trail alone.
+		unrecorded := false
+		if err := s.e.r.gateApplied(ctx); err != nil {
+			unrecorded = true
+			s.e.r.warn("the emptied pool is published, but its audit record was not written: " + report.Short(oneLineCLI(err.Error())))
+		}
 		if err := recordPublishedGeneration(ctx, s.e.r.cmd.OutOrStdout(), db, file, s.e.path, body, pol); err != nil {
 			return initflow.Outcome{}, err
 		}
-		return initflow.Outcome{Changed: true, Detail: "published the emptied pool"}, nil
+		return initflow.Outcome{Changed: true, Detail: "published the emptied pool", Warned: unrecorded}, nil
 	}, nil
 }
 
