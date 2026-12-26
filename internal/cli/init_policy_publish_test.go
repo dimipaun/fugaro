@@ -4116,6 +4116,10 @@ func TestPolicyLooseningFailsClosedOnAnUnknownMember(t *testing.T) {
 		set := &projectpolicy.Policy{}
 		fillValue(reflect.ValueOf(set).Elem().Field(i))
 		for _, pair := range [][2]*projectpolicy.Policy{{{}, set}, {set, {}}} {
+			// An engine that only leaves is no widening (owner, 2026-12-26).
+			if key == "engines" && pair[1].Engines == nil {
+				continue
+			}
 			got := policyLooseningBetween(pair[0], pair[1], nil)
 			if !slices.ContainsFunc(got, func(c policyCeiling) bool { return c.Member == key }) {
 				t.Errorf("%s differs and is no loosening: %+v", key, got)
