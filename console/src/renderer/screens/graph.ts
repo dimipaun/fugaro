@@ -65,15 +65,14 @@ import { stageTimer } from '../perf'
 import type { StageTimer } from '../perf'
 import { sanitizeText } from '../../shared/sanitize'
 import type { Sanitized } from '../../shared/sanitize'
-import type { GraphView, PlanEstimateView, PlanNodeView, PlanRangeView, PlanStatusView, RunView } from '../../shared/schema'
+import type { PlanEstimateView, PlanNodeView, PlanRangeView, PlanStatusView, RunView } from '../../shared/schema'
 import { MIN_ENDING, shortRun } from '../../shared/shortid'
 import type { ElementLike } from '../app'
 import { LayoutClient } from '../graph/layout-client'
 import type { LayoutGraph, LayoutRequest, Positions, RouteSection, WorkerLike } from '../graph/layout-client'
 import { WORKER_URL } from '../graph/layout-client'
 import { GraphLayout, edgeKey, nodeKey, structureHash } from '../graph/layout'
-import { STATE_WORDS, buildGraphModel, buildScopeModel, buildWindowModel } from '../graph/model'
-import { GRAPH_SCOPE_FROM_PLAN } from '../graph/model'
+import { STATE_WORDS, buildGraphModel, buildWindowModel } from '../graph/model'
 import type {
   GraphColumn,
   GraphModel,
@@ -87,9 +86,6 @@ import type {
   WindowPage,
 } from '../graph/model'
 import type { PlanWindowDocument } from '../../shared/planwindow'
-import type { ScopeBox, ScopeLane, ScopeModel, ScopeNeed, ScopeNode, ScopeRelease, ScopeSource } from '../graph/model'
-import { MOVE_OPEN_CLASS, MOVE_OPEN_LABEL, moveSheet } from '../graph/move'
-import type { MoveSheet, MoveTarget } from '../graph/move'
 import { disabledWrite } from '../writes'
 
 // ---------------------------------------------------------------------------
@@ -301,68 +297,6 @@ export const GRAPH_LIST_LABEL = 'the dependency graph, drawn as a list'
  * toolbar holds are nameless buttons and a set of streams, and a set of buttons
  * a reader hears one by one needs the one name they share. */
 export const GRAPH_FILTER_LABEL = 'streams'
-
-/**
- * GRAPH_SCOPE_ALL and GRAPH_SCOPE_PLAN are the two scopes this build's control
- * offers: the coordinator's own view of the installation (`fugaro graph --json`,
- * the contract's §6.22 document, which needs no checkout at all) and the plan of
- * the **checkout** this console is on (`plan status --json`, §6.12).
- *
- * They are the console's own keys and never a document's word: a scope is which
- * read a screen holds, and the CLI's own source vocabulary (`all`, `coordinator`,
- * `local:<id>`, `orchestrator:<id>`) belongs to the wire. The values are closed
- * here because the orchestrator scopes of the plan's later tasks are a *set of
- * sources inside* the coordinator's document, and a control whose values were
- * document strings would let a document choose which read the console makes.
- */
-export const GRAPH_SCOPE_ALL = 'all'
-export const GRAPH_SCOPE_PLAN = 'plan'
-
-/** GRAPH_SCOPES is the control's entries, in the order the spec gives them: All
- * first (the coordinator is the overall source of truth and the scope that always
- * works), then the checkout's own plan. The orchestrator scopes the plan's later
- * tasks add are appended after these two, which is why the order is a list and
- * not two constants in a drawing. */
-export const GRAPH_SCOPES: readonly GraphScope[] = Object.freeze([GRAPH_SCOPE_ALL, GRAPH_SCOPE_PLAN])
-
-/** GRAPH_SCOPE_ALL_LABEL and GRAPH_SCOPE_PLAN_LABEL are what the control calls
- * them: the first names which view it is (the coordinator's, so a reader who has
- * only ever seen the checkout's plan is not surprised by the whole installation),
- * and the second names the requirement its own read has. */
-export const GRAPH_SCOPE_ALL_LABEL = 'All (coordinator)'
-export const GRAPH_SCOPE_PLAN_LABEL = 'Plans of this checkout'
-
-/** GRAPH_SCOPE_LABEL is the control's accessible name: a `<select>` beside three
- * buttons and a stream filter needs to say what it chooses. */
-export const GRAPH_SCOPE_LABEL = 'scope'
-
-/** GRAPH_SCOPE_EMPTY is what a coordinator scope with no node at all says. It is
- * a sentence of its own rather than the plan's `GRAPH_NO_PLANS`: a scope whose
- * sources are all down is not a checkout with no plan, and the sources' own rows
- * above this sentence are what tells the two apart. */
-export const GRAPH_SCOPE_EMPTY = 'this scope answered with no node'
-
-/** GRAPH_SOURCES_LABEL names the source list's group, for GRAPH_FILTER_LABEL's
- * reason: the rows are one fact -- which sources answered, and how -- and a
- * reader who hears them one by one needs the name they share. */
-export const GRAPH_SOURCES_LABEL = 'sources'
-
-/** GRAPH_SCOPE_CONTROL_CLASS is the scope control's class, and it is the hook the
- * entry finds the one control to wire by: the control is drawn in **both**
- * drawings, so the class is the whole of how the two know it is the same one. */
-export const GRAPH_SCOPE_CONTROL_CLASS = 'graph-scope-select'
-
-/** GraphScope is which read a drawing is of. */
-export type GraphScope = typeof GRAPH_SCOPE_ALL | typeof GRAPH_SCOPE_PLAN
-
-/** scopeOf reads a control's value back as a scope. A value this build does not
- * know -- a document's word, an orchestrator scope from a console that knew one
- * -- is the plan scope, which is the one read that needs nothing of the
- * coordinator: a control that could hand the screen a scope it cannot read would
- * be a control that empties the panel. */
-export function scopeOf(value: string): GraphScope {
-  return value === GRAPH_SCOPE_ALL ? GRAPH_SCOPE_ALL : GRAPH_SCOPE_PLAN
-}
 
 /** GRAPH_OPEN_RUN_LABEL is the inspector's own door to the run the selected task
  * is on -- the same door a card's second press opens, spelled out. */
@@ -594,27 +528,13 @@ export interface GraphState {
    * picture: neither is in the layout's key, so a pan or a zoom re-lays nothing
    * out. */
   readonly pan: GraphPan
-  /** `move` is the confirmation a drag, a drop or the row's own button put up
-   * (GV3.2), or `null` while no move is in hand. It is the screen's own state
-   * like the other five -- the sheet is part of the drawing and not a window of
-   * its own, so it is redrawn with everything else and a state change cannot
-   * draw one scope's sheet over the other's -- and it is deliberately **not**
-   * part of the layout's key: a sheet changes no structure. */
-  readonly move: MoveSheet | null
-  /** `scope` is which read is drawn (CG10). It is the screen's own state like
-   * the other five, and a drawing is a function of it: the coordinator scope has
-   * no positions, no canvas and no legend, and the plan scope has no source
-   * rows. */
-  readonly scope: GraphScope
 }
 
 /** GRAPH_NO_PAN is the view with the picture in the frame. */
 export const GRAPH_NO_PAN: GraphPan = Object.freeze({ x: 0, y: 0 })
 
 /** GRAPH_INITIAL_STATE is the screen as it opens: every stream at once (the
- * canvas), nothing selected, no chip open, the whole picture in the frame, and
- * the **plan** scope -- the checkout this console is on is the read it can make
- * without a coordinator, and `loadScope` is what puts a coordinator read up. */
+ * canvas), nothing selected, no chip open, the whole picture in the frame. */
 export const GRAPH_INITIAL_STATE: GraphState = Object.freeze({
   tab: null,
   view: 'graph',
@@ -622,39 +542,17 @@ export const GRAPH_INITIAL_STATE: GraphState = Object.freeze({
   expanded: Object.freeze([]),
   zoom: 1,
   pan: GRAPH_NO_PAN,
-  move: null,
-  scope: GRAPH_SCOPE_PLAN,
 })
 
 /** GraphPicture is one drawing's inputs: the model, the positions the engine
  * answered with (or `null` while it has not), the state, the console's run list
  * -- which is what a node's door is resolved against -- and the sentence a
- * refused scope is answered with, which is a fact about the **read** and so is
- * drawn in the drawing rather than on a screen of its own (T3). */
+ * refused read of this drawing's document is answered with. */
 export interface GraphPicture {
   readonly model: GraphModel
   readonly positions: Positions | null
   readonly state: GraphState
   readonly runs: readonly string[]
-  readonly notice: string | null
-}
-
-/** ScopePicture is the coordinator drawing's inputs: the scope's own model, the
- * same state, and the same notice. It carries positions' counterpart by carrying
- * **no positions at all**: nothing in this scope is laid out, so there is nothing
- * for the engine to answer and nothing that can fail -- which is also why it
- * carries no run list, since a coordinator node names no run of this console's
- * own and a door would open nothing.
- *
- * The record's dependencies are drawn **as words beside a task** and not as lines
- * between two cards (GV4.1): a marker names the stream and the box the needed
- * task is in, which is what a reader can still act on when the tab they are
- * looking at is the one stream the other task is not in. That is why the scope
- * needs no positions even now that its document carries edges -- the picture is
- * still a reading. */
-export interface ScopePicture {
-  readonly model: ScopeModel
-  readonly state: GraphState
   readonly notice: string | null
 }
 
@@ -1420,7 +1318,6 @@ function header(factory: ScreenFactory, picture: GraphPicture): ScreenElement {
   // reader who tabs into it meets the filter and then the controls, and the
   // stylesheet lays the four out as one line.
   const toolbar = cell(element, factory, 'div', 'graph-toolbar')
-  toolbar.append(scopeControl(factory, picture.state))
   const streams = filter(factory, picture)
   if (streams !== null) toolbar.append(streams)
   const actions = cell(toolbar, factory, 'div', 'graph-actions')
@@ -1453,53 +1350,11 @@ function header(factory: ScreenFactory, picture: GraphPicture): ScreenElement {
   return element
 }
 
-/**
- * scopeControl is the Graph's scope dropdown: one option per scope, the one in
- * hand selected, and the control's own `data-scope` saying which that is.
- *
- * **It is a `<select>` and not the stream filter's segmented control.** What it
- * holds is a set that grows with the installation -- the plan's later tasks add
- * the local and central orchestrators the coordinator's document lists -- where
- * the streams are the checkout's own handful: a button per scope would be a
- * segmented control whose width is the installation's shape.
- *
- * **The control is drawn in both drawings**, because the scope is the screen's
- * own state and not one drawing's: a reader who switches scope and switches back
- * finds the control where they left it, in the same place, rather than a second
- * control of the other drawing's own.
- */
-function scopeControl(factory: ScreenFactory, state: GraphState): ScreenElement {
-  // The class is spelled here rather than read from `GRAPH_SCOPE_CONTROL_CLASS`,
-  // which is the same string the entry wires the control by: the theme's
-  // selector scan reads the element a rule may style from the call site's own
-  // literals, and a class reached through a constant is a pair it cannot see.
-  const control = make(factory, 'select', 'graph-scope-select')
-  control.setAttribute('aria-label', GRAPH_SCOPE_LABEL)
-  control.setAttribute('data-scope', state.scope)
-  for (const scope of GRAPH_SCOPES) {
-    const option = cell(control, factory, 'option', 'graph-scope-option')
-    option.setAttribute('value', scope)
-    // The chosen entry is `selected` in the markup as well as the value the
-    // browser will read: a drawing is the state it was made with, and a control
-    // whose selection the browser inferred from first-in-the-list would draw the
-    // wrong scope on a form the console had not touched.
-    if (scope === state.scope) option.setAttribute('selected', 'selected')
-    literal(option, scopeLabel(scope))
-  }
-  return control
-}
-
-/** scopeLabel is what the control calls one scope. */
-function scopeLabel(scope: GraphScope): string {
-  return scope === GRAPH_SCOPE_ALL ? GRAPH_SCOPE_ALL_LABEL : GRAPH_SCOPE_PLAN_LABEL
-}
-
-/** appendNotice draws the sentence a **chosen** scope was refused with, under the
- * control that chose it (T3). It is appended only when there is one: a cell that
- * was always there would be a strip every drawing wears. */
+/** appendNotice draws the sentence a refused read was answered with, only when
+ * there is one. */
 function appendNotice(parent: ScreenElement, factory: ScreenFactory, notice: string | null): void {
   if (notice === null) return
-  drawn(parent, factory, 'p', sanitizeText(notice, 'sentence', 'graph.read'), 'graph-scope-notice')
+  drawn(parent, factory, 'p', sanitizeText(notice, 'sentence', 'plan.status'), 'graph-notice')
 }
 
 /**
@@ -1526,15 +1381,10 @@ function filter(factory: ScreenFactory, picture: GraphPicture): ScreenElement | 
 }
 
 /**
- * streamFilter is the stream filter as both scopes draw it: one segment per
- * stream, then All, with a press or an arrow key choosing the graph that follows
- * (GV4.1 draws it for the coordinator scope's lanes as well as for the plan
- * scope's columns, which is why the loop is here rather than in either caller).
- *
- * **Every tab of both scopes carries the same key and the same hooks.** `tabKey`
- * spells a tab as `all` or `stream:<name>`, so a stream of a checkout that calls
- * itself `all` is not the All tab, and `tabOf` reads the pair back -- which is
- * what lets the entry wire a press without knowing which scope drew the strip.
+ * streamFilter is one segment per stream, then All, with a press or an arrow key
+ * choosing the graph that follows. `tabKey` spells a tab as `all` or
+ * `stream:<name>`, so a stream that calls itself `all` is not the All tab, and
+ * `tabOf` reads the pair back.
  */
 function streamFilter(
   factory: ScreenFactory,
@@ -1648,9 +1498,8 @@ function stage(factory: ScreenFactory, picture: GraphPicture, drawing: ScreenEle
  * the pane and the page carried the whole picture down.
  *
  * **It is drawn around the canvas and around nothing else.** The list is not a
- * picture and has no width of its own to keep, and the coordinator scope draws
- * no canvas at all, so neither of them grows a clip or a pan surface it never
- * uses.
+ * picture and has no width of its own to keep, so it grows no clip or pan
+ * surface.
  *
  * The overflow is the stylesheet's (`flight-deck.css`): the pane is a box, and
  * what a box does with its overflow is a rule rather than a value this file can
@@ -2572,376 +2421,6 @@ export function renderGraph(factory: GraphFactory, picture: GraphPicture, theme:
 }
 
 // ---------------------------------------------------------------------------
-// The coordinator scope's drawing (CG10)
-// ---------------------------------------------------------------------------
-
-/**
- * renderScopeGraph draws the **coordinator** scope: the record's stream tabs, the
- * sources with their own states, the record's lanes with their release boxes and
- * their unplaced tasks, then the stored view's records grouped by release, then
- * the read's warnings (GV4.1).
- *
- * **It asks the engine for nothing and draws no canvas.** Nothing here is placed:
- * the reading *is* the drawing, and a worker asked for coordinates nobody draws
- * would be a process started for nothing -- and a second failure mode
- * (`GraphScreen.build`'s list fallback) for a drawing that cannot fail. The
- * record's dependencies are drawn as markers beside the task that needs them, for
- * the same reason and for one more: a lane drawing has no room for a line, and a
- * marker survives the stream filter the tabs apply.
- *
- * It is the plan drawing's sibling and not its variant: the two share the
- * section, the tooltip of the pull request number, the busy slot, the scope
- * control and the stream filter's own control, and nothing else. A plan's cards,
- * bands, boxes and edges are facts about one checkout's document, and the
- * coordinator's document has none of them.
- */
-export function renderScopeGraph(factory: ScreenFactory, picture: ScopePicture, theme: GraphTheme): ScreenElement {
-  const root = make(factory, 'section', 'graph')
-  root.setAttribute('data-theme', theme)
-  // The section's busy slot, first child of every drawing of this screen, for
-  // `renderGraph`'s reason: the scope control starts a read of its own.
-  cell(root, factory, 'div', BUSY_SLOT_CLASS)
-  root.append(scopeHeader(factory, picture))
-  // The confirmation goes **under the header and over everything else**: it is
-  // the one thing on this screen a person has to answer before anything else
-  // they do here means what it says, and a sheet below the lanes would be below
-  // the fold on a project with three streams.
-  if (picture.state.move !== null) {
-    root.append(moveSheet(factory, picture.state.move, moveTargets(picture.model)))
-  }
-  const tabs = scopeTabs(factory, picture)
-  if (tabs !== null) root.append(tabs)
-  const sources = scopeSources(factory, picture.model)
-  if (sources !== null) root.append(sources)
-  if (picture.model.releases.length === 0 && picture.model.lanes.length === 0) {
-    // A scope with no node at all is its own sentence and never an empty frame:
-    // a coordinator whose every source is down answers with no node, and the
-    // source rows above this sentence are what tell that apart from an
-    // installation that is simply quiet.
-    literal(cell(root, factory, 'p', 'graph-empty'), GRAPH_SCOPE_EMPTY)
-  }
-  for (const lane of picture.model.lanes) root.append(scopeLane(factory, picture, lane))
-  for (const release of picture.model.releases) root.append(scopeRelease(factory, picture, release))
-  for (const warning of picture.model.warnings) drawn(root, factory, 'p', warning, 'graph-warning')
-  if (picture.model.notShown > 0) {
-    literal(cell(root, factory, 'p', 'graph-not-shown'), notShownNote(picture.model.notShown))
-  }
-  return root
-}
-
-/**
- * moveTargets is every box a task of this drawing can be moved to: the lanes'
- * own boxes, in the order the drawing puts them, with the record's key for each
- * and the name its heading is drawn by.
- *
- * **It is the drawn lanes and not the document's releases**, because it is the
- * list the keyboard picks a drop target from: a box under a stream tab the
- * operator has filtered away is a box they cannot drop onto with a pointer
- * either, and a select offering it would be a second, better drawing. The
- * unassign is not in this list -- it is the select's last option and not a
- * record's box -- so nothing here carries the empty key a release never has.
- */
-function moveTargets(model: ScopeModel): readonly MoveTarget[] {
-  const targets: MoveTarget[] = []
-  for (const lane of model.lanes) {
-    for (const box of lane.boxes) targets.push({ key: box.key, name: box.heading })
-  }
-  return targets
-}
-
-/**
- * scopeHeader draws the coordinator drawing's heading, its one control and the
- * notice.
- *
- * **The stream filter is the record's**, drawn by `scopeTabs` under this header
- * and only when the document names a stream (GV4.1): the coordinator's **stored
- * view** names no stream at all -- its records carry a release string and nothing
- * else -- so a filter built from it would be a control that cannot change the
- * drawing, and before the record existed this scope drew none. The view and fit
- * controls are the canvas's -- the list is the other drawing of a *picture*, and
- * there is no picture here.
- */
-function scopeHeader(factory: ScreenFactory, picture: ScopePicture): ScreenElement {
-  const element = make(factory, 'header', 'graph-header')
-  literal(cell(element, factory, 'h1', 'graph-title'), GRAPH_TITLE)
-  const toolbar = cell(element, factory, 'div', 'graph-toolbar')
-  toolbar.append(scopeControl(factory, picture.state))
-  appendNotice(element, factory, picture.notice)
-  return element
-}
-
-/** scopeSources draws one row per source the read answered with, or `null` when
- * the document listed none. The group carries the one name the rows share, for
- * `GRAPH_FILTER_LABEL`'s reason: a reader who hears four rows one by one needs
- * to know what they are rows of. */
-function scopeSources(factory: ScreenFactory, model: ScopeModel): ScreenElement | null {
-  if (model.sources.length === 0) return null
-  const element = make(factory, 'div', 'graph-sources')
-  element.setAttribute('role', 'group')
-  element.setAttribute('aria-label', GRAPH_SOURCES_LABEL)
-  for (const source of model.sources) element.append(scopeSource(factory, source))
-  return element
-}
-
-/**
- * scopeSource is one source's row: its name, the **word** for the state it
- * reported, and the reason it gave.
- *
- * **The state is a word and not a tone** (design §3.5, H10, and the whole point
- * of H3's `sources` array): a source that is down is a state a reader must be
- * able to read off a greyscale screenshot, and the reason beside it is what says
- * *why*. A reason that is empty is drawn as nothing at all rather than as an
- * empty cell -- the CLI writes `""` for a source that gave none, and a blank
- * cell is a reader wondering whether the drawing failed.
- *
- * `data-source` and `data-state` carry the sanitizer's own answer and an empty
- * string where it refused: they are hooks a rule keys on, and a hook is not a
- * second spelling of a document's word.
- */
-function scopeSource(factory: ScreenFactory, source: ScopeSource): ScreenElement {
-  const row = make(factory, 'div', 'graph-source')
-  row.setAttribute('data-source', source.source.ok ? source.source.text : '')
-  row.setAttribute('data-state', source.state.ok ? source.state.text : '')
-  drawn(row, factory, 'span', source.source, 'graph-source-name')
-  stateWord(row, factory, source.state, 'graph-word')
-  // **The time the state is worth**, and nothing where the source named none:
-  // `stale` says the figures are old and this says how old, which is the one
-  // thing the word cannot (the model's own `asOfText` carries the rest).
-  if (source.asOf !== null) drawn(row, factory, 'span', source.asOf, 'graph-source-asof')
-  if (source.reason.ok && source.reason.text !== '') {
-    drawn(row, factory, 'span', source.reason, 'graph-source-reason')
-  }
-  return row
-}
-
-/**
- * scopeTabs draws the record's own stream filter: one segment per lane, then All
- * -- the document's streams and then everything at once, which is the order and
- * the control `filter` already draws for the plan scope (GV4.1).
- *
- * **It is the plan scope's segmented control and not a second one**: the two draw
- * the same classes, the same `data-tab` keys (`tabKey`/`tabOf`), the same
- * `aria-pressed` and the same roving `tabindex`, so the entry wires a press or an
- * arrow key here exactly as it does there. What differs is what a tab costs: the
- * plan scope asks the engine for a layout, and this scope answers from the
- * document in hand -- it has no positions that depend on the filter.
- *
- * It draws nothing when the document names no stream, and that is what keeps a
- * scope this console read before the record existed drawing exactly the picture
- * it always drew: a filter with no stream to filter is a control that cannot
- * change the drawing.
- */
-function scopeTabs(factory: ScreenFactory, picture: ScopePicture): ScreenElement | null {
-  if (picture.model.tabs.length === 0) return null
-  return streamFilter(factory, picture.model.tabs, picture.model.tab)
-}
-
-/**
- * scopeLane draws one stream of the record: its own heading, then a release box
- * per release in it, then the tasks nobody has placed (D2114).
- *
- * **A task in no box is drawn rather than left out.** The record writes no
- * document for an unplaced task, so a drawing that only had boxes would drop
- * every task a person has not yet moved -- which is most of them on a project
- * that has just published a plan. They are drawn under the console's own word
- * for the group, beside the plan's version and marked "from the plan", because
- * that version is the artifact's own target and not a release the record holds
- * (D2114).
- */
-function scopeLane(factory: ScreenFactory, picture: ScopePicture, lane: ScopeLane): ScreenElement {
-  const section = make(factory, 'section', 'graph-scope-lane')
-  section.setAttribute('data-stream', lane.stream)
-  drawn(section, factory, 'h2', lane.heading, 'graph-scope-lane-heading')
-  for (const box of lane.boxes) section.append(scopeBox(factory, picture, box))
-  if (lane.unassigned.length > 0) {
-    const group = cell(section, factory, 'section', 'graph-scope-unassigned')
-    drawn(group, factory, 'h3', lane.unassignedHeading, 'graph-scope-unassigned-heading')
-    const list = cell(group, factory, 'ul', 'graph-scope-nodes')
-    for (const node of lane.unassigned) list.append(scopeNode(factory, picture, node))
-  }
-  return section
-}
-
-/**
- * scopeBox draws one release box: the record's own name for it, the state the
- * record calls it as a **word** (H10, design §3.5: a finished release is read off
- * a greyscale screenshot and never off a tone), and the tasks placed in it.
- *
- * `data-release` is the record's key for the box -- what a task's own `release`
- * names, so a rule or a test can join the two -- and `data-state` is the record's
- * own word or the empty string where the sanitizer refused it, exactly as a
- * source row's two hooks are: a hook a rule keys on, and never a second spelling
- * of a document's word.
- */
-function scopeBox(factory: ScreenFactory, picture: ScopePicture, box: ScopeBox): ScreenElement {
-  const section = make(factory, 'section', 'graph-scope-box')
-  section.setAttribute('data-release', box.key)
-  section.setAttribute('data-state', box.state.ok ? box.state.text : '')
-  drawn(section, factory, 'h3', box.heading, 'graph-scope-box-name')
-  stateWord(section, factory, box.state, 'graph-word')
-  const list = cell(section, factory, 'ul', 'graph-scope-nodes')
-  for (const node of box.nodes) list.append(scopeNode(factory, picture, node))
-  return section
-}
-
-/** scopeRelease is one release's group: its heading -- the version, or the
- * console's own words for a node that names none -- and the nodes in it. It
- * groups the **stored view's** records, which name a release string their own
- * repository wrote; the record's own tasks are drawn in their stream's lanes
- * (GV4.1). */
-function scopeRelease(factory: ScreenFactory, picture: ScopePicture, release: ScopeRelease): ScreenElement {
-  const section = make(factory, 'section', 'graph-scope-release')
-  section.setAttribute('data-release', release.release)
-  drawn(section, factory, 'h2', release.heading, 'graph-scope-heading')
-  const list = cell(section, factory, 'ul', 'graph-scope-nodes')
-  for (const node of release.nodes) list.append(scopeNode(factory, picture, node))
-  return section
-}
-
-/**
- * scopeNeed is one dependency of a record task, drawn as a word under its row
- * (GV4.1): the stream and the box the needed task is in, so a reader who is
- * looking at one stream still sees what the task waits on.
- *
- * **It carries the two hooks a tone needs and no tone of its own yet.**
- * `data-need-on` is set when the task that needs or the task that is needed is
- * the selected one -- the marker a rule would draw lit and every other faint,
- * which is what makes a row of several dependencies readable -- and `data-cross`
- * says the two ends are in different streams or different boxes, the case the
- * lane drawing cannot show on its own. Nothing selects either hook in this
- * release: the words are the channel the fact travels in (H10), and a rule that
- * dims them is the styling task's, along with §2.11's inventory entry for them.
- *
- * The key is a **key** and never spelled: it is what the selection is compared
- * with, and what a reader sees is the `Sanitized` sentence beside it.
- */
-function scopeNeed(factory: ScreenFactory, picture: ScopePicture, node: ScopeNode, need: ScopeNeed): ScreenElement {
-  const element = make(factory, 'span', 'graph-scope-need')
-  element.setAttribute('data-need', need.key)
-  const on = need.key === picture.state.selected || node.key === picture.state.selected
-  element.setAttribute('data-need-on', on ? 'true' : 'false')
-  if (need.cross) element.setAttribute('data-cross', 'true')
-  drawInto(element, need.label)
-  return element
-}
-
-/**
- * scopeNode is one thing the coordinator's view holds: its title, the kind of
- * thing it is, the repository it is in, its state as a word and -- for a pull
- * request -- the source's own id for it, which is its number.
- *
- * **That cell is text and carries no destination**, exactly as a plan card's
- * number does: no document this console reads names the provider a URL would be
- * built from (design §5.1 rule 2, gap 7), so the cell's tooltip is the console's
- * own sentence saying so. Nothing here reads a `href` or builds one.
- *
- * **The screen draws the value the model sanitized and never a decision of its
- * own about it**: the document carries no number field, so the id is the number,
- * and the class its wire key declares decides what a reader sees -- a coordinator
- * id begins with `<owner>/<name>`, which that class draws as it came, so the cell
- * for `acme/widgets#42` reads `acme/widgets#42` (`graph/model.ts` carries the
- * whole reasoning). What this screen adds is that it neither cuts an id down to
- * its digits nor reformats one: an id is identity rather than prose (D1356).
- *
- * **A coordinator node opens no run**, which is why there is no door on this row
- * and no `data-run-id`: the console's run list is one *installation's* own, and a
- * coordinator node may come from an orchestrator this console has never read.
- * The row is a reading and not a gesture.
- *
- * **A figure kept from the last read says so in words**, immediately after its
- * title: the source above it is drawn in a state that is not `up` -- `down`,
- * `stale`, `unreadable`, or a word this build has no vocabulary for -- and this
- * key is one that document said nothing about (a source that is not up may still
- * list figures of its own, and those rows are the document's), so a reader who
- * saw only the row would read a figure from an older snapshot as one of this
- * one's. `data-kept` is the hook the words come with, in the same two-channel
- * shape every state in this console has (H10).
- *
- * **A record task's row is the one thing here that is a gesture** (GV3.2): it is
- * `draggable`, and it carries the console's own "Move…" button, which is the same
- * move for a keyboard and a screen reader. What the two name is the key above --
- * `data-key` on the row and on the button -- and never a word of the command
- * line: the entry reads the key and a box's `data-release`, and the main process
- * is what turns the two into an argv.
- *
- * **A record task's three own members are drawn beside the same title** (GV4.1):
- * the record's `dangling` mark, the plan's own `version` with the console's
- * "from the plan" beside it, and one marker per dependency. Each is a word and
- * not a tone, and each is drawn from the model's `Sanitized` value -- the screen
- * composes none of them.
- */
-function scopeNode(factory: ScreenFactory, picture: ScopePicture, node: ScopeNode): ScreenElement {
-  const row = make(factory, 'li', 'graph-scope-node')
-  row.setAttribute('role', 'listitem')
-  row.setAttribute('data-key', node.key)
-  // **A task of the record is the one thing on this screen that can be moved**
-  // (GV3.2): `plan` is the record's own mark for it (GV4.1), and a node the
-  // stored view drew names no plan and no release box of the record, so neither
-  // the drag nor the button is drawn on it. What the drag carries is the key
-  // above and never a word of a command line: the entry reads it off this
-  // element and the main process is what spells the positional.
-  const movable = node.plan !== ''
-  if (movable) row.setAttribute('draggable', 'true')
-  row.setAttribute('data-source', node.source.ok ? node.source.text : '')
-  row.setAttribute('data-state', node.state.ok ? node.state.text : '')
-  if (node.kept !== null) row.setAttribute('data-kept', 'true')
-  if (node.dangling !== null) row.setAttribute('data-dangling', 'true')
-  drawn(row, factory, 'span', node.title, 'graph-scope-title')
-  if (node.kept !== null) drawn(row, factory, 'span', node.kept, 'graph-scope-kept')
-  if (node.dangling !== null) drawn(row, factory, 'span', node.dangling, 'graph-scope-dangling')
-  // The plan's own target, and the mark that says **whose** it is (D2114): the
-  // record draws no version of its own on a release, so a number beside a task
-  // the record places in no box is the artifact's, and a reader is told so
-  // rather than left to match it against a box. The wire carries it for no task
-  // inside a box, which is why this mark is drawn where no box answers.
-  if (node.version !== null) {
-    drawn(row, factory, 'span', node.version, 'graph-scope-version')
-    literal(cell(row, factory, 'span', 'graph-scope-version-mark'), GRAPH_SCOPE_FROM_PLAN)
-  }
-  drawn(row, factory, 'span', node.kind, 'graph-scope-kind')
-  if (node.repo.ok && node.repo.text !== '') drawn(row, factory, 'span', node.repo, 'graph-scope-repo')
-  if (node.pullRequest !== null) {
-    const number = drawn(row, factory, 'span', node.pullRequest, 'graph-scope-pr')
-    number.setAttribute('title', GRAPH_PR_NO_LINK_REASON)
-  }
-  stateWord(row, factory, node.state, 'graph-word')
-  for (const need of node.needs) row.append(scopeNeed(factory, picture, node, need))
-  if (movable) {
-    // **The keyboard's and the screen reader's way into a move.** A drag is a
-    // pointer's gesture and nothing else, so the row carries a button that opens
-    // the sheet on the list of boxes (design section 4.3): one control, the same
-    // sheet and the same fence, and a route to a move that does not need a
-    // mouse. It carries the key it is about, exactly as the row above it does.
-    const open = literal(cell(row, factory, 'button', MOVE_OPEN_CLASS), MOVE_OPEN_LABEL)
-    open.setAttribute('type', 'button')
-    open.setAttribute('data-key', node.key)
-  }
-  return row
-}
-
-/**
- * stateWord is a **document's** word for a state, drawn as the text it is and
- * marked with the word it draws.
- *
- * It is `markWord` with the other door into a text slot. `markWord` spells a word
- * of this module's own vocabulary; a document's word is a `Sanitized` value like
- * every other field, and this file's door for one is `drawInto`. A word the
- * sanitizer refused is deliberately **not** marked: there is no word for a rule
- * to colour, and a `data-word` holding the console's `n/a` would be a state the
- * stylesheet painted as if the source had said it.
- */
-function stateWord(
-  parent: ScreenElement,
-  factory: ScreenFactory,
-  state: Sanitized,
-  ...classes: string[]
-): ScreenElement {
-  const element = drawn(parent, factory, 'span', state, ...classes)
-  if (state.ok) element.setAttribute('data-word', state.text)
-  return element
-}
-
-// ---------------------------------------------------------------------------
 // The screen
 // ---------------------------------------------------------------------------
 
@@ -2992,18 +2471,6 @@ export interface GraphScreenDeps {
 export class GraphScreen {
   private state: GraphState = GRAPH_INITIAL_STATE
   private document: PlanStatusView | null = null
-  /** scope is the coordinator scope's own document, or `null` while no
-   * coordinator read has been drawn. **The two documents are held apart** rather
-   * than in one field: a redraw is a function of the scope in hand, and the
-   * drawing must be answerable from whichever of the two reads answered last --
-   * switching back to a scope this console already read never means a blank
-   * panel, and never draws one scope's document as the other's. */
-  private scope: ScopeModel | null = null
-  /** scopeView is the view `scope` was built from, and it is held for the one
-   * thing a model cannot answer: a **tab** (GV4.1). The coordinator scope has no
-   * engine to ask, so narrowing it is a rebuild of the drawing from the document
-   * in hand -- which is why the document is kept beside the model it made. */
-  private scopeView: GraphView | null = null
   private runs: readonly string[] = []
   private feed: readonly RunView[] = []
   /** window and pages are the other document this screen can hold (GW3): the
@@ -3019,10 +2486,7 @@ export class GraphScreen {
    * graph a paint rather than a layout (D3717): `positions` is *the picture's*
    * and only valid for the structure it was asked about. */
   private laidOut: string | null = null
-  /** notice is the sentence a **chosen** scope was refused with (T3), drawn
-   * inside the drawing under the control that chose it: a read's own refusal
-   * belongs where its scope was chosen, not on a screen that would take the
-   * control away with it. */
+  /** notice is the sentence a refused read was answered with. */
   private notice: string | null = null
   private asked = 0
   private disposed = false
@@ -3065,15 +2529,11 @@ export class GraphScreen {
   }
 
   /** load takes a plan document, the console's run list and the sentence a
-   * refused scope is answered with, and answers the next drawing -- or `null`
+   * refused read is answered with, and answers the next drawing -- or `null`
    * when a later ask has already superseded this one.
    *
-   * It puts the screen on the **plan** scope, which is what a plan document is:
-   * `loadScope` is the coordinator's door, and the two are separate methods
-   * because each carries the document its own read answered with. The notice
-   * defaults to `null` -- a read that was not refused says nothing -- and it is
-   * per drawing rather than per screen, so the drawing that follows a refusal
-   * without one does not wear the refusal's sentence.
+   * The notice is per drawing, so the drawing that follows a refusal does not
+   * wear its sentence.
    *
    * **`timer` is the load's stage record** (C-PERF): the entry makes one for the
    * read it is drawing and hands it in, so the `fetch` it measured and this
@@ -3085,7 +2545,6 @@ export class GraphScreen {
     notice: string | null = null,
     timer: StageTimer = stageTimer('graph'),
   ): Promise<ScreenElement | null> {
-    this.state = { ...this.state, scope: GRAPH_SCOPE_PLAN }
     this.document = document
     this.window = null
     this.pages = []
@@ -3101,8 +2560,8 @@ export class GraphScreen {
    * drawing it makes (GW3).
    *
    * **It is `load`'s twin for the other document**, and the two are separate
-   * doors for the reason `load` and `loadScope` are: each carries the read its own
-   * answer came from. What the window has is the plan scope's whole picture -- one
+   * doors because each carries the read its own
+   * answer came from. What the window has is the plan's whole picture -- one
    * column per plan, one "N done" card, one "+N more" per cut point -- and what it
    * has not is everything the chrome is drawn from: the streams, the release boxes
    * and chips, the estimates and the run list. Those are the full document's
@@ -3129,7 +2588,6 @@ export class GraphScreen {
     notice: string | null = null,
     timer: StageTimer = stageTimer('graph'),
   ): Promise<ScreenElement | null> {
-    this.state = { ...this.state, scope: GRAPH_SCOPE_PLAN }
     this.window = window
     // A quiet plan is not one of the window's `plans` entries, and a page read
     // for one is a page of this window all the same (D3709): the fold's own ids
@@ -3202,39 +2660,6 @@ export class GraphScreen {
   }
 
   /**
-   * loadScope takes one `fugaro graph --json` view and answers the coordinator
-   * drawing.
-   *
-   * **Nothing is laid out and nothing can fail**: the scope has no edges, so
-   * there are no positions to ask for, no worker message and no list fallback.
-   * The document is turned into the model and the model is drawn, which is why
-   * this method has no ticket: there is no await between the ask and the answer
-   * for a later ask to slip into.
-   *
-   * The plan document the screen already held is **kept**: switching back is a
-   * redraw of it (the entry's own scope change), and dropping it here would make
-   * the way back cost a read.
-   *
-   * **The scope model built last is handed in with the document**, because the
-   * feed is a stream of whole snapshots and this is the only place the read
-   * before the one arriving is still in hand: a document that says a source has
-   * gone quiet answers with no node for it, and the model is what keeps the last
-   * figures those rows held instead of blanking them (`buildScopeModel`). The
-   * hand-in is the *previous* model and not a merge into it: the new document's
-   * own nodes are the newer statement about every source that answered.
-   */
-  loadScope(view: GraphView, notice: string | null = null): ScreenElement | null {
-    this.state = { ...this.state, scope: GRAPH_SCOPE_ALL }
-    this.scopeView = view
-    // The tab in hand is handed on, and a stream this document does not carry
-    // reads as All inside the model: a filter chosen for a stream the record
-    // dropped between two reads must not draw an empty picture.
-    this.scope = buildScopeModel(view, this.scope, this.state.tab)
-    this.notice = notice
-    return this.redraw()
-  }
-
-  /**
    * decorate attaches the console's run list to the picture already on screen
    * and answers the drawing it makes.
    *
@@ -3282,7 +2707,7 @@ export class GraphScreen {
    * argument asked at the decoration instead of at a first paint: a screen whose
    * notice is the merge section's own refusal must not keep it once a read has
    * answered -- the sentence was about a read that did not answer, and the entry
-   * hands the scope's own sentence (usually none) back with the document.
+   * hands its own sentence (usually none) back with the document.
    */
   decorateMerges(
     document: PlanStatusView,
@@ -3335,13 +2760,8 @@ export class GraphScreen {
    * A **tab** is deliberately not one of them and is not accepted here. Choosing
    * a tab changes which plans the model holds, and with it the graph the engine
    * laid out, so it goes through `narrow` below -- which asks, because it must.
-   *
-   * A **scope** is not one of them either, and for a stronger reason: a scope is
-   * a different *read* and not a different drawing of the same one. Only the
-   * entry knows which read a scope means, so `load` and `loadScope` are the two
-   * doors that hand this screen a document, and neither is reachable from here.
    */
-  change(part: Omit<Partial<GraphState>, 'tab' | 'scope'>): ScreenElement | null {
+  change(part: Omit<Partial<GraphState>, 'tab'>): ScreenElement | null {
     this.state = { ...this.state, ...part, zoom: clampZoom(part.zoom ?? this.state.zoom) }
     return this.redraw()
   }
@@ -3371,14 +2791,8 @@ export class GraphScreen {
     this.state = { ...this.state, pan, zoom: clampZoom(zoom) }
   }
 
-  /** noticed is the entry's own sentence about the scope in hand -- a scope read
-   * that was refused (T3) -- drawn into the drawing it was made from.
-   *
-   * **Neither document changes and the scope does not move**: the sentence is
-   * about a read that did not answer, and the figures on the panel are from the
-   * read that did. It answers `null` when there is nothing drawn to put a
-   * sentence under, which is how the entry tells "keep this and say so" from "a
-   * refusal screen is the only thing left". */
+  /** noticed draws the entry's sentence about a refused read into the drawing in
+   * hand; neither document changes. It answers `null` when nothing is drawn. */
   noticed(sentence: string | null): ScreenElement | null {
     this.notice = sentence
     return this.redraw()
@@ -3388,35 +2802,14 @@ export class GraphScreen {
    * plans, fewer tasks, fewer edges -- so this is a read of the same document
    * rather than a redraw of the same picture, and the cache answers it with a
    * layout of its own.
-   *
-   * **The coordinator scope answers without asking anything** (GV4.1): its lanes
-   * are drawn and not laid out, so a tab is a filter of the document in hand and
-   * the model is built again from it. That is the one place the two scopes differ
-   * about a tab, and it is a fact about the drawings rather than a choice: there
-   * is no engine in this scope to ask, and nothing about it can fail. */
+   */
   async narrow(tab: GraphTab): Promise<ScreenElement | null> {
     this.state = { ...this.state, tab }
-    if (this.state.scope === GRAPH_SCOPE_ALL) {
-      if (this.scopeView === null) return null
-      this.scope = buildScopeModel(this.scopeView, this.scope, tab)
-      return this.redraw()
-    }
     return this.build()
   }
 
-  /** redraw is the drawing the last read of the scope in hand and the current
-   * state make. The scope decides which of the two renderers draws it -- and
-   * which document it is drawn from -- so a state change (a selection, an open
-   * chip, a zoom) reaches whichever drawing is up. */
+  /** redraw is the drawing the last read and the current state make. */
   redraw(): ScreenElement | null {
-    if (this.state.scope === GRAPH_SCOPE_ALL) {
-      if (this.scope === null) return null
-      return renderScopeGraph(
-        this.deps.factory,
-        { model: this.scope, state: this.state, notice: this.notice },
-        this.deps.theme,
-      )
-    }
     if (this.model === null) return null
     return renderGraph(
       this.deps.factory,
@@ -3431,12 +2824,8 @@ export class GraphScreen {
    * selection, the open chips and the zoom are the operator's and a re-read
    * draws the same view of a fresh document.
    *
-   * **Both scopes go, and the notice with them.** A refusal is a screen with
-   * nothing on it, and a coordinator document kept behind the plan scope's card
-   * would be a drawing the next visit could make from a read the console has
-   * already decided not to trust; the notice is the refused read's own sentence,
-   * and a sentence kept past the refusal it describes would be drawn over the
-   * next drawing as if that read had been refused too.
+   * The notice goes too: kept past its refusal it would be drawn over the next
+   * drawing.
    *
    * The entry calls this on every refusal. A refusal is a screen with nothing on
    * it, and the *previous* plan is still in this screen's hands: a live frame --
@@ -3450,8 +2839,6 @@ export class GraphScreen {
     this.document = null
     this.window = null
     this.pages = []
-    this.scope = null
-    this.scopeView = null
     this.model = null
     this.positions = null
     this.laidOut = null

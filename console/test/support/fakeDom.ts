@@ -245,10 +245,8 @@ export class FakeNode {
 
   /**
    * value is what a form control holds, which is the one thing a `<select>`
-   * carries that nothing else in this fake does: the Graph's scope control
-   * (the graph plan's CG10) is read by the entry through the same `value` a real
-   * browser puts on the element after a choice, so a case sets it here and fires
-   * the change itself below.
+   * carries that nothing else in this fake does: a case sets it here and fires
+   * the change itself.
    */
   value = ''
 

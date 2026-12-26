@@ -814,9 +814,7 @@ const NOT_ON_THIS_TREE: readonly string[] = [
  * after it was written and sits between `plan status --json` and the rows below
  * it, and this plan's
  * `managed status --json` and `project policy show --json` are the two rows
- * after `orchestrator map --json`.) CG9b's `graph --watch --json` is
- * the twenty-sixth and sits directly under the read it is a word longer than,
- * and the subscriptions plan's S4.2 is the twenty-seventh: the
+ * after `orchestrator map --json`.) The subscriptions plan's S4.2 is the twenty-seventh: the
  * Project tab's seat estimate, `seats --json`, whose one fixed flag is the
  * `--json` of every other read here and whose row declares no argument at all --
  * the 90 days it is measured over are the command's own. The roles-and-scopes
@@ -851,10 +849,7 @@ const NOT_ON_THIS_TREE: readonly string[] = [
  * is left is the command alone. S4.2's `seats --json` is the
  * twenty-seventh, and it follows this convention too: the
  * installation's own `--project` and `[--config]` are main-process state, so the
- * row here is the command and its one fixed flag. **GV3.2's
- * `coordinator roadmap move --json` is the twenty-eighth**: the
- * console's third write, and the first whose two arguments are keys of a
- * document the console read rather than words a caller spells. (`licence.read`
+ * row here is the command and its one fixed flag. (`licence.read`
  * never appears
  * in this list at all, and needs no numbering: it is the one row in
  * `CONSOLE_OPERATIONS` that carries no command, so there is no argv of a child
@@ -873,7 +868,7 @@ const NOT_ON_THIS_TREE: readonly string[] = [
  * whole-document sibling in this list (`image ls --json`,
  * `recipes ls --json` and the wizard's two `setup` argvs). The mode word of
  * each is a word of its row's **`command`** and not a flag this table fixes,
- * which is what `graph --watch --json` above established: a word that decides
+ * because a word that decides
  * what the child does -- a stream rather than a read, the caller rather than
  * the roster, a plan rather than a converge -- belongs where no payload can
  * reach it. So `argvOf` above still reads each of these as the command and its
@@ -905,15 +900,6 @@ const DESIGN_ARGV: readonly string[] = [
   // its one fixed flag. The design's own row states the whole argv,
   // `graph --json [--source <v>]` and all.
   'graph --json',
-  // The same graph, live (the graph plan's CG9b). `--watch` is a **word of the
-  // command path** and not a flag this table fixes, because it is what makes the
-  // child a stream rather than a read: the operation's `command` is
-  // `graph --watch` and the one flag is `--json`, so the argv here is the whole
-  // of what the row can be. Its two arguments are the same scope as the read's
-  // (`--source <v>`, taken out by the convention above) and a visibility flag
-  // that names no word at all (`src/main/spawn.ts`'s `flag: null`). The design's
-  // own row states the whole argv, `graph --watch --json [--source <v>]` and all.
-  'graph --watch --json',
   // The orchestrator map (the console-fixes plan's CG7a, D3221; C-ORCH's
   // document, `internal/orchestrator/mapdoc.go`). The declarations read's shape
   // exactly: the whole argv is the row's own words -- `--json` included -- and
@@ -926,18 +912,6 @@ const DESIGN_ARGV: readonly string[] = [
   // `ORCHESTRATOR_MAP_CLI_FLOOR` (`src/shared/version.ts`) and below that floor
   // the tab names the CLI version it needs rather than spawning the row.
   'orchestrator map --json',
-  // The record's move (the dependency-graph plan's GV3.2). This row is the
-  // command and its one fixed flag: the task is the operation's positional
-  // argument and `--to` is its release argument, so this file's convention
-  // takes both out, and `--expect` is no renderer's word at all -- it is the
-  // release the graph document recorded for the node (`src/main/spawn.ts`'s
-  // `roadmapMove`), the compare-and-set GV3.1 pins. `--json` stays because
-  // nothing fills it: it is a word of the command path, the same one every read
-  // here carries, and it is what makes the write answer §6.24's document
-  // (`status`, `reason`, `current`) rather than sentences. The design's own row
-  // states the whole argv, `<plan>/<task> --to <release> --expect <release>
-  // --json` and all.
-  'coordinator roadmap move --json',
   // The managed state and its audit trail (the managed screens' plan's CM4,
   // D1472 to D1477). The row is the whole argv: the command takes no positional
   // word (`cobra.NoArgs`), and the two project flags are main-process state
@@ -1035,8 +1009,7 @@ const DESIGN_ARGV: readonly string[] = [
   // **The console improvements' eight argvs (AL)**, appended here for the
   // reason every row above was: what the task added must be visible as a diff.
   // Four are the live form of a read already in this list -- `--stream` is a
-  // word of each row's **command path** and not a flag this table fixes, for
-  // `graph --watch`'s reason: it is what makes the child a stream rather than a
+  // word of each row's **command path** and not a flag this table fixes, because it is what makes the child a stream rather than a
   // read, and a declared flag would be a word a renderer could turn off -- and
   // each carries exactly the arguments its whole-document sibling declares, so
   // the two forms of one figure cannot be narrowed two ways. Four are reads and
@@ -2170,13 +2143,6 @@ describe('the never-reachable table', () => {
 // The argument schemas
 // ---------------------------------------------------------------------------
 
-/** RELEASE_KEY is one release box key as the record builds it: a 64-character
- * lowercase hex digest (`coordinator.ReleaseID`, contract §6.22). It is invented
- * here, and the operation's grammar is all that reads it -- whether the record
- * actually holds this box is `src/source/cli.ts`'s membership check, against the
- * graph document that source read. */
-const RELEASE_KEY = '03a3b740aae4f8a889a7db9ed9665f6170fc5124121da0634cc2746207ed01df'
-
 /** WELL_FORMED is one accepted payload per operation. The mapped type is why a
  * new operation with no entry here is a compile error, and the table is what
  * keeps the refusal tables honest: a validator that refused everything would
@@ -2206,22 +2172,6 @@ const WELL_FORMED: Record<OperationName, Record<string, unknown>> = {
   // read -- there is no directory, no repository and no id it can name
   // (the graph plan's CG9a).
   'graph.read': {},
-  // The scope, and the visibility the tab is in (the graph plan's CG9b). Both
-  // are optional: no `source` is the read a screen opens on (`all`), and no
-  // `visible` is the poll -- `visible: false` is the one value that stops the
-  // child, and it is the only argument on this surface that reaches no word of
-  // any argv (`src/main/spawn.ts`).
-  'graph.watch': {},
-  // The move's two keys and its confirmation (the dependency-graph plan's
-  // GV3.2). `node` is a graph document key -- `source:id`, contract §6.22, and
-  // the record's own task id is the qualified `<plan>/<task>` (D2111) -- and
-  // `toRelease` is one of the record's box keys, a 64-character lowercase hex
-  // digest (`coordinator.ReleaseID`), or the empty string for the unassign.
-  // There is **no task id, no release name and no `--expect`** here: those three
-  // words are the main process's, spelled out of the graph document it read
-  // (`src/main/spawn.ts`'s `roadmapMove`), so a renderer has no field for any of
-  // them -- which the pin below reads back key by key.
-  'roadmap.move': { node: 'coordinator:GV/GV3.2', toRelease: RELEASE_KEY, confirmed: false },
   // The empty payload twice more: the two managed reads take no argument at all
   // either (the managed screens' plan's CM4), so what a renderer may say to them
   // is nothing -- not the project, not a generation and not a day. The project
@@ -3272,117 +3222,6 @@ describe('the argument schemas', () => {
   })
 })
 
-describe('the roadmap move’s schema (GV3.2)', () => {
-  it('is two ids and a boolean, and the ids are held to key grammars', () => {
-    // `roadmap.move` is the console's third write (`fugaro coordinator roadmap
-    // move <plan>/<task> --to <release|none> --expect <release|none> --json`,
-    // contract §6.25). **A renderer names no word of that command line**: `node`
-    // is the document key the drawing carries on the row it dragged,
-    // `toRelease` is the record's key for the box it was dropped on (or the
-    // empty string for the unassign), and `--expect` is no argument here at all
-    // -- it is the release the graph document the console last read recorded for
-    // the task (`src/main/spawn.ts`'s `expectFlag`).
-    expect(operationFor('roadmap.move').command).toBe('coordinator roadmap move')
-    expect(operationFor('roadmap.move').flags).toEqual(['--json'])
-    expect(operationFor('roadmap.move').method).toBe('moveRoadmapTask')
-    // The one column that makes the move a write a lapse takes away, exactly as
-    // it takes the launch's and the settings edit's.
-    expect(operationFor('roadmap.move').refusedAfterLapse).toBe(true)
-    expect(operationFor('roadmap.move').args.map((spec) => [spec.key, spec.kind, spec.required])).toEqual([
-      ['node', 'roadmapNode', true],
-      ['toRelease', 'roadmapRelease', true],
-      ['confirmed', 'flag', false],
-    ])
-    // **`toRelease` is required and the empty string is a value**: an absent
-    // argument would be "the caller said nothing", and the empty string is "the
-    // record holds no assignment for this task" (D2114) -- a reading a caller
-    // who read the document may state. The word behind it is the main process's
-    // (`none`), so the record's own word never comes from a renderer.
-    expect(validateArguments('roadmap.move', { node: 'coordinator:plans/x/T1' }).ok).toBe(false)
-    expect(validateArguments('roadmap.move', { node: 'coordinator:plans/x/T1', toRelease: '' }).ok).toBe(true)
-    // **`confirmed` is `false` by default and the state a caller reaches by
-    // forgetting is the one that writes nothing** -- it is the launch's
-    // `visible` read the other way round.
-    expect(
-      validateArguments('roadmap.move', { node: 'coordinator:plans/x/T1', toRelease: '' }).ok &&
-        validateArguments('roadmap.move', {
-          node: 'coordinator:plans/x/T1',
-          toRelease: RELEASE_KEY,
-          confirmed: true,
-        }).ok,
-    ).toBe(true)
-    expect(validateArguments('roadmap.move', WELL_FORMED['roadmap.move']).ok).toBe(true)
-
-    // The node key is an **id and not a word**: the grammar is the shape a
-    // document key can be, and a payload carrying a space, a newline, a quote or
-    // a key of another shape is refused here before any child exists -- the
-    // identity of the task is the source's question, asked against the last
-    // document it read. (A leading dash is admitted, and it is harmless for the
-    // reason the whole value is: it never becomes a word of an argv.)
-    for (const node of ['', 'a b', 'a#b', 'a\nb', 'a\u0000b', 'a"b', 'a'.repeat(MAX_ARGUMENT_LENGTH + 1), 7, true, null, ['a']]) {
-      const decision = validateArguments('roadmap.move', { node, toRelease: '' })
-      expect(decision.ok, `roadmap.move accepted the node ${JSON.stringify(node)}`).toBe(false)
-      if (node === '' || node === 'a b' || node === 'a#b' || node === 'a"b') {
-        expect(decision.ok ? '' : decision.reason).toBe('node must be a node key of the graph the console last read')
-      }
-    }
-    // ...and the release is the record's opaque key, 64 lowercase hex, or the
-    // empty string. `none` -- the CLI's own word for the unassign -- is refused
-    // here like any other string: the spelling is the main process's, and a
-    // renderer that could name it would be naming a word of an argv.
-    for (const toRelease of ['none', RELEASE_KEY.toUpperCase(), RELEASE_KEY.slice(1), `${RELEASE_KEY}0`, 'x', 7, null, {}]) {
-      const decision = validateArguments('roadmap.move', { node: 'coordinator:plans/x/T1', toRelease })
-      expect(decision.ok, `roadmap.move accepted the release ${JSON.stringify(toRelease)}`).toBe(false)
-      if (typeof toRelease === 'string' && toRelease.length <= 64) {
-        expect(decision.ok ? '' : decision.reason).toBe('toRelease must be a release key of the record, or empty for no release')
-      }
-    }
-    // The boolean is a boolean: a screen that sent the string would be sending a
-    // word, and the flag kind refuses it.
-    for (const confirmed of ['true', 1, 'yes', {}, []]) {
-      const decision = validateArguments('roadmap.move', {
-        node: 'coordinator:plans/x/T1',
-        toRelease: RELEASE_KEY,
-        confirmed,
-      })
-      expect(decision.ok, `roadmap.move accepted confirmed=${JSON.stringify(confirmed)}`).toBe(false)
-    }
-    // The refusal is this schema's own key list, by name: the two words a
-    // renderer must not be able to state are the ones the operation does not
-    // declare.
-    for (const key of ['expect', 'task', 'plan', 'title', 'from', 'to', 'json', 'project', 'config', 'dir', 'repo']) {
-      const decision = validateArguments('roadmap.move', { ...WELL_FORMED['roadmap.move'], [key]: 'x' })
-      expect(decision.ok, `roadmap.move accepted a ${key}`).toBe(false)
-      expect(decision.ok ? '' : decision.reason, key).toBe(`roadmap.move takes no ${key}`)
-    }
-  })
-
-  it('admits no node key longer than the argv element the move would spell', () => {
-    // **The two bounds are one number.** The word a node key selects is the
-    // document's own `id`, emitted as the positional, and every argv element is
-    // held to `MAX_ARGUMENT_LENGTH` (`src/main/spawn.ts`) -- while the key itself
-    // is held to `MAX_ROADMAP_NODE_LENGTH` here. A schema that admitted a longer
-    // key would let a person select a task this console then refuses to spell,
-    // with a sentence about the value's *alphabet* rather than its length -- so
-    // the boundary either side of the guard is pinned here, both ways round: what
-    // the schema admits, the guard passes, and one character past it neither
-    // does.
-    const longest = 'a'.repeat(MAX_ARGUMENT_LENGTH)
-    const past = `${longest}a`
-    expect(isSafeArgumentValue(longest), 'the guard and this case disagree about the bound').toBe(true)
-    expect(validateArguments('roadmap.move', { node: longest, toRelease: '' }).ok).toBe(true)
-    expect(isSafeArgumentValue(past)).toBe(false)
-    const decision = validateArguments('roadmap.move', { node: past, toRelease: '' })
-    expect(decision.ok).toBe(false)
-    // And the refusal names the length, because that is the whole of what is
-    // wrong with the key: a sentence about the alphabet would be about a value
-    // that spells every character of it correctly.
-    expect(decision.ok ? '' : decision.reason).toBe(
-      `node is longer than ${String(MAX_ARGUMENT_LENGTH)} characters`,
-    )
-  })
-})
-
 describe('the repository argument', () => {
   const cases: readonly (readonly [string, boolean, string])[] = [
     ['acme/app', true, 'the canonical form the CLI produces'],
@@ -3966,7 +3805,7 @@ describe('the spend read’s arguments', () => {
  * table's order -- and it is the frozen list the plan asks for: it is spelled
  * here rather than read back from `EXPOSED_OPERATIONS`, because a test that
  * compared the table with itself would hold for a table that had just gained a
- * channel. The claim is "these fifty-seven, and no others".
+ * channel. The claim is "these fifty-five, and no others".
  *
  * Task 2.4 asserted the twelve and said the spend controls widened nothing;
  * Task 3.3 added the thirteenth (`startup.compatibility` / `getCompatibility`,
@@ -4088,42 +3927,6 @@ describe('the spend read’s arguments', () => {
  * operation becomes a word of any command line -- so a reader asking where the
  * key could reach a process's argv finds these two rows and no command.
  *
- * **The graph plan's CG9b added the thirty-seventh** (`graph.watch` /
- * `graphWatch`: the same screen's live feed, `fugaro graph --watch --json`, one
- * whole document per change) and left the other thirty-six exactly where they
- * were. It is next to `graph.read`, of which its argv is one word longer and
- * whose scope argument and admission rule it shares, and it is the second
- * operation on this surface whose child does not end on its own -- `live.watch`
- * is the first -- with the two held to one ceiling by `src/source/cli.ts`
- * (`MAX_LIVE_FEEDS`, four, the graph's counted with the live feed's, H6). Its
- * `--watch` is a word of its `command` rather than a flag of its row, which is
- * what keeps a renderer from being able to turn the stream on or off; and its
- * second argument is the first here that **names no word of any argv at all**
- * (`src/main/spawn.ts`'s `flag: null`): `visible: false` is how the Graph tab
- * says it has gone away, and all the main process can do with it is stop the
- * child.
- *
- * **The dependency-graph plan's GV3.2 added the thirty-ninth** (`roadmap.move` /
- * `moveRoadmapTask`: the Graph screen's drag -- one task of the project's
- * roadmap record into a release box, or out of one, `fugaro coordinator roadmap
- * move <plan>/<task> --to <release> --expect <release> --json`) and left the
- * other thirty-eight exactly where they were. It is next to `coordinator.intents`
- * because the record it writes is the one the Graph draws, and it is the
- * surface's **third write** after V2.5.1a's launch and C3's settings edit. Three
- * things make it unlike the two writes before it. **Its words are the main
- * process's end to end**: a renderer names two *keys* (`node`, `toRelease`) and
- * nothing else, `src/main/ipc.ts` holds each to a grammar, and `src/source/cli.ts`
- * admits only keys the graph document this installation last read listed
- * (finding F21) -- so a key no read listed is refused before a child exists, and
- * the caller cannot spell a task, a release or the compare-and-set into an argv.
- * **It answers a preview and a write both**: `confirmed` is its third argument
- * and the **fourth on this surface that reaches no word of any argv** --
- * `graph.watch`'s `visible` is the third -- so a call without it is the exact
- * command line and no child, and the write is spawned only when its plan builds
- * the line that preview answered. **And its answer is a document rather than a
- * sentence** (`--json`, contract §6.24/§6.25): the request's id and what the
- * record did with it, `applied`, `refused`, `failed` or `pending`.
- *
  * **The roles-and-scopes plan's RS7 added the fortieth** (`members.list` /
  * `listMembers`: the Members view's read of the installation's grants, `fugaro
  * user ls --json`) and left the other thirty-nine exactly where they were. It
@@ -4209,8 +4012,7 @@ describe('the spend read’s arguments', () => {
  *     `spend.stream`, `budget.stream` and `whoami`, whose whole-document
  *     siblings are `runs.list`, `spend.report`, `budget.show` and
  *     `members.list`). Each is reached through the mode word in its **command
- *     path** -- `--stream` or `--me` -- rather than through a flag, which is the
- *     shape `graph.watch` established, and each carries exactly the arguments
+ *     path** -- `--stream` or `--me` -- rather than through a flag, and each carries exactly the arguments
  *     its sibling declares.
  *   - **`setup.apply` is the surface's fourth write** and the only one of the
  *     nine with `refusedAfterLapse`, which is what makes a lapsed console refuse
@@ -4241,12 +4043,6 @@ const SHIPPED_SURFACE: readonly (readonly [string, string])[] = [
   ['runs.summary', 'summaryRuns'],
   ['plan.status', 'planStatus'],
   ['graph.read', 'graphRead'],
-  // The graph's live feed (the graph plan's CG9b), directly under the read whose
-  // argv it is one word longer than -- which is where `EXPOSED_OPERATIONS` puts
-  // it, and where the two are read as one screen's pair. It is the surface's
-  // second long-lived operation, and the one whose second argument names no word
-  // of any argv.
-  ['graph.watch', 'graphWatch'],
   ['run.diagnose', 'diagnoseRun'],
   ['run.logs', 'readRunLogs'],
   ['run.logLink', 'runLogLink'],
@@ -4274,12 +4070,6 @@ const SHIPPED_SURFACE: readonly (readonly [string, string])[] = [
   // (`src/shared/version.ts`), because the command it spawns is registered from
   // `ee/` and no release carries it yet.
   ['orchestrator.map', 'orchestratorMap'],
-  // The record's move (the dependency-graph plan's GV3.2), appended for the
-  // reason every row above was: what the task added must be visible as a diff.
-  // It is the surface's **third write**, the first whose two caller-named
-  // arguments are ids of a document the console read rather than words a caller
-  // spells, and the fourth argument here that reaches no word of any argv.
-  ['roadmap.move', 'moveRoadmapTask'],
   ['managed.status', 'managedStatus'],
   ['policy.show', 'policyShow'],
   // The project's enrolled repositories (the repos-management plan's RE5,
@@ -4423,7 +4213,7 @@ export function surfaceOffences(proposed: readonly (readonly [string, string])[]
 }
 
 describe('the frozen list of operations the preload exposes', () => {
-  it('is exactly these fifty-seven, with `spend.report` on `runReport`, the handshake on `getCompatibility` and the rail on `listInstallations`', () => {
+  it('is exactly these fifty-five, with `spend.report` on `runReport`, the handshake on `getCompatibility` and the rail on `listInstallations`', () => {
     expect(EXPOSED_OPERATIONS).toEqual(SHIPPED_SURFACE)
     expect(surfaceOffences(EXPOSED_OPERATIONS)).toEqual([])
     expect(Object.isFrozen(EXPOSED_OPERATIONS)).toBe(true)
@@ -4440,11 +4230,11 @@ describe('the frozen list of operations the preload exposes', () => {
     // unmutated surface is asserted clean first.
     expect(surfaceOffences(SHIPPED_SURFACE)).toEqual([])
 
-    // A fifty-eighth channel: what each task added must stay one row, and the
+    // A fifty-sixth channel: what each task added must stay one row, and the
     // next task that adds a read cannot do it quietly.
     const nextChannel = surfaceOffences([...SHIPPED_SURFACE, ['fleet.report', 'fleetReport']])
     expect(nextChannel).toContain('fleet.report: a channel this console does not ship')
-    expect(nextChannel).toContain('58 rows, and this console ships 57')
+    expect(nextChannel).toContain('56 rows, and this console ships 55')
 
     // A write verb, which the allow-list forbids outright: it is refused here
     // for the same reason, one step earlier than `assertReachableSurface`.
@@ -4458,7 +4248,7 @@ describe('the frozen list of operations the preload exposes', () => {
       SHIPPED_SURFACE.filter(([name]) => name !== 'startup.compatibility'),
     )
     expect(withoutTheNewRow).toContain('startup.compatibility: not on the surface at all')
-    expect(withoutTheNewRow).toContain('56 rows, and this console ships 57')
+    expect(withoutTheNewRow).toContain('54 rows, and this console ships 55')
     expect(
       surfaceOffences([
         ...SHIPPED_SURFACE.filter(([name]) => name !== 'startup.compatibility'),
@@ -4473,8 +4263,8 @@ describe('the frozen list of operations the preload exposes', () => {
     )
   })
 
-  it('is frozen, and hands the window a bridge with the fifty-seven methods and nothing else', () => {
-    // The bridge the window is handed: the fifty-seven methods and the names,
+  it('is frozen, and hands the window a bridge with the fifty-five methods and nothing else', () => {
+    // The bridge the window is handed: the fifty-five methods and the names,
     // with no `invoke`, no channel and no method of its own.
     const bridge = createConsoleBridge(fakeRenderer())
     expect(Object.keys(bridge).sort()).toEqual(
@@ -5566,7 +5356,7 @@ describe('the views a reduced console withholds, at the handler (rule 4)', () =>
 
   it('lets every other operation through, so a reduced console is still a console', async () => {
     const { bridge, reached } = reducedConsole(REDUCED_HANDSHAKE)
-    // The non-vacuity half: forty-seven of the surface's fifty-seven operations,
+    // The non-vacuity half: forty-seven of the surface's fifty-five operations,
     // all of them reachable in a reduced mode (the handshake is the one the loop
     // skips and its own test covers; `installation.current`, Task 3.4b, is among
     // the nineteen, because a reduced console's header still names its
@@ -5613,13 +5403,7 @@ describe('the views a reduced console withholds, at the handler (rule 4)', () =>
     // screen has to stay reachable in every state, which is the design's own
     // rule for it (`docs/lapse-read-only/spec.md`: "the key screen in
     // particular is never gated", because a lapse is exactly when the operator
-    // has to reach the box that takes a renewal). **`graph.watch` (CG9b) is the
-    // thirtieth**, for `graph.read`'s reason exactly: the document it streams is
-    // the same repository state the read answers -- there is no figure in it for
-    // the mode to withhold -- and the feed is the read's own child, so a mode
-    // that withheld the stream would be withholding a picture rather than a
-    // figure. It is reached here with no `visible` at all, which is the poll a
-    // screen makes while the tab is on screen. **`seats.read` (S4.2) is the
+    // has to reach the box that takes a renewal). **`seats.read` (S4.2) is the
     // thirty-first**, and it is here for `models.list`'s reason: the estimate is
     // a count of **people**, so there is no spent dollar, no notional dollar and
     // no cap anywhere in its document for the reduced mode to withhold -- the
@@ -5688,7 +5472,7 @@ describe('the views a reduced console withholds, at the handler (rule 4)', () =>
     // reduced mode to withhold. Withholding it would take away the one read
     // that says what is running, which is what an operator bringing an
     // installation back needs.
-    expect(THE_OPEN_OPERATIONS.length).toBe(47)
+    expect(THE_OPEN_OPERATIONS.length).toBe(45)
     expect(THE_OPEN_OPERATIONS).toContain('installation.current')
     for (const name of THE_OPEN_OPERATIONS) {
       const reply = await asCallable(

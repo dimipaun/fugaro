@@ -96,7 +96,6 @@ import {
   SWITCHER_NAME_CLASS,
   SWITCHER_VERSION_CLASS,
   GRAPH_BUSY,
-  GRAPH_SCOPE_BUSY,
   RUNS_SINCE,
   SETTINGS_EDIT_OUTCOME_CLASS,
   VIEW_PANEL_CLASS,
@@ -133,8 +132,6 @@ import {
   NO_CHECKOUT_EMPTY_SENTENCE,
   NO_CHECKOUT_HEADLINE,
   NO_CHECKOUT_KIND,
-  NO_CHECKOUT_SCOPE_CLASS,
-  NO_CHECKOUT_SCOPE_LABEL,
   NO_CHECKOUT_USE_LABEL,
 } from '../../src/renderer/screens/nocheckout'
 import { CHECKOUT_SELECT_CLASS, checkoutLabel } from '../../src/renderer/checkout'
@@ -144,8 +141,6 @@ import {
   GRAPH_ESTIMATE_MINUTES,
   GRAPH_ESTIMATE_READY,
   GRAPH_REFRESH_MS,
-  GRAPH_SCOPE_ALL,
-  GRAPH_SCOPE_PLAN,
 } from '../../src/renderer/screens/graph'
 import {
   BUSY_ATTRIBUTE,
@@ -233,11 +228,6 @@ import {
   LAUNCH_TASK_CLASS,
   LAUNCH_TITLE_CLASS,
 } from '../../src/renderer/screens/launch'
-import {
-  MOVE_TARGET_UNCHOSEN,
-  MOVE_TARGET_UNCHOSEN_LABEL,
-  MOVE_UNASSIGNED_WORD,
-} from '../../src/renderer/graph/move'
 import {
   FakeDocument,
   FakeNode,
@@ -353,9 +343,7 @@ const CONSOLE_ROOT = join(__dirname, '..', '..')
  * claim this suite can make about any of them.
  *
  * `graphRead` is the graph plan's CG9a read, and it is the fifteenth: the
- * Graph's second scope is read through it, and a case that drove the Graph with
- * a bridge that could not answer it would be driving a console whose only
- * remaining scope is the plan's. `managedStatus`, `policyShow` and
+ * Coordinator tab's tasks are read through it. `managedStatus`, `policyShow` and
  * `environmentReport` are the managed-project screens plan's CM4 rows: the
  * Project tab's later sections read them (CM10). `readLicence` is the
  * subscriptions plan's S2.7 row: the Project tab's licence key, which is the one
@@ -363,11 +351,7 @@ const CONSOLE_ROOT = join(__dirname, '..', '..')
  * operation spawns no child at all. `readSeats` is the subscriptions plan's
  * S4.2 row: the same tab's advisory seat estimate, which reads the
  * installation's own bucket and is therefore the one read of that tab whose
- * answer is a minute rather than a second out. `graphWatch` is the graph plan's CG9b row
- * and the last: the Graph tab's own live feed, which is why a case that drives
- * the Graph and never leaves it is a case that keeps a `fugaro graph --watch`
- * child alive -- so this bridge answers it, and the call it records is how the
- * tab's own lifetime is asserted below.
+ * answer is a minute rather than a second out.
  */
 const READ_METHODS = [
   'subscribeLive',
@@ -387,7 +371,6 @@ const READ_METHODS = [
   'environmentReport',
   'readLicence',
   'readSeats',
-  'graphWatch',
   'orchestratorMap',
 ] as const
 
@@ -3972,87 +3955,6 @@ describe('the graph’s live frame', () => {
     expect(state(), 'a live feed left the rail on silent').toBe('running')
   })
 
-  it('holds the tab’s own feed while the tab is on screen, and gives it up when it is left', async () => {
-    // H6, at the wiring: the graph feed is a subscription the CLI holds open on
-    // the project's scope subtree, so the console asks for it when the Graph
-    // becomes the view and gives it up when the operator walks away. **The stop
-    // names the scope the subscription was made with**, because that argv is the
-    // feed's key in the main process (`src/source/cli.ts`): a stop with a
-    // different `source` would name a feed that is not running and leave this
-    // one's child alive until quit.
-    const { bridge, calls } = graphBridge({
-      // The plan scope needs a checkout this installation does not record, so
-      // the tab opens on the coordinator scope -- which is the scope this feed
-      // draws (`all`) and therefore the one whose document reaches the panel.
-      planStatus: () => ({ ok: false, reason: NO_PLAN_CHECKOUT }),
-      graphRead: () => graphReply(),
-      graphWatch: () => graphReply(),
-    })
-    const document = await openGraph(bridge)
-    expect(calls.filter((call) => call.name === 'graphWatch')).toEqual([
-      { name: 'graphWatch', args: { source: GRAPH_SCOPE_ALL } },
-    ])
-    // The subscription's own answer is a drawing: the call that starts the child
-    // is also `current()`, so the picture is up before the first tick -- and it
-    // is the coordinator scope's, which is the drawing the feed's document lays
-    // out (`all`), so the plan the tab opened on is not what is on screen.
-    expect(classed(panelOf(document), 'graph-scope-node').map((each) => each.attributes.get('data-key'))).toEqual([
-      'coordinator:acme/widgets#42',
-    ])
-
-    buttonFor(document, 'live').click()
-    await flush()
-    expect(calls.filter((call) => call.name === 'graphWatch')).toEqual([
-      { name: 'graphWatch', args: { source: GRAPH_SCOPE_ALL } },
-      { name: 'graphWatch', args: { source: GRAPH_SCOPE_ALL, visible: false } },
-    ])
-
-    // And a second visit subscribes again rather than trusting a child the
-    // window gave up: nothing is held while nobody is looking at the graph.
-    buttonFor(document, 'graph').click()
-    await flush()
-    const feeds = calls.filter((call) => call.name === 'graphWatch')
-    expect(feeds).toHaveLength(3)
-    expect(feeds[2]).toEqual({ name: 'graphWatch', args: { source: GRAPH_SCOPE_ALL } })
-  })
-  it('holds no feed for a scope the feed does not draw', async () => {
-    // **The feed's document is the coordinator scope's.** `graph --watch --json
-    // --source all` prints the union scope's document; the plan scope -- the one
-    // the Graph opens on whenever the installation records a checkout -- is a
-    // `plan.status`, and there is no streaming form of it. A child held there
-    // prints a document every one of whose answers is thrown away, which is H6's
-    // own cost (the CLI's subscription on the project's scope subtree) on the
-    // console's common path, so it is never started.
-    const { bridge, calls } = graphBridge({ graphRead: () => graphReply(), graphWatch: () => graphReply() })
-    const document = await openGraph(bridge)
-    expect(scopeChosen(document), 'the case would prove nothing: the tab did not open on the plan scope').toBe(
-      GRAPH_SCOPE_PLAN,
-    )
-    expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
-    // Neither the entry nor the tick: the tab is on screen and the plan it read
-    // is the picture it holds. The tick is the case's real half -- it is what
-    // runs while the tab is up, and a poll that subscribed for a scope it cannot
-    // draw would hold the child from the second after the entry.
-    await vi.advanceTimersByTimeAsync(LIVE_POLL_MS * 3)
-    await flush()
-    expect(calls.filter((call) => call.name === 'graphWatch')).toEqual([])
-
-    // The operator asks for the scope the feed is about, and the child is
-    // subscribed in that frame: the document the scope opens with is the feed's
-    // own, and not one a tick brought a second later.
-    await chooseScope(document, GRAPH_SCOPE_ALL)
-    expect(calls.filter((call) => call.name === 'graphWatch')).toEqual([
-      { name: 'graphWatch', args: { source: GRAPH_SCOPE_ALL } },
-    ])
-
-    // And back on the plan scope the child is given up: nothing is held for a
-    // scope whose documents are not this screen's.
-    await chooseScope(document, GRAPH_SCOPE_PLAN)
-    expect(calls.filter((call) => call.name === 'graphWatch')).toEqual([
-      { name: 'graphWatch', args: { source: GRAPH_SCOPE_ALL } },
-      { name: 'graphWatch', args: { source: GRAPH_SCOPE_ALL, visible: false } },
-    ])
-  })
 })
 
 describe('the graph’s plan read when it refuses', () => {
@@ -7394,914 +7296,6 @@ describe('the Graph’s no-checkout state', () => {
 })
 
 // ---------------------------------------------------------------------------
-// The Graph's scope (the graph plan's CG10)
-//
-// **The Graph is one tab with two scopes, and this is where the two reads behind
-// it are held.** The plan scope is `plan.status` (the checkout's own document),
-// the coordinator scope is `graph.read` (`fugaro graph --json`, contract §6.22),
-// and the scope that needs no checkout is the second (H9): an installation that
-// records none is read there rather than shown a card, and the card means only
-// that the **plan** scope needs one.
-//
-// Four of the five cases here are the owner's rule of 2026-10-31 for a control
-// that changes the drawing: the change is answered **in the frame it happened
-// in** (a mark up, the figures kept under it), the answer it gets is the answer
-// to the *latest* change (the section's sequence token), and a refusal names its
-// own read and leaves the operator a way out.
-// ---------------------------------------------------------------------------
-
-/** GRAPH_DOCUMENT is one `graph --json` document as the wire has it (§6.22):
- * two sources -- the coordinator, up, and an orchestrator that is down with its
- * reason -- one pull request, **no edges**, and the read's own warning. The
- * console decodes it with the contract's own decoder, so a case here drives the
- * document a real read answers with. Its one id is the shape the coordinator
- * writes (`<repo>#<number>`), because the row it draws is the source's own id. */
-function graphDocument(): Record<string, unknown> {
-  return {
-    version: GRAPH_DOCUMENT_VERSION,
-    stream_id: '',
-    seq: 0,
-    generated_at: '2026-11-07T10:30:00Z',
-    sources: [
-      { source: 'coordinator', state: 'up', as_of: null, reason: '' },
-      { source: 'orchestrator:o1', state: 'down', as_of: '2026-11-07T09:00:00Z', reason: 'the stream was withdrawn' },
-    ],
-    nodes: [
-      {
-        key: 'coordinator:acme/widgets#42',
-        source: 'coordinator',
-        kind: 'pull_request',
-        id: 'acme/widgets#42',
-        title: 'Tidy the widget loader',
-        repo: 'acme/widgets',
-        state: 'open',
-        release: 'v1.4.0',
-        updated: '2026-11-06T18:00:00Z',
-      },
-    ],
-    edges: [],
-    warnings: ['the coordinator view holds no edges'],
-  }
-}
-
-/** graphReply is one `graph.read` answer: the envelope `CliBackedHandlers`
- * builds, with the document inside it. */
-function graphReply(document: Record<string, unknown> = graphDocument()): Record<string, unknown> {
-  return {
-    ok: true,
-    data: {
-      document,
-      receivedAt: '2026-11-07T10:30:00Z',
-      sequence: 0,
-      day: '2026-11-07',
-      rolled: false,
-      notices: [],
-    },
-  }
-}
-
-/** heldScopeAnswers is a `graph.read` whose every answer the case releases when
- * it likes, by the order it was asked in: the case that looks at a scope change
- * needs the moment **before** the answer, and the one that looks at the sequence
- * token needs two answers to land out of order. */
-function heldScopeAnswers(): {
-  readonly reply: () => Promise<unknown>
-  readonly asked: () => number
-  readonly release: (at: number) => void
-} {
-  const waiters: ((value: unknown) => void)[] = []
-  return {
-    reply: () =>
-      new Promise((resolve) => {
-        waiters.push(resolve)
-      }),
-    asked: () => waiters.length,
-    release: (at: number) => {
-      const waiter = waiters[at]
-      if (waiter === undefined) throw new Error(`no graph read number ${String(at)} is outstanding`)
-      waiter(graphReply())
-    },
-  }
-}
-
-/** scopeControl is the drawn scope control. */
-function scopeControl(document: FakeDocument): FakeNode {
-  const control = classed(panelOf(document), 'graph-scope-select')[0]
-  if (control === undefined) throw new Error('the Graph drew no scope control')
-  return control
-}
-
-/** scopeChosen is the scope the control is showing. */
-function scopeChosen(document: FakeDocument): string | null {
-  return scopeControl(document).attributes.get('data-scope') ?? null
-}
-
-/** chooseScope is the operator's own choice of a scope: the value the browser
- * puts on the control, and the change it reports for it. */
-async function chooseScope(document: FakeDocument, scope: string): Promise<void> {
-  const control = scopeControl(document)
-  control.value = scope
-  control.change()
-  await flush()
-}
-
-/** GRAPH_SCOPE_REFUSAL is the sentence a `graph.read` is refused with by a CLI
- * built without the graph command (T3, the core stub). It is written here rather
- * than taken from a module: what the console does with a refusal is the same
- * whatever the CLI's words are, and this file drives the sentence it is given. */
-const GRAPH_SCOPE_REFUSAL = 'this installation’s CLI has no graph command'
-
-describe('the Graph’s scope', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  it('no checkout opens the coordinator scope', async () => {
-    const { bridge, calls } = graphBridge({
-      planStatus: () => ({ ok: false, reason: NO_PLAN_CHECKOUT }),
-      graphRead: () => graphReply(),
-    })
-    const document = await openGraph(bridge)
-    // The plan scope is the read the console opens with, and its refusal for an
-    // installation that records no checkout is no longer a card: the Graph opens
-    // on the scope that needs none, which is the read H9 exists for.
-    expect(calls.filter((call) => call.name === 'graphRead')).toEqual([
-      { name: 'graphRead', args: { source: GRAPH_SCOPE_ALL } },
-    ])
-    expect(scopeChosen(document)).toBe(GRAPH_SCOPE_ALL)
-    expect(classed(panelOf(document), 'graph-scope-node').map((each) => each.attributes.get('data-key'))).toEqual([
-      'coordinator:acme/widgets#42',
-    ])
-    // Neither the card nor the plan is drawn under it: nothing was refused, and
-    // the scope that answers is the scope that is shown.
-    expect(classed(panelOf(document), 'console-unavailable')).toEqual([])
-    expect(classed(panelOf(document), 'graph-node')).toEqual([])
-  })
-
-  /** ONE_CHECKOUT is the one checkout an installation with a single repository
-   * lists: the card's `auto` state, and the directory that state sends. */
-  const ONE_CHECKOUT = { repository: 'github/owner/acme', path: '/home/operator/src/acme', more: 0 }
-
-  it('still chooses an installation’s one checkout by itself, over the fallback', async () => {
-    // **H9 does not take the plan scope's own way out away.** The fallback
-    // answers a card the operator could only be sent somewhere else from; an
-    // installation the CLI listed exactly one checkout for is one the console
-    // records and then reads the plan from, so **a coordinator read that works
-    // does not replace that card** -- which is what this case has and the four
-    // card cases above do not: a console that fell back here would open on the
-    // coordinator scope with the checkout still unchosen and the plan still
-    // unreadable.
-    const write = holding()
-    let recorded = false
-    let scopes = 0
-    vi.stubGlobal('Worker', FakeWorker)
-    const { bridge, rail } = railBridge([listRow('acme', { open: true, checkoutChoices: [ONE_CHECKOUT] })], {
-      setInstallationCheckout: () => {
-        recorded = true
-        return write.reply()
-      },
-    })
-    bridge['planStatus'] = () => (recorded ? planStatusReply() : { ok: false, reason: NO_PLAN_CHECKOUT })
-    bridge['graphRead'] = () => {
-      scopes += 1
-      return graphReply()
-    }
-    const document = await openGraph(bridge)
-    expect(scopes, 'the fallback opened the coordinator scope over the card’s own choice').toBe(0)
-    const card = panelOf(document).children[0] as FakeNode
-    expect(card.attributes.get('data-kind')).toBe(NO_CHECKOUT_KIND)
-    expect(holdsText(card, `${NO_CHECKOUT_AUTO_SENTENCE} ${checkoutLabel(ONE_CHECKOUT)}`)).toBe(true)
-    expect(rail.at(-1), 'the card did not choose the one checkout it was offered').toEqual({
-      name: 'setInstallationCheckout',
-      args: { project: 'acme', checkout: ONE_CHECKOUT.path },
-    })
-    // And the write is still not the answer: the plan read after it is, and it
-    // draws the picture the card was standing in for.
-    write.release({ ok: true, data: null })
-    await flush()
-    expect(
-      classed(panelOf(document), 'graph-canvas').length,
-      'the chosen checkout did not give way to the plan',
-    ).toBeGreaterThan(0)
-    expect(scopes, 'the coordinator scope was read after the plan answered').toBe(0)
-  })
-
-  it('the plan scope with no checkout still shows its card, and the way back to the coordinator', async () => {
-    const { bridge } = graphBridge({
-      planStatus: () => ({ ok: false, reason: NO_PLAN_CHECKOUT }),
-      graphRead: () => graphReply(),
-    })
-    const document = await openGraph(bridge)
-    // The operator asks for the plan scope of an installation that records no
-    // checkout: the card is what that scope is, and it is drawn for a choice
-    // somebody made rather than for the scope the Graph opens on.
-    await chooseScope(document, GRAPH_SCOPE_PLAN)
-    const card = classed(panelOf(document), 'console-unavailable')[0]
-    expect(card?.attributes.get('data-kind')).toBe(NO_CHECKOUT_KIND)
-    expect(holdsText(card as FakeNode, NO_CHECKOUT_HEADLINE)).toBe(true)
-    // **And the way back.** The card is the plan scope's state and holds no scope
-    // control, so without this door an operator whose installation has no
-    // checkout would be on a screen they cannot leave.
-    const back = classed(card as FakeNode, NO_CHECKOUT_SCOPE_CLASS)[0]
-    expect(back?.textContent).toBe(NO_CHECKOUT_SCOPE_LABEL)
-    back?.click()
-    await flush()
-    expect(scopeChosen(document)).toBe(GRAPH_SCOPE_ALL)
-    expect(classed(panelOf(document), 'graph-scope-node')).toHaveLength(1)
-    expect(classed(panelOf(document), 'console-unavailable')).toEqual([])
-  })
-
-  it('a scope change is answered in its own frame (busy mark, figures kept)', async () => {
-    const answers = heldScopeAnswers()
-    const { bridge } = graphBridge({ graphRead: () => answers.reply() })
-    const document = await openGraph(bridge)
-    const before = classed(panelOf(document), 'graph-node').length
-    expect(before).toBeGreaterThan(0)
-
-    await chooseScope(document, GRAPH_SCOPE_ALL)
-    // **The frame the control was used in**: the section is busy and says what it
-    // is reading, and the figures the last read drew are still on the panel under
-    // the mark -- a switch that blanked the Graph would take the picture away to
-    // say that another one is coming.
-    const section = classed(panelOf(document), 'graph')[0]
-    expect(section?.attributes.get(BUSY_BUSY_ATTRIBUTE)).toBe('true')
-    expect(classed(panelOf(document), BUSY_LABEL_CLASS).map((each) => each.textContent)).toEqual([GRAPH_SCOPE_BUSY])
-    expect(classed(panelOf(document), 'graph-node')).toHaveLength(before)
-
-    // And the answer replaces the figures with the scope's own, and takes the
-    // mark down with it.
-    answers.release(0)
-    await flush()
-    expect(classed(panelOf(document), 'graph-scope-node')).toHaveLength(1)
-    expect(classed(panelOf(document), 'graph-node')).toEqual([])
-    expect(classed(panelOf(document), BUSY_LABEL_CLASS)).toEqual([])
-    expect(scopeChosen(document)).toBe(GRAPH_SCOPE_ALL)
-  })
-
-  it('a late answer for a changed scope is dropped (sequence token)', async () => {
-    const answers = heldScopeAnswers()
-    const { bridge } = graphBridge({ graphRead: () => answers.reply() })
-    const document = await openGraph(bridge)
-    // The coordinator scope is asked for, and its answer is held.
-    await chooseScope(document, GRAPH_SCOPE_ALL)
-    expect(answers.asked()).toBe(1)
-    // The operator changes their mind while that read is out: the plan scope is
-    // asked for, and the read is held as one read to make when the outstanding
-    // one settles.
-    await chooseScope(document, GRAPH_SCOPE_PLAN)
-    // The answer for the scope nobody is looking at any more arrives ...
-    answers.release(0)
-    await flush()
-    // ... and draws nothing: a slower read must never replace a later one, and the
-    // panel shows the scope the operator asked for last.
-    expect(classed(panelOf(document), 'graph-scope-node')).toEqual([])
-    expect(classed(panelOf(document), 'graph-node').length).toBeGreaterThan(0)
-    expect(scopeChosen(document)).toBe(GRAPH_SCOPE_PLAN)
-  })
-
-  it('a CLI without graph shows the plan scope and a refusal sentence (T3)', async () => {
-    const { bridge } = graphBridge({
-      planStatus: () => planStatusReply(),
-      graphRead: () => ({ ok: false, reason: GRAPH_SCOPE_REFUSAL }),
-    })
-    const document = await openGraph(bridge)
-    await chooseScope(document, GRAPH_SCOPE_ALL)
-    // **T3: the core stub keeps the plan scope.** The read the CLI has no command
-    // for is refused, and the console goes back to the scope it can read and says
-    // which read refused -- in the drawing, under the control, rather than on a
-    // refusal screen that would take the way back away with it.
-    expect(scopeChosen(document)).toBe(GRAPH_SCOPE_PLAN)
-    expect(classed(panelOf(document), 'graph-scope-notice').map((each) => each.textContent)).toEqual([
-      GRAPH_SCOPE_REFUSAL,
-    ])
-    expect(operationOf(document), 'the refused scope is not a refusal screen').toBe(null)
-    expect(classed(panelOf(document), 'graph-node').length).toBeGreaterThan(0)
-    // Not vacuous: the plan scope is the scope the console read, and the sentence
-    // is about the read it could not make.
-    expect(holdsText(panelOf(document), GRAPH_SCOPE_REFUSAL)).toBe(true)
-  })
-
-  it('the card’s own door is a read, and a refusal of it is the refusal screen', async () => {
-    // An installation that records no checkout **and** a CLI with no `graph`
-    // command: the console's own fallback finds nothing to draw either, so the
-    // card is what is left -- and its door is the one control that reads the
-    // scope the installation can have.
-    const { bridge } = graphBridge({
-      planStatus: () => ({ ok: false, reason: NO_PLAN_CHECKOUT }),
-      graphRead: () => ({ ok: false, reason: GRAPH_SCOPE_REFUSAL }),
-    })
-    const document = await openGraph(bridge)
-    const card = classed(panelOf(document), 'console-unavailable')[0]
-    expect(card?.attributes.get('data-kind')).toBe(NO_CHECKOUT_KIND)
-    classed(card as FakeNode, NO_CHECKOUT_SCOPE_CLASS)[0]?.click()
-    await flush()
-    // **The door is the operator's own choice, and the answer to it is that
-    // read's.** A refusal here names the command and is a screen of its own: the
-    // card's sentence is the *plan* read's, and drawing the card back over the
-    // door's own refusal would be a control that answers with the screen it is
-    // on -- which is what the console's own fallback flag did when it outlived
-    // the fallback (`chooseScope` clears it).
-    expect(operationOf(document), 'the door’s refusal is a screen').toBe('graph.read')
-    expect(holdsText(panelOf(document), GRAPH_SCOPE_REFUSAL)).toBe(true)
-    // The card's own kind is gone with it: this frame is the refusal's, not the
-    // console's fallback drawn a second time.
-    expect(classed(panelOf(document), 'console-unavailable')[0]?.attributes.get('data-kind')).not.toBe(
-      NO_CHECKOUT_KIND,
-    )
-  })
-
-  it('a control value this build does not know is the plan scope, not an invented one', async () => {
-    const { bridge, calls } = graphBridge({ graphRead: () => graphReply() })
-    const document = await openGraph(bridge)
-    // The control's value is read back through `valueOf`, and a value this build
-    // has no scope for -- a menu item a newer CLI draws, a rewritten DOM -- is the
-    // plan scope: the two keys this console writes are the only scopes it reads,
-    // and a key it does not know is not a read it will make up.
-    await chooseScope(document, 'orchestrator:o1')
-    expect(calls.filter((call) => call.name === 'graphRead')).toEqual([])
-    expect(scopeChosen(document)).toBe(GRAPH_SCOPE_PLAN)
-    expect(classed(panelOf(document), 'graph-node').length).toBeGreaterThan(0)
-  })
-})
-
-// ---------------------------------------------------------------------------
-// The move's renderer half (GV3.2, design section 5.1 rule 14).
-//
-// `graph-move.test.ts` holds the flow and the sheet, `ipc.test.ts` and
-// `spawn.test.ts` hold the fence's main-process half. **What is driven here is
-// the wiring between them**, which nothing else can reach: the drag on a record
-// task's row and the drop on a release box, the row's own "Move…" button, the
-// select of boxes, the three buttons, Escape, the re-read a move the record
-// applied is followed by, and the flow dropped when the operator switches
-// installation. A regression here is a version of the screen that draws a
-// confirmation and sends something else -- or nothing at all, which is what a
-// `<select>` drawn on its first box sent before the placeholder was added.
-// ---------------------------------------------------------------------------
-
-const MOVE_NODE = 'coordinator:gv/GV3.2'
-const MOVE_TASK = 'GV/GV3.2'
-const MOVE_LOOSE_NODE = 'coordinator:gv/GV4.9'
-const MOVE_LOOSE_TASK = 'GV/GV4.9'
-const MOVE_BOX = 'a'.repeat(64)
-const MOVE_OTHER = 'b'.repeat(64)
-
-/** moveGraphDocument is one `graph --json` document with the record's own members
- * (GV4.1): two boxes of one stream, one task placed in the first and one in no
- * box at all -- which is what draws the lane's unassigned group, the second drop
- * target -- decoded by the console's own decoder, since a case here drives the
- * document a real read answers with. */
-function moveGraphDocument(): Record<string, unknown> {
-  return {
-    version: GRAPH_DOCUMENT_VERSION,
-    stream_id: '',
-    seq: 0,
-    generated_at: '2026-11-12T10:30:00Z',
-    sources: [{ source: 'coordinator', state: 'up', as_of: null, reason: '' }],
-    releases: [
-      { key: MOVE_BOX, stream: 'gv', id: 'rel-1', name: '0.12.0', state: 'open', order: 1 },
-      { key: MOVE_OTHER, stream: 'gv', id: 'rel-2', name: '0.13.0', state: 'planned', order: 2 },
-    ],
-    nodes: [
-      {
-        key: MOVE_NODE,
-        source: 'coordinator',
-        kind: 'task',
-        id: MOVE_TASK,
-        title: 'drag, preview, confirm, undo',
-        repo: '',
-        state: 'ready',
-        release: MOVE_BOX,
-        updated: null,
-        plan: 'GV/GV.md',
-        stream: 'gv',
-      },
-      {
-        key: MOVE_LOOSE_NODE,
-        source: 'coordinator',
-        kind: 'task',
-        id: MOVE_LOOSE_TASK,
-        title: 'the open edges',
-        repo: '',
-        state: 'ready',
-        release: '',
-        updated: null,
-        plan: 'GV/GV.md',
-        stream: 'gv',
-      },
-    ],
-    edges: [],
-    warnings: [],
-  }
-}
-
-/** moveAnswer is one `roadmap.move` answer as the source writes one: the argv
- * main built out of the document, the task and the two sides. The words are the
- * main process's own, which is why this case may spell them here. */
-function moveAnswer(
-  options: { readonly to?: string; readonly status?: string | null } = {},
-): Record<string, unknown> {
-  const to = options.to ?? MOVE_OTHER
-  return {
-    argv: [
-      '/opt/fugaro/bin/fugaro',
-      'coordinator',
-      'roadmap',
-      'move',
-      '--json',
-      MOVE_TASK,
-      '--to',
-      to,
-      '--expect',
-      MOVE_BOX,
-      '--project',
-      'acme',
-    ],
-    task: { key: MOVE_NODE, id: MOVE_TASK, title: 'drag, preview, confirm, undo' },
-    from: { key: MOVE_BOX, name: '0.12.0' },
-    to: to === '' ? null : { key: to, name: '0.13.0' },
-    refusal: null,
-    outcome:
-      options.status === null || options.status === undefined
-        ? null
-        : { status: options.status, request: 'req-1', reason: null, current: null },
-    sentence: null,
-  }
-}
-
-/** moveBridge is the fake bridge the move's cases are driven with: the Graph
- * opened on the coordinator scope -- the plan read refuses for want of a
- * checkout, which is H9's own fallback and the same door the scope cases above
- * use -- with the record's document answered for that scope, and
- * `moveRoadmapTask` recorded in the order it was called. `replies` is what the
- * write answers, one per call; a call past the list is a refusal naming the
- * case, so a case that sent one call too many fails on the call it did not
- * expect rather than on an assertion about `sent`. */
-function moveBridge(
-  replies: readonly Record<string, unknown>[],
-  rows?: readonly Record<string, unknown>[],
-): FakeBridge & { readonly sent: readonly Readonly<Record<string, unknown>>[] } {
-  vi.stubGlobal('Worker', FakeWorker)
-  // The three reads go in through the bridge's own `replies`, so each of them
-  // stays the recorded call `fakeBridge` wrapped it in: `calls` is what says a
-  // move that applied was followed by a re-read, and a case that installed its
-  // own functions over the top would be reading a list nothing writes to.
-  const reads: Readonly<Record<string, AReply>> = {
-    planStatus: () => ({ ok: false, reason: NO_PLAN_CHECKOUT }),
-    graphRead: () => graphReply(moveGraphDocument()),
-    graphWatch: () => graphReply(moveGraphDocument()),
-  }
-  const base =
-    rows === undefined
-      ? graphBridge(reads)
-      : railBridge(
-          [...rows],
-          {
-            chooseInstallation: () => ({
-              ok: true,
-              data: { rows: [...rows].reverse().map((row) => ({ ...row, open: row['open'] !== true })) },
-            }),
-          },
-          undefined,
-          reads,
-        )
-  const sent: Record<string, unknown>[] = []
-  base.bridge['moveRoadmapTask'] = (args: unknown): unknown => {
-    sent.push(args as Record<string, unknown>)
-    return replies[sent.length - 1] ?? { ok: false, reason: 'this case gave the move no answer' }
-  }
-  return { ...base, sent }
-}
-
-/** heldMoveBridge is the same bridge with the answers in the case's own hands:
- * every `moveRoadmapTask` is recorded as it is made and left unanswered until
- * `answerWith` hands it one. **That is how a preview that lands after the next
- * gesture is written at all** -- a child's answer arrives when the record says,
- * and the operators of this screen are perfectly capable of dragging a second
- * task, choosing another box, or pressing Escape while it is out. */
-function heldMoveBridge(): {
-  readonly bridge: Record<string, unknown>
-  readonly sent: readonly Record<string, unknown>[]
-  readonly answerWith: (index: number, reply: unknown) => void
-} {
-  const { bridge } = moveBridge([])
-  const sent: Record<string, unknown>[] = []
-  const waiting: ((reply: unknown) => void)[] = []
-  bridge['moveRoadmapTask'] = (args: unknown): unknown => {
-    sent.push(args as Record<string, unknown>)
-    return new Promise((resolve) => waiting.push(resolve))
-  }
-  return {
-    bridge,
-    sent,
-    answerWith: (index, reply) => {
-      const resolve = waiting[index]
-      if (resolve === undefined) throw new Error(`no move has been called ${index + 1} times`)
-      resolve(reply)
-    },
-  }
-}
-
-/** scopeRow is one row of the coordinator drawing by the key it carries. */
-function scopeRow(document: FakeDocument, key: string): FakeNode {
-  const row = classed(panelOf(document), 'graph-scope-node').find((each) => each.attributes.get('data-key') === key)
-  if (row === undefined) throw new Error(`the scope drawing holds no row for ${key}`)
-  return row
-}
-
-/** moveButton is one row's own "Move…" control, by the key it is about. */
-function moveButton(document: FakeDocument, key: string): FakeNode {
-  const button = classed(panelOf(document), 'graph-move-open').find((each) => each.attributes.get('data-key') === key)
-  if (button === undefined) throw new Error(`the drawing holds no move control for ${key}`)
-  return button
-}
-
-/** movedSheet is the sheet on the drawing, and its phase. */
-function movedSheet(document: FakeDocument): FakeNode | undefined {
-  return classed(panelOf(document), 'graph-move')[0]
-}
-
-/** sheetWords is the command line the sheet shows, word by word -- the whole of
- * what a confirmation of it would spawn, as the drawing spells it. */
-function sheetWords(document: FakeDocument): readonly string[] {
-  return classed(panelOf(document), 'graph-move-word').map((each) => each.textContent ?? '')
-}
-
-/** theSelect is the sheet's own select of boxes. */
-function theSelect(document: FakeDocument): FakeNode {
-  const select = classed(panelOf(document), 'graph-move-target')[0]
-  if (select === undefined) throw new Error('the choosing sheet drew no select')
-  return select
-}
-
-/** optionValues is a select's options' values, in the drawing's order. */
-function optionValues(select: FakeNode): readonly (string | null)[] {
-  return everyNode(select)
-    .filter((each) => each.tagName === 'OPTION')
-    .map((each) => each.getAttribute('value'))
-}
-
-/** chooseBox is a person's own choice on the sheet's select: the value a browser
- * puts on the control, and the change it reports for it. */
-async function chooseBox(document: FakeDocument, value: string): Promise<void> {
-  const select = theSelect(document)
-  select.value = value
-  select.change()
-  await flush()
-}
-
-/** FakeDrag is the event a browser hands a drag handler: the transfer a
- * `dragstart` writes its payload into, and the `preventDefault` a target's own
- * answer is. */
-interface FakeDrag {
-  readonly dataTransfer: { setData(type: string, value: string): void }
-  readonly written: (readonly [string, string])[]
-  readonly defaultPrevented: { value: boolean }
-  preventDefault(): void
-}
-
-/** fireDrag dispatches one drag event on a drawn node and answers the event, so
- * a case can read what a transfer was handed and whether the console took the
- * event rather than leaving it to the window -- **the payload is the console's
- * own to write**, which is why the event here is handed over empty. The fake
- * document has no drag of its own (`fakeDom.ts` offers a click, a change and a
- * key), and a drag is the one gesture of this screen: the listener is on the
- * node, so the case fires it with the event a real browser would. */
-function fireDrag(node: FakeNode, type: string): FakeDrag {
-  const event: FakeDrag = {
-    dataTransfer: { setData: (kind, value) => event.written.push([kind, value]) },
-    written: [],
-    defaultPrevented: { value: false },
-    preventDefault: () => {
-      event.defaultPrevented.value = true
-    },
-  }
-  for (const listener of node.listeners.get(type) ?? []) {
-    ;(listener as unknown as (fired: FakeDrag) => void)(event)
-  }
-  return event
-}
-
-describe('the move the Graph screen wires', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  /** openMoveGraph boots a console on the coordinator scope and answers its
-   * document, which is the picture the move's gestures are drawn on. */
-  async function openMoveGraph(bridge: Record<string, unknown>): Promise<FakeDocument> {
-    const document = await openGraph(bridge)
-    const row = scopeRow(document, MOVE_NODE)
-    // The non-vacuity guard: the drawing is the record's, so the two gestures
-    // exist on it at all.
-    expect(row.attributes.get('draggable'), 'the record’s row is not draggable').toBe('true')
-    expect(classed(panelOf(document), 'graph-scope-box').map((each) => each.attributes.get('data-release'))).toEqual([
-      MOVE_BOX,
-      MOVE_OTHER,
-    ])
-    return document
-  }
-
-  it('opens the sheet on the row’s own button, and the select sends the box a person chose', async () => {
-    const { bridge, sent } = moveBridge([{ ok: true, data: moveAnswer() }])
-    const document = await openMoveGraph(bridge)
-
-    moveButton(document, MOVE_NODE).click()
-    await flush()
-    // **The keyboard's way in sends nothing by itself**: the sheet is the list of
-    // boxes and nothing has been asked of the record yet.
-    expect(sent).toEqual([])
-    const choosing = movedSheet(document)
-    expect(choosing?.attributes.get('data-phase')).toBe('choosing')
-    // The control opens on its own not-yet-chosen option, and the boxes after it
-    // are the record's keys with the unassign last: an option's value is an id
-    // and never a word of a command line.
-    const select = theSelect(document)
-    expect(optionValues(select)).toEqual([MOVE_TARGET_UNCHOSEN, MOVE_BOX, MOVE_OTHER, ''])
-    expect(
-      everyNode(select)
-        .filter((each) => each.tagName === 'OPTION')
-        .map((each) => each.textContent),
-    ).toEqual([MOVE_TARGET_UNCHOSEN_LABEL, '0.12.0', '0.13.0', MOVE_UNASSIGNED_WORD])
-
-    await chooseBox(document, MOVE_BOX)
-    // What left the renderer is the row's key and the box's, and the call is the
-    // **preview**: `confirmed` is false, so no child was spawned for it.
-    expect(sent).toEqual([{ node: MOVE_NODE, toRelease: MOVE_BOX, confirmed: false }])
-    expect(movedSheet(document)?.attributes.get('data-phase')).toBe('preview')
-    // The confirmation is up, drawn from the answer the main process composed --
-    // and the confirming button is the only way the other half can be asked for.
-    expect(classed(panelOf(document), 'graph-move-confirm')).toHaveLength(1)
-    expect(classed(panelOf(document), 'graph-move-undo')).toHaveLength(0)
-  })
-
-  it('sends the confirming half only from the confirm button, and re-reads the graph after a move that applied', async () => {
-    const { bridge, sent, calls } = moveBridge([
-      { ok: true, data: moveAnswer() },
-      { ok: true, data: moveAnswer({ status: 'applied' }) },
-    ])
-    const document = await openMoveGraph(bridge)
-    const before = calls.filter((call) => call.name === 'graphRead').length
-
-    moveButton(document, MOVE_NODE).click()
-    await flush()
-    await chooseBox(document, MOVE_BOX)
-    // The preview and the write are the same two ids, and the boolean is the
-    // whole of the difference: a confirmed call for a pair nobody previewed is
-    // refused by the source, so this is the one shape a confirm may send.
-    classed(panelOf(document), 'graph-move-confirm')[0]?.click()
-    await flush()
-    expect(sent).toEqual([
-      { node: MOVE_NODE, toRelease: MOVE_BOX, confirmed: false },
-      { node: MOVE_NODE, toRelease: MOVE_BOX, confirmed: true },
-    ])
-    expect(movedSheet(document)?.attributes.get('data-phase')).toBe('answered')
-    // **The move applied, so the document in hand is the one from before it**:
-    // the console reads the graph again, and the way back is offered over the
-    // fresh read rather than over the stale one (`--expect` is what the record
-    // holds now).
-    expect(calls.filter((call) => call.name === 'graphRead').length).toBe(before + 1)
-    expect(classed(panelOf(document), 'graph-move-undo')).toHaveLength(1)
-  })
-
-  it('sends nothing when the sheet is declined, by Cancel or by Escape', async () => {
-    // Two previews, one per opening: a sheet is opened twice here, and the
-    // second one is the one Escape closes.
-    const { bridge, sent } = moveBridge([
-      { ok: true, data: moveAnswer() },
-      { ok: true, data: moveAnswer() },
-    ])
-    const document = await openMoveGraph(bridge)
-
-    moveButton(document, MOVE_NODE).click()
-    await flush()
-    await chooseBox(document, MOVE_BOX)
-    expect(sent).toHaveLength(1)
-    classed(panelOf(document), 'graph-move-cancel')[0]?.click()
-    await flush()
-    // The request is dropped with the sheet: a second press on a button that is
-    // no longer drawn, or a confirm from a key the flow no longer holds, has
-    // nothing to send.
-    expect(sent).toHaveLength(1)
-    expect(movedSheet(document)).toBeUndefined()
-
-    // The same for the Escape that stands for Cancel, from inside the sheet.
-    moveButton(document, MOVE_NODE).click()
-    await flush()
-    await chooseBox(document, MOVE_BOX)
-    const previews = sent.length
-    movedSheet(document)?.press('Escape')
-    await flush()
-    expect(sent, 'the Escape sent something').toHaveLength(previews)
-    expect(movedSheet(document)).toBeUndefined()
-    // And the keyboard went back to the row the move was about rather than
-    // nowhere: a reader who cancels with the keyboard is left on the control
-    // that opened the sheet.
-    expect(document.activeElement).toBe(scopeRow(document, MOVE_NODE))
-  })
-
-  it('leaves the sheet up and asks the record nothing when the placeholder is chosen', async () => {
-    // **The defect the placeholder exists for.** A browser pre-selects the first
-    // option of a `<select>` nobody has touched, and reports a `change` only when
-    // the value differs from the one it holds -- so a control drawn on the first
-    // box would swallow that box's own choice. It is drawn on a value no release
-    // key can be, and choosing it is not a request.
-    const { bridge, sent } = moveBridge([{ ok: true, data: moveAnswer() }])
-    const document = await openMoveGraph(bridge)
-    moveButton(document, MOVE_NODE).click()
-    await flush()
-    await chooseBox(document, MOVE_TARGET_UNCHOSEN)
-    expect(sent).toEqual([])
-    expect(movedSheet(document)?.attributes.get('data-phase')).toBe('choosing')
-    // The box the browser would otherwise have reported as the value is chose-
-    // able after it, which is the whole point: the first box of the drawing is
-    // reachable from this control.
-    await chooseBox(document, MOVE_BOX)
-    expect(sent).toEqual([{ node: MOVE_NODE, toRelease: MOVE_BOX, confirmed: false }])
-  })
-
-  it('previews a drag and a drop, the unassigned group included', async () => {
-    const { bridge, sent } = moveBridge([
-      { ok: true, data: moveAnswer() },
-      { ok: true, data: moveAnswer({ to: '' }) },
-    ])
-    const document = await openMoveGraph(bridge)
-
-    // A drag on a task in a box, dropped on the other box: the two ids are the
-    // row's key and the box's own `data-release`.
-    const row = scopeRow(document, MOVE_NODE)
-    const started = fireDrag(row, 'dragstart')
-    expect(started.written, 'the drag wrote no payload into the transfer').toEqual([['text/plain', MOVE_NODE]])
-    const box = classed(panelOf(document), 'graph-scope-box').find(
-      (each) => each.attributes.get('data-release') === MOVE_OTHER,
-    )
-    if (box === undefined) throw new Error('the drawing holds no second box')
-    const over = fireDrag(box, 'dragover')
-    expect(over.defaultPrevented.value, 'the box did not say the drag was welcome').toBe(true)
-    const dropped = fireDrag(box, 'drop')
-    expect(dropped.defaultPrevented.value).toBe(true)
-    await flush()
-    expect(sent).toEqual([{ node: MOVE_NODE, toRelease: MOVE_OTHER, confirmed: false }])
-    classed(panelOf(document), 'graph-move-cancel')[0]?.click()
-    await flush()
-
-    // And the unassigned group is a target like any other, whose key is the empty
-    // string the operation declares for it (D2114) -- never a word of the argv.
-    const loose = classed(panelOf(document), 'graph-scope-unassigned')[0]
-    if (loose === undefined) throw new Error('the drawing holds no unassigned group')
-    fireDrag(scopeRow(document, MOVE_NODE), 'dragstart')
-    fireDrag(loose, 'drop')
-    await flush()
-    expect(sent.at(-1)).toEqual({ node: MOVE_NODE, toRelease: '', confirmed: false })
-  })
-
-  it('offers the way back as the inverse move, previewed like any other', async () => {
-    const { bridge, sent } = moveBridge([
-      { ok: true, data: moveAnswer() },
-      { ok: true, data: moveAnswer({ status: 'applied' }) },
-      { ok: true, data: moveAnswer({ to: MOVE_BOX }) },
-    ])
-    const document = await openMoveGraph(bridge)
-    moveButton(document, MOVE_NODE).click()
-    await flush()
-    await chooseBox(document, MOVE_OTHER)
-    classed(panelOf(document), 'graph-move-confirm')[0]?.click()
-    await flush()
-
-    classed(panelOf(document), 'graph-move-undo')[0]?.click()
-    await flush()
-    // Undo is the same operation with the two boxes exchanged, and it is a
-    // **preview**: the way back is drawn and confirmed like any other move, so
-    // nothing ran here.
-    expect(sent.at(-1)).toEqual({ node: MOVE_NODE, toRelease: MOVE_BOX, confirmed: false })
-    expect(movedSheet(document)?.attributes.get('data-phase')).toBe('preview')
-  })
-
-  it('drops a preview made against one installation when the operator switches', async () => {
-    // **`forgetLive`'s `moveFlow = null`.** The request a confirm would send and
-    // the answer an undo inverts are both about the record the console just left,
-    // so the flow goes with the screen. The listener of the button a case held on
-    // to is still attached to the node -- exactly as a keyboard press on a
-    // detached control is -- and it finds a flow that holds nothing.
-    const { bridge, sent } = moveBridge([{ ok: true, data: moveAnswer() }], [
-      listRow('acme', { open: true }),
-      listRow('orbit'),
-    ])
-    const document = await openMoveGraph(bridge)
-    moveButton(document, MOVE_NODE).click()
-    await flush()
-    await chooseBox(document, MOVE_BOX)
-    const confirm = classed(panelOf(document), 'graph-move-confirm')[0]
-    expect(sent).toHaveLength(1)
-
-    rowNamed(document, 'orbit').click()
-    await flush()
-    confirm?.click()
-    await flush()
-    expect(sent, 'a preview made against the old installation was confirmed after the switch').toHaveLength(1)
-  })
-
-  it('never draws a preview that landed after the next gesture, and confirms the move the sheet shows', async () => {
-    // **The defect a late answer is.** A preview is a child, so its answer lands
-    // when the record answers rather than when the operator stopped; two gestures
-    // can therefore be in flight at once, and the earlier one's answer drawn over
-    // the later one's sheet is a confirmation that runs a move nobody saw. The
-    // two here are the two the sheet is reachable by: a drag onto no release, and
-    // the row's own button with the other box chosen from the list.
-    const { bridge, sent, answerWith } = heldMoveBridge()
-    const document = await openMoveGraph(bridge)
-    const loose = classed(panelOf(document), 'graph-scope-unassigned')[0]
-    if (loose === undefined) throw new Error('the drawing holds no unassigned group')
-    fireDrag(scopeRow(document, MOVE_NODE), 'dragstart')
-    fireDrag(loose, 'drop')
-    await flush()
-    moveButton(document, MOVE_NODE).click()
-    await flush()
-    await chooseBox(document, MOVE_OTHER)
-    expect(sent).toEqual([
-      { node: MOVE_NODE, toRelease: '', confirmed: false },
-      { node: MOVE_NODE, toRelease: MOVE_OTHER, confirmed: false },
-    ])
-
-    // The gesture in hand answers first: the sheet is the move onto the other
-    // box, drawn from the main process's own answer.
-    const shown = moveAnswer()
-    answerWith(1, { ok: true, data: shown })
-    await flush()
-    expect(movedSheet(document)?.attributes.get('data-phase')).toBe('preview')
-    expect(sheetWords(document)).toEqual(shown['argv'])
-
-    // The drag's own answer lands after it -- the unassign, a move onto no
-    // release at all. Drawn, the sheet would show `--to ''` while the flow held
-    // the request the second preview drew, which is exactly the reported case:
-    // the sheet showed one box and the click sent the other.
-    answerWith(0, { ok: true, data: moveAnswer({ to: '' }) })
-    await flush()
-    expect(sheetWords(document), 'the sheet was redrawn from the answer to the gesture before it').toEqual(
-      shown['argv'],
-    )
-
-    // And the confirmation is what the sheet draws, on the same two ids.
-    classed(panelOf(document), 'graph-move-confirm')[0]?.click()
-    await flush()
-    expect(sent.at(-1), 'the confirmation sent a move the sheet did not draw').toEqual({
-      node: MOVE_NODE,
-      toRelease: MOVE_OTHER,
-      confirmed: true,
-    })
-  })
-
-  it('never puts the sheet back up after an Escape that was answered while the record was being asked', async () => {
-    // The same drop from the other side, and the second half of the report: the
-    // Escape drops the request, so the sheet that a late answer would put back up
-    // is one offering a confirming button for a request the flow no longer holds
-    // -- an inert "Move it" over a row the keyboard has already gone back to.
-    const { bridge, sent, answerWith } = heldMoveBridge()
-    const document = await openMoveGraph(bridge)
-    moveButton(document, MOVE_NODE).click()
-    await flush()
-    await chooseBox(document, MOVE_BOX)
-    expect(movedSheet(document)?.attributes.get('data-phase')).toBe('reading')
-
-    movedSheet(document)?.press('Escape')
-    await flush()
-    expect(movedSheet(document)).toBeUndefined()
-
-    answerWith(0, { ok: true, data: moveAnswer() })
-    await flush()
-    expect(movedSheet(document), 'the sheet came back after the Escape that closed it').toBeUndefined()
-    expect(sent).toEqual([{ node: MOVE_NODE, toRelease: MOVE_BOX, confirmed: false }])
-  })
-
-  it('re-reads the drawing after a move the record refused, as well as after one it applied', async () => {
-    // **A refusal is not a reason to keep the picture.** The refusal this screen
-    // shows is the record saying the release it holds is not the one the document
-    // in hand names, so the drawing behind the sheet, the sheet's own `in` field
-    // and the `--expect` of the next move are all about a record that has moved.
-    // The source drops its floor for that answer, and this is the read that makes
-    // the drop count.
-    const { bridge, calls } = moveBridge([
-      { ok: true, data: moveAnswer() },
-      { ok: true, data: moveAnswer({ status: 'refused' }) },
-    ])
-    const document = await openMoveGraph(bridge)
-    const before = calls.filter((call) => call.name === 'graphRead').length
-    moveButton(document, MOVE_NODE).click()
-    await flush()
-    await chooseBox(document, MOVE_BOX)
-    classed(panelOf(document), 'graph-move-confirm')[0]?.click()
-    await flush()
-
-    expect(movedSheet(document)?.attributes.get('data-phase')).toBe('answered')
-    expect(calls.filter((call) => call.name === 'graphRead').length, 'the refused move drew no fresh graph').toBe(
-      before + 1,
-    )
-    // A refused move is no move to undo: the way back is offered for what the
-    // record applied and nothing else.
-    expect(classed(panelOf(document), 'graph-move-undo')).toHaveLength(0)
-  })
-})
-
-// ---------------------------------------------------------------------------
 // The Graph canvas read before its merge state (IR4, D3217 as amended).
 //
 // The tab's first paint is the plan **without** merge state -- `plan status
@@ -8404,7 +7398,7 @@ describe('the Graph canvas read before its merge state', () => {
     // The decoration landed in the drawing, not as a second one: the canvas is
     // still the canvas, and the node set is the canvas's own.
     expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
-    expect(classed(panelOf(document), 'graph-scope-notice')).toEqual([])
+    expect(classed(panelOf(document), 'graph-notice')).toEqual([])
     expect(mergeMarkOf(document, 'task-one'), 'the merged state did not reach the drawing').toBe('')
     expect(nodeForTask(document, 'task-one'), 'the decoration replaced the graph').toBeDefined()
   })
@@ -8512,7 +7506,7 @@ describe('the Graph canvas read before its merge state', () => {
     })
     const document = await openGraph(bridge)
 
-    expect(classed(panelOf(document), 'graph-scope-notice').map((each) => each.textContent)).toEqual([GRAPH_REFUSAL])
+    expect(classed(panelOf(document), 'graph-notice').map((each) => each.textContent)).toEqual([GRAPH_REFUSAL])
     expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
     expect(mergeMarkOf(document, 'task-one')).toBe('merge unknown')
     expect(operationOf(document), 'a refused merge read is not a refusal screen').toBe(null)
@@ -8527,7 +7521,7 @@ describe('the Graph canvas read before its merge state', () => {
     buttonFor(document, 'graph').click()
     await flush()
     expect(plainReads).toBe(2)
-    expect(classed(panelOf(document), 'graph-scope-notice')).toEqual([])
+    expect(classed(panelOf(document), 'graph-notice')).toEqual([])
     expect(mergeMarkOf(document, 'task-one')).toBe('')
   })
 })
@@ -8648,7 +7642,7 @@ describe('the Graph window read', () => {
     await flush()
     expect(nodeNamed(document, doneKey)).toBeDefined()
     expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
-    expect(classed(panelOf(document), 'graph-scope-notice')).toEqual([])
+    expect(classed(panelOf(document), 'graph-notice')).toEqual([])
   })
 
   it('asks for the whole document below the floor, and never for the window', async () => {
@@ -8722,7 +7716,7 @@ describe('the Graph window read', () => {
 
     // The refusal is the sentence in the drawing and never a refusal screen: the
     // canvas and the card that asked are both still there, and no page was drawn.
-    expect(classed(panelOf(document), 'graph-scope-notice').map((each) => each.textContent)).toEqual([GRAPH_REFUSAL])
+    expect(classed(panelOf(document), 'graph-notice').map((each) => each.textContent)).toEqual([GRAPH_REFUSAL])
     expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
     expect(nodeNamed(document, pageKey)).toBeUndefined()
 
@@ -8733,7 +7727,7 @@ describe('the Graph window read', () => {
     await flush()
 
     expect(pages).toBe(2)
-    expect(classed(panelOf(document), 'graph-scope-notice')).toEqual([])
+    expect(classed(panelOf(document), 'graph-notice')).toEqual([])
     expect(nodeNamed(document, pageKey)).toBeDefined()
 
     // And a visit served from memory draws the window without it: the sentence is
@@ -8743,7 +7737,7 @@ describe('the Graph window read', () => {
     await flush()
     buttonFor(document, 'graph').click()
     await flush()
-    expect(classed(panelOf(document), 'graph-scope-notice')).toEqual([])
+    expect(classed(panelOf(document), 'graph-notice')).toEqual([])
     expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
   })
 
@@ -8797,6 +7791,56 @@ describe('the Graph window read', () => {
     }
   })
 })
+
+/** GRAPH_DOCUMENT is one `graph --json` document as the wire has it (§6.22):
+ * two sources -- the coordinator, up, and an orchestrator that is down with its
+ * reason -- one pull request, **no edges**, and the read's own warning. The
+ * console decodes it with the contract's own decoder, so a case here drives the
+ * document a real read answers with. Its one id is the shape the coordinator
+ * writes (`<repo>#<number>`), because the row it draws is the source's own id. */
+function graphDocument(): Record<string, unknown> {
+  return {
+    version: GRAPH_DOCUMENT_VERSION,
+    stream_id: '',
+    seq: 0,
+    generated_at: '2026-11-07T10:30:00Z',
+    sources: [
+      { source: 'coordinator', state: 'up', as_of: null, reason: '' },
+      { source: 'orchestrator:o1', state: 'down', as_of: '2026-11-07T09:00:00Z', reason: 'the stream was withdrawn' },
+    ],
+    nodes: [
+      {
+        key: 'coordinator:acme/widgets#42',
+        source: 'coordinator',
+        kind: 'pull_request',
+        id: 'acme/widgets#42',
+        title: 'Tidy the widget loader',
+        repo: 'acme/widgets',
+        state: 'open',
+        release: 'v1.4.0',
+        updated: '2026-11-06T18:00:00Z',
+      },
+    ],
+    edges: [],
+    warnings: ['the coordinator view holds no edges'],
+  }
+}
+
+/** graphReply is one `graph.read` answer: the envelope `CliBackedHandlers`
+ * builds, with the document inside it. */
+function graphReply(document: Record<string, unknown> = graphDocument()): Record<string, unknown> {
+  return {
+    ok: true,
+    data: {
+      document,
+      receivedAt: '2026-11-07T10:30:00Z',
+      sequence: 0,
+      day: '2026-11-07',
+      rolled: false,
+      notices: [],
+    },
+  }
+}
 
 // ---------------------------------------------------------------------------
 // The Coordinator's map read, above its version floor (CG7b, D3210; D3538).

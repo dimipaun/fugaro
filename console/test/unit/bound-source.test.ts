@@ -46,7 +46,7 @@ import {
   orchestratorMapFloorRefusal,
 } from '../../src/source/source'
 import { CONSOLE_CLI_UPGRADE_COMMAND } from '../../src/shared/version'
-import type { RoadmapMoveAnswer, RoadmapMoveOutcome, Snapshot } from '../../src/source/source'
+import type { Snapshot } from '../../src/source/source'
 import { itHostRoute } from '../support/hostRoute'
 
 /** FIRST and SECOND are the two installations the cases below move between. */
@@ -418,84 +418,6 @@ describe('the source bound to the active installation', () => {
       'the poll after the feed ended was answered by the dead stream',
     ).toEqual({ child: 2 })
     expect(started).toBe(2)
-  })
-
-  it('watches the end of a stream once, however many polls a live feed takes', async () => {
-    // `current()` asks the source for the feed again on every poll (`lazyFeed`),
-    // and a source answers the **same stream** for the same key while it is live:
-    // an end listener registered per call would grow that stream's own set by one
-    // a second for as long as the Graph tab is open, and every one of them would
-    // run when the child finally ended. So the end is watched once per stream --
-    // and the floor that reading feeds is still re-armed for the stream that
-    // replaces it, which is what the second half of this case holds.
-    let started = 0
-    let now = Date.parse('2026-11-09T12:00:00Z')
-    let live: { ended: boolean; n: number } | null = null
-    let listeners: (() => void)[] = []
-    const watching: number[] = []
-    let stream: unknown = null
-    const real = {
-      version: async () => ({ text: FIRST.id, receivedAt: '2026-10-15T12:00:00Z' }),
-      close: async () => undefined,
-      subscribeGraph: () => {
-        if (live === null || live.ended) {
-          started += 1
-          live = { ended: false, n: started }
-          listeners = []
-          watching.push(0)
-          const state = live
-          stream = {
-            latest: null,
-            current: () =>
-              state.ended
-                ? Promise.reject(new SourceRefusal('graph failed: the feed ended'))
-                : Promise.resolve({ document: { child: state.n }, receivedAt: '2026-10-15T12:00:00Z' }),
-            stop: async () => undefined,
-            onEnded: (listener: () => void) => {
-              watching[watching.length - 1] = (watching[watching.length - 1] ?? 0) + 1
-              listeners.push(listener)
-              if (state.ended) listener()
-              return () => undefined
-            },
-          }
-        }
-        return stream
-      },
-    } as unknown as CliSource
-    const source = createBoundSource({
-      installation: () => FIRST,
-      clock: () => new Date(now),
-      create: async () => real,
-    })
-    const args = { source: 'all' }
-
-    for (let poll = 0; poll < 5; poll += 1) {
-      expect((await source.subscribeGraph(args).current()).document, 'a poll did not answer the live feed').toEqual({
-        child: 1,
-      })
-    }
-    expect(started, 'a poll started a child of its own').toBe(1)
-    expect(watching, 'an end listener was registered per poll').toEqual([1])
-
-    // The child exits. A poll inside the floor is answered with what that feed
-    // last gave -- the document it had, or the refusal a child that died before
-    // its first one left (`graph-watch.test.ts`) -- and starts nothing. The stream
-    // that replaces it afterwards is watched in its turn: one listener for the
-    // feed that ended, one for the feed that is new.
-    if (live === null) throw new Error('no feed was started: the case proves nothing')
-    ;(live as { ended: boolean }).ended = true
-    for (const listener of listeners) listener()
-    expect(
-      (await source.subscribeGraph(args).current()).document,
-      'a poll inside the floor did not hold the answer the feed left',
-    ).toEqual({ child: 1 })
-    expect(started, 'a poll inside the floor started a child').toBe(1)
-
-    now += GRAPH_READ_MIN_INTERVAL_MS
-    expect((await source.subscribeGraph(args).current()).document, 'the poll past the floor drew a dead feed').toEqual({
-      child: 2,
-    })
-    expect(watching).toEqual([1, 1])
   })
 
 describe('the plan read, whose directory is the binding’s', () => {
@@ -957,10 +879,6 @@ describe('the graph read, whose scope a previous answer taught', () => {
       expect(error, scope).toBeInstanceOf(SourceRefusal)
       expect((error as SourceRefusal).message, scope).toBe(NO_NAMED_SCOPE)
     }
-    // The feed is refused by the same guard, thrown where the subscription is
-    // opened rather than when it is first polled -- so a screen cannot open a
-    // live child on a spelling the installation's CLI does not read.
-    expect(() => source.subscribeGraph({ source: 'orchestrator:acme~blue' })).toThrow(NO_NAMED_SCOPE)
     expect(built, 'a named scope built a source, which is a child').toEqual([])
     expect(spawned, 'a named scope spawned a read after all').toEqual([])
 
@@ -1127,104 +1045,6 @@ describe('the graph read, whose scope a previous answer taught', () => {
     await bare.orchestratorMap({})
     const error = await refusalOf(bare.graphRead({ source: 'orchestrator:acme' }))
     expect((error as SourceRefusal).message).toBe(NO_GRAPH_SCOPE)
-  })
-
-  /** aMoveSource is `aGraphSource` plus the record's one write: what the next
-   * confirmed move answers is read out of `outcome` at the moment it is called,
-   * so a case can change it between two moves. */
-  function aMoveSource(
-    documents: readonly Record<string, unknown>[],
-    spawned: unknown[],
-    outcome: () => RoadmapMoveOutcome | null,
-  ): CliSource {
-    let calls = 0
-    return {
-      version: async () => ({ text: FIRST.id, receivedAt: '2026-11-07T12:00:00Z' }),
-      close: async () => undefined,
-      graphRead: async (args: unknown): Promise<Snapshot> => {
-        spawned.push(args)
-        const document = documents[calls] ?? documents[documents.length - 1] ?? {}
-        calls += 1
-        return {
-          document,
-          receivedAt: '2026-11-07T12:00:00Z',
-          sequence: 1,
-          day: null,
-          rolled: false,
-          notices: [],
-        }
-      },
-      roadmapMove: async (): Promise<RoadmapMoveAnswer> => ({
-        refusal: null,
-        argv: [],
-        task: { key: 'k1', id: 'plan/one', title: 'one' },
-        from: null,
-        to: null,
-        outcome: outcome(),
-        sentence: null,
-      }),
-    } as unknown as CliSource
-  }
-
-  it('drops the floor on the two answers that say the record moved under it', async () => {
-    // **The events that make a held document wrong.** The floor is a claim that
-    // the document has not changed: §6.24's `applied` is the record changed, and
-    // a `refused` outcome carrying `current` is GV3.1's compare-and-set saying
-    // the record holds something else than the document this source drew from.
-    // Either way the screen re-reads before it offers the undo or the next move
-    // (design section 5.1 rule 14), and that re-read is what re-teaches the
-    // source the release the record holds **now** -- the `--expect` the inverse
-    // and every further move are built with. Served from the floor, it would
-    // answer the document from before, and the CLI's compare-and-set would refuse
-    // the undo and every retry of that move. A refusal that names no `current`
-    // changed nothing: the document the floor holds is still what the record says.
-    const before = { sources: [{ source: 'coordinator' }], read: 'before' }
-    const after = { sources: [{ source: 'coordinator' }], read: 'after' }
-    const applied = { sources: [{ source: 'coordinator' }], read: 'after-the-apply' }
-    const spawned: unknown[] = []
-    const at = Date.parse('2026-11-07T12:00:00Z')
-    let outcome: RoadmapMoveOutcome | null = null
-    const source = createBoundSource({
-      installation: () => FIRST,
-      // The clock does not move: the minute the floor holds never runs out, so
-      // a spawn after a move can only be the drop.
-      clock: () => new Date(at),
-      create: async () => aMoveSource([before, after, applied], spawned, () => outcome),
-    })
-
-    await source.graphRead({})
-    expect(spawned).toHaveLength(1)
-    expect((await source.graphRead({})).document).toEqual(before)
-    expect(spawned).toHaveLength(1)
-
-    // A refusal with nothing to say about what the record holds changed nothing,
-    // so the document the floor holds is still the record's and the floor stays.
-    outcome = { status: 'refused', request: 'r1', reason: 'no such release', current: null }
-    await source.roadmapMove({ node: 'k1', toRelease: 'rel-a', confirmed: true })
-    await source.graphRead({})
-    expect(spawned, 'a refusal that named no current dropped the graph read’s floor').toHaveLength(1)
-
-    // The stale `expect` is the other half: someone else moved the task, the
-    // record says which release it holds now, and the document in hand is the one
-    // from before that move.
-    outcome = { status: 'refused', request: 'r2', reason: 'stale expect', current: 'rel-b' }
-    await source.roadmapMove({ node: 'k1', toRelease: 'rel-a', confirmed: true })
-    const moved = await source.graphRead({})
-    expect(spawned, 'a stale-expect refusal was served from the floor').toHaveLength(2)
-    expect(
-      moved.document,
-      'the re-read after the refusal answered the document from before the move it refused',
-    ).toEqual(after)
-    // And the new answer is the one the floor now holds, on the same terms as any
-    // other read.
-    expect((await source.graphRead({})).document).toEqual(after)
-    expect(spawned).toHaveLength(2)
-
-    outcome = { status: 'applied', request: 'r3', reason: null, current: null }
-    await source.roadmapMove({ node: 'k1', toRelease: 'rel-b', confirmed: true })
-    const fresh = await source.graphRead({})
-    expect(spawned, 'the re-read after an applied move was served from the floor').toHaveLength(3)
-    expect(fresh.document, 'the re-read answered the document from before the move').toEqual(applied)
   })
 })
 

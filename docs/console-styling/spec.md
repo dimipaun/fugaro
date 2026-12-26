@@ -1420,32 +1420,6 @@ which is a graph with holes in it. A band is drawn from the nodes placed **in it
 so no empty band is drawn either way, and `graph.test.ts` counts the placement calls and the
 bands a filtered read draws.
 
-**The Graph draws two scopes from one control, and the control is a menu rather than a
-fourth segment** (the graph plan's CG10, D1356). *All (coordinator)* is `fugaro graph --json`
-— the installation's coordinator view, which needs **no checkout at all** — and *Plans of
-this checkout* is the `plan status` document every paragraph above is about; the orchestrator
-scopes the plan's later tasks add are a set of **sources inside** the coordinator's document,
-which is why the control is a `select` (a set that grows with the installation, where the
-streams are the checkout's own handful) and why its values are this console's two keys and
-never a document's words. **The coordinator scope draws no picture and asks the engine for
-nothing**: the view holds no dependency edges (the reconciliation's F17), so there is no
-`svg.graph-canvas`, no legend, no stream filter and no `graph-node` — the reading *is* the
-drawing, and it is a row per source carrying the source's state as a **word**, the nodes
-grouped by release, and the read's own warnings. **A refused scope is not a refusal screen**:
-the two scopes are two reads of one section, so a scope that is refused is answered in the
-frame its control was used in — the drawing already there stays, under the sentence naming
-`graph.read` — and only a console with no drawing at all is answered with the refusal screen.
-**The no-checkout card is the plan scope's state and no longer the Graph's**: an installation
-that records no checkout opens on the coordinator scope, and the card carries its own door
-back (`graph-scope-back`) for an operator who chose the plan scope, which is the one thing
-the card owes a reader whose console cannot read a plan at all. **One state keeps its card**:
-an installation whose *single* checkout the card would record by itself (`auto`) is the plan
-scope's own way to satisfy its requirement, so the console draws that card and reads the plan
-from the directory it chooses, exactly as it did before the scope existed — opening on the
-coordinator scope there would leave the checkout unchosen and the plan unreadable until
-somebody chose it back. Which state this is is `noCheckoutActionKind`'s answer and not a
-second question asked in the entry (`nocheckout.ts`).
-
 **The inspector is text, and it is the same facts the card draws.** A selected task opens a
 panel beside the canvas — the card's words again as chips, the stream it is in, its run, what
 it waits on and what waits on it — so a reader who cannot see the canvas, or who never looks
@@ -1473,8 +1447,7 @@ every word already and carries neither kind of line.
 |---|---|---|
 | `section.graph` | the screen's root | carries `data-theme` like every other screen's |
 | `graph-header`, `graph-title` | `header`, `h1` | the heading line, `--space-sm` below it (§3.8) |
-| `graph-toolbar` | `div` | the screen's controls as one row: the scope control, the stream filter and the three buttons beside it |
-| `graph-scope-select`, `graph-scope-option` | `select` + one `option` per scope | the Graph's scope control, drawn in **both** drawings: `aria-label` names it, `data-scope` is the scope in hand (`data-scope` is §2.5's hook on its own rows, and this control is the second place the code writes it), and the chosen entry carries `selected` in the markup as well as in the browser's value — a drawing is the state it was made with |
+| `graph-toolbar` | `div` | the screen's controls as one row: the stream filter and the three buttons beside it |
 | `graph-filter`, `graph-tab` | `div` + `button` | the segmented stream filter: `role="group"` with the set's one name on the `div`, `aria-pressed` on each button, a roving `tabindex`, and §4.3's own keys — Left and Right, Home and End, each activating the segment it moves to |
 | `graph-actions`, `graph-view`, `graph-refresh`, `graph-fit` | `div` + three `button`s | view switch, refresh, and fit — the last one is drawn only while the canvas is |
 | `graph-not-shown` | `p` | a bound dropped plans, tasks or needs: the console's own sentence, in `--warn` |
@@ -1484,7 +1457,7 @@ every word already and carries neither kind of line.
 | `graph-chip-body`, `graph-chip-tasks`, `graph-chip-task`, `graph-chip-task-title` | the open chip's own panel | drawn **only** while `aria-expanded` is `true` |
 | `graph-release-bar` | `p` (chip body) and `span` (list heading) | the "n of m done" bar, both places |
 | `graph-canvas` | `svg` | `viewBox` carries the pan and the zoom, and `width`/`height` carry the picture's **scale floor** (`GRAPH_MIN_SCALE`, the whole picture at 0.75) as the element's intrinsic size: the stylesheet draws the element at the pane's width (`width: 100%`, `height: auto`), so the box is the pane's own width and the picture's ratio decides the height (D3711). Its dotted-grid ground is a CSS background on this element rather than an element of its own |
-| `graph-canvas-pane` | `div` | the box the canvas is read through: a fixed-height pan surface that wraps the canvas alone and carries `overflow: hidden` — the picture is panned, never scrolled across (D3711, D2900's rule holding). The list and the coordinator scope draw no pane — neither has a width of its own to keep |
+| `graph-canvas-pane` | `div` | the box the canvas is read through: a fixed-height pan surface that wraps the canvas alone and carries `overflow: hidden` — the picture is panned, never scrolled across (D3711, D2900's rule holding). The list draws no pane — it has no width of its own to keep |
 | `graph-band`, `graph-band-box` | `g` + `rect` | one band per stream that has a task on the picture, drawn **first** so it is the ground of its own stream: the `g` carries `data-stream`, and the box is the band's wash |
 | `graph-band-label` | `text` at the band's head | the stream's own `Sanitized` name ("no stream" for the plans that name none) |
 | `graph-release`, `graph-release-box` | `g` + `rect` | one frame per release with a task on the picture |
@@ -1511,16 +1484,8 @@ every word already and carries neither kind of line.
 | `graph-list-release`, `graph-list-nodes`, `graph-row` | the list's per-release `h3`, `ul` and `li` | one row per task, with the whole title |
 | `graph-row-title`, `graph-row-mark`, `graph-row-pr`, `graph-row-run` | `span`s inside a row | the same five facts the card carries |
 | `graph-words`, `graph-word` | `span`s in the list | the words, one element each |
-| `graph-empty` | `p` | no plan to draw, no layout to draw, or a coordinator scope that answered with no node: three different sentences, one hook |
-| `graph-scope-notice` | `p` | the sentence a **chosen** scope was refused with: the drawing the console already has stays under it, and the control stays with it (T3) |
-| `graph-sources`, `graph-source` | `div`, one per source | the coordinator scope's source list: `role="group"` with the one name the rows share |
-| `graph-source-name`, `graph-source-reason`, `graph-source-asof` | `span`s inside a source row | the source's name (monospaced), the reason it gave, and the time its figures are worth (`as of HH:MM`, `section.ts`'s own wording and clock, drawn only where the source named an `as_of` — a source that named none is drawn with no time rather than with the console's own clock); the row's own `data-state` is the source's state word, and the word is drawn beside it — a source that is down is a fact a reader must be able to read off a greyscale screenshot. The `stale` word says the figures are old and this stamp says **how** old. No rule selects `graph-source-asof` yet: the stamp is text beside the source's own row, and a rule for it lands with the rule that tones a kept row (below) |
-| `graph-scope-release`, `graph-scope-heading` | `section` + `h2` | one release's group in the coordinator scope, with the release in `data-release` |
-| `graph-scope-nodes`, `graph-scope-node` | `ul` + `li` | the nodes in that group: the row carries `data-key` (the document's source-qualified key) and `data-state`, and draws the title, the kind, the repository and the state word |
-| `graph-scope-title`, `graph-scope-kind`, `graph-scope-repo`, `graph-scope-pr` | `span`s inside the row | the four facts a coordinator node draws; the pull request cell is the document's `id` for the node, because this document carries no number field of its own, drawn as **text** with `GRAPH_PR_NO_LINK_REASON` in its `title` and no URL, exactly as a card's number is. It goes through the `id` wire key's own class (`label`, `WIRE_TEXT_CLASSES`), a free-text class, and a node is **never cut down or reformatted** here: a source that spells its ids its own way draws its own spelling. A coordinator id is `<repo>#<number>` (`ee/graph/source_coordinator.go`), and since D3213 (2026-11-21) the class draws the `<owner>/<name>` it begins with as the words they are — the repository rule that used to eat them is gone — so the row for `acme/widgets#42` draws `acme/widgets#42` whole, and the repository is drawn again in its own cell beside it from the `repo` key and its `repository` class |
-| `graph-scope-kept` | `span` inside a node row | the console's own word (`last read`, `graph/model.ts`'s `GRAPH_SCOPE_KEPT`) for a figure the **last read** drew: the row is one of a source the document does not call `up`, and `data-kept="true"` on the row beside it is the same fact as a hook. It is drawn immediately after the title so that "these figures are not this document's" is a thing a reader reads rather than a tone they have to notice (H10). No rule selects `graph-scope-kept` or `data-kept` yet: the word is the channel the fact travels in, and a rule that dims a kept row is the follow-up that promotes `data-kept` out of §2.11's own list of attributes no rule needs |
-| `graph-warning` | `p` | a warning the coordinator's document carried, in `--warn`, above the not-shown sentence |
-| `graph-scope-back` | `button` | the no-checkout card's door back to the coordinator scope (`screens/nocheckout.ts`): the card is drawn *instead of* the Graph, so this is the one control that leaves the plan scope, and it is drawn in every state of the card |
+| `graph-empty` | `p` | no plan to draw or no layout to draw: two different sentences, one hook |
+| `graph-notice` | `p` | the refusal of a re-read, under the drawing the console already has, in `--warn` |
 
 **Attributes a rule selects**, and the one thing each means:
 
@@ -1535,25 +1500,19 @@ every word already and carries neither kind of line.
 | `data-edge` | `dependency` \| `critical` | `span.graph-legend-swatch` — the two kinds of line, and the only two |
 
 **The attributes no rule needs**, and §2's rule read the other way: the graph also emits
-ten. `data-key` (a card's, a row's and an inspector button's layout key), `data-run-id` (the
+eight. `data-key` (a card's, a row's and an inspector button's layout key), `data-run-id` (the
 run a gesture would open), `data-tab` (a filter segment's own value), `data-chip` (a chip's
 release key),
 `data-view` (the view switch's own value), `data-stream` (the stream a chip group **and a
 band** are drawn for), `data-release` (a box's key), `data-word` (the word an element
-draws, beside the text it draws), `data-source` (the coordinator scope's own source, on a
-source row and on a node row, which the document's source-qualified `data-key` already
-names) and `data-kept` (a coordinator node row that is the **last read's** figure rather than
-this document's, which `span.graph-scope-kept` above says in words). They are the screen's
+draws, beside the text it draws). They are the screen's
 own bookkeeping — the entry reads
 `data-key`, `data-run-id`, `data-tab` and `data-chip` back off the drawn tree to route a
-click, and the other six name only what the screen itself knows (which drawing is showing,
+click, and the other four name only what the screen itself knows (which drawing is showing,
 which stream a group or a band belongs to, which release a box is, which word an element
-draws, which source a row came from, which rows are the previous read's) — and no stylesheet rule may select one without adding it above first. Eight of the ten are refused by name in
+draws) — and no stylesheet rule may select one without adding it above first. Six of the eight are refused by name in
 the inventory test with `data-hidden` and `data-skew`; the other two, `data-key` and
 `data-view`, are §2's hooks on other screens and stay licensed (§2's licence paragraph).
-`data-kept` sits here and not in the table above because the word beside the figure is what
-tells a reader the row is the last read's, and a rule that tones the row is a rule nobody has
-written: the PR that writes one moves it above in the same commit (§2's licence paragraph).
 
 **How each state is marked** (§3.5: a word, and the tone second):
 
