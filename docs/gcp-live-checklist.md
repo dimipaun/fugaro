@@ -14902,9 +14902,9 @@ Exit `0` means T2 holds; `1` means it does not, or the premise was not there (ea
 **Paste back:** the whole `CHECK 314 RESULT` block. The credential file's **path** and its **type** are printed; its contents never are.
 
 
-## Check 330: the api-key review's own path — two runs beside each other, and the review-only job (a sandbox installation and a sandbox repository only, never `belong`; run by you; NOT RUN)
+## Check 330: WAIVED by the owner (2026-12-26) — the api-key review's own path (`agent.auth: api-key` is gone since 0.31.0)
 
-**NOT RUN.** Written by task **AK8** of the api-key review
+**WAIVED by the owner 2026-12-26, never run.** Written by task **AK8** of the api-key review
 ([`docs/api-key-review/implementation-plan.md`](api-key-review/implementation-plan.md), its **AK8** and its Check 330), under the
 number the register had free at that merge, and the plan's §5 is the check's text. **D1410** (both slices) and **D1421** (after
 0.20.0) are the answers it runs under: **F10** is the admission `fugaro review` needs and **F11** the gateway the review class needs,
