@@ -354,7 +354,7 @@ func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.
 		r.warn(line)
 		return initflow.Outcome{Warned: true, Detail: line}, nil
 	}
-	mv := mergeReposEngines(cur, pub, p.found, unrouted)
+	mv := mergeReposEngines(cur, pub, p.found, unrouted, s.projectBase(ctx, pub))
 	next := *cur
 	next.Engines, next.Engine = mv.engines, mv.pick
 	if p.record != "" {
@@ -569,19 +569,16 @@ func (s *enginesMoveStage) publishedProject(ctx context.Context) (*localcfg.Conf
 		return nil, ""
 	}
 	const unread = "the published project config could not be read, so the engines moved without it: "
-	var (
-		data []byte
-		gen  int64
-	)
+	var data []byte
 	if pin := s.e.r.pin; pin != nil && pin.projectGen != 0 {
-		data, gen = pin.project, pin.projectGen
+		data = pin.project
 	} else {
 		b, err := sharedBucketOpener(ctx, lc.BucketURL())
 		if err != nil {
 			return nil, unread + oneLineCLI(err.Error())
 		}
 		defer b.Close()
-		data, gen, err = b.ReadMaxStrict(ctx, infra.ProjectConfigObject, projectConfigMaxBytes)
+		data, _, err = b.ReadMaxStrict(ctx, infra.ProjectConfigObject, projectConfigMaxBytes)
 		if errors.Is(err, blobx.ErrNotExist) {
 			return nil, ""
 		}
@@ -595,13 +592,36 @@ func (s *enginesMoveStage) publishedProject(ctx context.Context) (*localcfg.Conf
 		// it too, and the probe makes the engines wait with that cause.
 		return nil, ""
 	}
-	// A published document never states this key: here it carries the
-	// generation read, for mergeReposEngines to tell a machine that is behind.
-	pub.ProjectConfigGeneration = ""
-	if gen != 0 {
-		pub.ProjectConfigGeneration = strconv.FormatInt(gen, 10)
-	}
 	return pub, ""
+}
+
+// projectBase is the engines of the project file at the generation this
+// machine recorded, the base of the publish's merge: none where it recorded
+// none. Where that generation does not read it is pub's own, so that every
+// engine counts as held then and the move brings none.
+func (s *enginesMoveStage) projectBase(ctx context.Context, pub *localcfg.Config) config.Engines {
+	lc := s.e.lc
+	if pub == nil || lc.ProjectConfigGeneration == "" {
+		return nil
+	}
+	gen, err := strconv.ParseInt(lc.ProjectConfigGeneration, 10, 64)
+	if err != nil {
+		return pub.Engines
+	}
+	b, err := sharedBucketOpener(ctx, lc.BucketURL())
+	if err != nil {
+		return pub.Engines
+	}
+	defer b.Close()
+	data, err := b.ReadGeneration(ctx, infra.ProjectConfigObject, gen)
+	if err != nil {
+		return pub.Engines
+	}
+	base, err := parseProjectDoc(data, SharedAnchor{Name: lc.Name, GCPProject: lc.GCPProject, Bucket: "fugaro-runs-" + lc.GCPProject, ImageSource: lc.ImageSource})
+	if err != nil {
+		return pub.Engines
+	}
+	return base.Engines
 }
 
 // mergeRefusal is why the project file's publish would refuse this machine's
@@ -624,11 +644,11 @@ func (s *enginesMoveStage) mergeRefusal(ctx context.Context, next *localcfg.Conf
 		if !refused {
 			// Every refusal of the publish starts that way. Anything else is
 			// the bucket not answering, D5098's failed read: the move goes on
-			// only over the published file this machine recorded, where the
-			// merge has nothing of a teammate's to conflict with. Over any
-			// other, a conflict moved past stops this update's publish and
-			// the plan of every later one.
-			if pin := s.e.r.pin; pin != nil && pin.projectGen != 0 && strconv.FormatInt(pin.projectGen, 10) == s.e.lc.ProjectConfigGeneration {
+			// only where the file this update read from the bucket is the one
+			// this machine recorded, so the merge had nothing to conflict with
+			// at the plan. Over any other, a conflict moved past stops this
+			// update's publish and the plan of every later one.
+			if pin := s.e.r.pin; pin != nil && pin.projectGen != 0 && !pin.projectPulled && strconv.FormatInt(pin.projectGen, 10) == s.e.lc.ProjectConfigGeneration {
 				return "", "", why
 			}
 			return why, "", ""
@@ -729,8 +749,9 @@ type enginesMerge struct {
 // meets equal values, else the repos file's. pub is nil when no project file
 // is published. An engine either file's engines_removed names is not moved
 // and is cut all the same (D5156): a stale repos file is how one comes back.
-// What names it is dropped, and nothing else is.
-func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted func(string) bool) *enginesMerge {
+// What names it is dropped, and nothing else is. base is the engines of the
+// project file this machine last recorded, where the caller read them.
+func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted func(string) bool, base ...config.Engines) *enginesMerge {
 	if pub == nil {
 		pub = &localcfg.Config{}
 	}
@@ -1056,13 +1077,15 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 	// engine only that file holds. It comes as that file states it, the value
 	// the project file's merge would bring: without it the config does not load
 	// and nothing moves in this run. A removed engine is not brought back, and
-	// nor is one missing here at the generation this machine recorded: that
-	// one was deleted here, and the publish takes the deletion.
-	deletedHere := pub.ProjectConfigGeneration != "" && pub.ProjectConfigGeneration == local.ProjectConfigGeneration
+	// nor is one the base held: it was here and is gone, so it was deleted
+	// here, and the publish takes the deletion.
+	deletedHere := func(name string) bool {
+		return slices.ContainsFunc(base, func(b config.Engines) bool { _, was := b[name]; return was })
+	}
 	bring := func(name string) {
-		for name != "" && !deletedHere {
+		for name != "" {
 			e, theirs := pub.Engines[name]
-			if _, held := out.engines[name]; held || !theirs || removed(name) {
+			if _, held := out.engines[name]; held || !theirs || removed(name) || deletedHere(name) {
 				return
 			}
 			if out.engines == nil {

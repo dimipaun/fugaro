@@ -29,7 +29,10 @@ import (
 type configPin struct {
 	layerGen, projectGen int64
 	layer, project       []byte
-	lease                *infra.UpdateLease
+	// projectPulled: project is the generation this machine last pulled, not
+	// the one the bucket holds, which is a newer version (R21).
+	projectPulled bool
+	lease         *infra.UpdateLease
 }
 
 type configPinKey struct{}
@@ -162,7 +165,7 @@ func (r *initRun) pinDoc(ctx context.Context, s *cfgSession, d *cfgDoc, pin *con
 				return nil
 			}
 			gen, _ := strconv.ParseInt(d.baseGen, 10, 64)
-			pin.projectGen, pin.project = gen, base
+			pin.projectGen, pin.project, pin.projectPulled = gen, base, true
 			r.warn("the published project config " + err.Error() + "; this update applies the generation last pulled")
 			return nil
 		}

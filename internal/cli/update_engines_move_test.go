@@ -2189,3 +2189,111 @@ func TestEnginesMoveLeavesAnEngineDeletedHereDeleted(t *testing.T) {
 	}
 	r.quietAgain(t)
 }
+
+// #6834: the engine and its pick were deleted here by hand, and a teammate has
+// since published another engine, so this machine is behind. The base still
+// tells the deletion: the engine is not brought back, and the publish takes it.
+func TestEnginesMoveLeavesAnEngineDeletedHereDeletedWhenBehind(t *testing.T) {
+	r := newEnginesMovePlainRig(t)
+	r.appendLocal(t, "engines:\n  keep:\n    crafts:\n      coder: {model: claude-opus-5}\n  fast:\n    crafts:\n      coder: {model: claude-sonnet-5-5}\nengine:\n  default: fast\n")
+	gen := r.publishProject(t, "")
+	r.publishProjectWith(t, func(lc *localcfg.Config) {
+		lc.Engines["other"] = config.Engine{Crafts: map[string]config.Craft{"coder": {Model: "claude-opus-5"}}}
+	}, "")
+	lc := r.local(t)
+	delete(lc.Engines, "fast")
+	lc.Engine = config.LayerEngine{}
+	data, err := lc.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := localcfg.WriteConfigFile(r.cfg, data); err != nil {
+		t.Fatal(err)
+	}
+	r.appendLocal(t, "project_config_generation: \""+strconv.FormatInt(gen, 10)+"\"\n")
+	r.reposFile(t, enginesMoveBlock)
+
+	all := r.update(t)
+	wantLines(t, all, "the repos file's engines were not moved: local config: engine.default: names no engine")
+	all += r.update(t)
+	lc = r.local(t)
+	if _, back := lc.Engines["fast"]; back || lc.Engine.Default != "deep" || lc.Engines["deep"].Crafts["coder"].Model != "claude-opus-5" || len(lc.Engines["other"].Crafts) != 1 {
+		t.Errorf("the local config holds %+v and %+v, want deep picked, the teammate's other and no fast:\n%s", lc.Engines, lc.Engine, all)
+	}
+	if file, _ := r.repos(t); file.found {
+		t.Errorf("the repos file still holds an engine key:\n%s", all)
+	}
+	r.quietAgain(t)
+}
+
+// #6834: the published project file is a newer version, so the update pins the
+// generation this machine last pulled, and that file changed the engine the
+// move writes. The pin then says nothing of the bucket: with the merge's dry
+// run failing, the engines wait, and move once this machine reads the file.
+func TestEnginesMoveWaitsWhenTheMergeProbeCannotRunOverANewerFile(t *testing.T) {
+	r := newEnginesMovePlainRig(t)
+	r.appendLocal(t, "engines:\n  deep:\n    crafts:\n      review: {effort: high}\n")
+	r.base(t)
+	r.reposFile(t, "  engines:\n    deep:\n      crafts:\n        coder: {model: claude-opus-5}\n")
+	r.publishProjectWith(t, func(lc *localcfg.Config) {
+		lc.Engines = config.Engines{"deep": {Description: "the deep one"}}
+	}, "")
+	ctx := context.Background()
+	version := func(from, to string) {
+		t.Helper()
+		data, gen, err := r.bucket.ReadMaxStrict(ctx, infra.ProjectConfigObject, projectConfigMaxBytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := strings.Replace(string(data), "version: "+from+"\n", "version: "+to+"\n", 1)
+		if next == string(data) {
+			t.Fatalf("the project file states no version %s:\n%s", from, data)
+		}
+		if _, err := r.bucket.ReplaceIfType(ctx, infra.ProjectConfigObject, []byte(next), "application/yaml", gen, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current := strconv.Itoa(projectDocVersionOf(t, r))
+	version(current, "99")
+	open, hit := sharedBucketOpener, false
+	sharedBucketOpener = func(ctx context.Context, url string) (*blobx.Bucket, error) {
+		if !hit && strings.Contains(string(debug.Stack()), "(*enginesMoveStage).mergeRefusal") {
+			hit = true
+			return nil, errors.New("the bucket did not open")
+		}
+		return open(ctx, url)
+	}
+	t.Cleanup(func() { sharedBucketOpener = open })
+
+	file := string(readFile(t, localLayerPath(t)))
+	all := r.update(t)
+	wantLines(t, all, "is a newer version (99)", "the engines wait in the repos file: the bucket did not open")
+	if now := string(readFile(t, localLayerPath(t))); !hit || now != file || r.local(t).Engines["deep"].Crafts["coder"].Model != "" {
+		t.Fatalf("the engines moved over a file this machine cannot read (probe failed: %v):\n%s", hit, all)
+	}
+
+	// The upgrade, as far as a test can run one: the file reads again.
+	version("99", current)
+	all = r.update(t) + r.update(t)
+	noLayerConflict(t, all)
+	if got := r.local(t).Engines["deep"]; got.Crafts["coder"].Model != "claude-opus-5" || got.Description != "the deep one" {
+		t.Errorf("the local deep = %+v, want the teammate's engine and the moved model:\n%s", got, all)
+	}
+	r.quietAgain(t)
+}
+
+// projectDocVersionOf is the version the published project file states.
+func projectDocVersionOf(t *testing.T, r *enginesMoveRig) int {
+	t.Helper()
+	data, _, err := r.bucket.ReadMaxStrict(context.Background(), infra.ProjectConfigObject, projectConfigMaxBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Version int `yaml:"version"`
+	}
+	if err := yaml.Unmarshal(data, &doc); err != nil || doc.Version == 0 {
+		t.Fatalf("the project file states no version (%v):\n%s", err, data)
+	}
+	return doc.Version
+}
