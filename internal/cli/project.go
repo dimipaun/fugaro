@@ -421,8 +421,8 @@ func selectProject(ctx context.Context, o cloudOptions) (localcfg.Selection, *lo
 	if err != nil {
 		return localcfg.Selection{}, nil, err
 	}
-	// Only here may a missing local config fall back to the shared one: the
-	// offline commands, init and the writers never fetch it.
+	// Only here does selection fall back to the shared config: the offline
+	// commands and the writers never fetch it.
 	o.sharedOK = true
 	sel, lc, err := selectWith(ctx, o, co, false, "")
 	if err != nil {
@@ -478,9 +478,8 @@ func selectWith(ctx context.Context, o cloudOptions, co *localcfg.Checkout, crea
 	if o.sharedOK && !creating {
 		// The GCP project is the checkout's committed gcp_project: or
 		// --gcp-project, nothing else. They must agree, but only where the
-		// shared config is actually looked up: a local config, --config and
-		// $FUGARO_CONFIG never see the contradiction (Override compares the
-		// flag with the selected config as before).
+		// shared config is actually looked up: with a local config Override
+		// compares the flag with it, and localcfg.Select the checkout's line.
 		var fromCheckout string
 		if co != nil {
 			fromCheckout = co.GCPProject

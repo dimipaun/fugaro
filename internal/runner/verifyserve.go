@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -157,6 +158,13 @@ func (s *verifyServer) serve(q verify.Request) verify.Response {
 	if err := verify.Validate(o); err != nil {
 		return verifyRefusal(err.Error())
 	}
+	if q.Kind == verify.KindTest && !q.Rerun && len(q.Shard) == 0 {
+		if at, ok := s.state(); ok && at.clean {
+			if chain := passedChain(o.Held, at.head, r.frozenBase()); chain != nil {
+				return verify.Response{Summary: passedAlready(chain), Passed: true}
+			}
+		}
+	}
 	// Before the deadline is set: a selector call is not the command's time.
 	if q.Kind == verify.KindTest && !q.Rerun {
 		o.Tests = r.selectTests(s.ctx, r.frozenBase(), false)
@@ -204,6 +212,23 @@ func (s *verifyServer) serve(q verify.Request) verify.Response {
 	r.noteRunnerVerify(rec, false)
 	r.stopForDocker(rec)
 	return verify.Response{Output: r.redact(out.String()), Summary: r.redact(rec.Summary()), Passed: rec.Passed}
+}
+
+// passedChain is verifiedChainOn, or nil when any test newer than the pass
+// failed on a clean tree of head: whatever its scope, the newer failure wins.
+func passedChain(records []verify.Record, head, base string) []verify.Record {
+	pass := latestVerifiedTest(records, head, base)
+	for i := len(records) - 1; i >= 0 && &records[i] != pass; i-- {
+		if rec := records[i]; rec.Kind == verify.KindTest && rec.HeadSHA == head && rec.CleanTree && !rec.Passed {
+			return nil
+		}
+	}
+	return verifiedChainOn(records, head, base)
+}
+
+// passedAlready is the answer to a repeated test of a commit chain verifies.
+func passedAlready(chain []verify.Record) string {
+	return fmt.Sprintf("fugaro verify test: already passed on %s (verify #%d); not run again", shortSHA(chain[0].HeadSHA), chain[0].N)
 }
 
 // cappedBuffer keeps the first max bytes of what two pipes write at once.

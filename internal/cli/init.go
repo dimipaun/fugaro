@@ -56,7 +56,7 @@ type initOptions struct {
 	afterWriteKey string
 	// wroteOver is the local config the calling command replaced (#5928).
 	wroteOver, wrote []byte
-	named            *namedPool
+	named            []*namedPool
 	// strictCreate and created are fugaro restore's, and nothing else sets
 	// them: no flag reaches either (restore.go builds the child with
 	// newInitCmdWith). strictCreate makes the creation FAIL on a project
@@ -222,6 +222,8 @@ type initOptions struct {
 	// exists, and by updateNobodyAt, askBanner's arm and gateStep's fallback:
 	// only update applies with no terminal. Never confirmNow or canType.
 	door string
+	// machineOnly is set when a non-admin's update left the project alone.
+	machineOnly bool
 
 	// resolvedPrinted is what this run has already said about its own issues,
 	// by the pair that names one project's issue (F8): the ones whose fixed
@@ -542,7 +544,13 @@ func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
 				// does: the door is starting one if there is none, and --name
 				// chooses among several.
 				if err = refuseUpdateBelowTheStamp(cmd, o, stampDoor{creating: true, name: o.name}); err == nil {
-					err = runInit(r)
+					var done bool
+					if d.name == updateDoor.name {
+						done, err = runUpdateMachineOnly(r)
+					}
+					if !done {
+						err = runInit(r)
+					}
 				}
 			}
 			if r.events != nil {

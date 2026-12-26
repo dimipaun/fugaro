@@ -59,13 +59,11 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | forge-authorship-images | 23/23 | `checkout: shared` stays refused; owner-run A5 (Check 230, text only, not run); owner Checks 232, 234 and 235 text only, not run; B2 closed by the owner 2026-11-21 as superseded by the orchestrator's E8, not counted in the 23; the plan's State lines date from 2026-11-10; the image-setup overlap is C6 and C8's C8c — [reconciliation-image-setup.md](forge-authorship-images/reconciliation-image-setup.md) |
 | git-credentials-through-service | 38/38 | release 1 (G1 to G16b, G20, G20d, G25) shipped in 0.39.0; release 2 complete on `main`; follow-ups (not plan tasks): the G23 fix (#5354) and G23b (#5355), merged; owner-run Checks 1100, 1101 and 1102, not run; D3900 to D3910 answered; every task was a security path |
 | go-to-market | 11/12 | owner G2.5 (the inputs, the preview deploy and Checks 160 and 161) and owner Check 162 (run 2026-12-03: the estimate and the recorded figure disagree 2.9x; its section holds the reading) |
-| hidden-prompt-echo | 3/3 | owner-run Check 1320 (a person reads the screen, no script); D4350–D4354 answered; docs/hidden-prompt-echo |
 | image-build-checkout-dockerfile | 1/1 | owner Check 1310; D4340 answered; docs/image-build-checkout-dockerfile |
 | image-build-grant-subset | 1/1 | owner U1: a live multi-repository Bitbucket catalog build (`docs/gcp-live-checklist.md`); docs/image-build-grant-subset |
 | image-env | not counted | owner Check 291 |
 | image-setup-skill | not counted | owner Checks 500 and 501 |
 | in-run-targeted-verify | 8/8 | owner-run TV4's measurement of a documents-only change's compile peak (docs/test-time/measurement.md); no release ships TV6 without fixes-after-0-41-0 T4 (D4185) |
-| issue-6668 | 2/2 | owner-run Check 1710, after `fugaro update` on 0.49.0; D5060–D5062; docs/issue-6668 |
 | issue-mine | not counted | owner re-runs of Checks 470 (its issue-record read and two human steps), 471 (its cache-cleared row) and 472 (at size) |
 | job-launch-grant | 16/16 | owner-run Check 1451 (steps 1 and 2 passed 2026-12-22, run 43e3, owner launcher; step 3 and a non-owner launcher owed), then Check 1452; CL3, DOC1 and DOC2 are on `main` (0.46.0); the rest is released in 0.45.0; docs/job-launch-grant |
 | keys-through-service | 17/17 | owner-run Checks 50, 780 and 781 (Check 50 flips the Claude-through-a-provider refusal, release A; its script fixes are on `main`, #4470, #4472); `R-entry-name` is a conditional amendment, not counted; KS6, KS9 and KS10 withdrawn (2026-11-20, replaced by model-credentials-routing); D3000–D3015 answered 2026-11-19 and 2026-11-20; two releases |
@@ -145,6 +143,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 
 | Spec | State |
 | --- | --- |
+| craft-model-lists | 2/10 merged (T1, T2); all ten tasks approved 2026-12-26, local agents by plan level, Check 1760 owner-run; decisions D5330–D5344; docs/craft-model-lists |
 | doctor-by-role | spec and plan written (#6660); nothing implemented, no task approved |
 | engines-default | 0/20 merged; all 20 tasks approved 2026-12-26, local agents by plan level, CK1 owner-run; decisions D5150–D5179; docs/engines-default |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
@@ -204,6 +203,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | grade-engines | none (18/18; released in 0.45.0; D4570–D4589 answered); docs/grade-engines |
 | ground-rules | none (51/51; UO6 merged, #4929; always-shared AS4 shipped in 0.34.0) |
 | headroom-compression | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
+| hidden-prompt-echo | none (3/3; Check 1320 passed 2026-12-26); docs/hidden-prompt-echo |
 | how-to | not a spec |
 | image-build-source | none (5/5; Check 1280 passed 2026-12-24); docs/image-build-source |
 | image-map-by-provider | none (Check 940 passed 2026-11-29; all tasks approved 2026-11-25) |
@@ -211,6 +211,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | in-job-review | historical; delivered through cloud-senior-review, review-levels and api-key-review |
 | intake-standalone | none (8/8; T7 and T8 needed no code once the shared-config fence merged, #5016); docs/intake-standalone |
 | issue-6658 | none (2/2; released in 0.49.0); docs/issue-6658 |
+| issue-6668 | none (2/2; Check 1710 passed 2026-12-25); docs/issue-6668 |
 | issue-6677 | none (3/3); docs/issue-6677 |
 | issues-5984-6464-6432 | none (19/19; Check 1600 passed 2026-12-24, push half waived; #6432 out, D4927); docs/issues-5984-6464-6432 |
 | issues-6115-6138-6154-5928 | none (15/15; Check 1590 passed 2026-12-24, run step waived); docs/issues-6115-6138-6154-5928 |

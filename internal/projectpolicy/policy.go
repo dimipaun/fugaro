@@ -309,12 +309,12 @@ type Policy struct {
 	// Engines is the project's engine catalog (docs/engines/spec.md, D4120):
 	// each name a block of craft models a run may fill its slots from, and
 	// Engine is the project's own pick of one of them for its repositories
-	// (defaults.engine, D4124) — the default, the per-repository entries and
+	// (the local config's engine, D4124) — the default, the per-repository entries and
 	// the area rules in the order the resolver reads them.
 	//
-	// They are the project layer's own blocks and they live here as well
+	// They are the local config's own blocks and they live here as well
 	// because a run reaches the models from THIS node and from nothing the task
-	// carries (D4130): the layer a launch reads is launcher-writable, and a run
+	// carries (D4130): a file a launch reads is launcher-writable, and a run
 	// that filled a craft's model out of it could be pointed at a model the
 	// owner never published. They are additive and no reader of the release
 	// behind enforces anything by them, so neither moves the Version: that

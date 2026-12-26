@@ -339,6 +339,20 @@ func (r *initRun) firstRunMissing(ctx context.Context) (name, fromCheckout strin
 	return name, fromCheckout, missing, true
 }
 
+// refuseOtherGCPProject refuses an ID that is not the checkout's gcp_project
+// before anything is asked or written for it: the config it would write is one
+// every later command refuses. --config excepted, as in localcfg.Select.
+func (r *initRun) refuseOtherGCPProject(ctx context.Context, id string) error {
+	if r.o.cloud.config != "" || id == "" {
+		return nil
+	}
+	co, err := checkoutProject(ctx, "")
+	if err != nil || co == nil || co.GCPProject == "" || co.GCPProject == id {
+		return nil
+	}
+	return fmt.Errorf("fugaro.yaml says gcp_project %s, not %s: fix that line or the ID", co.GCPProject, pluginwire.Printable(id))
+}
+
 // takeCheckoutInstallation is `fugaro update` on a machine with no local
 // config, in a checkout whose fugaro.yaml names the project and its GCP
 // project: the published config answers, so nothing is asked. `setup` creates
@@ -353,18 +367,24 @@ func (r *initRun) takeCheckoutInstallation(ctx context.Context) (bool, error) {
 		(o.cloud.gcpProject != "" && o.cloud.region != "") {
 		return false, nil
 	}
-	_, name, _, creating := r.firstRunMissing(ctx)
-	if !creating || name == "" {
+	name, fromCheckout, _, creating := r.firstRunMissing(ctx)
+	if !creating {
 		return false, nil
 	}
 	co, err := checkoutProject(ctx, "")
-	if err != nil || co == nil || co.GCPProject == "" || (o.cloud.gcpProject != "" && o.cloud.gcpProject != co.GCPProject) {
+	// --name or --project that says another project than the file does is
+	// left to the questions.
+	if err != nil || co == nil || co.GCPProject == "" || cmp.Or(name, fromCheckout) != co.Project || (o.cloud.gcpProject != "" && o.cloud.gcpProject != co.GCPProject) {
 		return false, nil
 	}
 	// The fetch refuses an installation whose marker names another project.
-	lc, note, err := sharedFetch(ctx, os.Getenv, time.Now(), name, co.GCPProject)
+	lc, note, err := sharedFetch(ctx, os.Getenv, time.Now(), co.Project, co.GCPProject)
 	if err != nil {
-		return false, fmt.Errorf("reading project %s from GCP project %s (to skip the read, pass --gcp-project %s and --region): %w", name, co.GCPProject, co.GCPProject, err)
+		return false, fmt.Errorf("can't read project %s (or pass --name %s --gcp-project %s --region <r>): %w", co.Project, co.Project, co.GCPProject, err)
+	}
+	// Bucket names are global: the marker's words alone don't say whose it is.
+	if _, err := ownedInstallationName(ctx, lc); err != nil {
+		return false, fmt.Errorf("can't confirm gs://%s belongs to GCP project %s: %w", lc.RunsBucketName(), lc.GCPProject, err)
 	}
 	if note != "" {
 		r.warn(note)
@@ -374,8 +394,12 @@ func (r *initRun) takeCheckoutInstallation(ctx context.Context) (bool, error) {
 		o.cloud.region = lc.Region
 	}
 	r.printRunHeader(o.name, o.name)
-	fmt.Fprintf(r.w, "%sno local config for project %s: writing it from GCP project %s, and applying nothing\n",
-		o.programPrefix(), pluginwire.Printable(o.name), pluginwire.Printable(o.cloud.gcpProject))
+	verb := "writing"
+	if o.planOnly {
+		verb = "would write"
+	}
+	fmt.Fprintf(r.w, "%sno local config for project %s: %s it from GCP project %s, with no Terraform apply\n",
+		o.programPrefix(), pluginwire.Printable(o.name), verb, pluginwire.Printable(o.cloud.gcpProject))
 	return true, o.settleLocation()
 }
 
@@ -423,6 +447,9 @@ func (r *initRun) canAsk() bool {
 // question cannot be a row `missing` holds. With a project config nothing is
 // asked at all.
 func (r *initRun) gatherInputs(ctx context.Context) error {
+	if err := r.refuseOtherGCPProject(ctx, r.o.cloud.gcpProject); err != nil {
+		return userErr("%v", err)
+	}
 	if taken, err := r.takeCheckoutInstallation(ctx); taken || err != nil {
 		return err
 	}
@@ -476,19 +503,29 @@ var installationName = func(ctx context.Context, gcpProject, region, runsBucket 
 // from a bucket of lc's GCP project that carries Fugaro's label and names that
 // project (infra.ReadProjectMarker), and returns the name it holds.
 func readInstallationName(ctx context.Context, lc *localcfg.Config) string {
+	name, _ := ownedInstallationName(ctx, lc)
+	return name
+}
+
+// ownedInstallationName is readInstallationName with the reason it has none.
+// Tests replace it.
+var ownedInstallationName = func(ctx context.Context, lc *localcfg.Config) (string, error) {
 	c, err := newInitClients(ctx, lc)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	num, err := infra.ProjectNumber(ctx, c, lc.GCPProject)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	m, err := infra.ReadProjectMarker(ctx, c, lc.RunsBucketName(), num)
-	if err != nil || m == nil || m.GCPProject != lc.GCPProject || !config.ProjectNameRE.MatchString(m.Name) {
-		return ""
+	if err != nil {
+		return "", err
 	}
-	return m.Name
+	if m == nil || m.GCPProject != lc.GCPProject || !config.ProjectNameRE.MatchString(m.Name) {
+		return "", errors.New("no readable Fugaro marker: it is missing, not permitted, or another project's")
+	}
+	return m.Name, nil
 }
 
 // noAnswerError is a prompt that got no answer: the input ended, or three

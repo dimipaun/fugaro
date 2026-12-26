@@ -608,7 +608,8 @@
       "description": "One craft's model. The access is deliberately absent: it names a credential or pool the local config allow-lists, so only the repository's own, PR-reviewed fugaro.yaml may choose among them (config.Scopes, the same rule agent.oauth_token is held to), and a layer that writes one is refused.",
       "properties": {
         "model": { "type": "string", "maxLength": 100, "pattern": "^\\S*$", "description": "the model this craft's calls use" },
-        "max_output_tokens": { "type": "integer", "description": "Accepted and ignored: only the local config's crafts.<craft>.max_output_tokens sets it, and no publish writes it here." }
+        "max_output_tokens": { "type": "integer", "description": "Accepted and ignored: only the local config's crafts.<craft>.max_output_tokens sets it, and no publish writes it here." },
+        "models": { "type": "array", "items": { "type": "string" }, "description": "Accepted and ignored: only the local config's crafts.<craft>.models sets it, and no publish writes it here." }
       }
     }
   }

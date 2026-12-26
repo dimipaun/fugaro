@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1485,13 +1486,27 @@ func TestUpdateTakesTheInstallationFromTheCheckout(t *testing.T) {
 	sharedFetch = func(_ context.Context, _ func(string) string, _ time.Time, name, gcp string) (*localcfg.Config, string, error) {
 		return &localcfg.Config{Name: name, GCPProject: gcp, Region: "europe-west4"}, "", nil
 	}
+	oldOwned := ownedInstallationName
+	t.Cleanup(func() { ownedInstallationName = oldOwned })
+	ownedInstallationName = func(context.Context, *localcfg.Config) (string, error) { return "aurora", nil }
 	var out strings.Builder
-	r := &initRun{o: &initOptions{door: updateDoor.name}, w: &out, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
-	if err := r.gatherInputs(t.Context()); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
+	var r *initRun
+	// --name and --project saying the checkout's own project ask nothing either.
+	for _, o := range []initOptions{{}, {name: "aurora"}, {cloud: cloudOptions{project: "aurora"}}} {
+		o.door = updateDoor.name
+		r = &initRun{o: &o, w: &out, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
+		if err := r.gatherInputs(t.Context()); err != nil {
+			t.Fatalf("%v\n%s", err, out.String())
+		}
+		if c := r.o.cloud; r.o.name != "aurora" || c.gcpProject != "aurora-gcp-1" || c.region != "europe-west4" {
+			t.Errorf("name %q, cloud %+v\n%s", r.o.name, c, out.String())
+		}
 	}
-	if c := r.o.cloud; r.o.name != "aurora" || c.gcpProject != "aurora-gcp-1" || c.region != "europe-west4" {
-		t.Errorf("name %q, cloud %+v\n%s", r.o.name, c, out.String())
+	// A bucket that is not the project's is refused, with the cause.
+	ownedInstallationName = func(context.Context, *localcfg.Config) (string, error) { return "", errors.New("not yours") }
+	r = &initRun{o: &initOptions{door: updateDoor.name}, w: &out, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
+	if err := r.gatherInputs(t.Context()); err == nil || !strings.Contains(err.Error(), "not yours") || r.o.cloud.gcpProject != "" {
+		t.Errorf("foreign bucket: %v %q", err, r.o.cloud.gcpProject)
 	}
 
 	// Runs the file must not steer: none fetches, even where a fetch would fail.
@@ -1506,6 +1521,7 @@ func TestUpdateTakesTheInstallationFromTheCheckout(t *testing.T) {
 		"print-vars":    {printVars: true},
 		"runs-bucket":   {runsBucket: "fugaro-runs-custom"},
 		"both flags":    {cloud: cloudOptions{gcpProject: "aurora-gcp-1", region: "us-east5"}},
+		"other name":    {name: "borealis"},
 		"other project": {cloud: cloudOptions{gcpProject: "other-gcp-1"}},
 	} {
 		o.door = updateDoor.name
@@ -1518,5 +1534,24 @@ func TestUpdateTakesTheInstallationFromTheCheckout(t *testing.T) {
 	r = &initRun{o: &initOptions{door: setupDoor.name}, w: &out, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
 	if err := r.gatherInputs(t.Context()); err == nil || r.o.cloud.gcpProject != "" {
 		t.Errorf("setup took the checkout's project: %v %q", err, r.o.cloud.gcpProject)
+	}
+}
+
+// A --gcp-project that is not the checkout's is refused before anything is
+// asked or written.
+func TestSetupAndUpdateRefuseAnotherGCPProjectThanTheCheckouts(t *testing.T) {
+	firstRunEnv(t)
+	testutil.IsolateGit(t)
+	testutil.Git(t, ".", "init", "-q")
+	if err := os.WriteFile("fugaro.yaml", []byte("version: 2\nproject: aurora\ngcp_project: aurora-gcp-1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	noTerminal(t)
+	for _, door := range []string{setupDoor.name, updateDoor.name} {
+		o := &initOptions{door: door, name: "aurora", cloud: cloudOptions{gcpProject: "other-gcp-1", region: "us-east5"}}
+		r := &initRun{o: o, w: io.Discard, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
+		if err := r.gatherInputs(t.Context()); err == nil || !strings.Contains(err.Error(), "fix that line or the ID") {
+			t.Errorf("%s: %v", door, err)
+		}
 	}
 }

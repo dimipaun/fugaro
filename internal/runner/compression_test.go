@@ -229,6 +229,47 @@ func TestRunnerFailsStageOnSidecarHang(t *testing.T) {
 	}
 }
 
+// haikuReviewer names another reviewer model than the coder's in a gwConfig, as
+// a run with both review levels on must have.
+func haikuReviewer(cfg string) string {
+	return strings.Replace(cfg, "reviewer: "+sonnet, "reviewer: "+haiku, 1)
+}
+
+// TestSidecarDeathIsNotSkipped: a sidecar that dies under a stage the run may
+// skip ends the run there, and no later stage starts.
+func TestSidecarDeathIsNotSkipped(t *testing.T) {
+	triageCfg := triageOn(t, strings.Replace(gwConfig(t, "  first_line_review: off\n"), "agent:\n", "rigor:\n  default: startup\nagent:\n", 1))
+	for _, tc := range []struct {
+		stage string
+		cfg   string
+		steps []step
+		want  []string
+	}{
+		{"review_first", haikuReviewer(gwConfig(t, "  first_line_review: on\n")),
+			[]step{implement("feature"), blockUntilDone, review("ship", 0)},
+			[]string{"implement", "review_first"}},
+		{"triage", triageCfg,
+			[]step{implement("feature"), reviewScored("changes", blockingFinding()), blockUntilDone, review("ship", 0)},
+			[]string{"implement", "review", "triage"}},
+	} {
+		t.Run(tc.stage, func(t *testing.T) {
+			h := newGW(t, tc.cfg, "observe", "", anthropicfake.MessageOK(sonnet, pricing.Usage{Output: 1})).harness
+			h.deps.CompressionForTest = "headroom"
+			h.killSidecarDuring(tc.stage)
+			rec, err := h.run(t, tc.steps...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := stageNames(rec); !eq(got, tc.want...) {
+				t.Errorf("stages = %v, want %v: the run ends where the sidecar died", got, tc.want)
+			}
+			if rec.Status != runstore.StatusFailed || !strings.Contains(rec.Reason, "stage "+tc.stage+": the Headroom sidecar") {
+				t.Errorf("run = %s (%q), want failed naming the sidecar under %s", rec.Status, rec.Reason, tc.stage)
+			}
+		})
+	}
+}
+
 // TestRunnerStopsSidecarOnRunEnd: the sidecar is stopped exactly once, on
 // the same path the gateway is closed by, whatever became of the run.
 func TestRunnerStopsSidecarOnRunEnd(t *testing.T) {

@@ -668,6 +668,7 @@ flag	engines set	value		--effort
 flag	engines set	value		--extends
 flag	engines set	value		--project
 flag	engines set	value		--strength
+flag	engines use	bool		--none
 flag	engines use	bool	-h	--help
 flag	engines use	value		--area
 flag	engines use	value		--config

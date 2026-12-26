@@ -16,9 +16,23 @@ import (
 
 // emptyPoolHold is why an empty pool may not reach the published policy yet, ""
 // when it may: a reader of an older release refuses the whole policy (D5124),
-// and the readers are the ones effortHold already asks about.
-func emptyPoolHold(ctx context.Context, lc *localcfg.Config) string {
+// and the readers are the ones effortHold already asks about. A var for tests:
+// a test binary is a development build, which always holds.
+var emptyPoolHold = func(ctx context.Context, lc *localcfg.Config) string {
 	return effortHold(ctx, &imagesStage{e: &initEngine{lc: lc, r: &initRun{o: &initOptions{}, w: io.Discard}}})
+}
+
+// decideEmptyPoolHold is decideEffortHold for an empty pool: every door but the
+// update's policy stage asks. A config with no empty pool never reads the cloud.
+func decideEmptyPoolHold(ctx context.Context, lc *localcfg.Config) {
+	if _, decided := lc.EmptyPoolHold(); decided {
+		return
+	}
+	why := ""
+	if slices.ContainsFunc(lc.Pools, func(p config.Pool) bool { return len(p.Members) == 0 }) {
+		why = emptyPoolHold(ctx, lc)
+	}
+	lc.SetEmptyPoolHold(why)
 }
 
 // emptyPoolWarnings are D5133's lines for the shared pools the edit from before

@@ -79,6 +79,27 @@ type LayerEngine struct {
 	Areas []EngineArea `yaml:"areas,omitempty" json:"areas,omitempty"`
 }
 
+// IsZero keeps a pick whose only statement is an empty areas list in a saved
+// file: omitempty alone would drop the block, and the cleared list with it.
+func (e LayerEngine) IsZero() bool {
+	return e.Default == "" && len(e.Repos) == 0 && e.Areas == nil
+}
+
+// MarshalYAML writes `areas: []` for a list stated empty: it is what removing
+// the last rule leaves, and a publish reads it as "no areas" where it reads a
+// file with no list as "the node's" (D5179).
+func (e LayerEngine) MarshalYAML() (any, error) {
+	type plain LayerEngine
+	if e.Areas == nil || len(e.Areas) > 0 {
+		return plain(e), nil
+	}
+	return struct {
+		Default string       `yaml:"default,omitempty"`
+		Repos   EngineRepos  `yaml:"repos,omitempty"`
+		Areas   []EngineArea `yaml:"areas"`
+	}{e.Default, e.Repos, e.Areas}, nil
+}
+
 // EngineRepos is engine.repos: the engine one repository of the
 // project runs, by the "owner/name" a run's own Repo carries.
 //
