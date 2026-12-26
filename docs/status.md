@@ -136,6 +136,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 
 | Spec | Merged | Left |
 | --- | --- | --- |
+| craft-model-lists | 6/10 | T6 (PR #6948), T7 (PR #6945) and T8 (PR #6946) in review or fixing; T9 waits on them; then owner-run Check 1760; decisions D5330–D5345; docs/craft-model-lists |
 | orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after `fugaro update` on 0.49.0, which carries slices 1 to 3; not passed. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
 | pool-management | 0/12 | C1, T1 and T9 in a local build; T2 to T8, T10 and I1 wait on their edges; all approved 2026-12-25, on `main`; then owner-run Check 1740; docs/pool-management |
 
@@ -143,7 +144,6 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 
 | Spec | State |
 | --- | --- |
-| craft-model-lists | 2/10 merged (T1, T2); all ten tasks approved 2026-12-26, local agents by plan level, Check 1760 owner-run; decisions D5330–D5344; docs/craft-model-lists |
 | engines-default | 0/20 merged; all 20 tasks approved 2026-12-26, local agents by plan level, CK1 owner-run; decisions D5150–D5179; docs/engines-default |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | issue-6687 | 0/7: T1 to T7 all approved 2026-12-26, local agents; T1 and T3 can start at once; does not hold 0.50.0 (D5182); Check 1770 owner-run; docs/issue-6687 |
