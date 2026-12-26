@@ -14,6 +14,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
@@ -632,6 +633,9 @@ type overduePause struct {
 	slug string
 	run  string
 	at   time.Time
+	// stranded is a pause only `fugaro cancel` ends (pauseHolder): the service
+	// refuses every other run's resume of it.
+	stranded bool
 }
 
 // pauseCounts is what pauseFigures answers.
@@ -644,11 +648,19 @@ type pauseCounts struct {
 	overdue   []overduePause
 	// unread is one read that left a pause out of the figures, nil for none.
 	unread error
+	// holderUnread is one failed read of the run a pause was granted to, nil for
+	// none. That pause stays in the figures, so the phase-2 gate still waits.
+	holderUnread error
 }
 
-// pauseUnreadProblem says in one line that a pause is missing from the figures,
-// and why.
-func pauseUnreadProblem(err error) string {
+// pauseUnreadProblem says in one line which read of a pause failed, what the
+// figures do with that pause, and why.
+func pauseUnreadProblem(fig pauseCounts) string {
+	// The one that holds the gate is said first.
+	problem, err := "a paused run's resume could not be read, so it is counted: ", fig.holderUnread
+	if err == nil {
+		problem, err = "some paused runs could not be read and are not counted: ", fig.unread
+	}
 	if err == nil {
 		return ""
 	}
@@ -657,7 +669,41 @@ func pauseUnreadProblem(err error) string {
 	if len(cause) > 50 {
 		cause = append([]rune("..."), cause[len(cause)-50:]...)
 	}
-	return "some paused runs could not be read and are not counted: " + string(cause)
+	return problem + string(cause)
+}
+
+// pauseHolder asks the credentials service's own record which run a pause was
+// granted to, for a pause no task names: an older release deleted the task of a
+// resume that failed after its grant, and the resumer scan is bounded. resumed is
+// a holder that started; stranded is one that never did and that nothing is
+// launching now, since a launch takes its claim before it asks for the grant.
+// Both are false for a pause granted to no run.
+//
+// The read is the caller's IAM on the whole database, as `accounts pool rename`
+// reads the same record, and it takes the one member it needs, so a record of
+// any release answers.
+func pauseHolder(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, slug, run string, now time.Time) (resumed, stranded bool, err error) {
+	var holder string
+	found, err := db.Get(ctx, creds.PathPause(slug, run)+"/resumed_by", &holder)
+	if err != nil || !found || holder == "" {
+		return false, false, err
+	}
+	if !task.ValidRunID(holder) {
+		return false, false, errors.New("its resumed_by is not a run ID")
+	}
+	s := runstore.Open(b.Bucket, slug, holder)
+	// The claim first: a launch that ends between the two reads has its record by
+	// the second.
+	claim, err := s.ReadClaim(ctx)
+	if err != nil && !errors.Is(err, runstore.ErrNotFound) {
+		return false, false, err
+	}
+	launching := claim != nil && now.Sub(claim.At) < runstore.ClaimTTL
+	started, err := readResumerStarted(ctx, s)
+	if err != nil {
+		return false, false, err
+	}
+	return started, !started && !launching, nil
 }
 
 const pauseReadsAtOnce = 8
@@ -691,7 +737,8 @@ var readPauseRecord = func(ctx context.Context, b *blobx.Bucket, slug, run strin
 // contract puts no resumed mark on the node (C3), so the answer is the chain's
 // own — a started run whose task names the paused run under `resumes`
 // (resumersOf, resumerStarted) — and it is asked only of a pause already past
-// its time, so a healthy installation pays none of its reads.
+// its time, so a healthy installation pays none of its reads. Where no task names
+// the pause, the service's own record is asked (pauseHolder).
 //
 // A node this release cannot read, a run record that could not be read and a
 // resumer scan that could not be made each leave their pause out of the figures,
@@ -781,14 +828,28 @@ func pauseFigures(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, warn fu
 			if r[pauseRowKey(j.slug, j.run)] != "" {
 				return
 			}
+			var stranded bool
+			var holderErr error
+			if unstarted == "" {
+				var resumed bool
+				hctx, cancel := context.WithTimeout(ctx, pauseReadTimeout)
+				resumed, stranded, holderErr = pauseHolder(hctx, b, db, j.slug, j.run, now)
+				cancel()
+				if resumed {
+					return
+				}
+			}
 			mu.Lock()
 			defer mu.Unlock()
+			if holderErr != nil {
+				fig.holderUnread = holderErr
+			}
 			fig.paused++
-			if unstarted != "" {
+			if unstarted != "" || stranded {
 				fig.unstarted++
 			}
 			if now.Sub(at) > pauseOverdue {
-				fig.overdue = append(fig.overdue, overduePause{slug: j.slug, run: j.run, at: at})
+				fig.overdue = append(fig.overdue, overduePause{slug: j.slug, run: j.run, at: at, stranded: stranded})
 			}
 		}()
 	}
@@ -812,7 +873,8 @@ func pauseFigures(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, warn fu
 // pauseOverdueProblem is the fact a person reads about the pauses nothing has
 // resumed: how many of them stand past their resume instant, and, where there is
 // more than one, the longest-standing (which the walk sorts first), so the
-// command that follows names the pause to start with.
+// command that follows names the pause to start with. A stranded one is named by
+// its command alone, which spells the ID in full.
 //
 // It is the sentence and not the command, because the two doors that print it
 // carry the command differently: `fugaro update` has one line and joins the two
@@ -825,18 +887,25 @@ func pauseOverdueProblem(overdue []overduePause) string {
 	if len(overdue) == 1 {
 		return "1 paused run is past its resume time and nothing has resumed it"
 	}
-	return fmt.Sprintf("%d paused runs are past their resume time and nothing has resumed them, the oldest being %s",
-		len(overdue), task.ShortRun(overdue[0].run))
+	problem := fmt.Sprintf("%d paused runs are past their resume time and nothing has resumed them", len(overdue))
+	if overdue[0].stranded {
+		return problem
+	}
+	return problem + ", the oldest being " + task.ShortRun(overdue[0].run)
 }
 
 // pauseOverdueLine is that sentence with the command that resumes the oldest by
 // hand (contract-pause "Resuming"): the one line `fugaro update` prints, and it
 // stays under 140 characters — a run id is spelled short (task.ShortRun) and the
-// count is a number.
+// count is a number. A stranded pause is ended instead: `fugaro cancel` takes no
+// short ID, and only the service this update brings accepts it.
 func pauseOverdueLine(overdue []overduePause) string {
 	problem := pauseOverdueProblem(overdue)
 	if problem == "" {
 		return ""
+	}
+	if overdue[0].stranded {
+		return fmt.Sprintf("%s; after the update, run `fugaro cancel %s`", problem, safetext.Field(overdue[0].run))
 	}
 	return fmt.Sprintf("%s, so run `fugaro resume %s`", problem, task.ShortRun(overdue[0].run))
 }

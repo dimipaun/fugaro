@@ -2431,11 +2431,15 @@ func doctorPauseChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 	fig := pauseFigures(ctx, b, db, nil, budgetNow())
 	var checks []doctorCheck
 	if problem := pauseOverdueProblem(fig.overdue); problem != "" {
+		fix := "run `fugaro resume " + task.ShortRun(fig.overdue[0].run) + "`"
+		if fig.overdue[0].stranded {
+			fix = "run `fugaro update`, then `fugaro cancel " + safetext.Field(fig.overdue[0].run) + "`"
+		}
 		checks = append(checks, doctorCheck{ID: pauseOverdueCheckID, Severity: "info",
 			Problem: problem,
-			Fix:     "run `fugaro resume " + task.ShortRun(fig.overdue[0].run) + "`"})
+			Fix:     fix})
 	}
-	if problem := pauseUnreadProblem(fig.unread); problem != "" {
+	if problem := pauseUnreadProblem(fig); problem != "" {
 		checks = append(checks, doctorCheck{ID: pauseUnreadCheckID, Severity: "info",
 			Problem: problem, Fix: "run `fugaro doctor` again"})
 	}
