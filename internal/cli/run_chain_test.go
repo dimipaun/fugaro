@@ -3,6 +3,7 @@ package cli
 //fugaro:labels run
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -11,6 +12,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -282,6 +285,95 @@ func TestALaunchWithASourceAfterAnEmptyPoolGoesOn(t *testing.T) {
 // craft's retired access decides nothing (U3).
 func TestARetiredAccessToAnEmptyPoolStopsNoRun(t *testing.T) {
 	if _, err := emptyPoolLaunch(t, emptyPoolRoute("{kind: pool, pool: spare}")+"crafts:\n    coder: {access: team}\n"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// emptyPoolGate asks the launch's gate about spec over a checkout of yaml and
+// the local config, with node published where it is not nil.
+func emptyPoolGate(t *testing.T, yaml, config string, node *projectpolicy.Policy, spec task.Spec) error {
+	t.Helper()
+	noAgentSession(t)
+	f := newLaunchBudget(t, "off")
+	chainCheckout(t, f.cloudFixture, yaml)
+	f.appendConfig(t, emptyPoolLocal+config)
+	if node != nil {
+		b, err := json.Marshal(node)
+		if err != nil {
+			t.Fatal(err)
+		}
+		publishPolicy(t, f, string(b))
+	}
+	spec.Version, spec.Repo, spec.Ref, spec.Workflow, spec.Task = 1, "acme/app", "main", "web", "x"
+	spec.ProjectLayer = chainLayer(yaml)
+	return fileEnv(t, f.cloudFixture).chainRoutingGate(context.Background(), &spec)
+}
+
+const emptyPoolCoderRoutes = `model_routing:
+    - match: gpt-*
+      chain: [{kind: pool, pool: team}]
+    - match: claude-*
+      chain: [{kind: pool, pool: spare}]
+`
+
+// TestALaunchJudgesOnlyTheCraftsItOpens: D5127 refuses for a model the run can
+// call, so a review run is not refused for the coder's.
+func TestALaunchJudgesOnlyTheCraftsItOpens(t *testing.T) {
+	coder := emptyPoolCoderRoutes + "crafts:\n    coder: {model: gpt-5}\n"
+	background := strings.Replace(chainLaunchYAML, "agent:\n", "agent:\n  models: {background: gpt-5}\n", 1)
+	for name, tc := range map[string]struct {
+		yaml, config string
+		spec         task.Spec
+		refused      bool
+	}{
+		"a review run, the coder's model": {chainLaunchYAML, coder, task.Spec{Mode: recipe.ModeReview}, false},
+		"an implement run":                {chainLaunchYAML, coder, task.Spec{}, true},
+		"the task's model override":       {chainLaunchYAML, emptyPoolCoderRoutes, task.Spec{Overrides: task.Overrides{Model: "gpt-5"}}, true},
+		"the background pin":              {background, emptyPoolCoderRoutes, task.Spec{}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := emptyPoolGate(t, tc.yaml, tc.config, nil, tc.spec); (err != nil) != tc.refused {
+				t.Errorf("err = %v, want refused %v", err, tc.refused)
+			}
+		})
+	}
+}
+
+// TestALaunchAsksThePublishedPoolFirst: the service serves from the published
+// policy, so a stale local file decides nothing it states.
+func TestALaunchAsksThePublishedPoolFirst(t *testing.T) {
+	for name, tc := range map[string]struct {
+		pool    string
+		members []string
+		refused bool
+	}{
+		"published with an account, local empty": {"team", []string{"spare-token"}, false},
+		"published empty, local with an account": {"spare", nil, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			node := &projectpolicy.Policy{
+				Version:          projectpolicy.Version,
+				Budget:           projectpolicy.Budget{Mode: "observe"},
+				CraftCredentials: []config.Credential{{Name: "spare-token", Type: config.CredentialTypeClaudeOAuth}},
+				CraftPools:       []config.Pool{{Name: tc.pool, Members: tc.members, LegacyOpen: true}},
+			}
+			err := emptyPoolGate(t, chainLaunchYAML, emptyPoolRoute("{kind: pool, pool: "+tc.pool+"}"), node, task.Spec{})
+			if (err != nil) != tc.refused {
+				t.Errorf("err = %v, want refused %v", err, tc.refused)
+			}
+		})
+	}
+}
+
+// TestACredentialWinsOverAnEmptyPoolOfItsName: an emptied pool may keep the
+// name of a credential (D5125), and the access then means the credential.
+func TestACredentialWinsOverAnEmptyPoolOfItsName(t *testing.T) {
+	config := strings.Replace(emptyPoolLocal, "credentials:\n", "credentials:\n    - {name: team, type: claude-oauth}\n", 1)
+	noAgentSession(t)
+	f := newLaunchBudget(t, "off")
+	chainCheckout(t, f.cloudFixture, chainLaunchYAML)
+	f.appendConfig(t, config+"crafts:\n    coder: {access: team}\n")
+	if _, _, err := runBudget(t); err != nil {
 		t.Fatal(err)
 	}
 }

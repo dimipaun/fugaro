@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -752,10 +753,12 @@ func (e *cloudEnv) chainRoutingGate(ctx context.Context, spec *task.Spec) error 
 		if _, err := routing.Resolve(e.lc.ModelRouting, model); errors.Is(err, routing.ErrNoEntry) {
 			return userErr("no model_routing entry matches %s: this run has no source to be served from, so add one with fugaro routing set", oneLineCLI(model))
 		}
-		// D5127: refused only when every source of the model is an empty pool.
-		sources := chainGrantSources(e.lc.ModelRouting, []string{model}, spec.Repo)
+	}
+	// D5127: refused only when every source of a model the run calls is an empty pool.
+	for _, called := range e.calledCrafts(ctx, spec) {
+		sources := chainGrantSources(e.lc.ModelRouting, []string{called.Model}, spec.Repo)
 		if len(sources) > 0 && !slices.ContainsFunc(sources, func(s creds.GrantSource) bool {
-			return routing.Kind(s.Kind) != routing.KindPool || !e.emptyPool(s.Pool)
+			return routing.Kind(s.Kind) != routing.KindPool || !e.emptyPool(ctx, s.Pool)
 		}) {
 			return emptyPoolRefusal(sources[0].Pool)
 		}
@@ -766,21 +769,74 @@ func (e *cloudEnv) chainRoutingGate(ctx context.Context, spec *task.Spec) error 
 // emptyAccessGate is D5127 where no table serves the run, so a craft's access
 // is what its calls go out on. A credential wins over a pool of its name.
 func (e *cloudEnv) emptyAccessGate(ctx context.Context, spec *task.Spec) error {
-	cfg := launchLevelsConfig(ctx, e, spec)
-	if cfg == nil {
-		return nil
-	}
-	eff, _ := craft.Resolve(launchCraftModelLayers(e, cfg), false)
-	for _, name := range config.CraftNames {
-		access := eff[name].Access
-		if _, held := config.CredentialNamed(e.lc.Credentials, access); !held && e.emptyPool(access) {
-			return emptyPoolRefusal(access)
+	for _, called := range e.calledCrafts(ctx, spec) {
+		if _, held := config.CredentialNamed(e.lc.Credentials, called.Access); !held && e.emptyPool(ctx, called.Access) {
+			return emptyPoolRefusal(called.Access)
 		}
 	}
 	return nil
 }
 
-func (e *cloudEnv) emptyPool(name string) bool {
+// calledCrafts are the crafts this run opens a stage of, with the model and the
+// access each stage resolves to, and the background pin: a model it never calls
+// refuses nothing. The vision pin is left out, since only a task with a picture
+// calls it, which refuses too little rather than too much.
+func (e *cloudEnv) calledCrafts(ctx context.Context, spec *task.Spec) []config.CraftModel {
+	cfg := launchLevelsConfig(ctx, e, spec)
+	if cfg == nil {
+		return nil
+	}
+	// The task's model override, written as the run writes it (it reads no
+	// workflow for a model alone).
+	over := *cfg
+	if err := (&task.Spec{Overrides: task.Overrides{Model: spec.Overrides.Model}}).Apply(&over, nil); err != nil {
+		return nil
+	}
+	cfg = &over
+	rcp, _ := launchRecipeForLevels(ctx, spec)
+	r := launchResolve(ctx, e, spec, cfg, rcp, io.Discard, false)
+	if r.err != nil {
+		return nil
+	}
+	eff, _ := craft.Resolve(launchCraftModelLayers(e, cfg), false)
+	model := func(name string) string {
+		return cmp.Or(r.lineup.Of(name).Model, eff[name].Model, cfg.Agent.ModelFor(config.RoleCoder))
+	}
+	var out []config.CraftModel
+	add := func(name, model string) {
+		out = append(out, config.CraftModel{Craft: name, Model: model, Access: eff[name].Access})
+	}
+	if spec.Mode != recipe.ModeReview {
+		add(config.CraftCoder, model(config.CraftCoder))
+	}
+	level := func(name string, l config.ResolvedLevel) {
+		if l.On {
+			add(name, cmp.Or(r.lineup.Of(name).Model, l.Model))
+		}
+	}
+	level(config.CraftReview, r.levels.L1)
+	level(config.CraftSeniorReview, r.levels.L2)
+	level(config.CraftSecurityReview, r.levels.L3)
+	if rcp != nil && recipe.UsesMergeJudge(rcp) {
+		add(config.CraftMergeJudge, model(config.CraftMergeJudge))
+	}
+	if _, w, err := cfg.SelectWorkflow(spec.Workflow); err == nil && w.TestSelection != nil {
+		add(config.CraftTestSelector, model(config.CraftTestSelector))
+	}
+	agent := cfg.Agent
+	agent.Models.Coder = model(config.CraftCoder)
+	// No access of its own: it goes out on the stage's.
+	out = append(out, config.CraftModel{Model: config.EffectiveBackground(agent, e.lc.Providers)})
+	return out
+}
+
+// emptyPool reads the published pool first: it is what the service serves from.
+func (e *cloudEnv) emptyPool(ctx context.Context, name string) bool {
+	if p, found, err := e.policy.read(ctx, e.lc); err == nil && found && p != nil {
+		if pub, ok := accountsPoolOf(&localcfg.Config{Pools: p.CraftPools}, name); ok {
+			return len(pub.Members) == 0
+		}
+	}
 	p, ok := accountsPoolOf(e.lc, name)
 	return ok && len(p.Members) == 0
 }
