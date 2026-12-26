@@ -7600,7 +7600,11 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 		if w := r.lastWaited(); w > 0 && r.gw != nil {
 			reason += fmt.Sprintf(" (the budget gateway told the agent to retry %d call(s) with a 429 because calls in flight held the run's budget; the run cap may be too small for parallel work)", w)
 		}
-		r.failWithClass(clockClass(stageCtx, r.budget), reason)
+		class := clockClass(stageCtx, r.budget)
+		if stageCtx.Err() == nil && errors.Is(err, agent.ErrKilled) {
+			class = failure.Crash
+		}
+		r.failWithClass(class, reason)
 		if errors.Is(context.Cause(stageCtx), ErrCancelled) {
 			r.markCancelled()
 		}
