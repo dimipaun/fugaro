@@ -2158,6 +2158,9 @@ func credentialsStated(c *projectpolicy.Credentials) bool {
 // areas has said nothing about either of the other two, so a member the file
 // leaves out is the node's. A file that states neither keeps the node's whole,
 // which is the state of every installation whose config predates the keys.
+// Silence cannot clear a member, so the file clears one with the word
+// config.EngineNone, published as the member's absence: no reader of the node
+// meets the word (D5177, D5179).
 //
 // A pick the file states with every member empty is no statement, the crafts
 // block's rule (enginePickStated): an installation that wrote `engine: {}` has
@@ -2197,25 +2200,45 @@ func publishedEngines(lc *localcfg.Config, node *projectpolicy.Policy) (config.E
 			out.Default, out.Areas = pick.Default, slices.Clone(pick.Areas)
 			out.Repos = maps.Clone(pick.Repos)
 		}
-		if lc.Engine.Default != "" {
+		// With an engine of that name in the catalog the word is a name like
+		// any other (D5179).
+		_, noneIsAnEngine := cat[config.EngineNone]
+		cleared := func(name string) bool { return name == config.EngineNone && !noneIsAnEngine }
+		switch {
+		case cleared(lc.Engine.Default):
+			out.Default = ""
+		case lc.Engine.Default != "":
 			out.Default = lc.Engine.Default
 		}
-		if len(lc.Engine.Repos) > 0 {
+		for repo, name := range lc.Engine.Repos {
+			if cleared(name) {
+				delete(out.Repos, repo)
+				continue
+			}
 			if out.Repos == nil {
 				out.Repos = make(map[string]string, len(lc.Engine.Repos))
 			}
-			for repo, name := range lc.Engine.Repos {
-				out.Repos[repo] = name
-			}
+			out.Repos[repo] = name
 		}
-		if len(lc.Engine.Areas) > 0 {
+		if lc.Engine.Areas != nil {
 			// The areas are replaced whole rather than merged by name: the list's
 			// order is part of the answer the resolver reads (D4135), and a rule
 			// the file writes beside the node's would be an order neither side
-			// stated.
+			// stated. A list stated empty replaces them with none (D5179).
 			out.Areas = slices.Clone(lc.Engine.Areas)
 		}
-		pick = &out
+		// A pick with no member left is no member on the node, which is how the
+		// database reads an empty one back: anything else is drift for ever.
+		pick = nil
+		if out.Default != "" || len(out.Repos) > 0 || len(out.Areas) > 0 {
+			if len(out.Repos) == 0 {
+				out.Repos = nil
+			}
+			if len(out.Areas) == 0 {
+				out.Areas = nil
+			}
+			pick = &out
+		}
 	}
 	return cat, pick
 }
@@ -2286,9 +2309,10 @@ func withoutEngineMaxOutput(e config.Engine) config.Engine {
 // enginePickStated is whether the project's pick states a member a publish would
 // write at all: a block written with every member absent is no statement, the
 // crafts block's rule, so an installation whose config predates the key — and
-// one that wrote `engine: {}` — keeps the node's pick.
+// one that wrote `engine: {}` — keeps the node's pick. An areas list written
+// empty is a statement: it is what removing the last rule leaves (D5179).
 func enginePickStated(e config.LayerEngine) bool {
-	return e.Default != "" || len(e.Repos) > 0 || len(e.Areas) > 0
+	return e.Default != "" || len(e.Repos) > 0 || e.Areas != nil
 }
 
 // removedNames is this machine's explicit-unset record as a value, so a config
