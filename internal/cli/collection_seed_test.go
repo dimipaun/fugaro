@@ -345,3 +345,53 @@ func TestAnEmptiedBlockSurvivesAnotherWriter(t *testing.T) {
 		t.Errorf("the removed floor came back: %s", got)
 	}
 }
+
+// Any publish from a file with no list keeps the published one; only the flag
+// drops it, and never in a coding agent's session.
+func TestPublishKeepsTheAllowListUntilItIsRemoved(t *testing.T) {
+	f := collectionFixture(t)
+	n := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+	n["budget"].(map[string]any)["allowed_models"] = []any{"claude-opus-5-6"}
+	f.db.Set(projectpolicy.PathShared(), n)
+
+	publishCollections(t)
+	if got := f.member(t, "budget"); !strings.Contains(got, "claude-opus-5-6") {
+		t.Fatalf("a publish from a silent file dropped the list: %s", got)
+	}
+
+	t.Run("agent session", func(t *testing.T) {
+		t.Setenv("CLAUDECODE", "1")
+		if out, _, err := execute(t, "project", "policy", "publish", "--remove-allowed-models"); err == nil || !strings.Contains(err.Error(), "budget.allowed_models") {
+			t.Errorf("err = %v, want the refusal of a wider list\n%s", err, out)
+		}
+		if got := f.member(t, "budget"); !strings.Contains(got, "claude-opus-5-6") {
+			t.Fatalf("a coding agent's session dropped the list: %s", got)
+		}
+	})
+
+	out, errOut, err := execute(t, "project", "policy", "publish", "--remove-allowed-models")
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	if !strings.Contains(out, "claude-opus-5-6") {
+		t.Errorf("the diff does not show the list it dropped:\n%s", out)
+	}
+	if got := f.member(t, "budget"); strings.Contains(got, "allowed_models") {
+		t.Errorf("the flag kept the list: %s", got)
+	}
+}
+
+func TestRemoveAllowedModelsRefusesAFileThatStatesAList(t *testing.T) {
+	f := collectionFixture(t)
+	f.blockBudget(t)
+	if out, errOut, err := execute(t, "settings", "set", "budget.allowed_models", "claude-opus-5-6", "--layer", "local", "--no-apply"); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	if _, _, err := execute(t, "project", "policy", "publish", "--remove-allowed-models"); err == nil || !strings.Contains(err.Error(), "unset it first") {
+		t.Errorf("err = %v, want the refusal", err)
+	}
+	out, errOut, err := execute(t, "settings", "unset", "budget.allowed_models", "--layer", "local", "--no-apply")
+	if err != nil || !strings.Contains(out, "--remove-allowed-models") {
+		t.Errorf("err = %v, want the line that says how the published list goes:\n%s\n%s", err, out, errOut)
+	}
+}

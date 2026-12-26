@@ -190,7 +190,7 @@ func modelsRmRefuseEmptyingAllow(lc *localcfg.Config, id string) error {
 	if lc.Budget == nil || len(lc.Budget.AllowedModels) != 1 || lc.Budget.AllowedModels[0] != id {
 		return nil
 	}
-	return userErr("budget.allowed_models holds %s and nothing else, and an empty list is not a value this config can carry (the loader refuses it: nothing could tell \"no model is allowed\" from \"not decided yet\"): add the models the project should allow, or remove the budget.allowed_models key entirely, and run this again", config.CodeSpan(id))
+	return userErr("budget.allowed_models holds only %s: add another model first, or drop the list with `fugaro project policy publish --remove-allowed-models`", config.CodeSpan(id))
 }
 
 // modelsRmClaimNote is what the claim half of the removal found: the route the

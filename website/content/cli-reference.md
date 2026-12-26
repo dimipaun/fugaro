@@ -8073,7 +8073,10 @@ what hands a run the project's other credentials. A config that writes a
 routing block naming no Claude switch in the same state is refused too.
 --remove-routing is how the operator says the block goes away on purpose.
 
-Usage: `fugaro project policy publish [--seed-repos] [--delete] [--remove-routing]`
+A config with no budget.allowed_models keeps the published list.
+--remove-allowed-models drops it, and every model is then allowed.
+
+Usage: `fugaro project policy publish [--seed-repos] [--delete] [--remove-routing] [--remove-allowed-models]`
 
 Flags:
 
@@ -8085,6 +8088,7 @@ Flags:
 | `-h`, `--help` | bool | `false` | no | help for publish |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--remove-allowed-models` | bool | `false` | no | drop the published budget.allowed_models: every model is then allowed |
 | `--remove-routing` | bool | `false` | no | drop the published policy's routing block on purpose (an active route stops being taken) |
 | `--seed-repos` | bool | `false` | no | seed allow_repos from the operator's repositories again |
 
