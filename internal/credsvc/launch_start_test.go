@@ -25,6 +25,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/routing"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -1014,6 +1015,47 @@ func TestAResumeWithNoRecordIsRefused(t *testing.T) {
 			r.db.Set(identitywire.PathRecord(r.slug, resumedRun), node)
 			r.resumeRefused(t)
 		})
+	}
+}
+
+// failedPauses is a pause store whose database does not answer.
+type failedPauses struct{ *creds.RTDBStore }
+
+func (failedPauses) Pause(_ context.Context, _, run string) (creds.Pause, bool, error) {
+	return creds.Pause{}, false, fmt.Errorf("creds: reading the pause of run %q: %w", run, &rtdb.Error{Op: "GET", Path: "pauses", Status: http.StatusServiceUnavailable})
+}
+
+type failedRecords struct{ IssuanceStore }
+
+func (failedRecords) Get(context.Context, string, string) (identitywire.Record, bool, error) {
+	return identitywire.Record{}, false, &identitywire.StoreError{Path: "issuance", Err: &rtdb.Error{Op: "GET", Path: "issuance"}}
+}
+
+// A database that did not answer has not judged the resume: an ask with a slip
+// hears that. One with none is a 0.49.0 daemon's, which would keep a claim and a
+// task for that answer, so it hears the refusal it knows.
+func TestAFailedReadIsNotARefusedResume(t *testing.T) {
+	for name, fail := range map[string]func(*launchRig){
+		"the pause":                 func(r *launchRig) { r.server.cfg.Slips = failedPauses{r.slips} },
+		"the pause, at the start":   func(r *launchRig) { r.putResumeTask(resumedRun); r.server.cfg.Slips = failedPauses{r.slips} },
+		"the paused run's own node": func(r *launchRig) { r.server.cfg.Identity.Store = failedRecords{r.server.cfg.Identity.Store} },
+	} {
+		for who := range newResumeRig(t).resumeAsks() {
+			for _, slip := range []string{"slipresume", ""} {
+				t.Run(name+" "+who+" "+slip, func(t *testing.T) {
+					r := newResumeRig(t)
+					fail(r)
+					a := r.resumeAsks()[who]
+					a.req.Slip = slip
+					if slip == "" {
+						r.answered(t, a.bearer, a.req, StatusRequestRefused, identitywire.LaunchNoScope)
+					} else {
+						r.answered(t, a.bearer, a.req, StatusUnavailable, ErrorStateUnavailable)
+					}
+					r.nothingStarted(t)
+				})
+			}
+		}
 	}
 }
 

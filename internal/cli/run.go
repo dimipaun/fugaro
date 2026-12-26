@@ -4835,6 +4835,9 @@ func adoptStoredProjectLayer(ctx context.Context, s *runstore.Store, spec *task.
 	return nil
 }
 
+// errDifferentTask is a run ID whose stored task is not the one asked for.
+var errDifferentTask = errors.New("already holds a different task")
+
 // createTask stores task.json once. A repeated run ID must repeat its task.
 func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *task.Spec, warn io.Writer) error {
 	// The one place every launch stores its task: a run with no title is listed
@@ -4894,7 +4897,7 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 		return err
 	}
 	if string(a) != string(b) {
-		return userErr("run ID %s already holds a different task", spec.RunID)
+		return userErr("run ID %s %w", spec.RunID, errDifferentTask)
 	}
 	// The stored task is what the job actually reads: a repeat keeps its
 	// project layer exactly as first launched, however spec just resolved
@@ -5733,53 +5736,23 @@ func unservedProfileFix(ctx context.Context, env *cloudEnv, spec *task.Spec) str
 //     claim; after an ambiguous error the execution may exist, so the claim
 //     stays until it goes stale, by which time the runner's result.json says
 //     whether it started. A RESUME that failed before the backend started
-//     nothing at all, and releases both its claim and the task it wrote: see
-//     the defer at the head of the function.
+//     nothing at all, and releases its claim: see the defer at the head of the
+//     function.
 //
 // file:// buckets are single-user: fileblob's IfNotExist is not atomic.
 func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec, now time.Time) (res launchResult, err error) {
 	s := runstore.Open(env.bucket.Bucket, slug, spec.RunID)
-	// Whether this launch reached the backend at all, which is set at the one
-	// call that can leave an execution behind (below). Everything before it
-	// started nothing — the claim was not won, a gate refused, the slip the
-	// resume asked for was not granted — and the defer below reads it: a
-	// RESUME that started nothing leaves no task behind.
-	//
-	// The task is what the whole tree reads a resume from: the run that
-	// continues a pause is the run whose task names it under `resumes`
-	// (runstore.PauseMemberResumes), so a task left by a resume that never
-	// started reads as a resumed pause to doctor, update and a diagnosis
-	// (resumersOf), which stop naming it — exactly the stranding a resume
-	// exists to end. An ORDINARY launch's task stays where a refusal leaves
-	// it, because it is what `fugaro run --retry` reads back, and it names no
-	// pause for anything to be misread from.
+	// Whether an execution may exist, set at the one call that can leave one. A
+	// RESUME that started nothing releases its claim, so that the next attempt of
+	// the same run can go at once; several exits below rely on this alone. Its
+	// task stays: another launcher may be starting the same run, and a task with
+	// no launch beside it resumes nothing (resumerStarted).
 	atBackend := false
-	// holder is the claim this launch takes, empty until it takes one: the
-	// cleanup below releases it with the task, so that a resume that started
-	// nothing leaves no run of the tree at all — the claim alone would be a
-	// row in `runs ls` for a run nobody will ever launch.
 	holder := ""
 	defer func() {
-		if err == nil || atBackend || spec.Resumes == "" {
+		if err == nil || atBackend || spec.Resumes == "" || holder == "" {
 			return
 		}
-		// Another launch's claim means its run may be going, and reading the
-		// task. So does one that cannot be read.
-		cctx, ccancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		c, cerr := s.ReadClaim(cctx)
-		ccancel()
-		if !errors.Is(cerr, runstore.ErrNotFound) && (cerr != nil || holder == "" || c.Holder != holder) {
-			return
-		}
-		// DeleteFile detaches the context itself: the launch's own may already
-		// be cancelled by the failure this is cleaning up after.
-		if derr := s.DeleteFile(ctx, "task.json"); derr != nil {
-			fmt.Fprintf(launchWarn, "warning: the resume of %s started no run and its task could not be removed, so the pause reads as resumed until it is resumed again: %s\n",
-				task.ShortRun(oneLine(spec.Resumes)), oneLine(derr.Error()))
-		}
-		// The claim goes with the task, and only one this launch still holds:
-		// releaseClaim reads the holder back out of the object, so a claim
-		// somebody else took over in the meantime is left to them.
 		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		releaseClaim(rctx, env, s, holder)
 		rcancel()
@@ -5972,7 +5945,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 			if round < claimRounds-1 {
 				continue
 			}
-			return res, userErr("the launch claim of %s keeps being released by other launches that were refused; fugaro run --retry %s tries again", task.ShortRun(oneLine(res.Run)), oneLine(res.Run))
+			return res, userErr("the launch claim of %s keeps being released by other launches that were refused; %s tries again", task.ShortRun(oneLine(res.Run)), retryLine(spec, res.Run))
 		}
 		if err != nil {
 			return res, err
@@ -6167,8 +6140,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		lspec.Env = append(lspec.Env, identitywire.TicketEnv+"="+ticket.value)
 	}
 	// From here an execution may exist even where the call fails (the unknown
-	// answers below), so a task this launch wrote is the run's own from now on:
-	// the defer at the head of this function reads this flag.
+	// answers below): the defer at the head of this function reads this flag.
 	atBackend = true
 	var ref backend.ExecutionRef
 	be := env.be
@@ -6183,15 +6155,15 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		rcancel()
 		switch {
 		case refusal == identitywire.LaunchLaunched:
-			// An execution exists: its claim stays, and the line is the fixed one.
+			// An execution may exist: its claim stays, and the line is the fixed one.
+			if spec.Resumes != "" {
+				return res, resumeInFlight(spec, now)
+			}
 			return res, err
 		case refusal != "":
 			dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			releaseClaim(dctx, env, s, holder)
 			dcancel()
-			// As the platform's own refusal leaves it: only rejected and
-			// not_deployed reached Cloud Run, so only they keep a resume's task.
-			atBackend = refusal == identitywire.LaunchRejected || refusal == identitywire.LaunchNotDeployed
 			if refusal == identitywire.LaunchNotDeployed {
 				if fix := env.unbuiltImageFix(ctx, job); fix != "" {
 					err = remote(fmt.Errorf("%s; nothing started", fix))
@@ -6227,7 +6199,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 					err = errors.New(fix)
 				}
 			}
-			return res, remote(fmt.Errorf("the launch of %s was refused, so nothing started; fix the cause, then fugaro run --retry %s: %w", task.ShortRun(oneLine(res.Run)), oneLine(res.Run), err))
+			return res, remote(fmt.Errorf("the launch of %s was refused, so nothing started; fix the cause, then %s: %w", task.ShortRun(oneLine(res.Run)), retryLine(spec, res.Run), err))
 		}
 		// Ambiguous (timeout, 5xx, dropped connection, unreadable reply): the
 		// execution may exist. Keep the claim, and the token object: an
@@ -6245,8 +6217,12 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		// failure of this launch's own.
 		if launchBackend(env.be) == backend.CloudBatch {
 			if rerr := registerBatchJob(ctx, env, slug, variant, spec); rerr != nil && !errors.Is(rerr, errNoBatchJob) {
-				return res, remote(fmt.Errorf("launching %s: the outcome is unknown (%w), and the Batch job it may have created could not be registered either (%s), so a job the create made can never claim this run's identity; the claim is kept, so nothing relaunches it on its own: check the platform and the installation's credentials service, then fugaro run --retry %s", res.Run, err, oneLine(rerr.Error()), res.Run))
+				return res, remote(fmt.Errorf("launching %s: the outcome is unknown (%w), and its Batch job could not be registered (%s); check both, then %s", res.Run, err, oneLine(rerr.Error()), retryLine(spec, res.Run)))
 			}
+		}
+		if spec.Resumes != "" {
+			// No time in it: the daemon says a failure once, by its text.
+			return res, remote(fmt.Errorf("whether %s started is unknown (%w); `%s` starts it if it did not", task.ShortRun(oneLine(res.Run)), err, retryLine(spec, res.Run)))
 		}
 		return res, remote(fmt.Errorf("launching %s: the outcome is unknown (%w); don't relaunch before %s: fugaro run --retry %s launches the task only if it never started, and refuses with nothing launched, naming the run's pull request, if it did",
 			res.Run, err, now.Add(claimTTL).UTC().Format(time.RFC3339), res.Run))
@@ -6277,7 +6253,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	} else if err != nil {
 		// The claim stays: nobody may relaunch until it goes stale, by which
 		// time the runner has written result.json's execution for --retry.
-		return res, remote(fmt.Errorf("launched %s but could not record launch.json (fugaro run --retry %s records it from result.json): %w", ref.Name, res.Run, err))
+		return res, remote(fmt.Errorf("launched %s but could not record launch.json (%s records it from result.json): %w", ref.Name, retryLine(spec, res.Run), err))
 	}
 	return done(l, "launched") // the claim stays in place for good
 }
@@ -6848,7 +6824,7 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 		// chain pays for.
 		switch {
 		case err != nil:
-			return nil, fmt.Errorf("the slip that continues the pause %s was not granted, so this run is not started: %w", task.ShortRun(oneLine(spec.Resumes)), err)
+			return nil, fmt.Errorf("the resume of %s was not granted: %w", task.ShortRun(oneLine(spec.Resumes)), err)
 		case !slipIDUsable(ans.Slip):
 			return nil, fmt.Errorf("the credentials service answered the resume's grant call with no usable slip id, so the run that continues the pause %s is not started", task.ShortRun(oneLine(spec.Resumes)))
 		}
@@ -7300,8 +7276,8 @@ func waitForLaunch(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *
 			return nil, errClaimReleased
 		}
 		if !time.Now().Before(deadline) {
-			return nil, userErr("a launch of %s by %s (claimed %s) is still in flight after %s; run fugaro runs ls, or fugaro run --retry %s after %s",
-				run, holder.Holder, holder.At.UTC().Format(time.RFC3339), claimWait, run, holder.At.Add(claimTTL).UTC().Format(time.RFC3339))
+			return nil, userErr("%w", &launchGoing{fmt.Sprintf("a launch of %s by %s (claimed %s) is still in flight after %s; run fugaro runs ls, or %s after %s",
+				run, holder.Holder, holder.At.UTC().Format(time.RFC3339), claimWait, retryLine(spec, run), holder.At.Add(claimTTL).UTC().Format(time.RFC3339))})
 		}
 		select {
 		case <-ctx.Done():

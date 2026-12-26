@@ -289,6 +289,11 @@ func (l *launchRun) run(ctx context.Context, w http.ResponseWriter) {
 				// Its ticket was given to nobody, so nothing can claim it.
 				s.log.Error("credsvc: a refused resume's record could not be withdrawn", "repository", req.Slug, "run", req.Run, "error", err)
 			}
+			if req.Slip != "" && errors.As(err, new(*resumeUnread)) {
+				l.settle(ctx, "")
+				s.refuseLaunchUnavailable(ctx, w, who)
+				return
+			}
 			l.refuse(ctx, w, resumeRefusal(req))
 			return
 		}
