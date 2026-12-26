@@ -3874,12 +3874,12 @@ func TestReseedPolicyKeysFollowup(t *testing.T) {
 // pool the publish left out names that pool and its fix, so the operator is
 // not left with a "no pool" sentence about a pool the file holds.
 func TestPolicyPublishRefusalNamesTheDroppedPool(t *testing.T) {
-	newProjectFixture(t, rktShape)
+	newProjectFixture(t, rktShape+"      - {kind: pool, pool: rkt}\n")
 	out, _, err := execute(t, "project", "policy", "publish")
 	if err == nil {
 		t.Fatalf("the publish of a dropped pool's routing table was not refused:\n%s", out)
 	}
-	if !strings.Contains(err.Error(), "is in no pool") || !strings.Contains(err.Error(), "craft_pools rkt not published: run "+selfCommand()+" update, or give it principal: {kind: project}") {
+	if !strings.Contains(err.Error(), `the pool "rkt"`) || !strings.Contains(err.Error(), "craft_pools rkt not published: run "+selfCommand()+" update, or give it principal: {kind: project}") {
 		t.Errorf("the refusal does not name the dropped pool and its fix: %v", err)
 	}
 }

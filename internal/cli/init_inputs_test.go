@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
@@ -1467,4 +1468,55 @@ func trimTrailingSpaces(out string) string {
 		lines[i] = strings.TrimRight(lines[i], " ")
 	}
 	return strings.Join(lines, "\n")
+}
+
+// `update` on a machine with no local config takes the project from the
+// checkout and asks nothing; `setup` still takes neither.
+func TestUpdateTakesTheInstallationFromTheCheckout(t *testing.T) {
+	firstRunEnv(t)
+	testutil.IsolateGit(t)
+	testutil.Git(t, ".", "init", "-q")
+	if err := os.WriteFile("fugaro.yaml", []byte("version: 2\nproject: aurora\ngcp_project: aurora-gcp-1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	noTerminal(t)
+	old := sharedFetch
+	t.Cleanup(func() { sharedFetch = old })
+	sharedFetch = func(_ context.Context, _ func(string) string, _ time.Time, name, gcp string) (*localcfg.Config, string, error) {
+		return &localcfg.Config{Name: name, GCPProject: gcp, Region: "europe-west4"}, "", nil
+	}
+	var out strings.Builder
+	r := &initRun{o: &initOptions{door: updateDoor.name}, w: &out, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
+	if err := r.gatherInputs(t.Context()); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if c := r.o.cloud; r.o.name != "aurora" || c.gcpProject != "aurora-gcp-1" || c.region != "europe-west4" {
+		t.Errorf("name %q, cloud %+v\n%s", r.o.name, c, out.String())
+	}
+
+	// Runs the file must not steer: none fetches, even where a fetch would fail.
+	sharedFetch = func(context.Context, func(string) string, time.Time, string, string) (*localcfg.Config, string, error) {
+		t.Error("fetched")
+		return nil, "", errors.New("nothing published")
+	}
+	for name, o := range map[string]initOptions{
+		"forget":        {forget: true},
+		"firebase":      {firebase: "aurora-gcp-1"},
+		"budget":        {budget: 100},
+		"print-vars":    {printVars: true},
+		"runs-bucket":   {runsBucket: "fugaro-runs-custom"},
+		"both flags":    {cloud: cloudOptions{gcpProject: "aurora-gcp-1", region: "us-east5"}},
+		"other project": {cloud: cloudOptions{gcpProject: "other-gcp-1"}},
+	} {
+		o.door = updateDoor.name
+		r = &initRun{o: &o, w: &out, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
+		if taken, err := r.takeCheckoutInstallation(t.Context()); taken || err != nil {
+			t.Errorf("%s: taken %v, %v", name, taken, err)
+		}
+	}
+
+	r = &initRun{o: &initOptions{door: setupDoor.name}, w: &out, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
+	if err := r.gatherInputs(t.Context()); err == nil || r.o.cloud.gcpProject != "" {
+		t.Errorf("setup took the checkout's project: %v %q", err, r.o.cloud.gcpProject)
+	}
 }

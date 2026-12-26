@@ -101,6 +101,8 @@ type WaitingItem struct {
 	HeldBy  string `json:"held_by,omitempty"`
 	Overdue bool   `json:"overdue,omitempty"`
 	Reason  string `json:"reason,omitempty"`
+	// AskSince is a Since that counts a hold only a person may be able to lift.
+	AskSince bool `json:"ask_since,omitempty"`
 }
 
 // HealthReset asks a running daemon to probe a breaker again: the time each

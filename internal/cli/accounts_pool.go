@@ -1060,7 +1060,7 @@ func runAccountsPoolRm(cmd *cobra.Command, name string, o accountsPoolWriteOptio
 // accounts a run may walk — every one of them is an account this config
 // already declares — so a session writing one enters no value and raises no cap.
 func accountsPoolWrite(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit, key string, named *namedPool) error {
-	if err := poolEditRefusal(cmd.Context(), cmd, lc, e); err != nil {
+	if err := poolEditRefusal(cmd.Context(), cmd, e); err != nil {
 		return err
 	}
 	e.AgentWrite = true

@@ -115,22 +115,9 @@ type Source struct {
 	Pool     string `json:"pool,omitempty" yaml:"pool,omitempty"`
 	Provider string `json:"provider,omitempty" yaml:"provider,omitempty"`
 	Model    string `json:"model,omitempty" yaml:"model,omitempty"`
-	// Admit is the list of repositories this source may serve (D3182), for the
-	// kinds that are a single credential of the project — anthropic, provider
-	// and vertex. It is per source and not per kind, because the same provider
-	// key may be admitted to one repository and not another.
-	//
-	// An empty list admits nobody: the fail-closed direction, and the same rule
-	// a Claude account's own allow_data_to already has (config.ClaudeAccount.
-	// Admits). A source with no repository admitted is inert rather than an
-	// error, so a project can publish the shape before it decides the
-	// admissions.
-	//
-	// A pool carries no admit list here. Its admission is its members' own: a
-	// subscription account keeps its allow_data_to, and a member the repository
-	// is not admitted to is skipped (D3182, R20). RT2's decoder therefore
-	// refuses the member on launcher-pool and pool rather than storing
-	// something nothing reads.
+	// Admit is a retired list of repositories (D4209): nothing reads it to
+	// decide who a source serves, an empty one included. Reach is the project's
+	// allow_repos, and `fugaro update` strips the list from the local config.
 	Admit []string `json:"admit,omitempty" yaml:"admit,omitempty"`
 }
 
