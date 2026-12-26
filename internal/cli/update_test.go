@@ -40,6 +40,8 @@ func updateRig(t *testing.T) *initRig {
 	// it (D1014) — a hermetic world has no credentials to answer with.
 	isolateGateCredentials(t)
 	r.stateBucket()
+	// Whoever runs these can converge, whatever their stored role (D5303).
+	r.gcs.SetHeldPermissions(initStateBucket, "storage.objects.create")
 	r.script["plan"] = map[string]any{"exit": 0}
 	r.save(t)
 	t.Chdir(t.TempDir())

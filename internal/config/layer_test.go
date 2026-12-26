@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -1829,6 +1830,142 @@ func TestProfileSecretsRefuseAReservedVariable(t *testing.T) {
 		got := layerProblems(t, layerHead+"profiles:\n  p:\n    secrets: ["+tc.body+"]\n")
 		if !strings.Contains(got, tc.want) || !strings.Contains(got, "profiles.p.secrets[") {
 			t.Errorf("%s: problems %q, want a refusal under profiles.p.secrets containing %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// uncutEngines is a defaults.engines block the splice cannot cut (a flow
+// value over two lines), so the cut falls back to the render.
+const uncutEngines = "  engines: {fast: {description: \"cheap\n      pair\"}}\n"
+
+// TestCutLayerDefaultsKeysReturnsUnvettedBytes: the cut renders only what
+// layerShape vetted. With model_grades present its input is a re-render, so
+// it checks the shape itself and hands back bytes that fail it untouched.
+func TestCutLayerDefaultsKeysReturnsUnvettedBytes(t *testing.T) {
+	for name, text := range map[string]string{
+		"an anchor":   "a: &x 1\ndefaults:\n  engines: {}\n  rigor: {default: pro}\n",
+		"a merge key": "defaults:\n" + uncutEngines + "  <<: {rigor: {default: pro}}\n",
+	} {
+		out, err := cutLayerDefaultsKeys([]byte(text), "engines")
+		if string(out) != text || err == nil {
+			t.Errorf("%s: the cut returned %q (%v), want the bytes as they came and an error", name, out, err)
+		}
+	}
+}
+
+func allocated(f func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	f()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+// TestLayerShapeCapsDepth: a render indents every level, so a value nested
+// thousands deep in a file under the size cap renders to hundreds of
+// megabytes (measured: about 2.4 GiB allocated at 9900 levels, #6836). The
+// shape check refuses the depth before any render, and the deepest file it
+// accepts renders within a bound.
+func TestLayerShapeCapsDepth(t *testing.T) {
+	nested := func(levels int) string {
+		return strings.Repeat("{a: ", levels) + "x" + strings.Repeat("}", levels)
+	}
+	deep := enginesHead + "defaults:\n" + uncutEngines + "preflight: " + nested(9900) + "\n"
+	if len(deep) > ReposMaxBytes {
+		t.Fatalf("the deep file is %d bytes, over the cap", len(deep))
+	}
+	var ps []Problem
+	got := allocated(func() { _, ps = ParseProjectRepos([]byte(deep), testAnchor) })
+	t.Logf("a file nested 9900 deep: %d MiB allocated", got>>20)
+	if len(ps) != 1 || !strings.Contains(ps[0].Message, "nests deeper than") || ps[0].Line != 7 {
+		t.Errorf("problems = %v, want the one depth refusal at line 7", ps)
+	}
+	if got > 32<<20 {
+		t.Errorf("refusing the deep file allocated %d MiB, want under 32", got>>20)
+	}
+
+	item := "preflight: " + nested(layerMaxDepth-1) + "\n"
+	var at, over yaml.Node
+	if err := yaml.Unmarshal([]byte(item), &at); err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal([]byte("preflight: "+nested(layerMaxDepth)+"\n"), &over); err != nil {
+		t.Fatal(err)
+	}
+	if p := layerShape(at.Content[0]); p != nil {
+		t.Errorf("%d levels are refused: %v", layerMaxDepth, p)
+	}
+	if p := layerShape(over.Content[0]); p == nil {
+		t.Errorf("%d levels are accepted", layerMaxDepth+1)
+	}
+	widest := "defaults:\n" + uncutEngines
+	for i := 0; len(widest)+len(item)+8 < ReposMaxBytes; i++ {
+		widest += "k" + strconv.Itoa(i) + ": " + nested(layerMaxDepth-1) + "\n"
+	}
+	var rendered bool
+	got = allocated(func() {
+		var out []byte
+		var err error
+		if out, rendered, err = CutLayerKeys([]byte(widest), []string{"defaults", "engines"}); err != nil {
+			t.Errorf("the cut refused the widest file: %v", err)
+		}
+		t.Logf("the widest file at the depth cap renders to %d KiB", len(out)>>10)
+	})
+	t.Logf("its render: %d MiB allocated", got>>20)
+	if !rendered || got > 256<<20 {
+		t.Errorf("rendered = %v, %d MiB allocated; want the render, under 256 MiB", rendered, got>>20)
+	}
+}
+
+// TestLayerStrictErrorNamesTheFilesLine: the strict decode reads the bytes
+// without the retired blocks, whose lines are not the file's. A person fixes
+// the file, so a problem elsewhere carries the file's line.
+func TestLayerStrictErrorNamesTheFilesLine(t *testing.T) {
+	const bad = "default_profile: p\nprofiles:\n  p:\n    timeouts: {total: [1]}\n"
+	for name, body := range map[string]string{
+		"spliced":  "  engines:\n    fast:\n      crafts: {coder: {model: vendor/model-a}}\n  engine:\n    default: fast\n",
+		"rendered": "  # a comment the render moves\n" + uncutEngines + "  rigor: {default: pro}\n",
+		"grades":   "  model_grades:\n    strong: {model: proj-5, access: pool-a}\n\n\n  rigor: {default: pro}\n",
+	} {
+		text := enginesHead + "defaults:\n" + body + bad
+		_, ps := ParseProjectRepos([]byte(text), testAnchor)
+		want := strings.Count(text, "\n")
+		if len(ps) != 1 || ps[0].Line != want || strings.Contains(ps[0].Message, "not found") {
+			t.Errorf("%s: problems = %v, want one at line %d, the file's", name, ps, want)
+		}
+	}
+}
+
+// TestSplicedReadsAsRefusesAShapeTheLayerRefuses: a splice's residue can read
+// equal to the wanted document and still carry an anchor, which the bytes the
+// file is replaced with must not hold.
+func TestSplicedReadsAsRefusesAShapeTheLayerRefuses(t *testing.T) {
+	var want yaml.Node
+	if err := yaml.Unmarshal([]byte("a: 1\nb: 1\n"), &want); err != nil {
+		t.Fatal(err)
+	}
+	if !splicedReadsAs([]byte("a: 1\nb: 1\n"), &want) {
+		t.Fatal("the document does not read as itself")
+	}
+	for _, residue := range []string{"a: &x 1\nb: 1\n", "a: &x 1\nb: *x\n", "a: !!int 1\nb: 1\n"} {
+		if splicedReadsAs([]byte(residue), &want) {
+			t.Errorf("%q passes, though the layer refuses its shape", residue)
+		}
+	}
+}
+
+// TestCutLayerKeysRenderKeepsComments: the fallback render is still the
+// operator's file, comments included.
+func TestCutLayerKeysRenderKeepsComments(t *testing.T) {
+	text := "# the project's repos file\nversion: 1 # pinned\ndefaults:\n" + uncutEngines +
+		"  # how strict\n  rigor: {default: pro}\n# the profiles\nprofiles:\n  p:\n    description: d # shown in lists\n"
+	out, rendered, err := CutLayerKeys([]byte(text), []string{"defaults", "engines"})
+	if err != nil || !rendered {
+		t.Fatalf("rendered = %v, err = %v; want the render", rendered, err)
+	}
+	for _, c := range []string{"# the project's repos file", "# pinned", "# how strict", "# the profiles", "# shown in lists"} {
+		if !strings.Contains(string(out), c) {
+			t.Errorf("the render lost %q:\n%s", c, out)
 		}
 	}
 }

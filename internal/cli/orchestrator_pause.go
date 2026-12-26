@@ -24,8 +24,8 @@ package cli
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -233,13 +233,9 @@ var _ orchestrator.PauseReader = (*orchestratorPauseReader)(nil)
 // The resumer is answered from the pause's own index entry
 // (runstore.ResumeIndexEntry), one read of one object name — never a listing of
 // the repository and never a scan of the window since the pause's resume
-// instant, which is what a due pause cost before the index existed. A pause
-// nothing has resumed has no entry and answers in the one read it takes to find
-// that out; a pause resumed before this index existed has none either, and what
-// settles it is the credentials service's once-only grant: the pass asks for the
-// resume, the service refuses the ask of a pause that is already resumed
-// (orchestrator.ErrPauseAlreadyResumed), and no second run is ever started on
-// the chain (contract-pause, "Once").
+// instant, which is what a due pause cost before the index existed. A pause with
+// no entry reads as one nothing has resumed: the launcher settles it once
+// (pauseResumer), and writes the entry the next tick reads.
 //
 // The pull request is read once per distinct pull request of the due pauses that
 // nothing has resumed, eight calls in flight at once and fifteen seconds each
@@ -253,8 +249,9 @@ var _ orchestrator.PauseReader = (*orchestratorPauseReader)(nil)
 // duePauses refuses it in its own words. Only a read that failed whole — the
 // database — is returned: a daemon whose pauses could not be read must not carry
 // on as though nothing were paused (resume.go). A bucket read that failed is not
-// that: it answers the pause as though the fact it carried were absent, which is
-// the direction both facts fail in here, and the pass resumes the chain.
+// that: it answers the pause as though the fact it carried were absent, and the
+// pass resumes the chain — except for a resumer whose launch could not be read,
+// which holds the pause for the tick (resumedBy).
 func (r *orchestratorPauseReader) Pauses(ctx context.Context) ([]orchestrator.PausedRun, error) {
 	start := time.Now()
 	var nodes map[string]map[string]json.RawMessage
@@ -326,38 +323,37 @@ func (r *orchestratorPauseReader) due(raw json.RawMessage, status runstore.Statu
 
 // resumedBy is the run that has already resumed this pause, empty while nothing
 // has: the resumer the pause's own index entry names, checked against that run's
-// own task (runstore.ResumeIndexEntry, task.Spec.Resumes).
+// own task (runstore.ResumeIndexEntry, task.Spec.Resumes) and against its having
+// started (resumerStarted).
 //
 // The check is what keeps the index a hint: the entry sits where the
-// repository's job account can write, so an entry naming a run whose task does
-// not name the pause answers nothing, and the pause is asked for again — which
-// the credentials service's once-only grant settles, never a second run. An
-// entry that cannot be read at all is the same answer, with one line naming the
-// cause.
+// repository's job account can write, so one that cannot be read, or that names a
+// run whose task does not name the pause, answers nothing here. The launcher
+// reads both again, starts nothing on either and says why (prepareResume). A run
+// that does name the pause and whose launch could not be read is the other way
+// round: it may be going, so it is answered as the resumer and the next tick
+// reads it again.
 func (r *orchestratorPauseReader) resumedBy(ctx context.Context, slug, run string) string {
 	e, err := runstore.ReadResumeIndex(ctx, r.b.env.bucket.Bucket, slug, run)
 	r.pass.readObject()
-	if err != nil {
-		r.pass.warn("warning: %s/%s ended paused and its resume index entry could not be read (%s); the pause is resumed as one nothing has resumed\n",
-			safetext.Field(slug), task.ShortRun(oneLine(run)), safetext.OneLine(err.Error()))
-		return ""
-	}
-	if e == nil {
+	if err != nil || e == nil {
 		return ""
 	}
 	spec, err := r.b.store(slug, e.Resumer).ReadTask(ctx)
 	r.pass.readObject()
-	if err != nil {
-		// The resumer's own task is the record the entry is checked against; a
-		// run whose task cannot be read answers nothing, exactly as a run that
-		// does not name the pause does.
-		r.pass.warn("warning: %s/%s ended paused and the task of its resumer (%s) could not be read (%s); the pause is resumed as one nothing has resumed\n",
-			safetext.Field(slug), task.ShortRun(oneLine(run)), task.ShortRun(oneLine(e.Resumer)), safetext.OneLine(err.Error()))
+	if err != nil || spec == nil || spec.RunID != e.Resumer || spec.Resumes != run {
 		return ""
 	}
-	if spec == nil || spec.RunID != e.Resumer || spec.Resumes != run {
-		r.pass.warn("warning: %s/%s ended paused and the task of its resumer (%s) does not name the pause; the pause is resumed as one nothing has resumed\n",
-			safetext.Field(slug), task.ShortRun(oneLine(run)), task.ShortRun(oneLine(e.Resumer)))
+	started, err := readResumerStarted(ctx, r.b.store(slug, e.Resumer))
+	r.pass.readObject()
+	if err != nil {
+		r.pass.warn("warning: %s/%s ended paused and whether its resumer (%s) started could not be read (%s); this tick leaves it\n",
+			safetext.Field(slug), task.ShortRun(oneLine(run)), task.ShortRun(oneLine(e.Resumer)), safetext.OneLine(err.Error()))
+		return e.Resumer
+	}
+	if !started {
+		// The result and the cancel marker were asked for too.
+		r.pass.objects.Add(2)
 		return ""
 	}
 	return e.Resumer
@@ -427,14 +423,86 @@ type orchestratorPauseLauncher struct {
 	identity func(ctx context.Context, serviceURL string) (string, error)
 	warn     io.Writer
 	now      func() time.Time
+	// tries paces the pauses that keep failing, and outlives this launcher where
+	// one is built per tick. Nil paces nothing.
+	tries *resumeTries
+}
+
+// resumeTries is what a daemon remembers of the resumes that failed: when each
+// may be tried again, and what was last said of it. Every try that is granted
+// writes a slip, so one that never works must not go out at every tick.
+type resumeTries struct {
+	mu     sync.Mutex
+	failed map[string]resumeTry
+}
+
+type resumeTry struct {
+	wait time.Duration
+	next time.Time
+	said string
+}
+
+// The first retry is the next tick's; from the second failure on, the wait
+// starts at resumeRetryFirst and doubles up to resumeRetryMax.
+const (
+	resumeRetryFirst = time.Minute
+	resumeRetryMax   = 10 * time.Minute
+)
+
+func (t *resumeTries) waits(pause string, now time.Time) bool {
+	if t == nil {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return now.Before(t.failed[pause].next)
+}
+
+// note records how one try ended, and answers a failure already said as one the
+// pass prints nothing for (orchestrator.ErrPauseLeft).
+func (t *resumeTries) note(pause string, now time.Time, err error) error {
+	if t == nil || errors.Is(err, orchestrator.ErrPauseLeft) || errors.Is(err, orchestrator.ErrPauseAlreadyResumed) {
+		return err
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if err == nil {
+		delete(t.failed, pause)
+		return nil
+	}
+	was, again := t.failed[pause]
+	try := resumeTry{next: now, said: err.Error()}
+	if again {
+		try.wait = min(max(2*was.wait, resumeRetryFirst), resumeRetryMax)
+		try.next = now.Add(try.wait)
+	}
+	if t.failed == nil {
+		t.failed = map[string]resumeTry{}
+	}
+	t.failed[pause] = try
+	if was.said == try.said {
+		return fmt.Errorf("%w: %w", orchestrator.ErrPauseLeft, err)
+	}
+	return err
 }
 
 var _ orchestrator.ResumeLauncher = (*orchestratorPauseLauncher)(nil)
 
-// Resume starts the run that continues the paused run, and answers its id.
+// Resume is one try at resuming a pause, paced and said once (resumeTries).
+func (l *orchestratorPauseLauncher) Resume(ctx context.Context, req orchestrator.ResumeRequest) (string, error) {
+	pause := req.Slug + "/" + req.Run
+	if l.tries.waits(pause, l.now()) {
+		return "", orchestrator.ErrPauseLeft
+	}
+	run, err := l.resume(ctx, req)
+	return run, l.tries.note(pause, l.now(), err)
+}
+
+// resume starts the run that continues the paused run, and answers its id.
 //
 // The task is the paused run's own, read back with the command's --retry reader,
-// with the members a resumed run adds (resumeTask): the run id of its own,
+// with the members a resumed run adds (prepareResume): the one run id every try
+// of this pause has,
 // `resumes` and `previous_run` naming the paused run, and its branch and pull
 // request from the paused run's own record. A pause with no pull request leaves
 // `pr` unset and the run opens it at its first push.
@@ -442,12 +510,12 @@ var _ orchestrator.ResumeLauncher = (*orchestratorPauseLauncher)(nil)
 // The task is stored before the launch, because the run reads its own task at
 // bootstrap: launchRun starts the execution and writes the launch record, and
 // what the runner finds under its own run id is what this launcher wrote here.
-func (l *orchestratorPauseLauncher) Resume(ctx context.Context, req orchestrator.ResumeRequest) (string, error) {
+func (l *orchestratorPauseLauncher) resume(ctx context.Context, req orchestrator.ResumeRequest) (string, error) {
 	ctx = withoutCheckout(ctx)
 	ctx = withServiceReadCache(ctx)
 	slug, ts, err := retrySpec(ctx, l.env, req.Slug+"/"+req.Run)
 	if err != nil {
-		return "", err
+		return "", resumeTaskErr(err, req.Run)
 	}
 	// A service has no git config for Me to read, so the launch is made as the
 	// person the task names; on a copy, as one tick's env serves every resume.
@@ -467,13 +535,15 @@ func (l *orchestratorPauseLauncher) Resume(ctx context.Context, req orchestrator
 	if rec == nil || rec.Status != runstore.StatusPaused {
 		return "", userErr("run %s/%s is not paused any more, so nothing resumed it", safetext.Field(slug), task.ShortRun(req.Run))
 	}
-	runID, err := task.NewRunID(l.now(), rand.Reader)
-	if err != nil {
+	var going *launchGoing
+	next, started, err := prepareResume(ctx, l.env, slug, req.Run, ts, rec, time.UnixMilli(req.Node.ResumeAt), l.now(), l.warn)
+	switch {
+	case errors.As(err, &going):
+		return "", orchestrator.ErrPauseLeft
+	case err != nil:
 		return "", err
-	}
-	next := resumeTask(ts, rec, req.Run, runID)
-	if err := createTask(ctx, l.env, runstore.Open(l.env.bucket.Bucket, slug, runID), &next, l.warn); err != nil {
-		return "", err
+	case started:
+		return "", orchestrator.ErrPauseAlreadyResumed
 	}
 	// The ask is the daemon's own and not the operator's: the class the service
 	// grants a resume to is the orchestrator's (D3189), and this one launch
@@ -486,36 +556,21 @@ func (l *orchestratorPauseLauncher) Resume(ctx context.Context, req orchestrator
 	// against the policy as it stands at its own launch, read once for this launch
 	// and kept nowhere (policyReadOnce.read's own rule: one launch, one policy).
 	env := l.resumeEnv(lc)
-	// The service grants no slip on a service account's pause. The other two it
-	// refuses only after the grant, which has spent the pause by then.
+	// The service grants no slip on a service account's pause, and refuses a
+	// daemon with no identity of its own only after the grant, which has spent the
+	// pause by then.
 	switch {
 	case strings.HasSuffix(req.Node.Launcher, ".gserviceaccount.com"):
 		env.noSlip = "a service account's run took the pause"
 	case l.identity == nil:
 		env.noSlip = "this daemon has no orchestrator identity"
-	case len(next.ContextRepos) > 0:
-		env.noSlip = "the orchestrator resumes no run that reads context repositories"
 	}
-	res, err := launchRun(ctx, env, slug, &next, l.now())
+	res, err := launchResume(ctx, env, slug, &next, l.now())
+	if errors.As(err, &going) {
+		return "", orchestrator.ErrPauseLeft
+	}
 	if err != nil {
 		return "", err
-	}
-	// The index entry is written after the run really started and never before:
-	// an entry naming a run whose launch failed would name a run whose task
-	// launchRun has just deleted, and every later tick would warn about it. The
-	// window this leaves — a daemon that dies between the launch and this write
-	// — is the window every pause resumed before the index existed is in, and
-	// the once-only grant settles it.
-	//
-	// A write that failed is a warning and not a failed resume: the run is on
-	// its way, which is what the caller counts, and the next tick asks the
-	// credentials service for the pause once more and is refused because it was
-	// already resumed (resumeDue).
-	if err := runstore.PutResumeIndex(ctx, l.env.bucket.Bucket, runstore.ResumeIndexEntry{
-		Slug: slug, PausedRun: req.Run, Resumer: res.RunID, At: l.now(),
-	}); err != nil {
-		pauseWarn(l.warn)("warning: run %s/%s was resumed by %s and that resume is not indexed (%s); the next tick asks for the pause again\n",
-			safetext.Field(slug), task.ShortRun(req.Run), task.ShortRun(res.RunID), safetext.OneLine(err.Error()))
 	}
 	return res.RunID, nil
 }
@@ -595,7 +650,7 @@ func orchestratorPauseSeams(d *orchestratorDaemon, merge orchestrator.MergeWaitS
 		identity = func(ctx context.Context, _ string) (string, error) { return tok(ctx) }
 	}
 	return &orchestratorPauseReader{db: d.db, b: &orchestratorRunBucket{env: d.env}, merge: merge.Reader, warn: pauseWarn(d.warn)},
-		&orchestratorPauseLauncher{env: d.env, identity: identity, warn: d.warn, now: func() time.Time { return time.Now() }}
+		&orchestratorPauseLauncher{env: d.env, identity: identity, warn: d.warn, now: func() time.Time { return time.Now() }, tries: &resumeTries{}}
 }
 
 // orchestratorRunBucket is the runs bucket a pause read and a resume write go

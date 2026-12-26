@@ -29,12 +29,14 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -127,7 +129,14 @@ type joinWorld struct {
 // test's own.
 func newJoinWorld(t *testing.T) *joinWorld {
 	t.Helper()
-	f := newCloudFixture(t)
+	return newJoinWorldOn(t, newCloudFixture(t), memEnv)
+}
+
+// newJoinWorldOn is newJoinWorld over a fixture the test configured, the
+// launcher's environment that open makes of it, and what a deployment of
+// another shape has different.
+func newJoinWorldOn(t *testing.T, f *cloudFixture, open func(*testing.T, *cloudFixture) *cloudEnv, mutate ...func(*credsvc.Config)) *joinWorld {
+	t.Helper()
 	w := &joinWorld{t: t, f: f, google: newE2EGoogle(t), audit: &e2eAudit{}, now: time.Now()}
 	w.svc = newE2EService(t, "the installation's credentials service", newE2ESide(t, "the installation's"))
 	// The published policy maps no workflow to an entry of its own: the service
@@ -137,7 +146,7 @@ func newJoinWorld(t *testing.T) *joinWorld {
 	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"allow_repos":["*"],"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`))
 	f.run.AddJob(gcp.ProfileJobName("standard", joinEntry), "2", "4Gi")
 	f.run.SetJobTimeout(gcp.ProfileJobName("standard", joinEntry), projectJobTimeout+backend.TaskTimeoutSlack)
-	w.env = memEnv(t, f)
+	w.env = open(t, f)
 
 	for _, n := range credentialsServiceEnvNames {
 		t.Setenv(n, credentialsServeEnv[n])
@@ -174,6 +183,9 @@ func newJoinWorld(t *testing.T) *joinWorld {
 	}
 	cfg.Auth = auth
 	cfg.AuditLog = slog.NewJSONHandler(w.audit, nil)
+	for _, m := range mutate {
+		m(&cfg)
+	}
 	srv, err := credsvc.NewServer(cfg)
 	if err != nil {
 		t.Fatalf("the service: %v", err)
@@ -565,6 +577,10 @@ func TestLaunchEndToEndShapes(t *testing.T) {
 					t.Fatal(err)
 				}
 				w.f.budget.DB.Set(runstore.PauseNodePath(appSlug, s.Resumes), json.RawMessage(raw))
+				// The service's own record, which the launch reads again at its start.
+				w.f.budget.DB.Set(creds.PathPause(appSlug, s.Resumes), creds.Pause{
+					Launcher: routing.Principal{Kind: routing.PrincipalPerson, ID: joinSub}, ResumeAt: node.ResumeAt, Chain: s.Resumes,
+				})
 			},
 			check: func(t *testing.T, w *joinWorld, s *task.Spec, req identitywire.LaunchRequest, _ gcpfake.RunCall) {
 				if req.Resumes != s.Resumes || req.Attempt != "" {
@@ -781,8 +797,9 @@ func TestLaunchEndToEndRefused(t *testing.T) {
 }
 
 // TestLaunchEndToEndLostAnswerRetriesOnce: the service started the run and its
-// answer was lost. The launcher keeps its claim and points at --retry, and the
-// retry meets `launched`, never a second execution.
+// answer was lost. The launcher keeps its claim and points at --retry. A retry
+// is held while the run is going and meets `launched` once it ended, never a
+// second execution.
 func TestLaunchEndToEndLostAnswerRetriesOnce(t *testing.T) {
 	w := newJoinWorld(t)
 	s := w.spec()
@@ -799,7 +816,12 @@ func TestLaunchEndToEndLostAnswerRetriesOnce(t *testing.T) {
 	w.mu.Lock()
 	w.dropAnswer = false
 	w.mu.Unlock()
-	_, err = launchRun(context.Background(), w.env, appSlug, s, w.now.Add(claimTTL+time.Second))
+	retry := w.now.Add(claimTTL + time.Second)
+	if _, err := launchRun(context.Background(), w.env, appSlug, s, retry); !errors.As(err, new(*orchestrator.LaunchHeld)) {
+		t.Fatalf("the retry over a live run = %v, want it held", err)
+	}
+	w.f.run.SetState(w.f.run.Executions()[0], backend.StateFailed)
+	_, err = launchRun(context.Background(), w.env, appSlug, s, retry)
 	if err == nil || err.Error() != routeRefusalErr(identitywire.LaunchLaunched).Error() {
 		t.Fatalf("the retry = %v, want the launched line", err)
 	}

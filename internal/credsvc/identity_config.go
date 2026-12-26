@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/routing"
 )
 
 // IdentityConfig is the service's identity configuration (C1): what
@@ -115,6 +116,9 @@ type IdentityCaller struct {
 	Address string
 	// Class is the class the address was verified as.
 	Class identitywire.CallerClass
+	// Principal is a person as a pause records its launcher, and zero for every
+	// other class: an address can move to another account, this cannot.
+	Principal routing.Principal
 }
 
 // IssuanceStore is where the issuance record lives (R3): the one reader and

@@ -433,6 +433,24 @@ type access struct {
 	note    string
 }
 
+// budgetAdminsGetAccess reports whether this run's applies grant the GCP
+// project's owners and editors, who are users or groups, the role that writes
+// the budget config over IAM (modules/firebase/iam.tf, D6): the installation
+// has a budget backend, or this run is about to build one.
+//
+// budgetBackendOn answers the first half and is one door early for the second.
+// On `fugaro setup` with no --firebase-project the config records no database
+// until the Firebase stage creates or adopts one, so budgetBackendOn still
+// answers false while the review is printed — and the very next applies are the
+// Firebase root's, which grant those admins roles/firebasedatabase.admin. The
+// review reads the preview for the answer, where the Firebase stage is one of
+// the run's own steps; a run whose stage is skipped at the check (F34, F4/R2 —
+// the database is already this machine's, or nothing answers the confirmation a
+// creation needs) names nobody, exactly as before.
+func (e *initEngine) budgetAdminsGetAccess() bool {
+	return e.budgetBackendOn() || e.previewState(initflow.Firebase) == initflow.Todo
+}
+
 // accessLists are the effective launchers, operators, budget admins and
 // viewers, and the alert email, each with its source (a flag, the local
 // config, or the default for a new config). The launchers can mint run tokens
@@ -459,8 +477,10 @@ func (e *initEngine) accessLists(ctx context.Context) []access {
 	}
 	// F29: the budget admins' review follows the budget backend's presence, not
 	// the flag that used to be the only way to build one: a plain update of an
-	// installation whose database this run created or adopted shows them.
-	if e.budgetBackendOn() {
+	// installation whose database this run created or adopted shows them — and
+	// so does a setup that is about to build the backend this run
+	// (budgetAdminsGetAccess).
+	if e.budgetAdminsGetAccess() {
 		bs := "from the local config"
 		if o.budgetAdminsChanged {
 			bs = "from a flag"
@@ -585,7 +605,7 @@ func (e *initEngine) announced(members []string) []string {
 // groups, which the Firebase root makes budget admins; read once, read-only,
 // and empty when it cannot be read (then a plan granting them is not covered).
 func (e *initEngine) projectAdmins(ctx context.Context) []string {
-	if e.adminsRead || !e.budgetBackendOn() {
+	if e.adminsRead || !e.budgetAdminsGetAccess() {
 		return e.admins
 	}
 	e.adminsRead = true

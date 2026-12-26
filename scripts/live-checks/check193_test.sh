@@ -9,7 +9,8 @@
 # The fakes are a small project of their own: two sandbox repositories, one
 # GitHub and one Bitbucket, throwaway runs that are launched and then listed,
 # and the credentials service's own `credsvc: audit` lines for those runs —
-# which is where every row of the check comes from. A case says what served each
+# which is where every row of the check comes from, with the run's own `model call`
+# lines, which name each call's model. A case says what served each
 # run, so the test can hold the check to the rule it exists for: a model call is
 # served an OAuth account or the Anthropic key, and never a provider's key.
 #
@@ -216,7 +217,7 @@ if PROJECT and PROJECT != "fugaro-dev":
     sys.exit(1)
 
 filt = positionals[2] if len(positionals) > 2 else ""
-m = re.search(r'jsonPayload\.run="([^"]*)"', filt)
+m = re.search(r'jsonPayload\.run(?:_id)?="([^"]*)"', filt)
 rid = m.group(1) if m else ""
 repo_of_run = ""
 path = os.path.join(STATE, "fugaro.runs")
@@ -248,6 +249,29 @@ def line(credential, tier, purpose):
     return {"jsonPayload": p}
 
 
+CLAUDE, OTHER = "claude-opus-5-5", "deepseek/deepseek-v4.1-flash"
+KEY, ROUTED = ("anthropic-api-key", "B"), ("repo-credential--x--openrouter", "C")
+# mode: what the service served the second run, and the model and status of each
+# call that run made.
+MIXED = {
+    "other-model": ([ROUTED, ROUTED, KEY], [(OTHER, 200), (OTHER, 200), (CLAUDE, 200)]),
+    "claude-among-others": ([ROUTED, ROUTED, KEY], [(OTHER, 200), (CLAUDE, 200), (CLAUDE, 200)]),
+    "refused-by-provider": ([ROUTED, ROUTED, KEY], [(OTHER, 200), (CLAUDE, 400), (CLAUDE, 200)]),
+    "covered-by-a-refusal": ([ROUTED, ROUTED, KEY], [(OTHER, 200), (OTHER, 400), (CLAUDE, 200), (CLAUDE, 200)]),
+    "no-claude-call": ([ROUTED], [(OTHER, 200)]),
+    "no-call-lines": ([ROUTED, KEY], []),
+    "calls-fail": ([ROUTED, KEY], []),
+}
+MIXED["provider-key"] = ([], [(CLAUDE, 200)])
+
+if 'jsonPayload.message="model call"' in filt:
+    if mode == "calls-fail":
+        sys.stderr.write("ERROR: (gcloud) the model call lines were refused\n")
+        sys.exit(1)
+    print(json.dumps([{"jsonPayload": {"message": "model call", "run_id": rid, "model": m, "status": s}}
+                      for m, s in MIXED[mode][1]]))
+    sys.exit(0)
+
 lines = []
 first = repos[0] if repos else ""
 second = repos[1] if len(repos) > 1 else ""
@@ -255,6 +279,8 @@ if rid and repo_of_run:
     if repo_of_run == second and mode == "provider-key":
         # The rule the check exists for: a Claude model served a provider's key.
         lines.append(line("openrouter", "C", "forward"))
+    elif repo_of_run == second and mode in MIXED:
+        lines += [line(c, t, "forward") for c, t in MIXED[mode][0]]
     elif repo_of_run == second and mode in ("no-forward", "log-fails"):
         lines.append(line("bitbucket-token", "", "git"))
     elif repo_of_run == second:
@@ -353,7 +379,7 @@ test_dry_run() {
   expect_contains "$out" "FACT scratch-removed: PASS" "dry run: the scratch directory"
   expect_contains "$out" "CHECK 193 RESULT END (exit 0)" "dry run: the end line"
   expect_contains "$err" "fugaro run --repo dimipaun/fugarosandbox" "dry run: the plan names the default GitHub repository it would launch in"
-  expect_contains "$err" "the same two calls for edgeappinc/fugarosandbox" "dry run: the plan names the default Bitbucket repository"
+  expect_contains "$err" "the same calls for edgeappinc/fugarosandbox" "dry run: the plan names the default Bitbucket repository"
   expect_contains "$err" "gcloud logging read" "dry run: the plan names the read that carries the service's own lines"
   expect_absent "$err" "--after-flip" "dry run: there is one mode and no --after-flip"
 
@@ -494,6 +520,47 @@ test_a_provider_key_served_a_model_call_is_a_failure() {
   expect_absent "$out" "FACT served-one: FAIL" "provider key: the other repository's row is untouched"
 }
 
+# A provider's key is right for another model's call: the tier is judged against
+# each call's own model (#6671).
+test_a_provider_key_served_another_models_call_passes() {
+  local dir=$work/other-model
+  prepare "$dir"
+  run193 "$dir" FAKE_GCLOUD_MODE=other-model
+  expect_status "$status" 0 "another model: the verdict"
+  expect_contains "$out" "FACT served-two: PASS" "another model: the row"
+  expect_contains "$out" "1 Claude calls answered, 1 lines naming an account or the Anthropic key; 2 calls to other models, 2 lines naming another credential" "another model: the counts"
+  expect_contains "$out" "FACT account-two: INFO" "another model: the account row still reads the Claude call"
+}
+
+# One Claude call on the provider's key among calls that are rightly on it.
+test_a_claude_call_among_other_models_calls_is_a_failure() {
+  local dir mode
+  for mode in claude-among-others refused-by-provider covered-by-a-refusal; do
+    dir=$work/$mode
+    prepare "$dir"
+    run193 "$dir" FAKE_GCLOUD_MODE="$mode"
+    expect_status "$status" 1 "$mode: the verdict"
+    expect_contains "$out" "FACT served-two: FAIL" "$mode: the row"
+  done
+}
+
+# With no model to judge by, or no Claude call to judge, the rows are INFO.
+test_a_call_whose_model_is_unknown_leaves_the_rows_info() {
+  local dir mode
+  for mode in no-call-lines calls-fail no-claude-call other-model; do
+    dir=$work/unknown-$mode
+    prepare "$dir"
+    if [ "$mode" = other-model ]; then
+      run193 "$dir" FAKE_GCLOUD_MODE="$mode" CHECK193_LOG_LIMIT=3
+    else
+      run193 "$dir" FAKE_GCLOUD_MODE="$mode"
+    fi
+    expect_status "$status" 0 "$mode: the verdict"
+    expect_contains "$out" "FACT served-two: INFO" "$mode: the served row"
+    expect_contains "$out" "FACT account-two: INFO" "$mode: the account row"
+  done
+}
+
 # A read that did not answer is not the service having written no line: every row
 # off those lines is INFO, and the verdict stays where it is.
 test_a_log_read_that_failed_leaves_the_rows_info() {
@@ -603,6 +670,9 @@ t test_the_project_guard_reads_the_line_not_doctors_status
 t test_a_checkout_build_is_a_failure
 t test_the_happy_path
 t test_a_provider_key_served_a_model_call_is_a_failure
+t test_a_provider_key_served_another_models_call_passes
+t test_a_claude_call_among_other_models_calls_is_a_failure
+t test_a_call_whose_model_is_unknown_leaves_the_rows_info
 t test_a_log_read_that_failed_leaves_the_rows_info
 t test_a_run_with_no_model_line_leaves_the_rows_info
 t test_a_run_that_did_not_finish_is_a_failure

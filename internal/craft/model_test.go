@@ -98,3 +98,58 @@ func TestAnUnknownStageAnswersNoCraft(t *testing.T) {
 		}
 	}
 }
+
+// TestResolveListFollowsItsModel: the layer that wins a craft's model decides
+// its list too, an absent one included.
+func TestResolveListFollowsItsModel(t *testing.T) {
+	ab, cd := config.NewModelList("vendor/a", "vendor/b"), config.NewModelList("vendor/c", "vendor/d")
+	wide := config.Craft{Model: "vendor/a", Models: ab}
+	for _, tc := range []struct {
+		name       string
+		narrow     config.Craft
+		wide       config.Craft
+		wantModel  string
+		wantModels config.ModelList
+		wantFrom   string
+	}{
+		{"a single model clears a wider list", config.Craft{Model: "vendor/c"}, wide, "vendor/c", "", SourceLocal},
+		{"the list's own first model clears it", config.Craft{Model: "vendor/a"}, wide, "vendor/a", "", SourceLocal},
+		{"a list replaces a wider list", config.Craft{Model: "vendor/c", Models: cd}, wide, "vendor/c", cd, SourceLocal},
+		{"a list replaces a wider single model", wide, config.Craft{Model: "vendor/c"}, "vendor/a", ab, SourceLocal},
+		{"a layer without a model keeps the wider list", config.Craft{Effort: "high", Access: "vertex", MaxOutputTokens: 5}, wide, "vendor/a", ab, SourceProject},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			crafts, _ := Resolve([]Layer{
+				{Name: SourceLocal, Crafts: config.Crafts{Coder: tc.narrow}},
+				{Name: SourceProject, Crafts: config.Crafts{Coder: tc.wide}},
+			}, false)
+			got := crafts[config.CraftCoder]
+			if got.Model != tc.wantModel || got.Models != tc.wantModels || got.ModelFrom != tc.wantFrom {
+				t.Errorf("coder = (%q, %q, %q), want (%q, %q, %q)", got.Model, got.Models, got.ModelFrom, tc.wantModel, tc.wantModels, tc.wantFrom)
+			}
+		})
+	}
+}
+
+// TestResolveInheritsTheList: a craft that sets no model takes its parent's
+// model and list; one that sets a model takes neither.
+func TestResolveInheritsTheList(t *testing.T) {
+	ab := config.NewModelList("vendor/a", "vendor/b")
+	crafts, _ := Resolve([]Layer{
+		{Name: SourceLocal, Crafts: config.Crafts{Review: config.Craft{Model: "vendor/a"}, MergeJudge: config.Craft{Effort: "high"}}},
+		{Name: SourceProject, Crafts: config.Crafts{
+			Coder:        config.Craft{Model: "vendor/a", Models: ab},
+			SeniorReview: config.Craft{Model: "vendor/c"},
+		}},
+	}, false)
+	for name, want := range map[string]Effective{
+		config.CraftMergeJudge:     {Model: "vendor/a", Models: ab, ModelFrom: InheritedFrom(config.CraftCoder)},
+		config.CraftReview:         {Model: "vendor/a", ModelFrom: SourceLocal},
+		config.CraftSecurityReview: {Model: "vendor/c", ModelFrom: InheritedFrom(config.CraftSeniorReview)},
+	} {
+		got := crafts[name]
+		if got.Model != want.Model || got.Models != want.Models || got.ModelFrom != want.ModelFrom {
+			t.Errorf("%s = (%q, %q, %q), want (%q, %q, %q)", name, got.Model, got.Models, got.ModelFrom, want.Model, want.Models, want.ModelFrom)
+		}
+	}
+}

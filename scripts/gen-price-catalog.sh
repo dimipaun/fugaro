@@ -17,8 +17,9 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 
 # The allowlist is here, not in the generator, so growing it is a reviewable
-# diff (design §3 D8). Phase 1 is the DeepSeek family plus one Qwen and one
-# Moonshot row. A line is "<model id>" or, for a Claude row, "<model id>
+# diff (design §3 D8). Phase 1 is the DeepSeek family plus one Qwen, one
+# Moonshot and one Mistral row. A line is "<model id>" or, for a Claude row,
+# "<model id>
 # <canonical id>" — the route's own key beside the direct spelling a pin
 # carries (plan Task 1b.2 step 1: the generator refuses a Claude row with no
 # canonical ID, or two rows claiming one).
@@ -42,6 +43,7 @@ deepseek/deepseek-v4-flash
 deepseek/deepseek-v4-pro
 qwen/qwen3.8-flash
 moonshotai/kimi-k3
+mistralai/mistral-5-flash
 EOF
 
 cd "$root"

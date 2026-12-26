@@ -2225,6 +2225,28 @@ func TestSetEmptyMappingIsANoOpWhenTheEmptyMappingIsAlreadyThere(t *testing.T) {
 	}
 }
 
+// TestSetEmptySequenceLeavesAStatedEmptyList: a block list becomes `[]` where
+// it stands, a second call changes nothing, and a value that is no block list
+// is refused rather than replaced.
+func TestSetEmptySequenceLeavesAStatedEmptyList(t *testing.T) {
+	const doc = "engine:\n  # the rules\n  areas:\n    - name: docs\n      match: 'docs/**'\n  default: fast\n"
+	path := []string{"engine", "areas"}
+	got, err := yamledit.SetEmptySequence([]byte(doc), path)
+	if err != nil {
+		t.Fatalf("SetEmptySequence: %v", err)
+	}
+	if want := "engine:\n  # the rules\n  areas: []\n  default: fast\n"; string(got) != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	again, err := yamledit.SetEmptySequence(got, path)
+	if err != nil || yamledit.Changed(got, again) {
+		t.Fatalf("a second call: err = %v, got %q", err, again)
+	}
+	if _, err := yamledit.SetEmptySequence([]byte("engine:\n  areas: text\n"), path); yamledit.ReasonOf(err) != yamledit.ReasonReplacesCollection {
+		t.Fatalf("a scalar was replaced: %v", err)
+	}
+}
+
 // TestSetEmptyMappingRefusesWhatItCannotReplaceSafely is the other half: a value
 // this operation has no business dropping. A scalar and a sequence are
 // RemoveKey's, and a flow collection with members is a shape the package does
@@ -2349,6 +2371,84 @@ func TestTabInsideABlockScalarIsAccepted(t *testing.T) {
 			}
 			if w := strings.Replace(doc, "c: 1", "c: 2", 1); string(got) != w {
 				t.Fatalf("got %q, want %q", got, w)
+			}
+		})
+	}
+}
+
+// TestRemoveKeyReadsTheRestBack: a cut that reports no error leaves every
+// other key reading as it did. The tail a block leaves behind (a trailing
+// comment, the end of a wrapped quoted scalar) is otherwise swallowed by the
+// sibling above, or becomes keys of its own.
+func TestRemoveKeyReadsTheRestBack(t *testing.T) {
+	for name, tc := range map[string]struct {
+		doc, want string
+		path      []string
+		opts      yamledit.RemoveOptions
+	}{
+		"a trailing comment under a literal": {
+			doc:  "a:\n  focus: |-\n    races\n  cut:\n    k:\n      v: 1\n      # swap later\nb: 2\n",
+			want: "a:\n  focus: |-\n    races\nb: 2\n",
+			path: []string{"a", "cut"},
+		},
+		"a trailing comment under a folded": {
+			doc:  "a:\n  focus: >-\n    races\n  cut:\n    k:\n      v: 1\n      # swap later\nb: 2\n",
+			want: "a:\n  focus: >-\n    races\nb: 2\n",
+			path: []string{"a", "cut"},
+		},
+		"a wrapped quoted scalar": {
+			doc:  "a:\n  keep: 1\n  cut: {k: {d: \"cheap\n      pair\"}}\nb: 2\n",
+			want: "a:\n  keep: 1\nb: 2\n",
+			path: []string{"a", "cut"},
+		},
+		"a wrapped quoted scalar holding keys": {
+			doc:  "a:\n  keep: 1\n  cut: {k: {d: \"cheap\n  more: x\n  # \"}}\nb: 2\n",
+			want: "a:\n  keep: 1\nb: 2\n",
+			path: []string{"a", "cut"},
+		},
+		"the last key of a block": {
+			doc: "a:\n  b:\n    c: 1\nd: 2\n", want: "a:\n  b:\nd: 2\n", path: []string{"a", "b", "c"},
+		},
+		"the last key, its parents dropped": {
+			doc: "a:\n  b:\n    c: 1\nd: 2\n", want: "d: 2\n", path: []string{"a", "b", "c"},
+			opts: yamledit.RemoveOptions{DropEmptyParents: true},
+		},
+		"the only key of the document": {
+			doc: "# head\n\na:\n  b: 1\n", want: "", path: []string{"a", "b"},
+			opts: yamledit.RemoveOptions{DropEmptyParents: true},
+		},
+		"the last member of a flow mapping": {
+			doc: "a: {b: 1}\nd: &x [1, 2]\ne: *x\n", want: "a: {}\nd: [1, 2]\ne: [1, 2]\n", path: []string{"a", "b"},
+		},
+		"a key that is not written": {
+			doc: "a: 1\nd: 2\n", want: "a: 1\nd: 2\n", path: []string{"x", "b"},
+		},
+		"an empty document":           {doc: "", want: "", path: []string{"a"}},
+		"a document of comments only": {doc: "# head\n", want: "# head\n", path: []string{"a"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, err := yamledit.RemoveKeyWithOptions([]byte(tc.doc), tc.path, tc.opts)
+			if err != nil {
+				if yamledit.ReasonOf(err) != yamledit.ReasonVerification || string(out) != tc.doc {
+					t.Fatalf("err = %v, out:\n%s", err, out)
+				}
+				if !strings.Contains(name, "a trailing comment") && !strings.Contains(name, "a wrapped quoted") {
+					t.Fatalf("a valid cut is refused: %v", err)
+				}
+				return
+			}
+			var got, want any
+			if err := yaml.Unmarshal(out, &got); err != nil {
+				t.Fatalf("the cut does not parse: %v\n%s", err, out)
+			}
+			if err := yaml.Unmarshal([]byte(tc.want), &want); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("the cut reads as %#v, want %#v:\n%s", got, want, out)
+			}
+			if tc.want == tc.doc && string(out) != tc.doc {
+				t.Errorf("nothing to cut, yet the bytes changed:\n%s", out)
 			}
 		})
 	}

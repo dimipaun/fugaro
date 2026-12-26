@@ -117,6 +117,7 @@
     "draft": { "type": "boolean", "description": "Keep the run's pull request a draft on request (fugaro run --draft)." },
     "pr": { "type": "integer", "minimum": 1 },
     "previous_run": { "type": "string", "pattern": "^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$" },
+    "previous_run_newest": { "type": "boolean", "description": "True when the launcher read the pull request's runs and found none newer than previous_run, the last one that pushed. Absent when it does not know, and then the run inherits no earlier run's tests." },
     "resumes": {
       "type": "string",
       "pattern": "^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$",
@@ -133,6 +134,19 @@
       "minItems": 1,
       "maxItems": 4,
       "uniqueItems": true
+    },
+    "known_failures": {
+      "type": "object",
+      "description": "The tests failing in CI that the run leaves alone (task.Spec.KnownFailures; docs/known-failing-tests/contract.md). Absent for a launch with none. A runner older than the field refuses the task.",
+      "additionalProperties": false,
+      "properties": {
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" },
+        "ran_at": { "type": "string", "format": "date-time" },
+        "tests": { "type": "array", "maxItems": 200, "items": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]*$" } },
+        "fix_ci": { "type": "boolean" }
+      },
+      "if": { "properties": { "fix_ci": { "const": true } }, "required": ["fix_ci"] },
+      "then": { "properties": { "tests": { "maxItems": 0 } } }
     },
     "publish": {
       "type": "array",
@@ -249,7 +263,7 @@
     "engine": {
       "type": "string",
       "pattern": "^[A-Za-z0-9-]{1,32}$",
-      "description": "The engine this run runs (fugaro run --engine, task.Spec.Engine, docs/engines): the NAME of one engine in the project layer's catalog (defaults.engines), never a model and never a credential (D4130). The task carries the name alone; the models are the project layer's, published on the policy node, and the runner resolves the name against that node and never the layer the task carries, so an edited local file cannot put models into a run (D4130). The launcher checks the name against the same node before it writes the task, so a name no catalog holds is refused at launch (T4), and the runner refuses one that got past it (T5). The pattern is the one rule task.EngineNameRE applies on read, and task.Spec.Validate refuses a value outside it: a model ID carries '/' or '.', so a model spelled in this field is refused rather than resolved into a call the owner never chose. Absent (omitempty) for every spec written before this field and for every launch that names no engine, which then runs the project's own choice exactly as today, so such a spec is byte-identical to the previous release's. A task that carries a name needs a runner that reads the field: task.Parse decodes with DisallowUnknownFields, so a runner before this release refuses the whole spec; no launcher gate is needed for that, because the runner upgrades itself to the launcher's release before it reads the task (D4134, F14). What each reader of engine may rely on is docs/engines/wire.md."
+      "description": "The engine this run runs (fugaro run --engine, task.Spec.Engine, docs/engines): the NAME of one engine in the project's catalog (`engines` in the local config), never a model and never a credential (D4130). The task carries the name alone; the models are the project's, published on the policy node, and the runner resolves the name against that node and never the layer the task carries, so an edited local file cannot put models into a run (D4130). The launcher checks the name against the same node before it writes the task, so a name no catalog holds is refused at launch (T4), and the runner refuses one that got past it (T5). The pattern is the one rule task.EngineNameRE applies on read, and task.Spec.Validate refuses a value outside it: a model ID carries '/' or '.', so a model spelled in this field is refused rather than resolved into a call the owner never chose. Absent (omitempty) for every spec written before this field and for every launch that names no engine, which then runs the project's own choice exactly as today, so such a spec is byte-identical to the previous release's. A task that carries a name needs a runner that reads the field: task.Parse decodes with DisallowUnknownFields, so a runner before this release refuses the whole spec; no launcher gate is needed for that, because the runner upgrades itself to the launcher's release before it reads the task (D4134, F14). What each reader of engine may rely on is docs/engines/wire.md."
     },
     "overrides": {
       "type": "object",
@@ -549,6 +563,7 @@
     "branch": ["previous_run"],
     "pr": ["branch", "previous_run"],
     "previous_run": ["branch"],
+    "previous_run_newest": ["previous_run"],
     "resumes": ["branch", "previous_run"],
     "owner_ruled": ["branch", "pr", "previous_run"],
     "mutate": ["review_prs"],

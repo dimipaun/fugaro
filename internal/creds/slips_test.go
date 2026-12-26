@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/routing"
 )
 
 // The slip store's tests (DS1.1): the record under creds/slips/<id>, the claim
@@ -704,5 +706,120 @@ func TestClaimRefusesASlipThatIsNotThisRuns(t *testing.T) {
 	// refuses everyone.
 	if _, secret, err := st.Claim(ctx, sl.ID, run, slipAccount, now); err != nil || secret == "" {
 		t.Fatalf("the run the slip names was refused: secret=%q err=%v", secret, err)
+	}
+}
+
+// A held pause is marked cancelled too, and the holder is answered from the
+// record the mark was written on: a grant can land between the read and the write.
+func TestCancelAnswersTheRecordItWrote(t *testing.T) {
+	const paused, holder = "20261120-090000-abcd", "20261120-120000-beef"
+	db := newFakeDB()
+	st := slipStore(db)
+	p := Pause{Launcher: routing.Principal{Kind: routing.PrincipalPerson, ID: slipOwner}, Chain: paused, ResumeAt: 1}
+	if _, err := st.Cancel(ctx, run.Slug, paused); !errors.Is(err, ErrNoPause) {
+		t.Errorf("a cancel of no pause answers %v, want %v", err, ErrNoPause)
+	}
+	if err := st.WritePause(ctx, run.Slug, paused, p); err != nil {
+		t.Fatal(err)
+	}
+	p.ResumedBy = holder
+	db.conflicts, db.rival = 1, p
+	got, err := st.Cancel(ctx, run.Slug, paused)
+	p.Cancelled = true
+	if err != nil || got != p {
+		t.Errorf("the cancel answers %+v (%v), want the held pause it marked %+v", got, err, p)
+	}
+	if stored, _, err := st.Pause(ctx, run.Slug, paused); err != nil || stored != p {
+		t.Errorf("the record is %+v (%v), want %+v", stored, err, p)
+	}
+	if err := st.Resume(ctx, run.Slug, paused, holder, time.UnixMilli(2)); !errors.Is(err, ErrPauseCancelled) {
+		t.Errorf("the holder's next mark answers %v, want %v", err, ErrPauseCancelled)
+	}
+}
+
+// The resume mark is one run's: the run that holds it may take it again, and
+// that writes nothing, while any other run is refused in every order. The three
+// rules that are not about the holder are asked before it.
+func TestResumeMarkIsIdempotentForItsRun(t *testing.T) {
+	const (
+		paused, holder, other = "20261120-090000-abcd", "20261120-120000-beef", "20261120-130000-cafe"
+	)
+	now := time.UnixMilli(1_800_000_000_000)
+	stored := func(t *testing.T, change func(*Pause)) (*fakeDB, *RTDBStore) {
+		t.Helper()
+		db := newFakeDB()
+		p := Pause{
+			Launcher: routing.Principal{Kind: routing.PrincipalPerson, ID: slipOwner},
+			Chain:    paused, ResumeAt: now.Add(-time.Minute).UnixMilli(),
+		}
+		change(&p)
+		st := slipStore(db)
+		if err := st.WritePause(ctx, run.Slug, paused, p); err != nil {
+			t.Fatal(err)
+		}
+		return db, st
+	}
+
+	t.Run("the holder again writes nothing", func(t *testing.T) {
+		db, st := stored(t, func(*Pause) {})
+		if err := st.Resume(ctx, run.Slug, paused, holder, now); err != nil {
+			t.Fatalf("the first mark: %v", err)
+		}
+		before, puts := rawNode(t, db, PathPause(run.Slug, paused)), db.puts
+		if err := st.Resume(ctx, run.Slug, paused, holder, now); err != nil {
+			t.Fatalf("the holder's second mark: %v", err)
+		}
+		if err := st.Resume(ctx, run.Slug, paused, other, now); !errors.Is(err, ErrPauseResumed) {
+			t.Errorf("another run's mark answered %v, want ErrPauseResumed", err)
+		}
+		if after := rawNode(t, db, PathPause(run.Slug, paused)); db.puts != puts || string(after) != string(before) {
+			t.Errorf("a held pause was written %d more time(s): %s, want it left as %s", db.puts-puts, after, before)
+		}
+	})
+
+	// The rival's write lands between this ask's read and its own write, so the
+	// answer is the record's as it stands then.
+	for _, tc := range []struct {
+		name  string
+		rival func(*Pause)
+		want  error
+	}{
+		{"another run took it", func(p *Pause) { p.ResumedBy = other }, ErrPauseResumed},
+		{"the same run took it", func(p *Pause) { p.ResumedBy = holder }, nil},
+		{"it was cancelled", func(p *Pause) { p.Cancelled = true }, ErrPauseCancelled},
+	} {
+		t.Run("lost race: "+tc.name, func(t *testing.T) {
+			db, st := stored(t, func(*Pause) {})
+			rival, _, err := st.Pause(ctx, run.Slug, paused)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.rival(&rival)
+			db.conflicts, db.rival = 1, rival
+			if err := st.Resume(ctx, run.Slug, paused, holder, now); !errors.Is(err, tc.want) {
+				t.Errorf("the ask that lost the race answered %v, want %v", err, tc.want)
+			}
+			if got, _, err := st.Pause(ctx, run.Slug, paused); err != nil || got != rival {
+				t.Errorf("the record is %+v (%v), want the winner's %+v", got, err, rival)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name   string
+		change func(*Pause)
+		want   error
+	}{
+		{"a cancelled pause", func(p *Pause) { p.Cancelled = true }, ErrPauseCancelled},
+		{"one not yet due", func(p *Pause) { p.ResumeAt = now.Add(time.Minute).UnixMilli() }, ErrPauseEarly},
+	} {
+		t.Run(tc.name+" is refused whoever holds it", func(t *testing.T) {
+			_, st := stored(t, func(p *Pause) { p.ResumedBy = holder; tc.change(p) })
+			for _, by := range []string{holder, other} {
+				if err := st.Resume(ctx, run.Slug, paused, by, now); !errors.Is(err, tc.want) {
+					t.Errorf("run %s was answered %v, want %v", by, err, tc.want)
+				}
+			}
+		})
 	}
 }

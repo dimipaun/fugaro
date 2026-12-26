@@ -105,7 +105,7 @@ sentence_of() { # sentence_of <key> <with-fix>
     printf '%s is the project'\''s: remove it from fugaro.yaml; the project states this repository'\''s areas as a member area of its own — `fugaro rigor set <mode> --area <glob> --name <name> --repo <owner/name>`.' "$key"
     ;;
   model_grades.*)
-    printf '%s is retired: remove it from fugaro.yaml; give an engine a strength in defaults.engines with `fugaro engines set --strength`.' "$key"
+    printf '%s is retired: remove it from fugaro.yaml; give an engine a strength with `fugaro engines set --strength`.' "$key"
     ;;
   *)
     printf '%s is the project'\''s choice: remove it from fugaro.yaml; the project sets it with `fugaro models use --layer project`.' "$key"

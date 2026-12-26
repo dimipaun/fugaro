@@ -263,6 +263,25 @@ func TestUserAddNamesTheGrantWhereARosterDecides(t *testing.T) {
 	}
 }
 
+// TestUserAddOfAnAdminNamesNoGrant: with a roster, a grant of operator replaces
+// the admin role, so add names none for a person this config lists as an admin.
+func TestUserAddOfAnAdminNamesNoGrant(t *testing.T) {
+	const root = "user:root@example.com"
+	noAgentSession(t)
+	r, _ := accessRig(t, []string{root}, []string{root}, []string{root}, []string{root})
+	before := r.configNow(t)
+	out, _, err := userCommand(t, "add", root, "--role", "operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "as an admin") || !strings.Contains(out, "nothing was written") || strings.Contains(out, "user grant") {
+		t.Errorf("want the admin named and no command:\n%s", out)
+	}
+	if !bytes.Equal(before, r.configNow(t)) {
+		t.Error("the config was written")
+	}
+}
+
 // TestUserAddDoesNotPersistRegion: --region addresses this invocation, and the
 // config this command writes is the one on disk — the selection's copy has the
 // flag applied to it (selectProject → announce → localcfg.Config.Override), so

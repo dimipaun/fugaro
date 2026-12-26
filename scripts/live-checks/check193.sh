@@ -289,6 +289,18 @@ audit  argv: the service's lines' file, a run id. One line per `credsvc: audit`
        the unsuffixed token and the bare account name for a named one, which is
        the name internal/credsvc's bundle loader holds that credential under),
        and tier C is a provider's key.
+judge  argv: the service's lines' file, the run's own `model call` lines' file, a
+       run id, the limit both were read with. The audit line names no model, so
+       the tier is judged by counting: the service writes one ok `forward` line
+       per call it answers, and the run's gateway one `model call` line, with
+       the model, per call it made. Neither retries a call on its own, and the
+       gateway answers a routed model's token count itself. `verdict=fail` when
+       fewer account or Anthropic-key lines exist than Claude calls answered
+       200, or more other lines than calls to other models; `unread` when the
+       run's lines are missing or either read was cut at the limit.
+       shortcut: counts only, so a Claude call on a provider's key hides when a
+       Claude token count and a refused call to another model both cover for
+       it; pair the lines per call if the audit line ever names the model.
 run    argv: the listing's file, a run id. Prints that run's row field by field,
        `found=no` when the listing does not hold it.
 """
@@ -344,6 +356,36 @@ if cmd == "audit":
                 word(p.get("credential"), 80),
                 word(p.get("tier"), 8),
                 word(p.get("purpose"), 40)))
+elif cmd == "judge":
+    want, limit = sys.argv[4], int(sys.argv[5])
+    audit, calls = load(sys.argv[2]) or [], load(sys.argv[3]) or []
+    ours = other = 0
+    for entry in audit:
+        p = entry.get("jsonPayload") or {}
+        if (p.get("run"), p.get("msg") or p.get("message"), p.get("purpose"), p.get("status")) != (want, "credsvc: audit", "forward", "ok"):
+            continue
+        if p.get("tier") == "A" or (p.get("credential"), p.get("tier")) == ("anthropic-api-key", "B"):
+            ours += 1
+        else:
+            other += 1
+    claude = answered = rest = 0
+    for entry in calls:
+        p = entry.get("jsonPayload") or {}
+        if (p.get("run_id"), p.get("message")) != (want, "model call"):
+            continue
+        if "claude" in str(p.get("model")).lower():
+            claude += 1
+            answered += p.get("status") == 200
+        else:
+            rest += 1
+    if not claude + rest or max(len(audit), len(calls)) >= limit:
+        verdict = "unread"
+    elif ours < answered or other > rest:
+        verdict = "fail"
+    else:
+        verdict = "pass"
+    print("verdict=%s\ncounts=%d Claude calls answered, %d lines naming an account or the Anthropic key; %d calls to other models, %d lines naming another credential" % (
+        verdict, answered, ours, rest, other))
 elif cmd == "run":
     want = sys.argv[3]
     for row in rows(sys.argv[2]):
@@ -583,15 +625,48 @@ audit_read() {
 # read (audit_read).
 audit_unread() { cat "$1.unread" 2>/dev/null || true; }
 
+# served_of LINES RID: `<credential>|<tier>` for each model call the service
+# answered.
+served_of() {
+  reader audit "$1" "$2" | sed -n 's/^audit=ok|\([^|]*\)|\([^|]*\)|forward$/\1|\2/p'
+}
+
+# tier_judge RID LINES: the reader's `judge` for one run, over the run's own
+# `model call` lines and a fresh read of the service's. Anything but a pass is
+# read again until LOG_WAIT_SECONDS is up: a line not ingested yet is not a call
+# nobody answered. Returns 1, with the reason in LINES.unread, when a read failed.
+tier_judge() {
+  local rid=$1 lines=$2 waited=0 rc judged
+  while :; do
+    audit_read "$rid" "$lines" || return 1
+    rc=0
+    gcloud logging read 'jsonPayload.run_id="'"$rid"'" jsonPayload.message="model call"' --project="$P" \
+      --freshness="$LOG_AGE" --limit="$LOG_LIMIT" --format=json >"$lines.calls" 2>"$SCRATCH/calls.err" || rc=$?
+    if [ "$rc" -eq 0 ]; then
+      judged=$(reader judge "$lines" "$lines.calls" "$rid" "$LOG_LIMIT")
+      if [ "$(field_of verdict "$judged")" = pass ]; then break; fi
+    fi
+    if [ "$waited" -ge "$LOG_WAIT_SECONDS" ]; then break; fi
+    sleep "$LOG_POLL_SECONDS"
+    waited=$((waited + LOG_POLL_SECONDS))
+  done
+  if [ "$rc" -ne 0 ]; then
+    printf '%s' "the run's own 'model call' lines (${rid}) could not be read: 'gcloud logging read' exited ${rc}: $(last_lines "$SCRATCH/calls.err")" >"$lines.unread"
+    return 1
+  fi
+  printf '%s\n' "$judged"
+}
+
 # ------------------------------------------------------------------ the steps
 # step_run REPO LABEL: one throwaway run of one repository, and the service's
 # own lines for it. Four rows are read and they are one reading: the run reached
 # a FINAL status that is not a failure (it committed and opened its pull
 # request, which is only possible if its model calls were answered), the service
 # wrote a `forward` line for it at all (an installation whose runs are answered
-# by the service writes one per model call), every one of those lines names an
+# by the service writes one per model call), every CLAUDE call was served an
 # OAuth account (tier A) or the project's Anthropic key (`anthropic-api-key`,
-# tier B) and never a provider's key — tier C, or a credential that is neither —
+# tier B) and never a provider's key — tier C, or a credential that is neither,
+# which is right for a call to another model (tier_judge) —
 # and, where the run's lines name an account at all, an account was served.
 #
 # The account-first half is read as the OBSERVATION and never as a rule this
@@ -600,9 +675,9 @@ audit_unread() { cat "$1.unread" 2>/dev/null || true; }
 # repository is skipped, and the key serves instead), and nothing this check can
 # read says which of the two it was — so a run served the key alone is INFO and
 # not a FAIL. What IS a finding is the credential the lines name: a provider key
-# on a model call is the rule the check exists for.
+# on a Claude call is the rule the check exists for.
 step_run() { # step_run REPO LABEL
-  local repo=$1 label=$2 task rid row status lines served named accounts bad=""
+  local repo=$1 label=$2 task rid row status lines served named accounts judged
   task=$SCRATCH/task-$label.md
   rid=$(run_id "$label")
   task_write "$task" "$label" "$rid"
@@ -635,24 +710,41 @@ step_run() { # step_run REPO LABEL
   # model call is recorded with. A `git`/`bitbucket-api` line is the run's own
   # git traffic, carries the bundle's provider token and is not a model call at
   # all, so it is not read here (and it has no tier).
-  served=$(reader audit "$lines" "$rid" | sed -n 's/^audit=ok|\([^|]*\)|\([^|]*\)|forward$/\1|\2/p')
+  served=$(served_of "$lines" "$rid")
+  judged=""
+  # Another credential is right for another model and wrong for a Claude one.
+  if [ -n "$served" ] && grep -v '|A$' <<<"$served" | grep -v '^anthropic-api-key|B$' >/dev/null; then
+    if ! judged=$(tier_judge "$rid" "$lines"); then
+      info "served-$label" "$(audit_unread "$lines")"
+      info "account-$label" "$(audit_unread "$lines")"
+      return 0
+    fi
+    served=$(served_of "$lines" "$rid")
+  fi
   accounts=$(printf '%s\n' "$served" | sed -n 's/^\(.*\)|A$/\1/p' | sort -u | tr '\n' ' ' | sed 's/ *$//' || true)
   named=$(printf '%s\n' "$served" | tr '\n' ' ' | sed 's/ *$//' || true)
-  # The one credential a model call may be served that is not an account: the
-  # project's own Anthropic key, at tier B. Anything else on a `forward` line —
-  # tier C, which is a provider's key, or a name that is neither — is the rule
-  # this check exists for.
   if [ -z "$served" ]; then
     info "served-$label" "the service wrote no 'forward' line for the ${label} run (${rid}) of ${repo}, so no model call of it is read: the run's own row above says how it ended, and the service's lines for it are what this row is read off. Read 'gcloud logging read' for that run and run this check again"
     info "account-$label" "the service wrote no 'forward' line for the ${label} run (${rid}), so no account is read: see the served row"
     return 0
   fi
-  bad=$(printf '%s\n' "$served" | grep -v '|A$' | grep -v '^anthropic-api-key|B$' | sort -u | tr '\n' ' ' | sed 's/ *$//' || true)
-  if [ -n "$bad" ]; then
-    fact "served-$label" FAIL "the ${label} run (${rid}) of ${repo} had a model call served a credential that is neither an OAuth account (tier A) nor the project's Anthropic key (anthropic-api-key, tier B): <credential|tier> ${bad:0:120}. The credentials it named: ${named:0:400}. A Claude model is served an account where one is available and the Anthropic key otherwise (internal/credsvc's chain) and NEVER a provider's key — tier C is a provider route, and a provider key on a Claude call is the rule this check exists for. Read that run's lines ('gcloud logging read') and the service's own route before anything else"
+  case "$(field_of verdict "$judged")" in
+  fail)
+    fact "served-$label" FAIL "a Claude call of the ${label} run (${rid}) of ${repo} was served neither an OAuth account (tier A) nor the project's Anthropic key (anthropic-api-key, tier B): $(field_of counts "$judged"). The credentials it named: ${named:0:400}"
+    return 0
+    ;;
+  unread)
+    info "served-$label" "the ${label} run (${rid}) of ${repo} was served another credential, and its own 'model call' lines are missing or were cut at ${LOG_LIMIT}, so no call's model is known: raise CHECK193_LOG_LIMIT or read them yourself"
+    info "account-$label" "see the served row"
+    return 0
+    ;;
+  esac
+  if ! grep -E '\|A$|^anthropic-api-key\|B$' <<<"$served" >/dev/null; then
+    info "served-$label" "the ${label} run (${rid}) of ${repo} made no Claude call the service answered, so there is no tier to judge: $(field_of counts "$judged")"
+    info "account-$label" "see the served row"
     return 0
   fi
-  fact "served-$label" PASS "the ${label} run (${rid}) of ${repo} was served by the credentials service for every model call it recorded, and every credential named is an OAuth account (tier A) or the project's Anthropic key (anthropic-api-key, tier B) — never a provider's key. The credentials it named: ${named:0:400}"
+  fact "served-$label" PASS "every Claude call of the ${label} run (${rid}) of ${repo} was served an OAuth account (tier A) or the project's Anthropic key (anthropic-api-key, tier B), never a provider's key${judged:+: $(field_of counts "$judged")}. The credentials it named: ${named:0:400}"
   if [ -z "$accounts" ]; then
     info "account-$label" "the ${label} run (${rid}) of ${repo} was served by the Anthropic key ALONE (no tier-A line of its own): the fallback, which is what a call no account admits takes. Whether an OAuth account was available to this repository's calls is its own admission and is not read here, so this is a row the check cannot measure and not a finding. The credentials it named: ${named:0:400}"
     return 0
@@ -674,8 +766,9 @@ print_plan() {
   say "  [network, writes] fugaro run --repo ${REPO_ONE} --project fugaro --run-id <today>-0193 --title 'Check 193: one' --task-file <task> --json  (one throwaway run: it writes one line to CHK193.md, commits and opens a pull request)"
   say "  [network] fugaro runs ls --repo ${REPO_ONE} --no-cache --json  (its row, polled until terminal)"
   say "  [network] gcloud logging read 'resource.type=\"cloud_run_revision\" resource.labels.service_name=\"fugaro-credentials\" jsonPayload.run=\"<run id>\"' --project=${P} --format=json  (the service's own credsvc: audit lines: for a model call, purpose=forward and the credential it served — an OAuth account at tier A, or anthropic-api-key at tier B; a provider key is tier C)"
-  say "  [network, writes] the same two calls for ${REPO_TWO} (run id <today>-0194)"
-  say "  [local] no line of a model call may name a credential that is neither an account (tier A) nor anthropic-api-key (tier B); a run served the key alone is INFO, because whether an account was available to it is its own admission and is not read here"
+  say "  [network] gcloud logging read 'jsonPayload.run_id=\"<run id>\" jsonPayload.message=\"model call\"' --project=${P} --format=json  (only when a line names another credential: the run's own lines, which name each call's model)"
+  say "  [network, writes] the same calls for ${REPO_TWO} (run id <today>-0194)"
+  say "  [local] no Claude call may be served a credential that is neither an account (tier A) nor anthropic-api-key (tier B); another model's call may; a run served the key alone is INFO, because whether an account was available to it is its own admission and is not read here"
   say "and its cleanup would run: nothing. This check creates no cloud resource and writes no record: the only thing it makes is the scratch directory, which its own EXIT trap removes."
 }
 
@@ -767,7 +860,7 @@ POLL_SECONDS=${CHECK193_POLL_SECONDS:-20}
 LOG_WAIT_SECONDS=${CHECK193_LOG_WAIT_SECONDS:-60}
 LOG_POLL_SECONDS=${CHECK193_LOG_POLL_SECONDS:-5}
 LOG_AGE=${CHECK193_LOG_AGE:-1h}
-LOG_LIMIT=${CHECK193_LOG_LIMIT:-200}
+LOG_LIMIT=${CHECK193_LOG_LIMIT:-1000}
 KEEP_SCRATCH=${CHECK193_KEEP_SCRATCH:-}
 REPO_ONE=""
 REPO_TWO=""

@@ -59,13 +59,13 @@
 //     with one of the separators around it, every other byte of the line
 //     staying as it was written. Everything else about flow is refused rather
 //     than re-formatted: a collection that runs across lines or holds a
-//     comment, a member whose own value is a collection, and an empty `{}`,
-//     whose shape the first member written into it would decide. `settings: {}`
-//     is not rewritten into block style by any edit that walks into it, and no
-//     edit is written inside a flow sequence. The pair that names the empty
-//     mapping is the exception, and it writes the shape whole: SetEmptyMapping
-//     writes one, and ExpandEmptyMapping turns one back into the block spelling
-//     a member can be written under. A flow collection an edit only removes along with the line that
+//     comment, and a member whose own value is a collection. An empty `{}`
+//     on its key's line holds nothing to splice around: an edit that walks
+//     into `settings: {}` opens it as a block under the key, and one written
+//     on the line below its key is refused. No edit is written inside a flow
+//     sequence. SetEmptyMapping writes the empty mapping whole, and
+//     ExpandEmptyMapping turns one back into the block spelling a member can
+//     be written under. A flow collection an edit only removes along with the line that
 //     holds it is fine, as long as it stays on one line. A flow collection
 //     where a value would be replaced is this class; a block mapping or
 //     sequence there is ReasonReplacesCollection.
@@ -231,7 +231,7 @@ func SetEmptyMapping(src []byte, path []string) ([]byte, error) {
 	if err != nil {
 		return src, err
 	}
-	out, err := d.setEmptyMapping(op, path)
+	out, err := d.setEmpty(op, path, yaml.MappingNode, "{}")
 	if err != nil {
 		return src, err
 	}
@@ -244,10 +244,37 @@ func SetEmptyMapping(src []byte, path []string) ([]byte, error) {
 	return out, nil
 }
 
+// SetEmptySequence sets path to an empty sequence, `[]`, by SetEmptyMapping's
+// rules with a block sequence in the block mapping's place. It is how a list
+// that lost its last item stays a statement: a key written with no value is a
+// null, which a reader cannot tell from a list never written.
+func SetEmptySequence(src []byte, path []string) ([]byte, error) {
+	const op = "SetEmptySequence"
+	if err := checkPath(op, path); err != nil {
+		return src, err
+	}
+	d, err := open(op, src)
+	if err != nil {
+		return src, err
+	}
+	out, err := d.setEmpty(op, path, yaml.SequenceNode, "[]")
+	if err != nil {
+		return src, err
+	}
+	if err := verified(op, path, out, func(root *yaml.Node) bool {
+		v := resolve(root, path)
+		return v != nil && v.Kind == yaml.SequenceNode && len(v.Content) == 0
+	}); err != nil {
+		return src, err
+	}
+	return out, nil
+}
+
 // ExpandEmptyMapping rewrites the empty mapping at path as a key written with no
 // value, which is block style's spelling of the same empty mapping. It is the
-// edit that makes the key writable into again: a member cannot be spliced into
-// `{}`, and AddListItem needs a key it can open a block under. Nothing else
+// edit that makes the key writable into again where an edit does not open it
+// itself: `{}` on the line below its key, and AddListItem, which needs a key
+// it can open a block under. Nothing else
 // moves — the key's line and the comment block above it stay where they were —
 // and a value that is not the empty mapping, an absent key included, is left
 // alone.
@@ -304,6 +331,9 @@ func SetSequence(src []byte, path []string, items []string) ([]byte, error) {
 	if err != nil {
 		return src, err
 	}
+	if d, err = d.openEmptySequence(op, path); err != nil {
+		return src, err
+	}
 	out, err := d.setSequence(op, path, items)
 	if err != nil {
 		return src, err
@@ -341,11 +371,52 @@ func RemoveKeyWithOptions(src []byte, path []string, opts RemoveOptions) ([]byte
 		return src, err
 	}
 	if err := verified(op, path, out, func(root *yaml.Node) bool {
-		return resolve(root, path) == nil && d.sameFlowSiblings(path, root)
+		return resolve(root, path) == nil && d.sameFlowSiblings(path, root) && sameWithout(resolve(d.root, nil), resolve(root, nil), path)
 	}); err != nil {
 		return src, err
 	}
 	return out, nil
+}
+
+// sameWithout reports whether after is before with the entry at path cut out
+// and every other node reading as it did. A splice can leave a block's tail
+// behind (a trailing comment, the end of a wrapped quoted scalar), which the
+// sibling above swallows or which becomes keys of its own. A mapping the cut
+// emptied reads back as a null, or is gone with its key (DropEmptyParents).
+func sameWithout(before, after *yaml.Node, path []string) bool {
+	if before == nil {
+		// An empty or comments-only document unmarshals to a zero node, not nil.
+		return after == nil || after.Kind == 0
+	}
+	if len(path) == 0 || before.Kind != yaml.MappingNode {
+		return sameNode(before, after)
+	}
+	if after == nil || after.Kind != yaml.MappingNode {
+		// A document left with no node at all unmarshals to a zero one.
+		emptied := after == nil || after.Kind == 0 || after.Kind == yaml.ScalarNode && after.Tag == "!!null"
+		return emptied && len(before.Content) == 2 && before.Content[0].Value == path[0] &&
+			(len(path) == 1 || sameWithout(before.Content[1], nil, path[1:]))
+	}
+	j := 0
+	for i := 0; i+1 < len(before.Content); i += 2 {
+		k, v := before.Content[i], before.Content[i+1]
+		onPath := k.Value == path[0]
+		if onPath && len(path) == 1 {
+			continue
+		}
+		if j+1 >= len(after.Content) || !sameNode(k, after.Content[j]) {
+			// A parent the cut emptied went with it.
+			if onPath && sameWithout(v, nil, path[1:]) {
+				continue
+			}
+			return false
+		}
+		if onPath && !sameWithout(v, after.Content[j+1], path[1:]) || !onPath && !sameNode(v, after.Content[j+1]) {
+			return false
+		}
+		j += 2
+	}
+	return j == len(after.Content)
 }
 
 // AddListItem appends a scalar to the sequence at path, creating the sequence
@@ -358,6 +429,9 @@ func AddListItem(src []byte, path []string, value string) ([]byte, error) {
 	}
 	d, err := open(op, src)
 	if err != nil {
+		return src, err
+	}
+	if d, err = d.openEmptySequence(op, path); err != nil {
 		return src, err
 	}
 	out, err := d.addItem(op, path, value)
@@ -389,6 +463,9 @@ func RemoveListItemWithOptions(src []byte, path []string, value string, opts Rem
 	d, err := open(op, src)
 	if err != nil {
 		return src, err
+	}
+	if v := resolve(d.root, path); v != nil && v.Kind == yaml.SequenceNode && len(v.Content) == 0 {
+		return src, nil
 	}
 	out, err := d.removeItem(op, path, value, opts)
 	if err != nil {
@@ -459,6 +536,33 @@ func UpsertSeqItemByKey(src []byte, path []string, keyField, keyValue string, fi
 			}
 		}
 		return true
+	}); err != nil {
+		return src, err
+	}
+	return out, nil
+}
+
+// RenameSeqItem rewrites the key of the item whose keyField holds from, which
+// no upsert may: the item keeps its place, its other fields and their lines.
+func RenameSeqItem(src []byte, path []string, keyField, from, to string) ([]byte, error) {
+	const op = "RenameSeqItem"
+	if err := checkPath(op, path); err != nil {
+		return src, err
+	}
+	if keyField == "" {
+		return src, refuse(op, pathString(path), ReasonEmptyField)
+	}
+	// An upsert would write an item the sequence does not hold.
+	if gone, err := RemoveSeqItemByKey(src, path, keyField, from); err == nil && !Changed(src, gone) {
+		return src, nil
+	}
+	out, err := upsertField(op, src, path, keyField, from, keyField, to)
+	if err != nil {
+		return src, err
+	}
+	if err := verified(op, path, out, func(root *yaml.Node) bool {
+		seq := resolve(root, path)
+		return keyedItem(seq, keyField, to) != nil && keyedItem(seq, keyField, from) == nil
 	}); err != nil {
 		return src, err
 	}
@@ -864,6 +968,38 @@ func (d *doc) descend(op string, cur *yaml.Node, path []string, i int, leaf leaf
 		out, err := d.openChild(op, e, chain(path[i+1:], indent, d.step, leaf))
 		return out, nil, true, err
 	}
+	// `{}` holds no member to splice around: its two bytes go and the block
+	// opens under the key, as under one written with no value
+	// (ExpandEmptyMapping). A flow mapping with members keeps its refusal.
+	if v := e.value; v.Kind == yaml.MappingNode && v.Style&yaml.FlowStyle != 0 && len(v.Content) == 0 {
+		if err := d.anchorFree(op, e, here); err != nil {
+			return nil, nil, true, err
+		}
+		colon, err := d.keyColon(op, e, here)
+		if err != nil {
+			return nil, nil, true, err
+		}
+		start, err := d.offset(v)
+		if err != nil {
+			return nil, nil, true, withOp(err, op)
+		}
+		// Braces on one line with nothing between them: a comment after them
+		// stays on the key's line.
+		end := start + 1
+		for end < len(d.src) && (d.src[end] == ' ' || d.src[end] == '\t') {
+			end++
+		}
+		if v.Line != e.key.Line || end >= len(d.src) || d.src[start] != '{' || d.src[end] != '}' {
+			return nil, nil, true, refuse(op, here, ReasonFlowCollection)
+		}
+		end++
+		// The later offset first, so the earlier one still holds.
+		out, err := d.openChild(op, e, chain(path[i+1:], d.entryIndent(cur)+d.step, d.step, leaf))
+		if err != nil {
+			return nil, nil, true, err
+		}
+		return splice(out, colon+1, end, nil), nil, true, nil
+	}
 	return nil, e.value, false, nil
 }
 
@@ -1099,15 +1235,15 @@ func seqItemsAre(n *yaml.Node, items []string) bool {
 	return true
 }
 
-// setEmptyMapping walks path, creating the mappings it does not find, and writes
-// the empty mapping at the end of it.
-func (d *doc) setEmptyMapping(op string, path []string) ([]byte, error) {
+// setEmpty walks path, creating the mappings it does not find, and writes the
+// empty collection lit, of kind, at the end of it.
+func (d *doc) setEmpty(op string, path []string, kind yaml.Kind, lit string) ([]byte, error) {
 	if d.root == nil {
-		return d.openRoot(chain(path, 0, d.step, emptyMappingLeaf())), nil
+		return d.openRoot(chain(path, 0, d.step, emptyLeaf(lit))), nil
 	}
 	cur := d.root
 	for i := 0; i < len(path)-1; i++ {
-		out, next, done, err := d.descend(op, cur, path, i, emptyMappingLeaf())
+		out, next, done, err := d.descend(op, cur, path, i, emptyLeaf(lit))
 		if err != nil {
 			return nil, err
 		}
@@ -1119,11 +1255,11 @@ func (d *doc) setEmptyMapping(op string, path []string) ([]byte, error) {
 	if err := d.mappingHolding(op, cur, pathString(path)); err != nil {
 		return nil, err
 	}
-	return d.setEmptyEntry(op, cur, path[len(path)-1], pathString(path))
+	return d.setEmptyEntry(op, cur, path[len(path)-1], pathString(path), kind, lit)
 }
 
-// setEmptyEntry writes one key of an existing mapping as an empty mapping.
-func (d *doc) setEmptyEntry(op string, m *yaml.Node, key, path string) ([]byte, error) {
+// setEmptyEntry writes one key of an existing mapping as an empty collection.
+func (d *doc) setEmptyEntry(op string, m *yaml.Node, key, path string, kind yaml.Kind, lit string) ([]byte, error) {
 	if m.Style&yaml.FlowStyle != 0 {
 		return nil, refuse(op, path, ReasonFlowCollection)
 	}
@@ -1135,19 +1271,19 @@ func (d *doc) setEmptyEntry(op string, m *yaml.Node, key, path string) ([]byte, 
 		if mergeKey(m) {
 			return nil, refuse(op, path, ReasonMergeKey)
 		}
-		line := indentOf(d.entryIndent(m)) + renderKey(key) + ": {}"
+		line := indentOf(d.entryIndent(m)) + renderKey(key) + ": " + lit
 		return d.appendBlock(op, m, []string{line})
 	}
 	if err := d.anchorFree(op, e, path); err != nil {
 		return nil, err
 	}
 	v := e.value
-	if v.Kind == yaml.MappingNode && len(v.Content) == 0 {
+	if v.Kind == kind && len(v.Content) == 0 {
 		// A `{}` already: nothing to write, and the caller's Changed tells that
 		// apart from a write of the same bytes.
 		return d.src, nil
 	}
-	if v.Kind != yaml.MappingNode || v.Style&yaml.FlowStyle != 0 {
+	if v.Kind != kind || v.Style&yaml.FlowStyle != 0 {
 		return nil, refuse(op, path, ReasonReplacesCollection)
 	}
 	// Everything the value wrote goes, and nothing else does: the key's line,
@@ -1162,13 +1298,30 @@ func (d *doc) setEmptyEntry(op string, m *yaml.Node, key, path string) ([]byte, 
 	if err != nil {
 		return nil, err
 	}
-	return splice(d.src, colon+1, d.lines.contentEnd(d.lines.lineOf(end)), []byte(" {}")), nil
+	return splice(d.src, colon+1, d.lines.contentEnd(d.lines.lineOf(end)), []byte(" "+lit)), nil
 }
 
 // expandEmptyMapping rewrites the empty mapping at path as a key written with no
 // value, which is block style's spelling of the same empty mapping and the shape
 // an item can be written under.
 func (d *doc) expandEmptyMapping(op string, path []string) ([]byte, error) {
+	return d.expandEmpty(op, path, yaml.MappingNode)
+}
+
+// openEmptySequence is the document with a `[]` at path written as a key with
+// no value, which is the shape an item can be written under.
+func (d *doc) openEmptySequence(op string, path []string) (*doc, error) {
+	if d.root == nil || resolve(d.root, path) == nil {
+		return d, nil
+	}
+	out, err := d.expandEmpty(op, path, yaml.SequenceNode)
+	if err != nil {
+		return nil, err
+	}
+	return open(op, out)
+}
+
+func (d *doc) expandEmpty(op string, path []string, kind yaml.Kind) ([]byte, error) {
 	chain, found, err := d.walk(op, path)
 	if err != nil || !found {
 		return d.src, err
@@ -1178,7 +1331,7 @@ func (d *doc) expandEmptyMapping(op string, path []string) ([]byte, error) {
 		return nil, err
 	}
 	v := e.value
-	if v.Kind != yaml.MappingNode || v.Style&yaml.FlowStyle == 0 || len(v.Content) != 0 {
+	if v.Kind != kind || v.Style&yaml.FlowStyle == 0 || len(v.Content) != 0 {
 		return d.src, nil
 	}
 	colon, err := d.keyColon(op, e, pathString(path))

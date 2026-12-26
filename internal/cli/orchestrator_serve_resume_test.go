@@ -159,6 +159,12 @@ func residentResumeWired(t *testing.T) orchestrator.ResumeOutcome {
 		t.Fatal(err)
 	}
 	defer done()
+	// The CI read before a resume is the orchestrator's too, never a person's.
+	if id := launcher.(*orchestratorPauseLauncher).env.ciIdentity; id == nil {
+		t.Error("the resume reads CI as a person")
+	} else if tok, err := id(ctx, "https://creds.example.run.app"); err != nil || tok != residentTicketIdentity {
+		t.Errorf("the resume's CI identity is not the metadata server's account: %v", err)
+	}
 	out, err := orchestrator.ResumePauses(ctx, pauses, launcher, orchestrator.Caps{}, false, time.Now())
 	if err != nil {
 		t.Fatal(err)

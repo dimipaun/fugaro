@@ -55,6 +55,7 @@ var settingsFamilyCommands = map[string]string{
 	"accounts":    "fugaro accounts",
 	"secrets":     "fugaro secrets",
 	"project":     "fugaro project",
+	"engines":     "fugaro engines",
 	"workspace":   "fugaro workspace",
 	// The image map is a family of one command (D1906): the map is the project's
 	// image policy keyed by repository, and `fugaro image map set` is where the
@@ -251,6 +252,8 @@ var settingsGenericKeys = map[string]bool{
 	"workflows.*.test_selection.loop_budget":         true,
 	"workflows.*.test_selection.final_budget":        true,
 	"workflows.*.test_selection.full_ci.workflow":    true,
+	"workflows.*.known_failures.workflow":            true,
+	"workflows.*.known_failures.max":                 true,
 	"layer.profiles.*.description":                   true,
 	"layer.profiles.*.base":                          true,
 	"layer.profiles.*.image.node":                    true,
@@ -449,6 +452,8 @@ type settingsWriteOptions struct {
 	ask    bool
 	add    string
 	remove string
+	// replace is the whole list `settings set KEY VALUE...` writes.
+	replace []string
 	// addEntry and removeEntry are the entry pair (D1162). Each --add-entry
 	// occurrence is one `field=value` of the one entry the command writes, and
 	// --remove-entry takes the one value that addresses the entry: a map
@@ -533,7 +538,7 @@ func newSettingsSetCmd() *cobra.Command {
 	// flag can only be registered on a command that exists.
 	var noApply *bool
 	cmd := &cobra.Command{
-		Use:   "set KEY VALUE",
+		Use:   "set KEY VALUE...",
 		Short: "Write one setting into one of the three documents",
 		Long: `Write one setting into the local project config, the local project layer
 file, or a repository's fugaro.yaml.
@@ -553,8 +558,9 @@ and each is refused with the command that states it in its new home —
 ` + "`fugaro models use --layer project`" + ` for a model, ` + "`fugaro rigor set --repo`" + ` for the
 rigor level. ` + "`fugaro settings unset`" + ` still removes one from a repository's file.
 
-A string-list key takes --add V or --remove V instead of a value. A map or an
-object list takes --add-entry and --remove-entry instead: --add-entry carries
+On a string-list key the values given are the whole new list; ` +
+			"`fugaro settings add`" + ` and ` + "`fugaro settings rm`" + ` (also spelled --add V and --remove V here) change
+one item. A map or an object list takes --add-entry and --remove-entry instead: --add-entry carries
 one entry, one field=value per member the entry has, and --remove-entry carries
 the one value the entry is addressed by — a map member's name, or an object
 list's key field value, which is how an entry of an object list is named and
@@ -1129,13 +1135,52 @@ func settingsSelection() (localcfg.Selection, *localcfg.Config, error) {
 }
 
 // settingsAimedSelection is settingsSelection for the commands that can aim the
-// selection themselves: --config and --project are localcfg.Select's steps 1 and
-// 2, so a write aimed at an installation lands in that installation's file
-// rather than in whichever one the machine's environment would have picked. The
-// families that call settingsSelection (models, accounts) take neither
-// flag, and resolve as before except that, where several project configs leave
-// the choice open, they too read the checkout (selectSettingsProject).
+// selection themselves (--config, --project), and it is for writes: with neither
+// flag, a project the environment, the saved default or being the only one
+// selected is refused in another project's checkout. Reads use
+// settingsReadSelection.
 func settingsAimedSelection(o settingsWriteOptions) (localcfg.Selection, *localcfg.Config, error) {
+	sel, lc, err := settingsReadSelection(o)
+	if err != nil || o.config != "" || o.project != "" {
+		return sel, lc, err
+	}
+	said := sel.From
+	switch sel.From {
+	case "default project":
+		said = "the saved default"
+	case "only project config":
+		said = "the only project config"
+	case "FUGARO_PROJECT", "FUGARO_CONFIG":
+	default:
+		return sel, lc, nil
+	}
+	// An unreadable fugaro.yaml names no project: carry on.
+	co, cerr := resolveCheckout(context.Background(), "")
+	if cerr != nil || co == nil || co.Project == "" || co.Project == lc.Name {
+		return sel, lc, nil
+	}
+	// The name is the checkout's own text, and it is printed in a command.
+	if !config.ProjectNameRE.MatchString(co.Project) {
+		return sel, nil, userErr("this checkout's fugaro.yaml names project %q, which is not a project name", co.Project)
+	}
+	if sel.From == "only project config" {
+		said += " is"
+	} else {
+		said += " says"
+	}
+	// Some writes take no --project, and a project with no config cannot be exported.
+	fix := "leave the checkout, or run fugaro setup --config-only here"
+	if _, _, err := localcfg.LoadProject(os.Getenv, co.Project); err == nil {
+		fix = "export FUGARO_PROJECT=" + co.Project + ", or leave the checkout"
+	}
+	return sel, nil, userErr("this checkout belongs to project %s; %s %s: %s", co.Project, said, lc.Name, fix)
+}
+
+// settingsReadSelection is the selection without settingsAimedSelection's
+// refusal, for what writes nothing. The families that call settingsSelection
+// (models, accounts) take neither flag, and where several project configs leave
+// the choice open, it too reads the checkout (selectSettingsProject).
+func settingsReadSelection(o settingsWriteOptions) (localcfg.Selection, *localcfg.Config, error) {
 	in := localcfg.SelectInput{
 		Config:     o.config,
 		Project:    o.project,
@@ -1180,7 +1225,7 @@ func selectSettingsProject(ctx context.Context, in localcfg.SelectInput) (localc
 // The layer file may set a repository key only inside one of them, so the
 // short spelling a person types — `agent.max_budget_usd`, `rigor.floor` — is
 // one segment shorter than the path it lands on.
-var settingsLayerDefaultsBlocks = []string{"agent", "engine", "engines", "git", "planning", "rigor"}
+var settingsLayerDefaultsBlocks = []string{"agent", "git", "planning", "rigor"}
 
 // settingsLayerKeyPath is where a key lands in the project layer file, from the
 // spelling the command was given (D2606). The long spelling (`layer.` prefixed)
@@ -2935,6 +2980,10 @@ func settingsWriteCommand(op, key, value string, o settingsWriteOptions, layer s
 			parts = append(parts, "--add", quoteWord(o.add))
 		case o.remove != "":
 			parts = append(parts, "--remove", quoteWord(o.remove))
+		case o.replace != nil:
+			for _, v := range o.replace {
+				parts = append(parts, quoteWord(v))
+			}
 		default:
 			parts = append(parts, quoteWord(value))
 		}
@@ -2998,6 +3047,8 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	switch {
 	case (list || entry) && len(args) != 1:
 		return userErr("settings set takes one key with --add, --remove, --add-entry or --remove-entry: the value is the edit's own and travels in the flag")
+	case !list && !entry && len(args) > 1 && settingsListKey(args[0]):
+		key, o.replace, list = args[0], settingsUnique(args[1:]), true
 	case !list && !entry && len(args) != 2:
 		return userErr("settings set takes a key and a value")
 	default:
@@ -3038,9 +3089,6 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	if err != nil {
 		return err
 	}
-	if _, registry, _ := settingsWriteLookup(key); !list && !entry && settingsHintListKeys[registry] {
-		return userErr("%s is a list: use --add <value> or --remove <value>", key)
-	}
 	sel, lc, err := settingsAimedSelection(o)
 	if err != nil {
 		return err
@@ -3072,7 +3120,23 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	if leaf, ok := settingsCommandLeaf(target.keyPath); ok && (leaf == "test" || leaf == "build") && settingsShardedTest(old, target.keyPath) {
 		return userErr("%s is a list of shards: settings set writes none; edit %s by hand", key, target.path)
 	}
+	// start is what the edit works on: the file, with the published block
+	// written in where the file states none.
+	start := old
+	if seed := settingsSeedKey(key, target); seed != "" && !entry {
+		if start, _, err = seedPublished(cmd.Context(), lc, target.path, old, seed); err != nil {
+			return err
+		}
+		if key == "followup.trusted" && o.add != "" {
+			if start, _, err = seedPublished(cmd.Context(), lc, target.path, start, key); err != nil {
+				return err
+			}
+		}
+	}
 	mode := "set"
+	// drops is whether a replacement takes an item away, which its one-line
+	// account does not say.
+	drops := false
 	var newData []byte
 	// removed is how a removal's own refusal names what it takes away, and
 	// entryAddr is the entry an entry write is about, nil for every other write:
@@ -3086,13 +3150,45 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	var entryDoc *settingsEntryWrite
 	var entryBlock settingsEntryBlock
 	switch {
+	case o.replace != nil:
+		// Classified as the edit it amounts to: one new item is an addition.
+		mode = "remove"
+		have := settingsListIn(start, target.keyPath)
+		// A label may hold a space; a path or a reviewer that does is a list.
+		spaceless := key == "readonly_paths" || key == "git.pr.reviewers"
+		for _, item := range o.replace {
+			if slices.Contains(have, item) {
+				continue
+			}
+			mode = "add"
+			if item == "" {
+				return userErr("an empty item names nothing")
+			}
+			// The console sends its text field as one argument, so a list
+			// typed there would land as one item that matches nothing.
+			if settingsJoinedItems(item) || spaceless && strings.ContainsAny(item, "; \t\r\n") {
+				return userErr("%s takes one argument per item, not one joined list; nothing was written", key)
+			}
+		}
+		drops = slices.ContainsFunc(have, func(item string) bool { return !slices.Contains(o.replace, item) })
+		newData = start
+		if !slices.Equal(have, o.replace) {
+			newData, err = yamledit.SetSequence(start, target.keyPath, o.replace)
+		}
 	case o.add != "":
 		mode = "add"
-		newData, err = yamledit.AddListItem(old, target.keyPath, o.add)
+		newData, err = yamledit.AddListItem(start, target.keyPath, o.add)
 	case o.remove != "":
 		mode = "remove"
 		removed = quoteWord(o.remove)
-		newData, err = yamledit.RemoveListItem(old, target.keyPath, o.remove)
+		newData, err = yamledit.RemoveListItem(start, target.keyPath, o.remove)
+		// These two publish an empty list as nobody; without it the published
+		// one stands.
+		if err == nil && target.layer == settingsLayerLocal && (key == "followup.trusted" || key == "verifier_accounts") &&
+			yamledit.Changed(start, newData) && settingsListGoneOrEmpty(newData, target.keyPath) {
+			newData, err = yamledit.SetEmptySequence(start, target.keyPath)
+			removed = ""
+		}
 	case entry:
 		block, ok := settingsEntryBlockOf(key)
 		if !ok {
@@ -3115,10 +3211,13 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 			entryBlock = block
 		}
 	default:
-		newData, err = settingsCommandWrite(old, target.keyPath, value)
+		newData, err = settingsCommandWrite(start, target.keyPath, value)
 	}
 	if err != nil {
 		return userErr("%s: %v", key, err)
+	}
+	if !yamledit.Changed(start, newData) {
+		newData = old
 	}
 	changed := yamledit.Changed(old, newData)
 	if !changed && !o.dryRun {
@@ -3188,6 +3287,9 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 		}
 	}
 	base := checkedOld
+	if checked.Key == "pause.on_exhausted" {
+		base = settingsValueIn(start, target.keyPath)
+	}
 	if settingsCeilingKey(checked.Key) {
 		base = settingsCeilingBase(cmd.Context(), checked, checkedOld)
 	}
@@ -3270,6 +3372,9 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 		Ask:          o.ask,
 		Collect:      &details,
 	}
+	if drops {
+		edit.Collect = nil
+	}
 	if o.dryRun {
 		dry := &settingsDryRun{key: key, layer: target.layer, oldValue: oldValue, newValue: newValue, jsonOut: o.jsonOut}
 		if entryDoc != nil {
@@ -3345,9 +3450,30 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	return settingsChainDetails(cmd, lc, sel, target, checked.Key, o, strings.Join(details, ""), old, newData)
 }
 
+// settingsJoinedItems is whether item holds a comma outside a glob's braces.
+func settingsJoinedItems(item string) bool {
+	depth := 0
+	for _, r := range item {
+		switch r {
+		case '{':
+			depth++
+		case '}':
+			depth--
+		case ',':
+			if depth <= 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // settingsShownValue is what the What line shows after the arrow: the item a
 // list edit adds or removes, since the whole list would be cut at one line.
 func settingsShownValue(mode string, o settingsWriteOptions, newValue string) string {
+	if o.replace != nil {
+		return strings.Join(o.replace, ", ")
+	}
 	switch mode {
 	case "add":
 		return "add " + o.add
@@ -3369,10 +3495,10 @@ func settingsSetWhat(key, value string) string {
 
 // runSettingsUnset is `settings unset`: remove the key from one layer so the
 // layer below decides again, never writing a default in its place (spec §4.3).
-// pruneTestSelection removes the full_ci and test_selection blocks an unset
-// emptied: an empty test_selection still turns selection on.
-func pruneTestSelection(data []byte, path []string) ([]byte, error) {
-	i := slices.Index(path, "test_selection")
+// pruneEmptied removes the blocks an unset emptied: an empty test_selection
+// still turns selection on, and an empty known_failures is refused.
+func pruneEmptied(data []byte, path []string) ([]byte, error) {
+	i := slices.IndexFunc(path, func(k string) bool { return k == "test_selection" || k == "known_failures" })
 	if i < 0 {
 		return data, nil
 	}
@@ -3440,7 +3566,7 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 	}
 	newData, err := yamledit.RemoveKey(old, target.keyPath)
 	if err == nil && yamledit.Changed(old, newData) {
-		newData, err = pruneTestSelection(newData, target.keyPath)
+		newData, err = pruneEmptied(newData, target.keyPath)
 	}
 	if err != nil {
 		return userErr("%s: %v", key, err)
@@ -3534,6 +3660,9 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 	}
 	if err := gate.recorded(cmd.Context()); err != nil {
 		return err
+	}
+	if row.Key == settingsAllowedModelsKey && target.layer == settingsLayerLocal {
+		fmt.Fprintln(cmd.OutOrStdout(), "a published list, if any, still applies: `fugaro project policy publish --remove-allowed-models` drops it")
 	}
 	return settingsChain(cmd, lc, sel, target, row.Key, o, old, newData)
 }
@@ -3912,4 +4041,31 @@ func settingsEntryFieldsString(fields map[string]string) string {
 		pairs = append(pairs, field+"="+fields[field])
 	}
 	return strings.Join(pairs, ", ")
+}
+
+// settingsListKey is whether key names a string list.
+func settingsListKey(key string) bool {
+	_, registry, ok := settingsWriteLookup(key)
+	return ok && settingsHintListKeys[registry]
+}
+
+// settingsUnique is items with a repeat dropped, in the order given.
+func settingsUnique(items []string) []string {
+	var out []string
+	for _, item := range items {
+		if !slices.Contains(out, item) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// settingsListIn is the string list at path, nil where there is none.
+func settingsListIn(doc []byte, path []string) []string {
+	items, _ := settingsNodeIn(doc, path).([]any)
+	var out []string
+	for _, item := range items {
+		out = append(out, fmt.Sprint(item))
+	}
+	return out
 }

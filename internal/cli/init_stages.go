@@ -247,13 +247,18 @@ type initEngine struct {
 	// One read is what makes the note's count and the gate's count the same
 	// fact, and what keeps an installation with many runs from paying for the
 	// registry twice in one update.
-	inFlightRead     bool
-	inFlightDB       *rtdb.Client
-	inFlightAgents   map[string]map[string]budget.AgentEntry
-	inFlightPaused   int
-	inFlightStanding int
-	inFlightOverdue  []overduePause
-	inFlightErr      error
+	inFlightRead   bool
+	inFlightDB     *rtdb.Client
+	inFlightAgents map[string]map[string]budget.AgentEntry
+	inFlightPauses pauseCounts
+	inFlightErr    error
+	// enginesRemovedSaid is the removed engines the door's note named.
+	enginesRemovedSaid []string
+	// removalHold is takenBackRemovals' newest answer; removalUnchecked is
+	// whether the run said the project file could not be asked.
+	removalHold      map[string]bool
+	removalChecked   bool
+	removalUnchecked bool
 	// inFlightPausedErr is the paused walk's own failure (pausedRuns): the
 	// runs bucket this machine could not open, which the door's note reads as
 	// silence and the phase-2 gate as a refusal. Kept apart from inFlightErr
@@ -314,6 +319,9 @@ func (e *initEngine) setup(ctx context.Context) error {
 	}
 	e.r.res.Workdir = e.wd.Dir
 	if err := e.setupCloud(ctx); err != nil {
+		return err
+	}
+	if err := e.keepVertex(ctx); err != nil {
 		return err
 	}
 	e.ready = true
@@ -491,6 +499,9 @@ func initStages(e *initEngine) []initflow.Stage {
 	// from the renamed copy. The node is the same either way — its prices are
 	// the folded multipliers, not key names (update_model_prices.go).
 	stages = append(stages, newModelPricesStage(e))
+	// The repos file's engines move into the config the policy stage publishes
+	// from, so the node carries them in this same run (update_engines_move.go).
+	stages = append(stages, newEnginesMoveStage(e))
 	e.policy = newPolicyMigrateStage(e)
 	// The run's own local-config write drops the read this stage's plan is made
 	// from (initRun.writeConfig), so the stage is reachable from there too.
@@ -703,8 +714,11 @@ func (e *initEngine) converge(ctx context.Context) error {
 	if err := e.requireManagedInstallation(); err != nil {
 		return err
 	}
-	// A layer file nothing says the origin of refuses the run here, before it
-	// writes anything (settleUnrecordedLayer).
+	// A layer file that is broken, or that nothing says the origin of, refuses
+	// the run here, before it writes anything (settleUnrecordedLayer).
+	if _, _, _, err := localLayer(e.lc); err != nil {
+		return err
+	}
 	if err := e.settleUnrecordedLayer(ctx); err != nil && !errors.Is(err, errReposMoveOwed) {
 		return err
 	}
@@ -747,7 +761,7 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// The spec was built before the node was read: recompose its profile jobs
 	// from the effective catalog, or the retirement deletes the node default's.
 	if next, err := installOptions(e.r.o, e.lc); err == nil {
-		e.spec.ProfileJobs = next.ProfileJobs
+		e.spec.ProfileJobs, e.spec.EnableVertex = next.ProfileJobs, next.EnableVertex
 	}
 	// The default job profile of every provider this project's repositories
 	// use joins the local config here, before the first stage plans, so that
@@ -1071,6 +1085,14 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 			return res.Cause
 		}
 		return r.failureShown(res.Cause)
+	}
+	// A setup that stops at the billing pause keeps the project it made, and a
+	// created project's default accounts keep their primitive roles until the
+	// resumed setup takes them back (removeDefaultAccountRoles is a finished
+	// setup's, and this run is not one). The failed run above says so; this is
+	// the pause's own line, and it is before printResult so --json carries it.
+	if r.madeTheProject() && r.pausedForBilling() {
+		r.warn("Google's default service accounts may still hold a primitive role; fugaro doctor names the gcloud line that removes it")
 	}
 	// And D1548's, on the same path and for the same reason: the converge has
 	// applied everything it had, and the mode a managed project's runs read is
@@ -1810,7 +1832,7 @@ func (e *initEngine) ensureCredentialsService(ctx context.Context) error {
 					if err := e.writeCredentialsBlock(image); err != nil {
 						return err
 					}
-					fmt.Fprintf(e.r.w, "the credentials service's image is not moved: %s\n", why)
+					e.sayServiceHeld(why)
 					return nil
 				}
 				skipGate = deployed
@@ -2144,13 +2166,17 @@ const (
 //   - A count that could not be read is a refusal too: the runs in flight are
 //     the whole of the evidence, so an installation whose registry, whose
 //     paused walk's bucket, or whose launch records cannot be read is one this
-//     run may not sign a run out of its repository over.
+//     run may not sign a run out of its repository over. One pause inside a
+//     bucket that did open is not that: it is left out of the count and the
+//     door says so (pauseUnreadProblem).
 //
 // The count is made of the runs in flight as the two documents this machine
 // can read date them (runsBeforeTheClaimDeploy): the registry's entries —
 // "running" — the runs bucket's launch records, which are the runs between
 // their launch and their bootstrap's entry — "launching" — and the paused
-// chains — "pending". No one of the three is the count, and the launch record
+// chains — "pending", less those whose resume never started or that only this
+// release can start (pauseCounts.unstarted): such a pause can stand for good, and
+// the release that ends it is the one this gate holds back (issue 6687). No one of the three is the count, and the launch record
 // is the one that dates a run's claim: it is fixed when the run is launched
 // (run.go's launchTicketFor) and not when the run's own bootstrap writes its
 // registry entry.
@@ -2181,7 +2207,7 @@ func (e *initEngine) credentialsClaimGate(ctx context.Context) (why string, byRu
 	if err != nil {
 		return runsUnreadable(err), false
 	}
-	n := runsBeforeTheClaimDeploy(e.inFlightAgents, launched, at) + e.inFlightPaused
+	n := runsBeforeTheClaimDeploy(e.inFlightAgents, launched, at) + e.inFlightPauses.paused - e.inFlightPauses.unstarted
 	switch {
 	case n > 0 && at.IsZero():
 		return fmt.Sprintf("%s in flight and no claim-signing deploy recorded: update once they end", runsPhrase(n)), true
@@ -2189,6 +2215,15 @@ func (e *initEngine) credentialsClaimGate(ctx context.Context) (why string, byRu
 		return fmt.Sprintf("%s in flight started before the claim-signing deploy", runsPhrase(n)), true
 	}
 	return "", false
+}
+
+// sayServiceHeld says the gate left the service's image where it is, and names
+// the pause a person can end the wait by.
+func (e *initEngine) sayServiceHeld(why string) {
+	fmt.Fprintf(e.r.w, "the credentials service's image is not moved: %s\n", why)
+	if line := pauseHoldingLine(e.inFlightPauses.overdue); line != "" {
+		fmt.Fprintln(e.r.w, line)
+	}
 }
 
 // runsUnreadable is the gate's refusal when one of the reads it counts on
@@ -2441,7 +2476,7 @@ func (e *initEngine) moveCredentialsImage(ctx context.Context) error {
 	// is.
 	if credentialsImageStale(ver, recImage) {
 		if why := e.credentialsClaimHeld(ctx); why != "" {
-			fmt.Fprintf(e.r.w, "the credentials service's image is not moved: %s\n", why)
+			e.sayServiceHeld(why)
 			return nil
 		}
 	}
@@ -3645,10 +3680,12 @@ func (e *initEngine) installationRootCovered(ctx context.Context) bool {
 // the project it lives in. It is one door earlier than budgetDatabaseKnown: this
 // machine may know only the project, while the installation has the database.
 //
-// It is what the budget admins' review asks (init_review.go), and it is
-// installOptionsCarrying's own expression (init.go), respelled: the two must
-// answer the same question, because one decides whether the history account is
-// applied and the other who is shown as able to change a cap on it.
+// It is installOptionsCarrying's own expression (init.go), respelled: the two
+// must answer the same question, because one decides whether the history
+// account is applied and the other who is shown as able to change a cap on it.
+// It is one half of what the budget admins' review asks (init_review.go's
+// budgetAdminsGetAccess), which also answers for a run that is about to build
+// the backend and so grants those admins their role in this run's own applies.
 func (e *initEngine) budgetBackendOn() bool {
 	return e.r.o.firebase != "" || e.lc.Terraform.BudgetBackend ||
 		(e.lc.Budget != nil && e.lc.Budget.FirebaseProject != "")
@@ -3713,7 +3750,7 @@ func (e *initEngine) firebaseSkip(ctx context.Context) string {
 }
 
 func newFirebaseStage(e *initEngine) *engineStage {
-	return &engineStage{e: e, name: initflow.Firebase,
+	return &engineStage{e: e, name: initflow.Firebase, did: func() string { return e.newMachine },
 		check: func(ctx context.Context) (initflow.Status, error) {
 			if why := e.firebaseSkip(ctx); why != "" {
 				return initflow.Status{State: initflow.Skipped, Detail: why, Idle: true}, nil
@@ -3728,23 +3765,26 @@ func newFirebaseStage(e *initEngine) *engineStage {
 			if err := e.setup(ctx); err != nil {
 				return err
 			}
-			if e.firstRun() { // a first run with --firebase-project: the same default, unless the installation exists
+			// With no flag the installation stage has decided, and may have just
+			// created the installation.
+			if e.r.o.firebase != "" && e.firstRun() {
 				ok, err := e.r.installationExists(ctx, e.c, e.spec)
 				if err != nil {
 					return err
 				}
 				if ok {
-					if ok, err = e.resumesFirstApply(ctx); err != nil {
+					// An apply from this machine's empty member lists would
+					// remove everyone's roles (#6873).
+					if resume, err := e.resumesFirstApply(ctx); err != nil {
 						return err
+					} else if !resume {
+						return e.r.newMachineConfig(ctx, e)
 					}
-					ok = !ok
 				}
-				if !ok {
-					if err := e.defaultMembers(ctx); err != nil {
-						return err
-					}
-					e.writeFirstApplyPending()
+				if err := e.defaultMembers(ctx); err != nil {
+					return err
 				}
+				e.writeFirstApplyPending()
 			}
 			if err := e.ensureCredentialsService(ctx); err != nil {
 				return err

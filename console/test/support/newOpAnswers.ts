@@ -81,6 +81,7 @@ const SETUP_PLAN_LINES: readonly JSONObject[] = Object.freeze([
   {"type":"stage","name":"repository","state":"skipped","detail":"not in a checkout: run fugaro setup --repo in a checkout of the repository to onboard it","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"rules","state":"skipped","detail":"the project config records no shared Firebase budget backend (budget.firebase_project): fugaro update --firebase-project proj-1234 adopts one, and the security rules are deployed with it","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"model-prices","state":"done","detail":"<config> writes every cache price under the name this release documents","after":"","undone":false,"repos":[]},
+  {"type":"stage","name":"engines-move","state":"done","detail":"the repos file holds no engines","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"policy","state":"skipped","detail":"the project's config names no Firebase budget backend, so there is no published policy node to read","after":"","undone":true,"repos":[]},
   {"type":"stage","name":"credentials-service","state":"skipped","detail":"a development build resolves no released image","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"credentials-copy","state":"skipped","detail":"the project's config carries no credentials_service block, and its presence is what turns the credentials service on: this installation has no credentials service, so there is no bundle for the copy to write a model key into","after":"","undone":false,"repos":[]},
@@ -96,7 +97,7 @@ const SETUP_PLAN_LINES: readonly JSONObject[] = Object.freeze([
   {"type":"stage","name":"checkout","state":"skipped","detail":"a development build has no release to refresh to","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"unit","state":"skipped","detail":"the login unit is written by a run you are watching at your own terminal: this one has nobody at it, so nothing is written (fugaro orchestrator install writes one by hand)","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"catalog-images","state":"skipped","detail":"no catalog image to rebuild","after":"","undone":false,"repos":[]},
-  {"type":"stage","name":"effort-publish","state":"skipped","detail":"no craft effort or output limit in the local config","after":"","undone":false,"repos":[]},
+  {"type":"stage","name":"effort-publish","state":"skipped","detail":"no craft effort, output limit or test selector craft in the local config","after":"","undone":false,"repos":[]},
   {"type":"done","exit_code":0},
 ])
 
@@ -124,6 +125,7 @@ const SETUP_APPLY_LINES: readonly JSONObject[] = Object.freeze([
   {"type":"stage","name":"repository","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"rules","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"model-prices","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
+  {"type":"stage","name":"engines-move","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"policy","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"credentials-service","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"credentials-copy","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},

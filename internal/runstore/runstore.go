@@ -1862,6 +1862,9 @@ type Record struct {
 	// FinalVerifyReused is the n of the verify the run's last verify reused, 0 when
 	// it ran its own.
 	FinalVerifyReused int `json:"final_verify_reused,omitempty"`
+	// InheritedVerify is the earlier run's passed test this follow-up trusts,
+	// absent when it inherited none or a red test gate dropped it (D5140).
+	InheritedVerify *InheritedVerify `json:"inherited_verify,omitempty"`
 	// FinalizeReserveS is the workflow's timeouts.finalize_reserve at the
 	// task's ref, overrides applied, in seconds; read it with
 	// FinalizeReserve. Absent until bootstrap has read fugaro.yaml.
@@ -1961,6 +1964,10 @@ type Record struct {
 	// catalog, and every record written before this field existed -- so an old
 	// reader sees the record it always saw.
 	Engine *EngineRecord `json:"engine,omitempty"`
+	// ModelChoices is the model chosen for each craft that names a list, by
+	// craft. A stage's own Model says what ran: a review level's model may
+	// still override the choice. Absent for a run with no list.
+	ModelChoices map[string]ModelChoice `json:"model_choices,omitempty"`
 	// Plan is the plan the runner resolved for this run: one entry per step of
 	// the loop after implement, its kind and the rounds planOf resolved for it
 	// (docs/review-levels-ab-jobmax/implementation-plan.md V1.3). It is the
@@ -2731,6 +2738,19 @@ func (s *Store) RequestCancel(ctx context.Context) error {
 // CancelRequested reports whether a cancel marker exists.
 func (s *Store) CancelRequested(ctx context.Context) (bool, error) {
 	return s.bucket.Exists(ctx, s.prefix+"cancel")
+}
+
+// InheritedVerify names a verify by the run that made it: N is that run's
+// number, never one of this record's own (Record.Verify).
+type InheritedVerify struct {
+	RunID   string   `json:"run_id"`
+	N       int      `json:"n"`
+	HeadSHA string   `json:"head_sha"`
+	Tests   int      `json:"tests"`
+	Flaky   []string `json:"flaky,omitempty"`
+	// Selected and Total are a selection's, 0 for a pass of the whole change.
+	Selected int `json:"selected,omitempty"`
+	Total    int `json:"total,omitempty"`
 }
 
 // RecipeRecord names a run's recipe, where it came from and its exact text's

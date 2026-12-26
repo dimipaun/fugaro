@@ -314,6 +314,9 @@ type Service struct {
 	// only one can be the rotation the store records, so the other would answer
 	// with a key nothing would let renew (renew's own comment).
 	//
+	// The merchant's events and a deletion's cancellations take it too: each reads
+	// a subscription and saves the whole of it, and a seat change mints as well.
+	//
 	// It is this process's, like signUpMu above and for the same reason: what a
 	// second instance does is decided by the store's record of the rotation and
 	// by the handover beside it (D2135), which is where the 24-hour window lives.

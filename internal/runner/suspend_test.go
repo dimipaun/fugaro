@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/gitops"
@@ -820,6 +821,63 @@ func TestALauncherPausesTheRunAtItsLastStage(t *testing.T) {
 		t.Errorf("the record's message 1 = %+v, want it undelivered with the stop's own reason", d)
 	}
 	assertStoredRecordValidates(t, b.store)
+}
+
+// TestAQueuedPauseKeepsAFailedStagesReason: a stage that fails with a pause
+// queued ends the run failed, with its own reason and class, and writes no
+// pause: a resume would only pay for the failed work again.
+func TestAQueuedPauseKeepsAFailedStagesReason(t *testing.T) {
+	svc := &pauseService{}
+	b := pauseRun(t, svc)
+	b.messagesOn()
+	runner.SetCredsWait(t, noWait(t))
+
+	failed := func(*testing.T, context.Context, agent.Request) (agent.Result, error) {
+		return agent.Result{IsError: true, Subtype: "error_during_execution"}, nil
+	}
+	rec, err := b.run(t,
+		withSession(implement("feature"), "", pauseSessionBody),
+		b.duringFlag(runID, "suspend yourself", []string{runmsg.FlagPause}, failed),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Status != runstore.StatusFailed || !strings.Contains(rec.Reason, "review") || rec.FailureClass != failure.StageErrorUnexplained {
+		t.Errorf("run = %s, class %q, reason %q; want failed with the review's own reason and class", rec.Status, rec.FailureClass, rec.Reason)
+	}
+	if p, err := b.store.ReadPause(context.Background()); err == nil {
+		t.Errorf("a failed run wrote a pause: %+v", p)
+	}
+	if calls := svc.asked(); len(calls) != 0 {
+		t.Errorf("%d /pause calls; want none", len(calls))
+	}
+	if d := delivery(t, rec, 1); d.State != runmsg.StateUndelivered {
+		t.Errorf("the pause ask = %+v, want it undelivered", d)
+	}
+	assertStoredRecordValidates(t, b.store)
+}
+
+// TestAPauseIsTakenAfterASkippedStage: a first-line review that fails and is
+// skipped records no failure, so the pause queued during it is still taken.
+func TestAPauseIsTakenAfterASkippedStage(t *testing.T) {
+	svc := &pauseService{}
+	b := pauseRunCfg(t, svc, haikuReviewer(secretsConfig(t, "  first_line_review: on\n")))
+	b.messagesOn()
+	runner.SetCredsWait(t, noWait(t))
+
+	failed := func(*testing.T, context.Context, agent.Request) (agent.Result, error) {
+		return agent.Result{IsError: true, Subtype: "error_during_execution"}, nil
+	}
+	rec, err := b.run(t,
+		withSession(implement("feature"), "", pauseSessionBody),
+		b.duringFlag(runID, "suspend yourself", []string{runmsg.FlagPause}, failed),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Status != runstore.StatusPaused || len(svc.asked()) != 1 {
+		t.Fatalf("run = %s (%q), %d /pause calls; want it paused", rec.Status, rec.Reason, len(svc.asked()))
+	}
 }
 
 // TestSuspendReleasesTheLease: a suspended run stops, and everything it held

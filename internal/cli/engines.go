@@ -66,7 +66,9 @@ type enginesListRow struct {
 	Description string            `json:"description,omitempty"`
 	Extends     string            `json:"extends,omitempty"`
 	Crafts      map[string]string `json:"crafts"`
-	Strength    *int              `json:"strength,omitempty"`
+	// CraftModels is the list of each craft that has one; Crafts holds its first.
+	CraftModels map[string][]string `json:"craft_models,omitempty"`
+	Strength    *int                `json:"strength,omitempty"`
 }
 
 type enginesListEffective struct {
@@ -100,6 +102,12 @@ func runEnginesList(cmd *cobra.Command, o *enginesListOptions) error {
 			if m := lineup.Of(c).Model; m != "" {
 				row.Crafts[c] = m
 			}
+			if ids := lineup.Of(c).Models.IDs(); len(ids) > 0 {
+				if row.CraftModels == nil {
+					row.CraftModels = map[string][]string{}
+				}
+				row.CraftModels[c] = ids
+			}
 		}
 		doc.Engines = append(doc.Engines, row)
 	}
@@ -127,7 +135,7 @@ func writeEnginesList(cmd *cobra.Command, doc enginesListDoc) {
 		var crafts []string
 		for _, c := range config.CraftNames {
 			if m, ok := r.Crafts[c]; ok {
-				crafts = append(crafts, c+"="+m)
+				crafts = append(crafts, c+"="+craftModelText(m, r.CraftModels[c]))
 			}
 		}
 		ext := r.Extends

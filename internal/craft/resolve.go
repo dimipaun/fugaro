@@ -99,6 +99,9 @@ type Effective struct {
 	// ModelFrom is where Model came from: the Name of the layer that set it,
 	// InheritedFrom(craft), or config.SourceDefault when nothing set it.
 	ModelFrom string
+	// Models is the list Model is the first of, "" when the craft names one
+	// model. It comes from wherever Model did, an absent list included.
+	Models config.ModelList
 	// Access names the credential or pool this craft's calls go out on, and is
 	// never empty: an access no layer sets is the project's default credential
 	// (config.DefaultCredential, vertex today), which is what makes a project
@@ -187,7 +190,7 @@ func Resolve(layers []Layer, subscriptionSpread bool) (map[string]Effective, []c
 	eff = func(name string) Effective {
 		e := Effective{ModelFrom: SourceDefault, AccessFrom: SourceDefault}
 		if w, ok := models[name]; ok {
-			e.Model, e.ModelFrom = w.value, w.layer.Name
+			e.Model, e.Models, e.ModelFrom = w.value, w.layer.Crafts.Of(name).Models, w.layer.Name
 		}
 		if w, ok := accesses[name]; ok {
 			e.Access, e.AccessFrom = w.value, w.layer.Name
@@ -201,7 +204,7 @@ func Resolve(layers []Layer, subscriptionSpread bool) (map[string]Effective, []c
 		if parent := config.CraftParent(name); parent != "" {
 			p := eff(parent)
 			if e.Model == "" && p.Model != "" {
-				e.Model, e.ModelFrom = p.Model, InheritedFrom(parent)
+				e.Model, e.Models, e.ModelFrom = p.Model, p.Models, InheritedFrom(parent)
 			}
 			if e.Access == "" && p.Access != "" {
 				e.Access, e.AccessFrom = p.Access, InheritedFrom(parent)

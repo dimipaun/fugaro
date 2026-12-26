@@ -324,6 +324,9 @@ func TestRegistryOwnerNamesACommand(t *testing.T) {
 		"settings set", "models", "rigor", "rigor floor", "rigor security",
 		"accounts", "secrets",
 		"config", "budget", "project", "setup", "update", "workspace",
+		// The catalog and the pick, whose one home is the local config
+		// (D5090): `fugaro engines set|rm|use` writes them.
+		"engines",
 		// The four keys a checkout's `fugaro.yaml` is opened with, which
 		// `fugaro config init` writes and no edit lands on (D1178): the token is
 		// this table's, and the read's own map is where it becomes the command's

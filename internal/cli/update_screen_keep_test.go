@@ -1,6 +1,6 @@
 package cli
 
-//fugaro:labels update
+//fugaro:labels update,init
 
 import (
 	"strings"
@@ -43,6 +43,12 @@ func TestScreenLineKeepsWhatAPersonMustRead(t *testing.T) {
 		"this publish loosens the published policy: limits.max_run_usd 5 -> 50",
 		"this widens the workspace, which is the owner's own step",
 		"the policy was refused: its generation is older than the published one",
+		// The two IAM lines setup keeps on the screen after the second security
+		// review of #6674: each is a plain line whose only hold on the screen is
+		// its keyword family, so a keyword dropped from screenKeeps hides the
+		// binding it announces or grants the signer with no test noticing.
+		"set up the managed state bucket gs://fugaro-managed-tfstate-proj-1234 and bound the deployer (roles/storage.objectAdmin) and the operators (roles/storage.objectViewer) to it",
+		"The token signer lacks the issuer_minter grant for the credentials service: applying the Firebase root",
 	}
 	for _, l := range kept {
 		if !screenLine(l) {

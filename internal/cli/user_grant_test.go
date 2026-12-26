@@ -181,7 +181,8 @@ func TestGrantMustBeSubsetOfGrantorScope(t *testing.T) {
 // TestRevokeRefusesLastProjectAdmin: the installation keeps a project-scope
 // admin, and a revoke is judged over the document that would be written (F17.2)
 // — so the member who is the node's only project admin cannot take themselves
-// out of the role, and nobody else can either.
+// out of the role. The refusal they meet is the self-removal one, which holds
+// beside a second admin too (TestRevokeRefusesSelfRemoval).
 //
 // The two controls are the two ways the rule is satisfied: a second stored
 // project admin, and an implicit one this machine can read (its own
@@ -195,10 +196,8 @@ func TestRevokeRefusesLastProjectAdmin(t *testing.T) {
 		if err == nil {
 			t.Fatalf("the last project admin revoked their own pair:\n%s", all)
 		}
-		for _, w := range []string{"would hold no admin at project scope", "terraform.budget_admin"} {
-			if !strings.Contains(all, w) {
-				t.Errorf("the refusal does not say %q:\n%s", w, all)
-			}
+		if w := "another admin has to"; !strings.Contains(all, w) {
+			t.Errorf("the refusal does not say %q:\n%s", w, all)
 		}
 		if got := userNodeLines(t, db); !slices.Equal(got, []string{only + " (admin) at project"}) {
 			t.Errorf("the refused revoke wrote the node: %v\n%s", got, all)
@@ -208,7 +207,7 @@ func TestRevokeRefusesLastProjectAdmin(t *testing.T) {
 		_, db := userPairRig(t, userPairLists{},
 			userStored(t, only, accesslib.RoleAdmin, "project"),
 			userStored(t, second, accesslib.RoleAdmin, "project"))
-		userPairAs(t, only)
+		userPairAs(t, second)
 		all, err := userPairRun(t, "revoke", only, "admin", "project")
 		if err != nil {
 			t.Fatalf("the installation was left with a project admin and the revoke was refused: %v\n%s", err, all)
@@ -220,7 +219,7 @@ func TestRevokeRefusesLastProjectAdmin(t *testing.T) {
 	t.Run("a budget admin of this machine's config", func(t *testing.T) {
 		_, db := userPairRig(t, userPairLists{budgetAdmins: []string{root}},
 			userStored(t, only, accesslib.RoleAdmin, "project"))
-		userPairAs(t, only)
+		userPairAs(t, root)
 		all, err := userPairRun(t, "revoke", only, "admin", "project")
 		if err != nil {
 			t.Fatalf("an implicit admin was named and the last stored admin could not go: %v\n%s", err, all)

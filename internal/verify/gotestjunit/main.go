@@ -48,6 +48,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -373,21 +374,22 @@ func (r *report) add(ev event, echo io.Writer) {
 
 // results is the suite's cases as the report writes them, which is what the
 // stream described plus what a package's own failure implies. A package that
-// failed with no case at all -- it never built, or its TestMain died before a
-// test ran -- gets one, so the failure is in the report rather than only in the
+// failed with no failing case -- it never built, or its TestMain died before or
+// after its tests -- gets one, so the failure is in the report rather than only in the
 // exit code; the tests it left running are failed already (finish). A package
 // that died carries the end of its own output, the only account of why; one that
 // never built carries none, so a compile error is not read as a test's failure.
 func (s *suite) results() []*caseResult {
-	if !s.failed || len(s.cases) > 0 {
+	if !s.failed || slices.ContainsFunc(s.cases, func(c *caseResult) bool { return c.failed }) {
 		return s.cases
 	}
-	if s.buildFailed {
-		return []*caseResult{{name: "[build failed]", failed: true}}
-	}
 	c := &caseResult{name: "[no test results]", failed: true}
-	c.output.WriteString(lastOutput(string(s.output)))
-	return []*caseResult{c}
+	if s.buildFailed {
+		c.name = "[build failed]"
+	} else {
+		c.output.WriteString(lastOutput(string(s.output)))
+	}
+	return append(slices.Clip(s.cases), c)
 }
 
 // write stores the report as JUnit XML at path, creating its directory.

@@ -172,12 +172,12 @@ func scalarLeaf(value string) leafOf {
 	}
 }
 
-// emptyMappingLeaf renders `key: {}`, YAML's only spelling of an empty mapping:
-// block style has no empty form, and a key written with nothing after it is a
-// null scalar and not a mapping.
-func emptyMappingLeaf() leafOf {
+// emptyLeaf renders `key: {}` or `key: []`, YAML's only spelling of an empty
+// collection: block style has no empty form, and a key written with nothing
+// after it is a null scalar.
+func emptyLeaf(lit string) leafOf {
 	return func(key string, indent, _ int) []string {
-		return []string{indentOf(indent) + renderKey(key) + ": {}"}
+		return []string{indentOf(indent) + renderKey(key) + ": " + lit}
 	}
 }
 

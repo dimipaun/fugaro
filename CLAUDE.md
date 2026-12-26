@@ -20,7 +20,7 @@ A long session is compacted often; these rules live here so that no summary can 
 
 - **Name a run by its short ID**: the last four characters of the run ID (one more while another run in the same report shares them), and a plan task by its plan name. A full ID goes only inside a command that needs it. This is the `working` skill's rule; after a compaction, load that skill again before writing a report.
 - **Give the exact line, never a placeholder**: a command the owner runs is complete, with real paths, repositories and flags, and is checked against the journal and `docs/gcp-live-checklist.md` so it is not one already passed or one that fails at once.
-- **A release is not done until the website shows it, and the website step is MINE (owner, five times, 2026-12-07).** After every CLI or console release, the agent or session that cut it runs the whole of `new-release` step 7 itself: the downloads, checksums and version edits, the merge, `website-preview`, the check of the preview, `website-promote`, the check of the live site. Never write it into a to-do for the owner, never "the website steps are yours", never close a release report before both URLs are verified; the owner's own list is only what is truly theirs (`brew upgrade`, a live check).
+- **A release is not done until the website shows it, and the website step is MINE.** After every CLI or console release, the agent or session that cut it runs the whole of `new-release` step 7 itself: the downloads, checksums and version edits, the merge, `website-preview`, the check of the preview, `website-promote`, the check of the live site. Never write it into a to-do for the owner, never "the website steps are yours", never close a release report before both URLs are verified; the owner's own list is only what is truly theirs (`brew upgrade`, a live check).
 - **Owner-run checks are the owner's**: an agent's session never runs them (they refuse `CLAUDECODE`); filter out what is already recorded as passed, and record each pasted result in the checklist.
 - **A decision for the owner is asked with `AskUserQuestion`**, one question each with a recommendation, never buried in a report.
 - **Night and batch work keeps its guards** (the `nightmode` skill): no `.github/workflows` edit, no tag or `brew upgrade` without the owner's word, no `--total-timeout`, launches only while `main` is green, a journal line per action.
@@ -56,9 +56,9 @@ terraform fmt -check -recursive deploy/terraform # CI's terraform job starts her
 
 - `console/`: Node 22. `npm ci --legacy-peer-deps=false`, `npm run typecheck`, `npm run test:unit -- --maxWorkers=2`, `npm run test:e2e`.
 - `website/`: `npm run check` (build plus every test, ~7 min).
-- `mobile/` and `shared/`: `npm test`. Neither runs in CI until `docs/pending-workflows/shared-tests.yml` is copied in.
+- `mobile/` and `shared/`: `npm test`. `shared-tests.yml` runs `shared/`'s; a PR's CI does not run `mobile/`'s.
 
-CI runs on pushes to `main` only, not on PRs (`.github/workflows/ci.yml`; see CONTRIBUTING.md); run it on your branch with `gh workflow run ci --ref <branch>`.
+CI runs on dispatch and nightly only, never on a push or a PR (`.github/workflows/ci.yml`; see CONTRIBUTING.md); run it on your branch with `gh workflow run ci --ref <branch>`.
 
 ## Architecture
 
@@ -95,7 +95,7 @@ CI runs on pushes to `main` only, not on PRs (`.github/workflows/ci.yml`; see CO
 - **Cost caps live in config, not in a brief.** A stage the gateway prices carries no `--max-budget-usd` at all, because Claude Code's own cost figure misprices a non-Anthropic model by roughly 25x; `agent.max_budget_usd` therefore never stops a provider coder, and "$5 hard cap" wording in a brief means nothing. Say the gateway enforces the cap and to stop only on its refusal.
 - **Read `git status --short` and `git diff --stat` before every commit,** and `git add <paths>` rather than `-A`. On macOS use `perl -pi -e`, never `sed -i -E`: BSD sed writes `*-E` backup files that get committed.
 - **After a failed conflict resolution, push nothing.** Resolve per file, then `git grep -q '^<<<<<<< '` must find nothing and the targeted tests must pass before the push; never put `gh pr merge` in the same command line as an unchecked test.
-- **Launch cloud runs only while `main`'s CI is green.** CI runs on dispatch only (`gh workflow run ci --ref main`); on a red `main` every run inherits the failing tests and ends a draft, so fix `main` first.
+- **Launch cloud runs only while `main`'s CI is green.** CI runs on dispatch and nightly only (`gh workflow run ci --ref main`); on a red `main` every run inherits the failing tests and ends a draft, so fix `main` first.
 - **Independent components ignore what they do not know.** A reader of a document that a separately deployed binary wrote (credentials bundle, task, policy node, project layer, run record, pause record) skips an unknown key or field and refuses only a known field with a bad value; it never refuses the whole document for one key. Strict decoding (`DisallowUnknownFields`, `KnownFields`) is for a file one binary owns end to end, a user's typed `fugaro.yaml`, and a security allow-list or mark that must fail closed; every other strict decode carries a comment naming its writer and why that writer can never be newer than its reader.
 - **A writer never judges a reader's release.** No `*Since` gate, image-tag read or "refuse until `fugaro update`" for a reader that would merely ignore the field. A version gate is allowed only where an old reader would do the wrong thing silently (an enforcement or admission it would skip).
 - **Unknown is not older.** An unreadable, empty or digest-only version means carry on: it may warn, never refuse or silently skip a step. A document's version bumps only when a reader must enforce something new, never to fence a release.

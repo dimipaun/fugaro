@@ -367,6 +367,20 @@ func TestTheStagesBehindTheFlagRunWithTheDatabase(t *testing.T) {
 	if got := r.applies(t); !slices.Contains(got, "installation") {
 		t.Errorf("the second installation stage applied nothing: %v", got)
 	}
+	// The same apply gives every shared job the database, so no second command
+	// is owed and none is named (#6826).
+	jobs, _ := r.tfvars(t)[infra.ProfileJobsKey].(map[string]any)
+	if len(jobs) == 0 {
+		t.Error("the run deployed no shared job")
+	}
+	for name, j := range jobs {
+		if env, _ := j.(map[string]any)["env"].(map[string]any); env[infra.RTDBURLEnv] != r.db.URL {
+			t.Errorf("job %s has the database %v, want %s", name, env[infra.RTDBURLEnv], r.db.URL)
+		}
+	}
+	if strings.Contains(out, "needs fugaro update") {
+		t.Errorf("the update tells the person to run it again:\n%s", out)
+	}
 	h, _ := r.tfvars(t)["history"].(map[string]any)
 	if h["deploy_job"] != true || h["image"] != historyImagePath {
 		t.Fatalf("the history job was not deployed with the mirrored image: %v\n%s", h, out)

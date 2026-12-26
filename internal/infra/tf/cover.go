@@ -4868,6 +4868,24 @@ func fixedAccountID(id string) bool { return slices.Contains(FugaroAccounts, id)
 // account (fugaro-<name>-<8 hex>).
 func jobAccountID(id string) bool { return jobAccount.MatchString(id) }
 
+// PersonProjectRoles is every role the modules grant a person on project itself,
+// as its IAM policy spells them. It reads grantRules, so it cannot fall behind
+// the modules: a plan that grants a person a role outside the table is refused.
+func PersonProjectRoles(project string) []string {
+	var out []string
+	for key, to := range grantRules["google_project_iam_member"] {
+		if to&toPeople == 0 {
+			continue
+		}
+		if id, ok := strings.CutPrefix(key, customKey); ok {
+			key = "projects/" + project + "/roles/" + id
+		}
+		out = append(out, key)
+	}
+	slices.Sort(out)
+	return out
+}
+
 // roleKey is the grantRules key of a role: a predefined role by name, a
 // custom role of this run's projects as customKey+ID. ok is false for any
 // other role, including a custom role the modules do not create.

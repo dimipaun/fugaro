@@ -319,7 +319,7 @@ func stageAccountEngine(t *testing.T, mix string) (*initEngine, *syncBuf, *fakeB
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.Write([]byte("{}")); err != nil {
+	if _, err := w.Write([]byte(`{"version":4}`)); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Close(); err != nil {
@@ -468,7 +468,7 @@ func repoBuildRig(t *testing.T, extra string) *initRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.Write([]byte("{}")); err != nil {
+	if _, err := w.Write([]byte(`{"version":4}`)); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Close(); err != nil {

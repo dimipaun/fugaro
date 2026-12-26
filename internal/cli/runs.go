@@ -154,6 +154,10 @@ type lsFilter struct {
 	// than naming the window it did not walk (runs_pr.go). It is the listing's
 	// own and nil for every other reader.
 	prIndexed *bool
+	// prPartial is where a --pr read reports that it may have missed a run of
+	// the pull request, one no fresh index names or one it could not place, for
+	// the launch that must know no newer run exists; nil for every other reader.
+	prPartial *bool
 }
 
 // lsRef names one run a listing means to read.
@@ -731,7 +735,7 @@ func loadRows(ctx context.Context, env *cloudEnv, f lsFilter, now time.Time) ([]
 // loadRowsResumers is loadRows and the resumer map its rows give: the run that
 // resumed each paused run of the window, by the paused run's key (pauseRowKey),
 // which is the run whose own task names the paused one under `resumes`
-// (task.Spec.Resumes, contract-pause R17).
+// (task.Spec.Resumes, contract-pause R17) and that started (resumerStarted).
 //
 // It is loadRows' read and one pass more over the rows it already holds: a
 // paused run's chain is walked backwards and never names the run the
@@ -871,6 +875,9 @@ func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, l
 	for _, r := range runs {
 		if r.warning != "" && (f.pr == 0 || onPR(r.in, f.pr) || r.mayBeOnPR()) {
 			warnf("%s", r.warning)
+			if f.prPartial != nil {
+				*f.prPartial = true
+			}
 		}
 	}
 	if f.pr != 0 {
@@ -985,9 +992,10 @@ func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, l
 	// flip between two answers on consecutive reads. It travels back to
 	// loadRowsResumers' caller, because a pause a run of the window resumed
 	// does not stand and the launch guards ask the same question (pauseStands).
+	// A run that never started resumed nothing (resumerStarted).
 	resumers := map[string]string{}
 	for i := range rows {
-		if t := runs[i].in.Task; t != nil && t.Resumes != "" {
+		if t := runs[i].in.Task; t != nil && t.Resumes != "" && resumerStarted(runs[i]) {
 			key := pauseRowKey(rowRef(rows[i]).Slug, t.Resumes)
 			if _, ok := resumers[key]; !ok {
 				resumers[key] = rows[i].RunID

@@ -990,3 +990,95 @@ func TestAnUnrecordedWriteIsNotRefusedByTheNextUpdate(t *testing.T) {
 		}
 	}
 }
+
+// TestABrokenSettingsFileKeepsTheSchedules: a paused catalog check and a
+// running reports job, both away from their defaults, and a file no update can
+// read: nothing is applied. A file under its old name is renamed first, and
+// still no schedule is.
+func TestABrokenSettingsFileKeepsTheSchedules(t *testing.T) {
+	const jobs = "jobs:\n  catalog_check: { paused: true }\n  reports: { paused: false }\n"
+	const catalog = "base_images: { base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc }\n" +
+		"image_catalog:\n  entries:\n    - name: tools\n      tags: [node]\n      source: { kind: inline, inline: \"FROM scratch\\n\" }\n"
+	long := strings.Repeat("x", 200)
+	for name, tc := range map[string]struct {
+		text, problem string
+		symlink, old  bool
+	}{
+		"an unknown key":          {text: "nonsense: 1\n", problem: "nonsense"},
+		"no YAML":                 {text: "a: [\n", problem: "line"},
+		"a long problem":          {text: long + ": 1\n", problem: "xxx"},
+		"a symlink":               {symlink: true, problem: "regular file"},
+		"a file with an old name": {text: "nonsense: 1\n", problem: "nonsense", old: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newLocalRetiredRig(t)
+			fakeTerminal(t)
+			r.appendConfig(t, catalog)
+			published := layerAfterUpdate(t, retiredLayer()) + jobs
+			gen := strconv.FormatInt(r.b.moveBucket(t, published), 10)
+			recordLayer(t, published, gen)
+			if out, errOut, err := executeStdin(t, "", "update"); err != nil {
+				t.Fatalf("the update before: %v\n%s%s", err, out, errOut)
+			}
+			schedules := func() string {
+				v := r.tfvars(t)
+				c, _ := v["catalog_check"].(map[string]any)
+				p, _ := v["reports"].(map[string]any)
+				return fmt.Sprint(c["paused"], p["paused"])
+			}
+			if got := schedules(); got != "true false" {
+				t.Fatalf("the schedules start as %s", got)
+			}
+
+			if err := os.WriteFile(r.path, []byte(published+tc.text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.symlink {
+				if err := os.Rename(r.path, r.path+".real"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(r.path+".real", r.path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.old {
+				if err := os.Rename(r.path, legacyPath(t)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			applies := len(r.ran(t, "apply"))
+			out, errOut, err := executeStdin(t, "", "update")
+			if err == nil {
+				t.Fatalf("a broken file was accepted:\n%s%s", out, errOut)
+			}
+			if got := len(r.ran(t, "apply")); got != applies {
+				t.Errorf("the update applied %d roots", got-applies)
+			}
+			if tc.old {
+				return // the rebuilt workdir has no tfvars: no root was planned
+			}
+			if got := schedules(); got != "true false" {
+				t.Errorf("the update changed the schedules to %s", got)
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, "fix "+filepath.Base(r.path)+": ") || !strings.Contains(msg, tc.problem) || len([]rune(msg)) > 140 || strings.Contains(msg, "\n") {
+				t.Errorf("the refusal is long, or names no file or problem (%d): %s", len([]rune(msg)), msg)
+			}
+		})
+	}
+}
+
+// TestNoDoorPlansTheSchedulesOfABrokenFile: every apply of the installation's
+// root plans from these inputs, also where no update refused the file first.
+func TestNoDoorPlansTheSchedulesOfABrokenFile(t *testing.T) {
+	r := newLayerRig(t, "")
+	recordLayer(t, "nonsense: 1\n", "0")
+	lc, err := localcfg.Load(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := infra.InstallationSpec{CatalogCheck: &infra.CatalogCheckSpec{}}
+	if _, _, _, _, err := (&initRun{}).installationPlanInputs(t.Context(), nil, lc, spec, false); err == nil || !strings.Contains(err.Error(), "nonsense") {
+		t.Errorf("the root is planned from a broken file: %v", err)
+	}
+}

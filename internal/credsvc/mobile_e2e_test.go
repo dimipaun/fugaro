@@ -549,7 +549,7 @@ func TestMobileE2ETheMountIsCrossClass(t *testing.T) {
 		MintPath, ContextTokenPath, ActionsTokenPath, SignPath, VerifyPath,
 		GitHubReadPath, MergeMintPath, LabelPath, IssuePath,
 		SlipPath, SlipClaimPath, WorkflowSecretsPath, StorageTokenPath, BuildTokenPath,
-		PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath,
+		PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, PersonalPoolEditPath,
 		PauseCancelPath, runstore.PausePath,
 		identitywire.TicketPath, identitywire.ClaimPath, identitywire.PairingPath,
 		identitywire.DevicePath, identitywire.ProbePath, identitywire.JobPath,

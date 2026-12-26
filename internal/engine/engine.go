@@ -1,8 +1,8 @@
 // Package engine resolves which engine a run's repository starts from.
 //
-// An engine is a named block of craft models defined once in the project layer
+// An engine is a named block of craft models defined once in the local config
 // (docs/engines/spec.md, D4120). A run reaches one by name — the project's own
-// choice in defaults.engine, or `fugaro run --engine` — and never by naming a
+// choice in its `engine` key, or `fugaro run --engine` — and never by naming a
 // model: the models come from the published policy node (D4130), so the layer
 // the task carries cannot put a model into a run.
 //
@@ -30,15 +30,15 @@ const (
 	// value stays in the vocabulary because a record's own `from` is bounded
 	// by Sources.
 	FromDefault Source = "default"
-	// FromProject is defaults.engine.default: the engine every repository of
+	// FromProject is engine.default: the engine every repository of
 	// the project starts from unless something narrower says otherwise.
 	FromProject Source = "project"
-	// FromArea is an area rule of defaults.engine that decided it, whether by
+	// FromArea is an area rule of engine.areas that decided it, whether by
 	// its Match glob or by a member naming the run's repository (D4124). The
 	// two ranks are one value: Resolved.Area says which rule it was, and a
 	// reader that needs the rank reads the rule.
 	FromArea Source = "area"
-	// FromRepo is defaults.engine.repos: the engine the project names for one
+	// FromRepo is engine.repos: the engine the project names for one
 	// repository of it.
 	FromRepo Source = "repo"
 	// FromRequest is the engine this run asked for (`fugaro run --engine`).
@@ -65,21 +65,21 @@ func Known(s Source) bool { return slices.Contains(Sources, s) }
 //
 // It is built from the published policy node and never from the layer a task
 // carries, so an edited layer file cannot put a model into a run. The catalog
-// is one map rather than the layer's separate blocks because resolution reads
+// is one map rather than a block per engine because resolution reads
 // it whole: a name a rank picks is looked up in it, and an engine that extends
 // another is read from it too.
 type Config struct {
 	// Catalog is the project's engines, by name; nil means the project
 	// defines none, and resolution then answers no engine at all.
 	Catalog config.Engines
-	// Project is defaults.engine.default: the engine every repository of the
+	// Project is engine.default: the engine every repository of the
 	// project starts from; "" sets none.
 	Project string
-	// ProjectRepos is defaults.engine.repos: the engine the project names for
+	// ProjectRepos is engine.repos: the engine the project names for
 	// one repository of it, by the "owner/name" a run's own Repo carries; nil
 	// sets none.
 	ProjectRepos map[string]string
-	// ProjectAreas is defaults.engine.areas: the project's own path rules, in
+	// ProjectAreas is engine.areas: the project's own path rules, in
 	// file order — the order D4135 resolves two areas of one rank by, so the
 	// list's order is part of the answer and a reader may not sort it.
 	ProjectAreas []config.EngineArea
@@ -95,7 +95,7 @@ type Request struct {
 	// keeps from the pull request's latest run. It ranks as a request.
 	Carried bool
 	// Repo is the repository the run works on, as "owner/name", the spelling
-	// the project layer's repos map and an area's members carry.
+	// engine.repos and an area's members carry.
 	Repo string
 	// Paths are the repository-relative paths the run declared, which are what
 	// an area's Match is matched against. With none, a rule that matches only

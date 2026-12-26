@@ -328,6 +328,37 @@ func (s *layerStage) rigorMode() rigor.Rigor {
 	return rigor.Rigor(s.e.lc.RigorPending)
 }
 
+// localLayer is this machine's layer file, or a nil layer where there is none.
+// A file that cannot be read or is invalid is refused in one line with its
+// first problem: the update calls it before it applies anything, and every
+// apply of the schedules the file states calls it again.
+//
+// The same read the door makes (readReposFile, config.ReadRegular): a symlink
+// or an oversized file is refused here as it is there, so the file the layer
+// stage publishes is the file `fugaro config publish` does.
+func localLayer(lc *localcfg.Config) (path string, data []byte, l *config.ProjectRepos, err error) {
+	path, err = localcfg.ReposFile(os.Getenv, lc.Name)
+	if err != nil {
+		return "", nil, nil, userErr("the project layer: %v", err)
+	}
+	data, err = readReposFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return path, nil, nil, nil
+	}
+	if err != nil {
+		// The error's own full path would push its cause past the limit.
+		return path, nil, nil, invalidReposFile(lc.Name, []config.Problem{{Message: strings.ReplaceAll(err.Error(), path, "it")}})
+	}
+	// The update takes the retired keys out of the file; a plan or another
+	// door judges it as the update will leave it.
+	data, _, _ = retiredKeysRemoved(data, config.InProject)
+	l, ps := projectLayerProblems(data, lc)
+	if len(ps) > 0 {
+		return path, nil, nil, invalidReposFile(lc.Name, ps)
+	}
+	return path, data, l, nil
+}
+
 // layerPlanFor reads the state and decides what this run does about it. A
 // refusal here is the run's (a local file that does not parse is an edit the
 // operator has to fix before anything can be published from it); a bucket that
@@ -339,35 +370,12 @@ func (s *layerStage) rigorMode() rigor.Rigor {
 // what it was told.
 func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*layerPlan, error) {
 	p := &layerPlan{lc: lc, url: recordReadURL(lc)}
-	path, err := localcfg.ReposFile(os.Getenv, lc.Name)
+	path, data, l, err := localLayer(lc)
 	if err != nil {
-		return nil, userErr("the project layer: %v", err)
+		return nil, err
 	}
 	p.path, p.configPath, p.recorded = path, policyConfigPath(lc), lc.LayerGeneration
-	// The same read the door makes (readReposFile, config.ReadRegular): a
-	// symlink or an oversized file is refused here as it is there, so the file
-	// this stage publishes is the file `fugaro config publish` does, and a file
-	// only one of the two would read cannot make the two disagree.
-	data, rerr := readReposFile(path)
-	switch {
-	case rerr == nil:
-		// The update takes the retired keys out of the file; a plan or another
-		// door judges it as the update will leave it.
-		if clean, _, err := retiredKeysRemoved(data, config.InProject); err == nil {
-			data = clean
-		}
-		p.exists, p.local = true, data
-	case errors.Is(rerr, os.ErrNotExist):
-	default:
-		return nil, userErr("reading the local layer file %s: %v", path, oneLineCLI(rerr.Error()))
-	}
-	if p.exists {
-		l, ps := projectLayerProblems(p.local, lc)
-		if len(ps) > 0 {
-			return nil, userErr("%s is invalid, so nothing of it can be published: %s", path, pluginwire.Printable(layerProblemsText(ps)))
-		}
-		p.l = l
-	}
+	p.exists, p.local, p.l = l != nil, data, l
 	bucketNote := projectLayerBucketNote(lc)
 	var (
 		pub    []byte

@@ -135,9 +135,10 @@ at their own terminal.`,
 			State:     sides(rm),
 		}), "workspace-project-rm", workspaceAmbientPoint(rm)),
 		workspaceReportedWith(newWorkspaceProjectSaveCmd(workspaceProjectSaveDeps{
-			Owner:  save.lc,
-			Store:  sides(save),
-			Writer: sides(save),
+			Owner:    save.lc,
+			OwnerErr: save.err,
+			Store:    sides(save),
+			Writer:   sides(save),
 		}), "workspace-project-save", workspaceAmbientPoint(save)),
 		workspaceReportedWith(newWorkspaceProjectReconcileCmd(workspaceReconcileDeps{
 			Workspace: reconcile.name,

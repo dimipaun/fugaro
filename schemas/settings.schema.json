@@ -648,6 +648,9 @@
         "crafts.coder.model": {
           "default": "unset = required: the coder implements, so a run needs its model"
         },
+        "crafts.coder.models": {
+          "default": "unset = none: the craft runs its one model"
+        },
         "crafts.merge-judge.access": {
           "default": "unset = the coder's access"
         },
@@ -669,8 +672,14 @@
         "crafts.merge-judge.model": {
           "default": "unset = the coder's model"
         },
+        "crafts.merge-judge.models": {
+          "default": "unset = the coder's, with its model"
+        },
         "crafts.test-selector.model": {
           "default": "unset = the coder's model"
+        },
+        "crafts.test-selector.models": {
+          "default": "unset = the coder's, with its model"
         },
         "crafts.review.access": {
           "default": "unset = the coder's access"
@@ -684,6 +693,9 @@
         "crafts.review.model": {
           "default": "unset = the coder's model"
         },
+        "crafts.review.models": {
+          "default": "unset = the coder's, with its model"
+        },
         "crafts.security-review.access": {
           "default": "unset = the senior review's access"
         },
@@ -696,6 +708,9 @@
         "crafts.security-review.model": {
           "default": "unset = the senior review's model"
         },
+        "crafts.security-review.models": {
+          "default": "unset = the senior review's, with its model"
+        },
         "crafts.senior-review.access": {
           "default": "unset = required: the senior review's calls go out on a credential or a pool"
         },
@@ -707,6 +722,9 @@
         },
         "crafts.senior-review.model": {
           "default": "unset = required: the senior review is the second opinion a run needs"
+        },
+        "crafts.senior-review.models": {
+          "default": "unset = none: the craft runs its one model"
         },
         "credential_cascade.backoff.cap": {
           "default": "unset = 5h: the longest that wait doubles to (projectpolicy.DefaultBackoffCap); a cap below the initial wait is refused, because a probe schedule that never doubles retries a credential with no reset time for ever (D153)"
@@ -753,9 +771,6 @@
         "default_claude_account": {
           "default": "unset = none: the unsuffixed default"
         },
-        "engine": {
-          "default": "unset = none"
-        },
         "engine.areas.*.engine": {
           "default": "unset = none"
         },
@@ -772,13 +787,10 @@
           "default": "unset = none"
         },
         "engine.default": {
-          "default": "unset = none: the run's own choice and the node's decide"
+          "default": "unset = none: the run's own choice and the node's decide; the word none clears the node's default"
         },
         "engine.repos": {
-          "default": "unset = none: every repository starts from the project's own default"
-        },
-        "engines": {
-          "default": "unset = none"
+          "default": "unset = none: every repository starts from the project's own default; the word none clears a repository's pick"
         },
         "engines.*.crafts.*.access": {
           "default": "unset = none: refused, an engine names models and never a credential"
@@ -789,6 +801,9 @@
         "engines.*.crafts.*.model": {
           "default": "unset = the engine it extends, or none"
         },
+        "engines.*.crafts.*.models": {
+          "default": "unset = the engine it extends, with its model, or none"
+        },
         "engines.*.description": {
           "default": "unset = none"
         },
@@ -797,6 +812,9 @@
         },
         "engines.*.strength": {
           "default": "unset = none: never escalated to"
+        },
+        "engines_removed": {
+          "default": "unset = none: no engine is recorded as removed"
         },
         "endpoints.api_keys": {
           "default": "unset = the global API Keys endpoint"
@@ -1256,42 +1274,6 @@
         "layer.defaults.agent.workspace_beat": {
           "default": "unset = true"
         },
-        "layer.defaults.engine.areas.*.engine": {
-          "default": "unset = none"
-        },
-        "layer.defaults.engine.areas.*.match": {
-          "default": "unset = none: with no declared paths a rule that matches only by match matches nothing"
-        },
-        "layer.defaults.engine.areas.*.members.*.paths": {
-          "default": "unset = none: the whole repository"
-        },
-        "layer.defaults.engine.areas.*.members.*.repo": {
-          "default": "unset = none"
-        },
-        "layer.defaults.engine.areas.*.name": {
-          "default": "unset = none"
-        },
-        "layer.defaults.engine.default": {
-          "default": "unset = none: a project that names no engine runs as it did before engines existed"
-        },
-        "layer.defaults.engine.repos": {
-          "default": "unset = none: every repository starts from the project's own default"
-        },
-        "layer.defaults.engines.*.crafts.*.access": {
-          "default": "unset = none: refused, an engine names models and never a credential"
-        },
-        "layer.defaults.engines.*.crafts.*.model": {
-          "default": "unset = the engine it extends, or none"
-        },
-        "layer.defaults.engines.*.description": {
-          "default": "unset = none"
-        },
-        "layer.defaults.engines.*.extends": {
-          "default": "unset = none: the engine sets every craft it runs"
-        },
-        "layer.defaults.engines.*.strength": {
-          "default": "unset = none: never escalated to"
-        },
         "layer.defaults.git.pr.checkpoints": {
           "default": "unset = inherit"
         },
@@ -1626,11 +1608,11 @@
         },
         "model_grades.strong.model": {
           "default": "unset = none: retired, give an engine a strength",
-          "description": "Retired with the grades: a repository's file no longer writes it, and release B refuses one that does; give an engine a strength in defaults.engines."
+          "description": "Retired with the grades: a repository's file no longer writes it, and release B refuses one that does; give an engine a strength in the local config's engines."
         },
         "model_grades.strongest.model": {
           "default": "unset = none: retired, give an engine a strength",
-          "description": "Retired with the grades: a repository's file no longer writes it, and release B refuses one that does; give an engine a strength in defaults.engines."
+          "description": "Retired with the grades: a repository's file no longer writes it, and release B refuses one that does; give an engine a strength in the local config's engines."
         },
         "model_prices.*.cache_read": {
           "default": "unset = the built-in price"
@@ -1785,7 +1767,7 @@
           "default": "unset = false: only the policy migration writes this, for a pool that predates owners"
         },
         "pools.*.members": {
-          "default": "unset = required: a pool with no members serves nothing"
+          "default": "unset = none: the pool is empty, and a route to it uses its next source"
         },
         "pools.*.name": {
           "default": "unset = required: the name a craft's access speaks"
@@ -2109,6 +2091,12 @@
         },
         "workflows.*.job_profile": {
           "default": "unset = the project policy's default job profile"
+        },
+        "workflows.*.known_failures.max": {
+          "default": "unset = 10, when known_failures is set"
+        },
+        "workflows.*.known_failures.workflow": {
+          "default": "unset = none: off"
         },
         "workflows.*.needs": {
           "default": "unset = none: the job needs no tag of the entry the run picks"

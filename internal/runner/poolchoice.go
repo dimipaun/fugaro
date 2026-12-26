@@ -180,12 +180,13 @@ func craftLayers(cfg *config.Config, p *projectpolicy.Policy, found bool, eng cr
 	if eng.Name != "" {
 		layers = append(layers, eng)
 	}
-	// Effort and the output limit are the engine's and the node's alone (D4643,
-	// D4923): the repository's file and the project layer merged into cfg hold
-	// none a stage may read.
+	// Effort, the output limit and a list of models are the engine's and the
+	// node's alone (D4643, D4923, D5332): the repository's file and the project
+	// layer merged into cfg hold none a stage may read.
 	repo := cfg.Agent.Crafts
 	repo.Coder.Effort, repo.Review.Effort, repo.SeniorReview.Effort, repo.SecurityReview.Effort, repo.MergeJudge.Effort, repo.TestSelector.Effort = "", "", "", "", "", ""
 	repo.Coder.MaxOutputTokens, repo.Review.MaxOutputTokens, repo.SeniorReview.MaxOutputTokens, repo.SecurityReview.MaxOutputTokens, repo.MergeJudge.MaxOutputTokens, repo.TestSelector.MaxOutputTokens = 0, 0, 0, 0, 0, 0
+	repo.Coder.Models, repo.Review.Models, repo.SeniorReview.Models, repo.SecurityReview.Models, repo.MergeJudge.Models, repo.TestSelector.Models = "", "", "", "", "", ""
 	layers = append(layers, craft.Layer{Name: craft.SourceRepo, Crafts: repo})
 	if !found || p == nil {
 		return layers
@@ -224,6 +225,9 @@ func (r *run) stageCrafts(ctx context.Context) map[string]craft.Effective {
 // it to tell a member's type), and whether the stage's craft names a pool at
 // all. A craft whose access names a credential, or names nothing any layer
 // holds, is not this walk's business and answers false.
+//
+// So does every craft of a run the routing table serves (U3): the access is
+// retired there, and a pool it names may have been emptied under it.
 func (r *run) stagePool(ctx context.Context, stage string) (config.Pool, []config.Credential, bool) {
 	name := stageCraft(stage)
 	if name == "" {
@@ -235,6 +239,9 @@ func (r *run) stagePool(ctx context.Context, stage string) (config.Pool, []confi
 	}
 	p, found, _ := r.projectPolicy(ctx)
 	if !found || p == nil {
+		return config.Pool{}, nil, false
+	}
+	if r.serviceModelPath() && p.ModelRouting != nil && len(p.ModelRouting.Entries) > 0 {
 		return config.Pool{}, nil, false
 	}
 	for _, pool := range p.CraftPools {

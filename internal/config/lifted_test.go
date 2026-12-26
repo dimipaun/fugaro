@@ -36,8 +36,8 @@ var wantLifted = []LiftedKey{
 	{Key: "agent.models.diagnose", Home: "defaults.agent.models.diagnose"},
 	{Key: "agent.models.reviewer", Home: "defaults.agent.models.reviewer"},
 	{Key: "agent.models.vision", Home: "defaults.agent.models.vision"},
-	{Key: "model_grades.strong.model", Home: "defaults.engines"},
-	{Key: "model_grades.strongest.model", Home: "defaults.engines"},
+	{Key: "model_grades.strong.model", Home: "engines"},
+	{Key: "model_grades.strongest.model", Home: "engines"},
 	{Key: "rigor.areas", Home: "defaults.rigor.areas"},
 	{Key: "rigor.default", Home: "defaults.rigor.repos.<owner/name>"},
 }

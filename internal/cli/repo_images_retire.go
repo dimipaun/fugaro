@@ -426,7 +426,7 @@ func (s *imageMapRetireStage) Apply(ctx context.Context, env initflow.Env) (init
 	if lost != nil {
 		return initflow.Outcome{Detail: lost.Error()}, nil
 	}
-	if err := recordPublishedGeneration(ctx, cmd.OutOrStdout(), p.db, p.lc, s.e.path, p.body, nil); err != nil {
+	if err := recordPatchedGeneration(ctx, cmd.OutOrStdout(), p.db, p.lc, s.e.path, p.etag, p.body); err != nil {
 		return initflow.Outcome{}, err
 	}
 	return initflow.Outcome{Changed: true, Detail: p.line()}, nil

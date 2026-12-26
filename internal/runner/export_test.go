@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/cache"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gateway"
@@ -237,6 +238,19 @@ func (h *RunHandle) HaltNow(hl runstore.Halt) bool { return h.r.haltNow(hl) }
 func (h *RunHandle) StopForDocker(test string) bool {
 	return h.r.stopForDocker(verify.Record{Kind: verify.KindTest, NoDocker: &test})
 }
+
+// ServeVerify serves the stage's verifies as a fenced stage's are, with a freeze
+// that holds nothing: the harness's stages have no fence (serveVerify).
+func (h *RunHandle) ServeVerify(ctx context.Context, req *agent.Request) (stop func()) {
+	h.r.freezeFn = func(int) (func() error, error) { return func() error { return nil }, nil }
+	stop = h.r.startVerifyServer(ctx, req)
+	req.OnStart(1)
+	return stop
+}
+
+// SpendBudget leaves the run its finalize reserve alone.
+func (h *RunHandle) SpendBudget() { h.r.budget.Start = h.r.budget.Start.Add(-h.r.budget.Total) }
+
 func (h *RunHandle) GovernanceHalt(ctx context.Context, reason runstore.HaltReason, detail string) bool {
 	return h.r.governanceHalt(ctx, reason, detail)
 }

@@ -93,21 +93,41 @@ func (r *run) rebaseStep(ctx context.Context) {
 		return
 	}
 	// The step ends the run, so this verify of the pushed commit is its final one.
-	rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: verify.KindTest, Fence: r.childFence(), Env: r.stageVars(r.env, "", verifyFinal), Runner: true, Held: r.runnerVerifyRecords(), BeforeShards: r.lazyRestore, Tests: r.selectTests(ctx, baseSHA, true)})
+	// Settings from memory: the resolving agent can write workflow.json. The base is
+	// the one the branch is on now, not the merge base bootstrap froze.
+	settings := *r.verifySettings
+	settings.BaseSHA = baseSHA
+	tests := r.selectTests(ctx, baseSHA, true)
+	// The push carries the commit, so the tests must run on its tracked files.
+	if changed, err := r.repo.TrackedChanges(ctx); err != nil {
+		r.endRebase(ctx, runstore.StatusInfraError, failure.InfraError, fmt.Errorf("reading the checkout after the rebase: %w", err).Error(), nil)
+		return
+	} else if len(changed) > 0 {
+		files := clippedInlineText(r.redact(strings.Join(changed[:min(len(changed), 3)], ", ")), 45)
+		r.endRebase(ctx, runstore.StatusFailed, failure.Unclassified, fmt.Sprintf(
+			"%s differs from its commit after the rebase (%s): nothing was pushed", clipRunes(branch, 32), files), nil)
+		return
+	}
+	rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: verify.KindTest, Final: true, Settings: &settings, Fence: r.childFence(), Env: r.stageVars(r.env, "", verifyFinal), Runner: true, Held: r.runnerVerifyRecords(), BeforeShards: r.lazyRestore, Tests: tests})
 	if err != nil {
 		r.endRebase(ctx, runstore.StatusInfraError, failure.InfraError, fmt.Errorf("running the workflow's tests after the rebase: %w", err).Error(), nil)
 		return
 	}
 	// The step runs the workflow's test itself, so its record is one of the
-	// run's own (R8, D3980): runnerVerifyRecords carries every verify the
-	// runner made, whatever the run goes on to decide with them — a rebase
-	// run ends itself and decides nothing, so nothing here reads this one.
+	// run's own (R8, D3980). This run decides nothing with it; a later one may,
+	// so it is stored here, before any ending.
 	r.noteRunnerVerify(rec, false)
+	if records, err := r.verifyRecords(); err != nil {
+		r.d.Log.Warn("the rebase's test record was not stored", "err", r.redact(err.Error()))
+	} else {
+		r.rec.Verify = records
+		r.uploadVerifyRecords(ctx, records)
+	}
 	if r.stopForDocker(rec) {
 		r.endRebase(ctx, runstore.StatusFailed, r.failureClass(), r.failure(), []verify.Record{rec})
 		return
 	}
-	if !rec.Passed {
+	if !rec.Good() {
 		// The tests are re-run for this: a branch whose tests fail on the
 		// base it was just put on is exactly what rung 0 was launched to
 		// fix, and pushing it would move the pull request's head onto a red
@@ -150,8 +170,12 @@ func (r *run) rebaseStep(ctx context.Context) {
 	// launched at it (E10a, G13), and it is the one figure the next rung
 	// cannot recompute from the branch, which may move again by then.
 	r.rec.HeadSHA, r.rec.PushedHead = head, head
+	tested := "the tests pass"
+	if rec.Excused {
+		tested = "only known failures failed"
+	}
 	r.recordEnd(runstore.StatusSucceeded, runstore.OutcomeNone, "", fmt.Sprintf(
-		"%s was put on origin/%s and pushed: %s (the tests pass)", branch, base, head))
+		"%s was put on origin/%s and pushed: %s (%s)", branch, base, head, tested))
 	r.skipPR = true
 	r.storeEnded(ctx, []verify.Record{rec})
 }

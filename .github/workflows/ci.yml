@@ -259,6 +259,17 @@ jobs:
           name: reads-${{ matrix.name }}
           path: reads-${{ matrix.name }}.json
           if-no-files-found: ignore
+      - name: junit
+        if: always() && (github.event_name == 'schedule' || github.event.inputs.full == 'true')
+        run: |
+          test -s test.json || exit 0
+          go run ./internal/verify/gotestjunit --junitfile junit.xml --from test.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && (github.event_name == 'schedule' || github.event.inputs.full == 'true')
+        with:
+          name: fugaro-junit-${{ matrix.name }}
+          path: junit.xml
+          if-no-files-found: ignore
   # The one check name the release gate and branch rules know: it passes when
   # the selector itself succeeded, every shard and the vet job passed, and when
   # the shard was skipped because the selector found nothing to run. The select

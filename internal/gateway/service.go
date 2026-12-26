@@ -135,6 +135,10 @@ const (
 	// (C1.12, C1.16): it settles as notional on tier A and as money on any
 	// other tier.
 	HeaderProbe = "X-Fugaro-Probed"
+	// UnansweredHeader marks the service's own 502 for a call the model
+	// provider may have received and never answered. Its value is the tier the
+	// call was sent on.
+	UnansweredHeader = "X-Fugaro-Unanswered"
 )
 
 // The credential tiers, as they are spelled on the wire (credsvc.TierA and

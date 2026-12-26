@@ -54,7 +54,8 @@ import (
 //     reach nor revoke a project-scope pair.
 //   - The last project admin stays (F17.2), self-demotion included: a change
 //     that would leave the node with no project-scope admin — and no implicit
-//     one — is refused before it is written.
+//     one — is refused before it is written. A revoke of the caller's own
+//     project admin role or last pair is refused whoever else is an admin.
 //   - An explicit admin@project holds no database write (F22, D1592): the write
 //     is what refuses them, and the refusal names terraform.budget_admins and
 //     the project Owner who can settle it (adminDenied).
@@ -193,8 +194,9 @@ func pairRefuses(grant bool) string {
 	}
 	return "  - a pair outside the scope your own admin covers (a repository admin cannot\n" +
 		"    revoke a project-scope pair);\n" +
-		"  - a revoke that would take the installation's last project admin away, your own\n" +
-		"    removal included.\n"
+		"  - your own project admin role, or your own last pair: another admin has to\n" +
+		"    take it;\n" +
+		"  - a revoke that would take the installation's last project admin away.\n"
 }
 
 // pairMobile is the paragraph only a revoke has: the roster is the one source
@@ -205,6 +207,11 @@ func pairMobile(grant bool) string {
 		return ""
 	}
 	return `
+Revoking operator or admin at project scope, or a person's last pair, also takes
+their IAM roles on the installation's project at once, which needs a project
+Owner. Only roles Fugaro grants are taken: one granted by hand, such as
+roles/owner, stays and is named, and a role held through a group stays.
+
 Taking a person's LAST pair away also ends their mobile access: the member
 record, every paired device of the address and every refresh family are deleted
 with it (O14), through the same removal ` + "`fugaro pair revoke`" + ` makes per
@@ -404,22 +411,43 @@ func userPairWrite(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config,
 		return userErr("this command decides what you may change from the credential it is using, and it could not read who that credential belongs to: %v. The caller is the credential and never the local config's `user:` key or git config user.email (finding F21): sign in with gcloud auth application-default login and run this again", err)
 	}
 	out := cmd.OutOrStdout()
+	// What an attempt that then lost the race already did: a later refusal must
+	// not say nothing changed.
+	revokedIAM, recorded := false, false
+	fail := func(err error) error {
+		if !recorded {
+			return err
+		}
+		did := "is recorded as removed"
+		if revokedIAM {
+			did = "lost their IAM roles and is recorded as removed"
+		}
+		why := strings.TrimPrefix(strings.TrimPrefix(err.Error(), "nothing was written: "), "nothing was "+pairPast(grant)+": ")
+		return &ExitError{Code: ExitCode(err), Err: fmt.Errorf("%s %s, but the role change did not complete: %s", safetext.Field(member), did, why)}
+	}
 	for attempt := 0; attempt < userPairAttempts; attempt++ {
 		node, err := accesslib.Read(ctx, db)
 		if err != nil {
-			return dbErr(lc, err, false)
+			return fail(dbErr(lc, err, false))
 		}
 		if err := userPairDrift(ctx, lc, db, node); err != nil {
-			return err
+			return fail(err)
 		}
 		if grant && userHoldsPair(node.Grants, member, role, scope) {
-			fmt.Fprintf(out, "%s already holds %s at %s in project %s's grants node; nothing was written\n",
-				safetext.Field(member), role, safetext.Field(scope.String()), safetext.Field(lc.Name))
+			did := "nothing was written"
+			if recorded {
+				did = "another admin wrote it first: run fugaro update"
+			}
+			fmt.Fprintf(out, "%s already holds %s at %s in project %s's grants node; %s\n",
+				safetext.Field(member), role, safetext.Field(scope.String()), safetext.Field(lc.Name), did)
 			return nil
+		}
+		if !grant && userPairSelfRemoval(node.Grants, caller, member, role, scope) {
+			return fail(userErr("nothing was written: you cannot take away your own project admin role or last role; another admin has to"))
 		}
 		next, err := userPairJudge(lc, node.Grants, caller, member, role, scope, grant)
 		if err != nil {
-			return err
+			return fail(err)
 		}
 		if userPairTakesIAM(node.Grants, next, member, role, scope, grant) {
 			// The change takes a role of the roster away — a project role, the
@@ -429,13 +457,15 @@ func userPairWrite(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config,
 			// reach (DG5, D3454). The next update re-grants what the node still
 			// names, so a demotion holds nothing the roster takes away rather
 			// than keeping the dropped role's bindings until that update.
-			revoked, err := memberRevokeAtOnce(ctx, lc, db, member)
+			revoked, kept, err := memberRevokeAtOnce(ctx, lc, db, member, false)
+			if recorded {
+				kept = nil // the first attempt named them
+			}
+			printRevokedIAM(out, lc, member, revoked, kept)
 			if err != nil {
-				return err
+				return fail(err)
 			}
-			if revoked > 0 {
-				fmt.Fprintf(out, "%s's IAM grants on %s were revoked with this change\n", safetext.Field(member), safetext.Field(lc.Name))
-			}
+			revokedIAM, recorded = revokedIAM || revoked > 0, true
 		}
 		err = accesslib.WriteIfMatch(ctx, db, next, node.ETag)
 		switch {
@@ -457,27 +487,37 @@ func userPairWrite(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config,
 			// again, from nothing.
 			continue
 		case errors.Is(err, rtdb.ErrPermission):
-			return userPairDenied(lc, grant)
+			return fail(userPairDenied(lc, grant))
 		default:
-			return dbErr(lc, err, true)
+			return fail(dbErr(lc, err, true))
 		}
 	}
-	return userErr("nothing was %s: the grants node changed under every one of %d attempts, so another admin is writing it right now and the change cannot be judged against a picture that stays still. Read it with 'fugaro user ls' and run this again", pairPast(grant), userPairAttempts)
+	return fail(userErr("nothing was %s: another admin changed the grants node on each of %d attempts; run this again", pairPast(grant), userPairAttempts))
 }
 
 // userPairTakesIAM reports whether this change takes a role away from the
 // member, which is the change whose reachable IAM the command revokes itself
 // (DG5, D3454): a revoke of a role that carries IAM, which is operator or admin
 // at project scope (deriveAccess), or of the member's last grant, or a grant that
-// LOWERS the role they hold at that scope. A grant that raises a role, or fills a
-// scope they held nothing at, takes nothing away.
+// LOWERS the role they hold at project scope. A grant that raises a role, fills a
+// scope they held nothing at, or lowers a repository role takes no IAM away.
 func userPairTakesIAM(held, next []accesslib.Grant, member string, role accesslib.Role, scope accesslib.Scope, grant bool) bool {
 	if !grant {
 		carriesIAM := scope.Kind == accesslib.ScopeProject && role.AtLeast(accesslib.RoleOperator)
 		return carriesIAM || len(userGrantsOf(next, member)) == 0
 	}
 	old, replacing := userGrantAt(held, member, scope)
-	return replacing && !role.AtLeast(old.Role)
+	return replacing && scope.Kind == accesslib.ScopeProject && !role.AtLeast(old.Role)
+}
+
+// userPairSelfRemoval reports whether this revoke is the caller taking away their
+// own project admin role, which `user rm` refuses, or their own last grant, which
+// `user offboard` does.
+func userPairSelfRemoval(grants []accesslib.Grant, caller, member string, role accesslib.Role, scope accesslib.Scope) bool {
+	if !sameUserMemberFold(caller, member) || !userHoldsPair(grants, member, role, scope) {
+		return false
+	}
+	return role == accesslib.RoleAdmin && scope.Kind == accesslib.ScopeProject || len(userGrantsOf(grants, member)) == 1
 }
 
 // userPairDrift refuses to create the grants node while this machine's own

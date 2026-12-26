@@ -14,9 +14,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
-// bumpBusyLimit is how long a bump may wait to start before its item is
-// blocked (D4954).
-const bumpBusyLimit = 24 * time.Hour
+// followUpBusyLimit is how long a bump, or a retry on its pull request, may
+// wait to start before its item is blocked (D4954).
+const followUpBusyLimit = 24 * time.Hour
 
 // openBump is the item's open intent when it is a bump.
 func openBump(s State, itemID string) (Intent, bool) {

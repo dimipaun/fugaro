@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/routing"
 )
 
 // identity_callers.go is the ticket route's first question: WHO is asking
@@ -118,12 +119,16 @@ func NewIdentityCallers(classes CallerClasses) (*IdentityCallers, error) {
 // this service writes for a caller that is not one of its own) means "not this
 // class" and nothing more; anything else is the service's and stops the check.
 func (c *IdentityCallers) TicketCaller(ctx context.Context, tok string) (IdentityCaller, error) {
+	var person routing.Principal
 	for _, arm := range []struct {
 		class identitywire.CallerClass
 		ask   func() (string, error)
 	}{
 		{identitywire.ClassPerson, func() (string, error) {
 			caller, err := c.classes.VerifyLauncher(ctx, tok)
+			if err == nil {
+				person = routing.Principal{Kind: routing.PrincipalPerson, ID: caller.Sub}
+			}
 			return caller.Account, err
 		}},
 		{identitywire.ClassServiceAccount, func() (string, error) {
@@ -137,7 +142,7 @@ func (c *IdentityCallers) TicketCaller(ctx context.Context, tok string) (Identit
 		address, err := arm.ask()
 		switch {
 		case err == nil:
-			return IdentityCaller{Address: address, Class: arm.class}, nil
+			return IdentityCaller{Address: address, Class: arm.class, Principal: person}, nil
 		case !errors.Is(err, ErrUnverifiedJob):
 			return IdentityCaller{}, err
 		}

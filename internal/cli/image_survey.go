@@ -14,7 +14,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
-	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/imagesurvey"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -109,8 +108,6 @@ func serviceRepoOpener(lc *localcfg.Config, seam func([]string, func(string)) (s
 		if err != nil {
 			return nil, nil, err
 		}
-		// Last, so the environment's forge root never takes the minted token elsewhere.
-		provEnv = append(provEnv, providers.EnvGitHubAPIURL+"="+serviceReadGitHubAPIURL)
 		serviceURL := repoServiceURL(lc, rs.Name)
 		open, err := openRepoProviderAs(seam, provEnv, serviceURL, tokens(serviceURL), warn)
 		if err != nil {

@@ -572,7 +572,8 @@ func TestPauseFiguresReadsInParallel(t *testing.T) {
 func TestPauseFiguresSameAnswer(t *testing.T) {
 	const n = 200
 	f, db := seedManyPauses(t, n)
-	paused, standing, overdue := pauseFigures(context.Background(), openPauseBucket(t, f), db, nil, time.Now())
+	fig := pauseFigures(context.Background(), openPauseBucket(t, f), db, nil, time.Now())
+	paused, standing, overdue := fig.paused, fig.standing, fig.overdue
 	wantOverdue := (n + 2) / 3
 	if paused != n || standing != n-wantOverdue || len(overdue) != wantOverdue {
 		t.Fatalf("paused, standing, overdue = %d, %d, %d; want %d, %d, %d", paused, standing, len(overdue), n, n-wantOverdue, wantOverdue)
@@ -596,7 +597,7 @@ func TestPauseFiguresOrdersEqualInstantsByRunID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, overdue := pauseFigures(context.Background(), openPauseBucket(t, f), db, nil, time.Now())
+	overdue := pauseFigures(context.Background(), openPauseBucket(t, f), db, nil, time.Now()).overdue
 	if len(overdue) != 12 {
 		t.Fatalf("overdue = %d, want 12", len(overdue))
 	}
@@ -616,8 +617,7 @@ func TestPauseFiguresBoundsEachRead(t *testing.T) {
 	t.Cleanup(func() { pauseReadTimeout, readPauseRecord = prevT, prevR })
 	done := make(chan int)
 	go func() {
-		paused, _, _ := pauseFigures(context.Background(), openPauseBucket(t, f), db, nil, time.Now())
-		done <- paused
+		done <- pauseFigures(context.Background(), openPauseBucket(t, f), db, nil, time.Now()).paused
 	}()
 	select {
 	case paused := <-done:

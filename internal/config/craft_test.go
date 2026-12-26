@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // TestCraftInheritance: a craft that sets nothing takes the model and the
@@ -473,5 +475,48 @@ func TestUnsetTestSelectionLeavesTheHashAlone(t *testing.T) {
 		if strings.Contains(string(data), key) {
 			t.Errorf("an unset %s is in the hashed config", key)
 		}
+	}
+}
+
+// D5124: a pool may be empty, and it writes back with no members key.
+func TestAPoolMayBeEmpty(t *testing.T) {
+	pools := []Pool{{Name: "team", Owner: "o@example.com"}}
+	if ps := ValidatePools(pools, nil); len(ps) != 0 {
+		t.Fatalf("an empty pool is refused: %v", ps)
+	}
+	if ps := ValidatePublishedPools(pools, nil); len(ps) != 0 {
+		t.Errorf("a published empty pool is refused: %v", ps)
+	}
+	for name, marshal := range map[string]func(any) ([]byte, error){"yaml": yaml.Marshal, "json": json.Marshal} {
+		out, err := marshal(pools[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(out), "members") {
+			t.Errorf("%s writes a members key for an empty pool: %s", name, out)
+		}
+	}
+	// An empty pool keeps a craft's access valid: the launch is what refuses.
+	if ps := CheckCraftAccess([]CraftModel{{Craft: CraftCoder, Model: "claude-sonnet-5-5", Access: "team"}}, CraftAccess{Pools: pools}); len(ps) != 0 {
+		t.Errorf("a craft whose access names an empty pool is refused: %v", ps)
+	}
+}
+
+// D5125: an emptied pool of one keeps its credential's name.
+func TestAnEmptyPoolMayKeepItsCredentialsName(t *testing.T) {
+	creds := []Credential{{Name: "team-a", Type: CredentialTypeClaudeOAuth}}
+	empty := Pool{Name: "team-a"}
+	if ps := ValidatePools([]Pool{empty}, creds); len(ps) != 0 {
+		t.Errorf("an empty pool named after its credential is refused: %v", ps)
+	}
+	// The publish asks the same rule of its two blocks together.
+	if !PoolMayTakeItsOnlyMembersName(empty, creds) {
+		t.Error("the publish would call the empty pool's name a clash")
+	}
+	if ps := ValidatePools([]Pool{{Name: "team-a", Members: []string{CredentialVertex}}}, creds); len(ps) == 0 {
+		t.Error("a pool named after a credential and listing another one is admitted")
+	}
+	if ps := ValidatePools([]Pool{{Name: CredentialVertex}}, creds); len(ps) == 0 {
+		t.Error("an empty pool named vertex is admitted")
 	}
 }

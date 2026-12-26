@@ -31,6 +31,11 @@ package cli
 // of a person's grant is admitted only when the record names that person, and
 // refused in one line naming the command to re-run otherwise.
 //
+// WHAT IS TAKEN. A change of role takes the project roles Fugaro grants
+// (tf.PersonProjectRoles) and leaves one granted by hand, such as roles/owner,
+// which no update would put back; the command names what stays. Offboarding takes
+// every binding that names the person.
+//
 // WHAT IS REACHED, AND WHAT IS NOT. A command revokes a person's grants on the
 // project ITS OWN CONFIG names — the installation for `fugaro user …`, the
 // workspace for its own admin binding (`Authority.RemoveAdmin`). A member
@@ -48,11 +53,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"slices"
 	"strings"
 
 	crm "google.golang.org/api/cloudresourcemanager/v1"
+	"google.golang.org/api/googleapi"
 
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -80,9 +89,9 @@ type removalDoc struct {
 	Removed []string `json:"removed"`
 }
 
-// revokeMemberGrants is the IAM half: it removes one member from every binding
-// of the installation's own project policy and answers how many bindings it
-// changed. It is a variable because a test's own function stands here, so no
+// revokeMemberGrants is the IAM half: it removes one member from the bindings of
+// the installation's own project policy, every one or only those of the roles
+// Fugaro grants, and answers how many it changed and the roles it left. It is a variable because a test's own function stands here, so no
 // test needs a live Resource Manager call — and a test that wants the real
 // function drives it against internal/gcpfake (TestUserRmRevokesAtOnce).
 var revokeMemberGrants = revokeMemberGrantsOn
@@ -96,15 +105,26 @@ var revokeMemberGrants = revokeMemberGrantsOn
 // The two halves are ordered so a partial failure leaves the safe state: an IAM
 // grant revoked but not yet recorded means a re-run records it, and the record
 // never names a person still bound (which would admit an unexplained removal).
-func memberRevokeAtOnce(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, member string) (int, error) {
-	revoked, err := revokeMemberGrants(ctx, lc, member)
+//
+// A failed record still answers what the IAM half took, for the caller to say.
+func memberRevokeAtOnce(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, member string, every bool) (revoked int, kept []string, err error) {
+	revoked, kept, err = revokeMemberGrants(ctx, lc, member, every)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	if err := recordMemberRemoval(ctx, lc, db, member); err != nil {
-		return 0, err
+	return revoked, kept, recordMemberRemoval(ctx, lc, db, member)
+}
+
+// printRevokedIAM says what a change of role did to the member's own project
+// roles: that Fugaro's went, and which others stay.
+func printRevokedIAM(w io.Writer, lc *localcfg.Config, member string, revoked int, kept []string) {
+	if revoked > 0 {
+		fmt.Fprintf(w, "%s's IAM roles from Fugaro on %s were revoked\n", safetext.Field(member), safetext.Field(lc.Name))
 	}
-	return revoked, nil
+	if len(kept) > 0 {
+		fmt.Fprintf(w, "%s keeps %s on %s, which Fugaro did not grant: remove it in IAM if they should go\n",
+			safetext.Field(member), safetext.FieldListLine(kept), safetext.Field(lc.GCPProject))
+	}
 }
 
 // recordMemberRemoval appends member to the installation's record of removed
@@ -186,38 +206,51 @@ func UnexplainedGrantRemoval(project, member, command string) error {
 
 // revokeMemberGrantsOn is the real IAM removal: it reads the project's policy at
 // version 3 (so a conditional binding is not silently dropped from the answer),
-// takes member out of every binding, and writes the policy back conditionally on
+// takes member out of the bindings, and writes the policy back conditionally on
 // the ETag the read carried — so a policy another admin changed in the meantime
 // is refused and the command can be run again rather than overwriting their
 // change.
+//
+// A caller who may not read or write the policy, a budget admin say, is told who can.
 //
 // It answers 0 and no error when there is nothing to reach: a project with no
 // name, a member that is not one, an installation whose only endpoints are
 // hermetic fakes, and a policy that does not bind the member at all are all
 // "nothing was revoked" rather than a failure.
-func revokeMemberGrantsOn(ctx context.Context, lc *localcfg.Config, member string) (int, error) {
+func revokeMemberGrantsOn(ctx context.Context, lc *localcfg.Config, member string, every bool) (int, []string, error) {
 	if lc == nil || lc.GCPProject == "" || member == "" {
-		return 0, nil
+		return 0, nil, nil
 	}
 	// A no_auth installation that names no Resource Manager endpoint has no cloud
 	// to write the policy on at all; nothing is attempted (config_publish_managed.go's
 	// own rule for the same reason).
 	if lc.Endpoints.NoAuth && lc.Endpoints.ResourceManager == "" {
-		return 0, nil
+		return 0, nil, nil
+	}
+	fail := func(doing string, err error) (int, []string, error) {
+		var ge *googleapi.Error
+		if errors.As(err, &ge) && ge.Code == http.StatusForbidden && !strings.Contains(ge.Body, "SERVICE_DISABLED") {
+			return 0, nil, userErr("nothing was written: changing %s's IAM on %s needs a project Owner; ask one to run this command",
+				safetext.Field(member), safetext.Field(lc.GCPProject))
+		}
+		return 0, nil, remote(fmt.Errorf("%s: %w", doing, err))
 	}
 	svc, err := crm.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.ResourceManager)...)
 	if err != nil {
-		return 0, remote(fmt.Errorf("reaching %s's IAM policy: %w", safetext.Field(lc.GCPProject), err))
+		return 0, nil, remote(fmt.Errorf("reaching %s's IAM policy: %w", safetext.Field(lc.GCPProject), err))
 	}
 	pol, err := svc.Projects.GetIamPolicy(lc.GCPProject, &crm.GetIamPolicyRequest{
 		Options: &crm.GetPolicyOptions{RequestedPolicyVersion: 3},
 	}).Context(ctx).Do()
 	if err != nil {
-		return 0, remote(fmt.Errorf("reading the IAM policy of %s: %w", safetext.Field(lc.GCPProject), err))
+		return fail("reading the IAM policy of "+safetext.Field(lc.GCPProject), err)
 	}
-	next, revoked := dropMemberFromBindings(pol.Bindings, member)
+	roles := tf.PersonProjectRoles(lc.GCPProject)
+	next, revoked, kept := dropMemberFromBindings(pol.Bindings, member, func(role string) bool {
+		return every || slices.Contains(roles, role)
+	})
 	if revoked == 0 {
-		return 0, nil
+		return 0, kept, nil
 	}
 	// The policy READ is what is written back, with the bindings replaced and
 	// nothing else touched: SetIamPolicy replaces the whole policy, so a policy
@@ -228,33 +261,38 @@ func revokeMemberGrantsOn(ctx context.Context, lc *localcfg.Config, member strin
 	if _, err := svc.Projects.SetIamPolicy(lc.GCPProject, &crm.SetIamPolicyRequest{
 		Policy: pol,
 	}).Context(ctx).Do(); err != nil {
-		return 0, remote(fmt.Errorf("revoking %s's IAM grants on %s: %w", safetext.Field(member), safetext.Field(lc.GCPProject), err))
+		return fail(fmt.Sprintf("revoking %s's IAM grants on %s", safetext.Field(member), safetext.Field(lc.GCPProject)), err)
 	}
-	return revoked, nil
+	return revoked, kept, nil
 }
 
 // dropMemberFromBindings is a policy without one member: the member is taken out
-// of every binding that names them, and a binding left with nobody is dropped
-// whole. The comparison folds case, because an address's case is not part of who
+// of every binding that names them whose role takes answers true for, whatever its
+// condition, and a binding left with nobody is dropped whole. kept is the roles
+// that still name them; one held through a group names the group and is neither. The comparison folds case, because an address's case is not part of who
 // it is (sameUserMemberFold's own reason) and IAM hands a member back in the
 // spelling the grant was made with.
-func dropMemberFromBindings(bindings []*crm.Binding, member string) ([]*crm.Binding, int) {
-	out := make([]*crm.Binding, 0, len(bindings))
-	revoked := 0
+func dropMemberFromBindings(bindings []*crm.Binding, member string, takes func(role string) bool) (out []*crm.Binding, revoked int, kept []string) {
+	out = make([]*crm.Binding, 0, len(bindings))
 	for _, b := range bindings {
-		kept := make([]string, 0, len(b.Members))
+		stay := make([]string, 0, len(b.Members))
 		for _, m := range b.Members {
 			if strings.EqualFold(m, member) {
-				revoked++
-				continue
+				if takes(b.Role) {
+					revoked++
+					continue
+				}
+				if !slices.Contains(kept, b.Role) {
+					kept = append(kept, b.Role)
+				}
 			}
-			kept = append(kept, m)
+			stay = append(stay, m)
 		}
-		if len(kept) == 0 {
+		if len(stay) == 0 {
 			continue
 		}
-		b.Members = kept
+		b.Members = stay
 		out = append(out, b)
 	}
-	return out, revoked
+	return out, revoked, kept
 }

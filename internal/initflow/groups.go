@@ -25,7 +25,7 @@ var groups = map[string]string{
 
 	Secrets: GroupCredentials, CredentialsService: GroupCredentials, CredentialsCopy: GroupCredentials,
 	CredentialsRoute: GroupCredentials, Lift: GroupCredentials, ModelPrices: GroupCredentials,
-	Policy: GroupCredentials, Layer: GroupCredentials, VersionStamp: GroupCredentials,
+	EnginesMove: GroupCredentials, Policy: GroupCredentials, Layer: GroupCredentials, VersionStamp: GroupCredentials,
 	Reread: GroupCredentials, Workspace: GroupCredentials, OrchestratorGrant: GroupCredentials,
 	"Raising the budget mode":                          GroupCredentials,
 	"Naming the values a release behind left":          GroupCredentials,

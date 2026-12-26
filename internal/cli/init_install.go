@@ -567,6 +567,8 @@ func installOptions(o *initOptions, lc *localcfg.Config) (infra.InstallationSpec
 		// the profile jobs are composed from the effective catalog, so the job
 		// set this spec declares is the one the launcher places runs on (F13).
 		PublishedPolicy: o.publishedPolicy,
+		// A route the node keeps may be the last one that reaches Vertex.
+		EnableVertex: o.keepVertex || infra.ChainsNameVertex(withKeptRoutes(lc, o.publishedPolicy)),
 	}
 	if o.operatorsChanged {
 		opts.Launchers = append([]string{}, o.operators...)
@@ -636,11 +638,8 @@ func installOptions(o *initOptions, lc *localcfg.Config) (infra.InstallationSpec
 // this is the only copy readable without the runs bucket. Having no value along
 // every other way — no file, a file this CLI does not read (a symlink, an
 // oversized one), a file that does not parse — is the defaults, not an answer
-// of its own. An unreadable file is not silently accepted as an answer — it is
-// not an answer at all, and the layer stage refuses it moments later with the
-// message that names it — and the value a schedule takes by accident may be
-// neither one: the job's own default is the figure its schedule was designed
-// around.
+// of its own. Those defaults are never applied for a file that cannot be read or
+// is invalid: installationPlanInputs refuses it, and an update does before that.
 //
 // The installation's own apply does not stop at that silence: where this run's
 // layer stage will not leave the local file's bytes in place — the file is not
@@ -648,19 +647,8 @@ func installOptions(o *initOptions, lc *localcfg.Config) (infra.InstallationSpec
 // re-seeded from it (D854) — the published object is the project's answer, and
 // publishedJobsPaused takes it, because that stage runs after this one.
 func jobsPaused(lc *localcfg.Config) (*bool, *bool) {
-	path, err := localcfg.ReposFile(os.Getenv, lc.Name)
-	if err != nil {
-		return nil, nil
-	}
-	data, err := readReposFile(path)
-	if err != nil {
-		return nil, nil
-	}
-	// The update strips the retired keys from this file later in the run, so
-	// they do not hide the schedules the file states.
-	data, _, _ = retiredKeysRemoved(data, config.InProject)
-	l, ps := projectLayerProblems(data, lc)
-	if len(ps) > 0 || l == nil {
+	_, _, l, err := localLayer(lc)
+	if err != nil || l == nil {
 		return nil, nil
 	}
 	reports, catalog := l.ReportsPaused(), l.CatalogCheckPaused()
@@ -1790,6 +1778,17 @@ func (r *initRun) refinedJobs(ctx context.Context, c *infra.Clients, lc *localcf
 	return r.carriedBudget(ctx, c, spec)
 }
 
+// schedulesReadable refuses a broken repo settings file where spec has a
+// scheduled job: the file states no schedule, and the job's default would start
+// or stop it, so the root is not planned.
+func schedulesReadable(spec infra.InstallationSpec, lc *localcfg.Config) error {
+	if spec.CatalogCheck == nil && spec.Reports == nil {
+		return nil
+	}
+	_, _, _, err := localLayer(lc)
+	return err
+}
+
 // installationPlanInputs is every input the installation root's tfvars and plan
 // are made from: the spec refined from the cloud as this run finds it, the
 // discovery that comes with it, this run's effective verifier list and the
@@ -1808,6 +1807,9 @@ func (r *initRun) installationPlanInputs(ctx context.Context, c *infra.Clients, 
 	// local layer file cannot answer where this run's layer stage will not keep
 	// its bytes — a file that is not there, or one the published object has
 	// moved past (D854).
+	if err := schedulesReadable(spec, lc); err != nil {
+		return spec, infra.Imports{}, nil, nil, err
+	}
 	spec = r.publishedJobsPaused(ctx, lc, spec)
 	spec, err := r.refinedJobs(ctx, c, lc, spec)
 	if err != nil {

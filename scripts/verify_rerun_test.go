@@ -306,6 +306,17 @@ func TestVerifyRerunFreesTheJobsOwnCacheOnABuildFailure(t *testing.T) {
 	kept(t, r.baked)
 }
 
+// TestVerifyRerunFreesTheCacheOnRequest: the review brief frees the job's own
+// entries before a reviewer's first compile, and no test runs for it.
+func TestVerifyRerunFreesTheCacheOnRequest(t *testing.T) {
+	r := runRerun(t, bareFixture(t), "--free-cache")
+	if r.err != nil || r.out != "" {
+		t.Fatalf("err = %v, output = %q, want a silent success", r.err, r.out)
+	}
+	gone(t, r.job)
+	kept(t, r.baked)
+}
+
 // TestVerifyRerunKeepsTheCacheForATestFailure: only a `[build failed]` id
 // rebuilds a package, and only that rebuild needs the room. A re-run of a
 // failed test compiles nothing new, so it frees nothing -- not even the entries

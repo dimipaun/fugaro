@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -435,5 +436,75 @@ func TestMergeRefusesAValueNoRenderKeeps(t *testing.T) {
 	res, err := Merge3([]byte(base), []byte(ours), []byte(theirs))
 	if err == nil || !strings.Contains(err.Error(), "would not read back") {
 		t.Errorf("Merge3 = %v, want a refusal:\n%s", err, res.Merged)
+	}
+}
+
+// TestMarshalKeepsABlockScalarItemThatStartsBlank: yaml writes a block scalar
+// that starts with a space or a blank line, as a list item, with an indent
+// that reads back as another value. The file is rendered, not refused.
+func TestMarshalKeepsABlockScalarItemThatStartsBlank(t *testing.T) {
+	for name, in := range map[string]string{
+		"a leading space":         "preflight:\n  - |1\n     echo hi\nengines: {a: 1}\n",
+		"a leading blank line":    "preflight:\n  - |\n\n    echo hi\nengines: {a: 1}\n",
+		"a folded, leading space": "preflight:\n  - >1\n     echo hi\n     there\nengines: {a: 1}\n",
+	} {
+		var doc yaml.Node
+		var want, got any
+		if err := yaml.Unmarshal([]byte(in), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if err := doc.Decode(&want); err != nil {
+			t.Fatal(err)
+		}
+		out, err := Marshal(&doc)
+		if err != nil {
+			t.Errorf("%s: Marshal: %v", name, err)
+			continue
+		}
+		if err := yaml.Unmarshal(out, &got); err != nil || fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("%s: reads back as %v, want %v (%v):\n%s", name, got, want, err, out)
+		}
+	}
+}
+
+// TestMarshalAndReadsAsRefuseHostileYAML: an alias cycle, an alias bomb (a few
+// hundred bytes, a million nodes) and a key yaml.v3 panics on are answered
+// quickly, never a crash or an expansion.
+func TestMarshalAndReadsAsRefuseHostileYAML(t *testing.T) {
+	bomb := "l0: &l0 [x, x, x, x, x, x, x, x, x, x]\n"
+	for i := 1; i <= 6; i++ {
+		bomb += fmt.Sprintf("l%d: &l%d [%s]\n", i, i, strings.TrimSuffix(strings.Repeat(fmt.Sprintf("*l%d, ", i-1), 10), ", "))
+	}
+	for name, in := range map[string]string{
+		"bomb":            bomb,
+		"cycle":           "a: &b {k: {k: 1, <<: *b}}\n",
+		"merged list key": "a: {1: 2, <<: {? [x]: 1}}\n",
+	} {
+		var doc yaml.Node
+		if err := yaml.Unmarshal([]byte(in), &doc); err != nil {
+			t.Fatal(err)
+		}
+		const most = 20000
+		if a := testing.AllocsPerRun(1, func() { _, _ = Marshal(&doc) }); a > most {
+			t.Errorf("%s: Marshal allocated %.0f times, want under %d", name, a, most)
+		}
+		if a := testing.AllocsPerRun(1, func() {
+			if readsAs([]byte(in), nil) {
+				t.Errorf("%s: read as a null", name)
+			}
+		}); a > most {
+			t.Errorf("%s: readsAs allocated %.0f times, want under %d", name, a, most)
+		}
+	}
+	start := time.Now()
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(bomb), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Marshal(&doc); err == nil {
+		t.Error("Marshal rendered an alias bomb")
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("took %s", d)
 	}
 }

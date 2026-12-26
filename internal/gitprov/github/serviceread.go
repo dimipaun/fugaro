@@ -200,12 +200,17 @@ func (s *ServiceReadTokens) Repo(repo, appID string) *ServiceReadTokens {
 // calls of one read reach Token at once, and a mint the service AUDITS must not
 // happen once per caller.
 func (s *ServiceReadTokens) Token(ctx context.Context, minValid time.Duration) (string, time.Time, error) {
+	return s.tokenAt(ctx, ServiceReadPath, minValid)
+}
+
+// tokenAt is Token at one of the read mint's two routes.
+func (s *ServiceReadTokens) tokenAt(ctx context.Context, path string, minValid time.Duration) (string, time.Time, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.token != "" && s.expires.Sub(s.now()) >= minValid {
 		return s.token, s.expires, nil
 	}
-	tok, exp, err := s.mint(ctx, minValid)
+	tok, exp, err := s.mint(ctx, path, minValid)
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -223,7 +228,7 @@ func (s *ServiceReadTokens) Token(ctx context.Context, minValid time.Duration) (
 // written for an operator's log and not for a command's output, and an answer's
 // body is another writer's to fill -- so it is dropped rather than relayed,
 // exactly as ServiceTokens drops it.
-func (s *ServiceReadTokens) mint(ctx context.Context, minValid time.Duration) (string, time.Time, error) {
+func (s *ServiceReadTokens) mint(ctx context.Context, path string, minValid time.Duration) (string, time.Time, error) {
 	if s.URL == "" || s.Repository == "" || s.IDToken == nil {
 		return "", time.Time{}, fmt.Errorf("%w: this command has no credentials service to mint at", ErrServiceReadIdentity)
 	}
@@ -237,7 +242,7 @@ func (s *ServiceReadTokens) mint(ctx context.Context, minValid time.Duration) (s
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("%w: the read mint's request could not be built", ErrServiceRead)
 	}
-	id, status, data, err := s.identifyAndAsk(ctx, body)
+	id, status, data, err := s.identifyAndAsk(ctx, path, body)
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -253,7 +258,7 @@ func (s *ServiceReadTokens) mint(ctx context.Context, minValid time.Duration) (s
 	// refuses, and a second ask that fails leaves the first answer standing.
 	if (status == http.StatusForbidden || status == http.StatusUnauthorized) && s.AlternateIDToken != nil {
 		if again, aerr := s.AlternateIDToken(ctx); aerr == nil && printableValue(again) && again != id {
-			if s2, d2, serr := s.ask(ctx, body, again); serr == nil {
+			if s2, d2, serr := s.ask(ctx, path, body, again); serr == nil {
 				status, data = s2, d2
 			}
 		}
@@ -284,7 +289,7 @@ func (s *ServiceReadTokens) mint(ctx context.Context, minValid time.Duration) (s
 // identifyAndAsk asks for the caller's identity token and makes one read mint
 // call with it, returning the token it used so a refusal can be answered with a
 // second identity.
-func (s *ServiceReadTokens) identifyAndAsk(ctx context.Context, body []byte) (string, int, []byte, error) {
+func (s *ServiceReadTokens) identifyAndAsk(ctx context.Context, path string, body []byte) (string, int, []byte, error) {
 	id, err := s.IDToken(ctx)
 	if err != nil {
 		return "", 0, nil, fmt.Errorf("%w: the caller's identity token could not be minted: %v", ErrServiceReadIdentity, err)
@@ -292,7 +297,7 @@ func (s *ServiceReadTokens) identifyAndAsk(ctx context.Context, body []byte) (st
 	if !printableValue(id) {
 		return "", 0, nil, fmt.Errorf("%w: the caller's identity token is not one header value", ErrServiceReadIdentity)
 	}
-	status, data, err := s.ask(ctx, body, id)
+	status, data, err := s.ask(ctx, path, body, id)
 	if err != nil {
 		return "", 0, nil, err
 	}
@@ -348,8 +353,8 @@ func serviceReadRefused(data []byte) string {
 // answer back, bounded. Nothing but the status, the error code and the
 // refusal's class and upstream status leave here, so no token and no message of
 // the service reaches a caller.
-func (s *ServiceReadTokens) ask(ctx context.Context, body []byte, id string) (int, []byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(s.URL, "/")+ServiceReadPath, bytes.NewReader(body))
+func (s *ServiceReadTokens) ask(ctx context.Context, path string, body []byte, id string) (int, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(s.URL, "/")+path, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, fmt.Errorf("%w: the read mint's request could not be built", ErrServiceRead)
 	}

@@ -369,7 +369,8 @@ type Report struct {
 	// PinErr is every item this cycle left alone because its context could not
 	// be pinned (ErrContextPin). It never fails the cycle.
 	PinErr error
-	// BusyErr is every follow-up that cannot start yet and is asked again later.
+	// BusyErr is every follow-up that cannot start yet and is asked again later,
+	// a retry whose pull request could not be read among them.
 	BusyErr error
 	// HeldErrs is why launches were held while the cycle went on (LaunchHeld), one
 	// per distinct refusal.
@@ -2000,7 +2001,8 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 		for _, a := range actions {
 			// A bump holds a slot when it is planned, its re-issue included.
 			_, reissued := openBump(c.state, a.ItemID)
-			slot := a.Kind == ActionLaunch || a.Kind == ActionRetry || a.Kind == ActionBump || a.Kind == ActionReissue && reissued
+			bump := a.Kind == ActionBump || a.Kind == ActionReissue && reissued
+			slot := a.Kind == ActionLaunch || a.Kind == ActionRetry || bump
 			if asked[a.ItemID] {
 				continue
 			}
@@ -2034,7 +2036,21 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				}
 				ticket = t
 			}
-			next, err := starter.Start(ctx, c.state, a, c.now)
+			next := c.state
+			a, merged, err := c.continuePR(ctx, a)
+			if merged {
+				ticket.Release()
+				if err := c.finishMerged(ctx, a.ItemID); err != nil {
+					return err
+				}
+				asked[a.ItemID] = true
+				c.planned--
+				skipped = true
+				continue
+			}
+			if err == nil {
+				next, err = starter.Start(ctx, c.state, a, c.now)
+			}
 			if errors.Is(err, ErrItemClaimed) || errors.Is(err, ErrContextPin) {
 				ticket.Done(err)
 				c.note(a.ItemID, err)
@@ -2086,13 +2102,18 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 			}
 			// A start that only blocked its item (ItemRefused) says nothing
 			// about any dependency.
-			if w, ok := next.Item(a.ItemID); err != nil || !ok || w.Phase != PhaseBlocked {
+			// A hold before the intent (LaunchChecker) started nothing.
+			var room *LaunchHeld
+			_, committed := openIntentOf(next, a.ItemID)
+			uncommitted := errors.As(err, &room) && !committed
+			if w, ok := next.Item(a.ItemID); !uncommitted && (err != nil || !ok || w.Phase != PhaseBlocked) {
 				ticket.Done(err)
 			} else {
 				ticket.Release()
 			}
 			if errors.Is(err, ErrFollowUpBusy) {
 				c.state = next
+				c.note(a.ItemID, err)
 				c.rep.BusyErr = errors.Join(c.rep.BusyErr, err)
 				// The slot goes to other work: the node is planned again
 				// without this one.
@@ -2100,7 +2121,8 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				if w, ok := c.state.Item(a.ItemID); ok {
 					c.held[claimKey(c.state.AgentID, w)] = true
 				}
-				if slot {
+				// A retry already committed is running on the node and keeps it.
+				if _, open := openIntentOf(c.state, a.ItemID); slot && (bump || !open) {
 					c.planned--
 				}
 				skipped = true
@@ -2134,6 +2156,9 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				// re-issued later. A database failure still ends the cycle, which
 				// cannot write without it.
 				if f := classify(err); c.holdLaunch(err) || c.tick.Breakers != nil && f.Kind != FailureWork && f.Dependency != "" && f.Dependency != DepDatabase {
+					if uncommitted && slot {
+						c.planned--
+					}
 					c.rep.Held++
 					asked[a.ItemID] = true
 					if w, ok := c.state.Item(a.ItemID); ok {
@@ -2189,14 +2214,16 @@ func (c *cycle) resume(ctx context.Context) error {
 	}
 	c.rep.Resumed += out.Resumed
 	c.rep.Closed += out.Closed
+	var refused []error
 	for _, err := range out.Refused {
+		// The breaker said why once, when it opened.
 		if errors.Is(err, ErrHeld) {
 			c.rep.Held++
+			continue
 		}
+		refused = append(refused, err)
 	}
-	if len(out.Refused) > 0 {
-		c.rep.ResumeErr = errors.Join(out.Refused...)
-	}
+	c.rep.ResumeErr = errors.Join(refused...)
 	return nil
 }
 

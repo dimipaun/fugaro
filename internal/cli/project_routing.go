@@ -144,7 +144,7 @@ func projectRoutingDocOf(path string, r *config.Routing) projectRoutingDoc {
 }
 
 func runProjectRoutingShow(cmd *cobra.Command, jsonOut bool) error {
-	sel, lc, err := settingsSelection()
+	sel, lc, err := settingsReadSelection(settingsWriteOptions{})
 	if err != nil {
 		return err
 	}

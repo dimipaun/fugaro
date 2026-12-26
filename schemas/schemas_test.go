@@ -1126,7 +1126,7 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 	// The commit a test verify measured its change from, and the chain the
 	// commit's verification is read from (D3503, docs/in-run-targeted-verify).
 	verifyBase := "abcdef1234567"
-	calls, agents := 12, 2
+	calls, agents, choiceUSD := 12, 2, 0.12
 	cost := runstore.NewCost(4.12, 0.38, runstore.BasisAPIList).WithNotional(0.42)
 	// A VM-backed run's estimate carries the price table it was priced from,
 	// which a record has to be able to store (design compute-backend.md
@@ -1237,7 +1237,9 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 		},
 		StartedAt: at, Deadline: &deadline, FinishedAt: &finished,
 		FinalVerifyReused: 3,
-		FinalizeReserveS:  90,
+		InheritedVerify: &runstore.InheritedVerify{RunID: "20260926-080000-ab12", N: 2, HeadSHA: "abcdef1234567", Tests: 3,
+			Flaky: []string{"pkg.A"}, Selected: 1, Total: 4},
+		FinalizeReserveS: 90,
 		// The artifact fields ride along on the fully-populated record so a
 		// new one that is not in the schema fails this test: that is what
 		// keeps runstore.Record and result.schema.json in step.
@@ -1281,6 +1283,8 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 		// from. It rides the fully-populated record so a schema that did not
 		// name it would reject a record the runner writes.
 		Engine: &runstore.EngineRecord{Name: "V8", From: "repo"},
+		ModelChoices: map[string]runstore.ModelChoice{"coder": {Model: "a", Reason: runstore.ChoiceCheapest,
+			Candidates: []runstore.ModelCandidate{{Model: "a", USD: &choiceUSD}, {Model: "b"}}}},
 		// And the items the run filed (docs/rigor-modes T4.5, D9): ids of
 		// the files a reviewer finds under docs/backlog/ on the branch.
 		Backlog: []string{"20261024-01", "20261024-02"},

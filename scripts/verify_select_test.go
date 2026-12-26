@@ -17,10 +17,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/testreg"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // verifyCommand is this repository's configured test command, out of
@@ -397,7 +401,7 @@ func verifyDriveWith(t *testing.T, selection string, wrapper, selectorFails bool
 	return run
 }
 
-// selectionFreeEnv is the process environment without the two variables the
+// selectionFreeEnv is the process environment without the three variables the
 // engine hands the command: this test itself runs under `fugaro verify test`,
 // which sets them (internal/verify's Run), so a case that names neither would
 // otherwise inherit a base and a scope of the run around it and stop pinning
@@ -406,7 +410,8 @@ func selectionFreeEnv() []string {
 	env := os.Environ()
 	out := make([]string, 0, len(env))
 	for _, e := range env {
-		if name, _, _ := strings.Cut(e, "="); name == "FUGARO_VERIFY_BASE" || name == "FUGARO_VERIFY_SCOPE" {
+		if name, _, _ := strings.Cut(e, "="); name == "FUGARO_VERIFY_BASE" || name == "FUGARO_VERIFY_SCOPE" ||
+			name == "FUGARO_TEST_SELECTION" {
 			continue
 		}
 		out = append(out, e)
@@ -417,4 +422,160 @@ func selectionFreeEnv() []string {
 // ranWholeTree reports whether the command asked for the whole tree.
 func (r verifyRun) ranWholeTree() bool {
 	return r.ran("list ./...")
+}
+
+// TestVerifyUsesSelection runs the command with the real go over a small module:
+// the tests of the files it was handed run, all of them and no other, whatever
+// fails before them, and what it cannot run is named. The runner skips its last
+// verify on the strength of this (docs/test-selector, D5006).
+func TestVerifyUsesSelection(t *testing.T) {
+	const pkg = "package p\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n" +
+		"func ran(t *testing.T) {\n\twd, _ := os.Getwd()\n\tf, _ := os.OpenFile(os.Getenv(\"RAN_LOG\"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)\n" +
+		"\tdefer f.Close()\n\tf.WriteString(wd[len(os.Getenv(\"RAN_ROOT\")):] + \" \" + t.Name() + \"\\n\")\n}\n"
+	test := func(name, more string) string {
+		return "\nfunc " + name + "(t *testing.T) { ran(t)" + more + " }\n"
+	}
+	head := "package p\n\nimport \"testing\"\n"
+	// Past the 300 names one -run line takes.
+	many := head
+	want := []string{"/a TestShared", "/b TestBreaks", "/c TestOther", "/scripts TestBeside"}
+	for i := range 301 {
+		name := "TestMany" + strconv.Itoa(i)
+		many += test(name, "")
+		want = append(want, "/many "+name)
+	}
+	files := map[string]string{
+		"go.mod":         "module example.test/m\n\ngo 1.24\n",
+		"a/ran_test.go":  pkg,
+		"a/a_test.go":    head + test("TestShared", ""),
+		"a/not_test.go":  head + test("TestOther", ""),
+		"b/ran_test.go":  pkg,
+		"b/b_test.go":    head + test("TestBreaks", `; t.Error("broken")`),
+		"c/ran_test.go":  pkg,
+		"c/c_test.go":    head + test("TestOther", ""),
+		"c/not_test.go":  head + test("TestShared", ""),
+		"c/tag_test.go":  "//go:build docker\n\n" + head + test("TestTagged", ""),
+		"d/only_test.go": "//go:build docker\n\n" + head + test("TestTagged", ""),
+		// This repository's one test left to CI's own runners.
+		"scripts/ran_test.go":  pkg,
+		"scripts/live_test.go": head + test("TestLiveCheckScripts", "") + test("TestBeside", ""),
+		"many/ran_test.go":     pkg,
+		"many/many_test.go":    many,
+		"web/x.test.ts":        "",
+	}
+	handed := []string{"a/a_test.go", "b/b_test.go", "c/c_test.go", "c/tag_test.go", "d/only_test.go",
+		"many/many_test.go", "scripts/live_test.go", "web/x.test.ts"}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFiles(t, root, files)
+	log := filepath.Join(t.TempDir(), "ran")
+
+	out, err := verifySelected(t, root, handed, "", "RAN_LOG="+log, "RAN_ROOT="+root)
+	if err == nil {
+		t.Errorf("the command passed over a failing test:\n%s", out)
+	}
+	data, _ := os.ReadFile(log)
+	got := strings.Split(strings.TrimSpace(string(data)), "\n")
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("ran %v\nwant %v\n%s", got, want, out)
+	}
+	for _, line := range []string{
+		"not run here, not a Go test: web/x.test.ts",
+		"not run here, needs a build tag: c/tag_test.go",
+		"not run here, needs a build tag: d/only_test.go",
+		"not run here, CI's scripts-live runners do: TestLiveCheckScripts",
+	} {
+		if !strings.Contains(out, line+"\n") {
+			t.Errorf("output does not say %q:\n%s", line, out)
+		}
+	}
+
+	if out, err := verifySelected(t, root, []string{"a/a_test.go", "d/only_test.go"}, "", "RAN_LOG="+log, "RAN_ROOT="+root); err != nil {
+		t.Errorf("passing files and one behind a tag: %v\n%s", err, out)
+	}
+}
+
+// TestVerifySelectionNeverWidens: a selection of nothing runs nothing, and one
+// that cannot be read fails; neither asks for the packages the change reaches
+// or for the whole tree. Each line writes a report of its own.
+func TestVerifySelectionNeverWidens(t *testing.T) {
+	for _, c := range []struct {
+		name, fugaro string
+		handed       []string
+		fails        bool
+		tests        int
+	}{
+		{name: "two packages", handed: []string{"a/a_test.go", "b/b_test.go"}, tests: 2},
+		{name: "nothing selected"},
+		{name: "nothing it can run", handed: []string{"web/x.test.ts"}},
+		{name: "the filter fails", fugaro: "exit 1", handed: []string{"a/a_test.go"}, fails: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, bin := t.TempDir(), t.TempDir()
+			testutil.WriteFiles(t, root, map[string]string{
+				"internal/verify/gotestjunit/main.go": "package main\n",
+				"a/a_test.go":                         "package a\n\nfunc TestA() {}\n",
+				"b/b_test.go":                         "package b\n\nfunc TestB() {}\n",
+			})
+			log := filepath.Join(bin, "go.log")
+			if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$FAKE_GO_LOG\"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			out, err := verifySelected(t, root, c.handed, c.fugaro, "FAKE_GO_LOG="+log, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			if (err != nil) != c.fails {
+				t.Errorf("the command ended %v, want a failure: %v\n%s", err, c.fails, out)
+			}
+			data, _ := os.ReadFile(log)
+			calls := string(data)
+			if strings.Contains(calls, "ci-affected") || strings.Contains(calls, "./...") {
+				t.Errorf("calls = %s, want nothing beyond the selection", calls)
+			}
+			if n := strings.Count(calls, "go test -json"); n != c.tests {
+				t.Errorf("calls = %s, want %d go test runs", calls, c.tests)
+			}
+			for i := range c.tests {
+				if want := "--junitfile reports/selected-" + strconv.Itoa(i+1) + ".xml "; !strings.Contains(calls, want) {
+					t.Errorf("calls = %s, want %s", calls, want)
+				}
+			}
+		})
+	}
+}
+
+// verifySelected runs the configured command in root with handed as its
+// selection file. `fugaro tests filter` is testreg.Filter behind a stand-in,
+// unless fugaro is the shell to run in its place.
+func verifySelected(t *testing.T, root string, handed []string, fugaro string, env ...string) (string, error) {
+	t.Helper()
+	dir := t.TempDir()
+	lines, _, err := testreg.Filter(root, handed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fugaro == "" {
+		fugaro = `[ "$*" = "tests filter" ] && cat "${0%/*}/lines"`
+	}
+	testutil.WriteFiles(t, dir, map[string]string{
+		"selection": strings.Join(append(handed, ""), "\n"),
+		"lines":     strings.Join(append(lines, ""), "\n"),
+	})
+	if err := os.WriteFile(filepath.Join(dir, "fugaro"), []byte("#!/bin/sh\n"+fugaro+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", "-c", verifyCommand(t))
+	cmd.Dir = root
+	cmd.Env = append(append(selectionFreeEnv(), env...), "FUGARO_TEST_SELECTION="+filepath.Join(dir, "selection"))
+	path := os.Getenv("PATH")
+	for _, e := range env {
+		if v, ok := strings.CutPrefix(e, "PATH="); ok {
+			path = v
+		}
+	}
+	cmd.Env = append(cmd.Env, "PATH="+dir+string(os.PathListSeparator)+path)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
 }

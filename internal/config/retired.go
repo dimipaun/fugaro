@@ -244,7 +244,7 @@ func dropIgnoredKeys(tree map[string]any) (map[string]any, []IgnoredKeyNote) {
 // localCraftKeys are the craft keys only the local config sets: a repository's
 // file or a layer never decides one, and is never refused for it either, which
 // would end the default branch's runs (D4643, D4923).
-var localCraftKeys = []string{"effort", "max_output_tokens"}
+var localCraftKeys = []string{"effort", "max_output_tokens", "models"}
 
 // dropCraftKeys removes every craft's local keys from tree's agent.crafts and
 // notes each (prefix "defaults." for a layer).

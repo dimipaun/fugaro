@@ -38,6 +38,9 @@ func (s *policyMigrateStage) nameOwnEdit(ctx context.Context, m *policyMigration
 		}
 		lc = s.e.r.routingForPublish(lc)
 		lc.SetEffortHold(effortHeldInUpdate)
+		if why, _ := m.lc.EmptyPoolHold(); why != "" {
+			lc.SetEmptyPoolHold(why)
+		}
 		old, _, err := projectpolicy.DecodeStrict(node)
 		if err != nil {
 			return nil
@@ -103,6 +106,10 @@ func (m *policyMigration) cutToNamed(w io.Writer, cause, fix string, ownerHand b
 		return false
 	}
 	m.partial = rest
+	// The cut node may keep an engine the whole write dropped.
+	if slices.ContainsFunc(m.enginesDropped, func(name string) bool { _, held := pol.Engines[name]; return held }) {
+		m.enginesDropped, m.removalLines = nil, nil
+	}
 	if m.pub != nil {
 		pub := *m.pub
 		pub.body, pub.pol = body, pol
@@ -120,7 +127,7 @@ func (m *policyMigration) cutToNamed(w io.Writer, cause, fix string, ownerHand b
 // own edit, entry by entry. A list is the node's, plus what the command adds,
 // minus what it removes. What was already waiting stays out. The image members
 // always follow after (D4850). rest says after holds more than body.
-func ownEdit(base, before, after, whole []byte, named *namedPool) (body []byte, rest bool, err error) {
+func ownEdit(base, before, after, whole []byte, named []*namedPool) (body []byte, rest bool, err error) {
 	var docs [4]map[string]any
 	for i, raw := range [][]byte{base, before, after, whole} {
 		d := json.NewDecoder(bytes.NewReader(raw))
@@ -234,8 +241,10 @@ func ownEdit(base, before, after, whole []byte, named *namedPool) (body []byte, 
 			p["allow_data_to"] = q["allow_data_to"]
 		}
 	}
-	if err := named.into(merged, now); err != nil {
-		return nil, false, err
+	for _, n := range named {
+		if err := n.into(b, merged, now); err != nil {
+			return nil, false, err
+		}
 	}
 	for _, k := range []string{"image_catalog", "image_map", "repo_images", "workflow_images"} {
 		if v, ok := all[k]; ok {
@@ -248,17 +257,21 @@ func ownEdit(base, before, after, whole []byte, named *namedPool) (body []byte, 
 	return body, !reflect.DeepEqual(merged, all), err
 }
 
-// namedPool is a pool the command line states, and which of its fields.
+// namedPool is a pool the command line states, which of its fields, and the
+// members a `pool add` names.
 type namedPool struct {
 	name string
 	keys []string
+	adds []string
 }
 
 // into takes the stated fields as written, so that one already waiting in the
-// file goes too. A written pool the merge could not carry (the node does not
+// file goes too. Added members join the list of node, the document before the
+// merge: the file's own list may hold others that wait, and lack one only the
+// node has (D5114). A written pool the merge could not carry (the node does not
 // hold it, the file already did) is an error: publishing the rest would read
 // as success.
-func (n *namedPool) into(merged, now map[string]any) error {
+func (n *namedPool) into(node, merged, now map[string]any) error {
 	if n == nil {
 		return nil
 	}
@@ -284,9 +297,30 @@ func (n *namedPool) into(merged, now map[string]any) error {
 		if have == nil {
 			return fmt.Errorf("the published policy does not hold pool %s yet", n.name)
 		}
+		if l, ok := have["members"].([]any); ok && len(l) == 0 {
+			delete(have, "members") // an empty pool has no key (D5134)
+		}
 		for _, k := range n.keys {
 			if v, ok := want[k]; ok {
 				have[k] = v
+			} else if k == "members" {
+				delete(have, k) // an empty pool has no key (D5134)
+			}
+		}
+		if len(n.adds) > 0 {
+			held := find(node, path)
+			members, _ := jsonList(held["members"])
+			members = slices.Clone(members)
+			for _, m := range n.adds {
+				if !slices.Contains(members, any(m)) {
+					members = append(members, m)
+				}
+			}
+			have["members"] = members
+			// The file may be new to the pool and state no strategy, which the
+			// merge reads as one taken away.
+			if s, ok := held["strategy"]; ok && !slices.Contains(n.keys, "strategy") {
+				have["strategy"] = s
 			}
 		}
 	}

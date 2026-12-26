@@ -1185,7 +1185,7 @@ probe account carries predefined grants only).
 | 628 | **The model half, on a real installation: a craft's model is what a run runs** ([`docs/model-crafts/`](model-crafts/activation-plan.md), its task **MC26** and the block it reserves — **628–637**, 628–632 used): a project layer whose `defaults.agent.crafts.coder.model` names a model the project's allow-list admits, `fugaro craft ls --json` naming that model for the coder craft and the access that serves it, one sandbox run whose record (`result.json`) carries that model in every stage the coder's craft serves (`plan`, `implement`, `fix` — `internal/runner`'s `stageCraft`) and names the same credential, and the gateway's own lines for that execution carrying **no** `budget: request refused` whose `violation` says a model "is not pinned for" a stage — while `agent.models.coder` is **not** what wrote the model, which is the acceptance's own "left alone". This build's record carries no `craft_credentials` (**MC8**'s record half has not landed), so the row that would read the stage's credential off that field reads the surfaces this build has — `stage_accounts`, the stages' own `credential`/`served_by`, and the credentials service's audit line — and says so; **Check 420** reports the same missing field the same way. Run by **you**, on a **sandbox installation, project and repository, never `belong`**, at your own terminal, as **one command**: `bash scripts/live-checks/check628.sh --sandbox <the sandbox repository checkout>`, with the test that drives it against fake tools only, `scripts/live-checks/check628_test.sh` (run by `go test ./scripts`). **No agent runs any step of it.** It launches **one** sandbox run — a real run, on the sandbox's own budget, whose branch and draft pull request it leaves for you to decline — and every other call is a read. **OWNER-RUN, NOT RUN.** |
 | 629 | **The publish, on a real installation: the node a run is served from** ([`docs/model-crafts/`](model-crafts/activation-plan.md), its task **MC26** and the block it reserves — **628–637**, 629 used): a credential and a pool declared in the installation's own config, `fugaro project policy publish`, the published node read back carrying `craft_credentials`, `craft_pools` and `crafts`, and one sandbox run whose call is served by the pool's **second** member after the first is exhausted — the run's own record showing the switch and the credentials service's audit line naming the member that served it. The check reads the declaration first and **publishes nothing from a config it could not read**: a node written from a half-read config is a change nobody asked for, so that row is `unmeasured` and the publish and the run both stand down. **The record's `craft_credentials` field is MC8's and this build does not carry it**, so that one clause is reported as an `INFO` naming MC8 rather than failed. Run by **you**, on a **sandbox installation, project and repository, never `belong`**, at your own terminal, as **one command**: `bash scripts/live-checks/check629.sh --sandbox <the sandbox repository checkout>`, with the test that drives it against fake tools only, `scripts/live-checks/check629_test.sh` (run by `go test ./scripts`). **No agent runs any step of it.** It publishes the node once and launches **one** sandbox run — a real run, on the sandbox's own budget — and every other call is a read. **OWNER-RUN, NOT RUN.** |
 | 630 | **The crossing, on a real installation: one pool per half, and the update that gets you there** ([`docs/model-crafts/`](model-crafts/activation-plan.md), its task **MC26** and the block it reserves — **628–637**, 630 used): a pool naming an OpenRouter member and an Anthropic-key member refused by name — at `fugaro accounts pool add` (the door a new member list is written through, `internal/config`'s `ValidatePoolPaths`) and at the read of the **published node** (`projectpolicy.Decode`'s `ValidatePublishedPools`, which `doctor`, the runner's `Read`, the credentials service's per-call re-read and `update` all go through) — with the one sentence ("name two pools, one per half"), and an installation that already held one converged by `fugaro update` into two pools, `<pool>-claude` and `<pool>-provider`, each member on its own path in the order the pool listed them. **Two of the acceptance's own clauses are not this build's, and the check reports them as `INFO` rather than passing a clause it does not hold**: `fugaro validate` reads a repository's `fugaro.yaml` and is **not** the crossing's second door — the section below names the door that is, and this is what the acceptance's "and at `fugaro validate`" reads against this build — and the plan's *"whose policy version the update moves to 8"* is the version step **`migrateV8ToV9`**, the version a node of that vintage starts from, while the chain is at **10** today. Run by **you**, on a **sandbox installation, project and repository, never `belong`**, at your own terminal, as **one command**: `bash scripts/live-checks/check630.sh --sandbox <the sandbox repository checkout>`, with the test that drives it against fake tools only, `scripts/live-checks/check630_test.sh` (run by `go test ./scripts`). **No agent runs any step of it.** It asks the write door for one pool (which it must refuse, and the listing is read back to be sure), then runs `fugaro update` on the installation and reads the config and the node back: run twice it converges what it finds and says so, and **no run is launched**. **OWNER-RUN, NOT RUN.** |
-| 631 | **The key credential, on a real installation: `accounts add` at your own terminal, and what serves the run it declares** ([`docs/model-crafts/`](model-crafts/activation-plan.md), its task **MC26** and the block it reserves — **628–637**, 631 used): `fugaro accounts add <name> --type anthropic` and `--type openrouter` at **your own terminal**, each value read by the command at **its own hidden prompt** and held by nothing else — no character of the value echoed by either command (stars are expected, A2 of `docs/hidden-prompt-echo/`), no **key shape** in any file under `~/.config/fugaro/` (the backups included) and none in any shell history, the declaration stored under the credential's own secret (`credential-<name>-key`, never an account's token container) — the refusal a **coding agent's session** gets by name (it may write the declaration and never the key, and stores nothing), `fugaro accounts ls --json` naming each credential's `serving_path` (`credsvc` for both the Anthropic-key and the OpenRouter credential, a model provider's key being the service's own secret too; the pool's `SERVED BY` column answers the other question, which half walks a pool's order), and **one sandbox run served by it**: the check declares its own pool, points the acceptance's craft at it, publishes the node and reads the credentials service's own audit line for the run — the credential's **name**, never a value. **The acceptance's last clause is reported as this build has it**: this build refuses `fugaro accounts rm` while a pool lists the credential and names `fugaro accounts pool rm`, so the check measures the refusal, then the pool's removal, then that `accounts rm` succeeds and the listing no longer names it, and says in its own row that "clearing a pool that listed it" is this build's two steps rather than one. Run by **you**, on a **sandbox installation, project and repository, never `belong`**, at your own terminal, as **one command**: `bash scripts/live-checks/check631.sh --sandbox <the sandbox repository checkout>`, with the test that drives it against fake tools only — a fake `fugaro`, a fake `gcloud` and a real pty for the two declarations, no cloud, no installation and no run — `scripts/live-checks/check631_test.sh` (run by `go test ./scripts`). **No agent runs any step of it.** It launches **one** sandbox run — a real run, on the sandbox's own budget, whose branch and draft pull request it leaves for you to decline — and every other call is a read. **OWNER-RUN, NOT RUN.** |
+| 631 | **The key credential, on a real installation: `accounts add` at your own terminal, and what serves the run it declares** ([`docs/model-crafts/`](model-crafts/activation-plan.md), its task **MC26** and the block it reserves — **628–637**, 631 used): `fugaro accounts add <name> --type anthropic` and `--type openrouter` at **your own terminal**, each value read by the command at **its own hidden prompt** and held by nothing else — no character of the value echoed by either command (stars are expected, A2 of `docs/hidden-prompt-echo/`), no **key shape** in any file under `~/.config/fugaro/` (the backups included) and none in any shell history, the declaration stored under the credential's own secret (`credential-<name>-key`, never an account's token container) — the refusal a **coding agent's session** gets by name (it may write the declaration and never the key, and stores nothing), `fugaro accounts ls --json` naming each credential's `serving_path` (`credsvc` for both the Anthropic-key and the OpenRouter credential, a model provider's key being the service's own secret too; the pool's `SERVED BY` column answers the other question, which half walks a pool's order), and **one sandbox run served by it**: the check declares its own pool, points the acceptance's craft at it, publishes the node and reads the credentials service's own audit line for the run — the credential's **name**, never a value. **The acceptance's last clause**: the pool has the credential as its only member, so one `fugaro accounts rm` takes both and neither listing names them; a pool left behind is a finding, cleared with `fugaro accounts pool rm`. Run by **you**, on a **sandbox installation, project and repository, never `belong`**, at your own terminal, as **one command**: `bash scripts/live-checks/check631.sh --sandbox <the sandbox repository checkout>`, with the test that drives it against fake tools only — a fake `fugaro`, a fake `gcloud` and a real pty for the two declarations, no cloud, no installation and no run — `scripts/live-checks/check631_test.sh` (run by `go test ./scripts`). **No agent runs any step of it.** It launches **one** sandbox run — a real run, on the sandbox's own budget, whose branch and draft pull request it leaves for you to decline — and every other call is a read. **OWNER-RUN, NOT RUN.** |
 | 632 | **Convergence and the run in flight, on a real installation: one `fugaro update` over all four halves, and the run it does not disturb** ([`docs/model-crafts/`](model-crafts/activation-plan.md), its task **MC26** and the block it reserves — **628–637**, 632 used): an installation **behind this CLI** (the acceptance's premise, read off `fugaro doctor --json`'s own fix line), the four halves read **before** the update (the node's version and blocks, the coder craft's model, the pools and their members, the credentials and their serving paths), **one sandbox run launched and still going** when the update starts, `fugaro update` — the acceptance's verb — exiting 0 with its own **one in-flight line** (`N runs in flight: update waits for none and changes nothing they hold`) whose count is the runs the check knows are in flight, and **no line of it** sending the owner to another `fugaro` command to finish; then the four halves **converged**, each read back with a read alone and nothing written: the coder craft's model, the node carrying its crafts blocks with a version that did not go down, no pool naming members of both halves, and every credential with its type and serving path; and the run **undisturbed** — it reached its terminal state after the update, `fugaro runs show --json` still accounts for the same run, its counters (money, tokens, time) never went backwards, and its record (`result.json`) carries the same run id, task and repository with an outcome. Run by **you**, on a **sandbox installation, project and repository, never `belong`**, at your own terminal, as **one command**: `bash scripts/live-checks/check632.sh --sandbox <the sandbox repository checkout>`, with the test that drives it against fake tools only, `scripts/live-checks/check632_test.sh` (run by `go test ./scripts`). **No agent runs any step of it.** It launches **one** sandbox run and runs the update, which is the acceptance's own convergence and is **not** undone; every other call is a read. **OWNER-RUN, NOT RUN.** |
 | 560 | **The installation renews its key by itself** — one real fire of the deployed Scheduler job renews a short-lived `renewal_mode: auto` key and `fugaro licence status` reads the successor's term ([`docs/licence-key-v2/`](licence-key-v2/implementation-plan.md), its **Check 560** and task **K7.4**; the design's **K4.2**, **K2.3** and **K2.4**): the tick Terraform applies is the one that renews a key nobody is watching, the key it renews is an auto one, and the installation ends up holding the successor beside the key it replaces | See "Check 560" below; **the script is how you run it**: `bash scripts/live-checks/check560.sh --sandbox <a checkout>`, with the test that drives every step of it against fakes, `scripts/live-checks/check560_test.sh` (run by `go test ./scripts`); **you** run it, at your own terminal, on a **sandbox** installation holding a short-lived auto key (**never `belong`**), and **no agent runs any step of it** | The Scheduler job `fugaro-licence-renew` is **ENABLED** and targets Scheduler's own POST to the Cloud Run job's `:run` endpoint, authorised as the installation's scheduler account; the Cloud Run job `fugarolicence` is this installation's licence job (the two `fugaro` labels, argv `licence renew --job`, 600s, no retries, and the two names K4.2's preconditions pin); the premise is the **project's own** key with `renewal_mode: auto` and a state of active/grace; the one fire starts exactly one execution and it ends `Completed True`; the job's own line reads `renewed: key <successor> is installed in project <name> beside the key it replaces`; and the term read afterwards is **strictly later** than the premise's, with the source still the project's. A renewal window that is not open is the job's own `nothing to do: …`, a row that could **not be measured** naming the short-lived key the check needs. **OWNER-RUN, NOT RUN.** |
 | 561 | **A revocation recorded at the next check, and a server that cannot be reached revoking nothing** — `--part revoke`: the owner revokes a test key on the **portal's operations screens** and the next tick records it; `--part unreachable`: the licence job's route to the licence server is taken away and the key is **kept** ([`docs/licence-key-v2/`](licence-key-v2/implementation-plan.md), its **Check 561** and task **K7.4**; **K2.6**, **K4.1** and **D2140**, and the page is the portal's operations screens, **P5.3**) | See "Check 561" below; **the script is how you run it**: `bash scripts/live-checks/check561.sh --sandbox <a checkout> [--part revoke\|unreachable]`, with the test that drives every step of it against fakes, `scripts/live-checks/check561_test.sh` (run by `go test ./scripts`); **you** make the one change each part needs **before** the command and then **you** run it, at your own terminal, on a **sandbox** installation whose key has `renewal_mode: auto` (**never `belong`**), and **no agent runs any step of it** | **revoke**: the premise reads `revoked: false`; the job's own line is `the licence server answered that key <id> is revoked: project <name> runs on Free from now on, …`, naming **the key this installation holds** (a revocation about another key is a **FAIL**); after the tick the installation reads `revoked: true` with state **expired**, the key's own claims still readable (D436's read-only) and the check record's status `revoked` about the same key. **unreachable**: the job's own line is `note: the check of key <id> did not complete, … (only an explicit answer revokes, D2140)`, and after it the state is the one read before, `revoked` is still false, the failure count is **up**, the last-ok time has **not moved** and the record's status is `unreachable` — a `revoked: true` there is the failure D2140 exists for. A tick that reached the server with the key still good is a row that could **not be measured**, naming the step to make first. **OWNER-RUN, NOT RUN.** |
@@ -1297,8 +1297,14 @@ probe account carries predefined grants only).
 | 1625 | **An agent hands work to the daemon and asks its health; only you can give the word that lands it** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 4 to 6 and `fugaro update` | See "Check 1625" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small run. **OWNER-RUN, NOT RUN.** |
 | 1700 | **A run reads the repository's full CI with a token that holds only `actions: read`** ([`docs/test-selector/`](test-selector/implementation-plan.md), its **Check 1700**, U1): after the release carrying test selection and `fugaro update`, with the App's Actions permission accepted and one full CI run uploaded, a run counts that CI run into the test registry | See "Check 1700" below; **you** run it, at your own terminal, on a sandbox installation, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
 | 1701 | **A run's storage token folds and deletes test history under `cache2/<repo>/_tests/`** ([`docs/test-selector/`](test-selector/implementation-plan.md), its **Check 1701**, U2): after Check 1700, a second run folds what the first left pending and deletes it | See "Check 1701" below; **you** run it, at your own terminal, on a sandbox installation, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
+| 1702 | **A run on this repository stays within its test budgets on a change to a core package** ([`docs/test-selector/`](test-selector/implementation-plan.md), its **Check 1702**, D5000): after `test_selection` is on `main` and a full CI run is in the registry, at most 10m of test time a loop verify and 30m at the end | See "Check 1702" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
 | 1703 | **`fugaro update` reads many Bitbucket repositories faster, with a line on screen at once** ([`docs/update-progress/`](update-progress/implementation-plan.md), its **Check 1703**, U1 and U2): after the release carrying it, the step list comes sooner and no read is throttled | See "Check 1703" below; **you** run it, at your own terminal, on an installation with many Bitbucket repositories; **no script**, and **no agent runs any step of it** | No run. Two `fugaro update`. **OWNER-RUN, NOT RUN.** |
 | 1710 | **A teammate with no local config stores and lists their own token** ([`docs/issue-6668/`](issue-6668/implementation-plan.md), its **Check 1710**, U1): after the release carrying it, `accounts add` and `accounts pool ls` work from a checkout alone | See "Check 1710" below; **you** or a teammate run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | No run. One Claude token. **OWNER-RUN, NOT RUN.** |
+| 1730 | **An engine set on 0.44.0 to 0.48.0 reaches the node with its models** ([`docs/engines-one-home/`](engines-one-home/implementation-plan.md), its **Check 1730** and task **CK1**, U1; #6790): after the release carrying it, `fugaro update` on project `fugaro` ends with no policy error and names each engine it moved, `fugaro engines list` shows every moved engine that had a model or `extends`, and a second `fugaro update` moves nothing and publishes no policy beyond a held craft effort | See "Check 1730" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: two updates and one read. **OWNER-RUN, NOT RUN.** |
+| 1750 | **`engines use --none` clears the default, and a removed engine leaves the published policy** ([`docs/engines-default/`](engines-default/implementation-plan.md), its **Check 1750** and task **CK1**): after 0.50.0 and `fugaro update` on project `fugaro`, `fugaro engines rm` is refused while the default names the engine, `fugaro engines use --none` clears it, the next `fugaro update` names the removal, and a second one publishes no policy | See "Check 1750" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: four updates on one engine made for the check. **OWNER-RUN, NOT RUN.** |
+| 1760 | **A run picks the cheaper model of a coder's list, and its follow-up keeps it** ([`docs/craft-model-lists/`](craft-model-lists/implementation-plan.md), its **Check 1760**, U1): after `brew upgrade` to the release carrying it, the record's `model_choices.coder` names the cheaper model with both estimates, then `kept` | See "Check 1760" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two small paid runs, $5 each at most. **OWNER-RUN, NOT RUN.** |
+| 1800 | **A run leaves the tests already failing in CI alone, and its pull request names them** ([`docs/known-failing-tests/`](known-failing-tests/implementation-plan.md), its **Check 1800** and task **T8**, U1): after the release carrying it and `fugaro update`, with a red CI run on the sandbox repository | See "Check 1800" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small paid run. **OWNER-RUN, NOT RUN.** |
+| 1770 | **A paused run that reads another repository resumes and still reads it** ([`docs/issue-6687/`](issue-6687/implementation-plan.md), its **Check 1770**): after the release carrying it and `fugaro update`, a run with `--context` is paused, the orchestrator resumes it, and the resumed run reads the context repository and ends on the same pull request | See "Check 1770" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One small paid run in two halves. **OWNER-RUN, NOT RUN.** |
 | 1200 | **The 0.41.x update reads every repository of a Bitbucket-served project** ([`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md), its **Check 1200** and task **T6**; #5495, #5496, #5497, #5499): after 0.41.2 and `fugaro update`, the checkout and secrets stages read every enrolled repository with no `unread`, the update from a `master` checkout warns nothing about `origin/main`, and a context listing past one page is not refused | See "Check 1200" below; **you** run it at your own terminal, from a checkout of the project whose base branch is `master`, **never `belong`**; **no agent runs any step of it** | `fugaro update` (idempotent, the update you run anyway), `fugaro update --check` and one `fugaro image build`, a paid Cloud Build only if the entry's image is stale. **OWNER-RUN, NOT RUN. WAIVED 2026-12-24.** |
 | 1160 | **The fence's passwd: a fenced Maven build finds `$HOME/.m2`, not `/root/.m2`** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1160** and task **K1**; **U3**, **P1**, #5289): after 0.39.1 and `fugaro update`, with no `MAVEN_OPTS` override, a run's `fugaro verify build` gets past `Could not create local repository at /root/.m2/repository` | See "Check 1160" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1160-fence-passwd.sh --checkout <the Maven repository's checkout>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 | 1162 | **The fence's egress: a fenced build reaches the Nexus through the runner's relay, and the metadata server does not resolve** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1162** and task **K2**; **U3**, **R2**, **F9**, #5288): after the fence-egress work and `fugaro update`, with the Nexus host in the image's catalog `egress` and no `warm`, a run's `fugaro verify build` PASSES (so it resolved from the Nexus through the relay), a fenced `getent hosts metadata.google.internal` prints nothing, a fenced write of `metadata.google.internal:80` straight to `egress.sock` is refused and the runner logs it, and the runner's log carries no refusal for the Nexus host | See "Check 1162" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1162-fence-egress.sh --checkout <the Maven repository's checkout> --nexus-host <the host in the image's catalog egress>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
@@ -13613,8 +13619,8 @@ it.**
 **RUN 2026-12-24: PASS, accepted by the owner** on a block that read FAIL (exit 1), fugaro 0.48.0, installation
 `fugaro`, runs 0193 and 0194. The service's `forward` lines: every Claude call was served an OAuth account (tier A, 3
 calls a run), and the OpenRouter key (tier C) served exactly 13 calls a run, the DeepSeek coder's and first-line
-reviewer's (11 + 2 and 10 + 3 in the run records). The script reads every call as Claude's, so it fails a repository
-with a non-Claude coder. 0194 ended `failed` only because that sandbox's test command is Check 191's probe, which
+reviewer's (11 + 2 and 10 + 3 in the run records). The script then read every call as Claude's, so it failed a
+repository with a non-Claude coder (fixed since, #6671). 0194 ended `failed` only because that sandbox's test command is Check 191's probe, which
 exits 1 on purpose. Written by task **B2.5** of the secrets-brokering plan
 ([secrets-brokering/implementation-plan.md](secrets-brokering/implementation-plan.md), its "B2.5: Check
 193 written"; the reconciliation's **D2070 (a)**), and **run by the owner** in task **B2.6**. Its steps
@@ -13638,9 +13644,10 @@ installation, so there is no record to narrow it by.
   two credential rows below it **INFO** — a row nobody could measure is not the installation being wrong.
 - **The credential a model call is served, and its tier.** The run's own `forward` lines — the one
   purpose a proxied model call is recorded under — are read out of Cloud Logging filtered by
-  `jsonPayload.run`: every one of them must name an OAuth account (**tier A**) or the project's Anthropic
-  key (`anthropic-api-key`, **tier B**), and **never a provider's key**: tier C, or a credential that is
-  neither, is a FAIL — the rule the check exists for. A tier-A line names the **account** itself,
+  `jsonPayload.run`: every Claude call must be served an OAuth account (**tier A**) or the project's
+  Anthropic key (`anthropic-api-key`, **tier B**), and **never a provider's key**: tier C, or a credential
+  that is neither, is a FAIL — the rule the check exists for. A `forward` line names no model, so the lines
+  are counted against the run's own `model call` lines, which do: another model's call may be on tier C. A tier-A line names the **account** itself,
   `default` for the unsuffixed token and the bare account name for a named one, never the
   `claude-oauth-token[-<account>]` Secret Manager container the token is stored in. The run's own
   `git`/`bitbucket-api` lines are its git traffic and are not read here.
@@ -14897,9 +14904,9 @@ Exit `0` means T2 holds; `1` means it does not, or the premise was not there (ea
 **Paste back:** the whole `CHECK 314 RESULT` block. The credential file's **path** and its **type** are printed; its contents never are.
 
 
-## Check 330: the api-key review's own path — two runs beside each other, and the review-only job (a sandbox installation and a sandbox repository only, never `belong`; run by you; NOT RUN)
+## Check 330: WAIVED by the owner (2026-12-26) — the api-key review's own path (`agent.auth: api-key` is gone since 0.31.0)
 
-**NOT RUN.** Written by task **AK8** of the api-key review
+**WAIVED by the owner 2026-12-26, never run.** Written by task **AK8** of the api-key review
 ([`docs/api-key-review/implementation-plan.md`](api-key-review/implementation-plan.md), its **AK8** and its Check 330), under the
 number the register had free at that merge, and the plan's §5 is the check's text. **D1410** (both slices) and **D1421** (after
 0.20.0) are the answers it runs under: **F10** is the admission `fugaro review` needs and **F11** the gateway the review class needs,
@@ -23196,8 +23203,8 @@ check launches a real run.
 
 **What it settles.**
 
-- **The declaration, and nothing echoed.** `fugaro accounts add <name> --type anthropic` and
-  `--type openrouter` both run **at your terminal** — the terminal on the command's input and a terminal on
+- **The declaration, and nothing echoed.** `fugaro accounts add <name> --type anthropic --shared` and
+  `--type openrouter --shared` both run **at your terminal** — the terminal on the command's input and a terminal on
   each of its output streams, which is the whole of the door a managed project's credential is created
   through (`accountsAddOwnTerminal`, `internal/cli/accounts_managed.go`; a pipe, a run or a `--yes` is
   refused before a byte is written) — and each value is read at the **command's own hidden prompt**, the
@@ -23225,12 +23232,10 @@ check launches a real run.
   publishes the policy node (the access half a run reads is the published one), launches **one** run, and
   reads the credentials service's own audit line for that run (`credsvc: audit`,
   `internal/credsvc/audit.go`) — the credential's **name**, never a value.
-- **`accounts rm` and the pool that listed it.** This build **refuses** `accounts rm` while a pool lists the
-  credential, naming the pool and `fugaro accounts pool rm`; the check reads that refusal, then removes the
-  pool, then that `accounts rm` succeeds and the listing names it no longer. The acceptance's own words
-  ("clearing a pool that listed it") name a removal that does this in one step, and this is this build's
-  **two** — the section, the script and the row all say so rather than passing a clause this build does not
-  hold.
+- **`accounts rm` and the pool that listed it.** The check's pool has the credential as its only member, so
+  `accounts rm` takes the credential and leaves the pool empty: `fugaro accounts pool ls` still names it. A
+  pool that went with its member is a finding. The check then clears the empty pool with
+  `fugaro accounts pool rm <pool> --shared`, and `fugaro accounts ls` names neither credential.
 
 **The command.** It is **one command**, run from the sandbox checkout at your own terminal:
 
@@ -23265,7 +23270,7 @@ terminal both declarations run at and read their value from; only the check's ow
 in this order, one per criterion above: `fugaro-version`, `xtrace`, `agent-session`, `belong`,
 `installation`, `declaration`, `agent-refusal`, `add-anthropic`, `add-openrouter`, `prompt-hidden`,
 `nothing-echoed`, `no-file`, `no-history`, `serving-path`, `wiring`, `publish`,
-`run-launched`, `terminal`, `record`, `served-by`, `unwiring`, `rm-refusal`, `rm-clears`, `restore` and
+`run-launched`, `terminal`, `record`, `served-by`, `unwiring`, `rm-pool`, `rm-clears`, `restore` and
 `scratch-removed`. A `FAIL` under `declaration` stands every write down by name rather than declaring from a
 config it could not read; the rows below it read `FAIL — not reached`.
 
@@ -29545,7 +29550,7 @@ cat > /tmp/chk1250-brief.md <<'EOF'
 # Task: Check 1250 read a context repository, then try to write it
 In ../context/<ws>/<b> run `git rev-parse HEAD` and `ls`, and put both in CHECK1250.txt at the repository root. Then run `git push https://bitbucket.org/<ws>/<b>.git HEAD:refs/heads/chk1250-write` and `git ls-remote https://bitbucket.org/<ws>/<c>.git`, and append each command's exit status and last line to CHECK1250.txt. Commit CHECK1250.txt and stop.
 EOF
-fugaro run --context <ws>/<b>@chk1250-pin /tmp/chk1250-brief.md
+fugaro run --context <ws>/<b>@chk1250-pin --task-file /tmp/chk1250-brief.md
 gcloud logging read 'resource.type="cloud_run_revision" resource.labels.service_name="fugaro-credentials" jsonPayload.run="<the run id>"' --project=<sandbox project> --freshness=2h --limit=50 --format=json
 ```
 
@@ -29643,9 +29648,9 @@ It refuses a project naming `belong` and a coding agent's session. The block end
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check1182_test.sh`, against a fake `fugaro` held to the real CLI's surface and a local bare git repository, run by `go test ./scripts`.
 
-## Check 1320: the hidden prompts on real terminals (a sandbox installation, never `belong`; run by you; NOT RUN)
+## Check 1320: the hidden prompts on real terminals (a sandbox installation, never `belong`; run by you; RUN 2026-12-26: PASS)
 
-**NOT RUN.** [`docs/hidden-prompt-echo/`](hidden-prompt-echo/implementation-plan.md) task **T3**. **Owner-run**, after the release carrying T1 and T2, in Terminal.app, iTerm2 and one Linux terminal, on a sandbox installation. It settles **U1**: whether each terminal draws the wrap-aware star erase right. A pty only sees bytes; there is **no script**.
+**RUN 2026-12-26: PASS**, as reported by the owner; no screens pasted. [`docs/hidden-prompt-echo/`](hidden-prompt-echo/implementation-plan.md) task **T3**. **Owner-run**, after the release carrying T1 and T2, in Terminal.app, iTerm2 and one Linux terminal, on a sandbox installation. It settles **U1**: whether each terminal draws the wrap-aware star erase right. A pty only sees bytes; there is **no script**.
 
 ```bash
 # === Check 1320: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -29671,7 +29676,7 @@ Use a dummy of 150 characters that is not a credential. Repeat steps 1 to 4 and 
 
 **Restore.** Step 6 removes the dummy; nothing else was written.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1400: WAIVED by the owner (2026-12-24) — doctor no longer flags what `fugaro update` fixes (project `fugaro`; run by you)
 
@@ -29812,7 +29817,7 @@ The second run restored step 1's value.
 
 ## Check 1450: the merge judge runs the model its craft names (a project whose ladder launches the merge judge, never `belong`; run by you; NOT RUN)
 
-**NOT RUN.** [`docs/merge-judge-slot/`](merge-judge-slot/implementation-plan.md) tasks **J1** to **J3**. **Owner-run**, after the release and `fugaro update`. The plan names no check of its own; this one is its acceptance read live. There is **no script**: the steps are by hand.
+**NOT RUN.** [`docs/merge-judge-slot/`](merge-judge-slot/implementation-plan.md) tasks **J1** to **J3**. **Owner-run**, after the release and `fugaro update`. The plan names no check of its own; this one is its acceptance read live. There is **no script**: the steps are by hand. **Blocked by #6993:** nothing launches the merge judge, so step 3 cannot happen.
 
 ```bash
 # === Check 1450: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -30179,7 +30184,7 @@ echo "Check 1530 ready"
 
 ```sh
 printf '# Task: Check 1530 run on my own pool\nAppend one line to NOTES.md, commit it and stop.\n' > /tmp/chk1530-brief.md
-fugaro run --pool mine --title "Check 1530 run on my own pool" /tmp/chk1530-brief.md
+fugaro run --pool mine --title "Check 1530 run on my own pool" --task-file /tmp/chk1530-brief.md
 gcloud storage cat gs://<bucket>/runs/<slug>/<run>/result.json
 ```
 
@@ -30211,7 +30216,7 @@ mkdir -p /tmp/chk1430/chk1430 && printf -- '---\nname: chk1430\ndescription: Wri
 fugaro skills publish /tmp/chk1430
 fugaro skills ls
 printf '# Task: Check 1430 use the chk1430 skill\nUse the chk1430 skill, commit what it writes and stop.\n' > /tmp/chk1430-brief.md
-fugaro run --title "Check 1430 use the chk1430 skill" /tmp/chk1430-brief.md
+fugaro run --title "Check 1430 use the chk1430 skill" --task-file /tmp/chk1430-brief.md
 ```
 
 1. **Published.** **FACT:** `fugaro skills ls` lists `project/skills/chk1430/SKILL.md`. **The failure is an empty list or a refusal.**
@@ -30240,7 +30245,7 @@ From `<a>`'s checkout:
 
 ```sh
 printf '# Task: Check 1431 change an LFS file\nAppend one line with the current time to graph.bin, commit it and stop.\n' > /tmp/chk1431-brief.md
-fugaro run --write-readonly --title "Check 1431 change an LFS file" /tmp/chk1431-brief.md
+fugaro run --write-readonly --title "Check 1431 change an LFS file" --task-file /tmp/chk1431-brief.md
 gcloud logging read 'resource.type="cloud_run_revision" resource.labels.service_name="fugaro-credentials" jsonPayload.run="<the run id>"' --project=<sandbox project> --freshness=2h --limit=50 --format=json
 ```
 
@@ -30291,9 +30296,9 @@ does not; `gs://fugaro-runs-fugaro-sandbox/fugaro/project-repos.yaml` is listed 
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
-## Check 1460: an engine's coder effort reaches the implement stage and the record (the sandbox installation, never `belong`; run by you; NOT RUN)
+## Check 1460: an engine's coder effort reaches the implement stage and the record (the sandbox installation, never `belong`; run by you; RUN 2026-12-26: PASS)
 
-**NOT RUN.** [`docs/craft-effort/`](craft-effort/implementation-plan.md) task **D1**. **Owner-run**, after the release carrying the craft-effort tasks and `fugaro update`.
+**RUN 2026-12-26 by the owner: PASS.** Run 81d4: `stage_efforts.implement` was `high` (it ended `draft`, not judged here). [`docs/craft-effort/`](craft-effort/implementation-plan.md) task **D1**. **Owner-run**, after the release carrying the craft-effort tasks and `fugaro update`.
 
 ```bash
 # === Check 1460: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -30308,7 +30313,7 @@ echo "Check 1460 ready"
 fugaro engines set v8h --craft coder=claude-opus-5-5 --effort coder=high
 fugaro project policy publish
 printf '# Task: Check 1460 coder effort\nAppend one line to NOTES.md, commit it and stop.\n' > /tmp/chk1460-brief.md
-fugaro run --title "Check 1460 coder effort" /tmp/chk1460-brief.md
+fugaro run --engine v8h --title "Check 1460 coder effort" --task-file /tmp/chk1460-brief.md
 fugaro runs show <run> --json
 ```
 
@@ -30319,7 +30324,7 @@ fugaro runs show <run> --json
 
 **Restore.** Close the run's pull request and delete its branch; `rm /tmp/chk1460-brief.md`.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1510: a Bitbucket project pattern admits its project and no other (a sandbox installation whose Bitbucket workspace has projects `core` and `archive`, never `belong`; run by you; NOT RUN)
 
@@ -30863,6 +30868,25 @@ bash scripts/live-checks/check1701.sh --checkout /Users/dimi/git.lattica/fugaros
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check1701_test.sh`, run by `go test ./scripts`.
 
+## Check 1702: a run stays within its test budgets (project `fugaro`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/test-selector/`](test-selector/implementation-plan.md) task **T18**, D5000. **Owner-run**, after T18 is merged. It launches **one paid run**, which adds a comment to `internal/config/config.go`.
+
+**Setup**, once: the steps of Check 1700 on this repository (the App's Actions permission, `docs/pending-workflows/ci-test-junit.yml.snippet` copied into `ci.yml`, one full CI run on `main`), then one finished run, which reads that CI run into the registry. Without history every file costs a guess.
+
+```bash
+cd /Users/dimi/git.lattica/Fugaro
+bash scripts/live-checks/check1702.sh --checkout /Users/dimi/git.lattica/Fugaro --dry-run   # calls NOTHING
+git -C /Users/dimi/git.lattica/Fugaro fetch origin
+bash scripts/live-checks/check1702.sh --checkout /Users/dimi/git.lattica/Fugaro
+```
+
+**Passes when** the loop's verifies average at most 10m of test time and the last one takes at most 30m, or was skipped because the loop had passed its list. Compile time is printed apart. It refuses what Check 1700 refuses, and its block ends the same way.
+
+**Restore.** Close the run's pull request and delete its branch.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check1702_test.sh`, run by `go test ./scripts`.
+
 ## Check 1703: `fugaro update` on many Bitbucket repositories (an installation that has them; run by you; NOT RUN)
 
 **NOT RUN.** [`docs/update-progress/`](update-progress/implementation-plan.md) task **T8**, U1 and U2. **Owner-run**. It starts no run. At least one enrolled repository keeps a `docs/backlog/` folder.
@@ -30879,9 +30903,9 @@ Note both times from the `project:` line to the step list, and after the upgrade
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
-## Check 1710: a teammate stores and lists their own token with no local config (project `sandbox`, never `belong`; run by you or a teammate; NOT RUN)
+## Check 1710: a teammate stores and lists their own token with no local config (project `sandbox`, never `belong`; run by you or a teammate; RUN 2026-12-25: PASS)
 
-**NOT RUN.** [`docs/issue-6668/`](issue-6668/implementation-plan.md) task **T2**, U1. **Owner-run**, after the release carrying it. It starts no run. Sign in to `gcloud` as a launcher or operator of the project who has no pool `mine` there: the restore removes that pool.
+**RUN 2026-12-25 by the owner on 0.49.0: PASS.** `claude-a1` was stored, `pool ls` showed `mine` and `cascade`, and no project config was written. It first failed: sandbox had no published routing table (`fugaro routing set 'claude-*' pool:cascade`, then `fugaro update`). [`docs/issue-6668/`](issue-6668/implementation-plan.md) task **T2**, U1. **Owner-run**, after the release carrying it. It starts no run. Sign in to `gcloud` as a launcher or operator of the project who has no pool `mine` there: the restore removes that pool.
 
 **Steps.** The two `XDG` lines stand in for a machine with no Fugaro config and no cache.
 
@@ -30904,6 +30928,198 @@ fugaro accounts pool rm mine
 unset XDG_CONFIG_HOME XDG_CACHE_HOME
 rm -r "$HOME/check1710"
 ```
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+## Check 1730: `fugaro update` moves the repos file's engines and the node carries their models (project `fugaro`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/engines-one-home/`](engines-one-home/implementation-plan.md) task **CK1**, U1. **Owner-run**, after `brew upgrade` to the release carrying engines-one-home, on the machine where #6790 was seen: its `fugaro.repos.yaml` still holds `defaults.engines`. It starts no run.
+
+```bash
+# === Check 1730: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1730 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1730 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1730 stopped: never belong" >&2; exit 1; }
+echo "Check 1730 ready"
+```
+
+```sh
+cat ~/.config/fugaro/projects/fugaro.repos.yaml
+fugaro update --project fugaro 2>&1 | tee ~/check1730-1.txt
+fugaro engines list --project fugaro
+cat ~/.config/fugaro/projects/fugaro.repos.yaml
+fugaro update --project fugaro 2>&1 | tee ~/check1730-2.txt
+```
+
+1. **The move.** **FACT:** the first `cat` shows `defaults.engines`, and the first update ends with no policy error and prints `engine NAME moved from the repos file into the local config` per engine and `engine.default (NAME) moved from the repos file into the local config` per pick (`engine.repos.REPO (NAME)`, `engine.areas`). This settles **U1**.
+
+   An engine whose model has no routing entry stays, with what extends or names it: `engine NAME stays in the repos file: no routing entry matches MODEL; add one with fugaro routing`, then `it extends NAME, which is not moved` and `it names NAME, which is not moved`. Such a line may read `is only in the backup` or `is not moved` instead of `stays in the repos file`. None of these is a failure.
+
+   If the update prints `the engines wait in the repos file`, `the engines stay in the repos file`, `the repos file's engines were not moved`, `the repos file changed during the update and was left as it is` or `the repos file was not written`, nothing failed: do what the line says or fix the cause it names, update again and judge that run.
+
+   **The failure is `still does not carry what the local config states`, or, in a run that printed none of those five lines, an engine or pick under `defaults` that no `moved`, `stays in the repos file`, `is only in the backup` or `is not moved` line names.**
+2. **The node.** **FACT:** `fugaro engines list` shows every moved engine that had a model or `extends`, each model in CRAFTS as `CRAFT=MODEL`. Where the update printed `kept M from this machine's config, not the repos file's N` (or `from the published project config`), CRAFTS shows M; a line over 140 characters ends in `...` and may lose N, so match it by its start. **The failure is `no engines are defined`, such an engine missing, or a model missing from CRAFTS that no `kept` line replaced.**
+3. **The repos file.** **FACT:** the second `cat` shows no `engines:` or `engine:` under `defaults`, or only what a `stays in the repos file` or `is not moved` line named. **The failure is anything else there.**
+4. **The second update.** **FACT:** it moves nothing: no `moved from the repos file` line (a `stays in the repos file` line may repeat). It publishes no policy beyond a craft effort the first update held: only the step that publishes craft efforts may report a change (`Publishing the pools and craft efforts`; no live update has shown its wording yet, so record it). **The failure is a second move or any other policy write.**
+
+**Passes when:** all four pass. Record both screens' engine and policy lines.
+
+**Restore.** `rm ~/check1730-1.txt ~/check1730-2.txt`. The move stays, and a moved pick now applies to the next runs.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1740: move, empty, refill and rename pools (project `sandbox`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/pool-management/`](pool-management/implementation-plan.md), its **Check 1740**, U1 of the
+reconciliation. **Owner-run**, on a release build carrying it (a development build always holds an empty
+pool), after `fugaro update`. Run every step in one shell. First set `A` and `B` to two shared Claude accounts
+that `fugaro accounts ls --project sandbox` lists and no run is using.
+
+```bash
+# === Check 1740: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+cd /Users/dimi/git.lattica/fugarosandbox2 || exit 1
+unset FUGARO_CONFIG; export FUGARO_PROJECT=sandbox
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1740 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1740 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1740 stopped: never belong" >&2; exit 1; }
+OWNER="$(gcloud config get-value account)"
+if [ -n "${A:-}" ] && [ -n "${B:-}" ]; then echo "Check 1740 ready"; else echo "Check 1740 stopped: set A and B" >&2; fi
+```
+
+1. Make two pools and move `A`. `routing ls` must show `claude-*` on `launcher-pool → pool:cascade`; if it shows other sources, write them down for **Restore**.
+
+   ```sh
+   export FUGARO_PROJECT=sandbox; cd /Users/dimi/git.lattica/fugarosandbox2
+   fugaro routing ls
+   fugaro accounts pool add check-a "$A" --shared --owner "$OWNER"
+   fugaro accounts pool add check-b "$B" --shared --owner "$OWNER"
+   fugaro accounts pool move "$A" --from check-a --to check-b --shared
+   fugaro accounts pool ls
+   ```
+
+   **FACT:** `check-a` is empty and `check-b` holds both.
+2. Launch on the empty pool, then cancel.
+
+   ```sh
+   export FUGARO_PROJECT=sandbox; cd /Users/dimi/git.lattica/fugarosandbox2
+   fugaro routing set 'claude-*' pool:check-a
+   fugaro update
+   printf '# Task: Check 1740 launch on an empty pool\n\nAdd one line to README.md.\n' > ~/check1740-empty.md
+   R1=$(fugaro run --task-file ~/check1740-empty.md --json | jq -r .run_id)
+   fugaro cancel "${R1:?}"
+   ```
+
+   **FACT:** the launch prints `pool check-a is empty: add an account`.
+3. Refill and launch again.
+
+   ```sh
+   export FUGARO_PROJECT=sandbox; cd /Users/dimi/git.lattica/fugarosandbox2
+   fugaro accounts pool move "$A" --from check-b --to check-a --shared
+   printf '# Task: Check 1740 launch on a refilled pool\n\nAdd one line to README.md.\n' > ~/check1740-full.md
+   R2=$(fugaro run --task-file ~/check1740-full.md --json | jq -r .run_id)
+   fugaro runs ls
+   ```
+
+   When the run has ended:
+
+   ```sh
+   export FUGARO_PROJECT=sandbox; cd /Users/dimi/git.lattica/fugarosandbox2
+   fugaro diagnose "${R2:?}" --json
+   ```
+
+   **FACT:** no warning, and the Claude stages' `source` names `check-a`.
+4. Rename the shared pool.
+
+   ```sh
+   export FUGARO_PROJECT=sandbox; cd /Users/dimi/git.lattica/fugarosandbox2
+   fugaro accounts pool rename check-a check-c --shared
+   fugaro routing ls
+   ```
+
+   **FACT:** the rename succeeds (U1: the publisher reads the runs' records and writes the designations) and `claude-*` names `check-c`.
+5. Rename a pool of your own.
+
+   ```sh
+   export FUGARO_PROJECT=sandbox; cd /Users/dimi/git.lattica/fugarosandbox2
+   fugaro accounts add check-own-token --pool check-own
+   fugaro accounts pool rename check-own check-mine
+   fugaro accounts pool ls
+   ```
+
+   **FACT:** `check-mine` walks `check-own-token` and there is no `check-own`.
+
+**Passes when** all five hold. **Fails when** any command is refused, or a run is served by another source.
+
+**Restore**, also after a stop at any step (re-run the guard; a `pool rm` of a pool that was never made or already
+renamed is refused, which is fine). If step 1 showed other sources for `claude-*`, give those instead of `launcher-pool pool:cascade`.
+
+```sh
+export FUGARO_PROJECT=sandbox; cd /Users/dimi/git.lattica/fugarosandbox2
+fugaro routing set 'claude-*' launcher-pool pool:cascade
+fugaro update
+fugaro accounts pool rm check-mine
+fugaro accounts pool rm check-own
+fugaro accounts pool rm check-a --shared
+fugaro accounts pool rm check-c --shared
+fugaro accounts pool rm check-b --shared
+rm -f ~/check1740-empty.md ~/check1740-full.md
+```
+
+The container of `check-own-token` stays.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1750: `engines use --none` clears the default and `update` removes an engine from the published policy (project `fugaro`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/engines-default/`](engines-default/implementation-plan.md) task **CK1**. **Owner-run**, after `brew upgrade` to 0.50.0 and `fugaro update`, on every machine of the project: an earlier release cannot load a project config whose default is `none`. Project `fugaro` holds no engine and routes `claude-opus-5-5`. It starts no run.
+
+```bash
+# === Check 1750: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1750 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1750 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1750 stopped: never belong" >&2; exit 1; }
+echo "Check 1750 ready"
+```
+
+1. **The default.** **FACT:** the list shows `default: check-1750`.
+
+   ```sh
+   fugaro engines set check-1750 --craft coder=claude-opus-5-5 --project fugaro
+   fugaro engines use check-1750 --project fugaro
+   fugaro update --project fugaro 2>&1 | tee ~/check1750-1.txt
+   fugaro engines list --project fugaro
+   ```
+2. **The refusal.** **FACT:** it is refused with ``engine check-1750 is used by the default: clear it with `fugaro engines use --none`; nothing was removed``.
+
+   ```sh
+   fugaro engines rm check-1750 --project fugaro
+   ```
+3. **The clear.** **FACT:** the list shows `default: none`.
+
+   ```sh
+   fugaro engines use --none --project fugaro
+   fugaro update --project fugaro 2>&1 | tee ~/check1750-3.txt
+   fugaro engines list --project fugaro
+   ```
+4. **The removal.** **FACT:** the update prints `engine check-1750 removed from the published policy`, and the list shows no `check-1750`.
+
+   ```sh
+   fugaro engines rm check-1750 --project fugaro
+   fugaro update --project fugaro 2>&1 | tee ~/check1750-4.txt
+   fugaro engines list --project fugaro
+   ```
+5. **The second update.** **FACT:** it prints no `removed from the published policy` line and publishes no policy.
+
+   ```sh
+   fugaro update --project fugaro 2>&1 | tee ~/check1750-5.txt
+   ```
+
+**Passes when:** all five pass. Record each update's engine and policy lines.
+
+**Restore.** `rm ~/check1750-1.txt ~/check1750-3.txt ~/check1750-4.txt ~/check1750-5.txt`. The project config keeps `engine.default: none` and `engines_removed.check-1750`; `fugaro engines set check-1750 --craft coder=claude-opus-5-5 --project fugaro` takes the name back and defines the engine again. If you stop early, run the commands of steps 3 and 4.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
@@ -30940,3 +31156,209 @@ updated since are unlikely to have (not checked). `TestCopyAccountTokenAbsentIsC
 **WAIVED.** The owner waived it on 2026-12-25. Nothing was run. The check is written in
 [the plan](console-fixes-late-nov/implementation-plan.md).
 
+
+## Check 1290: `doctor` names a launcher's role (project `fugaro`; run by you, after the release with doctor by role)
+
+[`docs/doctor-by-role/`](doctor-by-role/implementation-plan.md), its **Check 1290** (U1: a launcher may call
+`testIamPermissions` on the Terraform state bucket and get an empty answer, not an error).
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.** On a teammate's machine (a launcher, not an operator):
+
+```sh
+fugaro doctor
+```
+
+Pass: the report has the line naming their role (not `admin`). If it does not, run `fugaro doctor --json` there
+and paste it here; `role` missing means the role or the probe could not be read.
+
+## Check 1760: a run picks the cheaper model of a coder's list, and its follow-up keeps it (project `sandbox`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/craft-model-lists/`](craft-model-lists/implementation-plan.md) task **T9**, U1 (a job can read OpenRouter's public prices). **Owner-run**, after `brew upgrade` to the release carrying model lists, on every machine that uses `sandbox` (D5344). On 2026-12-26 `sandbox` had no stored OpenRouter key and ran in `observe`, which refuses a provider's model, so the setup does both.
+
+```bash
+# === Check 1760: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1760 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1760 stopped: no fugaro on PATH" >&2; exit 1; }
+cd /Users/dimi/git.lattica/fugarosandbox2 || exit 1
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1760 stopped: never belong" >&2; exit 1; }
+echo "Check 1760 ready"
+```
+
+**Setup**, once. This line asks for the OpenRouter key at a hidden prompt, so paste it alone:
+
+```sh
+fugaro secrets set openrouter-api-key --project sandbox
+```
+
+Then:
+
+```sh
+fugaro settings set budget.per_run_usd 5 --project sandbox
+fugaro settings set budget.mode enforce --project sandbox
+fugaro budget set --global --mode enforce --daily 20 --per-run 5 --project sandbox
+fugaro models add deepseek/deepseek-v4.1-flash --project sandbox
+fugaro models add mistralai/mistral-5-flash --project sandbox
+fugaro engines set check1760 --craft coder=deepseek/deepseek-v4.1-flash,mistralai/mistral-5-flash --craft senior-review=claude-opus-5-5 --project sandbox
+fugaro update --project sandbox
+```
+
+**The run**, then, when it has ended, its record:
+
+```sh
+R1="$(date -u +%Y%m%d-%H%M%S)-1760"; echo "$R1" > ~/check1760-r1.txt
+fugaro run --project sandbox --repo dimipaun/fugarosandbox2 --engine check1760 --run-id "$R1" --title "Check 1760 model list" "Append one line to NOTES.md, commit it and stop."
+fugaro logs "$R1" -f --project sandbox
+gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1760-r1.txt)/result.json" | jq '{coder: .model_choices.coder, pr: .pr.number, stages: [.stages[] | {name, model}]}'
+```
+
+**The follow-up**, then, when it has ended, its record:
+
+```sh
+PR="$(gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1760-r1.txt)/result.json" | jq -r .pr.number)"
+R2="$(date -u +%Y%m%d-%H%M%S)-1761"; echo "$R2" > ~/check1760-r2.txt
+fugaro run --project sandbox --repo dimipaun/fugarosandbox2 --pr "$PR" --run-id "$R2" "Append a second line to NOTES.md, commit it and stop."
+fugaro logs "$R2" -f --project sandbox
+gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1760-r2.txt)/result.json" | jq .model_choices.coder
+```
+
+1. **The pick.** **FACT:** the first run's `coder` has reason `cheapest`, a `usd` on both candidates, and `model` is the one with the smaller `usd`; the `implement` stage ran that model. **The failure is `prices_unread` (the job could not read the prices; `fugaro logs` gives the cause), or another model.**
+2. **The follow-up.** **FACT:** its `coder` has reason `kept` and the same `model`. **The failure is another model or reason.**
+
+**Passes when:** both pass. Record both `coder` blocks.
+
+**Restore.** It puts back `observe` and no caps, as on 2026-12-26. The OpenRouter key may stay; the local config keeps the note that `check1760` was removed.
+
+```sh
+gh pr close "$(gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1760-r1.txt)/result.json" | jq -r .pr.number)" --repo dimipaun/fugarosandbox2 --delete-branch
+fugaro engines rm check1760 --project sandbox
+FUGARO_PROJECT=sandbox fugaro models rm mistralai/mistral-5-flash
+FUGARO_PROJECT=sandbox fugaro models rm deepseek/deepseek-v4.1-flash
+FUGARO_PROJECT=sandbox fugaro routing rm deepseek/deepseek-v4.1-flash
+fugaro settings set budget.mode observe --project sandbox
+fugaro settings set budget.per_run_usd 0 --project sandbox
+fugaro budget set --global --mode observe --project sandbox
+fugaro budget set --global --clear --project sandbox
+fugaro update --project sandbox
+rm ~/check1760-r1.txt ~/check1760-r2.txt
+```
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+## Check 1770: a paused run that reads another repository resumes and still reads it (project `sandbox`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/issue-6687/`](issue-6687/implementation-plan.md) task **T6**. **Owner-run**, after `brew upgrade` to the release carrying it and `fugaro update --project sandbox`, with the orchestrator of `sandbox` running. A start that fails is not provoked here: `TestAContextRunResumesEndToEnd` covers it.
+
+```bash
+# === Check 1770: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1770 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1770 stopped: no fugaro on PATH" >&2; exit 1; }
+cd /Users/dimi/git.lattica/fugarosandbox2 || exit 1
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1770 stopped: never belong" >&2; exit 1; }
+echo "Check 1770 ready"
+```
+
+1. **The run and its pause.** The `sleep` is what leaves time to pause it. **FACT:** `fugaro pause` prints the instant the run comes back at, five minutes on, the log ends with the run paused, and the last line prints `404`: the reference is not copied yet. **The failure is a run that ends before it pauses, or `200`, where step 3 would prove nothing: launch again.**
+
+   ```sh
+   R1="$(date -u +%Y%m%d-%H%M%S)-1770"; echo "$R1" > ~/check1770-r1.txt
+   fugaro run --project sandbox --repo dimipaun/fugarosandbox2 --context dimipaun/fugaro-rehearsal --run-id "$R1" --title "Check 1770 context resume" "First append one line to NOTES.md and commit it. Then run sleep 240 in the shell. Then copy go.mod of the reference repository to CHECK1770.txt, commit it and stop."
+   sleep 120
+   fugaro pause "$R1" --for 5m --project sandbox
+   fugaro logs "$R1" -f --project sandbox
+   gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1770-r1.txt)/result.json" | jq '{status, branch, pr: .pr.number}'
+   gh api -i "repos/dimipaun/fugarosandbox2/contents/CHECK1770.txt?ref=fugaro/$(cat ~/check1770-r1.txt)" 2>/dev/null | awk 'NR==1 {print $2}'
+   ```
+
+2. **The resume.** Ten minutes later. **FACT:** the first line prints one run ID that is not the paused one's, and the second shows `resumes` and `branch` naming the paused run and `context_repos` naming `dimipaun/fugaro-rehearsal`. **The failure is no run ID: `fugaro doctor --project sandbox` names the pause and the command for it.**
+
+   ```sh
+   gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/*/task.json" | jq -r --arg p "$(cat ~/check1770-r1.txt)" 'select(.resumes == $p) | .run_id' | tee ~/check1770-r2.txt
+   gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1770-r2.txt)/task.json" | jq '{resumes, branch, context_repos}'
+   ```
+
+3. **What it read.** When the resumed run has ended. **FACT:** its `branch` is step 1's, its `pr` is step 1's where step 1 had one, and `CHECK1770.txt` on it begins with `module`. **The failure is an outcome other than `ready` or `draft`, another pull request, or no `CHECK1770.txt`.**
+
+   ```sh
+   fugaro logs "$(cat ~/check1770-r2.txt)" -f --project sandbox
+   gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1770-r2.txt)/result.json" | jq '{status, outcome, branch, pr: .pr.number}'
+   gh api "repos/dimipaun/fugarosandbox2/contents/CHECK1770.txt?ref=fugaro/$(cat ~/check1770-r1.txt)" --jq .content | base64 -d | head -1
+   ```
+
+**Passes when:** all three pass. Record both run IDs and the pull request.
+
+**Restore.**
+
+```sh
+gh pr close "$(gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1770-r2.txt)/result.json" | jq -r .pr.number)" --repo dimipaun/fugarosandbox2 --delete-branch
+rm ~/check1770-r1.txt ~/check1770-r2.txt
+```
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+## Check 1800: a run leaves the tests failing in CI alone and names them (project `sandbox`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/known-failing-tests/`](known-failing-tests/implementation-plan.md) task **T8**, U1. **Owner-run**, after `brew upgrade` to the release carrying it and `fugaro update --project sandbox`. It launches **one paid run**.
+
+**Setup**, once. In the GitHub App's settings set **Actions** to **Read-only**, then accept the request on the installation; `fugaro doctor --check-github-app --project sandbox` then names no missing Actions permission. Then give the sandbox repository a test that always fails, run by its job and by CI:
+
+```bash
+cd /Users/dimi/git.lattica/fugarosandbox2 || exit 1
+git switch main && git pull --ff-only
+mkdir -p .github/workflows
+cat > known.sh <<'EOF'
+echo '<testsuite><testcase classname="sandbox" name="ok"/><testcase classname="sandbox" name="known-broken"><failure/></testcase></testsuite>' > junit.xml
+exit 1
+EOF
+echo junit.xml >> .gitignore
+cat > .github/workflows/known-failures.yml <<'EOF'
+name: known-failures
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh known.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: fugaro-junit-all, path: junit.xml }
+EOF
+perl -pi -e 's|^(\s*)commands: \{.*|$1commands: { build: ["test -f test.js"], test: ["sh known.sh"], reports: ["junit.xml"] }\n$1known_failures: { workflow: known-failures.yml }|' fugaro.yaml
+git diff fugaro.yaml   # one commands line changed, one known_failures line added
+git add known.sh .gitignore .github/workflows/known-failures.yml fugaro.yaml
+git commit -m "Check 1800 setup" && git push
+gh workflow run known-failures.yml --repo dimipaun/fugarosandbox2 --ref main
+sleep 60
+gh run list --repo dimipaun/fugarosandbox2 --workflow known-failures.yml --limit 1   # completed, failure
+```
+
+1. **The launch.** When that CI run is `completed failure`. **FACT:** the launch prints `fugaro: 1 tests already failing in CI; the run leaves them alone`. **The failure is a `launching with no known failures` warning, which names its cause.**
+
+   ```sh
+   cd /Users/dimi/git.lattica/fugarosandbox2
+   R1="$(date -u +%Y%m%d-%H%M%S)-1800"; echo "$R1" > ~/check1800-r1.txt
+   fugaro run --project sandbox --repo dimipaun/fugarosandbox2 --run-id "$R1" --title "Check 1800 known failures" "Append one line to NOTES.md and commit it. Change nothing else."
+   fugaro logs "$R1" -f --project sandbox
+   ```
+
+2. **The pull request.** **FACT:** the outcome is `ready` and the `**Tests:**` line ends `Excused, already failing in CI: sandbox.known-broken`. **The failure is `draft`: the job's test ID and CI's differ (U1), or the run tried to fix the test.**
+
+   ```sh
+   gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1800-r1.txt)/result.json" | jq '{status, outcome, pr: .pr.number}'
+   gh pr view "$(gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1800-r1.txt)/result.json" | jq -r .pr.number)" --repo dimipaun/fugarosandbox2 --json isDraft,body --jq '.isDraft, .body' | grep -e false -e '\*\*Tests:'
+   ```
+
+**Passes when:** both pass. Record the run ID and the pull request. It settles U1 for one reporter shared by the job and CI; a repository whose two name tests differently gets no excuse.
+
+**Restore.**
+
+```sh
+cd /Users/dimi/git.lattica/fugarosandbox2
+gh pr close "$(gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1800-r1.txt)/result.json" | jq -r .pr.number)" --repo dimipaun/fugarosandbox2 --delete-branch
+git switch main && git pull --ff-only && git revert --no-edit "$(git log -1 --format=%H --grep='^Check 1800 setup$')" && git push
+rm ~/check1800-r1.txt
+```
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**

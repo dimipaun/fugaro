@@ -177,6 +177,8 @@ func openRepoProvider(open func([]string, func(string)) (string, gitprov.Opener,
 // openRepoProviderAs is openRepoProvider with the caller's own token pair, for
 // an opener that shares one across repositories.
 func openRepoProviderAs(open func([]string, func(string)) (string, gitprov.Opener, error), provEnv []string, serviceURL string, id personTokens, warn func(string)) (gitprov.Opener, error) {
+	// Last, so the environment's forge root never takes the minted token elsewhere.
+	provEnv = append(provEnv, providers.EnvGitHubAPIURL+"="+serviceReadGitHubAPIURL)
 	_, o, err := open(provEnv, warn)
 	if err != nil {
 		return nil, err

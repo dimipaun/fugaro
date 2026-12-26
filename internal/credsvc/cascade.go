@@ -1078,8 +1078,7 @@ func (s *Server) forward(ctx context.Context, w http.ResponseWriter, cl *call, s
 				s.refuseMeter(ctx, w, id, PurposeForward, cl.fail)
 				return
 			}
-			s.refuseCallCause(ctx, w, id, PurposeForward, c.Name, wireTier(c.Tier), StatusUnavailable, ErrorStateUnavailable,
-				err.Error(), labelRead(readUpstream, err))
+			s.refuseSend(ctx, w, id, PurposeForward, c.Name, wireTier(c.Tier), err)
 			return
 		}
 

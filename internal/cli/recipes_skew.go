@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -564,6 +565,15 @@ type launchResolution struct {
 	craftErr error
 	// lineup is the engine's models, which the run's grant must cover (D4136).
 	lineup config.Crafts
+	// listed is every model a list of the resolved crafts names, before the
+	// engine: the grant covers the published node's lists (D5335).
+	listed []string
+	// roles is every model of the coder and the merge judge this run calls: no
+	// review level names one, so the grant reads them here. selector is the test
+	// selector's, apart because the run goes on without it. Both are empty where
+	// the node publishes no table: the service then reads no grant's sources.
+	roles    []string
+	selector string
 }
 
 func launchReviewLevels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, rcp *recipe.Recipe, warn io.Writer, engineAsked bool) (config.Levels, []policy.Level, bool, error) {
@@ -627,6 +637,10 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 	if engineErr != nil {
 		return launchResolution{craftErr: engineErr, raised: fromTask || fromSwitch, floor: floor}
 	}
+	var listed []string
+	for _, cn := range config.CraftNames {
+		listed = append(listed, cr.eff[cn].Models.IDs()...)
+	}
 	launchEngineCrafts(&cr, name, lineup, engineNodeCatalog(node, foundNode))
 	claimed := providers
 	if _, c, _ := layerRoutes(env.lc, cfg.Layer, spec.Repo); c != nil {
@@ -635,6 +649,18 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 	in := config.LevelInputs{
 		Config: cfg, Mode: mode, Floor: floor, Task: spec.ReviewLevels, Recipe: rcp, Providers: providers,
 		CraftModels: cr.models,
+	}
+	// The senior review runs a listed model the first-line review does not, as
+	// the run chooses it. cr.models is the map in already holds. No later rewrite
+	// is asked about: the run leaves out what one moves level 1 onto, and a list
+	// has another model to run.
+	split := in
+	split.CatalogDefault = launchCatalogDefault(spec)
+	again, left := runner.SeniorReviewLeft(split, cr.eff, lineup, nil)
+	for _, cn := range again {
+		e := cr.eff[cn]
+		e.Model, cr.models[cn] = left[0], left[0]
+		cr.eff[cn] = e
 	}
 	// The crafts the run reads, asked before the levels are resolved because the
 	// run's own write happens before it resolves them (MC12's write, applyCrafts)
@@ -648,6 +674,14 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 		written[config.CraftTestSelector] = true
 	}
 	read := launchCraftsRead(cr, written)
+	var roles []string
+	var selector string
+	if foundNode && node.ModelRouting != nil {
+		roles = launchRoleModels(cfg, rcp, providers, read)
+		if written[config.CraftTestSelector] && (rcp == nil || rcp.Mode == recipe.ModeImplement) {
+			selector = cr.eff[config.CraftTestSelector].Model
+		}
+	}
 	if fromTask || fromSwitch {
 		// Cloned: ReviewFloor hands out the policy's own slice, and appending
 		// to it would write the forced level into the merged policy.
@@ -694,7 +728,32 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 				strings.Join(lines, "; "))
 		}
 	}
-	return launchResolution{levels: levels, floor: floor, raised: fromTask || fromSwitch, err: err, craftErr: craftErr, lineup: lineup}
+	return launchResolution{levels: levels, floor: floor, raised: fromTask || fromSwitch, err: err, craftErr: craftErr, lineup: lineup, listed: listed, roles: roles, selector: selector}
+}
+
+// launchRoleModels is the coder's and the judge's models of read that the run
+// calls. A review, a diagnosis and a judge with a model of its own have no coder
+// stage: the coder's model is then called only as a provider coder's background
+// model.
+func launchRoleModels(cfg *config.Config, rcp *recipe.Recipe, providers map[string]config.ModelProvider, read []config.CraftModel) []string {
+	noCoder := rcp != nil && (rcp.Mode == recipe.ModeReview || recipe.UsesDiagnose(rcp)) ||
+		slices.ContainsFunc(read, func(c config.CraftModel) bool { return c.Craft == config.CraftMergeJudge })
+	var models []string
+	for _, c := range read {
+		switch c.Craft {
+		case config.CraftMergeJudge:
+		case config.CraftCoder:
+			agent := cfg.Agent
+			agent.Models.Coder = c.Model
+			if noCoder && config.EffectiveBackground(agent, providers) != c.Model {
+				continue
+			}
+		default:
+			continue
+		}
+		models = append(models, c.Model)
+	}
+	return models
 }
 
 // launchCraftsRead is the crafts whose model the run this launch resolved
@@ -860,22 +919,20 @@ func engineNodeCatalog(node *projectpolicy.Policy, found bool) config.Engines {
 // because the fix differs: a flag a launcher typed can be dropped, a name the
 // pull request's runs recorded cannot be dropped by anyone, and a refusal that
 // told its reader to drop nothing would be naming a cause that is not there.
+//
+// The catalog is cut to the names that fit the line (withheldLine), so twelve
+// engines do not push the fix off its end; `fugaro engines list` has them all.
 func unknownEngineErr(name string, cat config.Engines, asked bool) error {
-	names := make([]string, 0, len(cat))
-	for n := range cat {
-		names = append(names, n)
-	}
-	slices.Sort(names)
-	held := strings.Join(names, ", ")
+	names := slices.Sorted(maps.Keys(cat))
 	switch {
-	case asked && held == "":
-		return userErr("--engine %s: the project's published catalog holds no engines — define one in the project layer, or drop --engine", name)
+	case asked && len(names) == 0:
+		return userErr("--engine %s: none is published; add it with `fugaro engines set`, then `fugaro update`, or drop --engine", name)
 	case asked:
-		return userErr("--engine %s: the project's published catalog holds %s — pass --engine with one of them, or drop --engine", name, held)
-	case held == "":
-		return userErr("the pull request's runs recorded engine %q, and the project's published catalog holds no engines — define one in the project layer", name)
+		return userErr("%s", withheldLine(fmt.Sprintf("--engine %s is not published: pass one of ", name), names, ", or drop --engine"))
+	case len(names) == 0:
+		return userErr("the pull request's engine %q is not published: add it with `fugaro engines set`, then `fugaro update`", name)
 	default:
-		return userErr("the pull request's runs recorded engine %q, which the project's published catalog no longer holds — pass --engine with one of %s", name, held)
+		return userErr("%s", withheldLine(fmt.Sprintf("the pull request's engine %q is gone: pass --engine as one of ", name), names, ""))
 	}
 }
 
@@ -896,20 +953,17 @@ func launchEngineCrafts(cr *craftResolution, name string, lineup config.Crafts, 
 	}
 	raw := engineRawCrafts(cat, name)
 	for _, cn := range config.CraftNames {
-		m := lineup.Of(cn).Model
-		if m == "" {
+		c := lineup.Of(cn)
+		if c.Model == "" {
 			continue
 		}
-		cr.models[cn] = m
+		cr.models[cn] = c.Model
 		e := cr.eff[cn]
-		e.Model, e.ModelFrom = m, craft.SourceProject
+		e.Model, e.Models, e.ModelFrom = c.Model, c.Models, craft.SourceProject
 		cr.eff[cn] = e
-		path := "defaults.engines." + name + ".crafts." + engineModelOwner(raw, cn) + ".model"
-		for i := range cr.crafts {
-			if cr.crafts[i].Craft == cn {
-				cr.crafts[i].Model, cr.crafts[i].Path = m, path
-			}
-		}
+		at := slices.IndexFunc(cr.crafts, func(m config.CraftModel) bool { return m.Craft == cn })
+		cr.crafts = slices.DeleteFunc(cr.crafts, func(m config.CraftModel) bool { return m.Craft == cn })
+		cr.crafts = slices.Insert(cr.crafts, at, craftEntries(cn, e, "engines."+name+".crafts."+engineModelOwner(raw, cn)+".model")...)
 	}
 }
 
@@ -1027,7 +1081,7 @@ func launchCatalogDefault(spec *task.Spec) bool {
 // installation's own config is not among these layers because a run has none:
 // the job carries what the owner published.
 func launchCraftLayers(cfg *config.Config, node *projectpolicy.Policy, found bool) []craft.Layer {
-	layers := []craft.Layer{{Name: craft.SourceRepo, Crafts: cfg.Agent.Crafts}}
+	layers := []craft.Layer{{Name: craft.SourceRepo, Crafts: craftNoEffort(cfg.Agent.Crafts)}}
 	if !found || node == nil {
 		return layers
 	}

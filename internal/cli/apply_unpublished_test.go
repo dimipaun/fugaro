@@ -77,7 +77,7 @@ func TestApplyUnpublishedReadFailureSaysItsCause(t *testing.T) {
 func TestApplySaysAnInvalidWorkingCopy(t *testing.T) {
 	_, b := newCfgMachines(t)
 	b.writeLayer(belongLayer() + "bogus_" + strings.Repeat("k", 200) + ": 1\n")
-	want := "Could not check for unpublished config: fix belong.repos.yaml: bogus_" + strings.Repeat("k", 67) + "...\n"
+	want := "Could not check for unpublished config: upgrade fugaro or fix belong.repos.yaml: bogus_" + strings.Repeat("k", 49) + "...\n"
 	for _, args := range [][]string{{"apply"}, {"apply", "--status"}} {
 		out, err := b.run(args...)
 		if err != nil || !strings.Contains(out, want) || len(want) > 140 {

@@ -737,8 +737,8 @@ func TestTheNamedKeyIsAttachedAndTheBodyUntouched(t *testing.T) {
 // appears in what the provider is asked for.
 //
 // The recording transport is what makes the assertion exact: it answers nothing
-// (the route refuses with the upstream read, which is the honest consequence of
-// a call that never left), so what is read is the URL the service BUILT.
+// (the route says the provider could not be reached, which is the honest
+// consequence of a call that never left), so what is read is the URL the service BUILT.
 //
 // Mutation (run, restore): build the destination from gateway.AnthropicBase — or
 // from the policy's providers block — and the recorded URL is red on the host,
@@ -761,8 +761,8 @@ func TestTheUpstreamIsTheEntrysNotTheCallers(t *testing.T) {
 				r.Header.Set("Base-URL", "https://caller.example/api")
 				r.Header.Set("X-Upstream", "https://caller.example/api")
 			})
-			if resp.StatusCode != StatusUnavailable {
-				t.Fatalf("the call is answered %d, want %d: the upstream was a recording transport and no answer can come back: %s", resp.StatusCode, StatusUnavailable, ans)
+			if resp.StatusCode != http.StatusBadGateway {
+				t.Fatalf("the call is answered %d, want %d: the upstream was a recording transport and no answer can come back: %s", resp.StatusCode, http.StatusBadGateway, ans)
 			}
 			urls := rec.seen()
 			if len(urls) != 1 {

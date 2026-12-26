@@ -756,13 +756,18 @@ type run struct {
 	// the agent rewrites reaches neither the command nor the shard selection
 	// (R8, D3977). Nil for a run that resolved none.
 	verifySettings *verify.Settings
+	// knownNonce fences the known-failing names in every stage's system prompt.
+	knownNonce string
 	// runnerVerifies are the records this run's own verifies returned in this
 	// process, appended as they come back (noteRunnerVerify). They are the only
 	// records readiness counts (R8, D3980): the files in the state directory
 	// stay there for the report and `runs show`, and a record the agent wrote
 	// never decides the outcome.
 	runnerVerifies []verify.Record
-	// verifiesMu guards runnerVerifies: the verify server appends while the
+	// inherited is an earlier run's chain of passed tests, oldest first, which
+	// this run trusts beside its own (inheritVerifies).
+	inherited []verify.Record
+	// verifiesMu guards runnerVerifies and inherited: the verify server appends while the
 	// checkpoint goroutine reads for the status section.
 	verifiesMu sync.Mutex
 	// freezeFn is the seam a test replaces; nil is freezeFence.
@@ -1432,6 +1437,7 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 		}
 		return nil, err
 	}
+	r.inheritVerifies(runCtx)
 	stopMessages := r.watchMessages(runCtx)
 	switch {
 	case r.artifact:
@@ -1464,6 +1470,8 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	if err := r.pauseAtStageBoundary(runCtx); err != nil && !errors.Is(err, errSuspended) {
 		return nil, err
 	}
+	// Even with no last verify below: readiness reads the inherited records too.
+	r.dropContradicted()
 	// The run's last verify, and the whole run's selection (TV2,
 	// docs/in-run-targeted-verify): the stages' verifies measured the change
 	// since the last passing one, and the outcome rule asks for a whole-run
@@ -2052,8 +2060,8 @@ func (r *run) frozenBase() string {
 	return r.verifySettings.BaseSHA
 }
 
-// runnerVerifyRecords is what readiness is given: the records this run's own
-// verifies returned, marked as the runner's (R8, D3980). The mark is the
+// runnerVerifyRecords is the records this run's own verifies returned, marked as
+// the runner's (R8, D3980); readiness adds the inherited (trustedVerifyRecords). The mark is the
 // runner's to set, so a file claiming it decides nothing.
 func (r *run) runnerVerifyRecords() []verify.Record {
 	r.verifiesMu.Lock()
@@ -4775,6 +4783,10 @@ func (r *run) bootstrap(ctx context.Context) error {
 		ShardEnv:    r.spec.ShardEnv,
 		TestHistory: wf.TestSelection != nil,
 	}
+	// From the task read at bootstrap, never from a file the agent can write.
+	if k := r.spec.KnownFailures; k != nil {
+		settings.Known = k.Tests
+	}
 	if err := verify.WriteSettings(r.d.StateDir, settings); err != nil {
 		return fmt.Errorf("writing verify settings: %w", err)
 	}
@@ -5370,6 +5382,10 @@ func (r *run) systemPromptData() PromptData {
 		NoImageReads:      r.denyBinaryReads("implement"),
 		PublicationInputs: r.spec.PublicationInputs,
 		ReleaseBump:       r.spec.ReleaseBump, Released: r.released}
+	if k := r.spec.KnownFailures; k != nil {
+		r.knownNonce = cmp.Or(r.knownNonce, followup.NewNonce())
+		pd.KnownFailures, pd.KnownFailuresNonce = k.Tests, r.knownNonce
+	}
 	if r.follow != nil {
 		pd.FollowUp = followup.SystemPromptLines(r.promptData())
 	}
@@ -7600,7 +7616,11 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 		if w := r.lastWaited(); w > 0 && r.gw != nil {
 			reason += fmt.Sprintf(" (the budget gateway told the agent to retry %d call(s) with a 429 because calls in flight held the run's budget; the run cap may be too small for parallel work)", w)
 		}
-		r.failWithClass(clockClass(stageCtx, r.budget), reason)
+		class := clockClass(stageCtx, r.budget)
+		if stageCtx.Err() == nil && errors.Is(err, agent.ErrKilled) {
+			class = failure.Crash
+		}
+		r.failWithClass(class, reason)
 		if errors.Is(context.Cause(stageCtx), ErrCancelled) {
 			r.markCancelled()
 		}
@@ -7909,10 +7929,12 @@ func (r *run) noteTransientRetry(ctx context.Context, stage string) {
 }
 
 // skippable reports whether a failed Skippable stage may be skipped: the run
-// itself is fine (not cancelled or out of time) and only the stage failed.
+// itself is fine (not cancelled, out of time or without its compression
+// sidecar) and only the stage failed.
 // A halt is decided before this is asked.
 func (r *run) skippable(ctx, stageCtx context.Context) bool {
-	return ctx.Err() == nil && !r.budget.Exhausted() && !errors.Is(context.Cause(stageCtx), ErrCancelled)
+	cause := context.Cause(stageCtx)
+	return ctx.Err() == nil && !r.budget.Exhausted() && !errors.Is(cause, ErrCancelled) && !errors.Is(cause, errSidecarDead)
 }
 
 // stageReason turns an "interrupted" stage reason into the cancel --now one
@@ -8045,7 +8067,7 @@ func (r *run) logTail(ready bool, records []verify.Record) *LogTail {
 	}
 	for i := len(records) - 1; i >= 0; i-- {
 		last := records[i]
-		if last.Passed {
+		if last.Good() {
 			return nil
 		}
 		text, err := verify.LogTail(r.d.StateDir, last.N)
@@ -8271,10 +8293,10 @@ func (r *run) finalize(ctx context.Context) error {
 	// here so readiness reads the agent's own file rather than a second parse
 	// of it (LV5.1).
 	hb, fromAgent := r.handBack()
-	// Readiness reads this run's own records, never the files: an agent can
+	// Readiness reads the runner's records, never the files: an agent can
 	// write verify/<n>.json, and a run is ready only for a verify it ran itself
-	// in this process (D3980, F14).
-	dec := Decide(r.runnerVerifyRecords(), decided, decidedRound, pol, r.rec.OwnerDecisions, hb, fromAgent, r.owesHandBack())
+	// in this process (D3980, F14) or inherited from an earlier run (D5140).
+	dec := Decide(r.trustedVerifyRecords(), decided, decidedRound, pol, r.rec.OwnerDecisions, hb, fromAgent, r.owesHandBack())
 	// The run's own answer about the questions its agent asked (LV5.2): read off
 	// the decision rather than the hand-back again, and written here and not by
 	// the ending below, because it is a fact about what the run left open and
@@ -8530,7 +8552,7 @@ func (r *run) finalize(ctx context.Context) error {
 	// pushes to the member's branch and answers on the member's record, so the
 	// head it pushed is the one the set's step must compare the pull request
 	// against (D3).
-	r.recordChangeSetVerdict(ctx, pr, verdict, sha, pushedVerified(records, sha, r.frozenBase()))
+	r.recordChangeSetVerdict(ctx, pr, verdict, sha, pushedVerified(r.trustedVerifyRecords(), sha, r.frozenBase()))
 	r.updateCost()
 	r.narrowText = r.narrowSummary(ctx)
 	// Detached, as the report is: the reserve may have run out by now.

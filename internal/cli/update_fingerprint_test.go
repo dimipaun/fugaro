@@ -242,7 +242,8 @@ func TestDeferredChangeWritesNoFingerprint(t *testing.T) {
 	r.save(t)
 	r.run.Start(gone)
 
-	out, errOut, err := executeStdin(t, "aurora\n", "update")
+	// An input of the root moves too, or the record of the first update covers it.
+	out, errOut, err := executeStdin(t, "aurora\n", "update", "--alert-email", "ops@example.com")
 	s := out + errOut
 	if err != nil {
 		t.Fatalf("the update that left the job in place was refused: %v\n%s", err, s)

@@ -3169,53 +3169,28 @@ func TestAgentSessionRefusedLayerProfileSecrets(t *testing.T) {
 	}
 }
 
-// settingsListKeyRefusal runs a plain-value set on every list key, with extra
-// flags, and holds each refusal to the one sentence and the files untouched.
-func settingsListKeyRefusal(t *testing.T, extra ...string) {
-	t.Helper()
+// On a list the values are the whole new list, and a dry run writes nothing.
+func TestSettingsSetReplacesAList(t *testing.T) {
 	settingsWriteFixtures(t)
-	layerFile, err := localcfg.ReposFile(os.Getenv, "aurora")
-	if err != nil {
+	if _, _, err := execute(t, "settings", "set", "git.pr.labels", "old", "kept"); err != nil {
 		t.Fatal(err)
 	}
-	files := []string{os.Getenv("FUGARO_CONFIG"), layerFile, "fugaro.yaml"}
-	read := func() [][]byte {
-		var out [][]byte
-		for _, f := range files {
-			b, err := os.ReadFile(f)
-			if err != nil {
-				t.Fatal(err)
-			}
-			out = append(out, b)
-		}
-		return out
+	before := readFileString(t, "fugaro.yaml")
+	if _, _, err := execute(t, "settings", "set", "git.pr.labels", "kept", "new", "--dry-run"); err != nil {
+		t.Fatal(err)
 	}
-	before := read()
-	for registry := range settingsHintListKeys {
-		key := registry
-		if strings.Contains(key, "*") {
-			key = writerProbeKey(key)
-		}
-		args := append([]string{"settings", "set", key, "x"}, extra...)
-		_, _, err := execute(t, args...)
-		want := key + " is a list: use --add <value> or --remove <value>"
-		if err == nil || err.Error() != want {
-			t.Errorf("%s: err = %v, want %q", key, err, want)
-		}
-		for i, b := range read() {
-			if string(b) != string(before[i]) {
-				t.Errorf("%s: %s changed", key, files[i])
-			}
-		}
+	if got := readFileString(t, "fugaro.yaml"); got != before {
+		t.Fatalf("the dry run wrote:\n%s", got)
 	}
-}
-
-func TestSettingsSetRefusesAPlainValueOnAListKey(t *testing.T) {
-	settingsListKeyRefusal(t)
-}
-
-func TestSettingsSetDryRunRefusesAPlainValueOnAListKey(t *testing.T) {
-	settingsListKeyRefusal(t, "--dry-run")
+	if _, _, err := execute(t, "settings", "set", "git.pr.labels", "kept", "new"); err != nil {
+		t.Fatal(err)
+	}
+	if got := settingsListIn([]byte(readFileString(t, "fugaro.yaml")), []string{"git", "pr", "labels"}); !slices.Equal(got, []string{"kept", "new"}) {
+		t.Errorf("labels = %v", got)
+	}
+	if _, _, err := execute(t, "settings", "set", "base_branch", "a", "b"); err == nil {
+		t.Error("two values landed on a key that takes one")
+	}
 }
 
 func TestSettingsSetWhatNamesTheNewValue(t *testing.T) {
@@ -3324,6 +3299,83 @@ func TestSettingsSetLevelEffortNamesTheCraftKey(t *testing.T) {
 		_, _, err := execute(t, "settings", "set", key, "high", "--layer", "repo")
 		if err == nil || !strings.Contains(err.Error(), "fugaro models use crafts."+craft+".effort high") {
 			t.Errorf("%s: %v", key, err)
+		}
+	}
+}
+
+// A write never lands in another project than the checkout's because the
+// environment or the saved default said so; a read, a flag and a directory
+// outside a checkout are as before.
+func TestAWriteRefusesAnotherProjectThanTheCheckouts(t *testing.T) {
+	isolateProjects(t, t.TempDir())
+	writeProject(t, "aurora", "proj-1")
+	borealis := writeProject(t, "borealis", "proj-2")
+	for _, k := range agentMarkers {
+		t.Setenv(k, "")
+	}
+	checkout := gitCheckout(t, filepath.Join(t.TempDir(), "app"), "version: 1\nproject: aurora\n")
+
+	for _, c := range []struct{ name, envProject, envConfig, def, says string }{
+		{name: "FUGARO_PROJECT", envProject: "borealis", says: "FUGARO_PROJECT says borealis"},
+		{name: "FUGARO_CONFIG", envConfig: borealis, says: "FUGARO_CONFIG says borealis"},
+		{name: "saved default", def: "borealis", says: "the saved default says borealis"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", os.Getenv("XDG_CONFIG_HOME"))
+			t.Setenv("FUGARO_PROJECT", c.envProject)
+			t.Setenv("FUGARO_CONFIG", c.envConfig)
+			if c.def != "" {
+				if err := localcfg.WriteDefaultProject(os.Getenv, c.def); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Chdir(checkout)
+			_, _, err := settingsSelection()
+			want := "this checkout belongs to project aurora; " + c.says
+			if err == nil || !strings.Contains(err.Error(), want) || len(err.Error()) > 140 {
+				t.Fatalf("write: want %q within 140 characters, got %v", want, err)
+			}
+			if _, _, err := settingsReadSelection(settingsWriteOptions{}); err != nil {
+				t.Errorf("read: %v", err)
+			}
+			if c.envProject == "" { // FUGARO_PROJECT refuses every selection given the checkout
+				if _, lc, err := settingsAimedSelection(settingsWriteOptions{project: "borealis"}); err != nil || lc.Name != "borealis" {
+					t.Errorf("--project: %v", err)
+				}
+			}
+			if _, lc, err := settingsAimedSelection(settingsWriteOptions{config: borealis}); err != nil || lc.Name != "borealis" {
+				t.Errorf("--config: %v", err)
+			}
+			t.Chdir(t.TempDir())
+			if _, lc, err := settingsSelection(); err != nil || lc.Name != "borealis" {
+				t.Errorf("outside a checkout: %v", err)
+			}
+		})
+	}
+}
+
+// The machine's only project config is not another checkout's project, and the
+// checkout's own name is never printed into a command unchecked.
+func TestAWriteRefusesTheOnlyConfigInAnotherProjectsCheckout(t *testing.T) {
+	isolateProjects(t, t.TempDir())
+	writeProject(t, "borealis", "proj-2")
+	for _, k := range agentMarkers {
+		t.Setenv(k, "")
+	}
+	for _, c := range []struct{ project, want string }{
+		{"aurora", "this checkout belongs to project aurora; the only project config is borealis: leave the checkout"},
+		{`"x; touch /tmp/PWNED #"`, "which is not a project name"},
+	} {
+		t.Chdir(gitCheckout(t, filepath.Join(t.TempDir(), "app"), "version: 1\nproject: "+c.project+"\n"))
+		_, _, err := settingsSelection()
+		if err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "export") || len(err.Error()) > 140 {
+			t.Fatalf("write: want %q, got %v", c.want, err)
+		}
+		if _, _, err := settingsReadSelection(settingsWriteOptions{}); err != nil {
+			t.Errorf("read: %v", err)
+		}
+		if _, _, err := execute(t, "workspace", "project", "save"); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("workspace project save: want %q, got %v", c.want, err)
 		}
 	}
 }

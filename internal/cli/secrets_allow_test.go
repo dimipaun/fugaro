@@ -676,7 +676,6 @@ func TestSecretsDenyRefusesTheShapeNoEditCanReach(t *testing.T) {
 // mapping. Nothing is written.
 func TestSecretsAllowRefusesTheFlowBlockThatCannotHoldTheEntry(t *testing.T) {
 	cases := map[string]struct{ shape, name string }{
-		"an empty flow block":                {"project_secrets: {}\n", "bitbucket-token"},
 		"a flow block holding another entry": {"project_secrets: { bitbucket-token: { allow_data_to: [\"acme/app\"] } }\n", "github-app-key"},
 	}
 	for label, tc := range cases {
@@ -701,6 +700,25 @@ func TestSecretsAllowRefusesTheFlowBlockThatCannotHoldTheEntry(t *testing.T) {
 				t.Errorf("the refusal wrote the config:\n%s", after)
 			}
 		})
+	}
+}
+
+// An empty flow block holds no member to splice around, so the entry is
+// written under it as a block, as under a block written with no value
+// (yamledit's descend).
+func TestSecretsAllowWritesIntoAnEmptyFlowBlock(t *testing.T) {
+	secretsRmFugaro(t)
+	secretsFixture(t)
+	projectSecretFixture(t, "project_secrets: {}\n")
+	path := os.Getenv("FUGARO_CONFIG")
+	noTerminal(t)
+
+	out, _, err := execute(t, "secrets", "allow", "bitbucket-token", "acme/web")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if after := readFileString(t, path); !strings.Contains(after, "project_secrets:\n  bitbucket-token:\n    allow_data_to:\n      - acme/web\n") {
+		t.Errorf("the entry was not written as a block:\n%s", after)
 	}
 }
 

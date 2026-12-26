@@ -153,6 +153,7 @@ func allowlist() []string {
 		"deepseek/deepseek-v4-pro",
 		"qwen/qwen3.8-flash",
 		"moonshotai/kimi-k3",
+		"mistralai/mistral-5-flash",
 	}
 }
 
@@ -856,5 +857,22 @@ func TestGeneratorRefusesEmptyAllowlist(t *testing.T) {
 	}
 	if _, err := generate(options{from: s.dir, allow: path, date: s.date, out: filepath.Join(s.dir, "o.json")}); err == nil {
 		t.Fatal("an allowlist with no model ID was accepted")
+	}
+}
+
+// TestCatalogHoldsMistralFlash: the shipped file prices Mistral 5 Flash on
+// both tiers, so a require_zdr route can pin it too.
+func TestCatalogHoldsMistralFlash(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "catalog.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := catalog.Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, ok := f.Models["mistralai/mistral-5-flash"]
+	if !ok || len(e.All) == 0 || len(e.ZDR) == 0 {
+		t.Fatalf("mistralai/mistral-5-flash: listed %v, row %+v: want both tiers", ok, e)
 	}
 }

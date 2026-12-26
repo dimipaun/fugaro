@@ -163,7 +163,12 @@ prompt, never from an argument, a flag or the environment.
   takes the declaration and the secret together. Its first write removes the account's
   `claude-oauth-token-<name>` entry (`credential-<name>-key` for a key credential) and its two
   review-signing keys from the credentials bundle in one version, so a failed removal is safe to run
-  again; a key credential's `provider-key--<provider>` entry stays. A name no longer declared whose
+  again; a key credential's `provider-key--<provider>` entry stays. The account leaves every shared pool
+  that lists it: the other members keep their order, and a pool it was the only member of stays, empty
+  (§13), with its routes and the crafts that name it. The command refuses before it writes or deletes
+  anything where the publish that follows could not be made (a conflict in the project config, an install
+  that would be refused, a publish that needs a confirmation with no terminal), where a published craft
+  this config does not state names the account, or where only the published policy types it. A name no longer declared whose
   token is gone but whose review-signing keys remain loses only those keys. The command is the owner's: a coding agent's session is refused before anything is read, a
   caller who is not a project admin before anything is written, and it writes nothing while a live
   run is served by the account, naming those runs (a run that has had no model answer yet is not
@@ -660,19 +665,44 @@ pools:
     members: [acme-main, acme-spare]
 ```
 
-`fugaro accounts pool add <name> <member>...` declares the **whole list**, in the order given, so a
-second run of the command replaces the members rather than adding to them;
-`--strategy failover|round-robin` says how the list is walked, and a new pool with no strategy is
-`failover`. `fugaro accounts pool rm <name>` removes the pool and **clears the crafts whose access
+`fugaro accounts pool add <name> <member>...` **adds** the members the pool lacks, in the order given,
+and creates a pool that does not exist; `fugaro accounts pool set <name> <member>...` replaces the
+**whole list** of one that does (D5110). On `add`, `--strategy failover|round-robin` says how the list
+is walked, and a new pool with no strategy is `failover`. `fugaro accounts pool rm <name>` removes the pool and **clears the crafts whose access
 named it**, on the same bytes, rather than leave an access pointing at nothing.
 `fugaro accounts pool ls` prints each pool's strategy, its members in order, which half of a run
 serves them.
 
-With `--shared`, the two writes edit this config file. `ls` reads it too or, in a checkout on a
+`fugaro accounts pool rm <name> <member>...` takes members out: the rest keep their order. `fugaro
+accounts pool move <member> --to <pool> [--from <pool>]` moves one to a pool that exists, in one edit;
+`--from` may be left out when one pool lists it. `fugaro accounts pool rename <old> <new>` renames a
+pool.
+
+**A pool may be empty.** It stays, with its routes, and serves nothing: the edit that empties it says
+where each route's runs go now, marking a paid source, and a launch warns `pool <name> is empty: add an
+account`. A shared pool cannot be emptied while the job images or the credentials service are older
+than this release: run `fugaro update` first. A token in no pool and a route to an empty pool are
+`fugaro doctor` warnings.
+
+Without `--shared` these edit your own pools, each in one call at the credentials service, so two
+writers keep both changes. A rename of your own pool moves your designation with it, and is refused
+while a live or paused run of yours may use the pool.
+
+`fugaro accounts pool rename <old> <new> --shared` changes the published policy, this config, the
+project config and everyone's designation, in that order; stopped part way, the same command finishes
+it. It is your own terminal's alone, and is refused while a live or paused run may use the pool or the
+new name is taken. A config on another machine says the old name until it takes the project config, a
+repository's `fugaro.yaml` is not edited, and a token contributed under the old name is withdrawn
+under it.
+
+With `--shared`, the three writes edit this config file. `ls` reads it too or, in a checkout on a
 machine with no local config, the config an operator published; it reads your own pools at the
 credentials service, and `--json` reads the project's database for its figures. A coding
-agent's session may run the shared writes, which name only accounts this config already declares
-(D3425), and is refused for your own pools.
+agent's session may run the shared writes but `rename`, which name only accounts this config already
+declares (D3425), and is refused for your own pools. A shared write whose policy could not be published,
+such as one that leaves a routed pool unable to serve its model, is refused with the file unchanged; a
+config that already could not be published may still be edited, so it can be repaired one command at a
+time.
 
 **A pool's members are all served by one half of a run, and a pool may not name members of both.**
 An `openrouter` or `vertex` member is served by the run's own gateway; a `claude-oauth` or
@@ -680,7 +710,7 @@ An `openrouter` or `vertex` member is served by the run's own gateway; a `claude
 subscription before an API key** (D154). Neither half can walk an order that spans them — the
 service serves by tier, with the listed order only breaking a tie, and a gateway holds one upstream
 per stage — so a pool that names a member of each is **refused where it is declared**: `fugaro
-accounts pool add`, the one door a new member list comes through, turns it down in one sentence that
+accounts pool add` and `pool set`, the two doors a new member list comes through, turn it down in one sentence that
 names the two members and the half each is served by. The fix the sentence names is two pools, one
 per half, with each craft's access naming the one its stages need; `fugaro accounts pool ls` says
 which half serves a pool's members. A pool an earlier release wrote is read as it stands — an

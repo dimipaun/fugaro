@@ -499,14 +499,8 @@ func layerRecorded(lc *localcfg.Config) bool {
 func unrecordedLayerDiffers(lc *localcfg.Config, ours, theirs []byte) error {
 	ours, _, _ = retiredKeysRemoved(ours, config.InProject)
 	theirs, _, _ = retiredKeysRemoved(theirs, config.InProject)
-	if _, ps := config.ParseProjectRepos(theirs, config.ReposAnchor{Project: lc.Name, GCPProject: lc.GCPProject}); len(ps) > 0 {
-		// A newer release's key reads the same as a mistake here.
-		return userErr("published repo settings: %s; upgrade fugaro, else run fugaro config rollback GEN --document layer", clipped(ps[0].String(), 45))
-	}
-	if _, ps := projectLayerProblems(theirs, lc); len(ps) > 0 {
-		// Valid settings that need an entry this machine lacks: the problem
-		// names it, and replacing them would drop a teammate's work.
-		return userErr("published repo settings: %s", clipped(ps[0].Message, 115))
+	if err := publishedLayerRefusal(theirs, lc); err != nil {
+		return err
 	}
 	changes, err := configmerge.Diff(theirs, ours)
 	if err != nil {
@@ -516,6 +510,21 @@ func unrecordedLayerDiffers(lc *localcfg.Config, ours, theirs []byte) error {
 		return nil
 	}
 	return userErr("repo settings differ (%s): fugaro config pull takes the published, fugaro config publish sends yours", fewKeys(changes, 40))
+}
+
+// publishedLayerRefusal is why this machine cannot take the published repo
+// settings, and what to do; nil when it can.
+func publishedLayerRefusal(theirs []byte, lc *localcfg.Config) error {
+	if _, ps := config.ParseProjectRepos(theirs, config.ReposAnchor{Project: lc.Name, GCPProject: lc.GCPProject}); len(ps) > 0 {
+		// A newer release's key reads the same as a mistake here.
+		return userErr("published repo settings: %s; upgrade fugaro, else run fugaro config rollback GEN --document layer", clipped(ps[0].String(), 45))
+	}
+	if _, ps := projectLayerProblems(theirs, lc); len(ps) > 0 {
+		// Valid settings that need an entry this machine lacks: the problem
+		// names it, and replacing them would drop a teammate's work.
+		return userErr("published repo settings: %s", clipped(ps[0].Message, 115))
+	}
+	return nil
 }
 
 // clipped is unvalidated text as one printable run of at most room characters.

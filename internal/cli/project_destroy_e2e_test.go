@@ -66,7 +66,7 @@ func newDestroyE2E(t *testing.T) *destroyE2E {
 	r.gcs.AddBucket(e2eRunsBucket, 42, map[string]string{"fugaro": "managed"})
 	r.gcs.Put(e2eRunsBucket, "runs/x", []byte("x"))
 	r.gcs.AddBucket(e2eStateTFB, 42, map[string]string{"fugaro": "tfstate"})
-	r.gcs.Put(e2eStateTFB, "fugaro/installation/default.tfstate", []byte("{}"))
+	r.gcs.Put(e2eStateTFB, "fugaro/installation/default.tfstate", []byte(`{"version":4}`))
 	r.f.db.Set("runs/a", map[string]any{"b": 1})
 	r.fs.Set(infra.FirestoreMetaCollection, infra.FirestoreMarkDoc, map[string]any{"managed_by": "fugaro", "version": infra.FirestoreMarkVersion, "project": "aurora", "gcp_project": e2eGCP, "firebase_project": e2eGCP})
 	r.fs.Set(runindex.EntriesCollection, "one", map[string]any{"x": 1})

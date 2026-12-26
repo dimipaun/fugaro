@@ -71,17 +71,12 @@ func runImageSet(cmd *cobra.Command, o cloudOptions, name string, downloads []st
 	}
 	// A file that names no catalog starts from the published one, so the entry
 	// is changed in the project's catalog and not in a file that holds only it.
-	cat, err := scanAllowCatalog(ctx, onDisk)
+	seeded, err := seedCatalog(ctx, seedNote(cmd, dryRun), onDisk)
 	if err != nil {
 		return err
 	}
-	if onDisk.ImageCatalog == nil && !dryRun {
-		fmt.Fprintln(cmd.ErrOrStderr(), "note: this config names no catalog, so the project's catalog is carried in with this change: it states the whole catalog from here on")
-	}
-	seeded := *onDisk
-	seeded.ImageCatalog = &cat
 	var e config.Entry
-	next, err := catalogWith(&seeded, func(c *config.Catalog) error {
+	next, err := catalogWith(seeded, func(c *config.Catalog) error {
 		i := slices.IndexFunc(c.Entries, func(x config.Entry) bool { return x.Name == name })
 		if i < 0 {
 			return userErr("this project's image catalog has no entry named %s: fugaro image ls lists the entries it has", pluginwire.Printable(name))

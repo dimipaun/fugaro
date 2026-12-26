@@ -240,8 +240,8 @@ func TestSpecFromTheTable(t *testing.T) {
 // — the fact `fugaro update` records as repos.<repo>.vertex and the installation
 // enables the Vertex AI API from — is the routing table's answer once the
 // project publishes one, and never the vertex default a fugaro.yaml that names
-// no auth resolves to (owner 2026-12-06). Without a table the old rule
-// stands: the file's own auth, the release-1 bridge.
+// no auth resolves to (owner 2026-12-06). Without a table it is the local
+// config's record, and no default (#6672).
 func TestAVertexRecordFollowsTheTableOnceOneGoverns(t *testing.T) {
 	// An empty agent block is a file naming no auth: it resolves to
 	// "vertex" (vertex), which is the default this test exists for.
@@ -254,8 +254,8 @@ func TestAVertexRecordFollowsTheTableOnceOneGoverns(t *testing.T) {
 	}{
 		{"a migrated table naming no vertex, and a file naming no auth", noAuth, chainAnthropicLC, false},
 		{"a migrated table naming vertex for this repository, and a file naming no auth", noAuth, chainTableLC, true},
-		{"no table at all, and a file naming no auth: the default stands", noAuth, repoRootLC, true},
-		{"no table at all, and a vertex file: the file's own answer", repoRootVertexAgent, repoRootLC, true},
+		{"no table and no record: no Vertex", noAuth, repoRootLC, false},
+		{"no table, and the repository's own record", noAuth, vertexRecordOf(repoRootLC), true},
 		{"a migrated table naming no vertex, and a vertex file: the table's answer alone", repoRootVertexAgent, chainAnthropicLC, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

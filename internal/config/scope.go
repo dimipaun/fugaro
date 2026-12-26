@@ -280,6 +280,8 @@ var Scopes = []ScopeRow{
 	{Key: "workflows.*.test_selection.loop_budget", In: InRepo, Why: whyRepoShape},
 	{Key: "workflows.*.test_selection.final_budget", In: InRepo, Why: whyRepoShape},
 	{Key: "workflows.*.test_selection.full_ci.workflow", In: InRepo, Why: whyRepoShape},
+	{Key: "workflows.*.known_failures.workflow", In: InRepo, Why: whyRepoShape},
+	{Key: "workflows.*.known_failures.max", In: InRepo, Why: whyRepoShape},
 	// The tags a job of the workflow needs (D1155, spec project-image-catalog
 	// §Repo configuration item 3), beside image_name: the catalog's entries are
 	// the project's policy and a repository chooses among them, so only its own
@@ -320,15 +322,6 @@ var Scopes = []ScopeRow{
 	// release A on and refused from release B (XB1), so the key has no
 	// repository half.
 	{Key: "rigor.repos", In: InProject, Why: "it is the level one repository of the project runs at, which the project layer states for repositories it does not own; a repository's own level is its `rigor.repos.<owner/name>` entry here"},
-	// The engines catalog and the project's pick of one (docs/engines, D4120,
-	// D4122). Both are the project layer's alone: an engine is a block of exact
-	// model IDs, and a repository's own file naming one would put the model
-	// choice back in the hands of the branch under review — the reason the
-	// crafts' models are lifted to the project (D3237). The key is a block, so
-	// the refusal names it rather than the members under it, which is the
-	// sentence the table's own row is for.
-	{Key: "engines", In: InProject},
-	{Key: "engine", In: InProject},
 	// The planning pass (docs/contract-first-decoupling, D1813): a project
 	// turns it off for every repository of it, and a repository decides for
 	// itself — the key is a preference, so the narrower layer replaces the

@@ -803,6 +803,18 @@ func (s *Server) grantResume(ctx context.Context, w http.ResponseWriter, caller 
 	s.resumeGrant(ctx, w, pauseResumeAsk{caller: caller, req: req}, refuse)
 }
 
+// pauseResumeCancelled refuses a pause its launcher cancelled (D3197), whether
+// the cancel came before the grant's read or won at its write.
+const pauseResumeCancelled = "the pause this grant continues was cancelled by its launcher, so nothing resumes it"
+
+// pauseResumePoolGone refuses the second grant of a pause whose pool went after
+// the first.
+const pauseResumePoolGone = "the pool of its pause is gone or empty; restore it, or end the pause with fugaro cancel"
+
+// pauseResumeNamedTwice refuses the orchestrator's first grant of a run another
+// pause also names.
+const pauseResumeNamedTwice = "another pause names this run too, so its ticket may be gone; ask for both again"
+
 // pauseResumeAsk is one ask to continue a pause: the caller the service verified, the
 // grant it names, and — for the launcher-class route and for it alone — the
 // principal the pause must have been recorded for.
@@ -857,20 +869,22 @@ func (s *Server) resumeGrant(ctx context.Context, w http.ResponseWriter, ask pau
 		// The launcher's own cancel (D3197): a pause that was cancelled is
 		// never resumed.
 		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+
-			"the pause this grant continues was cancelled by its launcher, so nothing resumes it")
-		return
-	case rec.ResumedBy != "":
-		// The mark of use, read before the slip is asked for: the loser of the
-		// race is answered with its own status, because it is the one refusal of
-		// this route a caller acts on differently (StatusPauseAlreadyResumed).
-		refuse(StatusPauseAlreadyResumed, ErrorRequestRefused, requestRefused+
-			"the pause this grant continues has already been resumed, and a pause is resumed once")
+			pauseResumeCancelled)
 		return
 	case now.UnixMilli() < rec.ResumeAt:
 		// The instant is the service's own and the answer names it, so a caller
 		// that asked early knows when to ask again (fugaro resume).
 		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+
 			"the pause this grant continues is not due yet, and the instant it is due at is this service's own")
+		return
+	case rec.ResumedBy != "" && rec.ResumedBy != req.Run:
+		// The mark of use, read before the slip is asked for: the loser of the
+		// race is answered with its own status, because it is the one refusal of
+		// this route a caller acts on differently (StatusPauseAlreadyResumed).
+		// The run that holds the mark passes: its start may have failed after the
+		// grant, and it is granted again under every rule below (D5180).
+		refuse(StatusPauseAlreadyResumed, ErrorRequestRefused, requestRefused+
+			"the pause this grant continues has already been resumed, and a pause is resumed once")
 		return
 	case rec.Launcher.Kind == routing.PrincipalServiceAccount:
 		// A slip's owner is the launcher's verified numeric account id, and a
@@ -897,35 +911,61 @@ func (s *Server) resumeGrant(ctx context.Context, w http.ResponseWriter, ask pau
 	if named == "" {
 		named = rec.ResolvedPool
 	}
-	pool, _, err := designatedPool(ctx, rec.Launcher, named)
+	pool, found, err := designatedPool(ctx, rec.Launcher, named)
 	if err != nil {
 		refuse(StatusUnavailable, ErrorStateUnavailable,
 			"the pool a resumed run draws on could not be resolved")
+		return
+	}
+	if rec.ResumedBy == req.Run && named != "" && !found {
+		// A held pause no longer counts as a user of its pool, so the pool can be
+		// gone by the time its run asks again (F24).
+		refuse(StatusRequestRefused, ErrorNoPool, pauseResumePoolGone)
 		return
 	}
 	// The mark of use is taken BEFORE the slip is written, so that two asks in
 	// one instant cannot both be granted: the loser is refused by the record it
 	// read again under the compare-and-set, and the winner's mark is what
 	// carries the chain forward. It is also what makes the manual route and the
-	// orchestrator's tick mutually exclusive — the second ask, whoever makes it,
-	// is refused here.
+	// orchestrator's tick mutually exclusive — a second ask for another run,
+	// whoever makes it, is refused here, and one for the run that holds the mark
+	// writes nothing.
 	if err := store.Resume(ctx, req.Slug, req.Resumes, req.Run, now); err != nil {
 		s.log.Error("credsvc: the pause of a resumed run could not be marked resumed", "repository", req.Slug, "run", req.Resumes, "error", err)
 		if pauseRefusalIsAsk(err) {
 			// Two asks in one instant, and this one lost: the same answer the
 			// read above gives the loser of a slower race, so the daemon's pass
 			// reads both as the pause being on its way already.
-			status := StatusRequestRefused
-			if errors.Is(err, creds.ErrPauseResumed) {
+			status, message := StatusRequestRefused, "the pause this grant continues was taken by another ask in this instant"
+			switch {
+			case errors.Is(err, creds.ErrPauseResumed):
 				status = StatusPauseAlreadyResumed
+			case errors.Is(err, creds.ErrPauseCancelled):
+				message = pauseResumeCancelled
 			}
-			refuse(status, ErrorRequestRefused, requestRefused+
-				"the pause this grant continues was taken by another ask in this instant")
+			refuse(status, ErrorRequestRefused, requestRefused+message)
 			return
 		}
 		refuse(StatusUnavailable, ErrorStateUnavailable,
 			"the pause this grant continues could not be marked resumed")
 		return
+	}
+	// The orchestrator may have taken the run's ticket before this first grant,
+	// and until the mark above a cancel of another pause that names the run could
+	// withdraw it (withdrawResumer). The next try takes a new ticket, which that
+	// cancel leaves alone, and passes here because the run holds its pause.
+	if cancels := s.pauseCancelStore(); cancels != nil && ask.launcher == nil && rec.ResumedBy == "" {
+		twice, err := cancels.OtherPauseHeldBy(ctx, req.Slug, req.Resumes, req.Run)
+		if err != nil {
+			s.log.Error("credsvc: the pauses that name a resumed run could not be read", "repository", req.Slug, "run", req.Run, "error", err)
+			refuse(StatusUnavailable, ErrorStateUnavailable, "the pauses that name this run could not be read")
+			return
+		}
+		if twice {
+			s.log.Warn("credsvc: a resumed run is named by two pauses", "repository", req.Slug, "run", req.Run, "resumes", req.Resumes)
+			refuse(StatusUnavailable, ErrorStateUnavailable, pauseResumeNamedTwice)
+			return
+		}
 	}
 	id, err := newSlipID()
 	if err != nil {

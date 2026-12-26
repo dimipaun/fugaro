@@ -173,8 +173,7 @@ func TestDoctorRouting(t *testing.T) {
 		}
 	})
 
-	// X2's report: a subscription token in no pool, which release 2 refuses
-	// (D3176).
+	// X2's report: a subscription token in no pool is a warning (D5126).
 	t.Run("subscription_token_in_no_pool", func(t *testing.T) {
 		doctorRoutingRig(t, doctorRoutingLoneToken)
 		o, out := doctorRoutingOutput(t)
@@ -183,8 +182,8 @@ func TestDoctorRouting(t *testing.T) {
 			t.Fatalf("routing-lone-subscription emitted %d check(s), want one:\n%s", len(cs), out)
 		}
 		c := cs[0]
-		if c.OK || c.Severity != "" {
-			t.Errorf("routing-lone-subscription = %+v, want a failure: release 2 refuses a token in no pool (X2)", c)
+		if c.OK || c.Severity != "warning" {
+			t.Errorf("routing-lone-subscription = %+v, want a warning (D5126)", c)
 		}
 		if !strings.Contains(c.Problem, "claude-work") || !strings.Contains(c.Problem, "in no pool") {
 			t.Errorf("the line does not name the token and the state: %q", c.Problem)
@@ -192,8 +191,17 @@ func TestDoctorRouting(t *testing.T) {
 		if !strings.Contains(c.Fix, "accounts pool add --shared") {
 			t.Errorf("the fix does not name the command that puts it in one: %q", c.Fix)
 		}
-		if !checksFail(cs, false) {
-			t.Error("a token in no pool does not fail doctor, and release 2 refuses it (X2)")
+		if checksFail(cs, false) {
+			t.Error("a token in no pool fails doctor, and it is a warning")
+		}
+	})
+
+	t.Run("route_to_an_empty_pool", func(t *testing.T) {
+		doctorRoutingRig(t, doctorRoutingRepo+"crafts:\n  coder:\n    model: claude-sonnet-5-5\npools:\n  - name: team\nmodel_routing:\n  - match: claude-*\n    chain:\n      - {kind: pool, pool: team}\n")
+		o, out := doctorRoutingOutput(t)
+		cs := checksByID(o, doctorRoutingTableID)
+		if len(cs) != 1 || cs[0].Severity != "warning" || !strings.Contains(cs[0].Problem, "is empty") || !strings.Contains(cs[0].Fix, "accounts pool add") {
+			t.Fatalf("routing-table = %+v, want one warning naming the empty pool:\n%s", cs, out)
 		}
 	})
 

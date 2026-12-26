@@ -11491,7 +11491,7 @@ func TestDocsDesktopConsoleDesignCarriesTheSettingsEditSections(t *testing.T) {
 	}
 	want := 0
 	for i, line := range strings.Split(string(body), "\n") {
-		if strings.TrimSpace(line) == `Use:   "set KEY VALUE",` {
+		if strings.TrimSpace(line) == `Use:   "set KEY VALUE...",` {
 			want = i + 1
 			break
 		}

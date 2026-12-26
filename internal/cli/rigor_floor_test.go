@@ -284,7 +284,7 @@ func TestRigorFloorRefusesAnEmptyLevelList(t *testing.T) {
 	if err == nil {
 		t.Fatalf("an empty LEVELS was accepted:\n%s", out)
 	}
-	if !strings.Contains(err.Error(), "no review level was named") || !strings.Contains(err.Error(), "fugaro rigor floor unset") {
+	if !strings.Contains(err.Error(), "no review level was named") || !strings.Contains(err.Error(), "fugaro rigor floor rm") {
 		t.Errorf("the refusal names neither the mistake nor the command that removes a floor: %v", err)
 	}
 	if got := readFileString(t, path); got != before {

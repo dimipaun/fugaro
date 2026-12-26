@@ -848,6 +848,12 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, rt route, body 
 		return zeroOutcome(p.model, true), lost
 	}
 	*status = resp.StatusCode
+	unanswered := s.serviceCall(rt) && validTier(resp.Header.Get(UnansweredHeader))
+	if unanswered {
+		// The provider may have received the call, so it keeps its whole
+		// reservation, on the tier it was sent on.
+		lost, *tier = true, resp.Header.Get(UnansweredHeader)
+	}
 	if s.serviceCall(rt) && rt.side != "" {
 		// A side call never halts the run or ends the live stage on the
 		// service's answer: it is refused, and the next stage call meets
@@ -896,7 +902,9 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, rt route, body 
 		// exactly what R6/D1634 keep on the runner path.
 		st, done, served, probes, a := s.serviceAnswer(w, resp, rt.provider == nil, rt.provider != nil && rt.provider.Served)
 		chain = a
-		*tier = served // "" when the answer carried none, which is a halt or a relayed error
+		if !unanswered {
+			*tier = served // "" when the answer carried none, which is a halt or a relayed error
+		}
 		*probed = probes
 		// Which source served this call, whether it was the chain's first and
 		// which model served (chainwire.go): the step's record folds the flag
@@ -1659,7 +1667,7 @@ var dropResponseHeaders = map[string]bool{
 	"Anthropic-Organization-Id": true, "Set-Cookie": true, "Set-Cookie2": true,
 	HeaderTier: true, HeaderCredential: true, HeaderCredentialOwner: true, HeaderSwitch: true, HeaderProbe: true,
 	HeaderSource: true, HeaderFallback: true, HeaderModel: true,
-	WorkspaceHeadroomHeader: true, WorkspaceRefusalHeader: true,
+	WorkspaceHeadroomHeader: true, WorkspaceRefusalHeader: true, UnansweredHeader: true,
 }
 
 func copyResponseHeaders(dst, src http.Header, decoded bool) {

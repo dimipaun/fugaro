@@ -407,11 +407,6 @@ func TestFlowEditRefusesNestedFlow(t *testing.T) {
 			func(d []byte) ([]byte, error) { return yamledit.RemoveKey(d, []string{"budget", "mode"}) },
 		},
 		{
-			"the first member of an empty mapping",
-			"a: {}\n",
-			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"a", "b"}, "2") },
-		},
-		{
 			"an item added to a sequence written as a flow sequence",
 			"a: [x]\n",
 			func(d []byte) ([]byte, error) { return yamledit.AddListItem(d, []string{"a"}, "y") },
@@ -512,4 +507,27 @@ func sameLines(want, got []string) bool {
 		}
 	}
 	return true
+}
+
+// An empty flow mapping on the path holds nothing to splice around: it is
+// opened as a block, the way a key written with no value is. One with members
+// keeps its refusal.
+func TestSetScalarOpensAnEmptyFlowMappingOnThePath(t *testing.T) {
+	path := []string{"defaults", "rigor", "default"}
+	got, err := yamledit.SetScalar([]byte("version: 1\ndefaults: {} # kept\nother: 1\n"), path, "pro")
+	if want := "version: 1\ndefaults: # kept\n  rigor:\n    default: pro\nother: 1\n"; err != nil || string(got) != want {
+		t.Errorf("SetScalar under an empty flow mapping = %q, %v; want %q", got, err, want)
+	}
+	got, err = yamledit.SetScalar([]byte("defaults: {}\n"), []string{"defaults", "mode"}, "pro")
+	if want := "defaults:\n  mode: pro\n"; err != nil || string(got) != want {
+		t.Errorf("SetScalar of a key of an empty flow mapping = %q, %v; want %q", got, err, want)
+	}
+	if _, err := yamledit.SetScalar([]byte("defaults: {a: 1}\n"), path, "pro"); yamledit.ReasonOf(err) != yamledit.ReasonFlowCollection {
+		t.Errorf("SetScalar through a flow mapping with members = %v, want %q", err, yamledit.ReasonFlowCollection)
+	}
+	// Braces on the line after the key are not spliced: the refusal is the
+	// flow one, which a caller's fallback reads.
+	if _, err := yamledit.SetScalar([]byte("defaults:\n  {}\n"), path, "pro"); yamledit.ReasonOf(err) != yamledit.ReasonFlowCollection {
+		t.Errorf("SetScalar through an empty flow mapping on the next line = %v, want %q", err, yamledit.ReasonFlowCollection)
+	}
 }

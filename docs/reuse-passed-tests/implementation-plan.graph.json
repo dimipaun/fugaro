@@ -1,0 +1,171 @@
+{
+  "schema_version": 3,
+  "plan": "docs/reuse-passed-tests/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "a rebase run stores a test record a later run can trust",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/rebase.go",
+          "internal/runner/rebase_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "a follow-up inherits an earlier run's passed test",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/inherit.go",
+          "internal/runner/inherit_test.go",
+          "internal/runner/runner.go",
+          "internal/runner/gate.go",
+          "internal/runner/outcome.go",
+          "internal/verify/verify.go",
+          "internal/verify/shards.go",
+          "internal/runstore/runstore.go",
+          "schemas/result.schema.json",
+          "schemas/schemas_test.go",
+          "internal/runner/outcome_test.go",
+          "SECURITY.md",
+          "internal/verify/shards_test.go",
+          "website/content/security.md"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "a repeated test of a passed commit answers at once",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/verifyserve.go",
+          "internal/runner/verifyserve_test.go",
+          "docs/design/v1.md"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "say which run's tests passed",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/prflow.go",
+          "internal/runner/report.go",
+          "internal/runner/report_verify_test.go",
+          "internal/cli/diagnose.go",
+          "internal/cli/diagnose_test.go",
+          "internal/cli/runs_show.go",
+          "internal/cli/runs_show_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "join them, and prove the reported case",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/verifyserve.go",
+          "internal/runner/inherit_e2e_test.go",
+          "docs/design/v1.md",
+          "docs/in-run-targeted-verify/README.md",
+          "internal/runner/export_test.go",
+          "docs/run-env.md"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "a selection inherits by file",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/selection.go",
+          "internal/runner/selection_test.go",
+          "internal/runner/inherit.go",
+          "internal/runner/inherit_test.go",
+          "internal/runner/gate.go",
+          "internal/runner/verifyserve.go",
+          "internal/runner/verifyserve_test.go",
+          "internal/runner/runner.go",
+          "internal/runner/report.go",
+          "internal/verify/verify.go",
+          "schemas/result.schema.json",
+          "schemas/schemas_test.go",
+          "docs/repo-settings.md",
+          "docs/test-selector/reconciliation.md",
+          "docs/design/v1.md",
+          "internal/runner/testhistory.go",
+          "internal/runner/testhistory_test.go"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T4",
+      "needs": "T2",
+      "reason": "interface: Record.InheritedVerify; a contract for one struct would lengthen the path"
+    },
+    {
+      "task": "T5",
+      "needs": "T1",
+      "reason": "behaviour: the end-to-end test reads the record a rebase run stores"
+    },
+    {
+      "task": "T5",
+      "needs": "T2",
+      "reason": "behaviour: the follow-up inherits that record"
+    },
+    {
+      "task": "T5",
+      "needs": "T3",
+      "reason": "behaviour: the served answer T5 gives the inherited records, in the same file"
+    },
+    {
+      "task": "T6",
+      "needs": "T2",
+      "reason": "behaviour: it extends the load T2 builds, in the same files"
+    },
+    {
+      "task": "T6",
+      "needs": "T4",
+      "reason": "one file: both write internal/runner/report.go"
+    },
+    {
+      "task": "T6",
+      "needs": "T5",
+      "reason": "behaviour: it extends the served answer T5 gives the inherited records, in the same file"
+    }
+  ]
+}

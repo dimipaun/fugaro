@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -134,6 +135,9 @@ type craftLsRow struct {
 	// serve, which the row states rather than hiding behind a model no layer
 	// wrote.
 	Model string `json:"model,omitempty"`
+	// Models is the craft's list, Model its first, and absent for a craft that
+	// names one model: each run takes the cheapest.
+	Models []string `json:"models,omitempty"`
 	// ModelFrom is where Model came from: the layer that set it ("repo",
 	// "local", "project"), the craft it was inherited from ("inherited from
 	// coder"), or "default" when nothing set it.
@@ -161,7 +165,8 @@ type craftLsRow struct {
 	// (routing.Resolve's two refusals, RT1), or the entry that wins names no
 	// source. Absent when Chain is not empty, for a craft that names no model
 	// -- which is served by the role slot below it and has no chain to miss
-	// (F17) -- and for every row of a repository the table does not serve.
+	// (F17) -- and for every row of a repository the table does not serve. A
+	// row with Models judges each, so it can stand beside Model's own Chain.
 	ChainProblem string `json:"chain_problem,omitempty"`
 	// Servable is whether a run can serve Model: the project's allow-list
 	// admits it, a route claims it and a price row covers it -- MC15's verdict
@@ -209,8 +214,16 @@ func runCraftLs(cmd *cobra.Command, o *craftLsOptions) error {
 		e := eff[name]
 		why := serves.modelProblem(name, e.Model)
 		chain, chainWhy := craftLsChain(table, serves.repo, e.Model)
+		models := e.Models.IDs()
+		if len(models) > 0 {
+			why = firstListedProblem(models, func(m string) string { return serves.modelProblem(name, m) })
+			chainWhy = firstListedProblem(models, func(m string) string {
+				_, p := craftLsChain(table, serves.repo, m)
+				return p
+			})
+		}
 		doc.Crafts = append(doc.Crafts, craftLsRow{
-			Craft: name, Model: e.Model, ModelFrom: e.ModelFrom,
+			Craft: name, Model: e.Model, Models: models, ModelFrom: e.ModelFrom,
 			Effort: e.Effort, EffortFrom: e.EffortFrom,
 			MaxOutput: e.MaxOutput, MaxOutputFrom: e.MaxOutputFrom,
 			Chain: chain, ChainProblem: chainWhy,
@@ -224,6 +237,25 @@ func runCraftLs(cmd *cobra.Command, o *craftLsOptions) error {
 		return writeJSON(cmd.OutOrStdout(), doc)
 	}
 	return writeCraftLs(cmd, doc)
+}
+
+// firstListedProblem is the first problem a list's models have, naming the
+// model: a run may choose any of them.
+func firstListedProblem(models []string, problem func(string) string) string {
+	for _, m := range models {
+		if p := problem(m); p != "" {
+			return m + ": " + p
+		}
+	}
+	return ""
+}
+
+// craftModelText is a craft's model as the text listings print it.
+func craftModelText(model string, models []string) string {
+	if len(models) == 0 {
+		return model
+	}
+	return strings.Join(models, " or ") + ", cheapest per run"
 }
 
 // craftLsFiles are the three documents the read resolves, read once for the
@@ -258,7 +290,8 @@ func craftLsConfig(cmd *cobra.Command, o cloudOptions) (*localcfg.Config, error)
 	}
 	sel, lc, err := selectFrom(o, co, false)
 	if err != nil {
-		if o.config != "" || o.project != "" || os.Getenv("FUGARO_PROJECT") != "" || os.Getenv("FUGARO_CONFIG") != "" {
+		var me *localcfg.MismatchError
+		if errors.As(err, &me) || o.config != "" || o.project != "" || os.Getenv("FUGARO_PROJECT") != "" || os.Getenv("FUGARO_CONFIG") != "" {
 			return nil, err
 		}
 		return nil, nil
@@ -293,11 +326,12 @@ func craftLsSpread(lc *localcfg.Config) bool {
 // may create either (F12, D1628). The project layer file carries crafts alone,
 // and only their models: config.Scopes refuses a craft access there, since
 // anyone who can write the runs bucket can write that file.
-// craftNoEffort drops the efforts and output limits a repository's file or the
-// project layer holds: a run reads neither from them (D4643, D4923).
+// craftNoEffort drops the efforts, output limits and model lists a repository's
+// file or the project layer holds: a run reads none from them (D4643, D4923).
 func craftNoEffort(c config.Crafts) config.Crafts {
 	c.Coder.Effort, c.Review.Effort, c.SeniorReview.Effort, c.SecurityReview.Effort, c.MergeJudge.Effort, c.TestSelector.Effort = "", "", "", "", "", ""
 	c.Coder.MaxOutputTokens, c.Review.MaxOutputTokens, c.SeniorReview.MaxOutputTokens, c.SecurityReview.MaxOutputTokens, c.MergeJudge.MaxOutputTokens, c.TestSelector.MaxOutputTokens = 0, 0, 0, 0, 0, 0
+	c.Coder.Models, c.Review.Models, c.SeniorReview.Models, c.SecurityReview.Models, c.MergeJudge.Models, c.TestSelector.Models = "", "", "", "", "", ""
 	return c
 }
 
@@ -522,7 +556,7 @@ func writeCraftLs(cmd *cobra.Command, doc craftLsDoc) error {
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "CRAFT\tMODEL\tMODEL FROM\tEFFORT\tEFFORT FROM\tMAX OUTPUT\tMAX OUTPUT FROM\tCHAIN\tSERVES")
 	for _, r := range doc.Crafts {
-		model := r.Model
+		model := craftModelText(r.Model, r.Models)
 		if model == "" {
 			model = "—"
 		}

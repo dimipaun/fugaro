@@ -39,14 +39,15 @@ const (
 // teammateCalls is every address the three commands sent something to.
 type teammateCalls struct {
 	pool   *[]poolSeen
+	edit   *[]editSeen
 	intake *[]intakeSeen
 	rm     *[]string
 }
 
 func (c teammateCalls) none(t *testing.T) {
 	t.Helper()
-	if len(*c.pool)+len(*c.intake)+len(*c.rm) != 0 {
-		t.Errorf("a service was called: pool %v, intake %v, rm %v", *c.pool, *c.intake, *c.rm)
+	if len(*c.pool)+len(*c.edit)+len(*c.intake)+len(*c.rm) != 0 {
+		t.Errorf("a service was called: pool %v, edit %v, intake %v, rm %v", *c.pool, *c.edit, *c.intake, *c.rm)
 	}
 }
 
@@ -62,6 +63,7 @@ func fakeTeammateCalls(t *testing.T) teammateCalls {
 	t.Cleanup(func() { accountsPoolPersonalRmDo = prev })
 	return teammateCalls{
 		pool: fakePersonalPool(t, credsvc.PersonalPoolRecord{}),
+		edit: fakePersonalPoolEdit(t),
 		intake: fakeIntakeCalls(t, func(c secretsIntakeCall) {
 			if a, ok := c.Out.(*intake.SecretAnswer); ok {
 				*a = intake.SecretAnswer{ID: "fugaro_u_102938475610293847561_two", Version: "1"}
@@ -105,17 +107,17 @@ var teammateCommands = map[string][]string{
 // reachedAurora asserts the command called aurora's own services and no other.
 func (c teammateCalls) reachedAurora(t *testing.T, name, intakeURL string) {
 	t.Helper()
-	pools, intakes, rms := 1, 0, 0
+	edits, intakes, rms := 1, 0, 0
 	switch name {
 	case "accounts add":
 		intakes = 1
 	case "accounts pool rm":
-		pools, rms = 0, 1
+		edits, rms = 0, 1
 	}
-	if len(*c.pool) != pools || len(*c.intake) != intakes || len(*c.rm) != rms {
-		t.Fatalf("calls: pool %v, intake %v, rm %v; want %d, %d, %d", *c.pool, *c.intake, *c.rm, pools, intakes, rms)
+	if len(*c.pool) != 0 || len(*c.edit) != edits || len(*c.intake) != intakes || len(*c.rm) != rms {
+		t.Fatalf("calls: pool %v, edit %v, intake %v, rm %v; want 0, %d, %d, %d", *c.pool, *c.edit, *c.intake, *c.rm, edits, intakes, rms)
 	}
-	for _, p := range *c.pool {
+	for _, p := range *c.edit {
 		if p.URL != fenceOwnAddress {
 			t.Errorf("the pool was recorded at %s, want %s", p.URL, fenceOwnAddress)
 		}

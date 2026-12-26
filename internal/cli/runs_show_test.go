@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -831,6 +832,58 @@ func TestRunsShowScopeFilter(t *testing.T) {
 	if !strings.Contains(doc.Verify[0].ScopeFilter, "[REDACTED]") {
 		t.Fatalf("verify rows = %+v, want the filter redacted", doc.Verify)
 	}
+}
+
+// inheritedRecord is a finished follow-up that made no test: an earlier run's
+// stands for its head. The flaky name holds a line break and secret.
+func inheritedRecord(id, secret string) *runstore.Record {
+	rec := prRecord(id, "", 0, 1.5)
+	rec.Status, rec.Outcome, rec.HeadSHA = runstore.StatusSucceeded, runstore.OutcomeReady, strings.Repeat("ab", 20)
+	rec.InheritedVerify = &runstore.InheritedVerify{RunID: "20261225-120000-ef01", N: 3, HeadSHA: rec.HeadSHA, Tests: 12,
+		Flaky: []string{"pkg.beta\n" + secret}}
+	return rec
+}
+
+// wantInheritedJSON checks the document args print carries inheritedRecord's
+// inherited test, with secret redacted.
+func wantInheritedJSON(t *testing.T, secret string, args ...string) {
+	t.Helper()
+	js, _, err := execute(t, args...)
+	var doc struct {
+		InheritedVerify *runstore.InheritedVerify `json:"inherited_verify"`
+	}
+	if err != nil || json.Unmarshal([]byte(js), &doc) != nil || strings.Contains(js, secret) {
+		t.Fatalf("%v: %v:\n%s", args, err, js)
+	}
+	iv := doc.InheritedVerify
+	if iv == nil || iv.RunID != "20261225-120000-ef01" || iv.N != 3 || iv.Tests != 12 || !slices.Equal(iv.Flaky, []string{"pkg.beta\n[REDACTED]"}) {
+		t.Fatalf("inherited_verify = %+v", iv)
+	}
+}
+
+// TestRunsShowNamesTheInheritedRun: TestDiagnoseNamesTheInheritedRun, for this
+// command, which lists every test of the run's own.
+func TestRunsShowNamesTheInheritedRun(t *testing.T) {
+	f := newCloudFixture(t)
+	const id, secret = "20261226-120500-e3f5", "cli-env-secret-value"
+	t.Setenv("ANTHROPIC_API_KEY", secret)
+	seedRun(t, f, id, "", "someone@example.com", true)
+	rec := inheritedRecord(id, secret)
+	writeRecord(t, f, id, rec)
+
+	out, _, err := execute(t, "runs", "show", id)
+	if err != nil || !strings.Contains(out, "\nInherited tests\n  passed on abababa (from run ef01, verify #3), 12 tests\n  flaky:  pkg.beta?[REDACTED]\n") {
+		t.Fatalf("runs show does not name the inherited run (%v):\n%s", err, out)
+	}
+	wantInheritedJSON(t, secret, "runs", "show", "--json", id)
+
+	rec.Verify = []verify.Record{{N: 1, Kind: verify.KindTest, HeadSHA: rec.HeadSHA, CleanTree: true, Passed: true, Tests: 7}}
+	writeRecord(t, f, id, rec)
+	out, _, err = execute(t, "runs", "show", id)
+	if err != nil || !strings.Contains(out, "7 tests") || strings.Contains(out, "from run") {
+		t.Fatalf("runs show does not show the run's own test (%v):\n%s", err, out)
+	}
+	wantInheritedJSON(t, secret, "runs", "show", "--json", id)
 }
 
 // validateRunsShowDoc validates one `runs show --json` document against

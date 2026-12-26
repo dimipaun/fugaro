@@ -231,6 +231,12 @@ func TestAccountsRmRefusesAnUnreadableRegistry(t *testing.T) {
 		t.Errorf("the refusal is not one short line saying nothing was written: %v", err)
 	}
 	accountsRmAssertNothingWritten(t, r, id, entry, before)
+	// The fake denies the database's root with the registry, so the publish's
+	// check refused above: the registry's own refusal is asked here.
+	err = accountsRmInFlight(t.Context(), r.addLocal(t), "team-a")
+	if err == nil || !strings.Contains(err.Error(), "live runs unreadable") || len(err.Error()) > 140 {
+		t.Errorf("an unread registry answers %v, want one short refusal", err)
+	}
 }
 
 func TestAccountsRmRefusesADisabledBundle(t *testing.T) {

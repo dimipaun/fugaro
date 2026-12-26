@@ -97,7 +97,7 @@ func TestLabelledSelectionEndToEnd(t *testing.T) {
 		cmd := exec.Command("sh", "-c", block)
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(), "FUGARO_VERIFY_BASE="+base, "FUGARO_VERIFY_SCOPE=since",
-			"FUGARO_VERIFY_RUN=", "FUGARO_VERIFY_PACKAGES=", "FUGARO_VERIFY_LABELS=1",
+			"FUGARO_VERIFY_RUN=", "FUGARO_VERIFY_PACKAGES=", "FUGARO_VERIFY_LABELS=1", "FUGARO_TEST_SELECTION=",
 			"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 			"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
 			"FAKE_GO_LOG="+log, "FAKE_GO_TESTS="+line)

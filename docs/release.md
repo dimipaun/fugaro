@@ -193,7 +193,7 @@ curl -fsS https://openrouter.ai/api/v1/models -o models.json
 curl -fsS https://openrouter.ai/api/v1/endpoints/zdr -o zdr.json
 # one per ID in scripts/gen-price-catalog.sh's allowlist
 for id in deepseek/deepseek-v4.1-flash deepseek/deepseek-v4-flash deepseek/deepseek-v4-pro \
-          qwen/qwen3.8-flash moonshotai/kimi-k3; do
+          qwen/qwen3.8-flash moonshotai/kimi-k3 mistralai/mistral-5-flash; do
   curl -fsS "https://openrouter.ai/api/v1/models/$id/endpoints" -o "models_${id//\//_}_endpoints.json"
 done
 ```

@@ -11,12 +11,9 @@ import (
 // and never refused.
 func TestLayerAndRepoCraftEffortIgnored(t *testing.T) {
 	withEffort := []byte(liftFileHead + "agent: {crafts: {coder: {effort: low}}}\n" + liftFileWorkflows)
-	layer := mustLayer(t, liftLayerHead+"defaults: {agent: {crafts: {review: {effort: high}}}, engines: {e: {crafts: {coder: {model: claude-opus-5-5, effort: max}}}}}\n")
+	layer := mustLayer(t, liftLayerHead+"defaults: {agent: {crafts: {review: {effort: high}}}}\n")
 	if got := layer.Defaults.Agent.Crafts.Review.Effort; got != "" {
 		t.Errorf("the parsed layer keeps effort %q", got)
-	}
-	if got := layer.Defaults.Engines["e"].Crafts["coder"].Effort; got != "" {
-		t.Errorf("the parsed layer keeps an engine effort %q", got)
 	}
 	for name, run := range map[string]func([]byte, *ProjectRepos) (*Config, *Resolution, []Problem){"Resolve": Resolve, "ResolveDefaultBranch": ResolveDefaultBranch} {
 		t.Run(name, func(t *testing.T) {
@@ -34,7 +31,7 @@ func TestLayerAndRepoCraftEffortIgnored(t *testing.T) {
 					t.Errorf("note %q", n.Why)
 				}
 			}
-			want := []string{"agent.crafts.coder.effort", "defaults.agent.crafts.review.effort", "defaults.engines.e.crafts.coder.effort"}
+			want := []string{"agent.crafts.coder.effort", "defaults.agent.crafts.review.effort"}
 			slices.Sort(paths)
 			if !slices.Equal(paths, want) {
 				t.Errorf("notes = %v, want %v", paths, want)

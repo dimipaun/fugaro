@@ -1065,7 +1065,7 @@ func TestSecurityMdStatesTheBitbucketGitProxy(t *testing.T) {
 		"it can be **partial**, because a repository token answers no `GET /user` at all, so a set that names fewer accounts than the bundle holds tokens is the honest state and not a missing entry (R14)",
 		"a hand-edited config states no identity, because the identity is never read from config",
 		"**And a node carrying the key is a skew (R5):**",
-		"a **CLI of the previous release refuses an unknown top-level key**",
+		"a **CLI up to v0.48.0 refuses a top-level key it does not know**",
 		"a runner of the previous release tolerates the key and falls back to its single `GET /user` identity for a run already in flight",
 		// The rollback the key family brings (T1, T11): the loader refuses the
 		// whole document, so the service moves before the write.

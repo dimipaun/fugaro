@@ -83,13 +83,6 @@ func refuseUpdateBelowTheStamp(cmd *cobra.Command, o *initOptions, d stampDoor) 
 		// so there is nothing here to guard.
 		return nil
 	}
-	// A version that is not a plain X.Y.Z — a `dev` build, a pre-release tag —
-	// is never below a stamp (versionstamp.Below is updatecheck.Newer), so a
-	// read here would spend the timeout to answer a question this binary cannot
-	// be asked.
-	if !updatecheck.Valid(Version) {
-		return nil
-	}
 	// The project is the one this arm is about to act on, resolved from the
 	// door's own flags and the environment and never remembered (R3): the arm's
 	// own selection, so `--repo PATH` fences the installation of the checkout at
@@ -100,7 +93,18 @@ func refuseUpdateBelowTheStamp(cmd *cobra.Command, o *initOptions, d stampDoor) 
 	// and not a validator (spec, "Read failures fail open"). A machine with no
 	// project at all, or a project whose config names no database, has no stamp
 	// to be below and no installation to fence.
-	lc := stampDoorProject(cmd.Context(), o, d)
+	return refuseBelowStampOf(cmd, stampDoorProject(cmd.Context(), o, d))
+}
+
+// refuseBelowStampOf is the fence over a config already selected.
+func refuseBelowStampOf(cmd *cobra.Command, lc *localcfg.Config) error {
+	// A version that is not a plain X.Y.Z — a `dev` build, a pre-release tag —
+	// is never below a stamp (versionstamp.Below is updatecheck.Newer), so a
+	// read here would spend the timeout to answer a question this binary cannot
+	// be asked.
+	if !updatecheck.Valid(Version) {
+		return nil
+	}
 	if lc == nil || lc.Budget == nil || lc.Budget.RTDBURL == "" {
 		return nil
 	}

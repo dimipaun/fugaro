@@ -165,7 +165,7 @@ This build prints no estimate line. Any estimate a later read prints is informat
 
 ## Checks
 
-- **Check 1730** (owner-run, after the release, on the project where #6790 was seen, never `belong`): `fugaro update` ends with no policy error and names each engine it moved; `fugaro engines list` shows a model for each; a second `fugaro update` publishes nothing. It also settles U1. No agent runs any step of it.
+- **Check 1730** (owner-run, after the release, on the project where #6790 was seen, never `belong`): `fugaro update` ends with no policy error and names each engine it moved; `fugaro engines list` shows a model for each; a second `fugaro update` moves nothing and publishes no policy beyond a held craft effort. It also settles U1. No agent runs any step of it.
 
 ## After deploy
 

@@ -174,7 +174,7 @@ func (e *initEngine) summaryHeader(o report.Outcome) string {
 		parts = append(parts, name)
 	}
 	parts = append(parts, report.ElapsedText(o.Elapsed))
-	if n := runsCount(e.inFlightAgents) + e.inFlightPaused; n > 0 {
+	if n := runsCount(e.inFlightAgents) + e.inFlightPauses.paused; n > 0 {
 		parts = append(parts, runsPhrase(n))
 	}
 	return strings.Join(parts, " · ")

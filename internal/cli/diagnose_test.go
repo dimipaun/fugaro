@@ -163,6 +163,32 @@ func TestDiagnoseShowsScopeFilter(t *testing.T) {
 	}
 }
 
+// TestDiagnoseNamesTheInheritedRun: a follow-up that made no test of its head
+// names the run whose test stands for it; its own test wins on the screen, and
+// the document carries the inherited one either way, redacted.
+func TestDiagnoseNamesTheInheritedRun(t *testing.T) {
+	f := newCloudFixture(t)
+	const id, secret, want = "20261226-120000-e3f4", "cli-env-secret-value", "passed on abababa (from run ef01, verify #3), 12 tests"
+	t.Setenv("ANTHROPIC_API_KEY", secret)
+	seedRun(t, f, id, "", "someone@example.com", true)
+	rec := inheritedRecord(id, secret)
+	writeRecord(t, f, id, rec)
+
+	human, _, err := execute(t, "diagnose", id)
+	if err != nil || !strings.Contains(human, "\nTests\n  "+want+"\n  flaky:  pkg.beta?[REDACTED]\n") {
+		t.Fatalf("human diagnose lacks %q (%v):\n%s", want, err, human)
+	}
+	wantInheritedJSON(t, secret, "diagnose", "--json", id)
+
+	rec.Verify = []verify.Record{{N: 1, Kind: verify.KindTest, HeadSHA: rec.HeadSHA, CleanTree: true, Passed: true, Tests: 7}}
+	writeRecord(t, f, id, rec)
+	human, _, err = execute(t, "diagnose", id)
+	if err != nil || !strings.Contains(human, "7 tests") || strings.Contains(human, "from run") {
+		t.Fatalf("human diagnose does not show the run's own test (%v):\n%s", err, human)
+	}
+	wantInheritedJSON(t, secret, "diagnose", "--json", id)
+}
+
 func TestDiagnoseWithoutTranscripts(t *testing.T) {
 	f := newCloudFixture(t)
 	seedRun(t, f, "20260927-110000-bbbb", "", "", true)

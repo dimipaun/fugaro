@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -37,7 +38,7 @@ func newImageMapCmd() *cobra.Command {
 		Use:   "map",
 		Short: "Map a repository to an image catalog entry (the project's repo_images)",
 	}
-	cmd.AddCommand(newImageMapSetCmd())
+	cmd.AddCommand(newImageMapLsCmd(), newImageMapAddCmd(), newImageMapSetCmd(), newImageMapRmCmd())
 	return cmd
 }
 
@@ -65,7 +66,7 @@ func newImageMapSetCmd() *cobra.Command {
 			"config, and a coding agent's session may make it like any other (D3425).",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runImageMapSet(cmd, o, args[0], args[1])
+			return runImageMapSet(cmd, o, args[0], args[1], false)
 		},
 	}
 	addCloudFlags(cmd, &o)
@@ -74,7 +75,7 @@ func newImageMapSetCmd() *cobra.Command {
 
 // runImageMapSet writes one mapping into this machine's project config, backing
 // the file up first (userSave, the rule every writer of this file follows).
-func runImageMapSet(cmd *cobra.Command, o cloudOptions, repo, entry string) error {
+func runImageMapSet(cmd *cobra.Command, o cloudOptions, repo, entry string, add bool) error {
 	ctx := cmd.Context()
 	// The read of the project config is the operator's own and may fetch the
 	// shared one, so the GODEBUG that prints requests with their credentials is
@@ -127,7 +128,13 @@ func runImageMapSet(cmd *cobra.Command, o cloudOptions, repo, entry string) erro
 				pluginwire.Printable(entry), pluginwire.Printable(key), quoteWord(entry))
 		}
 	}
-	next, dropped, err := imageMapWith(ctx, onDisk, node, key, entry)
+	next, dropped, err := imageMapWith(ctx, onDisk, node, func(m map[string]string) error {
+		if have, ok := m[key]; ok && add {
+			return userErr("%s runs %s already: fugaro image map set changes it", pluginwire.Printable(key), pluginwire.Printable(have))
+		}
+		m[key] = entry
+		return nil
+	})
 	if err != nil {
 		return userErr("%v; nothing was written", err)
 	}
@@ -275,14 +282,16 @@ func imageMapUnenrolled(name string) error {
 // what makes a refused write leave the file it came from alone, as catalogWith's
 // copy does for the catalog: the two writes land in the same file and a command
 // that aliased either would change the config it validated.
-func imageMapWith(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Policy, key, entry string) (*localcfg.Config, []string, error) {
+func imageMapWith(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Policy, edit func(map[string]string) error) (*localcfg.Config, []string, error) {
 	images, dropped, err := migrateImageMap(ctx, newBBProjects(lc), lc, node)
 	if err != nil {
 		return nil, nil, err
 	}
 	m := make(map[string]string, len(images)+1)
 	maps.Copy(m, images)
-	m[key] = entry
+	if err := edit(m); err != nil {
+		return nil, nil, err
+	}
 	next := *lc
 	next.RepoImages = m
 	// The file states the map in one member from here on: the old member is what
@@ -290,4 +299,157 @@ func imageMapWith(ctx context.Context, lc *localcfg.Config, node *projectpolicy.
 	// repository twice to a reader that still holds it (R2).
 	next.ImageMap = nil
 	return &next, dropped, nil
+}
+
+func newImageMapAddCmd() *cobra.Command {
+	var o cloudOptions
+	cmd := &cobra.Command{
+		Use:   "add <repo> <entry>",
+		Short: "Map a repository that has no image yet to a catalog entry",
+		Long:  "Write a new mapping. fugaro image map set changes one that exists, and says how\n<repo> and <entry> are spelled. fugaro update publishes it.",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runImageMapSet(cmd, o, args[0], args[1], true)
+		},
+	}
+	addCloudFlags(cmd, &o)
+	return cmd
+}
+
+func newImageMapRmCmd() *cobra.Command {
+	var o cloudOptions
+	cmd := &cobra.Command{
+		Use:   "rm <repo>",
+		Short: "Take a repository out of the image map",
+		Long:  "Remove one mapping. The repository's jobs then run the image its own fugaro.yaml\nand the catalog give it. <repo> is a key fugaro image map ls prints, or its\nowner/name. fugaro update publishes the removal.",
+		Args:  cobra.ExactArgs(1),
+		RunE:  func(cmd *cobra.Command, args []string) error { return runImageMapRm(cmd, o, args[0]) },
+	}
+	addCloudFlags(cmd, &o)
+	return cmd
+}
+
+func runImageMapRm(cmd *cobra.Command, o cloudOptions, repo string) error {
+	ctx := cmd.Context()
+	if err := refuseHTTP2Debug(os.Getenv); err != nil {
+		return err
+	}
+	path, onDisk, old, err := catalogConfig(ctx, o)
+	if err != nil {
+		return err
+	}
+	if err := accessGateProject(ctx, onDisk, nil, "nothing was written", "writing the project's image map"); err != nil {
+		return err
+	}
+	node, _, err := projectPolicyRead(ctx, onDisk)
+	if err != nil {
+		return remote(policyReadErr(err))
+	}
+	// The key is matched against the map and not the enrolled repositories: a
+	// mapping left behind by a repository the project dropped is one to remove.
+	var key string
+	next, dropped, err := imageMapWith(ctx, onDisk, node, func(m map[string]string) error {
+		var found []string
+		for _, k := range slices.Sorted(maps.Keys(m)) {
+			if k == repo || strings.HasSuffix(k, "/"+repo) && strings.Count(k, "/") == strings.Count(repo, "/")+1 {
+				found = append(found, k)
+			}
+		}
+		switch len(found) {
+		case 0:
+			return userErr("the image map has no %s: fugaro image map ls prints it", pluginwire.Printable(repo))
+		case 1:
+			key = found[0]
+			delete(m, key)
+			return nil
+		}
+		return userErr("%s names %s: write the whole key", pluginwire.Printable(repo), strings.Join(found, " and "))
+	})
+	if err != nil {
+		return userErr("%v; nothing was written", err)
+	}
+	if len(next.RepoImages) == 0 {
+		return userErr("%s is the map's last entry, and a file with no map keeps the published one: map another repository first; nothing was written", pluginwire.Printable(key))
+	}
+	for _, line := range dropped {
+		fmt.Fprintln(cmd.ErrOrStderr(), line)
+	}
+	if err := userSave(cmd.OutOrStdout(), path, old, next); err != nil {
+		return err
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "%s is out of the image map; next: fugaro update\n", pluginwire.Printable(key))
+	return nil
+}
+
+const imageMapDocVersion = 1
+
+type imageMapDoc struct {
+	Version   int               `json:"version"`
+	Project   string            `json:"project"`
+	Published map[string]string `json:"published"`
+	// File is null where this machine's config states no map.
+	File map[string]string `json:"file"`
+}
+
+func newImageMapLsCmd() *cobra.Command {
+	var (
+		o      cloudOptions
+		asJSON bool
+	)
+	cmd := &cobra.Command{
+		Use:   "ls",
+		Short: "List the image each repository's jobs run",
+		Long:  "List the published repository-to-image map, which is the one a job reads. A line\nthis machine's config changes is marked: the next publish makes that change.",
+		Args:  cobra.NoArgs,
+		RunE:  func(cmd *cobra.Command, _ []string) error { return runImageMapLs(cmd, o, asJSON) },
+	}
+	addCloudFlags(cmd, &o)
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable output")
+	return cmd
+}
+
+func runImageMapLs(cmd *cobra.Command, o cloudOptions, asJSON bool) error {
+	ctx := cmd.Context()
+	_, lc, _, err := catalogConfig(ctx, o)
+	if err != nil {
+		return err
+	}
+	node, _, err := projectPolicyRead(ctx, lc)
+	if err != nil {
+		return remote(policyReadErr(err))
+	}
+	published := map[string]string{}
+	if node != nil {
+		served, _ := (&localcfg.Config{}).RepoImagesEffective(node)
+		maps.Copy(published, served)
+	}
+	file := lc.RepoImages
+	if file == nil {
+		file = lc.ImageMap
+	}
+	w := cmd.OutOrStdout()
+	if asJSON {
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		return enc.Encode(imageMapDoc{Version: imageMapDocVersion, Project: lc.Name, Published: published, File: file})
+	}
+	all := maps.Clone(published)
+	maps.Copy(all, file)
+	if len(all) == 0 {
+		fmt.Fprintln(w, "the project maps no repository to an image")
+	}
+	for _, k := range slices.Sorted(maps.Keys(all)) {
+		mark := ""
+		_, stated := file[k]
+		switch have, ok := published[k]; {
+		case !ok:
+			mark = "  (not published yet)"
+		case file != nil && !stated:
+			mark = "  (not in this machine's config: the next publish removes it)"
+		case have != all[k]:
+			mark = "  (published: " + oneLine(have) + ")"
+		}
+		fmt.Fprintf(w, "%s  %s%s\n", oneLine(k), oneLine(all[k]), mark)
+	}
+	return nil
 }

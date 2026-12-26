@@ -174,7 +174,17 @@ func runAccountsCraftRm(cmd *cobra.Command, name string, o accountsAccessOptions
 		return err
 	}
 	craft := lc.Crafts.Of(name)
+	onNode := false
 	if craft == (config.Craft{}) && !slices.Contains(removedNames(lc).Crafts, name) {
+		node, _, err := projectPolicyRead(cmd.Context(), lc)
+		if err != nil {
+			return remote(policyReadErr(err))
+		}
+		if crafts := policyCraftsOf(node); crafts != nil {
+			onNode = crafts.Of(name) != (config.Craft{})
+		}
+	}
+	if craft == (config.Craft{}) && !onNode && !slices.Contains(removedNames(lc).Crafts, name) {
 		return userErr("crafts.%s is not set in %s, so there is nothing to remove; `fugaro craft ls` shows what each craft resolves to today", name, sel.Path)
 	}
 	key := "crafts." + name + ".access"

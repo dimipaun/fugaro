@@ -156,6 +156,25 @@ still owed — now a documents-only change's peak under this line, an owner-run 
 and it is still a measurement against whatever limit the profile sets, not a line in
 `fugaro.yaml`.
 
+### 2026-12-25: a review agent's own compile gets the same ceiling
+
+Two runs lost their review to exit 137 (#6852) while the reviewer compiled `internal/cli` in a
+scratch copy of the tree; the caps above are the verify command's, and an agent's own `go` had
+none. What one build of the test binary adds to the memory-backed disk, on a Mac with an empty
+cache of its own (the sizes are the point, not the wall):
+
+| step | adds |
+| --- | --- |
+| `go build ./...`, what the image bakes | 1253 MiB |
+| the test binary, in the checkout | 490 MiB |
+| the same with one file changed, in a copy of the tree | 598 MiB, plus 214 MiB for the copy |
+| the same with one file changed, through `go test -overlay` | 336 MiB |
+
+The first uncapped compile peaked at 5917 MiB. So `mise.toml` gives every `go` an agent starts
+`GOGC=50` and `GOMEMLIMIT=3GiB` unless the caller set its own, and `.fugaro/review.md` has a
+reviewer free the cache the job wrote (`scripts/verify-rerun.sh --free-cache`) and mutate a Go
+file through an overlay. The peak in the 8 GiB job after this is owed.
+
 ### 2026-12-05: the flake retry rebuilds on the cache, and it does not re-run the suite
 
 The run that made the final verify retry a flake (#4809) measured what the retry's own

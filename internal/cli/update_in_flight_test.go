@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -309,6 +311,9 @@ func updateLeavesARunInFlightRunning(t *testing.T, oldLayout bool) {
 	// (docs/design/update-in-flight.md): the runs' writes below are what says the
 	// write was made beside them and not before them.
 	node := convergeNode(t, r)
+	if got := node.Engines["deep"].Crafts["coder"].Model; got != "claude-opus-5" {
+		t.Errorf("the node's deep runs coder on %q after the update, want the model the layer held: the engines did not move over the runs in flight", got)
+	}
 	if got := node.RepoImages["github/acme/app"]; got != "app" || len(node.RepoImages) != 1 {
 		t.Errorf("the published node's repo_images reads %v after the update, want the one key of acme/app at github on the entry its legacy map named: the migration did not land over the runs in flight",
 			node.RepoImages)
@@ -506,6 +511,28 @@ func TestUpdateCountsPausedRuns(t *testing.T) {
 		want := "1 paused run is past its resume time and nothing has resumed it, so run `fugaro resume " + task.ShortRun(pausedRunID) + "`"
 		if !strings.Contains(got, want) {
 			t.Errorf("the note does not name the pause nothing came back to:\n%q\nwant %q", got, want)
+		}
+	})
+	t.Run("a pause whose resume never started is still named and counted", func(t *testing.T) {
+		r := newConvergeRig(t, v7Node())
+		startPausedRunWith(t, r.db, false, runstore.StatusPaused, pausedRunAt)
+		plantResumer(t, resumedRunID, pausedRunID, false)
+		got := inFlightLine(t, convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"}))
+		if !strings.Contains(got, "1 run in flight") || !strings.Contains(got, "`fugaro resume "+task.ShortRun(pausedRunID)+"`") {
+			t.Errorf("the note does not name a pause whose resume never started:\n%q", got)
+		}
+	})
+	t.Run("a pause that cannot be read is said", func(t *testing.T) {
+		r := newConvergeRig(t, v7Node())
+		startPausedRunWith(t, r.db, false, runstore.StatusPaused, pausedRunAt)
+		prev := readPauseRecord
+		readPauseRecord = func(context.Context, *blobx.Bucket, string, string) (*runstore.Record, error) {
+			return nil, errors.New("the bucket did not answer")
+		}
+		t.Cleanup(func() { readPauseRecord = prev })
+		got := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+		if want := "some paused runs could not be read and are not counted: the bucket did not answer"; !strings.Contains(got, want) {
+			t.Errorf("the update is silent about a pause it could not read, want %q:\n%s", want, got)
 		}
 	})
 	t.Run("and a pause a run resumed is not named", func(t *testing.T) {
@@ -1087,8 +1114,11 @@ type inFlightHold struct {
 // inFlightLayer is the project layer the run's task carried: the document the
 // migration edits and republishes. The fixture layer's agent line goes, because
 // the migration writes defaults.agent, and yamledit cannot write a key inside a
-// flow map.
-func inFlightLayer() string { return strings.Replace(testProjectLayer, layerAgentLine, "", 1) }
+// flow map. In its place is an engine as 0.44.0 to 0.48.0 wrote one into the
+// layer, which the update moves into the local config (engines-one-home T3).
+func inFlightLayer() string {
+	return strings.Replace(testProjectLayer, layerAgentLine, "  engines:\n    deep:\n      crafts:\n        coder: {model: claude-opus-5}\n", 1)
+}
 
 // holdRunInFlight is the world around the run in flight that acceptance 8 is
 // read over: the bucket holds the layer the run's task carried (dir, the
@@ -1263,11 +1293,16 @@ func publishRecord(t *testing.T, store *runstore.Store) {
 
 // startResumer plants the run that took a pause up: a run of the fixture's
 // repository whose own task names the paused run under `resumes`, published
-// where the door's own bucket opener serves it. That task is the whole of what
-// makes a run a resumer (runstore.PauseMemberResumes, R17) — nothing reads the
-// run's record for it — so the file the scan lists by and the file it reads are
-// one write here.
+// where the door's own bucket opener serves it, with the launch record that says
+// it started (resumerStarted).
 func startResumer(t *testing.T, id, paused string) {
+	t.Helper()
+	plantResumer(t, id, paused, true)
+}
+
+// plantResumer is startResumer, or with started false the resume that stored its
+// task and never started.
+func plantResumer(t *testing.T, id, paused string, started bool) {
 	t.Helper()
 	ctx := context.Background()
 	slug, err := task.Slug("github", "acme/app")
@@ -1281,14 +1316,23 @@ func startResumer(t *testing.T, id, paused string) {
 	if err := store.CreateTask(ctx, spec); err != nil {
 		t.Fatalf("writing the resumer's task: %v", err)
 	}
-	data, err := store.ReadFile(ctx, "task.json")
-	if err != nil {
-		t.Fatalf("reading back the resumer's task to publish it: %v", err)
+	names := []string{"task.json"}
+	if started {
+		if err := store.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: id, LaunchedAt: time.Now()}); err != nil {
+			t.Fatalf("writing the resumer's launch record: %v", err)
+		}
+		names = append(names, "launch.json")
 	}
 	if records == nil {
 		records = map[string]string{}
 	}
-	records[store.Prefix()+"task.json"] = string(data)
+	for _, name := range names {
+		data, err := store.ReadFile(ctx, name)
+		if err != nil {
+			t.Fatalf("reading back the resumer's %s to publish it: %v", name, err)
+		}
+		records[store.Prefix()+name] = string(data)
+	}
 }
 
 // startPausedRunWith is startPausedRunInFlight over the status the run's own

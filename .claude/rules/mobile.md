@@ -7,7 +7,7 @@ paths:
 # Mobile app (Expo) and shared modules
 
 - **Two licences meet here** (`LICENSING.md`, D311): `mobile/` is under the business licence in `mobile/LICENSE.md` (counsel's text of 2026-10-27), `shared/` stays MIT. Moving code from `mobile/` into `shared/` (or the other way) changes its licence, so it is the owner's decision, not a refactor. Never edit the licence text itself.
-- Run `npm test` in `mobile/` and in `shared/` (`node --test`). CI runs neither until `docs/pending-workflows/shared-tests.yml` is copied in, so your local run is the only check.
+- Run `npm test` in `mobile/` and in `shared/` (`node --test`). `shared-tests.yml` runs `shared/`'s; for `mobile/` your local run is the only PR check.
 - Each module's `index.js` is its only entry point; import from it, never around it. Where an `index.test.js` asserts the exported surface as an exact set, a new export is a decision and goes into that test.
 - The scan tests fence these rules; extend a scan's list on purpose and never weaken its pattern:
   - `src/boundary.test.js`: the Keychain SDK only in `expo-secure-store.js`, `reveal(` only in `secret.js`, `secure-store.js` and `session/devicekey.js`, no `console.` anywhere in the app,

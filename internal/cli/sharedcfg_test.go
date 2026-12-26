@@ -1402,6 +1402,7 @@ func TestSharedNeverPublishedCatchesTheDecodedSections(t *testing.T) {
 		// blocks are one statement and a pick naming no catalog engine is refused
 		// at the load (config.ValidateEngines, T1).
 		{"engine", "engine: {default: careful}\nengines:\n    careful:\n        crafts:\n            coder: {model: deepseek-v4-1}\n"},
+		{"engines_removed", "engines_removed: {deep: true}\n"},
 		{"node_removals", "node_removals:\n    pools: [acme-pool]\n"},
 		{"reports_commit", "reports_commit: {repo: acme/reports}\n"},
 		{"workspace_shared", "workspace_shared:\n    anthropic-api-key: {kind: model, projects: [aurora]}\n"},

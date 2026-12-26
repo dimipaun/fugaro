@@ -70,8 +70,8 @@ var accountsPoolWriters = []struct {
 		Node:    true,
 	}},
 	{"pools.*.members", settings.Writer{
-		Command: "fugaro accounts pool add",
-		Argv:    []string{"accounts", "pool", "add", "--shared", "<1>", settings.ValuePlaceholder},
+		Command: "fugaro accounts pool set",
+		Argv:    []string{"accounts", "pool", "set", "--shared", "<1>", settings.ValuePlaceholder},
 		Store:   settings.StoreLocal,
 		Node:    true,
 	}},
@@ -113,7 +113,7 @@ var accountsPoolWriters = []struct {
 	// a pool leaf — the name is an item of a list beside the pools block, not a
 	// field of the pool — so it is registered under its own key, and the value
 	// the template leaves is the name to take away, exactly as `pools.*.members`
-	// leaves the name of a member to add.
+	// leaves the name of a member.
 	{"node_removals.pools", settings.Writer{
 		Command: "fugaro accounts pool rm",
 		Argv:    []string{"accounts", "pool", "rm", settings.ValuePlaceholder, "--shared"},

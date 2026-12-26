@@ -613,3 +613,53 @@ func TestTheRegionDecidesTheFirestoreLocation(t *testing.T) {
 		t.Errorf("the line does not name the mapping's location (%s) alone:\n%s", loc, got)
 	}
 }
+
+// TestUpdateShowsTheFirestorePlanBeforeItsConfirmation is D4448's own boundary
+// at the database step: setup's screen is short and the Firestore plan is the
+// log's there, but the update door shows the plan on its screen, in front of
+// the ⚠ CONFIRM banner that asks for the database write it lists. The step is
+// what the plan belongs to, and the plan is what the person confirms.
+func TestUpdateShowsTheFirestorePlanBeforeItsConfirmation(t *testing.T) {
+	screenOnly(t)
+	r := newFBRig(t)
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, "", "update", "--firebase-project", fpID)
+	if err != nil {
+		t.Fatalf("an update with --firebase-project: %v\n%s%s", err, out, errOut)
+	}
+	screen := out + errOut
+	plan := strings.Index(screen, "Cloud Firestore database: CREATE")
+	banner := strings.Index(screen, "writes the database as listed")
+	if plan < 0 {
+		t.Fatalf("the update screen does not show the Firestore plan it is about to write:\n%s", screen)
+	}
+	if banner < 0 {
+		t.Fatalf("the update screen shows no database confirmation, so there is nothing for the plan to come before:\n%s", screen)
+	}
+	if plan > banner {
+		t.Errorf("the Firestore plan comes after the confirmation it belongs to (plan %d, banner %d):\n%s", plan, banner, screen)
+	}
+	if got, _ := r.fs.Database(); got != fsLocation("us-east5") {
+		t.Errorf("the database is in %q, want %s: the plan the screen showed is the one the run applied", got, fsLocation("us-east5"))
+	}
+}
+
+// TestSetupKeepsTheFirestorePlanOffItsScreen is the other half: on the setup
+// door the same step's plan is the log's alone. Setup's screen is its own
+// tables and one line per step (D4448), so the plan the person confirms is
+// read in the log, where the run keeps what it wrote.
+func TestSetupKeepsTheFirestorePlanOffItsScreen(t *testing.T) {
+	screenOnly(t)
+	newFBRig(t)
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, "", "setup", "--firebase-project", fpID)
+	if err != nil {
+		t.Fatalf("a setup with --firebase-project: %v\n%s%s", err, out, errOut)
+	}
+	if screen := out + errOut; strings.Contains(screen, "Cloud Firestore database: CREATE") {
+		t.Errorf("setup's screen shows the Firestore plan:\n%s", screen)
+	}
+	if log := newestLog(t, "setup"); !strings.Contains(log, "Cloud Firestore database: CREATE") {
+		t.Errorf("setup's log lacks the Firestore plan its screen leaves out")
+	}
+}

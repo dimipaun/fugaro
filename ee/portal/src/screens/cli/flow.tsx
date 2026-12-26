@@ -91,7 +91,7 @@ export async function readLicences(client: ApiClient): Promise<Entitlement[]> {
  * a binding is.
  *
  * **What a binding is not is the choice of key.** K2.4's mint reads the
- * account's own subscription -- the newest uncancelled one recorded for the
+ * account's own subscription -- the newest uncancelled, unrevoked one recorded for the
  * verified address, `accountLicence` in the service -- and neither page sends a
  * licence with its handover, so an account holding two subscriptions is handed a
  * key for the newer one whichever entitlement the person bound here. What

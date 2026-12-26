@@ -175,8 +175,7 @@ different); a database that already exists is adopted as it is, wherever it is,
 when it is empty or carries the Fugaro mark — the plan row says where, and names
 it as outside the installation's place when it is — and a database that holds
 data and carries no mark, or that is not in native mode, is refused; it also deploys
-deny-everything Firestore rules and the Fugaro mark. --plan-only stops after the installation's plan. Each repository then
-needs fugaro setup --repo to pick up the jobs' environment.
+deny-everything Firestore rules and the Fugaro mark. --plan-only stops after the installation's plan.
 
 setup --repo [PATH] onboards the repository of the checkout at PATH (default:
 the current directory), whose fugaro.yaml says what it needs, into the

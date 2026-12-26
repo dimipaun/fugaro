@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
@@ -15,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -73,7 +76,9 @@ type launchedAsk struct {
 	Account   string
 	// Generation is the task.json generation every check was made from.
 	Generation int64
-	Caller     grantCaller
+	// ContextRepos is the list the run's identity is signed.
+	ContextRepos []string
+	Caller       grantCaller
 }
 
 // launchAsk judges one ask of a caller the door verified. The order keeps an
@@ -106,8 +111,8 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 		}
 	}
 	tasks, _ := s.cfg.ConfigObjects.(launchTasks)
-	if s.cfg.Identity.Scope == nil || s.cfg.Slips == nil || tasks == nil {
-		unavailable("the launch route is not wired", errors.New("scope, slips or runs reader missing"))
+	if s.cfg.Identity.Scope == nil || s.cfg.Identity.Store == nil || s.cfg.Slips == nil || tasks == nil {
+		unavailable("the launch route is not wired", errors.New("scope, record store, slips or runs reader missing"))
 		return
 	}
 	cl, err := readCall(r, nil)
@@ -166,9 +171,12 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 		Launcher: who, MaxRuntimeSeconds: req.TimeoutSeconds,
 		Attempt: req.Attempt, Resumes: req.Resumes, Workflow: spec.Workflow,
 	}
-	// Every class sends them: the orchestrator's check refuses a task that names
-	// one, exactly as the ticket route does.
-	ask.ContextRepos = launchContextRepos(spec)
+	// Every class sends them, and the orchestrator's check refuses a task that
+	// names one. A resume's are resumedContext's to judge, below (D5181).
+	contextRepos := launchContextRepos(spec)
+	if req.Attempt != "" || (req.Resumes == "" && spec.Resumes == "") {
+		ask.ContextRepos = contextRepos
+	}
 	idc := IdentityCaller{Address: caller.Account, Class: caller.Class}
 	sc := scopeOfCall(ctx, s)
 	var fault *ScopeFault
@@ -213,8 +221,10 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 		refuse(StatusRequestRefused, identitywire.LaunchBadAsk)
 		return
 	}
+	var held creds.Slip
 	if req.Slip != "" {
-		held, found, err := s.cfg.Slips.Slip(ctx, req.Slip)
+		var found bool
+		held, found, err = s.cfg.Slips.Slip(ctx, req.Slip)
 		if err != nil {
 			unavailable("the slip could not be read", err)
 			return
@@ -224,9 +234,145 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 			return
 		}
 	}
+	if !samePause(req, spec, held, caller.Class) {
+		err = errors.New("the ask, the slip and the task do not name one pause")
+	} else if spec.Resumes != "" && len(contextRepos) > 0 {
+		contextRepos, err = s.resumedContext(ctx, idc, req.Slug, req.Run, spec.Resumes, contextRepos)
+	}
+	switch {
+	case err == nil:
+	case errors.As(err, &fault):
+		unavailable("a resume's context repositories could not be judged", err)
+		return
+	case req.Slip != "" && errors.As(err, new(*resumeUnread)):
+		unavailable("a resume's records could not be read", err)
+		return
+	default:
+		s.log.Warn("credsvc: a resume's launch was refused", "repository", req.Slug, "run", req.Run, "error", err)
+		refuse(StatusRequestRefused, resumeRefusal(req))
+		return
+	}
 	s.startLaunch(ctx, w, launchedAsk{
-		Request: req, Spec: spec, Canonical: canonical, Job: job, Account: account, Generation: gen, Caller: caller,
+		Request: req, Spec: spec, Canonical: canonical, Job: job, Account: account, Generation: gen,
+		ContextRepos: contextRepos, Caller: caller,
 	})
+}
+
+// resumeRefusal is the word a refused resume is answered with. An older daemon
+// asks with no slip, and reads a word it does not know as an unknown outcome
+// that keeps its claim and its task.
+func resumeRefusal(req identitywire.LaunchRequest) string {
+	if req.Slip != "" {
+		return identitywire.LaunchResumeRefused
+	}
+	return identitywire.LaunchNoScope
+}
+
+// resumeUnread is a resume's record the database did not give, which is no
+// verdict on the resume. An ask with a slip is answered that the service is
+// unavailable. One without a slip is an older daemon's, which would keep a claim
+// and a task for that answer at every tick, so it is refused as before.
+type resumeUnread struct{ err error }
+
+func (e *resumeUnread) Error() string { return e.err.Error() }
+func (e *resumeUnread) Unwrap() error { return e.err }
+
+// errResumeUnusable is a record of a resume that is there and that this release
+// cannot use.
+var errResumeUnusable = errors.New("a record of this resume is not one this release can read")
+
+// resumeReadErr sorts a failed read from a record that is there and is not one
+// this release can use.
+func resumeReadErr(err error) error {
+	if errors.As(err, new(*rtdb.Error)) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return &resumeUnread{err}
+	}
+	return fmt.Errorf("%w: %w", errResumeUnusable, err)
+}
+
+// samePause holds the ask, the held slip and the task to one pause, or to none.
+// Only the orchestrator's ask can name one on this route, so another class's is
+// not compared.
+func samePause(req identitywire.LaunchRequest, spec task.Spec, held creds.Slip, class identitywire.CallerClass) bool {
+	return (req.Slip == "" || held.Resumes == spec.Resumes) &&
+		(class != identitywire.ClassOrchestrator || req.Resumes == spec.Resumes)
+}
+
+// standingPause is the pause a resume continues. One that is cancelled, missing
+// or unreadable is an error: nothing starts on it. A cancelled one is answered
+// beside its error, for a caller that first asks whose it is.
+func (s *Server) standingPause(ctx context.Context, slug, resumes string) (creds.Pause, error) {
+	pauses := s.pauseStore()
+	if pauses == nil {
+		return creds.Pause{}, &ScopeFault{What: "the pause records", Err: errors.New("this service holds none")}
+	}
+	if !resumeValid(resumes) {
+		return creds.Pause{}, errors.New("the pause named is not a run id")
+	}
+	p, found, err := pauses.Pause(ctx, slug, resumes)
+	switch {
+	case err != nil:
+		return creds.Pause{}, resumeReadErr(fmt.Errorf("the pause could not be read: %w", err))
+	case !found:
+		return creds.Pause{}, errors.New("this service recorded no such pause")
+	case p.Cancelled:
+		return p, errors.New("the pause was cancelled")
+	}
+	return p, nil
+}
+
+// resumedContext is the context list the run that continues a pause is signed:
+// the paused run's own recorded one, never the asked one, which a job can write
+// (D5181). An entry that is no longer admitted refuses the whole ask. A
+// *ScopeFault is the policy or the roles that could not be read; any other error
+// is a refusal, a pause or a record that cannot be read included.
+func (s *Server) resumedContext(ctx context.Context, caller IdentityCaller, slug, run, resumes string, asked []string) ([]string, error) {
+	p, err := s.standingPause(ctx, slug, resumes)
+	if err != nil {
+		return nil, err
+	}
+	if p.ResumedBy != run {
+		return nil, errors.New("the pause is not held by this run")
+	}
+	rec, found, err := s.cfg.Identity.Store.Get(ctx, slug, resumes)
+	switch {
+	case err != nil:
+		return nil, resumeReadErr(fmt.Errorf("the paused run's record could not be read: %w", err))
+	case !found:
+		return nil, errors.New("the paused run has no record")
+	}
+	recorded := rec.Claims.ContextRepos
+	for _, repo := range asked {
+		if !slices.Contains(recorded, repo) {
+			return nil, errors.New("the task names a context repository the paused run was not signed")
+		}
+	}
+	if caller.Class != identitywire.ClassOrchestrator {
+		err := s.cfg.Identity.Scope.Check(withProjects(ctx, s), caller, identitywire.TicketRequest{
+			Slug: slug, Run: run, Repo: rec.Claims.Repo, ContextRepos: recorded,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return recorded, nil
+	}
+	// The orchestrator's class holds no role to judge, so today's allow_repos is
+	// the whole check.
+	kind, _, _ := strings.Cut(rec.Claims.Repo, "/")
+	for _, repo := range recorded {
+		canonical, err := projectpolicy.Canonical(kind, repo)
+		if err != nil {
+			return nil, err
+		}
+		contextSlug, err := task.Slug(kind, repo)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := s.ticketRepoClaim(ctx, scopeOfCall(ctx, s), contextSlug, canonical); err != nil {
+			return nil, err
+		}
+	}
+	return recorded, nil
 }
 
 // launchShapeOK is the request's own shape, which reads nothing of the

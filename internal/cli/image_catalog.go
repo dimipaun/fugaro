@@ -514,16 +514,11 @@ func runImageAdd(cmd *cobra.Command, o cloudOptions, name string, tags []string,
 	if err := catalogUnfetchable(onDisk, e); err != nil {
 		return err
 	}
-	// A file that names no catalog states the whole catalog when it is
-	// written: under the keep rule (D1140) the publisher takes this file's
-	// catalog over the published one, so the first entry written here
-	// replaces a catalog the node holds rather than adding to it. The note
-	// is printed before the write, because that is when the operator can
-	// still change their mind.
-	if onDisk.ImageCatalog == nil {
-		fmt.Fprintln(cmd.ErrOrStderr(), "note: this machine's project config names no image catalog, so this entry is written as the project's whole catalog: if the project already has one published, it is replaced by this file's rather than added to. fugaro image ls prints the entries the project has")
+	seeded, err := seedCatalog(ctx, seedNote(cmd, dryRun), onDisk)
+	if err != nil {
+		return err
 	}
-	next, err := catalogWith(onDisk, func(c *config.Catalog) error {
+	next, err := catalogWith(seeded, func(c *config.Catalog) error {
 		if slices.ContainsFunc(c.Entries, func(x config.Entry) bool { return x.Name == e.Name }) {
 			return userErr("this project's image catalog already has an entry named %s: fugaro image ls lists it, and fugaro image rm %s removes it",
 				pluginwire.Printable(e.Name), pluginwire.Printable(e.Name))
@@ -817,7 +812,11 @@ func runImageRm(cmd *cobra.Command, o cloudOptions, name string, noApply bool) e
 	if err := accessGateProject(ctx, onDisk, nil, "nothing was removed", "removing an image catalog entry"); err != nil {
 		return err
 	}
-	cat := onDisk.ImageCatalog
+	seeded, err := seedCatalog(ctx, cmd.ErrOrStderr(), onDisk)
+	if err != nil {
+		return err
+	}
+	cat := seeded.ImageCatalog
 	if cat == nil || !slices.ContainsFunc(cat.Entries, func(e config.Entry) bool { return e.Name == name }) {
 		return userErr("this project's image catalog has no entry named %s: fugaro image ls lists the entries it has", pluginwire.Printable(name))
 	}
@@ -845,7 +844,7 @@ func runImageRm(cmd *cobra.Command, o cloudOptions, name string, noApply bool) e
 		fmt.Fprintf(cmd.ErrOrStderr(), "note: cannot tell whether %s still runs %s: this machine has no checkout of them, so the image_name: and needs: of their fugaro.yaml are not read here\n",
 			pluginwire.Printable(strings.Join(unasked, ", ")), pluginwire.Printable(name))
 	}
-	next, err := catalogWith(onDisk, func(c *config.Catalog) error {
+	next, err := catalogWith(seeded, func(c *config.Catalog) error {
 		c.Entries = slices.DeleteFunc(c.Entries, func(e config.Entry) bool { return e.Name == name })
 		return nil
 	})

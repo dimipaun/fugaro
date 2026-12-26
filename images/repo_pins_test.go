@@ -65,6 +65,12 @@ func TestRepositoryMisePins(t *testing.T) {
 	if !strings.Contains(string(mise), "GOTOOLCHAIN = \"local\"") {
 		t.Error("mise.toml does not keep GOTOOLCHAIN local")
 	}
+	// An agent's own compile has no other cap: commands.test exports its own.
+	for name, value := range map[string]string{"GOGC": "50", "GOMEMLIMIT": "3GiB"} {
+		if !strings.Contains(string(mise), name+` = "{{ get_env(name='`+name+`', default='`+value+`') }}"`) {
+			t.Errorf("mise.toml does not cap an agent's compile with %s=%s", name, value)
+		}
+	}
 }
 
 // No built Windows binary is repository content. A bare

@@ -541,7 +541,7 @@ func TestUpdateLayerStageRefusesAFileThatDoesNotParse(t *testing.T) {
 		t.Fatalf("fugaro update accepted a layer file that does not parse: %v\n%s%s", err, out, errOut)
 	}
 	all := out + errOut + err.Error()
-	if !strings.Contains(all, path) || !strings.Contains(all, "nonsense_key") {
+	if !strings.Contains(all, "fix "+filepath.Base(path)+": ") || !strings.Contains(all, "nonsense_key") {
 		t.Errorf("the refusal does not name the file and its problem:\n%s", all)
 	}
 	if got, ok := layerObject(t, r); !ok || got != testProjectLayer {
@@ -734,7 +734,7 @@ func TestUpdateLayerStageRefusesAFileTheDoorsDoNotRead(t *testing.T) {
 				t.Fatalf("fugaro update accepted a file the doors do not read: %v\n%s%s", err, out, errOut)
 			}
 			all := out + errOut + err.Error()
-			if !strings.Contains(all, path) || !strings.Contains(all, reason) {
+			if !strings.Contains(all, "fix "+filepath.Base(path)+": ") || !strings.Contains(all, reason) {
 				t.Errorf("the refusal does not name the file and its problem:\n%s", all)
 			}
 			if got, ok := layerObject(t, r); !ok || got != testProjectLayer {

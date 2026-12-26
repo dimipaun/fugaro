@@ -218,6 +218,7 @@ func addToken() string { return strings.Repeat("k", 48) }
 // would pass only on a build with that door open.
 func (r *addRig) add(t *testing.T, name string, args ...string) (string, string) {
 	t.Helper()
+	openEmptyPoolHold(t)
 	// What is typed, and where the run reads it, is what the project asks for.
 	// A managed project's token is the owner's own step, and only a person at a
 	// real terminal is admitted to it — so the fixture stands at both streams,

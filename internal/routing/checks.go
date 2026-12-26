@@ -3,6 +3,7 @@ package routing
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/pricing"
@@ -108,9 +109,11 @@ const (
 	// CodeCheck50 is a Claude model through a provider key before Check 50 is
 	// recorded as passed (R3, D3013).
 	CodeCheck50 = "check_50"
-	// CodeLoneSubscription is a subscription token in no pool (X2), which
-	// release 2 refuses.
+	// CodeLoneSubscription is a subscription token in no pool (X2), a warning
+	// (D5126).
 	CodeLoneSubscription = "lone_subscription"
+	// CodeEmptyPool is a source naming a pool with no members (D5126).
+	CodeEmptyPool = "empty_pool"
 )
 
 // Checks is what a table is judged against: the table, every model a run of the
@@ -163,9 +166,9 @@ type Checks struct {
 // The two lists are the two things a caller does with an answer: the first is
 // what a caller refuses a table for (`fugaro routing set` writes nothing while
 // it is not empty, and a policy publisher refuses it), and the second is what a
-// caller prints and goes on with — today exactly one rule, X2's lone
-// subscription token, which release 1 reports and release 2 refuses. Both are
-// the table's problems; only the first is a refusal.
+// caller prints and goes on with — a subscription token in no pool and a route
+// to an empty pool (D5126). Both are the table's problems; only the first is a
+// refusal.
 //
 // The problems are in the order the table is read: an entry's own chain first,
 // then what the models a run can call make of the entries they resolve to, then
@@ -173,11 +176,14 @@ type Checks struct {
 // same way is reported once.
 func Problems(in Checks) (problems, warnings []Problem) {
 	problems = tableProblems(in)
-	problems = append(problems, modelProblems(in)...)
-	// Release 2 refuses what release 1 reported (X2, D3176): a subscription token
-	// in no pool is a problem now, so no run is launched on a table whose lone
-	// account no call is served by.
-	problems = append(problems, loneSubscriptionProblems(in)...)
+	for _, p := range modelProblems(in) {
+		if p.Code == CodeEmptyPool {
+			warnings = append(warnings, p)
+		} else {
+			problems = append(problems, p)
+		}
+	}
+	warnings = append(warnings, loneSubscriptionProblems(in)...)
 	return dedupeProblems(problems), dedupeProblems(warnings)
 }
 
@@ -416,6 +422,19 @@ func sourceProblem(in Checks, i, j int, s Source, asked string) (Problem, bool) 
 			// the answer carries it once.
 			return Problem{}, false
 		}
+		if len(pool.Members) == 0 {
+			then := fmt.Sprintf("is empty and no source is left for %q", served)
+			if slices.ContainsFunc(in.Table[i].Chain, func(o Source) bool {
+				if o.Kind != KindPool {
+					return true
+				}
+				other, ok := poolNamed(in.Pools, o.Pool)
+				return ok && len(other.Members) > 0
+			}) {
+				then = fmt.Sprintf("is empty: this route uses its next source for %q", served)
+			}
+			return Problem{Path: at, Entry: i, Code: CodeEmptyPool, Message: fmt.Sprintf("the pool %q %s", s.Pool, then)}, true
+		}
 		if !poolReaches(pool, in, served) {
 			return Problem{
 				Path:    at,
@@ -547,14 +566,14 @@ func routedMember(p config.Pool, in Checks, model string) (config.PoolMember, bo
 }
 
 // loneSubscriptionProblems is X2's rule: a subscription token that is in no
-// pool is refused.
+// pool is reported.
 //
 // OAuth tokens live only in pools (spec.md), and a chain reaches a subscription
 // through one — the launcher's pool or a project pool — so a token in no pool
 // is a token no call is served by and no quota is spent from: it is money
 // somebody pays for and nothing uses. `fugaro update` wraps the installation's
-// lone accounts in a pool of one, so by release 2 a token in no pool is a
-// mistake and the fix names the pool (D3176).
+// lone accounts in a pool of one (D3176). It is a warning (D5126): `accounts rm`
+// asks the published policy itself before it deletes such a token.
 func loneSubscriptionProblems(in Checks) []Problem {
 	var ps []Problem
 	for _, c := range in.Credentials {

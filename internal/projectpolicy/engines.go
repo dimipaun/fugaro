@@ -50,18 +50,23 @@ func (p *Policy) EngineRoutingProblems() []config.Problem {
 	for _, name := range slices.Sorted(maps.Keys(p.Engines)) {
 		_, lineup := engine.Resolve(engine.Config{Catalog: p.Engines, Project: name}, engine.Request{})
 		for _, craft := range config.CraftNames {
-			model := lineup.Of(craft).Model
-			if model == "" || seen[model] {
-				continue
+			c, key := lineup.Of(craft), ".model"
+			if c.Models != "" {
+				key = ".models"
 			}
-			seen[model] = true
-			if _, err := routing.Resolve(table, model); err == nil {
-				continue
+			for _, model := range c.Models.Or(c.Model) {
+				if seen[model] {
+					continue
+				}
+				seen[model] = true
+				if _, err := routing.Resolve(table, model); err == nil {
+					continue
+				}
+				ps = append(ps, config.Problem{
+					Path:    "engines." + name + ".crafts." + craft + key,
+					Message: fmt.Sprintf("no routing entry matches %s: add one with `fugaro routing`", config.CodeSpan(model)),
+				})
 			}
-			ps = append(ps, config.Problem{
-				Path:    "engines." + name + ".crafts." + craft + ".model",
-				Message: fmt.Sprintf("no routing entry matches %s: add one with `fugaro routing`", config.CodeSpan(model)),
-			})
 		}
 	}
 	return ps

@@ -371,8 +371,10 @@ func TestShowFileIgnoresReplaceRefs(t *testing.T) {
 	}
 }
 
-// forgedParentGraph returns a repo whose commit-graph says head's parent is
-// base, though both are children of fork.
+// forgedParentGraph returns a repo whose commit-graph says the parent of
+// head's parent is base, though both are children of fork. The forgery sits
+// under head because older gits (the job image's 2.47) read the commits named
+// on the command line from their objects and only their ancestors from the graph.
 func forgedParentGraph(t *testing.T) (repo *Repo, fork, base, head string) {
 	t.Helper()
 	repo, _ = setup(t)
@@ -385,10 +387,14 @@ func forgedParentGraph(t *testing.T) (repo *Repo, fork, base, head string) {
 	testutil.WriteFiles(t, repo.Dir, map[string]string{"pr.txt": "pr\n"})
 	testutil.Git(t, repo.Dir, "add", "-A")
 	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "the pull request")
+	forged := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"pr2.txt": "pr2\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "more of the pull request")
 	head = testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
 	testutil.Git(t, repo.Dir, "branch", "pr", head)
 	testutil.Git(t, repo.Dir, "commit-graph", "write", "--reachable")
-	forgeCommitGraphParent(t, filepath.Join(repo.Dir, ".git", "objects", "info", "commit-graph"), head, base)
+	forgeCommitGraphParent(t, filepath.Join(repo.Dir, ".git", "objects", "info", "commit-graph"), forged, base)
 	return repo, fork, base, head
 }
 

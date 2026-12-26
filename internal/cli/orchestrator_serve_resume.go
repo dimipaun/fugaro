@@ -18,14 +18,16 @@ type residentResumeOpen func(ctx context.Context) (orchestrator.PauseReader, orc
 // environment. The pull-request reader is nil: a pause is then resumed, never
 // closed on a merge nobody read.
 func residentResumeSeams(db *rtdb.Client, open func(context.Context) (*cloudEnv, error), errw io.Writer) residentResumeOpen {
+	tries := &resumeTries{}
 	return func(ctx context.Context) (orchestrator.PauseReader, orchestrator.ResumeLauncher, func(), error) {
 		env, err := open(ctx)
 		if err != nil {
 			return nil, nil, nil, err
 		}
 		env.launchService = residentService(ctx, env)
+		env.ciIdentity = residentIdentity // the gate reads env, not the resume's copy
 		return &orchestratorPauseReader{db: db, b: &orchestratorRunBucket{env: env}, warn: pauseWarn(errw)},
-			&orchestratorPauseLauncher{env: env, identity: residentIdentity, warn: errw, now: time.Now},
+			&orchestratorPauseLauncher{env: env, identity: residentIdentity, warn: errw, now: time.Now, tries: tries},
 			env.Close, nil
 	}
 }

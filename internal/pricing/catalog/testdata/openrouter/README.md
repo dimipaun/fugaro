@@ -1,6 +1,9 @@
 # OpenRouter snapshots for the generator
 
-These are saved responses from OpenRouter's public API, read on **2026-12-25**.
+These are saved responses from OpenRouter's public API, read on **2026-12-25**,
+except `mistralai/mistral-5-flash`'s entries, added from a read on **2026-12-26**
+without refreshing the others. `checked_at` stays the older date, so no price
+looks newer than it is.
 They are the generator's input on the test path: `gencatalog`'s tests and
 `TestGeneratedFileMatchesSnapshots` regenerate `catalog.json` from them, so the
 checked-in file can be reproduced without the network, and a diff of these
@@ -13,9 +16,9 @@ generator reads:
 
 | file | kept | of what |
 |---|---|---|
-| `models.json` | the 5 allowlisted models | 490 models |
-| `models_<id>_endpoints.json` | every endpoint row of those 5 models | one file per model, of 490 |
-| `zdr.json` | the 65 rows whose `model_id` is one of the 5 | 1187 rows over 420 models |
+| `models.json` | the 6 allowlisted models | 490 models |
+| `models_<id>_endpoints.json` | every endpoint row of those 6 models | one file per model, of 490 |
+| `zdr.json` | the 66 rows whose `model_id` is one of the 6 | 1187 rows over 420 models |
 
 Within a row, only the fields the generator reads are kept. **This list is
 machine-read**: `TestSnapshotsAreTrimmedToTheDocumentedFields` strips the

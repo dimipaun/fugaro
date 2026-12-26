@@ -259,6 +259,10 @@
   {
    "model_id": "deepseek/deepseek-v4-flash",
    "tag": "parasail/fp8"
+  },
+  {
+   "model_id": "mistralai/mistral-5-flash",
+   "tag": "mistral/zdr"
   }
  ]
 }

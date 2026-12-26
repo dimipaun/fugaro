@@ -522,7 +522,7 @@ func TestShardedRecordKeepsScopeFilter(t *testing.T) {
 	writeShards(t, f, s)
 
 	rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest})
-	if want := scopeFilterText("TestX", "./..."); rec.ScopeFilter != want {
+	if want := ScopeFilterText("TestX", "./..."); rec.ScopeFilter != want {
 		t.Fatalf("scope_filter = %q, want %q", rec.ScopeFilter, want)
 	}
 	if !strings.Contains(rec.Warning, "no JUnit reports") {

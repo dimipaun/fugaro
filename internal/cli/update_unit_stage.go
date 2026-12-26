@@ -145,7 +145,11 @@ func (s *updateUnitStage) Apply(ctx context.Context, _ initflow.Env) (initflow.O
 	if err != nil {
 		return initflow.Outcome{}, err
 	}
-	fmt.Fprintf(s.e.r.w, "  no confirmation of its own: the unit is one line of the plan this update showed you, and it stays a file of your own under your home\n")
+	planned := "the unit is one line of the plan this update showed you, and it"
+	if s.e.r.o.machineOnly {
+		planned = "the unit"
+	}
+	fmt.Fprintf(s.e.r.w, "  no confirmation of its own: %s stays a file of your own under your home\n", planned)
 	return initflow.Outcome{Changed: action != "" || opted, Detail: unitStepAppliedDetail(u, action, opted)}, nil
 }
 

@@ -33,6 +33,7 @@ image_catalog:
 	if err := os.WriteFile(filepath.Join(filepath.Dir(r.cfg), "aurora.repos.yaml"), []byte(layer), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	openEmptyPoolHold(t)
 	vars := filepath.Join(r.root(), infra.VarsFile)
 	for _, args := range [][]string{
 		{"accounts", "add", "--shared", "team-c"},

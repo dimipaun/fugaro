@@ -89,7 +89,8 @@ deleting it:
    `allow_data_to`: an absent one admits every repository), and a ceiling
    or anything else a comparison reads is not waived, except the account choice
    for the command that makes it (D2097). `accounts pool add` publishes every member and field
-   its command line states, already in the file or not; a pool the node does not
+   its command line states, already in the file or not, and keeps the node's other members (D5114);
+   `accounts pool set` publishes the list as written. A pool the node does not
    hold yet, already in the file, waits for `fugaro update` at a terminal. In a coding agent's
    session, and in `fugaro update` or `fugaro apply` with no terminal, nothing
    of the kind is published: `fugaro update` at a terminal does. The project layer's
@@ -136,6 +137,11 @@ by hand (`fugaro project policy publish`, and `repos add`, `rm` and `sync` for
 its allow-list) — so a value the config states and the node does not carry yet
 reads as `unpublished` until that run has made it, which is what tells the
 operator an edit is still only local.
+
+A pool this config states no `strategy` for keeps the published one. An empty pool is published with no
+`members` key, and only once every reader can read it: while the job images or the credentials service
+are older, a publish leaves the published pool as it is and says so. `fugaro update` publishes it after
+it has moved them.
 
 A publish never touches the allow-list (`allow_repos`): it is the node's own,
 and re-seeding it is `--seed-repos` on the explicit door (P4 — removing an entry
@@ -260,11 +266,9 @@ project's Realtime Database and reading it needs credentials, and `--check`'s
 own promise is that it makes no cloud call. It says the policy step cannot tell
 instead, and the update without `--check` is what migrates it.
 
-The write is a writer's write, so it holds the same posture a publish does: a
-node carrying top-level keys this Fugaro does not model is refused, untouched,
-with the count of those keys (never their values) and the remedy — upgrade
-Fugaro, then run `fugaro update` again, so the newer binary that knows them
-does the migration.
+A top-level key this Fugaro does not know stops neither this write nor a publish:
+it is named, ignored and carried over unchanged. Fugaro up to v0.48.0 refuses such
+a node instead and leaves it untouched; upgrade it, then run `fugaro update`.
 
 Two refusals stay put on purpose. A coding agent's session never writes the
 policy (every cloud write of this CLI is the operator's, in their own terminal):

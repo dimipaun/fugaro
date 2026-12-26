@@ -84,6 +84,7 @@ func TestAccountsConvergeNeverDeletes(t *testing.T) {
 		t.Run(plan.name, func(t *testing.T) {
 			ownerAtTheTerminal(t)
 			r := newAddRigWith(t, addRigLocal+fenceLocal)
+			openEmptyPoolHold(t)
 			r.setPlanAt(t, "installation", plan.changes...)
 			for _, c := range commands {
 				applies := r.installationCalls(t, "apply")

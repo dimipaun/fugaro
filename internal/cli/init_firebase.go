@@ -989,11 +989,7 @@ func (r *initRun) firebaseHistory(ctx context.Context, c *infra.Clients, t *tf.T
 	if err != nil || stop {
 		return err
 	}
-	w := r.w
-	if len(lc.Repos) == 0 {
-		w = r.stageDetail()
-	}
-	fmt.Fprintf(w, "The budget backend of project %s is in Firebase project %s. Each repository needs fugaro update to pick up the jobs' environment.\n", lc.Name, cmp.Or(r.o.firebaseProject(), lc.GCPProject))
+	fmt.Fprintf(r.stageDetail(), "The budget backend of project %s is in Firebase project %s.\n", lc.Name, cmp.Or(r.o.firebaseProject(), lc.GCPProject))
 	return nil
 }
 
@@ -1191,8 +1187,15 @@ func (r *initRun) deployDatabase(ctx context.Context, db *infra.DB, fp string, i
 	} else {
 		fmt.Fprintln(r.w, "  Identity Platform: already initialized, left as it is")
 	}
+	// The door that keeps its screen short is setup's alone: update shows the
+	// Firestore plan before the confirmation the step takes, as it shows every
+	// other line of the plan it confirms.
+	w := r.w
+	if r.o.door == setupDoor.name {
+		w = r.stageDetail()
+	}
 	for _, l := range fsLines {
-		fmt.Fprintf(r.stageDetail(), "  %s\n", l)
+		fmt.Fprintf(w, "  %s\n", l)
 	}
 	what := "writes the database as listed, as you (project owner, editor or budget admin), and then the local config"
 	if idp.missing {

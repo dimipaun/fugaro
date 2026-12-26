@@ -1,0 +1,28 @@
+{
+ "data": {
+  "endpoints": [
+   {
+    "context_length": 1048576,
+    "max_completion_tokens": 262144,
+    "pricing": {
+     "completion": "0.00000024",
+     "discount": 0.5,
+     "input_cache_read": "0.00000001",
+     "prompt": "0.000000084"
+    },
+    "tag": "mistral/contributor"
+   },
+   {
+    "context_length": 1048576,
+    "max_completion_tokens": 262144,
+    "pricing": {
+     "completion": "0.0000003",
+     "discount": 0.5,
+     "input_cache_read": "0.0000000125",
+     "prompt": "0.000000105"
+    },
+    "tag": "mistral/zdr"
+   }
+  ]
+ }
+}

@@ -87,6 +87,21 @@
       }
     },
     "final_verify_reused": { "type": "integer", "minimum": 1, "description": "The n of the verify the run's last verify reused instead of running its own." },
+    "inherited_verify": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_id", "n", "head_sha", "tests"],
+      "description": "The earlier run's passed test this follow-up trusts instead of running its own. Absent when it inherited none.",
+      "properties": {
+        "run_id": { "type": "string", "pattern": "^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$", "description": "The run that made the test." },
+        "n": { "type": "integer", "minimum": 1, "description": "The number of the verify in that run, never one of this record's." },
+        "head_sha": { "type": "string" },
+        "tests": { "type": "integer" },
+        "flaky": { "type": "array", "items": { "type": "string" } },
+        "selected": { "type": "integer", "minimum": 1, "description": "How many test files a selection ran; absent for the whole change." },
+        "total": { "type": "integer", "minimum": 1 }
+      }
+    },
     "verify": {
       "type": "array",
       "items": {
@@ -104,6 +119,7 @@
           "exit_code": { "type": "integer" },
           "timed_out": { "type": "boolean" },
           "passed": { "type": "boolean" },
+          "excused": { "type": "boolean", "description": "The record did not pass, and failed only tests already failing in CI (docs/known-failing-tests): the run that made it treats it as good, a later run does not. Absent otherwise." },
           "tests": { "type": "integer", "minimum": 0 },
           "failures": { "type": "integer", "minimum": 0 },
           "skipped": { "type": "integer", "minimum": 0 },
@@ -137,6 +153,7 @@
                 "why": { "type": "string" },
                 "exit_code": { "type": "integer" },
                 "passed": { "type": "boolean" },
+                "excused": { "type": "boolean" },
                 "tests": { "type": "integer", "minimum": 0 },
                 "failures": { "type": "integer", "minimum": 0 },
                 "skipped": { "type": "integer", "minimum": 0 },
@@ -146,7 +163,7 @@
               }
             }
           },
-          "picked": { "type": "boolean", "description": "Whether the agent narrowed this verify with `--shard` (F5, F15): such a record ran only the shards it named, so it is never the final commit's verified test and is no base for a later `since` verify. Absent on every verify the agent did not pick." },
+          "picked": { "type": "boolean", "description": "Whether the agent narrowed this verify with `--shard`, or it reran the failures of one so narrowed (F5, F15): such a record ran only the shards the agent named, so it is never the final commit's verified test and is no base for a later `since` verify. Absent on every other verify." },
           "shard_env": { "type": "array", "items": { "type": "string" }, "description": "The launch's variables this verify ran under, as sorted NAME=VALUE (test-shards R5): what a shard's `when.env` matched and what every shard's command was handed. Absent when the launch set none, on a build, and in every record written before the field existed." },
           "runner": { "type": "boolean", "description": "Set by the runner, and only by the runner, when it uploads a record its own verify returned in this process (R8): readiness counts those records and never one the agent's own `fugaro verify` wrote to the state directory. Absent on a record the runner did not mark." },
           "warning": { "type": "string" },
@@ -578,11 +595,38 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["name", "from"],
-      "description": "The engine the run ran under, the rank that chose it and the area it came from (docs/engines/implementation-plan.md B3, D4126): the named block of crafts, each set to an exact model ID, defined once in the project layer and resolved by the runner against the published policy node, which it wrote into the run's model slots. It is the dimension `fugaro report --by engine` groups spend by, the name `runs ls`'s ENGINE column and the console's live filter show, and the pair the pull request's status line prints as `engine: <name> (<from>)`. It carries no model ID: a reader that wants the models the run used reads the run's own stage records, which already name them. Absent for a run that resolved no engine -- every project with no catalog, which is every project until its owner defines one, and every record written before this field existed -- so an old reader sees the record it always saw and version stays 1 (the field is additive).",
+      "description": "The engine the run ran under, the rank that chose it and the area it came from (docs/engines/implementation-plan.md B3, D4126): the named block of crafts, each set to an exact model ID, defined once in the local config and resolved by the runner against the published policy node, which it wrote into the run's model slots. It is the dimension `fugaro report --by engine` groups spend by, the name `runs ls`'s ENGINE column and the console's live filter show, and the pair the pull request's status line prints as `engine: <name> (<from>)`. It carries no model ID: a reader that wants the models the run used reads the run's own stage records, which already name them. Absent for a run that resolved no engine -- every project with no catalog, which is every project until its owner defines one, and every record written before this field existed -- so an old reader sees the record it always saw and version stays 1 (the field is additive).",
       "properties": {
-        "name": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[A-Za-z0-9-]{1,32}$", "description": "The engine's name, one of the project layer's defaults.engines keys (internal/config's Engine.Validate). It is the value report --by engine groups by, runs ls's ENGINE column shows and the console filters on." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[A-Za-z0-9-]{1,32}$", "description": "The engine's name, one of the keys of `engines` in the local config (internal/config's Engine.Validate). It is the value report --by engine groups by, runs ls's ENGINE column shows and the console filters on." },
         "from": { "type": "string", "minLength": 1, "maxLength": 40, "description": "The rank that chose the engine (engine.Resolved.From, docs/engines/implementation-plan.md T3, D4124): the project's default, an area rule the run's declared paths matched, the repository's own entry, the run's own --engine, or the engine a --pr follow-up kept from its pull request. It is the layer that actually set the engine -- D4124's 'the layer that won', never one that was reached and answered the same -- and the word the status line prints in parentheses after the name. The resolver's own vocabulary and not an enum here: the record is not the owner of that set, and a value a reader does not know costs it a label, never the name beside it." },
         "area": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$", "description": "The area rule whose choice it was, set only when from names an area and absent otherwise (internal/config's EngineArea, which is rigor's own area name and bound)." }
+      }
+    },
+    "model_choices": {
+      "type": "object",
+      "description": "The model chosen for each craft that names a list of models, by craft. It says what was chosen, not what ran: a review level's own model or a vision swap may override it, and each stage's `model` says what ran. Absent for a run whose crafts name no list, which is every record written before the field existed; additive, and `version` stays 1.",
+      "propertyNames": { "enum": ["coder", "review", "senior-review", "security-review", "merge-judge", "test-selector"] },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["model", "reason", "candidates"],
+        "properties": {
+          "model": { "type": "string", "minLength": 1, "description": "The model chosen." },
+          "reason": { "enum": ["cheapest", "kept", "prices_unread"], "description": "Why: the lowest estimate, the earlier run's model kept, or the first because prices could not be read. The senior review leaves out the model the first-line review runs." },
+          "candidates": {
+            "type": "array",
+            "description": "Every model on the list, in its order.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["model"],
+              "properties": {
+                "model": { "type": "string", "minLength": 1 },
+                "usd": { "type": "number", "minimum": 0, "description": "The estimated cost of a typical run in dollars. Absent when no price was read." }
+              }
+            }
+          }
+        }
       }
     },
     "rigor": {

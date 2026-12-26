@@ -89,7 +89,7 @@ func doctorTokenSigners(ctx context.Context, lc *localcfg.Config, c *crm.Service
 	fs, err := infra.TokenSigners(ctx, c, i, fp, signer, number, managed)
 	if err != nil {
 		// A warning: with nothing read, --strict must not go green.
-		return []doctorCheck{{ID: "token-signers", Severity: "warning",
+		return []doctorCheck{{ID: "token-signers", Severity: "warning", unread: true,
 			Problem: "cannot tell who can sign sign-in tokens for the budget database in project " + pfp + ": " + oneLineCLI(err.Error()),
 			Fix:     "ask an owner of " + pfp + " to grant you read access to its IAM (for example roles/iam.securityReviewer), or run doctor as one"}}
 	}

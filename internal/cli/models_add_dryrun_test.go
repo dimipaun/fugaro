@@ -173,7 +173,7 @@ still yours: fugaro update in a checkout, so the route's claim reaches runs
 // TestModelsAddDryRunWritesNothing is the red step: --dry-run is not a flag this
 // command registers until this task adds it, and once it is, the change it
 // answers for is computed and nothing else happens — no config file rewritten,
-// no backup beside it, no cloud call of any kind, and no step saved for
+// no backup beside it, no cloud call but the policy read, and no step saved for
 // `fugaro apply`. The fakes the fixture points at are reachable and counted, so
 // a dry run that went to the bucket, the database or a host is red here.
 func TestModelsAddDryRunWritesNothing(t *testing.T) {
@@ -191,8 +191,8 @@ func TestModelsAddDryRunWritesNothing(t *testing.T) {
 		t.Errorf("the dry run wrote the config:\n%s", got)
 	}
 	settingsNoBackup(t, path)
-	if n := len(f.run.Requests()) + len(f.logging.Requests()) + len(f.db.Requests()); n != 0 {
-		t.Errorf("the dry run made %d cloud call(s), want none: this change reaches the cloud only when its step is run", n)
+	if n := len(f.run.Requests()) + len(f.logging.Requests()) + dbWrites(f.db.Requests()); n != 0 {
+		t.Errorf("the dry run made %d cloud call(s) beyond reading the policy, want none", n)
 	}
 	if steps := pendingSteps(record(t)); len(steps) != 0 {
 		t.Errorf("the dry run saved %v as owed, want nothing: it runs no step and owes none", steps)

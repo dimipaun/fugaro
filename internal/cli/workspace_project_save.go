@@ -84,6 +84,8 @@ type workspaceProjectSaveDeps struct {
 	// Writer is C2's StateWriter: the only thing a save writes through, and
 	// the only saver besides `project rm` (D2824).
 	Writer workspace.StateWriter
+	// OwnerErr is why Owner is nil, when the selection refused.
+	OwnerErr error
 }
 
 // workspaceProjectSaveOptions are this command's flags.
@@ -141,6 +143,9 @@ func runWorkspaceProjectSave(cmd *cobra.Command, deps workspaceProjectSaveDeps, 
 	}
 	if m := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())); m != "" {
 		return userErr("nothing was saved: a state snapshot carries a member's own settings, its spend and the addresses the workspace reaches it by, and it is filed with your own credentials, so a save is your own step at your own terminal (D2824): %s", initflow.AgentRefusal(m))
+	}
+	if deps.OwnerErr != nil {
+		return deps.OwnerErr
 	}
 	name, members, err := workspaceSaveTargets(deps.Owner)
 	if err != nil {

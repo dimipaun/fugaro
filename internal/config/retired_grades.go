@@ -3,6 +3,7 @@ package config
 import (
 	"gopkg.in/yaml.v3"
 
+	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
@@ -72,7 +73,9 @@ func dropRetiredGradesBytes(data []byte, path ...string) ([]byte, bool, error) {
 	if dropped, err := dropRetiredGradesNode(doc.Content[0], m, path[len(path)-1]); !dropped || err != nil {
 		return data, false, err
 	}
-	out, err := yaml.Marshal(&doc)
+	// The writers' renderer: a plain render re-emits a folded scalar with a
+	// more-indented line as another value.
+	out, err := configmerge.Marshal(&doc)
 	if err != nil {
 		return data, false, nil
 	}

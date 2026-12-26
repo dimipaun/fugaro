@@ -146,8 +146,7 @@ type paddleTotals struct {
 // checkout sells a seat of one price, and P4.3 grows the subscription by
 // changing exactly this.
 type paddleItem struct {
-	PriceID  string `json:"price_id"`
-	Quantity int    `json:"quantity"`
+	Quantity int `json:"quantity"`
 }
 
 // paddlePeriod is a billing period's own bounds, which is where the term in days
@@ -253,14 +252,19 @@ func (n paddleNotification) seats() int {
 // term no row is sold for — so it is refused where a term is needed rather than
 // guessed at from the row the customer bought (D442).
 func (n paddleNotification) termDays() int {
-	period := n.Data.BillingPeriod
-	if period == nil {
-		period = n.Data.CurrentPeriod
-	}
-	if period == nil {
-		return 0
-	}
+	period := n.period()
 	return daysBetween(period.StartsAt, period.EndsAt)
+}
+
+// period is the billing period the notification states, and the zero one where
+// it states none.
+func (n paddleNotification) period() paddlePeriod {
+	for _, period := range []*paddlePeriod{n.Data.BillingPeriod, n.Data.CurrentPeriod} {
+		if period != nil {
+			return *period
+		}
+	}
+	return paddlePeriod{}
 }
 
 // totals is the money the notification is about: a transaction's own details
@@ -323,6 +327,7 @@ func canonicalEvent(n paddleNotification, mode Mode) (Event, bool) {
 		CustomerID:   n.Data.CustomerID,
 		Seats:        n.seats(),
 		TermDays:     n.termDays(),
+		PeriodEnd:    n.period().EndsAt,
 	}
 	switch n.EventType {
 	case paddleTransactionCompleted:

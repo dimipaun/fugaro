@@ -214,9 +214,14 @@ func (e *cloudEnv) launchViaRoute(ctx context.Context, slug string, spec *task.S
 		return ref, typ, routeRefusalErr(typ)
 	}
 	unusable := errors.New("the credentials service's answer is unusable")
-	// "unknown" is the service's word for a job start Cloud Run left open.
-	if e, werr := credsvc.ReadWireError(status, body); werr == nil && e.Error == identitywire.LaunchUnknown {
-		return ref, "", cloudRunRefused(http.StatusBadGateway, unusable)
+	if e, werr := credsvc.ReadWireError(status, body); werr == nil {
+		switch e.Error {
+		// "unknown" is the service's word for a job start Cloud Run left open.
+		case identitywire.LaunchUnknown:
+			return ref, "", cloudRunRefused(http.StatusBadGateway, unusable)
+		case credsvc.ErrorStateUnavailable:
+			unusable = errors.New("the credentials service could not judge it")
+		}
 	}
 	return ref, "", orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.NewServiceAnswer(status, nil, body), unusable)
 }

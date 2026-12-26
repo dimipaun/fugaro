@@ -193,7 +193,7 @@ func projectProfileEntryOf(name string, pr projectpolicy.Profile) projectProfile
 }
 
 func runProjectProfileLs(cmd *cobra.Command, jsonOut bool) error {
-	sel, lc, err := settingsSelection()
+	sel, lc, err := settingsReadSelection(settingsWriteOptions{})
 	if err != nil {
 		return err
 	}
@@ -209,7 +209,7 @@ func runProjectProfileLs(cmd *cobra.Command, jsonOut bool) error {
 }
 
 func runProjectProfileShow(cmd *cobra.Command, name string, jsonOut bool) error {
-	sel, lc, err := settingsSelection()
+	sel, lc, err := settingsReadSelection(settingsWriteOptions{})
 	if err != nil {
 		return err
 	}

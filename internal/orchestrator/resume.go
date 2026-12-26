@@ -144,6 +144,11 @@ type ResumeLauncher interface {
 // into this value.
 var ErrPauseAlreadyResumed = errors.New("the pause has already been resumed, and a pause is resumed once")
 
+// ErrPauseLeft is what a launcher answers for a pause it leaves to a later tick
+// with nothing new to say: a launch of its resume is in flight, its next try is
+// not due, or its last failure stands. The pass reports no line for it.
+var ErrPauseLeft = errors.New("the pause is left for a later tick")
+
 // ResumeOutcome is one pass over the project's pauses.
 type ResumeOutcome struct {
 	// Due is how many pauses the pass found due: the nodes whose resume time had
@@ -235,6 +240,9 @@ func resumeDue(ctx context.Context, pauses PauseReader, launcher ResumeLauncher,
 			// tick — got there a moment later. It is the resume it is and not a
 			// refusal this pass reports: no line, and nothing to retry, because
 			// the run that continues the pause is on its way.
+			continue
+		}
+		if errors.Is(err, ErrPauseLeft) {
 			continue
 		}
 		if err != nil {

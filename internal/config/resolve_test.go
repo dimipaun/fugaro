@@ -372,28 +372,23 @@ func TestResolveDropsTheLayersPerRepoRigorMap(t *testing.T) {
 	}
 }
 
-// TestResolveLeavesTheLayersEnginesOut: defaults.engines and defaults.engine
-// are the project layer's alone (D4122), so Config has no field for them; left
-// in the merged document, the strict decode refused every repository of the
-// project ("field engines not found in type config.Config"). A run reads them
-// from the published policy node (D4130).
+// TestResolveLeavesTheLayersEnginesOut: Config has no field for the layer's
+// retired defaults.engines and defaults.engine (D5097); left in the merged
+// document, the strict decode refused every repository of the project ("field
+// engines not found in type config.Config").
 func TestResolveLeavesTheLayersEnginesOut(t *testing.T) {
 	l := mustLayer(t, strings.Replace(testLayer, "defaults:\n",
 		"defaults:\n"+
 			"  engines:\n    fast:\n      crafts: {coder: {model: vendor/model-a}}\n"+
 			"  engine:\n    default: fast\n    repos: { acme/app: fast }\n", 1))
-	c, res, ps := Resolve([]byte(minimalRepo), l)
+	_, res, ps := Resolve([]byte(minimalRepo), l)
 	if len(ps) > 0 {
 		t.Fatalf("a repository resolving over a layer with an engines catalog and pick: %v", ps)
 	}
 	for p, src := range res.Sources {
 		if p == "engines" || p == "engine" || strings.HasPrefix(p, "engines.") || strings.HasPrefix(p, "engine.") {
-			t.Errorf("Sources[%s] = %q: engines belong to the layer, not to the merged config", p, src)
+			t.Errorf("Sources[%s] = %q: the retired blocks reach no merged config", p, src)
 		}
-	}
-	if c.Layer == nil || c.Layer.Defaults.Engines["fast"].Crafts[CraftCoder].Model != "vendor/model-a" ||
-		c.Layer.Defaults.Engine.Default != "fast" || c.Layer.Defaults.Engine.Repos["acme/app"] != "fast" {
-		t.Errorf("c.Layer = %+v, want the layer's engines catalog and pick", c.Layer)
 	}
 }
 

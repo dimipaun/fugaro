@@ -51,6 +51,7 @@ type ShardResult struct {
 	Why       string   `json:"why,omitempty"`
 	ExitCode  int      `json:"exit_code,omitempty"`
 	Passed    bool     `json:"passed,omitempty"`
+	Excused   bool     `json:"excused,omitempty"`
 	Tests     int      `json:"tests,omitempty"`
 	Failures  int      `json:"failures,omitempty"`
 	Skipped   int      `json:"skipped,omitempty"`
@@ -75,13 +76,17 @@ const (
 
 // shardPlan is one shard's place in the verify being run: whether it runs, why,
 // the command it runs (its own run, or a rerun command over the IDs it
-// retries), and those IDs.
+// retries), those IDs, and whether a rerun runs the shard whole.
 type shardPlan struct {
 	shard   Shard
 	ran     bool
 	why     string
 	command string
 	retried []string
+	whole   bool
+	// carried is an excused shard's earlier result: not run again, its
+	// failures still the record's, so the record cannot claim they passed.
+	carried *ShardResult
 }
 
 // validatePick refuses an agent's `--shard` where it does not apply: over the
@@ -151,7 +156,7 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 		if err := rerunPrev(p, s, sha, clean); err != nil {
 			return Record{}, err
 		}
-		prev, retried = p, p.Failed
+		prev, retried = p, Unknown(s.Known, p.Failed)
 		scope, base = ScopeRetry, p.HeadSHA
 		rb := baseOf(p)
 		recBase = &rb
@@ -187,7 +192,7 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 			return Record{}, err
 		}
 		if p != nil {
-			prev, retried = p, p.Failed
+			prev, retried = p, Unknown(s.Known, p.Failed)
 			scope, base = ScopeFailed, p.HeadSHA
 			selection = selectionFailed
 			plans = failedPlans(s, p)
@@ -233,7 +238,7 @@ func retryAfterFailureSharded(ctx context.Context, repo *gitops.Repo, o Options,
 	if err != nil {
 		return nil, err
 	}
-	if prev == nil || prev.Passed || !prev.CleanTree || prev.HeadSHA == "" || prev.HeadSHA == head || len(prev.Failed) == 0 {
+	if prev == nil || prev.Good() || !prev.CleanTree || prev.HeadSHA == "" || prev.HeadSHA == head || len(prev.Failed) == 0 {
 		return nil, nil
 	}
 	on, err := repo.IsAncestor(ctx, prev.HeadSHA, head)
@@ -253,7 +258,10 @@ func rerunPrev(prev *Record, s Settings, sha string, clean bool) error {
 	if prev == nil {
 		return errors.New("no previous `fugaro verify test` run to rerun")
 	}
-	if len(prev.Failed) == 0 {
+	if prev.TimedOut {
+		return errRerunTimedOut
+	}
+	if len(prev.Failed) == 0 || prev.Excused {
 		return errors.New("the previous test run has no failed tests to rerun")
 	}
 	if prev.HeadSHA != sha || !prev.CleanTree || !clean {
@@ -327,12 +335,20 @@ func selectPlans(ctx context.Context, repo *gitops.Repo, s Settings, base, selec
 
 // failedPlans is the `failed` or `retry` selection: each shard that failed
 // re-runs its own failures with its own rerun_failed, else the workflow's, else
-// the whole shard (R3, F17). A shard that did not fail is skipped.
+// the whole shard (R3, F17). A shard that failed naming no test, or was selected
+// and never ran, runs whole too; one that passed or was not selected is skipped.
 func failedPlans(s Settings, prev *Record) []shardPlan {
 	plans := make([]shardPlan, 0, len(s.Shards))
 	for _, sh := range s.Shards {
-		ids := prevShardFailed(prev, sh.Name)
-		if len(ids) == 0 {
+		ps := prevShardResult(prev, sh.Name)
+		if ps == nil {
+			ps = &ShardResult{Ran: true} // nothing says it passed, so it runs whole
+		}
+		if ps.Excused {
+			plans = append(plans, shardPlan{shard: sh, carried: ps})
+			continue
+		}
+		if ps.Passed || (!ps.Ran && ps.Why == "") {
 			plans = append(plans, shardPlan{shard: sh})
 			continue
 		}
@@ -340,11 +356,13 @@ func failedPlans(s Settings, prev *Record) []shardPlan {
 		if rf == nil {
 			rf = s.RerunFailed
 		}
+		failed := Unknown(s.Known, ps.Failed)
+		whole := rf == nil || len(failed) == 0
 		command := joinRun(sh.Run)
-		if rf != nil {
-			command = RerunCommand(*rf, ids)
+		if !whole {
+			command = RerunCommand(*rf, failed)
 		}
-		plans = append(plans, shardPlan{shard: sh, ran: true, why: whyFailed, command: command, retried: ids})
+		plans = append(plans, shardPlan{shard: sh, ran: true, why: whyFailed, command: command, retried: failed, whole: whole})
 	}
 	return plans
 }
@@ -388,9 +406,13 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 	rec := Record{
 		Kind: KindTest, Rerun: o.Rerun, Scope: scope, HeadSHA: sha, CleanTree: clean,
 		BaseSHA: &base, Retried: retried, Selection: selection, StartedAt: start.UTC(),
-		Picked: len(o.Pick) > 0, ShardEnv: shardEnvPairs(s.ShardEnv),
-		ScopeFilter: scopeFilterText(s.VerifyRun, s.VerifyPackages),
+		Picked: len(o.Pick) > 0, ShardEnv: ShardEnvPairs(s.ShardEnv),
+		ScopeFilter: ScopeFilterText(s.VerifyRun, s.VerifyPackages),
 		Runner:      o.Runner,
+	}
+	if o.Rerun && prev.Picked {
+		// The shards the pick left out never ran.
+		rec.Picked = true
 	}
 	results := make([]ShardResult, 0, len(plans))
 	anyRan, timedOut, casesTotal := false, false, 0
@@ -405,14 +427,25 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 			timedOut = true
 		}
 		if !p.ran || runCtx.Err() != nil {
+			if c := p.carried; c != nil {
+				sr.Excused, sr.Failed, sr.Failures = true, c.Failed, len(c.Failed)
+			}
 			results = append(results, sr)
 			continue
 		}
+		cmdBase, cmdScope := selectBase, scope
+		if p.whole && scope == ScopeRetry {
+			// Measured from the current head, a whole shard could select nothing.
+			cmdBase, cmdScope = commandBase(base, s.BaseSHA), ScopeRun
+		}
+		// Shards can share report paths: a report written before this one
+		// starts must fall outside the slack, or it is read as its own.
+		time.Sleep(mtimeSlack)
 		shStart := now()
 		var stdout, stderr dockerMatcher
 		code, runErr := procgroup.Run(runCtx, procgroup.Cmd{
 			Name: "sh", Args: []string{"-c", p.command}, Fence: o.Fence, Dir: s.RepoDir,
-			Env:    shardCommandEnv(env, selectBase, scope, s, p.shard),
+			Env:    shardCommandEnv(env, cmdBase, cmdScope, s, p.shard),
 			Stdout: io.MultiWriter(&stdout, tee(o.Stdout, tail)), Stderr: io.MultiWriter(&stderr, tee(o.Stderr, tail)), Grace: commandGrace,
 		})
 		shTimedOut := errors.Is(runErr, context.DeadlineExceeded)
@@ -437,7 +470,9 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 			sr.Tests, sr.Skipped, _ = summarize(cases)
 			sr.Flaky, sr.Failed = compareRerun(prevShardFailed(prev, p.shard.Name), cases)
 		default:
-			if ps := prevShardResult(prev, p.shard.Name); ps != nil {
+			if p.whole {
+				sr.Tests, sr.Skipped, _ = summarize(cases)
+			} else if ps := prevShardResult(prev, p.shard.Name); ps != nil {
 				sr.Tests, sr.Skipped = ps.Tests, ps.Skipped
 			}
 			sr.Flaky, sr.Failed = compareRerun(prevShardFailed(prev, p.shard.Name), cases)
@@ -447,6 +482,7 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 		}
 		sr.Failures = len(sr.Failed)
 		sr.Passed = code == 0 && !shTimedOut && sr.Failures == 0
+		sr.Excused = !sr.Passed && len(p.shard.Run) <= 1 && excused(s.Known, sr.Failed, code, shTimedOut, cases)
 		timedOut = timedOut || shTimedOut
 		anyRan = true
 		casesTotal += len(cases)
@@ -455,14 +491,14 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 
 	rec.Shards = results
 	for _, sr := range results {
-		if !sr.Ran {
+		if !sr.Ran && !sr.Excused {
 			continue
 		}
 		rec.Tests += sr.Tests
 		rec.Skipped += sr.Skipped
 		rec.Failed = append(rec.Failed, sr.Failed...)
 		rec.Flaky = append(rec.Flaky, sr.Flaky...)
-		if !sr.Passed && rec.ExitCode == 0 {
+		if sr.Ran && !sr.Passed && rec.ExitCode == 0 {
 			if rec.ExitCode = sr.ExitCode; rec.ExitCode == 0 {
 				rec.ExitCode = 1
 			}
@@ -471,11 +507,15 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 	rec.Failures = len(rec.Failed)
 	rec.TimedOut = timedOut
 	rec.Passed = !timedOut
+	// Excused: every shard that did not pass is excused, and no timeout.
+	rec.Excused = !timedOut
 	for _, sr := range results {
-		if sr.Ran && !sr.Passed {
+		if (sr.Ran || sr.Excused) && !sr.Passed {
 			rec.Passed = false
+			rec.Excused = rec.Excused && sr.Excused
 		}
 	}
+	rec.Excused = rec.Excused && !rec.Passed
 	if !anyRan {
 		rec.Selection = selectionNone
 	} else if casesTotal == 0 {
@@ -503,7 +543,7 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 // variables beside them, so a shard's command sees both (R3, R6).
 func shardCommandEnv(env []string, base string, scope Scope, s Settings, sh Shard) []string {
 	out := envWithSelection(env, base, scope, s.VerifyRun, s.VerifyPackages)
-	for _, pair := range shardEnvPairs(s.ShardEnv) {
+	for _, pair := range ShardEnvPairs(s.ShardEnv) {
 		name, _, _ := strings.Cut(pair, "=")
 		out = append(removeEnv(out, name), pair)
 	}
@@ -553,9 +593,9 @@ func globsSelected(globs, paths []string) bool {
 	return false
 }
 
-// shardEnvPairs is a launch's variables as sorted NAME=VALUE, the shape a
+// ShardEnvPairs is a launch's variables as sorted NAME=VALUE, the shape a
 // record carries them in.
-func shardEnvPairs(m map[string]string) []string {
+func ShardEnvPairs(m map[string]string) []string {
 	if len(m) == 0 {
 		return nil
 	}

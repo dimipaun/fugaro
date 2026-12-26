@@ -16,7 +16,7 @@ package credsvc
 // SERVICE ITSELF recorded for that run's pause (R8). The rules the resume then
 // applies are `resumeGrant`'s and not a second copy of them: the node is one the
 // service wrote, the run really ended `paused`, `resume_at` has passed, the node
-// is not cancelled, and a resume is granted once. The resumed run is the same
+// is not cancelled, and a pause is resumed by one run. The resumed run is the same
 // chain and the same repository, drawing on the original launcher's pool (D3191),
 // and the record the slip is written from is the pause's own.
 //

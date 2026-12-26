@@ -826,6 +826,7 @@ func TestCraftLsSchemaPinsTheDocumentVersion(t *testing.T) {
 	wantTypes := map[string]string{
 		"craft":          "string",
 		"model":          "string",
+		"models":         "array",
 		"model_from":     "string",
 		"chain":          "array",
 		"chain_problem":  "string",
@@ -843,7 +844,7 @@ func TestCraftLsSchemaPinsTheDocumentVersion(t *testing.T) {
 	}
 	sort.Strings(names)
 	if len(props) != len(wantTypes) {
-		t.Errorf("the row carries %d members (%v), want %d: version 2's three halves, MC16's two, D4637's effort pair and D4922's output limit pair", len(props), names, len(wantTypes))
+		t.Errorf("the row carries %d members (%v), want %d: version 2's three halves, MC16's two, D4637's effort pair, D4922's output limit pair and D5343's list", len(props), names, len(wantTypes))
 	}
 	for name, want := range wantTypes {
 		p, ok := props[name].(map[string]any)
