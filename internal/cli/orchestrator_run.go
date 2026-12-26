@@ -887,6 +887,9 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 	if err != nil {
 		return nil, err
 	}
+	if tok := orchestratorIdentityToken(orchestratorIdentityOf(d.lc)); tok != nil {
+		d.env.ciIdentity = func(ctx context.Context, _ string) (string, error) { return tok(ctx) }
+	}
 	d.launcher = &orchestratorLauncher{
 		env: d.env, stderr: d.warn, started: d.launched,
 		// The ticket behind an item is read through the installation's
