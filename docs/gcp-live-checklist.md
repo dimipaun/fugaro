@@ -29643,9 +29643,9 @@ It refuses a project naming `belong` and a coding agent's session. The block end
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check1182_test.sh`, against a fake `fugaro` held to the real CLI's surface and a local bare git repository, run by `go test ./scripts`.
 
-## Check 1320: the hidden prompts on real terminals (a sandbox installation, never `belong`; run by you; NOT RUN)
+## Check 1320: the hidden prompts on real terminals (a sandbox installation, never `belong`; run by you; RUN 2026-12-26: PASS)
 
-**NOT RUN.** [`docs/hidden-prompt-echo/`](hidden-prompt-echo/implementation-plan.md) task **T3**. **Owner-run**, after the release carrying T1 and T2, in Terminal.app, iTerm2 and one Linux terminal, on a sandbox installation. It settles **U1**: whether each terminal draws the wrap-aware star erase right. A pty only sees bytes; there is **no script**.
+**RUN 2026-12-26: PASS**, as reported by the owner; no screens pasted. [`docs/hidden-prompt-echo/`](hidden-prompt-echo/implementation-plan.md) task **T3**. **Owner-run**, after the release carrying T1 and T2, in Terminal.app, iTerm2 and one Linux terminal, on a sandbox installation. It settles **U1**: whether each terminal draws the wrap-aware star erase right. A pty only sees bytes; there is **no script**.
 
 ```bash
 # === Check 1320: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -29671,7 +29671,7 @@ Use a dummy of 150 characters that is not a credential. Repeat steps 1 to 4 and 
 
 **Restore.** Step 6 removes the dummy; nothing else was written.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1400: WAIVED by the owner (2026-12-24) — doctor no longer flags what `fugaro update` fixes (project `fugaro`; run by you)
 
