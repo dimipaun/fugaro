@@ -1,0 +1,200 @@
+{
+ "schema_version": 3,
+ "plan": "docs/issue-6687/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "T1",
+   "title": "the run that holds a pause may ask again",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/creds/slips.go",
+     "internal/creds/slips_test.go",
+     "internal/credsvc/pause.go",
+     "internal/credsvc/pause_test.go",
+     "docs/model-credentials-routing/contract-pause.md"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "a resumed run is signed its paused run's context repositories",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/launch.go",
+     "internal/credsvc/launch_start.go",
+     "internal/identitywire/launch.go",
+     "internal/identitywire/launch_test.go",
+     "internal/credsvc/launch_test.go",
+     "internal/credsvc/launch_start_test.go",
+     "docs/job-launch-grant/contract-launch.md"
+    ]
+   }
+  },
+  {
+   "id": "T5",
+   "title": "cancel ends a pause whose resumer never started",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/creds/slips.go",
+     "internal/creds/slips_test.go",
+     "internal/credsvc/pause_cancel.go",
+     "internal/credsvc/pause_cancel_test.go",
+     "internal/credsvc/identity_record.go",
+     "internal/credsvc/launch_mark.go",
+     "internal/credsvc/launch_start.go",
+     "internal/cli/launch_route_e2e_test.go",
+     "internal/credsvc/launch_start_test.go",
+     "docs/model-credentials-routing/contract-pause.md"
+    ]
+   }
+  },
+  {
+   "id": "T7",
+   "title": "the same on Batch and local Docker",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run.go",
+     "internal/cli/launch_identity.go",
+     "internal/cli/launch_identity_test.go",
+     "internal/credsvc/identity_ticket.go",
+     "internal/credsvc/identity_resume_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "a pause counts as resumed once its resumer started",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/runs_prstate.go",
+     "internal/cli/runs.go",
+     "internal/cli/watch_queued.go",
+     "internal/cli/orchestrator_pause.go",
+     "internal/cli/runs_prstate_test.go",
+     "internal/cli/watch_queued_test.go",
+     "internal/cli/orchestrator_pause_test.go",
+     "internal/cli/doctor_pause_test.go",
+     "internal/cli/update_in_flight_test.go",
+     "internal/cli/followup.go",
+     "console/docs/json-contract.md"
+    ]
+   }
+  },
+  {
+   "id": "T4",
+   "title": "a failed resume is retried as the same run",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/orchestrator_pause.go",
+     "internal/cli/orchestrator_pause_test.go",
+     "internal/cli/resume.go",
+     "internal/cli/resume_test.go",
+     "internal/runstore/resumeindex.go",
+     "schemas/resume-index.schema.json",
+     "internal/cli/launch_route.go",
+     "internal/cli/launch_route_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T6",
+   "title": "end to end, and the documents",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/orchestrator_pause.go",
+     "internal/cli/resume.go",
+     "internal/cli/runs_prstate.go",
+     "internal/cli/doctor.go",
+     "internal/cli/doctor_pause_test.go",
+     "internal/cli/orchestrator_pause_test.go",
+     "internal/cli/resume_end_to_end_test.go",
+     "SECURITY.md",
+     "website/content/security.md",
+     "docs/model-credentials-routing/contract-pause.md",
+     "docs/launcher-does-not-mint/contract.md",
+     "docs/launcher-does-not-mint/reconciliation.md",
+     "docs/model-credentials-routing/reconciliation.md",
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T5",
+   "needs": "T1",
+   "reason": "files: both write internal/creds/slips.go"
+  },
+  {
+   "task": "T5",
+   "needs": "T3",
+   "reason": "interface and files: the refusal word, and internal/credsvc/launch_start.go"
+  },
+  {
+   "task": "T2",
+   "needs": "T5",
+   "reason": "behaviour: the guards may only tighten once cancel is a way out"
+  },
+  {
+   "task": "T4",
+   "needs": "T2",
+   "reason": "behaviour: without the shared rule a kept task reads as resumed; files: internal/cli/orchestrator_pause.go"
+  },
+  {
+   "task": "T6",
+   "needs": "T4",
+   "reason": "behaviour: its tests run the retry; files: internal/cli/orchestrator_pause.go"
+  },
+  {
+   "task": "T7",
+   "needs": "T3",
+   "reason": "interface: the helper that judges the recorded list"
+  },
+  {
+   "task": "T7",
+   "needs": "T5",
+   "reason": "behaviour: the re-read is only safe with the withdrawal"
+  },
+  {
+   "task": "T6",
+   "needs": "T7",
+   "reason": "behaviour: its test resumes a context run on Batch and locally"
+  }
+ ]
+}
