@@ -2554,10 +2554,11 @@ func TestEnginesMoveLeavesAPickInTheBackupWhenBothBlocksAreCut(t *testing.T) {
 		t.Errorf("the update says a key stays in a file it cut:\n%s", all)
 	}
 	p := convergeNode(t, r.conv)
-	picks := map[string]config.LayerEngine{"this machine's file": r.local(t).Engine}
+	var node config.LayerEngine
 	if p.Engine != nil {
-		picks["the node"] = *p.Engine
+		node = *p.Engine
 	}
+	picks := map[string]config.LayerEngine{"this machine's file": r.local(t).Engine, "the node": node}
 	for where, pick := range picks {
 		if pick.Default != "" || pick.Repos["acme/app"] != "wide" {
 			t.Errorf("%s holds the pick %+v, want no default and acme/app on wide:\n%s", where, pick, all)
