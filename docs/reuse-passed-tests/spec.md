@@ -21,14 +21,15 @@ A commit that passed is passed, whichever run of the chain tested it. A follow-u
 2. **It counts for the commit and as a base.** The run's last verify is skipped on that commit. After a later commit, a test measures the change since the pass, as it does within one run (D3503).
 3. **One rule for a repeat.** `fugaro verify test` on a clean commit that already passed answers at once, whether this run or an earlier one tested it.
 4. **What must match:** the repository, the workflow, the resolved configuration, the launch's variables and its test scope. The image build need not match.
-5. **Any doubt runs the suite.** A record that is missing, unreadable or different is not used, and the run goes on as today.
-6. **It is said.** The status section reads "tests passed on `<sha>` (from run `<id>`)".
+5. **A selection counts by file.** With `test_selection` on, the files an earlier test passed on this commit are not run again; the rest of the list is.
+6. **Any doubt runs the suite.** A record that is missing, unreadable or different is not used, and the run goes on as today.
+7. **It is said.** The status section reads "tests passed on `<sha>` (from run `<id>`)".
 
 ## Never reused
 
 - a failed test, or one on a tree that was not clean
 - a test of shards the agent picked, or of the earlier failures alone
-- a time-budgeted selection (`test_selection`)
+- a time-budgeted selection (`test_selection`), for a file it did not run or a later commit
 
 ## Non-goals
 

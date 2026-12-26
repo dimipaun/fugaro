@@ -32,16 +32,15 @@
           "internal/runner/inherit_test.go",
           "internal/runner/runner.go",
           "internal/runner/gate.go",
-          "internal/runner/shadow.go",
           "internal/runner/outcome.go",
           "internal/verify/verify.go",
           "internal/verify/shards.go",
           "internal/runstore/runstore.go",
           "schemas/result.schema.json",
           "schemas/schemas_test.go",
-          "internal/runner/inherit_internal_test.go",
           "internal/runner/outcome_test.go",
-          "SECURITY.md"
+          "SECURITY.md",
+          "internal/verify/shards_test.go"
         ]
       }
     },
@@ -95,7 +94,35 @@
           "internal/runner/inherit_e2e_test.go",
           "docs/design/v1.md",
           "docs/in-run-targeted-verify/README.md",
-          "internal/runner/export_test.go"
+          "internal/runner/export_test.go",
+          "docs/run-env.md"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "a selection inherits by file",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/selection.go",
+          "internal/runner/selection_test.go",
+          "internal/runner/inherit.go",
+          "internal/runner/inherit_test.go",
+          "internal/runner/gate.go",
+          "internal/runner/verifyserve.go",
+          "internal/runner/verifyserve_test.go",
+          "internal/runner/runner.go",
+          "internal/runner/report.go",
+          "internal/verify/verify.go",
+          "schemas/result.schema.json",
+          "schemas/schemas_test.go",
+          "docs/repo-settings.md",
+          "docs/test-selector/reconciliation.md"
         ]
       }
     }
@@ -120,6 +147,21 @@
       "task": "T5",
       "needs": "T3",
       "reason": "behaviour: the served answer T5 gives the inherited records, in the same file"
+    },
+    {
+      "task": "T6",
+      "needs": "T2",
+      "reason": "behaviour: it extends the load T2 builds, in the same files"
+    },
+    {
+      "task": "T6",
+      "needs": "T4",
+      "reason": "one file: both write internal/runner/report.go"
+    },
+    {
+      "task": "T6",
+      "needs": "T5",
+      "reason": "behaviour: it extends the served answer T5 gives the inherited records, in the same file"
     }
   ]
 }
