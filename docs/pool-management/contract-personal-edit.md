@@ -47,4 +47,3 @@ The old routes are unchanged.
 - The order of `pools` is not promised: match records by name.
 - A service without the route answers 404: run `fugaro update`. That 404 has a typed body (`{"error":"not_found",...}`), so judge the status before the body.
 - Commands call `personalPoolEdit(cmd, req)`, which runs the refusals, makes the call and prints the result. It may be given a `move` with no `pool` (`--from` left out); it works the pool out from the caller's list before the call.
-- Until it is wired, `personalPoolEdit` refuses with "not built yet" and writes nothing.
