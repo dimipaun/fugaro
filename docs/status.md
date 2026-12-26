@@ -22,7 +22,6 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | Spec | Merged | Left |
 | --- | --- | --- |
 | accounts-add | not counted | owner checks LC1 to LC4 |
-| api-key-review | not counted | owner Check 330 (AK8); its premise `agent.auth: api-key` is gone since 0.31.0, so it wants a re-plan or a waiver |
 | batch-run-identity | 27/27 | owner-run Check 831; C1, BRS, BR0 and BR6 approved 2026-11-20; the owner settled the link on 2026-11-29: it rests on the identity token's four claims, `compute.instances.get` is a cross-check; owner 2026-12-01: best effort for 0.33.0 |
 | bitbucket-credentials | not counted | T3.3 is a parked agent task, not a check; owner Check 148's read half, once the coordinator job is deployed (`fugaro update --firebase-project <id> --coordinator`); T3.3's trust paths |
 | bitbucket-project-patterns | 21/21 | owner-run Check 1510, after 0.47.0 and `fugaro update`; docs/bitbucket-project-patterns |
@@ -159,6 +158,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | agent-env | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | always-a-budget | none (19/19; Check 791 passed 2026-11-29; Check 790 waived 2026-12-25); docs/always-a-budget |
 | always-shared | none (10/10; AS4 shipped in 0.34.0); docs/always-shared |
+| api-key-review | none (Check 330 waived 2026-12-26); docs/api-key-review |
 | artifact-runs | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | base-image | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | binary-allow-rule | none (all approved 2026-11-15) |
