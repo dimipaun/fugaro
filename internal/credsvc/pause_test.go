@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -813,6 +814,86 @@ func TestAResumeIsSingleUse(t *testing.T) {
 	// be two runs spending one launcher's tokens for one pause.
 	if _, found := s.slipFound(t, other); found {
 		t.Error("the refused resume wrote a slip")
+	}
+}
+
+// TestAResumeIsGrantedAgainToItsOwnRun is D5180: the run that holds a pause may
+// ask again after a start that failed, by either route, and no other run may.
+func TestAResumeIsGrantedAgainToItsOwnRun(t *testing.T) {
+	const other = "20261120-130000-cafe"
+	type route struct {
+		name string
+		ask  func(s *pauses, t *testing.T, run string) (*http.Response, []byte)
+	}
+	daemon := route{"the orchestrator", func(s *pauses, t *testing.T, run string) (*http.Response, []byte) {
+		return s.grantAs(t, resumeBody(t, s.slug, run, pausedRunForResume), s.orchestratorToken())
+	}}
+	person := route{"the launcher", func(s *pauses, t *testing.T, run string) (*http.Response, []byte) {
+		return s.resumeAs(t, resumeBody(t, s.slug, run, pausedRunForResume), s.launcherToken())
+	}}
+	for _, tc := range []struct{ first, again route }{
+		{daemon, daemon}, {person, person}, {daemon, person}, {person, daemon},
+	} {
+		t.Run(tc.first.name+" then "+tc.again.name, func(t *testing.T) {
+			s := pausedWith(t, -time.Minute)
+			designatePools(t, &recordingPools{pool: "cascade"})
+			var got []creds.Slip
+			for _, r := range []route{tc.first, tc.again} {
+				resp, body := r.ask(s, t, resumedRunForTest)
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("%s's ask for the run that holds the pause is answered %d, want 200: %s", r.name, resp.StatusCode, body)
+				}
+				sl := s.slip(t, grantAnswer(t, body).Slip)
+				sl.ID = ""
+				got = append(got, sl)
+			}
+			if !reflect.DeepEqual(got[0], got[1]) {
+				t.Errorf("the second grant's slip is %+v, want the first one's terms %+v", got[1], got[0])
+			}
+			resp, body := tc.again.ask(s, t, other)
+			wantRefusal(t, resp, body, StatusPauseAlreadyResumed, ErrorRequestRefused)
+			if ids := s.slipIDs(t); len(ids) != 2 {
+				t.Errorf("the asks wrote %v, want the holder's two slips alone", ids)
+			}
+			if rec, _ := s.record(t, s.slug, pausedRunForResume); rec.ResumedBy != resumedRunForTest {
+				t.Errorf("the pause is held by %q, want %q", rec.ResumedBy, resumedRunForTest)
+			}
+		})
+	}
+}
+
+// TestARegrantRefusesACancelledPause: the rules that are not about the holder
+// come first, so holding a pause is no way past its cancellation, its instant or
+// its launcher.
+func TestARegrantRefusesACancelledPause(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*pauses, *creds.Pause)
+		says   string
+	}{
+		{"cancelled", func(_ *pauses, p *creds.Pause) { p.Cancelled = true }, "was cancelled"},
+		{"not yet due", func(s *pauses, p *creds.Pause) { p.ResumeAt = s.now.Add(time.Hour).UnixMilli() }, "is not due yet"},
+		{"another launcher's", func(_ *pauses, p *creds.Pause) { p.Launcher.ID = otherLauncherSub }, pauseResumeNotTheirs},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newPauses(t, nil)
+			designatePools(t, &recordingPools{pool: "cascade"})
+			rec := creds.Pause{Launcher: personLauncher, Chain: pausedRunForResume, ResumedBy: resumedRunForTest}
+			tc.change(s, &rec)
+			s.writePause(t, s.slug, pausedRunForResume, rec)
+			for _, run := range []string{resumedRunForTest, "20261120-130000-cafe"} {
+				before := s.audit.Len()
+				resp, body := s.resumeAs(t, resumeBody(t, s.slug, run, pausedRunForResume), s.launcherToken())
+				wantRefusal(t, resp, body, StatusRequestRefused, ErrorRequestRefused)
+				if !strings.Contains(string(body), tc.says) {
+					t.Errorf("run %s is refused with %s, want %q", run, body, tc.says)
+				}
+				wantOneResumeLine(t, s, before, ErrorRequestRefused, testLauncherAccount, pausedRunForResume, s.slug)
+			}
+			if ids := s.slipIDs(t); len(ids) != 0 {
+				t.Errorf("the refused asks wrote %v, want no slip", ids)
+			}
+		})
 	}
 }
 
