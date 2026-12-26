@@ -31,6 +31,13 @@ func resumeTask(ts *task.Spec, rec *runstore.Record, pausedID, runID string) tas
 		next.PR = rec.PR.Number
 	}
 	next.PreviousRun = pausedID
+	// The stored list is never reused; fix_ci is inherited.
+	if next.KnownFailures != nil {
+		next.KnownFailures = nil
+		if ts.KnownFailures.FixCI {
+			next.KnownFailures = &task.KnownFailures{FixCI: true}
+		}
+	}
 	next.Resumes = pausedID
 	return next
 }
@@ -62,6 +69,9 @@ func prepareResume(ctx context.Context, env *cloudEnv, slug, paused string, ts *
 		return next, false, resumeInFlight(&next, c.At)
 	case err != nil && !errors.Is(err, runstore.ErrNotFound):
 		return next, false, remote(err)
+	}
+	if err := knownFailuresGate(ctx, env, &runOptions{}, slug, &next, warn); err != nil {
+		return next, false, err
 	}
 	err = createTask(ctx, env, s, &next, warn)
 	if errors.Is(err, errDifferentTask) || corruptObject(err) {

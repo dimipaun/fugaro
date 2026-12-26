@@ -205,6 +205,10 @@ func fanOutGates(ctx context.Context, env *cloudEnv, o *runOptions, slug string,
 	if err := chainLimitGate(ctx, env, o, &c, false, io.Discard); err != nil {
 		return err
 	}
+	// Read here with o, so the member's own launch reads it no second time.
+	if err := knownFailuresGate(ctx, env, o, slug, &c, io.Discard); err != nil {
+		return err
+	}
 	s := runstore.Open(env.bucket.Bucket, slug, c.RunID)
 	_, err := freshLaunchGates(ctx, env, &attachFree, slug, s, &c, compression || c.CompressionOff, io.Discard, true)
 	return err
