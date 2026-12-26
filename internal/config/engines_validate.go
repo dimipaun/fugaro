@@ -106,6 +106,10 @@ func validateEngine(engines Engines, name, at string) []Problem {
 			ps = append(ps, Problem{Path: cat + ".access", Message: "an engine names a model, never an access: the craft's access stays the project's and the routing table serves the model with it — drop the key"})
 		}
 		ps = append(ps, effortValueProblem(cat+".effort", c.Effort)...)
+		// A list is ValidateCraftModels's to judge, its first model included.
+		if c.Models != "" {
+			continue
+		}
 		if c.Model == "" {
 			if c.Effort == "" {
 				ps = append(ps, Problem{Path: cat + ".model", Message: "names neither a model nor an effort: set one, or drop the craft to inherit it"})

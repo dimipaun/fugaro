@@ -67,9 +67,11 @@ with the one line that says what to export.
   the service not serving it. A launch that failed, or a row that never reached a final status, leaves
   this row and the two below it **INFO** — a row nobody could measure is not the installation being
   wrong.
-- **`served-one`, `served-two`** — every `forward` line the service wrote for that run (a model call)
-  names an OAuth account (tier A) or the project's Anthropic key (`anthropic-api-key`, tier B), and
-  **never a provider's key**: tier C, or a name that is neither, is a FAIL. A tier-A line names the
+- **`served-one`, `served-two`** — every Claude call of that run was served an OAuth account (tier A) or the
+  project's Anthropic key (`anthropic-api-key`, tier B), and **never a provider's key**: tier C, or a name
+  that is neither, is a FAIL on a Claude call and right on another model's. The service's `forward` lines
+  name no model, so they are counted against the run's own `model call` lines, which do; where those cannot
+  be read, or the run made no Claude call, the row is **INFO**. A tier-A line names the
   **account** itself — `default` for the unsuffixed token, the bare account name for a named one — never
   the Secret Manager container the token is stored in. The run's `git`/`bitbucket-api` lines are its own
   git traffic and are not read here.
