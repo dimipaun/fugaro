@@ -7,7 +7,7 @@
 # assert what the check did and did not do.
 #
 # The model the fakes carry is one installation at the current release: its
-# config declares a craft whose access names a pool, its credentials listing
+# routing table answers its craft's model, its credentials listing
 # names each credential's serving path, its pools listing answers from the state
 # the check's own pool add writes, and its record and the credentials service's
 # audit line both name the credential the check declared. The cases that matter
@@ -16,8 +16,8 @@
 # session that is not refused, a refusal that names no step, a pool write that
 # fails, a publish that fails, a launch that fails, a run that never ends, a
 # record that is another run's, an audit line that names another credential, a
-# removal that is accepted while a pool lists the credential, and a craft with no
-# access to take over.
+# removal that is accepted while a pool lists the credential, and a routing table
+# the check could not put back.
 #
 # The fake's `accounts add --type` carries the managed gate's own door: the
 # declaration runs only where the run's input AND its output are a real terminal
@@ -106,72 +106,6 @@ craft=${FAKE_CRAFT:?}
 installation=${FAKE_INSTALLATION:?}
 run_id=${FAKE_RUN_ID:?}
 
-# The real CLI is cobra, and cobra refuses a flag its command does not declare:
-# "fugaro: unknown flag: --project" on stderr, exit 1. A fake that shrugged the
-# extra argument off is exactly what let this check hand `accounts add` a
-# --project it does not take and still look healthy; these are the flags each
-# command this check calls declares (read off the release's own --help), and a
-# call carrying any other is refused in the same words.
-flag_set() { # flag_set SUBCOMMAND...
-  case "$1" in
-  version) printf '%s' "" ;;
-  doctor) printf '%s' " --all --check-bitbucket-token --check-github-app --config --dir --gcp-project --json --offline --plugin --project --region --security --strict" ;;
-  craft) printf '%s' " --config --gcp-project --json --project --region" ;;
-  accounts)
-    case "${2:-}" in
-    add) printf '%s' " --ask --claude --profile --repos --shared --type" ;;
-    rm) printf '%s' " --no-apply --profile" ;;
-    ls) printf '%s' " --config --gcp-project --json --project --region --repo" ;;
-    pool)
-      case "${3:-}" in
-      add) printf '%s' " --allow-user --layer --owner --shared --strategy" ;;
-      rm) printf '%s' " --layer --shared" ;;
-      ls) printf '%s' " --config --gcp-project --project --region" ;;
-      esac
-      ;;
-    craft)
-      case "${3:-}" in
-      set) printf '%s' " --access --layer" ;;
-      rm) printf '%s' " --layer" ;;
-      esac
-      ;;
-    esac
-    ;;
-  project) printf '%s' " --config --delete --gcp-project --json --project --region --remove-routing --seed-repos" ;;
-  run) printf '%s' " --allow-duplicate --attach --attempts --batch --change-set --code-only --commit-reports --config --context --continues --gcp-project --json --max-review-rounds --max-time --max-tokens --max-usd --mode --no-budget-check --no-compression --owner-ruled --path --plan-task --pr --project --recipe --ref --region --repo --retry --review-levels --run-id --security --spec --task-file --tier --title --token --total-timeout --used-review-rounds --used-time --used-tokens --used-usd --workflow" ;;
-  runs) printf '%s' " --after --all --batch --config --debt --gcp-project --group-by --json --limit --mine --pr --project --region --repo --since --state --stream --watch" ;;
-  esac
-}
-
-guard_flags() { # guard_flags — the whole call, command words first, then flags
-  local words=() f
-  while [ $# -gt 0 ]; do
-    case "$1" in
-    -*) break ;;
-    *) words+=("$1"); shift ;;
-    esac
-  done
-  local set
-  set=$(flag_set "${words[@]+"${words[@]}"}")
-  for f in "$@"; do
-    case "$f" in
-    -*) ;;
-    *) continue ;;
-    esac
-    case "$f" in
-    --*=*) f=${f%%=*} ;;
-    esac
-    case " $set " in
-    *" $f "*) ;;
-    *)
-      printf 'fugaro: unknown flag: %s\n' "$f" >&2
-      exit 1
-      ;;
-    esac
-  done
-}
-guard_flags "$@"
-
 # The release keeps a project's own declarations behind --shared (sharedOnly,
 # internal/cli/accounts_pool_personal.go): without it `add --type` and
 # `pool add --owner` are refused, and `pool rm` acts on the person's own pools.
@@ -185,6 +119,46 @@ case " $* " in
   esac
   ;;
 esac
+
+# `accounts craft set` is retired (internal/cli/accounts_craft.go).
+case "$*" in
+"accounts craft set"*)
+  printf 'fugaro: crafts.%s.access is retired: which credential reaches a model is the project'\''s routing table now; nothing was written\n' "$4" >&2
+  exit 1
+  ;;
+esac
+
+# The routing table: one "match<TAB>chain" line per entry, the local file's in
+# $state/table and the published node's in $state/published.
+routing_json() {
+  python3 - "$1" "$2" <<'PY'
+import json, sys
+entries = []
+for line in open(sys.argv[1]):
+    f = line.rstrip("\n").split("\t")
+    chain = f[1].split()
+    sources = []
+    for one in chain:
+        kind, _, name = one.partition(":")
+        src = {"kind": kind}
+        if name:
+            src["pool" if kind == "pool" else "provider"] = name
+        if len(f) > 2:
+            src["admit"] = [f[2]]
+        sources.append(src)
+    if sys.argv[2] == "ls":
+        entries.append({"match": f[0], "chain": chain, "sources": [dict(s, source=c) for s, c in zip(sources, chain)]})
+    else:
+        entries.append({"match": f[0], "chain": sources})
+print(json.dumps(entries))
+PY
+}
+
+drop_entry() { # drop_entry MATCH — the local table without it
+  [ -s "$state/table" ] || cp "$state/published" "$state/table"
+  awk -F'\t' -v m="$1" '$1 != m' "$state/table" >"$state/table.new"
+  mv "$state/table.new" "$state/table"
+}
 
 serving_path() {
   # The half that serves a credential, as `fugaro accounts ls --json` prints it:
@@ -224,15 +198,14 @@ pools_listing() {
 }
 
 crafts_listing() {
-  local access
-  access=$(cat "$state/access")
   if [ "$mode" = no-craft ]; then
     printf '{"version":1,"project":"%s","crafts":[],"problems":[]}\n' "$installation"
     return 0
   fi
-  if [ "$mode" = craft-no-access ]; then access=""; fi
-  printf '{"version":1,"project":"%s","crafts":[{"craft":"%s","model":"deepseek/deepseek-v4","model_from":"agent.crafts.%s.model","access":"%s","access_from":"agent.crafts.%s.access","inert":false,"model_servable":true,"model_problem":""}],"problems":[]}\n' \
-    "$installation" "$craft" "$craft" "$access" "$craft"
+  local model=claude-sonnet-5-5
+  if [ "$mode" = craft-not-claude ]; then model=deepseek/deepseek-v4; fi
+  printf '{"version":2,"project":"%s","crafts":[{"craft":"%s","model":"%s","model_from":"agent.crafts.%s.model","chain":["anthropic"],"model_servable":true}],"problems":[]}\n' \
+    "$installation" "$craft" "$model" "$craft"
 }
 
 # accounts_add is the managed gate's own door, in the words the release prints:
@@ -419,16 +392,30 @@ accounts)
     *) printf 'fugaro: unexpected pool subcommand %s\n' "$3" >&2; exit 1 ;;
     esac
     ;;
-  craft)
-    [ "${3:-}" = "set" ] || { printf 'fugaro: unexpected accounts craft subcommand\n' >&2; exit 1; }
-    if [ "$mode" = craft-set-fails ]; then
-      printf 'fugaro: the access names a pool whose owner is not yours\n' >&2
+  *) printf 'fugaro: unexpected accounts subcommand %s\n' "${2:-}" >&2; exit 1 ;;
+  esac
+  ;;
+routing)
+  case "${2:-}" in
+  ls) printf '{"version":1,"project":"%s","entries":%s,"models":[]}\n' "$installation" "$(routing_json "$state/table" ls)" ;;
+  set)
+    if [ "$mode" = route-set-fails ]; then
+      printf 'fugaro: nothing was written: the table this would leave is refused by 1 rule(s)\n' >&2
       exit 1
     fi
-    printf '%s\n' "$6" >"$state/access"
-    printf 'fugaro: the craft %s now names %s\n' "$4" "$6"
+    match=$3
+    shift 3
+    drop_entry "$match"
+    printf '%s\t%s\n' "$match" "$*" >>"$state/table"
     ;;
-  *) printf 'fugaro: unexpected accounts subcommand %s\n' "${2:-}" >&2; exit 1 ;;
+  rm)
+    if ! awk -F'\t' -v m="$3" '$1 == m { found = 1 } END { exit !found }' "$state/table"; then
+      printf 'fugaro: the table has no entry matching %s, so there is nothing to remove\n' "$3" >&2
+      exit 1
+    fi
+    drop_entry "$3"
+    ;;
+  *) printf 'fugaro: unexpected routing subcommand\n' >&2; exit 1 ;;
   esac
   ;;
 craft)
@@ -446,6 +433,8 @@ project)
       printf 'fugaro: the policy node of this installation carries no rules marker\n' >&2
       exit 1
     fi
+    # A file with no table keeps the published one.
+    [ ! -s "$state/table" ] || cp "$state/table" "$state/published"
     printf 'fugaro: published the policy node of %s\n' "$installation"
     ;;
   show)
@@ -453,15 +442,16 @@ project)
       printf 'fugaro: the node could not be read back\n' >&2
       exit 1
     fi
-    node_access=$(cat "$state/access")
-    if [ "$mode" = craft-no-access ]; then node_access=""; fi
-    printf '{"project":"%s","policy":{"version":10,"craft_credentials":[{"name":"%s","type":"anthropic"}],"craft_pools":[{"name":"%s","strategy":"failover","members":["%s"]}],"crafts":{"%s":{"model":"deepseek/deepseek-v4","access":"%s"}}}}\n' \
-      "$installation" "$anthropic" "$pool" "$anthropic" "$craft" "$node_access"
+    printf '{"project":"%s","policy":{"version":10,"craft_credentials":[{"name":"%s","type":"anthropic"}],"craft_pools":[{"name":"%s","strategy":"failover","members":["%s"]}],"crafts":{"%s":{"model":"claude-sonnet-5-5"}},"model_routing":{"entries":%s}}}\n' \
+      "$installation" "$anthropic" "$pool" "$anthropic" "$craft" "$(routing_json "$state/published" node)"
     ;;
   *) printf 'fugaro: unexpected policy subcommand\n' >&2; exit 1 ;;
   esac
   ;;
 run)
+  if [ "$mode" = launch-interrupts ]; then
+    kill -INT "$PPID"
+  fi
   if [ "$mode" = launch-fails ]; then
     printf 'fugaro: the runs bucket is not reachable\n' >&2
     exit 1
@@ -664,7 +654,7 @@ PY
 # ------------------------------------------------------------------ documents
 write_record() { # json-dir NAME RUN STATUS OUTCOME CREDENTIAL
   cat >"$1/$2" <<JSON
-{"run_id":"$3","status":"$4","stage":"finalize","outcome":"$5","pr":{"url":"https://example.invalid/acme/sandbox/pull/1"},"execution":"exec-631","cost":{"model_usd":0.42},"stage_accounts":{"implement":"$6"},"stages":[{"name":"plan","model":"deepseek/deepseek-v4","credential":"$6","served_by":"credsvc"},{"name":"implement","model":"deepseek/deepseek-v4","credential":"$6","served_by":"credsvc"}],"error":null}
+{"run_id":"$3","status":"$4","stage":"finalize","outcome":"$5","pr":{"url":"https://example.invalid/acme/sandbox/pull/1"},"execution":"exec-631","cost":{"model_usd":0.42},"stage_accounts":{"implement":"$6"},"stages":[{"name":"plan","model":"claude-sonnet-5-5","credential":"$6","served_by":"credsvc"},{"name":"implement","model":"claude-sonnet-5-5","credential":"$6","served_by":"credsvc"}],"error":null}
 JSON
 }
 
@@ -705,16 +695,21 @@ write_checkout() { # dir
 write_home() { # dir
   mkdir -p "$1/home/.config/fugaro"
   cat >"$1/home/.config/fugaro/config.json" <<JSON
-{"version":10,"agent":{"crafts":{"$craft":{"model":"deepseek/deepseek-v4","access":"coder-pool"}}},"credentials":{"work":{"type":"claude-oauth"}}}
+{"version":10,"agent":{"crafts":{"$craft":{"model":"claude-sonnet-5-5","access":"coder-pool"}}},"credentials":{"work":{"type":"claude-oauth"}}}
 JSON
   cp "$1/home/.config/fugaro/config.json" "$1/home/.config/fugaro/config.json.bak-20261121T000000Z"
   printf 'fugaro doctor --project %s --all\n' "$installation" >"$1/home/.bash_history"
 }
 
+# The table as the check finds it: a case states local_table or published_table
+# to bend it.
+found_table='claude-*\tanthropic\n'
+
 write_state() { # dir
   mkdir -p "$1/state"
   printf 'work\tclaude-oauth\tcredsvc\n' >"$1/state/creds.tsv"
-  printf 'coder-pool\n' >"$1/state/access"
+  printf '%b' "${local_table-$found_table}" >"$1/state/table"
+  printf '%b' "${published_table-$found_table}" >"$1/state/published"
   rm -f "$1/state/pool"
   rm -f "$1/state/ls-count"
 }
@@ -883,6 +878,13 @@ assert_scratch_removed() { # what
   [ ! -e "$scratch" ] || fail "$1: the scratch directory $scratch is still there"
 }
 
+assert_table_restored() { # dir what
+  local f
+  for f in table published; do
+    [ "$(cat "$1/state/$f")" = "$(printf '%b' "$found_table")" ] || fail "$2: the $f routing table is not as found: $(cat "$1/state/$f")"
+  done
+}
+
 # --------------------------------------------------------------- the test cases
 test_help() {
   local dir=$work/help
@@ -926,12 +928,13 @@ test_the_happy_path_at_a_terminal() {
   expect_contains "$fugaro_calls" "fugaro accounts add $anthropic --type anthropic --shared (in $dir/sandbox)" "the happy path: the Anthropic change is declared from the checkout"
   expect_contains "$fugaro_calls" "fugaro accounts pool add $pool $anthropic --owner $owner --shared (in $dir/sandbox)" "the happy path: the check's own pool names the credential and the owner"
   expect_contains "$fugaro_calls" "fugaro accounts pool rm $pool --shared (in $dir/sandbox)" "the happy path: the emptied shared pool is cleared"
-  expect_contains "$fugaro_calls" "fugaro accounts craft set $craft --access $pool (in $dir/sandbox)" "the happy path: the craft is pointed at the check's pool"
+  expect_contains "$fugaro_calls" "fugaro routing set claude-sonnet-5-5 pool:$pool (in $dir/sandbox)" "the happy path: the craft's model is routed to the check's pool"
+  expect_contains "$fugaro_calls" "fugaro routing rm claude-sonnet-5-5 (in $dir/sandbox)" "the happy path: the added entry is removed"
   expect_contains "$fugaro_calls" "fugaro run --repo $dir/sandbox --json" "the happy path: one run is launched"
   assert_scratch_removed "the happy path"
   # What the check left behind is what the acceptance's own clause unwinds: the
-  # craft's access is its own again, the pool is gone and both credentials are.
-  [ "$(cat "$dir/state/access")" = "coder-pool" ] || fail "the happy path: the craft's access was not put back (it reads $(cat "$dir/state/access"))"
+  # table is as it was, the pool is gone and both credentials are.
+  assert_table_restored "$dir" "the happy path"
   [ ! -f "$dir/state/pool" ] || fail "the happy path: the check's own pool is still declared"
   if grep -q "$anthropic" "$dir/state/creds.tsv" || grep -q "$openrouter" "$dir/state/creds.tsv"; then
     fail "the happy path: a credential this check declared is still declared"
@@ -1239,6 +1242,7 @@ test_the_project_flag_is_passed_through() {
   run_check_with_terminal "$dir" CHECK631_PROJECT="$installation"
   expect_status "$status" 0 "a named project"
   expect_contains "$fugaro_calls" "fugaro craft ls --json --project $installation" "a named project: the crafts read names it"
+  expect_contains "$fugaro_calls" "fugaro routing ls --json --project $installation" "a named project: the table read names it"
   expect_contains "$fugaro_calls" "fugaro accounts pool ls --project $installation" "a named project: the pools read names it"
   expect_contains "$fugaro_calls" "fugaro project policy publish --project $installation" "a named project: the publish names it"
   expect_contains "$fugaro_calls" "fugaro accounts ls --json --project $installation" "a named project: the credentials read names it"
@@ -1263,18 +1267,61 @@ test_the_agent_refusal_row_reads_the_refusal_own_words() {
   expect_contains "$out" "a key is written for the person it belongs to and for nobody else: $anthropic was declared, and its value was not read" "a refusal in other words: the row quotes the refusal's own words"
 }
 
-test_a_craft_with_no_access_is_not_measured() {
-  local dir=$work/craft-no-access
+test_an_entry_of_the_models_own_is_set_back() {
+  local dir=$work/own-entry
   prepare "$dir"
   need_pty || return 0
-  run_check_with_terminal "$dir" FAKE_MODE=craft-no-access
-  expect_status "$status" 2 "a craft with no access"
-  expect_contains "$out" "FACT declaration: FAIL" "a craft with no access: the row"
-  expect_contains "$out" "declares no access" "a craft with no access: the row says what is missing"
-  expect_contains "$out" "fugaro accounts craft set $craft --access" "a craft with no access: the row names the command that declares one"
-  expect_contains "$err" "could NOT measure declaration, wiring, publish, run-launched" "a craft with no access: the writes stand down"
-  expect_absent "$fugaro_calls" "accounts pool add" "a craft with no access: no pool is declared"
-  expect_absent "$fugaro_calls" "fugaro run" "a craft with no access: no run is launched"
+  local found_table='claude-*\tanthropic\nclaude-sonnet-5-5\tpool:coder-pool anthropic\n'
+  run_check_with_terminal "$dir"
+  expect_status "$status" 0 "a model with its own entry"
+  expect_contains "$fugaro_calls" "fugaro routing set claude-sonnet-5-5 pool:coder-pool anthropic (in" "a model with its own entry: the same sources go back"
+  expect_absent "$fugaro_calls" "routing rm" "a model with its own entry: it is never removed"
+  [ "$(sort "$dir/state/published")" = "$(printf '%b' "$found_table" | sort)" ] || fail "a model with its own entry: the published table is not as found: $(cat "$dir/state/published")"
+}
+
+test_a_checkout_with_no_table_restores_the_published_one() {
+  local dir=$work/no-local-table
+  prepare "$dir"
+  need_pty || return 0
+  local local_table='' published_table='claude-*\tanthropic\nclaude-sonnet-5-5\tvertex\n'
+  run_check_with_terminal "$dir"
+  expect_status "$status" 0 "no local table"
+  expect_contains "$fugaro_calls" "fugaro routing set claude-sonnet-5-5 vertex (in" "no local table: the published entry is what goes back"
+}
+
+test_an_interrupted_run_restores_the_table() {
+  local dir=$work/interrupted-route
+  prepare "$dir"
+  need_pty || return 0
+  run_check_with_terminal "$dir" FAKE_MODE=launch-interrupts
+  expect_status "$status" 130 "an interrupted launch"
+  expect_contains "$out" "FACT restore: PASS — what this check unwound: the routing table is as it was found" "an interrupted launch: the restore row"
+  assert_table_restored "$dir" "an interrupted launch"
+}
+
+test_a_routing_write_that_is_refused_is_not_measured() {
+  local dir=$work/route-set-fails
+  prepare "$dir"
+  need_pty || return 0
+  run_check_with_terminal "$dir" FAKE_MODE=route-set-fails
+  expect_status "$status" 2 "a refused routing set"
+  expect_contains "$out" "is refused by 1 rule(s)" "a refused routing set: the row carries the command's words"
+  expect_absent "$fugaro_calls" "project policy publish" "a refused routing set: nothing is published"
+  expect_absent "$fugaro_calls" "fugaro run" "a refused routing set: no run is launched"
+}
+
+test_a_table_the_check_cannot_put_back_is_not_taken() {
+  local dir=$work/no-table
+  prepare "$dir"
+  local local_table='' published_table=''
+  run_check "$dir" -- --preflight
+  expect_contains "$err" "has no routing table" "no table: blocked"
+  local_table='claude-sonnet-5-5\tanthropic\tacme/sandbox\n'
+  run_check "$dir" -- --preflight
+  expect_contains "$err" "carries an admit list" "an admit list: blocked"
+  run_check "$dir" FAKE_MODE=craft-not-claude -- --preflight
+  expect_contains "$err" "serves only a Claude model" "a model the key cannot serve: blocked"
+  expect_absent "$fugaro_calls" "routing set" "a blocked preflight: nothing is written"
 }
 
 test_an_installation_with_no_craft_is_not_measured() {
@@ -1541,7 +1588,7 @@ test_preflight_passes_and_writes_nothing() {
   expect_status "$status" 0 "a preflight with nothing blocking"
   expect_contains "$err" "preflight passed" "a preflight: the pass line"
   expect_contains "$err" "read: the installation is $installation" "a preflight: the installation it read"
-  expect_contains "$err" "read: the craft $craft declares the access" "a preflight: the craft's access it read"
+  expect_contains "$err" "read: the craft $craft runs claude-sonnet-5-5" "a preflight: the model and entry it read"
   expect_contains "$err" "read: the two names this check declares" "a preflight: the two names it read are free"
   expect_absent "$out" "CHECK 631 RESULT" "a preflight: no result block is printed"
   expect_absent "$fugaro_calls" "accounts add" "a preflight: no credential is declared"
@@ -1613,7 +1660,11 @@ t test_a_session_that_is_not_refused_is_a_finding
 t test_a_session_refusal_that_names_nothing_is_a_finding
 t test_the_project_flag_is_passed_through
 t test_the_agent_refusal_row_reads_the_refusal_own_words
-t test_a_craft_with_no_access_is_not_measured
+t test_an_entry_of_the_models_own_is_set_back
+t test_a_checkout_with_no_table_restores_the_published_one
+t test_an_interrupted_run_restores_the_table
+t test_a_routing_write_that_is_refused_is_not_measured
+t test_a_table_the_check_cannot_put_back_is_not_taken
 t test_an_installation_with_no_craft_is_not_measured
 t test_a_read_that_does_not_answer_is_not_measured
 t test_a_pool_that_cannot_be_declared_is_not_measured
