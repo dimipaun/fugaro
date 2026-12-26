@@ -27,7 +27,12 @@
 #   go test ./internal/cli -run TestNoMessageHandsOverAFollowedUpCommand -update-next-step-allow
 accounts_add.go	run, or fugaro update
 accounts_add_converge.go	run: fugaro update
+accounts_pool_move.go	run fugaro update
+accounts_pool_personal.go	run fugaro update
+accounts_pool_rename.go	run fugaro update
+accounts_pool_rename.go	with fugaro update
 accounts_rm.go	run fugaro update
+accounts_rm.go	with fugaro update
 apply.go	Run fugaro update
 catalog_copy.go	run fugaro image build
 config_publish.go	run fugaro config publish
@@ -79,6 +84,8 @@ image_build_lease.go	next fugaro update
 image_catalog.go	run fugaro update
 image_check_catalog.go	run fugaro image build
 image_check_catalog.go	run fugaro update
+image_map.go	fugaro update publishes it
+image_map.go	next: fugaro update
 image_map.go	now on: fugaro update
 image_refresh.go	run next (fugaro image refresh
 image_refresh.go	with fugaro update
@@ -95,7 +102,6 @@ init_firebase.go	then run fugaro update
 init_images.go	then fugaro update
 init_install.go	run deploys nothing and the plan changes %s: run fugaro update
 init_install.go	run fugaro update
-init_new_machine.go	run fugaro update
 init_plugin_stage.go	then fugaro update
 init_policy_publish.go	fugaro update publishes it
 init_policy_publish.go	next publish of one (fugaro project policy publish
@@ -142,9 +148,11 @@ project_repos_set.go	run would ever read this selection: fugaro update
 project_routing.go	run through fugaro update
 recipes_resolve.go	then run fugaro update
 recipes_skew.go	Run fugaro update
+recipes_skew.go	then fugaro update
 restore.go	run pins this releases base images again (fugaro update
 restore.go	with fugaro config publish
 restore.go	with fugaro update
+resume_task.go	run fugaro update
 retired.go	now fugaro setup (first run) and fugaro update
 retired.go	run, fugaro update
 review.go	then run fugaro update
@@ -155,6 +163,7 @@ rigor_security.go	next: fugaro update
 run.go	run fugaro update
 run_image_floor.go	run fugaro update
 run_verify_scope.go	run fugaro update
+runs_prstate.go	run fugaro update
 runs_reports.go	run fugaro update
 secrets.go	next: fugaro update
 secrets_allow.go	next: fugaro update
