@@ -44,10 +44,6 @@ func mustExecute(t *testing.T, args ...string) string {
 	return out
 }
 
-func listCraft(ids ...string) config.Craft {
-	return config.Craft{Model: ids[0], Models: config.NewModelList(ids...)}
-}
-
 func TestEnginesSetWritesAList(t *testing.T) {
 	path := craftListLocal(t, "")
 	mustExecute(t, "engines", "set", "cheap", "--craft", "coder=vendor/model-a,vendor/model-b", "--craft", "senior-review=vendor/model-c")

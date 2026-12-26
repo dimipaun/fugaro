@@ -106,7 +106,7 @@
         "chain_problem": {
           "type": "string",
           "minLength": 1,
-          "description": "Why `model` resolves to no chain, in one sentence: no entry of the table matches it, two entries claim it with one pattern, or the entry that wins names no source. It names the fix where one applies (`fugaro routing set <model> <source>...`). Absent when `chain` is not empty, for a craft that names no model, and for every row of a repository the table does not serve, which has no entry to match."
+          "description": "Why `model` resolves to no chain, in one sentence: no entry of the table matches it, two entries claim it with one pattern, or the entry that wins names no source. It names the fix where one applies (`fugaro routing set <model> <source>...`). Absent when `chain` is not empty and the craft has no `models`, for a craft that names no model, and for every row of a repository the table does not serve, which has no entry to match."
         },
         "model_servable": {
           "type": "boolean",
