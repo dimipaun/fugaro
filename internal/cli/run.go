@@ -6849,7 +6849,11 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	if env.lc != nil && len(env.lc.ModelRouting) > 0 {
 		models := launchRunModels(ctx, env, spec)
 		needed = chainGrantSources(env.routes(ctx), models, spec.Repo)
-		req.Sources = chainGrantSources(env.routes(ctx), append(models, launchSelectorModel(ctx, env, spec)), spec.Repo)
+		// A "*" entry matches the empty name too, and would add its sources.
+		if selector := launchSelectorModel(ctx, env, spec); selector != "" {
+			models = append(models, selector)
+		}
+		req.Sources = chainGrantSources(env.routes(ctx), models, spec.Repo)
 		// The pool the launch named with --pool (C2's named_pool, D3176 as
 		// amended), in the same breath as the sources: a service this new is the
 		// one that knows both members (CS14), and a launch that named no pool
@@ -6864,8 +6868,9 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	}
 	ans, err := slipGrant(sctx, serviceURL, req)
 	// The service refuses a whole grant over one source, and the run goes on
-	// without its selector. A resume's sources are not judged.
-	if err != nil && spec.Resumes == "" && len(needed) < len(req.Sources) {
+	// without its selector. A resume's sources are not judged. A spent context
+	// would fail the second ask for a reason that hides the first.
+	if err != nil && sctx.Err() == nil && spec.Resumes == "" && len(needed) < len(req.Sources) {
 		req.Sources = needed
 		ans, err = slipGrant(sctx, serviceURL, req)
 	}

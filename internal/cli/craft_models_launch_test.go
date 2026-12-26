@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -181,11 +182,13 @@ func TestANodesSelectorNeverStopsALaunch(t *testing.T) {
 		recipe   string
 		selector string
 		review   bool
+		any      bool
 		refuse   error // the service's answer to an ask for the launcher's pool
 		want     []creds.GrantSource
 	}{
 		"a coding run":                  {selector: "d/one", want: []creds.GrantSource{coder, own}},
 		"a launcher with two pools":     {selector: "d/one", refuse: &multiplePoolsError{}, want: []creds.GrantSource{coder}},
+		"no selector, any model routed": {any: true, want: []creds.GrantSource{coder}},
 		"a selector no table routes":    {selector: "x/one", want: []creds.GrantSource{coder}},
 		"a judge":                       {selector: "d/one", recipe: "merge-judge", want: []creds.GrantSource{coder}},
 		"a review":                      {selector: "d/one", recipe: "review-only"},
@@ -197,6 +200,9 @@ func TestANodesSelectorNeverStopsALaunch(t *testing.T) {
 			env.lc.ModelRouting = routing.Table{
 				{Match: "a/*", Chain: []routing.Source{{Kind: routing.KindPool, Pool: "a"}}},
 				{Match: "d/*", Chain: []routing.Source{{Kind: routing.KindLauncherPool}}},
+			}
+			if tc.any {
+				env.lc.ModelRouting[1].Match = "*"
 			}
 			env.policy = policyReadOnce{done: true, found: true, p: &projectpolicy.Policy{
 				Crafts:       &config.Crafts{Coder: config.Craft{Model: "a/one"}, TestSelector: config.Craft{Model: tc.selector}},
@@ -224,6 +230,58 @@ func TestANodesSelectorNeverStopsALaunch(t *testing.T) {
 			}
 			if got.PoolRequired || !slices.Equal(got.Sources, tc.want) {
 				t.Errorf("asked for %+v, pool required %v, want %+v", got.Sources, got.PoolRequired, tc.want)
+			}
+		})
+	}
+}
+
+// A second ask in a spent context fails for a reason of its own and hides the
+// real one, and a resume's grant takes a once-only mark.
+func TestTheGrantIsAskedOnceAfterATimeoutOrForAResume(t *testing.T) {
+	noAgentSession(t)
+	f := newCloudFixture(t)
+	configSkewCheckout(t, f, nodeCraftsYAML)
+	prevGrant, prevWarn := slipGrant, launchWarn
+	t.Cleanup(func() { slipGrant, launchWarn = prevGrant, prevWarn })
+	for name, tc := range map[string]struct {
+		resumes string
+		spent   bool
+		asks    int
+	}{
+		"a refusal":       {asks: 2},
+		"a spent context": {spent: true, asks: 1},
+		"a resume":        {resumes: "20260101-000000-abcd", asks: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var warned strings.Builder
+			launchWarn = &warned
+			env := fileEnv(t, f)
+			env.lc.ModelRouting = routing.Table{
+				{Match: "a/*", Chain: []routing.Source{{Kind: routing.KindPool, Pool: "a"}}},
+				{Match: "d/*", Chain: []routing.Source{{Kind: routing.KindPool, Pool: "d"}}},
+			}
+			env.policy = policyReadOnce{done: true, found: true, p: &projectpolicy.Policy{
+				Crafts:       &config.Crafts{Coder: config.Craft{Model: "a/one"}, TestSelector: config.Craft{Model: "d/one"}},
+				ModelRouting: &projectpolicy.ModelRouting{Entries: env.lc.ModelRouting},
+			}}
+			spec := &task.Spec{Version: 1, Repo: "acme/other", Ref: "develop", BaseBranch: "develop", Workflow: "svc", Resumes: tc.resumes}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			asks := 0
+			slipGrant = func(context.Context, string, credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+				asks++
+				if tc.spent {
+					cancel()
+				}
+				return credsvc.SlipGrantResponse{}, fmt.Errorf("answer %d", asks)
+			}
+			_, err := runSlipEnv(ctx, env, spec, appSlug, "a@p.iam.gserviceaccount.com", launchCredsURL)
+			said := warned.String()
+			if err != nil {
+				said += err.Error()
+			}
+			if want := fmt.Sprintf("answer %d", tc.asks); asks != tc.asks || !strings.Contains(said, want) {
+				t.Errorf("asked %d times and said %q, want %d and %q", asks, said, tc.asks, want)
 			}
 		})
 	}
