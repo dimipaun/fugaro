@@ -462,7 +462,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 				next.Engines = engines
 				probe := *old
 				probe.Engines, probe.Engine = publishedEngines(&next, old)
-				if _, err := mergedEngineProblems(&probe, old); err == nil {
+				if _, err := mergedEngineProblems(&probe, old, engines); err == nil {
 					m.tookEngines = took
 					lc, m.lc = &next, &next
 				}
@@ -475,7 +475,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 			m.enginesDropped, removalsSaid = gone, true
 			probe := *old
 			probe.Engines, probe.Engine = cat, pick
-			line, err := mergedEngineProblems(&probe, old)
+			line, err := mergedEngineProblems(&probe, old, lc.Engines)
 			if err != nil {
 				return nil, true, err
 			}

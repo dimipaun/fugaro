@@ -96,7 +96,7 @@ func TestMergedEngineProblemsKeepTheFixWithinTheCap(t *testing.T) {
 			config.Engines{a: {Extends: "d"}, b: {Extends: a}, "d": {}}, a},
 		"a chain a new child adds": {chain, config.Engines{a: {}, b: {Extends: a}}, c},
 	} {
-		line, err := mergedEngineProblems(&projectpolicy.Policy{Engines: tc.merged}, &projectpolicy.Policy{Engines: tc.node})
+		line, err := mergedEngineProblems(&projectpolicy.Policy{Engines: tc.merged}, &projectpolicy.Policy{Engines: tc.node}, nil)
 		if err != nil {
 			line = err.Error()
 		}
@@ -238,7 +238,7 @@ func TestPolicyPlanTakesATeammatesStrengths(t *testing.T) {
 	node := &projectpolicy.Policy{Engines: theirs.Engines}
 	judge := func(from *localcfg.Config) (config.Engines, error) {
 		cat, pick := publishedEngines(from, node)
-		_, err := mergedEngineProblems(&projectpolicy.Policy{Engines: cat, Engine: pick}, node)
+		_, err := mergedEngineProblems(&projectpolicy.Policy{Engines: cat, Engine: pick}, node, nil)
 		return cat, err
 	}
 
@@ -469,5 +469,63 @@ func TestUpdateKeepsATeammatesEffortWithAHeldPool(t *testing.T) {
 	}
 	if !s.plannedOnMerge {
 		t.Error("the plan did not read the merged engines")
+	}
+}
+
+// TestMergedTieNamesTheRemovalOfAnEngineTheFileLacks: a rename made by hand
+// records no removal, so the old name on the node ties the new one, and
+// changing a strength is not what the person meant (#6911).
+func TestMergedTieNamesTheRemovalOfAnEngineTheFileLacks(t *testing.T) {
+	useSelf(t)
+	one := 1
+	at := config.Engine{Strength: &one}
+	long, other := strings.Repeat("n", 32), strings.Repeat("o", 32)
+	for name, tc := range map[string]struct {
+		merged, node, stated config.Engines
+		want                 string
+	}{
+		"the file lacks the node's engine": {
+			config.Engines{"new": at, "old": at}, config.Engines{"old": at}, config.Engines{"new": at},
+			"engines new and old share strength 1: change one with fugaro engines set new, or fugaro engines rm old (nothing written)"},
+		"two long names": {
+			config.Engines{long: at, other: at}, config.Engines{other: at}, config.Engines{long: at},
+			"strength tie: fugaro engines set " + long + ", or fugaro engines rm " + other + " (nothing written)"},
+		"the file states both": {
+			config.Engines{"new": at, "old": at}, config.Engines{"old": at}, config.Engines{"new": at, "old": at},
+			"engines new and old share strength 1: change one with fugaro engines set new (nothing written)"},
+	} {
+		_, err := mergedEngineProblems(&projectpolicy.Policy{Engines: tc.merged}, &projectpolicy.Policy{Engines: tc.node}, tc.stated)
+		if err == nil || err.Error() != tc.want || len(tc.want) > 140 {
+			t.Errorf("%s: the refusal is %v, want within 140 characters:\n%s", name, err, tc.want)
+		}
+	}
+}
+
+// TestUpdateTieOfAHandRenameIsClearedByEnginesRm: the refusal's own advice is
+// followed, and the update then completes without the old name.
+func TestUpdateTieOfAHandRenameIsClearedByEnginesRm(t *testing.T) {
+	r := newEnginesMoveRig(t, "\nengines:\n  old:\n    strength: 5\n    crafts:\n      coder: {model: deepseek/model-a}\n")
+	noAgentSession(t)
+	r.update(t)
+	r.update(t)
+	cfg := string(readJoined(t, r.cfg))
+	if strings.Count(cfg, "  old:\n") != 1 {
+		t.Fatalf("the config does not state old once:\n%s", cfg)
+	}
+	if err := localcfg.WriteConfigFile(r.cfg, []byte(strings.Replace(cfg, "  old:\n", "  new:\n", 1))); err != nil {
+		t.Fatal(err)
+	}
+
+	out, errOut, err := executeStdin(t, "aurora\n", "update")
+	const want = "engines new and old share strength 5: change one with fugaro engines set new, or fugaro engines rm old (nothing written)"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("the update after a rename by hand: %v, want %q\n%s", err, want, out+errOut)
+	}
+
+	r.enginesRm(t, "old")
+	all := r.update(t)
+	got := convergeNode(t, r.conv).Engines
+	if _, held := got["old"]; held || got["new"].Strength == nil || *got["new"].Strength != 5 {
+		t.Errorf("the node holds %s after engines rm old, want new at 5 alone:\n%s", jsonText(got), all)
 	}
 }
