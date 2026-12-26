@@ -2058,6 +2058,9 @@ func TestRevokeIsNotUndoneByAStaleDerive(t *testing.T) {
 		{"user": "user:revoked@example.com", "role": "operator", "scope": "project"},
 	}})
 	fakeTerminal(t)
+	// The first read is the door's own question, who the caller is.
+	_, releaseRole := db.HoldNext(accesslib.PathNode)
+	releaseRole()
 	stampedStep, releaseStep := db.HoldNext(accesslib.PathNode)
 	stampedEdge, releaseEdge := db.HoldNext(accesslib.PathNode)
 	stampedApply, releaseApply := db.HoldNext(accesslib.PathNode)
