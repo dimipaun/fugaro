@@ -50,9 +50,12 @@ func latestVerifiedTest(records []verify.Record, sha, base string) *verify.Recor
 		if r.Kind != verify.KindTest || r.HeadSHA != sha || !r.CleanTree {
 			continue
 		}
+		if r.Good() && r.Incomplete != "" {
+			continue
+		}
 		switch {
 		case !r.Passed:
-		case r.Picked || r.Incomplete != "":
+		case r.Picked:
 			continue
 		case r.Scope == verify.ScopeFailed:
 			// The tests that failed alone: clearing them leaves the rest of

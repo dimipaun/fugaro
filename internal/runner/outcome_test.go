@@ -1456,9 +1456,15 @@ func TestAnEmptyFrozenBaseEndsNoChain(t *testing.T) {
 // finished. Otherwise it is no link and no head, and the failure stays its
 // commit's latest test.
 func TestAnIncompleteRerunNeverVerifies(t *testing.T) {
+	for name, excused := range map[string]bool{"passed": false, "excused": true} {
+		t.Run(name, func(t *testing.T) { testAnIncompleteRerun(t, excused) })
+	}
+}
+
+func testAnIncompleteRerun(t *testing.T, excused bool) {
 	fail := chainRecord(1, verify.ScopeRun, chainB, chainBase(chainFrozen), false)
 	rerun := chainRecord(2, verify.ScopeRetry, chainB, chainBase(chainFrozen), true)
-	rerun.Rerun = true
+	rerun.Rerun, rerun.Passed, rerun.Excused = true, !excused, excused
 	if got := verifiedChainOn([]verify.Record{fail, rerun}, chainB, chainFrozen); got == nil {
 		t.Fatal("a rerun whose record says nothing is not counted")
 	}
