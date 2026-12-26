@@ -31,7 +31,8 @@ import (
 // grant, exactly as a credential is (F12, D1628).
 //
 // `ls` reads, `add` adds members and says who the pool is served to, `set`
-// replaces the whole list (D5110), `rm` removes the pool. A shared pool
+// replaces the whole list (D5110), `rm` removes the pool or accounts of it,
+// `move` takes one to another, `rename` renames one. A shared pool
 // lives in the installation's config: the local file or, for `ls` on a machine
 // with none, the published copy. A person's own pools are read and written at the
 // credentials service, and the figures of `ls --json` are read from the project's
@@ -53,11 +54,11 @@ func newAccountsPoolCmd() *cobra.Command {
 			if len(args) == 0 {
 				return cmd.Help()
 			}
-			return userErr("unknown accounts pool subcommand; want ls, add, set, rm, designate, contribute, withdraw or rm-member (see fugaro accounts pool --help)")
+			return userErr("unknown accounts pool subcommand; want ls, add, set, rm, move, rename, designate, contribute, withdraw or rm-member")
 		},
 	}
-	cmd.AddCommand(newAccountsPoolLsCmd(), newAccountsPoolAddCmd(), newAccountsPoolSetCmd(), newAccountsPoolRmCmd(),
-		newAccountsPoolDesignateCmd(), newAccountsPoolContributeCmd(),
+	cmd.AddCommand(newAccountsPoolLsCmd(), newAccountsPoolAddCmd(), newAccountsPoolSetCmd(), newAccountsPoolRmCmd(), newAccountsPoolMoveCmd(),
+		newAccountsPoolRenameCmd(), newAccountsPoolDesignateCmd(), newAccountsPoolContributeCmd(),
 		newAccountsPoolWithdrawCmd(), newAccountsPoolRmMemberCmd())
 	return cmd
 }
@@ -629,7 +630,7 @@ AG3).`,
 	f.StringVar(&o.rule, "rule", "", "how the service picks among the members the pool can use ("+strings.Join(config.PoolRules, ", ")+"). Left out, a pool that exists keeps the rule it has and is served by its strategy")
 	f.StringVar(&o.serviceAccount, "service-account", "", "the address of the service account this pool belongs to, written as the pool's principal")
 	f.StringVar(&o.owner, "owner", "", "the person the pool is served to, by email: the owner a craft's access is checked against. Left out, a pool that exists keeps the owner it has")
-	f.StringArrayVar(&o.allowUsers, "allow-user", nil, "another person the pool is served to, by email; repeat the flag for each. Left out, a pool that exists keeps the users it has")
+	f.StringArrayVar(&o.allowUsers, "allow-user", nil, "another person the pool is served to, by email; repeat the flag for each. The people named replace the pool's list; left out, a pool that exists keeps the users it has")
 	f.StringVar(&o.layer, "layer", "", "the layer to write ("+strings.Join(settingsWriteLayers, ", ")+")")
 	f.BoolVar(&o.shared, "shared", false, "declare the pool in this project's config instead of keeping it as your own (served to the runs you launch and to nobody else). --owner, --allow-user, --strategy, --layer and --service-account need it")
 	return cmd
@@ -661,11 +662,11 @@ one.`,
 // poolMembersRefusal is what a member list may not be, whoever's pool it is.
 func poolMembersRefusal(name string, members []string, o accountsPoolWriteOptions) error {
 	if o.replace && len(members) == 0 {
-		rm := "fugaro accounts pool rm " + quoteWord(name)
+		rm := "fugaro accounts pool rm " + quoteWord(name) + " ACCOUNT..."
 		if o.shared {
 			rm += " --shared"
 		}
-		return userErr("a pool needs a member: to remove the pool, run `%s`; nothing was written", rm)
+		return userErr("a pool needs a member: run `%s` to take accounts out; nothing was written", rm)
 	}
 	for i, m := range members {
 		if slices.Contains(members[:i], m) {
@@ -936,9 +937,13 @@ func accountsPoolAddWhat(pool config.Pool, o accountsPoolWriteOptions) string {
 func newAccountsPoolRmCmd() *cobra.Command {
 	var o accountsPoolWriteOptions
 	cmd := &cobra.Command{
-		Use:   "rm NAME",
-		Short: "Remove a pool of your own, or with --shared one from this project's config",
-		Long: `Without --shared, remove your own pool NAME at the credentials service: your
+		Use:   "rm NAME [ACCOUNT...]",
+		Short: "Remove a pool, or take accounts out of it",
+		Long: `With ACCOUNT, take those accounts out of pool NAME: the rest keep their order,
+and a pool left with none stays, empty. An account the pool does not list is
+refused. Without --shared the pool is your own; with it, this project's.
+
+With NAME alone, the pool goes. Without --shared, remove your own pool NAME at the credentials service: your
 designation of it goes too, and the tokens in it stay. A coding agent's session
 is refused.
 
@@ -959,8 +964,19 @@ any other layer is refused naming the one it does have.
 A removal takes no account away — the credentials a pool named stay declared —
 so a coding agent's session makes it like any other local-config write (D3425
 as amended, AG3).`,
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error { return runAccountsPoolRm(cmd, args[0], o) },
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 1 {
+				return runAccountsPoolRm(cmd, args[0], o)
+			}
+			if o.shared {
+				return runAccountsPoolTakeOut(cmd, args[0], args[1:], o)
+			}
+			if cmd.Flags().Changed("layer") {
+				return sharedOnly("--layer")
+			}
+			return personalPoolEdit(cmd, credsvc.PersonalPoolEditRequest{Op: "remove", Pool: args[0], Members: args[1:]})
+		},
 	}
 	cmd.Flags().StringVar(&o.layer, "layer", "", "the layer to write ("+strings.Join(settingsWriteLayers, ", ")+")")
 	cmd.Flags().BoolVar(&o.shared, "shared", false, "remove the pool from this project's config instead of removing one of your own")
@@ -1059,7 +1075,7 @@ func runAccountsPoolRm(cmd *cobra.Command, name string, o accountsPoolWriteOptio
 // budget raise out of a session's reach. A pool names the
 // accounts a run may walk — every one of them is an account this config
 // already declares — so a session writing one enters no value and raises no cap.
-func accountsPoolWrite(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit, key string, named *namedPool) error {
+func accountsPoolWrite(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit, key string, named ...*namedPool) error {
 	if err := poolEditRefusal(cmd.Context(), cmd, e); err != nil {
 		return err
 	}
@@ -1074,7 +1090,7 @@ func accountsPoolWrite(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit, 
 	if err := applySettingsEdit(cmd, lc, e); err != nil {
 		return err
 	}
-	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: settings.StoreLocal, Details: strings.Join(details, ""), Before: e.Old, After: e.New, Named: []*namedPool{named}})
+	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: settings.StoreLocal, Details: strings.Join(details, ""), Before: e.Old, After: e.New, Named: named})
 }
 
 // accountsPoolKey is one leaf of one pool, spelled the way the registry spells

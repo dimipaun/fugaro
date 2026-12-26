@@ -2532,7 +2532,7 @@ type Repo struct {
 	// Vertex records that the repository's runs reach Vertex AI at all —
 	// a chain of the project's own routing table that may serve it naming
 	// Vertex — so fugaro update enables the Vertex AI API. fugaro update sets it, from
-	// infra.RepoSpec.UsesVertex.
+	// infra.RepoSpec.UsesVertex; with no table this record is itself the answer.
 	Vertex bool `yaml:"vertex,omitempty"`
 }
 
@@ -4765,8 +4765,25 @@ func (c *Config) Marshal() ([]byte, error) {
 		src = &cp
 	}
 	out, err := yaml.Marshal(src)
-	if err != nil || c.retiredGrades == nil {
-		return out, err
+	if err != nil {
+		return nil, err
+	}
+	// omitempty drops a written `{}`, and a block that is gone keeps the
+	// published one where `{}` takes it away.
+	for _, b := range []struct {
+		key   string
+		empty bool
+	}{
+		{"clone_urls", c.CloneURLs != nil && len(c.CloneURLs) == 0},
+		{"model_prices", c.ModelPrices != nil && len(c.ModelPrices) == 0},
+		{"review_floor", c.ReviewFloor != nil && len(c.ReviewFloor) == 0},
+	} {
+		if b.empty {
+			out = append(out, b.key+": {}\n"...)
+		}
+	}
+	if c.retiredGrades == nil {
+		return out, nil
 	}
 	// Expanded first: an alias inside the block would otherwise be written
 	// without the anchor it names, which stays in the typed half. A copy, not a

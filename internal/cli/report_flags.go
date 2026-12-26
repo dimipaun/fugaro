@@ -71,13 +71,21 @@ const jsonFlag = "json"
 // whose --json does stand on its own beside a --dry-run — image check, mailbox
 // sweep — is not here, and an agent reads its document as it reads any other's.
 var jsonNeedsFlag = map[string]string{
-	"fugaro image build":    "local",
-	"fugaro image add":      "dry-run",
-	"fugaro models add":     "dry-run",
-	"fugaro secrets rm":     "dry-run",
-	"fugaro secrets set":    "dry-run",
-	"fugaro settings set":   "dry-run",
-	"fugaro settings unset": "dry-run",
+	"fugaro image build":           "local",
+	"fugaro image add":             "dry-run",
+	"fugaro models add":            "dry-run",
+	"fugaro secrets rm":            "dry-run",
+	"fugaro secrets set":           "dry-run",
+	"fugaro project trusted add":   "dry-run",
+	"fugaro project trusted rm":    "dry-run",
+	"fugaro project trusted set":   "dry-run",
+	"fugaro project verifiers add": "dry-run",
+	"fugaro project verifiers rm":  "dry-run",
+	"fugaro project verifiers set": "dry-run",
+	"fugaro settings add":          "dry-run",
+	"fugaro settings rm":           "dry-run",
+	"fugaro settings set":          "dry-run",
+	"fugaro settings unset":        "dry-run",
 }
 
 // jsonRefusedWith names the flags --json is refused beside, per command: there

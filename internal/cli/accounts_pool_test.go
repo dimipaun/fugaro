@@ -191,7 +191,7 @@ func TestPoolSetRefusesAnUnknownPoolAndAnEmptyList(t *testing.T) {
 		want string
 	}{
 		{"an unknown pool", []string{"fresh", "oauth-one"}, "`fugaro accounts pool add fresh --shared oauth-one`"},
-		{"an empty list", []string{"claude"}, "`fugaro accounts pool rm claude --shared`"},
+		{"an empty list", []string{"claude"}, "`fugaro accounts pool rm claude ACCOUNT... --shared`"},
 		{"a member listed twice", []string{"claude", "oauth-one", "oauth-one"}, "listed twice"},
 		{"a flag of pool add", []string{"claude", "oauth-one", "--owner", "owner@example.com"}, "unknown flag"},
 	} {
@@ -818,7 +818,7 @@ func TestPoolFamilyUnknownSubcommand(t *testing.T) {
 	if err == nil {
 		t.Fatal("an unknown pool subcommand was accepted")
 	}
-	if !strings.Contains(err.Error(), "want ls, add, set, rm, designate, contribute, withdraw or rm-member") {
+	if !strings.Contains(err.Error(), "want ls, add, set, rm, move, rename, designate, contribute, withdraw or rm-member") {
 		t.Errorf("the refusal does not name the subcommands there are: %v", err)
 	}
 }

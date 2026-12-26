@@ -71,7 +71,7 @@ func newProjectCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 	}
 	cmd.AddCommand(newProjectPolicyCmd(), newProjectShowCmd(), newProjectReposCmd(), newProjectSyncCmd(), newProjectCloneURLCmd(),
-		newProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd(), newProjectLeaseCmd(), newProjectOrchestratorCmd(), newProjectUseCmd(), newProjectDestroyCmd())
+		newProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd(), newProjectTrustedCmd(), newProjectVerifiersCmd(), newProjectLeaseCmd(), newProjectOrchestratorCmd(), newProjectUseCmd(), newProjectDestroyCmd())
 	return cmd
 }
 
@@ -1514,7 +1514,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		AllowRepos:              nonNil(allow),
 		BaseBranch:              lc.BaseBranch,
 		Providers:               policyProviders(lc),
-		Prices:                  policyPrices(lc),
+		Prices:                  pricesForPublish(lc, old),
 		Profiles:                profiles,
 		Accounts:                accounts,
 		BitbucketToken:          token,
@@ -2562,6 +2562,15 @@ func policyProfiles(lc *localcfg.Config) map[string]projectpolicy.Profile {
 		out[name] = projectpolicy.Profile{JobProfile: jp}
 	}
 	return out
+}
+
+// pricesForPublish keeps the published prices for a file that states none; a
+// written `model_prices: {}` publishes none.
+func pricesForPublish(lc *localcfg.Config, old *projectpolicy.Policy) projectpolicy.Prices {
+	if lc.ModelPrices == nil && old != nil {
+		return old.Prices
+	}
+	return policyPrices(lc)
 }
 
 // policyPrices is the operator's model_prices overrides, in the policy's own
