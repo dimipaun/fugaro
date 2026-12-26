@@ -728,7 +728,7 @@ func projectOurs(lc *localcfg.Config, optIn string, base []byte) ([]byte, error)
 		// The Secret Manager mounts are retired (R10): a teammate's bootstrap
 		// must never be handed one.
 		if pairAt(b, "secrets") >= 0 {
-			if data, err = yamledit.RemoveKey(data, []string{"batch", "secrets"}); err != nil {
+			if data, err = cutKey(data, []string{"batch", "secrets"}); err != nil {
 				return nil, err
 			}
 		}
@@ -780,7 +780,7 @@ func withMemoryChanges(data []byte, path string, lc *localcfg.Config) ([]byte, e
 	}
 	for key := range have {
 		if _, ok := want[key]; !ok {
-			if data, err = yamledit.RemoveKey(data, []string{key}); err != nil {
+			if data, err = cutKey(data, []string{key}); err != nil {
 				return nil, err
 			}
 		}
@@ -1252,7 +1252,7 @@ func setTopLevelKey(src []byte, key string, node *yaml.Node, text string) ([]byt
 	out := src
 	if _, present := projectKeyTexts(src)[key]; present {
 		var err error
-		if out, err = yamledit.RemoveKey(src, []string{key}); err != nil {
+		if out, err = cutKey(src, []string{key}); err != nil {
 			return nil, err
 		}
 	}
@@ -1263,7 +1263,20 @@ func setTopLevelKey(src []byte, key string, node *yaml.Node, text string) ([]byt
 	if len(out) > 0 && !bytes.HasSuffix(out, []byte("\n")) {
 		out = append(out[:len(out):len(out)], '\n')
 	}
-	return append(out[:len(out):len(out)], entry...), nil
+	set := append(out[:len(out):len(out)], entry...)
+	if projectKeyNodes(set)[key] != nil {
+		return set, nil
+	}
+	// Text after a flow root is not read: the key goes in through a re-render,
+	// of one whole document, so a second one is never dropped.
+	var doc, more yaml.Node
+	dec := yaml.NewDecoder(bytes.NewReader(out))
+	if dec.Decode(&doc) != nil || !errors.Is(dec.Decode(&more), io.EOF) || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+		return nil, errNoReadBack
+	}
+	root := doc.Content[0]
+	root.Content = append(root.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, node)
+	return renderedWithout(&doc, func([]string) bool { return false })
 }
 
 // projectKeyNodes maps each top-level key of a document to its value node.

@@ -1,6 +1,8 @@
 package config
 
 import (
+	"errors"
+
 	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/configmerge"
@@ -39,8 +41,12 @@ func dropRetiredGradesNode(root, m *yaml.Node, key string) (bool, error) {
 }
 
 // retiredGradesProblem is the refusal of a file whose dropped grades hold an
-// alias the rest uses that cannot be written out, at path.
-func retiredGradesProblem(path string) []Problem {
+// alias the rest uses that cannot be written out, at path, or whose rest no
+// render keeps.
+func retiredGradesProblem(path string, err error) []Problem {
+	if !errors.Is(err, yamledit.ErrAliasCycle) && !errors.Is(err, yamledit.ErrAliasBudget) {
+		return []Problem{{Path: path, Message: "is retired and the file would not read back without it: delete it by hand"}}
+	}
 	return []Problem{{Path: path, Message: "holds a cyclic or oversized YAML alias the rest of the file uses: write the values out"}}
 }
 
@@ -59,7 +65,8 @@ func mappingChild(m *yaml.Node, key string) *yaml.Node {
 
 // dropRetiredGradesBytes is data without the grade block at path (one or two
 // keys deep), and whether it had one; err is the inliner's refusal of an alias
-// into the block it cannot write out. A document that is not a mapping is
+// into the block it cannot write out, or the render's of a document it would
+// change. A document that is not a mapping is
 // returned as it came, for the strict decode to refuse in its own words.
 func dropRetiredGradesBytes(data []byte, path ...string) ([]byte, bool, error) {
 	var doc yaml.Node
@@ -77,7 +84,7 @@ func dropRetiredGradesBytes(data []byte, path ...string) ([]byte, bool, error) {
 	// more-indented line as another value.
 	out, err := configmerge.Marshal(&doc)
 	if err != nil {
-		return data, false, nil
+		return data, false, err
 	}
 	return out, true, nil
 }

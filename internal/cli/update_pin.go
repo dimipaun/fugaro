@@ -20,7 +20,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 // configPin is what an update read at its plan: the generation and bytes of
@@ -390,7 +389,7 @@ func (r *initRun) agentMinimalWrite(old, next []byte) ([]byte, error) {
 		if _, kept := want[key]; kept {
 			continue
 		}
-		if out, err = yamledit.RemoveKey(out, []string{key}); err != nil {
+		if out, err = cutKey(out, []string{key}); err != nil {
 			return nil, userErr("removing %s: %v", key, err)
 		}
 	}

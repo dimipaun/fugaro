@@ -277,16 +277,32 @@ func (d *doc) sameFlowSiblings(path []string, root *yaml.Node) bool {
 	return true
 }
 
-// sameNode reports whether two nodes hold the same value, node for node.
+// sameNode reports whether two nodes hold the same value, node for node. An
+// alias is its target and not its name: a cut that takes an anchor away leaves
+// `*x` reading an earlier anchor of that name.
 func sameNode(a, b *yaml.Node) bool {
+	return sameTargets(a, b, map[*yaml.Node]*yaml.Node{})
+}
+
+// sameTargets is sameNode with the alias targets it has met: a pair met again
+// is not compared again, which ends a self-referential alias and keeps nested
+// aliases from being walked once per use.
+func sameTargets(a, b *yaml.Node, met map[*yaml.Node]*yaml.Node) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
 	if a.Kind != b.Kind || a.Tag != b.Tag || a.Value != b.Value || len(a.Content) != len(b.Content) {
 		return false
 	}
+	if a.Kind == yaml.AliasNode {
+		if met[a.Alias] == b.Alias && a.Alias != nil {
+			return true
+		}
+		met[a.Alias] = b.Alias
+		return sameTargets(a.Alias, b.Alias, met)
+	}
 	for i := range a.Content {
-		if !sameNode(a.Content[i], b.Content[i]) {
+		if !sameTargets(a.Content[i], b.Content[i], met) {
 			return false
 		}
 	}
