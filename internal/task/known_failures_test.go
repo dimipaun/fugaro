@@ -34,6 +34,7 @@ func TestKnownFailuresTaskRoundTrip(t *testing.T) {
 	for want, k := range map[string]KnownFailures{
 		"at most 200":       {Tests: append(make200(), "x")},
 		"is empty":          {Tests: []string{""}},
+		"valid UTF-8":       {Tests: []string{"a\xff"}},
 		"longer than":       {Tests: []string{strings.Repeat("a", MaxKnownFailureBytes+1)}},
 		"control character": {Tests: []string{"a\nb"}},
 		"U+2028":            {Tests: []string{"a\u2028b"}},

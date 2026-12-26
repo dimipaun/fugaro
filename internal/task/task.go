@@ -867,6 +867,8 @@ func (k KnownFailures) Problem() string {
 	}
 	for i, name := range k.Tests {
 		switch {
+		case !utf8.ValidString(name):
+			return fmt.Sprintf("tests[%d] is not valid UTF-8", i)
 		case name == "":
 			return fmt.Sprintf("tests[%d] is empty", i)
 		case len(name) > MaxKnownFailureBytes:
