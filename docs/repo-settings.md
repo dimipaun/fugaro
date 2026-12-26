@@ -507,6 +507,8 @@ preflight:
 | `workflows.*.test_selection.loop_budget` | repo | it is the repository's own |
 | `workflows.*.test_selection.final_budget` | repo | it is the repository's own |
 | `workflows.*.test_selection.full_ci.workflow` | repo | it is the repository's own |
+| `workflows.*.known_failures.workflow` | repo | it is the repository's own |
+| `workflows.*.known_failures.max` | repo | it is the repository's own |
 | `workflows.*.needs` | repo | it is a repository's own reference to an entry of the project's image catalog, and the entries themselves are the project's (D1155); the owner kept it settable in a repository |
 | `workflows.*.ab.reviewer_arm` | repo | it asks for a second review of this repository's own runs, and the challengers that review is admitted against are the project's (the top-level ab: block, D556), so the repository's own, PR-reviewed file is where the ask is stated; the owner kept it settable in a repository |
 | `ab.rate` | none | the repository's opt-out of sampling is the repo settings' `ab.repos.<owner/name>`, in the `ab:` block of the layer file's own, whose rate and every other leaf are the project's (D556) |
@@ -550,6 +552,8 @@ The published policy's own keys are outside this table too — they are set in t
 A key in the `providers` row is not an unknown key: the CLI knows it and does not refuse it the way it refuses a misspelt one (§2, [project-centric/spec.md](project-centric/spec.md)). The two rows differ for a reason worth stating: `providers` has no effect on a run, `routing` decides where that run's Claude calls go and what they cost, so publishing a switch is a live change to every repository of the project.
 
 `test_selection` turns on budgeted test selection for a workflow ([test-selector](test-selector/spec.md)); absent is off and `{}` is on with the defaults. `loop_budget` (default 10m) is the test time of each verify in the loop, `final_budget` (default 30m, or `loop_budget` if longer) that of the last one, and `full_ci.workflow` names the CI workflow whose base-branch runs feed the history. It does not work with a sharded `commands.test`. Add it only after `fugaro update`: an older release refuses the key.
+
+`known_failures` names the CI `workflow` whose failing base-branch tests a workflow's runs leave alone ([known-failing-tests](known-failing-tests/spec.md)); absent is off. `max` (0 to 200, default 10) is the most failing tests before new runs are refused. Add it only after `fugaro update`: an older release refuses the key.
 
 The test command must run every file `FUGARO_TEST_SELECTION` lists, or say which it did not: the last verify is skipped when the listed files already passed on the commit. Some test files are never selected, even when the change edits them, unless an earlier report named them: those under `testdata`, `vendor`, `node_modules` or a directory starting with a dot, and those not named as a Go, Python, Ruby, Java, Kotlin, JavaScript or TypeScript test (a shell script, for one). Full CI covers them.
 
