@@ -483,6 +483,28 @@ func TestOnlyAFullRefundRevokesTheLicence(t *testing.T) {
 	}
 }
 
+// A credit Paddle undid is money the customer still paid.
+func TestAReversedCreditIsNotMoneyReturned(t *testing.T) {
+	f := newFixture(t)
+	f.purchase("evt-1", "acme.example", 5, 30)
+	for _, status := range []string{paddleStatusApproved, paddleStatusReversed} {
+		f.advance(time.Hour)
+		body := strings.NewReplacer("12000", "3000", "adj-evt-"+status, "adj-1").Replace(string(unapprovedAdjustmentBody(t, Event{
+			ID: "evt-" + status, Type: paddleActionCredit, OccurredAt: f.now, Subscription: paidSubscription,
+		}, status)))
+		if rec := f.deliverRaw([]byte(body), signEvent(f.secret, f.now, []byte(body))); rec.Code != http.StatusOK {
+			t.Fatalf("the %s credit was answered %d: %s", status, rec.Code, rec.Body)
+		}
+	}
+	f.advance(time.Hour)
+	if rec := f.money(t, Event{ID: "evt-refund", Type: EventRefund, Subscription: paidSubscription}, "9000", time.Time{}, time.Time{}); rec.Code != http.StatusOK {
+		t.Fatalf("the refund was answered %d: %s", rec.Code, rec.Body)
+	}
+	if got := f.onlyEntitlement(t).Status; got != entitlementActive {
+		t.Errorf("9000 of 12000 returned left the licence %s, want %s", got, entitlementActive)
+	}
+}
+
 // One refund reported twice is one refund.
 func TestARefundReportedTwiceCountsOnce(t *testing.T) {
 	f := newFixture(t)
