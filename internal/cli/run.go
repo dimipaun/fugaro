@@ -6838,6 +6838,8 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 		Resumes:      spec.Resumes,
 		PoolRequired: required,
 	}
+	// needed is req.Sources without what only the test selector uses.
+	var needed []creds.GrantSource
 	// The sources the run's models can reach by the project's table (R4, D3171):
 	// what the walk serves this run from, and a positive list — a grant that
 	// named none is one covering no source of the new kinds, which is what a
@@ -6845,7 +6847,9 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	// no table sends the member not at all (omitempty), so an unmigrated
 	// installation's grant is byte for byte the one it always was.
 	if env.lc != nil && len(env.lc.ModelRouting) > 0 {
-		req.Sources = chainGrantSources(env.routes(ctx), launchRunModels(ctx, env, spec), spec.Repo)
+		models := launchRunModels(ctx, env, spec)
+		needed = chainGrantSources(env.routes(ctx), models, spec.Repo)
+		req.Sources = chainGrantSources(env.routes(ctx), append(models, launchSelectorModel(ctx, env, spec)), spec.Repo)
 		// The pool the launch named with --pool (C2's named_pool, D3176 as
 		// amended), in the same breath as the sources: a service this new is the
 		// one that knows both members (CS14), and a launch that named no pool
@@ -6859,6 +6863,12 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 		sctx = context.WithValue(sctx, grantIdentityKey{}, env.presentedIdentity())
 	}
 	ans, err := slipGrant(sctx, serviceURL, req)
+	// The service refuses a whole grant over one source, and the run goes on
+	// without its selector. A resume's sources are not judged.
+	if err != nil && spec.Resumes == "" && len(needed) < len(req.Sources) {
+		req.Sources = needed
+		ans, err = slipGrant(sctx, serviceURL, req)
+	}
 	if spec.Resumes == "" {
 		// An ordinary launch's slip is never fatal: the run is the one this
 		// launcher started before the slip existed, and every way this call can
@@ -7053,6 +7063,18 @@ func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []stri
 		}
 	}
 	return models
+}
+
+// launchSelectorModel is the model of a test selector the run calls, "" for
+// none. It is no model of launchRunModels: a failed selector call leaves the
+// run its tests, so no gate may refuse a launch over it.
+func launchSelectorModel(ctx context.Context, env *cloudEnv, spec *task.Spec) string {
+	cfg := launchLevelsConfig(ctx, env, spec)
+	if cfg == nil {
+		return ""
+	}
+	recipe, _ := launchRecipeForLevels(ctx, spec)
+	return launchResolve(ctx, env, spec, cfg, recipe, io.Discard, false).selector
 }
 
 // launchLevelModels is the model each review level the run would run resolves

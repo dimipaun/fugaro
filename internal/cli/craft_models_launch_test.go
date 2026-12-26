@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/craft"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/routing"
@@ -111,12 +112,16 @@ func TestLaunchGrantCoversTheNodesOwnCrafts(t *testing.T) {
 		providers        map[string]config.ModelProvider
 		workflow, recipe string
 		repo, layer      string
-		unread           bool
+		unread, noTable  bool
 		want             []string
 	}{
-		"coder and selector":              {node: all, workflow: "svc", want: []string{"a", "b", "d"}},
+		"a coder, no selector":            {node: all, workflow: "svc", want: []string{"a", "b"}},
 		"no test selection":               {node: all, workflow: "plain", want: []string{"a", "b"}},
 		"a judge":                         {node: all, workflow: "plain", recipe: "merge-judge", want: []string{"b", "c"}},
+		"a judge beside test selection":   {node: all, workflow: "svc", recipe: "merge-judge", want: []string{"b", "c"}},
+		"a review beside test selection":  {node: all, workflow: "svc", recipe: "review-only", want: []string{"b"}},
+		"a diagnosis":                     {node: config.Crafts{Coder: a}, workflow: "plain", recipe: "troubleshoot"},
+		"a node with no table":            {node: config.Crafts{Coder: a, MergeJudge: c, TestSelector: d}, workflow: "svc", noTable: true},
 		"a judge that follows the coder":  {node: config.Crafts{Coder: a}, workflow: "plain", recipe: "merge-judge", want: []string{"a"}},
 		"a review":                        {node: all, workflow: "plain", recipe: "review-only", want: []string{"b"}},
 		"a review beside a provider's":    {node: all, providers: provider, workflow: "plain", recipe: "review-only", want: []string{"a", "b"}},
@@ -132,7 +137,11 @@ func TestLaunchGrantCoversTheNodesOwnCrafts(t *testing.T) {
 			env.lc.Crafts, env.lc.Providers = tc.local, tc.providers
 			env.policy = policyReadOnce{done: true, found: true, p: &projectpolicy.Policy{
 				Crafts: &tc.node, Engines: tc.engines, Engine: &config.LayerEngine{Default: "fast"},
+				ModelRouting: &projectpolicy.ModelRouting{},
 			}}
+			if tc.noTable {
+				env.policy.p.ModelRouting = nil
+			}
 			if tc.unread {
 				env.policy = policyReadOnce{done: true, err: errors.New("the node did not answer")}
 			}
@@ -151,6 +160,70 @@ func TestLaunchGrantCoversTheNodesOwnCrafts(t *testing.T) {
 			}
 			if got := grantPools(t, env, spec); !slices.Equal(got, tc.want) {
 				t.Errorf("the grant asks for %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// The run goes on without its test selector, so the launch asks for the
+// selector's source and nothing refuses the launch for want of it.
+func TestANodesSelectorNeverStopsALaunch(t *testing.T) {
+	noAgentSession(t)
+	f := newCloudFixture(t)
+	configSkewCheckout(t, f, nodeCraftsYAML)
+	prevGrant, prevWarn := slipGrant, launchWarn
+	t.Cleanup(func() { slipGrant, launchWarn = prevGrant, prevWarn })
+	var warned strings.Builder
+	launchWarn = &warned
+	coder := creds.GrantSource{Kind: string(routing.KindPool), Pool: "a"}
+	own := creds.GrantSource{Kind: string(routing.KindLauncherPool)}
+	for name, tc := range map[string]struct {
+		recipe   string
+		selector string
+		review   bool
+		refuse   error // the service's answer to an ask for the launcher's pool
+		want     []creds.GrantSource
+	}{
+		"a coding run":                  {selector: "d/one", want: []creds.GrantSource{coder, own}},
+		"a launcher with two pools":     {selector: "d/one", refuse: &multiplePoolsError{}, want: []creds.GrantSource{coder}},
+		"a selector no table routes":    {selector: "x/one", want: []creds.GrantSource{coder}},
+		"a judge":                       {selector: "d/one", recipe: "merge-judge", want: []creds.GrantSource{coder}},
+		"a review":                      {selector: "d/one", recipe: "review-only"},
+		"a diagnosis":                   {selector: "d/one", recipe: "troubleshoot"},
+		"a review on a review-only job": {selector: "d/one", recipe: "review-only", review: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := fileEnv(t, f)
+			env.lc.ModelRouting = routing.Table{
+				{Match: "a/*", Chain: []routing.Source{{Kind: routing.KindPool, Pool: "a"}}},
+				{Match: "d/*", Chain: []routing.Source{{Kind: routing.KindLauncherPool}}},
+			}
+			env.policy = policyReadOnce{done: true, found: true, p: &projectpolicy.Policy{
+				Crafts:       &config.Crafts{Coder: config.Craft{Model: "a/one"}, TestSelector: config.Craft{Model: tc.selector}},
+				ModelRouting: &projectpolicy.ModelRouting{Entries: env.lc.ModelRouting},
+			}}
+			spec := &task.Spec{Version: 1, Repo: "acme/other", Ref: "develop", BaseBranch: "develop", Workflow: "svc"}
+			if tc.recipe != "" {
+				text, _ := recipe.CatalogText(tc.recipe)
+				spec.Recipe = &task.Recipe{Name: tc.recipe, Source: string(recipe.SourceCatalog), YAML: string(text)}
+			}
+			if err := env.chainRoutingGate(t.Context(), spec); err != nil {
+				t.Errorf("the routing gate: %v", err)
+			}
+			var got credsvc.SlipGrantRequest
+			slipGrant = func(_ context.Context, _ string, req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+				got = req
+				if tc.refuse != nil && slices.Contains(req.Sources, own) {
+					return credsvc.SlipGrantResponse{}, tc.refuse
+				}
+				return grantSlip(req)
+			}
+			slip, err := launchSlipEnv(t.Context(), env, spec, appSlug, "a@p.iam.gserviceaccount.com", []string{envCredentialsServiceURL + "=" + launchCredsURL}, tc.review)
+			if err != nil || !tc.review && len(slip) == 0 {
+				t.Fatalf("slip = %v, err = %v, want the launch to go on with its slip; warned %q", slip, err, warned.String())
+			}
+			if got.PoolRequired || !slices.Equal(got.Sources, tc.want) {
+				t.Errorf("asked for %+v, pool required %v, want %+v", got.Sources, got.PoolRequired, tc.want)
 			}
 		})
 	}
