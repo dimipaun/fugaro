@@ -107,12 +107,48 @@ func (s rtdbIssuanceStore) GetLaunchMark(ctx context.Context, slug, run string) 
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return launchMark{}, "", false, &identitywire.StoreError{Path: path, Err: fmt.Errorf("the launch mark is not one this release can read: %w", err)}
 	}
-	switch m.State {
-	case launchStarting, launchAmbiguous:
-	default:
-		m.State = launchStarted
-	}
+	m.State = markState(m.State)
 	return m, etag, true, nil
+}
+
+// markState reads a state a newer release wrote as a started launch.
+func markState(s string) string {
+	if s == launchStarting || s == launchAmbiguous {
+		return s
+	}
+	return launchStarted
+}
+
+// ResumerRecords is what this service holds of the run that resumes a pause, for
+// a reader with its own access to the database (doctor, update): started is a
+// claimed identity or a started launch, which `fugaro cancel` of the pause is
+// refused for, and orchestrators is an attempt the orchestrator began, which no
+// person's resume can take over. It decodes only what it asks, so a record of any
+// release answers.
+func ResumerRecords(ctx context.Context, db Getter, slug, run string) (started, orchestrators bool, err error) {
+	var rec struct {
+		Class   identitywire.CallerClass `json:"class"`
+		Claimed struct {
+			Account string `json:"account"`
+		} `json:"claimed"`
+	}
+	path, err := issuancePath(slug, run)
+	if err != nil {
+		return false, false, err
+	}
+	if _, err := db.Get(ctx, path, &rec); err != nil {
+		return false, false, err
+	}
+	if path, err = launchMarkPath(slug, run); err != nil {
+		return false, false, err
+	}
+	var m launchMark
+	marked, err := db.Get(ctx, path, &m)
+	if err != nil {
+		return false, false, err
+	}
+	started = rec.Claimed.Account != "" || marked && markState(m.State) == launchStarted
+	return started, rec.Class == identitywire.ClassOrchestrator, nil
 }
 
 func (s rtdbIssuanceStore) CreateLaunchMark(ctx context.Context, slug, run string, m launchMark) error {

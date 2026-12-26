@@ -115,6 +115,13 @@ func pauseResumer(ctx context.Context, env *cloudEnv, slug, paused string, resum
 func launchResume(ctx context.Context, env *cloudEnv, slug string, next *task.Spec, now time.Time) (launchResult, error) {
 	res, err := launchRun(ctx, env, slug, next, now)
 	if errors.Is(err, orchestrator.ErrPauseAlreadyResumed) {
+		// A service up to 0.49.0 refuses the second grant of the run that holds the
+		// pause; every later one grants it again (D5180).
+		if _, db, derr := budgetDBFor(ctx, env.lc); derr == nil {
+			if held, herr := pauseHolderOf(ctx, db, slug, next.Resumes); herr == nil && held == next.RunID {
+				return res, userErr("%s was not resumed: the credentials service is older than this release; run `fugaro update`, then try again", task.ShortRun(next.Resumes))
+			}
+		}
 		return res, userErr("another run holds the pause of %s; if none is going, `fugaro cancel %s` ends it", task.ShortRun(next.Resumes), safetext.Field(next.Resumes))
 	}
 	return res, err

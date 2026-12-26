@@ -855,6 +855,9 @@ func TestATicketResumeRefusedReleasesItsClaim(t *testing.T) {
 		"another caller's ticket": {nil, func(r *resumeLaunch) {
 			r.answers[identitywire.TicketPath] = reason(identitywire.RefusalRecordTaken, ticketRecordReason)
 		}, []string{"this run is another caller's record;", "`fugaro cancel " + pausedID + "`"}, true},
+		"the service could not judge it": {[]string{"acme/lib"}, func(r *resumeLaunch) {
+			r.answers[identitywire.TicketPath] = ticketAnswer{Status: http.StatusServiceUnavailable, Body: `{"error":"` + credsvc.ErrorStateUnavailable + `","message":"no"}`}
+		}, []string{"could not be judged just now", "`fugaro resume " + task.ShortRun(pausedID) + "`"}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newResumeLaunch(t, tc.contexts...)
@@ -880,6 +883,16 @@ func TestATicketResumeRefusedReleasesItsClaim(t *testing.T) {
 			r.startedNothing(t)
 		})
 	}
+	// A cancel of the pause is refused by then, so the line names the run.
+	t.Run("a ticket already claimed", func(t *testing.T) {
+		r := newResumeLaunch(t)
+		r.answers[identitywire.TicketPath] = reason(identitywire.RefusalRecordTaken, credsvc.TicketClaimed+", and more")
+		_, err := r.launch(t)
+		if err == nil || !strings.Contains(err.Error(), "already resumed as") || !strings.Contains(err.Error(), "`fugaro cancel "+r.spec.RunID+"`") {
+			t.Fatalf("the refusal says %v, want the run that started", err)
+		}
+		wantShortLine(t, err)
+	})
 	t.Run("the registration", func(t *testing.T) {
 		r := newResumeLaunch(t, "acme/lib")
 		r.answers[identitywire.JobPath] = reason(identitywire.RefusalIdentityRefused, "this run has no record")

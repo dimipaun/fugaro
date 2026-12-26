@@ -1622,6 +1622,8 @@ func TestNothingIsInheritedOnAnyDoubt(t *testing.T) {
 		"unmarked":                    func(c *inheritCase) { c.mid.Verify[0].Runner = false },
 		"an unmarked link":            func(c *inheritCase) { c.old.Verify[0].Runner = false },
 		"failed":                      func(c *inheritCase) { c.mid.Verify[0].Passed = false },
+		"excused":                     func(c *inheritCase) { c.mid.Verify[0].Passed, c.mid.Verify[0].Excused = false, true },
+		"an excused link":             func(c *inheritCase) { c.old.Verify[0].Passed, c.old.Verify[0].Excused = false, true },
 		"a failed link":               func(c *inheritCase) { c.old.Verify[0].Passed = false },
 		"a later whole failure":       fails(func(*verify.Record) {}),
 		"a later since failure":       fails(func(v *verify.Record) { v.Scope, v.BaseSHA = verify.ScopeSince, chainBase(chainA) }),

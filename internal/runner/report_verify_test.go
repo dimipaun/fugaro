@@ -5,7 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
 
@@ -235,5 +237,94 @@ func TestReportScopeFilterLine(t *testing.T) {
 	rec.Verify[0].ScopeFilter, rec.Verify[1].ScopeFilter = "", ""
 	if strings.Contains(strings.ToLower(Report(rec, "runs/x/", nil)), "verify scoped to") {
 		t.Errorf("an unscoped run's report claims a scope:\n%s", Report(rec, "runs/x/", nil))
+	}
+}
+
+// inheritedRec is a follow-up that made no test: an earlier run's stands for its head.
+func inheritedRec() *runstore.Record {
+	rec := verifyRec()
+	rec.Verify = nil
+	rec.InheritedVerify = &runstore.InheritedVerify{RunID: "20261116-120000-ef01", N: 3, HeadSHA: rec.HeadSHA, Tests: 12, Flaky: []string{"pkg.Suite.beta"}}
+	return rec
+}
+
+func inheritedRun(rec *runstore.Record) *run {
+	return &run{rec: rec, cfg: &config.Config{}, spec: &task.Spec{Repo: "acme/app"}, d: Deps{Now: time.Now}}
+}
+
+func TestTheStatusSectionNamesTheInheritedRun(t *testing.T) {
+	const want = "tests passed on `abc1234` (from run `ef01`), flaky: `pkg.Suite.beta`"
+	rec := inheritedRec()
+	if got := inheritedRun(rec).finalSection(true, "", nil); !strings.Contains(got, want) {
+		t.Errorf("the final section lacks %q:\n%s", want, got)
+	}
+	other := []verify.Record{{Kind: verify.KindTest, HeadSHA: strings.Repeat("d", 40), CleanTree: true, Passed: true}}
+	if got := inheritedRun(rec).testsPart(other); got != want {
+		t.Errorf("testsPart = %q: a test of another commit is not this head's", got)
+	}
+	// Nothing is reported yet while the run goes, so its own newest test wins.
+	rec.HeadSHA = ""
+	if got := inheritedRun(rec).testsPart(nil); got != want {
+		t.Errorf("running testsPart = %q, want %q", got, want)
+	}
+	if got := inheritedRun(rec).testsPart(other); got != "tests passed on `ddddddd`" {
+		t.Errorf("running testsPart = %q, want the run's own test", got)
+	}
+	// A commit nothing tested says so.
+	rec.HeadSHA = strings.Repeat("e", 40)
+	if got := inheritedRun(rec).testsPart(nil); got != "no test run yet" {
+		t.Errorf("testsPart = %q on a commit the pass is not of", got)
+	}
+}
+
+func TestTheReportNamesTheInheritedRun(t *testing.T) {
+	rec := inheritedRec()
+	got := Report(rec, "runs/acme-app/20261117-120000-abcd/", nil)
+	for _, want := range []string{
+		"| inherited | `abc1234` | passed (from run `ef01`, verify 3) | 12 tests | |\n",
+		"**Tests:** passed on abc1234 (from run `ef01`; 12 tests, flaky: `pkg.Suite.beta`)\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the report lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "no recorded test run") || strings.Contains(got, "**Verify time:**") {
+		t.Errorf("the report denies the inherited test, or times a verify the run never made:\n%s", got)
+	}
+
+	rec.HeadSHA = strings.Repeat("e", 40)
+	got = Report(rec, "runs/acme-app/20261117-120000-abcd/", nil)
+	if !strings.Contains(got, "no recorded test run on the final commit") || strings.Contains(got, "ef01") {
+		t.Errorf("the inherited test is claimed for another commit:\n%s", got)
+	}
+}
+
+func TestAnOwnTestIsShownOverAnInheritedOne(t *testing.T) {
+	rec := inheritedRec()
+	rec.Verify = []verify.Record{{N: 1, Kind: verify.KindTest, HeadSHA: rec.HeadSHA, CleanTree: true, Passed: true, Runner: true, Scope: verify.ScopeRun, Tests: 7}}
+	if got := inheritedRun(rec).finalSection(true, "", rec.Verify); !strings.Contains(got, "tests passed on `abc1234`") || strings.Contains(got, "from run") {
+		t.Errorf("the section names the inherited run over the run's own test:\n%s", got)
+	}
+	got := Report(rec, "runs/acme-app/20261117-120000-abcd/", nil)
+	if !strings.Contains(got, "**Tests:** passed on abc1234 (7 tests, 0 failures)") || strings.Contains(got, "from run") {
+		t.Errorf("the report names the inherited run over the run's own test:\n%s", got)
+	}
+}
+
+func TestTheInheritedTestIsEscapedAndRedacted(t *testing.T) {
+	const planted = "planted-value-1234"
+	rec := inheritedRec()
+	rec.InheritedVerify.RunID = "x`|\n"
+	rec.InheritedVerify.Flaky = []string{"a`\n| <!-- **pwn** @everyone", planted}
+	r := inheritedRun(rec)
+	r.secrets = []string{planted}
+	section := r.testsPart(nil)
+	if strings.Contains(section, planted) || !strings.Contains(section, "REDACTED") {
+		t.Errorf("the section is not redacted: %q", section)
+	}
+	for _, got := range []string{section, testsLine(rec), verifyTable(rec)} {
+		if strings.Contains(got, "<!--") || strings.Contains(got, "**pwn**") || strings.Contains(got, "@everyone") || strings.Contains(got, "\n| <") {
+			t.Errorf("a stored text is not escaped:\n%s", got)
+		}
 	}
 }

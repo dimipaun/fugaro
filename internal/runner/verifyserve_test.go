@@ -437,7 +437,7 @@ func (f *servedFixture) inheritPass(t *testing.T) string {
 func TestServedVerifyNamesTheInheritedRun(t *testing.T) {
 	f, runs := newCountedServed(t)
 	head := f.inheritPass(t)
-	want := "fugaro verify test: already passed on " + head[:7] + " (from run " + inheritOld + "); not run again"
+	want := "fugaro verify test: already passed on " + head[:7] + " (from run aa01); not run again"
 	for _, final := range []bool{false, true} {
 		if resp := f.mustPass(t, verify.Request{Kind: verify.KindTest, Final: final}); resp.Summary != want {
 			t.Errorf("final %v: summary = %q, want %q", final, resp.Summary, want)
@@ -475,6 +475,15 @@ func TestServedVerifyRunsOverAnInheritedPass(t *testing.T) {
 			settings.Shards, settings.Test = nil, "exit 1"
 			if rec, err := verify.Run(context.Background(), verify.Options{StateDir: f.r.d.StateDir, Kind: verify.KindTest, Settings: &settings}); err != nil || rec.Passed {
 				t.Fatalf("record = %+v, err = %v, want a failure", rec, err)
+			}
+		}, req: test},
+		"an excused failure in the agent's process": {prep: func(t *testing.T, f *servedFixture) {
+			settings := *f.r.verifySettings
+			settings.Shards, settings.Reports, settings.Known = nil, []string{"build/*.xml"}, []string{"k.t"}
+			settings.Test = `mkdir -p build; echo '<testsuite><testcase classname="k" name="t"><failure/></testcase></testsuite>' > build/TEST.xml; exit 1`
+			testutil.WriteFiles(t, f.repo, map[string]string{".git/info/exclude": "build/\n"})
+			if rec, err := verify.Run(context.Background(), verify.Options{StateDir: f.r.d.StateDir, Kind: verify.KindTest, Settings: &settings}); err != nil || rec.Passed || !rec.Excused {
+				t.Fatalf("record = %+v, err = %v, want an excused failure", rec, err)
 			}
 		}, req: test},
 		"a named shard": {prep: func(*testing.T, *servedFixture) {}, req: verify.Request{Kind: verify.KindTest, Shard: []string{"cli"}}},
@@ -522,17 +531,22 @@ func TestServedFailureDropsTheInheritedPass(t *testing.T) {
 	for name, tc := range map[string]struct {
 		command string
 		dirty   bool
+		known   bool // the one test it names already fails in CI
 		kept    bool
 	}{
-		"left the tree dirty":     {command: "echo x > made.txt; exit 1"},
-		"left the tree clean":     {command: "exit 1"},
-		"started on a dirty tree": {command: "exit 1", dirty: true, kept: true},
-		"passed":                  {command: "true", kept: true},
+		"left the tree dirty":       {command: "echo x > made.txt; exit 1"},
+		"left the tree clean":       {command: "exit 1"},
+		"started on a dirty tree":   {command: "exit 1", dirty: true, kept: true},
+		"passed":                    {command: "true", kept: true},
+		"failed a known test alone": {known: true, kept: true, command: `mkdir -p build; echo '<testsuite><testcase classname="k" name="t"><failure/></testcase></testsuite>' > build/TEST.xml; exit 1`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newServed(t, tc.command)
 			f.r.rec = &runstore.Record{InheritedVerify: &runstore.InheritedVerify{RunID: inheritOld, N: 1}}
 			f.r.inherited = []verify.Record{{N: 1, Kind: verify.KindTest, Passed: true, FromRun: inheritOld}}
+			if tc.known {
+				f.r.verifySettings.Reports, f.r.verifySettings.Known = []string{"build/*.xml"}, []string{"k.t"}
+			}
 			if tc.dirty {
 				if err := os.WriteFile(filepath.Join(f.repo, "wip.txt"), []byte("x"), 0o644); err != nil {
 					t.Fatal(err)

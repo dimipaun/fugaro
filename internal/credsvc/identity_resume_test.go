@@ -286,6 +286,36 @@ func TestAPersonsTicketMayNotNameAnothersPause(t *testing.T) {
 			})
 		}
 	}
+	// The answer never says whether another's pause is there, or was cancelled.
+	t.Run("another person's, in any state", func(t *testing.T) {
+		theirs := func(p *creds.Pause) { p.Launcher.ID = otherLauncherSub }
+		said := map[string]bool{}
+		for name, seed := range map[string]func(*launchRig){
+			"standing": func(r *launchRig) { r.putPause(t, theirs) },
+			"cancelled": func(r *launchRig) {
+				r.putPause(t, func(p *creds.Pause) { theirs(p); p.Cancelled = true })
+			},
+			"missing": func(r *launchRig) { r.db.Set(creds.PathPause(r.slug, resumedRun), nil) },
+		} {
+			r := newResumeRig(t)
+			seed(r)
+			msg := r.ticketRefused(t, r.launcherToken(), r.resumeTicket())
+			said[msg] = true
+			if !strings.Contains(msg, "you have no pause of that run") {
+				t.Errorf("%s: %s", name, msg)
+			}
+		}
+		if len(said) != 1 {
+			t.Errorf("the answers differ: %v", said)
+		}
+	})
+	t.Run("their own, cancelled", func(t *testing.T) {
+		r := newResumeRig(t)
+		r.putPause(t, func(p *creds.Pause) { p.Cancelled = true })
+		if msg := r.ticketRefused(t, r.launcherToken(), r.resumeTicket()); !strings.Contains(msg, "the pause was cancelled") {
+			t.Errorf("their own cancelled pause: %s", msg)
+		}
+	})
 	t.Run("an address that moved to another account", func(t *testing.T) {
 		r := newResumeRig(t)
 		r.ticketRefused(t, r.launcherToken(func(c map[string]any) { c["sub"] = otherLauncherSub }), r.resumeTicket(testOtherRepoPath))

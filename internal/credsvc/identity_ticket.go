@@ -479,7 +479,7 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		return
 	case errors.Is(err, identitywire.ErrClaimed):
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalRecordTaken, ErrorRequestRefused,
-			requestRefused+"this run's ticket was already claimed, and a claimed ticket is never re-issued: a new attempt takes a new run id")
+			requestRefused+TicketClaimed+", and a claimed ticket is never re-issued: a new attempt takes a new run id")
 		return
 	case errors.Is(err, ErrLaunched):
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalRecordTaken, ErrorRequestRefused,
@@ -541,17 +541,20 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 
 // ticketResumeContext judges an ask that names a pause, and answers the context
 // list its run is signed (D5181). A person may name only a pause of their own
-// that this run holds. The orchestrator's ask with no list comes before its
+// that this run holds, and a pause that is another's is answered as one that is
+// not there. The orchestrator's ask with no list comes before its
 // grant, so the pause need not name the run yet; it is refused where the paused
 // run had a list, which a 0.49.0 daemon leaves out.
 func (s *Server) ticketResumeContext(ctx context.Context, caller IdentityCaller, req identitywire.TicketRequest) ([]string, error) {
 	if caller.Class != identitywire.ClassOrchestrator {
 		p, err := s.standingPause(ctx, req.Slug, req.Resumes)
 		switch {
-		case err != nil:
+		case errors.As(err, new(*ScopeFault)), errors.As(err, new(*resumeUnread)), errors.Is(err, errResumeUnusable):
 			return nil, err
 		case p.Launcher != caller.Principal:
-			return nil, errors.New("the pause is another launcher's")
+			return nil, errors.New("you have no pause of that run")
+		case err != nil:
+			return nil, err
 		case p.ResumedBy != req.Run:
 			return nil, errors.New("the pause is not held by this run")
 		}
@@ -583,6 +586,10 @@ func (s *Server) refuseTicketResume(ctx context.Context, w http.ResponseWriter, 
 	}
 	s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused, requestRefused+err.Error())
 }
+
+// TicketClaimed is how the refusal of a claimed ticket begins. A resume reads it
+// to tell a run that started from one another caller asked for.
+const TicketClaimed = "this run's ticket was already claimed"
 
 // withdrawTicket takes back the record this ask wrote, and no newer one. Its
 // ticket was given to nobody, so one that stays can be claimed by nobody either.

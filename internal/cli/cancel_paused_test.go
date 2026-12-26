@@ -120,3 +120,24 @@ func TestCancelOfAPausedRun(t *testing.T) {
 		t.Errorf("the line does not say the pause was cancelled:\n%s", human)
 	}
 }
+
+// TestCancelOfAPausedRunWhoseTaskDoesNotDecode: nothing can resume such a run, so
+// doctor and update name this cancel for it.
+func TestCancelOfAPausedRunWhoseTaskDoesNotDecode(t *testing.T) {
+	f := newCloudFixture(t)
+	f.appendConfig(t, "credentials_service: { url: "+intakeTestCredentialsURL+" }\n")
+	const id = "20261120-090000-abcd"
+	b, err := blob.OpenBucket(context.Background(), f.bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if err := runstore.Open(b, appSlug, id).PutFile(context.Background(), "task.json", []byte("{"), "application/json"); err != nil {
+		t.Fatal(err)
+	}
+	pausedRunRecord(t, f, id, "")
+	seen := fakePauseCancels(t)
+	if out, _, err := execute(t, "cancel", id); err != nil || len(*seen) != 1 {
+		t.Fatalf("cancel made %d calls: %v\n%s", len(*seen), err, out)
+	}
+}

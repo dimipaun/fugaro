@@ -299,7 +299,8 @@ func samePause(req identitywire.LaunchRequest, spec task.Spec, held creds.Slip, 
 }
 
 // standingPause is the pause a resume continues. One that is cancelled, missing
-// or unreadable is an error: nothing starts on it.
+// or unreadable is an error: nothing starts on it. A cancelled one is answered
+// beside its error, for a caller that first asks whose it is.
 func (s *Server) standingPause(ctx context.Context, slug, resumes string) (creds.Pause, error) {
 	pauses := s.pauseStore()
 	if pauses == nil {
@@ -315,7 +316,7 @@ func (s *Server) standingPause(ctx context.Context, slug, resumes string) (creds
 	case !found:
 		return creds.Pause{}, errors.New("this service recorded no such pause")
 	case p.Cancelled:
-		return creds.Pause{}, errors.New("the pause was cancelled")
+		return p, errors.New("the pause was cancelled")
 	}
 	return p, nil
 }

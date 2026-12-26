@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"gocloud.dev/gcerrors"
 	billing "google.golang.org/api/cloudbilling/v1"
 	crm "google.golang.org/api/cloudresourcemanager/v1"
 	iam "google.golang.org/api/iam/v1"
@@ -2431,13 +2432,34 @@ func doctorPauseChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 	fig := pauseFigures(ctx, b, db, nil, budgetNow())
 	var checks []doctorCheck
 	if problem := pauseOverdueProblem(fig.overdue); problem != "" {
-		fix := "run `fugaro resume " + task.ShortRun(fig.overdue[0].run) + "`"
-		if fig.overdue[0].stranded {
-			fix = "run `fugaro update`, then `fugaro cancel " + safetext.Field(fig.overdue[0].run) + "`"
+		oldest := fig.overdue[0]
+		fix := "run `fugaro resume " + task.ShortRun(oldest.run) + "`"
+		if oldest.updateFirst {
+			fix = "run `fugaro update`"
+		}
+		if run := oldest.cancel; run != "" {
+			// One command, or the screen prints none (doctorOneCommand).
+			fix = "run `fugaro cancel " + safetext.Field(run) + "`"
+			if oldest.retried {
+				problem += "; cancel to end it"
+			}
+			if run == oldest.run && !oldest.cancelNow {
+				// Services up to 0.49.0 refuse to end a pause a run holds.
+				fix += ", after any due update"
+			}
 		}
 		checks = append(checks, doctorCheck{ID: pauseOverdueCheckID, Severity: "info",
 			Problem: problem,
 			Fix:     fix})
+	}
+	denied := func(err error) bool {
+		return errors.Is(err, rtdb.ErrPermission) || gcerrors.Code(err) == gcerrors.PermissionDenied
+	}
+	if denied(fig.unread) {
+		fig.unread = nil
+	}
+	if denied(fig.holderUnread) {
+		fig.holderUnread = nil
 	}
 	if problem := pauseUnreadProblem(fig); problem != "" {
 		checks = append(checks, doctorCheck{ID: pauseUnreadCheckID, Severity: "info",

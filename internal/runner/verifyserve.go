@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
 
@@ -170,7 +171,7 @@ func (s *verifyServer) serve(q verify.Request) verify.Response {
 	if q.Kind == verify.KindTest && !q.Rerun && len(q.Shard) == 0 {
 		if at, ok := s.state(); ok && at.clean {
 			if chain := verifiedChainOn(o.Held, at.head, r.frozenBase()); chain != nil {
-				return verify.Response{Summary: passedAlready(chain), Passed: true}
+				return verify.Response{Summary: r.passedAlready(chain), Passed: true}
 			}
 		}
 	}
@@ -224,21 +225,21 @@ func (s *verifyServer) serve(q verify.Request) verify.Response {
 	// final stays false even for --final: only the runner's own last verify
 	// is the run's final one (F9).
 	r.noteRunnerVerify(rec, false)
-	if q.Kind == verify.KindTest && !rec.Passed && (before.clean || !okBefore) {
+	if q.Kind == verify.KindTest && !rec.Good() && (before.clean || !okBefore) {
 		// It started on the commit, and one that left the tree dirty is in no
 		// record readiness reads.
 		r.dropInherited()
 	}
 	r.stopForDocker(rec)
-	return verify.Response{Output: r.redact(out.String()), Summary: r.redact(rec.Summary()), Passed: rec.Passed}
+	return verify.Response{Output: r.redact(out.String()), Summary: r.redact(rec.Summary()), Passed: rec.Good()}
 }
 
 // passedAlready is the answer to a repeated test of a commit chain verifies.
-func passedAlready(chain []verify.Record) string {
+func (r *run) passedAlready(chain []verify.Record) string {
 	from := fmt.Sprintf("verify #%d", chain[0].N)
 	if chain[0].FromRun != "" {
 		// An inherited number is the other run's, so the run is named instead.
-		from = "from run " + chain[0].FromRun
+		from = "from run " + task.ShortRun(r.redact(chain[0].FromRun))
 	}
 	return fmt.Sprintf("fugaro verify test: already passed on %s (%s); not run again", shortSHA(chain[0].HeadSHA), from)
 }

@@ -96,7 +96,7 @@ func TestAFollowUpAfterARebaseDoesNotRerunTheSuite(t *testing.T) {
 	if len(h.agent.calls) != 2 {
 		t.Fatalf("%d stages, want the implement stage and the review", len(h.agent.calls))
 	}
-	if len(s.answers) != 1 || !s.answers[0].Passed || !strings.Contains(s.answers[0].Summary, followID) {
+	if len(s.answers) != 1 || !s.answers[0].Passed || !strings.Contains(s.answers[0].Summary, "(from run f001)") {
 		t.Fatalf("answers = %+v, want the pass of run %s", s.answers, followID)
 	}
 	wantInherited(t, rec, rebased)
@@ -133,6 +133,25 @@ func TestServedVerifyRunsAfterARedGate(t *testing.T) {
 	}
 	if rec.InheritedVerify != nil {
 		t.Fatalf("inherited_verify = %+v after a red test gate", rec.InheritedVerify)
+	}
+}
+
+// TestARedGateDropsTheInheritedPassByItself: the drop is the gate's own and
+// needs no record file.
+func TestARedGateDropsTheInheritedPassByItself(t *testing.T) {
+	h := passedHarness(t)
+	s := serve(t, h)
+	h.fails(t, "beta")
+	h.followUpRecipe(t, followID, runID, "Check it.", inlineRecipe("test-and-fix", testAndFixRecipe))
+	rec, err := h.run(t, s.verifies(func(agent.Request) {
+		h.clearFails(t)
+		if err := os.Remove(filepath.Join(h.deps.StateDir, "verify", "0001.json")); err != nil {
+			t.Fatal(err)
+		}
+	}), review("ship", 0))
+	mustReady(t, rec, err)
+	if tests := h.testsRun(t); len(tests) != 1 || !tests[0].Passed || rec.InheritedVerify != nil {
+		t.Fatalf("tests = %+v, inherited_verify = %+v; want the served pass alone", tests, rec.InheritedVerify)
 	}
 }
 
