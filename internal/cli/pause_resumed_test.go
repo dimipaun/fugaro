@@ -478,10 +478,14 @@ func TestAPauseWhoseResumerCannotBeReadIsNotActedOn(t *testing.T) {
 	}
 
 	var said strings.Builder
-	paused, _, overdue := pauseFigures(context.Background(), d.env.bucket, d.db,
+	fig := pauseFigures(context.Background(), d.env.bucket, d.db,
 		func(format string, a ...any) { fmt.Fprintf(&said, format, a...) }, time.Now())
-	if paused != 0 || len(overdue) != 0 {
-		t.Errorf("paused, overdue = %d, %v; want the pause in neither", paused, overdue)
+	if fig.paused != 0 || len(fig.overdue) != 0 || fig.unread == nil {
+		t.Errorf("paused, overdue, unread = %d, %v, %v; want the pause in neither figure and the cause", fig.paused, fig.overdue, fig.unread)
+	}
+	c, ok := doctorCheckByID(doctorJSON(t).Checks, pauseUnreadCheckID)
+	if !ok || !strings.Contains(c.Problem, "the bucket did not answer") || len(c.Problem)+1+len(c.Fix) > 140 {
+		t.Errorf("doctor's line about the pause it could not read = %+v, %v; want the cause, under 140 characters", c, ok)
 	}
 	if !strings.Contains(said.String(), "started could not be read (") {
 		t.Errorf("the scan does not say what it could not read: %q", said.String())

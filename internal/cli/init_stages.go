@@ -247,13 +247,11 @@ type initEngine struct {
 	// One read is what makes the note's count and the gate's count the same
 	// fact, and what keeps an installation with many runs from paying for the
 	// registry twice in one update.
-	inFlightRead     bool
-	inFlightDB       *rtdb.Client
-	inFlightAgents   map[string]map[string]budget.AgentEntry
-	inFlightPaused   int
-	inFlightStanding int
-	inFlightOverdue  []overduePause
-	inFlightErr      error
+	inFlightRead   bool
+	inFlightDB     *rtdb.Client
+	inFlightAgents map[string]map[string]budget.AgentEntry
+	inFlightPauses pauseCounts
+	inFlightErr    error
 	// enginesRemovedSaid is the removed engines the door's note named.
 	enginesRemovedSaid []string
 	// removalHold is takenBackRemovals' newest answer; removalUnchecked is
@@ -2168,13 +2166,17 @@ const (
 //   - A count that could not be read is a refusal too: the runs in flight are
 //     the whole of the evidence, so an installation whose registry, whose
 //     paused walk's bucket, or whose launch records cannot be read is one this
-//     run may not sign a run out of its repository over.
+//     run may not sign a run out of its repository over. One pause inside a
+//     bucket that did open is not that: it is left out of the count and the
+//     door says so (pauseUnreadProblem).
 //
 // The count is made of the runs in flight as the two documents this machine
 // can read date them (runsBeforeTheClaimDeploy): the registry's entries —
 // "running" — the runs bucket's launch records, which are the runs between
 // their launch and their bootstrap's entry — "launching" — and the paused
-// chains — "pending". No one of the three is the count, and the launch record
+// chains — "pending", less those whose resume never started: such a pause can
+// stand for good, and the release that ends it is the one this gate holds back
+// (issue 6687). No one of the three is the count, and the launch record
 // is the one that dates a run's claim: it is fixed when the run is launched
 // (run.go's launchTicketFor) and not when the run's own bootstrap writes its
 // registry entry.
@@ -2205,7 +2207,7 @@ func (e *initEngine) credentialsClaimGate(ctx context.Context) (why string, byRu
 	if err != nil {
 		return runsUnreadable(err), false
 	}
-	n := runsBeforeTheClaimDeploy(e.inFlightAgents, launched, at) + e.inFlightPaused
+	n := runsBeforeTheClaimDeploy(e.inFlightAgents, launched, at) + e.inFlightPauses.paused - e.inFlightPauses.unstarted
 	switch {
 	case n > 0 && at.IsZero():
 		return fmt.Sprintf("%s in flight and no claim-signing deploy recorded: update once they end", runsPhrase(n)), true

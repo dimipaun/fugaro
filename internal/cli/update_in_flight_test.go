@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -509,6 +511,28 @@ func TestUpdateCountsPausedRuns(t *testing.T) {
 		want := "1 paused run is past its resume time and nothing has resumed it, so run `fugaro resume " + task.ShortRun(pausedRunID) + "`"
 		if !strings.Contains(got, want) {
 			t.Errorf("the note does not name the pause nothing came back to:\n%q\nwant %q", got, want)
+		}
+	})
+	t.Run("a pause whose resume never started is still named and counted", func(t *testing.T) {
+		r := newConvergeRig(t, v7Node())
+		startPausedRunWith(t, r.db, false, runstore.StatusPaused, pausedRunAt)
+		plantResumer(t, resumedRunID, pausedRunID, false)
+		got := inFlightLine(t, convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"}))
+		if !strings.Contains(got, "1 run in flight") || !strings.Contains(got, "`fugaro resume "+task.ShortRun(pausedRunID)+"`") {
+			t.Errorf("the note does not name a pause whose resume never started:\n%q", got)
+		}
+	})
+	t.Run("a pause that cannot be read is said", func(t *testing.T) {
+		r := newConvergeRig(t, v7Node())
+		startPausedRunWith(t, r.db, false, runstore.StatusPaused, pausedRunAt)
+		prev := readPauseRecord
+		readPauseRecord = func(context.Context, *blobx.Bucket, string, string) (*runstore.Record, error) {
+			return nil, errors.New("the bucket did not answer")
+		}
+		t.Cleanup(func() { readPauseRecord = prev })
+		got := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+		if want := "some paused runs could not be read and are not counted: the bucket did not answer"; !strings.Contains(got, want) {
+			t.Errorf("the update is silent about a pause it could not read, want %q:\n%s", want, got)
 		}
 	})
 	t.Run("and a pause a run resumed is not named", func(t *testing.T) {
@@ -1273,6 +1297,13 @@ func publishRecord(t *testing.T, store *runstore.Store) {
 // it started (resumerStarted).
 func startResumer(t *testing.T, id, paused string) {
 	t.Helper()
+	plantResumer(t, id, paused, true)
+}
+
+// plantResumer is startResumer, or with started false the resume that stored its
+// task and never started.
+func plantResumer(t *testing.T, id, paused string, started bool) {
+	t.Helper()
 	ctx := context.Background()
 	slug, err := task.Slug("github", "acme/app")
 	if err != nil {
@@ -1285,13 +1316,17 @@ func startResumer(t *testing.T, id, paused string) {
 	if err := store.CreateTask(ctx, spec); err != nil {
 		t.Fatalf("writing the resumer's task: %v", err)
 	}
-	if err := store.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: id, LaunchedAt: time.Now()}); err != nil {
-		t.Fatalf("writing the resumer's launch record: %v", err)
+	names := []string{"task.json"}
+	if started {
+		if err := store.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: id, LaunchedAt: time.Now()}); err != nil {
+			t.Fatalf("writing the resumer's launch record: %v", err)
+		}
+		names = append(names, "launch.json")
 	}
 	if records == nil {
 		records = map[string]string{}
 	}
-	for _, name := range []string{"task.json", "launch.json"} {
+	for _, name := range names {
 		data, err := store.ReadFile(ctx, name)
 		if err != nil {
 			t.Fatalf("reading back the resumer's %s to publish it: %v", name, err)

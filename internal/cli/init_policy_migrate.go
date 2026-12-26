@@ -2929,7 +2929,7 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 	m.detail = s.e.r.stageDetail()
 	// The door named this file's own removals; one the project file's merge
 	// brought since is named here, before the write (D5173).
-	if late := slices.DeleteFunc(slices.Clone(m.enginesDropped), func(name string) bool { return slices.Contains(s.e.enginesRemovedSaid, name) }); len(late) > 0 && runsCount(s.e.inFlightAgents)+s.e.inFlightPaused > 0 {
+	if late := slices.DeleteFunc(slices.Clone(m.enginesDropped), func(name string) bool { return slices.Contains(s.e.enginesRemovedSaid, name) }); len(late) > 0 && runsCount(s.e.inFlightAgents)+s.e.inFlightPauses.paused > 0 {
 		s.e.r.warn(enginesRemovedInFlightLine(late))
 	}
 	// The role project policy publish asks (#5825), before the managed gate

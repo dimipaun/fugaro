@@ -345,6 +345,8 @@ var doctorActionableInfoIDs = map[string]bool{
 	// held for good, whose one fix is `fugaro resume` — a launch, not a repair,
 	// so no part of the installation is wrong and this is never a failure.
 	"pause-overdue": true,
+	// A pause that could not be read may be one of those.
+	"pause-unread": true,
 	// An unanswered breaker question holding the orchestrator, under an hour
 	// old. Its severity is info until the question is older than an hour
 	// (doctorOrchestratorBreaker), but the one thing to do about it is a
