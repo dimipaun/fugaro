@@ -30952,7 +30952,7 @@ fugaro update --project fugaro 2>&1 | tee ~/check1730-2.txt
 
 1. **The move.** **FACT:** the first `cat` shows `defaults.engines`, and the first update ends with no policy error and prints `engine NAME moved from the repos file into the local config` per engine and `engine.default (NAME) moved from the repos file into the local config` per pick (`engine.repos.REPO (NAME)`, `engine.areas`). This settles **U1**.
 
-   An engine whose model has no routing entry stays, with what extends or names it: `engine NAME stays in the repos file: no routing entry matches MODEL; add one with fugaro routing`, then `it extends NAME, which stays` and `it names NAME, which stays`. Such a line may read `is only in the backup` or `is not moved` instead of `stays in the repos file`. None of these is a failure.
+   An engine whose model has no routing entry stays, with what extends or names it: `engine NAME stays in the repos file: no routing entry matches MODEL; add one with fugaro routing`, then `it extends NAME, which is not moved` and `it names NAME, which is not moved`. Such a line may read `is only in the backup` or `is not moved` instead of `stays in the repos file`. None of these is a failure.
 
    If the update prints `the engines wait in the repos file`, `the engines stay in the repos file`, `the repos file's engines were not moved`, `the repos file changed during the update and was left as it is` or `the repos file was not written`, nothing failed: do what the line says or fix the cause it names, update again and judge that run.
 
