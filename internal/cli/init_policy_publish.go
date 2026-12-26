@@ -2764,12 +2764,31 @@ func clearReconciledRemovals(src []byte, lc *localcfg.Config, published *project
 				continue
 			}
 			if out, err = yamledit.RemoveListItem(out, []string{"node_removals", l.key}, name); err != nil {
-				return nil, nil, err
+				// A hand-written flow collection cannot be spliced.
+				if out, err = rewriteNodeRemovals(src, remaining); err != nil {
+					return nil, nil, err
+				}
+				lc.NodeRemovals = &remaining
+				return out, cleared, nil
 			}
 		}
 	}
 	lc.NodeRemovals = &remaining
 	return out, cleared, nil
+}
+
+// rewriteNodeRemovals replaces the whole node_removals block with r.
+func rewriteNodeRemovals(src []byte, r localcfg.NodeRemovals) ([]byte, error) {
+	out, err := yamledit.RemoveKey(src, []string{"node_removals"})
+	for _, l := range []struct {
+		key   string
+		names []string
+	}{{"craft_credentials", r.CraftCredentials}, {"pools", r.Pools}, {"crafts", r.Crafts}} {
+		if err == nil && len(l.names) > 0 {
+			out, err = yamledit.SetSequence(out, []string{"node_removals", l.key}, l.names)
+		}
+	}
+	return out, err
 }
 
 // recordPublishedGeneration records the generation of the node a run has just
