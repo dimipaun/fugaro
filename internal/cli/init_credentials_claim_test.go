@@ -402,13 +402,20 @@ func TestCredentialsPhaseTwoGateReadsWhoHoldsAPauseNoTaskNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	mark := creds.PathPause(slug, pausedRunID) + "/resumed_by"
-	object := func(name string, v any) {
+	objectOf := func(run, name string, v any) {
 		raw, err := json.Marshal(v)
 		if err != nil {
 			t.Fatal(err)
 		}
-		records[runstore.Open(nil, slug, resumedRunID).Prefix()+name] = string(raw)
+		records[runstore.Open(nil, slug, run).Prefix()+name] = string(raw)
 	}
+	object := func(name string, v any) { objectOf(resumedRunID, name, v) }
+	pausedTask := func(contextRepos ...string) {
+		spec := firstRunSpec(pausedRunID)
+		spec.ContextRepos = contextRepos
+		objectOf(pausedRunID, "task.json", spec)
+	}
+	const unread = "a paused run's resume could not be read, so it is counted: "
 	resume, cancel := "so run `fugaro resume "+task.ShortRun(pausedRunID)+"`", "; after the update, run `fugaro cancel "+pausedRunID+"`"
 	for name, tc := range map[string]struct {
 		seed  func(r *imagesRig)
@@ -429,11 +436,18 @@ func TestCredentialsPhaseTwoGateReadsWhoHoldsAPauseNoTaskNames(t *testing.T) {
 			r.db.Set(mark, resumedRunID)
 			object("launch.json", runstore.Launch{Version: 1, RunID: resumedRunID, LaunchedAt: time.Now().Add(-24 * time.Hour)})
 		}, true, "", "past its resume time"},
-		"held by nobody": {func(*imagesRig) {}, false, resume, "fugaro cancel"},
+		"held by nobody": {func(*imagesRig) { pausedTask() }, false, resume, "fugaro cancel"},
+		// The daemon up to 0.49.0 asks no grant for it and deletes its own task, so
+		// it waits for the service this update brings.
+		"held by nobody, and it reads another repository": {func(*imagesRig) { pausedTask("acme/lib") }, true,
+			"; after the update, run `fugaro resume " + task.ShortRun(pausedRunID) + "`", "so run"},
+		"held by nobody, its task unreadable": {func(*imagesRig) {
+			records[runstore.Open(nil, slug, pausedRunID).Prefix()+"task.json"] = "{"
+		}, false, unread, "after the update"},
 		"the record cannot be read": {func(r *imagesRig) {
 			r.db.Set(mark, resumedRunID)
 			r.db.DenyRead(mark)
-		}, false, "a paused run's resume could not be read, so it is counted: ", "fugaro cancel"},
+		}, false, unread, "fugaro cancel"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := credentialsRigAt(t, "1.2.4")
@@ -445,20 +459,24 @@ func TestCredentialsPhaseTwoGateReadsWhoHoldsAPauseNoTaskNames(t *testing.T) {
 			startPausedRunWith(t, r.db, false, runstore.StatusPaused, pausedRunAt)
 			tc.seed(r)
 
-			out, errOut, err := executeStdin(t, "", "update")
-			s := out + errOut
-			if err != nil {
-				t.Fatalf("update: %v\n%s", err, s)
-			}
 			want := oldCredentialsRef("1.2.3")
 			if tc.moves {
 				want = r.credentialsRefAt("1.2.4")
 			}
-			if got := credentialsServiceEntry(t, r)["image"]; got != want {
-				t.Errorf("credentials_service.image = %v, want %s\n%s", got, want, s)
-			}
-			if !strings.Contains(s, tc.says) || strings.Contains(s, tc.not) {
-				t.Errorf("want %q said and %q not:\n%s", tc.says, tc.not, s)
+			// Twice: a pause that holds the first update back must not be one that
+			// every later update waits for too.
+			for n := range 2 {
+				out, errOut, err := executeStdin(t, "", "update")
+				s := out + errOut
+				if err != nil {
+					t.Fatalf("update %d: %v\n%s", n+1, err, s)
+				}
+				if got := credentialsServiceEntry(t, r)["image"]; got != want {
+					t.Errorf("update %d: credentials_service.image = %v, want %s\n%s", n+1, got, want, s)
+				}
+				if !strings.Contains(s, tc.says) || strings.Contains(s, tc.not) {
+					t.Errorf("update %d: want %q said and %q not:\n%s", n+1, tc.says, tc.not, s)
+				}
 			}
 		})
 	}
@@ -467,10 +485,17 @@ func TestCredentialsPhaseTwoGateReadsWhoHoldsAPauseNoTaskNames(t *testing.T) {
 // TestAStrandedPausesLinesAreShort: the two doors name the command that works on
 // a stranded pause, and each line stays under 140 characters.
 func TestAStrandedPausesLinesAreShort(t *testing.T) {
-	stranded := overduePause{slug: "s", run: pausedRunID, at: pausedRunAt, cancel: pausedRunID}
-	for _, overdue := range [][]overduePause{{stranded}, append([]overduePause{stranded}, make([]overduePause, 98)...)} {
-		if line := pauseOverdueLine(overdue); len(line) > 140 || !strings.Contains(line, "`fugaro cancel "+pausedRunID+"`") {
-			t.Errorf("%d characters: %s", len(line), line)
+	cancel := "`fugaro cancel " + pausedRunID + "`"
+	for want, stranded := range map[string]overduePause{
+		"after the update, run " + cancel:                                          {cancel: pausedRunID},
+		"itself; to give up, run " + cancel + " after updating":                    {cancel: pausedRunID, retried: true},
+		"after the update, run `fugaro resume " + task.ShortRun(pausedRunID) + "`": {updateFirst: true},
+	} {
+		stranded.slug, stranded.run, stranded.at = "s", pausedRunID, pausedRunAt
+		for _, overdue := range [][]overduePause{{stranded}, append([]overduePause{stranded}, make([]overduePause, 98)...)} {
+			if line := pauseOverdueLine(overdue); len(line) > 140 || !strings.Contains(line, want) {
+				t.Errorf("%d characters, want %q in it: %s", len(line), want, line)
+			}
 		}
 	}
 	line := pauseUnreadProblem(pauseCounts{holderUnread: errors.New(strings.Repeat("x", 200))}) + " run `fugaro doctor` again"

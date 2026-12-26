@@ -107,12 +107,16 @@ func (s rtdbIssuanceStore) GetLaunchMark(ctx context.Context, slug, run string) 
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return launchMark{}, "", false, &identitywire.StoreError{Path: path, Err: fmt.Errorf("the launch mark is not one this release can read: %w", err)}
 	}
-	switch m.State {
-	case launchStarting, launchAmbiguous:
-	default:
-		m.State = launchStarted
-	}
+	m.State = markState(m.State)
 	return m, etag, true, nil
+}
+
+// markState reads a state a newer release wrote as a started launch.
+func markState(s string) string {
+	if s == launchStarting || s == launchAmbiguous {
+		return s
+	}
+	return launchStarted
 }
 
 // ResumerRecords is what this service holds of the run that resumes a pause, for
@@ -143,7 +147,7 @@ func ResumerRecords(ctx context.Context, db Getter, slug, run string) (started, 
 	if err != nil {
 		return false, false, err
 	}
-	started = rec.Claimed.Account != "" || marked && m.State == launchStarted
+	started = rec.Claimed.Account != "" || marked && markState(m.State) == launchStarted
 	return started, rec.Class == identitywire.ClassOrchestrator, nil
 }
 

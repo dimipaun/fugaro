@@ -31258,7 +31258,7 @@ fugaro config show 2>&1 | grep -qi belong && { echo "Check 1770 stopped: never b
 echo "Check 1770 ready"
 ```
 
-1. **The run and its pause.** The `sleep` is what leaves time to pause it. **FACT:** `fugaro pause` prints the instant the run comes back at, five minutes on, and the log ends with the run paused. **The failure is a run that ends before it pauses: launch again.**
+1. **The run and its pause.** The `sleep` is what leaves time to pause it. **FACT:** `fugaro pause` prints the instant the run comes back at, five minutes on, the log ends with the run paused, and the last line prints `404`: the reference is not copied yet. **The failure is a run that ends before it pauses, or `200`, where step 3 would prove nothing: launch again.**
 
    ```sh
    R1="$(date -u +%Y%m%d-%H%M%S)-1770"; echo "$R1" > ~/check1770-r1.txt
@@ -31267,6 +31267,7 @@ echo "Check 1770 ready"
    fugaro pause "$R1" --for 5m --project sandbox
    fugaro logs "$R1" -f --project sandbox
    gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1770-r1.txt)/result.json" | jq '{status, branch, pr: .pr.number}'
+   gh api -i "repos/dimipaun/fugarosandbox2/contents/CHECK1770.txt?ref=fugaro/$(cat ~/check1770-r1.txt)" 2>/dev/null | awk 'NR==1 {print $2}'
    ```
 
 2. **The resume.** Ten minutes later. **FACT:** the first line prints one run ID that is not the paused one's, and the second shows `resumes` and `branch` naming the paused run and `context_repos` naming `dimipaun/fugaro-rehearsal`. **The failure is no run ID: `fugaro doctor --project sandbox` names the pause and the command for it.**

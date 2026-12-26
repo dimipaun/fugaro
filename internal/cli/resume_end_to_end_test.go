@@ -288,6 +288,43 @@ func TestAContextRunResumesEndToEnd(t *testing.T) {
 	}
 }
 
+// TestAContextPauseA049DaemonDroppedResumesAfterTheUpdate: that daemon leaves the
+// pause overdue with no holder, no index and no task. The update does not wait for
+// it, and the new daemon's first tick starts it with its repositories.
+func TestAContextPauseA049DaemonDroppedResumesAfterTheUpdate(t *testing.T) {
+	w := newResumeWorld(t, newCloudFixture(t))
+	w.paused(t)
+	figures := func() pauseCounts {
+		return pauseFigures(context.Background(), w.env.bucket, w.db, nil, w.now)
+	}
+	fig := figures()
+	if err := errors.Join(fig.unread, fig.holderUnread); err != nil {
+		t.Fatal(err)
+	}
+	if fig.paused != 1 || fig.unstarted != 1 {
+		t.Fatalf("%d paused and %d unstarted, want the one pause in both: the update waits for the difference", fig.paused, fig.unstarted)
+	}
+	if want := "after the update, run `fugaro resume "; !strings.Contains(pauseOverdueLine(fig.overdue), want) {
+		t.Errorf("the update's line %q, want %q in it", pauseOverdueLine(fig.overdue), want)
+	}
+
+	before := len(w.be.starts())
+	run, err := w.daemon()
+	if err != nil {
+		t.Fatalf("the tick after the update: %v\n%s", err, w.audit.buf.String())
+	}
+	w.continues(t, run)
+	starts := w.be.starts()[before:]
+	if len(starts) != 1 || starts[0].RunID != run {
+		t.Fatalf("the platform saw %+v, want one start of %s", starts, run)
+	}
+	code, reads := w.claim(t, w.jobToken(), identitywire.ClaimRequest{Ticket: joinEnvMap(starts[0].Env)[identitywire.TicketEnv]})
+	onlyContext(t, code, reads)
+	if fig := figures(); fig.paused != 0 || len(fig.overdue) != 0 {
+		t.Errorf("after the resume: %+v, want no pause", fig)
+	}
+}
+
 // TestAStrandedPauseIsCancelledAndFollowedUp: a resume that never started is
 // ended by `fugaro cancel`, its ticket claims nothing, and once its launch claim
 // has aged out the pull request takes a follow-up.

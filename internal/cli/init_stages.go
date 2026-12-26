@@ -2174,9 +2174,9 @@ const (
 // can read date them (runsBeforeTheClaimDeploy): the registry's entries —
 // "running" — the runs bucket's launch records, which are the runs between
 // their launch and their bootstrap's entry — "launching" — and the paused
-// chains — "pending", less those whose resume never started: such a pause can
-// stand for good, and the release that ends it is the one this gate holds back
-// (issue 6687). No one of the three is the count, and the launch record
+// chains — "pending", less those whose resume never started or that only this
+// release can start (pauseCounts.unstarted): such a pause can stand for good, and
+// the release that ends it is the one this gate holds back (issue 6687). No one of the three is the count, and the launch record
 // is the one that dates a run's claim: it is fixed when the run is launched
 // (run.go's launchTicketFor) and not when the run's own bootstrap writes its
 // registry entry.

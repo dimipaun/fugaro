@@ -2432,11 +2432,19 @@ func doctorPauseChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 	fig := pauseFigures(ctx, b, db, nil, budgetNow())
 	var checks []doctorCheck
 	if problem := pauseOverdueProblem(fig.overdue); problem != "" {
-		fix := "run `fugaro resume " + task.ShortRun(fig.overdue[0].run) + "`"
-		if run := fig.overdue[0].cancel; run != "" {
+		oldest := fig.overdue[0]
+		fix := "run `fugaro resume " + task.ShortRun(oldest.run) + "`"
+		if oldest.updateFirst {
+			problem += "; update, then resume " + task.ShortRun(oldest.run)
+			fix = "run `fugaro update`"
+		}
+		if run := oldest.cancel; run != "" {
 			// One command, or the screen prints none (doctorOneCommand).
 			fix = "run `fugaro cancel " + safetext.Field(run) + "`"
-			if run == fig.overdue[0].run {
+			if oldest.retried {
+				problem += "; cancel to end it"
+			}
+			if run == oldest.run {
 				// Services up to 0.49.0 refuse to end a pause a run holds.
 				fix += ", after any due update"
 			}

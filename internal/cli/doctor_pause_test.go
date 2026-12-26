@@ -15,6 +15,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -87,31 +88,44 @@ func TestDoctorNamesAPauseNothingHasResumed(t *testing.T) {
 	for name, tc := range map[string]struct {
 		seed func(r *stuckPause)
 		want func(r *stuckPause) string
+		says string // on the screen, beside the command
 	}{
-		"held by the run a resume asks for":  {func(r *stuckPause) { r.index(r.next); r.hold(r.next); r.task(r.run) }, (*stuckPause).resume},
-		"never held, its resume not started": {func(r *stuckPause) { r.index(r.next); r.task(r.run) }, (*stuckPause).resume},
+		"held by the run a resume asks for":  {func(r *stuckPause) { r.index(r.next); r.hold(r.next); r.task(r.run) }, (*stuckPause).resume, ""},
+		"never held, its resume not started": {func(r *stuckPause) { r.index(r.next); r.task(r.run) }, (*stuckPause).resume, ""},
 		"held by one run, indexed as another": {func(r *stuckPause) {
 			r.index(r.next)
 			r.task(r.run)
 			r.hold(wallRunID(r.t, 0, "b8b8"))
-		}, (*stuckPause).cancelPause},
+		}, (*stuckPause).cancelPause, ""},
 		"held by a run that continues another pause": {func(r *stuckPause) {
 			r.index(r.next)
 			r.hold(r.next)
 			r.task(wallRunID(r.t, 0, "b9b9"))
-		}, (*stuckPause).cancelPause},
+		}, (*stuckPause).cancelPause, ""},
 		"the orchestrator began it": {func(r *stuckPause) {
 			r.index(r.next)
 			r.hold(r.next)
 			r.task(r.run)
 			r.f.budget.DB.Set(identitywire.PathRecord(appSlug, r.next), map[string]any{"class": identitywire.ClassOrchestrator})
-		}, (*stuckPause).cancelPause},
+		}, (*stuckPause).cancelPause, "the orchestrator retries it itself; cancel to end it  ["},
+		"held by nobody, and it reads another repository": {func(r *stuckPause) { r.readsContext() },
+			(*stuckPause).update, "; update, then resume b5b5  ["},
+		"indexed only, and it reads another repository": {func(r *stuckPause) { r.index(r.next); r.readsContext() },
+			(*stuckPause).update, "; update, then resume b5b5  ["},
+		"never held, and it reads another repository": {func(r *stuckPause) { r.index(r.next); r.task(r.run); r.readsContext() },
+			(*stuckPause).update, "; update, then resume b5b5  ["},
 		"started, and never recorded": {func(r *stuckPause) {
 			r.index(r.next)
 			r.hold(r.next)
 			r.task(r.run)
 			r.f.budget.DB.Set("creds/launch/"+appSlug+"/"+r.next, map[string]any{"state": "started"})
-		}, (*stuckPause).cancelResumer},
+		}, (*stuckPause).cancelResumer, ""},
+		"its launch mark is in a state a newer release wrote": {func(r *stuckPause) {
+			r.index(r.next)
+			r.hold(r.next)
+			r.task(r.run)
+			r.f.budget.DB.Set("creds/launch/"+appSlug+"/"+r.next, map[string]any{"state": "later"})
+		}, (*stuckPause).cancelResumer, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newCloudFixture(t)
@@ -119,9 +133,13 @@ func TestDoctorNamesAPauseNothingHasResumed(t *testing.T) {
 			tc.seed(r)
 			want := tc.want(r)
 			out, _, _ := execute(t, "doctor")
-			named := 0
+			if !strings.Contains(out, tc.says) {
+				t.Errorf("the screen does not say %q:\n%s", tc.says, out)
+			}
+			named, after := 0, false
 			for l := range strings.Lines(out) {
-				if strings.Contains(l, "fugaro resume") || strings.Contains(l, "fugaro cancel") {
+				after = after && strings.HasPrefix(l, "  ") || tc.says != "" && strings.Contains(l, tc.says)
+				if strings.Contains(l, "fugaro resume") || strings.Contains(l, "fugaro cancel") || after && strings.Contains(l, "fix: ") {
 					named++
 					if !strings.Contains(l, "run `"+want+"`\n") {
 						t.Errorf("the screen names another command than %q: %s", want, l)
@@ -134,6 +152,9 @@ func TestDoctorNamesAPauseNothingHasResumed(t *testing.T) {
 			c, _ := doctorCheckByID(doctorJSON(t).Checks, pauseOverdueCheckID)
 			if n := len(c.Problem) + 1 + len(c.Fix); n > 140 {
 				t.Errorf("the line is %d characters: %s %s", n, c.Problem, c.Fix)
+			}
+			if want == r.update() {
+				want = r.resume()
 			}
 			b := r.bucket()
 			db, err := newBudgetClient(context.Background(), f.budget.DB.URL, true)
@@ -197,6 +218,7 @@ type stuckPause struct {
 	run, next string
 }
 
+func (r *stuckPause) update() string        { return "fugaro update" }
 func (r *stuckPause) resume() string        { return "fugaro resume " + task.ShortRun(r.run) }
 func (r *stuckPause) cancelPause() string   { return "fugaro cancel " + r.run }
 func (r *stuckPause) cancelResumer() string { return "fugaro cancel " + r.next }
@@ -209,6 +231,20 @@ func (r *stuckPause) bucket() *blobx.Bucket {
 	}
 	r.t.Cleanup(func() { b.Close() })
 	return b
+}
+
+// readsContext stores the paused run's own task, which names another repository.
+func (r *stuckPause) readsContext() {
+	r.t.Helper()
+	spec := firstRunSpec(r.run)
+	spec.ContextRepos = []string{"acme/lib"}
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if err := runstore.Open(r.bucket().Bucket, appSlug, r.run).PutFile(context.Background(), "task.json", raw, "application/json"); err != nil {
+		r.t.Fatal(err)
+	}
 }
 
 // hold is the grant: the service's record names the run.
