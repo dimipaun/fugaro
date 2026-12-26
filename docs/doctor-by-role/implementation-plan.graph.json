@@ -72,7 +72,8 @@
           "internal/cli/update.go",
           "internal/cli/init.go",
           "internal/cli/update_nonadmin_test.go",
-          "internal/cli/update_test.go"
+          "internal/cli/update_test.go",
+          "internal/cli/update_access_test.go"
         ]
       }
     },
