@@ -5,7 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
@@ -80,5 +82,71 @@ func TestServedRerunKeepsTheFirstVerifysCoverage(t *testing.T) {
 				t.Fatalf("the rerun verifies the commit: %v, want %v", got, c.counts)
 			}
 		})
+	}
+}
+
+// TestServedRerunOfAnUnfinishedTest: the pass is quick feedback that says it
+// does not count, and the next test of the commit runs whole.
+func TestServedRerunOfAnUnfinishedTest(t *testing.T) {
+	fail := filepath.Join(t.TempDir(), "a")
+	shard := reportingShard("a", fail, false)
+	shard.RerunFailed = &config.RerunFailed{Command: shard.Run[0] + "; :", Each: "{id}"}
+	shard.Run = append(shard.Run, "true")
+	f := newServed(t, "true", shard)
+	if err := os.WriteFile(filepath.Join(f.repo, ".git", "info", "exclude"), []byte("build/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	head := strings.TrimSpace(testutil.Git(t, f.repo, "rev-parse", "HEAD"))
+	f.r.verifySettings.BaseSHA = head
+	if err := os.WriteFile(fail, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if resp, err := f.ask(verify.Request{Kind: verify.KindTest, Final: true}); err != nil || resp.Passed {
+		t.Fatalf("first verify = %+v, err = %v, want a failure", resp, err)
+	}
+	if err := os.Remove(fail); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := f.ask(verify.Request{Kind: verify.KindTest, Rerun: true})
+	if err != nil || !resp.Passed || !strings.Contains(resp.Summary, "does not count for the commit") {
+		t.Fatalf("rerun = %+v, err = %v, want a pass that says it does not count", resp, err)
+	}
+	if verifiedChainOn(f.r.runnerVerifyRecords(), head, head) != nil {
+		t.Fatal("the rerun verifies the commit")
+	}
+	if resp, err = f.ask(verify.Request{Kind: verify.KindTest, Final: true}); err != nil || !resp.Passed {
+		t.Fatalf("second verify = %+v, err = %v", resp, err)
+	}
+	if n := len(f.r.runnerVerifyRecords()); n != 3 || verifiedChainOn(f.r.runnerVerifyRecords(), head, head) == nil {
+		t.Fatalf("%d records, want a third, whole test that verifies the commit", n)
+	}
+}
+
+// TestAnUnfinishedLastVerifyWithNoTimeLeft: no rerun by name stands in for the
+// whole selection once the time is spent.
+func TestAnUnfinishedLastVerifyWithNoTimeLeft(t *testing.T) {
+	for _, spent := range []bool{false, true} {
+		ran := filepath.Join(t.TempDir(), "ran")
+		f := newServed(t, "[ -f '"+ran+"' ] || { : > '"+ran+"'; exit 1; }")
+		f.r.verifySettings.TestLines = 2
+		f.r.wf.Commands.RerunFailed = &config.RerunFailed{Command: "true", Each: "{id}"}
+		f.r.verifySettings.RerunFailed = f.r.wf.Commands.RerunFailed
+		f.r.budget.Now = func() time.Time {
+			if _, err := os.Stat(ran); err == nil && spent {
+				return time.Now().Add(2 * time.Hour)
+			}
+			return time.Now()
+		}
+		head := strings.TrimSpace(testutil.Git(t, f.repo, "rev-parse", "HEAD"))
+		f.r.verifySettings.BaseSHA = head
+		f.r.finalVerify(t.Context())
+		want := 2
+		if spent {
+			want = 1
+		}
+		records := f.r.runnerVerifyRecords()
+		if len(records) != want || (verifiedChainOn(records, head, head) != nil) == spent {
+			t.Errorf("time spent %v: records = %+v, want %d", spent, records, want)
+		}
 	}
 }

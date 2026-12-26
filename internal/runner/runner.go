@@ -4762,6 +4762,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	baseBranch, baseHead := r.verifyBaseRefs(cfg)
 	settings := verify.Settings{
 		RepoDir: r.d.WorkDir, Build: wf.Commands.Build, Test: wf.Commands.Test, Lint: wf.Commands.Lint,
+		TestLines:   len(wf.Commands.Items("test")),
 		RerunFailed: wf.Commands.RerunFailed, Reports: wf.Commands.Reports,
 		// Whether the workflow declared these reports or they are
 		// config.DefaultReports filled in: a test run that then finds no report

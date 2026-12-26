@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/json"
 	"encoding/xml"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -245,6 +247,46 @@ func TestExecuteAnswersTheCommandsExitCode(t *testing.T) {
 				t.Errorf("no report at %s: %v", path, err)
 			}
 		})
+	}
+}
+
+// TestExecuteReportsACommandThatWasKilled: between two packages the stream looks
+// finished, so the signal alone says the rest never started.
+func TestExecuteReportsACommandThatWasKilled(t *testing.T) {
+	stream := `{"Action":"run","Package":"p","Test":"TestA"}
+{"Action":"fail","Package":"p","Test":"TestA"}
+{"Action":"output","Package":"p","Output":"FAIL\n"}
+{"Action":"fail","Package":"p"}
+{"Action":"skip","Package":"none"}
+`
+	fixture := filepath.Join(t.TempDir(), "stream.json")
+	if err := os.WriteFile(fixture, []byte(stream), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for end, want := range map[string][]string{"exit 1": {"p.TestA"}, "kill -9 $$": {"p.TestA", "p.[incomplete]"}} {
+		path := filepath.Join(t.TempDir(), "tree.xml")
+		code, err := execute(path, []string{"sh", "-c", "cat " + fixture + "; " + end}, io.Discard, io.Discard)
+		if err != nil || code != 1 {
+			t.Fatalf("%s: code %d, %v", end, code, err)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cases, err := verify.ParseJUnit(f)
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var failed []string
+		for _, c := range cases {
+			if c.Failed {
+				failed = append(failed, c.ID)
+			}
+		}
+		if !slices.Equal(failed, want) {
+			t.Errorf("%s: failed = %v, want %v", end, failed, want)
+		}
 	}
 }
 

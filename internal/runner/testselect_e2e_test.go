@@ -539,7 +539,12 @@ func TestTestSelectionNeverForgetsAFailure(t *testing.T) {
     exit 1
   fi`, reason: runner.ReasonUnplacedFailures, prep: forgotten},
 		"a named failure in an incomplete package": {attr: attr, broken: report(named("s"), incomplete), prep: forgotten},
-		"an incomplete package alone":              {attr: attr, broken: report(incomplete), reason: runner.ReasonUnplacedFailures, prep: forgotten},
+		"a named failure the second attempt cleared": {attr: attr, broken: `if [ -f build/again ]; then
+    ` + report(`<testcase `+attr+` classname="s" name="TestSuite" time="2"/>`, incomplete) + `
+  fi
+  : > build/again
+  ` + report(named("s"), incomplete), prep: forgotten},
+		"an incomplete package alone": {attr: attr, broken: report(incomplete), reason: runner.ReasonUnplacedFailures, prep: forgotten},
 		"an incomplete package beside another's failure": {attr: attr, broken: report(named("s.v2"), incomplete),
 			reason: runner.ReasonUnplacedFailures, prep: forgotten},
 	} {

@@ -128,6 +128,9 @@ func execute(junitfile string, args []string, stdout, stderr io.Writer) (int, er
 	if readErr != nil {
 		return 1, readErr
 	}
+	if cmd.ProcessState.ExitCode() < 0 {
+		rep.cut()
+	}
 	code := exitCode(runErr)
 	if err := rep.write(junitfile); err != nil {
 		if code != 0 {
@@ -219,6 +222,21 @@ func (r *report) finish() {
 				c.failed = true
 			}
 		}
+	}
+}
+
+// cut marks a package [incomplete] when a signal ended the command, whose stream
+// can stop between two packages and look finished. It is the last one with a
+// test, so that a whole test clears it.
+func (r *report) cut() {
+	var last *suite
+	for _, s := range r.suites {
+		if last == nil || len(s.cases) > 0 {
+			last = s
+		}
+	}
+	if last != nil {
+		last.running, last.complete = true, false
 	}
 }
 

@@ -1452,6 +1452,34 @@ func TestAnEmptyFrozenBaseEndsNoChain(t *testing.T) {
 	}
 }
 
+// TestAnIncompleteRerunNeverVerifies: a rerun counts when the test it follows
+// finished. Otherwise it is no link and no head, and the failure stays its
+// commit's latest test.
+func TestAnIncompleteRerunNeverVerifies(t *testing.T) {
+	fail := chainRecord(1, verify.ScopeRun, chainB, chainBase(chainFrozen), false)
+	rerun := chainRecord(2, verify.ScopeRetry, chainB, chainBase(chainFrozen), true)
+	rerun.Rerun = true
+	if got := verifiedChainOn([]verify.Record{fail, rerun}, chainB, chainFrozen); got == nil {
+		t.Fatal("a rerun whose record says nothing is not counted")
+	}
+	fail.Incomplete, rerun.Incomplete = "a list", "a list"
+	records := []verify.Record{fail, rerun}
+	if got := latestVerifiedTest(records, chainB, chainFrozen); got == nil || got.N != 1 {
+		t.Fatalf("latest = %+v, want the failure", got)
+	}
+	if got := latestVerifiedTest(records[1:], chainB, chainFrozen); got != nil {
+		t.Fatalf("latest = %+v, want none", got)
+	}
+	head := chainRecord(3, verify.ScopeSince, chainA, chainBase(chainB), true)
+	if got := verifiedChainOn([]verify.Record{rerun, head}, chainA, chainFrozen); got != nil {
+		t.Fatalf("the chain = %s, want none through an incomplete link", chainText(got))
+	}
+	whole := chainRecord(4, verify.ScopeRun, chainB, chainBase(chainFrozen), true)
+	if got := latestVerifiedTest(append(records, whole), chainB, chainFrozen); got == nil || got.N != 4 {
+		t.Fatalf("latest = %+v, want the whole pass", got)
+	}
+}
+
 // TestAPickedRecordNeverVerifies: a record the agent narrowed is no link and no
 // head, whatever its base says.
 func TestAPickedRecordNeverVerifies(t *testing.T) {
@@ -1645,8 +1673,10 @@ func TestNothingIsInheritedOnAnyDoubt(t *testing.T) {
 			c.old.Verify[0].Passed = false
 			c.mid.Verify = append(c.mid.Verify, chainRecord(8, verify.ScopeRun, chainB, chainBase(chainFrozen), true))
 		},
-		"unclean": func(c *inheritCase) { c.mid.Verify[0].CleanTree = false },
-		"picked":  func(c *inheritCase) { c.mid.Verify[0].Picked = true },
+		"unclean":            func(c *inheritCase) { c.mid.Verify[0].CleanTree = false },
+		"picked":             func(c *inheritCase) { c.mid.Verify[0].Picked = true },
+		"incomplete":         func(c *inheritCase) { c.mid.Verify[0].Incomplete = "a list" },
+		"an incomplete link": func(c *inheritCase) { c.old.Verify[0].Incomplete = "a list" },
 		"selected": func(c *inheritCase) {
 			c.mid.Verify[0].TestSelection = &verify.RecordSelection{Selected: 1, Total: 1, End: true}
 		},

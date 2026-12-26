@@ -1,0 +1,179 @@
+package verify
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gitops"
+	"github.com/dimipaun/fugaro/internal/testutil"
+)
+
+// reportLine is a shell line that reports the test IDs given; one starting with
+// "-" failed.
+func reportLine(ids ...string) string {
+	var b strings.Builder
+	for _, id := range ids {
+		id, failed := strings.CutPrefix(id, "-")
+		body := ""
+		if failed {
+			body = "<failure/>"
+		}
+		b.WriteString(`<testcase classname="` + packageOf(id) + `" name="` + id[len(packageOf(id))+1:] + `">` + body + `</testcase>`)
+	}
+	return "mkdir -p build/r; echo '<testsuite>" + b.String() + "</testsuite>' > build/r/TEST.xml"
+}
+
+// testLines sets the fixture's test to lines, as one command or as one shard,
+// and its rerun to a command that reports and exits as rerun does.
+func testLines(t *testing.T, f fixture, shard bool, rerun string, lines ...string) {
+	t.Helper()
+	s := shardedSettings(f, nil, testutil.Git(t, f.repoDir, "rev-parse", "HEAD"), nil)
+	s.RerunFailed = &config.RerunFailed{Command: scriptFile(t, "rerun.sh", rerun), Each: "{id}"}
+	s.Test, s.TestLines = joinRun(lines), len(lines)
+	if shard {
+		s.Shards = []Shard{{Name: "s", Run: lines}, togglingShard(t, "other", ShardWhen{}, never(t))}
+	}
+	writeShards(t, f, s)
+}
+
+func eachForm(t *testing.T, test func(t *testing.T, shard bool)) {
+	for name, shard := range map[string]bool{"command": false, "shard": true} {
+		t.Run(name, func(t *testing.T) { test(t, shard) })
+	}
+}
+
+// TestATestThatDidNotFinishIsIncomplete: a failed list, or a failure that names
+// a package's whole result, is a test that did not finish.
+func TestATestThatDidNotFinishIsIncomplete(t *testing.T) {
+	for name, tc := range map[string]struct {
+		lines []string
+		want  bool
+	}{
+		"a finished failure":            {lines: []string{reportLine("p.A", "-p.B") + "; exit 1"}},
+		"a list that failed":            {lines: []string{reportLine("-p.B") + "; exit 1", "true"}, want: true},
+		"a list that failed at its end": {lines: []string{"true", reportLine("-p.B") + "; exit 1"}, want: true},
+		"a list that named no test":     {lines: []string{"exit 1", "true"}, want: true},
+		"a list that passed":            {lines: []string{"true", reportLine("p.A")}},
+		"a list that ran every line":    {lines: []string{"true", reportLine("-p.B")}},
+		"a failed build":                {lines: []string{reportLine("p.A", "-q.[build failed]") + "; exit 1"}, want: true},
+		"no test results":               {lines: []string{reportLine("p.A", "-q.[no test results]") + "; exit 1"}, want: true},
+		"a package cut short":           {lines: []string{reportLine("-p.B", "-p.[incomplete]") + "; exit 1"}, want: true},
+		"a test named in brackets":      {lines: []string{reportLine("p.A", "-p.[0]") + "; exit 1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachForm(t, func(t *testing.T, shard bool) {
+				f := setup(t)
+				testLines(t, f, shard, "true", tc.lines...)
+				rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest})
+				if (rec.Incomplete != "") != tc.want {
+					t.Fatalf("incomplete = %q, want one: %v (%+v)", rec.Incomplete, tc.want, rec)
+				}
+			})
+		})
+	}
+}
+
+// TestARerunIsAsCompleteAsTheTestItFollows, however many reruns are chained; the
+// pass says so in one line.
+func TestARerunIsAsCompleteAsTheTestItFollows(t *testing.T) {
+	const notice = "the first test did not finish, so this pass does not count for the commit"
+	if len(notice) >= 140 {
+		t.Fatalf("the notice is %d characters", len(notice))
+	}
+	eachForm(t, func(t *testing.T, shard bool) {
+		for name, tc := range map[string]struct {
+			lines []string
+			prev  func(*Record)
+			want  bool
+		}{
+			"a list":             {lines: []string{reportLine("-p.B") + "; exit 1", "true"}, want: true},
+			"a finished failure": {lines: []string{reportLine("-p.B") + "; exit 1"}},
+			"an older record":    {lines: []string{reportLine("-p.B") + "; exit 1", "true"}, prev: func(r *Record) { r.Incomplete = "" }},
+		} {
+			t.Run(name, func(t *testing.T) {
+				f := setup(t)
+				fail := failFile(t)
+				testLines(t, f, shard, "if [ -f "+shellQuote(fail)+" ]; then "+reportLine("-p.B")+"; exit 1; fi; "+reportLine("p.B"), tc.lines...)
+				prev := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest})
+				if tc.prev != nil {
+					tc.prev(&prev)
+				}
+				rerun := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Rerun: true, Prev: &prev})
+				if rerun.Passed || (rerun.Incomplete != "") != tc.want || strings.Contains(rerun.Summary(), notice) {
+					t.Fatalf("first rerun = %+v (%s)", rerun, rerun.Summary())
+				}
+				if err := os.Remove(fail); err != nil {
+					t.Fatal(err)
+				}
+				rerun = runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Rerun: true, Prev: &rerun})
+				if !rerun.Passed || (rerun.Incomplete != "") != tc.want || strings.Contains(rerun.Summary(), notice) != tc.want {
+					t.Fatalf("second rerun = %+v (%s)", rerun, rerun.Summary())
+				}
+			})
+		}
+	})
+}
+
+// TestLastPassingHeadSkipsAnIncompleteRerun as it skips a picked record.
+func TestLastPassingHeadSkipsAnIncompleteRerun(t *testing.T) {
+	f := setup(t)
+	repo, err := gitops.Open(f.repoDir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
+	rec := Record{Kind: KindTest, HeadSHA: head, CleanTree: true, Passed: true}
+	for reason, want := range map[string]string{"": head, "x": ""} {
+		rec.Incomplete = reason
+		got, err := lastPassingHead(context.Background(), repo, Options{Runner: true, Held: []Record{rec}}, head)
+		if err != nil || got != want {
+			t.Errorf("incomplete %q: lastPassingHead = %q, %v, want %q", reason, got, err, want)
+		}
+	}
+}
+
+// TestTheWholeSelectionAgainClearsWhatPassed: a whole verify compares with the
+// failure before it, on its own commit or an earlier one. A package's whole result
+// needs no case of its own to clear, since a package with no test writes none;
+// a named test does.
+func TestTheWholeSelectionAgainClearsWhatPassed(t *testing.T) {
+	for name, tc := range map[string]struct {
+		again         string
+		passed        bool
+		flaky, failed []string
+	}{
+		"all pass": {again: reportLine("p.B", "q.A"), passed: true, flaky: []string{"p.B", "q.[build failed]"}},
+		"the package has no test": {again: reportLine("p.B"), passed: true,
+			flaky: []string{"p.B", "q.[build failed]"}},
+		"the named test is missing": {again: reportLine("p.A"),
+			flaky: []string{"q.[build failed]"}, failed: []string{"p.B"}},
+		"no report at all":     {again: "true", failed: []string{"p.B", "q.[build failed]"}},
+		"it fails again":       {again: reportLine("p.B", "-q.[build failed]") + "; exit 1", flaky: []string{"p.B"}, failed: []string{"q.[build failed]"}},
+		"it fails unexplained": {again: reportLine("p.B") + "; exit 1", flaky: []string{"p.B"}, failed: []string{"q.[build failed]"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachForm(t, func(t *testing.T, shard bool) {
+				f := setup(t)
+				seen := filepath.Join(t.TempDir(), "seen")
+				testLines(t, f, shard, "exit 9", "if [ ! -f "+shellQuote(seen)+" ]; then : > "+shellQuote(seen)+"; "+
+					reportLine("-p.B", "-q.[build failed]")+"; exit 1; fi; "+tc.again)
+				first := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Final: true})
+				check := func(when string) {
+					t.Helper()
+					rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Final: true, Prev: &first})
+					if rec.Scope != ScopeRun || rec.Passed != tc.passed || !slices.Equal(rec.Flaky, tc.flaky) || !slices.Equal(rec.Failed, tc.failed) {
+						t.Fatalf("%s: record = %+v, want passed %v, flaky %v, failed %v", when, rec, tc.passed, tc.flaky, tc.failed)
+					}
+				}
+				check("on the same commit")
+				commitFile(t, f, "fix.txt")
+				check("on a later commit")
+			})
+		})
+	}
+}

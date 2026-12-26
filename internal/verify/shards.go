@@ -178,7 +178,9 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 		if err != nil {
 			return Record{}, err
 		}
-		prev = p
+		if prev = p; prev == nil {
+			prev = firstAttempt(o, sha)
+		}
 		scope, base = ScopeRun, s.BaseSHA
 		selection = selectionWholeChange
 		plans, selection = selectPlans(ctx, repo, s, base, selection)
@@ -405,6 +407,9 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 		// The shards the pick left out never ran.
 		rec.Picked = true
 	}
+	if o.Rerun {
+		rec.Incomplete = prev.Incomplete
+	}
 	results := make([]ShardResult, 0, len(plans))
 	anyRan, timedOut, casesTotal := false, false, 0
 	for _, p := range plans {
@@ -456,7 +461,7 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 			// earlier failure, per shard, so a test that failed before and
 			// passes now is recorded flaky (F16).
 			sr.Tests, sr.Skipped, _ = summarize(cases)
-			sr.Flaky, sr.Failed = compareRerun(prevShardFailed(prev, p.shard.Name), cases)
+			sr.Flaky, sr.Failed = compareWhole(prevShardFailed(prev, p.shard.Name), cases, code == 0 && !shTimedOut)
 		default:
 			if p.whole {
 				sr.Tests, sr.Skipped, _ = summarize(cases)
@@ -467,6 +472,13 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 		}
 		if rec.NoDocker == nil {
 			rec.NoDocker = missingDocker(code, shTimedOut, cases, &stdout, &stderr)
+		}
+		if rec.Incomplete == "" {
+			lines := len(p.shard.Run)
+			if len(p.retried) > 0 && !p.whole {
+				lines = 1
+			}
+			rec.Incomplete = incomplete(lines, code, cases)
 		}
 		sr.Failures = len(sr.Failed)
 		sr.Passed = code == 0 && !shTimedOut && sr.Failures == 0

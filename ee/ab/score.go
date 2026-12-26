@@ -473,7 +473,7 @@ func armSignals(rec runstore.Record, mode rigor.Rigor) Signals {
 // commit before it publishes one (latestVerifiedTest, which takes the last test
 // on the head with a clean tree, and Decide, which requires it to have passed),
 // and a test that failed and then passed on a `--rerun-failed` is the flaky
-// case this repository already reads that way. A run whose tree was dirty says
+// case this repository already reads that way, when that test finished. A run whose tree was dirty says
 // nothing about the head — including one that failed — so it is skipped rather
 // than taken as the last word; while a build that failed on a clean tree and
 // was never run again is the failure it is.
@@ -494,7 +494,7 @@ func verifiedAtHead(records []verify.Record, head string) bool {
 		}
 	}
 	test, ok := last[verify.KindTest]
-	if !ok || !test.Passed {
+	if !ok || !test.Passed || test.Incomplete != "" {
 		return false
 	}
 	for _, r := range last {
