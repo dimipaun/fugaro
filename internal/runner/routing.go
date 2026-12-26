@@ -226,20 +226,28 @@ func (r *run) applyVision(prices *pricing.Table) error {
 	// and where it keeps a model of its own it is left alone entirely.
 	background := r.backgroundModel()
 	for _, s := range r.visionSlots() {
-		model := s.get()
-		// A slot pinned to nothing runs Claude Code's own default, an Anthropic
-		// model with an image rate in every configuration this program ships
-		// (denyBinaryReads' own rule): it stays unpinned rather than gaining a
-		// pin the owner did not write.
-		if model == "" || r.modelTakesImages(model) {
-			continue
+		if model := s.get(); r.imageModel(model, vision) != model {
+			s.set(vision)
 		}
-		s.set(vision)
 	}
 	if a := &r.cfg.Agent; a.Models.Background == "" && background != "" && r.backgroundModel() == "" {
 		a.Models.Background = background
 	}
 	return nil
+}
+
+// imageModel is the model a coder-role slot pinned to model runs where a stage
+// reads an image: model where it can send one, else vision.
+//
+// A slot pinned to nothing runs Claude Code's own default, an Anthropic model
+// with an image rate in every configuration this program ships
+// (denyBinaryReads' own rule): it stays unpinned rather than gaining a pin the
+// owner did not write.
+func (r *run) imageModel(model, vision string) string {
+	if model == "" || r.modelTakesImages(model) {
+		return model
+	}
+	return vision
 }
 
 // checkReviewClassModelPath is the review class's own admission, collapsed

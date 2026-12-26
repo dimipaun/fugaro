@@ -645,10 +645,12 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 		CraftModels: cr.models,
 	}
 	// The senior review runs a listed model the first-line review does not, as
-	// the run chooses it. cr.models is the map in already holds.
+	// the run chooses it. cr.models is the map in already holds. No later rewrite
+	// is asked about: the run leaves out what one moves level 1 onto, and a list
+	// has another model to run.
 	split := in
 	split.CatalogDefault = launchCatalogDefault(spec)
-	again, left := runner.SeniorReviewLeft(split, cr.eff, lineup)
+	again, left := runner.SeniorReviewLeft(split, cr.eff, lineup, nil)
 	for _, cn := range again {
 		e := cr.eff[cn]
 		e.Model, cr.models[cn] = left[0], left[0]

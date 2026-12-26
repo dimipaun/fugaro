@@ -72,7 +72,7 @@ func (r *run) chooseModels(ctx context.Context) {
 
 	in := r.craftLevelInputs()
 	in.Floor = r.policy.ReviewFloorFor(in.Mode, r.layersRigor)
-	if again, left := SeniorReviewLeft(in, crafts, r.pools.eng.crafts); len(again) > 0 {
+	if again, left := SeniorReviewLeft(in, crafts, r.pools.eng.crafts, r.levelRuns); len(again) > 0 {
 		senior := crafts[config.CraftSeniorReview]
 		p := pickModel(prices[senior.Models], senior.Models.IDs(), left, again, earlier)
 		p.leftOut = senior.Model
@@ -127,36 +127,35 @@ func (r *run) writePick(crafts map[string]craft.Effective, p modelPick) {
 // crafts may run: the earlier run's while it is among them, else the cheapest,
 // else the first.
 func pickModel(prices func() (map[string]float64, error), ids, from, crafts []string, earlier *runstore.Record) modelPick {
-	p := modelPick{crafts: slices.Clone(crafts)}
-	c := &p.choice
-	c.Model = from[0]
-	c.Candidates = make([]runstore.ModelCandidate, len(ids))
+	candidates := make([]runstore.ModelCandidate, len(ids))
 	for i, id := range ids {
-		c.Candidates[i].Model = id
+		candidates[i].Model = id
+	}
+	pick := func(model, reason string, unread error) modelPick {
+		return modelPick{crafts: slices.Clone(crafts), unread: unread,
+			choice: runstore.ModelChoice{Model: model, Reason: reason, Candidates: candidates}}
 	}
 	for _, name := range crafts {
 		// The earlier record is data a job wrote: it may only pick from the list.
 		if i := slices.Index(from, earlierModel(earlier, name)); i >= 0 {
-			c.Model, c.Reason = from[i], runstore.ChoiceKept
-			return p
+			return pick(from[i], runstore.ChoiceKept, nil)
 		}
 	}
 	usd, err := prices()
 	if err != nil {
-		c.Reason, p.unread = runstore.ChoicePricesUnread, err
-		return p
+		return pick(from[0], runstore.ChoicePricesUnread, err)
 	}
-	c.Reason = runstore.ChoiceCheapest
 	for i, id := range ids {
 		v := usd[id]
-		c.Candidates[i].USD = &v
+		candidates[i].USD = &v
 	}
+	cheapest := from[0]
 	for _, id := range from {
-		if usd[id] < usd[c.Model] {
-			c.Model = id
+		if usd[id] < usd[cheapest] {
+			cheapest = id
 		}
 	}
-	return p
+	return pick(cheapest, runstore.ChoiceCheapest, nil)
 }
 
 // SeniorReviewLeft answers the owner's rule that the first-line review picks
@@ -166,7 +165,10 @@ func pickModel(prices func() (map[string]float64, error), ids, from, crafts []st
 // on the same list, and the models of that list left to them. It is nil where
 // nothing collides, and where nothing is left: the level guard then refuses.
 // A launch asks it too, before a task is written.
-func SeniorReviewLeft(in config.LevelInputs, crafts map[string]craft.Effective, eng config.Crafts) (again, left []string) {
+//
+// runs is the model a level's calls go out on where its slot names model, nil
+// where the caller has no answer but model itself.
+func SeniorReviewLeft(in config.LevelInputs, crafts map[string]craft.Effective, eng config.Crafts, runs func(policy.Level, string) string) (again, left []string) {
 	senior := crafts[config.CraftSeniorReview]
 	if senior.Models == "" {
 		return nil, nil
@@ -184,10 +186,19 @@ func SeniorReviewLeft(in config.LevelInputs, crafts map[string]craft.Effective, 
 	running := CraftLevelsRunning(in)
 	WriteCraftLevels(&cfg, crafts, running)
 	WriteEngineLevels(&cfg, eng, running)
-	if first := config.FirstLineModel(in); first == "" || first != senior.Model {
+	levels, err := config.ResolveLevelsUnguarded(in)
+	if err != nil || !levels.L1.On || !levels.L2.On || levels.L1.Model == "" {
 		return nil, nil
 	}
-	left = slices.DeleteFunc(senior.Models.IDs(), func(id string) bool { return id == senior.Model })
+	if runs == nil {
+		runs = func(_ policy.Level, model string) string { return model }
+	}
+	first := runs(policy.LevelL1, levels.L1.Model)
+	taken := func(id string) bool { return runs(policy.LevelL2, id) == first }
+	if !taken(senior.Model) {
+		return nil, nil
+	}
+	left = slices.DeleteFunc(senior.Models.IDs(), taken)
 	if len(left) == 0 {
 		return nil, nil
 	}
@@ -196,6 +207,29 @@ func SeniorReviewLeft(in config.LevelInputs, crafts map[string]craft.Effective, 
 		again = append(again, config.CraftSecurityReview)
 	}
 	return again, left
+}
+
+// levelRuns is the model a level's calls go out on once applyRouting and
+// applyVision, which run after the choice, have moved the level's slot.
+func (r *run) levelRuns(level policy.Level, model string) string {
+	model = r.routedAs(model)
+	if vision := r.cfg.Agent.VisionModel(); level == policy.LevelL1 && vision != "" && r.coderReadsAnImage() {
+		return r.imageModel(model, r.routedAs(vision))
+	}
+	return model
+}
+
+// routedAs is model as applyRouting will write it. A switch that cannot be
+// carried out changes nothing here: applyRouting refuses it.
+func (r *run) routedAs(model string) string {
+	b := r.routingSwitch()
+	if b == nil || RoutingInertReason(b.Claude, r.modelAuth(), r.gatewayOn(), envLookup(r.d.Env, "ANTHROPIC_API_KEY") != "") != RoutingActs {
+		return model
+	}
+	if _, sent, ok := config.RoutingClaudeFor(b.Claude, model, r.modelProviders()); ok {
+		return sent
+	}
+	return model
 }
 
 // estimateModels is what a typical run costs on each model, at the prices of
