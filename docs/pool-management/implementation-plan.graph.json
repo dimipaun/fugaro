@@ -42,6 +42,7 @@
           "internal/cli/empty_pool_test.go",
           "internal/settings/registry.go",
           "schemas/settings.schema.json",
+          "internal/cli/accounts_pool_check.go",
           "internal/cli/accounts_pool_check_test.go",
           "internal/cli/accounts_switch_test.go",
           "internal/cli/init_policy_publish_test.go",
@@ -54,8 +55,8 @@
       "title": "take an account out, move an account",
       "run": null,
       "version": null,
-      "tier": "large",
-      "size": 3,
+      "tier": "medium",
+      "size": 2,
       "footprint": {
         "prediction": true,
         "paths": [
@@ -65,11 +66,12 @@
           "internal/cli/accounts_pool_test.go",
           "internal/cli/accounts_switch.go",
           "internal/cli/accounts_switch_test.go",
-          "internal/cli/init_policy_named.go",
-          "internal/cli/init_policy_named_test.go",
+          "internal/cli/testdata/laconic_allowlist.txt",
+          "internal/cli/laconic_census_test.go",
           "internal/cli/root.go",
           "internal/cli/report_exempt.go",
           "internal/cli/noprompt_harness_test.go",
+          "scripts/live-checks/lib/fugaro-surface.tsv",
           "website/content/cli-reference.md"
         ]
       }
@@ -87,10 +89,12 @@
           "internal/cli/accounts_pool.go",
           "internal/cli/accounts_pool_rename.go",
           "internal/cli/accounts_pool_rename_test.go",
+          "internal/cli/accounts_pool_test.go",
           "internal/cli/accounts_rm.go",
           "internal/cli/root.go",
           "internal/cli/report_exempt.go",
           "internal/cli/noprompt_harness_test.go",
+          "scripts/live-checks/lib/fugaro-surface.tsv",
           "website/content/cli-reference.md"
         ]
       }
@@ -154,13 +158,21 @@
       "title": "what a publish says about a pool",
       "run": null,
       "version": null,
-      "tier": "small",
-      "size": 1,
+      "tier": "medium",
+      "size": 2,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/cli/project_cmd.go",
-          "internal/cli/init_policy_publish_test.go"
+          "internal/cli/init_policy_publish.go",
+          "internal/cli/init_policy_publish_test.go",
+          "internal/cli/init_policy_migrate.go",
+          "internal/cli/init_policy_named.go",
+          "internal/cli/init_policy_named_test.go",
+          "internal/cli/init.go",
+          "internal/cli/after_write.go",
+          "internal/cli/accounts_pool.go",
+          "internal/localcfg/localcfg.go"
         ]
       }
     },
@@ -231,7 +243,7 @@
     {
       "task": "T3",
       "needs": "T2",
-      "reason": "behaviour of the named pools, and shared files"
+      "reason": "shared files"
     },
     {
       "task": "T3",
@@ -302,6 +314,21 @@
       "task": "I1",
       "needs": "T9",
       "reason": "one file: the checklist"
+    },
+    {
+      "task": "T2",
+      "needs": "T7",
+      "reason": "behaviour: the publish of several named pools, and accounts_pool.go"
+    },
+    {
+      "task": "I1",
+      "needs": "T5",
+      "reason": "documents what it does"
+    },
+    {
+      "task": "I1",
+      "needs": "T7",
+      "reason": "documents what it does"
     }
   ]
 }

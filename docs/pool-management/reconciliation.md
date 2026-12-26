@@ -8,8 +8,7 @@ One capability, so no capability map.
 
 - A1. "Account" means any pool member: a subscription token or a key credential.
 - A2. "Live runs may use it" is judged from what the credentials service recorded for a run (its slip), not only from the account that serves it now.
-- A3. An agent's session may run the shared commands (D3425) and is refused for a person's own pools, as today.
-- A4. A pool's own name is unique only inside its kind: the shared pools and the credentials of one config, or one person's pools.
+- A3. An agent's session may run the shared commands (D3425) and is refused for a person's own pools, as today. The shared rename is the exception (D5136).
 
 ## Findings
 
@@ -32,10 +31,16 @@ One capability, so no capability map.
 | F15 | Gap | #6828: the check in `accountsRmPublishable` stops at the policy stage's plan. `publishDocument`, `installOptions` and the no-terminal confirmation come after the delete. `publishProjectConfig` has a dry run. | D5131 |
 | F16 | Gap | #6829: `nodeOnlyPoolRefusal` reads the published pools and not the published crafts. `publishedCrafts` keeps a published access this file does not state. | D5131 |
 | F17 | Gap | #6827: `publishedCraftPools` carries over the owner and the allowed users, not the strategy. | D5121 |
-| F18 | Exists | With F5 a warning, the command `accounts switch` prints for a pooled account is no longer refused. For the last member it prints `pool set` with TO in its place. | It prints `pool rm POOL FROM --shared`; closes #6830 |
+| F18 | Gap | With F5 a warning, the command `accounts switch` prints for a pooled account is no longer refused. But `accounts add` names a pool after its account, and `accountsSwitchRefusals` first refuses any FROM that is a pool's name, the emptied pool's too. | An empty pool is left out of that refusal, and the hint is `pool rm POOL FROM --shared`; closes #6830 |
 | F19 | Gap | A token contributed through the intake carries the pool's name in a label (`LabelPoolContributions`). Nothing in the credentials service serves from it. | D5132 |
 | F20 | Rule | An empty pool reaches the published policy before a job started on an older image ends. | Accepted by the owner: an update is required (D5124) |
 | F21 | Gap | The database keeps no empty list: a published `members: []` reads back with no `members`, so every later publish would see a change. `yamledit.UpsertSeqItemListByKey` refuses an empty list too. | D5134 |
+| F22 | Gap | `accountsRmPublishable` refuses an account only the published policy types by reading the "in no pool" problem (`strandedToken`). As a warning, that problem no longer refuses, and the token would be deleted. | D5131 |
+| F23 | Rule | The live registry is not evidence that a run is live: a run writes it itself. The service reads the write-once outcome instead (`Authenticator.checkLive`). | D5122 |
+| F24 | Gap | A published pool's name hides a person's own pool of that name (`poolHeldByNode`). A designation does not say which of the two it names. | D5128 |
+| F25 | Gap | A `launcher-pool` route names no pool, so emptying a designated pool moves its runs with nothing naming it. | D5133 |
+| F26 | Gap | The policy stage always runs under the effort hold (`effortHeldInUpdate`), at every door, so that value cannot say whether an empty pool may be published. | D5135 |
+| F27 | Rule | The credentials service is the writer of `creds/`; an administrator's write over IAM is accepted (`internal/creds/designation.go`). | D5136 |
 
 ## Decisions
 
@@ -56,14 +61,27 @@ One capability, so no capability map.
 - **D5125.** An empty pool may keep the name of a credential. Adding a different account to it is refused as today; `pool rename` is the way out, and the refusal names it.
 - **D5126.** `routing.Problems` returns three things as warnings: a token in no pool, a route to an empty pool, and a table whose route has no other source. A pool that has members, none of which serve the model, is still a problem. `doctor` shows the warnings as warnings.
 - **D5127.** A launch is refused when a model it can call has only empty pools to go to: "pool X is empty: add an account". A chain that also names the launcher's pool, a key or another pool that has members is not refused. The same holds for a craft whose access names an empty pool on a project with no routing table.
-- **D5133, applied.** The warning is one line per route: "pool X is empty: MODEL now uses SOURCE", with "(paid)" for a key or a provider, or "no source is left for MODEL".
-- **D5122 and D5128, the rename.** A run "may use" a pool when it is live or paused and its slip or pause names the pool, or when its slip covers the launcher's pool, names none, and its launcher designated this one. Live means a fresh registry entry; the slip gives the pool. The order is: check, write the config, publish, then move every designation that names OLD to NEW, each conditional on what was read. A failure after the publish prints the same command, which finishes the job when it finds NEW there and OLD gone. A caller who cannot read `creds/` is refused before anything is written.
-  - Stated limit, as for `accounts rm`: a run that starts after the check is not seen.
-  - NEW may not be the name of a pool, of a credential or `mine`. A repository's `fugaro.yaml` that names OLD in a craft's access is not edited: the command prints one line saying so.
+- **D5133, applied.** The warning is one line per route: "pool X is empty: MODEL now uses SOURCE", with "(paid)" for a key or a provider, or "no source is left for MODEL". It covers a `launcher-pool` route too: "runs served from X by designation now use SOURCE". An edit that empties a person's own pool prints "your pool X is empty: your runs use the project's next source".
+- **D5122, who may use a pool.** `creds.PoolUsers` finds the runs:
+  - Live: a claimed slip inside `Expires()` whose run has no outcome. Paused: a pause with neither `ResumedBy` nor `Cancelled`.
+  - The pool is any of a slip's `Pool`, `NamedPool`, `ResolvedPool` and `Sources[].Pool`, or a pause's `Pool` and `ResolvedPool`. A slip that covers `launcher-pool` and names none counts when its launcher designated this pool.
+  - A slip, a pause or a designation that does not decode refuses the rename: which pool it names is not known.
+  - Stated limits: a run launched and not yet claimed, and one that starts after the check, are not seen.
+- **D5128, the shared rename.** The order is: check, write the config, publish, read the published policy back, then move the designations. They move only once it holds NEW and not OLD. A rerun that finds NEW in the file publishes first if the published policy still holds OLD, then moves what is left; where neither the file nor the published policy ever held OLD and no designation names it, it is refused as an unknown pool.
+  - A designation of a person who has a pool of their own named OLD is left alone. The rest are each written conditionally on what was read.
+  - Stated limit: between the publish and the last designation, a new run of a designating person finds no pool and uses the next source.
+  - NEW may not be `mine`, or the name of a pool or a credential in the config or the published policy, or of anyone's own pool.
+  - A published craft whose access names OLD and that this config does not state is refused, as D5131 does.
+  - A repository's `fugaro.yaml` that names OLD in a craft's access is not edited: the command prints one line saying so.
+- **D5136.** The shared rename writes other people's designations with the administrator's own database access, so an agent's session is refused it.
+- **D5135.** The empty pool has its own hold, carried on the config beside the effort's (`localcfg.Config`). `fugaro update` sets it for its policy stage, since the images move after; every other door asks `emptyPoolHold`. A publish that nobody asked for holds.
 - **D5129.** With no terminal, a publish carries every pool the command line names, and the routes and crafts a rename rewrites. Anything else waiting in the file stays out, as today.
 - **Move.** `--from` may be left out when one pool lists the account; otherwise it is refused, naming the pools. A TO that does not exist is refused, naming `pool add`. An account already in TO only leaves FROM. The rule that a pool stays on one half of a run is asked of TO.
-- **D5130.** One new route, `POST /v1/pool/personal/edit`, takes one of `add`, `remove`, `rename` and `move`. The service reads the caller's own records, applies the edit and writes conditionally on what it read, with the three attempts the store already makes. Rename and move touch several records, so they are one conditional write of the person's `creds/personal_pools/<id>` node. A rename then moves the designation; if that fails, the answer says so and the same call finishes it. The service makes D5122's check for a person's own pool. The old routes stay: a CLI of the release before still calls them. A service without the route answers 404, which the CLI already turns into "run `fugaro update`".
-- **D5131.** Before `accounts rm` deletes anything it also asks: a dry run of the project document's publish, `installOptions` on the config it would write, and, with no terminal, whether the publish would need a confirmation. A published craft whose access names the account, and that this config does not state, is refused, naming `fugaro accounts craft set CRAFT --access NAME`.
+- **D5130.** One new route, `POST /v1/pool/personal/edit`, takes one of `add`, `remove`, `rename` and `move`. The service reads the caller's own records, applies the edit and writes conditionally on what it read, with the three attempts the store already makes. Every edit is one conditional write of the person's `creds/personal_pools/<id>` node, and it carries the other records as the bytes that were read, the unreadable ones included. The service makes D5122's check before a rename.
+  - A rename of a designated pool keeps D4768: write NEW beside OLD, move the designation, drop OLD. A repeat of the call finishes one that stopped. An undesignated pool is renamed in one write.
+  - `add` creates a pool that is missing, with at least one member; with `Rule` alone it changes a pool that exists. `move` names both pools, and the CLI works out a `--from` left out from the caller's list. A published name is refused as the name joined or taken, never as the one left, so a hidden pool can be renamed.
+  - The old routes stay: a CLI of the release before still calls them. A service without the route answers 404, which the CLI already turns into "run `fugaro update`".
+- **D5131.** Before `accounts rm` deletes anything it also asks: a dry run of the project document's publish, `settlePublishedCatalog` and then `installOptions` on the config it would write, as `accountsAddRunStages` does, and, with no terminal, whether the publish would need a confirmation. A published craft whose access names the account, and that this config does not state, is refused, naming `fugaro accounts craft set CRAFT --access NAME`. An account the published policy types and this config does not is refused by asking that, not by the "in no pool" problem (F22).
 - **`accounts rm` and pools.** It empties a pool and keeps it. The pool is not recorded in `node_removals`, and a craft whose access names the pool is left alone.
 - **D5132.** A rename does not relabel contributed tokens. The help says a contributor withdraws under the old name and an admin marks the renamed pool again.
 
@@ -77,6 +95,6 @@ None.
 
 ## UNVERIFIED
 
-- U1. That the operator who may publish the policy can also read and write `creds/slips`, `creds/pauses` and `creds/designations`. The task that builds the check settles it against the fakes' rules; the live check settles it for real.
+- U1. That the operator who may publish the policy can also read `creds/slips`, `creds/pauses`, `creds/personal_pools` and `outcomes`, and write `creds/designations`. The task that builds the check settles it against the fakes' rules; the live check settles it for real.
 - U2. How a run already started on an older image behaves when an empty pool is published under it. D5124 accepts the outcome.
 - U3. That a craft's retired access that names an empty pool does not stop a run the routing table can serve (F7). T5 has a test for it.
