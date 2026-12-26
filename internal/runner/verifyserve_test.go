@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -287,7 +288,7 @@ func newCountedServed(t *testing.T) (f *servedFixture, runs func() int) {
 	command := "echo ran >> " + counter
 	f = newServed(t, command, verify.Shard{Name: "cli", Run: []string{command}})
 	f.r.verifySettings.BaseSHA = strings.TrimSpace(testutil.Git(t, f.repo, "rev-parse", "HEAD"))
-	testutil.Git(t, f.repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "--allow-empty", "-m", "work")
+	f.commit(t)
 	return f, func() int {
 		b, err := os.ReadFile(counter)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -295,6 +296,11 @@ func newCountedServed(t *testing.T) (f *servedFixture, runs func() int) {
 		}
 		return strings.Count(string(b), "ran")
 	}
+}
+
+func (f *servedFixture) commit(t *testing.T) {
+	t.Helper()
+	testutil.Git(t, f.repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "--allow-empty", "-m", "work")
 }
 
 func (f *servedFixture) mustPass(t *testing.T, req verify.Request) verify.Response {
@@ -375,6 +381,121 @@ func TestServedVerifyRunsAgainAfterAFailure(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestServedVerifyRunsOnANewCommit(t *testing.T) {
+	f, runs := newCountedServed(t)
+	f.mustPass(t, verify.Request{Kind: verify.KindTest})
+	ran := runs()
+	f.commit(t)
+	f.mustPass(t, verify.Request{Kind: verify.KindTest})
+	if runs() == ran {
+		t.Fatal("a new commit was answered from the pass before it")
+	}
+}
+
+// TestServedVerifyRunsWhenTheCommitMoves: the agent is not frozen for the
+// answer, so HEAD may move while the tree is read.
+func TestServedVerifyRunsWhenTheCommitMoves(t *testing.T) {
+	f, runs := newCountedServed(t)
+	f.mustPass(t, verify.Request{Kind: verify.KindTest})
+	ran := runs()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	move := filepath.Join(bin, "move")
+	script := "#!/bin/sh\ncase \"$*\" in *'HEAD^{tree}'*) if [ -e '" + move + "' ]; then rm '" + move + "'; env -i '" + git + "' -C '" + f.repo +
+		"' -c user.name=t -c user.email=t@example.com commit --quiet --allow-empty -m moved; fi ;; esac\nexec '" + git + "' \"$@\"\n"
+	testutil.WriteFiles(t, bin, map[string]string{"git": script, "move": ""})
+	if err := os.Chmod(filepath.Join(bin, "git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	f.mustPass(t, verify.Request{Kind: verify.KindTest})
+	if _, err := os.Stat(move); err == nil {
+		t.Fatal("the commit never moved")
+	}
+	if runs() == ran {
+		t.Fatal("a commit that moved was answered from the pass before it")
+	}
+}
+
+// inheritPass makes the pass of an earlier run on HEAD the fixture's one
+// trusted record, and answers HEAD.
+func (f *servedFixture) inheritPass(t *testing.T) string {
+	t.Helper()
+	head := strings.TrimSpace(testutil.Git(t, f.repo, "rev-parse", "HEAD"))
+	v := chainRecord(4, verify.ScopeRun, head, chainBase(f.r.verifySettings.BaseSHA), true)
+	v.Runner, v.FromRun = true, inheritOld
+	f.r.inherited = []verify.Record{v}
+	f.r.rec.InheritedVerify = &runstore.InheritedVerify{RunID: inheritOld, N: v.N, HeadSHA: head}
+	return head
+}
+
+func TestServedVerifyNamesTheInheritedRun(t *testing.T) {
+	f, runs := newCountedServed(t)
+	head := f.inheritPass(t)
+	want := "fugaro verify test: already passed on " + head[:7] + " (from run " + inheritOld + "); not run again"
+	for _, final := range []bool{false, true} {
+		if resp := f.mustPass(t, verify.Request{Kind: verify.KindTest, Final: final}); resp.Summary != want {
+			t.Errorf("final %v: summary = %q, want %q", final, resp.Summary, want)
+		}
+	}
+	if n := runs(); n != 0 || f.seen() != "" || len(f.r.runnerVerifyRecords()) != 0 {
+		t.Errorf("%d runs, events %q, records %+v; want none", n, f.seen(), f.r.runnerVerifyRecords())
+	}
+}
+
+// TestServedVerifyRunsOverAnInheritedPass: what an inherited pass never answers for.
+func TestServedVerifyRunsOverAnInheritedPass(t *testing.T) {
+	test := verify.Request{Kind: verify.KindTest}
+	for name, tc := range map[string]struct {
+		prep func(t *testing.T, f *servedFixture)
+		req  verify.Request
+	}{
+		"an unclean tree": {prep: func(t *testing.T, f *servedFixture) {
+			testutil.WriteFiles(t, f.repo, map[string]string{"wip.txt": "x"})
+		}, req: test},
+		"a new commit": {prep: func(t *testing.T, f *servedFixture) { f.commit(t) }, req: test},
+		"a served failure that dirtied the tree": {prep: func(t *testing.T, f *servedFixture) {
+			counted := f.r.verifySettings.Shards
+			f.r.verifySettings.Shards = []verify.Shard{{Name: "cli", Run: []string{"echo x > made.txt; exit 1"}}}
+			if resp, err := f.ask(verify.Request{Kind: verify.KindTest, Shard: []string{"cli"}}); err != nil || resp.Passed {
+				t.Fatalf("response = %+v, err = %v, want a failure", resp, err)
+			}
+			if err := os.Remove(filepath.Join(f.repo, "made.txt")); err != nil {
+				t.Fatal(err)
+			}
+			f.r.verifySettings.Shards = counted
+		}, req: test},
+		"a failure in the agent's process": {prep: func(t *testing.T, f *servedFixture) {
+			settings := *f.r.verifySettings
+			settings.Shards, settings.Test = nil, "exit 1"
+			if rec, err := verify.Run(context.Background(), verify.Options{StateDir: f.r.d.StateDir, Kind: verify.KindTest, Settings: &settings}); err != nil || rec.Passed {
+				t.Fatalf("record = %+v, err = %v, want a failure", rec, err)
+			}
+		}, req: test},
+		"a named shard": {prep: func(*testing.T, *servedFixture) {}, req: verify.Request{Kind: verify.KindTest, Shard: []string{"cli"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, runs := newCountedServed(t)
+			f.inheritPass(t)
+			tc.prep(t, f)
+			if resp := f.mustPass(t, tc.req); runs() != 1 || strings.Contains(resp.Summary, "already passed") {
+				t.Fatalf("%d runs, response = %+v; want the command run", runs(), resp)
+			}
+		})
+	}
+	t.Run("a tree that cannot be read", func(t *testing.T) {
+		f, _ := newCountedServed(t)
+		f.inheritPass(t)
+		testutil.WriteFiles(t, f.repo, map[string]string{".git/index": "x"})
+		if resp, err := f.ask(test); err == nil {
+			t.Fatalf("response = %+v, want an error", resp)
+		}
+	})
 }
 
 func TestServedRerunAndPickStillRun(t *testing.T) {

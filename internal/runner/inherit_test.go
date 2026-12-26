@@ -9,6 +9,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -188,16 +189,29 @@ func TestARedGateDropsTheInheritedPass(t *testing.T) {
 func TestAnAgentsFailedTestDropsTheInheritedPass(t *testing.T) {
 	for name, tc := range map[string]struct {
 		fixed, dirty bool
+		older        bool // the failure is on the first commit of a two-run chain
+		spent        bool // no time is left for a last verify
 		tests        int
 	}{
 		"still failing": {tests: 3},
 		"fixed since":   {fixed: true, tests: 2},
 		"a dirty tree":  {fixed: true, dirty: true, tests: 2},
+		"an older link": {fixed: true, older: true, tests: 2},
+		"no time left":  {fixed: true, spent: true, tests: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := passedHarness(t)
+			id, previous := followID, runID
+			if tc.older {
+				h.followUpRecipe(t, followID, runID, "Check it.", inlineRecipe("lint-fix", lintFixRecipe))
+				middle, err := h.run(t, idle, review("ship", 0))
+				mustReady(t, middle, err)
+				id, previous = follow2ID, followID
+			}
+			var handle *runner.RunHandle
+			runner.OnRun(t, func(rh *runner.RunHandle) { handle = rh })
 			h.fails(t, "beta")
-			h.followUp(t, followID, runID, "Check it.")
+			h.followUp(t, id, previous, "Check it.")
 			rec, err := h.run(t, func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
 				scratch := filepath.Join(req.Dir, "scratch.txt")
 				if tc.dirty {
@@ -205,7 +219,13 @@ func TestAnAgentsFailedTestDropsTheInheritedPass(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
+				if tc.older {
+					shell(t, req, "git checkout -q --detach "+h.first.HeadSHA)
+				}
 				verifyTest(t, ctx, req)
+				if tc.older {
+					shell(t, req, "git checkout -q -")
+				}
 				if tc.dirty {
 					if err := os.Remove(scratch); err != nil {
 						t.Fatal(err)
@@ -215,7 +235,11 @@ func TestAnAgentsFailedTestDropsTheInheritedPass(t *testing.T) {
 					h.clearFails(t)
 				}
 				return agent.Result{CostUSD: 1}, nil
-			}, review("ship", 0))
+			}, then(review("ship", 0), func(*testing.T, agent.Request) {
+				if tc.spent {
+					handle.SpendBudget()
+				}
+			}))
 			tests := h.testsRun(t)
 			if len(tests) != tc.tests || tests[0].Passed || tests[0].CleanTree == tc.dirty || tests[0].HeadSHA != h.first.HeadSHA {
 				t.Fatalf("tests = %+v, want %d, the first failed on %s", tests, tc.tests, h.first.HeadSHA)
@@ -223,7 +247,7 @@ func TestAnAgentsFailedTestDropsTheInheritedPass(t *testing.T) {
 			if rec.InheritedVerify != nil {
 				t.Fatalf("inherited_verify = %+v after a failed test of its commit", rec.InheritedVerify)
 			}
-			if tc.fixed {
+			if tc.fixed && !tc.spent {
 				mustReady(t, rec, err)
 			} else if err != nil || rec.Outcome != runstore.OutcomeDraft {
 				t.Fatalf("rec = %+v, err = %v, want a draft", rec, err)
