@@ -591,7 +591,8 @@ func (r *run) finalVerify(ctx context.Context) {
 			r.coveredEnd(*covering, len(tests.Files))
 			return
 		}
-		// Every attempt below runs what is left: the rest passed on this commit.
+		// Every attempt below runs what is left while HEAD is the commit the rest
+		// passed on, and the whole list once it is not (verify.Run).
 		tests = left
 	}
 	settings := r.verifySettings

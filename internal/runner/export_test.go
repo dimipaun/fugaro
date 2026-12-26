@@ -26,6 +26,9 @@ import (
 // ToolchainHash exposes toolchainHash to the runner_test package.
 var ToolchainHash = toolchainHash
 
+// VerifyPart exposes verifyPart to the runner_test package.
+var VerifyPart = verifyPart
+
 // MiseFailureLine exposes miseFailureLine to the runner_test package.
 var MiseFailureLine = miseFailureLine
 

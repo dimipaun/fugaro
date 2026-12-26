@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -663,5 +664,67 @@ func TestAShortenedListSavesNoTime(t *testing.T) {
 		if h.res.Loop.SavedSeconds != tc.want {
 			t.Errorf("%s: saved %vs, want %vs", name, h.res.Loop.SavedSeconds, tc.want)
 		}
+	}
+}
+
+// TestAMovedHeadGetsTheWholeListOnTheRetry: files are left out for one commit,
+// so a retry on another one is handed them all.
+func TestAMovedHeadGetsTheWholeListOnTheRetry(t *testing.T) {
+	for name, tc := range map[string]struct {
+		during, handed string
+		good           bool
+	}{
+		"moved":   {"git -c user.name=x -c user.email=x@example.com commit -q --allow-empty -m moved", "handed=yes\nnew_test.go\nother_test.go\n", false},
+		"unmoved": {"true", "handed=yes\nother_test.go\n", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, seen := selectedServed(t)
+			f.verify(t)
+			f.grow("other_test.go")
+			once := filepath.Join(t.TempDir(), "once")
+			f.r.verifySettings.TimeoutS = 5
+			f.r.verifySettings.Test = `if [ ! -e ` + once + ` ]; then touch ` + once + `; ` + tc.during + `; sleep 30; fi; ` +
+				f.r.verifySettings.Test + `; ! grep -q new_test.go "$FUGARO_TEST_SELECTION"`
+			f.r.finalVerify(context.Background())
+			recs := f.r.runnerVerifyRecords()
+			last := recs[len(recs)-1]
+			if len(recs) != 3 || !recs[1].TimedOut || last.HeadSHA != f.head(t) || last.Good() != tc.good {
+				t.Fatalf("%d records, the last %+v; want good %v", len(recs), last, tc.good)
+			}
+			if got := read(t, seen); got != tc.handed {
+				t.Errorf("the retry saw %q, want %q", got, tc.handed)
+			}
+		})
+	}
+}
+
+// TestTreeStateRefusesAMovedHead: a commit made while the tree is read leaves no
+// state to trust.
+func TestTreeStateRefusesAMovedHead(t *testing.T) {
+	f, _ := selectedServed(t)
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, before := t.TempDir(), f.head(t)
+	ref := filepath.Join(f.repo, ".git", strings.TrimSpace(testutil.Git(t, f.repo, "symbolic-ref", "HEAD")))
+	testutil.Git(t, f.repo, "commit", "-q", "--allow-empty", "-m", "moved")
+	next := f.head(t)
+	testutil.Git(t, f.repo, "reset", "-q", "--soft", before)
+	shim := `#!/bin/sh
+case "$*" in
+*"rev-parse HEAD")
+	[ ! -e ` + dir + `/read ] || echo ` + next + ` > "` + ref + `"
+	touch ` + dir + `/read ;;
+esac
+exec ` + real + ` "$@"
+`
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	at, ok := f.r.treeState(context.Background())
+	if ok || at.head != before || f.head(t) != next {
+		t.Fatalf("state = %+v, %v; want it refused", at, ok)
 	}
 }

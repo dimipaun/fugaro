@@ -66,6 +66,15 @@ func TestKnownFailuresReport(t *testing.T) {
 	listed, short := first, since
 	listed.TestSelection = &verify.RecordSelection{Selected: 1, Total: 3}
 	short.Scope, short.HeadSHA, short.TestSelection = verify.ScopeRun, "aaa", &verify.RecordSelection{Selected: 1, Total: 3, End: true, PassedBefore: 1}
+	for name, line := range map[string]string{
+		"the report":  runner.Report(&runstore.Record{HeadSHA: "aaa", Verify: []verify.Record{listed, short}}, "loc", nil),
+		"the section": runner.VerifyPart([]verify.Record{listed, short}),
+	} {
+		if !strings.Contains(line, "xcused, already failing in CI: ") || !strings.Contains(line, "pkg.Suite.beta") ||
+			strings.Contains(line, "passed before") || strings.Contains(line, "<img>") {
+			t.Errorf("%s of a shortened list:\n%s", name, line)
+		}
+	}
 	for name, rec := range map[string]*runstore.Record{
 		"a shortened list": {HeadSHA: "aaa", Verify: []verify.Record{listed, short}},
 		"the final record": {HeadSHA: "aaa", Verify: []verify.Record{first}},

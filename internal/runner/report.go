@@ -914,7 +914,9 @@ func testsLine(rec *runstore.Record) string {
 		s += ", flaky: " + strings.Join(last.Flaky, ", ")
 	}
 	s += ")"
+	before := "passed"
 	if names := excusedTests(rec.Verify, last); len(names) > 0 {
+		before = "run" // an excused file did not pass
 		s += ". Excused, already failing in CI: " + excusedNames(names)
 	}
 	if sel := last.TestSelection; sel != nil {
@@ -923,7 +925,7 @@ func testsLine(rec *runstore.Record) string {
 		} else {
 			s += ". Tests: " + selectedText(sel.Selected, sel.Total)
 			if sel.PassedBefore > 0 {
-				s += fmt.Sprintf(", %d passed before", sel.PassedBefore)
+				s += fmt.Sprintf(", %d %s before", sel.PassedBefore, before)
 			}
 		}
 		s += "; full CI is the backstop"

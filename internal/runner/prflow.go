@@ -727,6 +727,9 @@ func verifyPart(records []verify.Record) string {
 			state += " (tree not clean)"
 		}
 		line := fmt.Sprintf("tests %s on `%s`", state, shortSHA(v.HeadSHA)) + flakyText(v.Flaky)
+		if names := excusedTests(records, &v); len(names) > 0 {
+			line += "; excused, already failing in CI: " + excusedNames(names)
+		}
 		// The shards this verify ran, each with why, the skipped ones and the
 		// launch's variables (R10): every piece through inlineText, since the
 		// record is a file the run's own agent can rewrite.

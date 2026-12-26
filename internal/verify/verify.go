@@ -220,8 +220,11 @@ type TestSelection struct {
 	// End is the run's last verify.
 	End bool
 	// PassedBefore is how many files were left out of Files because they had
-	// already passed on the commit.
+	// already passed on the commit PassedOn.
 	PassedBefore int
+	PassedOn     string
+	// Whole is the list before that: a verify that finds HEAD elsewhere runs it.
+	Whole []string
 }
 
 // RecordSelection is what a record says of its selection. A record that has
@@ -583,12 +586,16 @@ func Run(ctx context.Context, o Options) (Record, error) {
 				selected = &RecordSelection{Selected: prev.TestSelection.Selected, Total: prev.TestSelection.Total, End: prev.TestSelection.End, PassedBefore: prev.TestSelection.PassedBefore}
 			}
 		case o.Tests != nil && s.VerifyRun == "":
-			path, err := writeSelection(o.StateDir, o.Tests.Files)
+			files, before := o.Tests.Files, o.Tests.PassedBefore
+			if before > 0 && o.Tests.PassedOn != sha {
+				files, before = o.Tests.Whole, 0
+			}
+			path, err := writeSelection(o.StateDir, files)
 			if err != nil {
 				return Record{}, err
 			}
 			env = append(env, EnvTestSelection+"="+path)
-			selected = &RecordSelection{Selected: len(o.Tests.Files), Total: o.Tests.Total, End: o.Tests.End, Files: slices.Clone(o.Tests.Files), PassedBefore: o.Tests.PassedBefore}
+			selected = &RecordSelection{Selected: len(files), Total: o.Tests.Total, End: o.Tests.End, Files: slices.Clone(files), PassedBefore: before}
 		}
 	case KindLint:
 		if o.Rerun {

@@ -548,7 +548,7 @@ func (r *run) leaveOutPassed(ctx context.Context, tests *verify.TestSelection) (
 	}
 	short := *tests
 	short.Files = slices.DeleteFunc(slices.Clone(tests.Files), func(f string) bool { return passed[f] })
-	short.PassedBefore = len(tests.Files) - len(short.Files)
+	short.PassedBefore, short.PassedOn, short.Whole = len(tests.Files)-len(short.Files), newest.HeadSHA, tests.Files
 	if len(short.Files) == 0 {
 		return &short, newest
 	}
