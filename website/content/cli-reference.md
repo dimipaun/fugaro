@@ -12503,8 +12503,14 @@ re-read and re-judged rather than overwritten. It refuses:
 
   - a pair outside the scope your own admin covers (a repository admin cannot
     revoke a project-scope pair);
-  - a revoke that would take the installation's last project admin away, your own
-    removal included.
+  - your own project admin role, or your own last pair: another admin has to
+    take it;
+  - a revoke that would take the installation's last project admin away.
+
+Revoking operator or admin at project scope, or a person's last pair, also takes
+their IAM roles on the installation's project at once, which needs a project
+Owner. Only roles Fugaro grants are taken: one granted by hand, such as
+roles/owner, stays and is named, and a role held through a group stays.
 
 Taking a person's LAST pair away also ends their mobile access: the member
 record, every paired device of the address and every refresh family are deleted
