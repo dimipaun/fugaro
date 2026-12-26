@@ -1,6 +1,7 @@
 package yamledit
 
 import (
+	"errors"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -67,5 +68,33 @@ func TestVerifiedRefusesAResultWhoseFlowNeighbourChanged(t *testing.T) {
 	}
 	if err := verified("SetScalar", path, []byte("{0: , b: 2}\n"), carries); err != nil {
 		t.Fatalf("a result that carries the value and leaves the neighbour as it was: %v", err)
+	}
+}
+
+// A cut that takes an anchor away re-points an alias of the same name at an
+// earlier anchor: the alias still reads `*x`, and its value is another one.
+func TestRemoveKeyRefusesACutThatRepointsAnAlias(t *testing.T) {
+	const src = "a: &x 1\nb:\n  k: &x 2\n  z: 1\nc: *x\n"
+	out, err := RemoveKey([]byte(src), []string{"b"})
+	var e *Error
+	if !errors.As(err, &e) || e.Reason != ReasonVerification || string(out) != src {
+		t.Errorf("RemoveKey = %q, %v; want the document back and %q", out, err, ReasonVerification)
+	}
+}
+
+func TestSameNodeComparesAliasTargetsAndEndsOnACycle(t *testing.T) {
+	parse := func(src string) *yaml.Node {
+		var doc yaml.Node
+		if err := yaml.Unmarshal([]byte(src), &doc); err != nil {
+			t.Fatal(err)
+		}
+		return doc.Content[0]
+	}
+	const loop = "a: &x [*x]\n"
+	if !sameNode(parse(loop), parse(loop)) {
+		t.Error("a self-referential alias does not equal itself")
+	}
+	if sameNode(parse("a: &x 1\nc: *x\n").Content[3], parse("a: &x 2\nc: *x\n").Content[3]) {
+		t.Error("aliases of one name with different targets compare equal")
 	}
 }
