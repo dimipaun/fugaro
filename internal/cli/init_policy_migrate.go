@@ -391,16 +391,35 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 			// be a teammate's edit this machine never read: the node's stands
 			// (D5158), on a copy the stage then writes into the file (D5178).
 			cat, _ := publishedEngines(lc, old)
-			for _, name := range slices.Sorted(maps.Keys(old.Engines)) {
-				if _, stated := lc.Engines[name]; !stated || jsonText(cat[name]) == jsonText(old.Engines[name]) {
-					continue
+			took := config.Engines{}
+			for name, e := range old.Engines {
+				if _, stated := lc.Engines[name]; stated && jsonText(cat[name]) != jsonText(e) {
+					took[name] = withoutRefusedEfforts(name, e, lc.Providers)
 				}
-				if m.tookEngines == nil {
-					next := *lc
-					next.Engines, m.tookEngines = maps.Clone(lc.Engines), config.Engines{}
-					lc, m.lc = &next, &next
+			}
+			engines := maps.Clone(lc.Engines)
+			maps.Copy(engines, took)
+			// A taken engine's parent comes with it, or the loader would name
+			// a key this file never held; a name already in engines is not
+			// asked again, so a cycle on the node ends.
+			for grew := true; grew; {
+				grew = false
+				for _, e := range took {
+					parent, held := old.Engines[e.Extends]
+					if _, has := engines[e.Extends]; held && !has {
+						parent = withoutRefusedEfforts(e.Extends, parent, lc.Providers)
+						engines[e.Extends], took[e.Extends], grew = parent, parent, true
+					}
 				}
-				lc.Engines[name], m.tookEngines[name] = old.Engines[name], old.Engines[name]
+			}
+			// The file must still load with them (localcfg.Parse's own two
+			// checks): where it would not, nothing is taken and the replace
+			// below stands, so the update completes.
+			refused, _ := config.CraftEffortProblems(lc.Crafts, engines, lc.Providers)
+			if len(took) > 0 && len(refused) == 0 && len(config.ValidateEngines(engines, lc.Engine, "engines", "engine")) == 0 {
+				next := *lc
+				next.Engines, m.tookEngines = engines, took
+				lc, m.lc = &next, &next
 			}
 		}
 		if cat, pick := publishedEngines(lc, old); jsonText(cat) != jsonText(old.Engines) || jsonText(pick) != jsonText(old.Engine) {

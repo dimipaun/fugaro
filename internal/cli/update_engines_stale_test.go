@@ -172,3 +172,92 @@ func TestUpdateNamesItsOwnRefusalBeforeATeammatesEngine(t *testing.T) {
 		t.Errorf("the refusal names %v, want this machine's engines.z and not the teammate's engines.n", err)
 	}
 }
+
+func staleCoder(model, effort string) map[string]any {
+	c := map[string]any{"model": model}
+	if effort != "" {
+		c["effort"] = effort
+	}
+	return map[string]any{"crafts": map[string]any{"coder": c}}
+}
+
+// TestUpdateStaleMachineTakesAnEngineThisFileLoads: a taken engine is judged
+// before the apply, so the file the update writes is one the loader reads.
+func TestUpdateStaleMachineTakesAnEngineThisFileLoads(t *testing.T) {
+	const deep = "\nengines:\n  deep:\n    crafts:\n      coder: {model: claude-opus-5}\n"
+	// twice runs update two times; the second must write neither side.
+	twice := func(t *testing.T, r *enginesMoveRig) string {
+		t.Helper()
+		all := r.update(t)
+		file, was := string(readJoined(t, r.cfg)), nodeJSONOf(t, r.conv)
+		again := r.update(t)
+		if strings.Contains(again, "took the published one") {
+			t.Errorf("a second update takes an engine again:\n%s", again)
+		}
+		if now := string(readJoined(t, r.cfg)); now != file {
+			t.Errorf("a second update wrote this machine's file:\n%s\nwas:\n%s", now, file)
+		}
+		if now := nodeJSONOf(t, r.conv); now != was {
+			t.Errorf("a second update wrote the node:\n%s\nwas:\n%s", now, was)
+		}
+		return all
+	}
+
+	t.Run("its parent comes with it", func(t *testing.T) {
+		r := newEnginesMoveRig(t, deep)
+		r.staleMachine(t, func(node map[string]any) {
+			node["engines"] = map[string]any{"base": staleCoder("claude-sonnet-5-5", ""), "deep": map[string]any{"extends": "base"}}
+		})
+
+		all := twice(t, r)
+
+		wantLines(t, all, enginesTookDeep, strings.Replace(enginesTookDeep, "deep", "base", 1))
+		for where, engines := range map[string]config.Engines{"the node": convergeNode(t, r.conv).Engines, "this machine's file": r.local(t).Engines} {
+			if engines["deep"].Extends != "base" || coderOf(engines, "base") != "claude-sonnet-5-5" {
+				t.Errorf("%s holds %s, want deep extending the teammate's base", where, jsonText(engines))
+			}
+		}
+	})
+
+	t.Run("without an effort this machine's provider refuses", func(t *testing.T) {
+		r := newEnginesMoveRig(t, deep)
+		r.staleMachine(t, func(node map[string]any) {
+			node["engines"] = map[string]any{"deep": staleCoder("deepseek/model-a", "high")}
+		})
+
+		all := twice(t, r)
+
+		wantLines(t, all, enginesTookDeep)
+		if c := r.local(t).Engines["deep"].Crafts["coder"]; c.Model != "deepseek/model-a" || c.Effort != "" {
+			t.Errorf("this machine's file holds deep's coder as %+v, want the node's model and no effort", c)
+		}
+		if c := convergeNode(t, r.conv).Engines["deep"].Crafts["coder"]; c.Model != "deepseek/model-a" || c.Effort != "high" {
+			t.Errorf("the node holds deep's coder as %+v, want it left at the teammate's effort", c)
+		}
+	})
+
+	t.Run("a tie the node holds is not taken", func(t *testing.T) {
+		r := newEnginesMoveRig(t, "\nengines:\n  a:\n    strength: 1\n    crafts:\n      coder: {model: claude-opus-5}\n"+
+			"  c:\n    strength: 2\n    crafts:\n      coder: {model: claude-opus-5}\n")
+		r.staleMachine(t, func(node map[string]any) {
+			tied := staleCoder("claude-opus-5", "")
+			tied["strength"] = 3
+			node["engines"] = map[string]any{"a": tied, "c": tied}
+		})
+		file := string(readJoined(t, r.cfg))
+
+		all := twice(t, r)
+
+		wantLines(t, all, "replaced on the node: a, c")
+		if strings.Contains(all, "took the published one") {
+			t.Errorf("the update took a tie this file cannot load:\n%s", all)
+		}
+		lc := r.local(t)
+		if lc.Engines["a"].Strength == nil || *lc.Engines["a"].Strength != 1 || *lc.Engines["c"].Strength != 2 {
+			t.Errorf("this machine's engines changed: %s\nthe file was:\n%s", jsonText(lc.Engines), file)
+		}
+		if got := jsonText(convergeNode(t, r.conv).Engines); got != jsonText(lc.Engines) {
+			t.Errorf("the node holds %s, want this machine's %s", got, jsonText(lc.Engines))
+		}
+	})
+}
