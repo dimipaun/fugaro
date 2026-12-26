@@ -509,7 +509,11 @@ func TestUpdatePolicyPublishCarriesAKeyItDoesNotKnow(t *testing.T) {
 // written either: the run returns on the error.
 func TestUpdatePolicyReseedRefusesAMemberItCannotSplice(t *testing.T) {
 	f := newProjectFixture(t, "")
-	setConfig(t, f, func(s string) string { return s + "policy_generation: etag-from-an-earlier-publish\n" })
+	setConfig(t, f, func(s string) string {
+		// A list of the file's own, in the inline block no edit splices into.
+		s = strings.Replace(s, "budget: { ", "budget: { allowed_models: [claude-opus-5-6], ", 1)
+		return s + "policy_generation: etag-from-an-earlier-publish\n"
+	})
 	node := staleBudgetNode()
 	node["budget"] = map[string]any{"mode": "enforce", "per_run_usd": 9, "allowed_models": []string{"claude-sonnet-5-5"}}
 	f.db.Set(projectpolicy.PathShared(), node)
@@ -622,7 +626,11 @@ func TestUpdatePolicyReseedRefusalNamesThePublishForAnAccountKey(t *testing.T) {
 // is therefore the one to run first, and the sentence says so.
 func TestUpdatePolicyReseedRefusalOrdersTheHandEditBeforeThePublish(t *testing.T) {
 	f := newProjectFixture(t, "")
-	setConfig(t, f, func(s string) string { return s + "policy_generation: etag-from-an-earlier-publish\n" })
+	setConfig(t, f, func(s string) string {
+		// A list of the file's own, in the inline block no edit splices into.
+		s = strings.Replace(s, "budget: { ", "budget: { allowed_models: [claude-opus-5-6], ", 1)
+		return s + "policy_generation: etag-from-an-earlier-publish\n"
+	})
 	node := staleBudgetNode()
 	node["budget"] = map[string]any{"mode": "enforce", "per_run_usd": 9, "allowed_models": []string{"claude-sonnet-5-5"}}
 	node["default_claude_account"] = "team-b"

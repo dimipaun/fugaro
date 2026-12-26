@@ -124,18 +124,7 @@ func (r *run) lazyWarm(ctx, bound context.Context, s cacheSlot) bool {
 	if err != nil || start == "" || strings.TrimSpace(head) != start {
 		return skip("HEAD is not the start commit")
 	}
-	// "Clean" is what git reports with the checkout's own work tree forced and
-	// no skip-worktree or assume-unchanged entry hiding an edit; files an ignore
-	// rule hides are outside it, the same accepted risk as a planted file in
-	// HOME (D4305).
-	pin := []string{"--work-tree=" + r.d.WorkDir, "-c", "core.fsmonitor=false", "--no-replace-objects"}
-	flags, err := replayGit(ctx, r.repo, nil, append(pin, "ls-files", "-v", "-z")...)
-	if err != nil || slices.ContainsFunc(strings.Split(flags, "\x00"), func(e string) bool {
-		return e != "" && (e[0] == 'S' || (e[0] >= 'a' && e[0] <= 'z'))
-	}) {
-		return skip("the tree is not clean")
-	}
-	if out, err := replayGit(ctx, r.repo, nil, append(pin, "status", "--porcelain", "--untracked-files=normal")...); err != nil || strings.TrimSpace(out) != "" {
+	if clean, err := r.repo.IsClean(ctx); err != nil || !clean {
 		return skip("the tree is not clean")
 	}
 	if key, ok, err := r.cacheKey(ctx, s); err != nil || !ok || key != s.startKey {

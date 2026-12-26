@@ -1382,7 +1382,7 @@ var localRows = []Row{
 	locLocal("engines.*.extends", "none: the engine sets every craft it runs", "engines", docEngines),
 	locLocal("engines.*.strength", "none: never escalated to", "engines", docEngines),
 	locLocal("engines.*.crafts.*.model", "the engine it extends, or none", "engines", docEngines),
-	locLocal("engines.*.crafts.*.models", "the engine it extends, with its model, or none", "engines", docEngines),
+	locLocal("engines.*.crafts.*.models", "the engine it extends, with its model, or none", "models", docEngines),
 	locLocal("engines.*.crafts.*.access", "none: refused, an engine names models and never a credential", "engines", docEngines),
 	locLocal("engines.*.crafts.*.effort", "the engine it extends, else the craft's", "models", docEngines),
 	locLocal("engine.default", "none: the run's own choice and the node's decide; the word none clears the node's default", "engines", docEngines),

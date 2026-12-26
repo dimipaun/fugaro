@@ -246,16 +246,10 @@ func TestResumeRefusesARunThatIsNotPaused(t *testing.T) {
 	}
 }
 
-// TestARefusedResumeLeavesThePauseResumable: the pause's once-only mark was
-// taken by another resume between this command's read and its ask, so the run it
-// would have started must not exist at all — and, above all, its task must not
-// be left behind. The task is the whole of the evidence a resume is read from
-// (resumersOf, the daemon's own reader): a task left by a resume that never
-// started reads as a resumed pause for ever, so the tick skips the pause
-// (duePauses) and doctor and update stop naming it — the stranding this command
-// exists to end. The refusal itself is the service's own, named as the tick
-// names it (orchestrator.ErrPauseAlreadyResumed), so a person is told the chain
-// is already on its way rather than that something failed.
+// TestARefusedResumeLeavesThePauseResumable: the task of a resume that was
+// refused stays for the next attempt and its claim goes, so nothing holds that
+// attempt back and the pause still reads as one nothing resumed. A pause another
+// run holds is the refusal no attempt gets past, so it names the way out.
 func TestARefusedResumeLeavesThePauseResumable(t *testing.T) {
 	r := newResumeRig(t)
 	r.refuse = fmt.Errorf("%w: the installation's credentials service answered %d", orchestrator.ErrPauseAlreadyResumed, credsvc.StatusPauseAlreadyResumed)
@@ -263,20 +257,41 @@ func TestARefusedResumeLeavesThePauseResumable(t *testing.T) {
 	pausedRunDue(t, r.f, paused, time.Now().UTC().Add(-time.Minute))
 
 	_, _, err := execute(t, "resume", paused)
-	if !errors.Is(err, orchestrator.ErrPauseAlreadyResumed) {
-		t.Fatalf("a resume the once-only mark refused answered %v, want the answer the daemon reads as the pause being resumed already (%v)", err, orchestrator.ErrPauseAlreadyResumed)
+	if err == nil || !strings.Contains(err.Error(), "fugaro cancel "+paused) {
+		t.Fatalf("a resume of a pause another run holds answered %v, want fugaro cancel named", err)
 	}
+	wantShortLine(t, err)
 	if r.calls != 1 {
 		t.Errorf("the launch made %d grant calls, want the one the refused resume asks", r.calls)
 	}
 	if n := len(r.f.run.Executions()); n != 0 {
 		t.Errorf("%d executions, want none: a resume whose mark was taken is not started", n)
 	}
-	// The pause reads as resumed nowhere: the only run under runs/ is the paused
-	// run's own, so no task names it under `resumes` and the next tick — and
-	// `fugaro doctor` — still find it due.
-	if ids := runIDsInBucket(t, r.f); !slices.Equal(ids, []string{paused}) {
-		t.Errorf("the bucket holds runs %v, want the paused run alone (%s): the task of a resume that never started reads as a resumed pause for ever", ids, paused)
+	wantResumeKept(t, r.f, paused, r.req.Run)
+}
+
+// wantResumeKept holds a resume that started nothing to what it leaves: its task
+// and no claim, which every reader takes for a pause nothing resumed.
+func wantResumeKept(t *testing.T, f *cloudFixture, paused, resumer string) {
+	t.Helper()
+	ctx := context.Background()
+	if ids := runIDsInBucket(t, f); !slices.Equal(ids, []string{paused, resumer}) {
+		t.Fatalf("the bucket holds runs %v, want %s and its resume %s", ids, paused, resumer)
+	}
+	b, err := blob.OpenBucket(ctx, f.bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	s := runstore.Open(b, appSlug, resumer)
+	if spec, err := s.ReadTask(ctx); err != nil || spec.Resumes != paused {
+		t.Errorf("the task of the refused resume is %+v, %v, want it kept", spec, err)
+	}
+	if c, err := s.ReadClaim(ctx); !errors.Is(err, runstore.ErrNotFound) {
+		t.Errorf("the claim is %+v, %v, want it released", c, err)
+	}
+	if started, err := readResumerStarted(ctx, s); err != nil || started {
+		t.Errorf("the pause reads as resumed: %v, %v", started, err)
 	}
 }
 

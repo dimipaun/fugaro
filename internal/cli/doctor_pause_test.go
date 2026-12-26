@@ -20,6 +20,7 @@ import (
 
 	"gocloud.dev/blob"
 
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -58,6 +59,19 @@ func TestDoctorNamesAPauseNothingHasResumed(t *testing.T) {
 			t.Errorf("problem = %q, want %q", c.Problem, want)
 		}
 		if want := "run `fugaro resume " + task.ShortRun(run) + "`"; c.Fix != want {
+			t.Errorf("fix = %q, want %q", c.Fix, want)
+		}
+		if n := len(c.Problem) + 1 + len(c.Fix); n > 140 {
+			t.Errorf("the line is %d characters, want under 140: %s %s", n, c.Problem, c.Fix)
+		}
+	})
+
+	t.Run("held by a run that never started", func(t *testing.T) {
+		f := newCloudFixture(t)
+		run := seedPausedRun(t, f, "170400", "a5a5", pauseOverdue+time.Minute)
+		f.budget.DB.Set(creds.PathPause(appSlug, run)+"/resumed_by", wallRunID(t, 0, "a7a7"))
+		c, _ := doctorCheckByID(doctorJSON(t).Checks, pauseOverdueCheckID)
+		if want := "run `fugaro update`, then `fugaro cancel " + run + "`"; c.Fix != want {
 			t.Errorf("fix = %q, want %q", c.Fix, want)
 		}
 		if n := len(c.Problem) + 1 + len(c.Fix); n > 140 {

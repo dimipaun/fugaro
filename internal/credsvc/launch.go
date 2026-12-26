@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -243,6 +244,9 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 	case errors.As(err, &fault):
 		unavailable("a resume's context repositories could not be judged", err)
 		return
+	case req.Slip != "" && errors.As(err, new(*resumeUnread)):
+		unavailable("a resume's records could not be read", err)
+		return
 	default:
 		s.log.Warn("credsvc: a resume's launch was refused", "repository", req.Slug, "run", req.Run, "error", err)
 		refuse(StatusRequestRefused, resumeRefusal(req))
@@ -262,6 +266,24 @@ func resumeRefusal(req identitywire.LaunchRequest) string {
 		return identitywire.LaunchResumeRefused
 	}
 	return identitywire.LaunchNoScope
+}
+
+// resumeUnread is a resume's record the database did not give, which is no
+// verdict on the resume. An ask with a slip is answered that the service is
+// unavailable. One without a slip is an older daemon's, which would keep a claim
+// and a task for that answer at every tick, so it is refused as before.
+type resumeUnread struct{ err error }
+
+func (e *resumeUnread) Error() string { return e.err.Error() }
+func (e *resumeUnread) Unwrap() error { return e.err }
+
+// resumeReadErr sorts a failed read from a record that is there and is not one
+// this release can use.
+func resumeReadErr(err error) error {
+	if errors.As(err, new(*rtdb.Error)) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return &resumeUnread{err}
+	}
+	return err
 }
 
 // samePause holds the ask, the held slip and the task to one pause, or to none.
@@ -285,7 +307,7 @@ func (s *Server) standingPause(ctx context.Context, slug, resumes string) (creds
 	p, found, err := pauses.Pause(ctx, slug, resumes)
 	switch {
 	case err != nil:
-		return creds.Pause{}, fmt.Errorf("the pause could not be read: %w", err)
+		return creds.Pause{}, resumeReadErr(fmt.Errorf("the pause could not be read: %w", err))
 	case !found:
 		return creds.Pause{}, errors.New("this service recorded no such pause")
 	case p.Cancelled:
@@ -310,7 +332,7 @@ func (s *Server) resumedContext(ctx context.Context, caller IdentityCaller, slug
 	rec, found, err := s.cfg.Identity.Store.Get(ctx, slug, resumes)
 	switch {
 	case err != nil:
-		return nil, fmt.Errorf("the paused run's record could not be read: %w", err)
+		return nil, resumeReadErr(fmt.Errorf("the paused run's record could not be read: %w", err))
 	case !found:
 		return nil, errors.New("the paused run has no record")
 	}

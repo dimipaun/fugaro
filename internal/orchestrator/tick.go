@@ -2207,14 +2207,16 @@ func (c *cycle) resume(ctx context.Context) error {
 	}
 	c.rep.Resumed += out.Resumed
 	c.rep.Closed += out.Closed
+	var refused []error
 	for _, err := range out.Refused {
+		// The breaker said why once, when it opened.
 		if errors.Is(err, ErrHeld) {
 			c.rep.Held++
+			continue
 		}
+		refused = append(refused, err)
 	}
-	if len(out.Refused) > 0 {
-		c.rep.ResumeErr = errors.Join(out.Refused...)
-	}
+	c.rep.ResumeErr = errors.Join(refused...)
 	return nil
 }
 

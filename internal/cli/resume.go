@@ -20,9 +20,9 @@ package cli
 //
 // THE LAUNCH IS `fugaro run`'s OWN PATH. The paused run's stored task is read
 // back with the command's --retry reader (retrySpec), the resumed run's task is
-// derived from it and stored by the one place any launch stores a task
-// (createTask), and the run is started by the command's claim, mint and job
-// execution (launchRun) — the same three steps the orchestrator's resume takes
+// derived from it and stored under the pause's one run ID (prepareResume, shared
+// with the orchestrator's resume), and the run is started by the command's
+// claim, mint and job execution (launchRun) — the same three steps the orchestrator's resume takes
 // (orchestrator_pause.go), so the two cannot come apart. What this file adds is
 // the launcher's own identity where the daemon presents the orchestrator's: the
 // slip asks the manual resume route, and the identity ticket carries no resume
@@ -31,7 +31,6 @@ package cli
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -66,8 +65,9 @@ func newResumeCmd() *cobra.Command {
 			"Only the launcher of the paused run may resume it, and this command presents\n" +
 			"your own identity exactly as fugaro cancel does: the credentials service holds\n" +
 			"it to the launcher it recorded for that run's pause. A pause whose resume time\n" +
-			"has not come yet is refused, and the refusal names the instant. A pause the\n" +
-			"orchestrator has already resumed, or that you cancelled, is refused too.\n\n" +
+			"has not come yet is refused, and the refusal names the instant, and so is one\n" +
+			"you cancelled. A resume that failed is tried again as the same run, and one\n" +
+			"that already started is named and not started twice.\n\n" +
 			"resume asks for nothing and waits on no input: a RUN that matches several runs\n" +
 			"is refused with the full IDs to paste.",
 		Args: cobra.ExactArgs(1),
@@ -130,7 +130,8 @@ func resumeRun(ctx context.Context, env *cloudEnv, o *resumeOptions, arg string,
 	// anything is launched, with the instant to wait for. A node this CLI
 	// cannot read is no refusal: the service is the authority, and its own
 	// refusal is what the caller then reads.
-	if at, ok := resumeInstant(ctx, env, slug, id, errOut); ok && time.Now().UTC().Before(at) {
+	at, ok := resumeInstant(ctx, env, slug, id, errOut)
+	if ok && time.Now().UTC().Before(at) {
 		return userErr("the pause of %s/%s is not due until %s; run this again then, or leave it to the orchestrator",
 			safetext.Field(slug), task.ShortRun(id), at.UTC().Format(time.RFC3339))
 	}
@@ -141,12 +142,8 @@ func resumeRun(ctx context.Context, env *cloudEnv, o *resumeOptions, arg string,
 	if ts == nil {
 		return userErr("run %s/%s has no stored task, so there is nothing to continue", safetext.Field(slug), task.ShortRun(id))
 	}
-	runID, err := task.NewRunID(time.Now(), rand.Reader)
+	next, started, err := prepareResume(ctx, env, slug, id, ts, rec, at, time.Now(), errOut)
 	if err != nil {
-		return err
-	}
-	next := resumeTask(ts, rec, id, runID)
-	if err := createTask(ctx, env, runstore.Open(env.bucket.Bucket, slug, runID), &next, errOut); err != nil {
 		return err
 	}
 	// The launcher's own resume and not the daemon's: the slip asks the manual
@@ -154,7 +151,7 @@ func resumeRun(ctx context.Context, env *cloudEnv, o *resumeOptions, arg string,
 	// the ticket route admits to the orchestrator's class alone (D3189) — the
 	// caller's authority for the resume is the pause's own launcher, which the
 	// slip route checks against its own record.
-	if newRep != nil {
+	if newRep != nil && !started {
 		// The reporter opens where the launch's own work does, once the paused
 		// run's task is read back and the resumed one stored: every refusal
 		// above it is answered before the run begins, and a resume that never
@@ -164,9 +161,11 @@ func resumeRun(ctx context.Context, env *cloudEnv, o *resumeOptions, arg string,
 		step = rep.Step("launch")
 	}
 	env.personResume = true
-	res, err := launchRun(ctx, env, slug, &next, time.Now())
-	if err != nil {
-		return err
+	res := launchResult{Run: slug + "/" + next.RunID, RunID: next.RunID, Branch: next.Branch, PR: next.PR, Status: "already-launched"}
+	if !started {
+		if res, err = launchResume(ctx, env, slug, &next, time.Now()); err != nil {
+			return err
+		}
 	}
 	if step != nil {
 		step.Done(launchWhat(res))
@@ -185,7 +184,11 @@ func resumeRun(ctx context.Context, env *cloudEnv, o *resumeOptions, arg string,
 		enc.SetIndent("", "  ")
 		return enc.Encode(doc)
 	}
-	_, err = fmt.Fprintf(out, "resumed %s/%s as %s\n", safetext.Field(slug), task.ShortRun(id), task.ShortRun(res.RunID))
+	line := "resumed %s/%s as %s\n"
+	if res.Status == "already-launched" {
+		line = "%s/%s was already resumed as %s\n"
+	}
+	_, err = fmt.Fprintf(out, line, safetext.Field(slug), task.ShortRun(id), task.ShortRun(res.RunID))
 	return err
 }
 

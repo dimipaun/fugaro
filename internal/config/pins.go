@@ -556,7 +556,7 @@ func craftAccessRefusal(name string, a CraftAccess) string {
 		if p.Name != name {
 			continue
 		}
-		// An emptied pool is the launch's to refuse, not the file's (D5127).
+		// An emptied pool is the launch's to warn about, not the file's to refuse (D5127).
 		if len(p.Members) == 0 {
 			return ""
 		}
