@@ -1314,8 +1314,10 @@ func (r *enginesMoveRig) wantNodeEngines(t *testing.T, all string) *projectpolic
 	return p
 }
 
-// D5103 as amended: the node moved past this machine's recorded generation.
-// Only engines and engine are patched onto it; a teammate's engine stays.
+// D5103 as amended by D5158: the node moved past this machine's recorded
+// generation and this rig's project file never merges. Only engines and engine
+// are patched onto the node; the teammate's deep stands, and the moved one
+// gives way to it in this machine's file.
 func TestUpdateEngineMovePublishesPastAStaleGeneration(t *testing.T) {
 	r := newEnginesMoveRig(t, "")
 	r.staleMachine(t, func(node map[string]any) {
@@ -1325,10 +1327,23 @@ func TestUpdateEngineMovePublishesPastAStaleGeneration(t *testing.T) {
 	r.reposFile(t, enginesMoveBlock)
 
 	all := r.update(t)
-	// The node's own deep is replaced, which is never silent.
-	wantLines(t, all, "replaced on the node: deep")
-	p := r.wantNodeEngines(t, all)
-	if got := p.Engines["theirs"].Crafts["coder"].Model; got != "claude-sonnet-5-5" {
+	wantLines(t, all, enginesTookDeep, "added to the node: wide")
+	if strings.Contains(all, "replaced on the node") {
+		t.Errorf("the update says it replaced an engine on the node:\n%s", all)
+	}
+	p := convergeNode(t, r.conv)
+	for where, engines := range map[string]config.Engines{"the node": p.Engines, "this machine's file": r.local(t).Engines} {
+		if got := coderOf(engines, "deep"); got != "claude-sonnet-5-5" {
+			t.Errorf("%s runs deep's coder on %q, want the teammate's claude-sonnet-5-5:\n%s", where, got, all)
+		}
+		if engines["wide"].Extends != "deep" {
+			t.Errorf("%s holds wide as %s, want the moved one", where, jsonText(engines["wide"]))
+		}
+	}
+	if p.Engine == nil || p.Engine.Default != "deep" {
+		t.Errorf("the node's pick is %+v past a stale generation, want default deep", p.Engine)
+	}
+	if got := coderOf(p.Engines, "theirs"); got != "claude-sonnet-5-5" {
 		t.Errorf("the teammate's engine runs coder on %q after the update, want claude-sonnet-5-5", got)
 	}
 }
