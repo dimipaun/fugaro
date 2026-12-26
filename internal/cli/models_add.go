@@ -200,6 +200,9 @@ func runModelsAdd(cmd *cobra.Command, id string, o *modelsAddOptions) error {
 	if err != nil {
 		return err
 	}
+	if next, err = keepAllowList(cmd.Context(), lc, sel.Path, old, next); err != nil {
+		return err
+	}
 	if o.dryRun {
 		return modelsAddDryRun(cmd, modelsAddDryRunInput{
 			sel: sel, lc: lc, old: old, next: next, id: id, route: route,
@@ -242,7 +245,11 @@ func runModelsAdd(cmd *cobra.Command, id string, o *modelsAddOptions) error {
 	if price.full != "" {
 		fmt.Fprintln(out, price.full)
 	}
-	if lc.Budget == nil || len(lc.Budget.AllowedModels) == 0 {
+	after, err := modelsReparseLocal(sel.Path, next)
+	if err != nil {
+		return err
+	}
+	if after.Budget == nil || len(after.Budget.AllowedModels) == 0 {
 		fmt.Fprintln(out, "budget.allowed_models is not set, so it stays absent: every model the routes open is allowed")
 	}
 	if routed.by != "" {

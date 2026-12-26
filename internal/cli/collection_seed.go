@@ -108,6 +108,16 @@ func seedPublished(ctx context.Context, lc *localcfg.Config, path string, doc []
 	return seeded, parsed, nil
 }
 
+// keepAllowList is next with the published budget.allowed_models written in when
+// the edit changed something: publishing a file with no list allows every model.
+func keepAllowList(ctx context.Context, lc *localcfg.Config, path string, old, next []byte) ([]byte, error) {
+	if !yamledit.Changed(old, next) {
+		return next, nil
+	}
+	next, _, err := seedPublished(ctx, lc, path, next, "budget.allowed_models")
+	return next, err
+}
+
 // spliceValue writes v at path leaf by leaf, through the editor that keeps the
 // rest of the file as it is. A null and an empty collection write nothing.
 func spliceValue(doc []byte, path []string, v *yaml.Node) ([]byte, error) {

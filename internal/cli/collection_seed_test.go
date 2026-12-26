@@ -265,7 +265,19 @@ func TestModelsRmReachesThePublishedAllowList(t *testing.T) {
 	n := f.db.Value(projectpolicy.PathShared()).(map[string]any)
 	n["budget"].(map[string]any)["allowed_models"] = []any{"claude-opus-5-6", "vendor/old"}
 	f.db.Set(projectpolicy.PathShared(), n)
-	// The fixture writes its budget inline, a shape no edit splices into.
+	f.blockBudget(t)
+	if out, errOut, err := execute(t, "models", "rm", "vendor/old", "--no-apply"); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	if got := readFileString(t, f.cfg); !strings.Contains(got, "- claude-opus-5-6") || strings.Contains(got, "vendor/old") {
+		t.Errorf("want the list without the model:\n%s", got)
+	}
+}
+
+// blockBudget rewrites the fixture's inline budget, a shape no edit splices
+// into, as the block a real file carries.
+func (f *managedPolicyFixture) blockBudget(t *testing.T) {
+	t.Helper()
 	cfg := readFileString(t, f.cfg)
 	line := regexp.MustCompile(`(?m)^budget: \{.*\}$`).FindString(cfg)
 	var budget map[string]map[string]any
@@ -279,10 +291,63 @@ func TestModelsRmReachesThePublishedAllowList(t *testing.T) {
 	if err := os.WriteFile(f.cfg, []byte(strings.Replace(cfg, line, string(block), 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if out, errOut, err := execute(t, "models", "rm", "vendor/old", "--no-apply"); err != nil {
-		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+}
+
+// A model command whose own allow-list step has nothing to do still keeps the
+// published list: a publish of a file with none allows every model.
+func TestModelCommandsKeepThePublishedAllowList(t *testing.T) {
+	for _, args := range [][]string{
+		{"models", "add", "deepseek/deepseek-v4-pro"},
+		{"models", "rm", "vendor/old"},
+		{"models", "price", "set", "vendor/old", "--input-per-m", "3"},
+	} {
+		t.Run(strings.Join(args[:2], " "), func(t *testing.T) {
+			f := collectionFixture(t)
+			n := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+			n["budget"].(map[string]any)["allowed_models"] = []any{"claude-opus-5-6", "deepseek/deepseek-v4-pro"}
+			n["model_prices"] = map[string]any{"vendor%2Fold": map[string]any{"input_per_m": 1.5, "output_per_m": 2.0}}
+			f.db.Set(projectpolicy.PathShared(), n)
+			f.blockBudget(t)
+			out, errOut, err := execute(t, args...)
+			if err != nil {
+				t.Logf("%v\n%s\n%s", err, out, errOut)
+			}
+			publishCollections(t)
+			got := f.member(t, "budget")
+			if !strings.Contains(got, "claude-opus-5-6") || !strings.Contains(got, "deepseek-v4-pro") {
+				t.Errorf("published budget = %s, want both models still allowed", got)
+			}
+			if strings.Contains(out, "allowed_models is not set") {
+				t.Errorf("the answer says no list is set:\n%s", out)
+			}
+		})
 	}
-	if got := readFileString(t, f.cfg); !strings.Contains(got, "- claude-opus-5-6") || strings.Contains(got, "vendor/old") {
-		t.Errorf("want the list without the model:\n%s", got)
+}
+
+// Another writer of the whole file keeps a removal that has not been published.
+func TestAnEmptiedBlockSurvivesAnotherWriter(t *testing.T) {
+	f := collectionFixture(t)
+	n := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+	n["model_prices"] = map[string]any{"vendor%2Fold": map[string]any{"input_per_m": 1.5, "output_per_m": 2.0}}
+	f.db.Set(projectpolicy.PathShared(), n)
+	df := filepath.Join(t.TempDir(), "Dockerfile")
+	if err := os.WriteFile(df, []byte("FROM scratch\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"models", "rm", "vendor/old", "--no-apply"},
+		{"rigor", "floor", "unset", "pro"},
+		{"image", "add", "newimg", "--tags", "redis", "--inline", df, "--no-apply"},
+	} {
+		if out, errOut, err := execute(t, args...); err != nil {
+			t.Fatalf("%v: %v\n%s\n%s", args, err, out, errOut)
+		}
+	}
+	publishCollections(t)
+	if got := f.member(t, "model_prices"); strings.Contains(got, "old") {
+		t.Errorf("the removed price came back: %s", got)
+	}
+	if got := f.member(t, "review_floor"); strings.Contains(got, "pro") {
+		t.Errorf("the removed floor came back: %s", got)
 	}
 }

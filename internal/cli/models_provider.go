@@ -589,6 +589,9 @@ func runModelsPriceSet(cmd *cobra.Command, id string, o *modelsPriceSetOptions) 
 	if len(wrote) == 0 {
 		return userErr("models price set %s: pass at least one leaf to write (%s)", oneLine(id), modelsPriceFlagList())
 	}
+	if next, err = keepAllowList(cmd.Context(), lc, sel.Path, old, next); err != nil {
+		return err
+	}
 	var details []string
 	if err := modelsEditLocal(cmd, lc, sel, settingsEdit{
 		Old:     old,

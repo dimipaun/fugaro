@@ -97,6 +97,9 @@ func runModelsRm(cmd *cobra.Command, id string, o *modelsRmOptions) error {
 		}
 	}
 
+	if next, err = keepAllowList(cmd.Context(), lc, sel.Path, old, next); err != nil {
+		return err
+	}
 	changed := yamledit.Changed(old, next)
 	// What the file would carry after the removal is read from the bytes the
 	// write lands, never reasoned about from the edit this command made: the
