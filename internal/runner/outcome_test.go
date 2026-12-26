@@ -1656,6 +1656,8 @@ func TestNothingIsInheritedOnAnyDoubt(t *testing.T) {
 		"unmarked":                    func(c *inheritCase) { c.mid.Verify[0].Runner = false },
 		"an unmarked link":            func(c *inheritCase) { c.old.Verify[0].Runner = false },
 		"failed":                      func(c *inheritCase) { c.mid.Verify[0].Passed = false },
+		"excused":                     func(c *inheritCase) { c.mid.Verify[0].Passed, c.mid.Verify[0].Excused = false, true },
+		"an excused link":             func(c *inheritCase) { c.old.Verify[0].Passed, c.old.Verify[0].Excused = false, true },
 		"a failed link":               func(c *inheritCase) { c.old.Verify[0].Passed = false },
 		"a later whole failure":       fails(func(*verify.Record) {}),
 		"a later since failure":       fails(func(v *verify.Record) { v.Scope, v.BaseSHA = verify.ScopeSince, chainBase(chainA) }),
@@ -1781,5 +1783,44 @@ func (c *inheritCase) spoil(t *testing.T, id, name string) {
 	t.Helper()
 	if err := c.store.Sibling(id).PutFile(context.Background(), name, []byte("{"), "application/json"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestKnownFailuresPartialIsNotTheWholeRun: an excused record passes the checks
+// a passed one does, so a partial verify never stands for the whole change.
+func TestKnownFailuresPartialIsNotTheWholeRun(t *testing.T) {
+	excused := func(n int, scope verify.Scope, head, base string) verify.Record {
+		r := chainRecord(n, scope, head, chainBase(base), false)
+		r.Excused = true
+		return r
+	}
+	picked := excused(1, verify.ScopeRun, chainA, chainFrozen)
+	picked.Picked = true
+	loop := excused(1, verify.ScopeRun, chainA, chainFrozen)
+	loop.TestSelection = &verify.RecordSelection{Selected: 1, Total: 2}
+	for name, r := range map[string]verify.Record{
+		"picked": picked, "loop selection": loop,
+		"failed only":         excused(1, verify.ScopeFailed, chainA, chainFrozen),
+		"since without chain": excused(1, verify.ScopeSince, chainA, chainB),
+	} {
+		if got := latestVerifiedTest([]verify.Record{r}, chainA, chainFrozen); got != nil {
+			t.Errorf("%s: an excused partial verify counts as the whole run", name)
+		}
+	}
+	// A whole one counts, and links a later pass to it.
+	records := []verify.Record{excused(1, verify.ScopeRun, chainA, chainFrozen), chainRecord(2, verify.ScopeSince, chainB, chainBase(chainA), true)}
+	if latestVerifiedTest(records, chainA, chainFrozen) == nil || verifiedChainOn(records, chainB, chainFrozen) == nil {
+		t.Error("an excused whole verify does not count within the run")
+	}
+}
+
+// TestKnownFailuresNotInherited: across runs only passed counts, so an excused
+// record of an earlier run is no link of an inherited chain.
+func TestKnownFailuresNotInherited(t *testing.T) {
+	c := newInheritCase(t)
+	c.old.Verify[0].Passed, c.old.Verify[0].Excused = false, true
+	c.load(t)
+	if got := c.r.trustedVerifyRecords(); len(got) != 0 {
+		t.Fatalf("inherited %+v over an excused record", got)
 	}
 }
