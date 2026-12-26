@@ -2168,17 +2168,23 @@ type policyMigrateStage struct {
 	// docChecked and docPending are the one read of the project document this
 	// run makes to tell whether a publish is owed (R14); forget drops them.
 	docChecked, docPending bool
+
+	// plannedOnMerge is whether the cached plan read the merged engines from
+	// a copy and not from the run's config (withMergedEngines).
+	plannedOnMerge bool
 }
 
 // documentPending is whether the project document has a change to publish: the
 // step is owed by a settings write that touched a project key, and the node
 // alone would call itself done. A read that fails is not an owed publish: the
-// write names its own failure.
+// write names its own failure. A merge that would change this machine's engines
+// is owed too: the plan was made on them (withMergedEngines), so the node can
+// read done while the file the effort stage publishes from is still the old one.
 func (s *policyMigrateStage) documentPending(ctx context.Context) bool {
 	if !s.docChecked {
 		s.docChecked = true
 		res, err := publishProjectConfig(ctx, s.e.lc, projectPublishOptions{DryRun: true})
-		s.docPending = err == nil && res.Pending
+		s.docPending = err == nil && (res.Pending || mergedEnginesDoc(s.e.lc, res.Merged) != nil)
 	}
 	return s.docPending
 }
@@ -2209,8 +2215,12 @@ func (s *policyMigrateStage) publishDocument(ctx context.Context) (bool, error) 
 // engines over the node's (D5103), and the ones loaded before the merge would
 // put this machine's old value back over theirs.
 func (s *policyMigrateStage) takeMergedEngines(merged []byte) {
-	if doc := mergedEnginesDoc(s.e.lc, merged); doc != nil {
+	doc := mergedEnginesDoc(s.e.lc, merged)
+	if doc != nil {
 		s.e.lc.Engines, s.e.lc.Engine = doc.Engines, doc.Engine
+	}
+	// A plan made on a copy read a merge that may not be the one written.
+	if doc != nil || s.plannedOnMerge {
 		s.forget()
 	}
 }
@@ -2300,7 +2310,9 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		// config that did would change the infra plan of the very update that
 		// migrates (ChainPlanFor reads it). The copy is built once per run and
 		// the run's own config is left as it is.
-		lc := withMergedEngines(s.e.r.routingForPublish(s.e.lc), s.mergedBeforePublish(ctx))
+		own := s.e.r.routingForPublish(s.e.lc)
+		lc := withMergedEngines(own, s.mergedBeforePublish(ctx))
+		s.plannedOnMerge = lc != own
 		lc.SetEffortHold(effortHeldInUpdate)
 		m, published, err := policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc))
 		s.m, s.published, s.err = m, published, err

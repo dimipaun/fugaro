@@ -4,6 +4,9 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -260,5 +263,114 @@ func TestPolicyPlanTakesNoMergeInAnAgentSession(t *testing.T) {
 	s := &policyMigrateStage{e: &initEngine{lc: lc, r: &initRun{o: &initOptions{}}}}
 	if merged := s.mergedBeforePublish(context.Background()); merged != nil {
 		t.Errorf("an agent's session took a merge to plan on:\n%s", merged)
+	}
+}
+
+const enginesTeammateLocalYAML = "\nengines:\n  b:\n    strength: 1\n    crafts:\n      coder: {model: claude-opus-5, effort: low}\n"
+
+// newEnginesTeammateRig is a converge rig whose project file really merges:
+// the config names the database a published document may carry, and the
+// requests are carried to the fake (carryToFake). Its update has run twice.
+func newEnginesTeammateRig(t *testing.T) *enginesMoveRig {
+	t.Helper()
+	r := newEnginesMoveRig(t, enginesTeammateLocalYAML)
+	base, err := url.Parse(r.conv.db.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	budgetTransport = carryToFake{base: base, rt: http.DefaultTransport}
+	t.Cleanup(func() { budgetTransport = nil })
+	was := "rtdb_url: " + r.conv.db.URL
+	cfg := string(readJoined(t, r.cfg))
+	if !strings.Contains(cfg, was) {
+		t.Fatalf("the rig's config does not name its database as %q:\n%s", was, cfg)
+	}
+	cfg = strings.Replace(cfg, was, "rtdb_url: \"https://"+initProject+"-default-rtdb.firebaseio.com\", token_signer: \"fugaro-token-signer@"+initProject+".iam.gserviceaccount.com\"", 1)
+	if err := localcfg.WriteConfigFile(r.cfg, []byte(cfg)); err != nil {
+		t.Fatal(err)
+	}
+	r.update(t)
+	r.update(t)
+	if _, _, err := r.bucket.Read(context.Background(), infra.ProjectConfigObject); err != nil {
+		t.Fatalf("the rig's update published no project file, so nothing here would merge: %v", err)
+	}
+	return r
+}
+
+// teammate publishes engines from another machine: the bucket's project file
+// and the node both hold them, and this machine's file does not.
+func (r *enginesMoveRig) teammate(t *testing.T, engines map[string]any) {
+	t.Helper()
+	var cat config.Engines
+	if err := json.Unmarshal([]byte(jsonText(engines)), &cat); err != nil {
+		t.Fatal(err)
+	}
+	r.publishProjectWith(t, func(lc *localcfg.Config) { lc.Engines = cat }, "")
+	var node map[string]any
+	if err := json.Unmarshal([]byte(nodeJSONOf(t, r.conv)), &node); err != nil {
+		t.Fatal(err)
+	}
+	node["engines"] = engines
+	r.conv.db.Set(projectpolicy.PathShared(), node)
+}
+
+func teammateB(effort string) map[string]any {
+	return map[string]any{"strength": 2, "crafts": map[string]any{"coder": map[string]any{"model": "claude-opus-5", "effort": effort}}}
+}
+
+// wantTeammateB: the node and this machine's file both hold the teammate's b.
+func (r *enginesMoveRig) wantTeammateB(t *testing.T, effort, all string) {
+	t.Helper()
+	for where, engines := range map[string]config.Engines{"the node": convergeNode(t, r.conv).Engines, "this machine's file": r.local(t).Engines} {
+		b := engines["b"]
+		if b.Strength == nil || *b.Strength != 2 || b.Crafts["coder"].Effort != effort {
+			t.Errorf("%s holds b as %s after the update, want strength 2 and effort %s:\n%s", where, jsonText(b), effort, all)
+		}
+	}
+}
+
+// TestUpdateTakesATeammatesRenumbering: the teammate added a at 1 and moved b
+// to 2 while this machine still holds b at 1. Planned on this machine's own
+// engines the update would refuse a tie nobody published (D5170).
+func TestUpdateTakesATeammatesRenumbering(t *testing.T) {
+	r := newEnginesTeammateRig(t)
+	r.teammate(t, map[string]any{"a": tieEngine(1), "b": teammateB("low")})
+
+	all := r.update(t)
+
+	r.wantTeammateB(t, "low", all)
+	for where, engines := range map[string]config.Engines{"the node": convergeNode(t, r.conv).Engines, "this machine's file": r.local(t).Engines} {
+		if a := engines["a"]; a.Strength == nil || *a.Strength != 1 {
+			t.Errorf("%s holds a as %s after the update, want the teammate's strength 1", where, jsonText(a))
+		}
+	}
+}
+
+// TestUpdateKeepsATeammatesEffortItPlannedOn: the plan made on the merged
+// engines finds the node as it should be, and this machine's file is still the
+// old one. The stage must still take the merge, or the effort stage publishes
+// this machine's old effort over the teammate's.
+func TestUpdateKeepsATeammatesEffortItPlannedOn(t *testing.T) {
+	r := newEnginesTeammateRig(t)
+	r.teammate(t, map[string]any{"b": teammateB("high")})
+	lc := r.local(t)
+	_, db, err := budgetDBFor(context.Background(), lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	etag, _, _, err := readPolicyNode(context.Background(), db, lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The node's generation recorded, so only the engines say the file is old.
+	if err := localcfg.WriteConfigFile(r.cfg, []byte(strings.Replace(string(readJoined(t, r.cfg)), lc.PolicyGeneration, etag, 1))); err != nil {
+		t.Fatal(err)
+	}
+
+	all := r.update(t)
+
+	r.wantTeammateB(t, "high", all)
+	if again := r.update(t); strings.Contains(again, "the project config has changes to publish") {
+		t.Errorf("the merge is still owed after the update that took it:\n%s", again)
 	}
 }
