@@ -115,7 +115,7 @@ describe('the spawn log', () => {
   itHostRoute('a full session of spawns writes no file anywhere when it is unset', async () => {
     const directory = freshDirectory()
     const stub = installStub(directory, {
-      commands: { version: { stdout: '1.4.2\n' }, doctor: { stdout: '{}\n' }, 'budget show': { stdout: '{}\n' } },
+      commands: { version: { stdout: '1.4.2\n' }, 'models ls': { stdout: '{}\n' }, doctor: { stdout: '{}\n' }, 'budget show': { stdout: '{}\n' } },
     })
     const before = readdirSync(directory).sort()
     const source = await CliSource.create({ target: { project: PROJECT }, configuredBinaryPath: stub.binary, appEnv: {} })
@@ -175,7 +175,7 @@ describe('the spawn log', () => {
     // whatever the test runner opens meanwhile.
     const directory = freshDirectory()
     const logPath = join(directory, 'spawn.jsonl')
-    const stub = installStub(directory, { commands: { version: { stdout: '1.4.2\n' }, doctor: { stdout: '{}\n' } } })
+    const stub = installStub(directory, { commands: { version: { stdout: '1.4.2\n' }, 'models ls': { stdout: '{}\n' } } })
     const store = createInstallationStore({ appEnv: { [SPAWN_LOG_ENV]: logPath } })
     await store.add({ project: PROJECT, binaryPath: stub.binary })
     const before = readdirSync('/dev/fd').length
@@ -190,7 +190,7 @@ describe('the spawn log', () => {
     const directory = freshDirectory()
     const logPath = join(directory, 'spawn.jsonl')
     const stub = installStub(directory, {
-      commands: { version: { stdout: '1.4.2\n' }, doctor: { stdout: '{}\n' }, 'runs ls': { stdout: '{}\n' } },
+      commands: { version: { stdout: '1.4.2\n' }, 'models ls': { stdout: '{}\n' }, doctor: { stdout: '{}\n' }, 'runs ls': { stdout: '{}\n' } },
     })
     const source = await CliSource.create({
       target: { project: PROJECT },

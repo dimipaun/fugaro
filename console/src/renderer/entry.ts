@@ -215,7 +215,7 @@ import { refusedState, renderUnavailable } from './screens/degraded'
 import { renderCredentialsSide } from './screens/environment'
 import { READING_STILL_MS, renderReading } from './screens/reading'
 import type { ReadingTab } from './screens/reading'
-import { NO_CHECKOUT_SENTENCE, renderNoCheckout } from './screens/nocheckout'
+import { NO_CHECKOUT_BUSY_LABEL, NO_CHECKOUT_SENTENCE, NO_CHECKOUT_USE_LABEL, renderNoCheckout } from './screens/nocheckout'
 import type { NoCheckoutOptions } from './screens/nocheckout'
 import { renderCheckoutSelect } from './checkout'
 import type { CheckoutChoice } from './checkout'
@@ -4473,12 +4473,18 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     if (open === undefined) return
     if (action.kind === 'auto') {
       autoChosen.add(open.project)
-      useCheckout(open.project, action.choice.path)
+      void useCheckout(open.project, action.choice.path)
       return
     }
     if (action.kind === 'choose') {
+      const button = surface.nodeOf(action.button) as unknown as { disabled: boolean; textContent: string }
       surface.nodeOf(action.button).addEventListener('click', () => {
-        useCheckout(open.project, valueOf(surface, action.select))
+        button.disabled = true
+        button.textContent = NO_CHECKOUT_BUSY_LABEL
+        void useCheckout(open.project, valueOf(surface, action.select)).finally(() => {
+          button.disabled = false
+          button.textContent = NO_CHECKOUT_USE_LABEL
+        })
       })
     }
   }
@@ -7903,13 +7909,13 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
    * claim taken after it, so what it draws is the generation this press took:
    * a plan read that was already in flight when the checkout changed cannot land
    * under it, and one the operator has left since is dropped like any other. */
-  const useCheckout = (project: string, checkout: string): void => {
+  const useCheckout = (project: string, checkout: string): Promise<void> => {
     const mine = claim()
-    void railBridge.setInstallationCheckout({ project, checkout }).then((reply) => {
+    return railBridge.setInstallationCheckout({ project, checkout }).then((reply) => {
       if (stale(mine) || currentView !== 'graph') return
       const accepted = replyData(reply).ok
       answered('installation.checkout', reply, project, true)
-      if (accepted) void readGraph(mine, null)
+      return accepted ? readGraph(mine, null) : undefined
     })
   }
 
