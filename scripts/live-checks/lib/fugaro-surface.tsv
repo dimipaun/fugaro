@@ -1201,6 +1201,7 @@ flag	project orchestrator on	value		--region
 flag	project policy	bool	-h	--help
 flag	project policy	bool	-v	--verbose
 flag	project policy publish	bool		--delete
+flag	project policy publish	bool		--remove-allowed-models
 flag	project policy publish	bool		--remove-routing
 flag	project policy publish	bool		--seed-repos
 flag	project policy publish	bool	-h	--help
