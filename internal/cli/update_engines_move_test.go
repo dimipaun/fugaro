@@ -813,7 +813,7 @@ func TestUpdateEngineMoveWaitsForTheProjectFilesBase(t *testing.T) {
 	if file, _ := r.repos(t); file.engines["fast"].Crafts["coder"].Model != "deepseek/model-a" {
 		t.Errorf("the repos file's fast = %+v, want it left there:\n%s", file.engines["fast"], all)
 	}
-	wantLines(t, all, "the engines wait in the repos file: the merged config is invalid: engines.fast.crafts.coder.effort")
+	wantLines(t, all, "the engines wait in the repos file: the merged config is invalid\n", "Warning: engines.fast.crafts.coder.effort: refused")
 	if strings.Contains(all, "next fugaro update") {
 		t.Errorf("a refusal that is no conflict promises the next update:\n%s", all)
 	}
@@ -2273,4 +2273,154 @@ func TestEnginesMoveCompletesOverAnEngineThisMachineDoesNotRouteYet(t *testing.T
 		t.Errorf("the repos file still holds an engine key after two updates:\n%s", all)
 	}
 	r.update(t)
+}
+
+// #6834: the lines the move prints, one row per line that said the wrong
+// thing. A row's lines are what one update, or one merge, printed.
+func TestEnginesMoveLines(t *testing.T) {
+	merged := func(engines config.Engines, unrouted bool) func(*testing.T) string {
+		return func(t *testing.T) string {
+			local := parseLocalConfigBytes(t, []byte("version: 1\nname: aurora\ngcp_project: proj-1234\nregion: us-east5\nbucket_url: file:///tmp/none\n"))
+			mv := mergeReposEngines(local, nil, reposEngines{hasEngines: true, engines: engines}, func(string) bool { return unrouted })
+			return strings.Join(mv.named, "\n")
+		}
+	}
+	coder := func(c config.Craft) config.Engine {
+		return config.Engine{Crafts: map[string]config.Craft{config.CraftCoder: c}}
+	}
+	// The published layer lost its defaults, so the engine no route serves and
+	// the pick that names it are left in the file's backup.
+	backedUp := func(t *testing.T) string {
+		r := newEnginesMoveRig(t, "")
+		r.update(t)
+		r.update(t)
+		r.lostDefaults(t, "  engines:\n    deep-thinker:\n      crafts:\n        coder: {model: vendor/"+strings.Repeat("m", 60)+"}\n  engine:\n    default: deep-thinker\n", "", "")
+		return r.update(t)
+	}
+	for _, row := range []struct {
+		name  string
+		lines func(*testing.T) string
+		want  []string
+		not   []string
+	}{
+		{
+			name: "access names a validated engine and craft",
+			lines: merged(config.Engines{
+				"deep":          coder(config.Craft{Access: "pool"}),
+				"deep; touch x": coder(config.Craft{Access: "pool"}),
+				"wide":          {Crafts: map[string]config.Craft{"coder; touch y": {Access: "pool"}}},
+			}, false),
+			want: []string{
+				"engines.deep.crafts.coder.access in the repos file is not moved: route its model with fugaro routing set",
+				"a craft's access in the repos file is not moved: route its model with fugaro routing set",
+			},
+			not: []string{"touch x.access", "touch y.access"},
+		},
+		{
+			name: "a model with shell characters is not printed",
+			lines: merged(config.Engines{
+				"deep": coder(config.Craft{Model: "vendor/m;touch$x"}),
+				"tick": coder(config.Craft{Model: "vendor/m`id`"}),
+				"real": coder(config.Craft{Model: "vendor/model-4.5:free[1m]"}),
+			}, true),
+			want: []string{
+				"engine deep stays in the repos file: no routing entry matches its model; add one with fugaro routing",
+				"engine tick stays in the repos file: no routing entry matches its model; add one with fugaro routing",
+				"engine real stays in the repos file: no routing entry matches vendor/model-4.5:free[1m]; add one with fugaro routing",
+			},
+			not: []string{"touch", "`"},
+		},
+		{
+			name:  "the longer fix keeps its end",
+			lines: backedUp,
+			want:  []string{"engine deep-thinker is only in the backup: no routing entry matches vendor/...; add one, then fugaro engines set deep-thinker\n"},
+		},
+		{
+			name:  "a pick's engine is not said to stay",
+			lines: backedUp,
+			want:  []string{"engine.default is only in the backup: it names deep-thinker, which is not moved\n"},
+			not:   []string{"which stays"},
+		},
+		{
+			name: "kept is said only of a value the merge left",
+			lines: func(t *testing.T) string {
+				r := newEnginesMovePlainRig(t)
+				r.appendLocal(t, "engines:\n  deep:\n    crafts:\n      coder: {model: claude-sonnet-5-5}\n      review: {model: claude-sonnet-5-5}\n")
+				r.base(t)
+				r.reposFile(t, "  engines:\n    deep:\n      crafts:\n        coder: {model: claude-opus-5}\n        review: {model: claude-opus-5}\n")
+				r.publishProjectWith(t, func(lc *localcfg.Config) {
+					lc.Engines = config.Engines{"deep": {Crafts: map[string]config.Craft{
+						"coder": {Model: "claude-haiku-5"}, "review": {Model: "claude-sonnet-5-5"}}}}
+				}, "")
+				all := r.update(t)
+				if got := r.local(t).Engines["deep"].Crafts["coder"].Model; got != "claude-haiku-5" {
+					t.Errorf("the local deep runs coder on %q, want the teammate's claude-haiku-5:\n%s", got, all)
+				}
+				return all
+			},
+			want: []string{"engines.deep.crafts.review.model: kept claude-sonnet-5-5 from this machine's config, not the repos file's claude-opus-5"},
+			not:  []string{"engines.deep.crafts.coder.model: kept"},
+		},
+		{
+			name: "the wait names config pull",
+			lines: func(t *testing.T) string {
+				r := newEnginesMovePlainRig(t)
+				r.reposFile(t, "  engines:\n    deep:\n      crafts:\n        coder: {model: claude-opus-5}\n")
+				r.publishProject(t, "")
+				r.appendLocal(t, "project_config_generation: 424242\n")
+				// The project file's own stage refuses the same base afterwards.
+				out, errOut, _ := executeStdin(t, "aurora\n", "update")
+				return out + errOut
+			},
+			want: []string{"the engines wait in the repos file: the bucket no longer holds generation 424242, the base of this...; run fugaro config pull\n"},
+			not:  []string{"next fugaro update"},
+		},
+		{
+			name: "an invalid merge's problem is whole",
+			lines: func(t *testing.T) string {
+				r := newEnginesMovePlainRig(t)
+				r.appendLocal(t, enginesConvergeProvidersYAML)
+				r.reposFile(t, "  engines:\n    fast:\n      crafts:\n        coder: {model: deepseek/model-a}\n")
+				r.publishProject(t, "engines:\n  fast:\n    crafts:\n      coder: {effort: high}\n")
+				return r.update(t)
+			},
+			want: []string{
+				"Warning: the engines wait in the repos file: the merged config is invalid\n",
+				"Warning: engines.fast.crafts.coder.effort: refused: provider openrouter serves deepseek/model-a with no thinking",
+			},
+		},
+		{
+			name: "a block of the wrong type says its type error",
+			lines: func(*testing.T) string {
+				return enginesLine(enginesNotMoved + oneLineCLI(readReposEngines([]byte("defaults:\n  engines: [deep]\n")).bad))
+			},
+			want: []string{"the repos file's engines were not moved: defaults.engines: line 2: cannot unmarshal"},
+			not:  []string{"unmarshal errors"},
+		},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			var said []string
+			for _, line := range strings.Split(row.lines(t), "\n") {
+				if strings.Contains(line, "engine") || strings.Contains(line, "repos file") {
+					said = append(said, line)
+				}
+			}
+			all := strings.Join(said, "\n") + "\n"
+			wantLines(t, all, row.want...)
+			for _, not := range row.not {
+				if strings.Contains(all, not) {
+					t.Errorf("the lines say %q:\n%s", not, all)
+				}
+			}
+			for _, line := range said {
+				// The step list puts its mark and the stage's name before a detail.
+				if _, detail, ok := strings.Cut(line, initflow.EnginesMove); ok {
+					line = strings.TrimSpace(detail)
+				}
+				if slices.ContainsFunc(row.want, func(w string) bool { return strings.Contains(line, strings.TrimSpace(w)) }) && len([]rune(line)) > 140 {
+					t.Errorf("a line is over 140 characters: %q", line)
+				}
+			}
+		})
+	}
 }

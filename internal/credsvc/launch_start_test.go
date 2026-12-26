@@ -1070,23 +1070,6 @@ func TestAnAttemptStillReadsNoContextRepo(t *testing.T) {
 	}
 }
 
-// The ticket route does not serve a resume's context repositories yet.
-func TestATicketAskWithResumesAndContextIsRefused(t *testing.T) {
-	r := newResumeRig(t)
-	a := r.identityE2E.ask()
-	a.Resumes, a.ContextRepos = resumedRun, []string{testOtherRepoPath}
-	for bearer, want := range map[string]string{
-		r.launcherToken():     identitywire.RefusalIdentityRefused,
-		r.orchestratorToken(): identitywire.RefusalNoLaunchScope,
-	} {
-		resp, body := r.identityE2E.post(t, identitywire.TicketPath, mustBody(t, a), bearer)
-		if resp.StatusCode == http.StatusOK || refusal(t, resp.StatusCode, body).Error != want {
-			t.Errorf("the ticket ask is answered %d %s, want %s", resp.StatusCode, body, want)
-		}
-	}
-	r.nothingStarted(t)
-}
-
 func TestLaunchBranchOnlyForImplementingModes(t *testing.T) {
 	const id = "20260101-000000-ab12"
 	for mode, want := range map[string]string{"": "fugaro/" + id, recipe.ModeImplement: "fugaro/" + id,

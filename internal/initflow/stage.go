@@ -561,7 +561,7 @@ var displayNames = map[string]string{
 	Firebase:           "Setting up the Firebase project",
 	Images:             "Pinning the release images",
 	CatalogImages:      "Rebuilding the catalog images",
-	EffortPublish:      "Publishing the craft efforts",
+	EffortPublish:      "Publishing the pools and craft efforts",
 	Installation2:      "Deploying the scheduled jobs",
 	Secrets:            "Collecting the secrets",
 	Plugin:             "Installing the plugin",

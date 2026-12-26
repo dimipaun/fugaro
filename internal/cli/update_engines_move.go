@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -52,6 +53,8 @@ const (
 	enginesMoveNoBase = "the repos file's engines were not moved: the repo settings this file was written from did not read"
 	enginesMoveOwner  = "the repos file holds engines: the owner's own fugaro update moves them"
 	enginesNotMoved   = "the repos file's engines were not moved: "
+	// enginesMergeInvalid is mergeRefusal's why whose fix is the problem itself.
+	enginesMergeInvalid = "the merged config is invalid"
 
 	enginesFromLocal     = "this machine's config"
 	enginesFromPublished = "the published project config"
@@ -103,6 +106,10 @@ func readReposEngines(data []byte) reposEngines {
 		out.found, *b.has, out.nodes[i] = true, true, block
 		if err := yamledit.SafeDecode(func() error { return block.Decode(b.into) }); err != nil {
 			out.bad = "defaults." + b.key + ": " + err.Error()
+			// A type error's first line names no error: its own lines do.
+			if te := new(yaml.TypeError); errors.As(err, &te) {
+				out.bad = "defaults." + b.key + ": " + strings.Join(te.Errors, "; ")
+			}
 		}
 	}
 	return out
@@ -373,8 +380,11 @@ func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.
 		switch {
 		case !p.own:
 		case p.backup != "":
+			// The longer fix was fitted under the cap with its own head.
+			if l, ok := mv.backedUp[line]; ok {
+				return l
+			}
 			line = strings.Replace(line, "stays in the repos file", "is only in the backup", 1)
-			line = strings.Replace(line, "; add one with fugaro routing", "; add one, then fugaro engines set", 1)
 		default:
 			line = strings.Replace(line, "stays in the repos file", "is not moved", 1)
 		}
@@ -389,12 +399,25 @@ func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.
 		return initflow.Outcome{Warned: true, Detail: "left the engines in the repos file"}, nil
 	}
 	if note == "" {
-		why, fix, untried := s.mergeRefusal(ctx, &next)
+		why, fix, untried, merged := s.mergeRefusal(ctx, &next)
+		if merged != nil {
+			// Over a base this machine left alone, that merge takes a teammate's
+			// value: one it does not leave was not kept.
+			after := *cur
+			after.Engines, after.Engine = merged.Engines, merged.Engine
+			left := mergeReposEngines(&after, pub, p.found, unrouted).kept
+			mv.named = slices.DeleteFunc(mv.named, func(l string) bool { return slices.Contains(mv.kept, l) && !slices.Contains(left, l) })
+		}
 		if untried != "" {
 			r.warn(enginesLine("the project config's merge was not tried, so the engines moved without it: " + untried))
 		}
 		if why != "" {
 			line := enginesLine("the engines wait in the repos file: "+why, fix)
+			if why == enginesMergeInvalid {
+				// The problem is longer than the line has room left: it has its own.
+				line = enginesLine("the engines wait in the repos file: " + why)
+				defer r.warn(enginesLine(fix))
+			}
 			r.warn(line)
 			return initflow.Outcome{Warned: true, Detail: line}, nil
 		}
@@ -512,6 +535,10 @@ func enginesPicksLine(picks []string) string {
 	return enginesLine(strings.Join(picks, ", "), ": once on the policy node, a repository's next run starts on its engine")
 }
 
+// enginesModelShownRE is the characters a model a line prints may hold: the
+// ones real model IDs carry, and none a shell reads (D5171).
+var enginesModelShownRE = regexp.MustCompile(`^[A-Za-z0-9._:/@\[\]+-]+$`)
+
 // enginesLineMax leaves a line room for the word it is printed behind, so the
 // whole of it stays within 140 characters.
 const enginesLineMax = 140 - len("fugaro update: ")
@@ -564,7 +591,7 @@ func (s *enginesMoveStage) writeReposFile(p *enginesMovePlan, next []byte) strin
 // project that has published none.
 func (s *enginesMoveStage) publishedProject(ctx context.Context) (*localcfg.Config, string) {
 	lc := s.e.lc
-	a := SharedAnchor{Name: lc.Name, GCPProject: lc.GCPProject, Bucket: "fugaro-runs-" + lc.GCPProject, ImageSource: lc.ImageSource}
+	a := s.anchor()
 	if lc.RunsBucketName() != a.Bucket || fakeEndpointsOnGS(lc, lc.BucketURL()) {
 		return nil, ""
 	}
@@ -595,6 +622,11 @@ func (s *enginesMoveStage) publishedProject(ctx context.Context) (*localcfg.Conf
 	return pub, ""
 }
 
+func (s *enginesMoveStage) anchor() SharedAnchor {
+	lc := s.e.lc
+	return SharedAnchor{Name: lc.Name, GCPProject: lc.GCPProject, Bucket: "fugaro-runs-" + lc.GCPProject, ImageSource: lc.ImageSource}
+}
+
 // mergeRefusal is why the project file's publish would refuse this machine's
 // config once it holds the moved engines, "" when it would not: the publish's
 // own merge, run dry before either file is written. A conflict or an invalid
@@ -603,8 +635,9 @@ func (s *enginesMoveStage) publishedProject(ctx context.Context) (*localcfg.Conf
 // side and moves the base, so the next update's move meets no conflict and
 // the line hands over no command. Any other refusal ends in the publish's own
 // fix, which is kept. untried is why the merge could not be run at all, which
-// is no refusal.
-func (s *enginesMoveStage) mergeRefusal(ctx context.Context, next *localcfg.Config) (why, fix, untried string) {
+// is no refusal. merged is the document that merge leaves, nil when it left
+// none or it does not read.
+func (s *enginesMoveStage) mergeRefusal(ctx context.Context, next *localcfg.Config) (why, fix, untried string, merged *localcfg.Config) {
 	probe := *s.e.lc
 	probe.Engines, probe.Engine = next.Engines, next.Engine
 	res, err := publishProjectConfig(withConfigPin(ctx, s.e.r.pin), &probe, projectPublishOptions{
@@ -620,25 +653,27 @@ func (s *enginesMoveStage) mergeRefusal(ctx context.Context, next *localcfg.Conf
 			// at the plan. Over any other, a conflict moved past stops this
 			// update's publish and the plan of every later one.
 			if pin := s.e.r.pin; pin != nil && pin.projectGen != 0 && !pin.projectPulled && strconv.FormatInt(pin.projectGen, 10) == s.e.lc.ProjectConfigGeneration {
-				return "", "", why
+				return "", "", why, nil
 			}
-			return why, "", ""
+			return why, "", "", nil
 		}
 		if rest, ok := strings.CutPrefix(why, "the merged project config is invalid: "); ok {
-			return "the merged config is invalid: " + strings.Trim(strings.TrimPrefix(rest, "the project config is not valid: "), `"`), "", ""
+			return enginesMergeInvalid, strings.Trim(strings.TrimPrefix(rest, "the project config is not valid: "), `"`), "", nil
 		}
 		// A rollback would undo the newer document: the fix is the upgrade.
 		if i := strings.Index(why, ": brew upgrade"); i > 0 && strings.Contains(why, errProjectNewer.Error()) {
-			return why[:i], ": brew upgrade dimipaun/tap/fugaro", ""
+			return why[:i], ": brew upgrade dimipaun/tap/fugaro", "", nil
 		}
 		if i := strings.LastIndex(why, "; "); i > 0 {
 			why, fix = why[:i], why[i:]
 		}
-		return why, fix, ""
+		return why, fix, "", nil
 	case res.Pending && res.Merged == nil:
-		return "the published project config changed the same keys", "", ""
+		return "the published project config changed the same keys", "", "", nil
+	case res.Merged != nil:
+		merged, _ = parseProjectDoc(res.Merged, s.anchor())
 	}
-	return "", "", ""
+	return "", "", "", merged
 }
 
 // unrouted says whether the table the node will hold matches no entry for a
@@ -712,6 +747,11 @@ type enginesMerge struct {
 	// named one per value that lost, stayed or was dropped, and picks the pick
 	// members the node now carries (D5096).
 	moved, named, picks []string
+	// backedUp is an unrouted engine's line in named, as it reads where the
+	// engine is left in the repos file's backup alone.
+	backedUp map[string]string
+	// kept is the lines in named that say this machine's value was kept.
+	kept []string
 }
 
 // mergeReposEngines merges the repos file's engines into the local config's by
@@ -725,7 +765,7 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 	if pub == nil {
 		pub = &localcfg.Config{}
 	}
-	out := &enginesMerge{engines: maps.Clone(local.Engines), pick: local.Engine}
+	out := &enginesMerge{engines: maps.Clone(local.Engines), pick: local.Engine, backedUp: map[string]string{}}
 	if out.engines == nil {
 		out.engines = config.Engines{}
 	}
@@ -733,6 +773,9 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 	lost := func(key, kept, from, dropped string) {
 		if dropped != "" && dropped != kept {
 			out.named = append(out.named, fmt.Sprintf("%s: kept %s from %s, not the repos file's %s", key, kept, from, dropped))
+			if from == enginesFromLocal {
+				out.kept = append(out.kept, out.named[len(out.named)-1])
+			}
 		}
 	}
 	// pick3 is D5098 for one string member.
@@ -805,14 +848,17 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 			if unrouted(model) {
 				stay[name] = true
 				// Neither was validated, and the line ends in an instruction.
-				engine, shown := "an engine", "its model"
+				engine, arg, shown := "an engine", "NAME", "its model"
 				if config.EngineNameRE.MatchString(name) {
-					engine = "engine " + name
+					engine, arg = "engine "+name, name
 				}
-				if config.ModelIDProblem(model) == "" {
+				if config.ModelIDProblem(model) == "" && enginesModelShownRE.MatchString(model) {
 					shown = model
 				}
-				out.named = append(out.named, enginesLine(engine+" stays in the repos file: no routing entry matches "+shown, "; add one with fugaro routing"))
+				why := ": no routing entry matches " + shown
+				line := enginesLine(engine+" stays in the repos file"+why, "; add one with fugaro routing")
+				out.named = append(out.named, line)
+				out.backedUp[line] = enginesLine(engine+" is only in the backup"+why, "; add one, then fugaro engines set "+arg)
 				break
 			}
 		}
@@ -822,7 +868,7 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 		for _, name := range names {
 			if base := extends(name); !stay[name] && stay[base] {
 				stay[name], again = true, true
-				out.named = append(out.named, fmt.Sprintf("engine %s stays in the repos file: it extends %s, which stays", name, base))
+				out.named = append(out.named, fmt.Sprintf("engine %s stays in the repos file: it extends %s, which is not moved", name, base))
 			}
 		}
 	}
@@ -902,7 +948,11 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 				out.named = append(out.named, enginesLine(cat+".models in the repos file is not moved", ": set it in the local config"))
 			}
 			if rc.Access != "" {
-				out.named = append(out.named, enginesLine(cat+".access in the repos file is not moved", ": route its model with fugaro routing set"))
+				access := "a craft's access"
+				if config.EngineNameRE.MatchString(name) && knownCraft {
+					access = cat + ".access"
+				}
+				out.named = append(out.named, enginesLine(access+" in the repos file is not moved", ": route its model with fugaro routing set"))
 			}
 			switch {
 			case rc.MaxOutputTokens == 0:
@@ -958,7 +1008,7 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 	}
 	stays := func(shown, engine string) {
 		kept = true
-		out.named = append(out.named, fmt.Sprintf("%s stays in the repos file: it names %s, which stays", shown, engine))
+		out.named = append(out.named, fmt.Sprintf("%s stays in the repos file: it names %s, which is not moved", shown, engine))
 	}
 	// A member that names an engine that is not moved is cut and not moved.
 	dropped := func(shown, engine string) {
@@ -1030,6 +1080,9 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 			}
 			if from != "" && !reflect.DeepEqual(out.pick.Areas, areas) {
 				out.named = append(out.named, fmt.Sprintf("engine.areas: kept the list from %s; the repos file's is dropped", from))
+				if from == enginesFromLocal {
+					out.kept = append(out.kept, out.named[len(out.named)-1])
+				}
 			}
 			pickCut = append(pickCut, append(slices.Clone(reposEngineKey), "areas"))
 			out.picks = append(out.picks, "engine.areas")

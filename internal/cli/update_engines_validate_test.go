@@ -425,3 +425,49 @@ func TestUpdateRefusesATieTheMergeDoesNotCure(t *testing.T) {
 		t.Errorf("the refused update changed the node:\n%s\nwas\n%s", after, before)
 	}
 }
+
+// TestUpdateKeepsATeammatesEffortWithAHeldPool: a held pool leaves the first
+// plan nothing to write, and the policy stage must still read the merged
+// engines (#6913).
+func TestUpdateKeepsATeammatesEffortWithAHeldPool(t *testing.T) {
+	r := newEnginesTeammateRig(t)
+	cfg := string(readJoined(t, r.cfg)) + "\npools:\n  - { name: fresh, owner: o@example.com }\n"
+	if err := localcfg.WriteConfigFile(r.cfg, []byte(cfg)); err != nil {
+		t.Fatal(err)
+	}
+	r.update(t)
+	r.teammate(t, map[string]any{"a": tieEngine(1), "b": teammateB("high")})
+	// The update published the pool: off the node again, it is held.
+	var node map[string]any
+	if err := json.Unmarshal([]byte(nodeJSONOf(t, r.conv)), &node); err != nil {
+		t.Fatal(err)
+	}
+	delete(node, "craft_pools")
+	r.conv.db.Set(projectpolicy.PathShared(), node)
+	lc := r.local(t)
+	_, db, err := budgetDBFor(context.Background(), lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	etag, _, _, err := readPolicyNode(context.Background(), db, lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := localcfg.WriteConfigFile(r.cfg, []byte(strings.Replace(string(readJoined(t, r.cfg)), lc.PolicyGeneration, etag, 1))); err != nil {
+		t.Fatal(err)
+	}
+
+	lc = r.local(t)
+	cmd := NewRootCmd()
+	cmd.SetOut(&syncBuf{})
+	cmd.SetErr(&syncBuf{})
+	run := newInitRun(cmd, &initOptions{door: updateDoor.name})
+	run.setProject(lc)
+	s := newPolicyMigrateStage(&initEngine{r: run, lc: lc, path: r.cfg})
+	if _, err := s.Check(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !s.plannedOnMerge {
+		t.Error("the plan did not read the merged engines")
+	}
+}
