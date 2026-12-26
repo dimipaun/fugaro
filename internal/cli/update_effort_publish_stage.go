@@ -327,7 +327,7 @@ func (s *effortPublishStage) Apply(ctx context.Context, env initflow.Env) (initf
 		return initflow.Outcome{}, dbErr(p.lc, err, true)
 	}
 	p.wroteIt, s.p = true, p
-	if err := recordPublishedGeneration(ctx, cmd.OutOrStdout(), p.db, p.lc, s.e.path, p.body, nil); err != nil {
+	if err := recordPatchedGeneration(ctx, cmd.OutOrStdout(), p.db, p.lc, s.e.path, p.etag, p.body); err != nil {
 		return initflow.Outcome{}, err
 	}
 	return initflow.Outcome{Changed: true, Detail: "published the craft efforts, limits and test selector"}, nil

@@ -3198,3 +3198,19 @@ func admitChainSources(entries []routing.Entry, allow []string) []routing.Entry 
 	}
 	return out
 }
+
+// recordPatchedGeneration is recordPublishedGeneration for a patch of the node
+// read at etag: a file behind that node stays behind (D854).
+func recordPatchedGeneration(ctx context.Context, w io.Writer, db *rtdb.Client, lc *localcfg.Config, path, etag string, payload []byte) error {
+	if path == "" {
+		return nil
+	}
+	file, err := localcfg.Load(path)
+	if err != nil {
+		return err
+	}
+	if file.PolicyGeneration != "" && file.PolicyGeneration != etag {
+		return nil
+	}
+	return recordPublishedGeneration(ctx, w, db, lc, path, payload, nil)
+}
