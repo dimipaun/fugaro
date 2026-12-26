@@ -15,7 +15,7 @@ The repository's `CLAUDE.md` and `.claude/rules/tests.md`. Messages are laconic;
 - `--json` only gains fields (D5304). Pinned by T3.
 - `--offline`, `--plugin` and `backends use` behave as today (F5301). Pinned by T3.
 - The role read and probe are bounded by their own context deadline and never fail a command. Pinned by T1.
-- U1 is probed by the owner before T1 lands (Check 1290): if a launcher's `testIamPermissions` errors, the feature silently does nothing.
+- U1 is settled by the owner after the release (Check 1290); until then a failed probe means unknown, which is safe.
 
 ## Tasks
 
@@ -23,7 +23,7 @@ The repository's `CLAUDE.md` and `.claude/rules/tests.md`. Messages are laconic;
 - Acceptance: one function returns the role word (`admin`, `operator`, `viewer`, `none`, or `""` when unknown) and whether the caller may converge. It answers "may not" only when the role was read and is not `admin` **and** `TestIamPermissions` on the Terraform state bucket answered without `storage.objects.create`.
 - Files: `internal/cli/caller_role.go` (new), `internal/cli/caller_role_test.go` (new), `internal/gcpfake/gcs.go` (its `testPermissions` always answers 200; let a test fail it), `docs/gcp-live-checklist.md` (Check 1290, owner-run).
 - Reuses: `accessJudge`, `accesslib.Self`, `userLsMeRoleWord`; the probe shape of `internal/cli/doctor_bucket.go`; the state bucket default as `--state-bucket` resolves it (`internal/cli/init.go`).
-- Interfaces: produces `callerRole(ctx, lc) callerRoleAnswer{Role string; Converges bool}`.
+- Interfaces: produces `callerRole(ctx, lc) callerRoleAnswer{Member string; Role string; Converges bool}`.
 - Owner-run: Check 1290.
 - Tests: admin; operator without and with bucket write; none with bucket write; no backend; unmigrated roster; failed role read; failed probe; no credential.
 - Command: `go test ./internal/cli/ -run 'TestCallerRole' -count=1`
@@ -46,7 +46,7 @@ The repository's `CLAUDE.md` and `.claude/rules/tests.md`. Messages are laconic;
 
 ### T3: doctor shaped by role
 - Acceptance: for a caller who may not converge: `terraform` is not run and is reported skipped with the reason; `admin` findings are not shown and never fail; `runs` findings print their title only under an "Ask an admin" block and fail as before; `unread` findings of either audience appear only under `--all`, counted in one line, and never fail; every failed read listed in F5309 sets `unread`; no `runs` or `admin` item reaches the update block, Needs you, Yours to decide, the verdict counts or the summary; the skipped notice does not say `--offline`; `--security` prints the sweep as today (D5307); one line names the role and `--all`. For everyone else the output is unchanged. `--json` gains `role` (omitted when unknown) and `audience` on every check. `--strict` follows the same rules.
-- Files: `internal/cli/doctor.go`, `internal/cli/doctor_render.go`, `internal/preflight/preflight.go` and `google.go` (mark a failed read), `internal/cli/doctor_launcher.go`, `internal/cli/doctor_imageenv.go`, `internal/cli/doctor_role_test.go` (new). The role is read before the `terraform` probe, ahead of `runDoctorPhases`.
+- Files: `internal/cli/doctor.go`, `internal/cli/doctor_render.go`, `internal/preflight/preflight.go` and `google.go` (mark a failed read), `internal/cli/doctor_launcher.go`, `internal/cli/doctor_imageenv.go`, `internal/cli/doctor_job_mounts.go`, `internal/cli/doctor_brokering.go`, `internal/cli/doctor_role_test.go` (new). The role is read before the `terraform` probe, ahead of `runDoctorPhases`.
 - Reuses: `doctorCheck.Skipped`, `doctorCheck.unread`, `printDoctorNeedsYou`.
 - Interfaces: consumes T1, T2.
 - Tests: the same fakes as admin, operator and unknown: screen, `--all`, `--security`, `--json`, exit code; a launcher whose billing read is a 403; `backends use` refusals unchanged; `--offline` reads no role.
@@ -57,12 +57,12 @@ The repository's `CLAUDE.md` and `.claude/rules/tests.md`. Messages are laconic;
 - Reviewer tier: standard.
 
 ### T4: update for a non-admin
-- Acceptance: for a caller who may not converge, `fugaro update` with only the flags in the reconciliation's allow-list runs the plugin step and re-renders an installed login unit (D5306), prints one line naming the account, the role and that the project was not updated, and makes no cloud write. A failed step exits 1, a skip prints its reason, `--json` prints an `initResult` carrying the line as a note. It works with the shared config only, on managed and unmanaged projects, at a terminal and in a marked agent session, with the order of the reconciliation. Everyone else and every other flag behave as today.
-- Files: `internal/cli/update.go`, `internal/cli/init.go`, `internal/cli/update_nonadmin_test.go` (new). The fake grants no permission by default, so tests with a roster and a non-admin caller would take the new path: `internal/cli/update_access_test.go`, `update_catalog_armhalf_test.go`, `update_prindex_test.go`, `update_no_terminal_plan_test.go` (or one grant in the shared rig).
+- Acceptance: for a caller who may not converge, `fugaro update` with only the flags in the reconciliation's allow-list runs the plugin step and re-renders an installed login unit (D5306: no unit stays no unit, no local config write, a step left for the person exits 1), prints one line naming the account, the role and that the project was not updated, and makes no cloud write. A failed step exits 1, a skip prints its reason, `--json` prints an `initResult` carrying the line in `Notices`. An old CLI is refused by the stamp on the shared selection too. It works with the shared config only, on managed and unmanaged projects, at a terminal and in a marked agent session, with the order of the reconciliation. Everyone else and every other flag behave as today.
+- Files: `internal/cli/update.go`, `internal/cli/init.go`, `internal/cli/update_nonadmin_test.go` (new). The fake grants no permission by default, so tests that drive `update` as a stored non-admin take the new path: grant the state bucket once in `updateRig` (`internal/cli/update_test.go`), which covers `TestUpdatePolicyStageRefusedCallerUnderTheManagedGate` and `TestAGroupOnlyInstallationTakesItsFirstGrant`.
 - Reuses: `pluginStep` (`internal/cli/init_plugin_stage.go`) with `leavesThisMachinesPluginAlone`; `newUpdateUnitStage` (`internal/cli/update_unit_stage.go`); `selectWith` with `sharedOK` (`internal/cli/project.go`).
 - Interfaces: consumes T1.
-- Tests: operator with a local config and with the shared config only; managed and unmanaged; agent session; `--json`; `--repo` and `--gcp-project` unchanged; unknown role unchanged; a stale unit is re-rendered; no write reaches the fake.
-- Command: `go test ./internal/cli/ -run 'TestUpdateNonAdmin|TestUpdateLeavesARunInFlightRunning|TestUpdateAccess|TestUpdate.*Catalog|TestUpdate.*PRIndex|TestUpdate.*NoTerminal' -count=1`
+- Tests: operator with a local config and with the shared config only; managed and unmanaged; agent session; `--json`; `--repo` and `--gcp-project` unchanged; unknown role unchanged; a stale unit is re-rendered and no unit stays no unit; below the stamp with the shared config only; no write reaches the fake.
+- Command: `go test ./internal/cli/ -run 'TestUpdateNonAdmin|TestUpdateLeavesARunInFlightRunning|TestUpdatePolicyStageRefusedCallerUnderTheManagedGate|TestAGroupOnlyInstallationTakesItsFirstGrant' -count=1`
 - Red step: the operator with only the shared config is refused "there is no project config".
 - Depends on: T1 (behaviour).
 - Commit: `feat(update): a non-admin updates this machine only`

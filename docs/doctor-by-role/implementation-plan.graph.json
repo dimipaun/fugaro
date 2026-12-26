@@ -53,7 +53,9 @@
           "internal/preflight/preflight.go",
           "internal/preflight/google.go",
           "internal/cli/doctor_launcher.go",
-          "internal/cli/doctor_imageenv.go"
+          "internal/cli/doctor_imageenv.go",
+          "internal/cli/doctor_job_mounts.go",
+          "internal/cli/doctor_brokering.go"
         ]
       }
     },
@@ -70,7 +72,7 @@
           "internal/cli/update.go",
           "internal/cli/init.go",
           "internal/cli/update_nonadmin_test.go",
-          "internal/cli/update_*_test.go"
+          "internal/cli/update_test.go"
         ]
       }
     },
