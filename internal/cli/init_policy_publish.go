@@ -990,40 +990,79 @@ const (
 	enginesAlreadyPublished = " (already published)"
 )
 
-// engineProblemLine is one catalog problem with its fix. Two long names fill
-// the validator's sentence, so past the cap the sentence goes and the fix stays.
-func engineProblemLine(p config.Problem, tail string) string {
-	parts := strings.Split(p.Path, ".")
-	if parts[0] != "engines" || len(parts) < 2 {
-		return p.Path + ": " + p.Message + tail
+// engineFixLine is full with the fix and the tail, or short with them when two
+// long names put full over the cap: the fix is what must survive the cut.
+func engineFixLine(full, short, name, tail string) string {
+	fix := selfCommand() + " engines set " + name + tail
+	if len(full+fix) <= withheldLineMax {
+		return full + fix
 	}
-	fix := selfCommand() + " engines set " + parts[1]
-	if line := p.Path + ": " + p.Message + ", with " + fix + tail; len(line) <= withheldLineMax {
-		return line
-	}
-	return "engine " + parts[1] + " breaks the engines catalog: " + fix + tail
+	return short + fix
 }
 
-// mergedEngineProblems judges the catalog a publish would write (D5170): a
-// problem the node holds already is returned as a line, because refusing it
-// would stop every machine over a mistake this file did not make; any other
-// refuses the publish.
+// mergedEngineProblems judges the catalog a publish would write (D5170). Only a
+// strength tie and a two-level extends are asked, and only one the merge adds
+// refuses: one the node holds already is returned as a line, because refusing
+// it would stop every machine over a mistake this file did not make. A pick or
+// an extends that names no engine is not asked: under the effort hold the
+// policy stage publishes one before the effort stage adds its engine (D5095).
 func mergedEngineProblems(pol, old *projectpolicy.Policy) (string, error) {
-	problems := pol.EngineProblems()
-	// The routing problems come last and keep their own sentence, which names
-	// `fugaro routing`, and their refusal whoever published the engine.
-	rules := len(problems) - len(pol.EngineRoutingProblems())
-	held := old.EngineProblems()
+	var held config.Engines
+	if old != nil {
+		held = old.Engines
+	}
 	var line string
-	for i, p := range problems {
-		switch {
-		case i >= rules:
-			return "", userErr("%s: %s%s", p.Path, p.Message, enginesNothingWritten)
-		case !slices.Contains(held, p):
-			return "", userErr("%s", engineProblemLine(p, enginesNothingWritten))
-		case line == "":
-			line = engineProblemLine(p, enginesAlreadyPublished)
+	problem := func(isNew bool, full, short, name string) error {
+		if isNew {
+			return userErr("%s", engineFixLine(full, short, name, enginesNothingWritten))
 		}
+		if line == "" {
+			line = engineFixLine(full, short, name, enginesAlreadyPublished)
+		}
+		return nil
+	}
+	names := slices.Sorted(maps.Keys(pol.Engines))
+	holder := map[int]string{}
+	for _, name := range names {
+		s := pol.Engines[name].Strength
+		if s == nil || *s < 1 {
+			continue
+		}
+		other, tied := holder[*s]
+		if !tied {
+			holder[*s] = name
+			continue
+		}
+		// The engine to change is the one this merge brought to the strength.
+		at := func(n string) bool { return held[n].Strength != nil && *held[n].Strength == *s }
+		fix := name
+		if at(name) && !at(other) {
+			fix = other
+		}
+		if err := problem(!at(name) || !at(other),
+			fmt.Sprintf("engines %s and %s share strength %d: change one with ", other, name, *s),
+			fmt.Sprintf("engine %s ties another's strength: ", fix), fix); err != nil {
+			return "", err
+		}
+	}
+	for _, name := range names {
+		parent := pol.Engines[name].Extends
+		grand := pol.Engines[parent].Extends
+		if parent == "" || grand == "" {
+			continue
+		}
+		fix := name
+		if held[name].Extends == parent {
+			fix = parent
+		}
+		if err := problem(held[name].Extends != parent || held[parent].Extends != grand,
+			fmt.Sprintf("engine %s extends %s, which extends %s: flatten it with ", name, parent, grand),
+			fmt.Sprintf("engine %s extends a chain: ", fix), fix); err != nil {
+			return "", err
+		}
+	}
+	if problems := pol.EngineRoutingProblems(); len(problems) > 0 {
+		return "", userErr("%s: %s%s", problems[0].Path, problems[0].Message, enginesNothingWritten)
 	}
 	return line, nil
 }

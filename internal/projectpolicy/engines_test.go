@@ -100,33 +100,3 @@ func TestPublishEnginesRefusesAnUnroutedModel(t *testing.T) {
 		t.Errorf("a nil node is reported: %+v", got)
 	}
 }
-
-// TestEngineProblemsNamesAStrengthTie: the node's decode asks the catalog no
-// rule, so the publisher's check is the one place a tie is seen, and it is
-// seen with no routing table too.
-func TestEngineProblemsNamesAStrengthTie(t *testing.T) {
-	one := 1
-	p, _, err := Decode(routedEnginesNode())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"large", "small"} {
-		e := p.Engines[name]
-		e.Strength = &one
-		p.Engines[name] = e
-	}
-	ps := p.EngineProblems()
-	if len(ps) != 3 || ps[0].Path != "engines.small.strength" || !strings.Contains(ps[0].Message, "share strength 1") {
-		t.Fatalf("EngineProblems = %+v, want the tie, then the two unrouted models", ps)
-	}
-	if ps[1].Path != "engines.large.crafts.coder.model" {
-		t.Errorf("problem 1 path = %q, want the routing problems after the catalog's", ps[1].Path)
-	}
-	p.ModelRouting = nil
-	if ps := p.EngineProblems(); len(ps) != 1 || ps[0].Path != "engines.small.strength" {
-		t.Errorf("EngineProblems with no table = %+v, want the tie alone", ps)
-	}
-	if ps := (*Policy)(nil).EngineProblems(); ps != nil {
-		t.Errorf("a nil policy reports %+v", ps)
-	}
-}

@@ -66,19 +66,3 @@ func (p *Policy) EngineRoutingProblems() []config.Problem {
 	}
 	return ps
 }
-
-// EngineProblems is what a publisher asks of the catalog it is about to write:
-// the catalog's own rules (config.ValidateEngines), then the routing ones. The
-// node's decode asks neither, and the local config asks the first of the file
-// alone, so a tie or a chain that only the file and the node make together is
-// seen nowhere else (D5170).
-func (p *Policy) EngineProblems() []config.Problem {
-	if p == nil {
-		return nil
-	}
-	var pick config.LayerEngine
-	if p.Engine != nil {
-		pick = *p.Engine
-	}
-	return append(config.ValidateEngines(p.Engines, pick, "engines", "engine"), p.EngineRoutingProblems()...)
-}
