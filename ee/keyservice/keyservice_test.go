@@ -800,7 +800,10 @@ func (f *fixture) claimsOf(e Event) Event {
 		Email:          e.Email,
 		CreatedAt:      f.now,
 	})
-	if e.Organisation != "" && e.WorkspaceID != "" {
+	// A purchase leaves its workspace as it is, and with it the project it is
+	// linked to.
+	held, _, _ := getRecord[WireWorkspace](context.Background(), f.docs, workspacesCollection, e.WorkspaceID)
+	if e.Organisation != "" && e.WorkspaceID != "" && held.OrganisationID != e.Organisation {
 		f.seed(workspacesCollection, e.WorkspaceID, WireWorkspace{
 			ID: e.WorkspaceID, OrganisationID: e.Organisation,
 			Name: e.WorkspaceID, CreatedAt: f.now,

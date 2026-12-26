@@ -257,3 +257,45 @@ func TestEnginesRemovalEndToEnd(t *testing.T) {
 		wantEngine(t, name, false, "after deep came back", a, b)
 	}
 }
+
+// TestEnginesRenameAtTheSameStrength: `engines rm` then `engines set` at the
+// strength the removed engine held is the supported rename, and neither the
+// machine that made it nor one still stating the old name meets the tie
+// refusal (D5170, #6911).
+func TestEnginesRenameAtTheSameStrength(t *testing.T) {
+	rig := newEnginesTeammateRig(t)
+	noAgentSession(t)
+	a := &removalMachine{enginesMoveRig: rig, name: "A", home: map[string]string{}}
+	for _, k := range removalMachineDirs {
+		a.home[k] = os.Getenv(k)
+	}
+	a.engines(t, "set", "old", "--craft", "coder=claude-opus-5", "--strength", "7")
+	a.update(t)
+	// The comparisons below read a published repos file, and the update after
+	// one appears still writes this rig's repository entry: twice more.
+	a.reposFile(t, "")
+	a.update(t)
+	a.update(t)
+	wantEngine(t, "old", true, "before the rename", a)
+	b := secondRemovalMachine(t, a)
+
+	a.engines(t, "rm", "old")
+	a.engines(t, "set", "new", "--craft", "coder=claude-opus-5", "--strength", "7")
+	renamed := func(when, screen string, machines ...*removalMachine) {
+		t.Helper()
+		if strings.Contains(screen, "strength") {
+			t.Errorf("%s: the screen names a strength:\n%s", when, screen)
+		}
+		wantEngine(t, "old", false, when, machines...)
+		wantEngine(t, "new", true, when, machines...)
+		if s := convergeNode(t, a.conv).Engines["new"].Strength; s == nil || *s != 7 {
+			t.Errorf("%s: the node's new is at strength %v, want 7", when, s)
+		}
+	}
+	renamed("after A's rename", a.update(t), a)
+	a.updateWritesNothing(t, false)
+
+	renamed("after B's update", b.update(t), a, b)
+	b.updateWritesNothing(t, true)
+	a.updateWritesNothing(t, false)
+}

@@ -515,7 +515,7 @@ func (l *orchestratorPauseLauncher) resume(ctx context.Context, req orchestrator
 	ctx = withServiceReadCache(ctx)
 	slug, ts, err := retrySpec(ctx, l.env, req.Slug+"/"+req.Run)
 	if err != nil {
-		return "", err
+		return "", resumeTaskErr(err, req.Run)
 	}
 	// A service has no git config for Me to read, so the launch is made as the
 	// person the task names; on a copy, as one tick's env serves every resume.

@@ -750,10 +750,19 @@ func (s *Service) licenceSeats(ctx context.Context, e Event) (WireEntitlement, e
 // before the binding. A merchant event names the portal's own workspace, and a
 // key bound to that verifies nowhere.
 func (s *Service) boundProject(ctx context.Context, licence WireEntitlement) (string, error) {
-	if licence.BoundAt == nil || licence.WorkspaceID == nil {
+	if licence.BoundAt == nil {
 		return "", nil
 	}
-	workspace, _, err := getRecord[WireWorkspace](ctx, s.docs, workspacesCollection, *licence.WorkspaceID)
+	return s.workspaceProject(ctx, licence.WorkspaceID)
+}
+
+// workspaceProject is the project one portal workspace is linked to, and empty
+// for one that is linked to none.
+func (s *Service) workspaceProject(ctx context.Context, id *string) (string, error) {
+	if id == nil {
+		return "", nil
+	}
+	workspace, _, err := getRecord[WireWorkspace](ctx, s.docs, workspacesCollection, *id)
 	if err != nil || workspace.ProjectID == nil {
 		return "", err
 	}
@@ -1069,12 +1078,13 @@ func (s *Service) seatChanged(ctx context.Context, e Event, sub Subscription) er
 		return err
 	}
 	days := daysBetween(s.now(), sub.Expires)
-	if days < 1 || project == "" {
+	if days < 1 || project == "" || entitlement.Status == entitlementRevoked {
 		// The term is over and the renewal is the path that covers the next
 		// one; a seat change on an ended term mints nothing rather than
 		// minting something that has already expired. The seats are kept: the
 		// renewal may only be late, and its key is minted for them. A licence
 		// nobody has bound yet has no key to replace, and its binding mints one.
+		// A revoked licence gets no key at all.
 		sub.Seats, sub.At = e.Seats, e.OccurredAt
 		return s.store.SaveSubscription(ctx, sub)
 	}
@@ -1149,14 +1159,9 @@ func (s *Service) seatChanged(ctx context.Context, e Event, sub Subscription) er
 // from being read as the same licence as every other key whose record names
 // none.
 //
-// It is still not a cancellation: nothing here ends the subscription's ability
-// to mint, so a seat change or a trigger inside a term's window mints a fresh
-// key the moment after this runs, and a withdrawal of **that** key is the
-// merchant's next event. That is the shape §5.3 and §8 state between them — the
-// list withdraws keys, the cancellation ends the subscription — and it puts the
-// pairing on the merchant's own events. Making the store's own list stop a
-// reissue would mean recording which key a subscription currently holds, which
-// is a decision for the owner rather than a repair to make here.
+// It is still not a cancellation: the subscription runs on. What stops a new key
+// is the licence's own status, which the sign-in, a seat change and `/renew`
+// each read before they mint.
 //
 // Nothing is recorded here, and that is deliberate: §5.2's idempotency is a
 // record of an **issuance**, and a withdrawal mints none. Two things make a

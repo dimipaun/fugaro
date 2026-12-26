@@ -307,6 +307,23 @@ func TestASeatBoughtInThePortalReachesTheInstallation(t *testing.T) {
 	}
 }
 
+func TestASeatChangeOnARevokedLicenceMintsNoKey(t *testing.T) {
+	f := newFixture(t)
+	f.purchase("evt-1", "acme.example", 5, 365)
+	for _, e := range []Event{
+		{ID: "evt-refund", Type: EventRefund, Subscription: "sub-acme.example"},
+		{ID: "evt-seats", Type: EventSeatChange, Subscription: "sub-acme.example", Organisation: "acme.example", WorkspaceID: workspaceID, Seats: 4},
+	} {
+		f.advance(time.Minute)
+		if rec := f.event(e); rec.Code != http.StatusOK {
+			t.Fatalf("%s was answered %d, want 200: %s", e.ID, rec.Code, rec.Body.String())
+		}
+	}
+	if got := len(f.records()); got != 1 {
+		t.Errorf("the licence holds %d key(s), want only the one the refund withdrew", got)
+	}
+}
+
 // TestSeatEventsOutOfOrderKeepTheNewest: five seats, six, and five again.
 func TestSeatEventsOutOfOrderKeepTheNewest(t *testing.T) {
 	f := newFixture(t)

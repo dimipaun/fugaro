@@ -117,10 +117,10 @@ Create a **GitHub App** and install it on the repositories Fugaro serves (design
 
 Issues is the one Fugaro needs at write because it is not a run that reads and opens them: the credentials service's issue route performs the list, the read and the open itself, minting its own installation token scoped to that one repository, and GitHub serves a repository's issues under the one issue permission. A run's own token still asks for `issues: read` alone, and no job ever holds the write.
 
-These four are all a run needs. One more is optional, for [test selection](test-selector/spec.md) only:
+These four are all a run needs. One more is optional, for [test selection](test-selector/spec.md) and [known-failing tests](known-failing-tests/spec.md):
 - **Actions: Read**
 
-With it, a run reads its own repository's Actions runs, logs and artifacts, through a token of its own that can write nothing. Without it a run says so in one line and carries on, and `fugaro doctor --check-github-app` names it.
+With it, a run reads its own repository's Actions runs, logs and artifacts, through a token of its own that can write nothing. Without it a run says so in one line and carries on, and `fugaro doctor --check-github-app` names it. `known_failures` needs it too, to read CI at launch.
 
 Never add **Workflows** (below). Then **install the App on each repository Fugaro serves** (the App's settings page, Install App). When you later change an installed App's permissions, GitHub asks the installation's owner to **accept the change**; until it is accepted the installation keeps the old permissions and runs fail with permission errors.
 

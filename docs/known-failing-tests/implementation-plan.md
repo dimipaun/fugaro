@@ -1,6 +1,6 @@
 # Known-failing tests: implementation plan
 
-Builds `spec.md` as amended by `reconciliation.md`. **Nothing is implemented and no task is approved**; each needs the owner's explicit go. Shaped by D5400 to D5404.
+Builds `spec.md` as amended by `reconciliation.md`. All tasks are done; owner-run Check 1800 is left. Shaped by D5400 to D5404.
 
 ## Conventions
 

@@ -19,7 +19,7 @@ import (
 const ServicePersonActionsTokenPath = "/v1/github/person-actions-token"
 
 // ErrNoPersonActions is a credentials service that predates the route.
-var ErrNoPersonActions = errors.New("github: the credentials service cannot read CI yet: run fugaro update")
+var ErrNoPersonActions = errors.New("github: the credentials service is older than this release and cannot read CI")
 
 // PersonActionsTokens is ServiceReadTokens, fields and cache, on the CI route.
 type PersonActionsTokens ServiceReadTokens

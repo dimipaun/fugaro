@@ -121,6 +121,12 @@ type Launcher interface {
 	Launch(ctx context.Context, spec Spec, runID string) (string, error)
 }
 
+// LaunchChecker is a Launcher that can refuse an attempt before its intent is
+// committed (D5416): a *LaunchHeld leaves the item as it was.
+type LaunchChecker interface {
+	CheckLaunch(ctx context.Context, spec Spec) error
+}
+
 // Run is what a tick's read-only view of the runs knows about one run id.
 type Run struct {
 	RunID   string
@@ -763,6 +769,11 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 		var err error
 		if pins, inputs, err = d.pins(ctx, s, w); err != nil {
 			return s, fmt.Errorf("%w: item %q: %w", ErrContextPin, safetext.OneLine(w.ID), err)
+		}
+	}
+	if c, ok := d.Launcher.(LaunchChecker); ok {
+		if err := c.CheckLaunch(ctx, a.Spec); err != nil {
+			return s, err
 		}
 	}
 	runID, err := d.Mint(now)

@@ -1,6 +1,6 @@
 # Known-failing tests
 
-Status: plan only; nothing is implemented; no task approved. Owner: Dimi Paun. 2026-12-26.
+Status: implemented; owner-run Check 1800 NOT RUN. Owner: Dimi Paun. 2026-12-26.
 
 - [spec.md](spec.md): as received.
 - [reconciliation.md](reconciliation.md): findings and decisions; wins over the spec.
