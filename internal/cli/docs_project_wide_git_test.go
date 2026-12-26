@@ -605,7 +605,7 @@ func TestDocsStateTheBitbucketTokenTypesAndReach(t *testing.T) {
 		// a CLI of the release behind (R5).
 		"`fugaro update` publishes the node's `bitbucket_tokens` key: each token's **name, type and coverage patterns**",
 		"never a value and never a secret version, so every run of the repository can read which repositories each token reaches",
-		"a **CLI of the previous release refuses an unknown top-level key**",
+		"a **CLI up to v0.48.0 refuses a top-level key it does not know**",
 		// What an operator runs about the skew, cited where the page states it,
 		// and the row that says what the publish does to a run already in
 		// flight (T12). The step is the release that carries the publisher's
