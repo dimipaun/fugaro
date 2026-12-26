@@ -1,6 +1,6 @@
 # Craft model lists
 
-Status: in progress ([docs/status.md](../status.md)); all ten tasks approved by the owner 2026-12-26, built by local agents on `main`.
+Status: all ten tasks merged 2026-12-26 ([docs/status.md](../status.md)); Check 1760 is the owner's to run after the release. Small leftovers: #6973, #6983.
 
 Owner: Dimi Paun. Specified 2026-12-25; reconciled and planned 2026-12-26.
 

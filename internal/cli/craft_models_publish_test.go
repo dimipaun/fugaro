@@ -334,3 +334,23 @@ func TestPreviousReleaseReadsAnEngineList(t *testing.T) {
 		t.Errorf("the release behind reads %+v (%v) from %s", old, err, raw)
 	}
 }
+
+// A machine's file can be older than the node, and its update must not drop a
+// list a teammate published on an engine.
+func TestStaleMachineKeepsTheNodesList(t *testing.T) {
+	r := newEnginesMoveRig(t, enginesStaleLocalYAML)
+	r.staleMachine(t, func(node map[string]any) {
+		node["engines"].(map[string]any)["deep"] = map[string]any{"crafts": map[string]any{
+			"coder": map[string]any{"model": "deepseek/deepseek-v4.1-flash", "models": []any{"deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4-flash"}},
+		}}
+	})
+	want := listCraft("deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4-flash")
+	for _, step := range []string{"first", "second"} {
+		all := r.update(t)
+		for where, engines := range map[string]config.Engines{"the node": convergeNode(t, r.conv).Engines, "this machine's file": r.local(t).Engines} {
+			if got := engines["deep"].Crafts[config.CraftCoder]; got != want {
+				t.Errorf("%s update: %s has deep's coder %+v, want the published list:\n%s", step, where, got, all)
+			}
+		}
+	}
+}
