@@ -280,6 +280,20 @@ func (l *launchRun) run(ctx context.Context, w http.ResponseWriter) {
 	}
 
 	req := ask.Request
+	// Read again now that the record is written: a cancel marks the pause before
+	// it withdraws the record, so one of the two always sees the other (D5188).
+	if resumes := ask.Spec.Resumes; resumes != "" {
+		if _, err := s.standingPause(ctx, req.Slug, resumes); err != nil {
+			s.log.Warn("credsvc: a resume's launch was refused at its start", "repository", req.Slug, "run", req.Run, "resumes", resumes, "error", err)
+			if err := l.marks.Withdraw(ctx, req.Slug, req.Run, rec.TicketHash); err != nil {
+				// Its ticket was given to nobody, so nothing can claim it.
+				s.log.Error("credsvc: a refused resume's record could not be withdrawn", "repository", req.Slug, "run", req.Run, "error", err)
+			}
+			l.refuse(ctx, w, resumeRefusal(req))
+			return
+		}
+	}
+
 	spec := backend.LaunchSpec{
 		Repo: backend.RepoRef{Repo: ask.Spec.Repo, Slug: req.Slug}, Workflow: ask.Spec.Workflow, RunID: req.Run,
 		Job: ask.Job, Timeout: time.Duration(req.TimeoutSeconds) * time.Second,

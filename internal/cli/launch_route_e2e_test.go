@@ -29,12 +29,14 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -565,6 +567,10 @@ func TestLaunchEndToEndShapes(t *testing.T) {
 					t.Fatal(err)
 				}
 				w.f.budget.DB.Set(runstore.PauseNodePath(appSlug, s.Resumes), json.RawMessage(raw))
+				// The service's own record, which the launch reads again at its start.
+				w.f.budget.DB.Set(creds.PathPause(appSlug, s.Resumes), creds.Pause{
+					Launcher: routing.Principal{Kind: routing.PrincipalPerson, ID: joinSub}, ResumeAt: node.ResumeAt, Chain: s.Resumes,
+				})
 			},
 			check: func(t *testing.T, w *joinWorld, s *task.Spec, req identitywire.LaunchRequest, _ gcpfake.RunCall) {
 				if req.Resumes != s.Resumes || req.Attempt != "" {

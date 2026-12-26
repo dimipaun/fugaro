@@ -27,7 +27,8 @@ type (`identitywire.LaunchReason`), under 140 characters.
 A resumed run is signed its paused run's recorded context repositories, only while the pause names this run, is not
 cancelled, the task asks for no more, and `allow_repos` (and a person's viewer role) still admits each. Otherwise the
 launch is refused: `resume_refused` where the ask holds a slip, `no_scope` where it holds none, because an older CLI
-does not know the new word.
+does not know the new word. Every resume's pause is read again before the start, and one cancelled, missing or
+unreadable is refused with the same words.
 
 ## What each side may rely on
 - Caller: a refusal is final, no retry loop. `rejected` and `not_deployed` drop its claim. `unknown` keeps it and
