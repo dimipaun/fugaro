@@ -1134,8 +1134,9 @@ func settingsSelection() (localcfg.Selection, *localcfg.Config, error) {
 
 // settingsAimedSelection is settingsSelection for the commands that can aim the
 // selection themselves (--config, --project), and it is for writes: with neither
-// flag, a project the environment or the saved default selected is refused in
-// another project's checkout. Reads use settingsReadSelection.
+// flag, a project the environment, the saved default or being the only one
+// selected is refused in another project's checkout. Reads use
+// settingsReadSelection.
 func settingsAimedSelection(o settingsWriteOptions) (localcfg.Selection, *localcfg.Config, error) {
 	sel, lc, err := settingsReadSelection(o)
 	if err != nil || o.config != "" || o.project != "" {
@@ -1145,6 +1146,8 @@ func settingsAimedSelection(o settingsWriteOptions) (localcfg.Selection, *localc
 	switch sel.From {
 	case "default project":
 		said = "the saved default"
+	case "only project config":
+		said = "the only project config"
 	case "FUGARO_PROJECT", "FUGARO_CONFIG":
 	default:
 		return sel, lc, nil
@@ -1154,7 +1157,21 @@ func settingsAimedSelection(o settingsWriteOptions) (localcfg.Selection, *localc
 	if cerr != nil || co == nil || co.Project == "" || co.Project == lc.Name {
 		return sel, lc, nil
 	}
-	return sel, nil, userErr("this checkout belongs to project %s; %s says %s: export FUGARO_PROJECT=%s, or leave the checkout", co.Project, said, lc.Name, co.Project)
+	// The name is the checkout's own text, and it is printed in a command.
+	if !config.ProjectNameRE.MatchString(co.Project) {
+		return sel, nil, userErr("this checkout's fugaro.yaml names project %q, which is not a project name", co.Project)
+	}
+	if sel.From == "only project config" {
+		said += " is"
+	} else {
+		said += " says"
+	}
+	// Some writes take no --project, and a project with no config cannot be exported.
+	fix := "leave the checkout, or run fugaro setup --config-only here"
+	if _, _, err := localcfg.LoadProject(os.Getenv, co.Project); err == nil {
+		fix = "export FUGARO_PROJECT=" + co.Project + ", or leave the checkout"
+	}
+	return sel, nil, userErr("this checkout belongs to project %s; %s %s: %s", co.Project, said, lc.Name, fix)
 }
 
 // settingsReadSelection is the selection without settingsAimedSelection's

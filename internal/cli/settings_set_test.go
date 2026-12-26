@@ -3353,3 +3353,29 @@ func TestAWriteRefusesAnotherProjectThanTheCheckouts(t *testing.T) {
 		})
 	}
 }
+
+// The machine's only project config is not another checkout's project, and the
+// checkout's own name is never printed into a command unchecked.
+func TestAWriteRefusesTheOnlyConfigInAnotherProjectsCheckout(t *testing.T) {
+	isolateProjects(t, t.TempDir())
+	writeProject(t, "borealis", "proj-2")
+	for _, k := range agentMarkers {
+		t.Setenv(k, "")
+	}
+	for _, c := range []struct{ project, want string }{
+		{"aurora", "this checkout belongs to project aurora; the only project config is borealis: leave the checkout"},
+		{`"x; touch /tmp/PWNED #"`, "which is not a project name"},
+	} {
+		t.Chdir(gitCheckout(t, filepath.Join(t.TempDir(), "app"), "version: 1\nproject: "+c.project+"\n"))
+		_, _, err := settingsSelection()
+		if err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "export") || len(err.Error()) > 140 {
+			t.Fatalf("write: want %q, got %v", c.want, err)
+		}
+		if _, _, err := settingsReadSelection(settingsWriteOptions{}); err != nil {
+			t.Errorf("read: %v", err)
+		}
+		if _, _, err := execute(t, "workspace", "project", "save"); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("workspace project save: want %q, got %v", c.want, err)
+		}
+	}
+}
