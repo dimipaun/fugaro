@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -138,7 +139,8 @@ func forgeElsewhere(t *testing.T) *int {
 	return n
 }
 
-func TestSurveyOpenerIgnoresTheEnvironmentsForgeRoot(t *testing.T) {
+func TestServiceOpenersIgnoreTheEnvironmentsForgeRoot(t *testing.T) {
+	clearAgentMarkers(t)
 	setReviewReadIdentity(t)
 	srv := orchestratorServiceStandIn(t, reviewHeadPersonToken)
 	prev := serviceReadGitHubAPIURL
@@ -148,17 +150,44 @@ func TestSurveyOpenerIgnoresTheEnvironmentsForgeRoot(t *testing.T) {
 	repoServiceURL = func(*localcfg.Config, string) string { return srv.URL }
 	t.Cleanup(func() { repoServiceURL = prevURL })
 	t.Setenv(providers.EnvGitHubAppID, "12345")
-	elsewhere := forgeElsewhere(t)
 
+	const repo = "acme/app"
 	lc := &localcfg.Config{Name: "aurora", Repos: map[string]localcfg.Repo{}}
-	p, _, err := serviceRepoOpener(lc, OpenProvider, surveyRead, func(string) {})(context.Background(), gitprov.KindGitHub, "acme/app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.PullRequest(context.Background(), 3); err != nil {
-		t.Fatalf("the read did not reach the service's forge root: %v", err)
-	}
-	if *elsewhere != 0 {
-		t.Errorf("the environment's forge root received %d calls, want none", *elsewhere)
+	for name, open := range map[string]func(*testing.T) (gitprov.Provider, error){
+		"survey": func(t *testing.T) (gitprov.Provider, error) {
+			p, _, err := serviceRepoOpener(lc, OpenProvider, surveyRead, func(string) {})(t.Context(), gitprov.KindGitHub, repo)
+			return p, err
+		},
+		"lift": func(t *testing.T) (gitprov.Provider, error) {
+			p, _, err := liftOpener(t.Context(), rereadEngine(t), lc)(t.Context(), gitprov.KindGitHub, repo)
+			return p, err
+		},
+		"catalog guard": func(t *testing.T) (gitprov.Provider, error) {
+			e := rereadEngine(t)
+			e.lc = lc
+			o, err := (&catalogGuard{e: e}).openRepo(t.Context(), repo, gitprov.KindGitHub)
+			if err != nil {
+				return nil, err
+			}
+			p, _, err := o(t.Context(), gitprov.KindGitHub, repo)
+			return p, err
+		},
+		"followups": func(t *testing.T) (gitprov.Provider, error) {
+			return followUpsProvider(t.Context(), &cloudEnv{lc: lc}, repo, gitprov.KindGitHub, io.Discard, true)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			elsewhere := forgeElsewhere(t)
+			p, err := open(t)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.PullRequest(t.Context(), 3); err != nil {
+				t.Errorf("the read did not reach the service's forge root: %v", err)
+			}
+			if *elsewhere != 0 {
+				t.Errorf("the environment's forge root received %d calls, want none", *elsewhere)
+			}
+		})
 	}
 }

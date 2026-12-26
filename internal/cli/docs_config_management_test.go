@@ -516,8 +516,11 @@ const (
 //
 // T4 of docs/engines-default/ adds one row and none of the named half: the
 // project file's `engines_removed` (D5157).
+//
+// C1 of docs/craft-model-lists/ adds seven rows and none of the named half: a
+// craft's `models`, in `crafts` and in an engine.
 const (
-	cfmRegistryRows   = 610
+	cfmRegistryRows   = 617
 	cfmAllowlistNamed = 146
 )
 

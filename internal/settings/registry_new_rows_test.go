@@ -20,6 +20,8 @@ const effortIgnored = "a craft's effort is the local config's alone (D4643): a r
 
 const maxOutputIgnored = "a craft's output limit is the local config's alone (D4923), so the key a person sets is crafts.<craft>.max_output_tokens"
 
+const modelsIgnored = "a craft's model list is the local config's alone: a repository's or a layer's is dropped with a note, so the key a person sets is crafts.<craft>.models"
+
 var registryFieldExemptions = map[string]string{
 	"local_runs.repos":                                              "written one repository at a time: the row is local_runs.repos.*",
 	"layer.profiles.*.commands.preflight":                           "a profile may not set it (a repository's list would replace it); the project's own list is the top-level preflight",
@@ -52,6 +54,18 @@ var registryFieldExemptions = map[string]string{
 	"layer.defaults.agent.crafts.security-review.max_output_tokens": maxOutputIgnored,
 	"layer.defaults.agent.crafts.merge-judge.max_output_tokens":     maxOutputIgnored,
 	"layer.defaults.agent.crafts.test-selector.max_output_tokens":   maxOutputIgnored,
+	"agent.crafts.coder.models":                                     modelsIgnored,
+	"agent.crafts.review.models":                                    modelsIgnored,
+	"agent.crafts.senior-review.models":                             modelsIgnored,
+	"agent.crafts.security-review.models":                           modelsIgnored,
+	"agent.crafts.merge-judge.models":                               modelsIgnored,
+	"agent.crafts.test-selector.models":                             modelsIgnored,
+	"layer.defaults.agent.crafts.coder.models":                      modelsIgnored,
+	"layer.defaults.agent.crafts.review.models":                     modelsIgnored,
+	"layer.defaults.agent.crafts.senior-review.models":              modelsIgnored,
+	"layer.defaults.agent.crafts.security-review.models":            modelsIgnored,
+	"layer.defaults.agent.crafts.merge-judge.models":                modelsIgnored,
+	"layer.defaults.agent.crafts.test-selector.models":              modelsIgnored,
 	"engines.*.crafts.*.max_output_tokens":                          "an engine's craft output limit is dropped (D4928)",
 	"workflows.*.image_name":                                        "the image catalog's key: `fugaro image promote` wrote it into the checkout's fugaro.yaml, and it is gone with the per-repository image commands (job-model IM5), so no settings command reads or writes it — the configuration audit's C-not-S list carries it for that reason, and R1's row list does not name it",
 }
