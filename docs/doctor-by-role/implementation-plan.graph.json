@@ -1,0 +1,118 @@
+{
+  "schema_version": 3,
+  "stream": "cli",
+  "plan": "docs/doctor-by-role/implementation-plan.md",
+  "decoupling": [],
+  "contract_changes": [],
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "who the caller is",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/caller_role.go",
+          "internal/cli/caller_role_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "every check has an audience",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/doctor_audience.go",
+          "internal/cli/doctor_audience_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "doctor shaped by role",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/doctor.go",
+          "internal/cli/doctor_render.go",
+          "internal/cli/doctor_role_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "update for a non-admin",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update.go",
+          "internal/cli/init.go",
+          "internal/cli/update_nonadmin_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "documents",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/how-to/teammates.md",
+          "website/content/cli-reference.md",
+          "plugin/skills/update/SKILL.md",
+          "internal/cli/update.go",
+          "internal/cli/doctor.go",
+          "internal/cli/docs_doctor_role_test.go",
+          "docs/releases/*.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T3",
+      "needs": "T1",
+      "reason": "the caller's answer"
+    },
+    {
+      "task": "T3",
+      "needs": "T2",
+      "reason": "the placements"
+    },
+    {
+      "task": "T4",
+      "needs": "T1",
+      "reason": "the caller's answer"
+    },
+    {
+      "task": "T5",
+      "needs": "T3",
+      "reason": "describes its behaviour"
+    },
+    {
+      "task": "T5",
+      "needs": "T4",
+      "reason": "describes its behaviour"
+    }
+  ]
+}
