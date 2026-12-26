@@ -1590,6 +1590,27 @@ func TestEnginesMoveKeepsWhatNobodyRemoved(t *testing.T) {
 		r.quietAgain(t)
 	})
 
+	// The child held nothing but its parent's name, and the parent a craft
+	// with an effort alone, which is never moved.
+	t.Run("a flattened engine left empty still moves", func(t *testing.T) {
+		r := newEnginesMoveRig(t, removed)
+		r.reposFile(t, "  engines:\n    deep:\n      description: thorough\n      crafts:\n        coder: {effort: high}\n    solo:\n      crafts:\n        review: {model: claude-sonnet-5-5}\n    wide:\n      extends: deep\n  engine:\n    repos:\n      acme/app: wide\n")
+		all := r.update(t)
+		lc := r.local(t)
+		if _, ok := lc.Engines["wide"]; !ok || lc.Engines["solo"].Crafts["review"].Model == "" || lc.Engine.Repos["acme/app"] != "wide" {
+			t.Errorf("the local engines = %+v and pick = %+v, want solo, wide and its pick:\n%s", lc.Engines, lc.Engine, all)
+		}
+		p := convergeNode(t, r.conv)
+		if _, ok := p.Engines["wide"]; !ok || p.Engine == nil || p.Engine.Repos["acme/app"] != "wide" {
+			t.Errorf("the node's engines = %+v and pick = %+v, want wide and its pick", p.Engines, p.Engine)
+		}
+		if file, pub := r.repos(t); file.found || pub.found {
+			t.Errorf("the repos file (%v) or the published layer (%v) still holds an engine key", file.found, pub.found)
+		}
+		r.secondUpdateWritesNothing(t)
+		r.secondUpdateWritesNothing(t)
+	})
+
 	// D5164 again: a teammate's machine stated the engine without clearing the
 	// list, so the bucket's file holds both. This file states neither.
 	t.Run("an engine the bucket's file states is not removed", func(t *testing.T) {
@@ -1724,6 +1745,14 @@ func TestEnginesMoveReadsTheRemovedValue(t *testing.T) {
 		}
 		if slices.ContainsFunc(waits.named, func(l string) bool { return strings.Contains(l, "removed") }) {
 			t.Errorf("a waiting child's parent is named before it is cut:\n%s", strings.Join(waits.named, "\n"))
+		}
+
+		// With nothing of its own and nothing to take, the child is still an
+		// engine after the move.
+		bare := reposEngines{hasEngines: true, engines: config.Engines{deep: {Crafts: map[string]config.Craft{config.CraftCoder: {Effort: "high"}}}, wide: {Extends: deep}}}
+		mv = mergeReposEngines(local, withRemoved(map[string]bool{deep: true}), bare, routed)
+		if got, ok := mv.engines[wide]; !ok || reflect.DeepEqual(got, config.Engine{}) {
+			t.Errorf("a child left empty moved as %+v (held: %v), want an engine the node keeps", got, ok)
 		}
 
 		// The parent already left the repos file: the child still loads.

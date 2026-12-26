@@ -692,8 +692,9 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 	}
 	// An engine that extends a removed one moves flattened (owner, 2026-12-26):
 	// it takes what extends carried, the parent's model, with its list, and
-	// effort craft by craft under its own (engine.Lineup), so it runs the models it ran and
-	// names no engine that is gone. flat is the parent each such engine had.
+	// effort craft by craft under its own (engine.Lineup), so it runs the models
+	// it ran and names no engine that is gone. flat is the parent each such
+	// engine had.
 	flat := map[string]string{}
 	repos.engines = maps.Clone(repos.engines)
 	for _, name := range names {
@@ -848,6 +849,11 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 		}
 		if len(crafts) > 0 {
 			e.Crafts = crafts
+		}
+		// An empty engine would load here, but the database prunes an empty
+		// object, and the node's pick would then name no engine.
+		if flat[name] != "" && reflect.DeepEqual(e, config.Engine{}) {
+			e.Description = "extended " + flat[name]
 		}
 		if inLocal || inPub || !reflect.DeepEqual(e, config.Engine{}) {
 			out.engines[name] = e
