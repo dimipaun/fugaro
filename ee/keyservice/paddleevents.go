@@ -146,8 +146,7 @@ type paddleTotals struct {
 // checkout sells a seat of one price, and P4.3 grows the subscription by
 // changing exactly this.
 type paddleItem struct {
-	PriceID  string `json:"price_id"`
-	Quantity int    `json:"quantity"`
+	Quantity int `json:"quantity"`
 }
 
 // paddlePeriod is a billing period's own bounds, which is where the term in days

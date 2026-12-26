@@ -252,3 +252,82 @@ func TestASeatChangeBetweenTwoTermsIsKept(t *testing.T) {
 		t.Errorf("the record holds %d key(s), want %d: nothing is minted for an ended term", got, keys)
 	}
 }
+
+// TestASeatBoughtInThePortalReachesTheInstallation: the portal sells for its own
+// workspace id and the key is bound to the customer's project, so a reissue
+// takes the binding from the key it replaces and not from the event.
+func TestASeatBoughtInThePortalReachesTheInstallation(t *testing.T) {
+	const portalWorkspace = "ws-portal-1"
+	seats := func(f *fixture, id string, want int) {
+		t.Helper()
+		if rec := f.event(Event{ID: id, Type: EventSeatChange, Organisation: "acme.example", WorkspaceID: portalWorkspace, Seats: want}); rec.Code != http.StatusOK {
+			t.Fatalf("the seat change was answered %d, want 200", rec.Code)
+		}
+		if got := f.onlyEntitlement(t).Seats; got != want {
+			t.Errorf("the licence carries %d seat(s), want %d", got, want)
+		}
+	}
+	f := newFixture(t)
+	bought := purchaseEvent("evt-1", "acme.example", 1, 30)
+	bought.WorkspaceID = portalWorkspace
+	f.boughtEvent(t, bought)
+
+	// Before the binding there is no key to replace, and none is mailed.
+	f.advance(time.Minute)
+	seats(f, "evt-2", 4)
+	if got := len(f.records()); got != 0 {
+		t.Fatalf("a seat change before the binding recorded %d key(s), want none", got)
+	}
+	if key := f.bind("acme.example", paidSubscription); key.Seats != 4 {
+		t.Errorf("the first key carries %d seat(s), want the 4 bought", key.Seats)
+	}
+
+	f.advance(time.Minute)
+	seats(f, "evt-3", 6)
+	records := f.records()
+	key := records[len(records)-1]
+	state, held, err := f.store.KeyState(context.Background(), key.KeyID)
+	if err != nil || !held {
+		t.Fatalf("reading the new key's state (held=%v, err=%v)", held, err)
+	}
+	if len(records) != 2 || key.Seats != 6 || state.WorkspaceID != workspaceID {
+		t.Errorf("%d key(s), the newest for %d seat(s) bound to %q, want 2, 6 and %q", len(records), key.Seats, state.WorkspaceID, workspaceID)
+	}
+}
+
+// TestSeatEventsOutOfOrderKeepTheNewest: five seats, six, and five again.
+func TestSeatEventsOutOfOrderKeepTheNewest(t *testing.T) {
+	f := newFixture(t)
+	f.purchase("evt-1", "acme.example", 5, 30)
+	f.advance(time.Hour)
+	for _, e := range []Event{
+		{ID: "evt-3", Seats: 5, OccurredAt: f.now},
+		{ID: "evt-2", Seats: 6, OccurredAt: f.now.Add(-time.Minute)},
+	} {
+		e.Type, e.Organisation = EventSeatChange, "acme.example"
+		if rec := f.event(e); rec.Code != http.StatusOK {
+			t.Fatalf("%s was answered %d, want 200", e.ID, rec.Code)
+		}
+	}
+	if sub, _, _ := f.store.Subscription(context.Background(), paidSubscription); sub.Seats != 5 {
+		t.Errorf("the subscription holds %d seat(s), want the newest event's 5", sub.Seats)
+	}
+}
+
+// TestACancellationAlwaysCancels: Paddle may send an update dated after the
+// cancellation first, and a cancelled subscription never runs again.
+func TestACancellationAlwaysCancels(t *testing.T) {
+	for name, wait := range map[string]time.Duration{"inside the term": day, "after it": 30 * day} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.purchase("evt-1", "acme.example", 5, 30)
+			f.advance(wait)
+			f.event(Event{ID: "evt-3", Type: EventSeatChange, Organisation: "acme.example", Seats: 6})
+			f.event(Event{ID: "evt-2", Type: EventCancellation, Organisation: "acme.example", OccurredAt: f.now.Add(-time.Second)})
+			sub, _, _ := f.store.Subscription(context.Background(), paidSubscription)
+			if !sub.Cancelled || !sub.At.Equal(f.now) {
+				t.Errorf("cancelled=%v at %s, want true at the newest event's %s", sub.Cancelled, sub.At, f.now)
+			}
+		})
+	}
+}
