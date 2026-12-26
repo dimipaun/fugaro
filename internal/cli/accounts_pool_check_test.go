@@ -157,6 +157,21 @@ func TestAccountsRmDeletesNothingThePublishWouldRefuse(t *testing.T) {
 		{name: "an account only the node types, in no pool", local: poolCheckLocal,
 			world: func(t *testing.T, r *addRig) { poolCheckUntype(t, r) },
 			want:  []string{"this config has no credentials entry for team-a: run this from the config that does"}},
+		{name: "a key only the node types, with no routing table", local: accountsRmKeyPoolLocal, key: true,
+			world: func(t *testing.T, r *addRig) {
+				next, err := yamledit.RemoveSeqItemByKeyWithOptions([]byte(readFileString(t, r.cfg)), []string{"credentials"}, "name", "team-a", yamledit.RemoveOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				next, err = yamledit.UpsertSeqItemListByKey(next, []string{"pools"}, "name", "paid", "members", []string{"team-b"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := localcfg.WriteConfigFile(r.cfg, next); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: []string{"this config has no credentials entry for team-a: run this from the config that does"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			typed(t)
@@ -455,5 +470,19 @@ func TestPoolEditRepairsOneProblemAtATime(t *testing.T) {
 
 	if out, errOut, err := executeStdin(t, "", "accounts", "pool", "add", "team-c", "team-c", "--shared"); err != nil {
 		t.Fatalf("the second repair: %v\n%s%s", err, out, errOut)
+	}
+}
+
+// TestPoolEditIsSavedWhenTheDatabaseIsUnreadable: a read that fails refuses the
+// config before the edit as well, and a pool edit deletes nothing.
+func TestPoolEditIsSavedWhenTheDatabaseIsUnreadable(t *testing.T) {
+	typed(t)
+	r := newAddRigWith(t, poolCheckLocal)
+	r.db.DenyRead(budget.PathMark)
+
+	_, _, _ = executeStdin(t, "", "accounts", "pool", "set", "paid", "team-b", "team-a", "--shared")
+
+	if p, _ := accountsPoolOf(r.addLocal(t), "paid"); !slices.Equal(p.Members, []string{"team-b", "team-a"}) {
+		t.Errorf("the edit was not saved: %v", p.Members)
 	}
 }

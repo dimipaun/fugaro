@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -28,12 +29,13 @@ func emptyPoolWarnings(before, after *localcfg.Config, node *projectpolicy.Polic
 	if len(table) == 0 && node != nil && node.ModelRouting != nil {
 		table = node.ModelRouting.Entries
 	}
-	empty := func(name string) bool {
+	// A pool of the config, else of the node, with the credentials that type it.
+	find := func(name string) (config.Pool, []config.Credential, bool) {
 		if p, ok := accountsPoolOf(after, name); ok {
-			return len(p.Members) == 0
+			return p, after.Credentials, true
 		}
 		p, ok := accountsPoolOf(&localcfg.Config{Pools: craftPoolsOf(node)}, name)
-		return ok && len(p.Members) == 0
+		return p, craftCredentialsOf(node), ok
 	}
 	var lines []string
 	for _, p := range after.Pools {
@@ -49,12 +51,12 @@ func emptyPoolWarnings(before, after *localcfg.Config, node *projectpolicy.Polic
 				switch {
 				case s.Kind == routing.KindPool && s.Pool == p.Name:
 					line = fmt.Sprintf("pool %s is empty: no source is left for %s", name, model)
-					if next := nextSources(e.Chain, i, empty); next != "" {
+					if next := nextSources(e.Chain, i, find); next != "" {
 						line = fmt.Sprintf("pool %s is empty: %s now uses %s", name, model, next)
 					}
 				case s.Kind == routing.KindLauncherPool:
 					line = fmt.Sprintf("runs served from %s by designation have no source left for %s", name, model)
-					if next := nextSources(e.Chain, i, empty); next != "" {
+					if next := nextSources(e.Chain, i, find); next != "" {
 						line = fmt.Sprintf("runs served from %s by designation now use %s", name, next)
 					}
 				default:
@@ -72,7 +74,7 @@ func emptyPoolWarnings(before, after *localcfg.Config, node *projectpolicy.Polic
 // nextSources names where a route goes without chain[i]: the sources after it,
 // else those before it. It reads on past a launcher's pool, which a launcher may
 // not have, so a move to a paid key is never left unsaid.
-func nextSources(chain []routing.Source, i int, empty func(string) bool) string {
+func nextSources(chain []routing.Source, i int, find func(string) (config.Pool, []config.Credential, bool)) string {
 	for _, rest := range [][]routing.Source{chain[i+1:], chain[:i]} {
 		var names []string
 		for _, s := range rest {
@@ -81,15 +83,17 @@ func nextSources(chain []routing.Source, i int, empty func(string) bool) string 
 				names = append(names, "the launcher's pool")
 				continue
 			case routing.KindPool:
-				if empty(s.Pool) {
+				p, creds, ok := find(s.Pool)
+				if ok && len(p.Members) == 0 {
 					continue
 				}
-				names = append(names, "pool "+pluginwire.Printable(s.Pool))
+				name := "pool " + pluginwire.Printable(s.Pool)
+				// One member that is not a subscription makes the pool paid.
+				if slices.ContainsFunc(config.PoolMembers(p, creds), func(m config.PoolMember) bool { return m.Type != config.CredentialTypeClaudeOAuth }) {
+					name += " (paid)"
+				}
+				names = append(names, name)
 			default:
-				// A key source that admits no repository serves nobody.
-				if len(s.Admit) == 0 {
-					continue
-				}
 				what := "Vertex"
 				if s.Kind != routing.KindVertex {
 					what = doctorRoutingCredentialName(s)
