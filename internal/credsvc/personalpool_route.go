@@ -59,7 +59,7 @@ const PersonalPoolPath = "/v1/pool/personal"
 const PersonalPoolGetPath = "/v1/pool/personal/get"
 
 // pathPersonalPools is the node one person's own pools live under.
-const pathPersonalPools = "creds/personal_pools"
+const pathPersonalPools = creds.PathPersonalPools
 
 // personalPoolAttempts bounds the compare-and-set a write retries: the same
 // three attempts every other store of this service uses (creds.DefaultAttempts).

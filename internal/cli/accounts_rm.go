@@ -552,10 +552,11 @@ func accountsRmPoolMember(lc *localcfg.Config, name string) (gone []string, kept
 func accountsRmPublishable(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, path string, next []byte, name string) error {
 	newer, err := publishRefusal(ctx, cmd, path, next)
 	why, unread := nodeOnlyPoolRefusal(ctx, lc, name)
+	typedThere, untold := nodeOnlyCredential(ctx, lc, name)
 	switch {
 	case why != "":
 		return userErr("nothing was written: %s", why)
-	case err != nil && strandedToken(err) == name:
+	case typedThere:
 		// Only the node types it, and `pool add` takes no member this config
 		// does not type.
 		return userErr("nothing was written: this config has no credentials entry for %s: run this from the config that does", pluginwire.Printable(name))
@@ -563,6 +564,8 @@ func accountsRmPublishable(ctx context.Context, cmd *cobra.Command, lc *localcfg
 		return err
 	case unread != nil:
 		return unwrittenErr(unread)
+	case untold != nil:
+		return unwrittenErr(untold)
 	case newer:
 		return userErr("nothing was written: the published policy is newer than this config: run `fugaro update` first")
 	}

@@ -14,11 +14,17 @@ package cli
 // (R9, R26).
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/intake"
@@ -76,18 +82,222 @@ func fakePersonalPoolRead(t *testing.T, pool string, members []string) *int {
 	return calls
 }
 
+// editSeen is one edit call the commands made.
+type editSeen struct {
+	URL string
+	Req credsvc.PersonalPoolEditRequest
+}
+
+// fakePersonalPoolEdit replaces the one seam an edit goes through. It answers
+// pools as given, or, with none, the pool the request names holding its members.
+func fakePersonalPoolEdit(t *testing.T, pools ...credsvc.PersonalPoolRecord) *[]editSeen {
+	t.Helper()
+	seen := &[]editSeen{}
+	prev := accountsPoolPersonalEditDo
+	accountsPoolPersonalEditDo = func(_ context.Context, url string, req credsvc.PersonalPoolEditRequest) (credsvc.PersonalPoolEditAnswer, error) {
+		*seen = append(*seen, editSeen{URL: url, Req: req})
+		if len(pools) != 0 {
+			return credsvc.PersonalPoolEditAnswer{Pools: pools}, nil
+		}
+		return credsvc.PersonalPoolEditAnswer{Pools: []credsvc.PersonalPoolRecord{{
+			Pool: req.Pool, Rule: routing.Rule(req.Rule).RuleOrDefault(""), Members: req.Members,
+		}}}, nil
+	}
+	t.Cleanup(func() { accountsPoolPersonalEditDo = prev })
+	return seen
+}
+
+// editCommand is a command as personalPoolEditCall is handed one.
+func editCommand(out *bytes.Buffer) *cobra.Command {
+	cmd := &cobra.Command{Use: "pool"}
+	cmd.SetContext(context.Background())
+	cmd.SetOut(out)
+	cmd.SetErr(out)
+	return cmd
+}
+
+// TestPersonalPoolAddSendsOneEdit: `pool add` sends what it names in one edit
+// and never a whole list, so two writers keep both changes (#6832).
+func TestPersonalPoolAddSendsOneEdit(t *testing.T) {
+	intakeFixture(t)
+	whole := fakePersonalPool(t, credsvc.PersonalPoolRecord{})
+	fakePersonalPoolRead(t, "mine", []string{"one", "two"})
+	edits := fakePersonalPoolEdit(t, credsvc.PersonalPoolRecord{Pool: "mine", Rule: routing.RuleFailover, Members: []string{"one", "two", "three"}})
+	out, _, err := execute(t, "accounts", "pool", "add", "mine", "three", "--rule", "ordered")
+	if err != nil {
+		t.Fatalf("accounts pool add: %v\n%s", err, out)
+	}
+	if len(*whole) != 0 || len(*edits) != 1 {
+		t.Fatalf("%d whole writes and %d edits, want none and one", len(*whole), len(*edits))
+	}
+	got := (*edits)[0]
+	want := credsvc.PersonalPoolEditRequest{Op: "add", Pool: "mine", Rule: "ordered", Members: []string{"three"}}
+	if got.URL != intakeTestCredentialsURL || !reflect.DeepEqual(got.Req, want) {
+		t.Errorf("sent %#v to %s, want %#v", got.Req, got.URL, want)
+	}
+	if !strings.Contains(out, "one, two, three") {
+		t.Errorf("the answer does not name what the pool walks now:\n%s", out)
+	}
+}
+
+// TestAccountsAddJoinsThePoolByAnEdit: a token joins its pool by one add.
+func TestAccountsAddJoinsThePoolByAnEdit(t *testing.T) {
+	intakeFixture(t)
+	whole := fakePersonalPool(t, credsvc.PersonalPoolRecord{})
+	fakePersonalPoolRead(t, "mine", []string{"one"})
+	edits := fakePersonalPoolEdit(t, credsvc.PersonalPoolRecord{Pool: "mine", Members: []string{"one", "two"}})
+	fakeIntakeCalls(t, func(c secretsIntakeCall) {
+		if a, ok := c.Out.(*intake.SecretAnswer); ok {
+			*a = intake.SecretAnswer{ID: "fugaro_u_102938475610293847561_two", Version: "1"}
+		}
+	})
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "two")
+	if err != nil {
+		t.Fatalf("accounts add two: %v\n%s", err, out)
+	}
+	want := credsvc.PersonalPoolEditRequest{Op: "add", Pool: "mine", Members: []string{"two"}}
+	if len(*whole) != 0 || len(*edits) != 1 || !reflect.DeepEqual((*edits)[0].Req, want) {
+		t.Fatalf("whole writes %v, edits %v, want the one edit %#v", *whole, *edits, want)
+	}
+	if !strings.Contains(out, "one, two") {
+		t.Errorf("the answer does not name what the pool walks now:\n%s", out)
+	}
+}
+
+// TestPersonalPoolEditCallOfEachOp: each op is one call, and a --from left out
+// is the one pool that lists the account.
+func TestPersonalPoolEditCallOfEachOp(t *testing.T) {
+	rec := func(pool string, members ...string) credsvc.PersonalPoolRecord {
+		return credsvc.PersonalPoolRecord{Pool: pool, Rule: routing.RuleFailover, Members: members}
+	}
+	listed := []credsvc.PersonalPoolRecord{rec("mine", "one", "two"), rec("other", "two", "three"), rec("spare")}
+	for _, tc := range []struct {
+		name, want, fails string
+		req, sent         credsvc.PersonalPoolEditRequest
+		answer            []credsvc.PersonalPoolRecord
+	}{
+		{name: "add", req: credsvc.PersonalPoolEditRequest{Op: "add", Pool: "mine", Members: []string{"four"}},
+			answer: []credsvc.PersonalPoolRecord{rec("mine", "one", "four")}, want: "recorded your pool mine (failover) walking one, four"},
+		{name: "remove", req: credsvc.PersonalPoolEditRequest{Op: "remove", Pool: "mine", Members: []string{"two"}},
+			answer: []credsvc.PersonalPoolRecord{rec("mine", "one")}, want: "removed two from your pool mine, which walks one"},
+		{name: "rename", req: credsvc.PersonalPoolEditRequest{Op: "rename", Pool: "mine", To: "work"},
+			answer: []credsvc.PersonalPoolRecord{rec("work", "one")}, want: "renamed your pool mine to work"},
+		{name: "move", req: credsvc.PersonalPoolEditRequest{Op: "move", Pool: "mine", To: "spare", Members: []string{"one"}},
+			answer: []credsvc.PersonalPoolRecord{rec("spare", "one"), rec("mine", "two")}, want: "moved one from your pool mine to spare, which walks one"},
+		{name: "move without from", req: credsvc.PersonalPoolEditRequest{Op: "move", To: "spare", Members: []string{"three"}},
+			sent:   credsvc.PersonalPoolEditRequest{Op: "move", Pool: "other", To: "spare", Members: []string{"three"}},
+			answer: []credsvc.PersonalPoolRecord{rec("other", "two"), rec("spare", "three")}, want: "moved three from your pool other to spare"},
+		{name: "move without from, two pools", req: credsvc.PersonalPoolEditRequest{Op: "move", To: "spare", Members: []string{"two"}}, fails: "mine, other"},
+		{name: "move without from, no pool", req: credsvc.PersonalPoolEditRequest{Op: "move", To: "spare", Members: []string{"four"}}, fails: "no pool of yours lists four"},
+		{name: "move without from, already there", req: credsvc.PersonalPoolEditRequest{Op: "move", To: "other", Members: []string{"three"}}, fails: "already in your pool other"},
+		{name: "bad target", req: credsvc.PersonalPoolEditRequest{Op: "rename", Pool: "mine", To: "Not_A_Pool"}, fails: "pool's name"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			intakeFixture(t)
+			prev := accountsPoolPersonalListDo
+			accountsPoolPersonalListDo = func(context.Context, string) ([]credsvc.PersonalPoolRecord, error) { return listed, nil }
+			t.Cleanup(func() { accountsPoolPersonalListDo = prev })
+			edits := fakePersonalPoolEdit(t, tc.answer...)
+			var out bytes.Buffer
+			err := personalPoolEditCall(editCommand(&out), tc.req)
+			if tc.fails != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.fails) || len(*edits) != 0 {
+					t.Fatalf("got %v after %d edits, want a refusal with %q and none", err, len(*edits), tc.fails)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			sent := tc.sent
+			if sent.Op == "" {
+				sent = tc.req
+			}
+			if len(*edits) != 1 || !reflect.DeepEqual((*edits)[0].Req, sent) {
+				t.Fatalf("edits %#v, want the one %#v", *edits, sent)
+			}
+			if !strings.Contains(out.String(), tc.want) || strings.Contains(out.String(), "is empty") {
+				t.Errorf("printed %q, want %q and no empty-pool line", out.String(), tc.want)
+			}
+		})
+	}
+}
+
+// TestPersonalPoolEditSaysAPoolIsEmpty: D5133's line, for the pool an edit
+// left empty.
+func TestPersonalPoolEditSaysAPoolIsEmpty(t *testing.T) {
+	const line = "your pool mine is empty: your runs use another source until you add an account\n"
+	empty := credsvc.PersonalPoolRecord{Pool: "mine", Members: []string{}}
+	for _, tc := range []struct {
+		req    credsvc.PersonalPoolEditRequest
+		answer []credsvc.PersonalPoolRecord
+	}{
+		{credsvc.PersonalPoolEditRequest{Op: "remove", Pool: "mine", Members: []string{"one"}}, []credsvc.PersonalPoolRecord{empty}},
+		{credsvc.PersonalPoolEditRequest{Op: "move", Pool: "mine", To: "spare", Members: []string{"one"}},
+			[]credsvc.PersonalPoolRecord{{Pool: "spare", Members: []string{"one"}}, empty}},
+	} {
+		t.Run(tc.req.Op, func(t *testing.T) {
+			intakeFixture(t)
+			fakePersonalPoolEdit(t, tc.answer...)
+			var out bytes.Buffer
+			if err := personalPoolEditCall(editCommand(&out), tc.req); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out.String(), line) {
+				t.Errorf("printed %q, want the line %q", out.String(), line)
+			}
+		})
+	}
+}
+
+// TestPersonalPoolEditOnAnOlderService: a service without the route answers a
+// typed 404, which is judged by its status: the fix, not the route list.
+func TestPersonalPoolEditOnAnOlderService(t *testing.T) {
+	intakeFixture(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		credsvc.WriteWireError(w, http.StatusNotFound, credsvc.WireError{Error: "not_found", Message: "this service serves POST " + strings.Repeat("/v1/x, ", 100)})
+	}))
+	defer srv.Close()
+	prev := accountsPoolPersonalIdentity
+	accountsPoolPersonalIdentity = func(context.Context, string, string) (personMint, error) { return personMint{Token: "t"}, nil }
+	t.Cleanup(func() { accountsPoolPersonalIdentity = prev })
+
+	_, err := accountsPoolPersonalEditDo(context.Background(), srv.URL, credsvc.PersonalPoolEditRequest{Op: "add", Pool: "mine"})
+	if err == nil || !strings.Contains(err.Error(), "run `fugaro update`") || len(err.Error()) > 140 {
+		t.Errorf("got %v, want one short line naming fugaro update", err)
+	}
+}
+
+// TestPersonalPoolEditRefusesAnAgentSession: refused before any call, the list
+// read included.
+func TestPersonalPoolEditRefusesAnAgentSession(t *testing.T) {
+	for _, env := range []string{"CLAUDECODE", "FUGARO_RUN"} {
+		t.Run(env, func(t *testing.T) {
+			intakeFixture(t)
+			t.Setenv(env, "1")
+			prev := accountsPoolPersonalListDo
+			accountsPoolPersonalListDo = func(context.Context, string) ([]credsvc.PersonalPoolRecord, error) {
+				t.Error("the pools were listed")
+				return nil, nil
+			}
+			t.Cleanup(func() { accountsPoolPersonalListDo = prev })
+			edits := fakePersonalPoolEdit(t)
+			var out bytes.Buffer
+			err := personalPoolEditCall(editCommand(&out), credsvc.PersonalPoolEditRequest{Op: "move", To: "other", Members: []string{"one"}})
+			if err == nil || !strings.Contains(err.Error(), env) || len(*edits) != 0 {
+				t.Errorf("got %v after %d edits, want a refusal naming %s and none", err, len(*edits), env)
+			}
+		})
+	}
+}
+
 // TestAPersonCreatesTheirOwnPool is PL9's red step: `fugaro accounts pool add
 // --personal <name>` records a pool of the caller's OWN at the installation's
 // credentials service, with its rule and its members — and the flags a config
 // pool has, and the config itself, are none of its business.
 func TestAPersonCreatesTheirOwnPool(t *testing.T) {
 	intakeFixture(t)
-	want := credsvc.PersonalPoolRecord{
-		Principal: routing.Principal{Kind: routing.PrincipalPerson, ID: "102938475610293847561"},
-		Project:   "aurora",
-	}
-	seen := fakePersonalPool(t, want)
-	fakePersonalPoolRead(t, "other", nil)
+	seen := fakePersonalPoolEdit(t)
 
 	out, _, err := execute(t, "accounts", "pool", "add", "mine", "--rule", "round-robin", "one", "two")
 	if err != nil {
@@ -100,7 +310,7 @@ func TestAPersonCreatesTheirOwnPool(t *testing.T) {
 	if got.URL != intakeTestCredentialsURL {
 		t.Errorf("the pool was recorded at %s, want the installation's own credentials service (%s): the address is read from the project's config and never from a flag", got.URL, intakeTestCredentialsURL)
 	}
-	if got.Req.Pool != "mine" || got.Req.Rule != "round-robin" || strings.Join(got.Req.Members, ",") != "one,two" {
+	if got.Req.Op != "add" || got.Req.Pool != "mine" || got.Req.Rule != "round-robin" || strings.Join(got.Req.Members, ",") != "one,two" {
 		t.Errorf("the call sent %#v, want the pool, its rule and its members in order", got.Req)
 	}
 	if !strings.Contains(out, "mine") || !strings.Contains(out, "one, two") {
@@ -116,39 +326,24 @@ func TestAPersonCreatesTheirOwnPool(t *testing.T) {
 		t.Errorf("the request carries a principal: %s", body)
 	}
 
-	// A flag left out is the pool's own field, which is the idiom the config
-	// sibling has: naming a rule alone keeps the members the pool walks, and
-	// naming a member alone keeps its rule. A pool the caller has not declared has
-	// nothing to keep, and a new one has to state its members.
-	fakePersonalPoolRead(t, "mine", []string{"one", "two"})
-	*seen = (*seen)[:0]
-	if _, _, err := execute(t, "accounts", "pool", "add", "mine", "--rule", "ordered"); err != nil {
-		t.Fatalf("setting the rule alone: %v", err)
-	}
-	if len(*seen) != 1 {
-		t.Fatalf("setting the rule alone made %d calls, want one", len(*seen))
-	}
-	if got := (*seen)[0].Req; got.Rule != "ordered" || strings.Join(got.Members, ",") != "one,two" {
-		t.Errorf("setting the rule alone sent %#v, want the members the pool already walks", got)
-	}
-	*seen = (*seen)[:0]
-	if _, _, err := execute(t, "accounts", "pool", "add", "mine", "three"); err != nil {
-		t.Fatalf("setting the members alone: %v", err)
-	}
-	if len(*seen) != 1 {
-		t.Fatalf("setting the members alone made %d calls, want one", len(*seen))
-	}
-	if got := (*seen)[0].Req; got.Rule != string(routing.RuleFailover) || strings.Join(got.Members, ",") != "one,two,three" {
-		t.Errorf("setting the members alone sent %#v, want the rule and the members the pool already has, then three", got)
-	}
-	*seen = (*seen)[:0]
-	if _, _, err := execute(t, "accounts", "pool", "add", "fresh"); err == nil {
-		t.Error("a pool with no members and no record behind it was declared")
-	} else if !strings.Contains(err.Error(), "at least one container") {
-		t.Errorf("the refusal does not say what a new pool has to state: %v", err)
-	}
-	if len(*seen) != 0 {
-		t.Errorf("a refused call reached the service: %#v", *seen)
+	// A flag left out is not sent: the service keeps the pool's own.
+	for _, tc := range []struct {
+		args          []string
+		rule, members string
+	}{
+		{[]string{"mine", "--rule", "ordered"}, "ordered", ""},
+		{[]string{"mine", "three"}, "", "three"},
+	} {
+		*seen = (*seen)[:0]
+		if _, _, err := execute(t, append([]string{"accounts", "pool", "add"}, tc.args...)...); err != nil {
+			t.Fatalf("%v: %v", tc.args, err)
+		}
+		if len(*seen) != 1 {
+			t.Fatalf("%v made %d calls, want one", tc.args, len(*seen))
+		}
+		if got := (*seen)[0].Req; got.Rule != tc.rule || strings.Join(got.Members, ",") != tc.members {
+			t.Errorf("%v sent %#v", tc.args, got)
+		}
 	}
 
 	// The flags a personal pool has no field for are refused rather than ignored,
@@ -178,7 +373,7 @@ func TestAPersonCreatesTheirOwnPool(t *testing.T) {
 		t.Run(env, func(t *testing.T) {
 			intakeFixture(t)
 			t.Setenv(env, "1")
-			seen := fakePersonalPool(t, want)
+			seen := fakePersonalPoolEdit(t)
 			if _, _, err := execute(t, "accounts", "pool", "add", "mine", "one"); err == nil {
 				t.Fatalf("a personal pool was recorded with %s set", env)
 			} else if !strings.Contains(err.Error(), env) {
@@ -191,32 +386,19 @@ func TestAPersonCreatesTheirOwnPool(t *testing.T) {
 	}
 }
 
-// `pool add` keeps what the caller's own pool walks, `pool set` replaces it, and
-// both keep its rule (D5111).
-func TestPersonalPoolAddAndSet(t *testing.T) {
-	for _, tc := range []struct {
-		name, want string
-		args       []string
-	}{
-		{"add", "one,two,three", []string{"add", "mine", "three", "one"}},
-		{"add with a rule", "one,two,three", []string{"add", "mine", "three", "--rule", "failover"}},
-		{"add one it has", "one,two", []string{"add", "mine", "two"}},
-		{"set", "two,one", []string{"set", "mine", "two", "one"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			intakeFixture(t)
-			seen := fakePersonalPool(t, credsvc.PersonalPoolRecord{})
-			fakePersonalPoolRead(t, "mine", []string{"one", "two"})
-			if out, _, err := execute(t, append([]string{"accounts", "pool"}, tc.args...)...); err != nil {
-				t.Fatalf("%v\n%s", err, out)
-			}
-			if len(*seen) != 1 {
-				t.Fatalf("%d calls, want one", len(*seen))
-			}
-			if got := (*seen)[0].Req; strings.Join(got.Members, ",") != tc.want || got.Rule != string(routing.RuleFailover) {
-				t.Errorf("sent %#v, want %s by the rule the pool has", got, tc.want)
-			}
-		})
+// `pool set` replaces what the caller's own pool walks and keeps its rule (D5111).
+func TestPersonalPoolSet(t *testing.T) {
+	intakeFixture(t)
+	seen := fakePersonalPool(t, credsvc.PersonalPoolRecord{})
+	fakePersonalPoolRead(t, "mine", []string{"one", "two"})
+	if out, _, err := execute(t, "accounts", "pool", "set", "mine", "two", "one"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if len(*seen) != 1 {
+		t.Fatalf("%d calls, want one", len(*seen))
+	}
+	if got := (*seen)[0].Req; strings.Join(got.Members, ",") != "two,one" || got.Rule != string(routing.RuleFailover) {
+		t.Errorf("sent %#v, want two,one by the rule the pool has", got)
 	}
 	for _, tc := range []struct {
 		name, env, want string
@@ -234,9 +416,10 @@ func TestPersonalPoolAddAndSet(t *testing.T) {
 				t.Setenv(tc.env, "1")
 			}
 			seen := fakePersonalPool(t, credsvc.PersonalPoolRecord{})
+			edits := fakePersonalPoolEdit(t)
 			fakePersonalPoolRead(t, "mine", []string{"one", "two"})
 			_, _, err := execute(t, append([]string{"accounts", "pool"}, tc.args...)...)
-			if err == nil || !strings.Contains(err.Error(), tc.want) || len(*seen) != 0 {
+			if err == nil || !strings.Contains(err.Error(), tc.want) || len(*seen)+len(*edits) != 0 {
 				t.Errorf("got %v after %d calls, want a refusal with %q and none", err, len(*seen), tc.want)
 			}
 		})
@@ -247,7 +430,7 @@ func TestPersonalPoolAddAndSet(t *testing.T) {
 // token goes to the caller's own container and joins their pool mine (D4761).
 func TestAccountsAddDefaultsToYourOwnPoolMine(t *testing.T) {
 	intakeFixture(t)
-	seen := fakePersonalPool(t, credsvc.PersonalPoolRecord{})
+	seen := fakePersonalPoolEdit(t)
 	fakePersonalPoolRead(t, "mine", []string{"one"})
 	calls := fakeIntakeCalls(t, func(c secretsIntakeCall) {
 		if a, ok := c.Out.(*intake.SecretAnswer); ok {
@@ -260,8 +443,8 @@ func TestAccountsAddDefaultsToYourOwnPoolMine(t *testing.T) {
 	if len(*calls) != 1 || len(*seen) != 1 {
 		t.Fatalf("got %d intake calls and %d declares, want one each", len(*calls), len(*seen))
 	}
-	if d := (*seen)[0].Req; d.Pool != "mine" || strings.Join(d.Members, ",") != "one,two" {
-		t.Errorf("the pool was declared as %#v, want mine with one,two", d)
+	if d := (*seen)[0].Req; d.Pool != "mine" || strings.Join(d.Members, ",") != "two" {
+		t.Errorf("the pool was declared as %#v, want an add of two to mine", d)
 	}
 }
 
@@ -269,7 +452,7 @@ func TestAccountsAddDefaultsToYourOwnPoolMine(t *testing.T) {
 // account as its one member.
 func TestAccountsAddCreatesMineWhenMissing(t *testing.T) {
 	intakeFixture(t)
-	seen := fakePersonalPool(t, credsvc.PersonalPoolRecord{})
+	seen := fakePersonalPoolEdit(t)
 	fakePersonalPoolRead(t, "other", nil)
 	fakeIntakeCalls(t, func(c secretsIntakeCall) {
 		if a, ok := c.Out.(*intake.SecretAnswer); ok {
@@ -282,8 +465,8 @@ func TestAccountsAddCreatesMineWhenMissing(t *testing.T) {
 	if len(*seen) != 1 {
 		t.Fatalf("the declare made %d calls, want one", len(*seen))
 	}
-	if d := (*seen)[0].Req; d.Pool != "mine" || d.Rule != string(routing.RuleFailover) || strings.Join(d.Members, ",") != "two" {
-		t.Errorf("the new pool was declared as %#v, want mine, failover, two", d)
+	if d := (*seen)[0].Req; d.Pool != "mine" || d.Op != "add" || d.Rule != "" || strings.Join(d.Members, ",") != "two" {
+		t.Errorf("the new pool was declared as %#v, want an add of two to mine", d)
 	}
 }
 
@@ -334,12 +517,12 @@ func TestSharedPoolMineIsRefusedOnWrite(t *testing.T) {
 // TestNobodyElseFillsAPersonalPool: the token a person puts in their own pool is
 // stored in THEIR container, through the intake that derives the owner from the
 // verified identity and never from anything the request says (R3, R9), and the
-// pool is only ever the caller's own — the declare call has no field a principal
+// pool is only ever the caller's own — the edit call has no field a principal
 // could be written in, and a pool the caller has not declared is one nothing is
 // stored for.
 func TestNobodyElseFillsAPersonalPool(t *testing.T) {
 	intakeFixture(t)
-	seen := fakePersonalPool(t, credsvc.PersonalPoolRecord{})
+	seen := fakePersonalPoolEdit(t)
 	read := fakePersonalPoolRead(t, "mine", []string{"one"})
 	calls := fakeIntakeCalls(t, func(c secretsIntakeCall) {
 		if a, ok := c.Out.(*intake.SecretAnswer); ok {
@@ -352,7 +535,7 @@ func TestNobodyElseFillsAPersonalPool(t *testing.T) {
 		t.Fatalf("accounts add --pool mine: %v\n%s", err, out)
 	}
 	if *read != 1 {
-		t.Fatalf("the pool was read %d times, want once: a member is added to the list the pool already walks", *read)
+		t.Fatalf("the pool was read %d times, want once: a service that cannot answer refuses before the paste", *read)
 	}
 	if len(*calls) != 1 {
 		t.Fatalf("the command made %d intake calls, want one", len(*calls))
@@ -382,11 +565,8 @@ func TestNobodyElseFillsAPersonalPool(t *testing.T) {
 		t.Fatalf("the declare made %d calls, want one", len(*seen))
 	}
 	declared := (*seen)[0].Req
-	if declared.Pool != "mine" || strings.Join(declared.Members, ",") != "one,two" {
-		t.Errorf("the pool was re-declared as %#v, want the members it had plus the new one", declared)
-	}
-	if declared.Rule != string(routing.RuleFailover) {
-		t.Errorf("the re-declare sent rule %q, want the rule the pool already had", declared.Rule)
+	if declared.Op != "add" || declared.Pool != "mine" || strings.Join(declared.Members, ",") != "two" {
+		t.Errorf("the pool was edited as %#v, want an add of the new member alone", declared)
 	}
 	if !strings.Contains(out, "two") || !strings.Contains(out, "mine") {
 		t.Errorf("the answer does not name the member and the pool:\n%s", out)

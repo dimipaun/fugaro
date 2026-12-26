@@ -254,7 +254,7 @@ type Pool struct {
 	// Members are the credentials' names, in the order the pool tries them.
 	// The order is meaningful for every rule — it is what ordered and failover
 	// walk and what round-robin starts from — so it is a list and never a set.
-	Members []string `yaml:"members" json:"members"`
+	Members []string `yaml:"members,omitempty" json:"members,omitempty"`
 	// Threshold is the fraction of a member's limit at which the pool moves off
 	// that member, before the limit is hit (D3178, PL8), or nil when the pool
 	// names none: it is optional and no default is invented for it. It is a
@@ -588,9 +588,6 @@ func ValidatePools(pools []Pool, creds []Credential) []Problem {
 			ps = append(ps, Problem{Path: at + ".strategy", Message: fmt.Sprintf("must be one of %s", strings.Join(PoolStrategies, ", "))})
 		}
 		ps = append(ps, poolRuleProblems(at, p)...)
-		if len(p.Members) == 0 {
-			ps = append(ps, Problem{Path: at + ".members", Message: "a pool with no members serves nothing: list at least one credential"})
-		}
 		seen := map[string]bool{}
 		for j, m := range p.Members {
 			mAt := fmt.Sprintf("%s.members[%d]", at, j)
@@ -628,8 +625,10 @@ func ValidatePools(pools []Pool, creds []Credential) []Problem {
 // reference may carry and a definition never does (ValidateCredentials), so a
 // pool named after it would be a pool of a credential the document does not
 // hold — which the name rule refuses, as it always did.
+//
+// An emptied pool keeps that name (D5125).
 func PoolMayTakeItsOnlyMembersName(p Pool, creds []Credential) bool {
-	if len(p.Members) != 1 || p.Members[0] != p.Name {
+	if len(p.Members) > 1 || len(p.Members) == 1 && p.Members[0] != p.Name {
 		return false
 	}
 	if _, ok := CredentialNamed(creds, p.Name); !ok {

@@ -47,7 +47,7 @@ const (
 	// it (R22).
 	doctorRoutingTableID = "routing-table"
 	// doctorRoutingLoneSubscriptionID is a subscription token in no pool (X2),
-	// which release 2 refuses. It carries its own id rather than the table's
+	// a warning (D5126). It carries its own id rather than the table's
 	// because the fix is not an entry of the table: a pool has to hold it.
 	doctorRoutingLoneSubscriptionID = "routing-lone-subscription"
 	// doctorRoutingBundleID is a source whose secret this installation's bundle
@@ -96,13 +96,18 @@ func doctorRoutingTableChecks(ctx context.Context, cmd *cobra.Command, lc *local
 	problems, warnings := modelRoutingProblems(lc, repos, models)
 	out := make([]doctorCheck, 0, len(problems)+len(warnings)+2)
 	for _, p := range problems {
-		// A token in no pool is a problem of its own, reported under its own
-		// id (X2): the fix is a pool, not an entry of the table.
+		out = append(out, doctorCheck{ID: doctorRoutingTableID,
+			Problem: oneLine(p.Message),
+			Fix:     doctorRoutingFix(p)})
+	}
+	for _, p := range warnings {
+		// A token in no pool is reported under its own id (X2): the fix is a
+		// pool, not an entry of the table.
 		id := doctorRoutingTableID
 		if p.Code == routing.CodeLoneSubscription {
 			id = doctorRoutingLoneSubscriptionID
 		}
-		out = append(out, doctorCheck{ID: id,
+		out = append(out, doctorCheck{ID: id, Severity: "warning",
 			Problem: oneLine(p.Message),
 			Fix:     doctorRoutingFix(p)})
 	}
@@ -115,10 +120,12 @@ func doctorRoutingTableChecks(ctx context.Context, cmd *cobra.Command, lc *local
 // doctorRoutingFix is the command that writes what one of RT3's problems asks
 // for, so the line a person reads does not send them to a second reading of the
 // sentence above it. The table is the project's own file and one command writes
-// an entry of it; a subscription token in no pool is the one problem that is not
-// the table's, and the pool is what has to hold it.
+// an entry of it; a lone token and an empty pool are mended in the pools.
 func doctorRoutingFix(p routing.Problem) string {
-	if p.Code == routing.CodeLoneSubscription {
+	switch p.Code {
+	case routing.CodeEmptyPool:
+		return selfCommand() + " accounts pool add --shared POOL ACCOUNT"
+	case routing.CodeLoneSubscription:
 		return selfCommand() + " accounts pool add --shared NAME [MEMBER...] (a pool may be a pool of one)"
 	}
 	return selfCommand() + " routing set (writes the entry this line is about)"
