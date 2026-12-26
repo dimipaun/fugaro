@@ -52,7 +52,8 @@ func runEnginesWrite(cmd *cobra.Command, w enginesWrite) error {
 	// The edit decides from the bytes the write compares against, never from
 	// the selection's earlier read: a change between the two would be judged
 	// on one and written over the other.
-	prev, err := localcfg.Parse(old)
+	// ParseJoined, as Load: a key a newer CLI wrote is set aside, not refused.
+	prev, err := localcfg.ParseJoined(old)
 	if err != nil {
 		return userErr("%s: %v; nothing was written", sel.Path, err)
 	}
@@ -202,8 +203,21 @@ func runEnginesSet(cmd *cobra.Command, name string, o enginesSetOptions) error {
 				// A file entry replaces the node's by name, so a bare strength
 				// or effort would leave an engine with no crafts: the node's is
 				// copied whole (D5161).
-				if e, err = enginesNodeEngine(cmd, name, o); err != nil {
-					return nil, err
+				catalog, cerr := enginesNodeCatalog(cmd, o)
+				if cerr != nil {
+					return nil, cerr
+				}
+				held, ok := catalog[name]
+				if !ok && bareStrength {
+					return nil, userErr("engine %s is in neither this file nor the published policy: give --craft CRAFT=MODEL or --extends ENGINE too; nothing was written", safetext.Field(name))
+				}
+				if _, stated := prev.Engines[held.Extends]; held.Extends != "" && !stated {
+					// The loader's own refusal would name a key this file does not hold.
+					return nil, userErr("engine %s extends %s: set that one first; nothing was written", safetext.Field(name), safetext.Field(held.Extends))
+				}
+				// A name the node does not hold keeps e: efforts alone are a legal engine (D4633).
+				if ok {
+					e = held
 				}
 				for craft, c := range e.Crafts {
 					// The loader refuses this pair, and a run drops the effort (D5101).
@@ -235,19 +249,6 @@ func runEnginesSet(cmd *cobra.Command, name string, o enginesSetOptions) error {
 			return next, nil
 		},
 	})
-}
-
-// enginesNodeEngine is the engine of that name the published node holds.
-func enginesNodeEngine(cmd *cobra.Command, name string, o enginesSetOptions) (config.Engine, error) {
-	catalog, err := enginesNodeCatalog(cmd, o)
-	if err != nil {
-		return config.Engine{}, err
-	}
-	e, ok := catalog[name]
-	if !ok {
-		return config.Engine{}, userErr("engine %s is in neither this file nor the published policy: give --craft CRAFT=MODEL or --extends ENGINE too; nothing was written", safetext.Field(name))
-	}
-	return e, nil
 }
 
 func enginesNodeCatalog(cmd *cobra.Command, o enginesSetOptions) (config.Engines, error) {
@@ -348,7 +349,7 @@ func enginePointers(l *localcfg.Config, name string) []string {
 	}
 	for _, other := range slices.Sorted(maps.Keys(l.Engines)) {
 		if l.Engines[other].Extends == name {
-			used = append(used, "engine "+safetext.Field(other)+" (extends)")
+			used = append(used, "engine "+safetext.Field(other))
 		}
 	}
 	return used

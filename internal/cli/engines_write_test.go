@@ -325,3 +325,18 @@ func TestEnginesRefuseAnAgentSessionWhole(t *testing.T) {
 		t.Error("a refused write changed a file")
 	}
 }
+
+// A key a newer teammate's CLI wrote is left as it is, so a write that changes
+// nothing still exits 0 on such a file.
+func TestEnginesUseToleratesAnUnknownKey(t *testing.T) {
+	path := enginesLocal(t, "newer_key: 1\nengines:\n  fast:\n    crafts:\n      coder:\n        model: vendor/model-a\nengine:\n  default: fast\n")
+	noAgentSession(t)
+	noTerminal(t)
+	before := readFileString(t, path)
+	if out, _, err := execute(t, "engines", "use", "fast"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if readFileString(t, path) != before {
+		t.Error("a write that changes nothing changed the file")
+	}
+}

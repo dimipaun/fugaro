@@ -68,8 +68,9 @@ func TestEnginesRmRefusalNamesTheClear(t *testing.T) {
 func TestEnginesRmRefusalFitsALineWithTwoPointers(t *testing.T) {
 	engine := "engines:\n  " + rmLongName + ":\n    crafts:\n      coder:\n        model: vendor/model-a\n"
 	for local, want := range map[string]string{
-		engine + "engine:\n  default: " + rmLongName + "\n  repos:\n    acme/app: " + rmLongName + "\n":                              "`fugaro engines use --none`",
-		engine + "engine:\n  repos:\n    acme/app: " + rmLongName + "\n    acme/a-much-longer-repository-name: " + rmLongName + "\n": "move them first",
+		engine + "engine:\n  default: " + rmLongName + "\n  repos:\n    acme/app: " + rmLongName + "\n":                                                       "`fugaro engines use --none`",
+		engine + "engine:\n  repos:\n    acme/app: " + rmLongName + "\n    acme/a-much-longer-repository-name: " + rmLongName + "\n":                          "move them first",
+		engine + "  " + strings.Repeat("a", 32) + ":\n    extends: " + rmLongName + "\n  " + strings.Repeat("b", 32) + ":\n    extends: " + rmLongName + "\n": "move them first",
 	} {
 		path := enginesLocal(t, local)
 		noAgentSession(t)

@@ -161,3 +161,53 @@ func TestEnginesSetCopySkipsAServedCraftsEffort(t *testing.T) {
 		})
 	}
 }
+
+// An effort-only engine is a legal one (D4633): a name the node does not hold
+// has nothing to copy, and the efforts are written alone.
+func TestEnginesSetEffortOnANewNameWritesTheEffortAlone(t *testing.T) {
+	for name, node := range map[string]string{
+		"another engine published": `"engines":{"other":{"crafts":{"coder":{"model":"vendor/model-a"}}}}`,
+		"no engines published":     `"engines":{}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			engineCheckout(t, f, runEngineRepoYAML)
+			path := os.Getenv("FUGARO_CONFIG")
+			publishEngines(t, f, node)
+			noAgentSession(t)
+			noTerminal(t)
+			if out, _, err := execute(t, "engines", "set", "fresh", "--effort", "coder=high"); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			e := enginesRead(t, path).Engines["fresh"]
+			if len(e.Crafts) != 1 || e.Crafts["coder"] != (config.Craft{Effort: "high"}) {
+				t.Fatalf("engine = %+v, want the coder effort alone", e)
+			}
+		})
+	}
+}
+
+// The copy would state an `extends` this file cannot resolve, and the loader's
+// refusal names a key the file does not hold.
+func TestEnginesSetCopyRefusesAnExtendsTheFileLacks(t *testing.T) {
+	parent := strings.Repeat("p", 32)
+	f := newCloudFixture(t)
+	engineCheckout(t, f, runEngineRepoYAML)
+	appendConfig(t, strengthLocalBody)
+	path := os.Getenv("FUGARO_CONFIG")
+	publishEngines(t, f, `"engines":{"`+parent+`":{"crafts":{"coder":{"model":"vendor/model-a"}}},"`+rmLongName+`":{"extends":"`+parent+`"}}`)
+	noAgentSession(t)
+	noTerminal(t)
+	before := readFileString(t, path)
+	for _, flag := range [][]string{{"--strength", "40"}, {"--effort", "coder=high"}} {
+		_, _, err := execute(t, append([]string{"engines", "set", rmLongName}, flag...)...)
+		want := "engine " + rmLongName + " extends " + parent + ": set that one first; nothing was written"
+		if err == nil || err.Error() != want {
+			t.Fatalf("%s: err = %v, want %q", flag[0], err, want)
+		}
+		rmOneLine(t, err.Error())
+	}
+	if readFileString(t, path) != before {
+		t.Error("a refused write changed the file")
+	}
+}
