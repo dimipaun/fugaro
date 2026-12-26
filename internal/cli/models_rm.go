@@ -35,7 +35,7 @@ func newModelsRmCmd() *cobra.Command {
 		Long: "Remove a model from this project's own config.\n\n" +
 			"The model's exact entry is dropped from the route's models, its model_prices\n" +
 			"entry, its budget.allowed_models entry and the model_routing entry models add\n" +
-			"wrote; the last stays while a craft, engine or pin still runs the model. A pattern\n" +
+			"wrote; the last stays while a craft or a pin still runs the model. A pattern\n" +
 			"that claims the model\n" +
 			"is left, and the command says so: the model stays usable until the route's\n" +
 			"own list stops covering it.\n\n" +
@@ -139,7 +139,7 @@ func runModelsRm(cmd *cobra.Command, id string, o *modelsRmOptions) error {
 	}
 	out := cmd.OutOrStdout()
 	if routeKept {
-		fmt.Fprintf(out, "the routing entry for %s stays: a craft, an engine or a pin still runs the model, or it is the table's last entry\n", oneLine(id))
+		fmt.Fprintf(out, "the routing entry for %s stays: a craft or a pin still runs the model, or it is the table's last entry\n", oneLine(id))
 	}
 	if changed && claim.by != "" {
 		fmt.Fprintf(out, "%s is still claimed by %s on route %s: a pattern is not this command's to remove\n", oneLine(id), oneLine(claim.by), oneLine(claim.route))

@@ -56,60 +56,28 @@ func TestLaunchGrantCoversEveryListedModel(t *testing.T) {
 }
 
 // A node's craft counts for its list alone, as nothing asked for its single
-// model before, and only where the picked engine leaves the craft to it; an
-// engine's counts either way, and only the picked engine's.
+// model before; an engine's counts either way, and only the picked engine's.
 func TestLaunchGrantCoversTheNodesList(t *testing.T) {
 	noAgentSession(t)
 	env := fileEnv(t, newCloudFixture(t))
 	spec := &task.Spec{Version: 1, Repo: "acme/app"}
 	other := config.Engine{Crafts: map[string]config.Craft{config.CraftCoder: listCraft("d/one", "d/two")}}
 	for name, tc := range map[string]struct {
-		judge, coder, senior config.Craft
-		want                 []string
+		judge, coder config.Craft
+		want         []string
 	}{
-		"no list":           {config.Craft{Model: "c/one"}, config.Craft{Model: "a/one"}, config.Craft{}, []string{"a"}},
-		"the craft's list":  {config.Craft{}, config.Craft{Model: "a/one"}, listCraft("c/one", "b/two"), []string{"a", "b", "c"}},
-		"the judge's list":  {listCraft("c/one", "b/two"), config.Craft{Model: "a/one"}, config.Craft{}, []string{"a"}}, // the engine's judge follows its coder
-		"the engine's list": {config.Craft{Model: "c/one"}, listCraft("a/one", "b/two"), config.Craft{}, []string{"a", "b"}},
-		"the lists of both": {listCraft("c/one", "c/two"), listCraft("a/one", "b/two"), config.Craft{}, []string{"a", "b"}},
+		"no list":           {config.Craft{Model: "c/one"}, config.Craft{Model: "a/one"}, []string{"a"}},
+		"the craft's list":  {listCraft("c/one", "b/two"), config.Craft{Model: "a/one"}, []string{"a", "b", "c"}},
+		"the engine's list": {config.Craft{Model: "c/one"}, listCraft("a/one", "b/two"), []string{"a", "b"}},
+		"the lists of both": {listCraft("c/one", "c/two"), listCraft("a/one", "b/two"), []string{"a", "b", "c"}},
 	} {
 		env.policy = policyReadOnce{done: true, found: true, p: &projectpolicy.Policy{
-			Crafts:  &config.Crafts{MergeJudge: tc.judge, SeniorReview: tc.senior},
+			Crafts:  &config.Crafts{MergeJudge: tc.judge},
 			Engines: config.Engines{"fast": {Crafts: map[string]config.Craft{config.CraftCoder: tc.coder}}, "other": other},
 			Engine:  &config.LayerEngine{Default: "fast"},
 		}}
 		if got := grantPools(t, env, spec); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: the grant asks for %v, want %v", name, got, tc.want)
-		}
-	}
-}
-
-// The launch skips the first-line review's model in the senior review's list
-// (D5345); the grant still covers the whole of both lists, wherever written.
-func TestLaunchGrantCoversTheSeniorReviewsWholeList(t *testing.T) {
-	noAgentSession(t)
-	env := fileEnv(t, newCloudFixture(t))
-	cfg := &config.Config{Agent: config.Agent{FirstLineReview: config.FirstLineOn}}
-	coder, senior := listCraft("a/one", "b/two"), listCraft("a/one", "c/one", "d/two")
-	fast := func(crafts map[string]config.Craft) *projectpolicy.Policy {
-		return &projectpolicy.Policy{Engines: config.Engines{"fast": {Crafts: crafts}}, Engine: &config.LayerEngine{Default: "fast"}}
-	}
-	mixed := fast(map[string]config.Craft{config.CraftCoder: coder})
-	mixed.Crafts = &config.Crafts{SeniorReview: senior}
-	for name, node := range map[string]*projectpolicy.Policy{
-		"node":   {Crafts: &config.Crafts{Coder: coder, SeniorReview: senior}},
-		"engine": fast(map[string]config.Craft{config.CraftCoder: coder, config.CraftSeniorReview: senior}),
-		"both":   mixed,
-	} {
-		env.policy = policyReadOnce{done: true, found: true, p: node}
-		r := launchResolve(context.Background(), env, &task.Spec{Version: 1, Repo: "acme/app"}, cfg, nil, io.Discard, false)
-		if r.err != nil || r.levels.L2.Model != "c/one" {
-			t.Errorf("%s: level 2 runs %q (%v), want c/one", name, r.levels.L2.Model, r.err)
-		}
-		for _, model := range append(coder.Models.IDs(), senior.Models.IDs()...) {
-			if !slices.Contains(r.listed, model) {
-				t.Errorf("%s: the grant leaves out %s: %v", name, model, r.listed)
-			}
 		}
 	}
 }
@@ -240,44 +208,6 @@ func TestRoutingRmKeepsAListedModelsEntry(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(path); string(after) != s {
 		t.Error("the refused removal wrote the config")
-	}
-}
-
-func TestRoutingEditsJudgeAnEnginesModels(t *testing.T) {
-	path, _ := routingFixture(t)
-	doc, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := strings.Replace(string(doc), "models: [deepseek/*]", "models:\n      - deepseek/*\n      - mistralai/*\n      - qwen/qwen4\n      - moonshot/k3", 1) + `  - match: "mistralai/*"
-    chain:
-      - {kind: provider, provider: openrouter-main}
-engines:
-  single: {crafts: {coder: {model: mistralai/mistral-5-flash}}}
-  listed: {crafts: {coder: {models: [deepseek/deepseek-v4.1-flash, mistralai/mistral-5-large]}}}
-  unrouted: {crafts: {coder: {model: qwen/qwen4}, senior-review: {model: moonshot/k3}}}
-`
-	if err := os.WriteFile(path, []byte(s), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, _, err = execute(t, "routing", "rm", "mistralai/*")
-	for _, want := range []string{"mistralai/mistral-5-flash", "mistralai/mistral-5-large"} {
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("routing rm: err = %v, want %s's entry kept", err, want)
-		}
-	}
-	if after, _ := os.ReadFile(path); string(after) != s {
-		t.Error("the refused removal wrote the config")
-	}
-	// Two unrouted models are routed one at a time.
-	for _, model := range []string{"qwen/qwen4", "moonshot/k3"} {
-		if _, _, err := execute(t, "routing", "set", model, "provider:openrouter-main"); err != nil {
-			t.Errorf("routing set %s: %v", model, err)
-		}
-	}
-	out := mustExecute(t, "models", "rm", "qwen/qwen4")
-	if !strings.Contains(out, "an engine or a pin still runs the model") {
-		t.Errorf("models rm does not keep the engine's entry:\n%s", out)
 	}
 }
 

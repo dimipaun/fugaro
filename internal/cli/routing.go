@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -233,7 +232,7 @@ func writeRoutingLs(cmd *cobra.Command, doc routingLsDoc) error {
 	}
 	fmt.Fprintln(w)
 	if len(doc.Models) == 0 {
-		fmt.Fprintln(w, "no craft, engine, pin or review level of this project names a model, so nothing here is routed")
+		fmt.Fprintln(w, "no craft, pin or review level of this project names a model, so nothing here is routed")
 		return nil
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
@@ -254,24 +253,6 @@ func writeRoutingLs(cmd *cobra.Command, doc routingLsDoc) error {
 type routingModel struct {
 	model  string
 	crafts []string
-	// engineOnly is a model nothing but an engine names.
-	engineOnly bool
-}
-
-// routingJudged is the models an edit of table is judged against. An engine's
-// model that table does not route already is left out: two of them would each
-// refuse the entry that routes the other.
-func routingJudged(models []routingModel, table routing.Table) []string {
-	names := make([]string, 0, len(models))
-	for _, m := range models {
-		if m.engineOnly {
-			if _, err := routing.Resolve(table, m.model); err != nil {
-				continue
-			}
-		}
-		names = append(names, m.model)
-	}
-	return names
 }
 
 // routingModels is every model a run of this project can be served on, as this
@@ -280,9 +261,8 @@ func routingJudged(models []routingModel, table routing.Table) []string {
 // the cached project layer — the same call `fugaro craft ls` makes, so a table
 // is never judged against a model list of its own), the four models
 // `agent.models` pins (config.Agent.PinnedModels, the models a run under a
-// budget charges through the gateway), each review level's own model, and every
-// model of the installation's config's engines, whichever a run picks. The agent
-// the pins and the levels are read from is the launch's own resolution —
+// budget charges through the gateway), and each review level's own model. The
+// agent those last two are read from is the launch's own resolution —
 // config.Resolve, this checkout's file over the layer's defaults.agent, the
 // pass craftLsServes reads a craft's model verdict with — never the checkout's
 // block alone: a project layer pinning a model, a role or a review level names
@@ -362,18 +342,6 @@ func routingModels(cmd *cobra.Command, lc *localcfg.Config) ([]routingModel, err
 				add(l.Model, "")
 			}
 		}
-	}
-	others := len(out)
-	for _, name := range slices.Sorted(maps.Keys(lc.Engines)) {
-		for _, craftName := range config.CraftNames {
-			c := lc.Engines[name].Crafts[craftName]
-			for _, model := range c.Models.Or(c.Model) {
-				add(model, "")
-			}
-		}
-	}
-	for i := range out[others:] {
-		out[others+i].engineOnly = true
 	}
 	return out, nil
 }
@@ -642,7 +610,11 @@ func routingWrite(cmd *cobra.Command, command, what string, edit func(routing.Ta
 	if err != nil {
 		return err
 	}
-	if err := routingRefuse(cmd, seeded, next, routingJudged(models, seeded.ModelRouting)); err != nil {
+	names := make([]string, 0, len(models))
+	for _, m := range models {
+		names = append(names, m.model)
+	}
+	if err := routingRefuse(cmd, seeded, next, names); err != nil {
 		return err
 	}
 	old, err := settingsReadDocument(settingsTarget{kind: settingsDocLocal, path: sel.Path})
@@ -693,7 +665,9 @@ func routingChecks(cmd *cobra.Command, lc *localcfg.Config, table routing.Table)
 	if err != nil {
 		return routing.Checks{}, err
 	}
-	in.Models = routingJudged(models, lc.ModelRouting)
+	for _, m := range models {
+		in.Models = append(in.Models, m.model)
+	}
 	return in, nil
 }
 

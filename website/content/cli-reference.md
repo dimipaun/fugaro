@@ -6398,7 +6398,7 @@ Remove a model from this project's own config.
 
 The model's exact entry is dropped from the route's models, its model_prices
 entry, its budget.allowed_models entry and the model_routing entry models add
-wrote; the last stays while a craft, engine or pin still runs the model. A pattern
+wrote; the last stays while a craft or a pin still runs the model. A pattern
 that claims the model
 is left, and the command says so: the model stays usable until the route's
 own list stops covering it.
