@@ -195,11 +195,12 @@ func TestUpdateBehindRefusesAStrengthTieTheMergeAdds(t *testing.T) {
 }
 
 // TestUpdateBehindNamesATieTheNodeAlreadyHolds: the patch's half of D5170's
-// second sentence.
+// second sentence. The node lacks b, so the patch still writes: a b the node
+// held with another value would stand there on this rig (D5158).
 func TestUpdateBehindNamesATieTheNodeAlreadyHolds(t *testing.T) {
 	r := newEnginesMoveRig(t, enginesBehindLocalYAML)
 	r.staleMachine(t, func(node map[string]any) {
-		node["engines"] = map[string]any{"a": tieEngine(3), "c": tieEngine(3), "b": tieEngine(2)}
+		node["engines"] = map[string]any{"a": tieEngine(3), "c": tieEngine(3)}
 	})
 
 	all := r.update(t)
