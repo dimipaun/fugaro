@@ -105,7 +105,7 @@ func TestKnownFailuresGate(t *testing.T) {
 		warn string
 	}{
 		"unreadable":    {err: errors.New("403 Forbidden"), warn: "CI not read (403 Forbidden)"},
-		"older service": {err: github.ErrNoPersonActions, warn: "run fugaro update"},
+		"older service": {err: github.ErrNoPersonActions, warn: "older than this release"},
 		"red, unnamed":  {f: testreg.Failures{Commit: "abc1234", Unnamed: true}, warn: "names no failing test"},
 		"green":         {f: red()},
 	} {

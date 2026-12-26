@@ -29,6 +29,10 @@ const knownFailuresTimeout = time.Minute
 // readKnownFailures reads CI through a person's minted token; a test swaps it.
 var readKnownFailures = func(ctx context.Context, env *cloudEnv, repo, workflow, branch string) (testreg.Failures, error) {
 	serviceURL := configuredCredentialsServiceURL(env.lc)
+	// A resident container knows the service from its published record alone.
+	if serviceURL == "" && env.launchService != nil {
+		serviceURL = configuredCredentialsServiceURL(env.launchService)
+	}
 	if serviceURL == "" {
 		return testreg.Failures{}, errors.New("this installation has no credentials service")
 	}
@@ -43,6 +47,15 @@ var readKnownFailures = func(ctx context.Context, env *cloudEnv, repo, workflow,
 	present, alternate := personMintTokens(func(ctx context.Context) (personMint, error) {
 		return serviceReadIdentity(ctx, serviceURL, "CI is read")
 	})
+	// The daemon and the resident service read as the orchestrator (D5417).
+	id := env.ciIdentity
+	if id == nil {
+		id = env.identity
+	}
+	if id != nil {
+		present = func(ctx context.Context) (string, error) { return id(ctx, serviceURL) }
+		alternate = nil
+	}
 	tokens := &github.PersonActionsTokens{URL: serviceURL, Repository: repo, AppID: appID, IDToken: present, AlternateIDToken: alternate}
 	ci, err := github.NewActions(github.ActionsOptions{Owner: owner, Repo: name, Token: tokens, BaseURL: serviceReadGitHubAPIURL})
 	if err != nil {
@@ -54,6 +67,14 @@ var readKnownFailures = func(ctx context.Context, env *cloudEnv, repo, workflow,
 	}
 	return f, err
 }
+
+// knownFailuresOver is the gate's refusal; the daemon holds on it (D5416).
+type knownFailuresOver struct {
+	error
+	by string
+}
+
+func (e *knownFailuresOver) Unwrap() error { return e.error }
 
 // ciRead is one read of CI, shared by every run of one launch.
 type ciRead struct {
@@ -97,9 +118,17 @@ func knownFailuresGate(ctx context.Context, env *cloudEnv, o *runOptions, slug s
 	key := spec.Repo + "\x00" + k.Workflow + "\x00" + branch
 	r, ok := o.ciReads[key]
 	if !ok {
-		rctx, cancel := context.WithTimeout(ctx, knownFailuresTimeout)
+		timeout := knownFailuresTimeout
+		if o.ciLeft != nil {
+			timeout = min(timeout, *o.ciLeft)
+		}
+		rctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
+		start := time.Now()
 		r.f, r.err = readKnownFailures(rctx, env, spec.Repo, k.Workflow, branch)
+		if o.ciLeft != nil {
+			*o.ciLeft -= time.Since(start)
+		}
 		if o.ciReads == nil {
 			o.ciReads = map[string]ciRead{}
 		}
@@ -107,7 +136,7 @@ func knownFailuresGate(ctx context.Context, env *cloudEnv, o *runOptions, slug s
 	}
 	switch {
 	case errors.Is(r.err, github.ErrNoPersonActions):
-		fmt.Fprintln(warn, "fugaro: warning: the credentials service cannot read CI yet (run fugaro update); launching with no known failures")
+		fmt.Fprintln(warn, "fugaro: warning: the credentials service is older than this release; launching with no known failures")
 		return nil
 	case r.err != nil:
 		warnNoList(warn, "CI not read", r.err)
@@ -121,10 +150,14 @@ func knownFailuresGate(ctx context.Context, env *cloudEnv, o *runOptions, slug s
 		limit = *k.Max
 	}
 	if n := len(r.f.Tests); n > limit {
+		fix := "fix CI, or launch the fix with --fix-ci"
 		if spec.Resumes != "" {
-			return userErr("CI has %d failing tests on %s (max %d): fix CI, then resume (or cancel)", n, oneLineCLI(branch), limit)
+			fix = "fix CI, then resume (or cancel)"
 		}
-		return userErr("CI has %d failing tests on %s (max %d): fix CI, or launch the fix with --fix-ci", n, oneLineCLI(branch), limit)
+		return &knownFailuresOver{
+			error: userErr("CI has %d failing tests on %s (max %d): %s", n, oneLineCLI(branch), limit, fix),
+			by:    fmt.Sprintf("%d failing CI tests on %s (max %d)", n, oneLineCLI(branch), limit),
+		}
 	}
 	var names []string
 	for _, name := range r.f.Tests {

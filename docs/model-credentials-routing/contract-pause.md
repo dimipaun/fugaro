@@ -261,7 +261,9 @@ a cancelled pause.
 |---|---|
 | nothing holds it, or the run `fugaro resume` asks for does | `fugaro resume` of the pause |
 | nothing holds it, and the paused run reads context repositories | `fugaro update`: the updated orchestrator resumes it by itself |
-| nothing holds it, and its task does not decode | `fugaro cancel` of the pause |
+| nothing holds it, and its task is not JSON | `fugaro cancel` of the pause |
+| its task, or that of its resume that never started, is JSON this CLI cannot use | `brew upgrade dimipaun/tap/fugaro`; `fugaro cancel` of the pause only to give up |
+| nothing holds it, and the read of its task failed | the same command again |
 | another run holds it and never started | `fugaro cancel` of the pause, after `fugaro update` where a release up to 0.49.0 still serves it |
 | the orchestrator began the attempt | none: the orchestrator retries by itself. The same `fugaro cancel` is only for giving up on it |
 | the service started its resumer, and neither a launch record nor a result was written | `fugaro cancel` of the resumer |

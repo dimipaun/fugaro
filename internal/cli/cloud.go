@@ -125,6 +125,9 @@ type cloudEnv struct {
 	// read from the metadata server. nil on every other path, which presents
 	// the launcher's own (launchIdentity).
 	identity func(ctx context.Context, serviceURL string) (string, error)
+	// ciIdentity is the daemon's own, for its reads of CI alone: its launches
+	// are otherwise a person's.
+	ciIdentity func(ctx context.Context, serviceURL string) (string, error)
 	// launchService is the installation's published record of its credentials
 	// service, put here by the one launcher whose own config does not carry it:
 	// a resident service composes a config of the deployment's own facts and

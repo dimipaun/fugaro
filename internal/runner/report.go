@@ -907,6 +907,9 @@ func testsLine(rec *runstore.Record) string {
 		s += ", flaky: " + strings.Join(last.Flaky, ", ")
 	}
 	s += ")"
+	if names := excusedTests(rec.Verify, last); len(names) > 0 {
+		s += ". Excused, already failing in CI: " + excusedNames(names)
+	}
 	if sel := last.TestSelection; sel != nil {
 		if sel.Selected == 0 {
 			s += ". Tests: no tests selected"
@@ -916,6 +919,59 @@ func testsLine(rec *runstore.Record) string {
 		s += "; full CI is the backstop"
 	}
 	return s + "\n\n"
+}
+
+// excusedTests is the failures excused in last and in the records it rests on:
+// the chain of bases of a `since` record, and, for a covered selection, the
+// selected records on its commit.
+func excusedTests(records []verify.Record, last *verify.Record) []string {
+	var out []string
+	add := func(r *verify.Record) {
+		if r.Excused {
+			out = append(out, r.Failed...)
+		}
+	}
+	seen := map[string]bool{}
+	for r := last; r != nil && !seen[r.HeadSHA]; {
+		seen[r.HeadSHA] = true
+		add(r)
+		var base string
+		if r.Scope == verify.ScopeSince && r.BaseSHA != nil {
+			base = *r.BaseSHA
+		}
+		covered := r.TestSelection != nil && r.TestSelection.Covered
+		head := r.HeadSHA
+		r = nil
+		for i := range records {
+			v := &records[i]
+			if !v.Runner || v.Kind != verify.KindTest || !v.CleanTree {
+				continue
+			}
+			if covered && v.HeadSHA == head && v.TestSelection != nil {
+				add(v)
+			}
+			if v.HeadSHA == base && v.Good() {
+				r = v
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// excusedShown bounds the names the report's line carries.
+const excusedShown = 20
+
+func excusedNames(names []string) string {
+	shown := make([]string, 0, excusedShown)
+	for _, n := range names[:min(len(names), excusedShown)] {
+		shown = append(shown, inlineText(plainName(n)))
+	}
+	s := strings.Join(shown, ", ")
+	if len(names) > excusedShown {
+		s += fmt.Sprintf(" and %d more", len(names)-excusedShown)
+	}
+	return s
 }
 
 // finalTest is the test that stands for the final commit: the run's own, else

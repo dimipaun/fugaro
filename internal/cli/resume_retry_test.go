@@ -3,6 +3,7 @@ package cli
 //fugaro:labels resume
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -294,16 +295,29 @@ func TestALiveClaimHoldsTheRetryQuietly(t *testing.T) {
 // in one line how to end the pause.
 func (r *pauseRetryRig) refusedForGood(t *testing.T) {
 	t.Helper()
-	out := r.tick(t, r.launcherFor(r.d))
+	r.refusedNaming(t, "`fugaro cancel "+r.p.run+"`", "newer fugaro")
+}
+
+// refusedNaming is a pause the daemon and `fugaro resume` both refuse to resume
+// with want in the line and without not, and that the daemon says once.
+func (r *pauseRetryRig) refusedNaming(t *testing.T, want, not string) {
+	t.Helper()
+	l := r.launcherFor(r.d)
+	l.tries = &resumeTries{}
+	out := r.tick(t, l)
 	if out.Resumed != 0 || len(out.Refused) != 1 {
 		t.Fatalf("the tick: %+v, want one refusal", out)
 	}
 	_, _, err := execute(t, "resume", r.p.run)
-	for _, err := range []error{out.Refused[0], err} {
-		if err == nil || !strings.Contains(err.Error(), "fugaro cancel "+r.p.run) {
-			t.Fatalf("the refusal is %v, want it to name fugaro cancel", err)
+	for by, err := range map[string]error{"the daemon": out.Refused[0], "fugaro resume": err} {
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), not) {
+			t.Errorf("%s says %v, want %q in it and %q not", by, err, want, not)
+			continue
 		}
 		wantShortLine(t, err)
+	}
+	if out := r.tick(t, l); len(out.Refused) != 0 {
+		t.Errorf("the next tick says it again: %v", out.Refused)
 	}
 	if len(r.grants) != 0 || len(r.resumes()) != 0 || len(r.run.Executions()) != 1 {
 		t.Errorf("grants %v, launches %v, want nothing asked", r.grants, r.resumes())
@@ -335,7 +349,6 @@ func TestAForgedTaskIsNotLaunched(t *testing.T) {
 	for name, forge := range map[string]func(*task.Spec){
 		"its words":        func(s *task.Spec) { s.Task = "push something else" },
 		"its repositories": func(s *task.Spec) { s.ContextRepos = []string{"acme/secret"} },
-		"its branch":       func(s *task.Spec) { s.Branch = "fugaro/other" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newPauseRetryRig(t)
@@ -352,6 +365,70 @@ func TestAForgedTaskIsNotLaunched(t *testing.T) {
 			r.index(t, resumer)
 			r.refusedForGood(t)
 		})
+	}
+}
+
+// A stored task with a field this release does not know is a newer release's own
+// resume, so the upgrade comes first and the cancel is only to give up; one that is not JSON is nobody's.
+func TestAStoredResumeThisReleaseCannotRead(t *testing.T) {
+	const upgrade = "needs a newer fugaro: `brew upgrade dimipaun/tap/fugaro && fugaro update`; to give up, `fugaro cancel "
+	newer := func(raw []byte) []byte { return append([]byte(`{"later_field":true,`), raw[1:]...) }
+	for name, tc := range map[string]struct {
+		edit      func(raw []byte) []byte
+		want, not string
+		paused    bool // the paused run's own task, not its resume's
+	}{
+		// Valid JSON that fails this release's own rules may pass a newer one's.
+		"refused by this release's rules": {func(raw []byte) []byte { return bytes.Replace(raw, []byte(`"fugaro/`), []byte(`"fugaro/other-`), 1) },
+			upgrade, "holds another task", false},
+		"from a newer fugaro":                       {newer, upgrade, "holds another task", false},
+		"the paused run's task from a newer fugaro": {newer, upgrade, "unknown field", true},
+		"not JSON": {func([]byte) []byte { return []byte("{") }, "`fugaro cancel ", "newer fugaro", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newPauseRetryRig(t)
+			resumer := r.seedResumerTask(t, r.p)
+			s := r.runStore(t, resumer)
+			if tc.paused {
+				s = r.runStore(t, r.p.run)
+			}
+			raw, err := s.ReadFile(context.Background(), "task.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.PutFile(context.Background(), "task.json", tc.edit(raw), "application/json"); err != nil {
+				t.Fatal(err)
+			}
+			r.index(t, resumer)
+			r.refusedNaming(t, tc.want, tc.not)
+		})
+	}
+}
+
+// A resume that is running is left alone, whatever its task holds.
+func TestAStartedResumeFromANewerFugaroIsLeftAlone(t *testing.T) {
+	r := newPauseRetryRig(t)
+	resumer := r.seedResumerTask(t, r.p)
+	s := r.runStore(t, resumer)
+	raw, err := s.ReadFile(context.Background(), "task.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutFile(context.Background(), "task.json", append([]byte(`{"later_field":true,`), raw[1:]...), "application/json"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.WriteLaunch(context.Background(), &runstore.Launch{Version: 1, RunID: resumer, LaunchedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	r.index(t, resumer)
+	if out := r.tick(t, r.launcherFor(r.d)); out.Resumed != 0 || len(out.Refused) != 0 {
+		t.Errorf("the tick: %+v, want nothing said", out)
+	}
+	if out, _, err := execute(t, "resume", r.p.run); err != nil || !strings.Contains(out, task.ShortRun(resumer)) {
+		t.Errorf("fugaro resume: %v, want the run that is going named:\n%s", err, out)
+	}
+	if len(r.grants) != 0 || len(r.resumes()) != 0 {
+		t.Errorf("grants %v, launches %v, want nothing asked", r.grants, r.resumes())
 	}
 }
 

@@ -417,6 +417,7 @@ func TestCredentialsPhaseTwoGateReadsWhoHoldsAPauseNoTaskNames(t *testing.T) {
 	}
 	const unread = "a paused run's resume could not be read, so it is counted: "
 	resume, cancel := "so run `fugaro resume "+task.ShortRun(pausedRunID)+"`", "; after the update, run `fugaro cancel "+pausedRunID+"`"
+	upgrade := "holds it back: run `brew upgrade dimipaun/tap/fugaro`; to give up, `fugaro cancel " + pausedRunID + "`"
 	for name, tc := range map[string]struct {
 		seed  func(r *imagesRig)
 		moves bool
@@ -444,6 +445,15 @@ func TestCredentialsPhaseTwoGateReadsWhoHoldsAPauseNoTaskNames(t *testing.T) {
 		"held by nobody, its task unreadable": {func(*imagesRig) {
 			records[runstore.Open(nil, slug, pausedRunID).Prefix()+"task.json"] = "{"
 		}, false, "holds it back: run `fugaro cancel " + pausedRunID + "`", "fugaro resume"},
+		"held by nobody, its task from a newer fugaro": {func(*imagesRig) {
+			pausedTask()
+			key := runstore.Open(nil, slug, pausedRunID).Prefix() + "task.json"
+			records[key] = `{"later_field":true,` + records[key][1:]
+		}, false, upgrade, "fugaro resume"},
+		// No upgrade clears this one, so the way to give up must be named.
+		"held by nobody, its task valid JSON and no task": {func(*imagesRig) {
+			records[runstore.Open(nil, slug, pausedRunID).Prefix()+"task.json"] = `{"note":1}`
+		}, false, upgrade, "fugaro resume"},
 		"the record cannot be read": {func(r *imagesRig) {
 			r.db.Set(mark, resumedRunID)
 			r.db.DenyRead(mark)
@@ -553,6 +563,7 @@ func TestAStrandedPausesLinesAreShort(t *testing.T) {
 		"after the update, run " + cancel:                       {cancel: pausedRunID},
 		"itself; to give up, run " + cancel + " after updating": {cancel: pausedRunID, retried: true},
 		"by itself": {updateFirst: true},
+		"run `brew upgrade dimipaun/tap/fugaro`; to give up, " + cancel: {newer: true},
 	} {
 		stranded.slug, stranded.run, stranded.at = "s", pausedRunID, pausedRunAt
 		for _, overdue := range [][]overduePause{{stranded}, append([]overduePause{stranded}, make([]overduePause, 98)...)} {
