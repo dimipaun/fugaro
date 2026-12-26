@@ -202,7 +202,7 @@ func routeAct(path string) (purpose, credential string) {
 		// pool — and issuing no credential at all, so there is no name of one
 		// for the line to carry (credentiallessPurpose, callerWithoutJobPurpose).
 		return PurposePoolDesignate, ""
-	case PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath:
+	case PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, PersonalPoolEditPath:
 		// A personal pool's two routes are the designation's own shape one step
 		// further (PL9): the launcher's act, writing or reading a record of
 		// names — the person, the project, the pool and the member NAMES — and
@@ -312,7 +312,7 @@ func servedRoute(r *http.Request) bool {
 		return false
 	}
 	switch r.URL.Path {
-	case MessagesPath, CountTokensPath, ProviderRoutePath, ProviderCountTokensPath, MintPath, ContextTokenPath, ActionsTokenPath, SignPath, VerifyPath, GitHubReadPath, MergeMintPath, LabelPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, SlipClaimPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, WorkflowSecretsPath, StorageTokenPath, BuildTokenPath, runstore.PausePath, PauseCancelPath, PauseResumePath, PauseRequestPath, RunProjectsPath, PersonProjectsPath:
+	case MessagesPath, CountTokensPath, ProviderRoutePath, ProviderCountTokensPath, MintPath, ContextTokenPath, ActionsTokenPath, SignPath, VerifyPath, GitHubReadPath, MergeMintPath, LabelPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, SlipClaimPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, PersonalPoolEditPath, WorkflowSecretsPath, StorageTokenPath, BuildTokenPath, runstore.PausePath, PauseCancelPath, PauseResumePath, PauseRequestPath, RunProjectsPath, PersonProjectsPath:
 		return true
 	// The six identity routes (C1, R2): a run's identity is issued here, with
 	// every one of them answered ahead of the shared parse below. The
@@ -1011,7 +1011,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// "no admin endpoint" is kept by there being nothing to reach rather
 		// than by a check inside a handler.
 		s.refuse(w, http.StatusNotFound, "not_found",
-			"this service serves POST "+MessagesPath+", "+CountTokensPath+", "+ProviderRoutePath+", "+ProviderCountTokensPath+", "+MintPath+", "+ContextTokenPath+", "+ActionsTokenPath+", "+SignPath+", "+VerifyPath+", "+GitHubReadPath+", "+MergeMintPath+", "+LabelPath+", "+IssuePath+", "+PersonActPath+", "+PersonCheckPath+", "+SettleMintPath+", "+SlipPath+", "+SlipClaimPath+", "+runstore.PausePath+", "+PauseCancelPath+", "+PauseResumePath+", "+PauseRequestPath+", "+PoolDesignatePath+", "+PersonalPoolPath+", "+PersonalPoolGetPath+", "+PersonalPoolListPath+", "+PersonalPoolRmPath+", "+WorkflowSecretsPath+", "+StorageTokenPath+", "+BuildTokenPath+", "+RunProjectsPath+", "+PersonProjectsPath+", "+identitywire.TicketPath+", "+identitywire.ClaimPath+", "+identitywire.PairingPath+", "+identitywire.DevicePath+", "+identitywire.ProbePath+", "+identitywire.JobPath+" and "+identitywire.LaunchPath+", and the run's own Bitbucket traffic under "+BitbucketProxyPrefix)
+			"this service serves POST "+MessagesPath+", "+CountTokensPath+", "+ProviderRoutePath+", "+ProviderCountTokensPath+", "+MintPath+", "+ContextTokenPath+", "+ActionsTokenPath+", "+SignPath+", "+VerifyPath+", "+GitHubReadPath+", "+MergeMintPath+", "+LabelPath+", "+IssuePath+", "+PersonActPath+", "+PersonCheckPath+", "+SettleMintPath+", "+SlipPath+", "+SlipClaimPath+", "+runstore.PausePath+", "+PauseCancelPath+", "+PauseResumePath+", "+PauseRequestPath+", "+PoolDesignatePath+", "+PersonalPoolPath+", "+PersonalPoolGetPath+", "+PersonalPoolListPath+", "+PersonalPoolRmPath+", "+PersonalPoolEditPath+", "+WorkflowSecretsPath+", "+StorageTokenPath+", "+BuildTokenPath+", "+RunProjectsPath+", "+PersonProjectsPath+", "+identitywire.TicketPath+", "+identitywire.ClaimPath+", "+identitywire.PairingPath+", "+identitywire.DevicePath+", "+identitywire.ProbePath+", "+identitywire.JobPath+" and "+identitywire.LaunchPath+", and the run's own Bitbucket traffic under "+BitbucketProxyPrefix)
 		return
 	}
 	// The scope this call is served under (R1, C1), asked once and before any
@@ -1232,6 +1232,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == PersonalPoolRmPath {
 		s.poolPersonalRm(ctx, w, r)
+		return
+	}
+	if r.URL.Path == PersonalPoolEditPath {
+		s.poolPersonalEdit(ctx, w, r)
 		return
 	}
 	if r.URL.Path == PauseRequestPath {
