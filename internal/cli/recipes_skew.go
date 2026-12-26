@@ -568,6 +568,12 @@ type launchResolution struct {
 	// listed is every model a list of the resolved crafts names, before the
 	// engine: the grant covers the published node's lists (D5335).
 	listed []string
+	// roles is every model of the coder and the merge judge this run calls: no
+	// review level names one, so the grant reads them here. selector is the test
+	// selector's, apart because the run goes on without it. Both are empty where
+	// the node publishes no table: the service then reads no grant's sources.
+	roles    []string
+	selector string
 }
 
 func launchReviewLevels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, rcp *recipe.Recipe, warn io.Writer, engineAsked bool) (config.Levels, []policy.Level, bool, error) {
@@ -668,6 +674,14 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 		written[config.CraftTestSelector] = true
 	}
 	read := launchCraftsRead(cr, written)
+	var roles []string
+	var selector string
+	if foundNode && node.ModelRouting != nil {
+		roles = launchRoleModels(cfg, rcp, providers, read)
+		if written[config.CraftTestSelector] && (rcp == nil || rcp.Mode == recipe.ModeImplement) {
+			selector = cr.eff[config.CraftTestSelector].Model
+		}
+	}
 	if fromTask || fromSwitch {
 		// Cloned: ReviewFloor hands out the policy's own slice, and appending
 		// to it would write the forced level into the merged policy.
@@ -714,7 +728,32 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 				strings.Join(lines, "; "))
 		}
 	}
-	return launchResolution{levels: levels, floor: floor, raised: fromTask || fromSwitch, err: err, craftErr: craftErr, lineup: lineup, listed: listed}
+	return launchResolution{levels: levels, floor: floor, raised: fromTask || fromSwitch, err: err, craftErr: craftErr, lineup: lineup, listed: listed, roles: roles, selector: selector}
+}
+
+// launchRoleModels is the coder's and the judge's models of read that the run
+// calls. A review, a diagnosis and a judge with a model of its own have no coder
+// stage: the coder's model is then called only as a provider coder's background
+// model.
+func launchRoleModels(cfg *config.Config, rcp *recipe.Recipe, providers map[string]config.ModelProvider, read []config.CraftModel) []string {
+	noCoder := rcp != nil && (rcp.Mode == recipe.ModeReview || recipe.UsesDiagnose(rcp)) ||
+		slices.ContainsFunc(read, func(c config.CraftModel) bool { return c.Craft == config.CraftMergeJudge })
+	var models []string
+	for _, c := range read {
+		switch c.Craft {
+		case config.CraftMergeJudge:
+		case config.CraftCoder:
+			agent := cfg.Agent
+			agent.Models.Coder = c.Model
+			if noCoder && config.EffectiveBackground(agent, providers) != c.Model {
+				continue
+			}
+		default:
+			continue
+		}
+		models = append(models, c.Model)
+	}
+	return models
 }
 
 // launchCraftsRead is the crafts whose model the run this launch resolved

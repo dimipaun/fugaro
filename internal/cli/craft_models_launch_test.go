@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -15,7 +16,10 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/craft"
+	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -55,8 +59,8 @@ func TestLaunchGrantCoversEveryListedModel(t *testing.T) {
 	}
 }
 
-// A node's craft counts for its list alone, as nothing asked for its single
-// model before; an engine's counts either way, and only the picked engine's.
+// A node's list counts whether or not the run judges, a single model only where
+// the run calls it; an engine's counts either way, and only the picked engine's.
 func TestLaunchGrantCoversTheNodesList(t *testing.T) {
 	noAgentSession(t)
 	env := fileEnv(t, newCloudFixture(t))
@@ -79,6 +83,178 @@ func TestLaunchGrantCoversTheNodesList(t *testing.T) {
 		if got := grantPools(t, env, spec); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: the grant asks for %v, want %v", name, got, tc.want)
 		}
+	}
+}
+
+// No model of its own: the crafts under test are the node's.
+const nodeCraftsYAML = `version: 1
+project: aurora
+git: { provider: github, base_branch: develop }
+workflows:
+  svc: { commands: { build: sh build.sh, test: sh test.sh }, test_selection: { loop_budget: 5m } }
+  plain: { commands: { build: sh build.sh, test: sh test.sh } }
+`
+
+// The run reads the crafts of the published node, so a launch asks for the
+// sources of those it calls even where this machine's files are silent (#7030).
+func TestLaunchGrantCoversTheNodesOwnCrafts(t *testing.T) {
+	noAgentSession(t)
+	f := newCloudFixture(t)
+	configSkewCheckout(t, f, nodeCraftsYAML)
+	a, b, c, d := config.Craft{Model: "a/one"}, config.Craft{Model: "b/one"}, config.Craft{Model: "c/one"}, config.Craft{Model: "d/one"}
+	all := config.Crafts{Coder: a, SeniorReview: b, MergeJudge: c, TestSelector: d}
+	engine := config.Engines{"fast": {Crafts: map[string]config.Craft{config.CraftCoder: c, config.CraftSeniorReview: b}}}
+	provider := map[string]config.ModelProvider{"or": {Models: []string{"a/*"}}}
+	for name, tc := range map[string]struct {
+		node             config.Crafts
+		engines          config.Engines
+		local            config.Crafts
+		providers        map[string]config.ModelProvider
+		workflow, recipe string
+		repo, layer      string
+		unread, noTable  bool
+		want             []string
+	}{
+		"a coder, no selector":            {node: all, workflow: "svc", want: []string{"a", "b"}},
+		"no test selection":               {node: all, workflow: "plain", want: []string{"a", "b"}},
+		"a judge":                         {node: all, workflow: "plain", recipe: "merge-judge", want: []string{"b", "c"}},
+		"a judge beside test selection":   {node: all, workflow: "svc", recipe: "merge-judge", want: []string{"b", "c"}},
+		"a review beside test selection":  {node: all, workflow: "svc", recipe: "review-only", want: []string{"b"}},
+		"a diagnosis":                     {node: config.Crafts{Coder: a}, workflow: "plain", recipe: "troubleshoot"},
+		"a node with no table":            {node: config.Crafts{Coder: a, MergeJudge: c, TestSelector: d}, workflow: "svc", noTable: true},
+		"a judge that follows the coder":  {node: config.Crafts{Coder: a}, workflow: "plain", recipe: "merge-judge", want: []string{"a"}},
+		"a review":                        {node: all, workflow: "plain", recipe: "review-only", want: []string{"b"}},
+		"a review beside a provider's":    {node: all, providers: provider, workflow: "plain", recipe: "review-only", want: []string{"a", "b"}},
+		"an engine over the coder":        {node: all, engines: engine, workflow: "plain", want: []string{"b", "c"}},
+		"the project layer's coder":       {node: all, layer: "{ coder: { model: c/one } }", workflow: "plain", want: []string{"b", "c"}},
+		"a local coder no run reads":      {node: all, local: config.Crafts{Coder: d}, workflow: "plain", want: []string{"a", "b", "d"}},
+		"no file read, some models known": {node: all, repo: "acme/app", want: []string{"a", "b"}},
+		"no file read, none known":        {node: config.Crafts{Coder: a}, repo: "acme/app"},
+		"an unreadable node":              {node: all, workflow: "svc", unread: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := fileEnv(t, f)
+			env.lc.Crafts, env.lc.Providers = tc.local, tc.providers
+			env.policy = policyReadOnce{done: true, found: true, p: &projectpolicy.Policy{
+				Crafts: &tc.node, Engines: tc.engines, Engine: &config.LayerEngine{Default: "fast"},
+				ModelRouting: &projectpolicy.ModelRouting{},
+			}}
+			if tc.noTable {
+				env.policy.p.ModelRouting = nil
+			}
+			if tc.unread {
+				env.policy = policyReadOnce{done: true, err: errors.New("the node did not answer")}
+			}
+			spec := &task.Spec{Version: 1, Repo: "acme/other", Workflow: tc.workflow}
+			if tc.repo != "" {
+				spec.Repo = tc.repo
+			}
+			if tc.layer != "" {
+				layer := "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults: { agent: { crafts: " + tc.layer + " } }\n"
+				spec.Ref, spec.BaseBranch = "develop", "develop"
+				spec.ProjectLayer = &task.ProjectLayer{YAML: layer, SHA256: config.LayerSum([]byte(layer))}
+			}
+			if tc.recipe != "" {
+				text, _ := recipe.CatalogText(tc.recipe)
+				spec.Recipe = &task.Recipe{Name: tc.recipe, Source: string(recipe.SourceCatalog), YAML: string(text)}
+			}
+			if got := grantPools(t, env, spec); !slices.Equal(got, tc.want) {
+				t.Errorf("the grant asks for %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// The run goes on without its test selector, so the launch asks for the
+// selector's source and nothing refuses the launch for want of it.
+func TestANodesSelectorNeverStopsALaunch(t *testing.T) {
+	noAgentSession(t)
+	f := newCloudFixture(t)
+	configSkewCheckout(t, f, nodeCraftsYAML)
+	prevGrant, prevWarn := slipGrant, launchWarn
+	t.Cleanup(func() { slipGrant, launchWarn = prevGrant, prevWarn })
+	var warned strings.Builder
+	launchWarn = &warned
+	coder := creds.GrantSource{Kind: string(routing.KindPool), Pool: "a"}
+	own := creds.GrantSource{Kind: string(routing.KindLauncherPool)}
+	for name, tc := range map[string]struct {
+		recipe   string
+		selector string
+		review   bool
+		refuse   error // the service's answer to an ask for the launcher's pool
+		want     []creds.GrantSource
+	}{
+		"a coding run":                  {selector: "d/one", want: []creds.GrantSource{coder, own}},
+		"a launcher with two pools":     {selector: "d/one", refuse: &multiplePoolsError{}, want: []creds.GrantSource{coder}},
+		"a selector no table routes":    {selector: "x/one", want: []creds.GrantSource{coder}},
+		"a judge":                       {selector: "d/one", recipe: "merge-judge", want: []creds.GrantSource{coder}},
+		"a review":                      {selector: "d/one", recipe: "review-only"},
+		"a diagnosis":                   {selector: "d/one", recipe: "troubleshoot"},
+		"a review on a review-only job": {selector: "d/one", recipe: "review-only", review: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := fileEnv(t, f)
+			env.lc.ModelRouting = routing.Table{
+				{Match: "a/*", Chain: []routing.Source{{Kind: routing.KindPool, Pool: "a"}}},
+				{Match: "d/*", Chain: []routing.Source{{Kind: routing.KindLauncherPool}}},
+			}
+			env.policy = policyReadOnce{done: true, found: true, p: &projectpolicy.Policy{
+				Crafts:       &config.Crafts{Coder: config.Craft{Model: "a/one"}, TestSelector: config.Craft{Model: tc.selector}},
+				ModelRouting: &projectpolicy.ModelRouting{Entries: env.lc.ModelRouting},
+			}}
+			spec := &task.Spec{Version: 1, Repo: "acme/other", Ref: "develop", BaseBranch: "develop", Workflow: "svc"}
+			if tc.recipe != "" {
+				text, _ := recipe.CatalogText(tc.recipe)
+				spec.Recipe = &task.Recipe{Name: tc.recipe, Source: string(recipe.SourceCatalog), YAML: string(text)}
+			}
+			if err := env.chainRoutingGate(t.Context(), spec); err != nil {
+				t.Errorf("the routing gate: %v", err)
+			}
+			var got credsvc.SlipGrantRequest
+			slipGrant = func(_ context.Context, _ string, req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+				got = req
+				if tc.refuse != nil && slices.Contains(req.Sources, own) {
+					return credsvc.SlipGrantResponse{}, tc.refuse
+				}
+				return grantSlip(req)
+			}
+			slip, err := launchSlipEnv(t.Context(), env, spec, appSlug, "a@p.iam.gserviceaccount.com", []string{envCredentialsServiceURL + "=" + launchCredsURL}, tc.review)
+			if err != nil || !tc.review && len(slip) == 0 {
+				t.Fatalf("slip = %v, err = %v, want the launch to go on with its slip; warned %q", slip, err, warned.String())
+			}
+			if got.PoolRequired || !slices.Equal(got.Sources, tc.want) {
+				t.Errorf("asked for %+v, pool required %v, want %+v", got.Sources, got.PoolRequired, tc.want)
+			}
+		})
+	}
+}
+
+// A run is served by the published table, so a published craft this machine's
+// unpublished edit replaced and unrouted is no reason to refuse its launch.
+func TestLaunchRoutesTheNodesCraftByTheNodesTable(t *testing.T) {
+	noAgentSession(t)
+	f := newCloudFixture(t)
+	configSkewCheckout(t, f, nodeCraftsYAML)
+	env := fileEnv(t, f)
+	route := func(vendor string) routing.Entry {
+		return routing.Entry{Match: vendor + "/*", Chain: []routing.Source{{Kind: routing.KindPool, Pool: vendor}}}
+	}
+	env.lc.ModelRouting = routing.Table{route("a")}
+	env.lc.Crafts.Coder = config.Craft{Model: "a/one"}
+	node := &projectpolicy.Policy{Crafts: &config.Crafts{Coder: config.Craft{Model: "c/one"}},
+		ModelRouting: &projectpolicy.ModelRouting{Entries: routing.Table{route("c")}}}
+	env.policy = policyReadOnce{done: true, found: true, p: node}
+	spec := &task.Spec{Version: 1, Repo: "acme/other", Workflow: "plain"}
+	if err := env.chainRoutingGate(t.Context(), spec); err != nil {
+		t.Errorf("the launch is refused: %v", err)
+	}
+	want := []creds.GrantSource{{Kind: string(routing.KindPool), Pool: "a"}, {Kind: string(routing.KindPool), Pool: "c"}}
+	if got := chainGrantSources(env.routes(t.Context()), launchRunModels(t.Context(), env, spec), spec.Repo); !slices.Equal(got, want) {
+		t.Errorf("the grant asks for %v, want %v", got, want)
+	}
+	node.ModelRouting.Entries = routing.Table{route("b")}
+	if err := env.chainRoutingGate(t.Context(), spec); err == nil || !strings.Contains(err.Error(), "c/one") {
+		t.Errorf("err = %v, want the craft no table routes refused", err)
 	}
 }
 
