@@ -844,6 +844,43 @@ func TestIsCleanNeedsNoAttributesOutsideTheTree(t *testing.T) {
 	}
 }
 
+func TestIsCleanReadsNoPersonalAttributes(t *testing.T) {
+	for name, place := range map[string]func(t *testing.T, repo *Repo, home string) string{
+		"home": func(t *testing.T, _ *Repo, home string) string {
+			return filepath.Join(home, ".config", "git", "attributes")
+		},
+		"xdg": func(t *testing.T, _ *Repo, home string) string {
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "xdg"))
+			return filepath.Join(home, "xdg", "git", "attributes")
+		},
+		"configured": func(t *testing.T, repo *Repo, home string) string {
+			path := filepath.Join(home, "attributes")
+			testutil.Git(t, repo.Dir, "config", "core.attributesFile", path)
+			return path
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_CONFIG_HOME", "")
+			repo, _ := setup(t)
+			attributes := place(t, repo, home)
+			if err := errors.Join(os.MkdirAll(filepath.Dir(attributes), 0o755), os.WriteFile(attributes, []byte("* text\n"), 0o644)); err != nil {
+				t.Fatal(err)
+			}
+			testutil.Git(t, repo.Dir, "checkout", "--quiet", "--force", "HEAD")
+			if clean, err := repo.IsClean(ctx); err != nil || !clean {
+				t.Fatalf("IsClean after a checkout = %v, %v; want true", clean, err)
+			}
+			testutil.WriteFiles(t, repo.Dir, map[string]string{"README.md": "hello\r\n"})
+			testutil.Git(t, repo.Dir, "add", "README.md") // refreshes the index entry
+			if clean, err := repo.IsClean(ctx); err != nil || clean {
+				t.Fatalf("IsClean = %v, %v; want a changed tree", clean, err)
+			}
+		})
+	}
+}
+
 func TestTrackedChangesIgnoresAMissingSubmodule(t *testing.T) {
 	repo, _ := setup(t)
 	testutil.Git(t, repo.Dir, "update-index", "--add", "--cacheinfo", "160000,"+testutil.Git(t, repo.Dir, "rev-parse", "HEAD")+",sub")

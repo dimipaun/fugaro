@@ -813,7 +813,8 @@ func (r *Repo) treeChanges(ctx context.Context, statusArgs ...string) (changed [
 	git := func(args ...string) ([]string, error) {
 		var out bytes.Buffer
 		err := r.gitRun(ctx, env, append(slices.Clone(noHooks), "--work-tree=.", "--no-optional-locks", "--no-replace-objects",
-			"-c", "core.fsmonitor=false", "-c", "core.fileMode=true", "-c", "core.symlinks=true", "-c", "core.splitIndex=false"), nil, &out, args...)
+			"-c", "core.fsmonitor=false", "-c", "core.fileMode=true", "-c", "core.symlinks=true",
+			"-c", "core.attributesFile="+os.DevNull, "-c", "core.splitIndex=false"), nil, &out, args...)
 		return nulPaths(out.Bytes()), err
 	}
 	// No commit carries these attributes.
