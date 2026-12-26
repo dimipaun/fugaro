@@ -508,6 +508,11 @@ func userEdit(cmd *cobra.Command, o cloudOptions, role, member string, add bool)
 		fmt.Fprintf(w, "%s is in this config, but updates read the roster: run `%s user grant%s %s --role %s --scope project`, which replaces their role there\n",
 			safetext.Field(who), selfCommand(), config, shellword.Quote(who), r)
 	}
+	if add && roster && r == userOperatorRole && userAdminRole.holds(who, onDisk) {
+		// The grant would replace their admin role with the lower one.
+		fmt.Fprintf(w, "this config lists %s as an admin of %s, which covers operator; nothing was written\n", safetext.Field(who), safetext.Field(lc.Name))
+		return nil
+	}
 	if r.holds(who, onDisk) == add {
 		if roster {
 			// This config may still list someone revoked since the last update.
@@ -580,13 +585,11 @@ func userEdit(cmd *cobra.Command, o cloudOptions, role, member string, add bool)
 		// converges — the revoke is a removal, so the second run finds nothing
 		// left to take and goes on to write. No roster records it: this line is
 		// reached only where there is none, or the database is another's.
-		revoked, err := revokeMemberGrants(ctx, lc, who)
+		revoked, kept, err := revokeMemberGrants(ctx, lc, who, false)
 		if err != nil {
 			return err
 		}
-		if revoked > 0 {
-			fmt.Fprintf(w, "%s's IAM grants on %s were revoked with this change\n", safetext.Field(who), safetext.Field(lc.Name))
-		}
+		printRevokedIAM(w, lc, who, revoked, kept)
 	}
 	if err := userSave(w, sel.Path, old, &next); err != nil {
 		return err
