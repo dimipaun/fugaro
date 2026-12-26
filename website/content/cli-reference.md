@@ -705,7 +705,8 @@ Subcommands:
 - `fugaro accounts pool contribute` -- Contribute your own token to a pool that takes contributions
 - `fugaro accounts pool designate` -- Record which pool of the project's your own runs go out on
 - `fugaro accounts pool ls` -- List the named pools and the members each one walks
-- `fugaro accounts pool rm` -- Remove a pool of your own, or with --shared one from this project's config
+- `fugaro accounts pool move` -- Move one account from a pool to another, in one edit
+- `fugaro accounts pool rm` -- Remove a pool, or take accounts out of it
 - `fugaro accounts pool rm-member` -- Remove a member from a pool, as an admin
 - `fugaro accounts pool set` -- Replace a pool's whole member list, in this order
 - `fugaro accounts pool withdraw` -- Withdraw your own contribution from a pool
@@ -918,11 +919,42 @@ Subcommands:
 
 This command has no subcommands.
 
+## `fugaro accounts pool move`
+
+Move one account from a pool to another, in one edit
+
+Move ACCOUNT out of one pool and into --to, which must exist. --from may be
+left out when one pool lists the account. An account --to already lists only
+leaves the other pool. The pool left may end empty, and stays.
+
+Without --shared the pools are your own, edited at the credentials service, and
+a coding agent's session is refused. With --shared both are pools of this
+project's config, written in one edit and published once.
+
+Usage: `fugaro accounts pool move ACCOUNT --to POOL [--from POOL]`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--from` | string | "" | no | the pool to take the account from; needed when several list it |
+| `-h`, `--help` | bool | `false` | no | help for move |
+| `--shared` | bool | `false` | no | move between pools of this project's config instead of your own |
+| `--to` | string | "" | no | the pool the account joins |
+
+Subcommands:
+
+This command has no subcommands.
+
 ## `fugaro accounts pool rm`
 
-Remove a pool of your own, or with --shared one from this project's config
+Remove a pool, or take accounts out of it
 
-Without --shared, remove your own pool NAME at the credentials service: your
+With ACCOUNT, take those accounts out of pool NAME: the rest keep their order,
+and a pool left with none stays, empty. An account the pool does not list is
+refused. Without --shared the pool is your own; with it, this project's.
+
+With NAME alone, the pool goes. Without --shared, remove your own pool NAME at the credentials service: your
 designation of it goes too, and the tokens in it stay. A coding agent's session
 is refused.
 
@@ -944,7 +976,7 @@ A removal takes no account away â€” the credentials a pool named stay declared â
 so a coding agent's session makes it like any other local-config write (D3425
 as amended, AG3).
 
-Usage: `fugaro accounts pool rm NAME`
+Usage: `fugaro accounts pool rm NAME [ACCOUNT...]`
 
 Flags:
 
