@@ -1832,7 +1832,7 @@ func (e *initEngine) ensureCredentialsService(ctx context.Context) error {
 					if err := e.writeCredentialsBlock(image); err != nil {
 						return err
 					}
-					fmt.Fprintf(e.r.w, "the credentials service's image is not moved: %s\n", why)
+					e.sayServiceHeld(why)
 					return nil
 				}
 				skipGate = deployed
@@ -2174,9 +2174,9 @@ const (
 // can read date them (runsBeforeTheClaimDeploy): the registry's entries —
 // "running" — the runs bucket's launch records, which are the runs between
 // their launch and their bootstrap's entry — "launching" — and the paused
-// chains — "pending", less those whose resume never started: such a pause can
-// stand for good, and the release that ends it is the one this gate holds back
-// (issue 6687). No one of the three is the count, and the launch record
+// chains — "pending", less those whose resume never started or that only this
+// release can start (pauseCounts.unstarted): such a pause can stand for good, and
+// the release that ends it is the one this gate holds back (issue 6687). No one of the three is the count, and the launch record
 // is the one that dates a run's claim: it is fixed when the run is launched
 // (run.go's launchTicketFor) and not when the run's own bootstrap writes its
 // registry entry.
@@ -2215,6 +2215,15 @@ func (e *initEngine) credentialsClaimGate(ctx context.Context) (why string, byRu
 		return fmt.Sprintf("%s in flight started before the claim-signing deploy", runsPhrase(n)), true
 	}
 	return "", false
+}
+
+// sayServiceHeld says the gate left the service's image where it is, and names
+// the pause a person can end the wait by.
+func (e *initEngine) sayServiceHeld(why string) {
+	fmt.Fprintf(e.r.w, "the credentials service's image is not moved: %s\n", why)
+	if line := pauseHoldingLine(e.inFlightPauses.overdue); line != "" {
+		fmt.Fprintln(e.r.w, line)
+	}
 }
 
 // runsUnreadable is the gate's refusal when one of the reads it counts on
@@ -2467,7 +2476,7 @@ func (e *initEngine) moveCredentialsImage(ctx context.Context) error {
 	// is.
 	if credentialsImageStale(ver, recImage) {
 		if why := e.credentialsClaimHeld(ctx); why != "" {
-			fmt.Fprintf(e.r.w, "the credentials service's image is not moved: %s\n", why)
+			e.sayServiceHeld(why)
 			return nil
 		}
 	}

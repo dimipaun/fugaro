@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
@@ -425,6 +426,51 @@ func TestAPauseOf0490IsResumedOrNamesCancel(t *testing.T) {
 		}
 		wantShortLine(t, out.Refused[0])
 	})
+	// Only a service up to 0.49.0 refuses the run that holds the pause.
+	t.Run("held by this very run, on an older service", func(t *testing.T) {
+		r := newPauseRetryRig(t)
+		r.grant = func() error {
+			r.db.Set(creds.PathPause(appSlug, r.p.run)+"/resumed_by", r.grants[0])
+			return orchestrator.ErrPauseAlreadyResumed
+		}
+		out := r.tick(t, r.launcherFor(r.d))
+		if len(out.Refused) != 1 || !strings.Contains(out.Refused[0].Error(), "`fugaro update`") || strings.Contains(out.Refused[0].Error(), "fugaro cancel") {
+			t.Fatalf("the tick: %+v, want fugaro update named", out)
+		}
+		wantShortLine(t, out.Refused[0])
+	})
+}
+
+// The task of a run that could not be read may be the resumer's, so no run is
+// indexed for good beside it.
+func TestAnUnreadTaskIndexesNoResumer(t *testing.T) {
+	r := newPauseRetryRig(t)
+	other := r.seedResumerTask(t, r.p)
+	gen := genObjectsOf(t, r.cloudFixture)
+	gen.failing = map[string]bool{runstore.Open(nil, appSlug, other).Prefix() + "task.json": true}
+	installGenBucket(t, r.cloudFixture, gen)
+	d, _ := r.daemon(t, "")
+	_, err := pauseResumer(context.Background(), d.env, appSlug, r.p.run, r.p.resume, time.Now())
+	if err == nil || !strings.Contains(err.Error(), "the bucket did not answer") {
+		t.Errorf("the resumer beside an unread task: %v, want the failed read", err)
+	}
+	if e, err := runstore.ReadResumeIndex(context.Background(), d.env.bucket.Bucket, appSlug, r.p.run); err != nil || e != nil {
+		t.Errorf("the index names %+v (%v), want nothing", e, err)
+	}
+}
+
+func TestALaunchGoingElsewhereIsOneShortLine(t *testing.T) {
+	shortWait(t)
+	r := newPauseRetryRig(t)
+	run := wallRunID(t, 0, "c1c1")
+	r.claim(t, run, time.Minute)
+	for _, spec := range []*task.Spec{{RunID: run}, {RunID: run, Resumes: r.p.run}} {
+		_, err := waitForLaunch(context.Background(), r.d.env, r.runStore(t, run), spec, appSlug+"/"+run, runstore.Claim{Holder: "h", At: time.Now()})
+		if !errors.As(err, new(*launchGoing)) || !strings.Contains(err.Error(), "`"+retryLine(spec, appSlug+"/"+run)+"`") {
+			t.Fatalf("waiting for another's launch: %v, want the line that tries again", err)
+		}
+		wantShortLine(t, err)
+	}
 }
 
 // A resume that never works is said once and asked for at most every ten minutes.
