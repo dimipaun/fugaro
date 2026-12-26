@@ -1146,12 +1146,6 @@ func (m *policyMigration) migratesTheNodesOwnMap() bool {
 		m.node != nil && m.node.ImageMap != nil && m.node.RepoImages == nil
 }
 
-// reseedDrift is m.drift without the row the map's own migration added (U1b,
-// R14): this run's file states the new member because the migration is about to
-// write it there, and a re-seed writes the published node's values into the file
-// — there is no value of the node's for this member, and the run that carries
-// the migration out is the one that publishes it. Naming it would send the
-// operator to a hand edit for a splice there is nothing to make.
 // reseedRefuses is whether the re-seed would leave a member to the hand. It
 // asks a scratch parse of the file, because reseedPolicyKeys edits the config
 // it is given; a file it cannot read counts as a refusal.
@@ -1172,6 +1166,12 @@ func (m *policyMigration) reseedRefuses() bool {
 	return len(hand) > 0
 }
 
+// reseedDrift is m.drift without the row the map's own migration added (U1b,
+// R14): this run's file states the new member because the migration is about to
+// write it there, and a re-seed writes the published node's values into the file
+// — there is no value of the node's for this member, and the run that carries
+// the migration out is the one that publishes it. Naming it would send the
+// operator to a hand edit for a splice there is nothing to make.
 func (m *policyMigration) reseedDrift() []policyDrift {
 	if !m.migratedMap {
 		return m.drift
@@ -2585,7 +2585,10 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		if !s.e.r.o.afterWrite && s.e.r.o.doorName() == updateDoor.name {
 			lc.SetEmptyPoolHold(effortHeldInUpdate)
 		}
-		m, published, err := policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc), s.noMerge, s.e.r.warn)
+		// No take under a typed --json: its confirmation is refused, and the
+		// replace is the widening that cuts the plan instead (D5158).
+		typedJSON := s.e.r.cmd != nil && boolFlag(s.e.r.cmd, "json")
+		m, published, err := policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc), s.noMerge && !typedJSON, s.e.r.warn)
 		// This machine's own config first, and the merged engines only for a
 		// plan that was refused: the copy takes the engines and not the routing
 		// table beside them, so a plan made on it from the start would refuse a
@@ -2609,7 +2612,7 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		}
 		// Asked only of a plan that would replace an engine on the node, so the
 		// preview names what the apply does (D5158).
-		if err == nil && m != nil && m.replacesEngines && !s.noMerge {
+		if err == nil && m != nil && m.replacesEngines && !s.noMerge && !typedJSON {
 			if _, none := s.dryPublish(ctx); none {
 				s.noMerge = true
 				m, published, err = policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc), true, s.e.r.warn)

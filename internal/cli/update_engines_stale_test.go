@@ -578,3 +578,76 @@ func TestUpdateStaleMachineTakesNoEngineARefusedReseedLeaves(t *testing.T) {
 		}
 	})
 }
+
+// TestUpdateStaleMachineTakesNoEngineUnderJSON: a typed --json refuses the
+// confirmation a take's re-seed asks, so with a take every such update stopped
+// at the policy stage. Without one the replace is a widening and the plan is cut.
+func TestUpdateStaleMachineTakesNoEngineUnderJSON(t *testing.T) {
+	r := newEnginesMoveRig(t, "\nengines:\n  deep:\n    crafts:\n      coder: {model: claude-opus-5}\n")
+	r.staleMachine(t, func(node map[string]any) {
+		node["engines"].(map[string]any)["deep"] = staleCoder("claude-sonnet-5-5", "")
+		node["budget"].(map[string]any)["per_run_usd"] = 3
+	})
+	noTerminalCron(t)
+	file := string(readJoined(t, r.cfg))
+
+	out, errOut, err := executeStdin(t, "", "update", "--json")
+
+	all := out + errOut
+	if !strings.Contains(all, "a widening needs a terminal") {
+		t.Errorf("the update does not cut the plan (%v):\n%s", err, all)
+	}
+	if strings.Contains(all, "needs a real terminal") || strings.Contains(all, "took the published one") {
+		t.Errorf("the update stopped at a confirmation or took an engine (%v):\n%s", err, all)
+	}
+	if now := string(readJoined(t, r.cfg)); now != file {
+		t.Errorf("the cut update wrote this machine's file:\n%s\nwas:\n%s", now, file)
+	}
+}
+
+// TestUpdateTakesNoEngineWhenTheNodeWriteFails: the file is written after the
+// node, so a write that loses to another publish leaves the file as it was and
+// still behind, and the next update takes.
+func TestUpdateTakesNoEngineWhenTheNodeWriteFails(t *testing.T) {
+	fakeTerminal(t)
+	f := newProjectFixture(t, "engines:\n  deep:\n    crafts:\n      coder: {model: claude-opus-5}\npolicy_generation: an-older-generation\n")
+	node := func(model string) map[string]any {
+		return v3Node(map[string]any{"engines": map[string]any{"deep": staleCoder(model, "")}})
+	}
+	f.db.Set(projectpolicy.PathShared(), node("claude-sonnet-5-5"))
+	h := newMigrationRig(t, f, &initOptions{})
+	h.s.noMerge = true
+	if err := h.check(); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.s.m.tookEngines) == 0 {
+		t.Fatal("the plan carries no take")
+	}
+	file := string(readJoined(t, f.path))
+	f.db.Set(projectpolicy.PathShared(), node("claude-haiku-5-5"))
+
+	out, err := h.apply(t, true)
+
+	if err == nil || !strings.Contains(err.Error(), "changed since this") {
+		t.Fatalf("the write over a node that moved: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "took the published one") {
+		t.Errorf("a failed node write took an engine:\n%s", out)
+	}
+	if now := string(readJoined(t, f.path)); now != file {
+		t.Errorf("a failed node write left this machine's file changed:\n%s\nwas:\n%s", now, file)
+	}
+
+	again := newMigrationRig(t, f, &initOptions{})
+	again.s.noMerge = true
+	if out, err = again.apply(t, true); err != nil {
+		t.Fatalf("the next update: %v\n%s", err, out)
+	}
+	lc, err := localcfg.Load(f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := coderOf(lc.Engines, "deep"); got != "claude-haiku-5-5" || lc.PolicyGeneration == "an-older-generation" {
+		t.Errorf("after the next update the file runs deep's coder on %q at generation %q, want the node's claude-haiku-5-5 and its generation:\n%s", got, lc.PolicyGeneration, out)
+	}
+}
