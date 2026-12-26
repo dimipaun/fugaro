@@ -217,8 +217,9 @@ func scanRun(ctx context.Context, env *cloudEnv, slug, id string, w scanWindow, 
 	}
 	// Resumes is the one fact of the three that is not in launch.json: the
 	// task says which paused run this one was launched to pick up, and the
-	// task is what readRun already read (watch.RunFacts.Resumes).
-	if in.Task != nil {
+	// task is what readRun already read (watch.RunFacts.Resumes). A run that
+	// never started resumed nothing (resumerStarted).
+	if in.Task != nil && resumerStarted(ro) {
 		facts.Resumes = in.Task.Resumes
 	}
 	res, err := scanRow(ctx, env, ro, in, w, now)
@@ -741,11 +742,11 @@ feed:
 // factsOf is what a scan read about one run, as the facts a frame stamps onto
 // the row it draws: the job name launch.json recorded, placed against the
 // published policy (s.index.ref — never parsed), the launcher launch.json
-// recorded, and the plan task it recorded. The launcher and the plan task are
-// carried as they were read; watch.MergeFacts sanitises them for display like
-// every other bucket-derived string.
+// recorded, the plan task it recorded, and the pause it resumed. The launcher
+// and the plan task are carried as they were read; watch.MergeFacts sanitises
+// them for display like every other bucket-derived string.
 func (s *queuedScanner) factsOf(f watch.RunFacts) watch.RunFacts {
-	return watch.RunFacts{JobRef: s.index.ref(f.Job), LaunchedBy: f.LaunchedBy, PlanTask: f.PlanTask}
+	return watch.RunFacts{JobRef: s.index.ref(f.Job), LaunchedBy: f.LaunchedBy, PlanTask: f.PlanTask, Resumes: f.Resumes}
 }
 
 // Facts is the job and launcher of each run the last scan read, by the run's

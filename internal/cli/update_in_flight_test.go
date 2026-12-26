@@ -1269,10 +1269,8 @@ func publishRecord(t *testing.T, store *runstore.Store) {
 
 // startResumer plants the run that took a pause up: a run of the fixture's
 // repository whose own task names the paused run under `resumes`, published
-// where the door's own bucket opener serves it. That task is the whole of what
-// makes a run a resumer (runstore.PauseMemberResumes, R17) — nothing reads the
-// run's record for it — so the file the scan lists by and the file it reads are
-// one write here.
+// where the door's own bucket opener serves it, with the launch record that says
+// it started (resumerStarted).
 func startResumer(t *testing.T, id, paused string) {
 	t.Helper()
 	ctx := context.Background()
@@ -1287,14 +1285,19 @@ func startResumer(t *testing.T, id, paused string) {
 	if err := store.CreateTask(ctx, spec); err != nil {
 		t.Fatalf("writing the resumer's task: %v", err)
 	}
-	data, err := store.ReadFile(ctx, "task.json")
-	if err != nil {
-		t.Fatalf("reading back the resumer's task to publish it: %v", err)
+	if err := store.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: id, LaunchedAt: time.Now()}); err != nil {
+		t.Fatalf("writing the resumer's launch record: %v", err)
 	}
 	if records == nil {
 		records = map[string]string{}
 	}
-	records[store.Prefix()+"task.json"] = string(data)
+	for _, name := range []string{"task.json", "launch.json"} {
+		data, err := store.ReadFile(ctx, name)
+		if err != nil {
+			t.Fatalf("reading back the resumer's %s to publish it: %v", name, err)
+		}
+		records[store.Prefix()+name] = string(data)
+	}
 }
 
 // startPausedRunWith is startPausedRunInFlight over the status the run's own

@@ -75,7 +75,11 @@ func TestDoctorNamesAPauseNothingHasResumed(t *testing.T) {
 		spec := firstRunSpec(next)
 		spec.Branch, spec.PR = "fugaro/"+run, 7
 		spec.PreviousRun, spec.Resumes = run, run
-		if err := runstore.Open(b, appSlug, next).CreateTask(ctx, spec); err != nil {
+		s := runstore.Open(b, appSlug, next)
+		if err := s.CreateTask(ctx, spec); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: next, LaunchedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 		if c, ok := doctorCheckByID(doctorJSON(t).Checks, pauseOverdueCheckID); ok {
