@@ -4636,6 +4636,78 @@ func TestUpdatesPolicyStageHoldsARouteToANeverPublishedPool(t *testing.T) {
 	})
 }
 
+// What a held pool leaves unbuildable waits with it: the update goes on, the
+// node keeps its members, and a recorded removal is not spent.
+func TestUpdatesPolicyStageWaitsWhereAHeldPoolRefusesThePublish(t *testing.T) {
+	releaseBuild(t, "0.50.0")
+	pool := func(name string, members ...any) map[string]any {
+		return map[string]any{"name": name, "owner": "o@example.com", "members": members}
+	}
+	entry := func(match, name string) any {
+		return map[string]any{"match": match, "chain": []any{map[string]any{"kind": "pool", "pool": name}}}
+	}
+	node := func(entries []any, pools ...map[string]any) map[string]any {
+		n := poolNode(pools...)
+		var list []any
+		for _, p := range pools {
+			list = append(list, p)
+		}
+		if entries != nil {
+			n["model_routing"] = map[string]any{"entries": entries, "pools": list, "migrated_release": 2}
+		}
+		return n
+	}
+	const fresh, old = "  - { name: fresh, owner: o@example.com }\n", "  - { name: old, owner: o@example.com, members: [a] }\n"
+	for _, tc := range []struct {
+		name, yaml, line string
+		node             map[string]any
+	}{
+		{"a replaced pool removed", "pools:\n" + fresh + "node_removals:\n  pools: [old]\n  craft_credentials: [gone]\n" +
+			"model_routing:\n  - match: \"claude-*\"\n    chain: [{ kind: pool, pool: fresh }]\n",
+			"craft_pools fresh not published", node([]any{entry("claude-*", "old")}, pool("old", "a"))},
+		{"a craft model only the new table routes", "pools:\n" + fresh + old + "crafts:\n  coder: { model: claude-opus-4-8 }\n" +
+			"model_routing:\n  - match: \"claude-opus-*\"\n    chain: [{ kind: pool, pool: old }]\n" +
+			"  - match: \"claude-sonnet-*\"\n    chain: [{ kind: pool, pool: fresh }]\n",
+			"craft_pools fresh not published", node([]any{entry("claude-sonnet-*", "old")}, pool("old", "a"))},
+		{"a credential takes the held pool's name", "  - { name: team, type: claude-oauth }\npools:\n  - { name: team, owner: o@example.com }\n",
+			"craft_pools team kept as published", node(nil, pool("team", "a"))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newProjectFixture(t, poolCredsYAML+tc.yaml)
+			f.db.Set(projectpolicy.PathShared(), tc.node)
+			before := publishedPolicy(t, f)
+			for _, run := range []string{"first", "again"} {
+				out, err := newMigrationRig(t, f, &initOptions{}).apply(t, true)
+				if err != nil {
+					t.Fatalf("%s: %v\n%s", run, err, out)
+				}
+				if !strings.Contains(out, tc.line) || !strings.Contains(out, "other policy edits wait") {
+					t.Errorf("%s: no line says what waits:\n%s", run, out)
+				}
+			}
+			p := publishedPolicy(t, f)
+			if !reflect.DeepEqual(p.CraftPools, before.CraftPools) || !reflect.DeepEqual(p.ModelRouting, before.ModelRouting) ||
+				!reflect.DeepEqual(p.CraftCredentials, before.CraftCredentials) {
+				t.Errorf("the node's members changed: %+v", p)
+			}
+			if file := readFileString(t, f.path); strings.Contains(tc.yaml, "node_removals") && !strings.Contains(file, "craft_credentials: [gone]") {
+				t.Errorf("a removal that was not published left the file:\n%s", file)
+			}
+		})
+	}
+}
+
+// With no pool held, the same refusal still stops the update.
+func TestUpdatesPolicyStageStillRefusesWithNoHeldPool(t *testing.T) {
+	releaseBuild(t, "0.50.0")
+	f := newProjectFixture(t, poolCredsYAML+"pools:\n  - { name: old, owner: o@example.com, members: [a] }\n"+
+		"crafts:\n  coder: { model: claude-opus-4-8 }\nmodel_routing:\n  - match: \"claude-sonnet-*\"\n    chain: [{ kind: pool, pool: old }]\n")
+	f.db.Set(projectpolicy.PathShared(), poolNode())
+	if out, err := newMigrationRig(t, f, &initOptions{}).apply(t, true); err == nil {
+		t.Fatalf("published a table that routes no entry for the coder:\n%s", out)
+	}
+}
+
 // A publish from a config nobody asked the hold of keeps the published pool,
 // and takes its routing-table entry whole.
 func TestPublishOfAnUndecidedHoldKeepsThePoolWhole(t *testing.T) {

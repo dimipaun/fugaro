@@ -20,6 +20,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -179,6 +180,9 @@ type policyMigration struct {
 	before, after []byte
 	named         bool
 	pool          []*namedPool
+	// waits is set where a held pool left this run nothing of the file's to
+	// publish.
+	waits bool
 	// partial is set where the write was narrowed to that edit, so the node
 	// does not state all the config does.
 	partial bool
@@ -304,7 +308,19 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		if !gradesMigrated && !firstPublishCarriesANodeOnlyMember(lc) {
 			return nil, false, nil
 		}
-		return firstPolicyPublish(ctx, db, lc, etag, configPath, identities, grades, gradeWarns, projects)
+		m, published, err = firstPolicyPublish(ctx, db, lc, etag, configPath, identities, grades, gradeWarns, projects)
+		var waits *publishWaits
+		if errors.As(err, &waits) {
+			_, lines := publishedCraftPools(lc, nil, publishedCraftCredentials(lc, nil))
+			for _, f := range say {
+				for _, line := range lines {
+					f(strings.TrimSpace(line))
+				}
+				f(waits.line())
+			}
+			return nil, false, nil
+		}
+		return m, published, err
 	}
 	node, derivedWarns, derr := withDerivedMembers(raw, lc, identities)
 	moved, changes, err := projectpolicy.Migrate(node)
@@ -453,6 +469,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	m.lc = lc
 	m.importCloneURLs = cloneURLsToImport(lc, old, configPath)
 	m.drift = policyConfigDrift(lc, old, identities)
+	var waits *publishWaits
 	if len(m.drift) > 0 {
 		// The file differs from the node, so it is the publish's to write (or
 		// D854's to refuse): the grades this file and the node hold go with it.
@@ -461,7 +478,16 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		}
 		m.grades = grades
 		m.derivedWarns = append(m.derivedWarns, gradeWarns...)
-	} else {
+		if err := publishPlanFor(ctx, db, lc, m, base, old); errors.As(err, &waits) {
+			// Nothing of the file's goes to the node, so nothing of the run may
+			// read as published: not the map, the grades or a removal.
+			m.waits, m.drift, m.gradeEngines, m.grades = true, nil, nil, nil
+			m.next, m.dropped, m.migratedMap = nil, nil, false
+		} else if err != nil {
+			return nil, true, err
+		}
+	}
+	if len(m.drift) == 0 {
 		// Nothing of the file's goes to the node, which may be newer than the
 		// file: only the node's own grades migrate, patched onto it as read.
 		patched, g, lines, err := nodeGradeMigration(base, configPath, layerPath)
@@ -482,16 +508,16 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 			g.lines = lines
 		}
 	}
-	if len(m.drift) > 0 {
-		if err := publishPlanFor(ctx, db, lc, m, base, old); err != nil {
-			return nil, true, err
-		}
-	}
 	if m.pub == nil {
 		_, lines := publishedCraftPools(lc, old, publishedCraftCredentials(lc, old))
 		for _, line := range lines {
 			for _, f := range say {
 				f(strings.TrimSpace(line))
+			}
+		}
+		if waits != nil {
+			for _, f := range say {
+				f(waits.line())
 			}
 		}
 	}
@@ -514,7 +540,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	// hand-fixed re-seed refusal would refuse the operator's next legitimate edit
 	// and offer to re-seed the file over it, which is the overwrite D854 exists
 	// to prevent, one round later.
-	if !writes && m.generations == nil && m.path != "" && m.recorded != etag {
+	if !writes && !m.waits && m.generations == nil && m.path != "" && m.recorded != etag {
 		m.record = etag
 	}
 	if writes {
@@ -916,6 +942,9 @@ func firstPolicyPublish(ctx context.Context, db *rtdb.Client, lc *localcfg.Confi
 	next, dropped, migrated := migratedImageMapConfig(ctx, lc, nil, projects)
 	body, pol, sources, warns, err := policyNodeForPublish(ctx, next, nil, nil, false, false, false, identities)
 	if err != nil {
+		if heldByUpdate(next, nil) {
+			err = &publishWaits{err}
+		}
 		return nil, false, err
 	}
 	m := &policyMigration{lc: next, db: db, etag: etag, path: configPath,
@@ -972,11 +1001,42 @@ func publishPlanFor(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, m
 	}
 	body, pol, sources, warns, err := policyNodeForPublish(ctx, from, old, base, true, false, false, m.identities)
 	if err != nil {
+		if heldByUpdate(from, old) {
+			return &publishWaits{err}
+		}
 		return err
 	}
 	m.pub = &policyPublish{body: body, pol: pol, drift: drift, sources: sources,
 		adopted: lc.PolicyGeneration == "", warns: warns}
 	return nil
+}
+
+// publishWaits is a publish refused while the update holds a pool: what the
+// publish is checked against waits with the pool, so it waits too instead of
+// stopping the update.
+type publishWaits struct{ cause error }
+
+func (w *publishWaits) Error() string { return w.cause.Error() }
+func (w *publishWaits) Unwrap() error { return w.cause }
+
+func (w *publishWaits) line() string {
+	why := w.cause.Error()
+	// The publish's own preamble would take the whole line.
+	if _, after, ok := strings.Cut(why, "so nothing was written: "); ok {
+		why = after
+	}
+	return "the other policy edits wait with the empty pool: " + report.Short(oneLineCLI(why))
+}
+
+// heldByUpdate is whether the update's own hold keeps a pool of lc off node.
+func heldByUpdate(lc *localcfg.Config, node *projectpolicy.Policy) bool {
+	if why, _ := lc.EmptyPoolHold(); why != effortHeldInUpdate {
+		return false
+	}
+	return slices.ContainsFunc(lc.Pools, func(p config.Pool) bool {
+		q, held := craftPoolNamed(node, p.Name)
+		return emptyPoolHeld(lc, p) && !(held && len(q.Members) == 0)
+	})
 }
 
 // migratesTheNodesOwnMap is whether the only thing this run has left to do is
