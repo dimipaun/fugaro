@@ -125,7 +125,7 @@ func newInitRepoRig(t *testing.T, repo, origin string, edit func(string) string)
 	r.gcs.AddBucket(initRepoRunsBucket, initRepoProjectNumber, map[string]string{"fugaro": "managed"})
 	r.gcs.AddBucket(initRepoStateBucket, initRepoProjectNumber, map[string]string{"fugaro": "tfstate"})
 	r.runs = r.gcs.Bucket(t, initRepoRunsBucket)
-	if err := r.gcs.Bucket(t, initRepoStateBucket).WriteAll(context.Background(), infra.StatePrefixInstallation+"/default.tfstate", []byte("{}"), nil); err != nil {
+	if err := r.gcs.Bucket(t, initRepoStateBucket).WriteAll(context.Background(), infra.StatePrefixInstallation+"/default.tfstate", []byte(`{"version": 4}`), nil); err != nil {
 		t.Fatal(err)
 	}
 
