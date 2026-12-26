@@ -30,6 +30,9 @@ const (
 	maxSweepQuestions = 20
 	// handMadeLimit is how long an item may read running with no attempt open.
 	handMadeLimit = 3 * time.Hour
+	// heldLaunchLimit is how long a hold only a person may be able to lift stands
+	// before it is asked about (LaunchHeld.AskPerson).
+	heldLaunchLimit = 24 * time.Hour
 	// overduePrefix is the daemon's own: it closes these questions itself.
 	overduePrefix = "overdue-"
 )
@@ -68,6 +71,8 @@ type LaunchHeld struct {
 	// CycleGoesOn is false for a refusal every other launch would meet too, which
 	// ends the cycle.
 	CycleGoesOn bool
+	// AskPerson is a hold that may never lift by itself.
+	AskPerson bool
 }
 
 func (e *LaunchHeld) Error() string { return e.Err.Error() }
@@ -285,6 +290,8 @@ type wait struct {
 	ask string
 	// lost is a run nothing can report on: an answered question ends it.
 	lost bool
+	// asks is a hold that counts as overdue once it is old (heldLaunchLimit).
+	asks bool
 }
 
 // sweep looks at every item of every node. A node this cycle did not get to, or
@@ -335,6 +342,9 @@ func (c *cycle) sweep(ctx context.Context) error {
 			}
 			x.Key, x.Item, x.Run = overdueID(c.state.AgentID, w, x.State), w.ID, w.RunID
 			x.clock(was, c.now)
+			if x.asks && c.now.Sub(x.Since) >= max(heldLaunchLimit, x.deadline) {
+				x.HeldBy = ""
+			}
 			// Both of a run's questions stand while it is past its limit.
 			live[strings.TrimSuffix(x.questionID(), "-lost")] = true
 			x.Overdue = x.HeldBy == "" && c.now.Sub(x.Since) >= x.deadline
@@ -400,7 +410,7 @@ func (x *wait) clock(was map[string]WaitingItem, now time.Time) {
 	switch {
 	case x.fixed, !seen && x.HeldBy == "":
 		x.Since = x.base
-	case !seen, (prev.HeldBy == "") != (x.HeldBy == ""):
+	case !seen, (prev.HeldBy == "") != (x.HeldBy == "") && !(x.asks && prev.Overdue):
 		x.Since = now
 	default:
 		x.Since = prev.Since
@@ -441,6 +451,8 @@ func (c *cycle) waits(w WorkItem, was map[string]WaitingItem) (wait, bool) {
 			x.ask = fmt.Sprintf("Run %s of %s never started: %s. Fix it, and the run starts by itself.", it.RunID, id, x.Reason)
 			if SpecDigest(w) != it.SpecDigest {
 				x.ask = fmt.Sprintf("%s was edited after its run %s began, and that run is not closed: %s. It closes by itself once that clears.", id, it.RunID, x.Reason)
+			} else if x.asks {
+				x.ask = fmt.Sprintf("Run %s of %s is on hold for a day: %s. Fix it, and the run starts by itself.", it.RunID, id, x.Reason)
 			}
 		}
 		return x, true
@@ -514,6 +526,8 @@ func (c *cycle) stopped(x *wait, w WorkItem, why error) {
 		x.HeldBy = "the size cap of its node"
 	default:
 		x.HeldBy = c.heldBy(w.Repo, why)
+		var held *LaunchHeld
+		x.asks = errors.As(why, &held) && held.AskPerson
 	}
 }
 

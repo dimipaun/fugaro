@@ -13,6 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -239,4 +240,49 @@ type unlistable struct{ backend.Backend }
 
 func (unlistable) List(context.Context, backend.ListFilter) ([]backend.Execution, error) {
 	return nil, errors.New("no list")
+}
+
+// TestAResumesTaskOutlivesAnotherLaunchsClaim: a retry that starts nothing
+// removes a resume's task only when no other launch may have started the run.
+func TestAResumesTaskOutlivesAnotherLaunchsClaim(t *testing.T) {
+	for name, tc := range map[string]struct {
+		claim bool
+		fail  func(*cloudFixture, *cloudEnv, *task.Spec)
+	}{
+		"in flight elsewhere":            {claim: true},
+		"refused, in flight elsewhere":   {claim: true, fail: func(_ *cloudFixture, _ *cloudEnv, s *task.Spec) { s.Workflow = "../web" }},
+		"refused, never launched before": {fail: func(_ *cloudFixture, _ *cloudEnv, s *task.Spec) { s.Workflow = "../web" }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			env := memEnv(t, f)
+			shortWait(t)
+			ctx := context.Background()
+			spec := raceSpec(t, env)
+			spec.Resumes = "20260927-090000-aaaa"
+			s := runstore.Open(env.bucket.Bucket, appSlug, spec.RunID)
+			now := time.Now()
+			if tc.claim {
+				if ok, _, err := s.Claim(ctx, "other/1/1", now.Add(-time.Minute)); !ok || err != nil {
+					t.Fatal(ok, err)
+				}
+			}
+			if tc.fail != nil {
+				tc.fail(f, env, spec)
+			}
+			if _, err := launchRun(ctx, env, appSlug, spec, now); err == nil {
+				t.Fatal("the launch succeeded")
+			}
+			if n := len(f.run.Executions()); n != 0 {
+				t.Errorf("%d executions, want none", n)
+			}
+			_, err := s.ReadTask(ctx)
+			if kept := err == nil; kept != tc.claim {
+				t.Errorf("the task is kept: %v (%v), want %v", kept, err, tc.claim)
+			}
+			if c, err := s.ReadClaim(ctx); tc.claim && (err != nil || c.Holder != "other/1/1") {
+				t.Errorf("the claim is %+v, %v, want the other launch's", c, err)
+			}
+		})
+	}
 }

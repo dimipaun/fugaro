@@ -313,6 +313,12 @@ func TestSweepHeldWorkIsNotOverdue(t *testing.T) {
 		"a full project": {by: "a full project", set: func(h *sweepHarness) {
 			h.launcher.refuse = &orchestrator.LaunchHeld{By: "a full project", Err: errors.New("1 runs active; max_parallel is 1")}
 		}},
+		"a pool, for a week": {by: "a pool", set: func(h *sweepHarness) {
+			h.launcher.refuse = heldPool()
+			for range 7 {
+				_ = h.cycle(24 * time.Hour)
+			}
+		}},
 		"a pause":    {by: "a question", state: func(s *orchestrator.State) { s.Decisions = append(s.Decisions, pause) }},
 		"a claim":    {by: "another orchestrator", set: func(h *sweepHarness) { h.tick.Claims = heldElsewhere{} }},
 		"the switch": {by: "switched off", set: func(h *sweepHarness) { h.tick.Caps.KillSwitch = true }},
@@ -519,5 +525,46 @@ func TestSweepSaysAnEditedItemsRunIsNotClosed(t *testing.T) {
 	q := h.questions()
 	if len(q) != 1 || !strings.Contains(q[0].Question, "closes by itself") || strings.Contains(q[0].Question, "starts") {
 		t.Errorf("asked %+v", q)
+	}
+}
+
+// A hold that may never lift by itself is asked about once, after a day, and
+// the question closes when the run starts.
+func TestSweepAsksAboutALaunchHeldForADay(t *testing.T) {
+	h := openSweep(t, time.Hour)
+	hold := &orchestrator.LaunchHeld{By: "an earlier launch of it", Err: errors.New("Docker does not answer"), CycleGoesOn: true, AskPerson: true}
+	h.launcher.refuse = hold
+	for range 24 {
+		if err := h.cycle(time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := h.waiting("wi-1"); got.Overdue || got.HeldBy != hold.By || len(h.questions()) != 0 {
+		t.Fatalf("after 23 hours held: %+v, questions %+v", got, h.questions())
+	}
+	since := h.waiting("wi-1").Since
+	for range 30 {
+		if err := h.cycle(time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		if got := h.waiting("wi-1"); !got.Overdue || got.HeldBy != "" || !got.Since.Equal(since) {
+			t.Fatalf("past a day: %+v, want overdue since %s", got, since)
+		}
+	}
+	q := h.questions()
+	if len(q) != 1 || !strings.Contains(q[0].Question, "on hold for a day: Docker does not answer") {
+		t.Fatalf("questions %+v, want the one", q)
+	}
+	if w, _ := h.state().Item("wi-1"); w.Phase != orchestrator.PhaseRunning || len(h.node().Refused) != 0 {
+		t.Errorf("the item is %s, counts %+v", w.Phase, h.node().Refused)
+	}
+	h.launcher.refuse = nil
+	for range 2 {
+		if err := h.cycle(time.Minute); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(h.questions()) != 0 {
+		t.Errorf("the question stands after the start: %+v", h.questions())
 	}
 }
