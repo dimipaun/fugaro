@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -347,6 +348,14 @@ func (s *effortPublishStage) heldPools(ctx context.Context) (heldPublish, error)
 	if agentMarker(os.Getenv, s.e.r.stdinTerminal()) != "" {
 		if !s.e.r.gateUnderway() || node == nil {
 			return nil, heldSkip("run " + selfCommand() + " update in your own terminal")
+		}
+		// The role the policy stage asks (#5825): an agent's session is judged too.
+		if err := settingsAccessGate(ctx, file, s.e.r.cmd.CommandPath()+" publishing the policy node"); err != nil {
+			why := "the caller could not be read"
+			if strings.Contains(err.Error(), "needs admin") {
+				why = "you are not a project admin"
+			}
+			return nil, heldSkip(why)
 		}
 		return s.emptiedAlone(file, db, node, etag, raw)
 	}
