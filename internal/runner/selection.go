@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -285,7 +286,7 @@ func (r *run) lastFailures() (files []string, unplaced bool) {
 				cases = append(cases, c)
 			}
 		}
-		placed, missing := testreg.MapCases(r.d.WorkDir, cases)
+		placed, missing := testreg.MapCases(r.d.WorkDir, withoutNamedIncomplete(cases))
 		unplaced = v.TimedOut || missing > 0 || len(cases) == 0
 		for _, f := range slices.Sorted(maps.Keys(placed)) {
 			if strings.HasSuffix(f, ".go") && !strings.HasSuffix(f, "_test.go") {
@@ -297,6 +298,26 @@ func (r *run) lastFailures() (files []string, unplaced bool) {
 		}
 	}
 	return files, unplaced
+}
+
+// goTestName starts what follows the package in a Go test's ID.
+var goTestName = regexp.MustCompile(`^(Test|Fuzz|Example)`)
+
+// withoutNamedIncomplete is the failed cases less each package's [incomplete]
+// where a test of that package failed too: that test's file stands for it.
+func withoutNamedIncomplete(cases []verify.TestCase) []verify.TestCase {
+	var out []verify.TestCase
+	for _, c := range cases {
+		pkg, incomplete := strings.CutSuffix(c.ID, "[incomplete]")
+		if incomplete && slices.ContainsFunc(cases, func(o verify.TestCase) bool {
+			name, same := strings.CutPrefix(o.ID, pkg)
+			return same && goTestName.MatchString(name)
+		}) {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 // applyLostFailures keeps a run a draft when an earlier run's failures could

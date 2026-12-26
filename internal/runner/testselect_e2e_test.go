@@ -465,6 +465,14 @@ func TestTestSelectionNeverForgetsAFailure(t *testing.T) {
 			return followID
 		}
 	}
+	// report is a broken suite whose report holds the cases given.
+	report := func(cases ...string) string {
+		return "echo '<testsuite>" + strings.Join(cases, "") + "</testsuite>' > $out; exit 1"
+	}
+	named := func(pkg string) string {
+		return `<testcase ` + attr + ` classname="` + pkg + `" name="TestSuite" time="2"><failure message="broken"/></testcase>`
+	}
+	const incomplete = `<testcase classname="s" name="[incomplete]"><failure/></testcase>`
 	for name, tc := range map[string]struct {
 		// attr and broken are suiteCommand's.
 		attr, broken string
@@ -530,6 +538,10 @@ func TestTestSelectionNeverForgetsAFailure(t *testing.T) {
     echo '<testcase ` + attr + ` classname="s" name="suite" time="2"><failure message="broken"/></testcase></testsuite>' >> $out
     exit 1
   fi`, reason: runner.ReasonUnplacedFailures, prep: forgotten},
+		"a named failure in an incomplete package": {attr: attr, broken: report(named("s"), incomplete), prep: forgotten},
+		"an incomplete package alone":              {attr: attr, broken: report(incomplete), reason: runner.ReasonUnplacedFailures, prep: forgotten},
+		"an incomplete package beside another's failure": {attr: attr, broken: report(named("s.v2"), incomplete),
+			reason: runner.ReasonUnplacedFailures, prep: forgotten},
 	} {
 		for _, fixed := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s, fixed %v", name, fixed), func(t *testing.T) {

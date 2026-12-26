@@ -347,6 +347,7 @@ func TestReportNamesAPackageThatEndedEarly(t *testing.T) {
 		{"no test files", start + text("", "?   \tp\t[no test files]\n") + `{"Action":"skip","Package":"p"}` + "\n", ""},
 		{"no test ran", start + summary + fail, "[no test results]"},
 		{"the build failed", start + `{"Action":"fail","Package":"p","FailedBuild":"p"}` + "\n", "[build failed]"},
+		{"the build failed, cut", start + `{"ImportPath":"p","Action":"build-fail"}` + "\n", ""},
 		{"a build of the package, cut", `{"ImportPath":"p [p.test]","Action":"build-output","Output":"# p\n"}` + "\n", ""},
 		{"cut after a test", start + passA, "TestA [incomplete]"},
 		{"cut inside an event", start + passA + `{"Action":"output","Package":"p","Outp`, "TestA [incomplete]"},

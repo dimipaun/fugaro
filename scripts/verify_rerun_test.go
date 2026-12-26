@@ -332,9 +332,9 @@ func TestVerifyRerunKeepsTheCacheForATestFailure(t *testing.T) {
 	kept(t, r.all())
 }
 
-// TestVerifyRerunKeepsAnIncompletePackageFailed: neither a build nor the named
-// tests stand for a package's whole suite, so the re-run writes the [incomplete]
-// case again, runs nothing for it, and says what does clear it.
+// TestVerifyRerunKeepsAnIncompletePackageFailed: only a whole test of the package
+// clears [incomplete], so the re-run writes that case again, runs nothing for it
+// and says what to run.
 func TestVerifyRerunKeepsAnIncompletePackageFailed(t *testing.T) {
 	r := runRerun(t, bareFixture(t), "example.com/m/pkg/gone.[incomplete]", "example.com/m/pkg/gone.[incomplete]")
 	var exit *exec.ExitError

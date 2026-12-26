@@ -16,10 +16,9 @@
 # (gotestjunit drops a package that ran no test), and only a case of that
 # package clears the id (verify.packageRan), so the passing case is written here.
 #
-# "[incomplete]" is a package whose test binary ended early. Neither a build nor
-# its named tests stand for the rest of it, and the whole package does not fit
-# this step (below), so nothing runs for the ID and its failed case is written
-# again: only a whole test of the package clears it.
+# "[incomplete]" is a package whose test binary ended early: only a whole test of
+# the package clears it. That does not fit this step (below), so nothing runs
+# for the ID and its failed case is written again.
 #
 # The build cache is not wiped: emptying it makes the compile that died heavier,
 # not lighter, because the whole dependency graph is then compiled afresh and
