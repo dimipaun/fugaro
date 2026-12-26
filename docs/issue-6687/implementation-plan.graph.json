@@ -1,0 +1,20 @@
+{
+ "schema_version": 3,
+ "plan": "docs/issue-6687/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {"id": "T1", "title": "the run that holds a pause may ask again", "run": null, "version": null, "tier": "small", "size": 1,
+   "footprint": {"prediction": true, "paths": ["internal/creds/slips.go", "internal/creds/slips_test.go", "internal/credsvc/pause.go", "internal/credsvc/pause_test.go", "docs/model-credentials-routing/contract-pause.md"]}},
+  {"id": "T2", "title": "a failed resume is retried as the same run", "run": null, "version": null, "tier": "medium", "size": 3,
+   "footprint": {"prediction": true, "paths": ["internal/cli/orchestrator_pause.go", "internal/cli/orchestrator_pause_test.go", "internal/cli/resume.go", "internal/cli/resume_test.go", "internal/cli/runs_prstate.go", "internal/cli/runs_prstate_test.go", "internal/runstore/resumeindex.go"]}},
+  {"id": "T3", "title": "a resumed run is signed its paused run's context repositories", "run": null, "version": null, "tier": "medium", "size": 2,
+   "footprint": {"prediction": true, "paths": ["internal/credsvc/launch.go", "internal/credsvc/launch_start.go", "internal/credsvc/identity_ticket.go", "internal/credsvc/identity_orchestrated.go", "internal/credsvc/launch_test.go", "internal/credsvc/launch_start_test.go", "internal/credsvc/identity_orchestrated_test.go"]}},
+  {"id": "T4", "title": "the resumes ask for them, end to end, and the documents", "run": null, "version": null, "tier": "medium", "size": 2,
+   "footprint": {"prediction": true, "paths": ["internal/cli/orchestrator_pause.go", "internal/cli/orchestrator_pause_test.go", "internal/cli/launch_identity.go", "internal/cli/launch_identity_test.go", "internal/cli/resume_end_to_end_test.go", "SECURITY.md", "website/content/security.md", "docs/model-credentials-routing/contract-pause.md", "docs/model-credentials-routing/reconciliation.md", "docs/launcher-does-not-mint/contract.md", "docs/launcher-does-not-mint/reconciliation.md", "docs/gcp-live-checklist.md"]}}
+ ],
+ "edges": [
+  {"task": "T4", "needs": "T1", "reason": "behaviour: the end-to-end test needs the second grant"},
+  {"task": "T4", "needs": "T2", "reason": "behaviour: it runs the retry; files: both write internal/cli/orchestrator_pause.go"},
+  {"task": "T4", "needs": "T3", "reason": "behaviour: the resumed run's identity must carry the list"}
+ ]
+}
