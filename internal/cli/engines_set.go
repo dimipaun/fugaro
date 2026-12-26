@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -203,7 +204,7 @@ func runEnginesSet(cmd *cobra.Command, name string, o enginesSetOptions) error {
 				// A file entry replaces the node's by name, so a bare strength
 				// or effort would leave an engine with no crafts: the node's is
 				// copied whole (D5161).
-				catalog, cerr := enginesNodeCatalog(cmd, o)
+				catalog, cerr := enginesNodeCatalog(cmd, prev)
 				if cerr != nil {
 					return nil, cerr
 				}
@@ -251,17 +252,18 @@ func runEnginesSet(cmd *cobra.Command, name string, o enginesSetOptions) error {
 	})
 }
 
-func enginesNodeCatalog(cmd *cobra.Command, o enginesSetOptions) (config.Engines, error) {
-	env, err := openCloud(cmd.Context(), cloudOptions{project: o.project, config: o.config})
-	if err != nil {
+// enginesNodeCatalog is the engines of the node lc's own database publishes.
+// lc is the parse of the file being written: selecting a project again here
+// could land on another one, a checkout's, and copy its engine into this file.
+func enginesNodeCatalog(cmd *cobra.Command, lc *localcfg.Config) (config.Engines, error) {
+	if err := refuseHTTP2Debug(os.Getenv); err != nil {
 		return nil, err
 	}
-	defer env.Close()
-	node, err := publishedNode(cmd.Context(), env)
+	node, found, err := projectPolicyRead(cmd.Context(), lc)
 	if err != nil {
-		return nil, remote(err)
+		return nil, remote(policyReadErr(err))
 	}
-	return engineNodeCatalog(node, node != nil), nil
+	return engineNodeCatalog(node, found), nil
 }
 
 func newEnginesRmCmd() *cobra.Command {
@@ -312,7 +314,7 @@ func runEnginesRm(cmd *cobra.Command, name string, o enginesSetOptions) error {
 				path[0] = "engines_removed"
 				if !prev.EnginesRemoved[name] {
 					var catalog config.Engines
-					if catalog, err = enginesNodeCatalog(cmd, o); err != nil {
+					if catalog, err = enginesNodeCatalog(cmd, prev); err != nil {
 						return nil, err
 					}
 					if _, ok := catalog[name]; !ok {
