@@ -670,24 +670,35 @@ func jobsPaused(lc *localcfg.Config) (*bool, *bool) {
 // file is published as it stands, or it already is the published layer —
 // settles the question by itself, whatever it says: silence in the file the
 // stage publishes is each job's own default, and nothing the published object
-// says may overrule it. A bucket that cannot be read, a layer this CLI does not
-// read and a spec that carries neither of the scheduled jobs all leave the spec
-// exactly as installOptions built it — the layer's silence, which is each job's
-// own default — and the layer stage names the read that failed a moment later.
+// says may overrule it. A layer this CLI does not read and a spec that carries
+// neither of the scheduled jobs leave the spec exactly as installOptions built
+// it, and so does a bucket that cannot be read where this machine has a file.
+// With no file that is refused: the defaults would overwrite schedules unread.
 //
 // Both jobs are corrected together, and the read is one: jobs.catalog_check and
 // jobs.reports are two keys of one object, so a run that has to ask the bucket
 // asks it once and takes both answers from the same document.
-func (r *initRun) publishedJobsPaused(ctx context.Context, lc *localcfg.Config, spec infra.InstallationSpec) infra.InstallationSpec {
+func (r *initRun) publishedJobsPaused(ctx context.Context, lc *localcfg.Config, spec infra.InstallationSpec) (infra.InstallationSpec, error) {
 	if spec.CatalogCheck == nil && spec.Reports == nil {
-		return spec
+		return spec, nil
 	}
 	// No rigor answer is passed: what this reads is the PUBLISHED layer's own
 	// catalog check, and the wizard's answer is a mode this run is about to
 	// write into the local file, which no published object carries (task W).
 	p, err := layerPlanFor(withConfigPin(ctx, r.pin), lc, "")
-	if err != nil || p.skip != "" {
-		return spec
+	if err != nil {
+		return spec, nil
+	}
+	if p.unread != nil && !p.exists {
+		// The driver's preamble would push the cause past the cut.
+		cause := oneLineCLI(p.unread.Error())
+		if _, after, ok := strings.Cut(cause, "): "); ok {
+			cause = after
+		}
+		return spec, userErr("no local repo settings and the published ones were not read (%s): fix that, then rerun", clipped(cause, 50))
+	}
+	if p.skip != "" {
+		return spec, nil
 	}
 	doc := p.published
 	switch {
@@ -699,11 +710,11 @@ func (r *initRun) publishedJobsPaused(ctx context.Context, lc *localcfg.Config, 
 		// published layer into it, after installOptions read it.
 		doc = p.local
 	default:
-		return spec
+		return spec, nil
 	}
 	l, ps := projectLayerProblems(doc, lc)
 	if len(ps) > 0 || l == nil {
-		return spec
+		return spec, nil
 	}
 	if spec.CatalogCheck != nil {
 		spec.CatalogCheck.Paused = l.CatalogCheckPaused()
@@ -711,7 +722,7 @@ func (r *initRun) publishedJobsPaused(ctx context.Context, lc *localcfg.Config, 
 	if spec.Reports != nil {
 		spec.Reports.Paused = l.ReportsPaused()
 	}
-	return spec
+	return spec, nil
 }
 
 // mergedLayerPending: the layer stage will merge this file with the object
@@ -1810,8 +1821,11 @@ func (r *initRun) installationPlanInputs(ctx context.Context, c *infra.Clients, 
 	if err := schedulesReadable(spec, lc); err != nil {
 		return spec, infra.Imports{}, nil, nil, err
 	}
-	spec = r.publishedJobsPaused(ctx, lc, spec)
-	spec, err := r.refinedJobs(ctx, c, lc, spec)
+	spec, err := r.publishedJobsPaused(ctx, lc, spec)
+	if err != nil {
+		return spec, infra.Imports{}, nil, nil, err
+	}
+	spec, err = r.refinedJobs(ctx, c, lc, spec)
 	if err != nil {
 		return spec, infra.Imports{}, nil, nil, err
 	}

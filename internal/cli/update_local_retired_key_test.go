@@ -434,7 +434,7 @@ func TestTheInstallationReadsTheSchedulesOfTheFileAsItStands(t *testing.T) {
 	stopped := retiredLayerComment + testProjectLayer + "jobs:\n  catalog_check: { paused: true }\n"
 	gen := r.b.moveBucket(t, stopped)
 	recordLayer(t, stopped, strconv.FormatInt(gen, 10))
-	if got := (&initRun{}).publishedJobsPaused(t.Context(), lc, spec); !got.CatalogCheck.Paused {
+	if got, _ := (&initRun{}).publishedJobsPaused(t.Context(), lc, spec); !got.CatalogCheck.Paused {
 		t.Error("the schedule the file stops would run until the next update")
 	}
 }
@@ -1080,5 +1080,55 @@ func TestNoDoorPlansTheSchedulesOfABrokenFile(t *testing.T) {
 	spec := infra.InstallationSpec{CatalogCheck: &infra.CatalogCheckSpec{}}
 	if _, _, _, _, err := (&initRun{}).installationPlanInputs(t.Context(), nil, lc, spec, false); err == nil || !strings.Contains(err.Error(), "nonsense") {
 		t.Errorf("the root is planned from a broken file: %v", err)
+	}
+}
+
+// TestSetupRefusesAnUnrecordedFileBeforeItAppliesAnything: as update does.
+func TestSetupRefusesAnUnrecordedFileBeforeItAppliesAnything(t *testing.T) {
+	r := newLocalRetiredRig(t)
+	fakeTerminal(t)
+	r.failsAStage(t)
+	r.b.moveBucket(t, layerAfterUpdate(t, layerNewer("7")))
+	recordLayer(t, layerNewer("2"), "")
+	plans := len(r.ran(t, "plan"))
+	out, errOut, err := executeStdin(t, "", "setup")
+	if err == nil || !strings.Contains(err.Error(), "fugaro config pull") {
+		t.Fatalf("setup did not refuse on the settings: %v\n%s%s", err, out, errOut)
+	}
+	if got := len(r.ran(t, "plan")); got != plans {
+		t.Errorf("setup planned %d roots before refusing", got-plans)
+	}
+}
+
+// TestUpdateWithNoFileRefusesAFailedReadOfTheSchedules: the defaults would
+// overwrite schedules this run cannot read.
+func TestUpdateWithNoFileRefusesAFailedReadOfTheSchedules(t *testing.T) {
+	r := newLocalRetiredRig(t)
+	fakeTerminal(t)
+	old, oldShared := layerPublishedRead, sharedBucketOpener
+	t.Cleanup(func() { layerPublishedRead, sharedBucketOpener = old, oldShared })
+	// The config pin's own read fails too, or it answers for the layer.
+	sharedBucketOpener = func(context.Context, string) (*blobx.Bucket, error) {
+		return nil, errors.New("googleapi: Error 503: backend unavailable")
+	}
+	layerPublishedRead = func(context.Context, *localcfg.Config, string) ([]byte, int64, bool, error) {
+		return nil, 0, false, errors.New("googleapi: Error 503: backend unavailable")
+	}
+	// A catalog entry plans the scheduled jobs.
+	r.appendConfig(t, "base_images: { base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc }\n"+
+		"image_catalog:\n  entries:\n    - name: tools\n      tags: [node]\n      source: { kind: inline, inline: \"FROM scratch\\n\" }\n")
+	if err := os.Remove(r.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	applies := len(r.ran(t, "apply"))
+	out, errOut, err := executeStdin(t, "", "update")
+	if err == nil {
+		t.Fatalf("the update went on:\n%s%s", out, errOut)
+	}
+	if msg := err.Error(); !strings.Contains(msg, "503") || len(msg) > 140 || strings.Contains(msg, "\n") {
+		t.Errorf("the refusal is long or names no cause (%d): %s", len(msg), msg)
+	}
+	if got := len(r.ran(t, "apply")); got != applies {
+		t.Errorf("the update applied %d roots", got-applies)
 	}
 }

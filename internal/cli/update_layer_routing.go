@@ -443,13 +443,21 @@ func (e *initEngine) stripTheLocalLayerFile(ctx context.Context) error {
 // move settles and strips the file once it has moved it (reposMoveStage.Apply).
 var errReposMoveOwed = errors.New("the repo settings are still under their old name")
 
+// refusesUnrecorded is whether this run applies to an installation from a layer
+// file it must first be able to place: update's and setup's, not one that only
+// plans.
+func (e *initEngine) refusesUnrecorded() bool {
+	return e.rewritesTheLayer() || e.r != nil && e.lc != nil && e.r.o.doorName() == setupDoor.name && !e.r.o.planOnly
+}
+
 // settleUnrecordedLayer judges a layer file this machine records no generation
 // for against the published one: equal but for the retired keys, the generation
-// is recorded at once; different, the update refuses and changes nothing, since
+// is recorded at once (by update; setup's layer stage records it); different,
+// the run refuses and changes nothing, since
 // nothing says which of the two is newer. A file or an object that cannot be
 // read or is invalid is the layer stage's to answer for.
 func (e *initEngine) settleUnrecordedLayer(ctx context.Context) error {
-	if !e.rewritesTheLayer() || layerRecorded(e.lc) {
+	if !e.refusesUnrecorded() || layerRecorded(e.lc) {
 		return nil
 	}
 	path, err := localcfg.ReposFile(os.Getenv, e.lc.Name)
@@ -483,6 +491,9 @@ func (e *initEngine) settleUnrecordedLayer(ctx context.Context) error {
 	}
 	if err := unrecordedLayerDiffers(e.lc, ours, theirs); err != nil {
 		return err
+	}
+	if !e.rewritesTheLayer() {
+		return nil
 	}
 	return layerGenerationRecord(e.r.w, policyConfigPath(e.lc), e.lc, gen)
 }

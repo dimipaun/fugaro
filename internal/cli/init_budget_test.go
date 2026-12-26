@@ -918,3 +918,32 @@ func TestCarriedBudgetCoversThePlansBudgetChange(t *testing.T) {
 		t.Fatalf("fugaro update with the alert's own update in its plan: %v\n%s", err, said)
 	}
 }
+
+// TestUpdateRefusesAWrongCurrencyBeforeItRewritesTheFact: the refusal leaves
+// the recorded budget as it was.
+func TestUpdateRefusesAWrongCurrencyBeforeItRewritesTheFact(t *testing.T) {
+	r := carriedBudgetRig(t, 250, "USD")
+	fakeTerminal(t)
+	bill := gcpfake.NewBilling(t)
+	bill.UseCRM(r.crm)
+	bill.SetCurrency(billingAcc, "CAD")
+	cfg := strings.Replace(readFileString(t, r.cfg), "no_auth: true }", "cloud_billing: "+bill.URL+"/, no_auth: true }", 1)
+	if err := os.WriteFile(r.cfg, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fact := func() string {
+		b, err := r.gcs.Bucket(t, initRunsBucket).Bucket.ReadAll(t.Context(), managed.MarkerObject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	before := fact()
+	out, errOut, err := executeStdin(t, "", "update", "--budget", "500")
+	if s := refusalText(out, errOut, err); err == nil || !strings.Contains(s, "billed in CAD, not USD") {
+		t.Fatalf("err %v:\n%s", err, s)
+	}
+	if got := fact(); got != before {
+		t.Errorf("the refused run rewrote the fact: %s", got)
+	}
+}

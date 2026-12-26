@@ -712,7 +712,7 @@ func TestTheInstallationTakesTheJobsSettingFromThePublishedLayer(t *testing.T) {
 				}
 				return []byte(tc.published), 7, true, nil
 			}
-			got := (&initRun{}).publishedJobsPaused(context.Background(), lc, spec)
+			got, _ := (&initRun{}).publishedJobsPaused(context.Background(), lc, spec)
 			if read != tc.reads {
 				t.Errorf("the bucket was read: %v, want %v", read, tc.reads)
 			}
@@ -734,7 +734,7 @@ func TestTheInstallationTakesTheJobsSettingFromThePublishedLayer(t *testing.T) {
 		t.Fatal("the bucket was read for an installation with neither of the scheduled jobs")
 		return nil, 0, false, nil
 	}
-	if got := (&initRun{}).publishedJobsPaused(context.Background(), lc, infra.InstallationSpec{}); got.CatalogCheck != nil {
+	if got, _ := (&initRun{}).publishedJobsPaused(context.Background(), lc, infra.InstallationSpec{}); got.CatalogCheck != nil {
 		t.Errorf("a spec with no catalog check came back with one: %+v", got.CatalogCheck)
 	}
 }
@@ -812,7 +812,7 @@ func TestTheInstallationTakesTheReportsJobSettingFromThePublishedLayer(t *testin
 				}
 				return []byte(tc.published), 7, true, nil
 			}
-			got := (&initRun{}).publishedJobsPaused(context.Background(), lc, spec)
+			got, _ := (&initRun{}).publishedJobsPaused(context.Background(), lc, spec)
 			if reads != 1 {
 				t.Errorf("the bucket was read %d times, want 1: the two keys are one object, and one read answers for both", reads)
 			}

@@ -72,7 +72,7 @@ func TestTheInstallationTakesTheJobsSettingFromTheMergedLayer(t *testing.T) {
 			if err != nil || spec.CatalogCheck == nil {
 				t.Fatalf("installOptions: %v", err)
 			}
-			got := (&initRun{}).publishedJobsPaused(context.Background(), lc, spec)
+			got, _ := (&initRun{}).publishedJobsPaused(context.Background(), lc, spec)
 			if got.CatalogCheck.Paused != tc.want {
 				t.Errorf("the installation applies paused %v, want %v", got.CatalogCheck.Paused, tc.want)
 			}
@@ -132,7 +132,7 @@ func TestTheInstallationTakesTheJobsSettingFromThePinnedLayer(t *testing.T) {
 		t.Fatalf("installOptions: %v", err)
 	}
 	r := &initRun{pin: &configPin{layerGen: 7, layer: []byte(stopped)}}
-	if got := r.publishedJobsPaused(context.Background(), lc, spec); !got.CatalogCheck.Paused {
+	if got, _ := r.publishedJobsPaused(context.Background(), lc, spec); !got.CatalogCheck.Paused {
 		t.Error("the installation applied a layer newer than the pinned one")
 	}
 }
