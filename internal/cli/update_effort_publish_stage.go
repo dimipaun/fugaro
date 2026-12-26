@@ -122,6 +122,9 @@ func (e *effortPublishSkip) Error() string { return e.reason }
 type effortPublishStage struct {
 	e *initEngine
 	p *effortPublishPlan
+	// said holds the engines already named: an update reads the node more
+	// than once, and a repeated warning draws a second, counted line.
+	said map[string]bool
 }
 
 func newEffortPublishStage(e *initEngine) *effortPublishStage { return &effortPublishStage{e: e} }
@@ -164,9 +167,14 @@ func (s *effortPublishStage) read(ctx context.Context) (*effortPublishPlan, erro
 		return nil, &effortPublishSkip{reason: "the published policy is another version: the policy stage rewrites it first"}
 	}
 	for _, name := range slices.Sorted(maps.Keys(lc.Engines)) {
-		if _, onNode := node.Engines[name]; onNode && effortOnlyEngine(lc.Engines[name]) {
-			// An edit down to efforts reads the same as another machine's model,
-			// so the models stay and the person is told (D5160).
+		// An edit down to efforts reads the same as another machine's model,
+		// so the models stay and the person is told (D5160). An engine this
+		// stage itself added has none to keep.
+		if ne, onNode := node.Engines[name]; onNode && effortOnlyEngine(lc.Engines[name]) && !effortOnlyEngine(ne) && !s.said[name] {
+			if s.said == nil {
+				s.said = map[string]bool{}
+			}
+			s.said[name] = true
 			s.e.r.warn(fmt.Sprintf("engine %s keeps its published models; replace them with `%s engines set`", name, selfCommand()))
 		}
 	}

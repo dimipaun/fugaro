@@ -40,7 +40,9 @@ func TestUpdateEffortOnlyEngineSaysModelsKept(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The stage reads the node in Check, Plan and Apply: the line is drawn once.
+	// The stage reads the node in the preview's Check, then Check, then Apply:
+	// the line is drawn once, with no counted repeat after it.
+	rg.e.flushWarnRepeats()
 	for _, name := range []string{"deep", long} {
 		line := "engine " + name + " keeps its published models; replace them with `fugaro engines set`"
 		if n := strings.Count(out.String(), line); n != 1 || len(line) > 140 {
@@ -50,6 +52,9 @@ func TestUpdateEffortOnlyEngineSaysModelsKept(t *testing.T) {
 	if n := strings.Count(out.String(), "keeps its published models"); n != 2 {
 		t.Errorf("%d engines named, want deep and the long one only:\n%s", n, out.String())
 	}
+	if strings.Contains(out.String(), "(×") {
+		t.Errorf("a repeat was counted:\n%s", out.String())
+	}
 	raw, _ := rg.nodeRaw(t, rg.e)
 	node, ok, err := projectpolicy.Decode(raw)
 	if err != nil || !ok {
@@ -57,6 +62,19 @@ func TestUpdateEffortOnlyEngineSaysModelsKept(t *testing.T) {
 	}
 	if c := node.Engines["deep"].Crafts[config.CraftCoder]; c.Model != "claude-opus-5" || c.Effort != "high" {
 		t.Errorf("the node's deep runs coder as %+v, want its model at high", c)
+	}
+	if _, onNode := node.Engines["solo"]; !onNode {
+		t.Fatalf("the stage did not add solo: %s", raw)
+	}
+
+	// solo is on the node now with efforts alone: it has no models to keep.
+	again := atTerminal(t, rg.e, "")
+	if _, err := initflow.Run(t.Context(), []initflow.Stage{newEffortPublishStage(rg.e)}, rg.e.options()); err != nil {
+		t.Fatal(err)
+	}
+	rg.e.flushWarnRepeats()
+	if strings.Contains(again.String(), "engine solo") {
+		t.Errorf("a second update names solo:\n%s", again.String())
 	}
 }
 
