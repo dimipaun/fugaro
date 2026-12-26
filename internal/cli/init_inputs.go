@@ -345,10 +345,11 @@ func (r *initRun) firstRunMissing(ctx context.Context) (name, fromCheckout strin
 // an installation and never takes either from the file.
 func (r *initRun) takeCheckoutInstallation(ctx context.Context) (bool, error) {
 	o := r.o
-	// --forget removes what it names, so a file never names it; --print-vars
+	// --forget removes what it names and --firebase-project and --budget write
+	// to the cloud, so a file never names their target; --print-vars
 	// keeps stdout to itself; and a run whose flags answer everything, or name
 	// another runs bucket, needs no fetch.
-	if o.door != updateDoor.name || o.forget || o.printVars || o.runsBucket != "" ||
+	if o.door != updateDoor.name || o.forget || o.firebase != "" || o.budget != 0 || o.printVars || o.runsBucket != "" ||
 		(o.cloud.gcpProject != "" && o.cloud.region != "") {
 		return false, nil
 	}
@@ -363,7 +364,7 @@ func (r *initRun) takeCheckoutInstallation(ctx context.Context) (bool, error) {
 	// The fetch refuses an installation whose marker names another project.
 	lc, note, err := sharedFetch(ctx, os.Getenv, time.Now(), name, co.GCPProject)
 	if err != nil {
-		return false, fmt.Errorf("reading project %s from GCP project %s: %w", name, co.GCPProject, err)
+		return false, fmt.Errorf("reading project %s from GCP project %s (to skip the read, pass --gcp-project %s and --region): %w", name, co.GCPProject, co.GCPProject, err)
 	}
 	if note != "" {
 		r.warn(note)

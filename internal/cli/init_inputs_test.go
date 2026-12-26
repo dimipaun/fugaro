@@ -1501,6 +1501,8 @@ func TestUpdateTakesTheInstallationFromTheCheckout(t *testing.T) {
 	}
 	for name, o := range map[string]initOptions{
 		"forget":        {forget: true},
+		"firebase":      {firebase: "aurora-gcp-1"},
+		"budget":        {budget: 100},
 		"print-vars":    {printVars: true},
 		"runs-bucket":   {runsBucket: "fugaro-runs-custom"},
 		"both flags":    {cloud: cloudOptions{gcpProject: "aurora-gcp-1", region: "us-east5"}},
