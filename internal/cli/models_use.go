@@ -55,6 +55,8 @@ func newModelsUseCmd() *cobra.Command {
 			"admit it. A failure is a refusal with nothing written, and the message names\n" +
 			"the `fugaro routing set` or `fugaro models add` that would fix a missing entry,\n" +
 			"claim or price.\n\n" +
+			"crafts.<craft>.models A,B gives a craft a list in this machine's config: each\n" +
+			"run takes the cheapest. One ID sets the craft's model and drops the list.\n\n" +
 			"The command never commits, pushes or opens a pull request — a repository's\n" +
 			"change reaches runs when the owner's own branch is merged to the base branch,\n" +
 			"which is what every run reads.",
@@ -87,9 +89,12 @@ func runModelsUse(cmd *cobra.Command, args []string, o *modelsUseOptions) error 
 	if craftEffortLayerKey(name) {
 		return userErr("a craft's effort is set in this machine's config: fugaro models use %s %s", craftEffortLocalKey(name), id)
 	}
-	if craftEffortKey(name) {
+	if craftEffortKey(name) || craftModelsKey(name) {
 		if repo != "" || o.layer != "" {
 			return userErr("%s is this machine's own key: it takes no repository and no --layer", name)
+		}
+		if craftModelsKey(name) {
+			return craftModelsWrite(cmd, settingsWriteOptions{}, name, id)
 		}
 		return craftEffortWrite(cmd, settingsWriteOptions{}, name, id)
 	}
@@ -850,6 +855,56 @@ func craftEffortWrite(cmd *cobra.Command, o settingsWriteOptions, key, value str
 	if !config.ValidEffort(value) {
 		return userErr("%s: %s is not a reasoning effort; one of %s", key, config.CodeSpan(value), strings.Join(config.Efforts, ", "))
 	}
+	return craftLocalWrite(cmd, o, key, value, func(old []byte) ([]byte, error) {
+		return yamledit.SetScalar(old, strings.Split(key, "."), value)
+	})
+}
+
+// craftModelsKey is a local-config key that holds a craft's model list, alone
+// or under an engine.
+func craftModelsKey(key string) bool {
+	craft, ok := strings.CutSuffix(key, ".models")
+	return ok && craftEffortKey(craft+".effort")
+}
+
+// craftModelsWrite sets one craft's list in this machine's config, or its
+// model where value is one ID. The loader judges the list before the write.
+func craftModelsWrite(cmd *cobra.Command, o settingsWriteOptions, key, value string) error {
+	if value == "" {
+		return userErr("%s: name a model, or several as A,B; nothing was written", key)
+	}
+	return craftLocalWrite(cmd, o, key, value, func(old []byte) ([]byte, error) {
+		return setCraftModels(old, strings.Split(strings.TrimSuffix(key, ".models"), "."), strings.Split(value, ","))
+	})
+}
+
+// setCraftModels writes ids at path, a craft's own mapping: several as
+// `models`, one as `model`. It removes the other key, which the loader refuses
+// beside it.
+func setCraftModels(src []byte, path, ids []string) ([]byte, error) {
+	model, models := append(slices.Clone(path), "model"), append(slices.Clone(path), "models")
+	if len(ids) == 1 {
+		next, err := yamledit.SetScalar(src, model, ids[0])
+		if err != nil {
+			return nil, err
+		}
+		return yamledit.RemoveKey(next, models)
+	}
+	next, err := yamledit.SetSequence(src, models, ids)
+	if yamledit.ReasonOf(err) == yamledit.ReasonFlowCollection {
+		// An inline [A, B] is not spliced into, so it is written anew.
+		if next, err = yamledit.RemoveKey(src, models); err == nil {
+			next, err = yamledit.SetSequence(next, models, ids)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return yamledit.RemoveKey(next, model)
+}
+
+// craftLocalWrite makes one edit of a craft's key in this machine's config.
+func craftLocalWrite(cmd *cobra.Command, o settingsWriteOptions, key, value string, edit func([]byte) ([]byte, error)) error {
 	sel, lc, err := settingsAimedLocalFile(o, "fugaro models use")
 	if err != nil {
 		return err
@@ -861,7 +916,7 @@ func craftEffortWrite(cmd *cobra.Command, o settingsWriteOptions, key, value str
 	if err != nil {
 		return err
 	}
-	next, err := yamledit.SetScalar(old, strings.Split(key, "."), value)
+	next, err := edit(old)
 	if err != nil {
 		if refusal, ok := modelsSpliceRefusal(sel.Path, err); ok {
 			return refusal

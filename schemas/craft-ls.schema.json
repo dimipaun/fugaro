@@ -61,6 +61,15 @@
           "minLength": 1,
           "description": "The model ID this craft runs. Absent when no layer sets one and the craft it follows sets none either, which is a configuration no run can serve: naming a model no layer wrote would hide that."
         },
+        "models": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The craft's list of models, `model` its first: each run takes the cheapest. Absent for a craft that names one model. With it, `model_servable`, `model_problem` and `chain_problem` judge every listed model, a problem starts with the ID of the model it is about, and `chain_problem` can stand beside `model`'s own `chain`."
+        },
         "model_from": {
           "type": "string",
           "minLength": 1,
