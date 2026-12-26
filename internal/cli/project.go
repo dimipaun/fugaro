@@ -478,9 +478,8 @@ func selectWith(ctx context.Context, o cloudOptions, co *localcfg.Checkout, crea
 	if o.sharedOK && !creating {
 		// The GCP project is the checkout's committed gcp_project: or
 		// --gcp-project, nothing else. They must agree, but only where the
-		// shared config is actually looked up: a local config, --config and
-		// $FUGARO_CONFIG never see the contradiction (Override compares the
-		// flag with the selected config as before).
+		// shared config is actually looked up: with a local config Override
+		// compares the flag with it, and localcfg.Select the checkout's line.
 		var fromCheckout string
 		if co != nil {
 			fromCheckout = co.GCPProject

@@ -9,6 +9,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"maps"
@@ -18,6 +19,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +30,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
+	"github.com/dimipaun/fugaro/internal/yamledit"
 	"gopkg.in/yaml.v3"
 )
 
@@ -36,6 +39,25 @@ import (
 // the name leaves the profile's list, and the declaration leaves the
 // claude_accounts block. Both through internal/yamledit, so the file that is
 // left is the file a person would have written by hand.
+var realEmptyPoolHold = emptyPoolHold
+
+// openEmptyPoolHold is for the rm rig: its add writes a pool of one, so nearly
+// every removal empties a pool.
+func openEmptyPoolHold(t *testing.T) {
+	t.Helper()
+	old := emptyPoolHold
+	emptyPoolHold = func(context.Context, *localcfg.Config) string { return "" }
+	t.Cleanup(func() { emptyPoolHold = old })
+}
+
+// askTheRealPoolHold undoes it for a test of the hold itself.
+func askTheRealPoolHold(t *testing.T) {
+	t.Helper()
+	old := emptyPoolHold
+	emptyPoolHold = realEmptyPoolHold
+	t.Cleanup(func() { emptyPoolHold = old })
+}
+
 func TestAccountsRmRemovesTheDeclaration(t *testing.T) {
 	r := newAddRig(t)
 	r.add(t, "team-a")
@@ -294,60 +316,146 @@ crafts:
 	}
 }
 
-// TestAccountsRmTakesThePoolTheEntryWasTheWholeOf: a pool whose only member the
-// entry was has nothing left when the entry goes, so the pool goes with it: a
-// pool listing a member no block defines is the file this config's own loader
-// refuses. The pool is recorded in node_removals.pools, which is what says it was
-// taken away rather than never declared (F22, D2607), and the sentence names both.
-func TestAccountsRmTakesThePoolTheEntryWasTheWholeOf(t *testing.T) {
+// TestAccountsRmOfTheLastAccountLeavesThePool: the pool stays with no members
+// key, in no record, and the run says where its runs go (D5131).
+func TestAccountsRmOfTheLastAccountLeavesThePool(t *testing.T) {
+	openEmptyPoolHold(t)
 	typed(t) // the publish loosens, so it needs a terminal (D4845)
-	r := newAddRigWith(t, accountsRmTypedPoolOfOneLocal)
+	r := newAddRigWith(t, accountsRmTypedPoolOfOneLocal+"    owner: test@example.com\n")
 
-	// The record is read off the bytes the removal writes and not off the file
-	// the command leaves: the follow-up publish spends it once the node no
-	// longer holds the name (clearReconciledRemovals, D2607), as
-	// TestCredentialRmWritesTheExplicitUnset's own comment says.
-	plan, next, _, err := accountsRmResolve(r.cfg, r.addLocal(t), "team-a", []byte(readFileString(t, r.cfg)))
-	if err != nil {
-		t.Fatalf("the removal refused the fixture it is meant to make: %v", err)
-	}
-	if !slices.Equal(plan.pools, []string{"paid"}) {
-		t.Errorf("plan.pools = %v, want the pool the entry was the whole of", plan.pools)
-	}
-	if what := accountsRmWhat(plan); !strings.Contains(what, "remove pools.paid (the entry was every member)") {
-		t.Errorf("the sentence does not name the pool it removes: %s", what)
-	}
-	lc, err := localcfg.Parse(next)
-	if err != nil {
-		t.Fatalf("the bytes this removal writes do not read back: %v", err)
-	}
-	if _, ok := accountsPoolOf(lc, "paid"); ok {
-		t.Errorf("pools.paid is still declared in the bytes this removal writes: %+v", lc.Pools)
-	}
-	if lc.NodeRemovals == nil || !slices.Contains(lc.NodeRemovals.Pools, "paid") {
-		t.Errorf("the removal of pools.paid was not recorded in node_removals.pools: %+v", lc.NodeRemovals)
-	}
-	if lc.NodeRemovals == nil || !slices.Contains(lc.NodeRemovals.CraftCredentials, "team-a") {
-		t.Errorf("the removal of the typed entry was not recorded: %+v", lc.NodeRemovals)
-	}
+	out := r.rm(t, "team-a")
 
-	// And the command itself runs it: the pool is gone from the file it leaves,
-	// which is one this config's own reader loads — a pool left listing a member
-	// no block defines is exactly the file it refuses.
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
+	lc := r.addLocal(t)
+	if p, ok := accountsPoolOf(lc, "paid"); !ok || len(p.Members) != 0 {
+		t.Errorf("pools.paid = %+v (declared %v), want it left with no member", p, ok)
+	}
+	if lc.NodeRemovals != nil && slices.Contains(lc.NodeRemovals.Pools, "paid") {
+		t.Errorf("pools.paid was recorded as removed: %+v", lc.NodeRemovals)
+	}
+	if !strings.Contains(out, "remove team-a from pools.paid.members (the pool stays, empty)") {
+		t.Errorf("the sentence does not say the pool stays:\n%s", out)
+	}
+	p, ok := accountsPoolOf(&localcfg.Config{Pools: r.policy(t).CraftPools}, "paid")
+	if !ok || len(p.Members) != 0 {
+		t.Errorf("the published pool is %+v (held %v), want it empty", p, ok)
+	}
+}
+
+// TestAccountsRmKeepsAnAccessToThePoolOfItsName: the access means the pool,
+// which stays.
+func TestAccountsRmKeepsAnAccessToThePoolOfItsName(t *testing.T) {
+	r := newAddRigWith(t, accountsRmTypedCraftLocal+"pools:\n  - name: team-a\n    owner: test@example.com\n    members:\n      - team-a\n")
+
+	_, _, after, err := accountsRmResolve(r.cfg, r.addLocal(t), "team-a", []byte(readFileString(t, r.cfg)))
+
 	if err != nil {
-		t.Fatalf("accounts rm of a pool's last member: %v\n%s", err, out)
+		t.Fatal(err)
 	}
-	lc, err = localcfg.Load(r.cfg)
-	if err != nil {
-		t.Fatalf("the config this command wrote does not load: %v", err)
+	if got := after.Crafts.Of(config.CraftCoder).Access; got != "team-a" {
+		t.Errorf("crafts.coder.access = %q, want the pool it names", got)
 	}
-	if _, ok := accountsPoolOf(lc, "paid"); ok {
-		t.Errorf("pools.paid is still in the config this command wrote: %+v", lc.Pools)
+}
+
+// TestAccountsRmOfARoutedPoolsLastAccount: a route to the pool is no refusal
+// (D5126); the warning names where its runs go now.
+func TestAccountsRmOfARoutedPoolsLastAccount(t *testing.T) {
+	typed(t)
+	r := newAddRigWith(t, poolCheckRouted)
+	r.add(t, "team-a")
+
+	out := r.rm(t, "team-a")
+
+	if p, ok := accountsPoolOf(r.addLocal(t), "paid"); !ok || len(p.Members) != 0 {
+		t.Errorf("pools.paid = %+v (declared %v), want it left with no member", p, ok)
 	}
-	if _, ok := lc.ClaudeAccounts["team-a"]; ok {
-		t.Errorf("claude_accounts.team-a is still declared")
+	if want := "warning: pool paid is empty: no source is left for claude-*"; !strings.Contains(out, want) {
+		t.Errorf("the run does not say %q:\n%s", want, out)
 	}
+	if got := r.sm.Deleted(); len(got) != 1 {
+		t.Errorf("the secret deletes were %v, want the account's own", got)
+	}
+}
+
+// accountsRmRefusedWhole runs a removal that must refuse, and checks the bundle,
+// the file and the secret are what they were.
+func accountsRmRefusedWhole(t *testing.T, r *addRig, id, want string) {
+	t.Helper()
+	container := gcp.ProjectSecretID("aurora", config.CredentialValueSecret(r.addLocal(t).Credentials, "team-a"))
+	value := bytes.Clone(r.sm.Latest(container))
+	if len(value) == 0 {
+		t.Fatalf("%s holds no value, so a refused delete would prove nothing", container)
+	}
+	file, bundle := readFileString(t, r.cfg), bytes.Clone(r.sm.Latest(id))
+
+	out, errOut, err := executeStdin(t, "", "accounts", "rm", "team-a")
+
+	if err == nil {
+		t.Errorf("the removal was not refused:\n%s%s", out, errOut)
+	} else if !strings.Contains(err.Error(), want) || strings.Count(err.Error(), "nothing was written") != 1 {
+		t.Errorf("the refusal does not say %q, once nothing was written: %v", want, err)
+	}
+	if got := readFileString(t, r.cfg); got != file {
+		t.Errorf("the config changed:\n%s", got)
+	}
+	if !bytes.Equal(r.sm.Latest(id), bundle) {
+		t.Errorf("the bundle changed: it holds %v", accountsRmBundleNames(t, r, id))
+	}
+	if got := r.sm.Deleted(); len(got) != 0 || !bytes.Equal(r.sm.Latest(container), value) {
+		t.Errorf("the secret did not survive: deleted %v", got)
+	}
+}
+
+// accountsRmLateRig is team-a added to local, with a bundle that holds it.
+func accountsRmLateRig(t *testing.T, local string) (*addRig, string) {
+	t.Helper()
+	r := newAddRigWith(t, local)
+	r.sm.AllowAccess()
+	r.add(t, "team-a")
+	return r, accountsRmSeedBundle(t, r, config.ClaudeAccountSecret("team-a"), config.ClaudeAccountSecret("team-b"))
+}
+
+// TestAccountsRmDeletesNothingOnALateRefusal: what would refuse after the delete
+// is asked before it (D5131).
+func TestAccountsRmDeletesNothingOnALateRefusal(t *testing.T) {
+	t.Run("a conflict in the project document", func(t *testing.T) {
+		typed(t)
+		r, id := accountsRmLateRig(t, poolCheckLocal)
+		accountsRmConflict(t)
+		accountsRmRefusedWhole(t, r, id, "another publisher changed")
+	})
+	t.Run("an install that would be refused", func(t *testing.T) {
+		typed(t)
+		r, id := accountsRmLateRig(t, poolCheckLocal)
+		accountsRmBreakInstall(t, r)
+		accountsRmRefusedWhole(t, r, id, accountsRmInstallRefusal)
+	})
+	t.Run("a publish that needs a terminal", func(t *testing.T) {
+		typed(t)
+		r, id := accountsRmLateRig(t, poolCheckLocal)
+		// A drop already saved and a widening still waiting: the node's pool
+		// lists team-a, and this command's own change cannot go out alone.
+		poolCheckDrop(t, r, "paid", "team-b")
+		next, err := yamledit.SetScalar([]byte(readFileString(t, r.cfg)), []string{"budget", "per_run_usd"}, "50")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := localcfg.WriteConfigFile(r.cfg, next); err != nil {
+			t.Fatal(err)
+		}
+		accountsRmNoTerminal(t)
+		accountsRmRefusedWhole(t, r, id, "publishing this needs a terminal")
+	})
+}
+
+// TestAccountsRmRefusesAPublishedCraftThatNamesIt: a publish keeps an access
+// this file does not state, so it would name a credential that is gone.
+func TestAccountsRmRefusesAPublishedCraftThatNamesIt(t *testing.T) {
+	typed(t)
+	r, id := accountsRmLateRig(t, poolCheckLocal)
+	accountsRmPublishPolicyNode(t, r, poolCheckNode(t, r, func(node map[string]any) {
+		node["crafts"] = map[string]any{"coder": map[string]any{"access": "team-a"}}
+	}))
+	accountsRmRefusedWhole(t, r, id, "run `fugaro accounts craft set coder --access NAME` first")
 }
 
 // TestAccountsRmClearsTheCraftThatNamedTheCredential: the access a craft names
@@ -1584,35 +1692,54 @@ pools:
 	}
 }
 
-// TestAccountsRmClearsACraftAccess is the same entry named by a craft: the
-// access goes with the entry it named,
-// the sentence names the key it cleared, and the rest of the craft — its model
-// — is left where it was.
-func TestAccountsRmClearsACraftAccess(t *testing.T) {
+// TestAccountsRmRefusesAStatedCraftWithAModel: clearing the access in the file
+// leaves the published one, which would name a deleted credential (D5131 as
+// amended). The command the refusal names opens the way.
+func TestAccountsRmRefusesAStatedCraftWithAModel(t *testing.T) {
 	r := newAddRigWith(t, accountsRmKeyCraftLocal)
+	r.sm.AllowAccess()
 	r.add(t, "team-a")
+	id := accountsRmSeedBundle(t, r, config.CredentialSecret("team-a"), config.ClaudeAccountSecret("team-b"))
 
-	out := r.rm(t, "team-a")
+	accountsRmRefusedWhole(t, r, id, "run `fugaro accounts craft set coder --access NAME` first")
+}
 
-	lc := r.addLocal(t)
-	if got := lc.Credentials; len(got) != 0 {
-		t.Errorf("credentials.team-a is still declared after the removal: %v", got)
+// TestAccountsRmAsksTheHoldForAPoolAlreadyEmpty: a pool the file already holds
+// empty is published with the account still in it while the hold stands, so
+// deleting the secret would strand it.
+func TestAccountsRmAsksTheHoldForAPoolAlreadyEmpty(t *testing.T) {
+	typed(t)
+	r, id := accountsRmLateRig(t, poolCheckRouted)
+	next, err := yamledit.RemoveSeqItemFieldByKey([]byte(readFileString(t, r.cfg)), []string{"pools"}, "name", "paid", []string{"members"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, ok := lc.ClaudeAccounts["team-a"]; ok {
-		t.Errorf("claude_accounts.team-a is still declared: %v", slices.Sorted(maps.Keys(lc.ClaudeAccounts)))
+	if err := localcfg.WriteConfigFile(r.cfg, next); err != nil {
+		t.Fatal(err)
 	}
-	if got := lc.Crafts.Of(config.CraftCoder).Access; got != "" {
-		t.Errorf("crafts.coder.access = %q, want the key cleared with the entry it named", got)
+	askTheRealPoolHold(t)
+
+	accountsRmRefusedWhole(t, r, id, "an older release cannot read an empty pool")
+}
+
+// TestAccountsRmRefusesAFirstPolicyThatAdmitsNoRepository: the converge would
+// refuse that publish after the delete.
+func TestAccountsRmRefusesAFirstPolicyThatAdmitsNoRepository(t *testing.T) {
+	typed(t)
+	r, id := accountsRmLateRig(t, poolCheckLocal)
+	r.db.Set(projectpolicy.PathShared(), nil)
+	next := []byte(readFileString(t, r.cfg))
+	for _, path := range [][]string{{"repos"}, {"profiles", "standard", "allow_repos"}, {"policy_generation"}} {
+		var err error
+		if next, err = yamledit.RemoveKeyWithOptions(next, path, yamledit.RemoveOptions{}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if got := lc.Crafts.Of(config.CraftCoder).Model; got != "deepseek-v4-1" {
-		t.Errorf("crafts.coder.model = %q, want the model half left alone", got)
+	if err := localcfg.WriteConfigFile(r.cfg, next); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(out, "clear crafts.coder.access, which named that entry") {
-		t.Errorf("the sentence does not name the craft key it cleared:\n%s", out)
-	}
-	if _, err := localcfg.Load(r.cfg); err != nil {
-		t.Fatalf("the config this command wrote does not load: %v", err)
-	}
+
+	accountsRmRefusedWhole(t, r, id, "the first policy would admit no repository")
 }
 
 // TestAccountsRmRemovesTheValueToo is the container, for a key credential: its
@@ -1627,7 +1754,7 @@ func TestAccountsRmClearsACraftAccess(t *testing.T) {
 // is: the entry, the declaration and the value all gone in one run, from the
 // container the type decides.
 func TestAccountsRmRemovesTheValueToo(t *testing.T) {
-	r := newAddRigWith(t, accountsRmKeyCraftLocal)
+	r := newAddRigWith(t, strings.Replace(accountsRmKeyCraftLocal, "    model: deepseek-v4-1\n", "", 1))
 	r.add(t, "team-a")
 	id := credentialSecretID("team-a")
 	if r.sm.Latest(id) == nil {
@@ -1675,5 +1802,59 @@ func TestAccountsRmIgnoresARetiredOAuthTokenKey(t *testing.T) {
 	}
 	if got := r.sm.Deleted(); !slices.Equal(got, []string{id}) {
 		t.Errorf("the secret deletes were %v, want %v", got, id)
+	}
+}
+
+func accountsRmNoTerminal(t *testing.T) {
+	t.Helper()
+	old := stdinIsTerminal
+	stdinIsTerminal = func(io.Reader) bool { return false }
+	t.Cleanup(func() { stdinIsTerminal = old })
+}
+
+const accountsRmInstallRefusal = "must be named fugaro-runs-"
+
+// accountsRmConflict answers the project document's dry run as one that met a
+// conflict: the rig's own document never validates, so none is merged here
+// (TestAProjectDryRunSaysAConflict is the real merge).
+func accountsRmConflict(t *testing.T) {
+	t.Helper()
+	old := accountsRmDocDryRun
+	accountsRmDocDryRun = func(context.Context, *localcfg.Config, projectPublishOptions) (projectPublishResult, error) {
+		return projectPublishResult{Pending: true, Conflict: &projectConflictError{keys: []string{"pools"}}}, nil
+	}
+	t.Cleanup(func() { accountsRmDocDryRun = old })
+}
+
+// accountsRmBreakInstall names a runs bucket no installation root takes; the
+// rig's bucket_url still serves every read.
+func accountsRmBreakInstall(t *testing.T, r *addRig) {
+	t.Helper()
+	next, err := yamledit.SetScalar([]byte(readFileString(t, r.cfg)), []string{"runs_bucket"}, "aurora-runs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := localcfg.WriteConfigFile(r.cfg, next); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAProjectDryRunSaysAConflict: a dry run names the conflict the write would
+// be refused for (F32).
+func TestAProjectDryRunSaysAConflict(t *testing.T) {
+	r := newPubRig(t, projProjectKeys+projPersonalKeys)
+	r.mustPublish()
+	_, gen := r.object()
+	r.put(strings.Replace(projProjectKeys, "max_parallel: 20", "max_parallel: 30", 1))
+	local := strings.Replace(projProjectKeys, "max_parallel: 20", "max_parallel: 10", 1) + projPersonalKeys +
+		fmt.Sprintf("project_config_generation: %q\n", strconv.FormatInt(gen, 10))
+	if err := localcfg.WriteConfigFile(r.path, []byte(local)); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := r.publish(projectPublishOptions{DryRun: true})
+
+	if err != nil || !res.Pending || res.Conflict == nil {
+		t.Errorf("the dry run answers %+v, %v, want a pending write and its conflict", res, err)
 	}
 }

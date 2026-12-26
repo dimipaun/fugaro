@@ -306,3 +306,34 @@ func TestLineupEffortOnlyCraftKeepsParentModel(t *testing.T) {
 		t.Errorf("merge-judge effort = %q", l.MergeJudge.Effort)
 	}
 }
+
+// A child's model replaces the parent's list under extends, a child's list the
+// parent's model, and an effort alone leaves both.
+func TestLineupChildModelReplacesTheParentsList(t *testing.T) {
+	ab, cd := config.NewModelList("vendor/a", "vendor/b"), config.NewModelList("vendor/c", "vendor/d")
+	listed := config.Craft{Model: "vendor/a", Models: ab}
+	for _, tc := range []struct {
+		name          string
+		parent, child config.Craft
+		want          config.Craft
+	}{
+		{"a single model", listed, config.Craft{Model: "vendor/c"}, config.Craft{Model: "vendor/c"}},
+		{"the list's own first", listed, config.Craft{Model: "vendor/a"}, config.Craft{Model: "vendor/a"}},
+		{"another list", listed, config.Craft{Model: "vendor/c", Models: cd}, config.Craft{Model: "vendor/c", Models: cd}},
+		{"a list over a model", config.Craft{Model: "vendor/c"}, listed, listed},
+		{"an effort alone", listed, config.Craft{Effort: "high"}, config.Craft{Model: "vendor/a", Models: ab, Effort: "high"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := Lineup(config.Engines{
+				"base": {Crafts: map[string]config.Craft{config.CraftCoder: tc.parent}},
+				"kid":  {Extends: "base", Crafts: map[string]config.Craft{config.CraftCoder: tc.child}},
+			}, "kid")
+			if l.Coder != tc.want {
+				t.Errorf("coder = %+v, want %+v", l.Coder, tc.want)
+			}
+			if l.Review != tc.want {
+				t.Errorf("review = %+v, want the coder's %+v", l.Review, tc.want)
+			}
+		})
+	}
+}
