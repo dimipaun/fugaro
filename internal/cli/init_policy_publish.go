@@ -993,7 +993,7 @@ const (
 // engineFixLine is full with the fix and the tail, or short with them when two
 // long names put full over the cap: the fix is what must survive the cut.
 func engineFixLine(full, short, name, tail string) string {
-	fix := selfCommand() + " engines set " + name + tail
+	fix := selfCommand() + " engines set " + safetext.Field(name) + tail
 	if len(full+fix) <= withheldLineMax {
 		return full + fix
 	}
@@ -1040,24 +1040,25 @@ func mergedEngineProblems(pol, old *projectpolicy.Policy) (string, error) {
 			fix = other
 		}
 		if err := problem(!at(name) || !at(other),
-			fmt.Sprintf("engines %s and %s share strength %d: change one with ", other, name, *s),
-			fmt.Sprintf("engine %s ties another's strength: ", fix), fix); err != nil {
+			fmt.Sprintf("engines %s and %s share strength %d: change one with ", safetext.Field(other), safetext.Field(name), *s),
+			fmt.Sprintf("engine %s ties another's strength: ", safetext.Field(fix)), fix); err != nil {
 			return "", err
 		}
 	}
 	for _, name := range names {
 		parent := pol.Engines[name].Extends
-		grand := pol.Engines[parent].Extends
-		if parent == "" || grand == "" {
+		if parent == "" || pol.Engines[parent].Extends == "" {
 			continue
 		}
 		fix := name
 		if held[name].Extends == parent {
 			fix = parent
 		}
-		if err := problem(held[name].Extends != parent || held[parent].Extends != grand,
-			fmt.Sprintf("engine %s extends %s, which extends %s: flatten it with ", name, parent, grand),
-			fmt.Sprintf("engine %s extends a chain: ", fix), fix); err != nil {
+		// A chain whose base moved is still the chain the node held: name was
+		// two levels deep before this merge.
+		if err := problem(held[name].Extends != parent || held[parent].Extends == "",
+			fmt.Sprintf("engine %s extends %s, which extends another: flatten it with ", safetext.Field(name), safetext.Field(parent)),
+			fmt.Sprintf("engine %s extends a chain: ", safetext.Field(fix)), fix); err != nil {
 			return "", err
 		}
 	}

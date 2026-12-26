@@ -2209,19 +2209,48 @@ func (s *policyMigrateStage) publishDocument(ctx context.Context) (bool, error) 
 // engines over the node's (D5103), and the ones loaded before the merge would
 // put this machine's old value back over theirs.
 func (s *policyMigrateStage) takeMergedEngines(merged []byte) {
+	if doc := mergedEnginesDoc(s.e.lc, merged); doc != nil {
+		s.e.lc.Engines, s.e.lc.Engine = doc.Engines, doc.Engine
+		s.forget()
+	}
+}
+
+// mergedEnginesDoc is the merged project file when its engines differ from
+// lc's, and nil otherwise or when it does not read.
+func mergedEnginesDoc(lc *localcfg.Config, merged []byte) *localcfg.Config {
 	if merged == nil {
-		return
+		return nil
 	}
-	lc := s.e.lc
 	doc, err := parseProjectDoc(merged, SharedAnchor{Name: lc.Name, GCPProject: lc.GCPProject, Bucket: "fugaro-runs-" + lc.GCPProject, ImageSource: lc.ImageSource})
+	if err != nil || jsonText(doc.Engines) == jsonText(lc.Engines) && jsonText(doc.Engine) == jsonText(lc.Engine) {
+		return nil
+	}
+	return doc
+}
+
+// withMergedEngines is lc for a plan made before the project file's merge is
+// written: a copy that holds the merged engines, so a teammate's change is not
+// judged against this machine's old value. lc itself is left alone, because
+// the publish would read a change to it as this machine's edit.
+func withMergedEngines(lc *localcfg.Config, merged []byte) *localcfg.Config {
+	doc := mergedEnginesDoc(lc, merged)
+	if doc == nil {
+		return lc
+	}
+	next := *lc
+	next.Engines, next.Engine = doc.Engines, doc.Engine
+	return &next
+}
+
+// mergedBeforePublish is the project file's merge, dry: nil where there is
+// none to take (an agent's session, a skipped or refused publish).
+func (s *policyMigrateStage) mergedBeforePublish(ctx context.Context) []byte {
+	res, err := publishProjectConfig(withConfigPin(ctx, s.e.r.pin), s.e.lc, projectPublishOptions{
+		DryRun: true, Out: io.Discard, Resolve: s.e.r.o.layerMerge, ConvergeRead: s.e.r.convergeRead})
 	if err != nil {
-		return
+		return nil
 	}
-	if jsonText(doc.Engines) == jsonText(lc.Engines) && jsonText(doc.Engine) == jsonText(lc.Engine) {
-		return
-	}
-	lc.Engines, lc.Engine = doc.Engines, doc.Engine
-	s.forget()
+	return res.Merged
 }
 
 // policyNoneDetail is what both doors say for a project that has a budget
@@ -2271,7 +2300,7 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		// config that did would change the infra plan of the very update that
 		// migrates (ChainPlanFor reads it). The copy is built once per run and
 		// the run's own config is left as it is.
-		lc := s.e.r.routingForPublish(s.e.lc)
+		lc := withMergedEngines(s.e.r.routingForPublish(s.e.lc), s.mergedBeforePublish(ctx))
 		lc.SetEffortHold(effortHeldInUpdate)
 		m, published, err := policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc))
 		s.m, s.published, s.err = m, published, err

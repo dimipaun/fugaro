@@ -3,10 +3,13 @@ package cli
 //fugaro:labels project,update
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -78,11 +81,14 @@ func TestMergedEngineProblemsKeepTheFixWithinTheCap(t *testing.T) {
 		merged, node config.Engines
 		fix          string
 	}{
-		"a tie the merge adds":     {tie, config.Engines{a: tie[a]}, b},
-		"a tie the node holds":     {tie, tie, b},
-		"a chain the child adds":   {chained, config.Engines{a: {Extends: c}, c: {}}, b},
-		"a chain the parent adds":  {chained, config.Engines{a: {}, b: {Extends: a}, c: {}}, a},
-		"a chain the node holds":   {chained, chained, a},
+		"a tie the merge adds":    {tie, config.Engines{a: tie[a]}, b},
+		"a tie the node holds":    {tie, tie, b},
+		"a chain the child adds":  {chained, config.Engines{a: {Extends: c}, c: {}}, b},
+		"a chain the parent adds": {chained, config.Engines{a: {}, b: {Extends: a}, c: {}}, a},
+		"a chain the node holds":  {chained, chained, a},
+		"a chain the node holds, its base moved": {
+			config.Engines{a: {Extends: c}, b: {Extends: a}, c: {}},
+			config.Engines{a: {Extends: "d"}, b: {Extends: a}, "d": {}}, a},
 		"a chain a new child adds": {chain, config.Engines{a: {}, b: {Extends: a}}, c},
 	} {
 		line, err := mergedEngineProblems(&projectpolicy.Policy{Engines: tc.merged}, &projectpolicy.Policy{Engines: tc.node})
@@ -159,6 +165,9 @@ const enginesBehindLocalYAML = "\nengines:\n  b:\n    strength: 1\n    crafts:\n
 
 // TestUpdateBehindRefusesAStrengthTieTheMergeAdds: a file behind the node
 // lands its engines by a patch, which is a second place the merge is written.
+// The rig's project file never merges (its loopback database is no URL a
+// published document may carry), so this is also the machine with no merge to
+// plan on: its stale b is still refused.
 func TestUpdateBehindRefusesAStrengthTieTheMergeAdds(t *testing.T) {
 	r := newEnginesMoveRig(t, enginesBehindLocalYAML)
 	r.staleMachine(t, func(node map[string]any) {
@@ -195,5 +204,61 @@ func TestUpdateBehindNamesATieTheNodeAlreadyHolds(t *testing.T) {
 	}
 	if got := convergeNode(t, r.conv).Engines["b"].Strength; got == nil || *got != 1 {
 		t.Errorf("b's strength on the node is %v, want the file's 1", got)
+	}
+}
+
+// TestPolicyPlanTakesATeammatesStrengths: the teammate added a at 1 and moved
+// b to 2 while this machine still holds b at 1. The plan made before the
+// project file's merge is written reads the merged engines, so the stale b
+// meets no tie, and the run's own config is not edited by a check.
+func TestPolicyPlanTakesATeammatesStrengths(t *testing.T) {
+	engines := func(strengths map[string]int) config.Engines {
+		out := config.Engines{}
+		for name, s := range strengths {
+			out[name] = config.Engine{Strength: &s, Crafts: map[string]config.Craft{"coder": {Model: "claude-opus-5"}}}
+		}
+		return out
+	}
+	lc := parseLocalConfigBytes(t, []byte("version: 1\nname: aurora\ngcp_project: proj-1234\nregion: us-east5\nruns_bucket: fugaro-runs-proj-1234\n"))
+	lc.Engines = engines(map[string]int{"b": 1})
+	theirs := *lc
+	theirs.Engines = engines(map[string]int{"a": 1, "b": 2})
+	if theirs.RegistryHost == "" {
+		var err error
+		if theirs.RegistryHost, err = infra.RegistryHost(&theirs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	node := &projectpolicy.Policy{Engines: theirs.Engines}
+	judge := func(from *localcfg.Config) (config.Engines, error) {
+		cat, pick := publishedEngines(from, node)
+		_, err := mergedEngineProblems(&projectpolicy.Policy{Engines: cat, Engine: pick}, node)
+		return cat, err
+	}
+
+	if _, err := judge(withMergedEngines(lc, nil)); err == nil {
+		t.Error("with no merge to plan on, the stale b at 1 beside a at 1 is not refused")
+	}
+	plan := withMergedEngines(lc, projectDocOf(t, &theirs))
+	cat, err := judge(plan)
+	if err != nil {
+		t.Fatalf("the plan on the merged engines is refused: %v", err)
+	}
+	if jsonText(cat) != jsonText(node.Engines) {
+		t.Errorf("the plan would publish %s, want the node's engines left as they are", jsonText(cat))
+	}
+	if plan == lc || len(lc.Engines) != 1 || *lc.Engines["b"].Strength != 1 {
+		t.Errorf("the plan edited the run's own config: %s", jsonText(lc.Engines))
+	}
+}
+
+// TestPolicyPlanTakesNoMergeInAnAgentSession: an agent's session publishes no
+// project file, so it has no merge to plan on and plans as it always did.
+func TestPolicyPlanTakesNoMergeInAnAgentSession(t *testing.T) {
+	t.Setenv("CLAUDECODE", "1")
+	lc := parseLocalConfigBytes(t, []byte("version: 1\nname: aurora\ngcp_project: proj-1234\nregion: us-east5\nruns_bucket: fugaro-runs-proj-1234\n"))
+	s := &policyMigrateStage{e: &initEngine{lc: lc, r: &initRun{o: &initOptions{}}}}
+	if merged := s.mergedBeforePublish(context.Background()); merged != nil {
+		t.Errorf("an agent's session took a merge to plan on:\n%s", merged)
 	}
 }
