@@ -136,7 +136,7 @@ func resumeRun(ctx context.Context, env *cloudEnv, o *resumeOptions, arg string,
 	}
 	_, ts, err := retrySpec(ctx, env, slug+"/"+id)
 	if err != nil {
-		return err
+		return resumeTaskErr(err, id)
 	}
 	if ts == nil {
 		return userErr("run %s/%s has no stored task, so there is nothing to continue", safetext.Field(slug), task.ShortRun(id))
