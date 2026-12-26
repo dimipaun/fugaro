@@ -93,7 +93,7 @@ func doctorRoutingTableChecks(ctx context.Context, cmd *cobra.Command, lc *local
 			models = append(models, m.model)
 		}
 	}
-	problems, warnings := modelRoutingProblems(lc, repos, models)
+	problems, warnings := modelRoutingProblems(publishedPoolsOr(ctx, lc), repos, models)
 	out := make([]doctorCheck, 0, len(problems)+len(warnings)+2)
 	for _, p := range problems {
 		out = append(out, doctorCheck{ID: doctorRoutingTableID,

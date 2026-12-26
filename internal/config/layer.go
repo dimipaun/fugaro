@@ -704,6 +704,10 @@ func LayerSum(data []byte) string {
 
 var layerTopKeys = []string{"version", "project", "gcp_project", "defaults", "profiles", "default_profile", "claude_models", "governance", "ab", "jobs", "security", "preflight"}
 
+// CodeUnknownKey is the Code of a layer key this release does not read: a
+// mistake, or a newer release's.
+const CodeUnknownKey = "unknown_key"
+
 // layerReserved are keys a later release defines; this one refuses them
 // with a message saying so.
 var layerReserved = map[string]string{
@@ -778,7 +782,7 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 			}
 		}
 	}
-	// A craft's effort and output limit are the local config's alone: dropped
+	// A craft's effort, output limit and model list are the local config's alone: dropped
 	// from the tree before the scope check, never refused.
 	var ignored []IgnoredKeyNote
 	if d, ok := tree["defaults"].(map[string]any); ok {
@@ -804,9 +808,9 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 	var ps []Problem
 	for _, k := range sortedKeys(tree) {
 		if msg, ok := layerReserved[k]; ok {
-			ps = append(ps, Problem{Path: k, Message: msg})
+			ps = append(ps, Problem{Path: k, Message: msg, Code: CodeUnknownKey})
 		} else if !slices.Contains(layerTopKeys, k) {
-			ps = append(ps, Problem{Path: showKey(k), Message: "is not a project layer key (" + strings.Join(layerTopKeys, ", ") + ")"})
+			ps = append(ps, Problem{Path: showKey(k), Message: "is not a project layer key (" + strings.Join(layerTopKeys, ", ") + ")", Code: CodeUnknownKey})
 		}
 	}
 	if d, ok := tree["defaults"].(map[string]any); ok {
@@ -966,6 +970,9 @@ func safeProblems(err error) []Problem {
 	ps := yamlProblems(err)
 	for i := range ps {
 		ps[i].Message = showKey(ps[i].Message)
+		if strings.Contains(ps[i].Message, " not found in type ") {
+			ps[i].Code = CodeUnknownKey
+		}
 	}
 	return ps
 }
@@ -1137,7 +1144,7 @@ func scopeProblems(prefix, repoPrefix string, m map[string]any, layer Scope) []P
 		case isBlock(key):
 			ps = append(ps, Problem{Path: path, Message: "is a block of fugaro.yaml keys, so it must be a mapping of them"})
 		default:
-			ps = append(ps, Problem{Path: path, Message: "is not a fugaro.yaml key the project layer knows"})
+			ps = append(ps, Problem{Path: path, Message: "is not a fugaro.yaml key the project layer knows", Code: CodeUnknownKey})
 		}
 	}
 	return ps
@@ -1512,6 +1519,6 @@ func splicedReadsAs(spliced []byte, want *yaml.Node) bool {
 func clearLocalCraftKeys(d *LayerDefaults) {
 	c := &d.Agent.Crafts
 	for _, cr := range []*Craft{&c.Coder, &c.Review, &c.SeniorReview, &c.SecurityReview, &c.MergeJudge, &c.TestSelector} {
-		cr.Effort, cr.MaxOutputTokens = "", 0
+		cr.Effort, cr.MaxOutputTokens, cr.Models = "", 0, ""
 	}
 }

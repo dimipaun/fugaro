@@ -349,7 +349,7 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 	add("budget.per_run_usd", lc.Budget.PerRunUSD, p.Budget.PerRunUSD, true)
 	add("budget.max_run_tokens", lc.Budget.MaxRunTokens, p.Budget.MaxRunTokens, true)
 	add("budget.allowed_models", lc.Budget.AllowedModels, p.Budget.AllowedModels, false)
-	add("model_prices", policyPrices(lc), p.Prices, false)
+	add("model_prices", pricesForPublish(lc, p), p.Prices, false)
 	add("base_branch", lc.BaseBranch, p.BaseBranch, true)
 	if lc.Routing != nil && lc.Routing.Claude != nil {
 		add("routing", lc.Routing, p.Routing, false)

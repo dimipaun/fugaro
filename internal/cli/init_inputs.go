@@ -339,6 +339,20 @@ func (r *initRun) firstRunMissing(ctx context.Context) (name, fromCheckout strin
 	return name, fromCheckout, missing, true
 }
 
+// refuseOtherGCPProject refuses an ID that is not the checkout's gcp_project
+// before anything is asked or written for it: the config it would write is one
+// every later command refuses. --config excepted, as in localcfg.Select.
+func (r *initRun) refuseOtherGCPProject(ctx context.Context, id string) error {
+	if r.o.cloud.config != "" || id == "" {
+		return nil
+	}
+	co, err := checkoutProject(ctx, "")
+	if err != nil || co == nil || co.GCPProject == "" || co.GCPProject == id {
+		return nil
+	}
+	return fmt.Errorf("fugaro.yaml says gcp_project %s, not %s: fix that line or the ID", co.GCPProject, pluginwire.Printable(id))
+}
+
 // takeCheckoutInstallation is `fugaro update` on a machine with no local
 // config, in a checkout whose fugaro.yaml names the project and its GCP
 // project: the published config answers, so nothing is asked. `setup` creates
@@ -433,6 +447,9 @@ func (r *initRun) canAsk() bool {
 // question cannot be a row `missing` holds. With a project config nothing is
 // asked at all.
 func (r *initRun) gatherInputs(ctx context.Context) error {
+	if err := r.refuseOtherGCPProject(ctx, r.o.cloud.gcpProject); err != nil {
+		return userErr("%v", err)
+	}
 	if taken, err := r.takeCheckoutInstallation(ctx); taken || err != nil {
 		return err
 	}
@@ -506,7 +523,7 @@ var ownedInstallationName = func(ctx context.Context, lc *localcfg.Config) (stri
 		return "", err
 	}
 	if m == nil || m.GCPProject != lc.GCPProject || !config.ProjectNameRE.MatchString(m.Name) {
-		return "", errors.New("it holds no Fugaro marker for that project")
+		return "", errors.New("no readable Fugaro marker: it is missing, not permitted, or another project's")
 	}
 	return m.Name, nil
 }

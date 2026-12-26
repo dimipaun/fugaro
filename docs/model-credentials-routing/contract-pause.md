@@ -204,8 +204,9 @@ the same chain, with the task member `resumes` naming the paused run.
   names, and only for a node the credentials service itself wrote (D3189 — the one case this plan
   adds to launcher-does-not-mint's D3136, which otherwise serves the orchestrator an attempt on its
   own record alone).
-* **Once.** The grant is single-use: a pause is resumed at most once. A second ask for the same
-  node is refused, which is what makes two ticks of the same instant resume nothing twice.
+* **Once.** A pause is resumed by at most one run. A second ask for the same node by another run is
+  refused, which is what makes two ticks of the same instant resume nothing twice. The run that holds
+  the pause may ask again, under every rule here, so a start that failed is retried as the same run.
 * **Not before the resume time.** An ask before `resume_at` is refused. The service computed that
   instant; a caller cannot move it.
 * **Never a cancelled one.** An ask for a node carrying `cancelled` is refused.

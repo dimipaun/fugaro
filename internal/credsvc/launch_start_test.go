@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -14,11 +15,14 @@ import (
 
 	"google.golang.org/api/googleapi"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -715,23 +719,256 @@ func TestLaunchRefusedTakeoverLeavesTheMarkAmbiguous(t *testing.T) {
 	}
 }
 
-// A run that continues a pause, or the orchestrator's attempt, is issued the
-// chain it continues and no context repository.
-func TestLaunchResumeCarriesNoContextRepos(t *testing.T) {
-	r := newLaunchRig(t)
+const resumedRun = "20260101-000000-abcd"
+
+// newResumeRig is a pause of resumedRun this run holds, a grant that holds it as
+// the slip "slipresume", and the paused run's own record signed testOtherRepo,
+// which the launcher may read.
+func newResumeRig(t *testing.T) *launchRig {
+	t.Helper()
+	r := newLaunchRig(t, func(_ *svc, cfg *Config) {
+		cfg.Identity.Scope.(orchestratedScope).pauses.(*pausesFake).held = map[string]bool{testSlug(t, testRepoPath) + " " + resumedRun: true}
+	})
 	r.served(t)
-	r.putContextTask(testRepoPath)
-	r.launched(t, r.launcherToken(), r.ask())
-	if got := r.recordOf(t).Claims.ContextRepos; len(got) != 1 {
-		t.Fatalf("a plain run's context repos are %v, want its one", got)
+	r.grantRoles(t, scopeGrant(t, "user:"+testLauncherAccount, accesslib.RoleViewer, testOtherRepo))
+	r.putPause(t, func(*creds.Pause) {})
+	r.putPausedRecord(t, testOtherRepoPath)
+	r.putResumeSlip(t, "slipresume", resumedRun)
+	r.putResumeTask(resumedRun, testOtherRepoPath)
+	return r
+}
+
+func (r *launchRig) grantRoles(t *testing.T, more ...accesslib.Grant) {
+	t.Helper()
+	doc, err := accesslib.Encode(append([]accesslib.Grant{scopeGrant(t, "user:"+testLauncherAccount, accesslib.RoleOperator, testRepo)}, more...))
+	if err != nil {
+		t.Fatal(err)
 	}
-	r2 := newLaunchRig(t)
-	r2.served(t)
-	r2.putTask(`{"run_id":"` + r2.run + `","repo":"` + testRepoPath + `","title":"T","resumes":"20260101-000000-abcd","context_repos":["` + testRepoPath + `"]}`)
-	r2.launched(t, r2.launcherToken(), r2.ask())
-	if got := r2.recordOf(t).Claims.ContextRepos; len(got) != 0 {
-		t.Errorf("a resume's context repos are %v, want none", got)
+	r.db.Set(accesslib.PathNode, json.RawMessage(doc))
+}
+
+func (r *launchRig) putPause(t *testing.T, mutate func(*creds.Pause)) {
+	t.Helper()
+	p := creds.Pause{Launcher: routing.Principal{Kind: routing.PrincipalPerson, ID: testLauncherSub},
+		ResumeAt: 1, Chain: resumedRun, ResumedBy: r.run}
+	mutate(&p)
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
 	}
+	r.db.Set(creds.PathPause(r.slug, resumedRun), json.RawMessage(raw))
+}
+
+func (r *launchRig) putPausedRecord(t *testing.T, repos ...string) {
+	t.Helper()
+	if err := r.store.Put(context.Background(), r.slug, resumedRun, identitywire.Record{
+		Caller: testLauncherAccount, Class: identitywire.ClassPerson, At: r.now,
+		Claims: token.Claims{Slug: r.slug, Run: resumedRun, Repo: testRepo, ContextRepos: repos},
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (r *launchRig) putResumeSlip(t *testing.T, id, resumes string) {
+	t.Helper()
+	if err := r.slips.Create(context.Background(), creds.Slip{
+		ID: id, Owner: testLauncherSub, Launcher: routing.Principal{Kind: routing.PrincipalPerson, ID: testLauncherSub},
+		Slug: r.slug, Run: r.run, ExpectedAccount: ProfileJobAccount(testFirebase), MaxRuntime: time.Hour, Resumes: resumes,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (r *launchRig) putResumeTask(resumes string, contexts ...string) {
+	raw, _ := json.Marshal(map[string]any{"run_id": r.run, "repo": testRepoPath, "title": "T", "resumes": resumes, "context_repos": contexts})
+	r.putTask(string(raw))
+}
+
+// resumeAsks are the two callers' asks of one resume, each with its grant.
+func (r *launchRig) resumeAsks() map[string]struct {
+	bearer string
+	req    identitywire.LaunchRequest
+} {
+	person, daemon := r.ask(), r.ask()
+	person.Slip, daemon.Slip = "slipresume", "slipresume"
+	daemon.Resumes = resumedRun
+	return map[string]struct {
+		bearer string
+		req    identitywire.LaunchRequest
+	}{"a person": {r.launcherToken(), person}, "the orchestrator": {r.orchestratorToken(), daemon}}
+}
+
+// resumeRefused posts both callers' asks and holds each to resume_refused with
+// nothing started.
+func (r *launchRig) resumeRefused(t *testing.T) {
+	t.Helper()
+	for who, a := range r.resumeAsks() {
+		t.Run(who, func(t *testing.T) {
+			r.answered(t, a.bearer, a.req, StatusRequestRefused, identitywire.LaunchResumeRefused)
+		})
+	}
+	r.nothingStarted(t)
+}
+
+func (r *launchRig) nothingStarted(t *testing.T) {
+	t.Helper()
+	if _, found := r.mark(t); found || len(r.be.launches()) != 0 {
+		t.Errorf("a refused resume left a mark (%v) or started %d executions", found, len(r.be.launches()))
+	}
+	if _, found, err := r.store.Get(context.Background(), r.slug, r.run); err != nil || found {
+		t.Errorf("a refused resume left a record: %v, %v", found, err)
+	}
+}
+
+func TestAResumeCarriesItsPausedRunsContextRepos(t *testing.T) {
+	for _, who := range []string{"a person", "the orchestrator"} {
+		t.Run(who, func(t *testing.T) {
+			r := newResumeRig(t)
+			// The task asks for less, and pins it: the recorded list is signed.
+			r.putPausedRecord(t, testOtherRepoPath, testRepoPath)
+			r.putResumeTask(resumedRun, testOtherRepoPath+"@"+strings.Repeat("a", 40))
+			a := r.resumeAsks()[who]
+			r.launched(t, a.bearer, a.req)
+			if got, want := r.recordOf(t).Claims.ContextRepos, []string{testOtherRepoPath, testRepoPath}; !slices.Equal(got, want) {
+				t.Errorf("the resume is signed %v, want the paused run's %v", got, want)
+			}
+		})
+	}
+}
+
+func TestAResumeMayNotAddAContextRepo(t *testing.T) {
+	r := newResumeRig(t)
+	r.putResumeTask(resumedRun, testOtherRepoPath, testRepoPath)
+	r.resumeRefused(t)
+}
+
+func TestAContextResumeWithNoGrantIsRefused(t *testing.T) {
+	for name, mutate := range map[string]func(*creds.Pause){
+		"held by nobody":     func(p *creds.Pause) { p.ResumedBy = "" },
+		"held by another":    func(p *creds.Pause) { p.ResumedBy = "20260101-000000-ffff" },
+		"cancelled":          func(p *creds.Pause) { p.Cancelled = true },
+		"unreadable (chain)": func(p *creds.Pause) { p.Chain = "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newResumeRig(t)
+			r.putPause(t, mutate)
+			r.resumeRefused(t)
+		})
+	}
+}
+
+func TestAResumeWhoseTaskNamesAnotherPauseIsRefused(t *testing.T) {
+	for name, named := range map[string]string{"another pause": "20260101-000000-eeee", "none": ""} {
+		t.Run(name, func(t *testing.T) {
+			r := newResumeRig(t)
+			r.putResumeTask(named, testOtherRepoPath)
+			r.resumeRefused(t)
+			r.putResumeTask(named)
+			r.resumeRefused(t)
+		})
+	}
+	t.Run("a slip of no pause", func(t *testing.T) {
+		r := newResumeRig(t)
+		r.putResumeSlip(t, "slipplain", "")
+		a := r.ask()
+		a.Slip = "slipplain"
+		r.answered(t, r.launcherToken(), a, StatusRequestRefused, identitywire.LaunchResumeRefused)
+		r.nothingStarted(t)
+	})
+	t.Run("an attempt whose task names a pause", func(t *testing.T) {
+		r := newResumeRig(t)
+		a := r.ask()
+		a.Attempt = identitywire.AttemptID(r.orchestratorAttempt(t))
+		r.putResumeTask(resumedRun)
+		r.answered(t, r.orchestratorToken(), a, StatusRequestRefused, identitywire.LaunchNoScope)
+		r.nothingStarted(t)
+	})
+}
+
+// A 0.49.0 daemon asks with no slip and does not know resume_refused.
+func TestAResumeWithNoSlipKeepsTodaysWord(t *testing.T) {
+	r := newResumeRig(t)
+	r.putPause(t, func(p *creds.Pause) { p.ResumedBy = "" })
+	for _, a := range r.resumeAsks() {
+		a.req.Slip = ""
+		r.answered(t, a.bearer, a.req, StatusRequestRefused, identitywire.LaunchNoScope)
+	}
+	r.nothingStarted(t)
+}
+
+// A resume with no context repositories needs neither a grant nor a record.
+func TestLaunchResumeWithNoContextReposIsSignedAsBefore(t *testing.T) {
+	for _, who := range []string{"a person", "the orchestrator"} {
+		for _, slip := range []string{"", "slipresume"} {
+			t.Run(who+" "+slip, func(t *testing.T) {
+				r := newResumeRig(t)
+				r.db.Set(creds.PathPause(r.slug, resumedRun), nil)
+				r.db.Set(identitywire.PathRecord(r.slug, resumedRun), nil)
+				r.putResumeTask(resumedRun)
+				a := r.resumeAsks()[who]
+				a.req.Slip = slip
+				r.launched(t, a.bearer, a.req)
+				if got := r.recordOf(t).Claims.ContextRepos; len(got) != 0 {
+					t.Errorf("the resume is signed %v, want none", got)
+				}
+			})
+		}
+	}
+}
+
+func TestAResumeLosesARepoTheProjectDropped(t *testing.T) {
+	r := newResumeRig(t)
+	r.db.Set(projectpolicy.PathShared(), json.RawMessage(testPolicyDocAllowRepos(`["`+testRepo+`"]`, `"default": {"allow_repos": ["`+testRepo+`"]}`)))
+	r.policy.shared = decodeTestPolicy(t, testPolicyDocAllowRepos(`["`+testRepo+`"]`, `"default": {"allow_repos": ["`+testRepo+`"]}`))
+	r.resumeRefused(t)
+}
+
+// The person's own viewer role is asked again; the orchestrator holds none to ask.
+func TestAResumeOfAPersonWhoLostTheViewerRoleIsRefused(t *testing.T) {
+	r := newResumeRig(t)
+	r.grantRoles(t)
+	asks := r.resumeAsks()
+	r.answered(t, asks["a person"].bearer, asks["a person"].req, StatusRequestRefused, identitywire.LaunchResumeRefused)
+	r.nothingStarted(t)
+	r.launched(t, asks["the orchestrator"].bearer, asks["the orchestrator"].req)
+}
+
+func TestAResumeWithNoRecordIsRefused(t *testing.T) {
+	for name, node := range map[string]any{"missing": nil, "unreadable": json.RawMessage(`{"not_a_field":1}`)} {
+		t.Run(name, func(t *testing.T) {
+			r := newResumeRig(t)
+			r.db.Set(identitywire.PathRecord(r.slug, resumedRun), node)
+			r.resumeRefused(t)
+		})
+	}
+}
+
+func TestAnAttemptStillReadsNoContextRepo(t *testing.T) {
+	for _, resumes := range []string{"", resumedRun} {
+		r := newResumeRig(t)
+		a := r.ask()
+		a.Attempt = identitywire.AttemptID(r.orchestratorAttempt(t))
+		r.putResumeTask(resumes, testOtherRepoPath)
+		r.answered(t, r.orchestratorToken(), a, StatusRequestRefused, identitywire.LaunchNoScope)
+		r.nothingStarted(t)
+	}
+}
+
+// The ticket route does not serve a resume's context repositories yet.
+func TestATicketAskWithResumesAndContextIsRefused(t *testing.T) {
+	r := newResumeRig(t)
+	a := r.identityE2E.ask()
+	a.Resumes, a.ContextRepos = resumedRun, []string{testOtherRepoPath}
+	for bearer, want := range map[string]string{
+		r.launcherToken():     identitywire.RefusalIdentityRefused,
+		r.orchestratorToken(): identitywire.RefusalNoLaunchScope,
+	} {
+		resp, body := r.identityE2E.post(t, identitywire.TicketPath, mustBody(t, a), bearer)
+		if resp.StatusCode == http.StatusOK || refusal(t, resp.StatusCode, body).Error != want {
+			t.Errorf("the ticket ask is answered %d %s, want %s", resp.StatusCode, body, want)
+		}
+	}
+	r.nothingStarted(t)
 }
 
 func TestLaunchBranchOnlyForImplementingModes(t *testing.T) {
@@ -746,5 +983,14 @@ func TestLaunchBranchOnlyForImplementingModes(t *testing.T) {
 		if got, ok := launchBranch(task.Spec{RunID: id, Mode: mode, RunBranch: rb}); ok != (want != "") {
 			t.Errorf("mode %q: launchBranch with run_branch = %q, %v", mode, got, ok)
 		}
+	}
+}
+
+// A retry pushes the failed run's branch, under its own later run ID.
+func TestLaunchBranchOfARetryIsTheFailedRuns(t *testing.T) {
+	const first = "fugaro/20260101-000000-ab12"
+	spec := task.Spec{RunID: "20260101-010000-cd34", Branch: first, PR: 12, PreviousRun: "20260101-000000-ab12"}
+	if got, ok := launchBranch(spec); !ok || got != first {
+		t.Errorf("launchBranch = %q, %v, want %q", got, ok, first)
 	}
 }

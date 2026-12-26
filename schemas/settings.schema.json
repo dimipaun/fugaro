@@ -648,6 +648,9 @@
         "crafts.coder.model": {
           "default": "unset = required: the coder implements, so a run needs its model"
         },
+        "crafts.coder.models": {
+          "default": "unset = none: the craft runs its one model"
+        },
         "crafts.merge-judge.access": {
           "default": "unset = the coder's access"
         },
@@ -669,8 +672,14 @@
         "crafts.merge-judge.model": {
           "default": "unset = the coder's model"
         },
+        "crafts.merge-judge.models": {
+          "default": "unset = the coder's, with its model"
+        },
         "crafts.test-selector.model": {
           "default": "unset = the coder's model"
+        },
+        "crafts.test-selector.models": {
+          "default": "unset = the coder's, with its model"
         },
         "crafts.review.access": {
           "default": "unset = the coder's access"
@@ -684,6 +693,9 @@
         "crafts.review.model": {
           "default": "unset = the coder's model"
         },
+        "crafts.review.models": {
+          "default": "unset = the coder's, with its model"
+        },
         "crafts.security-review.access": {
           "default": "unset = the senior review's access"
         },
@@ -696,6 +708,9 @@
         "crafts.security-review.model": {
           "default": "unset = the senior review's model"
         },
+        "crafts.security-review.models": {
+          "default": "unset = the senior review's, with its model"
+        },
         "crafts.senior-review.access": {
           "default": "unset = required: the senior review's calls go out on a credential or a pool"
         },
@@ -707,6 +722,9 @@
         },
         "crafts.senior-review.model": {
           "default": "unset = required: the senior review is the second opinion a run needs"
+        },
+        "crafts.senior-review.models": {
+          "default": "unset = none: the craft runs its one model"
         },
         "credential_cascade.backoff.cap": {
           "default": "unset = 5h: the longest that wait doubles to (projectpolicy.DefaultBackoffCap); a cap below the initial wait is refused, because a probe schedule that never doubles retries a credential with no reset time for ever (D153)"
@@ -782,6 +800,9 @@
         },
         "engines.*.crafts.*.model": {
           "default": "unset = the engine it extends, or none"
+        },
+        "engines.*.crafts.*.models": {
+          "default": "unset = the engine it extends, with its model, or none"
         },
         "engines.*.description": {
           "default": "unset = none"

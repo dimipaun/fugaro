@@ -55,6 +55,9 @@ const (
 	LaunchLaunched    = "launched"
 	LaunchNotDeployed = "not_deployed"
 	LaunchRejected    = "rejected"
+	// LaunchResumeRefused is sent only to an ask that holds a slip: an older CLI
+	// reads a word it does not know as an unknown outcome.
+	LaunchResumeRefused = "resume_refused"
 	// LaunchUnknown is an ambiguous outcome, not a refusal: the caller keeps its
 	// claim and points at --retry.
 	LaunchUnknown = "unknown"
@@ -74,6 +77,8 @@ var launchReasons = map[string]string{
 	LaunchLaunched:    "this run was already launched",
 	LaunchNotDeployed: "its profile job is not deployed; run fugaro update",
 	LaunchRejected:    "Cloud Run refused it",
+
+	LaunchResumeRefused: "its pause or its context repositories do not allow it",
 }
 
 // LaunchReason answers the fixed reason of a refusal type, and false for a type

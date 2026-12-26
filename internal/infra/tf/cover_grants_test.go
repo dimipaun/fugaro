@@ -392,6 +392,20 @@ func TestGrantRulesAreTheModules(t *testing.T) {
 	}
 }
 
+// TestPersonProjectRoles pins what a revoke takes from a person: a role added to
+// a toPeople row is added here on purpose, and never one a hand grants.
+func TestPersonProjectRoles(t *testing.T) {
+	want := []string{
+		"projects/p/roles/fugaroBuildSubmitter", "projects/p/roles/fugaroCloudAssetReader",
+		"projects/p/roles/fugaroLauncher", "projects/p/roles/fugaroViewer",
+		"roles/batch.jobsEditor", "roles/datastore.viewer", "roles/firebasedatabase.admin",
+		"roles/firebasedatabase.viewer", "roles/serviceusage.serviceUsageConsumer",
+	}
+	if got := PersonProjectRoles("p"); !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
 // A catalog build runs as the project's build identity, so the cover reads no
 // build account out of a check spec: whatever the field holds, the registry and
 // base images are what is held to this run.

@@ -164,7 +164,8 @@ type IntentOp struct {
 	// Context and PublicationInputs travel with the declaration alone.
 	Context           []string           `json:"context,omitempty"`
 	PublicationInputs []PublicationInput `json:"publication_inputs,omitempty"`
-	// PR and ReleaseBump are a bump's, and travel with its declaration too.
+	// PR is the pull request the attempt continues, a retry's or a bump's, and
+	// ReleaseBump is a bump's alone. Both travel with the declaration too.
 	PR          int           `json:"pr,omitempty"`
 	ReleaseBump []ReleaseBump `json:"release_bump,omitempty"`
 }
@@ -608,7 +609,7 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 // write, while the first attempt clears nothing, so a second failure needs a
 // person's new approval.
 //
-// A bump (one carrying a pr or a release_bump) is commitBump's instead.
+// A bump (one carrying a release_bump) is commitBump's instead.
 //
 // A declaration is refused unless the item is queued and no attempt of it is
 // still in flight: an intent is the record of a run, so one without an outcome
@@ -642,7 +643,7 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 	if op.Outcome != nil {
 		return fmt.Errorf("%w: an intent is declared before the run reports anything", ErrInvalid)
 	}
-	if op.PR != 0 || op.ReleaseBump != nil {
+	if op.ReleaseBump != nil {
 		return commitBump(s, w, op, a)
 	}
 	if w.Approved == nil {
