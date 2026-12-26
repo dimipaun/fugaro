@@ -644,6 +644,16 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 		Config: cfg, Mode: mode, Floor: floor, Task: spec.ReviewLevels, Recipe: rcp, Providers: providers,
 		CraftModels: cr.models,
 	}
+	// The senior review runs a listed model the first-line review does not, as
+	// the run chooses it. cr.models is the map in already holds.
+	split := in
+	split.CatalogDefault = launchCatalogDefault(spec)
+	again, left := runner.SeniorReviewLeft(split, cr.eff, lineup)
+	for _, cn := range again {
+		e := cr.eff[cn]
+		e.Model, cr.models[cn] = left[0], left[0]
+		cr.eff[cn] = e
+	}
 	// The crafts the run reads, asked before the levels are resolved because the
 	// run's own write happens before it resolves them (MC12's write, applyCrafts)
 	// and because this is the run's answer, not the one the resolution below
