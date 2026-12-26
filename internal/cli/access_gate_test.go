@@ -490,14 +490,17 @@ func TestAccessUnreadableGrantsNodeIsARefusal(t *testing.T) {
 func TestAccessRevokingTheLastGrantLeavesNobody(t *testing.T) {
 	f := accessFixture(t, false)
 	// An implicit admin, so the last-admin rule lets the installation's only
-	// stored grant go (userLastProjectAdmin): the case is the revocation that
-	// empties the node, not one the node refuses.
+	// stored grant go (userLastProjectAdmin). They revoke it, because nobody
+	// takes away their own last role: the case is the revocation that empties
+	// the node, not one the node refuses.
 	f.appendConfig(t, "terraform:\n  budget_admins: [user:owner@example.com]\n")
 	member := accessMember(t, accessAdminAddr)
 	accessAs(t, f.db, accessAdminAddr, userStored(t, member, accesslib.RoleAdmin, "project"))
+	userPairAs(t, accessMember(t, "owner@example.com"))
 	if _, _, err := execute(t, "user", "revoke", member, "--role", "admin", "--scope", "project"); err != nil {
 		t.Fatalf("revoking the installation's last grant: %v", err)
 	}
+	userPairAs(t, member)
 	if v := f.db.Value(accesslib.PathMigrated); v == nil {
 		t.Fatal("the revoke left no migration marker: an emptied node would read as an installation nobody has migrated")
 	}

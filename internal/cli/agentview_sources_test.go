@@ -204,6 +204,7 @@ var loaderReadAllow = map[string]string{
 	"secrets_expiry.go:secretsSettingsRecord":             "validates bytes it is about to write, or just wrote; steers nothing",
 	"secrets_rm.go:secretsEntryFields":                    "read-only report",
 	"secrets_rm.go:secretsRm":                             "validates bytes it is about to write, or just wrote; steers nothing",
+	"settings_set.go:settingsAimedSelection":              "asks only whether the checkout's project has a config, to word a refusal; steers nothing",
 	"settings_set.go:selectSettingsProject":               "door selection for a settings write, which edits the file key by key",
 	"settings_set.go:settingsReparse":                     "validates bytes it is about to write, or just wrote; steers nothing",
 	"sharedcfg.go:fetchSharedConfig":                      "reads the machine's own config for a cache decision; feeds no converge",
