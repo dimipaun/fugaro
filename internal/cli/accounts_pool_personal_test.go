@@ -107,7 +107,7 @@ func fakePersonalPoolEdit(t *testing.T, pools ...credsvc.PersonalPoolRecord) *[]
 	return seen
 }
 
-// editCommand is a command as personalPoolEditCall is handed one.
+// editCommand is a command as personalPoolEdit is handed one.
 func editCommand(out *bytes.Buffer) *cobra.Command {
 	cmd := &cobra.Command{Use: "pool"}
 	cmd.SetContext(context.Background())
@@ -199,7 +199,7 @@ func TestPersonalPoolEditCallOfEachOp(t *testing.T) {
 			t.Cleanup(func() { accountsPoolPersonalListDo = prev })
 			edits := fakePersonalPoolEdit(t, tc.answer...)
 			var out bytes.Buffer
-			err := personalPoolEditCall(editCommand(&out), tc.req)
+			err := personalPoolEdit(editCommand(&out), tc.req)
 			if tc.fails != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.fails) || len(*edits) != 0 {
 					t.Fatalf("got %v after %d edits, want a refusal with %q and none", err, len(*edits), tc.fails)
@@ -223,6 +223,17 @@ func TestPersonalPoolEditCallOfEachOp(t *testing.T) {
 	}
 }
 
+// TestPersonalPoolRenameAnsweredWithNoPool: an answer without the new name is
+// not reported as a rename.
+func TestPersonalPoolRenameAnsweredWithNoPool(t *testing.T) {
+	var out bytes.Buffer
+	err := writePersonalPoolEdit(&out, credsvc.PersonalPoolEditRequest{Op: "rename", Pool: "mine", To: "work"},
+		credsvc.PersonalPoolEditAnswer{Pools: []credsvc.PersonalPoolRecord{}})
+	if err == nil || !strings.Contains(err.Error(), "does not name pool work") || out.Len() != 0 {
+		t.Errorf("got %v and printed %q, want a refusal and nothing", err, out.String())
+	}
+}
+
 // TestPersonalPoolEditSaysAPoolIsEmpty: D5133's line, for the pool an edit
 // left empty.
 func TestPersonalPoolEditSaysAPoolIsEmpty(t *testing.T) {
@@ -240,7 +251,7 @@ func TestPersonalPoolEditSaysAPoolIsEmpty(t *testing.T) {
 			intakeFixture(t)
 			fakePersonalPoolEdit(t, tc.answer...)
 			var out bytes.Buffer
-			if err := personalPoolEditCall(editCommand(&out), tc.req); err != nil {
+			if err := personalPoolEdit(editCommand(&out), tc.req); err != nil {
 				t.Fatal(err)
 			}
 			if !strings.Contains(out.String(), line) {
@@ -283,7 +294,7 @@ func TestPersonalPoolEditRefusesAnAgentSession(t *testing.T) {
 			t.Cleanup(func() { accountsPoolPersonalListDo = prev })
 			edits := fakePersonalPoolEdit(t)
 			var out bytes.Buffer
-			err := personalPoolEditCall(editCommand(&out), credsvc.PersonalPoolEditRequest{Op: "move", To: "other", Members: []string{"one"}})
+			err := personalPoolEdit(editCommand(&out), credsvc.PersonalPoolEditRequest{Op: "move", To: "other", Members: []string{"one"}})
 			if err == nil || !strings.Contains(err.Error(), env) || len(*edits) != 0 {
 				t.Errorf("got %v after %d edits, want a refusal naming %s and none", err, len(*edits), env)
 			}
@@ -405,7 +416,7 @@ func TestPersonalPoolSet(t *testing.T) {
 		args            []string
 	}{
 		{"an unknown pool", "", "`fugaro accounts pool add fresh one`", []string{"set", "fresh", "one"}},
-		{"an empty list", "", "`fugaro accounts pool rm mine`", []string{"set", "mine"}},
+		{"an empty list", "", "`fugaro accounts pool rm mine ACCOUNT...`", []string{"set", "mine"}},
 		{"set, a member twice", "", "listed twice", []string{"set", "mine", "one", "one"}},
 		{"add, a member twice", "", "listed twice", []string{"add", "mine", "one", "one"}},
 		{"an agent's session", "CLAUDECODE", "CLAUDECODE", []string{"set", "mine", "one"}},

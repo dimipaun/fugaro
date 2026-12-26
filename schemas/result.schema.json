@@ -146,7 +146,7 @@
               }
             }
           },
-          "picked": { "type": "boolean", "description": "Whether the agent narrowed this verify with `--shard` (F5, F15): such a record ran only the shards it named, so it is never the final commit's verified test and is no base for a later `since` verify. Absent on every verify the agent did not pick." },
+          "picked": { "type": "boolean", "description": "Whether the agent narrowed this verify with `--shard`, or it reran the failures of one so narrowed (F5, F15): such a record ran only the shards the agent named, so it is never the final commit's verified test and is no base for a later `since` verify. Absent on every other verify." },
           "shard_env": { "type": "array", "items": { "type": "string" }, "description": "The launch's variables this verify ran under, as sorted NAME=VALUE (test-shards R5): what a shard's `when.env` matched and what every shard's command was handed. Absent when the launch set none, on a build, and in every record written before the field existed." },
           "runner": { "type": "boolean", "description": "Set by the runner, and only by the runner, when it uploads a record its own verify returned in this process (R8): readiness counts those records and never one the agent's own `fugaro verify` wrote to the state directory. Absent on a record the runner did not mark." },
           "warning": { "type": "string" },
@@ -595,7 +595,7 @@
         "required": ["model", "reason", "candidates"],
         "properties": {
           "model": { "type": "string", "minLength": 1, "description": "The model chosen." },
-          "reason": { "enum": ["cheapest", "kept", "prices_unread"], "description": "Why: the lowest estimate, the earlier run's model kept, or the list's first because prices could not be read." },
+          "reason": { "enum": ["cheapest", "kept", "prices_unread"], "description": "Why: the lowest estimate, the earlier run's model kept, or the first because prices could not be read. The senior review leaves out the model the first-line review runs." },
           "candidates": {
             "type": "array",
             "description": "Every model on the list, in its order.",

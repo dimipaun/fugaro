@@ -176,12 +176,12 @@ func runModelsAdd(cmd *cobra.Command, id string, o *modelsAddOptions) error {
 	if err != nil {
 		return err
 	}
-	// The catalog prices a model only on a route that claims it, so a new
-	// route's price is read from the config as this write leaves it.
+	// The catalog prices a model only on a route that claims it, so a claim
+	// made here is priced from the config as this write leaves it.
 	priceCfg := lc
-	if newRoute != "" {
+	if claim.by == "" {
 		if priceCfg, err = localcfg.Parse(next); err != nil {
-			return userErr("providers.%s: the route this command would add does not read back: %v", newRoute, err)
+			return userErr("providers.%s: the route this command would write does not read back: %v", route, err)
 		}
 	}
 	table, _, err := priceTable(priceCfg, budgetNow())

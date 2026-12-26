@@ -27,3 +27,11 @@ func TestAnEmptySequenceTakesAnItem(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoveFromAnEmptySequenceIsANoOp(t *testing.T) {
+	const doc = "a: []\n"
+	out, err := RemoveListItem([]byte(doc), []string{"a"}, "x")
+	if err != nil || string(out) != doc {
+		t.Errorf("got %q, %v", out, err)
+	}
+}

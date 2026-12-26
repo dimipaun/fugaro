@@ -93,6 +93,8 @@ type rigorFloorOptions struct {
 	config  string
 	yes     bool
 	json    bool
+	// add refuses a mode that has a floor already.
+	add bool
 }
 
 // newRigorFloorCmd is `fugaro rigor floor`: the review floor, and the command
@@ -107,15 +109,16 @@ machine's project config (` + "`review_floor`" + `) and ` + "`fugaro project pol
 copies it into the policy node the runner fails closed on, so a change here
 reaches runs at the next ` + "`fugaro update`" + `.
 
-` + "`fugaro rigor floor show`" + ` prints the floor this machine's config sets,
-` + "`fugaro rigor floor set MODE LEVELS`" + ` writes one mode's floor and
-` + "`fugaro rigor floor unset MODE`" + ` removes it. A removal and a lowering take a
+` + "`fugaro rigor floor ls`" + ` prints the floor this machine's config sets,
+` + "`fugaro rigor floor add MODE LEVELS`" + ` writes the first floor of a mode,
+` + "`set`" + ` writes or replaces one and ` + "`rm`" + ` removes it. A removal and a lowering take a
 whole project's review down a level, which the write prints before it lands; no
 flag stands in for that, and a coding agent's session makes both (D3425 as
 amended, AG3). Adding a mode the file does not carry, or a level a mode's floor
 does not carry, asks nothing either: it can only require more review.`,
 	}
 	cmd.AddCommand(newRigorFloorShowCmd())
+	cmd.AddCommand(newRigorFloorAddCmd())
 	cmd.AddCommand(newRigorFloorSetCmd())
 	cmd.AddCommand(newRigorFloorUnsetCmd())
 	return cmd
@@ -124,8 +127,9 @@ does not carry, asks nothing either: it can only require more review.`,
 func newRigorFloorShowCmd() *cobra.Command {
 	var o rigorFloorOptions
 	cmd := &cobra.Command{
-		Use:   "show",
-		Short: "Show the review floor this machine's project config sets",
+		Use:     "ls",
+		Aliases: []string{"show"},
+		Short:   "Show the review floor this machine's project config sets",
 		Long: `Show the review floor, one line per rigor mode and the levels that mode's runs
 must run.
 
@@ -243,6 +247,23 @@ func rigorModeIndex(mode string) int {
 	return len(rigor.Rigors)
 }
 
+func newRigorFloorAddCmd() *cobra.Command {
+	o := rigorFloorOptions{add: true}
+	cmd := &cobra.Command{
+		Use:   "add MODE LEVELS",
+		Short: "Write the review floor of a mode that has none",
+		Long: `Write the review levels a run of MODE must run, for a mode with no floor yet.
+
+LEVELS is spelled as for ` + "`fugaro rigor floor set`" + `, which changes a floor that exists.`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runRigorFloor(cmd, o, args[0], args[1], false)
+		},
+	}
+	settingsAimFlags(cmd, &o.project, &o.config)
+	return cmd
+}
+
 func newRigorFloorSetCmd() *cobra.Command {
 	var o rigorFloorOptions
 	cmd := &cobra.Command{
@@ -259,7 +280,7 @@ Adding a mode the file does not carry, or a level the mode's floor does not
 carry, is the ordinary write and asks nothing. Dropping a level is a lowering —
 a whole project reviewing less — and it asks nothing either: nothing stands in for the owner's own hand. The
 command refuses an empty LEVELS: a floor with no level in it says nothing, and
-removing the mode's entry is what ` + "`fugaro rigor floor unset`" + ` is for.
+removing the mode's entry is what ` + "`fugaro rigor floor rm`" + ` is for.
 
 It writes one file: this machine's own project config. The change reaches the
 policy node the runner reads at the next ` + "`fugaro update`" + `, whose policy stage
@@ -276,8 +297,9 @@ publishes it.`,
 func newRigorFloorUnsetCmd() *cobra.Command {
 	var o rigorFloorOptions
 	cmd := &cobra.Command{
-		Use:   "unset MODE",
-		Short: "Remove one rigor mode's review floor",
+		Use:     "rm MODE",
+		Aliases: []string{"unset"},
+		Short:   "Remove one rigor mode's review floor",
 		Long: `Remove the review floor MODE carries: from the next ` + "`fugaro update`" + ` the
 mode's runs are held to what their rigor mode and the repository ask for, and
 to nothing the owner requires.
@@ -348,6 +370,9 @@ func runRigorFloor(cmd *cobra.Command, o rigorFloorOptions, modeArg, levelsArg s
 	if err != nil {
 		return err
 	}
+	if _, held := prev.ReviewFloor[string(mode)]; held && o.add {
+		return userErr("%s has a review floor already: fugaro rigor floor set changes it; nothing was written", mode)
+	}
 	next, taking, err := rigorFloorEdit(seeded, prev.ReviewFloor, mode, levels, remove)
 	if err != nil {
 		return rigorFloorError(target, mode, err)
@@ -409,7 +434,7 @@ func rigorFloorLevels(arg string, mode rigor.Rigor) ([]policy.Level, error) {
 	// refused here rather than left to the loop below: the loop refuses a name
 	// that is not a level, and what this person asked for is the other command.
 	if strings.TrimSpace(arg) == "" {
-		return nil, userErr("no review level was named: a floor with no level in it says nothing, and `fugaro rigor floor unset %s` is what removes a mode's floor; name the levels that must run (%s)", mode, rigorLevelList())
+		return nil, userErr("no review level was named: name the levels that must run (%s), or remove the floor with `fugaro rigor floor rm %s`", rigorLevelList(), mode)
 	}
 	seen := map[policy.Level]bool{}
 	levels := make([]policy.Level, 0, len(policy.Levels))

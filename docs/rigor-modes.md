@@ -275,9 +275,9 @@ into the policy node the runner fails closed on, and a change there reaches runs
 at the next `fugaro update`.
 
 ```
-fugaro rigor floor show                 # what this machine's config sets
+fugaro rigor floor ls                   # what this machine's config sets
 fugaro rigor floor set critical l1,l2,l3
-fugaro rigor floor unset poc
+fugaro rigor floor rm poc
 ```
 
 `set` takes a comma-separated list of `l1`, `l2` and `l3`. **A coding agent's
@@ -320,7 +320,7 @@ does not reach it, and the lever over a hotfix run is a floor written for
 - **The pull request** carries them the runner wrote: a status section naming the
   mode, the layer that decided it and the area rule that matched, and a line for
   every finding the mode left open.
-- **`fugaro rigor floor show`** prints the floor, one line per mode, and tells
+- **`fugaro rigor floor ls`** prints the floor, one line per mode, and tells
   apart a file that says nothing about the key from one that has taken the
   published floor away.
 

@@ -4676,7 +4676,81 @@ Flags:
 
 Subcommands:
 
+- `fugaro image map add` -- Map a repository that has no image yet to a catalog entry
+- `fugaro image map ls` -- List the image each repository's jobs run
+- `fugaro image map rm` -- Take a repository out of the image map
 - `fugaro image map set` -- Map a repository to an image catalog entry, in this machine's project config
+
+## `fugaro image map add`
+
+Map a repository that has no image yet to a catalog entry
+
+Write a new mapping. fugaro image map set changes one that exists, and says how
+<repo> and <entry> are spelled. fugaro update publishes it.
+
+Usage: `fugaro image map add <repo> <entry>`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for add |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro image map ls`
+
+List the image each repository's jobs run
+
+List the published repository-to-image map, which is the one a job reads. A line
+this machine's config changes is marked: the next publish makes that change.
+
+Usage: `fugaro image map ls`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for ls |
+| `--json` | bool | `false` | no | print machine-readable output |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro image map rm`
+
+Take a repository out of the image map
+
+Remove one mapping. The repository's jobs then run the image its own fugaro.yaml
+and the catalog give it. <repo> is a key fugaro image map ls prints, or its
+owner/name. fugaro update publishes the removal.
+
+Usage: `fugaro image map rm <repo>`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for rm |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
 
 ## `fugaro image map set`
 
@@ -7692,9 +7766,30 @@ Flags:
 
 Subcommands:
 
+- `fugaro project clone-url add` -- Give a repository with no clone URL one
 - `fugaro project clone-url ls` -- List the clone URL of every repository the project gives one
 - `fugaro project clone-url rm` -- Take a repository's clone URL away
 - `fugaro project clone-url set` -- Give a repository the URL its runs clone from
+
+## `fugaro project clone-url add`
+
+Give a repository with no clone URL one
+
+Write one new entry of the project's clone_urls block. `fugaro project clone-url set` changes one that exists, and says what a URL may be.
+
+`fugaro update` publishes it.
+
+Usage: `fugaro project clone-url add <provider>/<owner>/<name> <url>`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for add |
+
+Subcommands:
+
+This command has no subcommands.
 
 ## `fugaro project clone-url ls`
 
@@ -9464,9 +9559,9 @@ machine's project config (`review_floor`) and `fugaro project policy publish`
 copies it into the policy node the runner fails closed on, so a change here
 reaches runs at the next `fugaro update`.
 
-`fugaro rigor floor show` prints the floor this machine's config sets,
-`fugaro rigor floor set MODE LEVELS` writes one mode's floor and
-`fugaro rigor floor unset MODE` removes it. A removal and a lowering take a
+`fugaro rigor floor ls` prints the floor this machine's config sets,
+`fugaro rigor floor add MODE LEVELS` writes the first floor of a mode,
+`set` writes or replaces one and `rm` removes it. A removal and a lowering take a
 whole project's review down a level, which the write prints before it lands; no
 flag stands in for that, and a coding agent's session makes both (D3425 as
 amended, AG3). Adding a mode the file does not carry, or a level a mode's floor
@@ -9482,46 +9577,34 @@ Flags:
 
 Subcommands:
 
+- `fugaro rigor floor add` -- Write the review floor of a mode that has none
+- `fugaro rigor floor ls` -- Show the review floor this machine's project config sets
+- `fugaro rigor floor rm` -- Remove one rigor mode's review floor
 - `fugaro rigor floor set` -- Write one rigor mode's review floor
-- `fugaro rigor floor show` -- Show the review floor this machine's project config sets
-- `fugaro rigor floor unset` -- Remove one rigor mode's review floor
 
-## `fugaro rigor floor set`
+## `fugaro rigor floor add`
 
-Write one rigor mode's review floor
+Write the review floor of a mode that has none
 
-Write the review levels a run of MODE must run, into this machine's project
-config.
+Write the review levels a run of MODE must run, for a mode with no floor yet.
 
-LEVELS is a comma-separated list of `l1`, `l2` and `l3` — the levels
-docs/review-levels names — and the floor is the whole list: a level it drops
-stops being required of every run of that mode.
+LEVELS is spelled as for `fugaro rigor floor set`, which changes a floor that exists.
 
-Adding a mode the file does not carry, or a level the mode's floor does not
-carry, is the ordinary write and asks nothing. Dropping a level is a lowering —
-a whole project reviewing less — and it asks nothing either: nothing stands in for the owner's own hand. The
-command refuses an empty LEVELS: a floor with no level in it says nothing, and
-removing the mode's entry is what `fugaro rigor floor unset` is for.
-
-It writes one file: this machine's own project config. The change reaches the
-policy node the runner reads at the next `fugaro update`, whose policy stage
-publishes it.
-
-Usage: `fugaro rigor floor set MODE LEVELS`
+Usage: `fugaro rigor floor add MODE LEVELS`
 
 Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
-| `-h`, `--help` | bool | `false` | no | help for set |
+| `-h`, `--help` | bool | `false` | no | help for add |
 | `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
 
 Subcommands:
 
 This command has no subcommands.
 
-## `fugaro rigor floor show`
+## `fugaro rigor floor ls`
 
 Show the review floor this machine's project config sets
 
@@ -9536,14 +9619,14 @@ which is what takes the published floor away.
 
 `--json` prints the same answer as a document.
 
-Usage: `fugaro rigor floor show`
+Usage: `fugaro rigor floor ls`
 
 Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
-| `-h`, `--help` | bool | `false` | no | help for show |
+| `-h`, `--help` | bool | `false` | no | help for ls |
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
 
@@ -9551,7 +9634,7 @@ Subcommands:
 
 This command has no subcommands.
 
-## `fugaro rigor floor unset`
+## `fugaro rigor floor rm`
 
 Remove one rigor mode's review floor
 
@@ -9574,14 +9657,49 @@ writes and asks nothing for.
 It writes one file: this machine's own project config, and the change reaches
 the policy node at the next `fugaro update`.
 
-Usage: `fugaro rigor floor unset MODE`
+Usage: `fugaro rigor floor rm MODE`
 
 Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
-| `-h`, `--help` | bool | `false` | no | help for unset |
+| `-h`, `--help` | bool | `false` | no | help for rm |
+| `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro rigor floor set`
+
+Write one rigor mode's review floor
+
+Write the review levels a run of MODE must run, into this machine's project
+config.
+
+LEVELS is a comma-separated list of `l1`, `l2` and `l3` — the levels
+docs/review-levels names — and the floor is the whole list: a level it drops
+stops being required of every run of that mode.
+
+Adding a mode the file does not carry, or a level the mode's floor does not
+carry, is the ordinary write and asks nothing. Dropping a level is a lowering —
+a whole project reviewing less — and it asks nothing either: nothing stands in for the owner's own hand. The
+command refuses an empty LEVELS: a floor with no level in it says nothing, and
+removing the mode's entry is what `fugaro rigor floor rm` is for.
+
+It writes one file: this machine's own project config. The change reaches the
+policy node the runner reads at the next `fugaro update`, whose policy stage
+publishes it.
+
+Usage: `fugaro rigor floor set MODE LEVELS`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `-h`, `--help` | bool | `false` | no | help for set |
 | `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
 
 Subcommands:
@@ -9782,9 +9900,30 @@ Flags:
 
 Subcommands:
 
+- `fugaro routing add` -- Write the routing table entry of a pattern that has none
 - `fugaro routing ls` -- Show the routing table, and which entry each model a craft uses goes out on
 - `fugaro routing rm` -- Take one entry out of the routing table
 - `fugaro routing set` -- Write the routing table entry for a model or pattern
+
+## `fugaro routing add`
+
+Write the routing table entry of a pattern that has none
+
+Write a new entry of this project's routing table. PATTERN and SOURCE are spelled as for `fugaro routing set`, which changes an entry that exists.
+
+`fugaro update` publishes it.
+
+Usage: `fugaro routing add <pattern> <source>...`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for add |
+
+Subcommands:
+
+This command has no subcommands.
 
 ## `fugaro routing ls`
 

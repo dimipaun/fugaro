@@ -3086,6 +3086,11 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 		if start, _, err = seedPublished(cmd.Context(), lc, target.path, old, seed); err != nil {
 			return err
 		}
+		if key == "followup.trusted" && o.add != "" {
+			if start, _, err = seedPublished(cmd.Context(), lc, target.path, start, key); err != nil {
+				return err
+			}
+		}
 	}
 	mode := "set"
 	// drops is whether a replacement takes an item away, which its one-line
@@ -3108,6 +3113,8 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 		// Classified as the edit it amounts to: one new item is an addition.
 		mode = "remove"
 		have := settingsListIn(start, target.keyPath)
+		// A label may hold a space; a path or a reviewer that does is a list.
+		spaceless := key == "readonly_paths" || key == "git.pr.reviewers"
 		for _, item := range o.replace {
 			if slices.Contains(have, item) {
 				continue
@@ -3118,8 +3125,8 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 			}
 			// The console sends its text field as one argument, so a list
 			// typed there would land as one item that matches nothing.
-			if settingsJoinedItems(item) {
-				return userErr("%s takes one argument per item, not a comma-separated list; nothing was written", key)
+			if settingsJoinedItems(item) || spaceless && strings.ContainsAny(item, "; \t\r\n") {
+				return userErr("%s takes one argument per item, not one joined list; nothing was written", key)
 			}
 		}
 		drops = slices.ContainsFunc(have, func(item string) bool { return !slices.Contains(o.replace, item) })
