@@ -115,6 +115,17 @@ func newInitRig(t *testing.T) *initRig {
 	// the plugin into the developer's own Claude Code through whatever claude
 	// is on PATH.
 	noClaudeOnPath(t)
+	// The harness refuses the real runs bucket. A rig's project has published
+	// no settings: a failed read would refuse a run with no settings file.
+	read := layerPublishedRead
+	t.Cleanup(func() { layerPublishedRead = read })
+	layerPublishedRead = func(ctx context.Context, lc *localcfg.Config, url string) ([]byte, int64, bool, error) {
+		data, gen, exists, err := read(ctx, lc, url)
+		if err != nil && strings.Contains(err.Error(), "test tried to open the real gs://") {
+			return nil, 0, false, nil
+		}
+		return data, gen, exists, err
+	}
 	r := &initRig{
 		dir: t.TempDir(), gcs: gcpfake.NewGCS(t), ar: gcpfake.NewArtifactRegistry(t), iam: gcpfake.NewIAM(t),
 		crm: gcpfake.NewCRM(t), run: gcpfake.NewRun(t), sm: gcpfake.NewSecrets(t),

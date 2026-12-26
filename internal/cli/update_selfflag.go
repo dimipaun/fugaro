@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/dimipaun/fugaro/internal/billing"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
@@ -130,7 +131,8 @@ func (e *initEngine) convergesAnInstallation() bool {
 // settleExplicitBudget is D2215's rewrite and R6's currency with it, called by
 // the converge right after the stop and before the first stage.
 //
-// It returns an error only for the two fences, which are the run's outcome: the
+// It returns an error for the two fences and for a currency or account the
+// run's own apply would refuse, before the record is written. A fence's
 // write they refuse is one nothing else here may go around, and a run that
 // applied the explicit amount after a refusal would leave the record saying one
 // thing and the alert another.
@@ -181,6 +183,9 @@ func (e *initEngine) settleExplicitBudget(ctx context.Context) error {
 		// and this step adds no second failure to it.
 		return nil
 	}
+	if err := e.budgetCurrencyFits(ctx); err != nil {
+		return err
+	}
 	number, err := infra.ProjectNumber(ctx, e.c, r.gcpProject)
 	if err != nil {
 		r.warn(fmt.Sprintf("this run was given the budget %d %s and the creation fact of %s records %d %s, but its project number could not be read (%s), and the number is what proves the runs bucket is this project's own: nothing was written to the fact, and this run's own apply uses the amount it was given",
@@ -197,6 +202,29 @@ func (e *initEngine) settleExplicitBudget(ctx context.Context) error {
 	fmt.Fprintf(r.w, "the creation fact in gs://%s/%s recorded the budget %d %s and now records %d %s: this run's own apply sets the installation's alert to that amount, keep the account its state records\n",
 		bucket, managed.MarkerObject, old.Amount, safetext.Field(old.Currency), want.Amount, safetext.Field(want.Currency))
 	return nil
+}
+
+// budgetCurrencyFits is the apply's own account and currency refusal, made
+// before the record is rewritten. An unreadable currency passes: the apply warns.
+func (e *initEngine) budgetCurrencyFits(ctx context.Context) error {
+	r := e.r
+	if e.spec.Budget == nil {
+		return nil
+	}
+	spec, b := e.spec, *e.spec.Budget
+	spec.Budget = &b
+	spec, err := r.explicitBudgetAccount(ctx, e.c, spec)
+	if err != nil {
+		return err
+	}
+	if e.c.Billing == nil {
+		return nil
+	}
+	currency, err := billing.CurrencyOf(ctx, e.c.Billing, spec.Budget.BillingAccount)
+	if err != nil {
+		return nil
+	}
+	return r.settleCurrency(spec.Budget.BillingAccount, currency)
 }
 
 // recordedBudget is the budget amount the installation's creation fact records,

@@ -580,6 +580,7 @@ func TestComputeStageGuardsDeletes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := computeRig(t)
+			settingsBucketUnread(t)
 			// The machine serves this project, so the login unit has nothing to
 			// do and the plan runs past it into the compute stage: an opt-in the
 			// config does not carry is a step of its own, and a step the plan
@@ -638,6 +639,7 @@ func TestComputeStageNoChanges(t *testing.T) {
 // the guard below.
 func TestComputeStagePlanOnlyAppliesNothing(t *testing.T) {
 	r := computeRig(t)
+	settingsBucketUnread(t)
 	r.setPlanAt(t, "installation")
 	r.setPlanAt(t, "compute", change("module.compute.google_cloud_scheduler_job.preload_rebuild", "create"))
 	fakeTerminal(t)
@@ -792,6 +794,7 @@ func TestComputeStageHoldsItsGrantsToTheCover(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := computeRig(t)
+			settingsBucketUnread(t)
 			// The opt-in of TestComputeStageGuardsDeletes's rig, for the same
 			// reason: the plan has to reach the compute stage.
 			optTheRigIn(t, r)
@@ -943,4 +946,18 @@ func TestComputeStageRetriesOnlyPropagation(t *testing.T) {
 			t.Errorf("applied %d times, want 1", n)
 		}
 	})
+}
+
+// settingsBucketUnread is a machine with a settings file and a bucket it cannot
+// read: the layer stage is skipped, so a plan-only run plans the stage after it.
+func settingsBucketUnread(t *testing.T) {
+	t.Helper()
+	layerPublishedRead = readPublishedLayer
+	path := localLayerPath(t)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("version: 1\nproject: aurora\ngcp_project: proj-1234\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }

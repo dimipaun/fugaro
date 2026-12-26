@@ -158,6 +158,8 @@ type layerPlan struct {
 	// owed (initflow.Status.Undone). The other skip — no local layer file and
 	// no published object — is nothing to do and leaves this false.
 	skipUndone bool
+	// unread is why the published object was not read, where that is the skip.
+	unread error
 	// skipIdle marks the skips that are "nothing to do", as skipUndone marks
 	// the ones that are not.
 	skipIdle bool
@@ -436,6 +438,7 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 			p.skip = bucketNote
 			return p, nil
 		}
+		p.unread = perr
 		// Nothing of this stage was decided, so nothing of it is answered: a
 		// step run for this stage stays owed until a run reads the bucket
 		// (Check's Undone).
