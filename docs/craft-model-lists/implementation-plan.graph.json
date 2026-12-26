@@ -128,7 +128,8 @@
      "internal/cli/project_cmd.go",
      "internal/cli/update_effort_publish_stage.go",
      "internal/cli/update_engines_move.go",
-     "internal/cli/craft_models_publish_test.go"
+     "internal/cli/craft_models_publish_test.go",
+     "internal/cli/craft_models_fence_test.go"
     ]
    }
   },
