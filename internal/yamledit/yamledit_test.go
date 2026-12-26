@@ -2423,6 +2423,8 @@ func TestRemoveKeyReadsTheRestBack(t *testing.T) {
 		"a key that is not written": {
 			doc: "a: 1\nd: 2\n", want: "a: 1\nd: 2\n", path: []string{"x", "b"},
 		},
+		"an empty document":           {doc: "", want: "", path: []string{"a"}},
+		"a document of comments only": {doc: "# head\n", want: "# head\n", path: []string{"a"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, err := yamledit.RemoveKeyWithOptions([]byte(tc.doc), tc.path, tc.opts)
@@ -2444,6 +2446,9 @@ func TestRemoveKeyReadsTheRestBack(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("the cut reads as %#v, want %#v:\n%s", got, want, out)
+			}
+			if tc.want == tc.doc && string(out) != tc.doc {
+				t.Errorf("nothing to cut, yet the bytes changed:\n%s", out)
 			}
 		})
 	}

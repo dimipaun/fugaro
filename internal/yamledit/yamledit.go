@@ -381,7 +381,11 @@ func RemoveKeyWithOptions(src []byte, path []string, opts RemoveOptions) ([]byte
 // sibling above swallows or which becomes keys of its own. A mapping the cut
 // emptied reads back as a null, or is gone with its key (DropEmptyParents).
 func sameWithout(before, after *yaml.Node, path []string) bool {
-	if len(path) == 0 || before == nil || before.Kind != yaml.MappingNode {
+	if before == nil {
+		// An empty or comments-only document unmarshals to a zero node, not nil.
+		return after == nil || after.Kind == 0
+	}
+	if len(path) == 0 || before.Kind != yaml.MappingNode {
 		return sameNode(before, after)
 	}
 	if after == nil || after.Kind != yaml.MappingNode {
