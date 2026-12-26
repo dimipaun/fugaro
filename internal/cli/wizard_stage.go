@@ -267,7 +267,9 @@ func (s *wizardStage) ask(ctx context.Context) error {
 			return s.answer(s.settleBudget())
 		}
 		// A project config is selected: this run's inputs are already settled
-		// and nothing is asked. Nothing is created either.
+		// and nothing is asked. A run that creates nothing converges it as update
+		// does; one that named --create-project creates anyway, and its budget
+		// currency is checked below before anything is created.
 		//
 		// --rigor is refused here rather than ignored (task W): the mode of a
 		// project that already exists is the project's own, and the one command
@@ -285,7 +287,20 @@ func (s *wizardStage) ask(ctx context.Context) error {
 		if err := setupRigorRefusal(o.rigor); err != nil {
 			return err
 		}
-		return r.settleCreation(r.selectedPending(ctx))
+		if err := r.settleCreation(r.selectedPending(ctx)); err != nil {
+			return err
+		}
+		// A run that creates despite a project config this machine already has
+		// (`--create-project` on a machine set up for that project) skips the
+		// budget question and its currency check with it, and its wrong currency
+		// would otherwise be refused only after the project and its billing link
+		// exist. The check runs here, before anything is created, wherever the
+		// account's currency can be read (settleBudget, currencyOf): a read that
+		// cannot be made leaves the refusal to accountCurrency after the plan.
+		if o.createProject {
+			return s.settleBudget()
+		}
+		return nil
 	}
 	if len(s.missing) > 0 && !r.canAsk() {
 		// Nobody can be asked: the flags are the answer. --non-interactive
