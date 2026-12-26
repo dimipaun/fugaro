@@ -30,7 +30,7 @@ launch is refused: `resume_refused` where the ask holds a slip, `no_scope` where
 `resume_refused` as an unknown outcome and keeps its claim and its task. A database read that failed is a 503 where the
 ask holds a slip; where it holds none it is `no_scope`, because an older daemon would keep its claim and its task over
 a 503. Every resume's pause is read again before the start, and one cancelled, missing or unreadable is refused with
-the same words.
+the same words. So is a resume whose run another caller began.
 
 ## What each side may rely on
 - Caller: a refusal is final, no retry loop. `rejected` and `not_deployed` drop its claim. `unknown` keeps it and

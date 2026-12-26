@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -255,19 +256,18 @@ func stageTable(rec *runstore.Record) string {
 // The footer gives the time all the records add up to beside the run's own wall
 // clock, so a reader can see whether making the suite faster is worth anything
 // (verifyTimeLine). "" for a record carrying no verify records, which is every
-// run that never called the wrapper and every review class run.
+// run that never called the wrapper and every review class run, unless an
+// earlier run's test stands for its final commit.
 func verifyTable(rec *runstore.Record) string {
-	if len(rec.Verify) == 0 {
+	_, inherited := finalTest(rec)
+	if len(rec.Verify) == 0 && inherited == nil {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString("| Verify | Head | Result | Tests | Duration |\n|---|---|---|---|---|\n")
 	total := 0.0
 	for _, v := range rec.Verify {
-		state := "passed"
-		if !v.Passed {
-			state = "failed"
-		}
+		state := v.Status()
 		count := ""
 		switch {
 		case v.Rerun && v.Tests > 0:
@@ -290,8 +290,21 @@ func verifyTable(rec *runstore.Record) string {
 	if rec.FinalVerifyReused > 0 {
 		fmt.Fprintf(&b, "| final | %s | reused verify %d | | |\n", tableCode(inlineText(shortSHA(rec.HeadSHA))), rec.FinalVerifyReused)
 	}
+	if inherited != nil {
+		count := ""
+		if inherited.Tests > 0 {
+			count = Plural(inherited.Tests, "test")
+		}
+		if sel := InheritedSelection(inherited); sel != "" {
+			count = strings.TrimPrefix(count+", "+sel, ", ")
+		}
+		fmt.Fprintf(&b, "| inherited | `%s` | passed (from run %s, verify %d) | %s | |\n",
+			shortGitHead(inherited.HeadSHA), tableCode(inlineText(task.ShortRun(inherited.RunID))), inherited.N, count)
+	}
 	b.WriteString("\n")
-	b.WriteString(verifyTimeLine(rec, total))
+	if len(rec.Verify) > 0 {
+		b.WriteString(verifyTimeLine(rec, total))
+	}
 	return b.String()
 }
 
@@ -879,6 +892,116 @@ func cellText(s string) string {
 // test run on the final commit" is about, and a record the agent wrote to the
 // state directory never stands in for the runner's own (F26, R8).
 func testsLine(rec *runstore.Record) string {
+	last, inherited := finalTest(rec)
+	if inherited != nil {
+		s := fmt.Sprintf("**Tests:** passed on %s (from run `%s`; %s%s)", shortGitHead(inherited.HeadSHA),
+			inlineText(task.ShortRun(inherited.RunID)), Plural(inherited.Tests, "test"), flakyText(inherited.Flaky))
+		if sel := InheritedSelection(inherited); sel != "" {
+			s += ". Tests: " + sel + "; full CI is the backstop"
+		}
+		return s + "\n\n"
+	}
+	if last == nil {
+		return "**Tests:** no recorded test run on the final commit\n\n"
+	}
+	status := last.Status()
+	sha := last.HeadSHA
+	if len(sha) > 7 {
+		sha = sha[:7]
+	}
+	s := fmt.Sprintf("**Tests:** %s on %s (%s, %s", status, sha, Plural(last.Tests, "test"), Plural(last.Failures, "failure"))
+	if len(last.Flaky) > 0 {
+		s += ", flaky: " + strings.Join(last.Flaky, ", ")
+	}
+	s += ")"
+	before := "passed"
+	if names := excusedTests(rec.Verify, last); len(names) > 0 {
+		before = "run" // an excused file did not pass
+		s += ". Excused, already failing in CI: " + excusedNames(names)
+	}
+	if sel := last.TestSelection; sel != nil {
+		if sel.Selected == 0 && sel.PassedBefore == 0 {
+			s += ". Tests: no tests selected"
+		} else {
+			s += ". Tests: " + selectedText(sel.Selected, sel.Total)
+			if sel.PassedBefore > 0 {
+				s += fmt.Sprintf(", %d %s before", sel.PassedBefore, before)
+			}
+		}
+		s += "; full CI is the backstop"
+	}
+	return s + "\n\n"
+}
+
+func selectedText(selected, total int) string {
+	return fmt.Sprintf("%d of %d selected", selected, total)
+}
+
+// InheritedSelection is how much of the tests an inherited selection ran, ""
+// for a pass of the whole change: a reader is never shown the one as the other.
+func InheritedSelection(iv *runstore.InheritedVerify) string {
+	if iv.Total == 0 {
+		return ""
+	}
+	return selectedText(iv.Selected, iv.Total)
+}
+
+// excusedTests is the failures excused in last and in the records it rests on:
+// the chain of bases of a `since` record, and, for a selection that is covered
+// or was shortened, the selected records on its commit.
+func excusedTests(records []verify.Record, last *verify.Record) []string {
+	var out []string
+	add := func(r *verify.Record) {
+		if r.Excused {
+			out = append(out, r.Failed...)
+		}
+	}
+	seen := map[string]bool{}
+	for r := last; r != nil && !seen[r.HeadSHA]; {
+		seen[r.HeadSHA] = true
+		add(r)
+		var base string
+		if r.Scope == verify.ScopeSince && r.BaseSHA != nil {
+			base = *r.BaseSHA
+		}
+		covered := r.TestSelection != nil && (r.TestSelection.Covered || r.TestSelection.PassedBefore > 0)
+		head := r.HeadSHA
+		r = nil
+		for i := range records {
+			v := &records[i]
+			if !v.Runner || v.Kind != verify.KindTest || !v.CleanTree {
+				continue
+			}
+			if covered && v.HeadSHA == head && v.TestSelection != nil {
+				add(v)
+			}
+			if v.HeadSHA == base && v.Good() {
+				r = v
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// excusedShown bounds the names the report's line carries.
+const excusedShown = 20
+
+func excusedNames(names []string) string {
+	shown := make([]string, 0, excusedShown)
+	for _, n := range names[:min(len(names), excusedShown)] {
+		shown = append(shown, inlineText(plainName(n)))
+	}
+	s := strings.Join(shown, ", ")
+	if len(names) > excusedShown {
+		s += fmt.Sprintf(" and %d more", len(names)-excusedShown)
+	}
+	return s
+}
+
+// finalTest is the test that stands for the final commit: the run's own, else
+// the inherited one of that commit. Both are nil when there is none.
+func finalTest(rec *runstore.Record) (*verify.Record, *runstore.InheritedVerify) {
 	last := runnerVerifiedTest(rec.Verify, rec.HeadSHA, "")
 	if rec.FinalVerifyReused > 0 {
 		// The record holds no frozen base to rebuild the chain from, so the
@@ -889,31 +1012,27 @@ func testsLine(rec *runstore.Record) string {
 			}
 		}
 	}
-	if last == nil {
-		return "**Tests:** no recorded test run on the final commit\n\n"
+	if iv := rec.InheritedVerify; last == nil && iv != nil && iv.HeadSHA == rec.HeadSHA {
+		return nil, iv
 	}
-	status := "passed"
-	if !last.Passed {
-		status = "failed"
+	return last, nil
+}
+
+// ShownInherited is the inherited test a reader is shown in place of own, the
+// run's own records: nil when the head the run reports is another, or own holds
+// a test of it. A run still going reports no head yet, so any test of its own
+// is the newer news.
+func ShownInherited(rec *runstore.Record, own []verify.Record) *runstore.InheritedVerify {
+	iv := rec.InheritedVerify
+	if iv == nil || cmp.Or(rec.HeadSHA, rec.PushedHead, iv.HeadSHA) != iv.HeadSHA {
+		return nil
 	}
-	sha := last.HeadSHA
-	if len(sha) > 7 {
-		sha = sha[:7]
+	if slices.ContainsFunc(own, func(v verify.Record) bool {
+		return v.Kind == verify.KindTest && (rec.HeadSHA == "" || v.HeadSHA == iv.HeadSHA)
+	}) {
+		return nil
 	}
-	s := fmt.Sprintf("**Tests:** %s on %s (%s, %s", status, sha, Plural(last.Tests, "test"), Plural(last.Failures, "failure"))
-	if len(last.Flaky) > 0 {
-		s += ", flaky: " + strings.Join(last.Flaky, ", ")
-	}
-	s += ")"
-	if sel := last.TestSelection; sel != nil {
-		if sel.Selected == 0 {
-			s += ". Tests: no tests selected"
-		} else {
-			s += fmt.Sprintf(". Tests: %d of %d selected", sel.Selected, sel.Total)
-		}
-		s += "; full CI is the backstop"
-	}
-	return s + "\n\n"
+	return iv
 }
 
 // PublicationLines is one `name version status` line per publication of a

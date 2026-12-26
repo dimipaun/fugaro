@@ -248,7 +248,7 @@ func registerBatchJob(ctx context.Context, env *cloudEnv, slug, variant string, 
 		return remote(fmt.Errorf("the Batch job %s could not be read back after the create, so this run was not registered and nothing can claim its identity: %s. The job was cancelled, so its VM does not keep running", full, oneLine(err.Error())))
 	}
 	req := identitywire.JobRequest{Slug: slug, Run: spec.RunID, Job: full, JobID: id}
-	if err := env.registerJob(ctx, req); err != nil {
+	if err := env.registerJob(ctx, req, spec); err != nil {
 		cancelBatchJob(ctx, env, full, "it could not be registered")
 		return err
 	}
@@ -275,7 +275,7 @@ var errNoBatchJob = errors.New("the platform holds no Batch job of this launch's
 // refused by the record's own fence (the id is written once, ErrJobAlreadyRegistered)
 // -- so a lost answer reads as a failure and the job is cancelled, which is the
 // safe side: nothing claims a job nobody registered (R1).
-func (e *cloudEnv) registerJob(ctx context.Context, req identitywire.JobRequest) error {
+func (e *cloudEnv) registerJob(ctx context.Context, req identitywire.JobRequest, spec *task.Spec) error {
 	service := e.ticketServiceURL()
 	if service == "" {
 		return userErr("this launch cannot register the Batch job it created: this machine's config names no credentials service to register it with, so no job was created for a reason this launch should have refused first. Run '%s doctor' and '%s update', then launch again", selfCommand(), selfCommand())
@@ -316,7 +316,7 @@ func (e *cloudEnv) registerJob(ctx context.Context, req identitywire.JobRequest)
 		return remote(fmt.Errorf("the service's answer to the registration could not be read, so nothing can claim the run's identity: launch again, and '%s doctor' reads the installation if it happens twice", selfCommand()))
 	}
 	if resp.StatusCode != http.StatusOK {
-		return batchRegistrationRefusal(req, resp.StatusCode, data)
+		return batchRegistrationRefusal(req, spec, resp.StatusCode, data)
 	}
 	return nil
 }
@@ -330,7 +330,7 @@ func (e *cloudEnv) registerJob(ctx context.Context, req identitywire.JobRequest)
 // already written, a ticket already claimed) is record_taken and is fixed by a
 // run id that is nobody's yet (R19). identity_refused covers the rest: a run
 // with no record, or a job that is not the one the ask named.
-func batchRegistrationRefusal(req identitywire.JobRequest, status int, body []byte) error {
+func batchRegistrationRefusal(req identitywire.JobRequest, spec *task.Spec, status int, body []byte) error {
 	e, err := credsvc.ReadWireError(status, body)
 	if err != nil {
 		return remote(fmt.Errorf("the service refused the registration of run %s's Batch job (%d) and the refusal is not one of this contract's bodies (one JSON object naming a code): run '%s doctor' -- it reads the installation's service and what it was deployed with -- and '%s update', which re-applies it; the service's own log has the answer it wrote", task.ShortRun(oneLine(req.Run)), status, selfCommand(), selfCommand()))
@@ -343,6 +343,11 @@ func batchRegistrationRefusal(req identitywire.JobRequest, status int, body []by
 	case identitywire.RefusalRecordTaken:
 		return userErr("%s's job was not registered: %s — the run id is taken. Launch a new run", task.ShortRun(oneLine(req.Run)), code)
 	default:
+		if spec.Resumes != "" {
+			// Its ask passed the opt-in a moment ago; a cancel of the pause since
+			// then takes the record away.
+			return userErr("%s's job was not registered: %s — its pause may be cancelled; if not: %s", task.ShortRun(oneLine(req.Run)), code, retryLine(spec, ""))
+		}
 		// identity_refused is one code for two causes (C1), and the
 		// installation's own is named first (BR22, R17, D3112): the service
 		// refuses every registration where its deploy input says the

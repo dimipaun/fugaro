@@ -48,6 +48,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | cross-repo-context | 15/15 | owner Check 1250; D4250–D4258 answered; docs/cross-repo-context |
 | doctor-by-role | 5/5 | owner-run Check 1290, after the release and `fugaro update` (#6660); decisions D5300–D5309; docs/doctor-by-role |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
+| engines-default | 19/20 | owner-run CK1 (Check 1750), after the 0.50.0 release and `fugaro update`; decisions D5150–D5179 and D5420–D5423; docs/engines-default |
 | engines-one-home | 8/8 | owner Check 1730 after the 0.50.0 release (docs/engines-one-home); decisions D5090–D5103 |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
 | fixes-after-0-41-0 | 10/10 | owner-run Checks 1210 to 1212; D4180–D4185 answered; docs/fixes-after-0-41-0 |
@@ -64,9 +65,11 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | image-env | not counted | owner Check 291 |
 | image-setup-skill | not counted | owner Checks 500 and 501 |
 | in-run-targeted-verify | 8/8 | owner-run TV4's measurement of a documents-only change's compile peak (docs/test-time/measurement.md); no release ships TV6 without fixes-after-0-41-0 T4 (D4185) |
+| issue-6687 | 7/7 | owner-run Check 1770; docs/issue-6687 |
 | issue-mine | not counted | owner re-runs of Checks 470 (its issue-record read and two human steps), 471 (its cache-cleared row) and 472 (at size) |
 | job-launch-grant | 16/16 | owner-run Check 1451 (steps 1 and 2 passed 2026-12-22, run 43e3, owner launcher; step 3 and a non-owner launcher owed), then Check 1452; CL3, DOC1 and DOC2 are on `main` (0.46.0); the rest is released in 0.45.0; docs/job-launch-grant |
 | keys-through-service | 17/17 | owner-run Checks 50, 780 and 781 (Check 50 flips the Claude-through-a-provider refusal, release A; its script fixes are on `main`, #4470, #4472); `R-entry-name` is a conditional amendment, not counted; KS6, KS9 and KS10 withdrawn (2026-11-20, replaced by model-credentials-routing); D3000–D3015 answered 2026-11-19 and 2026-11-20; two releases |
+| known-failing-tests | 8/8 | owner-run Check 1800, after the 0.50.0 release and `fugaro update`; docs/known-failing-tests |
 | launcher-does-not-mint | 26/26 | owner-run Checks 840 and 841 |
 | licence-key-v2 | 22/24 | owner-run K0.1 (counsel and the privacy text: the packet is drafted for the owner to send), K0.2 (the production signing keys, the same step as subscriptions S3.8 and portal P0.4; the services half of P0.4 is not applied) and K5.2 (the Paddle account); owner Checks 560–564 |
 | licensing | 23/24 | owner-run L0.2 (confirm the CLA bot's allow-list); the next Terms version is a redline with counsel |
@@ -143,10 +146,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 
 | Spec | State |
 | --- | --- |
-| engines-default | 0/20 merged; all 20 tasks approved 2026-12-26, local agents by plan level, CK1 owner-run; decisions D5150–D5179; docs/engines-default |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
-| issue-6687 | 0/7: T1 to T7 all approved 2026-12-26, local agents; T1 and T3 can start at once; does not hold 0.50.0 (D5182); Check 1770 owner-run; docs/issue-6687 |
-| reuse-passed-tests | 0/6: T1 to T6 all approved 2026-12-25; T1, T2 and T3 can start at once, T4 to T6 wait on their edges (#6704); docs/reuse-passed-tests |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done
@@ -255,6 +255,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | retire-agent-auth | none (28/28; RA25 merged, #5168; RA11's review finding merged as a follow-up, #5082) |
 | retire-allow-data-to | none (17/17; Check 1230 waived 2026-12-24); docs/retire-allow-data-to |
 | retire-image-mirror | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
+| reuse-passed-tests | none (6/6); docs/reuse-passed-tests |
 | review-against-task | none (not counted; Check 750 passed 2026-12-23, its `unmet` row waived) |
 | review-job | none (not counted; Checks 610 and 611 passed 2026-12-23) |
 | rigor-command | none (R2 to R5 closed 2026-11-10 as duplicates of settings-commands and config-management, which win) |

@@ -3,11 +3,16 @@ package cli
 //fugaro:labels project,update
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // TestEnginesOneHomeEndToEnd drives what release 0.48.0 left (#6790) through
@@ -75,15 +80,63 @@ func TestEnginesOneHomeEndToEnd(t *testing.T) {
 		}
 	}
 
-	files := func() [3]string {
-		return [3]string{string(readJoined(t, r.cfg)), readFileString(t, localLayerPath(t)), nodeJSONOf(t, r.conv)}
+	ctx := context.Background()
+	files := func() [5]string {
+		layer, _, err := r.bucket.Read(ctx, config.ReposKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		project, _, err := r.bucket.Read(ctx, infra.ProjectConfigObject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return [5]string{string(readJoined(t, r.cfg)), readFileString(t, localLayerPath(t)), nodeJSONOf(t, r.conv), string(layer), string(project)}
 	}
-	names := [3]string{"the local config", "the repos file", "the policy node"}
+	names := [5]string{"the local config", "the repos file", "the policy node", "the published layer", "the bucket's project file"}
+	// A write of the bytes already there is a write: each place is counted as
+	// well as read. A file is counted by its backups and by what it is on disk,
+	// which a replaced file is no longer.
+	local := map[string]string{"the local config": r.cfg, "the repos file": localLayerPath(t)}
+	writes := func() (map[string]int, map[string]os.FileInfo) {
+		node := 0
+		for _, rq := range r.conv.db.Requests() {
+			if rq.Method != "GET" && strings.HasPrefix(rq.Path, "/"+projectpolicy.PathShared()) {
+				node++
+			}
+		}
+		count := map[string]int{
+			"the policy node":           node,
+			"the published layer":       r.gcs.ObjectWrites(initRunsBucket, config.ReposKey),
+			"the bucket's project file": r.gcs.ObjectWrites(initRunsBucket, infra.ProjectConfigObject),
+		}
+		on := map[string]os.FileInfo{}
+		for name, path := range local {
+			st, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			backups, _ := filepath.Glob(path + ".bak-*")
+			count[name+"'s backups"], on[name] = len(backups), st
+		}
+		return count, on
+	}
 	before := files()
+	counted, was := writes()
 	second := r.update(t)
 	for i, now := range files() {
 		if now != before[i] {
 			t.Errorf("a second update wrote %s:\n%s\nwas:\n%s", names[i], now, before[i])
+		}
+	}
+	count, on := writes()
+	for what, n := range count {
+		if n != counted[what] {
+			t.Errorf("a second update wrote %s %d times", what, n-counted[what])
+		}
+	}
+	for what, st := range on {
+		if !os.SameFile(st, was[what]) || !st.ModTime().Equal(was[what].ModTime()) {
+			t.Errorf("a second update wrote %s again, with the bytes it held", what)
 		}
 	}
 	// Today a returned error, which r.update fails on: this holds if it becomes a warning.

@@ -198,6 +198,9 @@ type policyMigration struct {
 	// waits is set where a held pool left this run nothing of the file's to
 	// publish.
 	waits bool
+	// idle is set where the run has nothing to write. Only a waiting publish
+	// returns such a plan, for the stage to retry on the merged engines.
+	idle bool
 	// stale is set where the file is behind the node and a held pool hid what
 	// differs: no generation is recorded, or the next publish would put the
 	// file over another admin's change.
@@ -423,7 +426,8 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		// node's engine back over it where the plan writes: the replace stands.
 		// So it does while retired grades wait: their engines were chosen from
 		// this file's before any take, and their publish writes the catalog.
-		if keepNodeEngines && !holdsPool(lc, old) && len(migrated.Engines) <= len(lc.Engines) {
+		var noTake string
+		if keepNodeEngines {
 			// No merge of the project file ran, so an engine that differs may
 			// be a teammate's edit this machine never read: the node's stands
 			// (D5158), on a copy the stage then writes into the file (D5178).
@@ -436,30 +440,42 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 			}
 			engines := maps.Clone(lc.Engines)
 			maps.Copy(engines, took)
-			// A taken engine's parent comes with it, or the loader would name
-			// a key this file never held; a name already in engines is not
-			// asked again, so a cycle on the node ends.
-			for grew := true; grew; {
-				grew = false
-				for _, e := range took {
-					parent, held := old.Engines[e.Extends]
-					if _, has := engines[e.Extends]; held && !has {
-						parent = withoutRefusedEfforts(e.Extends, parent, lc.Providers)
-						engines[e.Extends], took[e.Extends], grew = parent, parent, true
+			switch {
+			case len(took) == 0:
+			case holdsPool(lc, old):
+				noTake = "a pool is held"
+			case len(migrated.Engines) > len(lc.Engines):
+				noTake = "grades wait to migrate"
+			default:
+				// A taken engine's parent comes with it, or the loader would name
+				// a key this file never held; a name already in engines is not
+				// asked again, so a cycle on the node ends.
+				for grew := true; grew; {
+					grew = false
+					for _, e := range took {
+						parent, held := old.Engines[e.Extends]
+						if _, has := engines[e.Extends]; held && !has {
+							parent = withoutRefusedEfforts(e.Extends, parent, lc.Providers)
+							engines[e.Extends], took[e.Extends], grew = parent, parent, true
+						}
 					}
 				}
-			}
-			// The file must still load with them, by the check its own write
-			// makes: where it would not, nothing is taken and the replace
-			// below stands, so the update completes.
-			if len(took) > 0 && takenEnginesLoad(configPath, took) {
-				// And the node must be publishable with them: the publish's
-				// own check, on the catalog it would write.
+				// The file must still load with them, by the check its own write
+				// makes: where it would not, nothing is taken and the replace
+				// below stands, so the update completes.
+				err := takenEnginesLoad(configPath, took)
 				next := *lc
 				next.Engines = engines
-				probe := *old
-				probe.Engines, probe.Engine = publishedEngines(&next, old)
-				if _, err := mergedEngineProblems(&probe, old); err == nil {
+				if err == nil {
+					// And the node must be publishable with them: the publish's
+					// own check, on the catalog it would write.
+					probe := *old
+					probe.Engines, probe.Engine = publishedEngines(&next, old)
+					_, err = mergedEngineProblems(&probe, old, &next)
+				}
+				if err != nil {
+					noTake = err.Error()
+				} else {
 					m.tookEngines = took
 					lc, m.lc = &next, &next
 				}
@@ -472,7 +488,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 			m.enginesDropped, removalsSaid = gone, true
 			probe := *old
 			probe.Engines, probe.Engine = cat, pick
-			line, err := mergedEngineProblems(&probe, old)
+			line, err := mergedEngineProblems(&probe, old, lc)
 			if err != nil {
 				return nil, true, err
 			}
@@ -506,7 +522,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 			}
 			switch {
 			case len(replaced) > 0:
-				changed = withheldLine(changed+"; replaced on the node: ", replaced, "")
+				changed = withheldLine(changed+enginesReplacedHead, replaced, "")
 				m.replacesEngines = true
 			case keepNodeEngines && len(added) > 0:
 				// This machine never reads the bucket's list, so an engine a
@@ -516,6 +532,9 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 			old.Engines, old.Engine = cat, pick
 			moved, base, m.moved = patched, patched, patched
 			m.changes = append(m.changes, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version, Changed: changed})
+			if noTake != "" {
+				m.noteNoTake(noTake)
+			}
 		}
 	}
 	m.stale = behind && holdsPool(lc, old)
@@ -607,6 +626,12 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		}
 	}
 	if m.pub == nil {
+		_, stays := keptRoutes(lc, old)
+		for _, line := range stays {
+			for _, f := range say {
+				f(line)
+			}
+		}
 		_, lines := publishedCraftPools(lc, old, publishedCraftCredentials(lc, old))
 		sayHeld(say, lines)
 		if waits != nil {
@@ -645,7 +670,8 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	// A file whose grades the node already holds as engines still hands the
 	// stage its migration, so the converge's tail takes the block out.
 	gradesSettle := m.grades != nil && m.grades.settled && (m.grades.fromLocal || m.grades.fromLayer)
-	if !writes && m.generations == nil && m.record == "" && len(m.importCloneURLs) == 0 && !gradesSettle {
+	m.idle = !writes && m.generations == nil && m.record == "" && len(m.importCloneURLs) == 0 && !gradesSettle
+	if m.idle && !m.waits {
 		return nil, true, nil
 	}
 	return m, true, nil
@@ -2507,17 +2533,42 @@ func fileWithEngines(path string, took config.Engines) (old []byte, next *localc
 
 // takenEnginesLoad asks userSave's own question of the file a take would
 // write, and writes nothing: a rule the loader gains is asked here with it.
-func takenEnginesLoad(path string, took config.Engines) bool {
+func takenEnginesLoad(path string, took config.Engines) error {
 	_, next, err := fileWithEngines(path, took)
 	if err != nil {
-		return false
+		return err
 	}
 	data, err := next.Marshal()
 	if err != nil {
-		return false
+		return err
 	}
 	_, err = localcfg.Parse(data)
-	return err == nil
+	return err
+}
+
+const (
+	enginesReplacedHead = "; replaced on the node: "
+	enginesNoTakeHead   = "no published engine taken: "
+)
+
+// noteNoTake names, under the line of the replace, why the take that would
+// have kept the node's engines did not run (#6974): a plan that replaces none
+// says nothing. Over the cap the cause is cut and its fix, the text after the
+// last colon, is kept.
+func (m *policyMigration) noteNoTake(cause string) {
+	at := slices.IndexFunc(m.changes, func(ch projectpolicy.Change) bool { return strings.Contains(ch.Changed, enginesReplacedHead) })
+	if at < 0 {
+		return
+	}
+	room := withheldLineMax - len(enginesNoTakeHead)
+	cause, _, _ = strings.Cut(strings.TrimSpace(cause), "\n")
+	cause = strings.TrimSuffix(cause, enginesNothingWritten)
+	var fix string
+	if i := strings.LastIndex(cause, ": "); i > 0 && len(cause)-i < room/2 {
+		cause, fix = cause[:i], clipped(cause[i:], room/2)
+	}
+	m.changes = slices.Insert(m.changes, at+1, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version,
+		Changed: enginesNoTakeHead + clipped(cause, room-len(fix)) + fix})
 }
 
 // takeNodeEngines writes the node's engines the plan kept into this machine's
@@ -2699,6 +2750,9 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		// made again on every update, over each `engines set` (D5158).
 		if err == nil && m != nil && len(m.tookEngines) > 0 && m.generations != nil && m.reseedRefuses() {
 			m, published, err = policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc), false, s.e.r.warn)
+		}
+		if m != nil && m.idle {
+			m = nil
 		}
 		s.m, s.published, s.err = m, published, err
 		if m != nil {

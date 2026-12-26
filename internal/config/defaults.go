@@ -303,6 +303,10 @@ func applyDefaults(c *Config) {
 				s.FinalBudget.Duration = max(DefaultTestFinalBudget, s.LoopBudget.Duration)
 			}
 		}
+		if k := w.KnownFailures; k != nil && k.Max == nil {
+			n := DefaultKnownFailuresMax
+			k.Max = &n
+		}
 		t := &w.Timeouts
 		if t.Total.Duration == 0 {
 			t.Total.Duration = 3 * time.Hour

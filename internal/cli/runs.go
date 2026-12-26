@@ -154,6 +154,10 @@ type lsFilter struct {
 	// than naming the window it did not walk (runs_pr.go). It is the listing's
 	// own and nil for every other reader.
 	prIndexed *bool
+	// prPartial is where a --pr read reports that it may have missed a run of
+	// the pull request, one no fresh index names or one it could not place, for
+	// the launch that must know no newer run exists; nil for every other reader.
+	prPartial *bool
 }
 
 // lsRef names one run a listing means to read.
@@ -871,6 +875,9 @@ func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, l
 	for _, r := range runs {
 		if r.warning != "" && (f.pr == 0 || onPR(r.in, f.pr) || r.mayBeOnPR()) {
 			warnf("%s", r.warning)
+			if f.prPartial != nil {
+				*f.prPartial = true
+			}
 		}
 	}
 	if f.pr != 0 {

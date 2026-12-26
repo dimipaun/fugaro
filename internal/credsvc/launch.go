@@ -277,13 +277,17 @@ type resumeUnread struct{ err error }
 func (e *resumeUnread) Error() string { return e.err.Error() }
 func (e *resumeUnread) Unwrap() error { return e.err }
 
+// errResumeUnusable is a record of a resume that is there and that this release
+// cannot use.
+var errResumeUnusable = errors.New("a record of this resume is not one this release can read")
+
 // resumeReadErr sorts a failed read from a record that is there and is not one
 // this release can use.
 func resumeReadErr(err error) error {
 	if errors.As(err, new(*rtdb.Error)) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return &resumeUnread{err}
 	}
-	return err
+	return fmt.Errorf("%w: %w", errResumeUnusable, err)
 }
 
 // samePause holds the ask, the held slip and the task to one pause, or to none.
@@ -295,7 +299,8 @@ func samePause(req identitywire.LaunchRequest, spec task.Spec, held creds.Slip, 
 }
 
 // standingPause is the pause a resume continues. One that is cancelled, missing
-// or unreadable is an error: nothing starts on it.
+// or unreadable is an error: nothing starts on it. A cancelled one is answered
+// beside its error, for a caller that first asks whose it is.
 func (s *Server) standingPause(ctx context.Context, slug, resumes string) (creds.Pause, error) {
 	pauses := s.pauseStore()
 	if pauses == nil {
@@ -311,7 +316,7 @@ func (s *Server) standingPause(ctx context.Context, slug, resumes string) (creds
 	case !found:
 		return creds.Pause{}, errors.New("this service recorded no such pause")
 	case p.Cancelled:
-		return creds.Pause{}, errors.New("the pause was cancelled")
+		return p, errors.New("the pause was cancelled")
 	}
 	return p, nil
 }

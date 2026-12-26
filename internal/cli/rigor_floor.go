@@ -179,7 +179,7 @@ func runRigorFloorShow(cmd *cobra.Command, o rigorFloorOptions) error {
 	if !ok {
 		return fmt.Errorf("internal: the settings registry holds no %s row", rigorFloorKey)
 	}
-	sel, lc, err := settingsAimedSelection(settingsWriteOptions{project: o.project, config: o.config})
+	sel, lc, err := settingsReadSelection(settingsWriteOptions{project: o.project, config: o.config})
 	if err != nil {
 		return err
 	}

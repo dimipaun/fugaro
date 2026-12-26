@@ -129,7 +129,14 @@ type joinWorld struct {
 // test's own.
 func newJoinWorld(t *testing.T) *joinWorld {
 	t.Helper()
-	f := newCloudFixture(t)
+	return newJoinWorldOn(t, newCloudFixture(t), memEnv)
+}
+
+// newJoinWorldOn is newJoinWorld over a fixture the test configured, the
+// launcher's environment that open makes of it, and what a deployment of
+// another shape has different.
+func newJoinWorldOn(t *testing.T, f *cloudFixture, open func(*testing.T, *cloudFixture) *cloudEnv, mutate ...func(*credsvc.Config)) *joinWorld {
+	t.Helper()
 	w := &joinWorld{t: t, f: f, google: newE2EGoogle(t), audit: &e2eAudit{}, now: time.Now()}
 	w.svc = newE2EService(t, "the installation's credentials service", newE2ESide(t, "the installation's"))
 	// The published policy maps no workflow to an entry of its own: the service
@@ -139,7 +146,7 @@ func newJoinWorld(t *testing.T) *joinWorld {
 	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"allow_repos":["*"],"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`))
 	f.run.AddJob(gcp.ProfileJobName("standard", joinEntry), "2", "4Gi")
 	f.run.SetJobTimeout(gcp.ProfileJobName("standard", joinEntry), projectJobTimeout+backend.TaskTimeoutSlack)
-	w.env = memEnv(t, f)
+	w.env = open(t, f)
 
 	for _, n := range credentialsServiceEnvNames {
 		t.Setenv(n, credentialsServeEnv[n])
@@ -176,6 +183,9 @@ func newJoinWorld(t *testing.T) *joinWorld {
 	}
 	cfg.Auth = auth
 	cfg.AuditLog = slog.NewJSONHandler(w.audit, nil)
+	for _, m := range mutate {
+		m(&cfg)
+	}
 	srv, err := credsvc.NewServer(cfg)
 	if err != nil {
 		t.Fatalf("the service: %v", err)

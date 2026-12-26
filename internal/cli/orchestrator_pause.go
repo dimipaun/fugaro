@@ -515,7 +515,7 @@ func (l *orchestratorPauseLauncher) resume(ctx context.Context, req orchestrator
 	ctx = withServiceReadCache(ctx)
 	slug, ts, err := retrySpec(ctx, l.env, req.Slug+"/"+req.Run)
 	if err != nil {
-		return "", err
+		return "", resumeTaskErr(err, req.Run)
 	}
 	// A service has no git config for Me to read, so the launch is made as the
 	// person the task names; on a copy, as one tick's env serves every resume.
@@ -556,15 +556,14 @@ func (l *orchestratorPauseLauncher) resume(ctx context.Context, req orchestrator
 	// against the policy as it stands at its own launch, read once for this launch
 	// and kept nowhere (policyReadOnce.read's own rule: one launch, one policy).
 	env := l.resumeEnv(lc)
-	// The service grants no slip on a service account's pause. The other two it
-	// refuses only after the grant, which has spent the pause by then.
+	// The service grants no slip on a service account's pause, and refuses a
+	// daemon with no identity of its own only after the grant, which has spent the
+	// pause by then.
 	switch {
 	case strings.HasSuffix(req.Node.Launcher, ".gserviceaccount.com"):
 		env.noSlip = "a service account's run took the pause"
 	case l.identity == nil:
 		env.noSlip = "this daemon has no orchestrator identity"
-	case len(next.ContextRepos) > 0:
-		env.noSlip = "the orchestrator resumes no run that reads context repositories"
 	}
 	res, err := launchResume(ctx, env, slug, &next, l.now())
 	if errors.As(err, &going) {

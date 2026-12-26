@@ -1,0 +1,234 @@
+{
+ "schema_version": 3,
+ "plan": "docs/known-failing-tests/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "C1",
+   "title": "contract: config key and task field",
+   "run": null,
+   "version": null,
+   "size": 1,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/config.go",
+     "internal/task/task.go",
+     "schemas/fugaro.schema.json",
+     "schemas/task.schema.json",
+     "docs/known-failing-tests/contract.md",
+     "internal/config/validate.go",
+     "internal/config/scope.go",
+     "internal/settings/registry.go",
+     "internal/settings/meta_workflows.go",
+     "schemas/settings.schema.json"
+    ]
+   },
+   "kind": "contract"
+  },
+  {
+   "id": "T3",
+   "title": "read the failing tests from CI",
+   "run": null,
+   "version": null,
+   "size": 2,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/testreg/latest.go",
+     "internal/testreg/ingest.go",
+     "internal/gitprov/ciruns.go",
+     "internal/gitprov/github/actions.go"
+    ]
+   }
+  },
+  {
+   "id": "T4",
+   "title": "a person's CI-read token",
+   "run": null,
+   "version": null,
+   "size": 3,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/*.go",
+     "internal/gitprov/github/personactions.go",
+     "SECURITY.md",
+     "website/content/security.md"
+    ]
+   }
+  },
+  {
+   "id": "T5",
+   "title": "the launch gate and --fix-ci",
+   "run": null,
+   "version": null,
+   "size": 3,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/known_failures.go",
+     "internal/cli/run.go",
+     "plugin/skills/working/reference/launch.md",
+     "docs/design/v1.md",
+     "website/content/cli-reference.md"
+    ]
+   }
+  },
+  {
+   "id": "T6",
+   "title": "excuse listed failures in a run",
+   "run": null,
+   "version": null,
+   "size": 3,
+   "tier": "large",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/verify/verify.go",
+     "internal/runner/gate.go",
+     "internal/runner/outcome.go",
+     "internal/runner/verifyserve.go",
+     "internal/runner/rebase.go",
+     "internal/runner/selection.go",
+     "internal/runner/report.go",
+     "internal/verify/shards.go",
+     "internal/failure/verify.go",
+     "internal/cli/verify.go",
+     "internal/cli/runs_show.go",
+     "schemas/result.schema.json"
+    ]
+   }
+  },
+  {
+   "id": "T7",
+   "title": "tell the agent and the reader",
+   "run": null,
+   "version": null,
+   "size": 1,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/prompts.go",
+     "internal/runner/report.go"
+    ]
+   }
+  },
+  {
+   "id": "I1",
+   "title": "wire the launcher end to end",
+   "run": null,
+   "version": null,
+   "size": 2,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/known_failures.go",
+     "internal/cli/known_failures_e2e_test.go",
+     "internal/cli/orchestrator_launcher.go",
+     "internal/orchestrator/launch.go"
+    ]
+   },
+   "kind": "integration"
+  },
+  {
+   "id": "T8",
+   "title": "release note, status, live check",
+   "run": null,
+   "version": null,
+   "size": 0.5,
+   "tier": "trivial",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/releases/**",
+     "docs/status.md",
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T5",
+   "needs": "C1",
+   "reason": "the config key and task field"
+  },
+  {
+   "task": "T6",
+   "needs": "C1",
+   "reason": "the task field it reads"
+  },
+  {
+   "task": "T7",
+   "needs": "T6",
+   "reason": "the report reads T6's excused handling"
+  },
+  {
+   "task": "I1",
+   "needs": "T3",
+   "reason": "the real reader"
+  },
+  {
+   "task": "I1",
+   "needs": "T4",
+   "reason": "the real token"
+  },
+  {
+   "task": "I1",
+   "needs": "T5",
+   "reason": "the gate to wire"
+  },
+  {
+   "task": "T8",
+   "needs": "I1",
+   "reason": "the note describes the finished feature"
+  },
+  {
+   "task": "T8",
+   "needs": "T7",
+   "reason": "the note describes the finished feature"
+  },
+  {
+   "task": "I1",
+   "needs": "T6",
+   "reason": "the end-to-end run excuses what the gate wrote"
+  }
+ ],
+ "decoupling": [
+  {
+   "contract": "C1",
+   "was": {
+    "task": "T5",
+    "needs": "T3"
+   },
+   "integration": "I1",
+   "reason": "the gate needs the reader's signature only"
+  },
+  {
+   "contract": "C1",
+   "was": {
+    "task": "T5",
+    "needs": "T4"
+   },
+   "integration": "I1",
+   "reason": "the gate needs the token source's shape only"
+  },
+  {
+   "contract": "C1",
+   "was": {
+    "task": "T6",
+    "needs": "T5"
+   },
+   "integration": "I1",
+   "reason": "the runner needs the field's shape, not the gate"
+  }
+ ],
+ "contract_changes": []
+}

@@ -591,8 +591,8 @@ const pathPauses = "creds/pauses"
 
 // PathPause is the service's record of one paused run: its repository and the
 // run id, both escaped for the database exactly as every other path in this
-// package is (seg). It is built here because the two sides that need it are the
-// service's own — the pause that writes it and the resume that reads it.
+// package is (seg). The service alone writes it. The CLI reads who holds a pause
+// from it, with its caller's own access to the database.
 func PathPause(slug, run string) string {
 	return pathPauses + "/" + seg("slug", slug) + "/" + seg("run id", run)
 }

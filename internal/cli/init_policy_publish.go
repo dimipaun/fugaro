@@ -992,8 +992,8 @@ const (
 
 // engineFixLine is full with the fix and the tail, or short with them when two
 // long names put full over the cap: the fix is what must survive the cut.
-func engineFixLine(full, short, name, tail string) string {
-	fix := selfCommand() + " engines set " + safetext.Field(name) + tail
+func engineFixLine(full, short, fix, tail string) string {
+	fix += tail
 	if len(full+fix) <= withheldLineMax {
 		return full + fix
 	}
@@ -1013,18 +1013,27 @@ func (e *mergedEnginesError) Unwrap() error { return e.error }
 // it would stop every machine over a mistake this file did not make. A pick or
 // an extends that names no engine is not asked: under the effort hold the
 // policy stage publishes one before the effort stage adds its engine (D5095).
-func mergedEngineProblems(pol, old *projectpolicy.Policy) (string, error) {
-	var held config.Engines
+//
+// lc is the file being published, or nil: a refused tie with an engine it
+// neither states nor lists as removed also names the removal, the fix for a
+// rename made by hand, which records none (#6911). It is named as a
+// condition, because that engine may as well be a teammate's live one.
+func mergedEngineProblems(pol, old *projectpolicy.Policy, lc *localcfg.Config) (string, error) {
+	var held, stated config.Engines
 	if old != nil {
 		held = old.Engines
 	}
+	if lc != nil {
+		stated = lc.Engines
+	}
 	var line string
-	problem := func(isNew bool, full, short, name string) error {
+	set := func(name string) string { return selfCommand() + " engines set " + safetext.Field(name) }
+	problem := func(isNew bool, full, short, fix string) error {
 		if isNew {
-			return &mergedEnginesError{userErr("%s", engineFixLine(full, short, name, enginesNothingWritten))}
+			return &mergedEnginesError{userErr("%s", engineFixLine(full, short, fix, enginesNothingWritten))}
 		}
 		if line == "" {
-			line = engineFixLine(full, short, name, enginesAlreadyPublished)
+			line = engineFixLine(full, short, fix, enginesAlreadyPublished)
 		}
 		return nil
 	}
@@ -1046,9 +1055,28 @@ func mergedEngineProblems(pol, old *projectpolicy.Policy) (string, error) {
 		if at(name) && !at(other) {
 			fix = other
 		}
-		if err := problem(!at(name) || !at(other),
+		isNew := !at(name) || !at(other)
+		cmd, short := set(fix), fmt.Sprintf("engine %s ties another's strength: ", safetext.Field(fix))
+		_, otherStated := stated[other]
+		if _, nameStated := stated[name]; isNew && otherStated != nameStated {
+			gone := other
+			if otherStated {
+				gone = name
+			}
+			if !lc.EnginesRemoved[gone] {
+				rm := " engines rm " + safetext.Field(gone)
+				short = "strength tie: "
+				// Two longest names leave no room for the second program name.
+				if len(short+cmd+"; if renamed, "+selfCommand()+rm+enginesNothingWritten) > withheldLineMax {
+					cmd += "; if renamed," + rm
+				} else {
+					cmd += "; if renamed, " + selfCommand() + rm
+				}
+			}
+		}
+		if err := problem(isNew,
 			fmt.Sprintf("engines %s and %s share strength %d: change one with ", safetext.Field(other), safetext.Field(name), *s),
-			fmt.Sprintf("engine %s ties another's strength: ", safetext.Field(fix)), fix); err != nil {
+			short, cmd); err != nil {
 			return "", err
 		}
 	}
@@ -1065,7 +1093,7 @@ func mergedEngineProblems(pol, old *projectpolicy.Policy) (string, error) {
 		// two levels deep before this merge.
 		if err := problem(held[name].Extends != parent || held[parent].Extends == "",
 			fmt.Sprintf("engine %s extends %s, which extends another: flatten it with ", safetext.Field(name), safetext.Field(parent)),
-			fmt.Sprintf("engine %s extends a chain: ", safetext.Field(fix)), fix); err != nil {
+			fmt.Sprintf("engine %s extends a chain: ", safetext.Field(fix)), set(fix)); err != nil {
 			return "", err
 		}
 	}
@@ -1106,6 +1134,8 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 	// sentence for a broken node is the block's own, while this one names the
 	// table the operator is about to publish and the fix the check carries.
 	pol.ModelRouting = modelRoutingForPublish(lc, old, pol.CraftPools, pol.AllowRepos)
+	_, keptLines := keptRoutes(lc, old)
+	warns = append(warns, keptLines...)
 	if problems, _ := pol.ModelRoutingProblems(); len(problems) > 0 {
 		// A pool the publish left out is the usual cause, and its line is
 		// otherwise printed only after a build that succeeded. A 0.42.2 pool of
@@ -1122,6 +1152,9 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 				dropped.WriteString("\n" + line)
 			}
 		}
+		for _, line := range keptLines {
+			dropped.WriteString("\n" + line)
+		}
 		return nil, nil, nil, nil, userErr("the routing table this publish would write is not one a run can be served by, so nothing was written: %s %s%s", problems[0].Path, problems[0].Message, dropped.String())
 	}
 	// The engines are the one block whose models the routing check above cannot
@@ -1133,7 +1166,7 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 	// no engine is not asked, and neither is one that publishes no table: with no
 	// table nothing is routed and every model is served as it was, the gate
 	// ModelRoutingProblems itself reads.
-	line, err := mergedEngineProblems(pol, old)
+	line, err := mergedEngineProblems(pol, old, lc)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -1259,7 +1292,8 @@ func modelRoutingForPublish(lc *localcfg.Config, old *projectpolicy.Policy, pool
 	// own would open that gate for a node whose retired members are still there.
 	// A table naming a pool held off the node waits with it.
 	if len(lc.ModelRouting) > 0 && !routesAHeldNewPool(lc, old) {
-		out.Entries = lc.ModelRouting
+		kept, _ := keptRoutes(lc, old)
+		out.Entries = append(slices.Clone(lc.ModelRouting), kept...)
 	}
 	if len(out.Entries) == 0 && (old == nil || old.ModelRouting == nil) {
 		return nil
@@ -1299,6 +1333,71 @@ func modelRoutingForPublish(lc *localcfg.Config, old *projectpolicy.Policy, pool
 		out.Pools = append(out.Pools, pub)
 	}
 	return &out
+}
+
+// keptRoutes is the node's route of each model a publish from lc keeps on the
+// node though the file neither states nor routes it, and a line for each naming
+// the command that takes the model off. Without its route the kept model would
+// have every later update refused (#7014). The entry matches that model alone:
+// under the node's own pattern it would route a model the file does state.
+func keptRoutes(lc *localcfg.Config, node *projectpolicy.Policy) (kept []routing.Entry, lines []string) {
+	if node == nil || node.ModelRouting == nil || len(lc.ModelRouting) == 0 || routesAHeldNewPool(lc, node) {
+		return nil, nil
+	}
+	seen := map[string]bool{}
+	each := func(crafts func(string) config.Craft, visit func(model, craft string)) {
+		for _, name := range config.CraftNames {
+			c := crafts(name)
+			for _, model := range c.Models.Or(c.Model) {
+				if model != "" && !seen[model] {
+					seen[model] = true
+					visit(model, name)
+				}
+			}
+		}
+	}
+	engineCraft := func(e config.Engine) func(string) config.Craft {
+		return func(name string) config.Craft { return e.Crafts[name] }
+	}
+	stated := func(string, string) {}
+	each(lc.Crafts.Of, stated)
+	for _, e := range lc.Engines {
+		each(engineCraft(e), stated)
+	}
+	keep := func(model, fix string) {
+		if _, err := routing.Resolve(lc.ModelRouting, model); !errors.Is(err, routing.ErrNoEntry) {
+			return
+		}
+		e, err := routing.Resolve(node.ModelRouting.Entries, model)
+		if err != nil {
+			return
+		}
+		kept = append(kept, routing.Entry{Match: model, Chain: e.Chain})
+		lines = append(lines, enginesLine(model+" stays published with its route", "; "+fix+"`"))
+	}
+	if crafts := publishedCrafts(lc, node); crafts != nil {
+		each(crafts.Of, func(model, craft string) {
+			keep(model, "remove it with `"+selfCommand()+" accounts craft rm "+craft)
+		})
+	}
+	engines, _ := publishedEngines(lc, node)
+	for _, name := range slices.Sorted(maps.Keys(engines)) {
+		each(engineCraft(engines[name]), func(model, _ string) {
+			keep(model, "replace it with `"+selfCommand()+" engines set "+safetext.Field(name))
+		})
+	}
+	return kept, lines
+}
+
+// withKeptRoutes is lc with keptRoutes in its table, for a reader that asks
+// what the published models are served by. The hold is the policy stage's own:
+// lifted, an engine cut to its efforts would lose the models the node keeps.
+func withKeptRoutes(lc *localcfg.Config, node *projectpolicy.Policy) *localcfg.Config {
+	next := *lc
+	next.SetEffortHold(effortHeldInUpdate)
+	kept, _ := keptRoutes(&next, node)
+	next.ModelRouting = append(slices.Clone(lc.ModelRouting), kept...)
+	return &next
 }
 
 // routesAHeldNewPool is whether the file's table names an empty pool that is
@@ -2764,12 +2863,31 @@ func clearReconciledRemovals(src []byte, lc *localcfg.Config, published *project
 				continue
 			}
 			if out, err = yamledit.RemoveListItem(out, []string{"node_removals", l.key}, name); err != nil {
-				return nil, nil, err
+				// A hand-written flow collection cannot be spliced.
+				if out, err = rewriteNodeRemovals(src, remaining); err != nil {
+					return nil, nil, err
+				}
+				lc.NodeRemovals = &remaining
+				return out, cleared, nil
 			}
 		}
 	}
 	lc.NodeRemovals = &remaining
 	return out, cleared, nil
+}
+
+// rewriteNodeRemovals replaces the whole node_removals block with r.
+func rewriteNodeRemovals(src []byte, r localcfg.NodeRemovals) ([]byte, error) {
+	out, err := yamledit.RemoveKey(src, []string{"node_removals"})
+	for _, l := range []struct {
+		key   string
+		names []string
+	}{{"craft_credentials", r.CraftCredentials}, {"pools", r.Pools}, {"crafts", r.Crafts}} {
+		if err == nil && len(l.names) > 0 {
+			out, err = yamledit.SetSequence(out, []string{"node_removals", l.key}, l.names)
+		}
+	}
+	return out, err
 }
 
 // recordPublishedGeneration records the generation of the node a run has just

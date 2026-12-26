@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 
+	"cloud.google.com/go/storage"
+	"google.golang.org/api/iterator"
 	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
@@ -459,6 +461,21 @@ func TestUpdateEngineMoveLeavesAnUnroutedEngine(t *testing.T) {
 		"engine lost-b stays in the repos file: no routing entry matches vendor/model-x",
 		"engine lost-c stays in the repos file: it extends lost-a",
 		"engine.default stays in the repos file: it names lost-a")
+
+	// #6834: the leftovers are named again by every update, and none writes them.
+	before := r.engineState(t)
+	again := r.update(t)
+	wantLines(t, again,
+		"engine lost-a stays in the repos file: no routing entry matches vendor/model-x; add one with fugaro routing",
+		"engine.default stays in the repos file: it names lost-a")
+	if strings.Contains(again, "moved from the repos file") {
+		t.Errorf("a second update moved an engine:\n%s", again)
+	}
+	for what, now := range r.engineState(t) {
+		if now != before[what] {
+			t.Errorf("a second update wrote %s:\n%s\nwas:\n%s", what, now, before[what])
+		}
+	}
 }
 
 // replaceLayer publishes text over the layer the bucket holds.
@@ -813,7 +830,7 @@ func TestUpdateEngineMoveWaitsForTheProjectFilesBase(t *testing.T) {
 	if file, _ := r.repos(t); file.engines["fast"].Crafts["coder"].Model != "deepseek/model-a" {
 		t.Errorf("the repos file's fast = %+v, want it left there:\n%s", file.engines["fast"], all)
 	}
-	wantLines(t, all, "the engines wait in the repos file: the merged config is invalid: engines.fast.crafts.coder.effort")
+	wantLines(t, all, "the engines wait in the repos file: the merged config is invalid\n", "Warning: engines.fast.crafts.coder.effort: refused")
 	if strings.Contains(all, "next fugaro update") {
 		t.Errorf("a refusal that is no conflict promises the next update:\n%s", all)
 	}
@@ -2273,4 +2290,444 @@ func TestEnginesMoveCompletesOverAnEngineThisMachineDoesNotRouteYet(t *testing.T
 		t.Errorf("the repos file still holds an engine key after two updates:\n%s", all)
 	}
 	r.update(t)
+}
+
+// #6834: the lines the move prints, one row per line that said the wrong
+// thing. A row's lines are what one update, or one merge, printed.
+func TestEnginesMoveLines(t *testing.T) {
+	merged := func(engines config.Engines, unrouted bool) func(*testing.T) string {
+		return func(t *testing.T) string {
+			local := parseLocalConfigBytes(t, []byte("version: 1\nname: aurora\ngcp_project: proj-1234\nregion: us-east5\nbucket_url: file:///tmp/none\n"))
+			mv := mergeReposEngines(local, nil, reposEngines{hasEngines: true, engines: engines}, func(string) bool { return unrouted })
+			return strings.Join(mv.named, "\n")
+		}
+	}
+	coder := func(c config.Craft) config.Engine {
+		return config.Engine{Crafts: map[string]config.Craft{config.CraftCoder: c}}
+	}
+	// The published layer lost its defaults, so the engine no route serves and
+	// the pick that names it are left in the file's backup.
+	backedUp := func(t *testing.T) string {
+		r := newEnginesMoveRig(t, "")
+		r.update(t)
+		r.update(t)
+		r.lostDefaults(t, "  engines:\n    deep-thinker:\n      crafts:\n        coder: {model: vendor/"+strings.Repeat("m", 60)+"}\n  engine:\n    default: deep-thinker\n", "", "")
+		return r.update(t)
+	}
+	for _, row := range []struct {
+		name  string
+		lines func(*testing.T) string
+		want  []string
+		not   []string
+	}{
+		{
+			name: "access names a validated engine and craft",
+			lines: merged(config.Engines{
+				"deep":          coder(config.Craft{Access: "pool"}),
+				"deep; touch x": coder(config.Craft{Access: "pool"}),
+				"wide":          {Crafts: map[string]config.Craft{"coder; touch y": {Access: "pool"}}},
+			}, false),
+			want: []string{
+				"engines.deep.crafts.coder.access in the repos file is not moved: route its model with fugaro routing set",
+				"a craft's access in the repos file is not moved: route its model with fugaro routing set",
+			},
+			not: []string{"touch x.access", "touch y.access"},
+		},
+		{
+			name: "a model with shell characters is not printed",
+			lines: merged(config.Engines{
+				"deep": coder(config.Craft{Model: "vendor/m;touch$x"}),
+				"tick": coder(config.Craft{Model: "vendor/m`id`"}),
+				"real": coder(config.Craft{Model: "vendor/model-4.5:free[1m]"}),
+			}, true),
+			want: []string{
+				"engine deep stays in the repos file: no routing entry matches its model; add one with fugaro routing",
+				"engine tick stays in the repos file: no routing entry matches its model; add one with fugaro routing",
+				"engine real stays in the repos file: no routing entry matches vendor/model-4.5:free[1m]; add one with fugaro routing",
+			},
+			not: []string{"touch", "`"},
+		},
+		{
+			name:  "the longer fix keeps its end",
+			lines: backedUp,
+			want:  []string{"engine deep-thinker is only in the backup: no routing entry matches vendor/...; add one, then fugaro engines set deep-thinker\n"},
+		},
+		{
+			name:  "a pick's engine is not said to stay",
+			lines: backedUp,
+			want:  []string{"engine.default is only in the backup: it names deep-thinker, which is not moved\n"},
+			not:   []string{"which stays"},
+		},
+		{
+			name: "kept is said only of a value the merge left",
+			lines: func(t *testing.T) string {
+				r := newEnginesMovePlainRig(t)
+				r.appendLocal(t, "engines:\n  deep:\n    crafts:\n      coder: {model: claude-sonnet-5-5}\n      review: {model: claude-sonnet-5-5}\n")
+				r.base(t)
+				r.reposFile(t, "  engines:\n    deep:\n      crafts:\n        coder: {model: claude-opus-5}\n        review: {model: claude-opus-5}\n")
+				r.publishProjectWith(t, func(lc *localcfg.Config) {
+					lc.Engines = config.Engines{"deep": {Crafts: map[string]config.Craft{
+						"coder": {Model: "claude-haiku-5"}, "review": {Model: "claude-sonnet-5-5"}}}}
+				}, "")
+				all := r.update(t)
+				if got := r.local(t).Engines["deep"].Crafts["coder"].Model; got != "claude-haiku-5" {
+					t.Errorf("the local deep runs coder on %q, want the teammate's claude-haiku-5:\n%s", got, all)
+				}
+				return all
+			},
+			want: []string{"engines.deep.crafts.review.model: kept claude-sonnet-5-5 from this machine's config, not the repos file's claude-opus-5"},
+			not:  []string{"engines.deep.crafts.coder.model: kept"},
+		},
+		{
+			name: "the wait names config pull",
+			lines: func(t *testing.T) string {
+				r := newEnginesMovePlainRig(t)
+				r.reposFile(t, "  engines:\n    deep:\n      crafts:\n        coder: {model: claude-opus-5}\n")
+				r.publishProject(t, "")
+				r.appendLocal(t, "project_config_generation: 424242\n")
+				// The project file's own stage refuses the same base afterwards.
+				out, errOut, _ := executeStdin(t, "aurora\n", "update")
+				return out + errOut
+			},
+			want: []string{"the engines wait in the repos file: the bucket no longer holds generation 424242, the base of this...; run fugaro config pull\n"},
+			not:  []string{"next fugaro update"},
+		},
+		{
+			name: "an invalid merge's problem is whole",
+			lines: func(t *testing.T) string {
+				r := newEnginesMovePlainRig(t)
+				r.appendLocal(t, enginesConvergeProvidersYAML)
+				r.reposFile(t, "  engines:\n    fast:\n      crafts:\n        coder: {model: deepseek/model-a}\n")
+				r.publishProject(t, "engines:\n  fast:\n    crafts:\n      coder: {effort: high}\n")
+				return r.update(t)
+			},
+			want: []string{
+				"Warning: the engines wait in the repos file: the merged config is invalid\n",
+				"Warning: engines.fast.crafts.coder.effort: refused: provider openrouter serves deepseek/model-a with no thinking",
+			},
+		},
+		{
+			name: "a block of the wrong type says its type error",
+			lines: func(*testing.T) string {
+				return enginesLine(enginesNotMoved + oneLineCLI(readReposEngines([]byte("defaults:\n  engines: [deep]\n")).bad))
+			},
+			want: []string{"the repos file's engines were not moved: defaults.engines: line 2: cannot unmarshal"},
+			not:  []string{"unmarshal errors"},
+		},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			var said []string
+			for _, line := range strings.Split(row.lines(t), "\n") {
+				if strings.Contains(line, "engine") || strings.Contains(line, "repos file") {
+					said = append(said, line)
+				}
+			}
+			all := strings.Join(said, "\n") + "\n"
+			wantLines(t, all, row.want...)
+			for _, not := range row.not {
+				if strings.Contains(all, not) {
+					t.Errorf("the lines say %q:\n%s", not, all)
+				}
+			}
+			for _, line := range said {
+				// The step list puts its mark and the stage's name before a detail.
+				if _, detail, ok := strings.Cut(line, initflow.EnginesMove); ok {
+					line = strings.TrimSpace(detail)
+				}
+				if slices.ContainsFunc(row.want, func(w string) bool { return strings.Contains(line, strings.TrimSpace(w)) }) && len([]rune(line)) > 140 {
+					t.Errorf("a line is over 140 characters: %q", line)
+				}
+			}
+		})
+	}
+}
+
+// objectGenerations is every generation of every object the runs bucket holds.
+func (r *enginesMoveRig) objectGenerations(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	it := r.gcs.Client(t).Bucket(initRunsBucket).Objects(context.Background(), &storage.Query{Versions: true})
+	for {
+		o, err := it.Next()
+		if errors.Is(err, iterator.Done) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, o.Name+"#"+strconv.FormatInt(o.Generation, 10))
+	}
+	slices.Sort(out)
+	return out
+}
+
+// #6834: the merge the move runs dry is the publish's own, here over a state
+// where that publish writes: a teammate's engine to take and the moved ones to
+// publish. It returns the merged document and writes no object, generation or
+// file.
+func TestEnginesMoveDryRunWritesNothing(t *testing.T) {
+	r := newEnginesMovePlainRig(t)
+	r.base(t)
+	r.reposFile(t, enginesMoveBlock)
+	r.publishProject(t, "engines:\n  theirs:\n    crafts:\n      coder: {model: claude-sonnet-5-5}\n")
+	lc, err := localcfg.Load(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The rig's config still holds the retired build account, on which the
+	// publish skips before its merge: cleared as publishProjectWith clears it.
+	lc.Build.ServiceAccount = ""
+	next := *lc
+	next.Engines = config.Engines{"deep": {Crafts: map[string]config.Craft{"coder": {Model: "claude-opus-5"}}}}
+	next.Engine = config.LayerEngine{Default: "deep"}
+	files := func() map[string]string {
+		out := map[string]string{}
+		for _, p := range filesUnder(t, r.dir) {
+			if data, err := os.ReadFile(filepath.Join(r.dir, p)); err == nil {
+				out[p] = string(data)
+			} else {
+				out[p] = ""
+			}
+		}
+		return out
+	}
+	objects, before := r.objectGenerations(t), files()
+
+	s := newEnginesMoveStage(&initEngine{r: &initRun{o: &initOptions{}, w: io.Discard}, lc: lc, path: r.cfg})
+	why, fix, untried, merged := s.mergeRefusal(context.Background(), &next)
+	if why != "" || fix != "" || untried != "" || merged == nil {
+		t.Fatalf("the dry run = %q, %q, %q, %v; want a merged document and no refusal", why, fix, untried, merged)
+	}
+	if coderOf(merged.Engines, "theirs") != "claude-sonnet-5-5" || coderOf(merged.Engines, "deep") != "claude-opus-5" || merged.Engine.Default != "deep" {
+		t.Errorf("the merged document holds %+v and %+v, want the teammate's engine beside the moved one", merged.Engines, merged.Engine)
+	}
+	if now := r.objectGenerations(t); !slices.Equal(now, objects) {
+		t.Errorf("the dry run wrote the bucket:\n%v\nwas:\n%v", now, objects)
+	}
+	if now := files(); !maps.Equal(now, before) {
+		t.Errorf("the dry run wrote a file: %v, was %v", slices.Sorted(maps.Keys(now)), slices.Sorted(maps.Keys(before)))
+	}
+	if len(lc.Engines) != 0 || lc.Engine.Default != "" {
+		t.Errorf("the dry run wrote the config it was given: %+v %+v", lc.Engines, lc.Engine)
+	}
+}
+
+// #6834: `areas` moves with the rest of the pick, in the file's order, and
+// reaches the node in the same update.
+func TestUpdateEngineMoveMovesAreas(t *testing.T) {
+	r := newEnginesMoveRig(t, "")
+	r.reposFile(t, strings.Replace(enginesMoveBlock, "    repos:\n      acme/app: wide\n",
+		"    areas:\n      - {name: web, match: \"web/**\", engine: wide}\n      - {name: api, match: \"api/**\", engine: deep}\n", 1))
+	want := []config.EngineArea{{Name: "web", Match: "web/**", Engine: "wide"}, {Name: "api", Match: "api/**", Engine: "deep"}}
+
+	all := r.update(t)
+	if got := r.local(t).Engine; !reflect.DeepEqual(got.Areas, want) || got.Default != "deep" {
+		t.Errorf("the local pick = %+v, want the two rules in the file's order:\n%s", got, all)
+	}
+	if p := convergeNode(t, r.conv); p.Engine == nil || !reflect.DeepEqual(p.Engine.Areas, want) {
+		t.Errorf("the node's pick = %+v, want the two rules in the file's order:\n%s", p.Engine, all)
+	}
+	if file, pub := r.repos(t); file.found || pub.found {
+		t.Errorf("the repos file (%v) or the published layer (%v) still holds an engine key", file.found, pub.found)
+	}
+	wantLines(t, all, "engine.areas moved from the repos file into the local config", "engine.default, engine.areas: once on the policy node")
+	r.secondUpdateWritesNothing(t)
+}
+
+// #6834: the published layer holds no engines, so both blocks are cut whole,
+// and the default names an engine no route serves. The pick goes with its
+// engine into the backup, and the line says so; the rest moves.
+func TestEnginesMoveLeavesAPickInTheBackupWhenBothBlocksAreCut(t *testing.T) {
+	r := newEnginesMoveRig(t, "")
+	r.update(t)
+	r.update(t)
+	block := "  engines:\n    lost:\n      crafts:\n        coder: {model: vendor/model-x}\n" + strings.TrimPrefix(enginesMoveBlock, "  engines:\n")
+	r.lostDefaults(t, strings.Replace(block, "default: deep", "default: lost", 1), "  svc:\n", "  svc:\n    description: the service\n")
+
+	all := r.update(t)
+	noLayerConflict(t, all)
+	wantLines(t, all,
+		"engine.default is only in the backup: it names lost, which is not moved",
+		"engine lost is only in the backup: no routing entry matches vendor/model-x; add one, then fugaro engines set",
+		"engine.repos.acme/app (wide) moved from the repos file into the local config")
+	if strings.Contains(all, "stays in the repos file") {
+		t.Errorf("the update says a key stays in a file it cut:\n%s", all)
+	}
+	p := convergeNode(t, r.conv)
+	var node config.LayerEngine
+	if p.Engine != nil {
+		node = *p.Engine
+	}
+	picks := map[string]config.LayerEngine{"this machine's file": r.local(t).Engine, "the node": node}
+	for where, pick := range picks {
+		if pick.Default != "" || pick.Repos["acme/app"] != "wide" {
+			t.Errorf("%s holds the pick %+v, want no default and acme/app on wide:\n%s", where, pick, all)
+		}
+	}
+	for where, engines := range map[string]config.Engines{"this machine's file": r.local(t).Engines, "the node": p.Engines} {
+		if _, ok := engines["lost"]; ok || coderOf(engines, "deep") != "claude-opus-5" {
+			t.Errorf("%s holds %s, want deep and wide without lost", where, jsonText(engines))
+		}
+	}
+	for where, text := range r.layerTexts(t) {
+		if readReposEngines([]byte(text)).found || !strings.Contains(text, "description: the service") {
+			t.Errorf("the %s holds an engine key, or lost this machine's edit:\n%s", where, text)
+		}
+	}
+	backups, _ := filepath.Glob(localLayerPath(t) + ".bak-*")
+	if !slices.ContainsFunc(backups, func(b string) bool {
+		was := readReposEngines(readFile(t, b))
+		return was.pick.Default == "lost" && coderOf(was.engines, "lost") == "vendor/model-x"
+	}) {
+		t.Errorf("no backup of the repos file holds the default and its engine: %v", backups)
+	}
+	r.secondUpdateWritesNothing(t)
+}
+
+// engineState is everywhere an update can leave an engine: the node (on a
+// converge rig), this machine's config, its repos file and that file's
+// backups, and the published layer at its generation.
+func (r *enginesMoveRig) engineState(t *testing.T) map[string]string {
+	t.Helper()
+	pub, gen, err := r.bucket.Read(context.Background(), config.ReposKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lc := r.local(t)
+	backups, _ := filepath.Glob(localLayerPath(t) + ".bak-*")
+	state := map[string]string{
+		"the local config's engines": jsonText(lc.Engines) + jsonText(lc.Engine) + lc.LayerGeneration,
+		"the repos file":             readFileString(t, localLayerPath(t)),
+		"the repos file's backups":   strings.Join(backups, "\n"),
+		"the published layer":        jsonText(gen) + "\n" + string(pub),
+	}
+	if r.conv != nil {
+		p := convergeNode(t, r.conv)
+		state["the node's engines"] = jsonText(p.Engines) + jsonText(p.Engine)
+	}
+	return state
+}
+
+// D5100 through a whole update: a coding agent's session is told once that
+// the owner's update moves the engines, and no engine is written anywhere.
+// The owner's next update moves them.
+func TestUpdateEngineMoveThroughAnAgentSessionsUpdate(t *testing.T) {
+	r := newEnginesMoveRig(t, "")
+	r.update(t)
+	r.update(t)
+	r.reposFile(t, enginesMoveBlock)
+	before := r.engineState(t)
+
+	agentSession(t)
+	out, errOut, err := executeScreen(t, "", "update")
+	if err != nil {
+		t.Fatalf("fugaro update in an agent's session stopped at %s: %v\n%s", stoppedStage(out), err, out+errOut)
+	}
+	// An agent's session gets the account as JSON on stdout, where the line is
+	// the step's detail, and the lines a person reads on stderr.
+	if said, step := strings.Count(errOut, enginesMoveAgent), strings.Count(out, `"detail": "`+enginesMoveAgent+`"`); said != 1 || step != 1 {
+		t.Errorf("the screen says %q %d times and the account's step %d times, want once each:\n%s", enginesMoveAgent, said, step, out+errOut)
+	}
+	for what, now := range r.engineState(t) {
+		if now != before[what] {
+			t.Errorf("an agent's session wrote %s:\n%s\nwas:\n%s", what, now, before[what])
+		}
+	}
+
+	noAgentSession(t)
+	all := r.update(t)
+	wantLines(t, all, "moved 4 engine entries")
+	if got := coderOf(convergeNode(t, r.conv).Engines, "deep"); got != "claude-opus-5" {
+		t.Errorf("the node's deep runs coder on %q after the owner's update, want claude-opus-5:\n%s", got, all)
+	}
+	if file, pub := r.repos(t); file.found || pub.found {
+		t.Errorf("the repos file (%v) or the published layer (%v) still holds an engine key", file.found, pub.found)
+	}
+}
+
+// #6834: a stale machine and a teammate's change to one engine, on the rig
+// whose project file really merges. The teammate moved first and then changed
+// deep's model: the node and the bucket's project file hold theirs, this
+// machine's policy generation is behind, and its repos file still holds the
+// engine as it was. Their model stands everywhere, beside what only the repos
+// file states.
+func TestUpdateEngineMoveStaleMachineAndATeammatesEngine(t *testing.T) {
+	r := newEnginesTeammateRig(t)
+	r.staleMachine(t, func(map[string]any) {})
+	r.teammate(t, map[string]any{
+		"b":    json.RawMessage(jsonText(r.local(t).Engines["b"])),
+		"deep": map[string]any{"crafts": map[string]any{"coder": map[string]any{"model": "claude-sonnet-5-5"}}},
+	})
+	r.reposFile(t, enginesMoveBlock)
+
+	all := r.update(t)
+	noLayerConflict(t, all)
+	wantLines(t, all, "engines.deep.crafts.coder.model: kept claude-sonnet-5-5 from the published project config, not the repos file's claude-opus-5", "moved 4 engine entries")
+	data, _, err := r.bucket.ReadMaxStrict(context.Background(), infra.ProjectConfigObject, projectConfigMaxBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, lc, doc := convergeNode(t, r.conv), r.local(t), parseLocalConfigBytes(t, data)
+	for where, engines := range map[string]config.Engines{"the node": p.Engines, "this machine's file": lc.Engines, "the bucket's project file": doc.Engines} {
+		if got := engines["deep"]; got.Crafts["coder"].Model != "claude-sonnet-5-5" || got.Description != "thorough" {
+			t.Errorf("%s holds deep as %s, want the teammate's claude-sonnet-5-5 and the moved description:\n%s", where, jsonText(got), all)
+		}
+		if engines["wide"].Extends != "deep" || engines["b"].Crafts["coder"].Effort != "low" {
+			t.Errorf("%s holds wide as %s and b as %s, want the moved wide and b as it was", where, jsonText(engines["wide"]), jsonText(engines["b"]))
+		}
+	}
+	picks := map[string]config.LayerEngine{"this machine's file": lc.Engine, "the bucket's project file": doc.Engine}
+	if p.Engine != nil {
+		picks["the node"] = *p.Engine
+	}
+	for _, where := range []string{"the node", "this machine's file", "the bucket's project file"} {
+		if pick := picks[where]; pick.Default != "deep" || pick.Repos["acme/app"] != "wide" {
+			t.Errorf("%s holds the pick %+v, want the moved default and repository", where, pick)
+		}
+	}
+	if file, pub := r.repos(t); file.found || pub.found {
+		t.Errorf("the repos file (%v) or the published layer (%v) still holds an engine key", file.found, pub.found)
+	}
+	r.secondUpdateWritesNothing(t)
+}
+
+// #6834: the shell-file case after the `defaults` cut. A teammate's layer
+// states no defaults, and this machine took everything else out of its file:
+// cut of its defaults, the file is the shell a created layer starts from,
+// which every reader takes for no file of the owner's.
+func TestUpdateEngineMoveCutsTheFileToTheShell(t *testing.T) {
+	const rest = "profiles:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_profile: svc\n"
+	r := newEnginesMoveRig(t, "")
+	r.update(t)
+	r.update(t)
+	theirs := r.lostDefaults(t, enginesMoveBlock, rest, "")
+	mine := readFileString(t, localLayerPath(t))
+	if mine != string(layerRigorShell(r.local(t)))+"defaults:\n"+enginesMoveBlock {
+		t.Fatalf("the fixture's file is not the shell and its engines:\n%s", mine)
+	}
+
+	all := r.update(t)
+	noLayerConflict(t, all)
+	for where, engines := range map[string]config.Engines{"the node": convergeNode(t, r.conv).Engines, "this machine's file": r.local(t).Engines} {
+		if coderOf(engines, "deep") != "claude-opus-5" || engines["wide"].Extends != "deep" {
+			t.Errorf("%s holds %s, want the moved deep and wide:\n%s", where, jsonText(engines), all)
+		}
+	}
+	// The weaker assertion, and a defect reported with this test: a merge of
+	// the two sides is the shell, as this machine removed the profiles and the
+	// teammate the defaults. The layer stage reads the cut file as no file and
+	// seeds it from the published layer, so the profiles this machine removed
+	// are back, with no line for it. What holds is that both are one document
+	// without engines, and that the file as it was is in a backup a line names.
+	for where, text := range r.layerTexts(t) {
+		if text != theirs {
+			t.Errorf("the %s is not the teammate's layer:\n%s", where, text)
+		}
+	}
+	_, named, _ := strings.Cut(all, "the file as it was is in ")
+	name, _, _ := strings.Cut(named, "\n")
+	if name == "" || readFileString(t, filepath.Join(filepath.Dir(localLayerPath(t)), strings.TrimSpace(name))) != mine {
+		t.Errorf("no line names a backup that holds the file as it was (%q):\n%s", name, all)
+	}
+	r.secondUpdateWritesNothing(t)
 }

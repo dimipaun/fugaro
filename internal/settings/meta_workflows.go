@@ -295,4 +295,18 @@ func registerWorkflowMeta() {
 		Group:       GroupWorkflows,
 		Type:        TypeString,
 	})
+	each("workflows.*.known_failures.workflow", Meta{
+		Label:       "Known-failures CI workflow",
+		Description: "The CI workflow whose failing base-branch tests a run leaves alone.",
+		Group:       GroupWorkflows,
+		Type:        TypeString,
+	})
+	each("workflows.*.known_failures.max", Meta{
+		Label:       "Known-failures limit",
+		Description: "The most failing tests CI may have before new runs are refused.",
+		Group:       GroupWorkflows,
+		Type:        TypeInt,
+		Min:         "0",
+		Max:         "200",
+	})
 }

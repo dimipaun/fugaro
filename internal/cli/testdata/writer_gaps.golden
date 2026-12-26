@@ -392,6 +392,7 @@ workflows.web.image.key_files	open:writer-unproven
 workflows.web.image.node	open:writer-unproven
 workflows.web.image.setup	open:writer-unproven
 workflows.web.image.tools	open:writer-unproven
+workflows.web.known_failures.max	open:writer-unproven
 workflows.web.needs	open:writer-unproven
 workflows.web.profile	open:writer-unproven
 workflows.web.publications	open:no-writer

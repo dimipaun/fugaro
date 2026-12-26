@@ -117,6 +117,7 @@
     "draft": { "type": "boolean", "description": "Keep the run's pull request a draft on request (fugaro run --draft)." },
     "pr": { "type": "integer", "minimum": 1 },
     "previous_run": { "type": "string", "pattern": "^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$" },
+    "previous_run_newest": { "type": "boolean", "description": "True when the launcher read the pull request's runs and found none newer than previous_run, the last one that pushed. Absent when it does not know, and then the run inherits no earlier run's tests." },
     "resumes": {
       "type": "string",
       "pattern": "^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$",
@@ -133,6 +134,19 @@
       "minItems": 1,
       "maxItems": 4,
       "uniqueItems": true
+    },
+    "known_failures": {
+      "type": "object",
+      "description": "The tests failing in CI that the run leaves alone (task.Spec.KnownFailures; docs/known-failing-tests/contract.md). Absent for a launch with none. A runner older than the field refuses the task.",
+      "additionalProperties": false,
+      "properties": {
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" },
+        "ran_at": { "type": "string", "format": "date-time" },
+        "tests": { "type": "array", "maxItems": 200, "items": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]*$" } },
+        "fix_ci": { "type": "boolean" }
+      },
+      "if": { "properties": { "fix_ci": { "const": true } }, "required": ["fix_ci"] },
+      "then": { "properties": { "tests": { "maxItems": 0 } } }
     },
     "publish": {
       "type": "array",
@@ -549,6 +563,7 @@
     "branch": ["previous_run"],
     "pr": ["branch", "previous_run"],
     "previous_run": ["branch"],
+    "previous_run_newest": ["previous_run"],
     "resumes": ["branch", "previous_run"],
     "owner_ruled": ["branch", "pr", "previous_run"],
     "mutate": ["review_prs"],

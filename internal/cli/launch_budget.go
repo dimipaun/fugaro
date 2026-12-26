@@ -724,6 +724,21 @@ func (e *cloudEnv) oauthServiceGate(ctx context.Context, spec *task.Spec) error 
 	return nil
 }
 
+// routes is the project's table as a launch reads it: the file's, with the
+// published route of each model the policy states and the file does not route.
+func (e *cloudEnv) routes(ctx context.Context) routing.Table {
+	if e.lc == nil || len(e.lc.ModelRouting) == 0 {
+		return nil
+	}
+	p, found, err := e.policy.read(ctx, e.lc)
+	if err != nil || !found || p == nil {
+		return e.lc.ModelRouting
+	}
+	// The table alone: a run reads the policy's crafts and engines, whatever this
+	// file states or removes and has not published.
+	return withKeptRoutes(&localcfg.Config{ModelRouting: e.lc.ModelRouting}, p).ModelRouting
+}
+
 // chainRoutingGate refuses a launch of a repository whose project publishes a
 // routing table where a model the run can call has no entry (R22, D3172): such
 // a run has no source to be served from at all, and it is refused here — before
@@ -745,8 +760,9 @@ func (e *cloudEnv) chainRoutingGate(ctx context.Context, spec *task.Spec) error 
 	if e.lc == nil || !infra.ChainPlanFor(e.lc, spec.Repo).Serves {
 		return nil
 	}
+	table := e.routes(ctx)
 	for _, model := range launchRunModels(ctx, e, spec) {
-		if _, err := routing.Resolve(e.lc.ModelRouting, model); errors.Is(err, routing.ErrNoEntry) {
+		if _, err := routing.Resolve(table, model); errors.Is(err, routing.ErrNoEntry) {
 			return userErr("no model_routing entry matches %s: this run has no source to be served from, so add one with fugaro routing set", oneLineCLI(model))
 		}
 	}
@@ -763,8 +779,9 @@ func (e *cloudEnv) warnEmptyPools(ctx context.Context, spec *task.Spec, warn io.
 	}
 	var empty []string
 	if infra.ChainPlanFor(e.lc, spec.Repo).Serves {
+		table := e.routes(ctx)
 		for _, model := range launchRunModels(ctx, e, spec) {
-			sources := chainGrantSources(e.lc.ModelRouting, []string{model}, spec.Repo)
+			sources := chainGrantSources(table, []string{model}, spec.Repo)
 			if slices.ContainsFunc(sources, func(s creds.GrantSource) bool {
 				return routing.Kind(s.Kind) != routing.KindPool || !e.emptyPool(ctx, s.Pool)
 			}) {

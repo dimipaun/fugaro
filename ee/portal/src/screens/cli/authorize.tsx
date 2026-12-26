@@ -57,7 +57,7 @@
 // API's own sentence and nothing minted, and the terminal waiting.
 //
 // **The choice decides what is bound and not what is minted.** K2.4's mint reads
-// the account's own subscription -- `accountLicence`: the newest uncancelled one
+// the account's own subscription -- `accountLicence`: the newest uncancelled, unrevoked one
 // recorded for the verified address -- and no field of this request names a
 // licence, so an account holding two subscriptions is handed a key for the newer
 // one whichever entitlement it bound here. Closing that is the portal's

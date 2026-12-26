@@ -31,6 +31,14 @@ func resumeTask(ts *task.Spec, rec *runstore.Record, pausedID, runID string) tas
 		next.PR = rec.PR.Number
 	}
 	next.PreviousRun = pausedID
+	next.PreviousRunNewest = false // the paused task's own, about another run
+	// The stored list is never reused; fix_ci is inherited.
+	if next.KnownFailures != nil {
+		next.KnownFailures = nil
+		if ts.KnownFailures.FixCI {
+			next.KnownFailures = &task.KnownFailures{FixCI: true}
+		}
+	}
 	next.Resumes = pausedID
 	return next
 }
@@ -49,7 +57,8 @@ func prepareResume(ctx context.Context, env *cloudEnv, slug, paused string, ts *
 	}
 	next = resumeTask(ts, rec, paused, run)
 	s := runstore.Open(env.bucket.Bucket, slug, run)
-	if have, err := s.ReadTask(ctx); err == nil && have.RunID == run && have.Resumes == paused {
+	// A task this release cannot use may be a newer one's, and its run going.
+	if have, err := s.ReadTask(ctx); taskUnusable(err) || err == nil && have.RunID == run && have.Resumes == paused {
 		if going, err := readResumerStarted(ctx, s); err != nil || going {
 			return next, going, err
 		}
@@ -63,12 +72,31 @@ func prepareResume(ctx context.Context, env *cloudEnv, slug, paused string, ts *
 	case err != nil && !errors.Is(err, runstore.ErrNotFound):
 		return next, false, remote(err)
 	}
+	if err := knownFailuresGate(ctx, env, &runOptions{}, slug, &next, warn); err != nil {
+		return next, false, err
+	}
+	fresh := next.KnownFailures
 	err = createTask(ctx, env, s, &next, warn)
-	if errors.Is(err, errDifferentTask) || corruptObject(err) {
+	if errors.Is(err, errDifferentTask) || taskNotJSON(err) {
 		return next, false, userErr("run %s holds another task than the resume of %s, so nothing started; `fugaro cancel %s` ends the pause",
 			task.ShortRun(run), task.ShortRun(paused), paused)
 	}
-	return next, false, err
+	if err != nil {
+		return next, false, resumeTaskErr(err, paused)
+	}
+	// createTask keeps a stored task, and its list may be the job's own writing.
+	next.KnownFailures = fresh
+	return next, false, restampKnownFailures(ctx, env, s, &next, warn)
+}
+
+// resumeTaskErr is err, or the way out where the task it is about is one only a
+// newer release can use.
+func resumeTaskErr(err error, paused string) error {
+	if !taskUnusable(err) || taskNotJSON(err) {
+		return err
+	}
+	return userErr("resuming %s needs a newer fugaro: `brew upgrade dimipaun/tap/fugaro && fugaro update`; to give up, `fugaro cancel %s`",
+		task.ShortRun(paused), safetext.Field(paused))
 }
 
 // pauseResumer is the run a pause's index entry names, written first for a pause
@@ -114,6 +142,13 @@ func pauseResumer(ctx context.Context, env *cloudEnv, slug, paused string, resum
 func launchResume(ctx context.Context, env *cloudEnv, slug string, next *task.Spec, now time.Time) (launchResult, error) {
 	res, err := launchRun(ctx, env, slug, next, now)
 	if errors.Is(err, orchestrator.ErrPauseAlreadyResumed) {
+		// A service up to 0.49.0 refuses the second grant of the run that holds the
+		// pause; every later one grants it again (D5180).
+		if _, db, derr := budgetDBFor(ctx, env.lc); derr == nil {
+			if held, herr := pauseHolderOf(ctx, db, slug, next.Resumes); herr == nil && held == next.RunID {
+				return res, userErr("%s was not resumed: the credentials service is older than this release; run `fugaro update`, then try again", task.ShortRun(next.Resumes))
+			}
+		}
 		return res, userErr("another run holds the pause of %s; if none is going, `fugaro cancel %s` ends it", task.ShortRun(next.Resumes), safetext.Field(next.Resumes))
 	}
 	return res, err

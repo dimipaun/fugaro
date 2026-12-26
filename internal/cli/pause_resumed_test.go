@@ -487,6 +487,9 @@ func TestAPauseWhoseResumerCannotBeReadIsNotActedOn(t *testing.T) {
 	if !ok || !strings.Contains(c.Problem, "the bucket did not answer") || len(c.Problem)+1+len(c.Fix) > 140 {
 		t.Errorf("doctor's line about the pause it could not read = %+v, %v; want the cause, under 140 characters", c, ok)
 	}
+	if out, _, _ := execute(t, "doctor"); !strings.Contains(out, "the bucket did") {
+		t.Errorf("doctor's screen does not show the cause:\n%s", out)
+	}
 	if !strings.Contains(said.String(), "started could not be read (") {
 		t.Errorf("the scan does not say what it could not read: %q", said.String())
 	}

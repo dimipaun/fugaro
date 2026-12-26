@@ -1032,13 +1032,14 @@ func TestAnUnsoldStatedPeriodKeepsTheSubscriptionsOwnTerm(t *testing.T) {
 
 	// And the licence the customer holds is one the portal can still serve: an
 	// ordinary seat change is minted under the subscription's own term.
+	f.bind("acme.example", "sub-acme.example")
 	f.advance(24 * time.Hour)
 	seatChange := f.event(Event{ID: "evt-3", Type: EventSeatChange, Organisation: "acme.example", Seats: 9})
 	if seatChange.Code != http.StatusOK {
 		t.Fatalf("a seat change after an unsold stated period was answered %d, want 200: the subscription's own term is what its events are served under", seatChange.Code)
 	}
-	if got := len(f.records()); got != 1 {
-		t.Errorf("the seat change recorded %d key(s), want the one it reissued", got)
+	if got := len(f.records()); got != 2 {
+		t.Errorf("the record holds %d key(s), want the binding's and the one the seat change reissued", got)
 	}
 }
 

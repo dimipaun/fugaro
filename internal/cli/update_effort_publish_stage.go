@@ -15,7 +15,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	managedmode "github.com/dimipaun/fugaro/internal/managed"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
@@ -238,8 +240,9 @@ func sameEncoding(a, b any) bool {
 // model or an access in want that the node does not carry yet is the policy
 // stage's to publish, so none of it is copied, nor a list of another model's.
 // The test-selector craft is the exception:
-// the policy stage holds its whole block, so it is taken whole. So is an engine
-// of efforts alone the node lacks: the policy stage leaves it out under the hold.
+// the policy stage holds its whole block off a node without it, so it is taken
+// whole. So is an engine of efforts alone the node lacks: the policy stage
+// leaves it out under the hold.
 func effortsOnto(node *projectpolicy.Policy, want *config.Crafts, wantEngines config.Engines) (*config.Crafts, config.Engines) {
 	var crafts *config.Crafts
 	if want != nil {
@@ -405,6 +408,12 @@ func (s *effortPublishStage) heldPools(ctx context.Context) (heldPublish, error)
 	}, nil
 }
 
+// emptiedPoolAdmittedRules is what the audit record says admitted the patch.
+var emptiedPoolAdmittedRules = []string{
+	"the caller is a project admin (#5825)",
+	"the patch only takes away: emptied pools' members and removed credentials nothing names",
+}
+
 // emptiedAlone patches the node under the ETag it was read at, taking away only:
 // the members of the pools file holds empty, and the credentials file records as
 // removed that nothing published names any more.
@@ -467,6 +476,14 @@ func (s *effortPublishStage) emptiedAlone(file *localcfg.Config, db *rtdb.Client
 		return nil, err
 	}
 	return func(ctx context.Context, _ initflow.Env) (initflow.Outcome, error) {
+		mg, err := s.e.r.gate.g.admit(ctx, managedmode.ConvergeAdmitted(body, emptiedPoolAdmittedRules))
+		if err != nil || !mg.Admitted {
+			why := "the project is no longer managed"
+			if err != nil {
+				why = report.Short(oneLineCLI(err.Error()))
+			}
+			return initflow.Outcome{Detail: "the emptied pool stays as published: " + why, Warned: true}, nil
+		}
 		for _, line := range emptyPoolWarnings(&localcfg.Config{Pools: node.CraftPools, Credentials: node.CraftCredentials}, file, node) {
 			s.e.r.warn(line)
 		}
@@ -476,8 +493,14 @@ func (s *effortPublishStage) emptiedAlone(file *localcfg.Config, db *rtdb.Client
 			}
 			return initflow.Outcome{}, dbErr(file, err, true)
 		}
+		// The generation is recorded even when the audit record fails (D1014):
+		// the node is written, and this file must not read as behind it.
+		rerr := s.e.r.gateApplied(ctx)
 		if err := recordPublishedGeneration(ctx, s.e.r.cmd.OutOrStdout(), db, file, s.e.path, body, pol); err != nil {
-			return initflow.Outcome{}, err
+			return initflow.Outcome{}, errors.Join(rerr, err)
+		}
+		if rerr != nil {
+			return initflow.Outcome{}, rerr
 		}
 		return initflow.Outcome{Changed: true, Detail: "published the emptied pool"}, nil
 	}, nil
@@ -565,6 +588,9 @@ func (s *effortPublishStage) Apply(ctx context.Context, env initflow.Env) (initf
 		}
 	}
 	out, err := s.applyEfforts(ctx, env)
+	if err == nil && out.Changed && pools.Warned {
+		out.Warned, out.Detail = true, pools.Detail+"; "+out.Detail
+	}
 	if err != nil || out.Changed || pools.Detail == "" {
 		return out, err
 	}

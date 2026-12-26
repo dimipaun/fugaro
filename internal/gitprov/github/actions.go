@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -138,7 +140,7 @@ func (a *Actions) eventRuns(ctx context.Context, workflow, branch, event string)
 			}
 			// A deleted fork has no head repository: HeadRepo stays empty,
 			// which is never this repository.
-			out = append(out, gitprov.CIRun{ID: r.ID, SHA: r.SHA, HeadRepo: r.HeadRepository.FullName, Event: r.Event, At: r.At})
+			out = append(out, gitprov.CIRun{ID: r.ID, SHA: r.SHA, HeadRepo: r.HeadRepository.FullName, Event: r.Event, Conclusion: r.Conclusion, At: r.At})
 		}
 	}
 	return out, nil
@@ -183,8 +185,9 @@ func (a *Actions) Artifacts(ctx context.Context, run int64, prefix string) ([]gi
 
 func (a *Actions) listArtifacts(ctx context.Context, run int64, prefix string) ([]artifactRef, error) {
 	next := a.path(fmt.Sprintf("/runs/%d/artifacts?per_page=%d", run, actionsPageSize))
-	var out []artifactRef
-	expired := false
+	// A re-run lists every attempt's artifacts: the highest ID of a name is the
+	// one that stands.
+	newest := map[string]artifactRef{}
 	for page := 0; next != ""; page++ {
 		if page == actionsMaxPages {
 			return nil, fmt.Errorf("%w: too many pages of artifacts", gitprov.ErrBadArtifact)
@@ -197,18 +200,23 @@ func (a *Actions) listArtifacts(ctx context.Context, run int64, prefix string) (
 			return nil, err
 		}
 		for _, r := range reply.Artifacts {
-			if !strings.HasPrefix(r.Name, prefix) {
-				continue
+			if p, ok := newest[r.Name]; strings.HasPrefix(r.Name, prefix) && (!ok || r.ID > p.ID) {
+				newest[r.Name] = r
 			}
-			if r.Expired {
-				expired = true
-				continue
-			}
-			if len(out) == maxArtifacts {
-				return nil, fmt.Errorf("%w: more than %d artifacts", gitprov.ErrBadArtifact, maxArtifacts)
-			}
-			out = append(out, r)
 		}
+	}
+	var out []artifactRef
+	expired := false
+	for _, name := range slices.Sorted(maps.Keys(newest)) {
+		r := newest[name]
+		if r.Expired {
+			expired = true
+			continue
+		}
+		if len(out) == maxArtifacts {
+			return nil, fmt.Errorf("%w: more than %d artifacts", gitprov.ErrBadArtifact, maxArtifacts)
+		}
+		out = append(out, r)
 	}
 	// What is left of a run is not a full one. With all of it expired there is
 	// nothing to read, which is no error.

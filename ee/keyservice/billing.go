@@ -455,10 +455,25 @@ func (s *Service) cancelSubscriptionsOf(ctx context.Context, organisationID stri
 			failed = append(failed, fmt.Errorf("the merchant of record did not cancel the subscription %s: %w", sub.ID, err))
 			continue
 		}
-		sub.Cancelled = true
-		if err := s.store.SaveSubscription(ctx, sub); err != nil {
+		if err := s.recordCancelled(ctx, sub.ID); err != nil {
 			failed = append(failed, fmt.Errorf("the cancellation of the subscription %s could not be recorded: %w", sub.ID, err))
 		}
 	}
 	return errors.Join(failed...)
+}
+
+// recordCancelled marks one subscription cancelled on the record as it stands
+// now: a merchant event may have changed it while the merchant was being asked.
+func (s *Service) recordCancelled(ctx context.Context, id string) error {
+	s.renewMu.Lock()
+	defer s.renewMu.Unlock()
+	sub, held, err := s.store.Subscription(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !held {
+		return fmt.Errorf("%w: %s", ErrUnknownSubscription, id)
+	}
+	sub.Cancelled = true
+	return s.store.SaveSubscription(ctx, sub)
 }

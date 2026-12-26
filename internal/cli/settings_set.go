@@ -252,6 +252,8 @@ var settingsGenericKeys = map[string]bool{
 	"workflows.*.test_selection.loop_budget":         true,
 	"workflows.*.test_selection.final_budget":        true,
 	"workflows.*.test_selection.full_ci.workflow":    true,
+	"workflows.*.known_failures.workflow":            true,
+	"workflows.*.known_failures.max":                 true,
 	"layer.profiles.*.description":                   true,
 	"layer.profiles.*.base":                          true,
 	"layer.profiles.*.image.node":                    true,
@@ -1133,13 +1135,52 @@ func settingsSelection() (localcfg.Selection, *localcfg.Config, error) {
 }
 
 // settingsAimedSelection is settingsSelection for the commands that can aim the
-// selection themselves: --config and --project are localcfg.Select's steps 1 and
-// 2, so a write aimed at an installation lands in that installation's file
-// rather than in whichever one the machine's environment would have picked. The
-// families that call settingsSelection (models, accounts) take neither
-// flag, and resolve as before except that, where several project configs leave
-// the choice open, they too read the checkout (selectSettingsProject).
+// selection themselves (--config, --project), and it is for writes: with neither
+// flag, a project the environment, the saved default or being the only one
+// selected is refused in another project's checkout. Reads use
+// settingsReadSelection.
 func settingsAimedSelection(o settingsWriteOptions) (localcfg.Selection, *localcfg.Config, error) {
+	sel, lc, err := settingsReadSelection(o)
+	if err != nil || o.config != "" || o.project != "" {
+		return sel, lc, err
+	}
+	said := sel.From
+	switch sel.From {
+	case "default project":
+		said = "the saved default"
+	case "only project config":
+		said = "the only project config"
+	case "FUGARO_PROJECT", "FUGARO_CONFIG":
+	default:
+		return sel, lc, nil
+	}
+	// An unreadable fugaro.yaml names no project: carry on.
+	co, cerr := resolveCheckout(context.Background(), "")
+	if cerr != nil || co == nil || co.Project == "" || co.Project == lc.Name {
+		return sel, lc, nil
+	}
+	// The name is the checkout's own text, and it is printed in a command.
+	if !config.ProjectNameRE.MatchString(co.Project) {
+		return sel, nil, userErr("this checkout's fugaro.yaml names project %q, which is not a project name", co.Project)
+	}
+	if sel.From == "only project config" {
+		said += " is"
+	} else {
+		said += " says"
+	}
+	// Some writes take no --project, and a project with no config cannot be exported.
+	fix := "leave the checkout, or run fugaro setup --config-only here"
+	if _, _, err := localcfg.LoadProject(os.Getenv, co.Project); err == nil {
+		fix = "export FUGARO_PROJECT=" + co.Project + ", or leave the checkout"
+	}
+	return sel, nil, userErr("this checkout belongs to project %s; %s %s: %s", co.Project, said, lc.Name, fix)
+}
+
+// settingsReadSelection is the selection without settingsAimedSelection's
+// refusal, for what writes nothing. The families that call settingsSelection
+// (models, accounts) take neither flag, and where several project configs leave
+// the choice open, it too reads the checkout (selectSettingsProject).
+func settingsReadSelection(o settingsWriteOptions) (localcfg.Selection, *localcfg.Config, error) {
 	in := localcfg.SelectInput{
 		Config:     o.config,
 		Project:    o.project,
@@ -3454,10 +3495,10 @@ func settingsSetWhat(key, value string) string {
 
 // runSettingsUnset is `settings unset`: remove the key from one layer so the
 // layer below decides again, never writing a default in its place (spec §4.3).
-// pruneTestSelection removes the full_ci and test_selection blocks an unset
-// emptied: an empty test_selection still turns selection on.
-func pruneTestSelection(data []byte, path []string) ([]byte, error) {
-	i := slices.Index(path, "test_selection")
+// pruneEmptied removes the blocks an unset emptied: an empty test_selection
+// still turns selection on, and an empty known_failures is refused.
+func pruneEmptied(data []byte, path []string) ([]byte, error) {
+	i := slices.IndexFunc(path, func(k string) bool { return k == "test_selection" || k == "known_failures" })
 	if i < 0 {
 		return data, nil
 	}
@@ -3525,7 +3566,7 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 	}
 	newData, err := yamledit.RemoveKey(old, target.keyPath)
 	if err == nil && yamledit.Changed(old, newData) {
-		newData, err = pruneTestSelection(newData, target.keyPath)
+		newData, err = pruneEmptied(newData, target.keyPath)
 	}
 	if err != nil {
 		return userErr("%s: %v", key, err)

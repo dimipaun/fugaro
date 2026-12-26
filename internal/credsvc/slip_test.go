@@ -1350,6 +1350,7 @@ func TestServedRoutesCensus(t *testing.T) {
 		{http.MethodPost, SignPath},
 		{http.MethodPost, VerifyPath},
 		{http.MethodPost, GitHubReadPath},
+		{http.MethodPost, PersonActionsTokenPath},
 		{http.MethodPost, MergeMintPath},
 		{http.MethodPost, LabelPath},
 		{http.MethodPost, IssuePath},

@@ -423,6 +423,9 @@ const (
 	// PurposeActionsToken is the read-only Actions token a run reads its own
 	// repository's full CI with (D5001). Signed with the App key, no tier.
 	PurposeActionsToken = "actions_token"
+	// PurposePersonActions is a person's or the orchestrator's `actions: read`
+	// token for one repository (D5417). Shaped as a PurposeGitHubRead line.
+	PurposePersonActions = "person_actions_token"
 	// PurposeStorageToken is the token a RUN opens its own repository's slice of
 	// the runs bucket with (RS3, D3601, F18, F20): the act the storage token
 	// route answers when it asks the security token service for a Credential
@@ -494,7 +497,7 @@ func ValidPurpose(purpose string) bool {
 	case PurposeForward, PurposeProbe, PurposeMint, PurposeReviewSign, PurposeReviewVerify, PurposeBitbucketRead, PurposeGitHubRead,
 		PurposeGit, PurposeBitbucketAPI, PurposeSlipGrant, PurposeSlipClaim, PurposePoolDesignate, PurposeMergeMint, PurposeWorkflowSecret, PurposeLabel, PurposeIssue, PurposePersonAct, PurposePersonCheck, PurposeRunProjects, PurposePersonProjects, PurposeSettleMint, PurposePause, PurposePauseCancel, PurposePauseResume, PurposePauseRequest,
 		PurposeBuildToken, PurposeBuildGrant, PurposeBuildGit,
-		PurposeBuildBitbucket, PurposeBuildProxy, PurposeContextToken, PurposeActionsToken,
+		PurposeBuildBitbucket, PurposeBuildProxy, PurposeContextToken, PurposeActionsToken, PurposePersonActions,
 		PurposeStorageToken,
 		PurposeMobilePair, PurposeMobileRefresh, PurposeMobileRestore, PurposeMobileRevoke:
 		return true
@@ -533,7 +536,7 @@ func credentialWithoutTier(purpose string) bool {
 		purpose == PurposeBuildToken || purpose == PurposeBuildGit ||
 		purpose == PurposeBuildBitbucket || purpose == PurposeBuildProxy ||
 		purpose == PurposeContextToken || purpose == PurposeActionsToken || purpose == PurposeRunProjects || purpose == PurposePersonProjects ||
-		purpose == PurposeStorageToken
+		purpose == PurposeStorageToken || purpose == PurposePersonActions
 }
 
 // callerWithoutJobPurpose reports whether a line records a caller's act rather
@@ -562,7 +565,7 @@ func credentialWithoutTier(purpose string) bool {
 // line names a run and a repository and no job.
 func callerWithoutJobPurpose(purpose string) bool {
 	return purpose == PurposeReviewVerify || purpose == PurposeBitbucketRead ||
-		purpose == PurposeGitHubRead || purpose == PurposeSlipGrant ||
+		purpose == PurposeGitHubRead || purpose == PurposePersonActions || purpose == PurposeSlipGrant ||
 		purpose == PurposePoolDesignate || purpose == PurposePauseCancel ||
 		purpose == PurposePauseRequest ||
 		purpose == PurposePauseResume ||
@@ -625,7 +628,7 @@ func credentiallessPurpose(purpose string) bool {
 // PurposeBuildGrant) are deliberately NOT here: their acts are one credential
 // over several repositories, or no credential at all.
 func repositoryOnlyPurpose(purpose string) bool {
-	return purpose == PurposeBitbucketRead || purpose == PurposeGitHubRead ||
+	return purpose == PurposeBitbucketRead || purpose == PurposeGitHubRead || purpose == PurposePersonActions ||
 		purpose == PurposeMergeMint || purpose == PurposeLabel ||
 		purpose == PurposeIssue || purpose == PurposePersonAct || purpose == PurposePersonCheck || purpose == PurposeSettleMint ||
 		purpose == PurposeBuildGit || purpose == PurposeBuildBitbucket ||

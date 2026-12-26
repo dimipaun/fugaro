@@ -283,8 +283,9 @@ type TicketRequest struct {
 	PullRequests []int `json:"pull_requests,omitempty"`
 	// ContextRepos are the repositories whose context the run may read (fcr).
 	// Each one is judged for the view action and against the policy's
-	// allow-list before the list is signed (F31, R16), and an orchestrator's
-	// ask may name none at all (D3136).
+	// allow-list before the list is signed (F31, R16). An orchestrator's ask
+	// may name them for a resume alone (D3136, D5181), and a resume is signed
+	// the paused run's recorded list, never this one.
 	ContextRepos []string `json:"context_repos,omitempty"`
 	// MaxRuntimeSeconds is how long the launcher asks the run's identity to
 	// live, measured from the claim. It is bounded by the service's configured
@@ -294,17 +295,17 @@ type TicketRequest struct {
 	// (D3136). Every other class leaves it empty, and an orchestrator's ask
 	// that names none is refused.
 	Attempt AttemptID `json:"attempt,omitempty"`
-	// Resumes is the orchestrator's reference to the paused run it continues
-	// (D3189): the run that suspended itself, whose pause the credentials
+	// Resumes is the paused run this one continues (D3189): the run that suspended itself, whose pause the credentials
 	// service recorded and which the run this ticket is for picks up. It is
 	// spelled as the task member a resumed run is launched with
 	// (runstore.PauseMemberResumes), because it is the same reference in the
 	// two places a resume is named.
 	//
-	// It is the orchestrator's own and no other class may name one, exactly as
-	// Attempt is — and an ask names one or the other and never both, because a
-	// run either re-issues an attempt of the orchestrator's own record or
-	// continues a pause the service wrote (D3136, D3189).
+	// The orchestrator may name any pause, a person only one of their own that
+	// this run holds, and a service account none (D5181). An ask names Attempt
+	// or Resumes and never both, because a run either re-issues an attempt of
+	// the orchestrator's own record or continues a pause the service wrote
+	// (D3136, D3189).
 	Resumes string `json:"resumes,omitempty"`
 	// Job is the full resource name of the Cloud Batch job this launch is about
 	// to create (R1, R19), and it is empty for a Cloud Run launch, which is the

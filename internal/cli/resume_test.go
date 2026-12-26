@@ -13,9 +13,8 @@ package cli
 // it starts is derived from the paused run's own stored task (the same chain, the
 // same branch, the same pull request), the grant it asks for is the resume's
 // (runSlipRoute), the identity ticket it presents is the launcher's own and
-// carries no resume reference — that reference the ticket route admits to the
-// orchestrator's class alone (D3189) — and an ask whose time has not come is
-// refused before anything is stored or started, with the instant to wait for.
+// carries no resume reference where the run reads no context repository (D5181),
+// and an ask whose time has not come is refused before anything is stored or started, with the instant to wait for.
 //
 // Nothing here reaches a service or mints an identity: the grant call is the one
 // seam a launch makes that the fixture does not answer (slipGrant), and the

@@ -20,6 +20,10 @@ import (
 // what makes its pull request read live -- is minted well inside it.
 const prIndexRecent = 24 * time.Hour
 
+// prIndexFresh is how recent the index's last fold, one every 15 minutes, must
+// be for the index and prIndexRecent to hold every run between them.
+const prIndexFresh = time.Hour
+
 // prRefs is the runs a --pr listing reads: the runs the run index names, the
 // runs the pull request's own index in the bucket names, the runs of the last
 // prIndexRecent, and the runs that are going now.
@@ -69,10 +73,11 @@ func prRefs(ctx context.Context, env *cloudEnv, f lsFilter, now time.Time, warnf
 	// D3204), so a gate reading the bucket alone misses the opener of every pull
 	// request a follow-up was launched onto -- its index is non-empty, which
 	// stops the window fallback below, and the one run that pushed is not in it.
-	indexed := false
+	indexed, whole := false, false
 	if idx, err := runIndexReader(ctx, env); err == nil && idx != nil {
 		if page, err := idx.List(ctx, runindex.Filter{Slugs: []string{slug}, PR: f.pr, Since: f.since}); err == nil && indexAnswers(page) {
 			indexed = true
+			whole = page.IndexComplete && page.FoldedThrough != nil && page.FoldedThrough.After(now.Add(-prIndexFresh))
 			for _, e := range page.Entries {
 				if r := (lsRef{e.Slug, e.RunID}); r.slug != "" && inWindow(r, f.since) {
 					add(r)
@@ -135,6 +140,9 @@ func prRefs(ctx context.Context, env *cloudEnv, f lsFilter, now time.Time, warnf
 	// noteSlowListing).
 	if f.prIndexed != nil {
 		*f.prIndexed = true
+	}
+	if f.prPartial != nil {
+		*f.prPartial = !whole
 	}
 	from := now.Add(-prIndexRecent)
 	if !f.since.IsZero() && f.since.After(from) {

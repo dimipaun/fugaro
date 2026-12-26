@@ -1466,6 +1466,7 @@ flag	run	bool		--code-only
 flag	run	bool		--commit-reports
 flag	run	bool		--draft
 flag	run	bool		--fan-out
+flag	run	bool		--fix-ci
 flag	run	bool		--json
 flag	run	bool		--no-budget-check
 flag	run	bool		--no-compression

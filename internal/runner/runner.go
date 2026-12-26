@@ -756,13 +756,18 @@ type run struct {
 	// the agent rewrites reaches neither the command nor the shard selection
 	// (R8, D3977). Nil for a run that resolved none.
 	verifySettings *verify.Settings
+	// knownNonce fences the known-failing names in every stage's system prompt.
+	knownNonce string
 	// runnerVerifies are the records this run's own verifies returned in this
 	// process, appended as they come back (noteRunnerVerify). They are the only
 	// records readiness counts (R8, D3980): the files in the state directory
 	// stay there for the report and `runs show`, and a record the agent wrote
 	// never decides the outcome.
 	runnerVerifies []verify.Record
-	// verifiesMu guards runnerVerifies: the verify server appends while the
+	// inherited is an earlier run's chain of passed tests, oldest first, which
+	// this run trusts beside its own (inheritVerifies).
+	inherited []verify.Record
+	// verifiesMu guards runnerVerifies and inherited: the verify server appends while the
 	// checkpoint goroutine reads for the status section.
 	verifiesMu sync.Mutex
 	// freezeFn is the seam a test replaces; nil is freezeFence.
@@ -1432,6 +1437,7 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 		}
 		return nil, err
 	}
+	r.inheritVerifies(runCtx)
 	stopMessages := r.watchMessages(runCtx)
 	switch {
 	case r.artifact:
@@ -1464,6 +1470,8 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	if err := r.pauseAtStageBoundary(runCtx); err != nil && !errors.Is(err, errSuspended) {
 		return nil, err
 	}
+	// Even with no last verify below: readiness reads the inherited records too.
+	r.dropContradicted()
 	// The run's last verify, and the whole run's selection (TV2,
 	// docs/in-run-targeted-verify): the stages' verifies measured the change
 	// since the last passing one, and the outcome rule asks for a whole-run
@@ -2008,10 +2016,12 @@ func (r *run) declaredSecrets(wf config.Workflow) []config.Secret {
 // failed ones they copy, the warning quoting them, the scope filter built from
 // the settings it can rewrite, and a sharded verify's own shard names, reasons,
 // per-shard IDs and launch variables) redacted. The records it is given are left
-// as they are.
+// as they are. A selection keeps its files only on a record the runner made, the
+// newest first, while maxStoredFileLists has room.
 func (r *run) redactRecords(records []verify.Record) []verify.Record {
 	out := make([]verify.Record, len(records))
-	for i, v := range records {
+	room := maxStoredFileLists
+	for i, v := range slices.Backward(records) {
 		v.Failed = r.redactAll(v.Failed)
 		v.Flaky = r.redactAll(v.Flaky)
 		v.Retried = r.redactAll(v.Retried)
@@ -2026,9 +2036,33 @@ func (r *run) redactRecords(records []verify.Record) []verify.Record {
 			v.Shards[j].Failed = r.redactAll(v.Shards[j].Failed)
 			v.Shards[j].Flaky = r.redactAll(v.Shards[j].Flaky)
 		}
+		if v.TestSelection != nil {
+			sel := *v.TestSelection
+			sel.Files = r.redactAll(sel.Files)
+			if size := storedSize(sel.Files); v.Runner && size <= room {
+				room -= size
+			} else {
+				sel.Files = nil
+			}
+			v.TestSelection = &sel
+		}
 		out[i] = v
 	}
 	return out
+}
+
+// maxStoredFileLists caps the selections' files a run's record holds: a record
+// over runstore.MaxRecordBytes is not read again.
+const maxStoredFileLists = 256 << 10
+
+// storedSize is what files take in result.json, each on a line of its own.
+func storedSize(files []string) int {
+	size := 0
+	for _, f := range files {
+		quoted, _ := json.Marshal(f)
+		size += len(quoted) + len("          ,\n")
+	}
+	return size
 }
 
 // noteRunnerVerify keeps a record this run's own verify returned in this
@@ -2052,8 +2086,8 @@ func (r *run) frozenBase() string {
 	return r.verifySettings.BaseSHA
 }
 
-// runnerVerifyRecords is what readiness is given: the records this run's own
-// verifies returned, marked as the runner's (R8, D3980). The mark is the
+// runnerVerifyRecords is the records this run's own verifies returned, marked as
+// the runner's (R8, D3980); readiness adds the inherited (trustedVerifyRecords). The mark is the
 // runner's to set, so a file claiming it decides nothing.
 func (r *run) runnerVerifyRecords() []verify.Record {
 	r.verifiesMu.Lock()
@@ -4775,6 +4809,10 @@ func (r *run) bootstrap(ctx context.Context) error {
 		ShardEnv:    r.spec.ShardEnv,
 		TestHistory: wf.TestSelection != nil,
 	}
+	// From the task read at bootstrap, never from a file the agent can write.
+	if k := r.spec.KnownFailures; k != nil {
+		settings.Known = k.Tests
+	}
 	if err := verify.WriteSettings(r.d.StateDir, settings); err != nil {
 		return fmt.Errorf("writing verify settings: %w", err)
 	}
@@ -5370,6 +5408,10 @@ func (r *run) systemPromptData() PromptData {
 		NoImageReads:      r.denyBinaryReads("implement"),
 		PublicationInputs: r.spec.PublicationInputs,
 		ReleaseBump:       r.spec.ReleaseBump, Released: r.released}
+	if k := r.spec.KnownFailures; k != nil {
+		r.knownNonce = cmp.Or(r.knownNonce, followup.NewNonce())
+		pd.KnownFailures, pd.KnownFailuresNonce = k.Tests, r.knownNonce
+	}
 	if r.follow != nil {
 		pd.FollowUp = followup.SystemPromptLines(r.promptData())
 	}
@@ -8051,7 +8093,7 @@ func (r *run) logTail(ready bool, records []verify.Record) *LogTail {
 	}
 	for i := len(records) - 1; i >= 0; i-- {
 		last := records[i]
-		if last.Passed {
+		if last.Good() {
 			return nil
 		}
 		text, err := verify.LogTail(r.d.StateDir, last.N)
@@ -8251,6 +8293,12 @@ func (r *run) finalize(ctx context.Context) error {
 	}
 	// Stored in result.json and verify/<n>.json, like everything published.
 	r.rec.HeadSHA, r.rec.Verify = sha, records
+	if iv := r.rec.InheritedVerify; iv != nil {
+		// Again: the run may have learned a secret since it inherited this.
+		clean := *iv
+		clean.RunID, clean.HeadSHA, clean.Flaky = r.redact(iv.RunID), r.redact(iv.HeadSHA), r.redactAll(iv.Flaky)
+		r.rec.InheritedVerify = &clean
+	}
 	r.uploadVerifyRecords(ctx, records)
 	// Both arms' patch objects (A2.1): the run's own tree diff, from the
 	// commit it started at to the head it is about to push. sha is that head
@@ -8277,10 +8325,10 @@ func (r *run) finalize(ctx context.Context) error {
 	// here so readiness reads the agent's own file rather than a second parse
 	// of it (LV5.1).
 	hb, fromAgent := r.handBack()
-	// Readiness reads this run's own records, never the files: an agent can
+	// Readiness reads the runner's records, never the files: an agent can
 	// write verify/<n>.json, and a run is ready only for a verify it ran itself
-	// in this process (D3980, F14).
-	dec := Decide(r.runnerVerifyRecords(), decided, decidedRound, pol, r.rec.OwnerDecisions, hb, fromAgent, r.owesHandBack())
+	// in this process (D3980, F14) or inherited from an earlier run (D5140).
+	dec := Decide(r.trustedVerifyRecords(), decided, decidedRound, pol, r.rec.OwnerDecisions, hb, fromAgent, r.owesHandBack())
 	// The run's own answer about the questions its agent asked (LV5.2): read off
 	// the decision rather than the hand-back again, and written here and not by
 	// the ending below, because it is a fact about what the run left open and
@@ -8536,7 +8584,7 @@ func (r *run) finalize(ctx context.Context) error {
 	// pushes to the member's branch and answers on the member's record, so the
 	// head it pushed is the one the set's step must compare the pull request
 	// against (D3).
-	r.recordChangeSetVerdict(ctx, pr, verdict, sha, pushedVerified(records, sha, r.frozenBase()))
+	r.recordChangeSetVerdict(ctx, pr, verdict, sha, pushedVerified(r.trustedVerifyRecords(), sha, r.frozenBase()))
 	r.updateCost()
 	r.narrowText = r.narrowSummary(ctx)
 	// Detached, as the report is: the reserve may have run out by now.

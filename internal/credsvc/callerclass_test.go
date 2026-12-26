@@ -200,39 +200,43 @@ var admitted = classVerdict{status: http.StatusOK}
 // class answers a run's or a person's token with (E16), and with no audit line,
 // because a caller this service never verified has no name for one.
 var classVerdicts = map[string]classVerdict{
-	"job/read-token":  {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"job/github-read": {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"job/verify":      {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"job/mint":        admitted,
-	"job/sign":        {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"job/messages":    admitted,
-	"job/labels":      {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"job/read-token":     {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"job/github-read":    {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"job/person-actions": {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"job/verify":         {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"job/mint":           admitted,
+	"job/sign":           {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"job/messages":       admitted,
+	"job/labels":         {StatusUnverified, ErrorUnverifiedJobIdentity},
 
-	"verifier/read-token":  {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"verifier/github-read": {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"verifier/verify":      admitted,
-	"verifier/mint":        {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"verifier/sign":        {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"verifier/messages":    {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"verifier/labels":      {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"verifier/read-token":     {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"verifier/github-read":    {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"verifier/person-actions": {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"verifier/verify":         admitted,
+	"verifier/mint":           {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"verifier/sign":           {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"verifier/messages":       {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"verifier/labels":         {StatusUnverified, ErrorUnverifiedJobIdentity},
 
-	"person/read-token":  admitted,
-	"person/github-read": admitted,
-	"person/verify":      {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"person/mint":        {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"person/sign":        {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"person/messages":    {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"person/labels":      {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"person/read-token":     admitted,
+	"person/github-read":    admitted,
+	"person/person-actions": admitted,
+	"person/verify":         {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"person/mint":           {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"person/sign":           {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"person/messages":       {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"person/labels":         {StatusUnverified, ErrorUnverifiedJobIdentity},
 
 	// The coordinator is admitted on both read mints, as a class of its own:
 	// on the GitHub read it mints its narrow set and never the person's (R2).
-	"coordinator/read-token":  admitted,
-	"coordinator/github-read": admitted,
-	"coordinator/verify":      {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"coordinator/mint":        {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"coordinator/sign":        {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"coordinator/messages":    {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"coordinator/labels":      {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"coordinator/read-token":     admitted,
+	"coordinator/github-read":    admitted,
+	"coordinator/person-actions": {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"coordinator/verify":         {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"coordinator/mint":           {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"coordinator/sign":           {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"coordinator/messages":       {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"coordinator/labels":         {StatusUnverified, ErrorUnverifiedJobIdentity},
 
 	// The launcher (D1938, DS1.2) is refused by every cell, and the shape of
 	// the refusals is what says why: the three routes a class's list answers
@@ -242,13 +246,14 @@ var classVerdicts = map[string]classVerdict{
 	// which is what a class of another route's looks like from here. Its own
 	// two routes, the grant and the intake (DS1.3, DS2.1), are not served by
 	// this matrix yet; when they are, its row there is the one that admits it.
-	"launcher/read-token":  {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"launcher/github-read": {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"launcher/verify":      {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"launcher/mint":        {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"launcher/sign":        {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"launcher/messages":    {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"launcher/labels":      {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"launcher/read-token":     {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"launcher/github-read":    {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"launcher/person-actions": {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"launcher/verify":         {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"launcher/mint":           {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"launcher/sign":           {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"launcher/messages":       {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"launcher/labels":         {StatusUnverified, ErrorUnverifiedJobIdentity},
 }
 
 // gcloudVerdicts is the same matrix read with the OTHER audience a person's ID
@@ -288,37 +293,41 @@ var classVerdicts = map[string]classVerdict{
 // three identity routes refuse the four classes that hold no run identity
 // whatever their token's audience is.
 var gcloudVerdicts = map[string]classVerdict{
-	"job/read-token":  {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"job/github-read": {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"job/verify":      {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"job/mint":        {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"job/sign":        {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"job/messages":    {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"job/labels":      {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"job/read-token":     {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"job/github-read":    {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"job/person-actions": {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"job/verify":         {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"job/mint":           {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"job/sign":           {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"job/messages":       {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"job/labels":         {StatusUnverified, ErrorUnverifiedJobIdentity},
 
-	"verifier/read-token":  {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"verifier/github-read": {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"verifier/verify":      {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"verifier/mint":        {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"verifier/sign":        {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"verifier/messages":    {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"verifier/labels":      {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"verifier/read-token":     {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"verifier/github-read":    {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"verifier/person-actions": {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"verifier/verify":         {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"verifier/mint":           {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"verifier/sign":           {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"verifier/messages":       {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"verifier/labels":         {StatusUnverified, ErrorUnverifiedJobIdentity},
 
-	"person/read-token":  admitted,
-	"person/github-read": admitted,
-	"person/verify":      {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"person/mint":        {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"person/sign":        {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"person/messages":    {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"person/labels":      {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"person/read-token":     admitted,
+	"person/github-read":    admitted,
+	"person/person-actions": admitted,
+	"person/verify":         {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"person/mint":           {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"person/sign":           {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"person/messages":       {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"person/labels":         {StatusUnverified, ErrorUnverifiedJobIdentity},
 
-	"coordinator/read-token":  {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"coordinator/github-read": {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"coordinator/verify":      {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"coordinator/mint":        {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"coordinator/sign":        {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"coordinator/messages":    {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"coordinator/labels":      {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"coordinator/read-token":     {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"coordinator/github-read":    {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"coordinator/person-actions": {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"coordinator/verify":         {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"coordinator/mint":           {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"coordinator/sign":           {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"coordinator/messages":       {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"coordinator/labels":         {StatusUnverified, ErrorUnverifiedJobIdentity},
 
 	// The launcher's row is classVerdicts' row word for word: this audience is
 	// one it MAY carry (VerifyLauncher admits both, GcloudAudience), and not
@@ -327,13 +336,14 @@ var gcloudVerdicts = map[string]classVerdict{
 	// a mutant which let the launcher through somewhere would have to move, and
 	// moving it here is what makes the person's two read mints the only
 	// admission this pass has.
-	"launcher/read-token":  {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"launcher/github-read": {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"launcher/verify":      {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"launcher/mint":        {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"launcher/sign":        {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"launcher/messages":    {StatusUnverified, ErrorUnverifiedRunIdentity},
-	"launcher/labels":      {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"launcher/read-token":     {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"launcher/github-read":    {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"launcher/person-actions": {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"launcher/verify":         {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"launcher/mint":           {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"launcher/sign":           {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"launcher/messages":       {StatusUnverified, ErrorUnverifiedRunIdentity},
+	"launcher/labels":         {StatusUnverified, ErrorUnverifiedJobIdentity},
 }
 
 // audienceClaim is the mutation that puts aud on a class's token: the empty
@@ -407,6 +417,11 @@ func TestRouteCallerClassMatrix(t *testing.T) {
 		{
 			name: "github-read",
 			path: githubReadPath,
+			body: func(*svc) string { return githubReadBody(testRepoPath, testAppID) },
+		},
+		{
+			name: "person-actions",
+			path: PersonActionsTokenPath,
 			body: func(*svc) string { return githubReadBody(testRepoPath, testAppID) },
 		},
 		{

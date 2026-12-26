@@ -9,7 +9,7 @@ A follow-up on a commit an earlier run already tested goes to its review without
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as agreed in conversation |
-| [reconciliation.md](reconciliation.md) | Findings F1–F13, decisions D5140–D5145. It wins over the spec |
+| [reconciliation.md](reconciliation.md) | Findings F1–F14, decisions D5140–D5145. It wins over the spec |
 | [implementation-plan.md](implementation-plan.md) | Six tasks in three levels |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 

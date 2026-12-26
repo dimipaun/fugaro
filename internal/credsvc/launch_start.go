@@ -270,6 +270,9 @@ func (l *launchRun) run(ctx context.Context, w http.ResponseWriter) {
 		}
 		s.refuseLaunch(ctx, w, who, StatusRequestRefused, identitywire.LaunchLaunched)
 		return
+	case errors.Is(err, identitywire.ErrAnotherCaller) && ask.Spec.Resumes != "":
+		l.refuse(ctx, w, resumeRefusal(ask.Request))
+		return
 	case errors.Is(err, identitywire.ErrAnotherCaller):
 		l.refuse(ctx, w, identitywire.LaunchNoScope)
 		return

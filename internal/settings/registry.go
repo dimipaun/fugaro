@@ -400,6 +400,8 @@ var yamlMeta = map[string]Row{
 	"workflows.*.test_selection.loop_budget":      {Default: unset("10m, when test_selection is set")},
 	"workflows.*.test_selection.final_budget":     {Default: unset("30m or loop_budget if longer, when test_selection is set")},
 	"workflows.*.test_selection.full_ci.workflow": {Default: unset("none")},
+	"workflows.*.known_failures.workflow":         {Default: unset("none: off")},
+	"workflows.*.known_failures.max":              {Default: unset("10, when known_failures is set")},
 
 	"followup.trusted":      {Default: unset("nobody")},
 	"followup.allow_public": {Default: unset("false")},

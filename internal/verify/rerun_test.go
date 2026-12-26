@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -174,5 +175,27 @@ func TestAVerifyNeverReadsAnEarlierVerifysReport(t *testing.T) {
 	testutil.WriteFiles(t, f.repoDir, map[string]string{"build/r/TEST.xml": stale})
 	if rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest}); rec.Passed || len(rec.Failed) != 0 {
 		t.Fatalf("record = %+v, want a failure naming no test", rec)
+	}
+}
+
+// TestRunSelectionLeftOutForAnotherCommit: files left out for one commit come
+// back on another, and a rerun keeps the count of its first attempt.
+func TestRunSelectionLeftOutForAnotherCommit(t *testing.T) {
+	f := setup(t)
+	f.fails(t, "beta")
+	head := strings.TrimSpace(testutil.Git(t, f.repoDir, "rev-parse", "HEAD"))
+	for on, want := range map[string]RecordSelection{
+		head:        {Selected: 1, Total: 3, End: true, Files: []string{"b"}, PassedBefore: 1},
+		"elsewhere": {Selected: 2, Total: 3, End: true, Files: []string{"a", "b"}},
+	} {
+		rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Final: true, Tests: &TestSelection{
+			Files: []string{"b"}, Total: 3, End: true, PassedBefore: 1, PassedOn: on, Whole: []string{"a", "b"}}})
+		if !reflect.DeepEqual(rec.TestSelection, &want) {
+			t.Errorf("passed on %s: selection = %+v, want %+v", on, rec.TestSelection, want)
+		}
+		again := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Rerun: true, Prev: &rec})
+		if again.TestSelection == nil || again.TestSelection.PassedBefore != want.PassedBefore {
+			t.Errorf("passed on %s: the rerun's selection = %+v", on, again.TestSelection)
+		}
 	}
 }

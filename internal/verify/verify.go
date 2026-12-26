@@ -90,6 +90,9 @@ type Settings struct {
 	// TestHistory keeps each test verify's cases for the run's test history
 	// (the workflow's test_selection).
 	TestHistory bool `json:"test_history,omitempty"`
+	// Known is the tests failing in CI that the run excuses (D5408). Held in
+	// memory alone: the agent can write the settings file.
+	Known []string `json:"-"`
 }
 
 // WriteSettings stores settings in stateDir and prepares the records directory.
@@ -216,6 +219,12 @@ type TestSelection struct {
 	Total int
 	// End is the run's last verify.
 	End bool
+	// PassedBefore is how many files were left out of Files because they had
+	// already passed on the commit PassedOn.
+	PassedBefore int
+	PassedOn     string
+	// Whole is the list before that: a verify that finds HEAD elsewhere runs it.
+	Whole []string
 }
 
 // RecordSelection is what a record says of its selection. A record that has
@@ -227,8 +236,13 @@ type RecordSelection struct {
 	// Covered is set by the runner: this record and those before it on its
 	// commit passed every file of the last verify's selection (D5006).
 	Covered bool `json:"covered,omitempty"`
-	// Files is held by the runner alone, for Covered.
-	Files []string `json:"-"`
+	// Files is what the command was handed: a later verify of the commit leaves
+	// them out once they passed (D5144). Empty in a record written before the
+	// field existed, and in one past the cap on a run's stored lists.
+	Files []string `json:"files,omitempty"`
+	// PassedBefore is how many files of the list were left out because they had
+	// already passed on the commit.
+	PassedBefore int `json:"passed_before,omitempty"`
 }
 
 // Record is the result of one `fugaro verify` invocation.
@@ -247,12 +261,15 @@ type Record struct {
 	// passing records a commit's verification is read from (D3503,
 	// latestVerifiedTest, internal/runner). Nil on a build, sharded or not, and a
 	// lint, which select nothing of their own.
-	BaseSHA   *string   `json:"base_sha,omitempty"`
-	HeadSHA   string    `json:"head_sha"`
-	CleanTree bool      `json:"clean_tree"`
-	ExitCode  int       `json:"exit_code"`
-	TimedOut  bool      `json:"timed_out,omitempty"`
-	Passed    bool      `json:"passed"`
+	BaseSHA   *string `json:"base_sha,omitempty"`
+	HeadSHA   string  `json:"head_sha"`
+	CleanTree bool    `json:"clean_tree"`
+	ExitCode  int     `json:"exit_code"`
+	TimedOut  bool    `json:"timed_out,omitempty"`
+	Passed    bool    `json:"passed"`
+	// Excused is a test record that did not pass but failed only known tests
+	// (D5408). Passed keeps its meaning.
+	Excused   bool      `json:"excused,omitempty"`
 	Tests     int       `json:"tests"`
 	Failures  int       `json:"failures"`
 	Skipped   int       `json:"skipped"`
@@ -310,12 +327,15 @@ type Record struct {
 	// the agent's `fugaro verify` never marks a record, whatever a file it read
 	// says.
 	Runner bool `json:"runner,omitempty"`
+	// FromRun is the earlier run a record was inherited from, set in memory by
+	// the runner; empty for a record of this run.
+	FromRun string `json:"-"`
 }
 
-// scopeFilterText names a launch's verify scope in one line for the record:
+// ScopeFilterText names a launch's verify scope in one line for the record:
 // the -run expression and the packages it applies to. Empty when the task
 // named no scope, which is every unscoped launch.
-func scopeFilterText(verifyRun, verifyPackages string) string {
+func ScopeFilterText(verifyRun, verifyPackages string) string {
 	if verifyRun == "" && verifyPackages == "" {
 		return ""
 	}
@@ -329,7 +349,10 @@ func (r Record) Summary() string {
 		kind += " --rerun-failed"
 	}
 	status := "passed"
-	if !r.Passed {
+	switch {
+	case r.Excused:
+		status = "excused"
+	case !r.Passed:
 		status = "FAILED"
 	}
 	s := fmt.Sprintf("fugaro verify %s #%d: %s (exit %d", kind, r.N, status, r.ExitCode)
@@ -505,7 +528,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			if prev, command, err = rerunCommand(o, s, sha, clean); err != nil {
 				return Record{}, err
 			}
-			scope, base, retried, selection = ScopeRetry, prev.HeadSHA, prev.Failed, selectionFailed
+			scope, base, retried, selection = ScopeRetry, prev.HeadSHA, Unknown(s.Known, prev.Failed), selectionFailed
 			b := baseOf(prev)
 			recBase = &b
 			// A retry stands for the whole change only when the verify whose
@@ -538,15 +561,16 @@ func Run(ctx context.Context, o Options) (Record, error) {
 				// the agent writes can move.
 				scope, base, retried = ScopeRun, s.BaseSHA, nil
 				selection = selectionWholeChange
-			case prev != nil:
+			case prev != nil && len(retried) > 0:
 				// Between rounds, a fix round re-runs only the failures: the
 				// change since the failing record was never run, so the record
 				// must not stand for the whole change.
 				scope, base = ScopeFailed, prev.HeadSHA
-				command = RerunCommand(*s.RerunFailed, prev.Failed)
+				command = RerunCommand(*s.RerunFailed, retried)
 				selection = selectionFailed
 			default:
-				scope = ScopeSince
+				// Only known tests failed: nothing to re-run by name.
+				prev, scope = nil, ScopeSince
 				if base, err = lastPassingHead(ctx, repo, o, sha); err != nil {
 					return Record{}, err
 				}
@@ -559,15 +583,19 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			// The failures alone, by name; a retry of a selected verify is
 			// no more whole than it was.
 			if o.Rerun && prev.TestSelection != nil {
-				selected = &RecordSelection{Selected: prev.TestSelection.Selected, Total: prev.TestSelection.Total, End: prev.TestSelection.End}
+				selected = &RecordSelection{Selected: prev.TestSelection.Selected, Total: prev.TestSelection.Total, End: prev.TestSelection.End, PassedBefore: prev.TestSelection.PassedBefore}
 			}
 		case o.Tests != nil && s.VerifyRun == "":
-			path, err := writeSelection(o.StateDir, o.Tests.Files)
+			files, before := o.Tests.Files, o.Tests.PassedBefore
+			if before > 0 && o.Tests.PassedOn != sha {
+				files, before = o.Tests.Whole, 0
+			}
+			path, err := writeSelection(o.StateDir, files)
 			if err != nil {
 				return Record{}, err
 			}
 			env = append(env, EnvTestSelection+"="+path)
-			selected = &RecordSelection{Selected: len(o.Tests.Files), Total: o.Tests.Total, End: o.Tests.End, Files: slices.Clone(o.Tests.Files)}
+			selected = &RecordSelection{Selected: len(files), Total: o.Tests.Total, End: o.Tests.End, Files: slices.Clone(files), PassedBefore: before}
 		}
 	case KindLint:
 		if o.Rerun {
@@ -616,7 +644,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 		Runner: o.Runner,
 	}
 	if o.Kind == KindTest {
-		rec.ScopeFilter = scopeFilterText(s.VerifyRun, s.VerifyPackages)
+		rec.ScopeFilter = ScopeFilterText(s.VerifyRun, s.VerifyPackages)
 		if recBase == nil {
 			b := commandBase(base, s.BaseSHA)
 			recBase = &b
@@ -658,6 +686,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 		}
 	}
 	rec.Passed = code == 0 && !timedOut && rec.Failures == 0
+	rec.Excused = !rec.Passed && !stopsEarly(s.Test) && excused(s.Known, rec.Failed, code, timedOut, cases)
 	rec.NoDocker = missingDocker(code, timedOut, cases, &stdout, &stderr)
 	if err := writeRecord(o.StateDir, &rec); err != nil {
 		return Record{}, err
@@ -812,13 +841,14 @@ func rerunCommand(o Options, s Settings, sha string, clean bool) (*Record, strin
 	if prev.TimedOut {
 		return nil, "", errRerunTimedOut
 	}
-	if len(prev.Failed) == 0 {
+	failed := Unknown(s.Known, prev.Failed)
+	if len(failed) == 0 {
 		return nil, "", errors.New("the previous test run has no failed tests to rerun")
 	}
 	if prev.HeadSHA != sha || !prev.CleanTree || !clean {
 		return nil, "", errors.New("--rerun-failed needs the previous test run to be on the current commit with a clean working tree; run `fugaro verify test` first")
 	}
-	return prev, RerunCommand(*s.RerunFailed, prev.Failed), nil
+	return prev, RerunCommand(*s.RerunFailed, failed), nil
 }
 
 // baseOf is what a record measured against: the base it recorded, or, for one
@@ -847,7 +877,7 @@ func retryAfterFailure(ctx context.Context, repo *gitops.Repo, o Options, s Sett
 	if err != nil {
 		return nil, nil, err
 	}
-	if prev == nil || prev.Passed || !prev.CleanTree || prev.HeadSHA == "" || prev.HeadSHA == head || len(prev.Failed) == 0 {
+	if prev == nil || prev.Good() || !prev.CleanTree || prev.HeadSHA == "" || prev.HeadSHA == head || len(prev.Failed) == 0 {
 		return nil, nil, nil
 	}
 	on, err := repo.IsAncestor(ctx, prev.HeadSHA, head)
@@ -857,7 +887,7 @@ func retryAfterFailure(ctx context.Context, repo *gitops.Repo, o Options, s Sett
 	if !on {
 		return nil, nil, nil
 	}
-	return prev, prev.Failed, nil
+	return prev, Unknown(s.Known, prev.Failed), nil
 }
 
 // The words a record uses to say what a test verify measured.
@@ -1057,7 +1087,7 @@ func lastPassingHead(ctx context.Context, repo *gitops.Repo, o Options, head str
 	}
 	for i := len(recs) - 1; i >= 0; i-- {
 		r := recs[i]
-		if r.Kind != KindTest || !r.Passed || r.Scope == ScopeFailed || r.Picked || r.HeadSHA == "" {
+		if r.Kind != KindTest || !r.Good() || r.Scope == ScopeFailed || r.Picked || r.HeadSHA == "" {
 			continue
 		}
 		on, err := repo.IsAncestor(ctx, r.HeadSHA, head)

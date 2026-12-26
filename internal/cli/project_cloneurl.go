@@ -116,7 +116,7 @@ func newProjectCloneURLLsCmd() *cobra.Command {
 }
 
 func runProjectCloneURLLs(cmd *cobra.Command, asJSON bool) error {
-	_, lc, err := projectCloneURLLocalFile()
+	_, lc, err := settingsReadSelection(settingsWriteOptions{})
 	if err != nil {
 		return err
 	}

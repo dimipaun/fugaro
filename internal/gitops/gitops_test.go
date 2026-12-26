@@ -854,6 +854,27 @@ func TestIsCleanNeedsNoAttributesOutsideTheTree(t *testing.T) {
 	}
 }
 
+func TestIsCleanNeedsAttributesToBeAFile(t *testing.T) {
+	for name, place := range map[string]func(path string) error{
+		"device":    func(path string) error { return os.Symlink(os.DevNull, path) },
+		"pipe":      func(path string) error { return syscall.Mkfifo(path, 0o644) },
+		"directory": func(path string) error { return os.Mkdir(path, 0o755) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, _ := setup(t)
+			path := filepath.Join(repo.Dir, ".git", "info", "attributes")
+			if err := errors.Join(os.RemoveAll(path), place(path)); err != nil {
+				t.Fatal(err)
+			}
+			cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			defer cancel()
+			if clean, err := repo.IsClean(cctx); err != nil || clean {
+				t.Fatalf("IsClean = %v, %v; want a changed tree", clean, err)
+			}
+		})
+	}
+}
+
 func TestIsCleanReadsNoPersonalAttributes(t *testing.T) {
 	for name, place := range map[string]func(t *testing.T, repo *Repo, home string) string{
 		"home": func(t *testing.T, _ *Repo, home string) string {
@@ -1020,6 +1041,18 @@ func TestIsCleanVerifiesTheObjectsItReads(t *testing.T) {
 			putObject(t, repo.Dir, tree, "tree", data)
 			testutil.Git(t, repo.Dir, "read-tree", "HEAD")
 		},
+		"symlink": func(t *testing.T, repo *Repo) {
+			link := filepath.Join(repo.Dir, "link")
+			if err := os.Symlink("one", link); err != nil {
+				t.Fatal(err)
+			}
+			testutil.Git(t, repo.Dir, "add", "link")
+			testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "link")
+			putObject(t, repo.Dir, testutil.Git(t, repo.Dir, "rev-parse", "HEAD:link"), "blob", []byte("two"))
+			if err := errors.Join(os.Remove(link), os.Symlink("two", link)); err != nil {
+				t.Fatal(err)
+			}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo, _ := setup(t)
@@ -1028,6 +1061,71 @@ func TestIsCleanVerifiesTheObjectsItReads(t *testing.T) {
 				t.Fatalf("IsClean = %v, %v; want an error naming the object", clean, err)
 			}
 		})
+	}
+}
+
+// gitWith puts a git first on the PATH that runs arm, a case of its arguments, before the real one.
+func gitWith(t *testing.T, arm string) {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\ngit='" + git + "'\ncase \"$*\" in\n" + arm + "\nesac\nexec \"$git\" \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestIsCleanReadsTheObjectsItVerified(t *testing.T) {
+	repo, _ := setup(t)
+	commitRaw(t, repo, "run.bat text eol=crlf\n", "run.bat", "one\r\ntwo\n")
+	verified := filepath.Join(t.TempDir(), "objects")
+	if err := os.CopyFS(verified, os.DirFS(filepath.Join(repo.Dir, ".git", "objects"))); err != nil {
+		t.Fatal(err)
+	}
+	putObject(t, repo.Dir, testutil.Git(t, repo.Dir, "rev-parse", "HEAD:run.bat"), "blob", []byte("one\r\nTWO\n"))
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"run.bat": "one\r\nTWO\r\n"})
+	gitWith(t, `*cat-file*) export GIT_OBJECT_DIRECTORY='`+verified+`' ;;`)
+	if clean, err := repo.IsClean(ctx); err != nil || clean {
+		t.Fatalf("IsClean = %v, %v; want a changed tree", clean, err)
+	}
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"run.bat": "one\r\ntwo\r\n"})
+	if clean, err := repo.IsClean(ctx); err != nil || !clean {
+		t.Fatalf("IsClean with nothing edited = %v, %v; want true", clean, err)
+	}
+}
+
+func TestIsCleanNeedsAWholeAnswer(t *testing.T) {
+	for name, tc := range map[string]struct{ arm, want string }{
+		"missing":  {`*cat-file*) while read id; do echo "$id missing"; done; exit 0 ;;`, "missing"},
+		"trailing": {`*cat-file*) "$git" "$@"; echo more; exit 0 ;;`, "more than was asked"},
+		"short":    {`*cat-file*) "$git" "$@" | head -c 20; exit 0 ;;`, "EOF"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, _ := setup(t)
+			gitWith(t, tc.arm)
+			if clean, err := repo.IsClean(ctx); err == nil || clean || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("IsClean = %v, %v; want an error saying %q", clean, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestIsCleanAcceptsSymlinks(t *testing.T) {
+	repo, _ := setup(t)
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"sub/a.txt": "a\n"})
+	for name, to := range map[string]string{"dangling": "nowhere", "directory": "sub", "file": "README.md"} {
+		if err := os.Symlink(to, filepath.Join(repo.Dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	testutil.Git(t, repo.Dir, "add", ".")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "links")
+	if clean, err := repo.IsClean(ctx); err != nil || !clean {
+		t.Fatalf("IsClean = %v, %v; want true", clean, err)
 	}
 }
 
@@ -1073,6 +1171,7 @@ func TestIsCleanNeedsOnlyTheObjectsItReads(t *testing.T) {
 	for name, open := range map[string]func(t *testing.T) *Repo{
 		"partial clone": clone("--filter=blob:none"),
 		"shallow clone": clone("--depth=1"),
+		"alternates":    clone("--reference", remote),
 		"absent blob": func(t *testing.T) *Repo {
 			repo, _ := setup(t)
 			id := testutil.Git(t, repo.Dir, "rev-parse", "HEAD:README.md")
@@ -1121,6 +1220,19 @@ func TestIsCleanRunsNoFsmonitor(t *testing.T) {
 	}
 	if _, err := os.Stat(ran); err == nil {
 		t.Fatal("IsClean ran the checkout's fsmonitor")
+	}
+}
+
+func TestIsCleanReadsASubmodule(t *testing.T) {
+	repo, remote := setup(t)
+	testutil.Git(t, repo.Dir, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", remote, "sub")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "sub")
+	if clean, err := repo.IsClean(ctx); err != nil || !clean {
+		t.Fatalf("IsClean = %v, %v; want true", clean, err)
+	}
+	testutil.Git(t, filepath.Join(repo.Dir, "sub"), "commit", "--quiet", "--allow-empty", "-m", "moved")
+	if clean, err := repo.IsClean(ctx); err != nil || clean {
+		t.Fatalf("IsClean with the submodule moved = %v, %v; want a changed tree", clean, err)
 	}
 }
 

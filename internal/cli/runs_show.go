@@ -482,6 +482,8 @@ func runRunsShow(cmd *cobra.Command, o *runsShowOptions, ref string) error {
 		doc.StageEfforts = rec.StageEfforts
 		doc.StageMaxOutput = rec.StageMaxOutput
 		doc.Publications = publicationsOf(rec, red)
+		doc.InheritedVerify = inheritedVerifyOf(rec, red)
+		doc.showInherited = runner.ShownInherited(rec, rec.Verify) != nil
 		doc.WaitsOn, doc.Bumped = waitsOnOf(rec, red), bumpedOf(rec, red)
 	}
 	// A paused run's cause is on the credentials service's own node and nowhere
@@ -568,6 +570,10 @@ type runsShowDoc struct {
 	// it did. Every string is redacted like a diagnosis's: the record is a file
 	// the run's own agent can rewrite.
 	Verify []verify.Record `json:"verify,omitempty"`
+	// InheritedVerify is the record's own, redacted the same way: the earlier
+	// run's passed test the run trusted. Absent when it inherited none.
+	InheritedVerify *runstore.InheritedVerify `json:"inherited_verify,omitempty"`
+	showInherited   bool                      // it stands for the head the run reports
 	// StageEfforts is the record's own, absent when no stage had one.
 	StageEfforts map[string]string `json:"stage_efforts,omitempty"`
 	// StageMaxOutput is the record's own, absent when none was recorded.
@@ -741,6 +747,10 @@ func printRunsShow(w io.Writer, doc *runsShowDoc) error {
 	if err := writeVerify(w, doc.Verify); err != nil {
 		return err
 	}
+	if doc.showInherited {
+		fmt.Fprintf(w, "\nInherited tests\n")
+		writeInherited(w, doc.InheritedVerify)
+	}
 	if len(doc.Publications) > 0 {
 		fmt.Fprintf(w, "\nPublications\n")
 		for _, line := range runner.PublicationLines(doc.Publications, safetext.Field) {
@@ -795,8 +805,37 @@ func verifyOf(rec *runstore.Record, red func(string) string) []verify.Record {
 	for i := range out {
 		out[i].Warning, out[i].ScopeFilter = red(out[i].Warning), red(out[i].ScopeFilter)
 		out[i].Failed, out[i].Flaky = redactAll(out[i].Failed, red), redactAll(out[i].Flaky, red)
+		if s := out[i].TestSelection; s != nil {
+			sel := *s
+			sel.Files = redactAll(sel.Files, red)
+			out[i].TestSelection = &sel
+		}
 	}
 	return out
+}
+
+// inheritedVerifyOf is rec's inherited test, redacted like verifyOf.
+func inheritedVerifyOf(rec *runstore.Record, red func(string) string) *runstore.InheritedVerify {
+	if rec.InheritedVerify == nil {
+		return nil
+	}
+	iv := *rec.InheritedVerify
+	iv.RunID, iv.HeadSHA, iv.Flaky = red(iv.RunID), red(iv.HeadSHA), redactAll(iv.Flaky, red)
+	return &iv
+}
+
+// writeInherited prints the test an earlier run made of the head the run
+// reports, naming that run, and its flaky tests.
+func writeInherited(w io.Writer, iv *runstore.InheritedVerify) {
+	count := runner.Plural(iv.Tests, "test")
+	if sel := runner.InheritedSelection(iv); sel != "" {
+		count += ", " + sel
+	}
+	fmt.Fprintf(w, "  passed on %s (from run %s, verify #%d), %s\n", shortGitHead(iv.HeadSHA),
+		oneLine(task.ShortRun(iv.RunID)), iv.N, count)
+	for _, n := range iv.Flaky {
+		fmt.Fprintf(w, "  flaky:  %s\n", oneLine(n))
+	}
 }
 
 // writeVerify prints the run's verify records, the way `runs show` prints them:

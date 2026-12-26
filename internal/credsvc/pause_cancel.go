@@ -25,7 +25,9 @@ package credsvc
 // A HELD pause is cancelled too, while its resumer has not started (D5188): the
 // mark first, then the resumer's unclaimed identity is withdrawn, so whatever
 // the order of cancel, grant, launch and claim, a run whose pause was cancelled
-// gets no identity unless it had claimed it, and then the answer names it.
+// gets no identity unless it had claimed it, and then the answer names it. The
+// one exception is a run the orchestrator started that two pauses name: its
+// identity is left, and the answer says to check that run.
 //
 // The route is the LAUNCHER class's, like the slip grant and the designation: a
 // launcher holds no run identity — the run it cancels is one it launched, and it
