@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The cases Checks 1700 and 1701 share, with a fake `fugaro` held to the real
+# The cases Checks 1700, 1701 and 1702 share, with a fake `fugaro` held to the real
 # CLI's surface and a fake `gcloud` held to the check's allow-list. Sourced by
 # each check's own test, which sets CHECK and adds its own cases.
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -54,6 +54,7 @@ printf 'gcloud %s\n' "$*" >>"${FAKE_DIR:?}/log"
 root=gs://fugaro-runs-fugaro-sandbox/cache2/slug/_tests
 case "$2 $3" in
 "cat $root/registry.json") cat "$FAKE_DIR/registry.json" ;;
+"cat gs://fugaro-runs-fugaro-sandbox/runs/slug/20261224-000000-new1/tests.json") cat "$FAKE_DIR/tests.json" ;;
 "ls $root/pending/")
   [ -s "$FAKE_DIR/pending" ] || exit 1
   sed "s|.*|$root/pending/&.json|" "$FAKE_DIR/pending"
@@ -78,7 +79,9 @@ run_case() {
   rm -rf "$dir"
   mkdir -p "$dir"
   printf '{"project":{"name":"sandbox","gcp_project":"fugaro-sandbox"}}' >"$dir/doctor.json"
-  printf '{"outcome":"ready","pr":7}' >"$dir/show.json"
+  printf '{"outcome":"ready","pr":7,"verify":[%s,%s,%s]}' '{"runner":true,"test_selection":{"selected":3,"total":9}}' \
+    '{"runner":true,"test_selection":{"selected":3,"total":9}}' '{"runner":true,"test_selection":{"selected":5,"total":9,"end":true}}' >"$dir/show.json"
+  echo '{"loop":{"seconds":1200,"compile_seconds":60},"end":{"seconds":1800}}' >"$dir/tests.json"
   echo '{"message":"full CI read into the test registry","misses":0}' >"$dir/logs"
   echo '{"folded":["20261223-000000-old1"],"last_full":{"id":42}}' >"$dir/registry.json"
   echo 20261223-000000-old1 >"$dir/pending"

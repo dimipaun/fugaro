@@ -1015,11 +1015,13 @@ flag	orchestrator ls	value		--config
 flag	orchestrator ls	value		--gcp-project
 flag	orchestrator ls	value		--project
 flag	orchestrator ls	value		--region
+flag	orchestrator patch	bool		--backlog
 flag	orchestrator patch	bool		--json
 flag	orchestrator patch	bool	-h	--help
 flag	orchestrator patch	value		--config
 flag	orchestrator patch	value		--gcp-project
 flag	orchestrator patch	value		--name
+flag	orchestrator patch	value		--plan
 flag	orchestrator patch	value		--project
 flag	orchestrator patch	value		--region
 flag	orchestrator patch	value	-f	--file
@@ -1034,6 +1036,7 @@ flag	orchestrator run	value		--interval
 flag	orchestrator run	value		--name
 flag	orchestrator run	value		--project
 flag	orchestrator run	value		--region
+flag	orchestrator state	bool		--backlog
 flag	orchestrator state	bool		--brief
 flag	orchestrator state	bool		--json
 flag	orchestrator state	bool		--offline
@@ -1042,6 +1045,7 @@ flag	orchestrator state	bool	-h	--help
 flag	orchestrator state	value		--config
 flag	orchestrator state	value		--gcp-project
 flag	orchestrator state	value		--name
+flag	orchestrator state	value		--plan
 flag	orchestrator state	value		--project
 flag	orchestrator state	value		--region
 flag	orchestrator status	bool	-h	--help

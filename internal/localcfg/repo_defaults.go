@@ -36,8 +36,9 @@ func (c *Config) FillRepoDefaults(layerProvider string) {
 
 // FillLike fills c the way src was filled, so a config re-read from the same
 // file strips on write what src's fill would put back. An unfilled src fills
-// nothing.
+// nothing. What the run decided about workflow_images comes along too.
 func (c *Config) FillLike(src *Config) {
+	c.workflowMapped, c.workflowGone = src.workflowMapped, src.workflowGone
 	if src.filled {
 		c.FillRepoDefaults(src.layerProvider)
 	}

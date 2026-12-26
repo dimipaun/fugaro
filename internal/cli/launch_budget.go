@@ -132,10 +132,8 @@ func (e *cloudEnv) budgetMintOn(context.Context) (bool, error) {
 // the policy's own version, because what it refuses is a *launch* and the fix
 // is on the operator's side. Every other caller wants policyReadErr.
 //
-// The keys this Fugaro does not know are refused here rather than in
-// policyReadErr, because that refusal reads the policy the read returned
-// rather than the error: a key nobody reads is a policy that never takes
-// effect, and the launch gate must not pass over one either.
+// A key this Fugaro does not know stops nothing (unknownPolicyKeysLine): the
+// launch gate and `fugaro update` name it once.
 func projectPolicyRead(ctx context.Context, lc *localcfg.Config) (*projectpolicy.Policy, bool, error) {
 	return policyReadWith(ctx, lc, projectpolicy.Read)
 }
@@ -169,8 +167,7 @@ func repoPolicyRead(ctx context.Context, lc *localcfg.Config) (*projectpolicy.Po
 }
 
 // policyReadWith is the two reads above with the decode as its parameter: the
-// config's own answer without a call, the client, and the unknown-keys refusal
-// both of them want.
+// config's own answer without a call, and the client.
 func policyReadWith(ctx context.Context, lc *localcfg.Config, read func(context.Context, *rtdb.Client) (*projectpolicy.Policy, bool, error)) (*projectpolicy.Policy, bool, error) {
 	if lc.Budget == nil || lc.Budget.RTDBURL == "" {
 		return nil, false, nil
@@ -182,16 +179,6 @@ func policyReadWith(ctx context.Context, lc *localcfg.Config, read func(context.
 	p, found, err := read(ctx, db)
 	if err != nil {
 		return nil, false, err
-	}
-	if found && len(p.UnknownKeys) > 0 {
-		// The names are the node's own (a hand-writable object), so they are
-		// printed the way every other name of that provenance in this package
-		// is printed: through pluginwire.Printable, which is what
-		// unknownKeysText does. The launch gate reads this policy and
-		// shows the operator this sentence, so an unescaped name here would
-		// rewrite the terminal line of a `fugaro run` refusal.
-		return nil, false, userErr("%s lists %s, which this Fugaro does not know: a key nobody reads is a policy that never takes effect; fix the policy, or upgrade Fugaro (brew upgrade dimipaun/tap/fugaro), then run 'fugaro update'",
-			projectpolicy.PathShared(), unknownKeysText(p.UnknownKeys))
 	}
 	return p, found, nil
 }
@@ -231,10 +218,8 @@ func policyReadErr(err error) error {
 	case errors.Is(err, rtdb.ErrUnavailable):
 		return remote(err)
 	default:
-		// An error that already carries an exit code is one of this file's own
-		// refusals (projectPolicyRead's unknown keys, the only one that can
-		// reach here), and it already names the node: prefixing it again would
-		// print the same path twice.
+		// An error that already carries an exit code is worded already:
+		// prefixing it would print the node's path twice.
 		var ee *ExitError
 		if errors.As(err, &ee) {
 			return err
@@ -283,6 +268,23 @@ type policyReadOnce struct {
 	// this memo, and never by a launch: a launch decides by the node and must
 	// refuse one no version of this reader understands (docs on repoPolicyRead).
 	carry bool
+	// named is whether warnUnknown has spoken.
+	named bool
+}
+
+// warnUnknown names the read node's unknown keys, once for every launch or
+// stage that shares the memo.
+func (p *policyReadOnce) warnUnknown(warn func(string)) {
+	p.mu.Lock()
+	line := ""
+	if !p.named {
+		line = unknownPolicyKeysLine(p.p)
+	}
+	p.named = p.named || line != ""
+	p.mu.Unlock()
+	if line != "" {
+		warn(line)
+	}
 }
 
 // read is the memoized read: the policy, whether one was published, and the

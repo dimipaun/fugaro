@@ -1,6 +1,6 @@
 # Project Claude accounts: one OAuth token per (profile, account)
 
-Status: **0.9.0, released.** The released Fugaro is 0.48.0, and 0.9.0 is the first release any of this page works on:
+Status: **0.9.0, released.** The released Fugaro is 0.49.0, and 0.9.0 is the first release any of this page works on:
 the `claude_accounts` field inside a profile, the `accounts` block in the published policy and the
 jobs they name all ship in 0.9.0 (policy version 3,
 [`internal/projectpolicy/version.go`](../internal/projectpolicy/version.go)), and a 0.8.x binary
@@ -670,10 +670,9 @@ serves them.
 
 With `--shared`, the two writes edit this config file. `ls` reads it too or, in a checkout on a
 machine with no local config, the config an operator published; it reads your own pools at the
-credentials service, and `--json` reads the project's database for its figures. The two shared
-writes are the **owner's**: a pool decides where a project's calls may be spent, so a
-coding agent's session is refused, whatever it passes (§7's rule, and the same one `fugaro accounts
-add` states for the token).
+credentials service, and `--json` reads the project's database for its figures. A coding
+agent's session may run the shared writes, which name only accounts this config already declares
+(D3425), and is refused for your own pools.
 
 **A pool's members are all served by one half of a run, and a pool may not name members of both.**
 An `openrouter` or `vertex` member is served by the run's own gateway; a `claude-oauth` or

@@ -2011,6 +2011,10 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				// about the repository and not about each item of it.
 				continue
 			}
+			if a.Kind == ActionAbandon && c.mayBeGoing(ctx, a.ItemID, a.RunID) {
+				asked[a.ItemID] = true
+				continue
+			}
 			var ticket *Ticket
 			if a.Kind != ActionAbandon {
 				w, _ := c.state.Item(a.ItemID)

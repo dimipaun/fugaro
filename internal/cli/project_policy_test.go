@@ -1529,30 +1529,47 @@ func TestProjectShowEnrolledIsTheAllowListNotTheSeed(t *testing.T) {
 	}
 }
 
-// TestProjectShowRefusesAnUnknownPolicyKey: a key nobody reads is a policy
-// that never takes effect, so the CLI refuses the node rather than showing a
-// half-read policy (the runner is the tolerant side, P8). Every reader of the
-// node refuses it, so no two of them disagree on the posture.
-func TestProjectShowRefusesAnUnknownPolicyKey(t *testing.T) {
+// TestPolicyReadersIgnoreAnUnknownKey: a key this Fugaro does not know hides
+// nothing from a command that reads the node, and a write beside it keeps it.
+func TestPolicyReadersIgnoreAnUnknownKey(t *testing.T) {
 	f := newProjectFixture(t, "")
 	f.db.Set(projectpolicy.PathShared(), map[string]any{
-		"version": projectpolicy.Version, "budget": map[string]any{"mode": "enforce"}, "per_run_usdc": 5,
+		"version": projectpolicy.Version, "budget": map[string]any{"mode": "enforce", "per_run_usd": 5}, "per_run_usdc": 5,
+		"allow_repos": []string{"github/acme/web"},
 	})
-	for _, args := range [][]string{
-		{"project", "show"},
-		{"project", "show", "--json"},
-		{"project", "policy", "show"},
-		{"project", "repos", "ls"},
-		{"project", "repos", "add", "github/acme/app", "--allow-list-only"},
+	for _, tc := range []struct {
+		args []string
+		warn int
+	}{
+		{[]string{"project", "show"}, 1},
+		{[]string{"project", "show", "--json"}, 1},
+		{[]string{"project", "policy", "show"}, 1},
+		{[]string{"project", "repos", "ls"}, 0},
+		{[]string{"project", "repos", "add", "github/acme/app", "--allow-list-only"}, 0},
 	} {
-		_, _, err := execute(t, args...)
-		if err == nil {
-			t.Errorf("fugaro %s accepted an unknown top-level key", strings.Join(args, " "))
+		out, errOut, err := execute(t, tc.args...)
+		if err != nil {
+			t.Errorf("fugaro %s: %v", strings.Join(tc.args, " "), err)
 			continue
 		}
-		if !strings.Contains(err.Error(), "per_run_usdc") {
-			t.Errorf("fugaro %s: the refusal does not name the key: %v", strings.Join(args, " "), err)
+		if n := strings.Count(errOut, "per_run_usdc"); n != tc.warn || strings.Contains(out, "per_run_usdc") {
+			t.Errorf("fugaro %s names the key %d times on stderr, want %d:\n%s%s", strings.Join(tc.args, " "), n, tc.warn, out, errOut)
 		}
+	}
+	if raw := nodeJSON(t, f, projectpolicy.PathShared()); !strings.Contains(raw, `"per_run_usdc":5`) || !strings.Contains(raw, "github/acme/app") {
+		t.Errorf("the write beside the key did not keep both:\n%s", raw)
+	}
+}
+
+// TestPolicyReadersRefuseABadValueBesideAnUnknownKey: only the key nobody knows
+// is ignored.
+func TestPolicyReadersRefuseABadValueBesideAnUnknownKey(t *testing.T) {
+	f := newProjectFixture(t, "")
+	f.db.Set(projectpolicy.PathShared(), map[string]any{
+		"version": projectpolicy.Version, "budget": map[string]any{"mode": "sometimes"}, "future_key": true,
+	})
+	if _, _, err := execute(t, "project", "policy", "show"); err == nil || !strings.Contains(err.Error(), "sometimes") {
+		t.Errorf("err = %v, want the budget mode refused", err)
 	}
 }
 
@@ -3531,108 +3548,38 @@ func TestProjectPolicyPublishKeepsTheCraftMembers(t *testing.T) {
 	}
 }
 
-// TestPolicyRefusalsEscapeTheNodesKeyNames: the top-level key names a refusal
-// prints come from the node, which is a hand-writable object
-// (projectpolicy.Policy.UnknownKeys is whatever the strict decode could not
-// place). A member name is legal JSON whatever it holds: a bidi override
-// (U+202E), a zero-width space (U+200B) or a line separator is not
-// unicode.IsControl, and projectpolicy's checkTopLevelNames refuses duplicates
-// and case-variants of the keys this Fugaro knows, never a name's shape —
-// so a node an operator did not write can rewrite the terminal line it is
-// printed in, which is exactly why the rest of this package prints a name of
-// that provenance through pluginwire.Printable.
-//
-// All three readers of the node are checked, because each words its own
-// refusal: refuseUnknownPolicyKeys (policy show, project show, repos ls),
-// publishedPolicyOf (the publish, which drops the keys), and projectPolicyRead
-// — the launch gate's own read, which is what refuses a `fugaro run` before
-// anything of it exists.
-//
-// Mutation (verified, run and restored): print the keys with
-// `strings.Join(p.UnknownKeys, ", ")` again — each join belongs to its own
-// reader, so the half that reads through it fails with the raw bidi override
-// back in the message (in project_cmd.go it takes the first two halves, in
-// projectPolicyRead the launch gate's).
-func TestPolicyRefusalsEscapeTheNodesKeyNames(t *testing.T) {
+// TestUnknownPolicyKeysAreNamedEscaped: the node is hand-writable, so a name in
+// it must not rewrite the terminal line it is printed in.
+func TestUnknownPolicyKeysAreNamedEscaped(t *testing.T) {
+	const hostile = "future\u202ekey\u200b"
+	const escaped = `future\u202ekey\u200b`
 	f := newProjectFixture(t, "")
-	// The name the node carries: a bidi override inside it and a zero-width
-	// space after the visible word, which is how a key named `future_key`
-	// prints as something else entirely.
-	const hostile = "future‮key​"
-	// The form pluginwire.Printable must produce, written out independently of
-	// it: the runes as their `\u` escape text, which is what a terminal prints
-	// without acting on.
-	const escaped = "future\\u202ekey\\u200b"
 	f.db.Set(projectpolicy.PathShared(), map[string]any{
 		"version":     projectpolicy.Version,
 		"budget":      map[string]any{"mode": "enforce", "per_run_usd": 5},
 		"allow_repos": []string{"github/acme/app"},
 		hostile:       true,
 	})
-	for _, tc := range []struct {
-		what   string
-		args   []string
-		wantIn string
-	}{
-		{"policy show, which refuses the node it cannot read whole", []string{"project", "policy", "show"}, "never takes effect"},
-		{"the publish, which refuses to drop the keys it does not know", []string{"project", "policy", "publish"}, "publishing would drop them"},
-	} {
-		t.Run(tc.what, func(t *testing.T) {
-			_, _, err := execute(t, tc.args...)
-			if err == nil {
-				t.Fatalf("%s: %v was accepted", tc.what, tc.args)
-			}
-			assertEscapedRefusal(t, err.Error(), tc.wantIn, hostile, escaped)
-			assertNamesTheBinaryUpgrade(t, err.Error())
-		})
+	_, errOut, err := execute(t, "project", "policy", "show")
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Run("the launch gate, which refuses a run against the node", func(t *testing.T) {
-		lc, err := localcfg.Load(f.path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		// Called the way run_allowlist.go's launchPolicyGates calls it: the
-		// memoized read, its error worded by policyReadErr, which is the
-		// sentence a refused `fugaro run` prints.
-		var once policyReadOnce
-		_, _, rerr := once.read(context.Background(), lc)
-		err = policyReadErr(rerr)
-		if err == nil {
-			t.Fatal("a launch against a node with an unknown key was accepted")
-		}
-		assertEscapedRefusal(t, err.Error(), "never takes effect", hostile, escaped)
-		assertNamesTheBinaryUpgrade(t, err.Error())
-	})
+	if !strings.Contains(errOut, escaped) || strings.Contains(errOut, hostile) {
+		t.Errorf("the key's name is not printed escaped: %q", errOut)
+	}
+	assertNamesTheBinaryUpgrade(t, errOut)
 }
 
-// assertNamesTheBinaryUpgrade: a refusal whose remedy is a newer Fugaro names
-// the package manager's command, because `fugaro upgrade` never upgrades the
-// binary it runs — it moves a checkout onto the installed release. The reader
-// of such a refusal is on the older side, so a fix naming `fugaro upgrade`
-// leaves them with no move at all.
+// assertNamesTheBinaryUpgrade: a line whose remedy is a newer Fugaro names the
+// package manager's command, because `fugaro upgrade` never upgrades the binary
+// it runs.
 func assertNamesTheBinaryUpgrade(t *testing.T, msg string) {
 	t.Helper()
 	if !strings.Contains(msg, "brew upgrade dimipaun/tap/fugaro") {
-		t.Errorf("the refusal does not name the binary upgrade: %s", msg)
+		t.Errorf("the line does not name the binary upgrade: %s", msg)
 	}
 	if strings.Contains(msg, "fugaro upgrade") {
-		t.Errorf("the refusal sends the operator to fugaro upgrade, which never upgrades fugaro itself: %s", msg)
-	}
-}
-
-// assertEscapedRefusal checks one refusal of the unknown policy keys: that it
-// is the refusal about them (wantIn), that the node's name is printed escaped,
-// and that the raw name is nowhere in the line.
-func assertEscapedRefusal(t *testing.T, msg, wantIn, hostile, escaped string) {
-	t.Helper()
-	if !strings.Contains(msg, wantIn) {
-		t.Fatalf("the refusal is not the one about the unknown key (%q): %s", wantIn, msg)
-	}
-	if !strings.Contains(msg, escaped) {
-		t.Errorf("the node's key name is not escaped in the refusal: %q missing from %s", escaped, msg)
-	}
-	if strings.Contains(msg, hostile) {
-		t.Errorf("the node's key name reaches the terminal raw, so the line's reading is the node's to choose: %q in %s", hostile, msg)
+		t.Errorf("the line sends the operator to fugaro upgrade, which never upgrades fugaro itself: %s", msg)
 	}
 }
 

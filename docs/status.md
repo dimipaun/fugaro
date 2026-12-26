@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit and test-selector read from `integration/0.49.0` at `244f5f7159`, the other rows from `main` at `2c7652c68e` (after release 0.47.0).
+As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448a762`, engines-one-home and issue-6677 from `integration/0.50.0` at `d3bb34439d`.
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -48,6 +48,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | credentials-service | not counted | owner-run Checks 91, 92, 94, 95 and 99 |
 | cross-repo-context | 15/15 | owner Check 1250; D4250–D4258 answered; docs/cross-repo-context |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
+| engines-one-home | 8/8 | owner Check 1730 after the 0.50.0 release (docs/engines-one-home); on `integration/0.50.0`, not yet on `main`; decisions D5090–D5103 |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
 | fixes-after-0-41-0 | 10/10 | owner-run Checks 1210 to 1212; D4180–D4185 answered; docs/fixes-after-0-41-0 |
 | fixes-after-0-42-2 | 22/22 | owner-run Checks 1350 to 1352, after `fugaro update`; D4380–D4393 answered 2026-12-17; docs/fixes-after-0-42-2 |
@@ -64,6 +65,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | image-env | not counted | owner Check 291 |
 | image-setup-skill | not counted | owner Checks 500 and 501 |
 | in-run-targeted-verify | 8/8 | owner-run TV4's measurement of a documents-only change's compile peak (docs/test-time/measurement.md); no release ships TV6 without fixes-after-0-41-0 T4 (D4185) |
+| issue-6668 | 2/2 | owner-run Check 1710, after `fugaro update` on 0.49.0; D5060–D5062; docs/issue-6668 |
 | issue-mine | not counted | owner re-runs of Checks 470 (its issue-record read and two human steps), 471 (its cache-cleared row) and 472 (at size) |
 | job-launch-grant | 16/16 | owner-run Check 1451 (steps 1 and 2 passed 2026-12-22, run 43e3, owner launcher; step 3 and a non-owner launcher owed), then Check 1452; CL3, DOC1 and DOC2 are on `main` (0.46.0); the rest is released in 0.45.0; docs/job-launch-grant |
 | keys-through-service | 17/17 | owner-run Checks 50, 780 and 781 (Check 50 flips the Claude-through-a-provider refusal, release A; its script fixes are on `main`, #4470, #4472); `R-entry-name` is a conditional amendment, not counted; KS6, KS9 and KS10 withdrawn (2026-11-20, replaced by model-credentials-routing); D3000–D3015 answered 2026-11-19 and 2026-11-20; two releases |
@@ -106,7 +108,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | shared-jobs-default | 32/32 | owner Checks 580 (waits on a release that carries `agent.auth`'s removal), 581 and 582 |
 | spend-accuracy | not counted | owner-run OR1 and Check 651; Check 650 ran 2026-12-03 (U1 answered, U2 and U5 open) |
 | stalled-pr-follow-up | 6/6 | owner check that the daemon acts on the owner's installation (F64: its state there is unverified) |
-| stateless-orchestrator | not counted | owner Checks 301 to 305 (O16b; 301 deferred); the orchestrator's state is stale (goal not set); the `fugaro` daemon's breaker has held it since 2026-12-08, and the fix needs the next release |
+| stateless-orchestrator | not counted | owner Checks 301 to 305 (O16b; 301 deferred); the orchestrator's state is stale (goal not set); the `fugaro` daemon's breaker has held it since 2026-12-08; the fix is released in 0.49.0 and needs `fugaro update` |
 | subscriptions | about 41/50 | owner-run S0.7 (the app's first release), S1.10 (Check 178, deferred), S3.7 and S3.8 (now the portal's P0.4 to P0.6 and licence-key-v2's K0.2), S6.4, S7.4, S8.1, S8.2, S8.5 and S8.6 |
 | task-governance | not counted | owner Checks 137 and 138 |
 | test-level-selection | 13/17 | owner-run Checks 1022 (failed 2026-12-09: no scoped runs yet; future launches carry `--verify-run` and `--verify-packages`) and 1024, and step O3c; Check 1023 passed 2026-12-14 (5 rounds, no flake: docs/test-level-selection/measurement.md) (the miss-report step copied into `ci.yml`); T4's narrowing is off (`FUGARO_VERIFY_LABELS=1`) until Check 1024 passes; O1 answered 2026-12-12: a check fails a change that adds a source file with no entry in the label map (a docs PR and a task follow) |
@@ -115,6 +117,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | update-after-0-39-0 | 15/15 | owner Check 1141 and the image rehearsal, still owed (Check 1141: a Bitbucket catalog entry over 100 context entries; Check 1140 passed 2026-12-12 on 0.39.2, run bb47 opened PR #8 on dimipaun/fugarosandbox); 0.39.1 and 0.39.2 released 2026-12-12 with P4 and R1 added; D4000 to D4008 answered; issues #5282 to #5284 closed |
 | update-base-branch | 2/2 | owner decision U2: an entry 0.41.2 already rewrote is restored by hand, or `update` repairs it; docs/update-base-branch |
 | update-overhaul | 20/20 | owner Check 960 (NU4 waits on it; no script exists; the 2026-12-08 reading did not reproduce the service redeploy, one machine only); UP3 merged (#4686) after its revert (#4589) and PU2 merged (#4601); docs/update-overhaul |
+| update-progress | 9/9 | owner-run Check 1703, after `fugaro update` on 0.49.0; released in 0.49.0; D5050 and D5051 answered; docs/update-progress |
 | update-reliability | 26/26 | owner-run Checks 1560 and 1561, after 0.47.0 and `fugaro update`; docs/update-reliability |
 | upstream-handoff | 14/14 | owner-run Checks 1570 to 1572, after 0.47.0 and `fugaro update`; docs/upstream-handoff |
 | vision-model | not counted | owner Checks 520 and 521 (521's refusal reason merged, #4702; 521 run 2026-12-03, blocked; they wait on a release that carries `agent.auth`'s removal), the reserved Check 522 |
@@ -129,24 +132,19 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | --- | --- | --- |
 | account-aliases | not counted | agent follow-up: find out whether `fugaro accounts alias` still affects any run, or remove it (Check 550 retired) |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
-| test-selector | 19/20 | T18: draft PR #6632, held until a release carries test selection and the owner has run `brew upgrade` and `fugaro update`; docs/test-selector |
+| test-selector | 19/20 | T18: draft PR #6632, held until the owner has run `brew upgrade` and `fugaro update` on 0.49.0; then owner-run Checks 1700 to 1702; docs/test-selector |
 
 ## Work in progress (WIP)
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| issue-6658 | 0/2 | T1: being built by the 0.49.0 session; T2 (the delete fence): approved 2026-12-24, waits for T1; docs/issue-6658 |
-| orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after a release carrying slices 1 to 3 and `fugaro update`; not passed. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
-| personal-tokens-only | 4/8 | queued-pool's T1–T4: planned, not approved or launched; docs/personal-tokens-only |
+| orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after `fugaro update` on 0.49.0, which carries slices 1 to 3; not passed. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
 
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
-| issue-6668 | 0 merged of 2: T1 (the personal writes) and T2 (`accounts pool ls`), neither approved nor started; docs/issue-6668 |
-| issue-6677 | 0 merged of 3: T1 (`accounts rm`), T2 (the pool commands) and T3 (the shared check), all approved 2026-12-25, none started; docs/issue-6677 |
-| update-progress | 0/9 merged; plan written 2026-12-24 (#6661), no task approved, not launched; docs/update-progress |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done
@@ -207,6 +205,8 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | image-refresh | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | in-job-review | historical; delivered through cloud-senior-review, review-levels and api-key-review |
 | intake-standalone | none (8/8; T7 and T8 needed no code once the shared-config fence merged, #5016); docs/intake-standalone |
+| issue-6658 | none (2/2; released in 0.49.0); docs/issue-6658 |
+| issue-6677 | none (3/3, on `integration/0.50.0`); docs/issue-6677 |
 | issues-5984-6464-6432 | none (19/19; Check 1600 passed 2026-12-24, push half waived; #6432 out, D4927); docs/issues-5984-6464-6432 |
 | issues-6115-6138-6154-5928 | none (15/15; Check 1590 passed 2026-12-24, run step waived); docs/issues-6115-6138-6154-5928 |
 | issues-resolved-on-update | none |
@@ -228,6 +228,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | one-project-file | none (13/13; Checks 1380 and 1381 passed 2026-12-24); docs/one-project-file |
 | one-provider-key | none: owner live check PASSED 2026-12-08 on the installation `fugaro`: `fugaro update` then `fugaro creds ls` showed the project entry `provider-key--openrouter` and three repositories keeping their own differing OpenRouter value, named in one line; the equal-entry collapse is not observed live (no entry was equal), covered by its tests |
 | personal-pools-default | none (15/15; Check 1520 passed 2026-12-24); docs/personal-pools-default |
+| personal-tokens-only | none (8/8, the four queued-pool tasks included; released in 0.49.0); docs/personal-tokens-only |
 | plugin-user-scope | none (released in 0.23.0) |
 | post-review-triage | none (Checks 490 and 491 passed 2026-12-23; 492 waived) |
 | pr-description | none (7/7; no live check); docs/pr-description |

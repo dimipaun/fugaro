@@ -65,7 +65,7 @@ func launchPolicyGates(ctx context.Context, env *cloudEnv, slug string, spec *ta
 	// read), and a mode that is on is not a policy. What refuses a launch is a
 	// policy the launcher *can* see and cannot honour: an allow-list that does
 	// not admit the repository (below), a node that cannot be read, a version it
-	// does not understand, a key the policy lists and this Fugaro does not know.
+	// does not understand.
 	//
 	// The allow-list is still not the pre-check's to skip: the pre-check is the
 	// operator's (--no-budget-check) and skips itself when there is no backend,
@@ -87,6 +87,7 @@ func launchPolicyGates(ctx context.Context, env *cloudEnv, slug string, spec *ta
 	if err != nil {
 		return policyReadErr(err)
 	}
+	env.policy.warnUnknown(func(line string) { fmt.Fprintln(warn, "warning: "+line) })
 	// The provider kind is derived from the pair the run itself trusts — the
 	// slug the run is stored under and the repository the task names — never
 	// from the local config's own provider, which is what chose the slug.

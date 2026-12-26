@@ -393,9 +393,8 @@ func TestReposLsRowImageIsTheProjectsOwnOnAnUncuratedCatalog(t *testing.T) {
 // The two are different states and neither is the other's exception. A read that
 // FAILED (or found nothing) is one member of the answer: the rows and the bucket
 // are still there, and the sentence says which member is missing. A node that
-// answered with a key or a version this build does not read is the whole of the
-// subject being unreadable — every reader of that node refuses it
-// (refuseUnknownPolicyKeys, P8) — and a listing drawn from the half that decoded
+// answered with a version this build does not read is the whole of the subject
+// being unreadable — every reader of that node refuses it (P8) — and a listing drawn from the half that decoded
 // draws a membership claim the policy may not make: `published: not admitted`,
 // per row, off a policy nobody could read. The tolerant path is main's
 // (`fileOnly`), which is why this is pinned here rather than left to the node's
@@ -409,9 +408,6 @@ func TestReposLsRefusesAPolicyNodeItCannotRead(t *testing.T) {
 		name string
 		node map[string]any
 	}{
-		{"an unknown top-level key", map[string]any{
-			"version": projectpolicy.Version, "budget": map[string]any{"mode": "enforce"}, "per_run_usdc": 5,
-		}},
 		{"a version this build does not read", map[string]any{
 			"version": projectpolicy.Version + 1, "budget": map[string]any{"mode": "enforce"},
 			"allow_repos": []string{"github/acme/app"},

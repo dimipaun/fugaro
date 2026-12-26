@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/image"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
@@ -113,7 +114,9 @@ func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 	if e.lc == nil || !o.runsUpdatePreamble() || o.planOnly || o.forget || o.printVars {
 		return
 	}
-	if p, _, err := r.policyMemo().read(ctx, e.lc); err == nil {
+	if p, _, err := r.policyMemo().read(ctx, e.lc); err == nil && p != nil {
+		r.policyMemo().warnUnknown(r.warn)
+		defer e.settleWorkflowImages(ctx, p)()
 		e.dropUnenrolledMappings(p)
 	}
 	views := e.jobModelViews(ctx)
@@ -137,9 +140,9 @@ func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 		return
 	}
 	images, fromRepoImages := e.lc.RepoImagesEffective(p)
-	keys := e.lc.WorkflowImages
-	if keys == nil && p != nil {
-		keys = p.WorkflowImages
+	var publishedImages projectpolicy.WorkflowImages
+	if p != nil {
+		publishedImages = p.WorkflowImages
 	}
 	in := jobModelInput{
 		Catalog:        e.lc.ImageCatalogEffective(published),
@@ -147,7 +150,7 @@ func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 		FromRepoImages: fromRepoImages,
 		Backend:        catalog.Backend(e.lc.Backend()),
 		NodeDefault:    p.DefaultEntry(),
-		Keys:           keys,
+		Keys:           e.lc.WorkflowImagesEffective(publishedImages),
 	}
 	// An enrolment publishes this catalog in the same run, and must write no key
 	// the next one would drop.
@@ -175,13 +178,6 @@ func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 	// spelling that takes a published one away (a project with no catalog maps
 	// every plain workflow without gaining an entry), and writeDefaultCatalogEntry's
 	// nil guard no longer holds for a catalog this step made non-nil.
-	// A config that states no map starts from the node's, so a key for a repository this run did not read is not lost on publish.
-	if e.lc.WorkflowImages == nil {
-		e.lc.WorkflowImages = map[string]string{}
-		if p != nil {
-			maps.Copy(e.lc.WorkflowImages, p.WorkflowImages)
-		}
-	}
 	added := 0
 	for _, en := range entries {
 		if !en.New {
@@ -199,7 +195,7 @@ func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 			r.warn(fmt.Sprintf("%s: workflows.%s was not mapped (%s)", pluginwire.Printable(m.Repo), pluginwire.Printable(m.Workflow), oneLineCLI(err.Error())))
 			continue
 		}
-		e.lc.WorkflowImages[key] = m.Entry
+		e.lc.MapWorkflowImage(key, m.Entry)
 	}
 	e.jobModelLines(mappings, len(entries), added)
 	e.startJobModelBuilds(ctx, entries)
@@ -492,38 +488,80 @@ func jobModelPlans(views []repoView, in jobModelInput) (entries []jobModelEntry,
 	return entries, mappings, baseKeys, skips, warnings
 }
 
+// settleWorkflowImages brings this config's workflow_images in line with the
+// node before the run maps anything: the entries a person took out are dropped,
+// and where the node has moved since this file was written from it, the node's
+// value replaces the file's for an entry the two name differently (D854). The
+// func it returns names those once the run's own mapping is done.
+func (e *initEngine) settleWorkflowImages(ctx context.Context, published *projectpolicy.Policy) func() {
+	own, node := e.lc.WorkflowImages, published.WorkflowImages
+	var differ []string
+	for key, entry := range node {
+		if mine, ok := own[key]; ok && mine != entry {
+			differ = append(differ, key)
+		}
+	}
+	behind := own != nil && (len(own) == 0 || len(differ) > 0) && e.policyMoved(ctx)
+	if line := dropRemovedWorkflowImages(ctx, e.path, e.lc, node, behind); line != "" {
+		e.r.noteShown(line)
+	}
+	for _, key := range differ {
+		if !behind {
+			break
+		}
+		// A line dropped or moved above already follows the project config.
+		if e.lc.WorkflowImages[key] == own[key] {
+			e.lc.TakeWorkflowImage(key, node[key])
+		}
+	}
+	return func() {
+		slices.Sort(differ)
+		for _, key := range differ {
+			mine := e.lc.WorkflowImages[key]
+			switch {
+			case mine == "" || e.lc.WorkflowImageMapped(key):
+			case mine == node[key]:
+				e.r.note(fmt.Sprintf("workflow_images[%s]: took the published %s", pluginwire.Printable(key), pluginwire.Printable(node[key])))
+			default:
+				e.r.noteShown(fmt.Sprintf("workflow_images[%s]: this config's %s replaces the published %s", pluginwire.Printable(key), pluginwire.Printable(mine), pluginwire.Printable(node[key])))
+			}
+		}
+	}
+}
+
+// policyMoved is whether the published node is past the generation this file
+// was written from. A node that cannot be read counts as moved: the answer
+// that takes nothing away from it.
+func (e *initEngine) policyMoved(ctx context.Context) bool {
+	if e.lc.PolicyGeneration == "" {
+		return false
+	}
+	lc, db, err := budgetDBFor(ctx, e.lc)
+	if err != nil {
+		return true
+	}
+	etag, _, _, err := readPolicyNode(ctx, db, lc)
+	return err != nil || etag != e.lc.PolicyGeneration
+}
+
 // dropRedundantMappings deletes the keys the launch resolves without (see
 // workflowKeyRedundant) and the keys of workflows a read repository no longer
-// has. It starts from the published map when the local config holds none, so
-// the node the policy stage publishes next cannot keep a key this run deleted.
+// has, from this config and from the node the policy stage publishes next.
 func (e *initEngine) dropRedundantMappings(baseKeys []jobModelMapping, published *projectpolicy.Policy) {
-	if len(baseKeys) == 0 {
-		return
+	var node projectpolicy.WorkflowImages
+	if published != nil {
+		node = published.WorkflowImages
 	}
-	next := map[string]string{}
-	if e.lc.WorkflowImages != nil {
-		maps.Copy(next, e.lc.WorkflowImages)
-	} else if published != nil {
-		maps.Copy(next, published.WorkflowImages)
-	}
-	dropped := false
+	held := e.lc.WorkflowImagesEffective(node)
 	for _, m := range baseKeys {
 		key, err := projectpolicy.WorkflowImageKey(m.Provider, m.Repo, m.Workflow)
 		if err != nil {
 			continue
 		}
-		if _, ok := next[key]; !ok {
-			continue
+		if _, ok := held[key]; ok {
+			e.lc.DropWorkflowImage(key, node[key])
 		}
-		delete(next, key)
-		dropped = true
 	}
-	// Nothing was there to delete: the local config keeps saying nothing about
-	// the map, and the node's own stands (localcfg's keep rule).
-	if !dropped {
-		return
-	}
-	e.lc.WorkflowImages = next
 }
 
 // dropUnenrolledMappings deletes the keys of repositories the published
@@ -531,45 +569,45 @@ func (e *initEngine) dropRedundantMappings(baseKeys []jobModelMapping, published
 // a key left behind keeps a profile job deployed for nothing. A node with no
 // allow-list says nothing about enrolment, so nothing is dropped from it.
 func (e *initEngine) dropUnenrolledMappings(published *projectpolicy.Policy) {
+	for _, line := range dropUnenrolledWorkflowImages(e.lc, published) {
+		e.r.note(line)
+	}
+}
+
+// dropUnenrolledWorkflowImages is the rule itself, shared with `project policy
+// publish`; it returns one line per key it dropped.
+func dropUnenrolledWorkflowImages(lc *localcfg.Config, published *projectpolicy.Policy) (lines []string) {
 	if published == nil || len(published.AllowRepos) == 0 {
-		return
+		return nil
 	}
 	// A Bitbucket project pattern admits what only a lookup can tell: keep all.
 	for _, a := range published.AllowRepos {
 		if _, _, _, ok := projectpolicy.ProjectPattern(a); ok {
-			return
+			return nil
 		}
 	}
 	// A repository this machine still lists is read below and mapped again:
 	// dropping its key here would only print a removal the run undoes.
 	listed := map[string]bool{}
-	for name, r := range e.lc.Repos {
+	for name, r := range lc.Repos {
 		if c, err := projectpolicy.Canonical(r.Provider, enrolledRepoName(name)); err == nil {
 			listed[strings.ToLower(c)] = true
 		}
 	}
-	cur := e.lc.WorkflowImages
-	if cur == nil {
-		cur = published.WorkflowImages
-	}
 	var gone []string
-	for key := range cur {
+	for key := range lc.WorkflowImagesEffective(published.WorkflowImages) {
 		repo, _, ok := projectpolicy.CutWorkflowImageKey(key)
 		if !ok || projectpolicy.AdmitRepo(published.AllowRepos, repo) || listed[strings.ToLower(repo)] {
 			continue
 		}
 		gone = append(gone, key)
 	}
-	if len(gone) == 0 {
-		return
-	}
-	next := maps.Clone(cur)
 	slices.Sort(gone)
 	for _, key := range gone {
-		delete(next, key)
-		e.r.note(fmt.Sprintf("workflow_images[%s]: removed, its repository is not enrolled", pluginwire.Printable(key)))
+		lc.DropWorkflowImage(key, published.WorkflowImages[key])
+		lines = append(lines, fmt.Sprintf("workflow_images[%s]: removed, its repository is not enrolled", pluginwire.Printable(key)))
 	}
-	e.lc.WorkflowImages = next
+	return lines
 }
 
 // jobModelResolvedEntry is the entry a workflow with no image definition of its

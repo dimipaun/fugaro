@@ -2,12 +2,11 @@ package cli
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/docker"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
-	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -44,11 +43,7 @@ func runDeadline(l *runstore.Launch, rec *runstore.Record, pause *runstore.Pause
 // its record was written.
 type launchedExecutions struct{ env *cloudEnv }
 
-func (f launchedExecutions) RunGoing(ctx context.Context, w orchestrator.WorkItem, runID string) (bool, error) {
-	slug, err := f.env.repoSlug(w.Repo, checkoutOf(withoutCheckout(ctx), w.Repo))
-	if err != nil {
-		return false, err
-	}
+func (f launchedExecutions) RunGoing(ctx context.Context, runID string) (bool, error) {
 	horizon, err := activeHorizon(ctx, f.env)
 	if err != nil {
 		return false, err
@@ -63,7 +58,8 @@ func (f launchedExecutions) RunGoing(ctx context.Context, w orchestrator.WorkIte
 			return false, err
 		}
 		for _, x := range active {
-			if gcp.CheckRunExecution(x, slug, runID) == nil {
+			// By run ID alone: the item may name another repository by now.
+			if strings.HasSuffix(x.Run, "/"+runID) {
 				return true, nil
 			}
 		}

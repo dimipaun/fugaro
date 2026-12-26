@@ -633,8 +633,11 @@ type Config struct {
 	// bucket's shared config would be choosing it for every teammate. Shared
 	// nils it.
 	//
-	// A nil map is a file that says nothing about the mapping, and a written
-	// map with no entry is how a published one is taken away on purpose.
+	// It is merged into the published map and never replaces it: a publish sets
+	// this file's entries and keeps the ones other machines published
+	// (WorkflowImagesEffective). A line deleted from the file is removed from
+	// the published map too, judged against project_config_generation; a written
+	// map with no entry takes the published one away on purpose.
 	WorkflowImages map[string]string `yaml:"workflow_images,omitempty"`
 	// BakeRepos is whether a repository is baked into the image its job runs
 	// (D1901), the setup wizard's question, answered yes when it is asked with
@@ -1108,6 +1111,11 @@ type Config struct {
 	// off it (SetEffortHold); effortHeld says the question was asked at all.
 	effortHold string
 	effortHeld bool
+	// workflowMapped is the workflow_images keys this run mapped itself, and
+	// workflowGone the published ones it takes away with the value each was
+	// judged at; no file carries either.
+	workflowMapped map[string]bool
+	workflowGone   map[string]string
 }
 
 // SetEffortHold records, for the publishes made from this value, why the node
@@ -3256,6 +3264,63 @@ func (c *Config) ImageMapEffective(published map[string]string) map[string]strin
 		return nil
 	}
 	return effective
+}
+
+// WorkflowImagesEffective is the published workflow-to-image map with this
+// file's entries set over it and the ones this run takes away left out; nil
+// when no entry is left. A written map with no entry takes the whole one away.
+func (c *Config) WorkflowImagesEffective(published map[string]string) map[string]string {
+	if c.WorkflowImages != nil && len(c.WorkflowImages) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(published)+len(c.WorkflowImages))
+	maps.Copy(out, published)
+	maps.DeleteFunc(out, func(key, entry string) bool { return c.workflowGone[key] == entry })
+	maps.Copy(out, c.WorkflowImages)
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// MapWorkflowImage sets one workflow_images entry this run worked out from the
+// repository itself. The maps are replaced, never edited: copies share them.
+func (c *Config) MapWorkflowImage(key, entry string) {
+	c.TakeWorkflowImage(key, entry)
+	c.workflowMapped = withKey(c.workflowMapped, key, true)
+}
+
+// TakeWorkflowImage sets one workflow_images entry to the value another machine
+// published.
+func (c *Config) TakeWorkflowImage(key, entry string) {
+	c.WorkflowImages = withKey(c.WorkflowImages, key, entry)
+}
+
+// DropWorkflowImage takes one workflow_images entry out of this config and out
+// of the map the next publish of this value writes, unless the published value
+// is no longer the one the drop was judged at.
+func (c *Config) DropWorkflowImage(key, published string) {
+	if _, ok := c.WorkflowImages[key]; ok {
+		next := maps.Clone(c.WorkflowImages)
+		delete(next, key)
+		if len(next) == 0 {
+			next = nil // an empty map would take every machine's entries away
+		}
+		c.WorkflowImages = next
+	}
+	c.workflowGone = withKey(c.workflowGone, key, published)
+}
+
+// WorkflowImageMapped is whether this run mapped the key itself.
+func (c *Config) WorkflowImageMapped(key string) bool { return c.workflowMapped[key] }
+
+func withKey[V any](m map[string]V, key string, v V) map[string]V {
+	next := maps.Clone(m)
+	if next == nil {
+		next = map[string]V{}
+	}
+	next[key] = v
+	return next
 }
 
 // RepoImagesEffective is the repository-to-image map the project serves a

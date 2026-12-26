@@ -91,17 +91,6 @@
    },
    {
     "context_length": 1048576,
-    "max_completion_tokens": 65535,
-    "pricing": {
-     "completion": "0.0000095",
-     "discount": 0,
-     "input_cache_read": "0.000000140045",
-     "prompt": "0.00000185"
-    },
-    "tag": "chutes/mxfp4"
-   },
-   {
-    "context_length": 1048576,
     "max_completion_tokens": 943718,
     "pricing": {
      "completion": "0.000018",
@@ -146,6 +135,17 @@
    },
    {
     "context_length": 1048576,
+    "max_completion_tokens": 65535,
+    "pricing": {
+     "completion": "0.000012",
+     "discount": 0,
+     "input_cache_read": "0.00000017411",
+     "prompt": "0.0000023"
+    },
+    "tag": "chutes/mxfp4"
+   },
+   {
+    "context_length": 1048576,
     "max_completion_tokens": 943718,
     "pricing": {
      "completion": "0.00001295",
@@ -176,17 +176,6 @@
      "prompt": "0.000003"
     },
     "tag": "river"
-   },
-   {
-    "context_length": 1048576,
-    "max_completion_tokens": 943718,
-    "pricing": {
-     "completion": "0.000015",
-     "discount": 0,
-     "input_cache_read": "0.0000003",
-     "prompt": "0.000003"
-    },
-    "tag": "nebius/fp4"
    },
    {
     "context_length": 1048576,

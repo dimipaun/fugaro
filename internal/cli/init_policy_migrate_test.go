@@ -2199,47 +2199,35 @@ func TestUpdatePolicyMigrationRewritesAnOffModeInPlace(t *testing.T) {
 	}
 }
 
-func TestUpdatePolicyMigrationRefusesOverUnknownFields(t *testing.T) {
+func TestUpdatePolicyMigrationCarriesUnknownKeys(t *testing.T) {
 	f := newProjectFixture(t, "")
 	node := v3Node(nil)
 	node["future_key"] = true
 	f.db.Set(projectpolicy.PathShared(), node)
-	h := newMigrationRig(t, f, &initOptions{})
-
-	out, err := h.apply(t, true)
-	if err == nil {
-		t.Fatalf("a node carrying a key this Fugaro does not know was written over:\n%s", out)
+	if out, err := newMigrationRig(t, f, &initOptions{}).apply(t, true); err != nil {
+		t.Fatalf("%v\n%s", err, out)
 	}
-	for _, want := range []string{"1 key(s) this Fugaro does not know", "brew upgrade dimipaun/tap/fugaro", "update again"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal lacks %q: %v", want, err)
-		}
+	if got := nodeVersionOn(t, f.db); got != projectpolicy.Version {
+		t.Errorf("the node is at version %d, want %d", got, projectpolicy.Version)
 	}
-	assertNamesTheBinaryUpgrade(t, err.Error())
-	if strings.Contains(err.Error(), "true") {
-		t.Errorf("the refusal prints a value out of the node: %v", err)
-	}
-	if got := nodeVersionOn(t, f.db); got != 3 {
-		t.Errorf("the node moved to version %d", got)
+	if raw := nodeJSON(t, f, projectpolicy.PathShared()); !strings.Contains(raw, `"future_key":true`) {
+		t.Errorf("the migration dropped the key:\n%s", raw)
 	}
 }
 
-func TestPolicyPublishRefusesOverUnknownFields(t *testing.T) {
+func TestPolicyPublishCarriesUnknownKeys(t *testing.T) {
 	f := newProjectFixture(t, "")
 	f.db.Set(projectpolicy.PathShared(), map[string]any{
 		"version": projectpolicy.Version, "budget": map[string]any{"mode": "enforce", "per_run_usd": 5},
-		"allow_repos": []string{"github/acme/app"}, "future_key": true,
+		"allow_repos": []string{"github/acme/app"}, "future_key": map[string]any{"b": []any{"<x>", nil}, "n": 1.5},
 	})
-	_, _, err := execute(t, "project", "policy", "publish")
-	if err == nil {
-		t.Fatal("the publish went ahead over a node carrying a key it does not know")
+	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatal(err)
 	}
-	for _, want := range []string{"1 key(s) this Fugaro does not know", "publishing would drop them", "brew upgrade dimipaun/tap/fugaro", "fugaro update"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal lacks %q: %v", want, err)
-		}
+	got, err := json.Marshal(f.db.Value(projectpolicy.PathShared()).(map[string]any)["future_key"])
+	if want := `{"b":["\u003cx\u003e",null],"n":1.5}`; err != nil || string(got) != want {
+		t.Errorf("future_key = %s after a publish (%v), want %s", got, err, want)
 	}
-	assertNamesTheBinaryUpgrade(t, err.Error())
 }
 
 // TestThePolicyQuestionIsTheFourthStep: the read-only mode of the one command
