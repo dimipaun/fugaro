@@ -562,7 +562,11 @@ func accountsRmPublishable(ctx context.Context, cmd *cobra.Command, lc, after *l
 	r := newInitRun(cmd, &initOptions{door: accountsRmDoor, asJSON: true})
 	r.setProject(after)
 	r.settlePublishedCatalog(ctx, after)
-	if _, err := installOptions(r.o, after); err != nil {
+	spec, err := installOptions(r.o, after)
+	if err == nil {
+		err = schedulesReadable(spec, after)
+	}
+	if err != nil {
 		return nil, unwrittenErr(err)
 	}
 	if m != nil && m.writesNode() {

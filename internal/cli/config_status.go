@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -56,6 +57,9 @@ type cfgSession struct {
 	project *cfgDoc // nil when the installation publishes no project document
 	// warn takes what a read sets aside (R3); nil is stderr.
 	warn io.Writer
+	// pulled is the project config a pull is about to write: the repo settings
+	// may need an entry only it has.
+	pulled *localcfg.Config
 }
 
 func (s *cfgSession) warnLine(m string) {
@@ -171,8 +175,8 @@ func (s *cfgSession) workingCopy(d *cfgDoc, base []byte) ([]byte, error) {
 	return projectOurs(s.lc, "", base)
 }
 
-// check refuses a published document this release would not accept, without
-// quoting it: what the bucket holds is unvalidated text.
+// check refuses a published document this release would not accept. The
+// project config is not quoted: what the bucket holds is unvalidated text.
 func (s *cfgSession) check(d *cfgDoc, data []byte) error {
 	if d.name == docProject {
 		if err := checkProjectDocument(data, s.anchor); err != nil {
@@ -184,10 +188,11 @@ func (s *cfgSession) check(d *cfgDoc, data []byte) error {
 		}
 		return nil
 	}
-	if _, ps := projectLayerProblems(data, s.lc); len(ps) > 0 {
-		return userErr("the published repo settings is invalid; fugaro config rollback restores a valid one")
+	err := publishedLayerRefusal(data, s.lc)
+	if err != nil && s.pulled != nil {
+		err = publishedLayerRefusal(data, s.pulled)
 	}
-	return nil
+	return err
 }
 
 func newConfigStatusCmd() *cobra.Command {
@@ -365,16 +370,18 @@ func invalidReposFile(project string, ps []config.Problem) error {
 	if err != nil {
 		return userErr("%v", err)
 	}
-	why := ps[0].String()
+	// The remedy comes first, so the cut never takes it.
+	fix := "fix " + filepath.Base(file) + ": "
+	why := fix + ps[0].String()
 	if paths, ok := onlyRetiredPaths(ps); ok {
-		why = "delete retired " + paths
+		why = fix + "delete retired " + paths
+	} else if ps[0].Code == codeNoSecretEntry {
+		why = ps[0].Message
+	} else if ps[0].Code == config.CodeUnknownKey {
+		why = "upgrade fugaro or " + why
 	}
 	// 99 keeps the line under 140 characters behind apply's own prefix.
-	msg := []rune(pluginwire.Printable(oneLineCLI("fix " + filepath.Base(file) + ": " + why)))
-	if len(msg) > 99 {
-		msg = append(msg[:96], []rune("...")...)
-	}
-	return userErr("%s", string(msg))
+	return userErr("%s", clipped(why, 99))
 }
 
 // unpublishedDocs names the config documents whose working copy differs from
@@ -492,7 +499,8 @@ func newConfigPullCmd() *cobra.Command {
 			s.warn = cmd.ErrOrStderr()
 			defer s.b.Close()
 			plan := make([]*pullPlan, 0, 2)
-			for _, d := range s.docs("") {
+			// The project config first: the repo settings are judged against it.
+			for _, d := range slices.Backward(s.docs("")) {
 				p, err := s.planPull(ctx, d, resolve, cmd.OutOrStdout())
 				if err != nil {
 					if ce := new(pullConflictError); errors.As(err, &ce) {
@@ -500,13 +508,20 @@ func newConfigPullCmd() *cobra.Command {
 					}
 					return err
 				}
-				if p != nil {
-					plan = append(plan, p)
+				if p == nil {
+					continue
+				}
+				plan = append(plan, p)
+				if d.name == docProject {
+					if s.pulled, err = parseSharedDoc(withoutUnknownKeys(p.merged), s.anchor, true); err != nil {
+						return userErr("nothing was pulled: the merged %s is invalid", d.name)
+					}
 				}
 			}
 			// Every document is judged before the first is written, so a conflict
-			// in one leaves both working copies as they were.
-			for _, p := range plan {
+			// in one leaves both working copies as they were. The repo settings are
+			// written first: a failed write never leaves old ones beside a new config.
+			for _, p := range slices.Backward(plan) {
 				if err := s.applyPull(p, cmd.OutOrStdout()); err != nil {
 					return err
 				}
