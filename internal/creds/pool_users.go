@@ -48,6 +48,8 @@ func PoolUsers(ctx context.Context, db DB, pool string, owner *routing.Principal
 		return found && d.Pool == pool, err
 	}
 
+	// shortcut: the whole subtree in one read; rtdb caps a response at 16 MiB
+	// and the call fails closed there. Page or prune it before then.
 	var slips map[string]json.RawMessage
 	if _, _, err := db.GetETag(ctx, pathSlips, &slips); err != nil {
 		return nil, nil, fmt.Errorf("creds: reading %s: %w", pathSlips, err)
@@ -65,6 +67,8 @@ func PoolUsers(ctx context.Context, db DB, pool string, owner *routing.Principal
 		}
 	}
 
+	// shortcut: the whole subtree in one read; rtdb caps a response at 16 MiB
+	// and the call fails closed there. Page or prune it before then.
 	var pauses map[string]map[string]json.RawMessage
 	if _, _, err := db.GetETag(ctx, pathPauses, &pauses); err != nil {
 		return nil, nil, fmt.Errorf("creds: reading %s: %w", pathPauses, err)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -225,6 +226,106 @@ func TestPersonalPoolEditRenameKeepsAnAddMadeMeanwhile(t *testing.T) {
 	}}
 	editOK(t, f, PersonalPoolEditRequest{Op: "rename", Pool: "old", To: "new"})
 	wantMembers(t, f, "new", "a", "late")
+}
+
+// duringRename renames a designated pool old→new and runs meanwhile just before
+// the rename's write number at (2 the designation, 3 the drop of old).
+func duringRename(t *testing.T, at int, meanwhile func(*lpFixture)) (*lpFixture, int, []byte) {
+	t.Helper()
+	f := newLauncherPools(t, true, lpPools()...)
+	f.declares(t, lpLauncher(), "old", "a", "x")
+	f.designates(t, lpLauncher(), testProject, "old")
+	n := 0
+	f.server.cfg.DB = &hookDB{DB: f.dbs, beforePut: func(string) error {
+		if n++; n == at {
+			meanwhile(f)
+		}
+		return nil
+	}}
+	status, body := editCall(t, f, PersonalPoolEditRequest{Op: "rename", Pool: "old", To: "new"})
+	return f, status, body
+}
+
+func members(t *testing.T, f *lpFixture, pools ...string) []string {
+	t.Helper()
+	var all []string
+	for _, p := range pools {
+		rec, _ := personalRecord(t, f, lpLauncher(), p)
+		all = append(all, rec.Members...)
+	}
+	return all
+}
+
+func TestPersonalPoolEditRenameLosesNoAccountToAMove(t *testing.T) {
+	for _, dir := range [][2]string{{"old", "new"}, {"new", "old"}} {
+		for at := 2; at <= 3; at++ {
+			f, status, body := duringRename(t, at, func(f *lpFixture) {
+				editOK(t, f, PersonalPoolEditRequest{Op: "move", Pool: dir[0], To: dir[1], Members: []string{"x"}})
+			})
+			if got := members(t, f, "old", "new"); !slices.Contains(got, "x") {
+				t.Errorf("%v at %d: x is in neither pool (%v); rename %d %s", dir, at, got, status, body)
+			}
+		}
+	}
+}
+
+func TestPersonalPoolEditRenameLosesNoAccountWhenBothNamesGain(t *testing.T) {
+	f, _, _ := duringRename(t, 2, func(f *lpFixture) {
+		editOK(t, f, PersonalPoolEditRequest{Op: "add", Pool: "old", Members: []string{"one"}})
+		editOK(t, f, PersonalPoolEditRequest{Op: "add", Pool: "new", Members: []string{"two"}})
+	})
+	got := members(t, f, "old", "new")
+	for _, m := range []string{"one", "two"} {
+		if !slices.Contains(got, m) {
+			t.Errorf("%q is in neither pool: %v", m, got)
+		}
+	}
+}
+
+func TestPersonalPoolEditRenameAnswersNoNamelessPool(t *testing.T) {
+	_, status, body := duringRename(t, 2, func(f *lpFixture) {
+		for _, p := range []string{"old", "new"} {
+			if resp, b := personalPost(t, f, PersonalPoolRmPath, mustBody(t, PersonalPoolRmRequest{Pool: p})); resp.StatusCode != http.StatusOK {
+				t.Fatalf("rm %s: %s", p, b)
+			}
+		}
+	})
+	if status != http.StatusOK || strings.TrimSpace(string(body)) != `{"pools":[]}` {
+		t.Errorf("%d %s", status, body)
+	}
+}
+
+func TestPersonalPoolEditRenameMovesADesignationWrittenMeanwhile(t *testing.T) {
+	f := newLauncherPools(t, true, lpPools()...)
+	f.declares(t, lpLauncher(), "old", "a")
+	f.server.cfg.DB = &hookDB{DB: f.dbs, beforePut: func(path string) error {
+		if path == pathPersonalPools+"/"+lpLauncher().ID {
+			f.designates(t, lpLauncher(), testProject, "old")
+		}
+		return nil
+	}}
+	editOK(t, f, PersonalPoolEditRequest{Op: "rename", Pool: "old", To: "new"})
+	if d, _ := f.designation(t, lpLauncher()); d.Pool != "new" {
+		t.Errorf("designation %+v", d)
+	}
+}
+
+func TestPersonalPoolEditRefusesWhileARunIsPaused(t *testing.T) {
+	f := newLauncherPools(t, true, lpPools()...)
+	f.declares(t, lpLauncher(), "mine", "a")
+	f.db.Set(creds.PathPause("acme-app", "paused-run"), map[string]any{"launcher": lpLauncher(), "pool": "mine"})
+	editRefused(t, f, PersonalPoolEditRequest{Op: "rename", Pool: "mine", To: "x"}, "paused acme-app paused-run")
+}
+
+func TestPersonalPoolEditRefusesARecordNamingAnother(t *testing.T) {
+	f := newLauncherPools(t, true, lpPools()...)
+	f.db.Set(pathPersonalPools+"/"+lpLauncher().ID+"/mine", PersonalPoolRecord{
+		Principal: lpOtherLauncher(), Project: testProject, Pool: "mine", Rule: routing.RuleFailover, Members: []string{"a"}})
+	before := personalNodes(f)
+	status, body := editCall(t, f, PersonalPoolEditRequest{Op: "add", Pool: "mine", Members: []string{"b"}})
+	if status != StatusUnavailable || !reflect.DeepEqual(personalNodes(f), before) {
+		t.Errorf("%d %s", status, body)
+	}
 }
 
 func TestPersonalPoolEditRenameRefusesATakenName(t *testing.T) {

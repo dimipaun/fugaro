@@ -37,7 +37,7 @@ const (
 	editNoTarget    editRefusal = "there is no pool to move into: add it first"
 	editNotListed   editRefusal = "the pool does not list one of the members"
 	editNoNewMember editRefusal = "a new pool needs at least one member"
-	editChanged     editRefusal = "both names of this rename changed meanwhile: remove one with `fugaro accounts pool rm`"
+	editChanged     editRefusal = "a pool changed during the rename, so both names are kept: compare them with `fugaro accounts pool ls`"
 )
 
 // checkPersonalPoolEdit is what the wire reader leaves to the handler: the
@@ -367,7 +367,7 @@ func (e poolEditor) rename(ctx context.Context, from, to string, hidden bool) ([
 }
 
 // dropRenamed removes the old name, carrying over a change made to it since the
-// new one was written.
+// new one was written, and refuses where neither name holds every account.
 func (n personalNode) dropRenamed(e poolEditor, from string, written PersonalPoolRecord) ([]PersonalPoolRecord, error) {
 	old, found, err := n.get(e, from)
 	if err != nil {
@@ -378,22 +378,25 @@ func (n personalNode) dropRenamed(e poolEditor, from string, written PersonalPoo
 		return nil, err
 	}
 	if !found {
+		if !taken {
+			return []PersonalPoolRecord{}, nil
+		}
 		return []PersonalPoolRecord{cur}, nil
 	}
-	if !taken || !samePool(old, cur) {
-		if taken && !samePool(cur, written) {
-			if samePool(old, written) {
-				delete(n, budget.Key(from))
-				return []PersonalPoolRecord{cur}, nil
+	kept := cur
+	if !taken || samePool(cur, written) {
+		kept = old
+	}
+	// Never guess: a member either name holds or was given must be in the one
+	// kept, or a change made meanwhile would drop an account.
+	if taken {
+		for _, m := range slices.Concat(written.Members, old.Members) {
+			if !slices.Contains(kept.Members, m) {
+				return nil, editChanged
 			}
-			return nil, editChanged
-		}
-		cur = old
-		cur.Pool = written.Pool
-		if err := n.put(cur); err != nil {
-			return nil, err
 		}
 	}
+	kept.Pool = written.Pool
 	delete(n, budget.Key(from))
-	return []PersonalPoolRecord{cur}, nil
+	return []PersonalPoolRecord{kept}, n.put(kept)
 }

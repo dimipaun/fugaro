@@ -35,6 +35,7 @@ Per op:
 - `rename` first makes D5122's check: it refuses while a run of the caller's may use the pool, live or paused. The refusal's `message` lists the runs.
   - Designated pool: write the new name beside the old, move the designation, drop the old. No reader sees a designation of a pool that is gone.
   - Repeating a stopped rename finishes it. The new name is the rename's own when it has the old one's members and rule and the designation names either; otherwise it is taken, and `pool rm` clears it.
+  - A change made meanwhile that would leave an account in neither name is refused, and both names are kept.
   - Undesignated pool: one write. The designation is read again and moved if it names the old pool by then.
   - A hidden pool (its name is published): the designation stays, meaning the published pool, and no runs are checked.
 
