@@ -4158,12 +4158,12 @@ a read that did not answer.**
 | `state` | string | never | never | the sentence for a read that **did not answer** — no policy is published for the project, or the database refused the read — and `""` for one that did. **It is the only thing that tells an unread list from an empty one**, and a reader that drew `entries: []` without it would report a read that failed as a project that admits nothing. The sentences are the view's own (`reposViewAllowOf`), and the text listing prints the same one under `allow_repos` |
 
 **A node that ANSWERED and that this build refuses is not a state, and it is not
-in this document: the command fails.** An unknown top-level key and a version
-this binary does not read are refusals every CLI reader of the node makes
-(`refuseUnknownPolicyKeys`; `publishedPolicyOf` for a writer's posture), and a
+in this document: the command fails.** A version this binary does not read
+and a known key with a bad value are refusals (`publishedPolicyOf`), and a
 document that carried the refusal as a sentence would be the one reader acting
 on the half of the policy that decoded. So `ls --json` exits non-zero and prints
-nothing at all, exactly as the text form does.
+nothing at all, exactly as the text form does. A top-level key this build does
+not know refuses nothing and is not named here.
 
 **`seen` is what has RUN here, and it is never merged into `repos`** (D2409). A
 repository seen running that the allow-list no longer admits would read as

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -306,6 +307,10 @@ func projectLayerProblems(data []byte, lc *localcfg.Config) (*config.ProjectRepo
 	return l, cps
 }
 
+// codeNoSecretEntry is the Code of a profile secret with no workflow_secrets
+// entry: the config lacks something, and the settings file is not at fault.
+const codeNoSecretEntry = "no_secret_entry"
+
 // profileSecretProblems refuses a profile secret whose name has no
 // workflow_secrets entry in the owner's local config (R8). The entry is what
 // admits the value to a repository, so a name without one reaches nothing: the
@@ -323,7 +328,8 @@ func profileSecretProblems(l *config.ProjectRepos, lc *localcfg.Config) []config
 			}
 			ps = append(ps, config.Problem{
 				Path:    fmt.Sprintf("profiles.%s.secrets[%d].name", name, i),
-				Message: fmt.Sprintf("%s has no workflow_secrets entry in the local config; add workflow_secrets.%s", s.Name, s.Name),
+				Message: fmt.Sprintf("add workflow_secrets.%s to the local config, which has no entry for it", s.Name),
+				Code:    codeNoSecretEntry,
 			})
 		}
 	}
@@ -445,7 +451,7 @@ func publishLayerSplit(ctx context.Context, w, log io.Writer, b *blobx.Bucket, l
 		if err != nil {
 			return 0, err
 		}
-		next, stripped, err := withoutCraftMaxOutput(next)
+		next, stripped, err := withoutLocalCraftKeys(next)
 		if err != nil {
 			return 0, err
 		}
@@ -528,10 +534,10 @@ func publishLayerSplit(ctx context.Context, w, log io.Writer, b *blobx.Bucket, l
 		}
 		// Before the local records: the object is published whatever they do.
 		mirrorPublishedSplit(ctx, w, log, rec.lc, creds.ConfigMirrorLayer, gen)
-		if stripped {
-			fmt.Fprintln(w, craftMaxOutputStripped)
+		for _, key := range stripped {
+			fmt.Fprintf(w, craftKeyStripped, key, key)
 		}
-		if merging || stripped {
+		if merging || len(stripped) > 0 {
 			*l = *next
 			if err := writeMergedLayer(log, layerMergedLine, rec.file, ours, next.Raw); err != nil {
 				return gen, fmt.Errorf("%w: %w", errLayerWritten, err)
@@ -550,24 +556,25 @@ func publishLayerSplit(ctx context.Context, w, log io.Writer, b *blobx.Bucket, l
 	}
 }
 
-// craftMaxOutputStripped is what a publish says when the file held the key.
-const craftMaxOutputStripped = "note: max_output_tokens was left out of the repo settings: set crafts.<craft>.max_output_tokens in the local config"
+// craftKeyStripped is what a publish says for each key the file held.
+const craftKeyStripped = "note: %s was left out of the repo settings: set crafts.<craft>.%s in the local config\n"
 
-// withoutCraftMaxOutput is l as it is written: no form of a craft's output
-// limit, which a job image older than the key would refuse the layer for.
-func withoutCraftMaxOutput(l *config.ProjectRepos) (*config.ProjectRepos, bool, error) {
-	data, found, err := config.StripCraftMaxOutput(l.Raw)
+// withoutLocalCraftKeys is l as it is written, and the keys left out: no form of
+// a craft's output limit or model list, which a job image older than the key
+// would refuse the layer for.
+func withoutLocalCraftKeys(l *config.ProjectRepos) (*config.ProjectRepos, []string, error) {
+	data, held, err := config.StripCraftMaxOutput(l.Raw)
 	if err != nil {
-		return nil, false, userErr("nothing was published: removing max_output_tokens: %s", pluginwire.Printable(oneLineCLI(err.Error())))
+		return nil, nil, userErr("nothing was published: removing the crafts' local keys: %s", pluginwire.Printable(oneLineCLI(err.Error())))
 	}
-	if !found {
-		return l, false, nil
+	if len(held) == 0 {
+		return l, nil, nil
 	}
 	next, ps := config.ParseProjectRepos(data, config.ReposAnchor{})
 	if len(ps) > 0 {
-		return nil, false, userErr("nothing was published: without max_output_tokens the layer is invalid: %s", pluginwire.Printable(layerProblemsText(ps)))
+		return nil, nil, userErr("nothing was published: without %s the layer is invalid: %s", strings.Join(held, " and "), pluginwire.Printable(layerProblemsText(ps)))
 	}
-	return next, true, nil
+	return next, held, nil
 }
 
 // layerToWrite is the layer this publish writes over the object key holds, which it read (old,

@@ -407,6 +407,73 @@ func TestPullWritesNeitherDocumentIfOneConflicts(t *testing.T) {
 	}
 }
 
+// layerNeeding is settings whose profile needs a workflow_secrets entry, and
+// nexusEntry is that entry.
+func layerNeeding(t *testing.T) string {
+	return belongOf(layerWithProfiles(t, "    secrets: [{ name: nexus-username, env: NEXUS_USERNAME }]\n"))
+}
+
+const nexusEntry = "workflow_secrets:\n  nexus-username: { allow_data_to: [acme/app] }\n"
+
+// TestPullTakesTheEntryTheSettingsNeed: the entry arrives with the project
+// config of the same pull (#6791).
+func TestPullTakesTheEntryTheSettingsNeed(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.edit("max_parallel: 20\n", "max_parallel: 20\n"+nexusEntry)
+	a.mustPublish()
+	a.writeLayer(layerNeeding(t))
+	if err := a.publishReposFile(); err != nil {
+		t.Fatal(err)
+	}
+	cfg, layer := b.fileText(), b.layerText()
+
+	// A failed write of the settings leaves the old config beside the old file.
+	dir := filepath.Dir(b.layerFile())
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if out, err := b.run("config", "pull"); err == nil {
+		t.Fatalf("the settings were not writable, so this proves nothing:\n%s", out)
+	}
+	if b.fileText() != cfg || b.layerText() != layer {
+		t.Error("a failed write of the settings left a new project config beside them")
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if out, err := b.run("config", "pull"); err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	if !strings.Contains(b.fileText(), "nexus-username") || !strings.Contains(b.layerText(), "NEXUS_USERNAME") {
+		t.Errorf("the pull lacks a document:\n%s\n%s", b.fileText(), b.layerText())
+	}
+}
+
+// TestPullNamesTheEntryNobodyPublished: valid settings that need an entry are
+// no reason to undo them (#6791).
+func TestPullNamesTheEntryNobodyPublished(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.writeLayer(layerNeeding(t))
+	if err := a.publishReposFile(); err != nil {
+		t.Fatal(err)
+	}
+	cfg, layer := b.fileText(), b.layerText()
+	out, err := b.run("config", "pull")
+	if err == nil || !strings.Contains(err.Error(), "add workflow_secrets.nexus-username") || strings.Contains(err.Error(), "rollback") || len(err.Error()) > 140 {
+		t.Fatalf("the refusal does not name the entry alone: %v\n%s", err, out)
+	}
+	if b.fileText() != cfg || b.layerText() != layer {
+		t.Error("a refused pull wrote a document")
+	}
+	// The entry this machine has is enough, though the project config lacks it.
+	b.edit("max_parallel: 20\n", "max_parallel: 20\n"+nexusEntry)
+	if out, err := b.run("config", "pull"); err != nil {
+		t.Fatalf("pull with the entry added: %v\n%s", err, out)
+	}
+}
+
 func TestPullWithAnUnreadableBaseWritesNothing(t *testing.T) {
 	a, b := newCfgMachines(t)
 	a.edit("max_parallel: 20", "max_parallel: 40")
@@ -471,14 +538,28 @@ func TestStatusRefusesAnInvalidWorkingCopy(t *testing.T) {
 		}
 	}
 	bogus := belongLayer() + "bogus_" + strings.Repeat("k", 200) + ": 1\n"
-	long := "fix belong.repos.yaml: bogus_" + strings.Repeat("k", 67) + "..."
+	long := "upgrade fugaro or fix belong.repos.yaml: bogus_" + strings.Repeat("k", 49) + "..."
 	_, b := newCfgMachines(t)
 	check("published", b, bogus, long)
 	check("retired key", b, strings.Replace(belongLayer(), "agent: { ", "agent: { auth: api-key, ", 1),
 		"fix belong.repos.yaml: delete retired defaults.agent.auth")
+	check("a newer release's nested key", b, strings.Replace(belongLayer(), "agent: { ", "agent: { brand_new: 1, ", 1),
+		"upgrade fugaro or fix belong.repos.yaml: defaults.agent.brand_new: is not a fugaro.yaml key the ...")
 	// The next rig replaces the fake bucket, so it comes after the cases above.
 	r := newPubRig(t, projProjectKeys+projPersonalKeys)
 	check("never published", &cfgMachine{r: r, cfg: r.path, xdg: t.TempDir()}, bogus, long)
+}
+
+// TestABrokenFilesRemedyIsNotCut: the entry to add is named whole, whatever
+// the name's length (#6811).
+func TestABrokenFilesRemedyIsNotCut(t *testing.T) {
+	_, b := newCfgMachines(t)
+	secret := strings.Repeat("s", 63) // the longest name
+	b.writeLayer(strings.Replace(layerNeeding(t), "nexus-username", secret, 1))
+	_, _, _, err := localLayer(b.r.lc())
+	if err == nil || !strings.HasPrefix(err.Error(), "add workflow_secrets."+secret+" ") || len(err.Error()) > 99 {
+		t.Errorf("the refusal = %v", err)
+	}
 }
 
 // A token pasted into the settings by mistake is never printed, even in part,

@@ -120,6 +120,12 @@ free_cache() {
   fi
   rm -f "$kept" "$list"
 }
+# The review brief's own call (.fugaro/review.md): a reviewer's compile needs the
+# same room, and has no failed ID to hand over.
+if [ "${1:-}" = --free-cache ]; then
+  free_cache
+  exit 0
+fi
 named=
 re=
 whole=

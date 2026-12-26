@@ -806,6 +806,9 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 			cat := at + ".crafts." + cn
 			own := c.Model
 			c.Model = pick3(cat+".model", l.Crafts[cn].Model, p.Crafts[cn].Model, rc.Model)
+			if l.Crafts[cn].Model == "" {
+				c.Models = p.Crafts[cn].Models
+			}
 			// None of the three was validated: only known values make a
 			// command a person is told to run.
 			knownCraft := slices.Contains(config.CraftNames, cn)
@@ -815,6 +818,9 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 				out.named = append(out.named, enginesLine(cat+".effort in the repos file is not moved", fmt.Sprintf(": run fugaro engines set %s --effort %s=%s", name, cn, rc.Effort)))
 			default:
 				out.named = append(out.named, enginesLine(cat+".effort in the repos file is not moved"))
+			}
+			if rc.Models != "" {
+				out.named = append(out.named, enginesLine(cat+".models in the repos file is not moved", ": set it in the local config"))
 			}
 			if rc.Access != "" {
 				out.named = append(out.named, enginesLine(cat+".access in the repos file is not moved", ": route its model with fugaro routing set"))

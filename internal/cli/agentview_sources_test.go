@@ -144,6 +144,8 @@ var loaderReadAllow = map[string]string{
 	"accounts_alias.go:accountsAliasRmResolve":            "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"accounts_pool.go:runAccountsPoolAdd":                 "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"accounts_pool.go:runAccountsPoolRm":                  "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"accounts_pool_move.go:writePoolMembers":              "validates the edited bytes and reads which pools they empty; steers nothing",
+	"accounts_pool_move.go:unpublishedDestination":        "reads the edited bytes to say what their publish would carry; steers nothing",
 	"accounts_rm.go:accountsRmResolve":                    "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"accounts_switch.go:runAccountsSwitch":                "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"agentview.go:loadView":                               "the loader itself",

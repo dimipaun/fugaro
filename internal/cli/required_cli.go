@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -233,7 +234,12 @@ func fenceCommand(cmd *cobra.Command) error {
 // (TestTheUpdateCheckLookupRemembersNothing pins the same rule for the update
 // check).
 func fenceProject(ctx context.Context, cmd *cobra.Command) *localcfg.Config {
-	lc, _ := selectedProjectErr(ctx, fenceOptions(cmd), resolveCheckout)
+	lc, err := selectedProjectErr(ctx, fenceOptions(cmd), resolveCheckout)
+	// A command that selects without the checkout still acts on that config.
+	var me *localcfg.MismatchError
+	if errors.As(err, &me) {
+		return me.Config
+	}
 	return lc
 }
 
