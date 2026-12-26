@@ -411,7 +411,9 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		// A held pool keeps this file behind on every update (m.stale), so a
 		// take there would leave each `engines set` unpublished, or put the
 		// node's engine back over it where the plan writes: the replace stands.
-		if keepNodeEngines && !holdsPool(lc, old) {
+		// So it does while retired grades wait: their engines were chosen from
+		// this file's before any take, and their publish writes the catalog.
+		if keepNodeEngines && !holdsPool(lc, old) && len(migrated.Engines) <= len(lc.Engines) {
 			// No merge of the project file ran, so an engine that differs may
 			// be a teammate's edit this machine never read: the node's stands
 			// (D5158), on a copy the stage then writes into the file (D5178).
@@ -2788,9 +2790,6 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 		return initflow.Outcome{Detail: "No changes"}, nil
 	}
 	m.detail = s.e.r.stageDetail()
-	if err := s.takeNodeEngines(m); err != nil {
-		return initflow.Outcome{}, err
-	}
 	// The role project policy publish asks (#5825), before the managed gate
 	// judges the document: a refused caller gets the release's migration and
 	// nothing from their own local config, which they control.
@@ -2820,6 +2819,12 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 			return initflow.Outcome{}, &initflow.AgentError{Marker: marker}
 		}
 	}
+	// After the gates, so a refused caller's file is left as it is, and before
+	// the node's write, so a write that fails converges on the next update.
+	took := len(m.tookEngines) > 0
+	if err := s.takeNodeEngines(m); err != nil {
+		return initflow.Outcome{}, err
+	}
 	s.nameOwnEdit(ctx, m)
 	// The diff, the confirmation and every line of the write go through the
 	// run's own writer, and the questions this stage asks are the shared ones
@@ -2843,6 +2848,11 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 	// m.write having landed — so this run reached every repository that is not
 	// held, which is what RepoLines reports. A confirmation whose whole work was
 	// the generation record writes no node (writesNode) and sets nothing.
+	// The take planned on a copy, which alone got the generation: a later
+	// policy apply of this run would read the run's own config as stale.
+	if took {
+		s.e.lc.PolicyGeneration = m.lc.PolicyGeneration
+	}
 	s.wrote = m.writesNode()
 	if m.grades != nil && s.wrote {
 		m.grades.published = true

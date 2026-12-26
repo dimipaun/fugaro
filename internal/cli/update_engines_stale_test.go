@@ -393,3 +393,34 @@ func TestUpdateStaleMachineWithAHeldPoolKeepsItsOwnEngine(t *testing.T) {
 		}
 	}
 }
+
+// TestUpdateStaleMachineTakesNoEngineWhileGradesWait: the grades' engines are
+// chosen from this file's engines before a take, and the publish that carries
+// them writes the whole catalog, so a take beside it would be undone.
+func TestUpdateStaleMachineTakesNoEngineWhileGradesWait(t *testing.T) {
+	r := newEnginesMoveRig(t, "\nengines:\n  deep:\n    crafts:\n      coder: {model: claude-opus-5}\n")
+	r.staleMachine(t, func(node map[string]any) {
+		node["engines"].(map[string]any)["deep"] = staleCoder("claude-sonnet-5-5", "")
+		delete(node, "repo_images")
+		node["image_map"] = policyMapBlockOn(t, projectpolicy.ImageMap{"acme/app": "universal"})
+	})
+	r.appendLocal(t, imageMapConfigYAML+"model_grades:\n  strong: {model: claude-opus-5}\n")
+
+	all := r.update(t)
+
+	if strings.Contains(all, "took the published one") {
+		t.Errorf("the update took an engine beside the grades' publish:\n%s", all)
+	}
+	node, lc := convergeNode(t, r.conv).Engines, r.local(t).Engines
+	if coderOf(node, "deep") != coderOf(lc, "deep") || len(node) < 2 {
+		t.Errorf("the node holds %s and this machine's file %s, want one deep and the grade's engine:\n%s", jsonText(node), jsonText(lc), all)
+	}
+	file, was := string(readJoined(t, r.cfg)), nodeJSONOf(t, r.conv)
+	r.update(t)
+	if now := string(readJoined(t, r.cfg)); now != file {
+		t.Errorf("a second update wrote this machine's file:\n%s\nwas:\n%s", now, file)
+	}
+	if now := nodeJSONOf(t, r.conv); now != was {
+		t.Errorf("a second update wrote the node:\n%s\nwas:\n%s", now, was)
+	}
+}
