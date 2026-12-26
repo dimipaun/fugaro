@@ -70,8 +70,7 @@ func (r *run) inheritVerifies(ctx context.Context) {
 			v.FromRun = id
 			kept = append(kept, v)
 		}
-		if !tested && (rec.InheritedVerify == nil ||
-			rec.Outcome != runstore.OutcomeReady && rec.Outcome != runstore.OutcomeDraft) {
+		if !tested && rec.Outcome != runstore.OutcomeReady && rec.Outcome != runstore.OutcomeDraft {
 			// It was paused, crashed or red at its gate, and may hide a failure.
 			return
 		}
@@ -80,6 +79,10 @@ func (r *run) inheritVerifies(ctx context.Context) {
 			if from := chain[len(chain)-1].BaseSHA; from != nil && *from == base {
 				r.inherit(chain)
 			}
+			return
+		}
+		if rec.InheritedVerify == nil {
+			// It inherited nothing, or dropped it: no older run stands behind it.
 			return
 		}
 		if !spec.PreviousRunNewest {
@@ -123,4 +126,25 @@ func (r *run) dropInherited() {
 	r.mu.Lock()
 	r.rec.InheritedVerify = nil
 	r.mu.Unlock()
+}
+
+// dropContradicted drops what was inherited when a test the agent ran in its own
+// process failed on one of its commits: readiness reads no such record. Clean or
+// not, as the walk reads them; the run's last verify then decides.
+func (r *run) dropContradicted() {
+	inherited := map[string]bool{}
+	for _, v := range r.trustedVerifyRecords() {
+		if v.FromRun != "" {
+			inherited[v.HeadSHA] = true
+		}
+	}
+	if len(inherited) == 0 {
+		return
+	}
+	records, err := r.verifyRecords()
+	if err != nil || slices.ContainsFunc(records, func(v verify.Record) bool {
+		return !v.Runner && v.Kind == verify.KindTest && !v.Passed && inherited[v.HeadSHA]
+	}) {
+		r.dropInherited()
+	}
 }

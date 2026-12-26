@@ -1549,9 +1549,11 @@ func newInheritCase(t *testing.T) *inheritCase {
 	r := &run{d: Deps{Store: store, Log: slog.New(slog.DiscardHandler)}, spec: spec(inheritNow, inheritMid),
 		rec: &runstore.Record{Workflow: "app", ConfigSHA256: "c0"}, follow: &followState{startSHA: chainB},
 		verifySettings: &verify.Settings{BaseSHA: chainFrozen, VerifyRun: "TestX", VerifyPackages: "./...", ShardEnv: map[string]string{"RUN_E2E": "1"}}}
+	mid := record(inheritMid, inheritOld, chainRecord(7, verify.ScopeSince, chainB, chainBase(chainA), true))
+	mid.InheritedVerify = &runstore.InheritedVerify{RunID: inheritOld, N: 4, HeadSHA: chainA}
 	return &inheritCase{r: r, store: store,
 		old: record(inheritOld, "", chainRecord(4, verify.ScopeRun, chainA, chainBase(chainFrozen), true)), oldTask: spec(inheritOld, ""),
-		mid: record(inheritMid, inheritOld, chainRecord(7, verify.ScopeSince, chainB, chainBase(chainA), true)), midTask: spec(inheritMid, inheritOld)}
+		mid: mid, midTask: spec(inheritMid, inheritOld)}
 }
 
 func (c *inheritCase) load(t *testing.T) {
@@ -1682,6 +1684,12 @@ func TestNothingIsInheritedOnAnyDoubt(t *testing.T) {
 		},
 		"a newer run may exist":           func(c *inheritCase) { c.r.spec.PreviousRunNewest = false },
 		"a newer run may exist on a link": func(c *inheritCase) { c.midTask.PreviousRunNewest = false },
+		// It stands for no run before it.
+		"a run that dropped what it inherited": func(c *inheritCase) { c.mid.InheritedVerify = nil },
+		"a dirty failure on a link": func(c *inheritCase) {
+			fails(func(v *verify.Record) { v.HeadSHA, v.CleanTree = chainA, false })(c)
+			c.mid.InheritedVerify = nil
+		},
 		// A test that dirties the tree may have started on the commit itself.
 		"a later failure on a dirty tree": fails(func(v *verify.Record) { v.CleanTree = false }),
 	} {

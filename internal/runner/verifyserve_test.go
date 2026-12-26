@@ -433,16 +433,18 @@ func TestServedFailureDropsTheInheritedPass(t *testing.T) {
 // TestServedErrorDropsTheInheritedPass: a verify that ends in an error leaves no
 // record, so nothing else would say its command may have failed.
 func TestServedErrorDropsTheInheritedPass(t *testing.T) {
+	unreadable := func(t *testing.T, f *servedFixture) {
+		if err := os.WriteFile(filepath.Join(f.repo, ".git", "index"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for name, tc := range map[string]struct {
 		prep func(t *testing.T, f *servedFixture)
 		req  verify.Request
 		kept bool
 	}{
-		"the checkout cannot be read": {prep: func(t *testing.T, f *servedFixture) {
-			if err := os.WriteFile(filepath.Join(f.repo, ".git", "index"), []byte("x"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}},
+		"the checkout cannot be read":          {prep: unreadable},
+		"the checkout cannot be read, a rerun": {prep: unreadable, req: verify.Request{Rerun: true}},
 		"the record cannot be written": {prep: func(t *testing.T, f *servedFixture) {
 			dir := filepath.Join(f.r.d.StateDir, "verify")
 			f.r.verifySettings.Test = "rm -rf " + dir + "; touch " + dir + "; exit 1"

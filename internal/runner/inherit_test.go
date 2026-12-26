@@ -2,6 +2,8 @@ package runner_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -172,6 +174,56 @@ func TestARedGateDropsTheInheritedPass(t *testing.T) {
 				t.Fatalf("inherited_verify = %+v after a red test gate", rec.InheritedVerify)
 			}
 			if tc.clear {
+				mustReady(t, rec, err)
+			} else if err != nil || rec.Outcome != runstore.OutcomeDraft {
+				t.Fatalf("rec = %+v, err = %v, want a draft", rec, err)
+			}
+		})
+	}
+}
+
+// TestAnAgentsFailedTestDropsTheInheritedPass: a test the agent ran in its own
+// process is in no record readiness reads, so what it contradicts must go. The
+// run's last verify then decides.
+func TestAnAgentsFailedTestDropsTheInheritedPass(t *testing.T) {
+	for name, tc := range map[string]struct {
+		fixed, dirty bool
+		tests        int
+	}{
+		"still failing": {tests: 3},
+		"fixed since":   {fixed: true, tests: 2},
+		"a dirty tree":  {fixed: true, dirty: true, tests: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := passedHarness(t)
+			h.fails(t, "beta")
+			h.followUp(t, followID, runID, "Check it.")
+			rec, err := h.run(t, func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+				scratch := filepath.Join(req.Dir, "scratch.txt")
+				if tc.dirty {
+					if err := os.WriteFile(scratch, []byte("x\n"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				verifyTest(t, ctx, req)
+				if tc.dirty {
+					if err := os.Remove(scratch); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tc.fixed {
+					h.clearFails(t)
+				}
+				return agent.Result{CostUSD: 1}, nil
+			}, review("ship", 0))
+			tests := h.testsRun(t)
+			if len(tests) != tc.tests || tests[0].Passed || tests[0].CleanTree == tc.dirty || tests[0].HeadSHA != h.first.HeadSHA {
+				t.Fatalf("tests = %+v, want %d, the first failed on %s", tests, tc.tests, h.first.HeadSHA)
+			}
+			if rec.InheritedVerify != nil {
+				t.Fatalf("inherited_verify = %+v after a failed test of its commit", rec.InheritedVerify)
+			}
+			if tc.fixed {
 				mustReady(t, rec, err)
 			} else if err != nil || rec.Outcome != runstore.OutcomeDraft {
 				t.Fatalf("rec = %+v, err = %v, want a draft", rec, err)

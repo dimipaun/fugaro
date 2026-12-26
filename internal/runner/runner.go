@@ -1468,6 +1468,8 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	if err := r.pauseAtStageBoundary(runCtx); err != nil && !errors.Is(err, errSuspended) {
 		return nil, err
 	}
+	// Even with no last verify below: readiness reads the inherited records too.
+	r.dropContradicted()
 	// The run's last verify, and the whole run's selection (TV2,
 	// docs/in-run-targeted-verify): the stages' verifies measured the change
 	// since the last passing one, and the outcome rule asks for a whole-run
