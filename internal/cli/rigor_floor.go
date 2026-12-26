@@ -434,7 +434,7 @@ func rigorFloorLevels(arg string, mode rigor.Rigor) ([]policy.Level, error) {
 	// refused here rather than left to the loop below: the loop refuses a name
 	// that is not a level, and what this person asked for is the other command.
 	if strings.TrimSpace(arg) == "" {
-		return nil, userErr("no review level was named: a floor with no level in it says nothing, and `fugaro rigor floor rm %s` is what removes a mode's floor; name the levels that must run (%s)", mode, rigorLevelList())
+		return nil, userErr("no review level was named: name the levels that must run (%s), or remove the floor with `fugaro rigor floor rm %s`", rigorLevelList(), mode)
 	}
 	seen := map[policy.Level]bool{}
 	levels := make([]policy.Level, 0, len(policy.Levels))

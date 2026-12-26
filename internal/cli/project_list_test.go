@@ -119,7 +119,7 @@ func TestAReplacementRefusesJoinedItems(t *testing.T) {
 	f := settingsCloudFixture(t)
 	repoFile := settingsCheckout(t, f.dir, "acme/app", settingsRepoYAML("readonly_paths:\n  - gen/**\n  - vendor/**\n")) + "/fugaro.yaml"
 	before := readFileString(t, repoFile)
-	for item, want := range map[string]string{"gen/**, vendor/**, infra/**": "one argument per item", "": "empty item"} {
+	for item, want := range map[string]string{"gen/**, vendor/**, infra/**": "one argument per item", "gen/** vendor/**": "one argument per item", "": "empty item"} {
 		_, _, err := execute(t, "settings", "set", "readonly_paths", "--layer", "repo", "--repo", "acme/app", "--", item)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: err = %v, want %q", item, err, want)
@@ -142,6 +142,46 @@ func TestAReplacementShowsWhatItDrops(t *testing.T) {
 	}
 	if !strings.Contains(out, "a@p.iam") {
 		t.Errorf("the answer does not show the account it removed:\n%s", out)
+	}
+}
+
+// The console asks for its tick on this member.
+func TestAReplacementWithANewItemIsAWidening(t *testing.T) {
+	f := settingsCloudFixture(t)
+	settingsCheckout(t, f.dir, "acme/app", settingsRepoYAML("followup:\n  trusted:\n    - \"1\"\n    - \"2\"\n"))
+	for item, want := range map[string]string{"3": `"widening": true`, "1": `"widening": false`} {
+		out, errOut, err := execute(t, "settings", "set", "followup.trusted", item, "--layer", "repo", "--repo", "acme/app", "--dry-run", "--json")
+		if err != nil || !strings.Contains(out, want) {
+			t.Errorf("%s: err = %v, want %s:\n%s\n%s", item, err, want, out, errOut)
+		}
+	}
+}
+
+// A block that states no list still starts an add from the published one.
+func TestTrustedAddToABlockWithNoListKeepsThePublished(t *testing.T) {
+	f := settingsCloudFixture(t)
+	f.db.Set(projectpolicy.PathShared(), settingsCloudFollowupNode([]string{"1001"}, false))
+	f.appendConfig(t, "followup:\n  allow_public: false\n")
+	if out, errOut, err := execute(t, "project", "trusted", "add", "1002", "--no-apply"); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	got := readFileString(t, os.Getenv("FUGARO_CONFIG"))
+	if !strings.Contains(got, "1001") || !strings.Contains(got, "1002") {
+		t.Errorf("the published account was dropped:\n%s", got)
+	}
+}
+
+func TestBinariesSetNamesWhatItDrops(t *testing.T) {
+	collectionFixture(t)
+	if _, _, err := execute(t, "project", "binaries", "set", "a/*.png, b/*.png"); err == nil || !strings.Contains(err.Error(), "one argument per pattern") {
+		t.Errorf("a joined list: err = %v", err)
+	}
+	out, errOut, err := execute(t, "project", "binaries", "set", "new/*.png")
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	if !strings.Contains(out, "removes old/*.png") {
+		t.Errorf("the answer does not name the pattern it removed:\n%s", out)
 	}
 }
 
