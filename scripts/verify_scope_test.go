@@ -292,7 +292,7 @@ func scopeFreeEnv() []string {
 	for _, e := range env {
 		name, _, _ := strings.Cut(e, "=")
 		if name == "FUGARO_VERIFY_BASE" || name == "FUGARO_VERIFY_SCOPE" ||
-			name == "FUGARO_VERIFY_RUN" || name == "FUGARO_VERIFY_PACKAGES" {
+			name == "FUGARO_VERIFY_RUN" || name == "FUGARO_VERIFY_PACKAGES" || name == "FUGARO_TEST_SELECTION" {
 			continue
 		}
 		out = append(out, e)

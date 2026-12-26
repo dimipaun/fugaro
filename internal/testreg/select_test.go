@@ -164,6 +164,20 @@ func TestSelectNamedSource(t *testing.T) {
 	}
 }
 
+// TestSelectNeverPicks pins what docs/repo-settings.md says is never selected,
+// not even when the change edits it, until a report names it.
+func TestSelectNeverPicks(t *testing.T) {
+	never := []string{"a/testdata/d_test.go", "vendor/v_test.go", "node_modules/n.test.js", ".x/h_test.go", "a/run_test.sh"}
+	req := Request{Dir: checkout(t, append(never, "a/x_test.go")...), Changed: append(never, "a/x_test.go"), LoopBudget: time.Hour, FinalBudget: time.Hour}
+	if got := paths(run(t, nil, req).End); !slices.Equal(got, []string{"a/x_test.go"}) {
+		t.Errorf("end = %v", got)
+	}
+	req.Registry = Registry{Files: map[string]Entry{"a/run_test.sh": took(1)}}
+	if got := paths(run(t, nil, req).End); !slices.Equal(got, []string{"a/run_test.sh", "a/x_test.go"}) {
+		t.Errorf("end = %v, want the reported file too", got)
+	}
+}
+
 func TestSelectModelFails(t *testing.T) {
 	root := checkout(t, "a/x.go", "a/x_test.go", "a/y_test.go", "b/z_test.go")
 	req := Request{Dir: root, Changed: []string{"a/x.go"}, LoopBudget: time.Hour, FinalBudget: time.Hour}

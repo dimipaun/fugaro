@@ -189,6 +189,43 @@ workflows:
               if [ -r "$f" ]; then echo "peak memory: $(( $(cat "$f") / 1048576 )) MiB ($f)"; break; fi
             done
           }
+          # Budgeted test selection (docs/test-selector, D5013): the runner hands the test files
+          # to run, and this runs their tests and nothing else. The runner skips its last verify
+          # when these files already passed on the commit (D5006), so nothing handed is dropped
+          # in silence: what this step cannot run is named on stderr and left to CI, and a list
+          # that cannot be read fails rather than running the whole tree.
+          if [ -n "${FUGARO_TEST_SELECTION:-}" ]; then
+            lines=$(fugaro tests filter) || exit 1
+            grep -v '_test\.go$' "$FUGARO_TEST_SELECTION" | sed 's/^/not run here, not a Go test: /' >&2
+            printf '%s\n' "$lines" | {
+              n=0
+              while IFS= read -r line; do
+                [ -n "$line" ] || continue
+                n=$((n + 1))
+                pkg=${line%% *}
+                run=${line#*"'"}
+                run=${run%"'"}
+                # A file behind a build tag this step does not set. `go test` fails a package
+                # that has nothing else, so that one is not started.
+                only=
+                for f in $(go list -e -f '{{if and .IgnoredGoFiles (not .TestGoFiles) (not .XTestGoFiles) (not .InvalidGoFiles)}}only {{end}}{{range .IgnoredGoFiles}}{{.}} {{end}}' "$pkg" </dev/null); do
+                  if [ "$f" = only ]; then
+                    only=1
+                  elif grep -qxF "${pkg#./}/$f" "$FUGARO_TEST_SELECTION"; then
+                    echo "not run here, needs a build tag: ${pkg#./}/$f" >&2
+                  fi
+                done
+                [ -z "$only" ] || continue
+                case "$run" in
+                  *TestLiveCheckScripts*) echo "not run here, CI's scripts-live runners do: TestLiveCheckScripts" >&2 ;;
+                esac
+                w --junitfile "reports/selected-$n.xml" go test $json -timeout 30m -p 2 -skip '^TestLiveCheckScripts$' -run "$run" "$pkg" </dev/null || rc=$?
+              done
+              exit $rc
+            } || rc=$?
+            peak
+            exit $rc
+          fi
           # What this change can reach (scripts/ci-affected): the working tree's diff against
           # the commit below, mapped through the reverse import graph and the committed read
           # map. The packages it names are what runs; an empty answer is the whole tree, which
@@ -375,4 +412,7 @@ workflows:
       # whose Java-shaped globs (**/junit*.xml, **/build/test-results/**/*.xml) would
       # otherwise be the paths a reader was told to look under.
       reports: ["reports/**/*.xml"]
+    # Test what a change is likely to break, within 10m of test time in the loop and 30m at the
+    # end (docs/test-selector); full CI, nightly and before a release, is the backstop.
+    test_selection: { full_ci: { workflow: ci.yml } }
     timeouts: { total: 4h, stage: 3h, verify: 60m, finalize_reserve: 5m }
