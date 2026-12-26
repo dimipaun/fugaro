@@ -18,4 +18,4 @@ Amendment ([grade-engines](../grade-engines/README.md), D4570–D4579): an engin
 
 Amendment (2026-12-25, [engines-one-home](../engines-one-home/README.md), D5090–D5092): an engine's home is `engines` in the local config `<project>.yaml`, not the repos file; `engines set`, `rm` and `use` are refused in an agent's session; `fugaro update` moves the repos file's engines.
 
-Amendment (2026-12-26, [engines-default](../engines-default/README.md)): `fugaro engines use --none` clears a pick, and `fugaro engines rm` reaches the published policy and sticks on every upgraded machine.
+Amendment (2026-12-26, [engines-default](../engines-default/README.md)): `fugaro engines use --none` clears a pick, and `fugaro engines rm` reaches the published policy, and the removal is shared with every upgraded machine.

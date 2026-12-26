@@ -31102,7 +31102,7 @@ echo "Check 1750 ready"
    fugaro update --project fugaro 2>&1 | tee ~/check1750-3.txt
    fugaro engines list --project fugaro
    ```
-4. **The removal.** **FACT:** the update prints `engine check-1750 removed from the published policy`, and the list prints `no engines are defined`.
+4. **The removal.** **FACT:** the update prints `engine check-1750 removed from the published policy`, and the list shows no `check-1750`.
 
    ```sh
    fugaro engines rm check-1750 --project fugaro
