@@ -88,9 +88,9 @@ console's own store's, and the only one with no child.
 
 | Class | Operations | Child |
 | --- | --- | --- |
-| reads | `live.watch`, `budget.show`, `spend.report`, `runs.list`, `runs.stats`, `runs.summary`, `plan.status`, `graph.read`, `graph.watch`, `run.diagnose`, `run.logs`, `run.logLink`, `secrets.inventory`, `accounts.inventory`, `models.list`, `settings.read`, `cli.version`, `environment.report`, `installation.list`, `coordinator.status`, `coordinator.show`, `coordinator.intents`, `managed.status`, `policy.show`, `seats.read`, `members.list` | the CLI |
+| reads | `live.watch`, `budget.show`, `spend.report`, `runs.list`, `runs.stats`, `runs.summary`, `plan.status`, `graph.read`, `run.diagnose`, `run.logs`, `run.logLink`, `secrets.inventory`, `accounts.inventory`, `models.list`, `settings.read`, `cli.version`, `environment.report`, `installation.list`, `coordinator.status`, `coordinator.show`, `coordinator.intents`, `managed.status`, `policy.show`, `seats.read`, `members.list` | the CLI |
 | the console's own | `startup.compatibility`, `installation.current`, `installation.choose`, `installation.checkout`, `installation.remove`, `installation.reveal`, `installation.open`, `link.openExternal`, `link.openPullRequest`, `licence.read` | none |
-| writes | **`run.launch`** (`run --task-file - --json`), **`settings.edit`** (`settings`), **`roadmap.move`** (`coordinator roadmap move --json TASK --to <release> --expect <release>`) | the CLI |
+| writes | **`run.launch`** (`run --task-file - --json`), **`settings.edit`** (`settings`) | the CLI |
 | the store's write | **`licence.editor.open`** — the window the key is pasted into, verified before it is kept, into the console's own file beside `installations.json` (`licence-store.ts`, S2.7; the console-fixes plan's ED2a, which replaced the `licence.save` row) | none |
 
 `settings.edit` writes one setting of the installation's configuration document at the layer the read
@@ -169,10 +169,9 @@ Three more reasons for the kept reading:
 Seats, when S4.2 builds them, go with the same call: the panel is a read, it stays, and the estimate
 is warned and never enforced (D439).
 
-**Refused: the three writes.** After a lapse `run.launch`, `settings.edit` and `roadmap.move` are
-refused in the console's main process. Those are the console's launches, its configuration changes and
-its record's moves — T12's words for the first two, and the third joining them on 2026-11-12 (the
-dependency-graph plan's GV3.2, [../desktop-console/spec.md](../desktop-console/spec.md) rules 13 and 14).
+**Refused: the writes.** After a lapse `run.launch` and `settings.edit` are
+refused in the console's main process. Those are the console's launches and its configuration changes
+— T12's words ([../desktop-console/spec.md](../desktop-console/spec.md) rule 13).
 
 **Kept: the console's own surface.** Which installation the rail points at, the rail's own list, the
 reveal and open, and the two link operations are the console's bookkeeping and the desktop's shell.

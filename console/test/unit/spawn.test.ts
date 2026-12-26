@@ -167,10 +167,7 @@ const WINDOWS_PATH = 'C:\\Windows\\System32;C:\\Windows'
  * CG9a's `graph.read`, the twenty-first, and the managed screens' plan's CM4's
  * two reads, `managed.status` and `policy.show`, the twenty-second and
  * twenty-third (the Project tab's managed state and its published policy node,
- * the two commands the plan's CM3 put on `consoleReadPaths`), and the graph
- * plan's feed, CG9b's `graph.watch`, the twenty-fourth -- the same `graph`
- * command as CG9a's read above, exactly as `logs`'s and `settings`'s two rows
- * are one command each, and the subscriptions plan's S4.2's seat estimate,
+ * the two commands the plan's CM3 put on `consoleReadPaths`) and the subscriptions plan's S4.2's seat estimate,
  * `seats.read`, the twenty-fifth -- a read of the active installation's own
  * config and its bucket, so it takes the project flag like every other read of
  * a project -- and the dependency-graph plan's GV3.2, `roadmap.move`, the
@@ -238,7 +235,6 @@ const COMMANDS_TAKING_PROJECT: readonly OperationName[] = [
   'runs.summary',
   'plan.status',
   'graph.read',
-  'graph.watch',
   'run.diagnose',
   'run.logs',
   'run.logLink',
@@ -257,7 +253,6 @@ const COMMANDS_TAKING_PROJECT: readonly OperationName[] = [
   // yet, but that is the console's own version floor rather than a different
   // argv.
   'orchestrator.map',
-  'roadmap.move',
   'managed.status',
   'policy.show',
   'repos.ls',
@@ -376,20 +371,10 @@ const LAUNCH_RUN_ID = '20261028-152618-a2fc'
  * loop that builds it. */
 const SETTINGS_EDIT_CONTEXT = Object.freeze({ phase: 'narrowing', layer: 'project' } as const)
 
-/** ROADMAP_MOVE_CONTEXT is the three words the move cannot be built without
- * (the dependency-graph plan's GV3.2). Every one of them is the **main
- * process's** -- the task's qualified id, the box the drop named or the CLI's
- * `none`, and the release the record holds for the task -- and the source spells
- * all three out of the graph document it read, so no schema key declares any of
- * them. The loops over the whole table supply them here, so the row that needs
- * them is built like every other one, and a row that starts requiring a fourth
- * fact fails in the loop that builds it. */
-const ROADMAP_MOVE_CONTEXT = Object.freeze({ task: 'GV/GV3.2', to: 'a'.repeat(64), expect: '' } as const)
-
 /** contextFor is the plan context one row is built with: `safeContext` for
  * every read, and the same plus the run id for the launch, which cannot be
- * built without one, the phase and the layer for the settings write, or the
- * move's three words for the roadmap write. A loop
+ * built without one, or the phase and the layer for the settings write.
+ * A loop
  * over the whole table goes through here rather than asking each row what it
  * needs, so a row that starts requiring a new piece of main-process state fails
  * in the loop that builds it. */
@@ -400,7 +385,6 @@ function contextFor(
   const context = safeContext(overrides)
   if (operation === 'run.launch') return { ...context, runId: LAUNCH_RUN_ID }
   if (operation === 'settings.edit') return { ...context, settingsEdit: SETTINGS_EDIT_CONTEXT }
-  if (operation === 'roadmap.move') return { ...context, roadmapMove: ROADMAP_MOVE_CONTEXT }
   return context
 }
 
@@ -634,7 +618,7 @@ describe('the spawn table and the argv it builds', () => {
     }).toThrow(/does not start with config list/)
   })
 
-  it('fixes the design allow-list exactly: forty-three argvs, thirty commands, thirty-nine of them with --project', () => {
+  it('fixes the design allow-list exactly: forty-one argvs, twenty-nine commands, thirty-seven of them with --project', () => {
     // The design's §5.1 rule 6 table is the whole allow-list, argv for argv:
     // the rail's read (`config list --json`, the case above) used to be the
     // picker's own row in a second table until the owner's ruling of 2026-10-25,
@@ -714,15 +698,6 @@ describe('the spawn table and the argv it builds', () => {
       // The same command as a live feed (the graph plan's CG9b): the feed a
       // screen subscribes to while the Graph tab is on screen, whose `--watch`
       // is a word of the command path rather than a flag a caller controls.
-      'graph --watch --json',
-      // The record's move (the dependency-graph plan's GV3.2): the Graph
-      // screen's drag, and this surface's third write. It sits beside the two
-      // graph rows because the record it writes is the one the Graph draws, and
-      // its words are the command, its own `--json` and the installation's two
-      // -- the task, the box and the release the record holds for the task are
-      // the row's arguments, built by the main process out of the document it
-      // read.
-      'coordinator roadmap move --json',
       'diagnose --json',
       'logs --json',
       'logs --url',
@@ -798,8 +773,8 @@ describe('the spawn table and the argv it builds', () => {
       // each one is a second row of a command already here (`report`'s and
       // `budget show`'s are the two `--stream` spellings RS3 and RS4
       // register), and `--stream` is a word of the command path rather than a
-      // flag a caller controls, exactly as `graph --watch` and `apply
-      // --status` are.
+      // flag a caller controls, exactly as `apply
+      // --status` is.
       'runs ls --stream --json',
       'report --stream --json',
       'budget show --stream --json',
@@ -831,7 +806,7 @@ describe('the spawn table and the argv it builds', () => {
       'budget kill --all',
     ])
     // The rows that take the flag (addCloudFlags, internal/cli/cloud.go:51) are
-    // thirty-nine rows over thirty commands -- the fleet halt (RH) is the last
+    // thirty-seven rows over twenty-nine commands -- the fleet halt (RH) is the last
     // of both, since `budget kill` is a command no other row here drives -- the
     // wizard's two rows are
     // not among them, and that is the one place the console leaves a flag of a
@@ -839,8 +814,7 @@ describe('the spawn table and the argv it builds', () => {
     // aim the run at the installation it exists to create
     // (`COMMANDS_WITHOUT_PROJECT`). Of the rest, `logs` has two
     // rows, `--json` and `--url`, and neither of them may be the one that
-    // forgets --project; `settings` (a read and a write), `graph` (a read and
-    // its feed), `models add` (a dry run and the write it is of), `image add`
+    // forgets --project; `settings` (a read and a write), `models add` (a dry run and the write it is of), `image add`
     // (the same pair), and AL's `budget show`, `report`, `runs ls` and `user ls`
     // (a read and its own stream or its `--me`) have two each as well.
     // A word is a flag or a separator if it begins with `-`, which is what
@@ -883,7 +857,6 @@ describe('the spawn table and the argv it builds', () => {
         'project repos status',
         'seats',
         'user ls',
-        'coordinator roadmap move',
         'run',
         'apply',
         // AL's two commands that were not already here: the three feeds and
@@ -898,7 +871,7 @@ describe('the spawn table and the argv it builds', () => {
         'budget kill',
       ]),
     )
-    expect(SPAWN_COMMANDS.filter((row) => row.takesProject)).toHaveLength(39)
+    expect(SPAWN_COMMANDS.filter((row) => row.takesProject)).toHaveLength(37)
     // ...and the table's own flags agree with the list the tests above use.
     for (const row of SPAWN_COMMANDS) {
       expect(row.takesProject, row.operation).toBe(COMMANDS_TAKING_PROJECT.includes(row.operation))
@@ -972,99 +945,6 @@ describe('the spawn table and the argv it builds', () => {
     // An undeclared key cannot smuggle a word in either: the row's arguments are
     // the whole of what reaches this argv.
     expect(() => argvFor('graph.read', { watch: true } as never, safeContext())).toThrow(/does not declare/)
-  })
-
-  it('roadmap.move argv is exactly the declared row, and its three words are the main process’s', () => {
-    // `fugaro coordinator roadmap move <plan>/<task> --to <release|none>
-    // --expect <release|none> --json` (the dependency-graph plan's GV3.2;
-    // `console/docs/json-contract.md` §6.25). Written out here rather than read
-    // back off the table, for `graph.read`'s reason: the row is the whole of
-    // what this console may say to the command, and "which word does the drag
-    // put where" is the question.
-    const row = SPAWN_COMMANDS.find((candidate) => candidate.operation === 'roadmap.move')
-    expect(row?.words.join(' ')).toBe('coordinator roadmap move --json')
-    expect(row?.takesProject).toBe(true)
-    expect(row?.dirFlag).toBe(false)
-    expect(row?.expectFlag).toBe('--expect')
-    expect(row?.args).toEqual([
-      { key: 'node', flag: null, kind: 'roadmapTask' },
-      { key: 'toRelease', flag: '--to', kind: 'roadmapRelease' },
-      { key: 'confirmed', flag: null, kind: 'boolean' },
-    ])
-    // Both flags are on the module's own list, which is what `assertArgvFlags`
-    // holds every emitted word to, and the two roadmap kinds are words of this
-    // row alone (`assertSpawnSurface`).
-    expect(SPAWN_FLAGS).toContain('--to')
-    expect(SPAWN_FLAGS).toContain('--expect')
-
-    // `node` and `toRelease` are the payload's -- the node's **document key**
-    // and the box's key -- and neither is emitted: the positional word is the
-    // document's own `id` for that node (`<plan>/<task>`, D2111), the `--to`
-    // word is the box's key or the CLI's `none`, and `--expect` is the release
-    // the document recorded for the task, which is GV3.1's compare-and-set. The
-    // context below is deliberately **not** what the payload says, so a row that
-    // read the payload for either word would fail here.
-    const node = 'coordinator:plans/gv/plan.md#GV3.2'
-    const box = 'b'.repeat(64)
-    const rest = 'c'.repeat(64)
-    const move = { ...safeContext(), roadmapMove: { task: 'gv/plan.md/GV3.2', to: box, expect: rest } }
-    expect([...argvFor('roadmap.move', { node, toRelease: 'd'.repeat(64) }, move)]).toEqual([
-      'coordinator',
-      'roadmap',
-      'move',
-      '--json',
-      'gv/plan.md/GV3.2',
-      '--to',
-      box,
-      '--expect',
-      rest,
-      '--project',
-      PROJECT,
-    ])
-    // A node the payload names is never a word: the key it sent chose which
-    // node's `id` the main process spells, and it is that id -- not the key --
-    // that reaches the argv.
-    expect([...argvFor('roadmap.move', { node, toRelease: box }, contextFor('roadmap.move'))]).not.toContain(node)
-    // The unassign is the CLI's own word for the empty key, spelled here rather
-    // than by whoever dropped the task -- and it is spelled for both of the
-    // words a move takes, so an unassigned task moved out of a box reads `none`
-    // twice.
-    const unassign = { ...safeContext(), roadmapMove: { task: 'gv/plan.md/GV3.2', to: '', expect: '' } }
-    expect([...argvFor('roadmap.move', { node, toRelease: '' }, unassign)].filter((word) => word === 'none')).toHaveLength(2)
-    // An undeclared key cannot smuggle a word in either.
-    expect(() => argvFor('roadmap.move', { node, toRelease: box, expect: 'x' } as never, contextFor('roadmap.move'))).toThrow(
-      /does not declare/,
-    )
-    // **The words a renderer names never reach the argv**: the two the row
-    // declares are ids, and the third -- `--expect`, which is no argument of the
-    // row at all -- is the release the main process read. A move built with no
-    // main-process context is not a shorter argv: it is refused.
-    expect(() => argvFor('roadmap.move', { node, toRelease: box }, safeContext())).toThrow(/has no move to spell/)
-  })
-
-  it('refuses a move word that is merely long by its length, and not by its alphabet', () => {
-    // **A task id longer than any argv element may be is not a bad spelling.**
-    // The word is the document's own `<plan>/<task>` and every character of it is
-    // one `isSafeArgumentValue` admits, so the only true sentence about it names
-    // the bound it passed (`MAX_ARGUMENT_LENGTH`) -- and that bound is also the
-    // node key's own in `ipc.ts`, which is what keeps a key from being admitted
-    // by the schema and refused here, one step later, for the wrong reason.
-    const long = 'gv/plan.md/'.concat('x'.repeat(MAX_ARGUMENT_LENGTH))
-    const move = { ...safeContext(), roadmapMove: { task: long, to: 'a'.repeat(64), expect: '' } }
-    expect(() => argvFor('roadmap.move', { node: 'coordinator:gv/T1', toRelease: 'a'.repeat(64) }, move)).toThrow(
-      `roadmap.move's node is longer than ${String(MAX_ARGUMENT_LENGTH)} characters`,
-    )
-    // One character inside the bound is a command line like any other: the guard
-    // is the whole of the check, so nothing about the task's own text is read.
-    const fits = 'x'.repeat(MAX_ARGUMENT_LENGTH)
-    const ok = { ...safeContext(), roadmapMove: { task: fits, to: 'a'.repeat(64), expect: '' } }
-    expect([...argvFor('roadmap.move', { node: 'coordinator:gv/T1', toRelease: 'a'.repeat(64) }, ok)]).toContain(fits)
-    // And a word the bound does not explain is still refused by the alphabet's
-    // own sentence: the length is asked first, and only it.
-    const newline = { ...safeContext(), roadmapMove: { task: 'gv/plan.md\nT1', to: 'a'.repeat(64), expect: '' } }
-    expect(() => argvFor('roadmap.move', { node: 'coordinator:gv/T1', toRelease: 'a'.repeat(64) }, newline)).toThrow(
-      "roadmap.move's node is not a value this console will pass to the CLI",
-    )
   })
 
   it('setup’s two argvs are exactly the wizard’s, and no payload can widen them', () => {
@@ -1186,26 +1066,11 @@ describe('the spawn table and the argv it builds', () => {
 
   it('keys a subscription on the arguments that reach a word, and no others', () => {
     // The bound source and the fixture both name a live child by what it was
-    // spawned with, so the two calls a screen makes for one child must build one
-    // key. `graph.watch`'s calls differ by `visible`: the poll names the scope,
-    // the stop adds `visible: false` for the tab that went away, and the row
-    // declares that argument with no flag -- `argvFor` emits no word for it, so
-    // it is no part of the child's identity and `keyedArguments` drops it here.
-    expect(keyedArguments('graph.watch', { source: 'all' })).toEqual({ source: 'all' })
-    expect(keyedArguments('graph.watch', { source: 'all', visible: false })).toEqual({ source: 'all' })
-    // `visible: true` is dropped too: it is not a word either, and a screen that
-    // sent it would otherwise name a second child that never existed.
-    expect(keyedArguments('graph.watch', { source: 'all', visible: true })).toEqual({ source: 'all' })
-    // Every argument of the live feed does reach a word, so its key is the whole
-    // object and a per-repository subscription stays its own child.
+    // spawned with, so the key is the arguments that reach a word of its argv.
     expect(keyedArguments('live.watch', { repo: 'r-1a2b3c4d/r-5e6f7a8b' })).toEqual({ repo: 'r-1a2b3c4d/r-5e6f7a8b' })
     // An undeclared key is kept rather than dropped: `argvFor` is where it is
-    // refused, by name, and a key merged away here would let a payload the row
-    // never saw answer an existing child of the same scope.
-    expect(keyedArguments('graph.watch', { source: 'all', watch: true } as never)).toEqual({
-      source: 'all',
-      watch: true,
-    })
+    // refused, by name.
+    expect(keyedArguments('live.watch', { watch: true } as never)).toEqual({ watch: true })
   })
 
   it('a source value outside the pattern is refused before any spawn', () => {
@@ -3062,45 +2927,6 @@ describe('the spawn table and the argv it builds', () => {
   const replacingRow = (operation: string, change: Partial<SpawnCommand>): SpawnCommand[] =>
     SPAWN_COMMANDS.map((row) => (row.operation === operation ? { ...row, ...change } : row))
 
-  it('fails a table that lends the move’s two kinds to another row, or takes them from the record’s (GV3.2)', () => {
-    // The record's own row may not lose them: it would still carry its
-    // compare-and-set, so nothing after this guard notices the kinds went.
-    expect(() =>
-      assertSpawnSurface(
-        replacingRow('roadmap.move', {
-          args: rowFor('roadmap.move').args.filter(
-            (spec) => spec.kind !== 'roadmapTask' && spec.kind !== 'roadmapRelease',
-          ),
-        }),
-      ),
-    ).toThrow(/declares no move argument/)
-    // ...and a row that is not the record's may not spell one. The payload check
-    // behind this one refuses the same table with a sentence of its own
-    // (`graph.read declares toRelease, which the operation does not accept`), so
-    // which of the two a reader meets is what this case pins.
-    expect(() =>
-      assertSpawnSurface(
-        replacingRow('graph.read', {
-          args: [...rowFor('graph.read').args, { key: 'toRelease', flag: '--to', kind: 'roadmapRelease' }],
-        }),
-      ),
-    ).toThrow(/spells a word of a move/)
-    expect(() => assertSpawnSurface(SPAWN_COMMANDS)).not.toThrow()
-  })
-
-  it('fails a table that lends the move’s compare-and-set to another row, or drops it from the record’s (GV3.2)', () => {
-    expect(() => assertSpawnSurface(replacingRow('graph.read', { expectFlag: '--expect' }))).toThrow(
-      /carries a compare-and-set/,
-    )
-    // The column is the only thing that makes `argvFor` emit the word at all, so
-    // dropping it is a move with no compare-and-set rather than a shorter argv --
-    // and no other guard reads the column.
-    expect(() => assertSpawnSurface(replacingRow('roadmap.move', { expectFlag: undefined }))).toThrow(
-      /has no compare-and-set/,
-    )
-    expect(() => assertSpawnSurface(SPAWN_COMMANDS)).not.toThrow()
-  })
-
   it('fails a table that lends the repository flag to another row, or spells it on a row with no layer (RC80, L12)', () => {
     // The column is the only thing that makes `argvFor` emit `--repo <directory>`
     // for a `repo`-layer edit, and the pair with `layerFlag` is what makes the
@@ -3118,33 +2944,6 @@ describe('the spawn table and the argv it builds', () => {
       /--cd, which is not a flag this console may spawn/,
     )
     expect(() => assertSpawnSurface(SPAWN_COMMANDS)).not.toThrow()
-  })
-
-  it('fails a table whose move emits a flag this module may not spawn (GV3.2)', () => {
-    // `--cd` is `wsl.exe`'s own flag and is on no `SPAWN_FLAGS` row: a move that
-    // emitted it would put a flag of the wrapper's into the CLI's command line,
-    // and -- because the word never appears in `row.words` -- `assertArgvFlags`
-    // would have nothing to refuse.
-    expect(() => assertSpawnSurface(replacingRow('roadmap.move', { expectFlag: '--cd' }))).toThrow(
-      /--cd, which is not a flag this console may spawn/,
-    )
-    expect(SPAWN_FLAGS).not.toContain('--cd')
-    expect(() => assertSpawnSurface(SPAWN_COMMANDS)).not.toThrow()
-  })
-
-  it('refuses the move’s context on a row that is not the record’s (GV3.2)', () => {
-    // The runtime half of the same rule, and the one a table mutation cannot
-    // reach: the three words travel in the plan context rather than in the
-    // payload, so a row that carries no compare-and-set has to refuse a context
-    // that has one -- otherwise a read's argv would be built with the record's
-    // own release on it. (`argvFor` refuses the reverse case -- the record's row
-    // with a context that has no move -- one argument earlier, at "has no move to
-    // spell", which its own case pins.)
-    expect(() => argvFor('graph.read', {}, contextFor('roadmap.move'))).toThrow(/takes no move/)
-    expect(() => argvFor('graph.read', {}, safeContext())).not.toThrow()
-    expect(() =>
-      argvFor('roadmap.move', { node: 'coordinator:gv/T1', toRelease: '' }, contextFor('roadmap.move')),
-    ).not.toThrow()
   })
 
   it('builds argv as an array and hands the spawner `shell: false`', async () => {

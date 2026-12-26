@@ -76,11 +76,10 @@ const FLEET_COMMANDS: readonly string[] = Object.freeze(['graph', 'runs ls', 'wa
 
 /** FLEET_OPERATIONS is every operation on the surface whose command is one of
  * the three: the two of `runs ls` (its whole-document row and its stream), the
- * live feed, and the graph's read and stream. A second row for a fleet command
+ * live feed, and the graph's read. A second row for a fleet command
  * -- a third `runs ls` mode, say -- lands here or fails. */
 const FLEET_OPERATIONS: readonly string[] = Object.freeze([
   'graph.read',
-  'graph.watch',
   'live.watch',
   'runs.list',
   'runs.stream',
@@ -111,7 +110,6 @@ const READS: Readonly<Record<string, Reach>> = Object.freeze({
   apply: 'none',
   'budget show': 'none',
   'config list': 'none',
-  'coordinator roadmap move': 'none',
   diagnose: 'none',
   doctor: 'none',
   graph: 'listing',
@@ -157,7 +155,7 @@ function spawnCommands(): string[] {
 
 /** commandPathOf is the command path inside a `CONSOLE_OPERATIONS` row's own
  * `command`: the CLI command it drives *with* the flags it fixes, which the
- * table spells inline (`graph --watch`, `run --task-file -`). Reduced at the
+ * table spells inline (`run --task-file -`). Reduced at the
  * first flag, it is the same path a spawn row's words fix. */
 function commandPathOf(command: string): string {
   return reducedCommand(command.split(' '))

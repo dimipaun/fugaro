@@ -109,7 +109,6 @@ import {
   decodeSnapshot,
 } from '../shared/schema'
 import type {
-  GraphView,
   ModelsListView,
   OrchestratorMapView,
   PlanStatusView,
@@ -216,7 +215,7 @@ import { refusedState, renderUnavailable } from './screens/degraded'
 import { renderCredentialsSide } from './screens/environment'
 import { READING_STILL_MS, renderReading } from './screens/reading'
 import type { ReadingTab } from './screens/reading'
-import { noCheckoutActionKind, NO_CHECKOUT_SENTENCE, renderNoCheckout } from './screens/nocheckout'
+import { NO_CHECKOUT_SENTENCE, renderNoCheckout } from './screens/nocheckout'
 import type { NoCheckoutOptions } from './screens/nocheckout'
 import { renderCheckoutSelect } from './checkout'
 import type { CheckoutChoice } from './checkout'
@@ -232,33 +231,17 @@ import type { LaunchControl, LaunchFields, LaunchTyped, LaunchView } from './scr
 import {
   GRAPH_NO_PAN,
   GRAPH_REFRESH_MS,
-  GRAPH_SCOPE_ALL,
-  GRAPH_SCOPE_CONTROL_CLASS,
-  GRAPH_SCOPE_PLAN,
   SVG_NAMESPACE_URI,
   graphScreen,
   moveView,
   runIdsIn,
-  scopeOf,
   tabKey,
   tabOf,
   viewBoxNumbers,
   wheelViewGesture,
 } from './screens/graph'
-import type { GraphScreen, GraphScope, ViewGesture } from './screens/graph'
+import type { GraphScreen, ViewGesture } from './screens/graph'
 import type { GraphTab, WindowExpand } from './graph/model'
-import {
-  MOVE_CANCEL_CLASS,
-  MOVE_CONFIRM_CLASS,
-  MOVE_OPEN_CLASS,
-  MOVE_TARGET_CLASS,
-  MOVE_TARGET_UNCHOSEN,
-  MOVE_UNDO_CLASS,
-  MOVE_UNREADABLE_WORD,
-  MoveFlow,
-  moveAnswerOf,
-} from './graph/move'
-import type { MoveRequest, MoveSheet } from './graph/move'
 import {
   SKEW_HEADLINES,
   hidesView,
@@ -524,8 +507,7 @@ function methodOf(fugaro: unknown, name: string): ((args: unknown) => unknown) |
  * same tab's four later sections and its policy panel's own document, and the
  * subscriptions plan's S2.7 added `readLicence`, the licence key's own section of
  * the same tab -- **the one read here that spawns no child at all**, because the
- * console keeps that key itself -- and the graph plan's CG9b added `graphWatch`,
- * the same tab's live feed of the graph document, and the subscriptions plan's
+ * console keeps that key itself -- and the subscriptions plan's
  * S4.2 added `readSeats`, the same tab's advisory seat estimate of who launches
  * jobs on the installation, and the console-fixes plan's CG7b added
  * `orchestratorMap`, the Coordinator tab's map of the project's active
@@ -553,7 +535,6 @@ export interface ReadBridge {
   runLogLink(args: Readonly<Record<string, unknown>>): Promise<unknown>
   planStatus(args: Readonly<Record<string, unknown>>): Promise<unknown>
   graphRead(args: Readonly<Record<string, unknown>>): Promise<unknown>
-  graphWatch(args: Readonly<Record<string, unknown>>): Promise<unknown>
   managedStatus(args: Readonly<Record<string, unknown>>): Promise<unknown>
   policyShow(args: Readonly<Record<string, unknown>>): Promise<unknown>
   environmentReport(args: Readonly<Record<string, unknown>>): Promise<unknown>
@@ -598,7 +579,6 @@ export function readBridgeFrom(fugaro: unknown): ReadBridge {
     runLogLink: (args) => ask('runLogLink', args),
     planStatus: (args) => ask('planStatus', args),
     graphRead: (args) => ask('graphRead', args),
-    graphWatch: (args) => ask('graphWatch', args),
     managedStatus: (args) => ask('managedStatus', args),
     policyShow: (args) => ask('policyShow', args),
     environmentReport: (args) => ask('environmentReport', args),
@@ -758,38 +738,6 @@ function clearSettingsOutcome(row: Element): void {
     (child) => child.getAttribute('class') !== SETTINGS_EDIT_OUTCOME_CLASS,
   )
   row.replaceChildren(...kept)
-}
-
-/**
- * MoveBridge is the Graph screen's one write: `roadmap.move`, a task of the
- * project's roadmap record dragged into another release or out of every one
- * (GV3.2, design section 5.1 rule 14). It is a bridge of its own rather than a
- * member of `ReadBridge` for `LaunchBridge`'s reason: that interface is the reads
- * a screen is drawn from, and this one **writes the record every console of this
- * project reads**.
- *
- * **It is handed two ids and one boolean.** `node` is the graph document key of
- * the row that was dragged and `toRelease` the record's key for the box it was
- * dropped on (the empty string for the unassign) -- both ids that document
- * printed, checked against it in the main process before any word is built -- and
- * `confirmed` decides which half of the operation runs: absent or false answers
- * the move's own command line and starts no child, and true runs it, and only if
- * the argv this console drew is the argv main builds. **No renderer here states a
- * task id, a release name or a flag**: what the CLI reads is spelled out of the
- * document the console last read, so a title can never reach a command line.
- *
- * It is answered the way the other writes are: a member that is missing or fails
- * to answer is `null`, and the sheet draws a sentence it could not read rather
- * than claiming a move. A reply that arrived is one `RoadmapMoveAnswer` (a
- * preview, or §6.24's outcome for the confirmed half).
- */
-export interface MoveBridge {
-  moveRoadmapTask(args: Readonly<Record<string, unknown>>): Promise<unknown>
-}
-
-export function moveBridgeFrom(fugaro: unknown): MoveBridge {
-  const ask = (name: string, args: Readonly<Record<string, unknown>>): Promise<unknown> => askMember(fugaro, name, args)
-  return { moveRoadmapTask: (args) => ask('moveRoadmapTask', args) }
 }
 
 /**
@@ -1069,28 +1017,6 @@ export interface PointerEventLike {
  * moves nothing and leaves the click for the card.
  */
 const GRAPH_DRAG_THRESHOLD = 4
-
-/**
- * DragEventLike is the one field of a drag this file reads: the transfer a
- * browser writes a drag's payload into, which is what makes a drag start at all
- * (`dragstart`), and which the move reads nothing back out of -- the task a drag
- * carries is held in the entry's own closure, so nothing a page writes into a
- * transfer can name a task (`wireGraph`).
- *
- * Structural, for the reason `KeyEventLike` is: a case drives this under
- * `vitest` with an object it built, and a real `DragEvent` satisfies it.
- */
-export interface DragEventLike {
-  readonly dataTransfer?: { setData(type: string, value: string): void } | null
-  preventDefault(): void
-}
-
-/** dragOn attaches a drag listener to a real node, with the same cast and for the
- * same reason `keydownOn` documents: `Element`'s own signature types the argument
- * as `Event`, which declares none of the fields these handlers read. */
-function dragOn(node: Element, name: string, listener: (event: DragEventLike) => void): void {
-  node.addEventListener(name, listener as unknown as EventListener)
-}
 
 /** wheelOn attaches a wheel listener to a real node, with the same cast and for
  * the same reason `keydownOn` documents: `Element`'s own signature types the
@@ -2615,15 +2541,6 @@ export const RUNS_SINCE = '24h'
  * that is already true. */
 export const GRAPH_BUSY = 'Reading the plan…'
 
-/** GRAPH_SCOPE_BUSY is the same mark's other label: a scope change is a read of
- * its own (`graph.read`), and the mark says which one is running. The two are
- * separate sentences because the mark is the only thing on the panel that says
- * what the console is doing, and "Reading the plan…" over a coordinator read
- * would name the wrong document -- the owner's rule of 2026-10-31 asks for a
- * label naming what is being read, and the two scopes read two different
- * documents. */
-export const GRAPH_SCOPE_BUSY = 'Reading the coordinator…'
-
 /** VIEW_BUTTON_CLASS, VIEW_PANEL_CLASS and VIEW_NAV_CLASS are the console's own
  * names for the three elements the navigation is made of. They are constants
  * because a spec reads them. */
@@ -2973,7 +2890,6 @@ export async function bootDashboard(scope: DashboardScope): Promise<void> {
     rail,
     railBridge,
     launchBridge: launchBridgeFrom(scope.fugaro),
-    moveBridge: moveBridgeFrom(scope.fugaro),
     licenceBridge: licenceBridgeFrom(scope.fugaro),
     rows,
     railListed: listedRows !== null,
@@ -3096,10 +3012,6 @@ interface DashboardDeps {
   /** launchBridge is the Live view's one write (`run.launch`, V2.5.1b), the
    * only operation of this console that spends money. */
   readonly launchBridge: LaunchBridge
-  /** moveBridge is the Graph screen's own write (`roadmap.move`, GV3.2): the
-   * console's third write, and the one that changes what every other console of
-   * the project is drawn from. */
-  readonly moveBridge: MoveBridge
   /** licenceBridge is the Project tab's licence key (`licence.save`, S2.7): the
    * console's fourth write, and the one that writes and spawns nothing -- it
    * keeps a credential the console hands to every child it spawns. */
@@ -3133,7 +3045,7 @@ interface DashboardDeps {
  * figures in it rather than at an empty panel that fills in later.
  */
 async function mountDashboard(deps: DashboardDeps): Promise<void> {
-  const { document, surface, gate, bridge, ops, rail, railBridge, launchBridge, moveBridge, licenceBridge, wiring, navigator, header } =
+  const { document, surface, gate, bridge, ops, rail, railBridge, launchBridge, licenceBridge, wiring, navigator, header } =
     deps
   const factory = surface.factory
   const theme = CONSOLE_THEME
@@ -3312,16 +3224,9 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
    * a graph draws the same feed's stages (GV2.3b). The graph's *plan* is a
    * different read at a different cadence, and `maybeRefreshGraph` is where that
    * one is decided.
-   *
-   * **The graph's own feed is started and stopped here too** (`syncGraphWatch`),
-   * and not from `showGraph`: the two conditions are the same pair, and a tab
-   * switch, a hidden window and a re-entry are all the same question. It is
-   * called before the interval is settled so that a tab that has just come into
-   * view is not left holding no feed until the next tick.
    */
   const syncPolling = (): void => {
     const wanted = (currentView === 'live' || currentView === 'graph') && scopeVisible()
-    syncGraphWatch()
     if (wanted && live.timer === null) {
       live.timer = setInterval(() => {
         void pollLive()
@@ -3654,15 +3559,6 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       // second `live.watch` of its own.
       if (currentView === 'graph') {
         await frameGraph(frame)
-        // **And the graph's own feed is polled here, beside it, and not awaited.**
-        // The two are independent reads of the same tab -- the frame moves the
-        // stages, the feed replaces the document -- so they are started together
-        // (the owner's rule of 2026-10-31); the feed's first call waits for the
-        // child's first document (the source's first-frame budget), and a tick
-        // held for that long would stop drawing the frames the stages move with.
-        // `graph.feedInFlight` is what keeps the next tick from starting a second
-        // poll of the feed.
-        void pollGraph()
       } else drawLive(frame)
       // The rigor join is asked for **after** the frame is drawn, so a read that
       // refuses cannot keep a frame off the screen: what the poll is for is the
@@ -3918,52 +3814,8 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     mergeQueued: number | null
     /** inPlaceNotice is the sentence a read **of the canvas's own document** --
      * the merge state of the picture in hand, or a window card's page -- was
-     * refused with, kept apart from `notice` because the two are different
-     * states of this tab: `notice` is a **scope**'s refusal, drawn with the
-     * figures of the scope that answered, and this one is about the document of
-     * the plan scope's own canvas. A successful canvas read clears it (the merge
-     * read follows and says its own sentence, or none), and a successful read of
-     * the canvas's own document clears it too -- while the scope's sentence is
-     * not these reads' to take down. */
+     * refused with. A successful read of that document clears it. */
     inPlaceNotice: string | null
-    /** watching is whether the console has a graph feed it must stop: it is set
-     * at the subscribe and cleared when the stop is sent, so a tab that is left
-     * does not send one stop per tick -- and, more to the point, so a feed that
-     * is wanted is never stopped by a second look at the same conditions
-     * (`startGraphWatch` / `stopGraphWatch`). */
-    watching: boolean
-    /** feedInFlight is whether a poll of the graph feed is outstanding. It is
-     * `decorating`'s rule for the feed: the tick must not start a second poll
-     * while the first is waiting for its document. */
-    feedInFlight: boolean
-    /** scope is the scope the operator is looking at (CG10). It is the entry's
-     * own memory of a **choice** and not the screen's drawing state: the screen
-     * is put on a scope by the document it is handed (`load` and `loadScope`),
-     * and this is what a cadence, a re-entry or a refusal consults to know which
-     * read to make. */
-    scope: GraphScope
-    /** chosen is whether the operator has picked a scope themselves. The console
-     * opens on the plan scope (the read it has always made) and **falls back to
-     * the coordinator's when the plan scope refuses for want of a checkout**
-     * (H9) -- and this flag is what keeps that fallback from firing again once a
-     * person has chosen: an operator who asks for the plan scope of an
-     * installation that records no checkout is asking for the card, not for the
-     * scope the console would have opened on. */
-    chosen: boolean
-    /** notice is the sentence a chosen scope was refused with, drawn inside the
-     * drawing under the control that chose it (T3), or `null` when the scope in
-     * hand was read. */
-    notice: string | null
-    /** fellBack is whether the console opened on the coordinator scope because
-     * the plan scope refused for want of a checkout (H9). It is what tells the
-     * refusal of that fallback apart from a refusal of a scope a person chose:
-     * the plan scope's card is the drawing for the first (the installation has
-     * one thing to do about it, and the read that was refused was the console's
-     * own idea), and the sentence naming `graph.read` is the answer to the
-     * second, where the operator asked for that scope. A scope the operator
-     * chooses clears it (`chooseScope`), because from then on the read is
-     * theirs. */
-    fellBack: boolean
   } = {
     screen: null,
     readAt: 0,
@@ -3975,12 +3827,6 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     merging: false,
     mergeQueued: null,
     inPlaceNotice: null,
-    watching: false,
-    feedInFlight: false,
-    scope: GRAPH_SCOPE_PLAN,
-    chosen: false,
-    notice: null,
-    fellBack: false,
   }
 
   /** GraphHeld is what the Graph's session cache keeps per installation: the
@@ -4024,140 +3870,9 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
   const graphRead = sectionRead({ factory, theme })
 
   /** leaveGraph ends the section's busy state when the operator moves to another
-   * tab: nothing is in flight for a screen nobody is looking at. The graph's
-   * **feed** is not ended here, because this door is for the busy mark alone: the
-   * child's lifetime is `syncGraphWatch`'s, which the switch already ran. */
+   * tab: nothing is in flight for a screen nobody is looking at. */
   leaveGraph = () => {
     graphRead.end()
-  }
-
-  /**
-   * startGraphWatch and stopGraphWatch are the two acts the feed's conditions
-   * decide between, and `watching` is what makes each of them once: a feed that
-   * is wanted is not subscribed twice, and the stop is sent for a child the
-   * console holds and never once per tick.
-   *
-   * **The poll is what starts the child**: the main process's `graph.watch`
-   * subscribes the feed and answers the document it holds, so the door that wants
-   * it makes one call now rather than waiting for the next tick of the interval
-   * -- and the first document is drawn rather than thrown away.
-   *
-   * **The stop names the scope the subscription was made with**, because that
-   * argv is the feed's key in the main process: a stop with a different `source`
-   * would name a feed that is not running and leave this one's child alive until
-   * quit. The reply is not awaited and not drawn -- the state the caller asked for
-   * is "no child", and `stopGraphWatch` never refuses.
-   */
-  const startGraphWatch = (): void => {
-    if (graph.watching) return
-    graph.watching = true
-    void pollGraph()
-  }
-
-  const stopGraphWatch = (): void => {
-    if (!graph.watching) return
-    graph.watching = false
-    void bridge.graphWatch({ source: GRAPH_SCOPE_ALL, visible: false })
-  }
-
-  /**
-   * syncGraphWatch decides whether the graph feed is wanted, and it is the one
-   * place that decides it: the Graph tab is the view on screen, the window is
-   * visible, and the scope in hand is the one the feed's document is about. **The
-   * tab is H6's condition**, and the cost it exists for is the CLI's own
-   * subscription on the project's scope subtree: a console whose operator is on
-   * another tab, or whose window is behind another window, must not be holding
-   * one. `close()` on the source would stop it anyway; what this buys is that it
-   * is never held in the first place.
-   *
-   * **The scope is the second one, and it is the document's own.** `graph --watch
-   * --json --source all` prints the union scope's document and there is no
-   * streaming form of the plan scope's -- a plan is `plan.status`, and the plan
-   * scope is the one the Graph opens on whenever a checkout is recorded -- so a
-   * console showing that scope would hold a child whose every document it throws
-   * away. That is the subscription H6's cost is about, held on the common path:
-   * it is not started at all, and what starts it is the scope becoming `all`
-   * (`chooseScope`, `readScope`).
-   *
-   * It is called from `syncPolling`, so the tab switch (`markCurrent`), the
-   * visibility change and the first read all go through it and cannot disagree --
-   * and from the doors that settle the scope in hand, because a scope is not a
-   * tab: a choice and the fallback of H9 both settle one while the tab stays
-   * where it is.
-   */
-  const syncGraphWatch = (): void => {
-    if (currentView === 'graph' && scopeVisible() && graph.scope === GRAPH_SCOPE_ALL) {
-      startGraphWatch()
-      return
-    }
-    stopGraphWatch()
-  }
-
-  /**
-   * pollGraph draws what the graph feed is holding.
-   *
-   * **It is a poll of a child that is already running, and never a read of its
-   * own**: `graph.watch` answers the feed's `current()`, so the call that starts a
-   * child waits for its first document and every later one answers at once. The
-   * screen's `loadScope` is what lays the document out, and a document that
-   * changed nothing lays out to the same picture.
-   *
-   * **At most one call in flight**, the rule every other read here keeps: the flag
-   * is set before the await and cleared in a `finally`, so a slow first document
-   * cannot be overtaken by the next tick. And a document that lands after the
-   * operator has moved on is dropped, twice over: this view is not the one on
-   * screen, or the scope in hand is not this feed's (`all`), which is the plan
-   * scope's drawing and not this document's to replace (CG10).
-   *
-   * **The scope is the feed's own condition and this is the door it is kept at**,
-   * because the poll is what starts the child: the tick asks this every second
-   * while the Graph is on screen, so a scope that moved without one of its own
-   * doors -- a scope read that refused, whose fallback is the plan scope -- is
-   * answered here too, and a child the console no longer has a use for is given up
-   * rather than kept for the rest of the visit. Nothing is subscribed for a scope
-   * the document does not belong to: it would be a child printing a document that
-   * is thrown away, which is the subscription H6's cost is about.
-   *
-   * **A refusal is not a drawing.** A child that died, or one the ceiling
-   * evicted, must leave the figures the operator is reading exactly where they
-   * are: `graph.read` is the read that answers a screen with a sentence about this
-   * scope (`readScope`, `refuseScope`), and it is still made on its own cadence
-   * (`maybeRefreshGraph`), so a feed that is not there costs the console the
-   * stream and not the picture. This is `frameGraph`'s own rule for the live
-   * frame, for the same reason.
-   */
-  const pollGraph = async (): Promise<void> => {
-    if (graph.feedInFlight) return
-    if (graph.scope !== GRAPH_SCOPE_ALL) {
-      stopGraphWatch()
-      return
-    }
-    // The poll subscribes, so it is the poll that records the child as held: a
-    // feed this call started is one a tab that is left still gives up.
-    graph.watching = true
-    graph.feedInFlight = true
-    try {
-      const reply = await bridge.graphWatch({ source: GRAPH_SCOPE_ALL })
-      if (currentView !== 'graph' || graph.scope !== GRAPH_SCOPE_ALL) return
-      const answer = replyData(reply)
-      if (!answer.ok) return
-      const envelope = answer.data as Record<string, unknown>
-      const decoded = decodeGraphDocument(envelope['document'], 'graph.watch')
-      if (!decoded.ok) return
-      const drawn = graphScreenNow().loadScope(decoded.value, null)
-      if (drawn === null) return
-      // The refusal a scope read left on screen goes with the document that
-      // answers it: this document **is** the coordinator scope's, so a sentence
-      // about a read of it is no longer true. The plan scope's notice is not
-      // this call's to clear, and the guard above has already turned it away.
-      graph.notice = null
-      redraw(drawn, stopNow())
-    } catch {
-      // `readBridgeFrom` answers `null` rather than rejecting, so this is a throw
-      // this file did not expect; the picture already on screen is the answer.
-    } finally {
-      graph.feedInFlight = false
-    }
   }
 
   /** graphSlot is the slot the current drawing's mark and stamp go into, or
@@ -4168,72 +3883,6 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     const tree = graphTree
     if (tree === null) return null
     return classed(tree, BUSY_SLOT_CLASS)[0] ?? null
-  }
-
-  /**
-   * moveFlowNow is the move's flow, built on first use.
-   *
-   * **It is the port that makes the fence a fence.** `roadmap.move` is the one
-   * door the flow knocks on, and what this file hands it is the preload surface
-   * and `replyData` -- so a missing bridge, a thrown refusal and an answer this
-   * build cannot read are one shape on the sheet (`MoveRead`), and the flow
-   * itself never reaches a source, a read or a child.
-   *
-   * **One flow lives as long as one installation's screen.** It holds the request
-   * a confirmation is about and the last move the record applied -- which is what
-   * an undo inverts -- and both are facts about the checkout the console is
-   * driving; `forgetLive` drops it with the screen, so a way back is never
-   * offered across two installations.
-   */
-  let moveFlow: MoveFlow | null = null
-  /**
-   * **The two gestures in flight live out here, with the flow, and not inside
-   * `wireGraph`.** Every redraw wires a freshly drawn tree, so a variable
-   * declared in there is a new one per drawing: the key the row's button opened
-   * the sheet for would be gone by the time the select's own change listener --
-   * a listener of the drawing that very redraw made -- read it, and the sheet
-   * would answer nothing whatever a person chose.
-   */
-  let dragging: string | null = null
-  let choosing: string | null = null
-  /**
-   * **moveTurn is which gesture the sheet on screen is the answer to**, and it
-   * lives out here with the two above for the same reason.
-   *
-   * A preview is a child, so its answer lands after whatever the operator did
-   * next: a second drop, another choice from the list, Escape, or the
-   * confirmation of the sheet already up. A drawing made from an answer to a
-   * gesture that is over is the defect this number exists for -- a sheet showing
-   * one release while the flow holds the request for another is a confirmation
-   * that runs what is not drawn -- so every gesture takes a new turn, and a
-   * continuation draws only while its own turn is still the one in hand.
-   */
-  let moveTurn = 0
-  const takeMoveTurn = (): number => {
-    moveTurn += 1
-    return moveTurn
-  }
-  /**
-   * **readByMove is the move whose own flow is reading the plan again already**
-   * (R2). A confirmed move is a write, and the scope it names is this tab's; but
-   * the flow that made it goes on to read the scope itself, because the sheet
-   * over the drawing has to be answered in the light of the document the move
-   * left. So the invalidation clears the cache and leaves the read alone -- one
-   * write, one read -- and this number is how the scope's own `reread` knows the
-   * read it would make is already out.
-   */
-  let readByMove: number | null = null
-  const moveFlowNow = (): MoveFlow => {
-    moveFlow ??= new MoveFlow({
-      move: async (args) => {
-        const { node, toRelease, confirmed } = args
-        const answer = replyData(await moveBridge.moveRoadmapTask({ node, toRelease, confirmed }))
-        if (!answer.ok) return { ok: false, sentence: answer.sentence }
-        const read = moveAnswerOf(answer.data)
-        return read === null ? { ok: false, sentence: MOVE_UNREADABLE_WORD } : { ok: true, answer: read }
-      },
-    })
-    return moveFlow
   }
 
   /** graphScreenNow is the screen, built on first use. The worker is started
@@ -4414,25 +4063,6 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       if (stale(mine)) return
       if (!plan.ok) {
         timer.finish(0)
-        // **H9: the plan scope is the one scope that needs a checkout, and the
-        // console does not open on a card for an installation that has one
-        // scope it can read.** The sentence is the CLI's own precondition for
-        // this one read, and the coordinator scope needs no checkout at all, so
-        // the console opens there instead -- once, and only for the scope it
-        // chose on its own: an operator who has picked a scope is asking for
-        // that scope's answer (the card, with its own door back), and a second
-        // fallback would be the console arguing with the person using it.
-        //
-        // **And not for a card that records the checkout by itself** (H9 too,
-        // and the plan scope's own requirement): see `cardChoosesByItself`. The
-        // fallback replaces a card the operator had nothing to do about; it must
-        // not take the console's own choice of an installation's single checkout
-        // away, which is the write that makes this read succeed at all.
-        if (plan.sentence === NO_CHECKOUT_SENTENCE && !graph.chosen && !cardChoosesByItself()) {
-          graph.fellBack = true
-          await readScope(mine, null)
-          return
-        }
         refuseGraph(plan.sentence)
         return
       }
@@ -4442,11 +4072,6 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       // before it answered at all (the owner's report of 2026-10-31). What this
       // session already read decorates it at once, and the fresh list follows in
       // `decorateRuns` below.
-      // The notice is the sentence a **chosen** scope was refused with, and it
-      // is drawn into every reading of the scope it was refused for: it says
-      // which read the console cannot make (`graph.read`), and the plan scope's
-      // own figures are what it is drawn over.
-      //
       // **An in-place refusal goes with the canvas that replaces it**: the
       // sentence was about the document this read has just replaced, and the
       // reads below say their own.
@@ -4475,13 +4100,11 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       }
       const drawn =
         held.kind === 'window'
-          ? await graphScreenNow().loadWindow(held.document, graph.notice, timer)
-          : await graphScreenNow().load(held.document, held.runs, graph.notice, timer)
+          ? await graphScreenNow().loadWindow(held.document, null, timer)
+          : await graphScreenNow().load(held.document, held.runs, null, timer)
       if (stale(mine) || drawn === null) return
       // A read names no gesture: the keyboard stays where it was, and a reader
       // who is not in the graph is not pulled into it.
-      graph.scope = GRAPH_SCOPE_PLAN
-      graph.fellBack = false
       redraw(drawn, stopNow())
       graphViews.put(graphKey(), held, Date.now())
       void decorateRuns(mine, held)
@@ -4510,157 +4133,6 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       graph.queuedToken = null
       if (queued !== null) void readGraph(queued, queuedToken)
     }
-  }
-
-  /**
-   * readScope makes one `graph.read` -- the coordinator's view of the
-   * installation, which needs no checkout at all (H9) -- and draws it.
-   *
-   * **It is a read of the same section and not a second screen.** The Graph is
-   * one tab with two scopes, so a scope read takes the section's own token and
-   * puts the section's own mark up: a scope change is answered in the frame it
-   * happened in, over the figures the last read drew (the owner's rule of
-   * 2026-10-31), and an answer whose token is no longer the newest is dropped --
-   * which is what keeps a slow coordinator read from landing over the plan scope
-   * an operator changed their mind into.
-   *
-   * **It does not take the plan's in-flight flag.** The two reads are two
-   * documents and neither waits for the other: a scope change must be able to
-   * start while a plan read is running (and the other way round), or the
-   * operator's own choice would queue behind a read they did not ask for. What
-   * orders them is the token, and what the flag keeps ordering is the plan's own
-   * reads.
-   *
-   * There is **no cache** for this scope. The plan's cache exists because a plan
-   * is a document of a checkout that changes on the scale of a plan; the
-   * coordinator's view is the installation's whole state -- which is exactly the
-   * thing worth re-reading rather than serving from memory.
-   */
-  const readScope = async (mine: number, token: number | null): Promise<void> => {
-    if (token !== null) markGraph(token, GRAPH_SCOPE_BUSY)
-    // The cadence is kept off this read the same way it is kept off the plan's:
-    // the stamp is taken before the await, so a read that is refused is not
-    // retried on the next tick of the one-second poll.
-    graph.readAt = Date.now()
-    try {
-      const read = documentOf(await bridge.graphRead({ source: GRAPH_SCOPE_ALL }))
-      if (token !== null && !graphRead.settle(token)) return
-      if (stale(mine)) return
-      if (!read.ok) {
-        refuseScope(read.sentence)
-        return
-      }
-      const decoded = decodeGraphDocument(read.data, 'graph.read')
-      if (!decoded.ok) {
-        refuseScope(decoded.skew.because)
-        return
-      }
-      const drawn = graphScreenNow().loadScope(decoded.value, null)
-      if (stale(mine) || drawn === null) return
-      graph.scope = GRAPH_SCOPE_ALL
-      graph.notice = null
-      graph.fellBack = false
-      redraw(drawn, stopNow())
-      // **The scope is settled, so the feed is asked for in this turn.** This is
-      // the read the console's own fallback makes for an installation that
-      // records no checkout (H9), and it is the one door into this scope that is
-      // nobody's press: without this call the child would wait for the next tick
-      // of the interval, and the first document -- the drawing this scope opens
-      // with -- would be the one thrown away (`syncGraphWatch`).
-      syncGraphWatch()
-    } catch {
-      // As `readGraph`: `readBridgeFrom` answers `null` rather than rejecting, so
-      // this is a throw this file did not expect, and the generation is checked
-      // so a refusal is never drawn for a console that has moved on.
-      if (!stale(mine)) refuseScope(READ_UNREADABLE)
-    }
-  }
-
-  /**
-   * refuseScope is what a refused scope read is answered with, and it is T3's
-   * own ruling: **the plan scope is kept and the sentence is drawn in it**.
-   *
-   * A refusal of this read is not a failure of the console or of the CLI -- the
-   * core stub simply has no `graph` command -- and the scope it was refused for
-   * is one of two. A refusal screen would take the scope control away with it,
-   * leaving an operator who cannot choose anything else; so the drawing the
-   * console already has stays, under the sentence naming the read it could not
-   * make, and the control stays with it. Only a console with **no drawing at
-   * all** is answered with the refusal screen, because then there is nothing to
-   * keep and a reader needs to be told what happened.
-   *
-   * The scope the entry remembers is the one the screen is still drawn in, and
-   * never the one that was refused: the two must agree, or the next cadence
-   * would read a document the panel is not showing.
-   *
-   * **A refusal of the console's own fallback is the card, and not a sentence.**
-   * When the plan scope refused for want of a checkout and the scope the console
-   * opened instead refuses as well, there is no drawing to keep and the state the
-   * operator has to do something about is the one the card names: a checkpoint
-   * the Graph needs and the installation has not chosen. The read that was
-   * refused was the console's own idea, nobody asked for its sentence, and the
-   * card's own door is what makes that scope reachable -- pressing it is a
-   * person's choice, and *that* refusal is drawn in the frame it was made in.
-   */
-  const refuseScope = (sentence: string): void => {
-    graph.notice = sentence
-    const screen = graph.screen
-    const kept = screen === null ? null : screen.noticed(sentence)
-    if (kept !== null) {
-      graph.scope = screen?.current.scope ?? GRAPH_SCOPE_PLAN
-      redraw(kept, stopNow())
-      return
-    }
-    graph.scope = GRAPH_SCOPE_PLAN
-    if (graph.fellBack) {
-      // The sentence goes with the read it was about: the card draws the CLI's
-      // own account of the **plan** refusal behind its disclosure, and a sentence
-      // about a read this console made on its own would be drawn over every
-      // later plan read that succeeded.
-      graph.notice = null
-      refuseGraph(NO_CHECKOUT_SENTENCE)
-      return
-    }
-    graphTree = null
-    // The Graph's whole view is the read that refused, so its Retry is the tab's
-    // own door rather than a section's: `showGraph` reads the scope on screen
-    // again, which is what the operator's press means here.
-    refuse('graph.read', sentence, () => void showGraph())
-  }
-
-  /**
-   * chooseScope is the operator's own choice of a scope, from the control in the
-   * toolbar and from the no-checkout card's door back to the coordinator alike.
-   *
-   * **A choice is a read, in the frame the control was used in.** The token is
-   * taken here, before the read is started, because that is what puts the mark
-   * up in this frame and what keeps two quick choices from drawing the earlier
-   * one's answer; `chosen` is what tells the console the fallback of H9 is no
-   * longer its business -- from here on, the scope a reader asks for is the
-   * scope they get, refusals included.
-   *
-   * **The fallback's own flag goes with the choice.** `fellBack` means "this
-   * console opened on the coordinator scope by itself, so a coordinator read that
-   * refuses is the plan scope's card"; once a reader has chosen, the read is
-   * theirs and a refusal is the answer to it. Left set, the card's own door back
-   * to the coordinator -- the one control an installation with no checkout has --
-   * would take the sentence out of the refusal and draw the same card again: a
-   * door that answers with the screen it is on.
-   */
-  const chooseScope = (scope: GraphScope): void => {
-    graph.chosen = true
-    graph.fellBack = false
-    graph.scope = scope
-    graph.notice = null
-    // **The feed goes with the scope, in this frame.** The choice of `all` is
-    // what starts the child and any other choice is what gives it up, and the
-    // operator's own door is not a second late: the tick would answer the same
-    // question on its next turn, which is a whole second of a subscription to a
-    // scope nobody is looking at (`syncGraphWatch`).
-    syncGraphWatch()
-    const token = graphRead.start()
-    if (scope === GRAPH_SCOPE_ALL) void readScope(claim(), token)
-    else void readGraph(claim(), token)
   }
 
   /** graphKey is one installation's Graph entry in the session cache. The cache
@@ -4820,7 +4292,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
         // merged leaves the window for the "N done" count). `loadWindow` is
         // therefore the door, and a page already expanded from the window in
         // hand goes with the window it was read for.
-        const drawn = await graphScreenNow().loadWindow(decoded.value, graph.notice, timer)
+        const drawn = await graphScreenNow().loadWindow(decoded.value, null, timer)
         if (stale(mine) || drawn === null) return
         graph.inPlaceNotice = null
         redraw(drawn, stopNow())
@@ -4833,12 +4305,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
         refuseInPlace(decoded.skew.because)
         return
       }
-      // **The scope's own sentence goes back in with the document**: a canvas
-      // served from memory drew the sentence the last merge read was refused
-      // with, and this read is the one that answers it -- leaving it up over a
-      // document that carries the merge state would be a sentence about a read
-      // that has since been made.
-      const drawn = await graphScreenNow().decorateMerges(decoded.value, graph.notice, timer)
+      const drawn = await graphScreenNow().decorateMerges(decoded.value, null, timer)
       if (stale(mine) || drawn === null) return
       graph.inPlaceNotice = null
       redraw(drawn, stopNow())
@@ -4921,7 +4388,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
         refuseInPlace(decoded.skew.because)
         return
       }
-      const drawn = await graphScreenNow().loadPage(request, decoded.value, graph.notice, timer)
+      const drawn = await graphScreenNow().loadPage(request, decoded.value, null, timer)
       if (stale(mine) || drawn === null) return
       graph.inPlaceNotice = null
       redraw(drawn, stopNow())
@@ -4978,26 +4445,6 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
   }
 
   /**
-   * cardChoosesByItself is whether that card would record the installation's one
-   * checkout on its own, and it is what keeps the H9 fallback from undoing the
-   * plan scope's own way out.
-   *
-   * **The fallback answers a card the operator could only be sent somewhere
-   * else from** -- the CLI listed no checkout, the list was never read, or there
-   * are several to choose between. **It does not answer the console's own
-   * choice**: an installation with exactly one usable checkout gets the card
-   * that records it and reads the plan from it, in the frame it always did, and
-   * the coordinator scope is reached by the operator's choice of scope like any
-   * other. Opening on the coordinator scope there would leave the installation's
-   * checkout unchosen and the plan scope unreadable until somebody chose it
-   * back: the state this card exists to end.
-   *
-   * The question is the card's own (`noCheckoutActionKind`, over the options the
-   * drawing is given), so the two cannot disagree about which state this is.
-   */
-  const cardChoosesByItself = (): boolean => noCheckoutActionKind(cardOptions()) === 'auto'
-
-  /**
    * drawNoCheckout draws the Graph's no-checkout card and wires its action.
    *
    * The action is the chooser this console already ships -- the issue view's own
@@ -5016,15 +4463,6 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     const open = openRow()
     const drawn = renderNoCheckout(factory, sentence, theme, cardOptions())
     replace(drawn.root)
-    // **The card's own door back to the coordinator scope** (CG10). The card is
-    // drawn *instead of* the Graph, so the scope control is gone with it, and the
-    // plan scope is a choice somebody made: this is the one way out for an
-    // installation that records no checkout, and it is wired for every state of
-    // the card -- including the ones whose action is a sentence rather than a
-    // control.
-    surface.nodeOf(drawn.coordinator).addEventListener('click', () => {
-      chooseScope(GRAPH_SCOPE_ALL)
-    })
     const action = drawn.action
     if (action.kind === 'picker') {
       surface.nodeOf(action.button).addEventListener('click', () => {
@@ -5053,11 +4491,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     if (Date.now() - graph.readAt < GRAPH_REFRESH_MS) return
     // **No token**: the cadence is nobody's press, and a mark put up for it would
     // flicker over a picture the operator is reading.
-    // **The scope in hand is the scope the cadence keeps fresh** (CG10): a
-    // background read of the plan under a coordinator drawing would be a read
-    // nobody can see, made at the cost of the one nobody asked for.
-    if (graph.scope === GRAPH_SCOPE_ALL) void readScope(claim(), null)
-    else void readGraph(claim(), null)
+    void readGraph(claim(), null)
   }
 
   /**
@@ -5084,21 +4518,11 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     invalidator.remember('graph', {
       clear: () => graphViews.clear(),
       reread: () => {
-        // The marker is read and cleared in the same breath: it stands for one
-        // read the flow has already started, and for that one only.
-        const byMove = readByMove
-        readByMove = null
-        if (stale(mine) || byMove === moveTurn) return
-        if (graph.scope === GRAPH_SCOPE_ALL) void readScope(claim(), graphRead.start())
-        else void readGraph(claim(), graphRead.start())
+        if (stale(mine)) return
+        void readGraph(claim(), graphRead.start())
       },
     })
-    // The cache holds the **plan** scope's document, so it is drawn when the plan
-    // scope is the one in hand: a console that comes back to the Graph on the
-    // coordinator scope draws the coordinator reading it already has (below) and
-    // reads that scope again, rather than replacing the operator's choice with
-    // the plan it happened to cache.
-    if (held !== null && graph.scope === GRAPH_SCOPE_PLAN) {
+    if (held !== null) {
       // **The cached view is drawn before anything is awaited**, which is the
       // whole point of the cache: the plan this session already read, with the
       // run list it was decorated with, laid out again by the engine's own cache
@@ -5125,8 +4549,8 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       const timer = stageTimer('graph')
       const drawn =
         held.value.kind === 'window'
-          ? await screen.loadWindow(held.value.document, graph.inPlaceNotice ?? graph.notice, timer)
-          : await screen.load(held.value.document, held.value.runs, graph.inPlaceNotice ?? graph.notice, timer)
+          ? await screen.loadWindow(held.value.document, graph.inPlaceNotice, timer)
+          : await screen.load(held.value.document, held.value.runs, graph.inPlaceNotice, timer)
       if (stale(mine) || drawn === null) return
       graph.runs = held.value.runs
       redraw(drawn, stopNow())
@@ -5148,10 +4572,6 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     // The placeholder is what says a read is running when this console has
     // nothing to redraw, so the read carries no token: a mark over the sentence
     // that already names the tab would be a second answer to the same click.
-    if (graph.scope === GRAPH_SCOPE_ALL) {
-      await readScope(mine, null)
-      return
-    }
     await readGraph(mine, null)
   }
 
@@ -5224,25 +4644,6 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
    * draws one of each. */
   const FIT_BUTTON: FocusTarget = { classes: ['graph-fit'] }
   const VIEW_BUTTON: FocusTarget = { classes: ['graph-view'] }
-
-  /** CONFIRM_BUTTON, CANCEL_BUTTON, UNDO_BUTTON and TARGET_SELECT are the move
-   * sheet's own four stops (GV3.2). Each is the control the phase it was drawn in
-   * is answered with -- the confirming button while a command line is in hand,
-   * Cancel for every sheet that has no move to run, the way back after the record
-   * applied one, and the select of the boxes while the sheet is choosing -- so
-   * the keyboard lands on the button a person would press, and never on one the
-   * drawing left out. */
-  const CONFIRM_BUTTON: FocusTarget = { classes: [MOVE_CONFIRM_CLASS] }
-  const CANCEL_BUTTON: FocusTarget = { classes: [MOVE_CANCEL_CLASS] }
-  const UNDO_BUTTON: FocusTarget = { classes: [MOVE_UNDO_CLASS] }
-  const TARGET_SELECT: FocusTarget = { classes: [MOVE_TARGET_CLASS] }
-
-  /** moveStop is a record task's own row: the element the sheet was opened from,
-   * where the keyboard goes back when the move is closed or declined. It may not
-   * be in the tree the close draws -- a move that was applied put the row in
-   * another box -- and the row survives that: the key is the document's and the
-   * box it is drawn inside is not part of it. */
-  const moveStop = (key: string): FocusTarget => ({ classes: ['graph-scope-node'], attribute: 'data-key', value: key })
 
   /** stopOf is where the keyboard is, read off a tree the panel holds: the target
    * naming `document.activeElement` when that element is one of the tree's own,
@@ -5403,24 +4804,6 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       void screen.narrow(tab).then((element) => {
         if (!graphRead.settle(token)) return
         redraw(element, SELECTED_TAB)
-      })
-    }
-
-    /**
-     * chooseScopeControl is the toolbar's own choice of a scope (CG10), and it
-     * is a `change` on the menu rather than a click on a button: what the control
-     * answers with is its **value**, which is why the entry reads it back through
-     * `valueOf` -- the same door the checkout chooser's own control uses.
-     *
-     * The choice goes to `chooseScope` and not to a read here: the two scopes
-     * read two documents (so the entry is what can decide), and the read it
-     * starts carries the section's token, which is what makes the answer land in
-     * the frame the control was used in.
-     */
-    const control = classed(drawn, GRAPH_SCOPE_CONTROL_CLASS)[0]
-    if (control !== undefined) {
-      surface.nodeOf(control).addEventListener('change', () => {
-        chooseScope(scopeOf(valueOf(surface, control)))
       })
     }
 
@@ -5615,214 +4998,6 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     if (view !== undefined) {
       surface.nodeOf(view).addEventListener('click', () => {
         redraw(screen.change({ view: screen.current.view === 'graph' ? 'list' : 'graph' }), VIEW_BUTTON)
-      })
-    }
-
-    /**
-     * The move (GV3.2, and design section 5.1 rule 14).
-     *
-     * **The renderer's whole payload is two ids its own drawing put on two
-     * elements**: the row's `data-key` and the target box's `data-release`. This
-     * function never builds a word of a command line and never reads a title --
-     * it hands the pair to the flow, and the sheet it draws is the answer the
-     * main process composed out of the document it checked the pair against.
-     *
-     * **Every gesture ends in the same sheet.** A drop, the row's own button and
-     * the select of the boxes all call `openMove`, which goes to a **preview**
-     * (`confirmed: false`) -- a call that starts no child -- and the sheet that
-     * comes back is what a person confirms or declines. Undo is the flow's
-     * inverse move, previewed the same way, so there is no path from this screen
-     * to a move nobody was shown.
-     */
-    /** drawMove puts one sheet on the drawing -- `null` closes it -- and leaves
-     * the keyboard on the control that sheet is answered with. */
-    const drawMove = (sheet: MoveSheet | null, focus: FocusTarget | null): void => {
-      redraw(screen.change({ move: sheet }), focus)
-    }
-
-    /** openMove previews one move and draws the answer: the reading sheet while
-     * the record is being asked, then the command line it answered with, or the
-     * sentence a refusal came with. **The answer is drawn only while this gesture
-     * is still the current one**: a drop on another box, the list's own choice or
-     * an Escape replaces the sheet, and the reading this call started is then an
-     * answer to a question nobody is asking -- drawn anyway, it is a sheet
-     * showing one move over the request of another, and the confirming click
-     * would run the move the flow holds rather than the one on screen. */
-    const openMove = (node: string, toRelease: string): void => {
-      const mine = takeMoveTurn()
-      choosing = null
-      drawMove({ request: { node, toRelease }, answer: null, sentence: null }, CANCEL_BUTTON)
-      void moveFlowNow()
-        .preview({ node, toRelease })
-        .then((sheet) => {
-          if (mine !== moveTurn || sheet === null) return
-          drawMove(sheet, sheet.answer === null ? CANCEL_BUTTON : CONFIRM_BUTTON)
-        })
-    }
-
-    /** closeMove is Cancel, and the Escape that stands for it: the request is
-     * dropped by the flow, so nothing is sent, and the keyboard goes back to the
-     * row the move was about. A preview still reading is dropped with the request
-     * it was made for -- the answer would otherwise put the sheet back up over
-     * the row a person has just gone back to. */
-    const closeMove = (): void => {
-      takeMoveTurn()
-      const flow = moveFlowNow()
-      const key = choosing ?? flow.pending?.node ?? null
-      flow.decline()
-      choosing = null
-      drawMove(null, key === null ? DRAWING_STOP : moveStop(key))
-    }
-
-    /** confirmMove runs the move the sheet drew -- the flow answers `null` for a
-     * second press, a stale key or a declined sheet, and sends nothing -- and is
-     * followed by a re-read of the drawing, whatever the record answered. A move
-     * it applied leaves the document in hand the one from before it, so the way
-     * back would be refused as stale; a **refused** one is the record saying the
-     * release it holds is not the one this console drew, which leaves the sheet's
-     * own `in` field, the drawing behind it and the `--expect` of every next
-     * move about a record that is no longer there. */
-    const confirmMove = (): void => {
-      const mine = takeMoveTurn()
-      void moveFlowNow()
-        .confirm()
-        .then(async (sheet) => {
-          if (sheet === null || mine !== moveTurn) return
-          const applied = sheet.answer?.outcome?.status === 'applied'
-          drawMove(sheet, applied ? UNDO_BUTTON : CANCEL_BUTTON)
-          if (applied) {
-            // R2: a move that was applied is a write, and the plan it moved is
-            // the scope this tab caches. The clear comes first, so nothing draws
-            // the pre-move plan out of the cache while the read below is out --
-            // and the read below **is** the scope's own (`readByMove`), which is
-            // why the invalidation does not start a second one.
-            readByMove = mine
-            invalidator.invalidate(['graph'])
-          }
-          await readScope(claim(), graphRead.start())
-          // The sheet is drawn again over the fresh document, and the keyboard
-          // goes to the button that answers it in the light of what the record
-          // said: a reader who confirmed with the keyboard is left on the way
-          // back rather than nowhere.
-          if (mine !== moveTurn) return
-          drawMove(sheet, applied ? UNDO_BUTTON : CANCEL_BUTTON)
-        })
-    }
-
-    /** undoMove is the inverse move, previewed like any other: it does not run
-     * anything, it puts a sheet up. Its answer is dropped while a newer gesture
-     * is in hand, exactly as `openMove`'s is. */
-    const undoMove = (): void => {
-      const mine = takeMoveTurn()
-      void moveFlowNow()
-        .undo()
-        .then((sheet) => {
-          if (mine !== moveTurn || sheet === null) return
-          drawMove(sheet, sheet.answer === null ? CANCEL_BUTTON : CONFIRM_BUTTON)
-        })
-    }
-
-    for (const row of classed(drawn, 'graph-scope-node')) {
-      const key = row.getAttribute('data-key') ?? ''
-      if (row.getAttribute('draggable') !== 'true') continue
-      dragOn(surface.nodeOf(row), 'dragstart', (event) => {
-        // The key is held in this closure and written to the transfer as well:
-        // the transfer is what a browser needs to start a drag at all, and what
-        // the drop below reads is the closure, so the payload of a drag is never
-        // the thing that decides which task moves.
-        dragging = key
-        event.dataTransfer?.setData('text/plain', key)
-      })
-      dragOn(surface.nodeOf(row), 'dragend', () => {
-        dragging = null
-      })
-    }
-
-    /** dropOn makes one element a place a task can be dropped on: a release box,
-     * or the lane's unassigned group -- which is the empty key the operation
-     * declares for taking a task out of every release (D2114). */
-    const dropOn = (element: Drawn, toRelease: string): void => {
-      const node = surface.nodeOf(element)
-      dragOn(node, 'dragover', (event) => {
-        // A drop happens only over a target that said the drag was welcome, and
-        // that answer is also the cursor a person reads as "this box".
-        if (dragging === null) return
-        event.preventDefault()
-      })
-      dragOn(node, 'drop', (event) => {
-        const moved = dragging
-        dragging = null
-        if (moved === null) return
-        event.preventDefault()
-        openMove(moved, toRelease)
-      })
-    }
-    for (const box of classed(drawn, 'graph-scope-box')) {
-      dropOn(box, box.getAttribute('data-release') ?? '')
-    }
-    for (const group of classed(drawn, 'graph-scope-unassigned')) dropOn(group, '')
-
-    for (const button of classed(drawn, MOVE_OPEN_CLASS)) {
-      const key = button.getAttribute('data-key') ?? ''
-      surface.nodeOf(button).addEventListener('click', () => {
-        // The keyboard's way into a move: the sheet opens on the list of boxes
-        // and nothing is asked of the record until one is chosen. It is a gesture
-        // like any other, so it takes the turn: a preview still reading for the
-        // sheet that was up must not draw itself over this one.
-        takeMoveTurn()
-        choosing = key
-        drawMove({ request: null, answer: null, sentence: null }, TARGET_SELECT)
-      })
-    }
-
-    const target = classed(drawn, MOVE_TARGET_CLASS)[0]
-    if (target !== undefined) {
-      surface.nodeOf(target).addEventListener('change', () => {
-        const key = choosing
-        if (key === null) return
-        const chosen = valueOf(surface, target)
-        // The control opens on its own not-yet-chosen option
-        // (`MOVE_TARGET_UNCHOSEN`), which is a value no box key can be and is
-        // not a choice: the sheet stays up with nothing asked of the record,
-        // exactly as it does before anyone has touched the list.
-        if (chosen === MOVE_TARGET_UNCHOSEN) return
-        openMove(key, chosen)
-      })
-    }
-    const confirmButton = classed(drawn, MOVE_CONFIRM_CLASS)[0]
-    if (confirmButton !== undefined) {
-      const node = surface.nodeOf(confirmButton)
-      node.addEventListener('click', () => {
-        confirmMove()
-      })
-      keydownOn(node, (event: KeyEventLike) => {
-        if (event.key === 'Escape') {
-          event.preventDefault()
-          closeMove()
-        }
-      })
-    }
-    const cancelButton = classed(drawn, MOVE_CANCEL_CLASS)[0]
-    if (cancelButton !== undefined) {
-      surface.nodeOf(cancelButton).addEventListener('click', () => {
-        closeMove()
-      })
-    }
-    const undoButton = classed(drawn, MOVE_UNDO_CLASS)[0]
-    if (undoButton !== undefined) {
-      surface.nodeOf(undoButton).addEventListener('click', () => {
-        undoMove()
-      })
-    }
-    const sheet = classed(drawn, 'graph-move')[0]
-    if (sheet !== undefined) {
-      // Escape closes the sheet from wherever the keyboard is inside it, exactly
-      // as it closes the inspector: a confirmation is answered with two buttons
-      // and a key, and Cancel is the one that writes nothing.
-      keydownOn(surface.nodeOf(sheet), (event: KeyEventLike) => {
-        if (event.key !== 'Escape') return
-        event.preventDefault()
-        closeMove()
       })
     }
 
@@ -8652,33 +7827,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     // document by its own engine.
     coordinator?.dispose()
     coordinator = null
-    // And the move in hand is that installation's too: the request a confirm
-    // would send, the answer an undo inverts and the two gestures in flight are
-    // all about the record the console just left -- a drag whose `dragend` never
-    // came would otherwise make the next drop move this installation's key. The
-    // turn is taken as well, so a preview still reading for the old record draws
-    // nothing over the drawing that replaces it.
-    moveFlow = null
-    takeMoveTurn()
-    dragging = null
-    choosing = null
     graph.readAt = 0
-    // The scope is the same kind of fact: the plan scope's document belongs to
-    // the installation that is gone, so the next one opens on the scope the
-    // console has always opened on -- and `chosen` goes with it, because the
-    // fallback of H9 is this console's own decision about a scope nobody has
-    // picked yet. A sentence about a read the old installation was refused is
-    // not a sentence about this one.
-    graph.scope = GRAPH_SCOPE_PLAN
-    graph.chosen = false
-    graph.notice = null
-    graph.fellBack = false
-    // The feed is the old installation's project, and the main process has
-    // already stopped it as part of the switch (`sourceFor`'s own `close`): what
-    // this clears is the entry's memory of holding one, so the next tab visit
-    // starts a child for the installation that is now open.
-    graph.watching = false
-    graph.feedInFlight = false
     graph.runs = []
   }
 
@@ -8823,13 +7972,6 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
    * prewarmGraph reads the Graph tab's primary section -- the plan the canvas is
    * drawn from, and the run list a node's door comes from -- and caches the pair
    * `readGraph` and `decorateRuns` cache, under the same key.
-   *
-   * **The plan scope is the one scope it reads, and H9's fallback is not made
-   * from here.** A console that opens on the coordinator scope because the plan
-   * of its installation cannot be read is answering a drawing the operator is
-   * looking at; a tab nobody is on has no drawing to save, so a refused plan
-   * leaves the Graph cold and its own visit makes the read and, if it is that
-   * refusal, the trip.
    *
    * **A read that fails caches nothing at all.** A view served from this cache
    * is stamped and, while it is younger than `CACHE_FRESH_MS`, is not re-read
