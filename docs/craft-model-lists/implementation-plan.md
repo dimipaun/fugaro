@@ -108,9 +108,9 @@ Answers that shaped it: Fugaro picks once per run from live OpenRouter prices (D
 - Acceptance: `update` publishes `model` at once and a top-level craft's `models` only when the effort hold clears; an engine's list goes at once.
 - Files: `internal/cli/project_cmd.go` (`publishedCrafts`, `craftLines`), `internal/cli/update_effort_publish_stage.go` (`statesEffort`, `effortsOnto`, its texts), `internal/cli/update_engines_move.go` (`mergeReposEngines`), `internal/cli/craft_models_publish_test.go` (new), `internal/cli/craft_models_fence_test.go` (deleted).
 - Reuses: `effortHeld`; `unknownWidening`, which already reports any change to a craft's models, so it needs no new rule.
-- Rules: lift C1's fence and delete its test. A local `model` replaces the node's model and drops its list, hold or no hold. A local `models` replaces both; under the hold it sets the node's `model` to its first and keeps the node's list only while the two lists are equal, because a stale list could name a model whose route is gone and block the policy stage. A craft the local config does not set keeps both. A local list counts in `statesEffort`. `effortsOnto` copies a list only where the node's `model` is its first. `mergeReposEngines` keeps the list of the local or published craft whose model it takes; a list in the repos file is not moved, and one line names it, as for `effort`. The publish diff prints the list. Before it writes, the effort stage runs `ModelRoutingProblems` on the patched node and skips with that problem as its reason (F19).
+- Rules: lift C1's fence and delete its test. A local `model` replaces the node's model and drops its list, hold or no hold. A local `models` replaces both; under the hold it sets the node's `model` to its first and keeps the node's list only while the two lists are equal, because a stale list could name a model whose route is gone and block the policy stage. A craft the local config does not set keeps both. A local list counts in `statesEffort`. `effortsOnto` copies a list only where the node's `model` is its first. `mergeReposEngines` keeps the list of the local or published craft whose model it takes; a list in the repos file is not moved, and one line names it, as for `effort`. The publish diff prints the list. Before it writes, the effort stage runs `ModelRoutingProblems` on the patched node and skips with that problem as its reason (F19). Where engines-default T8 has landed, the engine it copies into the local file keeps its lists; `TestStaleMachineKeepsTheNodesList` pins it.
 - Tests: `TestPublishedCraftsHoldAList`, `TestPublishedCraftModelClearsTheNodesList` (held and not, `[A,B]` to `A` included), `TestHeldPublishDropsAChangedList` (`[X,Y]` to `[X,Z]` with Y's route gone), `TestEffortStageSkipsAnUnroutedCraft` (with the test-selector craft, which has the hole today), `TestEffortStagePublishesTheList`, `TestPublishedEngineCarriesItsList`, `TestEngineMoveKeepsTheListWithItsModel`, `TestPublishDiffShowsAList`, `TestAddingAListedModelIsALoosening` (a pin: green from the start), `TestPreviousReleaseReadsAnEngineList` (a struct without `models` decodes the first model).
-- Command: `go test ./internal/cli/ -run 'PublishedCraft|HeldPublish|PublishedEngine|EffortStage|ListedModel|PreviousReleaseReads|UpdateHolds|EngineMove|PublishDiffShows' -count=1`
+- Command: `go test ./internal/cli/ -run 'PublishedCraft|HeldPublish|PublishedEngine|EffortStage|ListedModel|PreviousReleaseReads|UpdateHolds|EngineMove|PublishDiffShows|StaleMachine' -count=1`
 - Red step: `TestPublishedCraftsHoldAList` fails.
 - Depends on: C1 (the fields). It builds its configs as structs, so it needs none of T3's parsing.
 - Commit: `feat(update): publish a craft's model list`
@@ -146,7 +146,7 @@ Answers that shaped it: Fugaro picks once per run from live OpenRouter prices (D
 - Acceptance: both writers save a list and refuse a bad one before writing; both listings print it.
 - Files: `internal/cli/engines_set.go`, `internal/cli/engines.go`, `internal/cli/models_use.go`, `internal/cli/writers_models_use.go`, `internal/cli/craft.go`, `internal/cli/craft_models_test.go` (new), `internal/cli/testdata/writer_gaps.golden`, `schemas/craft-ls.schema.json`, `website/content/cli-reference.md` (generated: `go run ./ee/clidoc`). Over five because the two writers, two readers and their pinned lists are one surface.
 - Reuses: `craftEffortWrite` as the pattern, its refusal in a coding agent's session included; `yamledit` for the list.
-- Rules: `--craft coder=A,B` writes `models` and one ID writes `model`; writing either removes the other, and `models use crafts.<craft>.models A` with one ID does the same. `engines set NAME --strength N` on an engine only the node holds copies its lists too. `craft ls` judges every listed model and reports the first problem, naming the model. `craft ls --json` adds `models` beside `model`. `engines list --json` keeps `crafts` (craft to first model) and adds `craft_models`, craft to list, only for crafts that have one. The text shows `A or B, cheapest per run`.
+- Rules: `--craft coder=A,B` writes `models` and one ID writes `model`; writing either removes the other, and `models use crafts.<craft>.models A` with one ID does the same. `engines set NAME --strength N` on an engine only the node holds copies its lists too, and so does `--effort` once engines-default T10 has landed. `craft ls` judges every listed model and reports the first problem, naming the model. `craft ls --json` adds `models` beside `model`. `engines list --json` keeps `crafts` (craft to first model) and adds `craft_models`, craft to list, only for crafts that have one. The text shows `A or B, cheapest per run`.
 - Tests: `TestEnginesSetWritesAList`, `TestEnginesSetOneModelClearsTheList`, `TestEnginesSetStrengthKeepsTheList`, `TestModelsUseWritesACraftList`, `TestModelsUseWithOneModelClearsTheList`, `TestCraftLsNamesAnUnservableListedModel`, `TestCraftListWritesRefuseACodingAgentSession`, `TestCraftLsShowsAList`, `TestEnginesListShowsAList`.
 - Command: `go test ./internal/cli/ -run 'WritesAList|ClearsTheList|CraftList|ShowsAList|WriterGaps|EnginesSet|EnginesList|CraftLs' -count=1 && go test ./ee/clidoc/ ./internal/clidoc/... -count=1`
 - Red step: `TestEnginesSetWritesAList` writes one ID holding a comma.
@@ -158,7 +158,7 @@ Answers that shaped it: Fugaro picks once per run from live OpenRouter prices (D
 
 ### T9: end to end, and the documents
 - Acceptance: one test goes from `engines set` through publish to a run's record; the documents say what a list does and does not do.
-- Files: `internal/cli/craft_models_e2e_test.go` (new), `docs/multi-model.md`, `docs/gcp-live-checklist.md` (Check 1750), `plugin/skills/working/reference/launch.md`, and the notes file of the release it ships in.
+- Files: `internal/cli/craft_models_e2e_test.go` (new), `docs/multi-model.md`, `docs/gcp-live-checklist.md` (Check 1760), `plugin/skills/working/reference/launch.md`, and the notes file of the release it ships in.
 - Reuses: `craft_effort_e2e_test.go`.
 - The documents say: the pick is by price alone; it is an estimate on a typical run; unread prices use the first model; a follow-up keeps its model; how to add Mistral (`fugaro models add`, then `fugaro engines set`). The release notes say to upgrade every CLI before the first list (D5344).
 - Tests: `TestCraftModelListEndToEnd`; the existing Docs tests; the website's check.
@@ -192,6 +192,22 @@ Critical path, as `fugaro plan graph` reads it: C1 → T3 → T6 → T9, 4 of 10
 
 **Release rule:** T3, T5, T6 and T7 ship in one release, and T6 merges before T7. T5 without T6 could publish an unrouted list the next release refuses to read; T7 without T6 would let a run choose a model its launch neither checked nor was granted. It is an order of merging, not of building, so it is no edge.
 
+## Order against engines-default
+
+That plan is approved and edits the same files (F21). Launch each task here only after the ones it names there have landed:
+
+| Task here | After, in engines-default | Shared file |
+| --- | --- | --- |
+| C1 | T4, T6, T17, T18, T21 | the registry and its count, `project_cmd.go`, `retired.go`, `layer.go`, `craft_max_output_strip.go` |
+| T3 | T2, T4, T19 | `engines_validate.go`, `localcfg.go`, `projectpolicy/policy.go` |
+| T4 | T19 | `internal/engine/resolve.go` (comments) |
+| T5 | T6, T7, T8, T9, T12, T13, T21 | `project_cmd.go`, `update_engines_move.go`, `update_effort_publish_stage.go`; T8 for its behaviour |
+| T6 | T11, T16, T19 | `projectpolicy/engines.go`, `projectpolicy/policy.go`, `recipes_skew.go` |
+| T8 | T2, T4, T5, T10 | `engines_set.go`, `models_use.go`, `writer_gaps.golden`, `cli-reference.md` |
+| T9 | T19, T20 | `docs/multi-model.md`, `docs/gcp-live-checklist.md` |
+
+C1 also shares `docs/repo-settings.md` with its T20: a text merge, not worth a wait. T1, T2 and T7 share nothing with it. These are launch conditions, not edges: the graph holds this plan's tasks only.
+
 ## Dependencies broken and kept
 
 The contract-first switch is on. C1 already holds every shape two tasks share, so no further edge was broken:
@@ -210,7 +226,7 @@ Not quoted: `fugaro plan graph` prints its estimate line only in the text form, 
 
 ## Checks
 
-- **1750** (owner-run, sandbox, after the release): see the reconciliation. No agent runs it.
+- **1760** (owner-run, sandbox, after the release): see the reconciliation. No agent runs it.
 
 ## After the deploy
 

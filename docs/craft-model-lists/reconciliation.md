@@ -1,6 +1,6 @@
 # Craft model lists: reconciliation
 
-Checked against `main` at 5b8e872943, 2026-12-26. Decisions D5330–D5344. Where this document and [spec.md](spec.md) disagree, this one wins.
+Checked against `main` at c93be710cc, 2026-12-26; 26442218b0 merged afterwards and read for overlap (F21). Decisions D5330–D5344. Where this document and [spec.md](spec.md) disagree, this one wins.
 
 One capability: no module map.
 
@@ -47,6 +47,7 @@ One capability: no module map.
 - **F18 (Gap).** `crafts` and `engines` are also published in the bucket's `fugaro/project-config.yaml`. `parseProjectDoc` drops unknown top-level keys only, then decodes strictly, at 0.47, 0.48 and 0.49. A teammate's CLI, or an installation job on an old image, refuses the whole document once it holds a list. A coding run does not read it. → D5344.
 - **F19 (Gap).** The effort stage patches the node with no routing check, while the next update reads the node strictly and refuses one with an unrouted model. Publishing an unrouted list would block every later update. The test-selector craft, which that stage copies whole, has this hole today. → T5, T6.
 - **F20 (Gap).** Under the hold a list is not published, so going back from a list to its first model must drop the node's list at once, or runs keep choosing from it. → D5333.
+- **F21 (Gap).** [engines-default](../engines-default/README.md), 20 tasks approved on 2026-12-26 and none built, changes the same engine writers and publish. Its T8 copies the node's engine into the local file and its T10 copies a node's engine for `--effort`; either would lose a list if it copies field by field. → T5, T8, and the order in the plan.
 
 ### The formula against real charges
 
@@ -86,9 +87,9 @@ Seven runs, prices read 2026-12-25, zero-retention endpoints, no route fee:
 | D5341 | When prices cannot be read | Resolution: 5 seconds for all reads together, no retry. Any failure uses the first model and logs one line with the cause. |
 | D5342 | What is recorded | Resolution: `result.json` gains `model_choices`, by craft: the model, the reason (`cheapest`, `kept`, `prices_unread`) and each candidate's estimate in dollars. It says what was chosen from the list; a review level's own model or a vision swap can still override it, and each stage's `model` says what ran. Additive; the version stays 1. |
 | D5343 | How it is written and shown | Resolution: `fugaro engines set NAME --craft coder=A,B`, `fugaro models use crafts.<craft>.models A,B`; `fugaro craft ls` and `fugaro engines list` print the list. A listed ID may not contain a comma. |
-| D5344 | Older CLIs and the shared project config (F18) | Resolution, open to the owner: **accept it, and say so in the release notes**: upgrade every CLI before the first list. `effort` and `max_output_tokens` shipped with the same exposure, and it starts only when someone writes a list. Declined: keeping lists out of that document, which would hide them from every teammate's CLI. |
+| D5344 | Older CLIs and the shared project config (F18) | Resolution, open to the owner: **accept it, and say so in the release notes**: upgrade every CLI before the first list. `effort` and `max_output_tokens` shipped with the same exposure, the owner accepted it for `none` (D5177), and it starts only when someone writes a list. Declined: keeping lists out of that document, which would hide them from every teammate's CLI. |
 
-Check **1750** (owner, on the sandbox, after the release): publish an engine whose coder lists both models, run one task, and see `model_choices.coder` in its record name the cheaper one with both estimates. Then follow up on its pull request and see `kept`.
+Check **1760** (owner, on the sandbox, after the release): publish an engine whose coder lists both models, run one task, and see `model_choices.coder` in its record name the cheaper one with both estimates. Then follow up on its pull request and see `kept`.
 
 ## Open tensions and items
 
@@ -98,6 +99,6 @@ Check **1750** (owner, on the sandbox, after the release): publish an engine who
 
 ## UNVERIFIED
 
-- U1. That a job can reach the provider's public price list. The runner is outside the command fence and already makes outbound calls, but no run has made this one. Check 1750 settles it; a failure uses the first model.
+- U1. That a job can reach the provider's public price list. The runner is outside the command fence and already makes outbound calls, but no run has made this one. Check 1760 settles it; a failure uses the first model.
 - U2. Whether the estimate fits Mistral, and whether Mistral caches our prompts as well as DeepSeek. Settled by comparing `reported_usd` with the estimate on the first Mistral runs.
 - U3. Which endpoints the owner's OpenRouter account allows. An account that pins providers makes the average cover endpoints it never uses.
