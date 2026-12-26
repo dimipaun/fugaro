@@ -581,6 +581,126 @@ func TestIsCleanIgnoresTheCheckoutsStatSettings(t *testing.T) {
 	}
 }
 
+func TestIsCleanComparesContents(t *testing.T) {
+	repo, _ := setup(t)
+	path := filepath.Join(repo.Dir, "README.md")
+	old := time.Now().Add(-time.Hour)
+	for range 3 {
+		testutil.WriteFiles(t, repo.Dir, map[string]string{"README.md": "hello\n"})
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+		testutil.Git(t, repo.Dir, "status")
+		testutil.WriteFiles(t, repo.Dir, map[string]string{"README.md": "HELLO\n"})
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+		if clean, err := repo.IsClean(ctx); err != nil || clean {
+			t.Fatalf("IsClean = %v, %v; want a changed tree", clean, err)
+		}
+		if clean, err := repo.TrackedClean(ctx); err != nil || clean {
+			t.Fatalf("TrackedClean = %v, %v; want a changed tree", clean, err)
+		}
+	}
+}
+
+func TestIsCleanReadsTheIndexToo(t *testing.T) {
+	for name, change := range map[string]func(t *testing.T, dir string){
+		"staged only": func(t *testing.T, dir string) {
+			testutil.WriteFiles(t, dir, map[string]string{"README.md": "edited\n"})
+			testutil.Git(t, dir, "add", "README.md")
+			testutil.WriteFiles(t, dir, map[string]string{"README.md": "hello\n"})
+		},
+		"rm --cached": func(t *testing.T, dir string) { testutil.Git(t, dir, "rm", "--quiet", "--cached", "README.md") },
+		"intent to add": func(t *testing.T, dir string) {
+			testutil.WriteFiles(t, dir, map[string]string{"build/a.txt": "a\n"})
+			testutil.Git(t, dir, "add", "-f", "-N", "build/a.txt")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, _ := setup(t)
+			change(t, repo.Dir)
+			if clean, err := repo.IsClean(ctx); err != nil || clean {
+				t.Fatalf("IsClean = %v, %v; want a changed tree", clean, err)
+			}
+			if clean, err := repo.TrackedClean(ctx); err != nil || clean {
+				t.Fatalf("TrackedClean = %v, %v; want a changed tree", clean, err)
+			}
+		})
+	}
+}
+
+func TestIsCleanLeavesTheCheckoutsIndexAlone(t *testing.T) {
+	repo, _ := setup(t)
+	testutil.Git(t, repo.Dir, "update-index", "--assume-unchanged", "README.md")
+	testutil.Git(t, repo.Dir, "config", "core.splitIndex", "true")
+	// A new timestamp is what makes git want to refresh its index.
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(repo.Dir, ".gitignore"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	index := filepath.Join(repo.Dir, ".git", "index")
+	before, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if clean, err := repo.IsClean(ctx); err != nil || !clean {
+		t.Fatalf("IsClean with nothing edited = %v, %v; want true", clean, err)
+	}
+	if after, err := os.ReadFile(index); err != nil || !bytes.Equal(after, before) {
+		t.Fatalf("the checkout's index changed (%v)", err)
+	}
+	if shared, _ := filepath.Glob(filepath.Join(repo.Dir, ".git", "sharedindex.*")); len(shared) != 0 {
+		t.Fatalf("left %v", shared)
+	}
+}
+
+func TestIsCleanLeavesNoTemporaryFile(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		arm     string // what git does instead of the matched command
+		wantErr bool
+	}{
+		"clean":            {"", false},
+		"read-tree fails":  {`*read-tree*) exit 3 ;;`, true},
+		"read-tree hangs":  {`*read-tree*) : > "$GIT_INDEX_FILE"; : > "$STARTED"; exec sleep 600 ;;`, true},
+		"last status dies": {`*status*) [ -z "$GIT_INDEX_FILE" ] || exit 3 ;;`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, _ := setup(t)
+			bin, tmp := t.TempDir(), t.TempDir()
+			started := filepath.Join(bin, "started")
+			script := "#!/bin/sh\ncase \"$*\" in\n" + tc.arm + "\nesac\nexec '" + git + "' \"$@\"\n"
+			if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("TMPDIR", tmp)
+			t.Setenv("STARTED", started)
+			cctx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			go func() {
+				for cctx.Err() == nil {
+					if _, err := os.Stat(started); err == nil {
+						cancel()
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			}()
+			clean, err := repo.IsClean(cctx)
+			if (err != nil) != tc.wantErr || clean == tc.wantErr {
+				t.Fatalf("IsClean = %v, %v; want an error: %v", clean, err, tc.wantErr)
+			}
+			if left, err := os.ReadDir(tmp); err != nil || len(left) != 0 {
+				t.Fatalf("left %v (%v) in the temporary directory", left, err)
+			}
+		})
+	}
+}
+
 func TestIsCleanPinsTheWorkTreeAndTheUntrackedListing(t *testing.T) {
 	repo, _ := setup(t)
 	testutil.Git(t, repo.Dir, "config", "status.showUntrackedFiles", "no")

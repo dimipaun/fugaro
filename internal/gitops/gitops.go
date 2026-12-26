@@ -805,18 +805,37 @@ func (r *Repo) TrackedClean(ctx context.Context) (bool, error) {
 	return r.treeClean(ctx, "--untracked-files=no", "--ignore-submodules=all")
 }
 
-// treeClean pins the work tree to r.Dir, where git runs, and the settings the checkout's configuration may change.
-func (r *Repo) treeClean(ctx context.Context, statusArgs ...string) (bool, error) {
-	pin := []string{"--work-tree=.", "-c", "core.fsmonitor=false", "-c", "core.trustctime=true",
-		"-c", "core.checkStat=default", "-c", "core.fileMode=true", "--no-replace-objects"}
-	entries, err := r.gitRaw(ctx, append(slices.Clone(pin), "ls-files", "-v", "-z")...)
-	if err != nil || slices.ContainsFunc(nulPaths(entries), func(e string) bool {
-		return e[0] == 'S' || (e[0] >= 'a' && e[0] <= 'z')
-	}) {
+// treeClean reads the checkout against HEAD in an index of its own. The checkout's
+// index only ever answers "not clean": that reading is the cheap one.
+func (r *Repo) treeClean(ctx context.Context, statusArgs ...string) (clean bool, err error) {
+	env := r.processEnv()
+	empty := func(args ...string) (bool, error) {
+		var out bytes.Buffer
+		err := r.gitRun(ctx, env, append(slices.Clone(noHooks), "--work-tree=.", "--no-optional-locks", "--no-replace-objects",
+			"-c", "core.fsmonitor=false", "-c", "core.fileMode=true", "-c", "core.splitIndex=false"), nil, &out, args...)
+		return err == nil && out.Len() == 0, err
+	}
+	status := append([]string{"status", "--porcelain"}, statusArgs...)
+	if same, err := empty(status...); err != nil || !same {
 		return false, err
 	}
-	out, err := r.git(ctx, append(append(pin, "status", "--porcelain"), statusArgs...)...)
-	return err == nil && out == "", err
+	if same, err := empty("diff", "--cached", "--ita-visible-in-index", "--ignore-submodules=none", "--name-only", "HEAD"); err != nil || !same {
+		return false, err
+	}
+	dir, err := os.MkdirTemp("", "fugaro-index-")
+	if err != nil {
+		return false, err
+	}
+	defer func() {
+		if rmErr := os.RemoveAll(dir); rmErr != nil {
+			clean, err = false, errors.Join(err, rmErr)
+		}
+	}()
+	env = append(env, "GIT_INDEX_FILE="+filepath.Join(dir, "index"))
+	if _, err := empty("read-tree", "HEAD"); err != nil {
+		return false, err
+	}
+	return empty(status...)
 }
 
 // CommitAll commits every change, skipping repository hooks, under the stamp
