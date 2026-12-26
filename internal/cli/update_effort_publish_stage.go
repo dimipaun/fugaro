@@ -23,17 +23,17 @@ import (
 // effort stage's to publish once they are.
 const effortHeldInUpdate = "the images and the credentials service move after the policy"
 
-const effortPublishWhat = "this puts the local config's craft efforts, output limits, test selector craft and effort-only engines on the published policy"
+const effortPublishWhat = "this puts the local config's craft efforts, limits, model lists, test selector and effort-only engines on the published policy"
 
 // statesEffort is whether the local config writes any member the hold covers: a
-// craft effort or output limit (R9), or the test-selector craft. A config with
+// craft effort, output limit (R9) or model list, or the test-selector craft. A config with
 // none never reads the cloud.
 func statesEffort(lc *localcfg.Config) bool {
 	if lc.Crafts.TestSelector != (config.Craft{}) {
 		return true
 	}
 	for _, name := range config.CraftNames {
-		if c := lc.Crafts.Of(name); c.Effort != "" || c.MaxOutputTokens != 0 {
+		if c := lc.Crafts.Of(name); c.Effort != "" || c.MaxOutputTokens != 0 || c.Models != "" {
 			return true
 		}
 	}
@@ -47,7 +47,7 @@ func statesEffort(lc *localcfg.Config) bool {
 	return false
 }
 
-// effortHold is why a craft effort or output limit may not reach the node yet, "" when it may:
+// effortHold is why a craft effort, output limit or model list may not reach the node yet, "" when it may:
 // a catalog image built by an older release, or a credentials service that runs
 // one, refuses a node that carries it. An image whose release is unknown is not
 // older (the catalog stage names what it could not judge).
@@ -87,7 +87,7 @@ func decideEffortHold(ctx context.Context, lc *localcfg.Config) {
 }
 
 // effortPublishPlan is one read of the node and what this run would change in
-// it: only the crafts' and the engines' efforts and the crafts' limits, never the members the policy
+// it: only the crafts' and the engines' efforts and the crafts' limits and lists, never the members the policy
 // stage and the stages after it own.
 type effortPublishPlan struct {
 	lc      *localcfg.Config
@@ -139,7 +139,7 @@ func (effortPublishStage) Left() initflow.Left {
 func (s *effortPublishStage) read(ctx context.Context) (*effortPublishPlan, error) {
 	lc := s.e.lc
 	if !statesEffort(lc) {
-		return nil, &effortPublishSkip{reason: "no craft effort, output limit or test selector craft in the local config"}
+		return nil, &effortPublishSkip{reason: "no craft effort, output limit, model list or test selector craft in the local config"}
 	}
 	if agentMarker(os.Getenv, s.e.r.stdinTerminal()) != "" {
 		return nil, &effortPublishSkip{reason: credentialsSessionHeld, undone: true}
@@ -189,7 +189,7 @@ func (s *effortPublishStage) read(ctx context.Context) (*effortPublishPlan, erro
 	body := []byte(raw)
 	if crafts != nil && !sameEncoding(crafts, node.Crafts) {
 		if body, err = patchPolicyJSON(body, "crafts", crafts); err != nil {
-			return nil, userErr("writing the crafts' efforts and limits into %s: %v", projectpolicy.PathShared(), err)
+			return nil, userErr("writing the crafts' efforts, limits and lists into %s: %v", projectpolicy.PathShared(), err)
 		}
 		p.body = body
 	}
@@ -199,10 +199,21 @@ func (s *effortPublishStage) read(ctx context.Context) (*effortPublishPlan, erro
 		}
 		p.body = body
 	}
+	if p.body != nil {
+		// The next update reads the node strictly and refuses a craft whose
+		// model no entry routes, so it is never written.
+		after, err := decodedNode(p.body)
+		if err != nil {
+			return nil, userErr("the policy this stage would write does not read back: %v; nothing was written", err)
+		}
+		if problems, _ := after.ModelRoutingProblems(); len(problems) > 0 {
+			return nil, &effortPublishSkip{reason: enginesLine(problems[0].Path+": "+problems[0].Message, "; fix it with fugaro routing"), undone: true}
+		}
+	}
 	if p.body != nil && (!s.e.r.stdinTerminal() || s.e.r.cmd != nil && boolFlag(s.e.r.cmd, "json")) {
 		after, err := decodedNode(p.body)
 		if err != nil || len(policyLooseningBetween(node, after, lc)) > 0 {
-			return nil, &effortPublishSkip{reason: "a raised craft effort or limit, a new engine or a test selector change needs a terminal: run " + selfCommand() + " update at one", undone: true}
+			return nil, &effortPublishSkip{reason: "a raised craft effort or limit, a model list, a new engine or a test selector change needs a terminal: run " + selfCommand() + " update at one", undone: true}
 		}
 	}
 	return p, nil
@@ -220,9 +231,10 @@ func sameEncoding(a, b any) bool {
 }
 
 // effortsOnto is the node's crafts and engines with only the efforts, and the
-// crafts' output limits, taken from the published merge (want): a model or an
-// access in want that the node does not carry yet is the policy stage's to
-// publish, so none of it is copied. The test-selector craft is the exception:
+// crafts' output limits and model lists, taken from the published merge (want): a
+// model or an access in want that the node does not carry yet is the policy
+// stage's to publish, so none of it is copied, nor a list of another model's.
+// The test-selector craft is the exception:
 // the policy stage holds its whole block, so it is taken whole. So is an engine
 // of efforts alone the node lacks: the policy stage leaves it out under the hold.
 func effortsOnto(node *projectpolicy.Policy, want *config.Crafts, wantEngines config.Engines) (*config.Crafts, config.Engines) {
@@ -239,6 +251,9 @@ func effortsOnto(node *projectpolicy.Policy, want *config.Crafts, wantEngines co
 			}
 			if w.MaxOutputTokens != 0 {
 				c.MaxOutputTokens = w.MaxOutputTokens
+			}
+			if w.Models != "" && w.Model == c.Model {
+				c.Models = w.Models
 			}
 			if name == config.CraftTestSelector && w != (config.Craft{}) {
 				c = w
@@ -298,11 +313,11 @@ func (s *effortPublishStage) Check(ctx context.Context) (initflow.Status, error)
 	}
 	switch {
 	case p.why != "":
-		return initflow.Status{State: initflow.Skipped, Detail: "craft efforts, limits and the test selector stay in the local config: " + p.why + "; they publish once it clears"}, nil
+		return initflow.Status{State: initflow.Skipped, Detail: "craft efforts, limits, model lists and the test selector stay local: " + p.why + "; they publish once it clears"}, nil
 	case p.owed():
-		return initflow.Status{State: initflow.Todo, Detail: "the local config's craft efforts, limits, test selector or an effort-only engine are not on the published policy"}, nil
+		return initflow.Status{State: initflow.Todo, Detail: "the local config's craft efforts, limits, model lists, test selector or an effort-only engine are not on the published policy"}, nil
 	}
-	return initflow.Status{State: initflow.Done, Detail: "the published policy carries the craft efforts, limits, test selector and effort-only engines"}, nil
+	return initflow.Status{State: initflow.Done, Detail: "the published policy carries the craft efforts, limits, model lists, test selector and effort-only engines"}, nil
 }
 
 func (s *effortPublishStage) Plan(ctx context.Context, env initflow.Env) (initflow.Plan, error) {
@@ -316,7 +331,7 @@ func (s *effortPublishStage) Plan(ctx context.Context, env initflow.Env) (initfl
 	if !p.owed() {
 		return initflow.Plan{NothingToDo: true}, nil
 	}
-	return initflow.Plan{Detail: "publish the local config's craft efforts, limits and test selector"}, nil
+	return initflow.Plan{Detail: "publish the local config's craft efforts, limits, model lists and test selector"}, nil
 }
 
 func (s *effortPublishStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outcome, error) {
@@ -338,7 +353,7 @@ func (s *effortPublishStage) Apply(ctx context.Context, env initflow.Env) (initf
 	}
 	if err := p.db.PutIfMatch(ctx, projectpolicy.PathShared(), p.etag, json.RawMessage(p.body)); err != nil {
 		if errors.Is(err, rtdb.ErrPrecondition) {
-			return initflow.Outcome{Detail: fmt.Sprintf("the policy at %s changed during this update, so no effort or limit was published: run %s again", projectpolicy.PathShared(), selfCommand()+" update")}, nil
+			return initflow.Outcome{Detail: fmt.Sprintf("the policy at %s changed during this update, so no effort, limit or list was published: run %s again", projectpolicy.PathShared(), selfCommand()+" update")}, nil
 		}
 		return initflow.Outcome{}, dbErr(p.lc, err, true)
 	}
@@ -346,7 +361,7 @@ func (s *effortPublishStage) Apply(ctx context.Context, env initflow.Env) (initf
 	if err := recordPatchedGeneration(ctx, cmd.OutOrStdout(), p.db, p.lc, s.e.path, p.etag, p.body); err != nil {
 		return initflow.Outcome{}, err
 	}
-	return initflow.Outcome{Changed: true, Detail: "published the craft efforts, limits and test selector"}, nil
+	return initflow.Outcome{Changed: true, Detail: "published the craft efforts, limits, model lists and test selector"}, nil
 }
 
 func (s *effortPublishStage) Verify(ctx context.Context) error {
@@ -365,7 +380,7 @@ func (s *effortPublishStage) Verify(ctx context.Context) error {
 		return fmt.Errorf("reading back the policy node (found=%v): %v", ok, err)
 	}
 	if s.p.crafts != nil && !sameEncoding(s.p.crafts, node.Crafts) || s.p.engines != nil && !sameEncoding(s.p.engines, node.Engines) {
-		return errors.New("the policy node does not carry the efforts and limits this run wrote")
+		return errors.New("the policy node does not carry the efforts, limits and lists this run wrote")
 	}
 	return nil
 }
