@@ -396,7 +396,7 @@ func TestSeniorReviewSkipsTheFirstLineModel(t *testing.T) {
 	list := func(ids ...string) config.Craft {
 		return config.Craft{Model: ids[0], Models: config.NewModelList(ids...)}
 	}
-	prices := map[string]string{dearModel: "0.000003", otherModel: "0.000002", cheapModel: "0.000001"}
+	prices := map[string]string{dearModel: "0.000003", otherModel: "0.000002", cheapModel: "0.000001", routedModel: "0.000001"}
 	kept := func(coder, senior string) *runstore.Record {
 		return &runstore.Record{Stages: []runstore.StageTiming{{Name: "implement", Model: coder}, {Name: "review", Model: senior}}}
 	}
@@ -406,6 +406,9 @@ func TestSeniorReviewSkipsTheFirstLineModel(t *testing.T) {
 		off     bool
 		unread  bool
 		earlier *runstore.Record
+		vision  string // the vision model of a run whose task names an image
+		routed  bool   // routing.claude sends claude-sonnet-5-5 to OpenRouter
+		noSkip  bool   // the senior review's first choice stands
 		first   string // what level 1 runs
 		senior  string
 		reason  string
@@ -426,6 +429,16 @@ func TestSeniorReviewSkipsTheFirstLineModel(t *testing.T) {
 			first: dearModel, senior: cheapModel, reason: runstore.ChoiceCheapest},
 		"the same list, each keeps its own": {crafts: config.Crafts{Coder: list(dearModel, cheapModel, otherModel), SeniorReview: list(dearModel, cheapModel, otherModel)}, earlier: kept(cheapModel, dearModel),
 			first: cheapModel, senior: dearModel, reason: runstore.ChoiceKept},
+		"the review craft's fixed model": {crafts: config.Crafts{Coder: config.Craft{Model: cheapModel}, Review: config.Craft{Model: otherModel}, SeniorReview: list(cheapModel, otherModel, dearModel)}, noSkip: true,
+			first: otherModel, senior: cheapModel, reason: runstore.ChoiceCheapest},
+		"the review craft's fixed model, two listed": {crafts: config.Crafts{Coder: config.Craft{Model: cheapModel}, Review: config.Craft{Model: otherModel}, SeniorReview: list(cheapModel, otherModel)}, noSkip: true,
+			first: otherModel, senior: cheapModel, reason: runstore.ChoiceCheapest},
+		"level 1 moves off the senior's model to read an image": {crafts: config.Crafts{Coder: config.Craft{Model: cheapModel}, SeniorReview: list(cheapModel, otherModel)}, vision: otherModel, noSkip: true,
+			first: otherModel, senior: cheapModel, reason: runstore.ChoiceCheapest},
+		"level 1 moves onto the senior's model to read an image": {crafts: config.Crafts{Coder: config.Craft{Model: cheapModel}, SeniorReview: list(dearModel, otherModel)}, vision: otherModel,
+			first: otherModel, senior: dearModel, reason: runstore.ChoiceCheapest},
+		"level 1 is routed onto the senior's model": {crafts: config.Crafts{Coder: config.Craft{Model: "claude-sonnet-5-5"}, SeniorReview: list(dearModel, routedModel)}, routed: true,
+			first: routedModel, senior: dearModel, reason: runstore.ChoiceCheapest},
 		"level 1 off": {crafts: config.Crafts{Coder: list(dearModel, cheapModel), SeniorReview: list(dearModel, cheapModel)}, off: true,
 			first: "", senior: cheapModel, reason: runstore.ChoiceCheapest},
 	} {
@@ -457,6 +470,15 @@ func TestSeniorReviewSkipsTheFirstLineModel(t *testing.T) {
 				if tc.earlier != nil {
 					follow(t, r, *tc.earlier)
 				}
+				if tc.vision != "" {
+					r.cfg.Agent.Models.Vision, r.spec.Task = tc.vision, "match design/banner.png"
+				}
+				if tc.routed {
+					p := priceRoute(base, routedModel)
+					p.AllowDataTo = []string{"*"}
+					r.d.Providers["claude"] = p
+					r.projPolicy.policy.Routing = &config.Routing{Claude: &config.RoutingClaude{Via: config.RouteOpenRouter, Models: []string{"claude-sonnet-5-5"}}}
+				}
 				bootstrap(t, r)
 				if r.levels.L1.On == tc.off || r.levels.L1.Model != tc.first {
 					t.Errorf("level 1 = %+v, want %q", r.levels.L1, tc.first)
@@ -470,8 +492,8 @@ func TestSeniorReviewSkipsTheFirstLineModel(t *testing.T) {
 				if c := r.rec.ModelChoices[config.CraftSeniorReview]; len(c.Candidates) != len(tc.crafts.SeniorReview.Models.IDs()) {
 					t.Errorf("candidates = %+v, want the whole list", c.Candidates)
 				}
-				if !tc.off && !strings.Contains(log.String(), "left_to_first_line_review="+tc.first) && tc.reason != runstore.ChoiceKept {
-					t.Errorf("the log does not name the skipped model:\n%s", log)
+				if want := !tc.off && !tc.noSkip; strings.Contains(log.String(), "left_to_first_line_review="+tc.first) != want {
+					t.Errorf("the log names a skipped model: want %v\n%s", want, log)
 				}
 			})
 		}
@@ -494,5 +516,44 @@ func TestSeniorReviewWithNothingLeftIsRefused(t *testing.T) {
 				t.Errorf("err = %v, want the level guard's refusal", err)
 			}
 		})
+	}
+}
+
+// With no list the level guard alone decides, on the models the levels run: a
+// review craft of its own keeps level 1 apart from a senior review on the
+// coder's model, and does not where it is the senior review's.
+func TestFixedModelsMeetTheLevelGuardAsTheyRun(t *testing.T) {
+	fixed := func(m string) config.Craft { return config.Craft{Model: m} }
+	for name, tc := range map[string]struct {
+		review, senior string
+		refused        bool
+	}{
+		"the senior review on the coder's":    {review: otherModel, senior: cheapModel},
+		"the senior review on level 1's":      {review: otherModel, senior: otherModel, refused: true},
+		"all on the coder's":                  {senior: cheapModel, refused: true},
+		"the senior review on one of its own": {review: otherModel, senior: dearModel},
+	} {
+		for _, engine := range []bool{false, true} {
+			c := config.Crafts{Coder: fixed(cheapModel), Review: fixed(tc.review), SeniorReview: fixed(tc.senior)}
+			r, _ := listRun(t, c, "http://127.0.0.1:0")
+			if engine {
+				in := map[string]config.Craft{config.CraftCoder: c.Coder, config.CraftSeniorReview: c.SeniorReview}
+				if tc.review != "" {
+					in[config.CraftReview] = c.Review
+				}
+				r.projPolicy = engineNode(config.Engines{"V8": {Crafts: in}}, &config.LayerEngine{Default: "V8"})
+			}
+			r.cfg.Agent.FirstLineReview = config.FirstLineOn
+			err := r.resolvePolicy(t.Context(), r.cfg)
+			if tc.refused {
+				if err == nil || !strings.Contains(err.Error(), "may not run the same model as level 1") {
+					t.Errorf("%s, engine %v: err = %v, want the level guard's refusal", name, engine, err)
+				}
+				continue
+			}
+			if err != nil || r.levels.L1.Model != tc.review || r.levels.L2.Model != tc.senior {
+				t.Errorf("%s, engine %v: levels %+v, err %v; want %s and %s", name, engine, r.levels, err, tc.review, tc.senior)
+			}
+		}
 	}
 }

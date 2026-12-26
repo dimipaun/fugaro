@@ -157,7 +157,9 @@ func CraftLevelsRunning(in config.LevelInputs) map[policy.Level]bool {
 	if !rigor.Known(in.Mode) {
 		return nil
 	}
-	levels, _, err := config.ResolveLevels(in)
+	// Unguarded: the crafts' models are not in the levels yet, and a run refused
+	// for what the slots say before the write could be one the write sets right.
+	levels, err := config.ResolveLevelsUnguarded(in)
 	if err != nil {
 		// A configuration the resolver refuses resolves no levels, and the run
 		// is halted by that same refusal where the levels are resolved for real
