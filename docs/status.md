@@ -139,6 +139,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | Spec | Merged | Left |
 | --- | --- | --- |
 | orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after `fugaro update` on 0.49.0, which carries slices 1 to 3; not passed. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
+| pool-management | 0/12 | C1, T1 and T9 in a local build; T2 to T8, T10 and I1 wait on their edges; all approved 2026-12-25, on `main`; then owner-run Check 1740; docs/pool-management |
 
 ## To do or parked
 

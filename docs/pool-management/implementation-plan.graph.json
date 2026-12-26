@@ -1,0 +1,371 @@
+{
+  "schema_version": 3,
+  "plan": "docs/pool-management/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "C1",
+      "title": "the contract for a person's pool edit",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/personalpool_edit_wire.go",
+          "internal/cli/accounts_pool_edit_stub.go",
+          "docs/pool-management/contract-personal-edit.md",
+          "internal/credsvc/personalpool_edit_wire_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T1",
+      "title": "the rules allow an empty pool and an idle token",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/craft.go",
+          "internal/config/craft_test.go",
+          "internal/config/pins.go",
+          "internal/config/pins_test.go",
+          "internal/routing/checks.go",
+          "internal/routing/checks_test.go",
+          "internal/cli/doctor_routing.go",
+          "internal/cli/doctor_routing_test.go",
+          "internal/cli/empty_pool.go",
+          "internal/cli/empty_pool_test.go",
+          "internal/settings/registry.go",
+          "schemas/settings.schema.json",
+          "internal/cli/accounts_pool_check.go",
+          "internal/cli/accounts_pool_check_test.go",
+          "internal/cli/accounts_switch_test.go",
+          "internal/cli/init_policy_publish_test.go",
+          "internal/cli/accounts_add_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "take an account out, move an account",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/accounts_pool.go",
+          "internal/cli/accounts_pool_move.go",
+          "internal/cli/accounts_pool_move_test.go",
+          "internal/cli/accounts_pool_test.go",
+          "internal/cli/accounts_switch.go",
+          "internal/cli/accounts_switch_test.go",
+          "internal/cli/testdata/laconic_allowlist.txt",
+          "internal/cli/laconic_census_test.go",
+          "internal/cli/agentview_sources_test.go",
+          "internal/cli/root.go",
+          "internal/cli/report_exempt.go",
+          "internal/cli/noprompt_harness_test.go",
+          "scripts/live-checks/lib/fugaro-surface.tsv",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "rename a shared pool",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/accounts_pool.go",
+          "internal/cli/accounts_pool_rename.go",
+          "internal/cli/accounts_pool_rename_test.go",
+          "internal/cli/accounts_pool_test.go",
+          "internal/cli/accounts_rm.go",
+          "internal/cli/agentview_sources_test.go",
+          "internal/cli/root.go",
+          "internal/cli/report_exempt.go",
+          "internal/cli/noprompt_harness_test.go",
+          "scripts/live-checks/lib/fugaro-surface.tsv",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "the service edits a person's pools",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/creds/pool_users.go",
+          "internal/creds/pool_users_test.go",
+          "internal/credsvc/personalpool_edit.go",
+          "internal/credsvc/personalpool_edit_test.go",
+          "internal/credsvc/server.go",
+          "internal/credsvc/scope_installation.go",
+          "internal/credsvc/scope_installation_test.go",
+          "internal/credsvc/scope_workspace_test.go",
+          "internal/credsvc/slip_test.go",
+          "internal/credsvc/mobile_e2e_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "a launch says a pool is empty",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/launch_budget.go",
+          "internal/cli/run_chain_test.go",
+          "internal/cli/run.go"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "`accounts rm` keeps the pool and never refuses late",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/projectcfg_publish.go",
+          "internal/cli/accounts_rm.go",
+          "internal/cli/accounts_rm_test.go",
+          "internal/cli/accounts_pool_check.go",
+          "internal/cli/accounts_pool_check_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "what a publish says about a pool",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/project_cmd.go",
+          "internal/cli/init_policy_publish.go",
+          "internal/cli/init_policy_publish_test.go",
+          "internal/cli/init_policy_migrate.go",
+          "internal/cli/init_policy_named.go",
+          "internal/cli/init_policy_named_test.go",
+          "internal/cli/init.go",
+          "internal/cli/after_write.go",
+          "internal/cli/accounts_pool.go",
+          "internal/localcfg/localcfg.go"
+        ]
+      }
+    },
+    {
+      "id": "T8",
+      "title": "a person's own pools use the edit",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/accounts_pool_personal.go",
+          "internal/cli/accounts_pool_personal_edit.go",
+          "internal/cli/accounts_pool_personal_test.go",
+          "internal/cli/accounts_teammate_test.go",
+          "internal/cli/personal_pools_default_end_to_end_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T9",
+      "title": "Check 631 runs through",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/live-checks/check631.sh",
+          "scripts/live-checks/check631_test.sh",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    },
+    {
+      "id": "T10",
+      "title": "`fugaro update` publishes a held empty pool",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_effort_publish_stage.go",
+          "internal/cli/update_empty_pool_publish_test.go"
+        ]
+      }
+    },
+    {
+      "id": "I1",
+      "title": "join the sides, and the documents",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/accounts_pool_edit_stub.go",
+          "internal/cli/accounts_pool_personal_edit.go",
+          "internal/cli/pool_management_end_to_end_test.go",
+          "docs/project-claude-accounts.md",
+          "docs/policy-migration.md",
+          "docs/gcp-live-checklist.md",
+          "docs/releases/v0.50.0.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T2",
+      "needs": "C1",
+      "reason": "interface: personalPoolEdit"
+    },
+    {
+      "task": "T2",
+      "needs": "T1",
+      "reason": "behaviour: its fixtures hold an empty pool"
+    },
+    {
+      "task": "T3",
+      "needs": "T2",
+      "reason": "shared files"
+    },
+    {
+      "task": "T3",
+      "needs": "T4",
+      "reason": "behaviour: which runs block a rename"
+    },
+    {
+      "task": "T3",
+      "needs": "T6",
+      "reason": "the conflict its dry run reports, and accounts_rm.go"
+    },
+    {
+      "task": "T4",
+      "needs": "C1",
+      "reason": "interface: the wire"
+    },
+    {
+      "task": "T5",
+      "needs": "T1",
+      "reason": "behaviour: its fixtures hold an empty pool"
+    },
+    {
+      "task": "T6",
+      "needs": "T1",
+      "reason": "behaviour: its fixtures hold an empty pool"
+    },
+    {
+      "task": "T7",
+      "needs": "T1",
+      "reason": "behaviour: the hold, and one shared test file"
+    },
+    {
+      "task": "T8",
+      "needs": "C1",
+      "reason": "interface: the wire"
+    },
+    {
+      "task": "I1",
+      "needs": "C1",
+      "reason": "deletes the stub"
+    },
+    {
+      "task": "I1",
+      "needs": "T2",
+      "reason": "wires it"
+    },
+    {
+      "task": "I1",
+      "needs": "T3",
+      "reason": "wires it"
+    },
+    {
+      "task": "I1",
+      "needs": "T4",
+      "reason": "wires it"
+    },
+    {
+      "task": "I1",
+      "needs": "T8",
+      "reason": "wires it"
+    },
+    {
+      "task": "I1",
+      "needs": "T6",
+      "reason": "documents what it does"
+    },
+    {
+      "task": "I1",
+      "needs": "T9",
+      "reason": "one file: the checklist"
+    },
+    {
+      "task": "T2",
+      "needs": "T7",
+      "reason": "behaviour: the publish of several named pools, and accounts_pool.go"
+    },
+    {
+      "task": "I1",
+      "needs": "T5",
+      "reason": "documents what it does"
+    },
+    {
+      "task": "I1",
+      "needs": "T7",
+      "reason": "documents what it does"
+    },
+    {
+      "task": "T8",
+      "needs": "T4",
+      "reason": "behaviour: an existing test drives the real handler"
+    },
+    {
+      "task": "T10",
+      "needs": "T7",
+      "reason": "behaviour: the hold it lifts"
+    },
+    {
+      "task": "I1",
+      "needs": "T10",
+      "reason": "documents what it does"
+    }
+  ]
+}
