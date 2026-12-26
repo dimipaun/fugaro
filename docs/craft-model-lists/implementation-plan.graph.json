@@ -168,7 +168,9 @@
     "paths": [
      "internal/runner/modelchoice.go",
      "internal/runner/modelchoice_test.go",
-     "internal/runner/policy.go"
+     "internal/runner/policy.go",
+     "internal/modelprice/modelprice.go",
+     "internal/modelprice/modelprice_test.go"
     ]
    }
   },

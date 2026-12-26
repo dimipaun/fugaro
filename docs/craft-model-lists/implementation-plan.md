@@ -131,12 +131,13 @@ Answers that shaped it: Fugaro picks once per run from live OpenRouter prices (D
 
 ### T7: the run picks its model
 - Acceptance: a run whose craft has a list runs the cheapest for every stage of that craft and records why; with no list it makes no request.
-- Files: `internal/runner/modelchoice.go` (new), `internal/runner/modelchoice_test.go` (new), `internal/runner/policy.go` (one call, after `applyEngine` and before `applyCrafts`).
+- Files: `internal/runner/modelchoice.go` (new), `internal/runner/modelchoice_test.go` (new), `internal/runner/policy.go` (one call, after `applyEngine` and before `applyCrafts`), `internal/modelprice/modelprice.go` and its test (the three fixes below).
 - Reuses: `stageCrafts` and `resolveEngine`, both memoized, whose answers it rewrites; `modelProviders`; `stageCraft`; `Store.Sibling(id).ReadRecord`.
 - Order, per distinct list: the earlier run's model when it is on the list, taken from the first craft in `CraftNames` order that has one (D5338), else `modelprice.Estimate` under one 5-second context for the whole run, else the first model. The lowest estimate wins; a tie goes to the earlier in the list.
 - Rules: write the choice into both the resolved crafts and the engine's lineup, then clear nothing else. A list whose models sit on two providers is estimated per provider. Record one `ModelChoice` per craft that has a list. One log line names the craft, the model and the reason.
-- Tests: `TestRunPicksTheCheapestListedModel` (slot, pins and record agree), `TestEngineLevelsRunTheChosenModel`, `TestFollowUpKeepsTheEarlierModel`, `TestFollowUpChoosesAgainWhenTheModelLeftTheList`, `TestFollowUpReadsTheStageModelOfAnOlderRecord`, `TestResumeKeepsTheModel`, `TestUnreadPricesUseTheFirstModel`, `TestSlowPricesStopAtTheLimit`, `TestNoListMakesNoRequest`, `TestCraftsSharingAListShareTheChoice`.
-- Command: `go test ./internal/runner/ -run 'ListedModel|ChosenModel|EarlierModel|ChoosesAgain|StageModelOfAnOlder|ResumeKeepsTheModel|UnreadPrices|SlowPrices|NoListMakes|SharingAList' -count=1`
+- In `modelprice`, from T1's review: a cached price of `"0"` is free, not missing, as in the catalog (some endpoints publish one); a JSON type error reads "unexpected response shape", not a Go type; and a test pins that the first failure ends the other reads.
+- Tests: `TestEstimateTakesAFreeCachedPrice`, `TestEstimateStopsAtTheFirstFailure`, `TestRunPicksTheCheapestListedModel` (slot, pins and record agree), `TestEngineLevelsRunTheChosenModel`, `TestFollowUpKeepsTheEarlierModel`, `TestFollowUpChoosesAgainWhenTheModelLeftTheList`, `TestFollowUpReadsTheStageModelOfAnOlderRecord`, `TestResumeKeepsTheModel`, `TestUnreadPricesUseTheFirstModel`, `TestSlowPricesStopAtTheLimit`, `TestNoListMakesNoRequest`, `TestCraftsSharingAListShareTheChoice`.
+- Command: `go test ./internal/runner/ -run 'ListedModel|ChosenModel|EarlierModel|ChoosesAgain|StageModelOfAnOlder|ResumeKeepsTheModel|UnreadPrices|SlowPrices|NoListMakes|SharingAList' -count=1 && go test -race ./internal/modelprice/ -count=1`
 - Red step: `TestRunPicksTheCheapestListedModel` runs the first model.
 - Depends on: C1 (the record), T1 (the estimate), T4 (the resolved lists).
 - Commit: `feat(runner): run the cheapest of a craft's listed models`
@@ -189,6 +190,7 @@ Critical path, as `fugaro plan graph` reads it: C1 → T3 → T6 → T9, 4 of 10
 | `internal/cli/project_cmd.go` | C1 (0), T5 (1) |
 | `internal/cli/craft_models_fence_test.go` | C1 (0), T5 (1, deletes it) |
 | `internal/cli/testdata/writer_gaps.golden` | C1 (0), T8 (2) |
+| `internal/modelprice/modelprice.go` and its test | T1 (0), T7 (2) |
 
 **Release rule:** T3, T5, T6 and T7 ship in one release, and T6 merges before T7. T5 without T6 could publish an unrouted list the next release refuses to read; T7 without T6 would let a run choose a model its launch neither checked nor was granted. It is an order of merging, not of building, so it is no edge.
 
