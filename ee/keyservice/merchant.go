@@ -427,7 +427,11 @@ func (s *Service) apply(ctx context.Context, e Event) error {
 			// a price, a status, a billing period — and minting a key for it
 			// would reissue the licence on every unrelated update the merchant
 			// sends. Its instant is kept, or an older count that arrives next
-			// would replace this one.
+			// would replace this one; and the licence is put back to the count, for
+			// one whose own mint failed.
+			if _, err := s.licenceSeats(ctx, e); err != nil {
+				return err
+			}
 			sub.At = e.OccurredAt
 			return s.store.SaveSubscription(ctx, sub)
 		}
@@ -703,31 +707,57 @@ func (s *Service) renewedLicence(ctx context.Context, e Event, licence string, e
 		// term they do not get.
 		return fmt.Errorf("%w: the renewal %s belongs to the subscription %s, whose record names no licence", ErrNoTransaction, e.ID, e.Subscription)
 	}
-	return s.changeLicence(ctx, e, licence, func(held *WireEntitlement) {
+	_, err := s.changeLicence(ctx, e, licence, func(held *WireEntitlement) {
 		if end.After(held.EndsAt) {
 			held.EndsAt = end
 		}
 	})
+	return err
 }
 
-// changeLicence applies one event to the licence its subscription bought.
-func (s *Service) changeLicence(ctx context.Context, e Event, licence string, change func(*WireEntitlement)) error {
-	held, present, err := getRecord[WireEntitlement](ctx, s.docs, entitlementsCollection, licence)
+// changeLicence applies one event to the licence its subscription bought. It is
+// a transaction because a binding and a revocation write the same record, and
+// neither takes the events' lock.
+func (s *Service) changeLicence(ctx context.Context, e Event, licence string, change func(*WireEntitlement)) (WireEntitlement, error) {
+	var changed WireEntitlement
+	err := s.docs.Update(ctx, func(ctx context.Context, tx Tx) error {
+		held, present, err := getRecord[WireEntitlement](ctx, tx, entitlementsCollection, licence)
+		if err != nil {
+			return err
+		}
+		if !present {
+			return fmt.Errorf("%w: the event %s names the licence %s, which the store does not hold", ErrNoTransaction, e.ID, licence)
+		}
+		changed = held
+		if change(&changed); changed == held {
+			return nil
+		}
+		return putRecord(ctx, tx, entitlementsCollection, licence, changed)
+	})
+	return changed, err
+}
+
+// licenceSeats writes an event's seats to the licence its subscription bought.
+func (s *Service) licenceSeats(ctx context.Context, e Event) (WireEntitlement, error) {
+	licence, err := s.licenceOf(ctx, e.Subscription)
 	if err != nil {
-		return err
+		return WireEntitlement{}, err
 	}
-	if !present {
-		return fmt.Errorf("%w: the event %s names the licence %s, which the store does not hold", ErrNoTransaction, e.ID, licence)
+	return s.changeLicence(ctx, e, licence, func(held *WireEntitlement) { held.Seats = e.Seats })
+}
+
+// boundProject is the project the customer bound one licence to, and empty
+// before the binding. A merchant event names the portal's own workspace, and a
+// key bound to that verifies nowhere.
+func (s *Service) boundProject(ctx context.Context, licence WireEntitlement) (string, error) {
+	if licence.BoundAt == nil || licence.WorkspaceID == nil {
+		return "", nil
 	}
-	change(&held)
-	doc, err := storedDoc(held)
-	if err != nil {
-		return err
+	workspace, _, err := getRecord[WireWorkspace](ctx, s.docs, workspacesCollection, *licence.WorkspaceID)
+	if err != nil || workspace.ProjectID == nil {
+		return "", err
 	}
-	if err := s.docs.Put(ctx, entitlementsCollection, held.ID, doc); err != nil {
-		return fmt.Errorf("keyservice: the event %s could not be written to the licence %s: %w", e.ID, held.ID, err)
-	}
-	return nil
+	return *workspace.ProjectID, nil
 }
 
 // purchaseLicenceID is the id of the licence one transaction bought. It is taken
@@ -960,11 +990,6 @@ func (s *Service) reissue(ctx context.Context, req reissueRequest) (MintedV1, er
 		}
 		if known {
 			hash = state.RenewalSecretHash
-			if state.WorkspaceID != "" {
-				// The project the customer bound. The event names the portal's
-				// workspace, and a key bound to that verifies nowhere.
-				req.Request.WorkspaceID = state.WorkspaceID
-			}
 		}
 	}
 	request := req.Request
@@ -1035,20 +1060,16 @@ func (s *Service) seatChanged(ctx context.Context, e Event, sub Subscription) er
 	// successor it mints is a key of that licence and not a second one bought by
 	// this event (§5.3), and D2200's kept secret is the licence's (P3.6). It
 	// carries the seats too, because a binding mints from it.
-	entitlement, err := s.licenceOf(ctx, sub.ID)
+	entitlement, err := s.licenceSeats(ctx, e)
 	if err != nil {
 		return err
 	}
-	if err := s.changeLicence(ctx, e, entitlement, func(held *WireEntitlement) { held.Seats = e.Seats }); err != nil {
-		return err
-	}
-	records, err := s.store.Issuances(ctx)
+	project, err := s.boundProject(ctx, entitlement)
 	if err != nil {
 		return err
 	}
-	_, bound := newestIssuance(records, entitlement)
 	days := daysBetween(s.now(), sub.Expires)
-	if days < 1 || !bound {
+	if days < 1 || project == "" {
 		// The term is over and the renewal is the path that covers the next
 		// one; a seat change on an ended term mints nothing rather than
 		// minting something that has already expired. The seats are kept: the
@@ -1073,8 +1094,8 @@ func (s *Service) seatChanged(ctx context.Context, e Event, sub Subscription) er
 		return fmt.Errorf("%w: the seat change %s is for a subscription whose term is not one the checkout sells (D442)", ErrNoClaims, e.ID)
 	}
 	if _, err := s.reissue(ctx, reissueRequest{
-		Entitlement:  entitlement,
-		Request:      s.paidRequest(policy, e.WorkspaceID, sub.Organisation, e.Seats, days),
+		Entitlement:  entitlement.ID,
+		Request:      s.paidRequest(policy, project, sub.Organisation, e.Seats, days),
 		Applicant:    to,
 		Source:       e.ID,
 		Subscription: e.Subscription,

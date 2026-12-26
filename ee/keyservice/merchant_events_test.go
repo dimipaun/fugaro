@@ -5,6 +5,7 @@ package keyservice
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -80,6 +81,11 @@ func TestAPartPeriodChargeDoesNotExtendTheTerm(t *testing.T) {
 		f.advance(17 * day)
 		if code := f.charge("evt-2", f.now, 6, term-17); code != http.StatusOK {
 			t.Fatalf("the charge was answered %d, want 200", code)
+		}
+		f.paidThrough(end)
+		// Nor does one whose period ends sooner take any of it off.
+		if code := f.charge("evt-3", f.now, 6, 3); code != http.StatusOK {
+			t.Fatalf("the short charge was answered %d, want 200", code)
 		}
 		f.paidThrough(end)
 	}
@@ -282,6 +288,12 @@ func TestASeatBoughtInThePortalReachesTheInstallation(t *testing.T) {
 		t.Errorf("the first key carries %d seat(s), want the 4 bought", key.Seats)
 	}
 
+	// A key handed out at sign-in is the newest and names the portal's workspace.
+	f.advance(time.Minute)
+	f.svc.mintsV1 = f.recording
+	if _, err := f.svc.signInMint(context.Background(), paidSubscription, "account-1"); err != nil {
+		t.Fatalf("signing in: %v", err)
+	}
 	f.advance(time.Minute)
 	seats(f, "evt-3", 6)
 	records := f.records()
@@ -290,8 +302,8 @@ func TestASeatBoughtInThePortalReachesTheInstallation(t *testing.T) {
 	if err != nil || !held {
 		t.Fatalf("reading the new key's state (held=%v, err=%v)", held, err)
 	}
-	if len(records) != 2 || key.Seats != 6 || state.WorkspaceID != workspaceID {
-		t.Errorf("%d key(s), the newest for %d seat(s) bound to %q, want 2, 6 and %q", len(records), key.Seats, state.WorkspaceID, workspaceID)
+	if len(records) != 3 || key.Seats != 6 || state.WorkspaceID != workspaceID {
+		t.Errorf("%d key(s), the newest for %d seat(s) bound to %q, want 3, 6 and %q", len(records), key.Seats, state.WorkspaceID, workspaceID)
 	}
 }
 
@@ -329,5 +341,47 @@ func TestACancellationAlwaysCancels(t *testing.T) {
 				t.Errorf("cancelled=%v at %s, want true at the newest event's %s", sub.Cancelled, sub.At, f.now)
 			}
 		})
+	}
+}
+
+// TestAFailedSeatChangeLeavesNoSeatsBehind: six seats whose key could not be
+// mailed, and five again before the retry.
+func TestAFailedSeatChangeLeavesNoSeatsBehind(t *testing.T) {
+	f := newFixture(t)
+	f.purchase("evt-1", "acme.example", 5, 30)
+	f.advance(time.Hour)
+	mail := f.svc.mail
+	f.svc.mail = failingMailer{}
+	if rec := f.event(Event{ID: "evt-2", Type: EventSeatChange, Organisation: "acme.example", Seats: 6}); rec.Code == http.StatusOK {
+		t.Fatal("a seat change whose mail failed was answered 200, want the merchant to retry")
+	}
+	f.svc.mail = mail
+	f.advance(time.Minute)
+	f.event(Event{ID: "evt-3", Type: EventSeatChange, Organisation: "acme.example", Seats: 5})
+	if got := f.onlyEntitlement(t).Seats; got != 5 {
+		t.Errorf("the licence carries %d seat(s), want 5", got)
+	}
+}
+
+type failingMailer struct{}
+
+func (failingMailer) Send(context.Context, Message) error { return errors.New("no mail today") }
+
+// TestAnEventDoesNotUndoARevocation: operations revoke outside the events' lock.
+func TestAnEventDoesNotUndoARevocation(t *testing.T) {
+	f := newFixture(t)
+	f.purchase("evt-1", "acme.example", 5, 30)
+	f.advance(29 * day)
+	f.svc.docs = &racingDocs{Docs: f.svc.docs, spy: f.docs, before: func(*docsSpy) {
+		licence := f.onlyEntitlement(t)
+		licence.Status = entitlementRevoked
+		f.seed(entitlementsCollection, licence.ID, licence)
+	}}
+	if code := f.charge("evt-2", f.now, 5, 30); code != http.StatusOK {
+		t.Fatalf("the renewal was answered %d, want 200", code)
+	}
+	licence := f.onlyEntitlement(t)
+	if licence.Status != entitlementRevoked || !licence.EndsAt.Equal(f.now.Add(30*day)) {
+		t.Errorf("the licence is %q until %s, want it revoked and its term moved", licence.Status, licence.EndsAt)
 	}
 }
