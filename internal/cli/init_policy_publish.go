@@ -992,6 +992,7 @@ func policyContextRefusal(p *projectpolicy.Policy, shipped bool) error {
 // differ; TestUpdateStageAndTheExplicitDoorBuildTheSameNode is the guard.
 func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *projectpolicy.Policy, base []byte, exists, seed, removeRouting bool, identities map[string]string) ([]byte, *projectpolicy.Policy, map[string]string, []string, error) {
 	decideEffortHold(ctx, lc)
+	decideEmptyPoolHold(ctx, lc)
 	allow, sources, err := publishAllowRepos(ctx, lc, old, seed)
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -1185,6 +1186,11 @@ func modelRoutingForPublish(lc *localcfg.Config, old *projectpolicy.Policy, pool
 			pub.Rule, pub.Principal, pub.Threshold = held.Rule, held.Principal, held.Threshold
 		}
 		if c, ok := stated[q.Name]; ok {
+			// A held pool is the node's, whole.
+			if was, has := node[q.Name]; has && emptyPoolHeld(lc, c) {
+				out.Pools = append(out.Pools, was)
+				continue
+			}
 			if c.Rule != "" {
 				pub.Rule = c.Rule
 			}

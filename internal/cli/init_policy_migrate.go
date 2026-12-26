@@ -178,7 +178,7 @@ type policyMigration struct {
 	// agent session (#5928).
 	before, after []byte
 	named         bool
-	pool          *namedPool
+	pool          []*namedPool
 	// partial is set where the write was narrowed to that edit, so the node
 	// does not state all the config does.
 	partial bool
@@ -259,8 +259,12 @@ func policyMigrationFor(ctx context.Context, lc *localcfg.Config) (m *policyMigr
 // held is the set of repositories the run holds (D3644 as amended): this stage
 // publishes for every other repository and leaves a held one's entry exactly as
 // the node carries it (O4).
-func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath string, held []string, projects *bbProjects) (m *policyMigration, published bool, err error) {
+//
+// say takes the line of each pool left off the node when the run builds no
+// publish, whose diff would carry it; nil drops them.
+func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath string, held []string, projects *bbProjects, say ...func(string)) (m *policyMigration, published bool, err error) {
 	decideEffortHold(ctx, lc)
+	decideEmptyPoolHold(ctx, lc)
 	lc, db, err := budgetDBFor(ctx, lc)
 	if err != nil {
 		return nil, false, err
@@ -481,6 +485,14 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	if len(m.drift) > 0 {
 		if err := publishPlanFor(ctx, db, lc, m, base, old); err != nil {
 			return nil, true, err
+		}
+	}
+	if m.pub == nil {
+		_, lines := publishedCraftPools(lc, old, publishedCraftCredentials(lc, old))
+		for _, line := range lines {
+			for _, f := range say {
+				f(strings.TrimSpace(line))
+			}
 		}
 	}
 	// The write is the publisher's write, so it holds the publisher's gate
@@ -2269,7 +2281,11 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		// the run's own config is left as it is.
 		lc := s.e.r.routingForPublish(s.e.lc)
 		lc.SetEffortHold(effortHeldInUpdate)
-		m, published, err := policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc))
+		// The update's images move after this stage; every other door asks.
+		if !s.e.r.o.afterWrite && s.e.r.o.doorName() == updateDoor.name {
+			lc.SetEmptyPoolHold(effortHeldInUpdate)
+		}
+		m, published, err := policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc), s.e.r.warn)
 		s.m, s.published, s.err = m, published, err
 		if m != nil {
 			s.e.r.gradeMig = m.grades

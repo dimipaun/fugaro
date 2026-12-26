@@ -546,3 +546,31 @@ func TestNoTerminalAccountsSwitchLeavesWaitingEntriesOut(t *testing.T) {
 		t.Errorf("a waiting entry was published: %s\n%s%s", j, out, errOut)
 	}
 }
+
+// Every pool the command names goes, an emptied one included, and nothing else
+// that waits (D5129).
+func TestNoTerminalPublishCarriesTwoNamedPools(t *testing.T) {
+	releaseBuild(t, "0.50.0")
+	r, db := afterWriteFixture(t)
+	node := rigDerived(v3Node(nil))
+	node["allow_repos"] = []any{"github/acme/app"}
+	node["craft_credentials"] = []any{map[string]any{"name": "a", "type": "claude-oauth"}, map[string]any{"name": "b", "type": "claude-oauth"}}
+	node["craft_pools"] = []any{
+		map[string]any{"name": "x", "owner": "o@example.com", "members": []any{"a"}},
+		map[string]any{"name": "y", "owner": "o@example.com", "members": []any{"b"}},
+	}
+	db.Set(projectpolicy.PathShared(), node)
+	noAgentSession(t)
+	r.appendConfig(t, "credentials:\n  - { name: a, type: claude-oauth }\n  - { name: b, type: claude-oauth }\n"+
+		"model_prices:\n  acme/one: {input_per_m: 1, output_per_m: 2}\n"+
+		"pools:\n  - { name: x, owner: o@example.com }\n  - { name: y, owner: o@example.com, members: [b, a] }\n")
+	wrote := []byte(readFileString(t, r.cfg))
+	cmd, out := afterWriteCmd(t, "project", "binaries", "max-bytes")
+	err := runAfterWrite(t.Context(), cmd, afterWriteChange{Key: binariesMaxBytesKey, Store: settings.StoreLocal, Before: wrote, After: wrote,
+		Named: []*namedPool{{name: "x", keys: []string{"members"}}, {name: "y", keys: []string{"members"}}}})
+	got, _ := db.Value(projectpolicy.PathShared()).(map[string]any)
+	want := `[{"name":"x","owner":"o@example.com"},{"members":["b","a"],"name":"y","owner":"o@example.com"}]`
+	if j := jsonText(got["craft_pools"]); err != nil || j != want || got["model_prices"] != nil {
+		t.Errorf("err %v, craft_pools %s, model_prices %s:\n%s", err, j, jsonText(got["model_prices"]), out.String())
+	}
+}

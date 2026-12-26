@@ -4473,3 +4473,132 @@ func TestUpdateReseedWithNoTerminalCutsTheDerivedMembers(t *testing.T) {
 		t.Errorf("no line says why:\n%s", out)
 	}
 }
+
+const poolCredsYAML = "credentials:\n  - { name: a, type: claude-oauth }\n  - { name: b, type: claude-oauth }\n"
+
+// poolNode is staleBudgetNode with the credentials a, b and gone, and pools.
+func poolNode(pools ...map[string]any) map[string]any {
+	n := staleBudgetNode()
+	var creds, list []any
+	for _, name := range []string{"a", "b", "gone"} {
+		creds = append(creds, map[string]any{"name": name, "type": "claude-oauth"})
+	}
+	for _, p := range pools {
+		list = append(list, p)
+	}
+	n["craft_credentials"], n["craft_pools"] = creds, list
+	return n
+}
+
+func publishedPool(t *testing.T, f *projectFixture, name string) config.Pool {
+	t.Helper()
+	for _, p := range publishedPolicy(t, f).CraftPools {
+		if p.Name == name {
+			return p
+		}
+	}
+	t.Fatalf("no published pool %s", name)
+	return config.Pool{}
+}
+
+// Both doors, for an owned pool and one of the project's own (D5121).
+func TestPublishKeepsThePublishedStrategy(t *testing.T) {
+	const yaml = poolCredsYAML + "pools:\n  - { name: team, owner: o@example.com, members: [a] }\n" +
+		"  - { name: own, members: [b], principal: { kind: project, id: aurora } }\n"
+	for _, door := range []string{"publish", "update"} {
+		t.Run(door, func(t *testing.T) {
+			f := newProjectFixture(t, yaml)
+			f.db.Set(projectpolicy.PathShared(), poolNode(
+				map[string]any{"name": "team", "owner": "o@example.com", "members": []any{"a"}, "strategy": "round-robin"},
+				map[string]any{"name": "own", "members": []any{"b"}, "legacy_open": true, "strategy": "round-robin"}))
+			if door == "update" {
+				if out, err := newMigrationRig(t, f, &initOptions{}).apply(t, true); err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+			} else if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			for _, name := range []string{"team", "own"} {
+				if got := publishedPool(t, f, name).Strategy; got != "round-robin" {
+					t.Errorf("pool %s strategy %q, want the published round-robin", name, got)
+				}
+			}
+		})
+	}
+}
+
+const heldPoolYAML = poolCredsYAML + "pools:\n  - { name: team, owner: o@example.com }\n"
+
+func heldPoolFixture(t *testing.T, extra string) *projectFixture {
+	t.Helper()
+	f := newProjectFixture(t, heldPoolYAML+extra)
+	f.db.Set(projectpolicy.PathShared(), poolNode(
+		map[string]any{"name": "team", "owner": "o@example.com", "members": []any{"a", "gone"}}))
+	return f
+}
+
+const heldPoolLine = "craft_pools team kept as published: an older release cannot read an empty pool"
+
+func TestPublishKeepsACredentialAHeldPoolLists(t *testing.T) {
+	f := heldPoolFixture(t, "node_removals:\n  craft_credentials: [gone]\n")
+	out, _, err := execute(t, "project", "policy", "publish")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !slices.ContainsFunc(publishedPolicy(t, f).CraftCredentials, func(c config.Credential) bool { return c.Name == "gone" }) {
+		t.Errorf("the credential the held pool lists left the node:\n%s", out)
+	}
+	if file := readFileString(t, f.path); !strings.Contains(file, "craft_credentials: [gone]") {
+		t.Errorf("the removal is no longer recorded:\n%s", file)
+	}
+}
+
+func TestPublishHoldsAnEmptyPoolBeforeTheUpdate(t *testing.T) {
+	f := heldPoolFixture(t, "")
+	out, _, err := execute(t, "project", "policy", "publish")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := publishedPool(t, f, "team").Members; !slices.Equal(got, []string{"a", "gone"}) {
+		t.Errorf("members %v, want the published ones", got)
+	}
+	if strings.Count(out, heldPoolLine+"; run "+selfCommand()+" update") != 1 {
+		t.Errorf("want one line:\n%s", out)
+	}
+}
+
+// A release build has nothing older to wait for, and the update still holds:
+// its images move after the policy. The line shows with nothing to publish too.
+func TestUpdatesPolicyStageHoldsAnEmptyPool(t *testing.T) {
+	releaseBuild(t, "0.50.0")
+	f := heldPoolFixture(t, "")
+	for _, run := range []string{"publishing", "settled"} {
+		h := newMigrationRig(t, f, &initOptions{})
+		out, err := h.apply(t, true)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", run, err, out)
+		}
+		if got := publishedPool(t, f, "team").Members; !slices.Equal(got, []string{"a", "gone"}) {
+			t.Errorf("%s: members %v, want the published ones", run, got)
+		}
+		if strings.Count(out, heldPoolLine) != 1 || strings.Contains(out, selfCommand()+" update") {
+			t.Errorf("%s: want one line that does not send the update to itself:\n%s", run, out)
+		}
+	}
+}
+
+func TestPublishOfAnEmptyPoolSettles(t *testing.T) {
+	releaseBuild(t, "0.50.0")
+	f := heldPoolFixture(t, "")
+	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := publishedPool(t, f, "team").Members; len(got) != 0 {
+		t.Fatalf("members %v, want none", got)
+	}
+	before := nodeETag(t, f)
+	st, err := newMigrationRig(t, f, &initOptions{}).s.Check(t.Context())
+	if err != nil || st.State != initflow.Done || nodeETag(t, f) != before {
+		t.Errorf("the second publish: %s %q %v", st.State, st.Detail, err)
+	}
+}
