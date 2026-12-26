@@ -141,13 +141,13 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | Spec | Merged | Left |
 | --- | --- | --- |
 | orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after `fugaro update` on 0.49.0, which carries slices 1 to 3; not passed. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
+| reuse-passed-tests | 5/6 | T6 in a local build (#6704); docs/reuse-passed-tests |
 
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
-| reuse-passed-tests | 0/6: T1 to T6 all approved 2026-12-25; T1, T2 and T3 can start at once, T4 to T6 wait on their edges (#6704); docs/reuse-passed-tests |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done
