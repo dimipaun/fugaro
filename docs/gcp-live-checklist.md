@@ -1301,6 +1301,7 @@ probe account carries predefined grants only).
 | 1703 | **`fugaro update` reads many Bitbucket repositories faster, with a line on screen at once** ([`docs/update-progress/`](update-progress/implementation-plan.md), its **Check 1703**, U1 and U2): after the release carrying it, the step list comes sooner and no read is throttled | See "Check 1703" below; **you** run it, at your own terminal, on an installation with many Bitbucket repositories; **no script**, and **no agent runs any step of it** | No run. Two `fugaro update`. **OWNER-RUN, NOT RUN.** |
 | 1710 | **A teammate with no local config stores and lists their own token** ([`docs/issue-6668/`](issue-6668/implementation-plan.md), its **Check 1710**, U1): after the release carrying it, `accounts add` and `accounts pool ls` work from a checkout alone | See "Check 1710" below; **you** or a teammate run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | No run. One Claude token. **OWNER-RUN, NOT RUN.** |
 | 1730 | **An engine set on 0.44.0 to 0.48.0 reaches the node with its models** ([`docs/engines-one-home/`](engines-one-home/implementation-plan.md), its **Check 1730** and task **CK1**, U1; #6790): after the release carrying it, `fugaro update` on project `fugaro` ends with no policy error and names each engine it moved, `fugaro engines list` shows every moved engine that had a model or `extends`, and a second `fugaro update` moves nothing and publishes no policy beyond a held craft effort | See "Check 1730" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: two updates and one read. **OWNER-RUN, NOT RUN.** |
+| 1760 | **A run picks the cheaper model of a coder's list, and its follow-up keeps it** ([`docs/craft-model-lists/`](craft-model-lists/implementation-plan.md), its **Check 1760**, U1): after the release carrying it and `fugaro update`, the record's `model_choices.coder` names the cheaper model with both estimates, then `kept` | See "Check 1760" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two small paid runs, $5 each at most. **OWNER-RUN, NOT RUN.** |
 | 1200 | **The 0.41.x update reads every repository of a Bitbucket-served project** ([`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md), its **Check 1200** and task **T6**; #5495, #5496, #5497, #5499): after 0.41.2 and `fugaro update`, the checkout and secrets stages read every enrolled repository with no `unread`, the update from a `master` checkout warns nothing about `origin/main`, and a context listing past one page is not refused | See "Check 1200" below; **you** run it at your own terminal, from a checkout of the project whose base branch is `master`, **never `belong`**; **no agent runs any step of it** | `fugaro update` (idempotent, the update you run anyway), `fugaro update --check` and one `fugaro image build`, a paid Cloud Build only if the entry's image is stale. **OWNER-RUN, NOT RUN. WAIVED 2026-12-24.** |
 | 1160 | **The fence's passwd: a fenced Maven build finds `$HOME/.m2`, not `/root/.m2`** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1160** and task **K1**; **U3**, **P1**, #5289): after 0.39.1 and `fugaro update`, with no `MAVEN_OPTS` override, a run's `fugaro verify build` gets past `Could not create local repository at /root/.m2/repository` | See "Check 1160" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1160-fence-passwd.sh --checkout <the Maven repository's checkout>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 | 1162 | **The fence's egress: a fenced build reaches the Nexus through the runner's relay, and the metadata server does not resolve** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1162** and task **K2**; **U3**, **R2**, **F9**, #5288): after the fence-egress work and `fugaro update`, with the Nexus host in the image's catalog `egress` and no `warm`, a run's `fugaro verify build` PASSES (so it resolved from the Nexus through the relay), a fenced `getent hosts metadata.google.internal` prints nothing, a fenced write of `metadata.google.internal:80` straight to `egress.sock` is refused and the runner logs it, and the runner's log carries no refusal for the Nexus host | See "Check 1162" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1162-fence-egress.sh --checkout <the Maven repository's checkout> --nexus-host <the host in the image's catalog egress>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
@@ -31012,3 +31013,70 @@ fugaro doctor
 
 Pass: the report has the line naming their role (not `admin`). If it does not, run `fugaro doctor --json` there
 and paste it here; `role` missing means the role or the probe could not be read.
+
+## Check 1760: a run picks the cheaper model of a coder's list, and its follow-up keeps it (project `sandbox`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/craft-model-lists/`](craft-model-lists/implementation-plan.md) task **T9**, U1 (a job can read OpenRouter's public prices). **Owner-run**, after `brew upgrade` to the release carrying model lists, on every machine that uses `sandbox` (D5344). On 2026-12-26 `sandbox` had no stored OpenRouter key and ran in `observe`, which refuses a provider's model, so the setup does both.
+
+```bash
+# === Check 1760: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1760 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1760 stopped: no fugaro on PATH" >&2; exit 1; }
+cd /Users/dimi/git.lattica/fugarosandbox2 || exit 1
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1760 stopped: never belong" >&2; exit 1; }
+echo "Check 1760 ready"
+```
+
+**Setup**, once. The first line asks for the OpenRouter key at a hidden prompt; the `perl` line lets the route serve the second model:
+
+```sh
+fugaro secrets set openrouter-api-key --project sandbox
+fugaro settings set budget.per_run_usd 5 --project sandbox
+fugaro settings set budget.mode enforce --project sandbox
+fugaro budget set --global --mode enforce --daily 20 --per-run 5 --project sandbox
+grep -q mistralai/mistral-5-flash ~/.config/fugaro/projects/sandbox.yaml || perl -pi -e 's{^(\s*)- deepseek/\*$}{$1- deepseek/*\n$1- mistralai/mistral-5-flash}' ~/.config/fugaro/projects/sandbox.yaml
+fugaro models add deepseek/deepseek-v4.1-flash --project sandbox
+fugaro models add mistralai/mistral-5-flash --project sandbox
+fugaro engines set check1760 --craft coder=deepseek/deepseek-v4.1-flash,mistralai/mistral-5-flash --craft senior-review=claude-opus-5-5 --project sandbox
+fugaro update --project sandbox
+```
+
+**The run**, then, when it has ended, its record:
+
+```sh
+R1="$(date -u +%Y%m%d-%H%M%S)-1760"; echo "$R1" > ~/check1760-r1.txt
+fugaro run --project sandbox --repo dimipaun/fugarosandbox2 --engine check1760 --run-id "$R1" --title "Check 1760 model list" "Append one line to NOTES.md, commit it and stop."
+fugaro logs "$R1" -f --project sandbox
+gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1760-r1.txt)/result.json" | jq '{coder: .model_choices.coder, pr: .pr.number, stages: [.stages[] | {name, model}]}'
+```
+
+**The follow-up**, then, when it has ended, its record:
+
+```sh
+PR="$(gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1760-r1.txt)/result.json" | jq -r .pr.number)"
+R2="$(date -u +%Y%m%d-%H%M%S)-1761"; echo "$R2" > ~/check1760-r2.txt
+fugaro run --project sandbox --repo dimipaun/fugarosandbox2 --pr "$PR" --run-id "$R2" "Append a second line to NOTES.md, commit it and stop."
+fugaro logs "$R2" -f --project sandbox
+gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1760-r2.txt)/result.json" | jq .model_choices.coder
+```
+
+1. **The pick.** **FACT:** the first run's `coder` has reason `cheapest`, a `usd` on both candidates, and `model` is the one with the smaller `usd`; the `implement` stage ran that model. **The failure is `prices_unread` (the job could not read the prices; `fugaro logs` gives the cause), or another model.**
+2. **The follow-up.** **FACT:** its `coder` has reason `kept` and the same `model`. **The failure is another model or reason.**
+
+**Passes when:** both pass. Record both `coder` blocks.
+
+**Restore.** The OpenRouter key may stay.
+
+```sh
+gh pr close "$(gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1760-r1.txt)/result.json" | jq -r .pr.number)" --repo dimipaun/fugarosandbox2 --delete-branch
+fugaro engines rm check1760 --project sandbox
+FUGARO_PROJECT=sandbox fugaro models rm mistralai/mistral-5-flash
+FUGARO_PROJECT=sandbox fugaro models rm deepseek/deepseek-v4.1-flash
+fugaro settings set budget.mode observe --project sandbox
+fugaro budget set --global --mode observe --project sandbox
+fugaro update --project sandbox
+rm ~/check1760-r1.txt ~/check1760-r2.txt
+```
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**

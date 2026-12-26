@@ -379,7 +379,7 @@ of them decides:
 
 ## Engines
 
-An engine is a named lineup of crafts, each set to one model ID, defined once for the project. The owner defines them; a repository's `fugaro.yaml` cannot.
+An engine is a named lineup of crafts, each set to one model ID or a [list](#model-lists), defined once for the project. The owner defines them; a repository's `fugaro.yaml` cannot.
 
 - **Define.** `fugaro engines set NAME --craft coder=MODEL --craft senior-review=MODEL` writes `engines.NAME` in the local project config (`~/.config/fugaro/projects/<project>.yaml`); `--extends ENGINE` inherits the crafts you leave out, one level only. `fugaro engines rm NAME` refuses while anything points at it. In a coding agent's session `engines set`, `rm` and `use` are refused and write nothing.
 - **Choose.** `fugaro engines use NAME` makes it the project default; `--repo owner/name` picks one repository's, and `--area GLOB --name RULE` one path rule's. Order, lowest to highest: the project default, a path rule, the repository's own entry, a rule that names the repository, then `--engine`. A path rule is read once, before the coder starts, never from the diff.
@@ -388,6 +388,19 @@ An engine is a named lineup of crafts, each set to one model ID, defined once fo
 - **Read the cost.** The run record, `runs ls` and the pull request name the engine; `fugaro report --by engine` groups spend by it (`none` for a run with no engine).
 
 An engine's models beat every project model key. Its `strength` (`fugaro engines set NAME --strength N`) is how the escalation ladder picks a stronger engine for rung 2.
+
+## Model lists
+
+A craft can name several models, and each run takes the cheapest. Put a model on a list only if its quality is good enough for you: Fugaro compares price alone.
+
+- **Write one.** Run `fugaro models add <id>` for each model, then `fugaro engines set <engine> --craft coder=A,B` (it replaces the whole engine, so name every craft), or `fugaro models use crafts.<craft>.models A,B` where no engine sets the craft. `fugaro update` publishes it. If `models add` says the catalog does not price a model it holds, add the ID to `providers.openrouter.models` in the local project config and run it again.
+- **Upgrade first.** Upgrade every CLI of the project before the first list: an older one refuses the shared project config that holds it.
+- **What may be listed.** Only models an OpenRouter provider lists in its own `models`. A model claimed only through the project layer's `claude_models` is refused: add it to the provider's `models`. A list in a repository's `fugaro.yaml` is ignored.
+- **The pick.** Once per run, at its start, from OpenRouter's prices at that moment and an estimate of a typical run. The whole run uses that model. It is not a promise about what this run costs.
+- **No prices.** If they cannot be read within 5 seconds, the run uses the first model on the list and logs `model prices could not be read: using the first model`.
+- **Follow-ups.** A follow-up or a resumed run keeps the earlier run's model while it is still on the list.
+- **Two reviews.** With the first-line and the senior review both on, the first-line review picks first and the senior review picks from what is left. A senior review fixed to one model that is also on the coder's list is refused: at every launch if that model is first on the list, else on days the first-line review picks it. Give the senior review a second model, or keep that one off the coder's list.
+- **See it.** `fugaro craft ls` prints the list. `model_choices` in the run record (`result.json`) has the model, the reason (`cheapest`, `kept` or `prices_unread`) and, where prices were read, each candidate's estimate. A senior review marked `cheapest` can stand beside a cheaper candidate: the first-line review took that one.
 
 ## The cascade, and the project policy switch
 
