@@ -317,37 +317,24 @@ func TestLaunchRefusesADeniedPolicyRead(t *testing.T) {
 	}
 }
 
-// Carried review item (b), the CLI half: the decoder reports the top-level
-// keys nobody reads, the runner logs them and goes on (an image cannot be
-// upgraded mid-run), and the CLI — which the operator can upgrade — refuses
-// them, because a misspelt key is a policy the owner believes he set.
-func TestLaunchRefusesAPolicyKeyThisFugaroDoesNotKnow(t *testing.T) {
+// A misspelt allow_repos is a key this Fugaro does not know: it is ignored, and
+// named, but it opens nothing, since the list it meant to set is then empty.
+func TestLaunchNamesAMisspeltAllowListAndAdmitsNothing(t *testing.T) {
 	f := newOffModeBudget(t)
 	setBudgetBlock(t, os.Getenv("FUGARO_CONFIG"), "budget: { mode: off, per_run_usd: 5, rtdb_url: "+f.db.URL+", token_signer: "+testSigner+
 		", firebase_api_key: "+settingsFakeAPIKey+" }\n")
 	f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
 	f.db.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"allow_repo":["acme/*"]}`))
-	_, _, err := runBudget(t)
-	if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "allow_repo") {
-		t.Fatalf("err = %v, want a refusal naming the unknown key", err)
+	_, errOut, err := runBudget(t)
+	if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "allow_repos is empty") {
+		t.Fatalf("err = %v, want the empty allow-list refused", err)
 	}
-	// The refusal names the node itself, and policyReadErr must leave it alone:
-	// re-prefixing it printed the same path twice ("config/policy/shared:
-	// config/policy/shared lists ...").
-	if n := strings.Count(err.Error(), projectpolicy.PathShared()); n != 1 {
-		t.Errorf("the refusal names %s %d times, want once: %v", projectpolicy.PathShared(), n, err)
+	if n := strings.Count(errOut, "policy: ignored allow_repo,"); n != 1 {
+		t.Errorf("the launch names the misspelt key %d times, want once:\n%s", n, errOut)
 	}
-	// The newer release is a binary the operator installs, and `fugaro
-	// upgrade` never replaces the binary it runs: the refusal names the
-	// package manager's command, with the update that follows it.
-	if !strings.Contains(err.Error(), "brew upgrade dimipaun/tap/fugaro") {
-		t.Errorf("the refusal does not name the binary upgrade: %v", err)
-	}
-	if strings.Contains(err.Error(), "fugaro upgrade") {
-		t.Errorf("the refusal sends the operator to fugaro upgrade, which never upgrades fugaro itself: %v", err)
-	}
+	assertNamesTheBinaryUpgrade(t, errOut)
 	if launchedAny(f) {
-		t.Fatal("the run was launched with a policy this Fugaro does not understand")
+		t.Fatal("a policy whose allow-list is misspelt launched the run")
 	}
 }
 

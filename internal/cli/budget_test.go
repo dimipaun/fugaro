@@ -853,19 +853,19 @@ func TestPricesOfflineAndStaleWarning(t *testing.T) {
 	old := budgetNow
 	t.Cleanup(func() { budgetNow = old })
 
-	budgetNow = func() time.Time { return time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC) }
+	budgetNow = func() time.Time { return time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC) }
 	out, errOut, err := execute(t, "budget", "prices")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "claude-sonnet-5-5") || !strings.Contains(out, "2026-12-13") || !strings.Contains(out, "pricing") {
+	if !strings.Contains(out, "claude-sonnet-5-5") || !strings.Contains(out, "2026-12-25") || !strings.Contains(out, "pricing") {
 		t.Fatalf("table:\n%s", out)
 	}
 	if strings.Contains(errOut, "older") {
 		t.Fatalf("a fresh table was called stale: %q", errOut)
 	}
 
-	budgetNow = func() time.Time { return time.Date(2027, 3, 25, 0, 0, 0, 0, time.UTC) }
+	budgetNow = func() time.Time { return time.Date(2027, 4, 6, 0, 0, 0, 0, time.UTC) }
 	_, errOut, err = execute(t, "budget", "prices")
 	if err != nil || !strings.Contains(errOut, "older than 90 days") {
 		t.Fatalf("err = %v, stderr = %q", err, errOut)
@@ -883,7 +883,7 @@ func TestPricesOfflineAndStaleWarning(t *testing.T) {
 			OutputPerM float64 `json:"output_per_m"`
 		} `json:"models"`
 	}
-	if err := json.Unmarshal([]byte(js), &doc); err != nil || doc.CheckedAt != "2026-12-13" || !doc.Stale || len(doc.Models) < 3 {
+	if err := json.Unmarshal([]byte(js), &doc); err != nil || doc.CheckedAt != "2026-12-25" || !doc.Stale || len(doc.Models) < 3 {
 		t.Fatalf("err = %v, doc = %+v", err, doc)
 	}
 }
@@ -976,7 +976,7 @@ func TestBudgetPricesJSONPinsTheFigures(t *testing.T) {
 		// (D2644), its 9 endpoints (6 of them ZDR-eligible) and the dearest
 		// price the tier carries — the same figures, since the row is charged
 		// at the top of the range.
-		{"deepseek/deepseek-v4-flash", `{"id":"deepseek/deepseek-v4-flash","input_per_m":0.21,"output_per_m":0.56,"cache_read_per_m":0.07,"cache_write_5m_per_m":0.2625,"cache_write_1h_per_m":0.42,"web_search_per_1k":0,"local":false,"unverified":false,"catalog":{"tier":"zdr","bound":"max","endpoints":9,"zdr_endpoints":6,"source":"https://openrouter.ai/api/v1/models","checked_at":"2026-12-24","stale":false,"tier_input_max_per_m":0.21,"tier_output_max_per_m":0.56}}`},
+		{"deepseek/deepseek-v4-flash", `{"id":"deepseek/deepseek-v4-flash","input_per_m":0.21,"output_per_m":0.56,"cache_read_per_m":0.07,"cache_write_5m_per_m":0.2625,"cache_write_1h_per_m":0.42,"web_search_per_1k":0,"local":false,"unverified":false,"catalog":{"tier":"zdr","bound":"max","endpoints":9,"zdr_endpoints":6,"source":"https://openrouter.ai/api/v1/models","checked_at":"2026-12-25","stale":false,"tier_input_max_per_m":0.21,"tier_output_max_per_m":0.56}}`},
 		// The override: the owner's own numbers, marked local, with the cache
 		// multipliers the table's defaults give them.
 		{"vendor/model-y", `{"id":"vendor/model-y","input_per_m":1,"output_per_m":2,"cache_read_per_m":0.1,"cache_write_5m_per_m":1.25,"cache_write_1h_per_m":2,"web_search_per_1k":10,"local":true,"unverified":false}`},

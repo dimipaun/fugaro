@@ -79,10 +79,10 @@ func TestSweepOverTheRealRunView(t *testing.T) {
 func TestSweepFindsAnExecutionWithNoRecord(t *testing.T) {
 	f, d, cs := crashDaemon(t, true, true)
 	find := launchedExecutions{env: d.env}
-	if going, err := find.RunGoing(context.Background(), cs.item, cs.runID); err != nil || !going {
+	if going, err := find.RunGoing(context.Background(), cs.runID); err != nil || !going {
 		t.Errorf("the run's own execution: %v, %v", going, err)
 	}
-	if going, err := find.RunGoing(context.Background(), cs.item, "20261109-101500-abcd"); err != nil || going {
+	if going, err := find.RunGoing(context.Background(), "20261109-101500-abcd"); err != nil || going {
 		t.Errorf("another run's id: %v, %v", going, err)
 	}
 	// The same execution fills a project of one, and the refusal says so.

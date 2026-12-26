@@ -858,7 +858,7 @@ func applyCancel(s *State, op CancelOp, a Actor) error {
 			if slices.Contains(a.LostRuns, it.RunID) {
 				for n := range s.Intents {
 					if s.Intents[n].ID == it.ID {
-						s.Intents[n].Outcome = OutcomeAbandoned
+						s.Intents[n].Outcome = OutcomeCancelled
 					}
 				}
 			}

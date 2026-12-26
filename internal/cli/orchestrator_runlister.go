@@ -68,8 +68,8 @@ type orchestratorRunLister struct {
 	warn io.Writer
 	// breakers is fed by the execution reads, whose failures are only warned.
 	breakers *orchestrator.Breakers
-	// now is the machine's clock, read for the listing's window and for nothing
-	// else: no stamp is written from it (D1230 keeps every stamp the server's),
+	// now is the machine's clock, read for the listing's window and a lost run's
+	// limit: no stamp is written from it (D1230 keeps every stamp the server's),
 	// and a clock minutes out of step lists a few runs more or fewer than it
 	// needed. A nil one is time.Now.
 	now func() time.Time
@@ -93,16 +93,12 @@ var _ orchestrator.RunLister = (*orchestratorRunLister)(nil)
 // daemon that cannot tell a run it adopted from one it never saw (Adopt's own
 // rule).
 func (l *orchestratorRunLister) RunsInFlight(ctx context.Context) ([]orchestrator.RunInFlight, error) {
-	now := time.Now
-	if l.now != nil {
-		now = l.now
-	}
 	repos := make([]string, 0, len(l.lc.Repos))
 	for repo := range l.lc.Repos {
 		repos = append(repos, repo)
 	}
 	slices.Sort(repos)
-	since := now().UTC().Add(-runInFlightWindow)
+	since := l.clock().UTC().Add(-runInFlightWindow)
 	var out []orchestrator.RunInFlight
 	for _, repo := range repos {
 		slug, err := l.env.repoSlug(repo, checkoutOf(withoutCheckout(ctx), repo))
@@ -188,6 +184,10 @@ func (l *orchestratorRunLister) runInFlight(ctx context.Context, repo, slug, run
 		return orchestrator.RunInFlight{}, false
 	}
 	over, err := l.executionOver(ctx, slug, runID, launch)
+	if deadline := runDeadline(launch, rec, nil); errors.Is(err, errExecutionDeleted) && !deadline.IsZero() && l.clock().After(deadline) {
+		// Nothing will ever report on it, so an item for it would never end.
+		return orchestrator.RunInFlight{}, false
+	}
 	if err != nil {
 		l.warnf("the run %s/%s is adopted without the platform's word on its execution: %s", slug, task.ShortRun(runID), safetext.OneLine(err.Error()))
 	}
@@ -213,10 +213,20 @@ func (l *orchestratorRunLister) executionOver(ctx context.Context, slug, runID s
 		x, err = l.env.checkExecution(ctx, nil, launch.Execution, slug, runID)
 		return err
 	}, orchestrator.DepCloudRun)
-	if err != nil || x == nil {
+	if err != nil {
 		return false, err
 	}
+	if x == nil {
+		return false, executionMissing(l.env, launch.Execution)
+	}
 	return x.State.Terminal(), nil
+}
+
+func (l *orchestratorRunLister) clock() time.Time {
+	if l.now != nil {
+		return l.now()
+	}
+	return time.Now()
 }
 
 // runOfRecord is one run in flight as adoption writes it: the fields the run's

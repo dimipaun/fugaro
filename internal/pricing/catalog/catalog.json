@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "checked_at": "2026-12-24",
+  "checked_at": "2026-12-25",
   "sources": [
     "https://openrouter.ai/api/v1/models",
     "https://openrouter.ai/api/v1/models/{id}/endpoints",
@@ -72,7 +72,7 @@
           "max_of": "deepinfra/fp8/priority"
         },
         "output_per_m": {
-          "min": "1.5016",
+          "min": "1.5069",
           "max": "3.9",
           "min_of": "relace/fp4",
           "max_of": "deepinfra/fp8/priority"
@@ -92,7 +92,7 @@
           "max_of": "deepinfra/fp8/priority"
         },
         "output_per_m": {
-          "min": "1.5016",
+          "min": "1.5069",
           "max": "3.9",
           "min_of": "relace/fp4",
           "max_of": "deepinfra/fp8/priority"
@@ -106,9 +106,9 @@
       "zdr_endpoints": 28,
       "all": {
         "cache_read_per_m": {
-          "min": "0.002",
+          "min": "0.0018",
           "max": "0.03",
-          "min_of": "coreweave/fp8",
+          "min_of": "alibaba",
           "max_of": "google-vertex/global"
         },
         "input_per_m": {
@@ -148,8 +148,8 @@
     "moonshotai/kimi-k3": {
       "context_tokens": 1000000,
       "max_output_tokens": 65535,
-      "endpoints": 30,
-      "zdr_endpoints": 27,
+      "endpoints": 29,
+      "zdr_endpoints": 26,
       "all": {
         "cache_read_per_m": {
           "min": "0.118",

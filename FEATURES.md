@@ -6,7 +6,7 @@ Fugaro runs each task you hand it as its own throwaway job in your cloud project
 
 A ✓ under Community, Team or Enterprise means the feature is included there, and a dash means it is not.
 
-as_of: v0.48.0
+as_of: v0.49.0
 
 | Feature | What it does | Status | Community | Team | Enterprise |
 | --- | --- | --- | --- | --- | --- |
@@ -45,6 +45,7 @@ as_of: v0.48.0
 | Reports on how your runs are going | Every run ends with a classified failure, and a periodic digest reports what a project's runs did — the failures, the spend and the patterns worth acting on. | Available | ✓ | ✓ | ✓ |
 | Recorded spend matches what the provider billed | A run's spend is settled on the cost the model provider reports, priced conservatively where the provider reports none, and an alarm is raised when settled and estimated spend drift apart. | Available | ✓ | ✓ | ✓ |
 | Runs share a project's jobs | A project's runs share a small pool of jobs and image caches instead of one job per repository, and what each run may reach is decided per job. | Available | ✓ | ✓ | ✓ |
+| Stop early when the environment is broken | A repository or a project lists the checks that must pass before the agent starts, so a run in a broken environment ends before it spends anything on a model. A run whose tests need Docker stops and says so. | Available | ✓ | ✓ | ✓ |
 | Let Fugaro work through your queue | An orchestrator works through a queue of tasks on its own, keeps its state in the cloud rather than on a machine, and pauses when a repository refuses it. | Available | ✓ | ✓ | ✓ |
 | Know when the work will be ready and what it will cost | A task graph shows a range for when the work will be ready and roughly what it will cost, and ad hoc items join the same graph as nodes. The estimate is informational and reserves no budget. | Available | ✓ | ✓ | ✓ |
 | Pull requests that stop converging | When a pull request stops converging, the orchestrator escalates through a ladder of rungs — rebase and retest, resume, one stronger pass, merge with follow-ups, or split — instead of retrying forever. | Available | ✓ | ✓ | ✓ |
@@ -65,7 +66,7 @@ as_of: v0.48.0
 ```json
 {
   "version": 1,
-  "as_of": "v0.48.0",
+  "as_of": "v0.49.0",
   "rows": [
     {
       "id": "run-a-task",
@@ -445,6 +446,17 @@ as_of: v0.48.0
       "id": "shared-jobs",
       "name": "Runs share a project's jobs",
       "explanation": "A project's runs share a small pool of jobs and image caches instead of one job per repository, and what each run may reach is decided per job.",
+      "status": "available",
+      "plans": {
+        "community": true,
+        "team": true,
+        "enterprise": true
+      }
+    },
+    {
+      "id": "broken-environment",
+      "name": "Stop early when the environment is broken",
+      "explanation": "A repository or a project lists the checks that must pass before the agent starts, so a run in a broken environment ends before it spends anything on a model. A run whose tests need Docker stops and says so.",
       "status": "available",
       "plans": {
         "community": true,
