@@ -309,12 +309,12 @@ type Policy struct {
 	// Engines is the project's engine catalog (docs/engines/spec.md, D4120):
 	// each name a block of craft models a run may fill its slots from, and
 	// Engine is the project's own pick of one of them for its repositories
-	// (defaults.engine, D4124) — the default, the per-repository entries and
+	// (the local config's engine, D4124) — the default, the per-repository entries and
 	// the area rules in the order the resolver reads them.
 	//
-	// They are the project layer's own blocks and they live here as well
+	// They are the local config's own blocks and they live here as well
 	// because a run reaches the models from THIS node and from nothing the task
-	// carries (D4130): the layer a launch reads is launcher-writable, and a run
+	// carries (D4130): a file a launch reads is launcher-writable, and a run
 	// that filled a craft's model out of it could be pointed at a model the
 	// owner never published. They are additive and no reader of the release
 	// behind enforces anything by them, so neither moves the Version: that
@@ -2566,6 +2566,9 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 		for _, prob := range append(config.ValidateCrafts(cs), config.ValidateCraftEfforts(cs)...) {
 			return nil, true, fmt.Errorf("projectpolicy: %s: %s", prob.Path, prob.Message)
 		}
+		if ps := config.DropStrayModels(&cs, nil); strict && len(ps) > 0 {
+			return nil, true, fmt.Errorf("projectpolicy: %s: %s", ps[0].Path, ps[0].Message)
+		}
 		// A block that sets no craft is no block, exactly as an empty
 		// orchestrator is none: nil is what the decoder answers for an absent
 		// member, so the two spellings of "this project sets no craft" are one
@@ -2614,6 +2617,9 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 		var cat config.Engines
 		if err := dec.Decode(&cat); err != nil {
 			return nil, true, fmt.Errorf("projectpolicy: engines: %w", err)
+		}
+		if ps := config.DropStrayModels(&config.Crafts{}, cat); strict && len(ps) > 0 {
+			return nil, true, fmt.Errorf("projectpolicy: %s: %s", ps[0].Path, ps[0].Message)
 		}
 		// An effort outside config.Efforts is refused by the writer and dropped
 		// by every other reader, the engines' own tolerance rule above.

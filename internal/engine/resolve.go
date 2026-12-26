@@ -10,9 +10,9 @@ import (
 //
 // The order, weakest first:
 //
-//	defaults.engine.default
-//	an area of defaults.engine in effect through its match alone
-//	defaults.engine.repos[req.Repo]
+//	engine.default
+//	an area of engine.areas in effect through its match alone
+//	engine.repos[req.Repo]
 //	an area whose members name req.Repo
 //	the run's own request (req.Engine), carried or typed
 //
@@ -54,7 +54,7 @@ func Resolve(cfg Config, req Request) (Resolved, config.Crafts) {
 // resolveName is the order above, weakest rank first, each overwriting the last
 // so the narrowest that names an engine of the catalog is what is left. A rank
 // that names an engine the catalog lacks is read as one that names none, the
-// way rigor ignores a level outside its vocabulary: the layer is validated
+// way rigor ignores a level outside its vocabulary: the pick is validated
 // where it is written (T1), so this is the fail-closed reading of a value that
 // reached here anyway. The request is the one exception — its name is the
 // caller's, so it is reported whether or not the catalog holds it, and the
@@ -168,7 +168,7 @@ func areaNamesRepo(a config.EngineArea, repo string) bool {
 // matches nothing (D4137): an engine is settled before the coder starts, so
 // there is no diff to read the paths off, and a rule in effect through its
 // match alone has nothing to be in effect for. A pattern the matcher cannot
-// read cannot reach here — the layer refuses it where it is written — so the
+// read cannot reach here — the config refuses it where it is written — so the
 // error is dropped rather than reported.
 func matchesAny(pattern string, paths []string) bool {
 	if pattern == "" {
@@ -185,10 +185,10 @@ func matchesAny(pattern string, paths []string) bool {
 // Lineup is the named engine's crafts with `extends` applied once and craft
 // inheritance filled in: the parent's crafts first, the child's over them craft
 // by craft and field by field (so an effort-only craft keeps the parent's
-// model, D4633), then config.Crafts.Inherited over the result so a craft
-// neither set takes the craft it follows. A name the catalog does not hold
-// yields the empty lineup; an `extends` naming no engine it holds is read as no
-// parent, so the lineup is the child's own crafts — a shape validation refuses
+// model, D4633; a model brings its list or clears the parent's, D5334), then
+// config.Crafts.Inherited over the result so a craft neither set takes the
+// craft it follows. A name the catalog does not hold yields the empty lineup;
+// an `extends` naming no engine it holds is read as no parent, so the lineup is the child's own crafts — a shape validation refuses
 // at publish (T1), and the fail-closed reading of a catalog that reached here
 // anyway.
 func Lineup(cat config.Engines, name string) config.Crafts {
@@ -205,7 +205,7 @@ func Lineup(cat config.Engines, name string) config.Crafts {
 	for craft, c := range e.Crafts {
 		m := merged[craft]
 		if c.Model != "" {
-			m.Model = c.Model
+			m.Model, m.Models = c.Model, c.Models
 		}
 		if c.Effort != "" {
 			m.Effort = c.Effort
@@ -214,17 +214,17 @@ func Lineup(cat config.Engines, name string) config.Crafts {
 	}
 	var out config.Crafts
 	for _, craft := range config.CraftNames {
-		setCraft(&out, craft, config.Craft{Model: merged[craft].Model, Effort: merged[craft].Effort})
+		setCraft(&out, craft, config.Craft{Model: merged[craft].Model, Models: merged[craft].Models, Effort: merged[craft].Effort})
 	}
 	filled := out
 	for _, craft := range config.CraftNames {
 		in := out.Inherited(craft)
-		setCraft(&filled, craft, config.Craft{Model: in.Model, Effort: in.Effort})
+		setCraft(&filled, craft, config.Craft{Model: in.Model, Models: in.Models, Effort: in.Effort})
 	}
 	return filled
 }
 
-// setCraft sets one craft's model and effort in the lineup. A craft name
+// setCraft sets one craft's model, list and effort in the lineup. A craft name
 // outside the closed set is ignored: validation refuses such a key where the
 // catalog is written, and a lineup has no field for it.
 func setCraft(c *config.Crafts, craft string, v config.Craft) {

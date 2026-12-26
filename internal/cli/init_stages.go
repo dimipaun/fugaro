@@ -1078,6 +1078,14 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 		}
 		return r.failureShown(res.Cause)
 	}
+	// A setup that stops at the billing pause keeps the project it made, and a
+	// created project's default accounts keep their primitive roles until the
+	// resumed setup takes them back (removeDefaultAccountRoles is a finished
+	// setup's, and this run is not one). The failed run above says so; this is
+	// the pause's own line, and it is before printResult so --json carries it.
+	if r.madeTheProject() && r.pausedForBilling() {
+		r.warn("Google's default service accounts may still hold a primitive role; fugaro doctor names the gcloud line that removes it")
+	}
 	// And D1548's, on the same path and for the same reason: the converge has
 	// applied everything it had, and the mode a managed project's runs read is
 	// raised here or on no run at all (update_budget_mode.go). It returns no
@@ -3651,10 +3659,12 @@ func (e *initEngine) installationRootCovered(ctx context.Context) bool {
 // the project it lives in. It is one door earlier than budgetDatabaseKnown: this
 // machine may know only the project, while the installation has the database.
 //
-// It is what the budget admins' review asks (init_review.go), and it is
-// installOptionsCarrying's own expression (init.go), respelled: the two must
-// answer the same question, because one decides whether the history account is
-// applied and the other who is shown as able to change a cap on it.
+// It is installOptionsCarrying's own expression (init.go), respelled: the two
+// must answer the same question, because one decides whether the history
+// account is applied and the other who is shown as able to change a cap on it.
+// It is one half of what the budget admins' review asks (init_review.go's
+// budgetAdminsGetAccess), which also answers for a run that is about to build
+// the backend and so grants those admins their role in this run's own applies.
 func (e *initEngine) budgetBackendOn() bool {
 	return e.r.o.firebase != "" || e.lc.Terraform.BudgetBackend ||
 		(e.lc.Budget != nil && e.lc.Budget.FirebaseProject != "")
@@ -3719,7 +3729,7 @@ func (e *initEngine) firebaseSkip(ctx context.Context) string {
 }
 
 func newFirebaseStage(e *initEngine) *engineStage {
-	return &engineStage{e: e, name: initflow.Firebase,
+	return &engineStage{e: e, name: initflow.Firebase, did: func() string { return e.newMachine },
 		check: func(ctx context.Context) (initflow.Status, error) {
 			if why := e.firebaseSkip(ctx); why != "" {
 				return initflow.Status{State: initflow.Skipped, Detail: why, Idle: true}, nil
@@ -3734,23 +3744,26 @@ func newFirebaseStage(e *initEngine) *engineStage {
 			if err := e.setup(ctx); err != nil {
 				return err
 			}
-			if e.firstRun() { // a first run with --firebase-project: the same default, unless the installation exists
+			// With no flag the installation stage has decided, and may have just
+			// created the installation.
+			if e.r.o.firebase != "" && e.firstRun() {
 				ok, err := e.r.installationExists(ctx, e.c, e.spec)
 				if err != nil {
 					return err
 				}
 				if ok {
-					if ok, err = e.resumesFirstApply(ctx); err != nil {
+					// An apply from this machine's empty member lists would
+					// remove everyone's roles (#6873).
+					if resume, err := e.resumesFirstApply(ctx); err != nil {
 						return err
+					} else if !resume {
+						return e.r.newMachineConfig(ctx, e)
 					}
-					ok = !ok
 				}
-				if !ok {
-					if err := e.defaultMembers(ctx); err != nil {
-						return err
-					}
-					e.writeFirstApplyPending()
+				if err := e.defaultMembers(ctx); err != nil {
+					return err
 				}
+				e.writeFirstApplyPending()
 			}
 			if err := e.ensureCredentialsService(ctx); err != nil {
 				return err

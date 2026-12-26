@@ -3744,6 +3744,14 @@ a problem saying what could not be read, and it fails nothing, with or without
 skipped true as "not checked"; that pair is the whole contract. It is the
 check the Fugaro skills run at the start of a session.
 
+A caller who is not an admin and cannot write the Terraform state bucket is
+asked only for their own work. Terraform is not checked, an admin's findings are
+not shown and do not fail, and a problem only an admin can fix that would stop
+your runs is listed under "Ask an admin". Checks of either kind that could not be
+read are counted on one line and do not fail. --all shows everything, --security
+prints the sweep, and --json adds role and each check's audience. If the role
+cannot be read, doctor behaves as for an admin.
+
 With no local Fugaro installation configured, doctor says so and names
 fugaro setup as the fix, rather than guessing at a project.
 
@@ -3837,10 +3845,13 @@ This command has no subcommands.
 
 Remove one engine from this machine's project config, unless something still points at it
 
-Remove `engines.NAME` from this machine's project config. It refuses,
-naming them, while the default, a repository, an area or another engine's
---extends points at it, and writes nothing. It asks nothing, and is refused in
-a coding agent's session.
+Remove `engines.NAME` from this machine's project config and record the
+name in `engines_removed`, so the next `fugaro update` takes the engine off
+the published policy too; an engine only the published policy holds is
+recorded the same way. `fugaro engines set NAME` takes the name back. It
+refuses, naming them, while the default, a repository, an area or another
+engine's --extends points at it, and writes nothing. It asks nothing, and is
+refused in a coding agent's session.
 
 Usage: `fugaro engines rm NAME`
 
@@ -3864,9 +3875,10 @@ Write one engine into this machine's project config: `engines.NAME`,
 replaced whole, efforts included, when --craft or --extends is given. --craft
 CRAFT=MODEL gives a craft its model and may repeat; crafts left out come from
 --extends, one level only. --strength N orders the engine for the escalation
-ladder; given alone, it sets only the strength of an engine the file holds, or
-copies one only the published policy holds. --effort given alone sets only
-that effort.
+ladder; given alone, it sets only the strength of an engine the file holds.
+--effort given alone sets only that effort. On an engine only the published
+policy holds, either flag copies the engine whole first, less an effort on a
+craft whose model this machine's providers serve.
 
 The catalog is checked before a byte is written. The write ends with
 `next: fugaro update`, which publishes it; it asks nothing. In a coding agent's
@@ -3901,10 +3913,14 @@ sets `engine.default`, the engine every repository starts from.
 --area GLOB --name RULE sets the engine of one path rule; with --repo it
 writes the member of that rule for the repository, as `rigor set` does.
 
+--none takes no NAME and clears a pick: it writes `none` as the default, or
+with --repo as that repository's engine; with --area GLOB --name RULE it removes
+that rule, and with --name RULE alone the rule of that name that has no match.
+
 The engine must be in the catalog. The write ends with `next: fugaro update`
 and asks nothing. In a coding agent's session it is refused.
 
-Usage: `fugaro engines use NAME [--repo REPO] [--area GLOB --name NAME]`
+Usage: `fugaro engines use NAME|--none [--repo REPO] [--area GLOB --name NAME]`
 
 Flags:
 
@@ -3914,6 +3930,7 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `-h`, `--help` | bool | `false` | no | help for use |
 | `--name` | string | "" | no | the area rule's name, required with --area |
+| `--none` | bool | `false` | no | clear the pick instead of naming an engine |
 | `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
 | `--repo` | string | "" | no | the repository the engine is for, as owner/name or a path to its checkout |
 
@@ -12024,6 +12041,14 @@ the local config from the installation's outputs (its launchers, operators and
 budget backend included) and applies nothing; it then names the roles you may
 lack and the one command an owner runs to grant them. The next fugaro update
 is the ordinary re-converge.
+
+For a caller who is not an admin and cannot write the Terraform state bucket,
+update changes this machine only: the plugin, and the orchestrator daemon's login
+unit if one is installed (none is added). It prints one line saying the project
+was not updated and makes no cloud write. Rewriting a unit that served one
+project also writes orchestrator_daemon: true into that project's local config.
+This applies with no flags beyond --project, --config, --json and --verbose, and
+needs no local config. If the role cannot be read, update runs as usual.
 
 It creates nothing. The flags that do — --create-project, --display-name,
 --parent, --link-billing and --provision-batch — are fugaro setup's,

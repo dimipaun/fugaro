@@ -600,6 +600,33 @@
         "area": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$", "description": "The area rule whose choice it was, set only when from names an area and absent otherwise (internal/config's EngineArea, which is rigor's own area name and bound)." }
       }
     },
+    "model_choices": {
+      "type": "object",
+      "description": "The model chosen for each craft that names a list of models, by craft. It says what was chosen, not what ran: a review level's own model or a vision swap may override it, and each stage's `model` says what ran. Absent for a run whose crafts name no list, which is every record written before the field existed; additive, and `version` stays 1.",
+      "propertyNames": { "enum": ["coder", "review", "senior-review", "security-review", "merge-judge", "test-selector"] },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["model", "reason", "candidates"],
+        "properties": {
+          "model": { "type": "string", "minLength": 1, "description": "The model chosen." },
+          "reason": { "enum": ["cheapest", "kept", "prices_unread"], "description": "Why: the lowest estimate, the earlier run's model kept, or the list's first because prices could not be read." },
+          "candidates": {
+            "type": "array",
+            "description": "Every model on the list, in its order.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["model"],
+              "properties": {
+                "model": { "type": "string", "minLength": 1 },
+                "usd": { "type": "number", "minimum": 0, "description": "The estimated cost of a typical run in dollars. Absent when no price was read." }
+              }
+            }
+          }
+        }
+      }
+    },
     "rigor": {
       "type": "object",
       "additionalProperties": false,

@@ -398,11 +398,11 @@ type Config struct {
 	// Engines is the project's engines catalog as this file states it
 	// (docs/engines, D4120), and Engine is its pick of one for the project's
 	// repositories (D4124). They are config.Engines and config.LayerEngine, the
-	// types the project layer's defaults.engines and defaults.engine are
+	// types the policy node's engines and engine members are
 	// decoded into, so a catalog written here is the catalog published there.
-	// The load below asks them the catalog's rules (config.ValidateEngines),
-	// the same the project layer's defaults.engines and defaults.engine are
-	// held to: the two keys are one statement of the project's engines.
+	// The load below asks them the catalog's rules (config.ValidateEngines):
+	// this file is the engines' one home (D5090), and `fugaro update` moves
+	// here what an earlier release wrote to the repos file.
 	//
 	// They belong here for the grades' reason: an engine is a block of exact
 	// model IDs, which is a model choice, and this machine's file is where the
@@ -410,6 +410,10 @@ type Config struct {
 	// node the run reads them from runs in that order.
 	Engines config.Engines     `yaml:"engines,omitempty"`
 	Engine  config.LayerEngine `yaml:"engine,omitempty"`
+	// EnginesRemoved names the engines `fugaro engines rm` took out, so a publish
+	// from any machine drops them and a stale file cannot bring one back (D5157).
+	// A mapping and not a list, so two machines' removals merge by name (D5175).
+	EnginesRemoved map[string]bool `yaml:"engines_removed,omitempty"`
 	// NodeRemovals is the explicit-unset record (D2607, F22): the names this
 	// machine has taken out of the published node, per block, because silence
 	// in this file keeps the node's value — so a pool, a craft or a credential
@@ -1111,6 +1115,9 @@ type Config struct {
 	// off it (SetEffortHold); effortHeld says the question was asked at all.
 	effortHold string
 	effortHeld bool
+	// emptyPoolHold and emptyPoolHeld are the same pair for an empty pool.
+	emptyPoolHold string
+	emptyPoolHeld bool
 	// workflowMapped is the workflow_images keys this run mapped itself, and
 	// workflowGone the published ones it takes away with the value each was
 	// judged at; no file carries either.
@@ -1124,6 +1131,15 @@ func (c *Config) SetEffortHold(why string) { c.effortHold, c.effortHeld = why, t
 
 // EffortHold is the reason set by SetEffortHold, and whether one was set.
 func (c *Config) EffortHold() (why string, decided bool) { return c.effortHold, c.effortHeld }
+
+// SetEmptyPoolHold records, for the publishes made from this value, why the
+// node does not yet take an empty pool ("" when it may).
+func (c *Config) SetEmptyPoolHold(why string) { c.emptyPoolHold, c.emptyPoolHeld = why, true }
+
+// EmptyPoolHold is the reason set by SetEmptyPoolHold, and whether one was set.
+func (c *Config) EmptyPoolHold() (why string, decided bool) {
+	return c.emptyPoolHold, c.emptyPoolHeld
+}
 
 // NodeRemovals is the explicit-unset record (D2607, F22), written in this
 // file's `node_removals` key: the names this machine has taken out of the
@@ -3124,6 +3140,14 @@ func parse(data []byte) (*Config, error) {
 		return nil, fmt.Errorf("local config: version %d is newer than the %d this Fugaro writes: upgrade Fugaro (brew upgrade dimipaun/tap/fugaro), then run fugaro update", c.Version, ConfigVersion)
 	}
 	c.Version = ConfigVersion
+	if ps := config.CraftModelBesideModels(c.Crafts, c.Engines); len(ps) > 0 {
+		var errs []error
+		for _, p := range ps {
+			errs = append(errs, fmt.Errorf("local config: %s: %s", p.Path, p.Message))
+		}
+		return nil, errors.Join(errs...)
+	}
+	config.FillCraftModels(&c.Crafts, c.Engines)
 	// The old cache keys draw their note in the owner's own file and nowhere
 	// else: the published copy keeps them as the multipliers they are by
 	// design (D2646 as amended), so a note on every read of it would be noise
@@ -3858,9 +3882,13 @@ func (c *Config) validate() error {
 	// the same key may not mean two things in two files, and the gateway prices
 	// and pins the value wherever the layer it came from was written.
 	for _, name := range config.CraftNames {
-		if msg := config.ModelIDProblem(c.Crafts.Of(name).Model); msg != "" {
+		cr := c.Crafts.Of(name)
+		if msg := config.ModelIDProblem(cr.Model); msg != "" && cr.Models == "" {
 			bad("crafts.%s.model: %s", name, msg)
 		}
+	}
+	for _, p := range config.ValidateCraftModels(c.Crafts, c.Engines, c.Providers) {
+		bad("%s: %s", p.Path, p.Message)
 	}
 	// The cascade this file carries is held to projectpolicy's own rule for the
 	// block, asked with this file's key as the block's path so the refusal
@@ -3892,10 +3920,10 @@ func (c *Config) validate() error {
 	if err := projectpolicy.ValidOrchestratorDeadlines(c.OrchestratorDeadlines); err != nil {
 		bad("%v", err)
 	}
-	// The catalog and the pick are held to the rule the project layer's own
-	// blocks are (config.ValidateEngines), so a catalog written here is one the
-	// node can carry: the same key may not mean two things in two files, and a
-	// publish carries this file's engines onto the node a run reads.
+	// The catalog and the pick are held to the catalog's rules here
+	// (config.ValidateEngines), as this file alone states them: a publish
+	// carries them onto the node a run reads, so a mistake is refused at
+	// the path the owner wrote.
 	for _, p := range config.ValidateEngines(c.Engines, c.Engine, "engines", "engine") {
 		bad("%s: %s", p.Path, p.Message)
 	}

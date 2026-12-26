@@ -1618,7 +1618,7 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 		fmt.Fprintf(d.warn, "orchestrator %s: a pause could not be resumed: %s\n", safetext.Field(d.id), safetext.OneLine(rep.ResumeErr.Error()))
 	}
 	if rep.BusyErr != nil {
-		fmt.Fprintf(d.warn, "orchestrator %s: a bump waits: %s\n", safetext.Field(d.id), safetext.OneLine(rep.BusyErr.Error()))
+		fmt.Fprintf(d.warn, "orchestrator %s: a follow-up waits: %s\n", safetext.Field(d.id), safetext.OneLine(rep.BusyErr.Error()))
 	}
 	if rep.PinErr != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: an item was not started: %s\n", safetext.Field(d.id), safetext.OneLine(rep.PinErr.Error()))

@@ -513,8 +513,14 @@ const (
 // T4 of docs/engines-one-home/ then took fourteen rows out and none of the
 // named half: the repos file's two engine blocks and their twelve
 // `layer.defaults.*` rows (D5097).
+//
+// T4 of docs/engines-default/ adds one row and none of the named half: the
+// project file's `engines_removed` (D5157).
+//
+// C1 of docs/craft-model-lists/ adds seven rows and none of the named half: a
+// craft's `models`, in `crafts` and in an engine.
 const (
-	cfmRegistryRows   = 609
+	cfmRegistryRows   = 617
 	cfmAllowlistNamed = 146
 )
 

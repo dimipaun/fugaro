@@ -590,7 +590,7 @@ func (s *enginesMoveStage) unrouted(ctx context.Context) (ask func(model string)
 				return nil, oneLineCLI(err.Error())
 			}
 			table = node.ModelRouting
-		case m != nil && m.node != nil && m.recorded != "" && m.recorded != m.etag:
+		case m != nil && m.node != nil && (m.waits || m.recorded != "" && m.recorded != m.etag):
 			table = m.node.ModelRouting
 		case m != nil:
 			table = modelRoutingForPublish(s.e.r.routingForPublish(s.e.lc), m.node, nil, nil)

@@ -1074,7 +1074,7 @@ func accountsPoolWrite(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit, 
 	if err := applySettingsEdit(cmd, lc, e); err != nil {
 		return err
 	}
-	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: settings.StoreLocal, Details: strings.Join(details, ""), Before: e.Old, After: e.New, Named: named})
+	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: settings.StoreLocal, Details: strings.Join(details, ""), Before: e.Old, After: e.New, Named: []*namedPool{named}})
 }
 
 // accountsPoolKey is one leaf of one pool, spelled the way the registry spells

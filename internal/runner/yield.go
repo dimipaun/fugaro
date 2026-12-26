@@ -595,10 +595,11 @@ func (r *run) pauseStopped(stage string) bool {
 // ending a run for an ask that could not be honoured is worse for the launcher
 // than the ask waiting, and the message is recorded undelivered at the end the
 // way rule 5 records any message no coder stage was left to carry. A run
-// already cancelled, halted or stopped for want of Docker keeps its own ending,
-// which is what the caller would reach a line later anyway (stageOnce).
+// already cancelled, halted, failed or stopped for want of Docker keeps its own
+// ending: a pause would replace a failure's reason and class. A stage the run
+// skips or retries records no failure, so its pause is still taken.
 func (r *run) pauseAtStageBoundary(ctx context.Context) error {
-	if ctx.Err() != nil || r.haltValue() != nil || r.stoppedForDocker() {
+	if ctx.Err() != nil || r.haltValue() != nil || r.failure() != "" || r.stoppedForDocker() {
 		return nil
 	}
 	// The read first: the ask was written while the stage before this one ran,

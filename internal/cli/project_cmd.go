@@ -1797,6 +1797,16 @@ func craftMembersForPublish(lc *localcfg.Config, old *projectpolicy.Policy) ([]c
 func publishedCraftCredentials(lc *localcfg.Config, old *projectpolicy.Policy) []config.Credential {
 	node := craftCredentialsOf(old)
 	removed := nameSet(removedNames(lc).CraftCredentials)
+	// A held pool stays as published, and so does every credential it lists.
+	for _, p := range lc.Pools {
+		if !emptyPoolHeld(lc, p) || slices.Contains(removedNames(lc).Pools, p.Name) {
+			continue
+		}
+		q, _ := craftPoolNamed(old, p.Name)
+		for _, m := range slices.Concat(q.Members, routingPoolNamed(old, p.Name).Members) {
+			delete(removed, m)
+		}
+	}
 	if len(lc.Credentials) == 0 && len(removed) == 0 {
 		return node
 	}
@@ -1873,6 +1883,23 @@ func publishedCraftPools(lc *localcfg.Config, old *projectpolicy.Policy, creds [
 			continue
 		}
 		q, held := craftPoolNamed(old, p.Name)
+		// An older release refuses the whole node over an empty pool (D5135).
+		if emptyPoolHeld(lc, p) {
+			switch {
+			case !held:
+				table := ""
+				if routesPool(lc.ModelRouting, p.Name) {
+					table = "; the routing table waits too"
+				}
+				lines = append(lines, fmt.Sprintf("  craft_pools %s not published: %s%s%s", p.Name, emptyPoolCause, table, emptyPoolFix(lc)))
+			case len(q.Members) > 0:
+				lines = append(lines, fmt.Sprintf("  craft_pools %s kept as published: %s%s", p.Name, emptyPoolCause, emptyPoolFix(lc)))
+			}
+			if held {
+				out = append(out, q)
+			}
+			continue
+		}
 		pub := p
 		// A pool's rule, principal and threshold are the config's three new
 		// members (PL1, R21) and the node's craft_pools may not carry them: that
@@ -1903,6 +1930,11 @@ func publishedCraftPools(lc *localcfg.Config, old *projectpolicy.Policy, creds [
 		projectsOwn := p.Principal != nil && p.Principal.Kind == config.PrincipalProject && p.Owner == "" && len(p.AllowedUsers) == 0
 		sharedByProject := p.Cascade || projectsOwn
 		pub.LegacyOpen = sharedByProject
+		// A file that states no strategy keeps the published one, for every
+		// pool (D5121).
+		if pub.Strategy == "" {
+			pub.Strategy = q.Strategy
+		}
 		if held && !sharedByProject {
 			if pub.Owner == "" {
 				pub.Owner = q.Owner
@@ -1933,6 +1965,36 @@ func publishedCraftPools(lc *localcfg.Config, old *projectpolicy.Policy, creds [
 		}
 	}
 	return out, lines
+}
+
+const emptyPoolCause = "an older release cannot read an empty pool"
+
+// emptyPoolHeld is whether p, empty in the file, waits off the node. As with
+// effortHeld, a hold nobody asked about counts as held.
+func emptyPoolHeld(lc *localcfg.Config, p config.Pool) bool {
+	why, decided := lc.EmptyPoolHold()
+	return len(p.Members) == 0 && (!decided || why != "")
+}
+
+// emptyPoolFix is the end of a held pool's line. The update holds its own pools,
+// so it is never told to run itself.
+func emptyPoolFix(lc *localcfg.Config) string {
+	if why, _ := lc.EmptyPoolHold(); why == effortHeldInUpdate {
+		return ""
+	}
+	return "; run " + selfCommand() + " update"
+}
+
+// routingPoolNamed is the node's routing-table pool of this name.
+func routingPoolNamed(old *projectpolicy.Policy, name string) config.Pool {
+	if old != nil && old.ModelRouting != nil {
+		for _, q := range old.ModelRouting.Pools {
+			if q.Name == name {
+				return q
+			}
+		}
+	}
+	return config.Pool{}
 }
 
 // craftPoolNamed is the node's pool of this name, and whether it holds one.
@@ -2002,6 +2064,8 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 			continue
 		}
 		c := lc.Crafts.Of(name)
+		// No run reads a list yet, and an older reader refuses the node over one.
+		c.Models = ""
 		if held {
 			c.Effort, c.MaxOutputTokens = "", 0
 			// An older reader refuses the whole node over a craft it does not
@@ -2158,6 +2222,9 @@ func credentialsStated(c *projectpolicy.Credentials) bool {
 // areas has said nothing about either of the other two, so a member the file
 // leaves out is the node's. A file that states neither keeps the node's whole,
 // which is the state of every installation whose config predates the keys.
+// Silence cannot clear a member, so the file clears one with the word
+// config.EngineNone, published as the member's absence: no reader of the node
+// meets the word (D5177, D5179).
 //
 // A pick the file states with every member empty is no statement, the crafts
 // block's rule (enginePickStated): an installation that wrote `engine: {}` has
@@ -2197,25 +2264,45 @@ func publishedEngines(lc *localcfg.Config, node *projectpolicy.Policy) (config.E
 			out.Default, out.Areas = pick.Default, slices.Clone(pick.Areas)
 			out.Repos = maps.Clone(pick.Repos)
 		}
-		if lc.Engine.Default != "" {
+		// With an engine of that name in the catalog the word is a name like
+		// any other (D5179).
+		_, noneIsAnEngine := cat[config.EngineNone]
+		cleared := func(name string) bool { return name == config.EngineNone && !noneIsAnEngine }
+		switch {
+		case cleared(lc.Engine.Default):
+			out.Default = ""
+		case lc.Engine.Default != "":
 			out.Default = lc.Engine.Default
 		}
-		if len(lc.Engine.Repos) > 0 {
+		for repo, name := range lc.Engine.Repos {
+			if cleared(name) {
+				delete(out.Repos, repo)
+				continue
+			}
 			if out.Repos == nil {
 				out.Repos = make(map[string]string, len(lc.Engine.Repos))
 			}
-			for repo, name := range lc.Engine.Repos {
-				out.Repos[repo] = name
-			}
+			out.Repos[repo] = name
 		}
-		if len(lc.Engine.Areas) > 0 {
+		if lc.Engine.Areas != nil {
 			// The areas are replaced whole rather than merged by name: the list's
 			// order is part of the answer the resolver reads (D4135), and a rule
 			// the file writes beside the node's would be an order neither side
-			// stated.
+			// stated. A list stated empty replaces them with none (D5179).
 			out.Areas = slices.Clone(lc.Engine.Areas)
 		}
-		pick = &out
+		// A pick with no member left is no member on the node, which is how the
+		// database reads an empty one back: anything else is drift for ever.
+		pick = nil
+		if out.Default != "" || len(out.Repos) > 0 || len(out.Areas) > 0 {
+			if len(out.Repos) == 0 {
+				out.Repos = nil
+			}
+			if len(out.Areas) == 0 {
+				out.Areas = nil
+			}
+			pick = &out
+		}
 	}
 	return cat, pick
 }
@@ -2266,12 +2353,12 @@ func engineMaxOutputWarns(lc *localcfg.Config) []string {
 	return out
 }
 
-// withoutEngineMaxOutput is the file's engine with no craft output limit, and a
-// craft that held only one dropped.
+// withoutEngineMaxOutput is the file's engine with no craft output limit or
+// model list, and a craft that held nothing else dropped.
 func withoutEngineMaxOutput(e config.Engine) config.Engine {
 	crafts := make(map[string]config.Craft, len(e.Crafts))
 	for name, c := range e.Crafts {
-		c.MaxOutputTokens = 0
+		c.MaxOutputTokens, c.Models = 0, ""
 		if c != (config.Craft{}) {
 			crafts[name] = c
 		}
@@ -2286,9 +2373,10 @@ func withoutEngineMaxOutput(e config.Engine) config.Engine {
 // enginePickStated is whether the project's pick states a member a publish would
 // write at all: a block written with every member absent is no statement, the
 // crafts block's rule, so an installation whose config predates the key — and
-// one that wrote `engine: {}` — keeps the node's pick.
+// one that wrote `engine: {}` — keeps the node's pick. An areas list written
+// empty is a statement: it is what removing the last rule leaves (D5179).
 func enginePickStated(e config.LayerEngine) bool {
-	return e.Default != "" || len(e.Repos) > 0 || len(e.Areas) > 0
+	return e.Default != "" || len(e.Repos) > 0 || e.Areas != nil
 }
 
 // removedNames is this machine's explicit-unset record as a value, so a config

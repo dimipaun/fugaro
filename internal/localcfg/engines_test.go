@@ -11,13 +11,13 @@ import (
 
 // The engines catalog as the local config states it (docs/engines/spec.md,
 // D4120) and the project's pick of one (D4124). The file's own keys are
-// `engines` and `engine`, the shapes the project layer's `defaults.engines` and
-// `defaults.engine` carry, because the block is config.Engines and
+// `engines` and `engine`, the shapes the policy node's `engines` and
+// `engine` carry, because the block is config.Engines and
 // config.LayerEngine themselves: a catalog written here is the catalog
 // published onto the node a run reads it from.
 //
-// TestEnginesDecodeFromTheLocalConfig: both keys are read whole, exactly as the
-// layer's are — internal/config's own test pins the layer half.
+// TestEnginesDecodeFromTheLocalConfig: both keys are read whole, into the
+// types internal/config's own test pins.
 func TestEnginesDecodeFromTheLocalConfig(t *testing.T) {
 	c, err := Parse([]byte(sample +
 		"engines:\n" +

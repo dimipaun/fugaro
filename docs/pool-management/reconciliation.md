@@ -20,7 +20,7 @@ One capability, so no capability map.
 | F4 | Gap | A pool may share a credential's name only while that credential is its one member (`PoolMayTakeItsOnlyMembersName`), and `accounts add` writes such pools. Emptying one by a move would make the config unreadable. | D5125 |
 | F5 | Rule | A token in no pool is a problem, not a warning (`loneSubscriptionProblems`, D3176). `routing.Problems` already returns warnings, and nothing uses them today. | D5126 |
 | F6 | Gap | A route to an empty pool is refused as `no_reach` (`poolReaches`), and a craft whose access names one is refused by `craftAccessRefusal`. | D5126 |
-| F7 | Gap | `craft.Access.check` refuses to hand a run a pool with no member. | The launch refuses first (D5127) |
+| F7 | Gap | `craft.Access.check` refuses to hand a run a pool with no member. | The launch warns first (D5127, amended) |
 | F8 | Wrong | The spec updates "the person's designation". **Every** person who designated a shared pool has a record naming it (`creds/designations`). | D5128 |
 | F9 | Gap | A slip covers a pool by its name (`grantCovers`). After a rename its run skips the pool and can go to a paid key. A run whose launcher only designated the pool has no name in its slip. | D5122, D5128 |
 | F10 | Gap | A paused run stores the pool's name (`creds.Pause.Pool`, `ResolvedPool`) and resolves it when it resumes. | D5122 |
@@ -70,6 +70,7 @@ One capability, so no capability map.
 - **D5125.** An empty pool may keep the name of a credential. Adding a different account to it is refused as today; `pool rename` is the way out, and the refusal names it.
 - **D5126.** `routing.Problems` returns three things as warnings: a token in no pool, a route to an empty pool, and a table whose route has no other source. A pool that has members, none of which serve the model, is still a problem. `doctor` shows the warnings as warnings.
 - **D5127.** A launch is refused when a model it can call has only empty pools to go to: "pool X is empty: add an account". A chain that also names the launcher's pool, a key or another pool that has members is not refused. The same holds for a craft whose access names an empty pool on a project with no routing table.
+- **D5127, amended** (owner, 2026-12-25). The launch warns, one line per pool, "pool X is empty: add an account", and goes on; a spare warning is accepted.
 - **D5133, applied.** The warning is one line per route: "pool X is empty: MODEL now uses SOURCE", with "(paid)" for a key or a provider, or "no source is left for MODEL". The routes are the config's, or the published ones when the config states none. It covers a `launcher-pool` route too: "runs served from X by designation now use SOURCE". An edit that empties a person's own pool prints "your pool X is empty: your runs use another source until you add an account".
 - **D5122, who may use a pool.** `creds.PoolUsers` finds the runs:
   - Live: a claimed slip inside `Expires()` whose run has no outcome. Paused: a pause with neither `ResumedBy` nor `Cancelled`.
@@ -105,6 +106,7 @@ One capability, so no capability map.
   - `add` creates a pool that is missing, with at least one member; with `Rule` alone it changes a pool that exists. `move` names both pools, and the CLI works out a `--from` left out from the caller's list. A published name is refused as the name joined or taken, never as the one left, so a hidden pool can be renamed. Its rename leaves the designation, which means the published pool (F35), and asks nothing about runs.
   - The old routes stay: a CLI of the release before still calls them. A service without the route answers 404, which the CLI already turns into "run `fugaro update`".
 - **D5131.** Before `accounts rm` deletes anything it also asks: a dry run of the project document's publish, whose result now says when it is a conflict (F32), `settlePublishedCatalog` and then `installOptions` on the config it would write, as `accountsAddRunStages` does, and, with no terminal, whether the publish would need a confirmation. A published craft whose access names the account, and that this config does not state, is refused, naming `fugaro accounts craft set CRAFT --access NAME`. An account the published policy types and this config does not is refused by asking that, not by the "in no pool" problem (F22).
+- **D5131, amended (owner, 2026-12-25).** "Does not state" is judged on the config `rm` would write: a craft that states a model and `access` naming the account is refused too.
 - **`accounts rm` and pools.** It empties a pool and keeps it. The pool is not recorded in `node_removals`, and a craft whose access names the pool is left alone.
 - **D5132.** A rename does not relabel contributed tokens. The help says a contributor withdraws under the old name and an admin marks the renamed pool again.
 

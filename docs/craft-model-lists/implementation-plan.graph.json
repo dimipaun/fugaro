@@ -1,0 +1,300 @@
+{
+ "schema_version": 3,
+ "plan": "docs/craft-model-lists/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "C1",
+   "title": "the shape",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/model_list.go",
+     "internal/config/model_list_test.go",
+     "internal/config/craft.go",
+     "internal/config/retired.go",
+     "internal/craft/resolve.go",
+     "internal/runstore/model_choice.go",
+     "internal/runstore/runstore.go",
+     "internal/settings/registry.go",
+     "internal/settings/registry_new_rows_test.go",
+     "internal/cli/testdata/writer_gaps.golden",
+     "schemas/result.schema.json",
+     "schemas/settings.schema.json",
+     "schemas/fugaro.schema.json",
+     "schemas/project-repos.schema.json",
+     "docs/repo-settings.md",
+     "internal/config/layer.go",
+     "internal/config/craft_max_output_strip.go",
+     "internal/config/craft_max_output_strip_test.go",
+     "internal/cli/config_publish.go",
+     "internal/cli/craft.go",
+     "internal/cli/docs_config_management_test.go",
+     "docs/config-management/README.md",
+     "docs/config-management/reconciliation.md",
+     "internal/cli/project_cmd.go",
+     "internal/cli/craft_models_fence_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T1",
+   "title": "what a model would cost",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/modelprice/modelprice.go",
+     "internal/modelprice/modelprice_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "Mistral 5 Flash in the price catalog",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "scripts/gen-price-catalog.sh",
+     "internal/pricing/catalog/catalog.json",
+     "internal/pricing/catalog/testdata/openrouter/models.json",
+     "internal/pricing/catalog/testdata/openrouter/zdr.json",
+     "internal/pricing/catalog/testdata/openrouter/models_mistralai_mistral-5-flash_endpoints.json",
+     "internal/pricing/catalog/testdata/openrouter/README.md",
+     "internal/pricing/catalog/gencatalog/main_test.go",
+     "docs/release.md"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "what a list may hold",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/craft_models.go",
+     "internal/config/craft_models_test.go",
+     "internal/config/engines_validate.go",
+     "internal/localcfg/localcfg.go",
+     "internal/projectpolicy/policy.go",
+     "internal/projectpolicy/craft_models_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T4",
+   "title": "the list resolves with its model",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/craft/resolve.go",
+     "internal/craft/model_test.go",
+     "internal/engine/resolve.go",
+     "internal/engine/resolve_test.go",
+     "internal/runner/poolchoice.go",
+     "internal/runner/poolchoice_list_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T5",
+   "title": "publishing a list",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_cmd.go",
+     "internal/cli/update_effort_publish_stage.go",
+     "internal/cli/update_engines_move.go",
+     "internal/cli/craft_models_publish_test.go",
+     "internal/cli/craft_models_fence_test.go",
+     "internal/cli/projectcfg_publish.go"
+    ]
+   }
+  },
+  {
+   "id": "T6",
+   "title": "every listed model is checked and granted",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run.go",
+     "internal/cli/validate.go",
+     "internal/cli/recipes_skew.go",
+     "internal/cli/claude_gate.go",
+     "internal/projectpolicy/policy.go",
+     "internal/projectpolicy/engines.go",
+     "internal/cli/craft_models_launch_test.go",
+     "internal/projectpolicy/engines_test.go",
+     "internal/cli/routing.go"
+    ]
+   }
+  },
+  {
+   "id": "T7",
+   "title": "the run picks its model",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/modelchoice.go",
+     "internal/runner/modelchoice_test.go",
+     "internal/runner/policy.go",
+     "internal/modelprice/modelprice.go",
+     "internal/modelprice/modelprice_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T8",
+   "title": "writing and reading a list",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/engines_set.go",
+     "internal/cli/engines.go",
+     "internal/cli/models_use.go",
+     "internal/cli/writers_models_use.go",
+     "internal/cli/craft.go",
+     "internal/cli/craft_models_test.go",
+     "internal/cli/testdata/writer_gaps.golden",
+     "schemas/craft-ls.schema.json",
+     "website/content/cli-reference.md"
+    ]
+   }
+  },
+  {
+   "id": "T9",
+   "title": "end to end, and the documents",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/craft_models_e2e_test.go",
+     "docs/multi-model.md",
+     "docs/gcp-live-checklist.md",
+     "plugin/skills/working/reference/launch.md",
+     "docs/releases/*.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T3",
+   "needs": "C1",
+   "reason": "the type and field"
+  },
+  {
+   "task": "T4",
+   "needs": "C1",
+   "reason": "the fields"
+  },
+  {
+   "task": "T5",
+   "needs": "C1",
+   "reason": "the fields"
+  },
+  {
+   "task": "T6",
+   "needs": "T4",
+   "reason": "reads the resolved lists"
+  },
+  {
+   "task": "T6",
+   "needs": "T3",
+   "reason": "both edit internal/projectpolicy/policy.go"
+  },
+  {
+   "task": "T6",
+   "needs": "T5",
+   "reason": "the two-updates test needs the effort stage's routing check"
+  },
+  {
+   "task": "T7",
+   "needs": "C1",
+   "reason": "the record block"
+  },
+  {
+   "task": "T7",
+   "needs": "T1",
+   "reason": "the estimate"
+  },
+  {
+   "task": "T7",
+   "needs": "T4",
+   "reason": "the resolved lists"
+  },
+  {
+   "task": "T8",
+   "needs": "T3",
+   "reason": "the write reads back through its checks"
+  },
+  {
+   "task": "T8",
+   "needs": "T4",
+   "reason": "the listings print the resolved list"
+  },
+  {
+   "task": "T9",
+   "needs": "T2",
+   "reason": "the documented example is priced"
+  },
+  {
+   "task": "T9",
+   "needs": "T5",
+   "reason": "the test publishes a list"
+  },
+  {
+   "task": "T9",
+   "needs": "T6",
+   "reason": "the test launches with a list"
+  },
+  {
+   "task": "T9",
+   "needs": "T7",
+   "reason": "the test reads the choice"
+  },
+  {
+   "task": "T9",
+   "needs": "T8",
+   "reason": "the test writes the list"
+  }
+ ]
+}

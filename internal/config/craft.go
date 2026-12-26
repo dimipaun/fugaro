@@ -84,6 +84,19 @@ type Craft struct {
 	// MaxOutputTokens is this craft's own per-call output limit, 0 for unset;
 	// project-only (D4923), 0 to MaxOutputTokensLimit.
 	MaxOutputTokens int64 `yaml:"max_output_tokens,omitempty" json:"max_output_tokens,omitempty"`
+	// Models is the models a run picks one of, "" for unset; project-only. Model
+	// is then the list's first, for a reader that knows no list.
+	Models ModelList `yaml:"models,omitempty" json:"models,omitempty"`
+}
+
+// MarshalYAML leaves model out beside a list: in a file a person edits, it
+// would go stale when the list changes.
+func (c Craft) MarshalYAML() (any, error) {
+	type plain Craft
+	if c.Models != "" {
+		c.Model = ""
+	}
+	return plain(c), nil
 }
 
 // Crafts is fugaro.yaml's `agent.crafts` and the project layer's
@@ -127,7 +140,7 @@ func (c Crafts) Of(name string) Craft {
 
 // Inherited is the craft name's model, access and effort with inheritance applied
 // inside one block: each half the craft does not set is the half it inherits,
-// model and access separately, so a craft may change only its model and keep
+// model (with its list) and access separately, so a craft may change only its model and keep
 // the access it follows (spec §3's own example, the security review).
 //
 // Inheritance is a chain, not a lookup of one parent: a security review that
@@ -149,8 +162,8 @@ func (c Crafts) Inherited(name string) Craft {
 	out := c.Of(name)
 	for parent := craftParent[name]; parent != ""; parent = craftParent[parent] {
 		p := c.Of(parent)
-		if out.Model == "" {
-			out.Model = p.Model
+		if out.Model == "" && out.Models == "" {
+			out.Model, out.Models = p.Model, p.Models
 		}
 		if out.Access == "" {
 			out.Access = p.Access
