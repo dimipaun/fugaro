@@ -350,6 +350,7 @@ var doctorProjectUpdateIDs = []string{"policy-rules-skew"}
 // census and for `--json`.
 var doctorOwnTitleIDs = map[string]bool{
 	"credentials-service-deployed": true,
+	"pause-unread":                 true,
 	"repo-bound-jobs":              true,
 	"security-list-unused":         true,
 }

@@ -146,6 +146,19 @@ func TestDoctorNamesAPauseNothingHasResumed(t *testing.T) {
 		})
 	}
 
+	t.Run("its holder is not this person's to read", func(t *testing.T) {
+		f := newCloudFixture(t)
+		run := seedPausedRun(t, f, "170600", "b6b6", pauseOverdue+time.Minute)
+		f.budget.DB.DenyRead(creds.PathPause(appSlug, run) + "/resumed_by")
+		checks := doctorJSON(t).Checks
+		if c, ok := doctorCheckByID(checks, pauseUnreadCheckID); ok {
+			t.Errorf("a denied read is reported: %+v", c)
+		}
+		if _, ok := doctorCheckByID(checks, pauseOverdueCheckID); !ok {
+			t.Error("the overdue pause is not named")
+		}
+	})
+
 	t.Run("resumed", func(t *testing.T) {
 		f := newCloudFixture(t)
 		run := seedPausedRun(t, f, "170300", "a4a4", pauseOverdue+time.Minute)

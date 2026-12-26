@@ -6206,6 +6206,11 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 			dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			releaseClaim(dctx, env, s, holder)
 			dcancel()
+			if refusal == identitywire.LaunchResumeRefused {
+				// The service does not say which of the three it is (D5186).
+				err = remote(fmt.Errorf("%s was not resumed (another caller began it, or its pause or context is refused); `fugaro cancel %s` ends it",
+					task.ShortRun(oneLine(spec.Resumes)), safetext.Field(spec.Resumes)))
+			}
 			if refusal == identitywire.LaunchNotDeployed {
 				if fix := env.unbuiltImageFix(ctx, job); fix != "" {
 					err = remote(fmt.Errorf("%s; nothing started", fix))
@@ -6295,7 +6300,11 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	} else if err != nil {
 		// The claim stays: nobody may relaunch until it goes stale, by which
 		// time the runner has written result.json's execution for --retry.
-		return res, remote(fmt.Errorf("launched %s but could not record launch.json (%s records it from result.json): %w", ref.Name, retryLine(spec, res.Run), err))
+		if spec.Resumes != "" {
+			// Nothing to run again: the run's own result is what a resume reads next.
+			return res, remote(fmt.Errorf("%s resumed as %s, but its launch.json could not be written: %w", task.ShortRun(oneLine(spec.Resumes)), task.ShortRun(oneLine(res.Run)), err))
+		}
+		return res, remote(fmt.Errorf("launched %s but could not record launch.json (fugaro run --retry %s records it from result.json): %w", ref.Name, res.Run, err))
 	}
 	return done(l, "launched") // the claim stays in place for good
 }
@@ -7318,8 +7327,8 @@ func waitForLaunch(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *
 			return nil, errClaimReleased
 		}
 		if !time.Now().Before(deadline) {
-			return nil, userErr("%w", &launchGoing{fmt.Sprintf("a launch of %s by %s (claimed %s) is still in flight after %s; run fugaro runs ls, or %s after %s",
-				run, holder.Holder, holder.At.UTC().Format(time.RFC3339), claimWait, retryLine(spec, run), holder.At.Add(claimTTL).UTC().Format(time.RFC3339))})
+			return nil, userErr("%w", &launchGoing{fmt.Sprintf("a launch of %s is still in flight; if it never starts, `%s` after %s",
+				task.ShortRun(oneLine(run)), retryLine(spec, run), holder.At.Add(claimTTL).UTC().Format("15:04Z"))})
 		}
 		select {
 		case <-ctx.Done():

@@ -263,6 +263,10 @@ a cancelled pause.
 | another run holds it and never started, or the orchestrator began the attempt | `fugaro cancel` of the pause, after `fugaro update` where a release up to 0.49.0 still serves it |
 | the service started its resumer, and neither a launch record nor a result was written | `fugaro cancel` of the resumer |
 
+**Before `fugaro update`,** a newer CLI beside a 0.49.0 daemon: a `fugaro resume` that fails leaves an
+index entry and a task, and that daemon stops retrying the pause until `fugaro update` or another
+`fugaro resume`.
+
 ## The status word
 
 A run that suspends itself ends with `runstore.StatusPaused` — the word `paused`, a fifth status

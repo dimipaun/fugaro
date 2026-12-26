@@ -334,6 +334,32 @@ func TestAStrandedPauseIsCancelledAndFollowedUp(t *testing.T) {
 	}
 }
 
+// TestAPersonCannotTakeOverTheOrchestratorsAttempt: the refusal says what may be
+// wrong and names the cancel, and that cancel works.
+func TestAPersonCannotTakeOverTheOrchestratorsAttempt(t *testing.T) {
+	w := newResumeWorld(t, newCloudFixture(t))
+	w.paused(t)
+	w.be.failWith(errors.Join(backend.ErrRejected, errors.New("quota")))
+	if _, err := w.daemon(); err == nil {
+		t.Fatal("a start the platform refused is reported as resumed")
+	}
+	w.be.failWith(nil)
+	starts := len(w.be.starts())
+	w.env.identity = nil
+	var out bytes.Buffer
+	err := resumeRun(context.Background(), w.env, &resumeOptions{}, w.chain, &out, &out, nil)
+	if err == nil || !strings.Contains(err.Error(), "another caller began it") || !strings.Contains(err.Error(), "`fugaro cancel "+w.chain+"`") {
+		t.Fatalf("the person's resume: %v\n%s", err, w.audit.buf.String())
+	}
+	wantShortLine(t, err)
+	if len(w.be.starts()) != starts {
+		t.Error("the refused resume started a job")
+	}
+	if out, _, err := execute(t, "cancel", w.chain); err != nil {
+		t.Errorf("the cancel it names: %v\n%s", err, out)
+	}
+}
+
 // joinVMLink answers for the one VM a test names, as the service's own link does
 // from the platform's two reads.
 type joinVMLink struct {

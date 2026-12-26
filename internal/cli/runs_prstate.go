@@ -466,10 +466,11 @@ func resumersOf(ctx context.Context, b *blobx.Bucket, ref task.Ref, pauses pause
 		if id == ref.RunID {
 			continue
 		}
-		// A task this scan cannot read is not this diagnosis's failure: the
-		// run is one of the repository's, its own read is where that belongs,
-		// and the row loses only the resumer it might have been.
 		spec, err := runstore.Open(b.Bucket, ref.Slug, id).ReadTask(ctx)
+		if err != nil && !errors.Is(err, runstore.ErrNotFound) && !corruptObject(err) {
+			// It may be the resumer, so nobody may conclude there is none.
+			unread = fmt.Errorf("reading the task of run %s: %w", task.ShortRun(oneLine(id)), err)
+		}
 		if err != nil || spec == nil || spec.Resumes != ref.RunID {
 			continue
 		}

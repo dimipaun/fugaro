@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"gocloud.dev/gcerrors"
 	billing "google.golang.org/api/cloudbilling/v1"
 	crm "google.golang.org/api/cloudresourcemanager/v1"
 	iam "google.golang.org/api/iam/v1"
@@ -2443,6 +2444,15 @@ func doctorPauseChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 		checks = append(checks, doctorCheck{ID: pauseOverdueCheckID, Severity: "info",
 			Problem: problem,
 			Fix:     fix})
+	}
+	denied := func(err error) bool {
+		return errors.Is(err, rtdb.ErrPermission) || gcerrors.Code(err) == gcerrors.PermissionDenied
+	}
+	if denied(fig.unread) {
+		fig.unread = nil
+	}
+	if denied(fig.holderUnread) {
+		fig.holderUnread = nil
 	}
 	if problem := pauseUnreadProblem(fig); problem != "" {
 		checks = append(checks, doctorCheck{ID: pauseUnreadCheckID, Severity: "info",
