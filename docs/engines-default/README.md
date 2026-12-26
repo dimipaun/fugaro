@@ -1,6 +1,6 @@
 # Engines: a default engine and a removal that sticks
 
-**Status: 19 of 20 tasks are merged; the one left is CK1, the owner's Check 1750, after the 0.50.0 release.** All 20 were approved by the owner 2026-12-26 and built by local agents on `main`. Open follow-ups: #6897, #6898, #6901, #6905, #6906, #6907, #6911, #6974, #6977, #6982 and #7002. See [docs/status.md](../status.md).
+**Status: 19 of 20 tasks are merged; the one left is CK1, the owner's Check 1750, after the 0.50.0 release.** All 20 were approved by the owner 2026-12-26; the other 19 were built by local agents on `main`. Open follow-ups: #6897, #6898, #6901, #6905, #6906, #6907, #6911, #6974, #6977, #6982 and #7002; #6834 stays open for `userSave` (D5169). See [docs/status.md](../status.md).
 
 `fugaro engines use --none` clears a pick by writing the reserved word `none`, and `fugaro engines rm` reaches the published policy, and the removal is shared with every upgraded machine. It also settles #6833 and schedules #6834 to #6837. The spec's weakest-engine fallback was dropped by the owner after review (D5168).
 
