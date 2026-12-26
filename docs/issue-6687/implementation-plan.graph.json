@@ -22,6 +22,49 @@
    }
   },
   {
+   "id": "T3",
+   "title": "a resumed run is signed its paused run's context repositories",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/launch.go",
+     "internal/credsvc/launch_start.go",
+     "internal/credsvc/identity_orchestrated.go",
+     "internal/identitywire/launch.go",
+     "internal/identitywire/launch_test.go",
+     "internal/credsvc/launch_test.go",
+     "internal/credsvc/launch_start_test.go",
+     "internal/credsvc/identity_orchestrated_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T5",
+   "title": "cancel ends a pause whose resumer never started",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/creds/slips.go",
+     "internal/creds/slips_test.go",
+     "internal/credsvc/pause_cancel.go",
+     "internal/credsvc/pause_cancel_test.go",
+     "internal/credsvc/identity_record.go",
+     "internal/credsvc/identity_config.go",
+     "internal/credsvc/launch_start.go",
+     "internal/credsvc/launch_start_test.go",
+     "docs/model-credentials-routing/contract-pause.md"
+    ]
+   }
+  },
+  {
    "id": "T2",
    "title": "a pause counts as resumed once its resumer started",
    "run": null,
@@ -40,27 +83,8 @@
      "internal/cli/orchestrator_pause_test.go",
      "internal/cli/doctor_pause_test.go",
      "internal/cli/update_in_flight_test.go",
+     "internal/cli/followup.go",
      "console/docs/json-contract.md"
-    ]
-   }
-  },
-  {
-   "id": "T3",
-   "title": "a resumed run is signed its paused run's context repositories",
-   "run": null,
-   "version": null,
-   "tier": "medium",
-   "size": 2,
-   "footprint": {
-    "prediction": true,
-    "paths": [
-     "internal/credsvc/launch.go",
-     "internal/credsvc/launch_start.go",
-     "internal/credsvc/identity_ticket.go",
-     "internal/credsvc/identity_orchestrated.go",
-     "internal/credsvc/launch_test.go",
-     "internal/credsvc/launch_start_test.go",
-     "internal/credsvc/identity_orchestrated_test.go"
     ]
    }
   },
@@ -79,27 +103,9 @@
      "internal/cli/resume.go",
      "internal/cli/resume_test.go",
      "internal/runstore/resumeindex.go",
-     "schemas/resume-index.schema.json"
-    ]
-   }
-  },
-  {
-   "id": "T5",
-   "title": "cancel ends a pause whose resumer never started",
-   "run": null,
-   "version": null,
-   "tier": "medium",
-   "size": 2,
-   "footprint": {
-    "prediction": true,
-    "paths": [
-     "internal/creds/slips.go",
-     "internal/creds/slips_test.go",
-     "internal/credsvc/pause_cancel.go",
-     "internal/credsvc/pause_cancel_test.go",
-     "internal/credsvc/slip.go",
-     "internal/credsvc/slip_test.go",
-     "docs/model-credentials-routing/contract-pause.md"
+     "schemas/resume-index.schema.json",
+     "internal/cli/launch_route.go",
+     "internal/cli/launch_route_test.go"
     ]
    }
   },
@@ -114,11 +120,11 @@
     "prediction": true,
     "paths": [
      "internal/cli/orchestrator_pause.go",
-     "internal/cli/launch_identity.go",
+     "internal/cli/resume.go",
+     "internal/cli/runs_prstate.go",
      "internal/cli/doctor.go",
-     "internal/credsvc/launch.go",
+     "internal/cli/doctor_pause_test.go",
      "internal/cli/orchestrator_pause_test.go",
-     "internal/cli/launch_identity_test.go",
      "internal/cli/resume_end_to_end_test.go",
      "SECURITY.md",
      "website/content/security.md",
@@ -133,29 +139,29 @@
  ],
  "edges": [
   {
-   "task": "T4",
-   "needs": "T2",
-   "reason": "behaviour: without the shared rule a kept task reads as resumed; files: both write internal/cli/orchestrator_pause.go"
-  },
-  {
    "task": "T5",
    "needs": "T1",
    "reason": "files: both write internal/creds/slips.go"
   },
   {
-   "task": "T6",
+   "task": "T5",
    "needs": "T3",
-   "reason": "behaviour: the resumed run's identity must carry the list; files: internal/credsvc/launch.go"
+   "reason": "interface and files: the refusal word, and internal/credsvc/launch_start.go"
+  },
+  {
+   "task": "T2",
+   "needs": "T5",
+   "reason": "behaviour: the guards may only tighten once cancel is a way out"
+  },
+  {
+   "task": "T4",
+   "needs": "T2",
+   "reason": "behaviour: without the shared rule a kept task reads as resumed; files: internal/cli/orchestrator_pause.go"
   },
   {
    "task": "T6",
    "needs": "T4",
-   "reason": "behaviour: it runs the retry; files: internal/cli/orchestrator_pause.go"
-  },
-  {
-   "task": "T6",
-   "needs": "T5",
-   "reason": "behaviour: it cancels a stranded pause"
+   "reason": "behaviour: its tests run the retry; files: internal/cli/orchestrator_pause.go"
   }
  ]
 }
