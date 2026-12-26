@@ -1,5 +1,3 @@
-//fugaro:labels area/runner
-
 package testreg
 
 import (

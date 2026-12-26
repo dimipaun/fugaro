@@ -94,6 +94,17 @@ func TestActionsRunsArtifacts(t *testing.T) {
 	}
 }
 
+// A re-run lists every attempt's artifacts; an older one's failures must not
+// survive a green re-run.
+func TestActionsRunsRerunArtifacts(t *testing.T) {
+	const older = `{"id":0,"name":"fugaro-junit-a","size_in_bytes":10}`
+	listing := strings.Replace(oneArtifact, "[", "["+older+",", 1)
+	a := actionsServer(t, listing, zipOf(t, 0o644, map[string]string{"a.xml": "<a/>"}))
+	if got, err := a.Artifacts(context.Background(), 7, "fugaro-junit"); err != nil || len(got) != 1 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
 // Part of a run's reports is not a full run; a run with none left is no error.
 func TestActionsRunsExpiredArtifacts(t *testing.T) {
 	const expired = `{"id":3,"name":"fugaro-junit-old","expired":true}`
