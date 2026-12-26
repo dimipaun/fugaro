@@ -114,8 +114,8 @@ launch landed since — D22 answered "one write, launch", and the row is annotat
 console's only write" (`console/src/main/spawn.ts:1216`,
 [../desktop-console-v2/spec.md](../desktop-console-v2/spec.md)) — and the settings write landed after it, saying of
 itself in the same table that it is "the second write" (`console/src/main/ipc.ts:1162`). The record's
-move landed last, on 2026-11-12 (the dependency-graph plan's GV3.2,
-[../desktop-console/spec.md](../desktop-console/spec.md) rule 14), and it is the console's **third** write. **Cancel
+move (the dependency-graph plan's GV3.2) has since been removed
+([../desktop-console/spec.md](../desktop-console/spec.md) rule 14). **Cancel
 and the kill switch are still absent, and deliberately so**: D2 keeps v1 strictly read-only, D14 makes
 the allow-list the whole fence, and D34 leaves cancel and retry unscheduled
 ([../desktop-console/spec.md](../desktop-console/spec.md), [../desktop-console-v2/spec.md](../desktop-console-v2/spec.md)); the CLI's
@@ -123,7 +123,7 @@ the allow-list the whole fence, and D34 leaves cancel and retry unscheduled
 which halts running work" (`console/src/main/ipc.ts:1705`).
 
 So the console is where T12's "cannot launch" has teeth today and "cancel" has none yet: the lapse
-has exactly three operations to refuse, and reads that are easy to mistake for paid features to keep.
+has exactly two operations to refuse, and reads that are easy to mistake for paid features to keep.
 
 ### 3.2 What the lapse keeps, and what it refuses
 
@@ -148,7 +148,7 @@ renewal reminder in the console" ([spec.md](../subscriptions/spec.md)) — so §
 
 This document reads the closing clause in the grammar of the sentence it ends: what a User "may not
 initiate or modify", and which features are not available to *do* that with. On that reading "no paid
-feature is available" forbids doing paid things — the launch, the settings write and the record's move
+feature is available" forbids doing paid things — the launch and the settings write
 refused below — and leaves a view of the customer's own records readable, which is what the grant's
 first sentence names. The strictest reading, where a view is part of the feature so Spend and the project view come
 down, is T12's choice (b): §8 item 6 names it as the alternative, and taking it changes this section
@@ -445,7 +445,7 @@ the plan says. Nothing else gains a check:
 Checks **176** and **177** (owner-run, S6.4, written into
 [docs/gcp-live-checklist.md](../gcp-live-checklist.md)) are the plan's
 measure of this document, one product each: within grace everything works; after grace the reads and
-cancel remain while the launch, the configuration write and the record's move are refused in the
+cancel remain while the launch and the configuration write are refused in the
 console's main process; with no key the console behaves as §5.3 says and with an expired evaluation
 key as §5.5 says; the app
 still cancels through the mailbox and still shows the kill switch, and refuses launch and

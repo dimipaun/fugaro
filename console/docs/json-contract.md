@@ -2387,12 +2387,10 @@ the console does not pass), `--json`, and the cloud flags `--project`,
 **Command:** `internal/cli/run.go` (`newRunCmd`), printed by `printLaunch` with
 `json.Encoder` and `SetIndent("", "  ")`: **one indented object**, the shape
 every command in the console's set prints (§9.2). **This was the one write in the
-whole console, and it is the first of the three it has now** — the operation
+whole console, and it is the first of the writes it has now** — the operation
 `run.launch`, the row V2.5.1a added to the IPC allow-list (2026-10-28/29), the
-surface's twenty-fourth; the settings edit (§6.20) is the second, and the
-record's move (§6.25, design §5.1 rule 14, the dependency-graph plan's GV3.2)
-the third — and it is one
-of the three documents below that a write produces rather than a read. The argv the console builds from the form's
+surface's twenty-fourth; and the settings edit (§6.20) is the second — and it is one
+of the documents below that a write produces rather than a read. The argv the console builds from the form's
 five fields, and the confirmation window the main process owns, are design §5.1
 rule 11's and are not repeated here; what this section settles is the shape of
 the answer those fields come back as.
@@ -3494,8 +3492,8 @@ entry to set — a refusal of the whole read, with no document, which the consol
 answers as it answers any other (T3, keep the plan scope and show the sentence),
 and never a `down` or `unreadable` state. Onboarding writes every repository's
 provider, so this is the hand-edited entry and not the ordinary one. **The plan
-scope keeps its checkout and its card**; the new scopes are what the dropdown
-adds beside it (D1356).
+scope keeps its checkout and its card**; the new scopes are added
+beside it (D1356).
 
 **`--source` selects the scope, and the set is closed.** `all` is the default
 and is the union of the scopes that exist — the coordinator's stored view, and
@@ -3937,9 +3935,8 @@ over the same queue-and-wait path as the group's other writes
 (`runCoordinatorRoadmapWrite`, `ee/coordinator/cli/roadmap.go`). Cited by
 symbol, not by line, for §6.11's reason. **Document:** `coordinatorOutcomeDoc` —
 **§6.24's document, unchanged**, with `kind` `move`, so a console that decodes
-one of the group's writes decodes this one. The section is a section of its own
-because the argv is the console's — GV3.2's drag spawns exactly this command —
-and not because the answer has a shape of its own.
+one of the group's writes decodes this one. The console spawns no `move`; the section
+is the command's own.
 
 **The task is the command's one positional argument**, `<plan>/<task>`, and the
 release is a flag:
@@ -4875,27 +4872,22 @@ table against the live constructors.
 
 ## 9. What the console may do with all this
 
-1. **Every document in the console's set is read-only** — with **six
-   exceptions, and all six are writes the console's own confirmation
+1. **Every document in the console's set is read-only** — with **five
+   exceptions, and all five are writes the console's own confirmation
    answers**: the launch (§6.14, design §5.1 rule 11), which was the console's
-   **first write**; the settings edit (§6.20, design §5.1 rule 12, the
-   settings-edit plan's C3), which is its **second write**; the record's
-   move (§6.25, design §5.1 rule 14, the dependency-graph plan's GV3.2), which
-   is its **third write** — the first two behind a window the main process opens
-   (rules 11 and 12), and the move behind a sheet of the Graph screen's own
-   whose every word is still the main process's, so a confirmation authorises
-   nothing the preview did not draw; the first run's apply (§6.32, design
-   §5.1 rule 5, the console improvements plan's SW3a), which is its **fourth
+   **first write**; the settings edit (§6.20, design §5.1 rule 12, the settings-edit plan's C3), which is its **second write** — both behind a
+   window the main process opens (rules 11 and 12); the first run's apply (§6.32, design
+   §5.1 rule 5, the console improvements plan's SW3a), which is its **third
    write** — behind the same window rule 11 opens, on the plan that window drew
    and the answers main held, so no renderer word reaches the child and a
    different project, region or rigor cannot be slipped in between the plan and
    the write (design §3.4 rule 3's amendment, D2904); and the two Manage writes,
    the models add (§6.33, design §5.1 rule 6, the plan's MW1) and the image add
-   (§6.34, the plan's MW2), which are its **fifth** and **sixth** — both behind
+   (§6.34, the plan's MW2), which are its **fourth** and **fifth** — both behind
    rule 11's window, drawn from the CLI's own `--dry-run` document, whose SHA-256
    and exact argv main holds and re-runs, so the command line the operator
    confirmed is the one that runs and no renderer value reaches the child
-   (D2903). **A seventh write reads no document of this file at all**, so it
+   (D2903). **A sixth write reads no document of this file at all**, so it
    neither widens nor narrows this sentence: `licence.editor.open` (design §5.1
    rule 5, the console-fixes plan's ED2a, which replaced the subscriptions plan's
    S2.7 `licence.save`) opens the confirmation window on the licence key's own

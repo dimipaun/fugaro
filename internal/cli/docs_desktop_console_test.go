@@ -11602,18 +11602,18 @@ func TestDocsDesktopConsoleContractFinishesTheSettingsWrite(t *testing.T) {
 		"Every document in the console's set is read-only",
 		"**second write**",
 		// The count, and the two members this change added: the sentence is
-		// where a reader counts the console's writes from, so the fifth and the
-		// sixth are pinned as words and by the two operations they are --
+		// where a reader counts the console's writes from, so the fourth and the
+		// fifth are pinned as words and by the two operations they are --
 		// `models.add` and `image.add`, the argv on the allow-list (design
 		// §5.1 rule 6).
-		"six\n   exceptions",
+		"five\n   exceptions",
+		"**fourth**",
 		"**fifth**",
-		"**sixth**",
 		"`models.add`",
 		"`image.add`",
 	} {
 		if !strings.Contains(nine, want) {
-			t.Errorf("%s's §9 does not state %q: the console now writes six times, and this is the section that counts what it may do with the documents it reads", path, want)
+			t.Errorf("%s's §9 does not state %q: the console now writes five times, and this is the section that counts what it may do with the documents it reads", path, want)
 		}
 	}
 }
