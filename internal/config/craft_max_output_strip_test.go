@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -42,5 +43,32 @@ func TestStripCraftMaxOutputKeepsAFoldedCommand(t *testing.T) {
 				t.Errorf("got:\n%s\nwant:\n%s", out, want)
 			}
 		})
+	}
+}
+
+// TestStripCraftMaxOutputRefusesHostileYAML: the strip decodes on the publish
+// path. An alias cycle or bomb beside the key is refused before anything
+// expands, and a key yaml.v3 panics on never takes the process down.
+func TestStripCraftMaxOutputRefusesHostileYAML(t *testing.T) {
+	const key = "defaults:\n  agent:\n    crafts:\n      coder:\n        max_output_tokens: 1\n"
+	for name, doc := range hostileGrades(key) {
+		var out []byte
+		var err error
+		const most = 20000
+		a := testing.AllocsPerRun(1, func() { out, _, err = StripCraftMaxOutput([]byte(doc)) })
+		if err == nil || string(out) != doc {
+			t.Errorf("%s: err %v, want a refusal and the bytes as given", name, err)
+		}
+		if a > most {
+			t.Errorf("%s: allocated %.0f times on its way to the refusal, want under %d", name, a, most)
+		}
+	}
+	start := time.Now()
+	out, found, err := StripCraftMaxOutput([]byte(key + unhashableKeys["merged list key"]))
+	if err != nil || !found || strings.Contains(string(out), "max_output_tokens") {
+		t.Errorf("a key yaml cannot hash: found %v, err %v:\n%s", found, err, out)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("took %s", d)
 	}
 }
