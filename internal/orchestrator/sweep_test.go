@@ -317,6 +317,9 @@ func TestSweepHeldWorkIsNotOverdue(t *testing.T) {
 			h.launcher.refuse = heldPool()
 			for range 7 {
 				_ = h.cycle(24 * time.Hour)
+				if h.waiting("wi-1").Overdue || len(h.questions()) != 0 {
+					h.t.Fatalf("a pool's hold was asked about: %+v", h.questions())
+				}
 			}
 		}},
 		"a pause":    {by: "a question", state: func(s *orchestrator.State) { s.Decisions = append(s.Decisions, pause) }},
