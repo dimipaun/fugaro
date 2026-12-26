@@ -199,14 +199,21 @@ under `paused/` whose resume time has passed, is not cancelled, and whose run re
 status `paused`, and reissues each one **once** as a run that continues the paused chain (D3185):
 the same chain, with the task member `resumes` naming the paused run.
 
-* **Who may ask for the resume.** A slip that names `resumes` is granted only to the
-  orchestrator's class, only for a run of the **same repository and the same chain** as the node it
-  names, and only for a node the credentials service itself wrote (D3189 — the one case this plan
-  adds to launcher-does-not-mint's D3136, which otherwise serves the orchestrator an attempt on its
-  own record alone).
+* **Who may ask for the resume.** A slip that names `resumes` is granted to the orchestrator's class
+  for any pause, and to a person for a pause of their own run (`fugaro resume`); a service account
+  resumes none. It is granted only for a run of the **same repository and the same chain** as the
+  node it names, and only for a node the credentials service itself wrote (D3189 — the one case this
+  plan adds to launcher-does-not-mint's D3136, which otherwise serves the orchestrator an attempt on
+  its own record alone).
+* **What the resumed run may read.** The paused run's context repositories, from the service's record
+  of that run and never from the task, on Cloud Run, Batch and local Docker alike (D5181 of
+  [issue-6687](../issue-6687/reconciliation.md)). Each must still be in `allow_repos`, and a person's
+  own resume needs their viewer role on it. **The limit:** on the orchestrator's resume nothing asks
+  again whether the original launcher may still read them.
 * **Once.** A pause is resumed by at most one run. A second ask for the same node by another run is
   refused, which is what makes two ticks of the same instant resume nothing twice. The run that holds
   the pause may ask again, under every rule here, so a start that failed is retried as the same run.
+  An attempt the orchestrator began is not a person's to take over: their way out is `fugaro cancel`.
   If the pause's pool is gone or empty by then, that ask is refused with `no_pool`.
 * **Not before the resume time.** An ask before `resume_at` is refused. The service computed that
   instant; a caller cannot move it.
@@ -243,8 +250,18 @@ A pause a run already holds is cancelled too, while that run has not started
 * **The launch route reads the pause again** after it wrote the run's record and before it starts
   anything. One that is cancelled, missing or unreadable is refused, and the record is withdrawn.
 
-So a run whose pause was cancelled gets no identity, unless it had claimed one already. On the ticket
-route a resume's grant still follows its record, and refuses a cancelled pause.
+So a run whose pause was cancelled gets no identity, with two exceptions: it had claimed one already,
+or two pauses name it and the person is told to check it. On the ticket route the grant comes before
+the ticket for a run that reads context repositories and after it for any other; either order refuses
+a cancelled pause.
+
+`fugaro doctor` and `fugaro update` name the one command that works for a pause past its time:
+
+| The pause | The command |
+|---|---|
+| nothing holds it, or the run `fugaro resume` asks for does | `fugaro resume` of the pause |
+| another run holds it and never started, or the orchestrator began the attempt | `fugaro cancel` of the pause, after `fugaro update` where a release up to 0.49.0 still serves it |
+| the service started its resumer, and neither a launch record nor a result was written | `fugaro cancel` of the resumer |
 
 ## The status word
 

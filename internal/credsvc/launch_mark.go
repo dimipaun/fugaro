@@ -115,6 +115,38 @@ func (s rtdbIssuanceStore) GetLaunchMark(ctx context.Context, slug, run string) 
 	return m, etag, true, nil
 }
 
+// ResumerRecords is what this service holds of the run that resumes a pause, for
+// a reader with its own access to the database (doctor, update): started is a
+// claimed identity or a started launch, which `fugaro cancel` of the pause is
+// refused for, and orchestrators is an attempt the orchestrator began, which no
+// person's resume can take over. It decodes only what it asks, so a record of any
+// release answers.
+func ResumerRecords(ctx context.Context, db Getter, slug, run string) (started, orchestrators bool, err error) {
+	var rec struct {
+		Class   identitywire.CallerClass `json:"class"`
+		Claimed struct {
+			Account string `json:"account"`
+		} `json:"claimed"`
+	}
+	path, err := issuancePath(slug, run)
+	if err != nil {
+		return false, false, err
+	}
+	if _, err := db.Get(ctx, path, &rec); err != nil {
+		return false, false, err
+	}
+	if path, err = launchMarkPath(slug, run); err != nil {
+		return false, false, err
+	}
+	var m launchMark
+	marked, err := db.Get(ctx, path, &m)
+	if err != nil {
+		return false, false, err
+	}
+	started = rec.Claimed.Account != "" || marked && m.State == launchStarted
+	return started, rec.Class == identitywire.ClassOrchestrator, nil
+}
+
 func (s rtdbIssuanceStore) CreateLaunchMark(ctx context.Context, slug, run string, m launchMark) error {
 	return s.writeLaunchMark(ctx, slug, run, "null_etag", m)
 }

@@ -15,12 +15,15 @@ package cli
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"gocloud.dev/blob"
 
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -71,13 +74,77 @@ func TestDoctorNamesAPauseNothingHasResumed(t *testing.T) {
 		run := seedPausedRun(t, f, "170400", "a5a5", pauseOverdue+time.Minute)
 		f.budget.DB.Set(creds.PathPause(appSlug, run)+"/resumed_by", wallRunID(t, 0, "a7a7"))
 		c, _ := doctorCheckByID(doctorJSON(t).Checks, pauseOverdueCheckID)
-		if want := "run `fugaro update`, then `fugaro cancel " + run + "`"; c.Fix != want {
+		if want := "run `fugaro cancel " + run + "`, after any due update"; c.Fix != want {
 			t.Errorf("fix = %q, want %q", c.Fix, want)
 		}
 		if n := len(c.Problem) + 1 + len(c.Fix); n > 140 {
 			t.Errorf("the line is %d characters, want under 140: %s %s", n, c.Problem, c.Fix)
 		}
 	})
+
+	// Each other kind of pause and the one command that works for it, read off the
+	// screen a person sees and off the line `fugaro update` prints.
+	for name, tc := range map[string]struct {
+		seed func(r *stuckPause)
+		want func(r *stuckPause) string
+	}{
+		"held by the run a resume asks for":  {func(r *stuckPause) { r.index(r.next); r.hold(r.next); r.task(r.run) }, (*stuckPause).resume},
+		"never held, its resume not started": {func(r *stuckPause) { r.index(r.next); r.task(r.run) }, (*stuckPause).resume},
+		"held by one run, indexed as another": {func(r *stuckPause) {
+			r.index(r.next)
+			r.task(r.run)
+			r.hold(wallRunID(r.t, 0, "b8b8"))
+		}, (*stuckPause).cancelPause},
+		"held by a run that continues another pause": {func(r *stuckPause) {
+			r.index(r.next)
+			r.hold(r.next)
+			r.task(wallRunID(r.t, 0, "b9b9"))
+		}, (*stuckPause).cancelPause},
+		"the orchestrator began it": {func(r *stuckPause) {
+			r.index(r.next)
+			r.hold(r.next)
+			r.task(r.run)
+			r.f.budget.DB.Set(identitywire.PathRecord(appSlug, r.next), map[string]any{"class": identitywire.ClassOrchestrator})
+		}, (*stuckPause).cancelPause},
+		"started, and never recorded": {func(r *stuckPause) {
+			r.index(r.next)
+			r.hold(r.next)
+			r.task(r.run)
+			r.f.budget.DB.Set("creds/launch/"+appSlug+"/"+r.next, map[string]any{"state": "started"})
+		}, (*stuckPause).cancelResumer},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			r := &stuckPause{t: t, f: f, run: seedPausedRun(t, f, "170500", "b5b5", pauseOverdue+time.Minute), next: wallRunID(t, 0, "b7b7")}
+			tc.seed(r)
+			want := tc.want(r)
+			out, _, _ := execute(t, "doctor")
+			named := 0
+			for l := range strings.Lines(out) {
+				if strings.Contains(l, "fugaro resume") || strings.Contains(l, "fugaro cancel") {
+					named++
+					if !strings.Contains(l, "run `"+want+"`\n") {
+						t.Errorf("the screen names another command than %q: %s", want, l)
+					}
+				}
+			}
+			if named == 0 {
+				t.Errorf("the screen does not name %q:\n%s", want, out)
+			}
+			c, _ := doctorCheckByID(doctorJSON(t).Checks, pauseOverdueCheckID)
+			if n := len(c.Problem) + 1 + len(c.Fix); n > 140 {
+				t.Errorf("the line is %d characters: %s %s", n, c.Problem, c.Fix)
+			}
+			b := r.bucket()
+			db, err := newBudgetClient(context.Background(), f.budget.DB.URL, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if l := pauseOverdueLine(pauseFigures(context.Background(), b, db, nil, time.Now()).overdue); !strings.Contains(l, "`"+want+"`") || len(l) > 140 {
+				t.Errorf("the update's line is %d characters, want %q in it: %s", len(l), want, l)
+			}
+		})
+	}
 
 	t.Run("resumed", func(t *testing.T) {
 		f := newCloudFixture(t)
@@ -108,4 +175,48 @@ func TestDoctorNamesAPauseNothingHasResumed(t *testing.T) {
 			t.Errorf("doctor reported %s for a pause inside its grace, want nothing: a tick may still be on its way\n%+v", pauseOverdueCheckID, c)
 		}
 	})
+}
+
+// stuckPause is an overdue pause and the run that was to continue it.
+type stuckPause struct {
+	t         *testing.T
+	f         *cloudFixture
+	run, next string
+}
+
+func (r *stuckPause) resume() string        { return "fugaro resume " + task.ShortRun(r.run) }
+func (r *stuckPause) cancelPause() string   { return "fugaro cancel " + r.run }
+func (r *stuckPause) cancelResumer() string { return "fugaro cancel " + r.next }
+
+func (r *stuckPause) bucket() *blobx.Bucket {
+	r.t.Helper()
+	b, err := blobx.Open(context.Background(), r.f.bucket)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.t.Cleanup(func() { b.Close() })
+	return b
+}
+
+// hold is the grant: the service's record names the run.
+func (r *stuckPause) hold(run string) {
+	r.f.budget.DB.Set(creds.PathPause(appSlug, r.run)+"/resumed_by", run)
+}
+
+func (r *stuckPause) index(run string) {
+	r.t.Helper()
+	if err := runstore.PutResumeIndex(context.Background(), r.bucket().Bucket, runstore.ResumeIndexEntry{
+		Slug: appSlug, PausedRun: r.run, Resumer: run, At: time.Now()}); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// task stores next's task, which continues the pause of the run named.
+func (r *stuckPause) task(resumes string) {
+	r.t.Helper()
+	spec := firstRunSpec(r.next)
+	spec.Branch, spec.PR, spec.PreviousRun, spec.Resumes = "fugaro/"+resumes, 7, resumes, resumes
+	if err := runstore.Open(r.bucket().Bucket, appSlug, r.next).CreateTask(context.Background(), spec); err != nil {
+		r.t.Fatal(err)
+	}
 }

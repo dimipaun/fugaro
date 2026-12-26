@@ -467,7 +467,7 @@ func TestCredentialsPhaseTwoGateReadsWhoHoldsAPauseNoTaskNames(t *testing.T) {
 // TestAStrandedPausesLinesAreShort: the two doors name the command that works on
 // a stranded pause, and each line stays under 140 characters.
 func TestAStrandedPausesLinesAreShort(t *testing.T) {
-	stranded := overduePause{slug: "s", run: pausedRunID, at: pausedRunAt, stranded: true}
+	stranded := overduePause{slug: "s", run: pausedRunID, at: pausedRunAt, cancel: pausedRunID}
 	for _, overdue := range [][]overduePause{{stranded}, append([]overduePause{stranded}, make([]overduePause, 98)...)} {
 		if line := pauseOverdueLine(overdue); len(line) > 140 || !strings.Contains(line, "`fugaro cancel "+pausedRunID+"`") {
 			t.Errorf("%d characters: %s", len(line), line)
