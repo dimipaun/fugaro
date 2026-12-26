@@ -146,6 +146,7 @@ func TestEstimateFailures(t *testing.T) {
 	good := endpoints(row("one", flat("0.000001")))
 	for name, tc := range map[string]struct{ body, want string }{
 		"bad JSON":     {`{"data":`, "unexpected end"},
+		"wrong shape":  {`{"data":[]}`, ": unexpected response shape"},
 		"no endpoint":  {endpoints(), "no priced endpoint"},
 		"none priced":  {endpoints(row("one", flat("0"))), "no priced endpoint"},
 		"not finite":   {endpoints(row("one", flat("1e308"))), "not a usable price"},
@@ -187,6 +188,32 @@ func TestEstimateFailures(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestEstimateStopsAtTheFirstFailure(t *testing.T) {
+	waiting, released := make(chan struct{}), make(chan struct{})
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == pathB {
+			close(waiting)
+			<-r.Context().Done()
+			close(released)
+			return
+		}
+		<-waiting
+		http.NotFound(w, r)
+	}))
+	defer s.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	_, err := Estimate(ctx, s.Client(), Route{BaseURL: s.URL + "/api"}, []string{modelB, modelA})
+	if err == nil || err.Error() != "prices of acme/alpha-1: HTTP 404" {
+		t.Errorf("err = %v, want the first failure", err)
+	}
+	select {
+	case <-released:
+	case <-ctx.Done():
+		t.Error("the other read was not cancelled")
+	}
 }
 
 func TestEstimateEscapesTheModelID(t *testing.T) {

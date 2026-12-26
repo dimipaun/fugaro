@@ -106,6 +106,10 @@ func (m *policyMigration) cutToNamed(w io.Writer, cause, fix string, ownerHand b
 		return false
 	}
 	m.partial = rest
+	// The cut node may keep an engine the whole write dropped.
+	if slices.ContainsFunc(m.enginesDropped, func(name string) bool { _, held := pol.Engines[name]; return held }) {
+		m.enginesDropped, m.removalLines = nil, nil
+	}
 	if m.pub != nil {
 		pub := *m.pub
 		pub.body, pub.pol = body, pol

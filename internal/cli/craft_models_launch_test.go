@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -282,6 +283,55 @@ func TestUpdateTwiceWithAnUnroutedList(t *testing.T) {
 	for _, step := range []string{"routed", "routed again"} {
 		if _, coder := update(step); coder != want {
 			t.Errorf("%s: the node's coder = %+v, want the list", step, coder)
+		}
+	}
+}
+
+// The launch judges the senior review by its first model the first-line review
+// does not run, as the run chooses it, and refuses only when none is left.
+func TestLaunchSeniorReviewSkipsTheFirstLineModel(t *testing.T) {
+	noAgentSession(t)
+	coder := listCraft("claude-opus-5", "claude-sonnet-5-5")
+	cfg := &config.Config{Agent: config.Agent{FirstLineReview: config.FirstLineOn}}
+	sonnet, haiku := config.Craft{Model: "claude-sonnet-5-5"}, config.Craft{Model: "claude-haiku-4-5"}
+	for name, tc := range map[string]struct {
+		senior config.Craft
+		want   string // "" for a refusal
+		review config.Craft
+	}{
+		"overlapping":                  {listCraft("claude-opus-5", "claude-haiku-4-5"), "claude-haiku-4-5", config.Craft{}},
+		"the same list":                {coder, "claude-sonnet-5-5", config.Craft{}},
+		"no overlap":                   {listCraft("claude-haiku-4-5", "claude-opus-5"), "claude-haiku-4-5", config.Craft{}},
+		"nothing left":                 {config.Craft{Model: "claude-opus-5"}, "", config.Craft{}},
+		"the review craft's own model": {listCraft("claude-opus-5", "claude-sonnet-5-5", "claude-haiku-4-5"), "claude-opus-5", sonnet},
+		"the review craft's own model, two listed": {listCraft("claude-opus-5", "claude-sonnet-5-5"), "claude-opus-5", sonnet},
+		"the review craft's own model first":       {listCraft("claude-haiku-4-5", "claude-opus-5"), "claude-opus-5", haiku},
+	} {
+		for _, engine := range []bool{false, true} {
+			env := fileEnv(t, newCloudFixture(t))
+			node := &projectpolicy.Policy{Crafts: &config.Crafts{Coder: coder, Review: tc.review, SeniorReview: tc.senior}}
+			first := "claude-opus-5"
+			crafts := map[string]config.Craft{config.CraftCoder: coder, config.CraftSeniorReview: tc.senior}
+			if tc.review.Model != "" {
+				first, crafts[config.CraftReview] = tc.review.Model, tc.review
+			}
+			if engine {
+				node = &projectpolicy.Policy{
+					Engines: config.Engines{"fast": {Crafts: crafts}},
+					Engine:  &config.LayerEngine{Default: "fast"},
+				}
+			}
+			env.policy = policyReadOnce{done: true, found: true, p: node}
+			r := launchResolve(context.Background(), env, &task.Spec{Version: 1, Repo: "acme/app"}, cfg, nil, io.Discard, false)
+			if tc.want == "" {
+				if r.err == nil || !strings.Contains(r.err.Error(), "may not run the same model as level 1") {
+					t.Errorf("%s, engine %v: err = %v, want the level guard's refusal", name, engine, r.err)
+				}
+				continue
+			}
+			if r.err != nil || r.craftErr != nil || r.levels.L1.Model != first || r.levels.L2.Model != tc.want {
+				t.Errorf("%s, engine %v: levels %+v, errors %v, %v; want level 2 on %s", name, engine, r.levels, r.err, r.craftErr, tc.want)
+			}
 		}
 	}
 }

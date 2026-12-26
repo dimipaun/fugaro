@@ -617,3 +617,21 @@ func TestModelsAddWritesNoList(t *testing.T) {
 		}
 	}
 }
+
+// TestModelsAddPricesACatalogModelOnAnExistingRoute: the catalog prices a
+// model only on a route that claims it, and this write is what adds the claim.
+func TestModelsAddPricesACatalogModelOnAnExistingRoute(t *testing.T) {
+	_, path := modelsWriteHomeWith(t, modelsAddCloudExtra)
+
+	const id = "mistralai/mistral-5-flash"
+	if out, _, err := execute(t, "models", "add", id); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	lc := modelsWriteLocalConfig(t, path)
+	if got := lc.Providers["openrouter"].Models; !slices.Equal(got, []string{"deepseek/*", id}) {
+		t.Errorf("the route claims %v, want deepseek/* and %s", got, id)
+	}
+	if _, ok := lc.ModelPrices[id]; ok {
+		t.Error("the add wrote a price the catalog already gives")
+	}
+}

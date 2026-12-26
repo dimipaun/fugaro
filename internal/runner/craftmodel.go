@@ -157,7 +157,9 @@ func CraftLevelsRunning(in config.LevelInputs) map[policy.Level]bool {
 	if !rigor.Known(in.Mode) {
 		return nil
 	}
-	levels, _, err := config.ResolveLevels(in)
+	// Unguarded: the crafts' models are not in the levels yet, and a run refused
+	// for what the slots say before the write could be one the write sets right.
+	levels, err := config.ResolveLevelsUnguarded(in)
 	if err != nil {
 		// A configuration the resolver refuses resolves no levels, and the run
 		// is halted by that same refusal where the levels are resolved for real
@@ -192,8 +194,14 @@ func CraftLevelsRunning(in config.LevelInputs) map[policy.Level]bool {
 // off. Levels 2 and 3 read no model, so the answer taken here is their answer
 // everywhere.
 func (r *run) craftLevelsRunning() map[policy.Level]bool {
+	return CraftLevelsRunning(r.craftLevelInputs())
+}
+
+// craftLevelInputs is what the levels are resolved from while the crafts are
+// written.
+func (r *run) craftLevelInputs() config.LevelInputs {
 	mode := r.reachedRigor()
-	return CraftLevelsRunning(config.LevelInputs{
+	return config.LevelInputs{
 		Config:         r.cfg,
 		Mode:           mode,
 		Floor:          r.policy.ReviewFloor(mode),
@@ -201,7 +209,7 @@ func (r *run) craftLevelsRunning() map[policy.Level]bool {
 		Recipe:         r.rcp,
 		CatalogDefault: r.derived,
 		Providers:      r.modelProviders(),
-	})
+	}
 }
 
 // CraftJudgeModel is the model the merge-judge craft names for a run of rcp, ""

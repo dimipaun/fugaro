@@ -36,9 +36,9 @@ func CraftEffortProblems(crafts Crafts, engines Engines, providers map[string]Mo
 			return
 		}
 		if name, _, ok := ProviderFor(providers, c.Model); ok {
-			errs = append(errs, Problem{Path: path + ".effort", Message: fmt.Sprintf("refused: provider %s serves %s with no thinking, so an effort does nothing: drop it", name, c.Model)})
+			errs = append(errs, Problem{Path: path + ".effort", Message: fmt.Sprintf("refused: provider %s serves %s with no thinking, so an effort does nothing: drop it", showKey(name), showKey(c.Model))})
 		} else if effortIgnored(c.Model) {
-			warns = append(warns, Problem{Path: path + ".effort", Message: fmt.Sprintf("does nothing: %s takes no effort", c.Model)})
+			warns = append(warns, Problem{Path: path + ".effort", Message: fmt.Sprintf("does nothing: %s takes no effort", showKey(c.Model))})
 		}
 	}
 	for _, name := range CraftNames {
