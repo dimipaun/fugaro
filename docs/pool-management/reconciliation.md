@@ -57,7 +57,7 @@ One capability, so no capability map.
 | D5120 | How is one account taken out of a pool? | `pool rm POOL ACCOUNT...`; without an account it removes the pool, as today | 2026-12-25, Dimi: as recommended |
 | D5121 | The config states no strategy and the published pool has one: which wins? | The published one, as for the owner | 2026-12-25, Dimi: as recommended. `--strategy failover` is the way back |
 | D5122 | Do paused runs block a rename? | Yes, with the runs listed | 2026-12-25, Dimi: as recommended |
-| D5136 | May an agent's session rename a shared pool? It also writes other people's designations. | No: the owner's terminal alone. The other shared commands stay open to it | **Open.** The plan is written for the recommendation |
+| D5136 | May an agent's session rename a shared pool? It also writes other people's designations. | No: the owner's terminal alone. The other shared commands stay open to it | 2026-12-25, Dimi: as recommended |
 | D5123 | Which release? | 0.51.0, since 0.50.0 is in UAT | 2026-12-25, Dimi: 0.50.0, everything; not the recommendation |
 | D5124 | What of readers that refuse an empty pool? | Publish it only where they do not look | 2026-12-25, Dimi: require an update; not the recommendation. Applied below |
 | D5133 | A route's pool becomes empty: what happens? | Allow, warn, and use the next source | 2026-12-25, Dimi: as recommended |
@@ -93,7 +93,7 @@ One capability, so no capability map.
   - A config on another machine still says OLD until it takes the project document. The command prints one line saying so.
   - A designation left from an older pool named OLD moves too.
   - A repository's `fugaro.yaml` that names OLD in a craft's access is not edited: the command prints one line saying so.
-- **D5136, as recommended.** The shared rename writes other people's designations with the administrator's own database access, so an agent's session is refused it. Such a session could not finish step 3 either (F33).
+- **D5136, applied.** The shared rename writes other people's designations with the administrator's own database access, so an agent's session is refused it. Such a session could not finish step 3 either (F33).
 - **D5135.** The empty pool has its own hold, carried on the config beside the effort's (`localcfg.Config`). `fugaro update` sets it for its policy stage, since the images move after; every other door asks `emptyPoolHold`. A publish that nobody asked for holds.
   - While a pool is held, a credential it lists stays published with it, and its removal stays recorded in the file. So `accounts rm --no-apply`, then an upgrade, never leaves a published pool that lists an undefined credential.
   - `fugaro update` then publishes the held pools and those removals in `effortPublishStage`, after the images and the service moved. An agent's session publishes them too; the efforts stay the owner's.
@@ -114,7 +114,6 @@ One capability, so no capability map.
 
 ## Open items
 
-- D5136 waits for the owner. T3 alone depends on it: the other answer drops a refusal and leaves step 3 owed to a terminal.
 - The fixes of review round 3 were checked against the code by their author, not by a fourth reviewer: D5128's four steps, F32 to F35 and `creds.PoolUser`.
 
 ## UNVERIFIED

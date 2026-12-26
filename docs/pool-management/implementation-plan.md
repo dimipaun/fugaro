@@ -4,7 +4,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 
 ## Status
 
-Nothing is implemented. **No task is approved**; each needs the owner's explicit go. The answers that shaped it: D5120 to D5124 and D5133. D5136 is open: T3 waits for it. Every task branches from and lands on `integration/0.50.0` (D5123).
+Nothing is implemented. **No task is approved**; each needs the owner's explicit go. The answers that shaped it: D5120 to D5124, D5133 and D5136. Every task branches from and lands on `integration/0.50.0` (D5123).
 
 ## Conventions
 
