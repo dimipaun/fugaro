@@ -519,3 +519,28 @@ func TestARefundOfAnEarlierPeriodKeepsTheLicence(t *testing.T) {
 		t.Errorf("a refund of an unseen charge was answered %d, want 500", rec.Code)
 	}
 }
+
+// TestACancelledSubscriptionLinksNoProject: a pro-rata refund leaves the licence
+// active, so the cancellation is what stops a new key at the binding.
+func TestACancelledSubscriptionLinksNoProject(t *testing.T) {
+	for name, linked := range map[string]bool{"first link": false, "another project": true} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.boughtEvent(t, purchaseEvent("evt-1", "acme.example", 5, 365))
+			if linked {
+				f.bind("acme.example", paidSubscription)
+			}
+			keys := len(f.records())
+			f.advance(24 * time.Hour)
+			if rec := f.event(Event{ID: "evt-2", Type: EventCancellation, Organisation: "acme.example"}); rec.Code != http.StatusOK {
+				t.Fatalf("the cancellation was answered %d: %s", rec.Code, rec.Body)
+			}
+			if err := f.bindingAttempt("acme.example", paidSubscription); !errors.Is(err, errSubscriptionCancelled) {
+				t.Errorf("the link was answered %v, want %v", err, errSubscriptionCancelled)
+			}
+			if got := len(f.records()); got != keys || len(f.revocations()) != 0 {
+				t.Errorf("the refused link left %d key(s) and %d withdrawn, want %d and none: the installed key stays", got, len(f.revocations()), keys)
+			}
+		})
+	}
+}
