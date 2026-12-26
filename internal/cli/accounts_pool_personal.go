@@ -10,12 +10,11 @@
 // is stored in the project's per-user container for that person, through the
 // intake that already writes one (D3179 as amended).
 //
-// Two commands carry the half:
+// These commands carry the half:
 //
 //   - `fugaro accounts pool add NAME [--rule R] [MEMBER...]` records
-//     the pool — its rule and the members it walks, the idiom that command
-//     already has, so a member left out of a list you give is a member the pool
-//     no longer walks;
+//     the pool — its rule and the members to add to the ones it walks — and
+//     `fugaro accounts pool set NAME MEMBER...` replaces them (D5111);
 //   - `fugaro accounts add NAME [--pool POOL]` (POOL defaults to mine and is created when missing) stores the token you
 //     paste in YOUR OWN container through the intake and adds it to the pool.
 //
@@ -35,6 +34,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -346,9 +346,9 @@ func personalPoolServiceURL(lc *localcfg.Config) (string, error) {
 	return raw, nil
 }
 
-// runAccountsPoolAddPersonal is `fugaro accounts pool add NAME`: the
-// caller's own pool in this project, recorded at the installation's credentials
-// service.
+// runAccountsPoolAddPersonal is `fugaro accounts pool add NAME` and, with
+// o.replace, `pool set NAME`: the caller's own pool in this project, recorded at
+// the installation's credentials service.
 //
 // The order is the designation command's: the refusals, the names, the address
 // out of the selected project's config, and only then the call.
@@ -357,7 +357,7 @@ func runAccountsPoolAddPersonal(cmd *cobra.Command, name string, members []strin
 		return err
 	}
 	if msg := config.ValidCredentialRef(name); msg != "" {
-		return userErr("accounts pool add needs a pool's name: %s", msg)
+		return userErr("%s needs a pool's name: %s", strings.TrimPrefix(cmd.CommandPath(), "fugaro "), msg)
 	}
 	if !routing.Rule(o.rule).Valid() {
 		return userErr("--rule %s is not one this release serves pools by; want %s; nothing was recorded",
@@ -376,34 +376,30 @@ func runAccountsPoolAddPersonal(cmd *cobra.Command, name string, members []strin
 	if err != nil {
 		return err
 	}
-	// A flag left out is the pool's own field, which is the idiom the config
-	// sibling has: a re-declare that names a rule alone keeps the members the
-	// pool walks, and one that names a list alone keeps its rule. The pool's own
-	// record is what answers both, so it is read — and only where a field was
-	// actually left out, because a call that states everything has nothing to
-	// keep. A pool the caller has not declared has nothing to keep either, and a
-	// NEW one has to state its members: a pool with none serves nothing, which
-	// is the rule accounts_pool.go already applies to a new pool.
+	// The service takes the whole record on every write, so the pool's own is
+	// read first: a member or a rule this command does not name is kept from it.
+	// A NEW pool has to state its members: one with none serves nothing, which is
+	// the rule accounts_pool.go already applies to a new pool.
 	rule := o.rule
-	if rule == "" || len(members) == 0 {
-		rec, found, err := accountsPoolPersonalReadDo(cmd.Context(), serviceURL, name)
-		if err != nil {
-			return err
+	rec, found, err := accountsPoolPersonalReadDo(cmd.Context(), serviceURL, name)
+	if err != nil {
+		return err
+	}
+	switch {
+	case !found && o.replace:
+		return userErr("you have no pool %s: create it with `fugaro accounts pool add %s %s`; nothing was recorded",
+			pluginwire.Printable(name), quoteWord(name), strings.Join(members, " "))
+	case !found && len(members) == 0:
+		return userErr("a new pool of your own states the members it walks: list at least one container, or name one you have declared; nothing was recorded")
+	case found:
+		if rule == "" {
+			rule = string(rec.Rule)
 		}
-		if !found {
-			if len(members) == 0 {
-				return userErr("a new pool of your own states the members it walks: list at least one container, or name one you have declared; nothing was recorded")
-			}
-		} else {
-			if rule == "" {
-				rule = string(rec.Rule)
-			}
-			if len(members) == 0 {
-				members = rec.Members
-			}
+		if !o.replace {
+			members = slices.Concat(rec.Members, poolMembersToAdd(rec.Members, members))
 		}
 	}
-	rec, err := accountsPoolPersonalDo(cmd.Context(), serviceURL, credsvc.PersonalPoolRequest{Pool: name, Rule: rule, Members: members})
+	rec, err = accountsPoolPersonalDo(cmd.Context(), serviceURL, credsvc.PersonalPoolRequest{Pool: name, Rule: rule, Members: members})
 	if err != nil {
 		return err
 	}

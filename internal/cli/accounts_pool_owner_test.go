@@ -500,7 +500,7 @@ func TestPoolArgvFillsTheSegmentPlaceholder(t *testing.T) {
 	}{
 		{"pools.team.name", "accounts pool add --shared team vertex"},
 		{"pools.team.strategy", "accounts pool add --shared team --strategy <value>"},
-		{"pools.team.members", "accounts pool add --shared team <value>"},
+		{"pools.team.members", "accounts pool set --shared team <value>"},
 		{"pools.team.owner", "accounts pool add --shared team --owner <value>"},
 		{"pools.team.allowed_users", "accounts pool add --shared team --allow-user <value>"},
 		{"node_removals.pools", "accounts pool rm <value> --shared"},
@@ -519,7 +519,7 @@ func TestPoolArgvFillsTheSegmentPlaceholder(t *testing.T) {
 }
 
 // TestPoolWritersAreRegisteredAndDisjoint is the registration's other half: the
-// leaves `accounts pool add` writes are registered under the pool's own
+// leaves `accounts pool add` and `pool set` write are registered under the pool's own
 // patterns, one pattern per leaf, with the argv that changes exactly that leaf,
 // the store it lands in and the node that serves it — and no pool pattern
 // collides with another family's or with a sibling leaf's, which is what
@@ -537,7 +537,11 @@ func TestPoolWritersAreRegisteredAndDisjoint(t *testing.T) {
 			t.Errorf("%s: no registered writer, so a refusal for it can print no command", key)
 			continue
 		}
-		if w.Command != "fugaro accounts pool add" {
+		want := "fugaro accounts pool add"
+		if key == "pools.team.members" {
+			want = "fugaro accounts pool set"
+		}
+		if w.Command != want {
 			t.Errorf("%s: Command = %q, want the family that writes it", key, w.Command)
 		}
 		if w.Store != settings.StoreLocal {

@@ -59,13 +59,13 @@
 //     with one of the separators around it, every other byte of the line
 //     staying as it was written. Everything else about flow is refused rather
 //     than re-formatted: a collection that runs across lines or holds a
-//     comment, a member whose own value is a collection, and an empty `{}`,
-//     whose shape the first member written into it would decide. `settings: {}`
-//     is not rewritten into block style by any edit that walks into it, and no
-//     edit is written inside a flow sequence. The pair that names the empty
-//     mapping is the exception, and it writes the shape whole: SetEmptyMapping
-//     writes one, and ExpandEmptyMapping turns one back into the block spelling
-//     a member can be written under. A flow collection an edit only removes along with the line that
+//     comment, and a member whose own value is a collection. An empty `{}`
+//     on its key's line holds nothing to splice around: an edit that walks
+//     into `settings: {}` opens it as a block under the key, and one written
+//     on the line below its key is refused. No edit is written inside a flow
+//     sequence. SetEmptyMapping writes the empty mapping whole, and
+//     ExpandEmptyMapping turns one back into the block spelling a member can
+//     be written under. A flow collection an edit only removes along with the line that
 //     holds it is fine, as long as it stays on one line. A flow collection
 //     where a value would be replaced is this class; a block mapping or
 //     sequence there is ReasonReplacesCollection.
@@ -246,8 +246,9 @@ func SetEmptyMapping(src []byte, path []string) ([]byte, error) {
 
 // ExpandEmptyMapping rewrites the empty mapping at path as a key written with no
 // value, which is block style's spelling of the same empty mapping. It is the
-// edit that makes the key writable into again: a member cannot be spliced into
-// `{}`, and AddListItem needs a key it can open a block under. Nothing else
+// edit that makes the key writable into again where an edit does not open it
+// itself: `{}` on the line below its key, and AddListItem, which needs a key
+// it can open a block under. Nothing else
 // moves — the key's line and the comment block above it stay where they were —
 // and a value that is not the empty mapping, an absent key included, is left
 // alone.
@@ -863,6 +864,38 @@ func (d *doc) descend(op string, cur *yaml.Node, path []string, i int, leaf leaf
 		indent := d.entryIndent(cur) + d.step
 		out, err := d.openChild(op, e, chain(path[i+1:], indent, d.step, leaf))
 		return out, nil, true, err
+	}
+	// `{}` holds no member to splice around: its two bytes go and the block
+	// opens under the key, as under one written with no value
+	// (ExpandEmptyMapping). A flow mapping with members keeps its refusal.
+	if v := e.value; v.Kind == yaml.MappingNode && v.Style&yaml.FlowStyle != 0 && len(v.Content) == 0 {
+		if err := d.anchorFree(op, e, here); err != nil {
+			return nil, nil, true, err
+		}
+		colon, err := d.keyColon(op, e, here)
+		if err != nil {
+			return nil, nil, true, err
+		}
+		start, err := d.offset(v)
+		if err != nil {
+			return nil, nil, true, withOp(err, op)
+		}
+		// Braces on one line with nothing between them: a comment after them
+		// stays on the key's line.
+		end := start + 1
+		for end < len(d.src) && (d.src[end] == ' ' || d.src[end] == '\t') {
+			end++
+		}
+		if v.Line != e.key.Line || end >= len(d.src) || d.src[start] != '{' || d.src[end] != '}' {
+			return nil, nil, true, refuse(op, here, ReasonFlowCollection)
+		}
+		end++
+		// The later offset first, so the earlier one still holds.
+		out, err := d.openChild(op, e, chain(path[i+1:], d.entryIndent(cur)+d.step, d.step, leaf))
+		if err != nil {
+			return nil, nil, true, err
+		}
+		return splice(out, colon+1, end, nil), nil, true, nil
 	}
 	return nil, e.value, false, nil
 }

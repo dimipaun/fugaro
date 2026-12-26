@@ -8383,6 +8383,8 @@
         "docs/diagnose-agent/**",
         "docs/dogfooding.md",
         "docs/ee-reorg/**",
+        "docs/engines/README.md",
+        "docs/engines/wire.md",
         "docs/failure-classes/design.md",
         "docs/forge-authorship-images/**",
         "docs/forge-authorship-images/README.md",

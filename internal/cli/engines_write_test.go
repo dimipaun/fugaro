@@ -6,46 +6,52 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
-// The tests here pin T7 of docs/engines/implementation-plan.md: the writes of
-// `fugaro engines set|rm|use` into the project layer file, through rigor set's
-// own write path.
+// The tests here pin T1 of docs/engines-one-home/implementation-plan.md: the
+// writes of `fugaro engines set|rm|use` into this machine's project config.
 
-func enginesLayer(t *testing.T, body string) string {
+func enginesLocal(t *testing.T, body string) string {
 	t.Helper()
-	settingsWriteHome(t)
-	return settingsManagedLayerFile(t, rigorAnchors+body)
+	_, path := settingsWriteHomeWith(t, body)
+	return path
 }
 
-func enginesRead(t *testing.T, path string) *config.ProjectRepos {
+func enginesRead(t *testing.T, path string) *localcfg.Config {
 	t.Helper()
-	l, ps := config.ParseProjectRepos([]byte(readFileString(t, path)), rigorAnchor)
-	if len(ps) > 0 {
-		t.Fatalf("the file does not read back: %s", ps[0].String())
+	lc, err := localcfg.Load(path)
+	if err != nil {
+		t.Fatalf("the file does not read back: %v", err)
 	}
-	return l
+	return lc
 }
 
-func TestEnginesSetWritesTheLayer(t *testing.T) {
-	path := enginesLayer(t, "")
+func TestEnginesSetWritesTheLocalConfig(t *testing.T) {
+	path := enginesLocal(t, "")
 	noAgentSession(t)
 	noTerminal(t)
 	out, _, err := execute(t, "engines", "set", "fast", "--craft", "coder=vendor/model-a", "--craft", "senior-review=vendor/model-b", "--description", "cheap")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	e := enginesRead(t, path).Defaults.Engines["fast"]
+	e := enginesRead(t, path).Engines["fast"]
 	if e.Description != "cheap" || e.Crafts["coder"].Model != "vendor/model-a" || e.Crafts["senior-review"].Model != "vendor/model-b" {
 		t.Fatalf("engine = %+v", e)
+	}
+	if out, _, err := execute(t, "engines", "set", "fast", "--effort", "coder=high"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	e = enginesRead(t, path).Engines["fast"]
+	if e.Crafts["coder"].Effort != "high" || e.Crafts["coder"].Model != "vendor/model-a" || e.Description != "cheap" {
+		t.Fatalf("a bare --effort must change only the effort: %+v", e)
 	}
 	if _, _, err := execute(t, "engines", "set", "fast", "--craft", "coder=vendor/model-c"); err != nil {
 		t.Fatal(err)
 	}
-	e = enginesRead(t, path).Defaults.Engines["fast"]
-	if e.Crafts["coder"].Model != "vendor/model-c" || len(e.Crafts) != 1 || e.Description != "" {
-		t.Fatalf("a second set must replace the engine whole: %+v", e)
+	e = enginesRead(t, path).Engines["fast"]
+	if e.Crafts["coder"].Model != "vendor/model-c" || e.Crafts["coder"].Effort != "" || len(e.Crafts) != 1 || e.Description != "" {
+		t.Fatalf("a second set must replace the engine whole, efforts included: %+v", e)
 	}
 	before := readFileString(t, path)
 	if out, _, err := execute(t, "engines", "set", "bad", "--craft", "nope=vendor/model-a"); err == nil {
@@ -57,7 +63,7 @@ func TestEnginesSetWritesTheLayer(t *testing.T) {
 }
 
 func TestEnginesRmRefusesWhileUsed(t *testing.T) {
-	path := enginesLayer(t, "defaults:\n  engines:\n    fast:\n      crafts:\n        coder:\n          model: vendor/model-a\n    lean:\n      extends: fast\n  engine:\n    default: fast\n    repos:\n      acme/app: lean\n")
+	path := enginesLocal(t, "engines:\n  fast:\n    crafts:\n      coder:\n        model: vendor/model-a\n  lean:\n    extends: fast\nengine:\n  default: fast\n  repos:\n    acme/app: lean\n")
 	noAgentSession(t)
 	noTerminal(t)
 	before := readFileString(t, path)
@@ -75,19 +81,19 @@ func TestEnginesRmRefusesWhileUsed(t *testing.T) {
 }
 
 func TestEnginesRmRemovesAnUnusedEngine(t *testing.T) {
-	path := enginesLayer(t, "defaults:\n  engines:\n    fast:\n      crafts:\n        coder:\n          model: vendor/model-a\n")
+	path := enginesLocal(t, "engines:\n  fast:\n    crafts:\n      coder:\n        model: vendor/model-a\n")
 	noAgentSession(t)
 	noTerminal(t)
 	if out, _, err := execute(t, "engines", "rm", "fast"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if got := enginesRead(t, path).Defaults.Engines; len(got) != 0 {
+	if got := enginesRead(t, path).Engines; len(got) != 0 {
 		t.Fatalf("engines = %v", got)
 	}
 }
 
 func TestEnginesUseRepoAndArea(t *testing.T) {
-	path := enginesLayer(t, "defaults:\n  engines:\n    fast:\n      crafts:\n        coder:\n          model: vendor/model-a\n    lean:\n      extends: fast\n")
+	path := enginesLocal(t, "engines:\n  fast:\n    crafts:\n      coder:\n        model: vendor/model-a\n  lean:\n    extends: fast\n")
 	noAgentSession(t)
 	noTerminal(t)
 	if out, _, err := execute(t, "engines", "use", "fast"); err != nil {
@@ -102,7 +108,7 @@ func TestEnginesUseRepoAndArea(t *testing.T) {
 	if out, _, err := execute(t, "engines", "use", "lean", "--area", "web/**", "--name", "web", "--repo", "acme/app"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	e := enginesRead(t, path).Defaults.Engine
+	e := enginesRead(t, path).Engine
 	if e.Default != "fast" || e.Repos["acme/app"] != "lean" || len(e.Areas) != 2 {
 		t.Fatalf("engine = %+v", e)
 	}
@@ -119,7 +125,7 @@ func TestEnginesUseRepoAndArea(t *testing.T) {
 }
 
 func TestEnginesWriteAsksNothing(t *testing.T) {
-	enginesLayer(t, "")
+	enginesLocal(t, "")
 	noAgentSession(t)
 	noTerminal(t)
 	out, _, err := execute(t, "engines", "set", "fast", "--craft", "coder=vendor/model-a")
@@ -130,7 +136,7 @@ func TestEnginesWriteAsksNothing(t *testing.T) {
 }
 
 func TestEnginesWriteEndsWithUpdate(t *testing.T) {
-	enginesLayer(t, "")
+	enginesLocal(t, "")
 	noAgentSession(t)
 	noTerminal(t)
 	out, _, err := execute(t, "engines", "set", "fast", "--craft", "coder=vendor/model-a")
@@ -142,14 +148,30 @@ func TestEnginesWriteEndsWithUpdate(t *testing.T) {
 	}
 }
 
-func TestEnginesWriteGoesThroughTheManagedStep(t *testing.T) {
-	path := enginesLayer(t, "")
+// TestEnginesRefuseAnAgentSessionWhole: in a coding agent's session each writer
+// refuses before it reads anything, in one short line, also for an edit that
+// would change nothing (D5091, D5093).
+func TestEnginesRefuseAnAgentSessionWhole(t *testing.T) {
+	path := enginesLocal(t, "engines:\n  fast:\n    crafts:\n      coder:\n        model: vendor/model-a\n")
+	layer := settingsManagedLayerFile(t, rigorAnchors)
 	agentSession(t)
-	out, _, err := execute(t, "engines", "set", "fast", "--craft", "coder=vendor/model-a")
-	if err != nil {
-		t.Fatalf("an agent session's engine write needs no keep sentence: %v\n%s", err, out)
+	local, repos := readFileString(t, path), readFileString(t, layer)
+	for _, args := range [][]string{
+		{"engines", "set", "deep", "--craft", "coder=vendor/model-b", "--effort", "coder=high"},
+		{"engines", "set", "node-only", "--strength", "3"},
+		{"engines", "set", "fast", "--craft", "coder=vendor/model-a"},
+		{"engines", "rm", "fast"},
+		{"engines", "use", "fast"},
+	} {
+		out, _, err := execute(t, args...)
+		if err == nil {
+			t.Fatalf("%v ran in an agent session:\n%s", args, out)
+		}
+		if msg := err.Error(); out != "" || strings.Contains(msg, "\n") || len(msg) > 140 || !strings.Contains(msg, "nothing was written") {
+			t.Errorf("%v: want one line of at most 140 characters, got %q after %q", args, msg, out)
+		}
 	}
-	if _, ok := enginesRead(t, path).Defaults.Engines["fast"]; !ok {
-		t.Error("the agent session's write did not land")
+	if readFileString(t, path) != local || readFileString(t, layer) != repos {
+		t.Error("a refused write changed a file")
 	}
 }

@@ -3,30 +3,43 @@ package config
 import (
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // The engines catalog's rules (docs/engines/spec.md as amended by its
 // reconciliation, D4131): every problem config.ValidateEngines refuses, one
-// each, naming the key the operator wrote and the fix. The fixtures below are
-// the project layer's defaults.engines and defaults.engine, which is where the
-// catalog and the pick are written (D4122), so a refusal here is one the load
-// itself makes — the wiring in validateLayer is part of what these pin.
+// each, naming the key the operator wrote and the fix. The fixtures are the
+// local config's engines and engine blocks, the one place the catalog and the
+// pick are written (D5090).
 
-// enginesLayer parses a project layer whose defaults: block is body, and
-// returns the refusals.
-func enginesLayer(t *testing.T, body string) []Problem {
+// enginesDoc is the two blocks of body as the local config decodes them.
+func enginesDoc(t *testing.T, body string) (Engines, LayerEngine) {
 	t.Helper()
-	_, ps := ParseProjectRepos([]byte(enginesHead+"defaults:\n"+body), testAnchor)
-	return ps
+	var doc struct {
+		Engines Engines     `yaml:"engines"`
+		Engine  LayerEngine `yaml:"engine"`
+	}
+	if err := yaml.Unmarshal([]byte(body), &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc.Engines, doc.Engine
+}
+
+// enginesProblems is what the rule refuses of body.
+func enginesProblems(t *testing.T, body string) []Problem {
+	t.Helper()
+	cat, pick := enginesDoc(t, body)
+	return ValidateEngines(cat, pick, "engines", "engine")
 }
 
 // TestEnginesUnknownCraftRefused: an engine's crafts are the five of the
 // recipe and no other name, so a misspelt one is refused at the key rather
 // than quietly setting nothing.
 func TestEnginesUnknownCraftRefused(t *testing.T) {
-	ps := enginesLayer(t, "  engines:\n    fast:\n      crafts:\n        wizard: {model: vendor/model-a}\n")
-	if got := strings.Join(problemTexts(ps), "\n"); !strings.Contains(got, "defaults.engines.fast.crafts.wizard") {
-		t.Errorf("refusals =\n%s\nwant one naming defaults.engines.fast.crafts.wizard", got)
+	ps := enginesProblems(t, "  engines:\n    fast:\n      crafts:\n        wizard: {model: vendor/model-a}\n")
+	if got := strings.Join(problemTexts(ps), "\n"); !strings.Contains(got, "engines.fast.crafts.wizard") {
+		t.Errorf("refusals =\n%s\nwant one naming engines.fast.crafts.wizard", got)
 	}
 }
 
@@ -36,9 +49,9 @@ func TestEnginesUnknownCraftRefused(t *testing.T) {
 // added without the refusal fails here rather than slipping an access in.
 func TestEnginesAccessRefused(t *testing.T) {
 	for _, name := range CraftNames {
-		ps := enginesLayer(t, "  engines:\n    fast:\n      crafts:\n        "+name+": {model: vendor/model-a, access: openrouter-main}\n")
+		ps := enginesProblems(t, "  engines:\n    fast:\n      crafts:\n        "+name+": {model: vendor/model-a, access: openrouter-main}\n")
 		got := strings.Join(problemTexts(ps), "\n")
-		if want := "defaults.engines.fast.crafts." + name + ".access"; !strings.Contains(got, want) {
+		if want := "engines.fast.crafts." + name + ".access"; !strings.Contains(got, want) {
 			t.Errorf("craft %s: refusals =\n%s\nwant one naming %s", name, got, want)
 		}
 	}
@@ -49,15 +62,15 @@ func TestEnginesAccessRefused(t *testing.T) {
 // engine that itself extends another is refused, at the key that wrote the
 // second hop.
 func TestEnginesExtendsChainRefused(t *testing.T) {
-	ps := enginesLayer(t, "  engines:\n"+
+	ps := enginesProblems(t, "  engines:\n"+
 		"    base:\n      crafts:\n        coder: {model: vendor/model-a}\n"+
 		"    mid:\n      extends: base\n"+
 		"    top:\n      extends: mid\n")
 	got := strings.Join(problemTexts(ps), "\n")
-	if !strings.Contains(got, "defaults.engines.top.extends") {
-		t.Errorf("refusals =\n%s\nwant one naming defaults.engines.top.extends", got)
+	if !strings.Contains(got, "engines.top.extends") {
+		t.Errorf("refusals =\n%s\nwant one naming engines.top.extends", got)
 	}
-	if strings.Contains(got, "defaults.engines.mid.extends") {
+	if strings.Contains(got, "engines.mid.extends") {
 		t.Errorf("refusals =\n%s\nwant no problem for mid, which extends an engine that extends none", got)
 	}
 }
@@ -65,9 +78,9 @@ func TestEnginesExtendsChainRefused(t *testing.T) {
 // TestEnginesExtendsUnknownRefused: extends naming no engine of the catalog is
 // refused at the key, naming what the catalog holds.
 func TestEnginesExtendsUnknownRefused(t *testing.T) {
-	ps := enginesLayer(t, "  engines:\n    fast:\n      extends: nope\n      crafts:\n        coder: {model: vendor/model-a}\n")
-	if got := strings.Join(problemTexts(ps), "\n"); !strings.Contains(got, "defaults.engines.fast.extends") {
-		t.Errorf("refusals =\n%s\nwant one naming defaults.engines.fast.extends", got)
+	ps := enginesProblems(t, "  engines:\n    fast:\n      extends: nope\n      crafts:\n        coder: {model: vendor/model-a}\n")
+	if got := strings.Join(problemTexts(ps), "\n"); !strings.Contains(got, "engines.fast.extends") {
+		t.Errorf("refusals =\n%s\nwant one naming engines.fast.extends", got)
 	}
 }
 
@@ -75,16 +88,16 @@ func TestEnginesExtendsUnknownRefused(t *testing.T) {
 // every area's engine name a catalog engine, and a name the catalog does not
 // hold is refused at the key that wrote it (D4131).
 func TestEnginesDefaultMustBeInCatalog(t *testing.T) {
-	ps := enginesLayer(t, "  engines:\n    fast:\n      crafts:\n        coder: {model: vendor/model-a}\n"+
+	ps := enginesProblems(t, "  engines:\n    fast:\n      crafts:\n        coder: {model: vendor/model-a}\n"+
 		"  engine:\n"+
 		"    default: nope\n"+
 		"    repos:\n      acme/web: also-nope\n"+
 		"    areas:\n      - name: ui\n        match: 'web/**'\n        engine: still-nope\n")
 	got := strings.Join(problemTexts(ps), "\n")
 	for _, want := range []string{
-		"defaults.engine.default",
-		"defaults.engine.repos.acme/web",
-		"defaults.engine.areas[0].engine",
+		"engine.default",
+		"engine.repos.acme/web",
+		"engine.areas[0].engine",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("refusals =\n%s\nwant one naming %s", got, want)
@@ -96,9 +109,9 @@ func TestEnginesDefaultMustBeInCatalog(t *testing.T) {
 // '-', the shape `fugaro run --engine` takes and the task carries (D4131).
 func TestEnginesBadNameRefused(t *testing.T) {
 	for _, name := range []string{"bad.name", strings.Repeat("a", 33), "no space"} {
-		ps := enginesLayer(t, "  engines:\n    "+name+":\n      crafts:\n        coder: {model: vendor/model-a}\n")
-		if got := strings.Join(problemTexts(ps), "\n"); !strings.Contains(got, "defaults.engines."+name) {
-			t.Errorf("name %q: refusals =\n%s\nwant one naming defaults.engines.%s", name, got, name)
+		ps := enginesProblems(t, "  engines:\n    "+name+":\n      crafts:\n        coder: {model: vendor/model-a}\n")
+		if got := strings.Join(problemTexts(ps), "\n"); !strings.Contains(got, "engines."+name) {
+			t.Errorf("name %q: refusals =\n%s\nwant one naming engines.%s", name, got, name)
 		}
 	}
 }
@@ -110,7 +123,7 @@ func TestEnginesMergeJudgeMayDifferFromCoder(t *testing.T) {
 		"differs":  "        coder: {model: vendor/model-a}\n        merge-judge: {model: vendor/model-b}\n",
 		"no coder": "        merge-judge: {model: vendor/model-b}\n",
 	} {
-		ps := enginesLayer(t, "  engines:\n    fast:\n      crafts:\n"+crafts)
+		ps := enginesProblems(t, "  engines:\n    fast:\n      crafts:\n"+crafts)
 		if len(ps) > 0 {
 			t.Errorf("%s: refusals = %v, want none", name, problemTexts(ps))
 		}
@@ -118,12 +131,10 @@ func TestEnginesMergeJudgeMayDifferFromCoder(t *testing.T) {
 }
 
 // TestEnginesValidCatalogPasses: a catalog that keeps every rule yields no
-// problem — a merge judge with a model of its own included — and
-// the exported rule answers the same way the load does, so T7 can call it on a
-// write.
+// problem, a merge judge with a model of its own included. It is the rule the
+// writers call on a write.
 func TestEnginesValidCatalogPasses(t *testing.T) {
-	l := mustLayer(t, enginesHead+
-		"defaults:\n"+
+	ps := enginesProblems(t, ""+
 		"  engines:\n"+
 		"    fast:\n"+
 		"      description: the cheap pair\n"+
@@ -149,7 +160,7 @@ func TestEnginesValidCatalogPasses(t *testing.T) {
 		"        members:\n"+
 		"          - {repo: acme/api}\n"+
 		"        engine: fast\n")
-	if ps := ValidateEngines(l.Defaults.Engines, l.Defaults.Engine, "defaults.engines", "defaults.engine"); len(ps) > 0 {
+	if len(ps) > 0 {
 		t.Errorf("ValidateEngines on a valid catalog = %v, want none", ps)
 	}
 }
@@ -158,22 +169,22 @@ func TestEnginesValidCatalogPasses(t *testing.T) {
 // (D4571), so two engines with one strength are one refusal naming both, a
 // strength below 1 is refused, and an engine with none is unchanged.
 func TestEnginesStrengthUnique(t *testing.T) {
-	ok := enginesLayer(t, "  engines:\n"+
+	ok := enginesProblems(t, "  engines:\n"+
 		"    fast:\n      strength: 10\n      crafts:\n        coder: {model: vendor/model-a}\n"+
 		"    big:\n      strength: 20\n      crafts:\n        coder: {model: vendor/model-b}\n"+
 		"    plain:\n      crafts:\n        coder: {model: vendor/model-c}\n")
 	if len(ok) > 0 {
 		t.Errorf("unique strengths: refusals = %v, want none", problemTexts(ok))
 	}
-	dup := problemTexts(enginesLayer(t, "  engines:\n"+
+	dup := problemTexts(enginesProblems(t, "  engines:\n"+
 		"    fast:\n      strength: 10\n      crafts:\n        coder: {model: vendor/model-a}\n"+
 		"    big:\n      strength: 10\n      crafts:\n        coder: {model: vendor/model-b}\n"))
 	if len(dup) != 1 || !strings.Contains(dup[0], "big") || !strings.Contains(dup[0], "fast") {
 		t.Errorf("duplicate strength: refusals = %v, want one naming big and fast", dup)
 	}
-	low := strings.Join(problemTexts(enginesLayer(t, "  engines:\n    fast:\n      strength: 0\n      crafts:\n        coder: {model: vendor/model-a}\n")), "\n")
-	if !strings.Contains(low, "defaults.engines.fast.strength") {
-		t.Errorf("strength 0: refusals =\n%s\nwant one naming defaults.engines.fast.strength", low)
+	low := strings.Join(problemTexts(enginesProblems(t, "  engines:\n    fast:\n      strength: 0\n      crafts:\n        coder: {model: vendor/model-a}\n")), "\n")
+	if !strings.Contains(low, "engines.fast.strength") {
+		t.Errorf("strength 0: refusals =\n%s\nwant one naming engines.fast.strength", low)
 	}
 }
 

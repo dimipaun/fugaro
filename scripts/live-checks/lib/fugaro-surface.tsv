@@ -21,6 +21,7 @@ cmd	accounts pool designate
 cmd	accounts pool ls
 cmd	accounts pool rm
 cmd	accounts pool rm-member
+cmd	accounts pool set
 cmd	accounts pool withdraw
 cmd	accounts rm
 cmd	accounts switch
@@ -384,6 +385,8 @@ flag	accounts pool rm-member	value		--gcp-project
 flag	accounts pool rm-member	value		--member
 flag	accounts pool rm-member	value		--project
 flag	accounts pool rm-member	value		--region
+flag	accounts pool set	bool		--shared
+flag	accounts pool set	bool	-h	--help
 flag	accounts pool withdraw	bool		--json
 flag	accounts pool withdraw	bool	-h	--help
 flag	accounts pool withdraw	value		--config
@@ -654,11 +657,9 @@ flag	engines list	value		--config
 flag	engines list	value		--gcp-project
 flag	engines list	value		--project
 flag	engines list	value		--region
-flag	engines rm	bool		--ask
 flag	engines rm	bool	-h	--help
 flag	engines rm	value		--config
 flag	engines rm	value		--project
-flag	engines set	bool		--ask
 flag	engines set	bool	-h	--help
 flag	engines set	value		--config
 flag	engines set	value		--craft
@@ -667,7 +668,6 @@ flag	engines set	value		--effort
 flag	engines set	value		--extends
 flag	engines set	value		--project
 flag	engines set	value		--strength
-flag	engines use	bool		--ask
 flag	engines use	bool	-h	--help
 flag	engines use	value		--area
 flag	engines use	value		--config

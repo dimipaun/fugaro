@@ -15,3 +15,5 @@ Numbers taken: decisions **D4120–D4149** (D4120–D4139 written, D4133 withdra
 Out of scope, deferred to a later spec on the owner's word (D4121): auto-escalation, the ladder, the ceiling, and the effectiveness reports that depend on them.
 
 Amendment ([grade-engines](../grade-engines/README.md), D4570–D4579): an engine may carry a `strength`, a positive integer unique in the catalog. The escalation ladder's rung 2 picks by it; the model grades are retired.
+
+Amendment (2026-12-25, [engines-one-home](../engines-one-home/README.md), D5090–D5092): an engine's home is `engines` in the local config `<project>.yaml`, not the repos file; `engines set`, `rm` and `use` are refused in an agent's session; `fugaro update` moves the repos file's engines.

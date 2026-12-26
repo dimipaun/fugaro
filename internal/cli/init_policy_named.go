@@ -234,7 +234,7 @@ func ownEdit(base, before, after, whole []byte, named *namedPool) (body []byte, 
 			p["allow_data_to"] = q["allow_data_to"]
 		}
 	}
-	if err := named.into(merged, now); err != nil {
+	if err := named.into(b, merged, now); err != nil {
 		return nil, false, err
 	}
 	for _, k := range []string{"image_catalog", "image_map", "repo_images", "workflow_images"} {
@@ -248,17 +248,21 @@ func ownEdit(base, before, after, whole []byte, named *namedPool) (body []byte, 
 	return body, !reflect.DeepEqual(merged, all), err
 }
 
-// namedPool is a pool the command line states, and which of its fields.
+// namedPool is a pool the command line states, which of its fields, and the
+// members a `pool add` names.
 type namedPool struct {
 	name string
 	keys []string
+	adds []string
 }
 
 // into takes the stated fields as written, so that one already waiting in the
-// file goes too. A written pool the merge could not carry (the node does not
+// file goes too. Added members join the list of node, the document before the
+// merge: the file's own list may hold others that wait, and lack one only the
+// node has (D5114). A written pool the merge could not carry (the node does not
 // hold it, the file already did) is an error: publishing the rest would read
 // as success.
-func (n *namedPool) into(merged, now map[string]any) error {
+func (n *namedPool) into(node, merged, now map[string]any) error {
 	if n == nil {
 		return nil
 	}
@@ -287,6 +291,22 @@ func (n *namedPool) into(merged, now map[string]any) error {
 		for _, k := range n.keys {
 			if v, ok := want[k]; ok {
 				have[k] = v
+			}
+		}
+		if len(n.adds) > 0 {
+			held := find(node, path)
+			members, _ := jsonList(held["members"])
+			members = slices.Clone(members)
+			for _, m := range n.adds {
+				if !slices.Contains(members, any(m)) {
+					members = append(members, m)
+				}
+			}
+			have["members"] = members
+			// The file may be new to the pool and state no strategy, which the
+			// merge reads as one taken away.
+			if s, ok := held["strategy"]; ok && !slices.Contains(n.keys, "strategy") {
+				have["strategy"] = s
 			}
 		}
 	}

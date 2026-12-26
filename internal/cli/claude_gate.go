@@ -178,7 +178,7 @@ func runCraftModels(lc *localcfg.Config, cfg *config.Config, repo string) []conf
 		for _, cn := range config.CraftNames {
 			if m := lineup.Of(cn).Model; m != "" {
 				out = append(out, config.CraftModel{Craft: cn, Model: m,
-					Path: "defaults.engines." + n + ".crafts." + engineModelOwner(raw, cn) + ".model"})
+					Path: "engines." + n + ".crafts." + engineModelOwner(raw, cn) + ".model"})
 			}
 		}
 	}

@@ -491,6 +491,9 @@ func initStages(e *initEngine) []initflow.Stage {
 	// from the renamed copy. The node is the same either way — its prices are
 	// the folded multipliers, not key names (update_model_prices.go).
 	stages = append(stages, newModelPricesStage(e))
+	// The repos file's engines move into the config the policy stage publishes
+	// from, so the node carries them in this same run (update_engines_move.go).
+	stages = append(stages, newEnginesMoveStage(e))
 	e.policy = newPolicyMigrateStage(e)
 	// The run's own local-config write drops the read this stage's plan is made
 	// from (initRun.writeConfig), so the stage is reachable from there too.

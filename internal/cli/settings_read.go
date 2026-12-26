@@ -475,6 +475,7 @@ var settingsOwnerCommands = map[string]string{
 	"accounts":          "fugaro accounts",
 	"secrets":           "fugaro secrets",
 	"project":           "fugaro project",
+	"engines":           "fugaro engines",
 	"workspace":         "fugaro workspace",
 	"image map":         "fugaro image map",
 	"project clone-url": "fugaro project clone-url",

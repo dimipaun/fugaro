@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448a762`, engines-one-home and issue-6677 from `integration/0.50.0` at `d3bb34439d`.
+As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448a762`, with `integration/0.50.0` merged in.
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -48,7 +48,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | credentials-service | not counted | owner-run Checks 91, 92, 94, 95 and 99 |
 | cross-repo-context | 15/15 | owner Check 1250; D4250–D4258 answered; docs/cross-repo-context |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
-| engines-one-home | 8/8 | owner Check 1730 after the 0.50.0 release (docs/engines-one-home); on `integration/0.50.0`, not yet on `main`; decisions D5090–D5103 |
+| engines-one-home | 8/8 | owner Check 1730 after the 0.50.0 release (docs/engines-one-home); decisions D5090–D5103 |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
 | fixes-after-0-41-0 | 10/10 | owner-run Checks 1210 to 1212; D4180–D4185 answered; docs/fixes-after-0-41-0 |
 | fixes-after-0-42-2 | 22/22 | owner-run Checks 1350 to 1352, after `fugaro update`; D4380–D4393 answered 2026-12-17; docs/fixes-after-0-42-2 |
@@ -206,7 +206,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | in-job-review | historical; delivered through cloud-senior-review, review-levels and api-key-review |
 | intake-standalone | none (8/8; T7 and T8 needed no code once the shared-config fence merged, #5016); docs/intake-standalone |
 | issue-6658 | none (2/2; released in 0.49.0); docs/issue-6658 |
-| issue-6677 | none (3/3, on `integration/0.50.0`); docs/issue-6677 |
+| issue-6677 | none (3/3); docs/issue-6677 |
 | issues-5984-6464-6432 | none (19/19; Check 1600 passed 2026-12-24, push half waived; #6432 out, D4927); docs/issues-5984-6464-6432 |
 | issues-6115-6138-6154-5928 | none (15/15; Check 1590 passed 2026-12-24, run step waived); docs/issues-6115-6138-6154-5928 |
 | issues-resolved-on-update | none |

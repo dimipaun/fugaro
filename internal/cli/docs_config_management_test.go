@@ -466,8 +466,8 @@ const (
 // (`engines`, `engine`), the project layer's eleven `defaults.engines.*` and
 // `defaults.engine.*` rows — carried by the generic writer's `layer.defaults.`
 // prefix — and the eleven the local project config states under the same two
-// keys, whose owner is the `project` family, the command that carries the block
-// onto the policy node a run reads it from (D4130), so the named half of the
+// keys, whose owner was the `project` family until `fugaro engines` became it
+// (docs/engines-one-home T4), so the named half of the
 // allowlist does not move and the rows without a writer move by the thirteen.
 // T1 of docs/cache-fallback-warm/ is the last mover, by two rows and by two: a
 // cache entry gains `rollover` and `warm` (F22), whose layer leaves
@@ -509,8 +509,12 @@ const (
 //
 // The preflight work adds one row, named: `workflows.*.commands.preflight`,
 // and one by none, the project layer's `preflight`.
+//
+// T4 of docs/engines-one-home/ then took fourteen rows out and none of the
+// named half: the repos file's two engine blocks and their twelve
+// `layer.defaults.*` rows (D5097).
 const (
-	cfmRegistryRows   = 623
+	cfmRegistryRows   = 609
 	cfmAllowlistNamed = 146
 )
 

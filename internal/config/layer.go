@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"math"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -18,10 +19,12 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/orchestrator/sensitivity"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/rigor"
+	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 // The project layer (docs/layered-config/spec.md): one object per project
@@ -131,8 +134,8 @@ type ProjectRepos struct {
 	SHA256 string `yaml:"-"`
 	// tree is the text as Resolve merges it (nodeTree).
 	tree map[string]any
-	// ignored is each craft effort the layer wrote and the read dropped
-	// (D4643); Resolve names them beside a repository's own.
+	// ignored is each key the layer wrote and the read dropped (D4643,
+	// D5097); Resolve names them beside a repository's own.
 	ignored []IgnoredKeyNote
 }
 
@@ -265,13 +268,6 @@ type LayerDefaults struct {
 	Agent    LayerAgent    `yaml:"agent"`
 	Rigor    LayerRigor    `yaml:"rigor"`
 	Planning LayerPlanning `yaml:"planning"`
-	// Engines is the catalog every run of the project resolves its engine
-	// from (docs/engines/spec.md, D4120), and Engine is the project's own pick
-	// of one of them for its repositories (D4124). They are the project's and
-	// the project's alone (D4122): a repository's file names no engine, and a
-	// run reaches the catalog through the published policy node (D4130).
-	Engines Engines     `yaml:"engines"`
-	Engine  LayerEngine `yaml:"engine"`
 }
 
 // LayerPlanning is defaults.planning (docs/contract-first-decoupling, D1813):
@@ -785,7 +781,24 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 	// from the tree before the scope check, never refused.
 	var ignored []IgnoredKeyNote
 	if d, ok := tree["defaults"].(map[string]any); ok {
-		ignored = append(dropCraftKeys(d, "defaults."), dropEngineCraftKeys(d, "defaults.")...)
+		ignored = dropCraftKeys(d, "defaults.")
+		// An engine's one home is the local config (D5090): the two blocks an
+		// earlier release wrote here are cut whole, whatever they hold, so no
+		// catalog rule can refuse the file for them (D5097).
+		var cut []string
+		for _, key := range []string{"engines", "engine"} {
+			if _, had := d[key]; !had {
+				continue
+			}
+			delete(d, key)
+			cut = append(cut, key)
+			ignored = append(ignored, IgnoredKeyNote{Path: "defaults." + key, Why: "defaults." + key + " is ignored: set " + key + " in the local config"})
+		}
+		if len(cut) > 0 {
+			// A cut that fails leaves the bytes as they were, and the strict
+			// decode then refuses the file for the block.
+			decoded, _ = cutLayerDefaultsKeys(decoded, cut...)
+		}
 	}
 	var ps []Problem
 	for _, k := range sortedKeys(tree) {
@@ -1245,9 +1258,6 @@ func validateLayer(l *ProjectRepos, a ReposAnchor) []Problem {
 		p.Path = "defaults." + p.Path
 		ps = append(ps, p)
 	}
-	for _, p := range ValidateEngines(l.Defaults.Engines, l.Defaults.Engine, "defaults.engines", "defaults.engine") {
-		ps = append(ps, p)
-	}
 	for _, name := range sortedKeys(l.Profiles) {
 		p := "profiles." + showKey(name)
 		if !ProjectNameRE.MatchString(name) {
@@ -1363,35 +1373,79 @@ func validateProfile(p string, pr Profile) []Problem {
 	return append(ps, validateRebuild(p+".rebuild", r)...)
 }
 
-// dropEngineCraftKeys is dropCraftKeys for a layer's engine catalog. An
-// engine's own output limit is read nowhere (D4928), so its note names the
-// craft's key.
-func dropEngineCraftKeys(d map[string]any, prefix string) []IgnoredKeyNote {
-	engines, _ := d["engines"].(map[string]any)
-	var notes []IgnoredKeyNote
-	for _, en := range sortedKeys(engines) {
-		e, _ := engines[en].(map[string]any)
-		crafts, _ := e["crafts"].(map[string]any)
-		for _, cn := range sortedKeys(crafts) {
-			c, ok := crafts[cn].(map[string]any)
-			if !ok {
-				continue
-			}
-			for _, key := range localCraftKeys {
-				if _, has := c[key]; !has {
-					continue
-				}
-				delete(c, key)
-				path := prefix + "engines." + en + ".crafts." + cn + "." + key
-				local := "engines." + en + ".crafts." + cn + "." + key
-				if key == "max_output_tokens" {
-					local = "crafts." + cn + "." + key
-				}
-				notes = append(notes, IgnoredKeyNote{Path: path, Why: path + " is ignored: set " + local + " in the local config"})
+// cutLayerDefaultsKeys is a layer's bytes without the keys of its defaults.
+func cutLayerDefaultsKeys(data []byte, keys ...string) ([]byte, error) {
+	paths := make([][]string, len(keys))
+	for i, key := range keys {
+		paths[i] = []string{"defaults", key}
+	}
+	out, _, err := CutLayerKeys(data, paths...)
+	return out, err
+}
+
+// CutLayerKeys is a layer's bytes without the keys at paths, and whether the
+// document had to be rendered. The keys are spliced out of the text so the
+// rest reads as written: a plain re-render changes a folded scalar's value,
+// and a profile command that moved would be an executable change nobody made.
+//
+// A splice can leave a block's tail behind as live YAML, so the spliced bytes
+// are trusted only if they pass the shape check the file passed and read back
+// as the document without the keys. Otherwise the writers' own renderer
+// renders the tree parsed from data with the keys deleted: data is what
+// layerShape vetted, and nothing derived from a splice is ever decoded
+// unguarded or rendered. A second document, which a render would drop, is
+// refused.
+func CutLayerKeys(data []byte, paths ...[]string) (out []byte, rendered bool, err error) {
+	var doc, more yaml.Node
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	if err := dec.Decode(&doc); err != nil || len(doc.Content) == 0 {
+		if errors.Is(err, io.EOF) {
+			err = nil
+		}
+		return data, false, err
+	}
+	if err := dec.Decode(&more); !errors.Is(err, io.EOF) {
+		return data, false, errors.New("holds more than one YAML document")
+	}
+	out, cutErr := data, error(nil)
+	for _, path := range paths {
+		m := doc.Content[0]
+		for _, k := range path[:len(path)-1] {
+			m = mappingChild(m, k)
+		}
+		if m == nil {
+			continue
+		}
+		held := false
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if m.Content[i].Value == path[len(path)-1] {
+				m.Content, held = slices.Delete(m.Content, i, i+2), true
+				break
 			}
 		}
+		if held && cutErr == nil {
+			out, cutErr = yamledit.RemoveKey(out, path)
+		}
 	}
-	return notes
+	if cutErr == nil && splicedReadsAs(out, &doc) {
+		return out, false, nil
+	}
+	if out, err = configmerge.Marshal(&doc); err != nil {
+		return data, false, err
+	}
+	return out, true, nil
+}
+
+// splicedReadsAs is whether spliced bytes are a document of the layer's shape
+// holding exactly what want holds.
+func splicedReadsAs(spliced []byte, want *yaml.Node) bool {
+	var node yaml.Node
+	if yaml.Unmarshal(spliced, &node) != nil || len(node.Content) != 1 || layerShape(node.Content[0]) != nil {
+		return false
+	}
+	var got, held any
+	read := yamledit.SafeDecode(func() error { return node.Decode(&got) })
+	return read == nil && want.Decode(&held) == nil && reflect.DeepEqual(got, held)
 }
 
 // clearLocalCraftKeys zeroes what the tree drop took from the decoded defaults,
@@ -1400,18 +1454,5 @@ func clearLocalCraftKeys(d *LayerDefaults) {
 	c := &d.Agent.Crafts
 	for _, cr := range []*Craft{&c.Coder, &c.Review, &c.SeniorReview, &c.SecurityReview, &c.MergeJudge, &c.TestSelector} {
 		cr.Effort, cr.MaxOutputTokens = "", 0
-	}
-	for _, e := range d.Engines {
-		for name, cr := range e.Crafts {
-			had := cr.Effort != "" || cr.MaxOutputTokens != 0
-			cr.Effort, cr.MaxOutputTokens = "", 0
-			if had && cr == (Craft{}) {
-				// Nothing is left of it, and the layer must not be refused
-				// for it (D4634's shape).
-				delete(e.Crafts, name)
-				continue
-			}
-			e.Crafts[name] = cr
-		}
 	}
 }

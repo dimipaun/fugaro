@@ -701,17 +701,18 @@ Flags:
 
 Subcommands:
 
-- `fugaro accounts pool add` -- Declare a pool with these members, in this order
+- `fugaro accounts pool add` -- Add members to a pool, declaring it if it is new
 - `fugaro accounts pool contribute` -- Contribute your own token to a pool that takes contributions
 - `fugaro accounts pool designate` -- Record which pool of the project's your own runs go out on
 - `fugaro accounts pool ls` -- List the named pools and the members each one walks
 - `fugaro accounts pool rm` -- Remove a pool of your own, or with --shared one from this project's config
 - `fugaro accounts pool rm-member` -- Remove a member from a pool, as an admin
+- `fugaro accounts pool set` -- Replace a pool's whole member list, in this order
 - `fugaro accounts pool withdraw` -- Withdraw your own contribution from a pool
 
 ## `fugaro accounts pool add`
 
-Declare a pool with these members, in this order
+Add members to a pool, declaring it if it is new
 
 Declare a pool of your own: NAME and the containers of yours it walks (--rule
 sets how). It is served to the runs you launch and to nobody else, and writes no
@@ -725,10 +726,9 @@ names the accounts; the Claude OAuth ones a credential entry each), and they are
 written in the order given — failover tries them in that order and round-robin
 starts from the first. A credential the config does not define, a repeated
 member, a name this command may not use and a strategy that is not failover or
-round-robin are all refused before the file is touched. A member list given on
-the command line is the whole list every time, so a member you leave out is
-dropped; leave the list off entirely and a pool that exists keeps the members it
-has.
+round-robin are all refused before the file is touched. A pool that exists keeps
+the members it has: the ones it lacks go after them, and one already there is no
+error. To replace or reorder the list, run fugaro accounts pool set.
 
 A pool is served on one half of a run — the credentials service for a Claude
 OAuth or Anthropic-key member, a run's own gateway for an OpenRouter route or
@@ -992,6 +992,33 @@ Subcommands:
 
 This command has no subcommands.
 
+## `fugaro accounts pool set`
+
+Replace a pool's whole member list, in this order
+
+Replace the members of a pool of your own with these, in this order: a member
+you leave out is dropped, and the pool keeps its rule. An agent's session is
+refused.
+
+With --shared, do the same to pools.<NAME> in this project's config.
+
+The pool must exist and the list may not be empty: fugaro accounts pool add
+creates a pool and changes its other fields, and fugaro accounts pool rm removes
+one.
+
+Usage: `fugaro accounts pool set NAME MEMBER...`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for set |
+| `--shared` | bool | `false` | no | replace the list of a pool in this project's config instead of one of your own |
+
+Subcommands:
+
+This command has no subcommands.
+
 ## `fugaro accounts pool withdraw`
 
 Withdraw your own contribution from a pool
@@ -1035,8 +1062,12 @@ installation on its absence.
 
 Its first write removes the account's entry from the credentials
 bundle, and it refuses, writing nothing, while a live run is served by the
-account. A key credential's provider-key--<provider> entry stays: the provider
+account or when the policy without it could not be published. A key credential's provider-key--<provider> entry stays: the provider
 is still declared.
+
+The account leaves every shared pool that lists it. A pool with other members
+keeps them, in their order; a pool it was the only member of is removed, and a
+craft whose access named that pool is cleared.
 
 Removing the declaration also deletes the secret claude-oauth-token-<name>
 through Secret Manager's own delete. That delete cannot be undone — Secret
@@ -3769,8 +3800,8 @@ Flags:
 Subcommands:
 
 - `fugaro engines list` -- Show the published engines, the default and area picks, and the engine this checkout's repository runs
-- `fugaro engines rm` -- Remove one engine from the project layer, unless something still points at it
-- `fugaro engines set` -- Write or replace one engine in the project layer
+- `fugaro engines rm` -- Remove one engine from this machine's project config, unless something still points at it
+- `fugaro engines set` -- Write or replace one engine in this machine's project config
 - `fugaro engines use` -- Make an engine the project's default, one repository's, or one area's
 
 ## `fugaro engines list`
@@ -3804,11 +3835,12 @@ This command has no subcommands.
 
 ## `fugaro engines rm`
 
-Remove one engine from the project layer, unless something still points at it
+Remove one engine from this machine's project config, unless something still points at it
 
-Remove `defaults.engines.NAME` from this machine's project layer file. It refuses,
+Remove `engines.NAME` from this machine's project config. It refuses,
 naming them, while the default, a repository, an area or another engine's
---extends points at it, and writes nothing. It asks nothing.
+--extends points at it, and writes nothing. It asks nothing, and is refused in
+a coding agent's session.
 
 Usage: `fugaro engines rm NAME`
 
@@ -3816,7 +3848,6 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--ask` | bool | `false` | no | in a managed project, ask the confirmation a write would otherwise get, instead of the gate's verdict; refused where nobody can answer |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `-h`, `--help` | bool | `false` | no | help for rm |
 | `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
@@ -3827,16 +3858,19 @@ This command has no subcommands.
 
 ## `fugaro engines set`
 
-Write or replace one engine in the project layer
+Write or replace one engine in this machine's project config
 
-Write one engine into this machine's project layer file: `defaults.engines.NAME`,
-replaced whole when it exists. --craft CRAFT=MODEL gives a craft its model and
-may repeat; crafts left out come from --extends, one level only. --strength N
-orders the engine for the escalation ladder; given alone, it sets only the
-strength of an engine the file holds, or copies one only the published policy holds.
+Write one engine into this machine's project config: `engines.NAME`,
+replaced whole, efforts included, when --craft or --extends is given. --craft
+CRAFT=MODEL gives a craft its model and may repeat; crafts left out come from
+--extends, one level only. --strength N orders the engine for the escalation
+ladder; given alone, it sets only the strength of an engine the file holds, or
+copies one only the published policy holds. --effort given alone sets only
+that effort.
 
 The catalog is checked before a byte is written. The write ends with
-`next: fugaro update`, which publishes it; it asks nothing.
+`next: fugaro update`, which publishes it; it asks nothing. In a coding agent's
+session it is refused: an engine is the owner's to write.
 
 Usage: `fugaro engines set NAME --craft CRAFT=MODEL... [--extends ENGINE] [--description TEXT] [--strength N]`
 
@@ -3844,11 +3878,10 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--ask` | bool | `false` | no | in a managed project, ask the confirmation a write would otherwise get, instead of the gate's verdict; refused where nobody can answer |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--craft` | stringArray | `[]` | no | a craft and its model, as CRAFT=MODEL; repeat for each craft the engine sets |
 | `--description` | string | "" | no | what the engine is for, as `engines list` prints it |
-| `--effort` | stringArray | `[]` | no | a craft and its effort, as CRAFT=EFFORT; repeat for each craft; written in this machine's config |
+| `--effort` | stringArray | `[]` | no | a craft and its effort, as CRAFT=EFFORT; repeat for each craft |
 | `--extends` | string | "" | no | the engine whose crafts this one inherits when it leaves them out |
 | `-h`, `--help` | bool | `false` | no | help for set |
 | `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
@@ -3862,14 +3895,14 @@ This command has no subcommands.
 
 Make an engine the project's default, one repository's, or one area's
 
-Write which engine runs into this machine's project layer file. With no flag it
-sets `defaults.engine.default`, the engine every repository starts from.
---repo owner/name sets `defaults.engine.repos` for that repository.
+Write which engine runs into this machine's project config. With no flag it
+sets `engine.default`, the engine every repository starts from.
+--repo owner/name sets `engine.repos` for that repository.
 --area GLOB --name RULE sets the engine of one path rule; with --repo it
 writes the member of that rule for the repository, as `rigor set` does.
 
 The engine must be in the catalog. The write ends with `next: fugaro update`
-and asks nothing.
+and asks nothing. In a coding agent's session it is refused.
 
 Usage: `fugaro engines use NAME [--repo REPO] [--area GLOB --name NAME]`
 
@@ -3878,7 +3911,6 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--area` | string | "" | no | the glob of the path rule; with --repo, the paths of that repository the member is about |
-| `--ask` | bool | `false` | no | in a managed project, ask the confirmation a write would otherwise get, instead of the gate's verdict; refused where nobody can answer |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `-h`, `--help` | bool | `false` | no | help for use |
 | `--name` | string | "" | no | the area rule's name, required with --area |
