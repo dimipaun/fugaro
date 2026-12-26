@@ -257,10 +257,11 @@ describe('the spawn surface and the fleet', () => {
     // The five files that pass a `backend.ListFilter` to a backend: the window
     // listing (`runs.go`, reached by `runs ls` and by `watch`), the live set
     // (`runs_live.go`, the `--state running` arm), the launch's admission
-    // (`run.go`), the identity queue's own read (`init_identity.go`) and the
-    // orchestrator's check for a cut launch (`orchestrator_sweep.go`); the last
-    // two are no spawn row's. A sixth file is a new listing path, and the table
-    // above has to say which command it belongs to.
+    // (`run.go`), the identity queue's own read (`init_identity.go`, no spawn
+    // row's) and the check for a cut launch (`orchestrator_sweep.go`): the
+    // orchestrator's, and `run`'s when it meets a stale claim, which a console
+    // launch's new run ID does not. A sixth file is a new listing path, and the
+    // table above has to say which command it belongs to.
     expect(listingFiles()).toEqual(['init_identity.go', 'orchestrator_sweep.go', 'run.go', 'runs.go', 'runs_live.go'])
   })
 
