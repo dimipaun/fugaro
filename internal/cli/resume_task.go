@@ -65,9 +65,13 @@ func prepareResume(ctx context.Context, env *cloudEnv, slug, paused string, ts *
 		return next, false, remote(err)
 	}
 	err = createTask(ctx, env, s, &next, warn)
-	if errors.Is(err, errDifferentTask) || corruptObject(err) {
+	switch {
+	case errors.Is(err, errDifferentTask), taskNotJSON(err):
 		return next, false, userErr("run %s holds another task than the resume of %s, so nothing started; `fugaro cancel %s` ends the pause",
 			task.ShortRun(run), task.ShortRun(paused), paused)
+	case taskUnusable(err):
+		return next, false, userErr("the resume of %s needs a newer fugaro, so nothing started: run `brew upgrade dimipaun/tap/fugaro && fugaro update`",
+			task.ShortRun(paused))
 	}
 	return next, false, err
 }
