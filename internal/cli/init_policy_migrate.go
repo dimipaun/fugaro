@@ -443,11 +443,10 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 					}
 				}
 			}
-			// The file must still load with them (localcfg.Parse's own two
-			// checks): where it would not, nothing is taken and the replace
+			// The file must still load with them, by the check its own write
+			// makes: where it would not, nothing is taken and the replace
 			// below stands, so the update completes.
-			refused, _ := config.CraftEffortProblems(lc.Crafts, engines, lc.Providers)
-			if len(took) > 0 && len(refused) == 0 && len(config.ValidateEngines(engines, lc.Engine, "engines", "engine")) == 0 {
+			if len(took) > 0 && takenEnginesLoad(configPath, took) {
 				// And the node must be publishable with them: the publish's
 				// own check, on the catalog it would write.
 				next := *lc
@@ -2455,6 +2454,41 @@ func enginesTookLine(name string) string {
 	return "engine " + safetext.Field(name) + ": took the published one; change it with `" + selfCommand() + " engines set`"
 }
 
+// fileWithEngines is the file at path as the take writes it: read again, with
+// took over its own engines. The plan's judgment and the write share it, so
+// they cannot differ.
+func fileWithEngines(path string, took config.Engines) (old []byte, next *localcfg.Config, err error) {
+	if old, err = localcfg.ReadConfigFile(path); err != nil {
+		return nil, nil, err
+	}
+	cur, err := localcfg.ParseJoined(old)
+	if err != nil {
+		return nil, nil, err
+	}
+	file := *cur
+	file.Engines = maps.Clone(cur.Engines)
+	if file.Engines == nil {
+		file.Engines = config.Engines{}
+	}
+	maps.Copy(file.Engines, took)
+	return old, &file, nil
+}
+
+// takenEnginesLoad asks userSave's own question of the file a take would
+// write, and writes nothing: a rule the loader gains is asked here with it.
+func takenEnginesLoad(path string, took config.Engines) bool {
+	_, next, err := fileWithEngines(path, took)
+	if err != nil {
+		return false
+	}
+	data, err := next.Marshal()
+	if err != nil {
+		return false
+	}
+	_, err = localcfg.Parse(data)
+	return err == nil
+}
+
 // takeNodeEngines writes the node's engines the plan kept into this machine's
 // file, before the node's generation is recorded: a file left differing under
 // that record would publish its old value over the teammate's next time.
@@ -2462,24 +2496,13 @@ func (s *policyMigrateStage) takeNodeEngines(m *policyMigration) error {
 	if len(m.tookEngines) == 0 {
 		return nil
 	}
-	old, err := localcfg.ReadConfigFile(s.e.path)
+	old, next, err := fileWithEngines(s.e.path, m.tookEngines)
 	if err != nil {
 		return userErr("taking the published engines into %s: %v; nothing was written", safetext.Field(s.e.path), err)
-	}
-	cur, err := localcfg.ParseJoined(old)
-	if err != nil {
-		return userErr("taking the published engines into %s: %v; nothing was written", safetext.Field(s.e.path), err)
-	}
-	next := *cur
-	next.Engines = maps.Clone(cur.Engines)
-	if next.Engines == nil {
-		next.Engines = config.Engines{}
 	}
 	mine := maps.Clone(s.e.lc.Engines)
-	for name, e := range m.tookEngines {
-		next.Engines[name], mine[name] = e, e
-	}
-	if err := userSave(s.e.r.stageDetail(), s.e.path, old, &next); err != nil {
+	maps.Copy(mine, m.tookEngines)
+	if err := userSave(s.e.r.stageDetail(), s.e.path, old, next); err != nil {
 		return err
 	}
 	s.e.lc.Engines = mine

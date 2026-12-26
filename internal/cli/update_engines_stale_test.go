@@ -311,6 +311,28 @@ func TestUpdateStaleMachineTakesAnEngineThisFileLoads(t *testing.T) {
 		})
 	}
 
+	// The loader refuses a listed model no OpenRouter provider of this file
+	// serves, so the file could not be written with the node's deep.
+	t.Run("a model list this file's providers do not serve is not taken", func(t *testing.T) {
+		r := newEnginesMoveRig(t, deep)
+		r.staleMachine(t, func(node map[string]any) {
+			node["engines"].(map[string]any)["deep"] = map[string]any{"crafts": map[string]any{"coder": map[string]any{
+				"model": "deepseek/model-a", "models": []string{"deepseek/model-a", "claude-opus-5"}}}}
+		})
+
+		all := twice(t, r)
+
+		wantLines(t, all, "replaced on the node: deep")
+		if strings.Contains(all, "took the published one") {
+			t.Errorf("the update took an engine this file cannot load:\n%s", all)
+		}
+		for where, engines := range map[string]config.Engines{"the node": convergeNode(t, r.conv).Engines, "this machine's file": r.local(t).Engines} {
+			if c := engines["deep"].Crafts["coder"]; c.Model != "claude-opus-5" || len(c.Models) != 0 {
+				t.Errorf("%s holds deep's coder as %+v, want this machine's claude-opus-5:\n%s", where, c, all)
+			}
+		}
+	})
+
 	t.Run("a tie the node holds is not taken", func(t *testing.T) {
 		r := newEnginesMoveRig(t, "\nengines:\n  a:\n    strength: 1\n    crafts:\n      coder: {model: claude-opus-5}\n"+
 			"  c:\n    strength: 2\n    crafts:\n      coder: {model: claude-opus-5}\n")
