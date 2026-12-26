@@ -65,7 +65,7 @@ import "github.com/dimipaun/fugaro/internal/config"
 // the key an owner should change — a refusal, a `craft ls` row — reads the rung
 // from here rather than spelling it a second time.
 //
-// engine.<craft> is the engine the run resolved (D4125): the project layer's
+// engine.<craft> is the engine the run resolved (D4125): the local config's
 // named block of craft models, published on the policy node and resolved once
 // at the run's bootstrap, which beats every project model key and loses only to
 // the grade one task carries.

@@ -398,11 +398,11 @@ type Config struct {
 	// Engines is the project's engines catalog as this file states it
 	// (docs/engines, D4120), and Engine is its pick of one for the project's
 	// repositories (D4124). They are config.Engines and config.LayerEngine, the
-	// types the project layer's defaults.engines and defaults.engine are
+	// types the policy node's engines and engine members are
 	// decoded into, so a catalog written here is the catalog published there.
-	// The load below asks them the catalog's rules (config.ValidateEngines),
-	// the same the project layer's defaults.engines and defaults.engine are
-	// held to: the two keys are one statement of the project's engines.
+	// The load below asks them the catalog's rules (config.ValidateEngines):
+	// this file is the engines' one home (D5090), and nothing else that
+	// states them is read.
 	//
 	// They belong here for the grades' reason: an engine is a block of exact
 	// model IDs, which is a model choice, and this machine's file is where the
@@ -3896,10 +3896,10 @@ func (c *Config) validate() error {
 	if err := projectpolicy.ValidOrchestratorDeadlines(c.OrchestratorDeadlines); err != nil {
 		bad("%v", err)
 	}
-	// The catalog and the pick are held to the rule the project layer's own
-	// blocks are (config.ValidateEngines), so a catalog written here is one the
-	// node can carry: the same key may not mean two things in two files, and a
-	// publish carries this file's engines onto the node a run reads.
+	// The catalog and the pick are held to the catalog's rules here
+	// (config.ValidateEngines), and nowhere after it, so a catalog written
+	// here must be one the node can carry: a publish carries this file's
+	// engines onto the node a run reads.
 	for _, p := range config.ValidateEngines(c.Engines, c.Engine, "engines", "engine") {
 		bad("%s: %s", p.Path, p.Message)
 	}

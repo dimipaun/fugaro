@@ -3,7 +3,7 @@ package runstore
 // The record's engine block (docs/engines/implementation-plan.md B3, D4126):
 // the engine a run ran under, the rank that chose it and the area it came
 // from. An engine is a named block of crafts, each set to an exact model ID,
-// defined once in the project layer (docs/engines/spec.md): the run resolves
+// defined once in the local config (docs/engines/spec.md): the run resolves
 // one name against the published policy node and the runner turns it into the
 // run's model slots, and this block is how the run says which one it ran.
 //
@@ -21,7 +21,7 @@ package runstore
 // EngineRecord is the engine a run ran under: the name the project's catalog
 // gave it and the rank that chose it.
 type EngineRecord struct {
-	// Name is the engine's name, one of the project layer's defaults.engines
+	// Name is the engine's name, one of the published catalog's (`engines`)
 	// keys (internal/config's Engine.Validate: [A-Za-z0-9-], 1 to 32 of them).
 	// It is the value report --by engine groups by, runs ls's ENGINE column
 	// shows and the console filters on.
