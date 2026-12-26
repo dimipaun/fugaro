@@ -85,10 +85,12 @@ func TestUpdateStaleMachineTakesTheNodesEngine(t *testing.T) {
 		}
 	})
 
+	// A plan the confirmation cuts takes nothing: a file written there, with
+	// no generation recorded, would be taken again over each later edit.
 	t.Run("no terminal", func(t *testing.T) {
 		r := newEnginesMoveRig(t, enginesStaleLocalYAML)
 		r.staleEngines(t)
-		was := nodeJSONOf(t, r.conv)
+		file, was := string(readJoined(t, r.cfg)), nodeJSONOf(t, r.conv)
 		// After the rig, whose own updates need its terminal.
 		noTerminalCron(t)
 
@@ -99,15 +101,32 @@ func TestUpdateStaleMachineTakesTheNodesEngine(t *testing.T) {
 			t.Fatalf("the policy stage panicked:\n%s", all)
 		}
 		wantLines(t, all, "a widening needs a terminal")
-		lc := r.local(t)
-		if got := coderOf(lc.Engines, "deep"); got != "claude-sonnet-5-5" {
-			t.Errorf("this machine's file runs deep's coder on %q, want the node's claude-sonnet-5-5:\n%s", got, all)
+		if strings.Contains(all, "took the published one") {
+			t.Errorf("a cut update says it took an engine:\n%s", all)
 		}
-		if lc.PolicyGeneration != "an-older-generation" {
-			t.Errorf("the file records the policy generation %q for a plan cut to nothing", lc.PolicyGeneration)
+		if now := string(readJoined(t, r.cfg)); now != file {
+			t.Errorf("a cut update wrote this machine's file:\n%s\nwas:\n%s", now, file)
 		}
 		if now := nodeJSONOf(t, r.conv); now != was {
 			t.Errorf("the update wrote the node:\n%s\nwas:\n%s", now, was)
+		}
+
+		// Still stale, so the update at a terminal is the one that takes.
+		fakeTerminal(t)
+		all = r.update(t)
+		wantLines(t, all, enginesTookDeep)
+		lc := r.local(t)
+		if got := coderOf(lc.Engines, "deep"); got != "claude-sonnet-5-5" || lc.PolicyGeneration == "an-older-generation" {
+			t.Errorf("after the update at a terminal the file runs deep's coder on %q at generation %q:\n%s", got, lc.PolicyGeneration, all)
+		}
+		if out, errOut, err := execute(t, "engines", "set", "deep", "--craft", "coder=claude-haiku-5-5"); err != nil {
+			t.Fatalf("engines set after the take: %v\n%s", err, out+errOut)
+		}
+		all = r.update(t)
+		for where, engines := range map[string]config.Engines{"the node": convergeNode(t, r.conv).Engines, "this machine's file": r.local(t).Engines} {
+			if got := coderOf(engines, "deep"); got != "claude-haiku-5-5" {
+				t.Errorf("%s runs deep's coder on %q after engines set, want claude-haiku-5-5:\n%s", where, got, all)
+			}
 		}
 	})
 

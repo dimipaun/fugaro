@@ -169,6 +169,10 @@ type policyMigration struct {
 	// file's over the node's instead.
 	tookEngines     config.Engines
 	replacesEngines bool
+	// take writes tookEngines into the file. The confirmation calls it once
+	// nothing can cut the plan any more: a file taken under a plan that is
+	// then cut records no generation, and is taken again over a later edit.
+	take func() error
 	// grades is what the retired grades' migration found (update_grades_migrate.go).
 	grades *gradeMigration
 	// gradeEngines is the engines catalog the publish writes: the file's own
@@ -1310,6 +1314,9 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 			}); err != nil {
 				return err
 			}
+			if err := m.takeNow(); err != nil {
+				return err
+			}
 			if err := m.recordGeneration(ctx, cmd); err != nil {
 				return err
 			}
@@ -1320,6 +1327,9 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 		// confirm by name — the file is backed up and replaced the same way, and
 		// the two lines the caller prints say what was recorded and where the
 		// backup is.
+		if err := m.takeNow(); err != nil {
+			return err
+		}
 		return m.recordGeneration(ctx, cmd)
 	}
 	m.show(w)
@@ -1421,6 +1431,9 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 		}); err != nil {
 			return err
 		}
+	}
+	if err := m.takeNow(); err != nil {
+		return err
 	}
 	if err := m.write(ctx); err != nil {
 		return err
@@ -1671,6 +1684,14 @@ func (m *policyMigration) recordGeneration(ctx context.Context, cmd *cobra.Comma
 	return policyGenerationRecord(w, m.path, m.lc, m.record)
 }
 
+// takeNow runs the plan's take; a plan that was cut has none.
+func (m *policyMigration) takeNow() error {
+	if m.take == nil {
+		return nil
+	}
+	return m.take()
+}
+
 // detailOr is where the generation record's line goes: the update's detail stream
 // when the stage set one, else w.
 func (m *policyMigration) detailOr(w io.Writer) io.Writer {
@@ -1707,6 +1728,9 @@ func (m *policyMigration) confirmReseed(ctx context.Context, cmd *cobra.Command,
 		}); err != nil {
 			return err
 		}
+	}
+	if err := m.takeNow(); err != nil {
+		return err
 	}
 	written, err := applyPolicyReseed(cmd, m.path, m.lc, m.node, m.reseedDrift())
 	if err != nil {
@@ -2820,12 +2844,7 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 			return initflow.Outcome{}, &initflow.AgentError{Marker: marker}
 		}
 	}
-	// After the gates, so a refused caller's file is left as it is, and before
-	// the node's write, so a write that fails converges on the next update.
-	took := len(m.tookEngines) > 0
-	if err := s.takeNodeEngines(m); err != nil {
-		return initflow.Outcome{}, err
-	}
+	m.take = func() error { return s.takeNodeEngines(m) }
 	s.nameOwnEdit(ctx, m)
 	// The diff, the confirmation and every line of the write go through the
 	// run's own writer, and the questions this stage asks are the shared ones
@@ -2851,7 +2870,7 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 	// the generation record writes no node (writesNode) and sets nothing.
 	// The take planned on a copy, which alone got the generation: a later
 	// policy apply of this run would read the run's own config as stale.
-	if took && m.lc != nil {
+	if len(m.tookEngines) > 0 && m.lc != nil {
 		s.e.lc.PolicyGeneration = m.lc.PolicyGeneration
 	}
 	s.wrote = m.writesNode()
