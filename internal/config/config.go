@@ -1099,6 +1099,10 @@ type Workflow struct {
 	// nil is off. A pointer so `{}` turns it on with the defaults, and
 	// omitempty so a file without it hashes as before.
 	TestSelection *TestSelection `yaml:"test_selection,omitempty" json:"test_selection,omitempty"`
+	// KnownFailures names the CI whose failing tests a run leaves alone
+	// (docs/known-failing-tests); nil is off. A pointer and omitempty so a file
+	// without it hashes as before.
+	KnownFailures *KnownFailures `yaml:"known_failures,omitempty" json:"known_failures,omitempty"`
 	// AB is the A/B reviewer arm this workflow asks for (WorkflowAB, the
 	// owner's ruling of 2026-11-16, docs/review-levels-ab-jobmax O12): the
 	// review level a second run replays over this workflow's champion.
@@ -1627,6 +1631,19 @@ type TestSelection struct {
 // history; "" is none.
 type FullCI struct {
 	Workflow string `yaml:"workflow"`
+}
+
+// The bounds of known_failures.max (D5405).
+const (
+	DefaultKnownFailuresMax = 10
+	MaxKnownFailuresMax     = 200
+)
+
+// KnownFailures is a workflow's CI to read and how many failing tests it may
+// have before new runs are refused. Max is a pointer because 0 is a limit.
+type KnownFailures struct {
+	Workflow string `yaml:"workflow" json:"workflow"`
+	Max      *int   `yaml:"max" json:"max"`
 }
 
 // Timeouts bound a run (design §4.5).

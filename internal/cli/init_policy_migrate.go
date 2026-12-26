@@ -610,6 +610,12 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		}
 	}
 	if m.pub == nil {
+		_, stays := keptRoutes(lc, old)
+		for _, line := range stays {
+			for _, f := range say {
+				f(line)
+			}
+		}
 		_, lines := publishedCraftPools(lc, old, publishedCraftCredentials(lc, old))
 		sayHeld(say, lines)
 		if waits != nil {

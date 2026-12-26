@@ -2092,6 +2092,12 @@
         "workflows.*.job_profile": {
           "default": "unset = the project policy's default job profile"
         },
+        "workflows.*.known_failures.max": {
+          "default": "unset = 10, when known_failures is set"
+        },
+        "workflows.*.known_failures.workflow": {
+          "default": "unset = none: off"
+        },
         "workflows.*.needs": {
           "default": "unset = none: the job needs no tag of the entry the run picks"
         },

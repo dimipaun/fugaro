@@ -1106,6 +1106,8 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 	// sentence for a broken node is the block's own, while this one names the
 	// table the operator is about to publish and the fix the check carries.
 	pol.ModelRouting = modelRoutingForPublish(lc, old, pol.CraftPools, pol.AllowRepos)
+	_, keptLines := keptRoutes(lc, old)
+	warns = append(warns, keptLines...)
 	if problems, _ := pol.ModelRoutingProblems(); len(problems) > 0 {
 		// A pool the publish left out is the usual cause, and its line is
 		// otherwise printed only after a build that succeeded. A 0.42.2 pool of
@@ -1121,6 +1123,9 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 			if !slices.ContainsFunc(shaped, func(name string) bool { return strings.HasPrefix(line, "  craft_pools "+name+" not published:") }) {
 				dropped.WriteString("\n" + line)
 			}
+		}
+		for _, line := range keptLines {
+			dropped.WriteString("\n" + line)
 		}
 		return nil, nil, nil, nil, userErr("the routing table this publish would write is not one a run can be served by, so nothing was written: %s %s%s", problems[0].Path, problems[0].Message, dropped.String())
 	}
@@ -1259,7 +1264,8 @@ func modelRoutingForPublish(lc *localcfg.Config, old *projectpolicy.Policy, pool
 	// own would open that gate for a node whose retired members are still there.
 	// A table naming a pool held off the node waits with it.
 	if len(lc.ModelRouting) > 0 && !routesAHeldNewPool(lc, old) {
-		out.Entries = lc.ModelRouting
+		kept, _ := keptRoutes(lc, old)
+		out.Entries = append(slices.Clone(lc.ModelRouting), kept...)
 	}
 	if len(out.Entries) == 0 && (old == nil || old.ModelRouting == nil) {
 		return nil
@@ -1299,6 +1305,71 @@ func modelRoutingForPublish(lc *localcfg.Config, old *projectpolicy.Policy, pool
 		out.Pools = append(out.Pools, pub)
 	}
 	return &out
+}
+
+// keptRoutes is the node's route of each model a publish from lc keeps on the
+// node though the file neither states nor routes it, and a line for each naming
+// the command that takes the model off. Without its route the kept model would
+// have every later update refused (#7014). The entry matches that model alone:
+// under the node's own pattern it would route a model the file does state.
+func keptRoutes(lc *localcfg.Config, node *projectpolicy.Policy) (kept []routing.Entry, lines []string) {
+	if node == nil || node.ModelRouting == nil || len(lc.ModelRouting) == 0 || routesAHeldNewPool(lc, node) {
+		return nil, nil
+	}
+	seen := map[string]bool{}
+	each := func(crafts func(string) config.Craft, visit func(model, craft string)) {
+		for _, name := range config.CraftNames {
+			c := crafts(name)
+			for _, model := range c.Models.Or(c.Model) {
+				if model != "" && !seen[model] {
+					seen[model] = true
+					visit(model, name)
+				}
+			}
+		}
+	}
+	engineCraft := func(e config.Engine) func(string) config.Craft {
+		return func(name string) config.Craft { return e.Crafts[name] }
+	}
+	stated := func(string, string) {}
+	each(lc.Crafts.Of, stated)
+	for _, e := range lc.Engines {
+		each(engineCraft(e), stated)
+	}
+	keep := func(model, fix string) {
+		if _, err := routing.Resolve(lc.ModelRouting, model); !errors.Is(err, routing.ErrNoEntry) {
+			return
+		}
+		e, err := routing.Resolve(node.ModelRouting.Entries, model)
+		if err != nil {
+			return
+		}
+		kept = append(kept, routing.Entry{Match: model, Chain: e.Chain})
+		lines = append(lines, enginesLine(model+" stays published with its route", "; "+fix+"`"))
+	}
+	if crafts := publishedCrafts(lc, node); crafts != nil {
+		each(crafts.Of, func(model, craft string) {
+			keep(model, "remove it with `"+selfCommand()+" accounts craft rm "+craft)
+		})
+	}
+	engines, _ := publishedEngines(lc, node)
+	for _, name := range slices.Sorted(maps.Keys(engines)) {
+		each(engineCraft(engines[name]), func(model, _ string) {
+			keep(model, "replace it with `"+selfCommand()+" engines set "+safetext.Field(name))
+		})
+	}
+	return kept, lines
+}
+
+// withKeptRoutes is lc with keptRoutes in its table, for a reader that asks
+// what the published models are served by. The hold is the policy stage's own:
+// lifted, an engine cut to its efforts would lose the models the node keeps.
+func withKeptRoutes(lc *localcfg.Config, node *projectpolicy.Policy) *localcfg.Config {
+	next := *lc
+	next.SetEffortHold(effortHeldInUpdate)
+	kept, _ := keptRoutes(&next, node)
+	next.ModelRouting = append(slices.Clone(lc.ModelRouting), kept...)
+	return &next
 }
 
 // routesAHeldNewPool is whether the file's table names an empty pool that is

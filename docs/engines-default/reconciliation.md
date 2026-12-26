@@ -110,7 +110,16 @@ One capability (the engines of a project), in four slices; no capability map.
 | D5178 | How D5158 converges (F39) | **`update` takes the node's engine into this machine's file** and names it, so file and node agree and later updates are quiet. Owner, 2026-12-25 (the recommendation). `fugaro engines set` afterwards is a new edit, which publishes. Declined: back to overwrite-and-name. |
 | D5179 | `none`'s details (F37) | Resolution: `none` is accepted as `engine.default` and as an `engine.repos` value, never as an area's engine. The publish writes it to the node as the member's absence, so no reader of the node meets the word. An area list the file states empty (`areas: []`) is published as no areas. `fugaro engines set none` is refused; where a catalog already holds an engine named `none`, `use --none` is refused naming it. |
 
-The block D5150–D5179 is used whole.
+The owner's rulings of 2026-12-26, made while the tasks were built:
+
+| # | Question | Answer |
+| --- | --- | --- |
+| D5420 | T8 in one pull request or two | **Split: the rest lands now.** Owner, 2026-12-26. The merge retry that keeps a cure for any refusal landed first (#6926); the stale machine's take (D5158, D5178) landed after it, alone (#6912). Amends the plan's T8, which stays one task. |
+| D5421 | The move and an engine that extends a removed one (T7) | **It moves flattened**: where the repos file holds the parent, each craft takes the parent's model where it names none; `extends` is dropped. An inherited effort or `models` list is named and not moved, as any in the repos file is. Owner, 2026-12-26 (#6938). The engine then runs the models it ran, and the parent stays removed. Completes D5156; D5163's kept `extends` stays the publish's rule. |
+| D5422 | Whether dropping a removed engine needs a terminal (T6) | **No: a removal is not a widening.** `fugaro update` drops it from the node with no terminal, cron included; an added engine, or any other widening, in the same write still needs one. An agent's session drops nothing (D5174). Owner, 2026-12-26 (#6944). A removal grants nothing. Built beside it in #6944's fix round, not part of the ruling: an engine a teammate took back is kept, because the merged project file, or the bucket's where no merge ran, states it. Amends D5155 and the plan's T6, which dropped it "on any machine, merged or not". |
+| D5423 | T12's case of a published pick or `extends` that names an engine only the published file holds | **Not built.** The move copies nothing in and waits one update, as before (#6988). Owner, 2026-12-26. Three reviews each found a new way the copy-in broke: an engine deleted by hand came back, twice, and one with no local route stopped the update. Amends the plan's T12. |
+
+The block D5150–D5179 is used whole. D5420–D5423 are the next free numbers above known-failing-tests' D5400–D5419.
 
 ## Open items
 
@@ -123,7 +132,7 @@ None.
 ## UNVERIFIED
 
 - **U1.** Answered in review round 3 (F19).
-- **U2.** #6834's open question from E1: whether a real installation with no default profile needs two updates to write one (`init_policy_migrate.go`). T15 checks it against the test rig and says so; only the owner's live `update` settles it.
+- **U2.** #6834's open question from E1: whether a real installation with no default profile needs two updates to write one (`init_policy_migrate.go`). T15 checks it against the test rig and says so; only the owner's live `update` settles it. T15's answer (#7024), for the test rig only: it needs two. The first update prints `wrote the default profile standard to the local config`, and neither the local config nor the node holds it afterwards; the second writes and publishes it. The cause was not traced.
 - **U3.** #6836's 300 MB figure for a deeply nested `preflight` value is the issue's computation, not a measurement. T17's test measures it.
 - **U4.** Each bullet of #6834 to #6837 was checked for the symbol or file it names (all exist except F20's), not reproduced.
 - **U5.** Answered in review round 3 (F11): a 0.49.0 publish keeps `engines_removed`. Not read: `fugaro config rollback`, and a bucket with no object generations.

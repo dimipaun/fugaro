@@ -416,8 +416,8 @@ func (l *residentLauncher) start(ctx context.Context, spec orchestrator.Spec, ru
 // the base branch the repository's configuration names, the workflow that
 // decides the job, the project layer and skill set the launch embeds, the mode the resolved
 // recipe carries, the account a named token mounts, the author the launch
-// records, the release the launch stamps (cli_version), and an override of the
-// run's wall clock. An honest task carries them
+// records, the release the launch stamps (cli_version), the failing tests it
+// read from CI (known_failures), and an override of the run's wall clock. An honest task carries them
 // and no item does, so they are neither compared nor refused — refusing them
 // would refuse every honest re-issue — and what a rewritten one could do with
 // them (a run on another ref, on the job of another workflow, under a layer or a

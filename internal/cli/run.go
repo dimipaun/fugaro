@@ -2018,10 +2018,7 @@ func plannedRun(ctx context.Context, env *cloudEnv, o *runOptions, slug string, 
 	// that has not migrated has none, and a machine with no local config at all
 	// has none either — both are the release-1 bridge, and the planner answers
 	// as it always has.
-	var table routing.Table
-	if env.lc != nil {
-		table = env.lc.ModelRouting
-	}
+	table := env.routes(ctx)
 	run := PlannedRun{
 		Slug: slug, Repo: spec.Repo, Commit: launchCommit(ctx, spec.Repo, spec.Ref),
 		Spec: copied, Chosen: o.runID != "", Config: cfg,
@@ -6818,7 +6815,7 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	// no table sends the member not at all (omitempty), so an unmigrated
 	// installation's grant is byte for byte the one it always was.
 	if env.lc != nil && len(env.lc.ModelRouting) > 0 {
-		req.Sources = chainGrantSources(env.lc.ModelRouting, launchRunModels(ctx, env, spec), spec.Repo)
+		req.Sources = chainGrantSources(env.routes(ctx), launchRunModels(ctx, env, spec), spec.Repo)
 		// The pool the launch named with --pool (C2's named_pool, D3176 as
 		// amended), in the same breath as the sources: a service this new is the
 		// one that knows both members (CS14), and a launch that named no pool
@@ -6931,7 +6928,7 @@ func slipCredentialNames(ctx context.Context, env *cloudEnv, spec *task.Spec) ([
 	co := cascadeRefConfig(ctx, env, spec)
 	if co == nil {
 		if co = forgeRefConfig(ctx, env, spec); co != nil &&
-			len(chainGrantSources(env.lc.ModelRouting, launchRunModels(ctx, env, spec), spec.Repo)) == 0 {
+			len(chainGrantSources(env.routes(ctx), launchRunModels(ctx, env, spec), spec.Repo)) == 0 {
 			// The service refuses every call of a slip that covers no source,
 			// where a run with no slip is served the project's own.
 			return nil, "no source of its models can be named without a checkout"
@@ -7130,7 +7127,7 @@ func chainRequiresPool(table routing.Table, models []string, repo string) bool {
 // pool is the paused run's (D3191).
 func (e *cloudEnv) requiresPool(ctx context.Context, spec *task.Spec) bool {
 	return spec.Resumes == "" && e.lc != nil && len(e.lc.ModelRouting) > 0 &&
-		chainRequiresPool(e.lc.ModelRouting, launchRunModels(ctx, e, spec), spec.Repo)
+		chainRequiresPool(e.routes(ctx), launchRunModels(ctx, e, spec), spec.Repo)
 }
 
 // poolGate refuses a `--pool` no chain can resolve (CS12, D3176 as amended):
@@ -7146,11 +7143,7 @@ func (e *cloudEnv) poolGate(ctx context.Context, o *runOptions, spec *task.Spec)
 	if o == nil || o.pool == "" {
 		return nil
 	}
-	var table routing.Table
-	if e.lc != nil {
-		table = e.lc.ModelRouting
-	}
-	if !chainNamesTheLaunchersPool(table, launchRunModels(ctx, e, spec), spec.Repo) {
+	if !chainNamesTheLaunchersPool(e.routes(ctx), launchRunModels(ctx, e, spec), spec.Repo) {
 		return userErr("--pool %s: no chain of this run's models names the launcher's pool: add a %s source with fugaro routing set", oneLineCLI(o.pool), routing.KindLauncherPool)
 	}
 	return nil
