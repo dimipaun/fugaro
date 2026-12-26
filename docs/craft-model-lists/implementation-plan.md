@@ -25,6 +25,8 @@ Answers that shaped it: Fugaro picks once per run from live OpenRouter prices (D
 | --- | --- |
 | A narrower layer's `model` keeps a wider layer's list | T4, T5 |
 | The run's grant misses the chosen model | T6 |
+| Fugaro writes a local config it then refuses | T3 |
+| An older job image refuses the project layer | C1 |
 | The engine's level write and the craft write pick different models | T7 |
 | An endpoint priced 0, negative or not a number wins | T1 |
 | A resumed run switches model | T7 |
@@ -34,16 +36,16 @@ Answers that shaped it: Fugaro picks once per run from live OpenRouter prices (D
 ## Slice 1: the parts (inert)
 
 ### C1: the shape
-- Acceptance: a local config, an engine and a node can hold `models`; a config without it encodes exactly as before; a repository's or layer's `models` is dropped with one note naming the local key.
-- Files: `internal/config/model_list.go` (new), `internal/config/model_list_test.go` (new), `internal/config/craft.go`, `internal/config/retired.go`, `internal/craft/resolve.go` (the `Effective` field only), `internal/runstore/model_choice.go` (new), `internal/runstore/runstore.go`, `internal/settings/registry.go`, `internal/settings/registry_new_rows_test.go`, `internal/cli/testdata/writer_gaps.golden`, `schemas/result.schema.json`, `schemas/settings.schema.json`, `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`, `docs/repo-settings.md`. Over five because the reflection and schema tests fail unless a new field lands with its rows.
-- Reuses: `localCraftKeys` and `dropCraftKeys` (`retired.go`); `EngineRecord` as the pattern for a record block.
+- Acceptance: a local config, an engine and a node can hold `models`; a config without it encodes exactly as before; a repository's or layer's `models` is dropped with one note naming the local key; a published layer never carries one.
+- Files: `internal/config/model_list.go` (new), `internal/config/model_list_test.go` (new), `internal/config/craft.go`, `internal/config/retired.go`, `internal/config/layer.go` (`clearLocalCraftKeys`), `internal/config/craft_max_output_strip.go`, `internal/config/craft_max_output_strip_test.go`, `internal/cli/config_publish.go`, `internal/cli/craft.go` (`craftNoEffort` only), `internal/craft/resolve.go` (the `Effective` field only), `internal/runstore/model_choice.go` (new), `internal/runstore/runstore.go`, `internal/settings/registry.go`, `internal/settings/registry_new_rows_test.go`, `internal/cli/testdata/writer_gaps.golden`, `schemas/result.schema.json`, `schemas/settings.schema.json`, `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`, `docs/repo-settings.md`, `internal/cli/docs_config_management_test.go`, `docs/config-management/README.md`, `docs/config-management/reconciliation.md` (the registry's row count). Over five because the reflection and schema tests fail unless a new field lands with its rows.
+- Reuses: `localCraftKeys` and `dropCraftKeys` (`retired.go`); `StripCraftMaxOutput`, extended to `models`, its publish note naming the keys it removed; `EngineRecord` as the pattern for a record block.
 - Interfaces, produced:
   - `type config.ModelList string`; `config.NewModelList(ids ...string) ModelList`; `(ModelList).IDs() []string`; YAML and JSON as a list of strings; comparable; omitted when empty.
   - `config.Craft.Models ModelList` (`models`). `Crafts.Inherited` takes `Model` and `Models` from the parent together.
   - `craft.Effective.Models config.ModelList`.
   - `runstore.ModelChoice{Model string; Reason string; Candidates []ModelCandidate}`, `runstore.ModelCandidate{Model string; USD *float64}` (nil when unread), constants `ChoiceCheapest = "cheapest"`, `ChoiceKept = "kept"`, `ChoicePricesUnread = "prices_unread"`; `Record.ModelChoices map[string]ModelChoice` (`model_choices`, omitempty).
-- Tests: `TestModelListRoundTrips`, `TestCraftWithoutModelsEncodesAsBefore`, `TestInheritedModelAndListMoveTogether`, `TestRepositoryCraftModelsIsIgnoredWithANote`, and the existing `TestRegistryCoversEveryConfigField`.
-- Command: `go test ./internal/config/ ./internal/runstore/ ./internal/settings/ ./schemas/ -run 'ModelList|CraftWithoutModels|InheritedModel|CraftModelsIsIgnored|TestRegistry|Schema' -count=1 && go test ./internal/cli/ -run 'WriterGaps|Docs' -count=1`
+- Tests: `TestModelListRoundTrips`, `TestCraftWithoutModelsEncodesAsBefore`, `TestInheritedModelAndListMoveTogether`, `TestRepositoryCraftModelsIsIgnoredWithANote`, `TestLayerCraftModelsIsCleared`, `TestStripCraftModels`, and the existing `TestRegistryCoversEveryConfigField`.
+- Command: `go test ./internal/config/ ./internal/runstore/ ./internal/settings/ ./schemas/ -run 'ModelList|CraftWithoutModels|InheritedModel|CraftModelsIs|StripCraft|TestRegistry|Schema' -count=1 && go test ./internal/cli/ -run 'WriterGaps|Docs|ConfigPublish' -count=1`
 - Red step: `TestModelListRoundTrips` fails to compile.
 - Depends on: none.
 - Commit: `feat(config): a craft may name a list of models`
@@ -54,8 +56,8 @@ Answers that shaped it: Fugaro picks once per run from live OpenRouter prices (D
 - Files: `internal/modelprice/modelprice.go` (new), `internal/modelprice/modelprice_test.go` (new).
 - Reuses: the endpoint shape and stand-in rule of `gencatalog/main.go` (a `main` package, so its few fields are declared again).
 - Interfaces, produced: `modelprice.Estimate(ctx context.Context, c *http.Client, r modelprice.Route, models []string) (map[string]float64, error)` with `Route{BaseURL string; RequireZDR bool; FeePct float64}`. It reads `<BaseURL>/v1/models/<id>/endpoints` per model and, with `RequireZDR`, `<BaseURL>/v1/endpoints/zdr` once, all in parallel; the caller's context sets the limit. An error for any model is an error for all.
-- Rules: one endpoint per tag; a missing cached price is the input price; an endpoint with a missing, zero, negative or unreadable input or output price is left out; no endpoint left is an error; a body over 8 MiB is an error (the zero-retention list is 1.3 MB today). Estimate = Σ(1/c) ÷ Σ(1/c²) over endpoint costs c, times 1 + fee.
-- Tests: `TestEstimateWeighsCheapEndpoints` (two endpoints worked by hand), `TestEstimateCountsCachedInput` (the lower input price loses), `TestEstimateZDR`, `TestEstimateLeavesOutAnUnpricedEndpoint`, `TestEstimateFailures` (404, bad JSON, no endpoint, timeout), `TestEstimateSendsNoCredential`.
+- Rules: one endpoint per tag, the dearer where a tag has two prices; zero-retention rows match on `model_id` and `tag`; a missing cached price is the input price; an endpoint with a missing, zero, negative or unreadable input or output price is left out; no endpoint left is an error; a body over 8 MiB is an error (the zero-retention list is 1.3 MB today). Estimate = Σ(1/c) ÷ Σ(1/c²) over endpoint costs c, times (1 + `FeePct`/100): `config.RouteFeePct` is a percentage.
+- Tests: `TestEstimateWeighsCheapEndpoints` (two endpoints worked by hand), `TestEstimateCountsCachedInput` (the lower input price loses), `TestEstimateZDR`, `TestEstimateAddsAPercentageFee`, `TestEstimateLeavesOutAnUnpricedEndpoint`, `TestEstimateFailures` (404, bad JSON, no endpoint, timeout), `TestEstimateSendsNoCredential`.
 - Command: `go test -race ./internal/modelprice/ -count=1`
 - Red step: `TestEstimateWeighsCheapEndpoints` fails to compile.
 - Depends on: none.
@@ -64,7 +66,7 @@ Answers that shaped it: Fugaro picks once per run from live OpenRouter prices (D
 
 ### T2: Mistral 5 Flash in the price catalog
 - Acceptance: `fugaro models search mistral` finds `mistralai/mistral-5-flash` with both tiers.
-- Files: `scripts/gen-price-catalog.sh`, `internal/pricing/catalog/catalog.json`, `internal/pricing/catalog/testdata/openrouter/models.json`, `.../zdr.json`, `.../models_mistralai_mistral-5-flash_endpoints.json` (new), `.../README.md`, `internal/pricing/catalog/gencatalog/main_test.go` (its allowlist and date).
+- Files: `scripts/gen-price-catalog.sh`, `internal/pricing/catalog/catalog.json`, `internal/pricing/catalog/testdata/openrouter/models.json`, `.../zdr.json`, `.../models_mistralai_mistral-5-flash_endpoints.json` (new), `.../README.md`, `internal/pricing/catalog/gencatalog/main_test.go` (its allowlist and date), `docs/release.md` (the snapshot loop's list).
 - Reuses: the generator as it is (F13), and the snapshot steps in the testdata README. Add the new model's snapshot without refreshing the other models' prices.
 - Tests: the existing `TestGeneratedFileMatchesSnapshots`; `TestCatalogHoldsMistralFlash` in `main_test.go`.
 - Command: `go test ./internal/pricing/... -count=1 && go test ./internal/cli/ -run 'ModelsSearch' -count=1`
@@ -77,11 +79,11 @@ Answers that shaped it: Fugaro picks once per run from live OpenRouter prices (D
 - Acceptance: a bad list is refused where it is written, at its own key; a good one reads back with `Model` set to its first.
 - Files: `internal/config/craft_models.go` (new), `internal/config/craft_models_test.go` (new), `internal/config/engines_validate.go`, `internal/localcfg/localcfg.go`, `internal/projectpolicy/policy.go`, `internal/projectpolicy/craft_models_test.go` (new).
 - Reuses: `ModelIDProblem`, `ProviderFor`, `CatalogEligible`; `internal/config/craft_effort.go` for a check that needs the providers.
-- Rules, local config: refuse `model` with `models`, fewer than two IDs, a repeat, a comma, a bad ID, and a model no `CatalogEligible` provider serves (D5340). After the checks, fill `Model` with the first, in `crafts` and in every engine.
+- Rules, local config: refuse `model` beside `models` unless it equals the first, fewer than two IDs, a repeat, a comma, a bad ID, and a model no `CatalogEligible` provider serves (D5340). After the checks, fill `Model` with the first, in `crafts` and in every engine, before `CraftEffortProblems` runs, so an effort beside a list is refused as it is beside a model.
 - Rules, node: a strict read refuses `models` whose first is not `model`; any other read drops the list and keeps `model`.
 - Interfaces, produced: `config.ValidateCraftModels(c Crafts, e Engines, providers map[string]ModelProvider) []Problem`.
-- Tests: `TestValidateCraftModels` (one case per rule), `TestLocalConfigFillsTheFirstModel`, `TestEngineWithOnlyAListIsValid`, `TestNodeDropsAListThatDisagrees`, `TestStrictNodeRefusesAListThatDisagrees`.
-- Command: `go test ./internal/config/ ./internal/localcfg/ ./internal/projectpolicy/ -run 'CraftModels|FillsTheFirst|OnlyAList|ListThatDisagrees|Engines' -count=1`
+- Tests: `TestValidateCraftModels` (one case per rule), `TestLocalConfigFillsTheFirstModel`, `TestLocalConfigWithAListSurvivesARewrite` (parse, `Marshal`, parse), `TestEffortBesideAListIsRefused`, `TestEngineWithOnlyAListIsValid`, `TestNodeDropsAListThatDisagrees`, `TestStrictNodeRefusesAListThatDisagrees`.
+- Command: `go test ./internal/config/ ./internal/localcfg/ ./internal/projectpolicy/ -run 'CraftModels|FillsTheFirst|SurvivesARewrite|BesideAList|OnlyAList|ListThatDisagrees|Engines' -count=1`
 - Red step: `TestValidateCraftModels` fails to compile.
 - Depends on: C1 (the type and field).
 - Commit: `feat(config): check a craft's model list`
@@ -89,11 +91,11 @@ Answers that shaped it: Fugaro picks once per run from live OpenRouter prices (D
 
 ### T4: the list resolves with its model
 - Acceptance: whichever layer or engine wins a craft's model also decides its list, an empty one included.
-- Files: `internal/craft/resolve.go`, `internal/craft/model_test.go`, `internal/engine/resolve.go`, `internal/engine/resolve_test.go`, `internal/runner/poolchoice.go` (`craftLayers` clears a repository's lists, as it does efforts).
+- Files: `internal/craft/resolve.go`, `internal/craft/model_test.go`, `internal/engine/resolve.go`, `internal/engine/resolve_test.go`, `internal/runner/poolchoice.go` (`craftLayers` clears a repository's lists, as it does efforts), `internal/runner/poolchoice_list_test.go` (new).
 - Reuses: the `models` map in `craft.Resolve`; the field-by-field merge in `engine.Lineup`.
 - Interfaces: fills `Effective.Models` (C1); `Lineup` answers crafts with `Models`.
-- Tests: `TestResolveListFollowsItsModel` (a narrower single model clears a wider list), `TestResolveInheritsTheList`, `TestLineupChildModelReplacesTheParentsList`.
-- Command: `go test ./internal/craft/ ./internal/engine/ -run 'List' -count=1 && go build ./...`
+- Tests: `TestResolveListFollowsItsModel` (a narrower single model clears a wider list), `TestResolveInheritsTheList`, `TestLineupChildModelReplacesTheParentsList`, `TestCraftLayersClearARepositorysList`.
+- Command: `go test ./internal/craft/ ./internal/engine/ -run 'List' -count=1 && go test ./internal/runner/ -run 'CraftLayersClear' -count=1`
 - Red step: `TestResolveListFollowsItsModel` fails.
 - Depends on: C1 (the fields).
 - Commit: `feat(craft): resolve a model list with its model`
@@ -101,11 +103,11 @@ Answers that shaped it: Fugaro picks once per run from live OpenRouter prices (D
 
 ### T5: publishing a list
 - Acceptance: `update` publishes `model` at once and a top-level craft's `models` only when the effort hold clears; an engine's list goes at once.
-- Files: `internal/cli/project_cmd.go` (`publishedCrafts`), `internal/cli/update_effort_publish_stage.go` (`statesEffort`, `effortsOnto`, its texts), `internal/cli/init_policy_publish.go` (a list that gains a model is a loosening, beside the effort lines), `internal/cli/craft_models_publish_test.go` (new).
-- Reuses: `effortHeld`; `policyLooseningBetween`'s effort lines as the pattern.
-- Rules: a local `model` or `models` replaces both halves on the node. Under the hold a changed `model` drops a node list that no longer starts with it. `effortsOnto` copies a list only where the node's `model` is its first.
-- Tests: `TestPublishedCraftsHoldAList`, `TestPublishedCraftModelClearsTheNodesList`, `TestEffortStagePublishesTheList`, `TestPublishedEngineCarriesItsList`, `TestAddingAListedModelIsALoosening`, `TestPreviousReleaseReadsAnEngineList` (a struct without `models` decodes the first model).
-- Command: `go test ./internal/cli/ -run 'PublishedCraft|PublishedEngine|EffortStage|ListedModel|PreviousReleaseReads|UpdateHolds' -count=1`
+- Files: `internal/cli/project_cmd.go` (`publishedCrafts`, `craftLines`), `internal/cli/update_effort_publish_stage.go` (`statesEffort`, `effortsOnto`, its texts), `internal/cli/update_engines_move.go` (`mergeReposEngines`), `internal/cli/craft_models_publish_test.go` (new).
+- Reuses: `effortHeld`; `unknownWidening`, which already reports any change to a craft's models, so it needs no new rule.
+- Rules: a local `model` or `models` replaces both halves on the node. Under the hold a changed `model` drops a node list that no longer starts with it. `effortsOnto` copies a list only where the node's `model` is its first. `mergeReposEngines` takes model and list from one source together; a repos-file craft with only a list counts as one with a model. The publish diff prints the list.
+- Tests: `TestPublishedCraftsHoldAList`, `TestPublishedCraftModelClearsTheNodesList`, `TestEffortStagePublishesTheList`, `TestPublishedEngineCarriesItsList`, `TestEngineMoveKeepsTheListWithItsModel`, `TestPublishDiffShowsAList`, `TestAddingAListedModelIsALoosening` (a pin: green from the start), `TestPreviousReleaseReadsAnEngineList` (a struct without `models` decodes the first model).
+- Command: `go test ./internal/cli/ -run 'PublishedCraft|PublishedEngine|EffortStage|ListedModel|PreviousReleaseReads|UpdateHolds|EngineMove|PublishDiffShows' -count=1`
 - Red step: `TestPublishedCraftsHoldAList` fails.
 - Depends on: C1 (the fields). It builds its configs as structs, so it needs none of T3's parsing.
 - Commit: `feat(update): publish a craft's model list`
@@ -114,11 +116,11 @@ Answers that shaped it: Fugaro picks once per run from live OpenRouter prices (D
 ## Slice 2: the choice
 
 ### T6: every listed model is checked and granted
-- Acceptance: a list whose second model is not allowed, routed or priced is refused by `validate` and at launch, naming it; the launch's grant covers every listed model.
-- Files: `internal/cli/run.go` (`launchRunModels`, `launchLevelModels`), `internal/cli/validate.go` (`craftsOf`), `internal/cli/recipes_skew.go` (`launchEngineCrafts`), `internal/cli/claude_gate.go` (`runCraftModels`), `internal/projectpolicy/policy.go` (`publishedModels`), `internal/projectpolicy/engines.go`, `internal/cli/craft_models_launch_test.go` (new), `internal/projectpolicy/engines_test.go`. Over five because each is a separate reader of the same answer, and one left behind lets an unchecked model run.
-- Reuses: `config.CraftModel`: a list adds one entry per model, at the `models` key's path. The existing checks then judge each.
-- Tests: `TestLaunchGrantCoversEveryListedModel`, `TestValidateRefusesAListedModel` (not allowed, not routed, not priced), `TestEngineRoutingProblemsNamesAListedModel`.
-- Command: `go test ./internal/cli/ -run 'ListedModel|LaunchGrant|ClaudeGate' -count=1 && go test ./internal/projectpolicy/ -run 'ListedModel|EngineRouting' -count=1`
+- Acceptance: a list whose second model is not allowed, routed or priced is refused at launch, naming it; the launch's grant covers every model listed in the launcher's config or the node; `validate` never judges a list a run ignores.
+- Files: `internal/cli/run.go` (`launchRunModels`, `launchLevelModels`), `internal/cli/validate.go` (`craftsOf`; `validateCraftLayers` clears the ignored keys with `craftNoEffort`), `internal/cli/recipes_skew.go` (`launchEngineCrafts`), `internal/cli/claude_gate.go` (`runCraftModels`), `internal/projectpolicy/policy.go` (`publishedModels`), `internal/projectpolicy/engines.go`, `internal/cli/craft_models_launch_test.go` (new), `internal/projectpolicy/engines_test.go`. Over five because each is a separate reader of the same answer, and one left behind lets an unchecked model run.
+- Reuses: `config.CraftModel`: a list adds one entry per model, at the `models` key's path. The existing checks then judge each. The grant also takes the node's crafts, which `launchResolve` has already read.
+- Tests: `TestLaunchGrantCoversEveryListedModel`, `TestLaunchGrantCoversTheNodesList`, `TestLaunchRefusesAListedModel` (not allowed, not routed, not priced), `TestValidateIgnoresARepositorysList`, `TestEngineRoutingProblemsNamesAListedModel`.
+- Command: `go test ./internal/cli/ -run 'ListedModel|LaunchGrant|RepositorysList|ClaudeGate' -count=1 && go test ./internal/projectpolicy/ -run 'ListedModel|EngineRouting' -count=1`
 - Red step: `TestLaunchGrantCoversEveryListedModel` finds one source.
 - Depends on: T4 (it reads the resolved lists, which is behaviour); T3 (both edit `projectpolicy/policy.go`).
 - Commit: `feat(launch): check and grant every listed model`
@@ -128,7 +130,7 @@ Answers that shaped it: Fugaro picks once per run from live OpenRouter prices (D
 - Acceptance: a run whose craft has a list runs the cheapest for every stage of that craft and records why; with no list it makes no request.
 - Files: `internal/runner/modelchoice.go` (new), `internal/runner/modelchoice_test.go` (new), `internal/runner/policy.go` (one call, after `applyEngine` and before `applyCrafts`).
 - Reuses: `stageCrafts` and `resolveEngine`, both memoized, whose answers it rewrites; `modelProviders`; `stageCraft`; `Store.Sibling(id).ReadRecord`.
-- Order, per distinct list: the earlier run's model when it is on the list (D5338), else `modelprice.Estimate` under one 5-second context for the whole run, else the first model. The lowest estimate wins; a tie goes to the earlier in the list.
+- Order, per distinct list: the earlier run's model when it is on the list, taken from the first craft in `CraftNames` order that has one (D5338), else `modelprice.Estimate` under one 5-second context for the whole run, else the first model. The lowest estimate wins; a tie goes to the earlier in the list.
 - Rules: write the choice into both the resolved crafts and the engine's lineup, then clear nothing else. A list whose models sit on two providers is estimated per provider. Record one `ModelChoice` per craft that has a list. One log line names the craft, the model and the reason.
 - Tests: `TestRunPicksTheCheapestListedModel` (slot, pins and record agree), `TestEngineLevelsRunTheChosenModel`, `TestFollowUpKeepsTheEarlierModel`, `TestFollowUpChoosesAgainWhenTheModelLeftTheList`, `TestFollowUpReadsTheStageModelOfAnOlderRecord`, `TestResumeKeepsTheModel`, `TestUnreadPricesUseTheFirstModel`, `TestSlowPricesStopAtTheLimit`, `TestNoListMakesNoRequest`, `TestCraftsSharingAListShareTheChoice`.
 - Command: `go test ./internal/runner/ -run 'ListedModel|ChosenModel|EarlierModel|ChoosesAgain|StageModelOfAnOlder|ResumeKeepsTheModel|UnreadPrices|SlowPrices|NoListMakes|SharingAList' -count=1`
@@ -141,9 +143,9 @@ Answers that shaped it: Fugaro picks once per run from live OpenRouter prices (D
 - Acceptance: both writers save a list and refuse a bad one before writing; both listings print it.
 - Files: `internal/cli/engines_set.go`, `internal/cli/engines.go`, `internal/cli/models_use.go`, `internal/cli/writers_models_use.go`, `internal/cli/craft.go`, `internal/cli/craft_models_test.go` (new), `internal/cli/testdata/writer_gaps.golden`, `schemas/craft-ls.schema.json`. Over five because the two writers, two readers and their pinned lists are one surface.
 - Reuses: `craftEffortWrite` as the pattern, its refusal in a coding agent's session included; `yamledit` for the list.
-- Rules: `--craft coder=A,B` writes `models` and one ID writes `model`; writing either removes the other. `craft ls --json` and `engines ls --json` add `models`; their `model` keeps its meaning. The text shows `A or B, cheapest per run`.
-- Tests: `TestEnginesSetWritesAList`, `TestEnginesSetOneModelClearsTheList`, `TestModelsUseWritesACraftList`, `TestCraftListWritesRefuseACodingAgentSession`, `TestCraftLsShowsAList`, `TestEnginesLsShowsAList`.
-- Command: `go test ./internal/cli/ -run 'WritesAList|ClearsTheList|CraftList|ShowsAList|WriterGaps|EnginesSet|CraftLs' -count=1`
+- Rules: `--craft coder=A,B` writes `models` and one ID writes `model`; writing either removes the other. `craft ls --json` adds `models` beside `model`. `engines list --json` keeps `crafts` (craft to first model) and adds `craft_models`, craft to list, only for crafts that have one. The text shows `A or B, cheapest per run`.
+- Tests: `TestEnginesSetWritesAList`, `TestEnginesSetOneModelClearsTheList`, `TestModelsUseWritesACraftList`, `TestCraftListWritesRefuseACodingAgentSession`, `TestCraftLsShowsAList`, `TestEnginesListShowsAList`.
+- Command: `go test ./internal/cli/ -run 'WritesAList|ClearsTheList|CraftList|ShowsAList|WriterGaps|EnginesSet|EnginesList|CraftLs' -count=1`
 - Red step: `TestEnginesSetWritesAList` writes one ID holding a comma.
 - Depends on: T3 (the write reads back through its checks), T4 (the listings print the resolved list).
 - Commit: `feat(cli): write and show a craft's model list`
@@ -180,6 +182,7 @@ Critical path, as `fugaro plan graph` reads it: C1 → T3 → T6 → T9, 4 of 10
 | --- | --- |
 | `internal/craft/resolve.go` | C1 (0), T4 (1) |
 | `internal/projectpolicy/policy.go` | T3 (1), T6 (2) |
+| `internal/cli/craft.go` | C1 (0), T8 (2) |
 | `internal/cli/testdata/writer_gaps.golden` | C1 (0), T8 (2) |
 
 ## Dependencies broken and kept

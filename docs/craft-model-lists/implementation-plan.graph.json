@@ -27,7 +27,15 @@
      "schemas/settings.schema.json",
      "schemas/fugaro.schema.json",
      "schemas/project-repos.schema.json",
-     "docs/repo-settings.md"
+     "docs/repo-settings.md",
+     "internal/config/layer.go",
+     "internal/config/craft_max_output_strip.go",
+     "internal/config/craft_max_output_strip_test.go",
+     "internal/cli/config_publish.go",
+     "internal/cli/craft.go",
+     "internal/cli/docs_config_management_test.go",
+     "docs/config-management/README.md",
+     "docs/config-management/reconciliation.md"
     ]
    }
   },
@@ -62,7 +70,8 @@
      "internal/pricing/catalog/testdata/openrouter/zdr.json",
      "internal/pricing/catalog/testdata/openrouter/models_mistralai_mistral-5-flash_endpoints.json",
      "internal/pricing/catalog/testdata/openrouter/README.md",
-     "internal/pricing/catalog/gencatalog/main_test.go"
+     "internal/pricing/catalog/gencatalog/main_test.go",
+     "docs/release.md"
     ]
    }
   },
@@ -99,7 +108,8 @@
      "internal/craft/model_test.go",
      "internal/engine/resolve.go",
      "internal/engine/resolve_test.go",
-     "internal/runner/poolchoice.go"
+     "internal/runner/poolchoice.go",
+     "internal/runner/poolchoice_list_test.go"
     ]
    }
   },
@@ -115,7 +125,7 @@
     "paths": [
      "internal/cli/project_cmd.go",
      "internal/cli/update_effort_publish_stage.go",
-     "internal/cli/init_policy_publish.go",
+     "internal/cli/update_engines_move.go",
      "internal/cli/craft_models_publish_test.go"
     ]
    }
