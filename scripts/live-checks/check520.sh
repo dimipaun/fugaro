@@ -971,7 +971,7 @@ esac
 # `fugaro models ls --json` lists it under: the checkout directory's own name by
 # default, and the knob exists because the two need not agree.
 REPO=${CHECK520_REPO:-${SANDBOX##*/}}
-TASK=${CHECK520_TASK:-${TASK_CLI:-"Read the screenshot docs/__screenshots__/settings.png and add one line to NOTES.md saying what it shows."}}
+TASK=${CHECK520_TASK:-${TASK_CLI:-"Read the screenshot docs/__screenshots__/settings.png and add one line to NOTES.md saying what it shows, or that it is missing."}}
 RECIPE=${CHECK520_RECIPE:-${RECIPE_CLI:-}}
 RELEASE=${CHECK520_RELEASE:-0.24.0}
 MAX_MODEL_USD=${CHECK520_MAX_MODEL_USD:-}
