@@ -38,6 +38,9 @@ func TestKnownFailuresExcused(t *testing.T) {
 		{name: "timeout", command: report("x", "; sleep 30"), timeout: 1, known: []string{"pkg.x"}},
 		{name: "no report", command: "exit 1", known: []string{beta}},
 		{name: "none listed", fails: "beta"},
+		{name: "items joined to stop at the first failure", command: joinRun([]string{"sh test.sh", "true"}), fails: "beta", known: []string{beta}},
+		{name: "killed", command: report("x", "; kill -9 $$"), known: []string{"pkg.x"}},
+		{name: "killed, as a shell reports it", command: report("x", "; exit 137"), known: []string{"pkg.x"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := setup(t)
@@ -124,5 +127,31 @@ func TestKnownFailuresShards(t *testing.T) {
 	}
 	if r.Shards[0].Ran || !r.Shards[0].Excused || !r.Shards[1].Ran || r.Passed || !r.Excused {
 		t.Fatalf("fix round = %+v", r)
+	}
+}
+
+func TestKnownFailuresJoinedShard(t *testing.T) {
+	f := setup(t)
+	f.fails(t, "beta")
+	s := known(t, f, "pkg.Suite.beta")
+	s.Shards = []Shard{{Name: "two", Run: []string{"sh test.sh", "true"}}}
+	r, err := Run(t.Context(), Options{StateDir: f.stateDir, Kind: KindTest, Settings: &s})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Passed || r.Excused || r.Shards[0].Excused {
+		t.Fatalf("record = %+v", r)
+	}
+}
+
+// TestKnownFailuresFreshReport: a non-zero exit is excused only when this
+// command's own report names a failure, never one carried from before.
+func TestKnownFailuresFreshReport(t *testing.T) {
+	k := []string{"pkg.x"}
+	if excused(k, k, 1, false, nil) {
+		t.Error("a non-zero exit with no fresh failure was excused")
+	}
+	if !excused(k, k, 1, false, []TestCase{{ID: "pkg.x", Failed: true}}) || !excused(k, k, 0, false, nil) {
+		t.Error("a backed failure, or a carried one on exit 0, was not excused")
 	}
 }

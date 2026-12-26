@@ -668,7 +668,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 		}
 	}
 	rec.Passed = code == 0 && !timedOut && rec.Failures == 0
-	rec.Excused = !rec.Passed && excused(s.Known, rec.Failed, code, timedOut, cases)
+	rec.Excused = !rec.Passed && !stopsEarly(s.Test) && excused(s.Known, rec.Failed, code, timedOut, cases)
 	rec.NoDocker = missingDocker(code, timedOut, cases, &stdout, &stderr)
 	if err := writeRecord(o.StateDir, &rec); err != nil {
 		return Record{}, err

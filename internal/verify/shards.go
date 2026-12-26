@@ -482,7 +482,7 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 		}
 		sr.Failures = len(sr.Failed)
 		sr.Passed = code == 0 && !shTimedOut && sr.Failures == 0
-		sr.Excused = !sr.Passed && excused(s.Known, sr.Failed, code, shTimedOut, cases)
+		sr.Excused = !sr.Passed && len(p.shard.Run) <= 1 && excused(s.Known, sr.Failed, code, shTimedOut, cases)
 		timedOut = timedOut || shTimedOut
 		anyRan = true
 		casesTotal += len(cases)

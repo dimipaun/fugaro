@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"encoding/xml"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -419,5 +420,19 @@ func TestBuildFailedBodyStaysEmpty(t *testing.T) {
 		`{"Action":"fail","Package":"probe/dead","Elapsed":0,"FailedBuild":"probe/dead"}`+"\n")
 	if name != "[build failed]" || body != "" {
 		t.Errorf("the case is %q with the body %q, want [build failed] and none", name, body)
+	}
+}
+
+// TestPackageFailingAfterItsTestsPassIsReported: a TestMain that exits non-zero
+// after every test passed leaves no failing case, so the package gets one.
+func TestPackageFailingAfterItsTestsPassIsReported(t *testing.T) {
+	rep, err := read(strings.NewReader(`{"Action":"run","Package":"probe/dead","Test":"TestA"}`+"\n"+
+		`{"Action":"pass","Package":"probe/dead","Test":"TestA"}`+"\n"+packageFailed), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := rep.suites[0].results()
+	if len(got) != 2 || got[0].failed || got[1].name != "[no test results]" || !got[1].failed {
+		t.Fatalf("cases = %+v", got)
 	}
 }
