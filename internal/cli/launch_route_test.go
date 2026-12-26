@@ -302,8 +302,28 @@ func TestLaunchRefusedResumeLeavesThePauseResumable(t *testing.T) {
 			if _, _, err := execute(t, "resume", paused); err == nil {
 				t.Fatal("a refused resume succeeded")
 			}
-			if ids := runIDsInBucket(t, r.f); len(ids) != 1 || ids[0] != paused {
-				t.Fatalf("the bucket holds runs %v, want the paused run alone: the task of a refused resume strands the pause", ids)
+			wantResumeKept(t, r.f, paused, r.req.Run)
+		})
+	}
+}
+
+// --retry of a resume is refused while its pause stands, so no line names it.
+func TestAResumesLaunchErrorsNameResume(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		typ    string
+	}{
+		"unknown":     {http.StatusServiceUnavailable, identitywire.LaunchUnknown},
+		"unavailable": {http.StatusServiceUnavailable, credsvc.ErrorStateUnavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newResumeRig(t)
+			serveRoute(t, func() (int, []byte) { return tc.status, jsonBody(credsvc.WireError{Error: tc.typ}) })
+			const paused = "20261206-000100-abd2"
+			pausedRunDue(t, r.f, paused, time.Now().UTC().Add(-time.Minute))
+			_, _, err := execute(t, "resume", paused)
+			if err == nil || !strings.Contains(err.Error(), "fugaro resume "+paused) || strings.Contains(err.Error(), "--retry") {
+				t.Errorf("the resume answered %v, want fugaro resume named and no --retry", err)
 			}
 		})
 	}

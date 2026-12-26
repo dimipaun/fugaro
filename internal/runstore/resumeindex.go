@@ -34,9 +34,10 @@ const ResumeIndexVersion = 1
 const ResumeIndexDir = "resume-index"
 
 // ResumeIndexEntry is one pause's entry in the resume index: a small object
-// naming the run the orchestrator launched to continue the paused run, so a
-// tick finds the resumer of every due pause in one read of that pause's own
-// name, without listing the repository.
+// naming the run that continues the paused run, so a tick finds the resumer of
+// every due pause in one read of that pause's own name, without listing the
+// repository. It is written before the resume is asked for, and every attempt is
+// of the run it names: an entry says which run, never that it started.
 //
 // One object per paused run and not one per resume: a resume is granted once
 // (contract-pause, "Resuming"), so a pause has at most one resumer and a
@@ -47,9 +48,10 @@ const ResumeIndexDir = "resume-index"
 // It is a hint and never a source of a decision. It sits where the job account
 // of the repository can write (SECURITY.md, bucket-iam §2.1), so a reader
 // checks the resumer it names against that run's own task — the record that
-// already answers this question (task.Spec.Resumes) — and a forged entry buys
-// a read, never a resumed pause. An erased entry leaves the pause to be
-// resumed, which the service's once-only grant refuses.
+// already answers this question (task.Spec.Resumes) — and a launcher takes a run
+// ID from it and nothing else. A forged entry can hold up its repository's own
+// resume, never start a task the job wrote. An erased entry leaves the pause to
+// be resumed, which the service's once-only grant refuses to any other run.
 type ResumeIndexEntry struct {
 	// Version is ResumeIndexVersion on every entry this tree writes. A reader
 	// treats any other value as an absent entry rather than read it as this
@@ -62,8 +64,8 @@ type ResumeIndexEntry struct {
 	// name: the write is one object per paused run, and a reader skips an
 	// entry that names another.
 	PausedRun string `json:"paused_run"`
-	// Resumer is the run the orchestrator launched to continue the paused run:
-	// the run whose task names PausedRun under `resumes`.
+	// Resumer is the run that continues the paused run, started or not: the run
+	// whose task names PausedRun under `resumes`.
 	Resumer string `json:"resumer"`
 	// At is when the entry was written, in UTC, from the writer's own clock.
 	// It orders nothing and decides nothing.
@@ -87,8 +89,9 @@ func ResumeIndexPath(slug, pausedRun string) (string, error) {
 
 // PutResumeIndex writes one pause's index entry, and only if that pause has
 // none yet: a second write is a no-op and never an overwrite. The first write
-// is the resume that happened first, and a retry of a launch, or the daemon
-// and the pause's own launcher both writing, must leave what it said.
+// is the resume that was asked for first, and a retry of a launch, or the daemon
+// and the pause's own launcher both writing, must leave what it said. A caller
+// reads the entry back to learn which run that is.
 //
 // Version is set here and never taken from the caller, so an entry this
 // function wrote always carries ResumeIndexVersion. A slug, a run id or a time

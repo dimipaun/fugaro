@@ -3457,7 +3457,11 @@ func (e *initEngine) writeDefaultCatalogEntryAt(ctx context.Context, again bool)
 		}
 		return
 	}
-	next := config.Catalog{Entries: append(catalogEntries(cat), entry)}
+	var next config.Catalog
+	if cat != nil {
+		next = *cat
+	}
+	next.Entries = append(catalogEntries(cat), entry)
 	if problems := config.ValidateCatalog("image_catalog", next); len(problems) > 0 {
 		e.withholdDefaultCatalogEntry(
 			"no default catalog entry written: this project's catalog cannot carry the entry; nothing to do",
@@ -3555,7 +3559,9 @@ func repinnedDefaultCatalog(cat *config.Catalog, host, owner, kind, pin, version
 	if len(moved) == 0 {
 		return cat, nil
 	}
-	return &config.Catalog{Entries: entries}, moved
+	next := *cat
+	next.Entries = entries
+	return &next, moved
 }
 
 // withholdDefaultCatalogEntry is how this write says it did not write: one

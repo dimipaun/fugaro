@@ -207,6 +207,7 @@ the same chain, with the task member `resumes` naming the paused run.
 * **Once.** A pause is resumed by at most one run. A second ask for the same node by another run is
   refused, which is what makes two ticks of the same instant resume nothing twice. The run that holds
   the pause may ask again, under every rule here, so a start that failed is retried as the same run.
+  If the pause's pool is gone or empty by then, that ask is refused with `no_pool`.
 * **Not before the resume time.** An ask before `resume_at` is refused. The service computed that
   instant; a caller cannot move it.
 * **Never a cancelled one.** An ask for a node carrying `cancelled` is refused.
