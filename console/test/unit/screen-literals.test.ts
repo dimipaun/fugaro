@@ -268,7 +268,7 @@ const CLOSED_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entry>>
       'a fact\'s `dd`, which is the caller\'s own string: the skew notice passes `skewSentence(compatibility)` (composed from this console\'s constants), `versionCell(...)`, which is `versionText` -- the version line **through `sanitizeText`** (the `label` class), answering this console\'s `UNREADABLE_VERSION` when the sanitizer refuses it -- or `unreadableReason(...)`, the reader\'s reason **through `sanitizeText`** (the `sentence` class), or `null`, which is the branch that creates no row at all. The raw line a binary printed reaches none of them, and the spec-text case below is what says so',
   },
   'graph.ts': {
-    "plan.quiet ? GRAPH_QUIET_PLAN : `${String(plan.open)} open · ${String(plan.done)} done`": { within: 'overview', reason: 'this file\'s word, or two numbers this console counted between its own words' },
+    '!plan.quiet ? open : plan.done > 0 ? `${String(plan.done)} done` : GRAPH_QUIET_PLAN': { within: 'overview', reason: 'numbers this console counted between this file\'s own words, or its one word' },
     '`${String(plan.running)} running`': { within: 'overview', reason: 'a number this console counted and its own word' },
     '`${String(plan.ready)} ready`': { within: 'overview', reason: 'a number this console counted and its own word' },
     '`${String(plan.blocked)} blocked`': { within: 'overview', reason: 'a number this console counted and its own word' },

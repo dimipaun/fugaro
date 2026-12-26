@@ -32,6 +32,23 @@ describe('the graph overview', () => {
     expect(boxes[1]).toMatchObject({ open: 2, ready: 1, blocked: 1, done: 0 })
   })
 
+  it('claims only a lower bound where two cuts can hide the same task', () => {
+    const cut = { ...plan('joined', ['ready', 'blocked']), more: [{ after: 'T0', count: 6 }, { after: 'T1', count: 4 }] }
+    const window = decodePlanWindow({ plans: [cut], warnings: [] }, 'plan.status')
+    if (!window.ok) throw new Error(window.skew.because)
+    expect(planSummaries(null, window.value)[0]).toMatchObject({ open: 8, atLeast: true })
+  })
+
+  it('states no open count for a quiet plan, whose read is its done page', () => {
+    const window = decodePlanWindow({ plans: [], warnings: [], quiet: { count: 1, plans: ['asleep'] } }, 'plan.status')
+    const page = decodePlanWindow({ plans: [plan('asleep', ['done'], 1)], warnings: [] }, 'plan.status')
+    if (!window.ok || !page.ok) throw new Error('the documents did not decode')
+    const read = page.value.plans[0]
+    if (read === undefined) throw new Error('no page')
+    const boxes = planSummaries(null, window.value, [{ plan: 'asleep', node: null, page: read }])
+    expect(boxes[0]).toMatchObject({ quiet: true, done: 1, open: 0 })
+  })
+
   it('frames a small plan no larger than the top scale, and a big one no smaller than the floor', () => {
     const pane = { width: 1000, height: 500 }
     const small = framedBounds({ x: 0, y: 0, width: 100, height: 100 }, pane)

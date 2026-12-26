@@ -198,6 +198,7 @@ export const GRAPH_NOT_SHOWN_PLURAL = 'more tasks are not drawn'
 export const GRAPH_ALL_PLANS_LABEL = '← All plans'
 export const GRAPH_OVERVIEW_LABEL = 'every plan of this checkout'
 export const GRAPH_QUIET_PLAN = 'quiet'
+export const GRAPH_QUIET_PARTIAL = 'open tasks are not in this read'
 
 /** GRAPH_MAX_SCALE is the most a small plan is enlarged to fill the pane. */
 export const GRAPH_MAX_SCALE = 1.25
@@ -570,6 +571,8 @@ export interface GraphPicture {
   readonly overview?: readonly PlanSummary[]
   /** the drawing area in pixels, once the window has measured it */
   readonly pane?: PaneSize | null
+  /** the open plan is a quiet one, whose open tasks no read carries */
+  readonly partial?: boolean
 }
 
 /** PaneSize is the canvas pane as the window measured it. */
@@ -579,7 +582,8 @@ export interface PaneSize {
 }
 
 /** PlanSummary is one plan's box in the overview. A quiet plan is one the window
- * folded out: its counts are not read until it is opened. */
+ * folded out: opening it reads its closed tasks only, so its open count is never
+ * known. `atLeast` marks an open count that is a lower bound. */
 export interface PlanSummary {
   readonly id: string
   readonly title: Sanitized
@@ -587,6 +591,7 @@ export interface PlanSummary {
   readonly quiet: boolean
   readonly done: number
   readonly open: number
+  readonly atLeast: boolean
   readonly running: number
   readonly ready: number
   readonly blocked: number
@@ -618,24 +623,30 @@ export function planSummaries(
     quiet,
     done,
     open: states.filter((state) => state !== 'done' && state !== 'cancelled').length + hidden,
+    atLeast: false,
     running: states.filter((state) => state === 'running').length,
     ready: states.filter((state) => state === 'ready').length,
     blocked: states.filter((state) => state === 'blocked').length,
   })
-  const windowed = (plan: PlanWindowPlan): PlanSummary =>
-    summary(
+  // Chains that join past their cuts hide the same task behind each, so with two
+  // cuts or more only the largest is sure.
+  const windowed = (plan: PlanWindowPlan): PlanSummary => ({
+    ...summary(
       plan.plan,
       '',
       plan.nodes.map((node) => node.state),
       plan.doneCount,
-      plan.more.reduce((sum, cut) => sum + cut.count, 0),
-    )
+      Math.max(0, ...plan.more.map((cut) => cut.count)),
+    ),
+    atLeast: plan.more.length > 1,
+  })
   let plans: PlanSummary[] = []
   if (window !== null) {
     plans = window.plans.map(windowed)
     for (const id of window.quiet?.plans ?? []) {
       const read = pages.find((page) => page.plan === id && page.node === null)
-      plans.push(read === undefined ? summary(id, '', [], 0, 0, true) : windowed(read.page))
+      // What `--expand` answers is the done page: its nodes are closed tasks.
+      plans.push(summary(id, '', [], read?.page.doneCount ?? 0, 0, true))
     }
   } else if (document !== null) {
     plans = document.plans.map((plan) => ({
@@ -1437,6 +1448,7 @@ function header(factory: ScreenFactory, picture: GraphPicture): ScreenElement {
     back.setAttribute('type', 'button')
     literal(back, GRAPH_ALL_PLANS_LABEL)
     drawn(element, factory, 'h2', sanitizeText(open, 'label', 'plan'), 'graph-plan-name')
+    if (picture.partial === true) literal(cell(element, factory, 'p', 'graph-not-shown'), GRAPH_QUIET_PARTIAL)
   }
   const toolbar = cell(element, factory, 'div', 'graph-toolbar')
   // The stream filter is the overview's: an open plan is in one stream.
@@ -2517,7 +2529,8 @@ function overview(factory: ScreenFactory, plans: readonly PlanSummary[]): Screen
     button.setAttribute('data-state', state)
     drawn(button, factory, 'span', plan.title, 'graph-plan-title')
     const counts = cell(button, factory, 'span', 'graph-plan-counts')
-    literal(counts, plan.quiet ? GRAPH_QUIET_PLAN : `${String(plan.open)} open · ${String(plan.done)} done`)
+    const open = `${String(plan.open)}${plan.atLeast ? '+' : ''} open · ${String(plan.done)} done`
+    literal(counts, !plan.quiet ? open : plan.done > 0 ? `${String(plan.done)} done` : GRAPH_QUIET_PLAN)
     const found = cell(button, factory, 'span', 'graph-words')
     if (plan.running > 0) literal(cell(found, factory, 'span', 'graph-plan-live'), `${String(plan.running)} running`)
     if (plan.ready > 0) literal(cell(found, factory, 'span', 'graph-plan-ready'), `${String(plan.ready)} ready`)
@@ -3005,6 +3018,7 @@ export class GraphScreen {
         runs: this.runs,
         notice: this.notice,
         pane: this.paneSize,
+        partial: this.window?.quiet?.plans.includes(this.state.plan ?? '') === true,
         ...(overview === undefined ? {} : { overview }),
       },
       this.deps.theme,

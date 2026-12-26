@@ -1423,8 +1423,10 @@ bands a filtered read draws.
 **The Graph opens on an overview of every plan** (2026-12-26), one box per plan packed
 across the window: its open and done counts and how many are running, ready or blocked.
 Live plans come first, then plans with open work (most first), quiet ones, then finished
-ones. A box opens that plan's graph alone (its chips, list and inspector with it), and
-`← All plans` goes back; a quiet plan's tasks are read when its box is pressed. A checkout
+ones. With two cuts or more the open count is a lower bound (`8+ open`). A quiet plan's read
+carries its closed tasks only: its box says `N done` with no open count, and its view says
+open tasks are not in this read. A box opens that plan's graph alone (its chips, list and inspector with it), and
+`← All plans` goes back; a quiet plan is read when its box is pressed. A checkout
 with one plan opens on it. The canvas fills the pane: the plan is scaled between
 `GRAPH_MIN_SCALE` and `GRAPH_MAX_SCALE` and panned when larger, and in a plan with no
 release box the tasks no edge joins are packed in a grid under the graph. Each box also
