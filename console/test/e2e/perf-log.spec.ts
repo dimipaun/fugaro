@@ -82,25 +82,25 @@ function screenRecords(path: string, screen: PerfScreen): readonly PerfRecord[] 
   return perfLines(path).filter((record) => record.screen === screen)
 }
 
-/** fourStages is whether a record carries the whole closed set: the entry's
- * `fetch` and the screen's `transform`, `layout` and `render`. A later cached
- * paint writes its own line without `fetch` (the contract's partial map), so the
- * acceptance's line is the one that carries all four. */
-function fourStages(record: PerfRecord): boolean {
-  return PERF_STAGES.every((stage) => stage in record.stages)
+/** stagesOf is the stages a screen's whole read times. The Graph's first paint
+ * is its overview, which lays nothing out. */
+function stagesOf(screen: PerfScreen): readonly string[] {
+  return screen === 'graph' ? PERF_STAGES.filter((stage) => stage !== 'layout') : PERF_STAGES
 }
 
-/** waitForScreen is the four-stage line a screen wrote, once it has: the main
- * process appends it after the screen's own `finish`, so the spec waits for the
- * file rather than for a sleep. */
+/** waitForScreen is the whole read's line a screen wrote, once it has: a later
+ * cached paint writes its own line without `fetch`. The main process appends it
+ * after the screen's own `finish`, so the spec waits for the file rather than
+ * for a sleep. */
 async function waitForScreen(path: string, screen: PerfScreen): Promise<PerfRecord> {
+  const whole = (record: PerfRecord): boolean => stagesOf(screen).every((stage) => stage in record.stages)
   await expect
-    .poll(() => screenRecords(path, screen).some(fourStages), {
-      message: `no four-stage ${screen} line in ${path}`,
+    .poll(() => screenRecords(path, screen).some(whole), {
+      message: `no whole ${screen} line in ${path}`,
       timeout: 15_000,
     })
     .toBe(true)
-  const line = screenRecords(path, screen).find(fourStages)
+  const line = screenRecords(path, screen).find(whole)
   if (line === undefined) throw new Error(`the ${screen} line went missing between reads`)
   return line
 }
@@ -138,15 +138,15 @@ test.describe('the perf log in a window', () => {
     if (logDir !== '') rmSync(logDir, { recursive: true, force: true })
   })
 
-  test('opening the Graph writes one line with the four stages', async () => {
+  test('opening the Graph writes one line with the stages of its overview', async () => {
     await page.locator(NAV_GRAPH).click()
     // The canvas is the worker's answer drawn: the screen falls back to the list
     // when there is none, and the load whose line this case asserts is the one
     // that painted it.
-    await page.locator(CANVAS).waitFor()
+    await page.locator('button.graph-plan').first().waitFor()
     const line = await waitForScreen(logPath, 'graph')
     expect(line.screen).toBe('graph')
-    expect(Object.keys(line.stages).sort()).toEqual([...PERF_STAGES].sort())
+    expect(Object.keys(line.stages).sort()).toEqual([...stagesOf('graph')].sort())
     // The fixture draws a graph: a line of zero nodes would be a load that never
     // reached the picture, and the timing of nothing.
     expect(line.nodes).toBeGreaterThan(0)

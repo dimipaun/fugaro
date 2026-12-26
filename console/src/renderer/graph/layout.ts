@@ -283,7 +283,7 @@ export class GraphLayout {
       this.cache.set(hash, cached)
       return cached
     }
-    const pending = this.client.layout(graphOf(column), REQUEST)
+    const pending = this.layOut(column)
     this.cache.set(hash, pending)
     // The rejection is handled here as well as by the caller: this `catch` is
     // what removes the entry, and a promise nobody awaits must still not report
@@ -293,6 +293,23 @@ export class GraphLayout {
       if (this.cache.get(hash) === pending) this.cache.delete(hash)
     })
     return pending
+  }
+
+  /**
+   * layOut runs the engine over one stream. In a stream with no release boxes
+   * (a window's plan), the tasks no edge joins are not the engine's: it puts
+   * every one on the first layer, a row thousands of pixels wide, so they are
+   * packed in a grid under the graph instead.
+   */
+  private layOut(column: GraphColumn): Promise<Positions> {
+    const graph = graphOf(column)
+    const linked = new Set(graph.edges.flatMap((edge) => [...edge.sources, ...edge.targets]))
+    const flat = column.plans.every((plan) => plan.releases.length === 0)
+    const loose = flat ? graph.children.filter((node) => !linked.has(node.id)) : []
+    if (loose.length < 2) return this.client.layout(graph, REQUEST)
+    if (loose.length === graph.children.length) return Promise.resolve(withGrid({ nodes: [], edges: [] }, loose))
+    const joined = { ...graph, children: graph.children.filter((node) => linked.has(node.id)) }
+    return this.client.layout(joined, REQUEST).then((placed) => withGrid(placed, loose))
   }
 
   private evict(): void {
@@ -353,6 +370,28 @@ export function nodeKey(plan: string, node: string): string {
  * engine's ids must be unique across the graph it is given. */
 export function edgeKey(plan: string, from: string, to: string): string {
   return `${String(plan.length)}:${plan}:${String(from.length)}:${from}:${to}`
+}
+
+/** GRID_GAP is the room between two cards of the grid. */
+const GRID_GAP = 24
+
+/** withGrid appends `loose` in rows under what the engine placed: as many
+ * columns as the graph above is wide, and at least what keeps the grid wider
+ * than tall. */
+function withGrid(placed: Positions, loose: readonly LayoutNode[]): Positions {
+  const left = placed.nodes.length === 0 ? 0 : Math.min(...placed.nodes.map((node) => node.x))
+  const right = Math.max(left, ...placed.nodes.map((node) => node.x + node.width))
+  const top = placed.nodes.length === 0 ? 0 : Math.max(...placed.nodes.map((node) => node.y + node.height)) + GRID_GAP * 3
+  const pitch = GRAPH_NODE_WIDTH + GRID_GAP
+  const columns = Math.max(Math.floor((right - left + GRID_GAP) / pitch), Math.min(4, loose.length))
+  const nodes = loose.map((node, at) => ({
+    id: node.id,
+    x: left + (at % columns) * pitch,
+    y: top + Math.floor(at / columns) * (GRAPH_NODE_HEIGHT + GRID_GAP),
+    width: node.width,
+    height: node.height,
+  }))
+  return { nodes: [...placed.nodes, ...nodes], edges: placed.edges }
 }
 
 /**

@@ -288,7 +288,7 @@ function fixtureCards(): number {
     plans: { nodes: { release?: string }[]; releases: { version: string; finished: boolean }[] }[]
   }
   let cards = 0
-  for (const plan of document.plans) {
+  for (const plan of document.plans.slice(0, 1)) {
     const shut = new Set(plan.releases.filter((release) => release.finished).map((release) => release.version))
     for (const node of plan.nodes) {
       if (node.release !== undefined && shut.has(node.release)) continue
@@ -315,6 +315,7 @@ test.describe('the graph window in a window', () => {
     page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
     await page.locator(NAV_GRAPH).click()
+    await page.locator('button.graph-plan').first().click()
     await page.locator(CANVAS).waitFor()
   })
 

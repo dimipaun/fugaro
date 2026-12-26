@@ -3531,11 +3531,23 @@ function graphBridge(
 
 /** openGraph boots a console and opens the Graph view, and answers the document
  * once the plan's first read has been drawn. */
-async function openGraph(bridge: Record<string, unknown>): Promise<FakeDocument> {
+async function openGraph(
+  bridge: Record<string, unknown>,
+  options: { readonly overview?: boolean } = {},
+): Promise<FakeDocument> {
   const document = await boot(bridge, new FakeDocument())
   buttonFor(document, 'graph').click()
   await flush()
+  if (options.overview !== true) await openFirstPlan(document)
   return document
+}
+
+/** openFirstPlan presses the overview's first box, where there is an overview. */
+async function openFirstPlan(document: FakeDocument): Promise<void> {
+  const box = classed(panelOf(document), 'graph-plan')[0]
+  if (box === undefined) return
+  box.click()
+  await flush()
 }
 
 /** nodeNamed is one drawn node card or list row by the key it carries. */
@@ -3629,7 +3641,7 @@ describe('the graph view’s keyboard', () => {
 
   it('drives the graph’s stream filter with the arrows, and takes the focus to the segment it chose', async () => {
     const { bridge } = graphBridge()
-    const document = await openGraph(bridge)
+    const document = await openGraph(bridge, { overview: true })
     const tabs = classed(panelOf(document), 'graph-tab')
     expect(tabs.map((tab) => tab.attributes.get('data-tab'))).toEqual(['stream:example', 'stream:', 'all'])
     expect(tabs.map((tab) => tab.attributes.get('tabindex'))).toEqual(['-1', '-1', '0'])
@@ -4284,6 +4296,7 @@ describe('the placeholder a tab switch draws', () => {
 
     plan.release(planStatusReply())
     await flush()
+    await openFirstPlan(document)
     expect(readingOf(document)).toBe(null)
     expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
 
@@ -4520,6 +4533,7 @@ describe('the skeleton a tab draws while its data is on its way', () => {
     await flush()
     expect(readingOf(document), 'the Graph landed and the placeholder is still up').toBe(null)
     expect(skeletonsOf(document), 'the skeleton outlived the placeholder it was drawn for').toEqual([])
+    await openFirstPlan(document)
     expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
   })
 })
@@ -5581,6 +5595,7 @@ describe('a read that lands after the operator left its tab', () => {
     const document = await boot(bridge, new FakeDocument())
     buttonFor(document, 'graph').click()
     await flush()
+    await openFirstPlan(document)
     // The plan is on this console's cache already (the prewarm queue read it,
     // PW1), and a cached plan is drawn **after** the layout answers -- so the
     // window this case is about is the one where the worker is holding a layout
@@ -5702,6 +5717,7 @@ describe('a read that lands after the operator left its tab', () => {
     await flush()
     plans.release(mine, planStatusReply())
     await flush()
+    await openFirstPlan(document)
     expect(
       classed(panelOf(document), 'graph-canvas').length,
       'the first read drew no canvas: the case proves nothing',
@@ -6955,6 +6971,7 @@ describe('the frame a tab answers in, and the read it does not wait for', () => 
     const document = await boot(bridge, new FakeDocument())
     buttonFor(document, 'graph').click()
     await flush()
+    await openFirstPlan(document)
     expect(
       classed(panelOf(document), 'graph-canvas').length,
       'the canvas waited for the run list',
@@ -7032,7 +7049,7 @@ describe('the frame a tab answers in, and the read it does not wait for', () => 
     // is `null` and must not be drawn: the tab that stays is the one they chose
     // last, whatever order the two answers arrive in.
     const { bridge } = graphBridge()
-    const document = await openGraph(bridge)
+    const document = await openGraph(bridge, { overview: true })
     const tabs = classed(panelOf(document), 'graph-tab')
     expect(tabs.map((tab) => tab.attributes.get('data-tab'))).toEqual(['stream:example', 'stream:', 'all'])
     ;(tabs[0] as FakeNode).click()
@@ -7066,6 +7083,7 @@ describe('the frame a tab answers in, and the read it does not wait for', () => 
     expect(lists.length, 'the console made no run-list read at all: the case proves nothing').toBeGreaterThan(0)
     buttonFor(document, 'graph').click()
     await flush()
+    await openFirstPlan(document)
     expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
     // The Graph's own join is the last read of this kind the console made -- the
     // prewarm queue read the run list at boot as well (PW1), and Live's own join
@@ -7110,6 +7128,7 @@ describe('the frame a tab answers in, and the read it does not wait for', () => 
     await flush()
     plans.release(mine, planStatusReply())
     await flush()
+    await openFirstPlan(document)
     expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
 
     const refresh = classed(panelOf(document), 'graph-refresh')[0]
@@ -7258,6 +7277,7 @@ describe('the Graph’s no-checkout state', () => {
     expect(panelOf(document).children[0]?.attributes.get('data-kind')).toBe(NO_CHECKOUT_KIND)
     release({ ok: true, data: null })
     await flush()
+    await openFirstPlan(document)
     expect(classed(panelOf(document), 'graph-canvas').length, 'the card did not give way to the plan').toBeGreaterThan(0)
   })
 
@@ -7281,6 +7301,7 @@ describe('the Graph’s no-checkout state', () => {
     })
     release({ ok: true, data: null })
     await flush()
+    await openFirstPlan(document)
     expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
     // Once: the same directory is never sent twice for one installation, so a
     // card drawn again for it -- a cadence read, another visit -- offers the
@@ -8151,12 +8172,13 @@ describe('the tabs the console reads for the one it is showing', () => {
 
     buttonFor(document, 'graph').click()
     await flush()
-    expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
     expect(
       calls.filter((call) => call.name === 'planStatus').length,
       'the visit read the plan the queue had read for it',
     ).toBe(plans)
     expect(stamped(document), 'a prewarmed view was drawn with no stamp').toMatch(/^as of \d\d:\d\d$/)
+    await openFirstPlan(document)
+    expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
   })
 
   it('reads the other tabs for a console whose own frame refused, and caches nothing a read refused', async () => {
