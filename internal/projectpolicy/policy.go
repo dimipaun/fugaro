@@ -1276,8 +1276,8 @@ type ModelRouting struct {
 
 // ModelRoutingProblems is routing.Problems asked of this node's table (RT3):
 // every problem the published table has against the project's own credentials,
-// pools, providers and budget, plus the warnings it carries (today exactly X2's
-// lone subscription token, which release 1 reports and release 2 refuses).
+// pools, providers and budget, plus the warnings it carries (a lone
+// subscription token and a route to an empty pool).
 //
 // It is the writer's gate — DecodeStrict refuses the first problem it reports,
 // which is the read a command lands through, and the publisher asks it of the

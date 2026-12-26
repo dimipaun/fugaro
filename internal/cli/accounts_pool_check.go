@@ -77,22 +77,11 @@ func unwrittenErr(err error) error {
 	return fmt.Errorf("nothing was written: %w", err)
 }
 
-// strandedToken is the subscription token a publish's refusal says is in no
-// pool, "" where that is not its reason.
-func strandedToken(err error) string {
-	_, rest, _ := strings.Cut(err.Error(), "the subscription token ")
-	name, _, ok := strings.Cut(rest, " is in no pool")
-	if !ok {
-		return ""
-	}
-	return name
-}
-
 // poolEditRefusal refuses a pool edit whose publish would be refused, unless
 // the config before it is refused too: one with two problems is repaired one
 // command at a time (D5112). A newer node is the publish's own question: a pool
 // edit deletes nothing.
-func poolEditRefusal(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, e settingsEdit) error {
+func poolEditRefusal(ctx context.Context, cmd *cobra.Command, e settingsEdit) error {
 	_, err := publishRefusal(ctx, cmd, e.Path, e.New)
 	if err == nil {
 		return nil
@@ -100,16 +89,7 @@ func poolEditRefusal(ctx context.Context, cmd *cobra.Command, lc *localcfg.Confi
 	if _, before := publishRefusal(ctx, cmd, e.Path, e.Old); before != nil {
 		return nil
 	}
-	token := strandedToken(err)
-	if token == "" {
-		return err
-	}
-	// `accounts rm` is named only where it would not be refused in its turn.
-	if _, next, _, rerr := accountsRmResolve(e.Path, lc, token, e.Old); rerr != nil ||
-		accountsRmPublishable(ctx, cmd, lc, e.Path, next, token) != nil {
-		return err
-	}
-	return fmt.Errorf("%w; to drop the account itself, run `fugaro accounts rm %s`", err, quoteWord(token))
+	return err
 }
 
 // nodeOnlyPoolRefusal is the way out for a pool only the published node holds
@@ -117,28 +97,7 @@ func poolEditRefusal(ctx context.Context, cmd *cobra.Command, lc *localcfg.Confi
 // that is gone. It is "" where there is none, or nothing would be published;
 // err is a read that failed, so neither is known.
 func nodeOnlyPoolRefusal(ctx context.Context, lc *localcfg.Config, name string) (why string, err error) {
-	if policyNodeUnreachable(lc) {
-		return "", nil
-	}
-	_, db, err := budgetDBFor(ctx, lc)
-	if err != nil {
-		return "", err
-	}
-	if notOurs, err := budgetDBUnadoptedErr(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "", ""); notOurs != "" {
-		return "", budgetDBUnread(err)
-	}
-	_, found, raw, err := readPolicyNode(ctx, db, lc)
-	if err != nil {
-		return "", err
-	}
-	// The publish migrates an older node and keeps its pools, so it is read as
-	// the publish would write it.
-	if found {
-		if raw, _, err = projectpolicy.Migrate(raw); err != nil {
-			return "", err
-		}
-	}
-	node, err := publishedPolicyOf(raw, found)
+	node, err := ownPublishedPolicy(ctx, lc)
 	if err != nil {
 		return "", err
 	}
@@ -162,4 +121,46 @@ func nodeOnlyPoolRefusal(ctx context.Context, lc *localcfg.Config, name string) 
 			pluginwire.Printable(p.Name), strings.Join(words, " ")), nil
 	}
 	return "", nil
+}
+
+// nodeOnlyCredential is whether the published policy types name and this config
+// neither does nor has recorded its removal: the publish would keep that entry,
+// so deleting its secret leaves the project a credential with no value (D5131).
+func nodeOnlyCredential(ctx context.Context, lc *localcfg.Config, name string) (bool, error) {
+	if _, ok := config.CredentialNamed(lc.Credentials, name); ok || slices.Contains(removedNames(lc).CraftCredentials, name) {
+		return false, nil
+	}
+	node, err := ownPublishedPolicy(ctx, lc)
+	if err != nil {
+		return false, err
+	}
+	_, ok := config.CredentialNamed(craftCredentialsOf(node), name)
+	return ok, nil
+}
+
+// ownPublishedPolicy is the published node as a publish of this config would
+// read it, nil where nothing is published or nothing would be.
+func ownPublishedPolicy(ctx context.Context, lc *localcfg.Config) (*projectpolicy.Policy, error) {
+	if policyNodeUnreachable(lc) {
+		return nil, nil
+	}
+	_, db, err := budgetDBFor(ctx, lc)
+	if err != nil {
+		return nil, err
+	}
+	if notOurs, err := budgetDBUnadoptedErr(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "", ""); notOurs != "" {
+		return nil, budgetDBUnread(err)
+	}
+	_, found, raw, err := readPolicyNode(ctx, db, lc)
+	if err != nil {
+		return nil, err
+	}
+	// The publish migrates an older node and keeps its pools, so it is read as
+	// the publish would write it.
+	if found {
+		if raw, _, err = projectpolicy.Migrate(raw); err != nil {
+			return nil, err
+		}
+	}
+	return publishedPolicyOf(raw, found)
 }
