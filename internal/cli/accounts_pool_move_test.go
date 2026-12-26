@@ -3,6 +3,7 @@ package cli
 //fugaro:labels accounts
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -199,5 +200,103 @@ func TestAccountsSwitchHintWorksOnARoutedProject(t *testing.T) {
 				t.Errorf("default_claude_account %q", got)
 			}
 		})
+	}
+}
+
+// publishedPools is a published project of accounts a, b and c with the given
+// craft_pools, under a config that states file after the credentials.
+func publishedPools(t *testing.T, file string, pools ...any) (publish func(string) (string, error), node func() string) {
+	t.Helper()
+	releaseBuild(t, "0.50.0")
+	r, db := afterWriteFixture(t)
+	n := rigDerived(v3Node(nil))
+	n["allow_repos"] = []any{"github/acme/app"}
+	n["craft_credentials"] = []any{map[string]any{"name": "a", "type": "claude-oauth"}, map[string]any{"name": "b", "type": "claude-oauth"}, map[string]any{"name": "c", "type": "claude-oauth"}}
+	n["craft_pools"] = pools
+	db.Set(projectpolicy.PathShared(), n)
+	noAgentSession(t)
+	r.appendConfig(t, "credentials:\n  - { name: a, type: claude-oauth }\n  - { name: b, type: claude-oauth }\n  - { name: c, type: claude-oauth }\n"+file)
+	publish = func(args string) (string, error) {
+		_, errOut, err := execute(t, strings.Fields(args)...)
+		return errOut, err
+	}
+	return publish, func() string {
+		got, _ := db.Value(projectpolicy.PathShared()).(map[string]any)
+		return jsonText(got["craft_pools"])
+	}
+}
+
+func publishedPoolNode(name string, members ...any) map[string]any {
+	return map[string]any{"name": name, "owner": "o@example.com", "members": members}
+}
+
+func filePool(name, owner string, members ...string) string {
+	s := "  - name: " + name + "\n"
+	if owner != "" {
+		s += "    owner: " + owner + "\n"
+	}
+	if len(members) > 0 {
+		s += "    members:\n      - " + strings.Join(members, "\n      - ") + "\n"
+	}
+	return s
+}
+
+func TestAnEmptiedPoolIsSaidAfterARealPublish(t *testing.T) {
+	run, node := publishedPools(t, "pools:\n"+filePool("x", "o@example.com", "a")+
+		"model_routing:\n  - match: \"claude-*\"\n    chain:\n      - {kind: pool, pool: x}\n      - {kind: anthropic}\n",
+		publishedPoolNode("x", "a"))
+	typed(t) // the file's routes are new to the policy
+	errOut, err := run("accounts pool rm x a --shared")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	if got := node(); got != `[{"name":"x","owner":"o@example.com"}]` {
+		t.Errorf("craft_pools %s", got)
+	}
+	if want := "warning: pool x is empty: claude-* now uses the project's Anthropic key (paid)"; !strings.Contains(errOut, want) {
+		t.Errorf("want %q:\n%s", want, errOut)
+	}
+}
+
+// Undoing an add takes out what it added, and nothing only the policy has (D5129).
+func TestAnEmptiedPoolKeepsWhatOnlyThePolicyHas(t *testing.T) {
+	run, node := publishedPools(t, "", publishedPoolNode("x", "a", "b"))
+	for _, c := range []string{"accounts pool add x c --shared", "accounts pool rm x c --shared"} {
+		if errOut, err := run(c); err != nil {
+			t.Fatalf("%s: %v\n%s", c, err, errOut)
+		}
+	}
+	if got := node(); got != `[{"members":["a","b"],"name":"x","owner":"o@example.com"}]` {
+		t.Errorf("craft_pools %s", got)
+	}
+}
+
+// A destination the publish leaves out would leave the account in no published pool.
+func TestPoolMoveRefusesAnUnpublishableDestination(t *testing.T) {
+	run, node := publishedPools(t, "pools:\n"+filePool("x", "o@example.com", "a", "b")+filePool("y", "", "c"),
+		publishedPoolNode("x", "a", "b"))
+	file := readFileString(t, os.Getenv("FUGARO_CONFIG"))
+	before := node()
+	_, err := run("accounts pool move a --to y --shared")
+	if err == nil || !strings.Contains(err.Error(), "`fugaro accounts pool add y --shared --owner EMAIL`; nothing was written") {
+		t.Errorf("got %v", err)
+	}
+	if node() != before || readFileString(t, os.Getenv("FUGARO_CONFIG")) != file {
+		t.Errorf("the refused move wrote: %s", node())
+	}
+	if _, err = run("accounts pool move a --to nope --shared"); err == nil || !strings.Contains(err.Error(), "pool add nope a --shared --owner EMAIL") {
+		t.Errorf("got %v", err)
+	}
+}
+
+// The file's destination already lists the account and the published one does not.
+func TestPoolMovePublishesAWaitingDestinationMember(t *testing.T) {
+	run, node := publishedPools(t, "pools:\n"+filePool("x", "o@example.com", "a", "c")+filePool("y", "o@example.com", "b", "a"),
+		publishedPoolNode("x", "a", "c"), publishedPoolNode("y", "b"))
+	if errOut, err := run("accounts pool move a --from x --to y --shared"); err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	if got := node(); got != `[{"members":["c"],"name":"x","owner":"o@example.com"},{"members":["b","a"],"name":"y","owner":"o@example.com"}]` {
+		t.Errorf("craft_pools %s", got)
 	}
 }

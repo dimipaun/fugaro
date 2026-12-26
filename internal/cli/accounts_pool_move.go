@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"slices"
@@ -84,17 +85,6 @@ func poolWithout(old []byte, pool config.Pool, accounts []string) (next []byte, 
 	return next, rest, nil
 }
 
-// leftPoolNamed is the publish's account of a pool accounts left. The publish
-// merges the removal by itself; a pool left empty states its members, so that
-// no empty list reaches the node (D5134).
-func leftPoolNamed(pool string, rest []string) *namedPool {
-	n := &namedPool{name: pool}
-	if len(rest) == 0 {
-		n.keys = []string{"members"}
-	}
-	return n
-}
-
 func runAccountsPoolTakeOut(cmd *cobra.Command, name string, accounts []string, o accountsPoolWriteOptions) error {
 	if err := poolMembersRefusal(name, accounts, o); err != nil {
 		return err
@@ -119,7 +109,7 @@ func runAccountsPoolTakeOut(cmd *cobra.Command, name string, accounts []string, 
 	return writePoolMembers(cmd, lc, sel, o.layer, name, func(old []byte) ([]byte, []*namedPool, string, error) {
 		next, rest, err := poolWithout(old, pool, accounts)
 		what := fmt.Sprintf("take %s out of pools.%s, leaving [%s]", strings.Join(accounts, ", "), pluginwire.Printable(name), strings.Join(rest, ", "))
-		return next, []*namedPool{leftPoolNamed(name, rest)}, what, err
+		return next, []*namedPool{{name: name}}, what, err
 	}, command+" --shared")
 }
 
@@ -130,7 +120,7 @@ func runAccountsPoolMove(cmd *cobra.Command, account, from, to string) error {
 	}
 	dest, ok := accountsPoolOf(lc, to)
 	if !ok {
-		return userErr("no pool %s is defined here: create it with `fugaro accounts pool add %s %s --shared`; nothing was written",
+		return userErr("no pool %s is defined here: create it with `fugaro accounts pool add %s %s --shared --owner EMAIL`; nothing was written",
 			pluginwire.Printable(to), quoteWord(to), quoteWord(account))
 	}
 	if from == "" {
@@ -189,9 +179,39 @@ func runAccountsPoolMove(cmd *cobra.Command, account, from, to string) error {
 		if next, err = accountsPoolAddEdit(next, to, list, accountsPoolWriteOptions{}); err != nil {
 			return nil, nil, "", err
 		}
+		if err := unpublishedDestination(cmd.Context(), lc, next, account, from, to); err != nil {
+			return nil, nil, "", err
+		}
 		what := fmt.Sprintf("move %s from pools.%s to pools.%s", pluginwire.Printable(account), pluginwire.Printable(from), pluginwire.Printable(to))
-		return next, []*namedPool{leftPoolNamed(from, rest), {name: to, adds: []string{account}}}, what, nil
+		return next, []*namedPool{{name: from}, {name: to, adds: []string{account}}}, what, nil
 	}, command)
+}
+
+// unpublishedDestination refuses a move whose publish would take account out of
+// from and leave to out, so that no published pool listed it.
+func unpublishedDestination(ctx context.Context, lc *localcfg.Config, next []byte, account, from, to string) error {
+	node, err := ownPublishedPolicy(ctx, lc)
+	if err != nil {
+		return unwrittenErr(err)
+	}
+	if left, ok := craftPoolNamed(node, from); !ok || !slices.Contains(left.Members, account) {
+		return nil
+	}
+	after, err := localcfg.Parse(next)
+	if err != nil {
+		return userErr("the local config this would write does not read back: %v", err)
+	}
+	after.FillLike(lc)
+	after, _ = givePoolsOfOneTheProject(after, node)
+	pools, lines := publishedCraftPools(after, node, publishedCraftCredentials(after, node))
+	if slices.ContainsFunc(pools, func(p config.Pool) bool { return p.Name == to }) {
+		return nil
+	}
+	if p, _ := accountsPoolOf(after, to); p.Owner == "" {
+		return userErr("pools.%s has no owner and is not published: set one with `fugaro accounts pool add %s --shared --owner EMAIL`; nothing was written",
+			pluginwire.Printable(to), quoteWord(to))
+	}
+	return userErr("%s; nothing was written", strings.TrimSpace(strings.Join(lines, "; ")))
 }
 
 // writePoolMembers writes an edit that takes members out of pools. A pool left
@@ -251,7 +271,7 @@ func writePoolMembers(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Sele
 		Command: command,
 	}, key, named...)
 	// A publish that fails leaves the file written, and the pool empty in it.
-	if now, readErr := os.ReadFile(target.path); readErr == nil && string(now) == string(next) {
+	if now, readErr := os.ReadFile(target.path); readErr == nil && string(now) != string(old) {
 		for _, w := range warnings {
 			fmt.Fprintln(cmd.ErrOrStderr(), "warning: "+w)
 		}
