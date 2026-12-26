@@ -71,7 +71,7 @@ func runImageSet(cmd *cobra.Command, o cloudOptions, name string, downloads []st
 	}
 	// A file that names no catalog starts from the published one, so the entry
 	// is changed in the project's catalog and not in a file that holds only it.
-	seeded, err := seedCatalog(ctx, cmd.ErrOrStderr(), onDisk)
+	seeded, err := seedCatalog(ctx, seedNote(cmd, dryRun), onDisk)
 	if err != nil {
 		return err
 	}

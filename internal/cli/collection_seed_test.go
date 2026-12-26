@@ -7,8 +7,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -207,5 +210,79 @@ func TestModelsRmKeepsAHandWrittenChain(t *testing.T) {
 	}
 	if got := readFileString(t, path); !strings.Contains(got, "match: deepseek/deepseek-v4-pro") {
 		t.Errorf("the owner's chain was removed:\n%s", got)
+	}
+}
+
+// A table that names a published pool stays editable once the file states it.
+func TestRoutingEditsWithAPublishedPool(t *testing.T) {
+	f := collectionFixture(t)
+	n := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+	n["craft_credentials"] = []any{map[string]any{"name": "team-a", "type": "claude-oauth"}}
+	n["craft_pools"] = []any{map[string]any{"name": "team", "members": []any{"team-a"}, "legacy_open": true}}
+	n["model_routing"] = map[string]any{"entries": []any{
+		map[string]any{"match": "claude-*", "chain": []any{map[string]any{"kind": "pool", "pool": "team"}}},
+	}}
+	f.db.Set(projectpolicy.PathShared(), n)
+	for _, args := range [][]string{
+		{"routing", "set", "claude-opus-5-6", "anthropic"},
+		{"routing", "set", "claude-sonnet-5-6", "anthropic"},
+		{"routing", "rm", "claude-opus-5-6"},
+	} {
+		if out, errOut, err := execute(t, args...); err != nil {
+			t.Fatalf("%v: %v\n%s\n%s", args, err, out, errOut)
+		}
+	}
+	if got := readFileString(t, f.cfg); !strings.Contains(got, "pool: team") || strings.Contains(got, "claude-opus-5-6") {
+		t.Errorf("want the pool's entry kept and the removed one gone:\n%s", got)
+	}
+}
+
+// The published prices stand for a silent file, and removing the last one
+// reaches the node and is not undone by the next price.
+func TestModelPricesRemovalIsPublished(t *testing.T) {
+	f := collectionFixture(t)
+	n := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+	n["model_prices"] = map[string]any{"vendor%2Fold": map[string]any{"input_per_m": 1.5, "output_per_m": 2.0}}
+	f.db.Set(projectpolicy.PathShared(), n)
+	publishCollections(t)
+	if got := f.member(t, "model_prices"); !strings.Contains(got, "old") {
+		t.Fatalf("a publish from a silent file dropped the prices: %s", got)
+	}
+	if out, errOut, err := execute(t, "models", "rm", "vendor/old"); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	if got := f.member(t, "model_prices"); strings.Contains(got, "old") {
+		t.Fatalf("the removed price is still published: %s", got)
+	}
+	_, _, _ = execute(t, "models", "price", "set", "vendor/new", "--input-per-m", "1", "--output-per-m", "2")
+	if got := readFileString(t, f.cfg); strings.Contains(got, "vendor/old") || !strings.Contains(got, "vendor/new") {
+		t.Errorf("want only the new price:\n%s", got)
+	}
+}
+
+func TestModelsRmReachesThePublishedAllowList(t *testing.T) {
+	f := collectionFixture(t)
+	n := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+	n["budget"].(map[string]any)["allowed_models"] = []any{"claude-opus-5-6", "vendor/old"}
+	f.db.Set(projectpolicy.PathShared(), n)
+	// The fixture writes its budget inline, a shape no edit splices into.
+	cfg := readFileString(t, f.cfg)
+	line := regexp.MustCompile(`(?m)^budget: \{.*\}$`).FindString(cfg)
+	var budget map[string]map[string]any
+	if err := yaml.Unmarshal([]byte(line), &budget); err != nil || line == "" {
+		t.Fatalf("the fixture's budget is no one-line block (%v):\n%s", err, cfg)
+	}
+	block, err := yaml.Marshal(budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f.cfg, []byte(strings.Replace(cfg, line, string(block), 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, errOut, err := execute(t, "models", "rm", "vendor/old", "--no-apply"); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	if got := readFileString(t, f.cfg); !strings.Contains(got, "- claude-opus-5-6") || strings.Contains(got, "vendor/old") {
+		t.Errorf("want the list without the model:\n%s", got)
 	}
 }

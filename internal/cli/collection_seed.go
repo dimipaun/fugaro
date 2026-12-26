@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
+	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/routing"
@@ -43,7 +46,7 @@ var seededBlocks = map[string]seededBlock{
 		func(p *projectpolicy.Policy) any { return p.Followup },
 	},
 	"model_prices": {
-		func(lc *localcfg.Config) bool { return len(lc.ModelPrices) > 0 },
+		func(lc *localcfg.Config) bool { return lc.ModelPrices != nil },
 		func(p *projectpolicy.Policy) any { return map[string]projectpolicy.Price(p.Prices) },
 	},
 	"pause.on_exhausted": {
@@ -137,7 +140,7 @@ func spliceValue(doc []byte, path []string, v *yaml.Node) ([]byte, error) {
 // left out: every publish writes them.
 func seedRouting(ctx context.Context, lc *localcfg.Config) (*localcfg.Config, error) {
 	if len(lc.ModelRouting) > 0 {
-		return lc, nil
+		return withPublishedPools(ctx, lc)
 	}
 	node, _, err := projectPolicyRead(ctx, lc)
 	if err != nil {
@@ -151,6 +154,44 @@ func seedRouting(ctx context.Context, lc *localcfg.Config) (*localcfg.Config, er
 	out.Credentials = publishedCraftCredentials(lc, node)
 	out.Pools, _ = publishedCraftPools(lc, node, out.Credentials)
 	return &out, nil
+}
+
+// withPublishedPools is lc with the published pools and credentials when its
+// table names a pool the file does not declare: a publish keeps them, so the
+// table is judged with them.
+func withPublishedPools(ctx context.Context, lc *localcfg.Config) (*localcfg.Config, error) {
+	missing := false
+	for _, e := range lc.ModelRouting {
+		for _, src := range e.Chain {
+			missing = missing || src.Pool != "" && !slices.ContainsFunc(lc.Pools, func(p config.Pool) bool { return p.Name == src.Pool })
+		}
+	}
+	if !missing {
+		return lc, nil
+	}
+	node, _, err := projectPolicyRead(ctx, lc)
+	if err != nil {
+		return nil, remote(policyReadErr(err))
+	}
+	if node == nil {
+		return lc, nil
+	}
+	out := *lc
+	out.Credentials = publishedCraftCredentials(lc, node)
+	out.Pools, _ = publishedCraftPools(lc, node, out.Credentials)
+	return &out, nil
+}
+
+// publishedPoolsOr is withPublishedPools for a check: an unreadable policy
+// leaves the file's own pools to judge by.
+func publishedPoolsOr(ctx context.Context, lc *localcfg.Config) *localcfg.Config {
+	if lc == nil {
+		return nil
+	}
+	if with, err := withPublishedPools(ctx, lc); err == nil {
+		return with
+	}
+	return lc
 }
 
 // seedCatalog is lc with the published image catalog when lc states none, and
@@ -170,6 +211,15 @@ func seedCatalog(ctx context.Context, w io.Writer, lc *localcfg.Config) (*localc
 	out := *lc
 	out.ImageCatalog = &cat
 	return &out, nil
+}
+
+// seedNote is where seedCatalog's note goes: nowhere for a dry run, which
+// changes nothing.
+func seedNote(cmd *cobra.Command, dryRun bool) io.Writer {
+	if dryRun {
+		return io.Discard
+	}
+	return cmd.ErrOrStderr()
 }
 
 // settingsSeedKey is the block a write of key starts from, "" for a key whose

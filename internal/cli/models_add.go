@@ -192,7 +192,7 @@ func runModelsAdd(cmd *cobra.Command, id string, o *modelsAddOptions) error {
 	if err != nil {
 		return err
 	}
-	allowed, err := modelsAddAllow(sel.Path, lc, id, &next)
+	allowed, err := modelsAddAllow(cmd.Context(), sel.Path, lc, id, &next)
 	if err != nil {
 		return err
 	}
@@ -549,14 +549,18 @@ func modelsCatalogPriceNote(id string, m pricing.Model) string {
 // no run could use the model otherwise; an absent one stays absent, because a
 // list of one would make the owner's config narrower than it was (D786). The
 // returned note is empty when the list already admitted the model.
-func modelsAddAllow(path string, lc *localcfg.Config, id string, next *[]byte) (modelsAddNote, error) {
-	if lc.Budget == nil || len(lc.Budget.AllowedModels) == 0 {
+func modelsAddAllow(ctx context.Context, path string, lc *localcfg.Config, id string, next *[]byte) (modelsAddNote, error) {
+	seeded, stated, err := seedPublished(ctx, lc, path, *next, "budget.allowed_models")
+	if err != nil {
+		return modelsAddNote{}, err
+	}
+	if stated.Budget == nil || len(stated.Budget.AllowedModels) == 0 {
 		return modelsAddNote{}, nil
 	}
-	if slices.Contains(lc.Budget.AllowedModels, id) {
+	if slices.Contains(stated.Budget.AllowedModels, id) {
 		return modelsAddNote{}, nil
 	}
-	out, err := yamledit.AddListItem(*next, []string{"budget", "allowed_models"}, id)
+	out, err := yamledit.AddListItem(seeded, []string{"budget", "allowed_models"}, id)
 	if err != nil {
 		if err, ok := modelsSpliceRefusal(path, err); ok {
 			return modelsAddNote{}, err

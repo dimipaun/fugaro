@@ -514,7 +514,7 @@ func runImageAdd(cmd *cobra.Command, o cloudOptions, name string, tags []string,
 	if err := catalogUnfetchable(onDisk, e); err != nil {
 		return err
 	}
-	seeded, err := seedCatalog(ctx, cmd.ErrOrStderr(), onDisk)
+	seeded, err := seedCatalog(ctx, seedNote(cmd, dryRun), onDisk)
 	if err != nil {
 		return err
 	}

@@ -3160,7 +3160,7 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	listRemoval := mode == "remove" || (entryAddr != nil && entryAddr.keyField != "")
 	if changed && removed != "" && listRemoval && settingsListGoneOrEmpty(newData, target.keyPath) {
 		if key == "followup.trusted" || key == "verifier_accounts" {
-			return userErr("removing %s would empty %s, and a file with no list keeps the published one: write an empty list, `[]`, in %s by hand, then run fugaro update", removed, key, target.path)
+			return userErr("%s would be empty: write `[]` for it in %s by hand, then run fugaro update", key, target.path)
 		}
 		return userErr("removing %s would leave %s an empty list, and an absent key and an empty list mean different things: remove the key with `fugaro settings unset %s --layer %s` instead", removed, key, key, target.layer)
 	}
@@ -3203,6 +3203,9 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 		}
 	}
 	base := checkedOld
+	if checked.Key == "pause.on_exhausted" {
+		base = settingsValueIn(start, target.keyPath)
+	}
 	if settingsCeilingKey(checked.Key) {
 		base = settingsCeilingBase(cmd.Context(), checked, checkedOld)
 	}

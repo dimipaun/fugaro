@@ -66,11 +66,15 @@ func runModelsRm(cmd *cobra.Command, id string, o *modelsRmOptions) error {
 	if err != nil {
 		return err
 	}
-	if err := modelsRmRefuseEmptyingAllow(lc, id); err != nil {
-		return err
-	}
 	old, err := settingsReadDocument(settingsTarget{kind: settingsDocLocal, path: sel.Path})
 	if err != nil {
+		return err
+	}
+	_, allowing, err := seedPublished(cmd.Context(), lc, sel.Path, old, "budget.allowed_models")
+	if err != nil {
+		return err
+	}
+	if err := modelsRmRefuseEmptyingAllow(allowing, id); err != nil {
 		return err
 	}
 
@@ -82,7 +86,7 @@ func runModelsRm(cmd *cobra.Command, id string, o *modelsRmOptions) error {
 	if err := modelsRmPrice(cmd.Context(), sel.Path, lc, id, &next); err != nil {
 		return err
 	}
-	if err := modelsRmAllow(sel.Path, lc, id, &next); err != nil {
+	if err := modelsRmAllow(cmd.Context(), sel.Path, lc, id, &next); err != nil {
 		return err
 	}
 	// A pattern that still claims the model keeps it usable, and its route with it.
@@ -245,7 +249,13 @@ func modelsRmPrice(ctx context.Context, path string, lc *localcfg.Config, id str
 	if _, ok := stated.ModelPrices[id]; !ok {
 		return nil
 	}
-	out, err := yamledit.RemoveKeyWithOptions(seeded, []string{"model_prices", id}, yamledit.RemoveOptions{DropEmptyParents: true})
+	var out []byte
+	if len(stated.ModelPrices) == 1 {
+		// A file with no block keeps the published prices.
+		out, err = yamledit.SetEmptyMapping(seeded, []string{"model_prices"})
+	} else {
+		out, err = yamledit.RemoveKey(seeded, []string{"model_prices", id})
+	}
 	if err != nil {
 		if err, ok := modelsSpliceRefusal(path, err); ok {
 			return err
@@ -257,11 +267,15 @@ func modelsRmPrice(ctx context.Context, path string, lc *localcfg.Config, id str
 }
 
 // modelsRmAllow drops the model's budget.allowed_models entry.
-func modelsRmAllow(path string, lc *localcfg.Config, id string, next *[]byte) error {
-	if lc.Budget == nil || !slices.Contains(lc.Budget.AllowedModels, id) {
+func modelsRmAllow(ctx context.Context, path string, lc *localcfg.Config, id string, next *[]byte) error {
+	seeded, stated, err := seedPublished(ctx, lc, path, *next, "budget.allowed_models")
+	if err != nil {
+		return err
+	}
+	if stated.Budget == nil || !slices.Contains(stated.Budget.AllowedModels, id) {
 		return nil
 	}
-	out, err := yamledit.RemoveListItem(*next, []string{"budget", "allowed_models"}, id)
+	out, err := yamledit.RemoveListItem(seeded, []string{"budget", "allowed_models"}, id)
 	if err != nil {
 		if err, ok := modelsSpliceRefusal(path, err); ok {
 			return err
