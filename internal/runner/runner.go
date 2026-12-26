@@ -5380,6 +5380,9 @@ func (r *run) systemPromptData() PromptData {
 		NoImageReads:      r.denyBinaryReads("implement"),
 		PublicationInputs: r.spec.PublicationInputs,
 		ReleaseBump:       r.spec.ReleaseBump, Released: r.released}
+	if k := r.spec.KnownFailures; k != nil {
+		pd.KnownFailures = k.Tests
+	}
 	if r.follow != nil {
 		pd.FollowUp = followup.SystemPromptLines(r.promptData())
 	}

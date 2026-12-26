@@ -238,7 +238,11 @@ func passedChain(records []verify.Record, head, base string) []verify.Record {
 
 // passedAlready is the answer to a repeated test of a commit chain verifies.
 func passedAlready(chain []verify.Record) string {
-	return fmt.Sprintf("fugaro verify test: already passed on %s (verify #%d); not run again", shortSHA(chain[0].HeadSHA), chain[0].N)
+	how := "already passed"
+	if slices.ContainsFunc(chain, func(r verify.Record) bool { return r.Excused }) {
+		how = "already run, only known failures,"
+	}
+	return fmt.Sprintf("fugaro verify test: %s on %s (verify #%d); not run again", how, shortSHA(chain[0].HeadSHA), chain[0].N)
 }
 
 // cappedBuffer keeps the first max bytes of what two pipes write at once.

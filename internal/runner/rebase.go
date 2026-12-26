@@ -170,8 +170,12 @@ func (r *run) rebaseStep(ctx context.Context) {
 	// launched at it (E10a, G13), and it is the one figure the next rung
 	// cannot recompute from the branch, which may move again by then.
 	r.rec.HeadSHA, r.rec.PushedHead = head, head
+	tested := "the tests pass"
+	if rec.Excused {
+		tested = "only known failures failed"
+	}
 	r.recordEnd(runstore.StatusSucceeded, runstore.OutcomeNone, "", fmt.Sprintf(
-		"%s was put on origin/%s and pushed: %s (the tests pass)", branch, base, head))
+		"%s was put on origin/%s and pushed: %s (%s)", branch, base, head, tested))
 	r.skipPR = true
 	r.storeEnded(ctx, []verify.Record{rec})
 }
