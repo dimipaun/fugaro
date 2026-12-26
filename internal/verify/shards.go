@@ -75,13 +75,14 @@ const (
 
 // shardPlan is one shard's place in the verify being run: whether it runs, why,
 // the command it runs (its own run, or a rerun command over the IDs it
-// retries), and those IDs.
+// retries), those IDs, and whether a rerun runs the shard whole.
 type shardPlan struct {
 	shard   Shard
 	ran     bool
 	why     string
 	command string
 	retried []string
+	whole   bool
 }
 
 // validatePick refuses an agent's `--shard` where it does not apply: over the
@@ -253,6 +254,9 @@ func rerunPrev(prev *Record, s Settings, sha string, clean bool) error {
 	if prev == nil {
 		return errors.New("no previous `fugaro verify test` run to rerun")
 	}
+	if prev.TimedOut {
+		return errRerunTimedOut
+	}
 	if len(prev.Failed) == 0 {
 		return errors.New("the previous test run has no failed tests to rerun")
 	}
@@ -327,12 +331,13 @@ func selectPlans(ctx context.Context, repo *gitops.Repo, s Settings, base, selec
 
 // failedPlans is the `failed` or `retry` selection: each shard that failed
 // re-runs its own failures with its own rerun_failed, else the workflow's, else
-// the whole shard (R3, F17). A shard that did not fail is skipped.
+// the whole shard (R3, F17). A shard that failed naming no test, or was selected
+// and never ran, runs whole too; one that passed or was not selected is skipped.
 func failedPlans(s Settings, prev *Record) []shardPlan {
 	plans := make([]shardPlan, 0, len(s.Shards))
 	for _, sh := range s.Shards {
-		ids := prevShardFailed(prev, sh.Name)
-		if len(ids) == 0 {
+		ps := prevShardResult(prev, sh.Name)
+		if ps == nil || ps.Passed || (!ps.Ran && ps.Why == "") {
 			plans = append(plans, shardPlan{shard: sh})
 			continue
 		}
@@ -340,11 +345,12 @@ func failedPlans(s Settings, prev *Record) []shardPlan {
 		if rf == nil {
 			rf = s.RerunFailed
 		}
+		whole := rf == nil || len(ps.Failed) == 0
 		command := joinRun(sh.Run)
-		if rf != nil {
-			command = RerunCommand(*rf, ids)
+		if !whole {
+			command = RerunCommand(*rf, ps.Failed)
 		}
-		plans = append(plans, shardPlan{shard: sh, ran: true, why: whyFailed, command: command, retried: ids})
+		plans = append(plans, shardPlan{shard: sh, ran: true, why: whyFailed, command: command, retried: ps.Failed, whole: whole})
 	}
 	return plans
 }
@@ -392,6 +398,10 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 		ScopeFilter: scopeFilterText(s.VerifyRun, s.VerifyPackages),
 		Runner:      o.Runner,
 	}
+	if o.Rerun && prev.Picked {
+		// The shards the pick left out never ran.
+		rec.Picked = true
+	}
 	results := make([]ShardResult, 0, len(plans))
 	anyRan, timedOut, casesTotal := false, false, 0
 	for _, p := range plans {
@@ -408,11 +418,16 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 			results = append(results, sr)
 			continue
 		}
+		cmdBase, cmdScope := selectBase, scope
+		if p.whole && scope == ScopeRetry {
+			// Measured from the current head, a whole shard could select nothing.
+			cmdBase, cmdScope = commandBase(base, s.BaseSHA), ScopeRun
+		}
 		shStart := now()
 		var stdout, stderr dockerMatcher
 		code, runErr := procgroup.Run(runCtx, procgroup.Cmd{
 			Name: "sh", Args: []string{"-c", p.command}, Fence: o.Fence, Dir: s.RepoDir,
-			Env:    shardCommandEnv(env, selectBase, scope, s, p.shard),
+			Env:    shardCommandEnv(env, cmdBase, cmdScope, s, p.shard),
 			Stdout: io.MultiWriter(&stdout, tee(o.Stdout, tail)), Stderr: io.MultiWriter(&stderr, tee(o.Stderr, tail)), Grace: commandGrace,
 		})
 		shTimedOut := errors.Is(runErr, context.DeadlineExceeded)
@@ -437,7 +452,9 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 			sr.Tests, sr.Skipped, _ = summarize(cases)
 			sr.Flaky, sr.Failed = compareRerun(prevShardFailed(prev, p.shard.Name), cases)
 		default:
-			if ps := prevShardResult(prev, p.shard.Name); ps != nil {
+			if p.whole {
+				sr.Tests, sr.Skipped, _ = summarize(cases)
+			} else if ps := prevShardResult(prev, p.shard.Name); ps != nil {
 				sr.Tests, sr.Skipped = ps.Tests, ps.Skipped
 			}
 			sr.Flaky, sr.Failed = compareRerun(prevShardFailed(prev, p.shard.Name), cases)
