@@ -61,7 +61,7 @@ func sharedPoolEdit(cmd *cobra.Command, what string) (*localcfg.Config, localcfg
 
 // unstatedPoolRefusal is why a pool the config does not define cannot be edited.
 func unstatedPoolRefusal(cmd *cobra.Command, lc *localcfg.Config, pool, account string) error {
-	why, err := nodeOnlyPoolRefusal(cmd.Context(), lc, account)
+	why, err := nodeOnlyWayOut(cmd.Context(), lc, account)
 	if err != nil {
 		return unwrittenErr(err)
 	}
@@ -69,6 +69,12 @@ func unstatedPoolRefusal(cmd *cobra.Command, lc *localcfg.Config, pool, account 
 		return userErr("%s; nothing was written", why)
 	}
 	return userErr("pools.%s is not defined here: nothing was written", pluginwire.Printable(pool))
+}
+
+// nodeOnlyWayOut is nodeOnlyPoolRefusal over the policy as it is published now.
+func nodeOnlyWayOut(ctx context.Context, lc *localcfg.Config, account string) (string, error) {
+	node, err := ownPublishedPolicy(ctx, lc)
+	return nodeOnlyPoolRefusal(node, lc, account), err
 }
 
 // poolWithout is the edit that takes accounts out of pool, and the members left.
@@ -132,7 +138,7 @@ func runAccountsPoolMove(cmd *cobra.Command, account, from, to string) error {
 		}
 		switch len(listing) {
 		case 0:
-			why, err := nodeOnlyPoolRefusal(cmd.Context(), lc, account)
+			why, err := nodeOnlyWayOut(cmd.Context(), lc, account)
 			if err != nil {
 				return unwrittenErr(err)
 			}
