@@ -595,7 +595,7 @@
         "required": ["model", "reason", "candidates"],
         "properties": {
           "model": { "type": "string", "minLength": 1, "description": "The model chosen." },
-          "reason": { "enum": ["cheapest", "kept", "prices_unread"], "description": "Why: the lowest estimate, the earlier run's model kept, or the list's first because prices could not be read." },
+          "reason": { "enum": ["cheapest", "kept", "prices_unread"], "description": "Why: the lowest estimate, the earlier run's model kept, or the first because prices could not be read. The senior review leaves out the model the first-line review runs." },
           "candidates": {
             "type": "array",
             "description": "Every model on the list, in its order.",

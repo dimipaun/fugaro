@@ -180,6 +180,14 @@ func TestEffortStageSkipsAnUnroutedCraft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// With no terminal the routes this machine holds are not published yet.
+	if st.State != initflow.Skipped || !strings.Contains(st.Detail, "needs a terminal") {
+		t.Errorf("status = %+v, want a skip naming the terminal", st)
+	}
+	atTerminal(t, rg.e, "")
+	if st, err = newEffortPublishStage(rg.e).Check(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	if st.State != initflow.Skipped || !st.Undone || !strings.Contains(st.Detail, "vendor/model-x") || !strings.HasSuffix(st.Detail, "fugaro routing") || len(st.Detail) > 140 {
 		t.Errorf("status = %+v, want a skip naming the model", st)
 	}
@@ -272,6 +280,16 @@ func TestProjectMergeKeepsModelAndListTogether(t *testing.T) {
 			}
 		}
 	}
+	// A block a converge read from the cloud keeps this machine's form.
+	const engine = "engines:\n  deep:\n    crafts:\n      coder: %s\n"
+	mine := fmt.Appendf(nil, engine, list)
+	kept, err := oneModelForm(fmt.Appendf(nil, engine, "{model: c, models: [a, b]}"), mine, fmt.Appendf(nil, engine, other), theirs, nil, map[string]bool{"engines": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ds, err := configmerge.Diff(mine, kept); err != nil || len(ds) != 0 {
+		t.Errorf("a read block: got\n%swant\n%s", kept, mine)
+	}
 	// An empty list is none: the model beside it stays.
 	got, err := mergeProject([]byte("{}\n"), []byte("crafts:\n  coder: {models: []}\n"), []byte("crafts:\n  coder: {model: a}\n"), theirs, nil, false, nil, false)
 	var doc struct{ Crafts config.Crafts }
@@ -314,5 +332,25 @@ func TestPreviousReleaseReadsAnEngineList(t *testing.T) {
 	}
 	if err := json.Unmarshal(raw, &old); err != nil || old["deep"].Crafts["coder"].Model != "a" {
 		t.Errorf("the release behind reads %+v (%v) from %s", old, err, raw)
+	}
+}
+
+// A machine's file can be older than the node, and its update must not drop a
+// list a teammate published on an engine.
+func TestStaleMachineKeepsTheNodesList(t *testing.T) {
+	r := newEnginesMoveRig(t, enginesStaleLocalYAML)
+	r.staleMachine(t, func(node map[string]any) {
+		node["engines"].(map[string]any)["deep"] = map[string]any{"crafts": map[string]any{
+			"coder": map[string]any{"model": "deepseek/deepseek-v4.1-flash", "models": []any{"deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4-flash"}},
+		}}
+	})
+	want := listCraft("deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4-flash")
+	for _, step := range []string{"first", "second"} {
+		all := r.update(t)
+		for where, engines := range map[string]config.Engines{"the node": convergeNode(t, r.conv).Engines, "this machine's file": r.local(t).Engines} {
+			if got := engines["deep"].Crafts[config.CraftCoder]; got != want {
+				t.Errorf("%s update: %s has deep's coder %+v, want the published list:\n%s", step, where, got, all)
+			}
+		}
 	}
 }

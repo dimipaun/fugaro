@@ -138,6 +138,11 @@ its allow-list) — so a value the config states and the node does not carry yet
 reads as `unpublished` until that run has made it, which is what tells the
 operator an edit is still only local.
 
+A pool this config states no `strategy` for keeps the published one. An empty pool is published with no
+`members` key, and only once every reader can read it: while the job images or the credentials service
+are older, a publish leaves the published pool as it is and says so. `fugaro update` publishes it after
+it has moved them.
+
 A publish never touches the allow-list (`allow_repos`): it is the node's own,
 and re-seeding it is `--seed-repos` on the explicit door (P4 — removing an entry
 is how a repository is un-enrolled). And a node that already carries what the

@@ -90,7 +90,7 @@ func listedModelProblem(id string, before []string, providers map[string]ModelPr
 		return "is empty: name a model, or drop it"
 	}
 	if strings.Contains(id, ",") {
-		return "must not contain a comma: write each model as its own entry"
+		return "holds a comma: write each model on its own"
 	}
 	if msg := ModelIDProblem(id); msg != "" {
 		return msg
@@ -99,7 +99,7 @@ func listedModelProblem(id string, before []string, providers map[string]ModelPr
 		return "repeats a model of the list: drop it"
 	}
 	if _, p, ok := ProviderFor(providers, id); !ok || !CatalogEligible(p.BaseURL) {
-		return "no OpenRouter provider serves it: add it to one's models, or drop it"
+		return "no OpenRouter provider serves it: add it or drop it"
 	}
 	return ""
 }

@@ -444,6 +444,9 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client, paused 
 		steps = append(steps, inFlightStep{
 			line: "policy: a cascade project's runs pick up the new policy at their next model call"})
 	}
+	if gone := e.enginesRemovedNow(ctx, db); len(gone) > 0 {
+		steps = append(steps, inFlightStep{line: enginesRemovedInFlightLine(gone)})
+	}
 	if e.profileProviderGoes(ctx, db) {
 		steps = append(steps, inFlightStep{
 			line: "profiles: a run that starts on an image of an earlier release is refused until the rebuild"})
@@ -644,6 +647,38 @@ func (e *initEngine) policyReadsLive(ctx context.Context, db *rtdb.Client) bool 
 		return false
 	}
 	return p.Routing.Claude.Via == projectpolicy.RouteCascade
+}
+
+// enginesRemovedNow is the engines this update's policy stage takes off the
+// node for this file's engines_removed (D5155, D5173). A run past bootstrap
+// holds its engine already; a paused one resolves again when it resumes, and
+// one whose task names a dropped engine ends config_invalid there. A removal
+// the project file's merge brings later is the policy stage's to name.
+func (e *initEngine) enginesRemovedNow(ctx context.Context, db *rtdb.Client) []string {
+	e.holdRemovals(ctx, false)
+	p, found, err := projectpolicy.ReadCarriedForward(ctx, db)
+	if err != nil || !found || p == nil {
+		return nil
+	}
+	_, _, gone, _ := engineRemovals(e.lc, p)
+	e.enginesRemovedSaid = gone
+	return gone
+}
+
+// holdRemovals puts takenBackRemovals' answer on the run's config, which a
+// stage may have replaced since it was asked. fresh asks again: a plan reads
+// the node again, and the hold is asked with the node it guards.
+func (e *initEngine) holdRemovals(ctx context.Context, fresh bool) {
+	if fresh || !e.removalChecked {
+		var why string
+		e.removalHold, why = takenBackRemovals(withConfigPin(ctx, e.r.pin), e.lc, projectPublishOptions{Resolve: e.r.o.layerMerge, ConvergeRead: e.r.convergeRead})
+		if why != "" && !e.removalUnchecked {
+			e.removalUnchecked = true
+			e.r.warn(why)
+		}
+		e.removalChecked = true
+	}
+	e.lc.SetRemovalHold(e.removalHold)
 }
 
 // profileProviderGoes is whether this update takes a profile's provider, or a

@@ -177,7 +177,12 @@ func get(ctx context.Context, c *http.Client, addr string, into any) error {
 	if len(b) > maxBody {
 		return errors.New("the response is over 8 MiB")
 	}
-	return json.Unmarshal(b, into)
+	err = json.Unmarshal(b, into)
+	if te := (*json.UnmarshalTypeError)(nil); errors.As(err, &te) {
+		// Its own text names a Go type, which tells a reader nothing.
+		return errors.New("unexpected response shape")
+	}
+	return err
 }
 
 type endpointsDoc struct {

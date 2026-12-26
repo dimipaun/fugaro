@@ -130,6 +130,20 @@ func TestModelsUseWritesACraftList(t *testing.T) {
 	})
 }
 
+func TestCraftListWriteKeepsAnUnchangedList(t *testing.T) {
+	path := []string{"crafts", "coder"}
+	for _, list := range []string{
+		"models: [a/one, b/two] # cheap first\n",
+		"models: [\n      a/one, # the usual\n      b/two,\n    ]\n",
+		"models:\n      - a/one # the usual\n      - b/two\n",
+	} {
+		src := "crafts:\n  coder:\n    " + list
+		if got, err := setCraftModels([]byte(src), path, []string{"a/one", "b/two"}); err != nil || string(got) != src {
+			t.Errorf("err = %v, got\n%swant\n%s", err, got, src)
+		}
+	}
+}
+
 func TestModelsUseWithOneModelClearsTheList(t *testing.T) {
 	path := craftListLocal(t, "crafts:\n  coder:\n    models: [vendor/model-a, vendor/model-b]\n")
 	mustExecute(t, "models", "use", "crafts.coder.models", "vendor/model-b")
