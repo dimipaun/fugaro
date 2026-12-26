@@ -193,6 +193,30 @@ func (s rtdbIssuanceStore) Claim(ctx context.Context, slug, run string, claim id
 	})
 }
 
+// errWithdraw is an update's answer for a record to delete: null is written
+// under the ETag the record was read with.
+var errWithdraw = errors.New("credsvc: the record is withdrawn")
+
+// Withdraw deletes a run's unclaimed record while it is the one of ticketHash,
+// so that ticket can never be claimed (D5188). A claimed one is ErrClaimed and
+// stays; no record, or another ticket's, is nothing to withdraw.
+func (s rtdbIssuanceStore) Withdraw(ctx context.Context, slug, run, ticketHash string) error {
+	path, err := issuancePath(slug, run)
+	if err != nil {
+		return err
+	}
+	_, err = s.update(ctx, path, nil, func(cur identitywire.Record, found bool) (identitywire.Record, bool, error) {
+		switch {
+		case !found, cur.TicketHash != ticketHash:
+			return cur, false, nil
+		case cur.Claimed.Account != "":
+			return cur, false, identitywire.ErrClaimed
+		}
+		return cur, true, errWithdraw
+	})
+	return err
+}
+
 // claimantOf is the account a record's claim must come from: the job account
 // it names, or for a local run the person who asked for it (D4520).
 func claimantOf(rec identitywire.Record) string {
@@ -244,13 +268,17 @@ func (s rtdbIssuanceStore) update(ctx context.Context, path string, gate func() 
 			}
 		}
 		next, write, err := f(cur, found)
+		var value any = next
+		if errors.Is(err, errWithdraw) {
+			value, err = nil, nil
+		}
 		if err != nil {
 			return identitywire.Record{}, err
 		}
 		if !write {
 			return next, nil
 		}
-		err = s.db.PutIfMatch(ctx, path, etag, next)
+		err = s.db.PutIfMatch(ctx, path, etag, value)
 		if errors.Is(err, rtdb.ErrPrecondition) {
 			continue
 		}

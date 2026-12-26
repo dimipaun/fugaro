@@ -26,7 +26,7 @@ func (r *initRig) installationState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.Write([]byte("{}")); err != nil {
+	if _, err := w.Write([]byte(`{"version":4}`)); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Close(); err != nil {

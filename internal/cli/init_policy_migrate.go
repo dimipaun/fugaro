@@ -163,6 +163,16 @@ type policyMigration struct {
 	// own warnings (m.pub.warns), deduplicated, so the two halves of one write
 	// cannot say the same thing twice.
 	derivedWarns []string
+
+	// tookEngines is the engines this file states that the plan left as the
+	// node holds them (D5158); replacesEngines is whether it puts one of the
+	// file's over the node's instead.
+	tookEngines     config.Engines
+	replacesEngines bool
+	// take writes tookEngines into the file. The confirmation calls it once
+	// nothing can cut the plan any more: a file taken under a plan that is
+	// then cut records no generation, and is taken again over a later edit.
+	take func() error
 	// grades is what the retired grades' migration found (update_grades_migrate.go).
 	grades *gradeMigration
 	// gradeEngines is the engines catalog the publish writes: the file's own
@@ -254,7 +264,7 @@ func (e *policyMigrationNotOurs) Error() string { return e.reason }
 // to gcp_project, its own database and its own mark) asks a read it already had
 // to make anyway.
 func policyMigrationFor(ctx context.Context, lc *localcfg.Config) (m *policyMigration, published bool, err error) {
-	return policyMigrationForIn(ctx, lc, policyConfigPath(lc), nil, nil)
+	return policyMigrationForIn(ctx, lc, policyConfigPath(lc), nil, nil, false)
 }
 
 // policyMigrationForIn is policyMigrationFor with the local config file named by
@@ -270,7 +280,7 @@ func policyMigrationFor(ctx context.Context, lc *localcfg.Config) (m *policyMigr
 //
 // say takes the line of each pool left off the node when the run builds no
 // publish, whose diff would carry it; nil drops them.
-func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath string, held []string, projects *bbProjects, say ...func(string)) (m *policyMigration, published bool, err error) {
+func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath string, held []string, projects *bbProjects, keepNodeEngines bool, say ...func(string)) (m *policyMigration, published bool, err error) {
 	decideEffortHold(ctx, lc)
 	decideEmptyPoolHold(ctx, lc)
 	lc, db, err := budgetDBFor(ctx, lc)
@@ -402,6 +412,53 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		// over the node's, and no other member of the node is touched. It asks
 		// the file and the node alone, so an update that stopped before this
 		// write is finished by the next one.
+		// A held pool keeps this file behind on every update (m.stale), so a
+		// take there would leave each `engines set` unpublished, or put the
+		// node's engine back over it where the plan writes: the replace stands.
+		// So it does while retired grades wait: their engines were chosen from
+		// this file's before any take, and their publish writes the catalog.
+		if keepNodeEngines && !holdsPool(lc, old) && len(migrated.Engines) <= len(lc.Engines) {
+			// No merge of the project file ran, so an engine that differs may
+			// be a teammate's edit this machine never read: the node's stands
+			// (D5158), on a copy the stage then writes into the file (D5178).
+			cat, _ := publishedEngines(lc, old)
+			took := config.Engines{}
+			for name, e := range old.Engines {
+				if _, stated := lc.Engines[name]; stated && jsonText(cat[name]) != jsonText(e) {
+					took[name] = withoutRefusedEfforts(name, e, lc.Providers)
+				}
+			}
+			engines := maps.Clone(lc.Engines)
+			maps.Copy(engines, took)
+			// A taken engine's parent comes with it, or the loader would name
+			// a key this file never held; a name already in engines is not
+			// asked again, so a cycle on the node ends.
+			for grew := true; grew; {
+				grew = false
+				for _, e := range took {
+					parent, held := old.Engines[e.Extends]
+					if _, has := engines[e.Extends]; held && !has {
+						parent = withoutRefusedEfforts(e.Extends, parent, lc.Providers)
+						engines[e.Extends], took[e.Extends], grew = parent, parent, true
+					}
+				}
+			}
+			// The file must still load with them, by the check its own write
+			// makes: where it would not, nothing is taken and the replace
+			// below stands, so the update completes.
+			if len(took) > 0 && takenEnginesLoad(configPath, took) {
+				// And the node must be publishable with them: the publish's
+				// own check, on the catalog it would write.
+				next := *lc
+				next.Engines = engines
+				probe := *old
+				probe.Engines, probe.Engine = publishedEngines(&next, old)
+				if _, err := mergedEngineProblems(&probe, old); err == nil {
+					m.tookEngines = took
+					lc, m.lc = &next, &next
+				}
+			}
+		}
 		if cat, pick := publishedEngines(lc, old); jsonText(cat) != jsonText(old.Engines) || jsonText(pick) != jsonText(old.Engine) {
 			probe := *old
 			probe.Engines, probe.Engine = cat, pick
@@ -429,14 +486,22 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 			// An engine the node held with another value is named: it may be
 			// a teammate's edit this machine's file is put over.
 			changed := "engines merged with this machine's entries"
-			var replaced []string
-			for _, name := range slices.Sorted(maps.Keys(old.Engines)) {
-				if jsonText(cat[name]) != jsonText(old.Engines[name]) {
+			var replaced, added []string
+			for _, name := range slices.Sorted(maps.Keys(cat)) {
+				if _, held := old.Engines[name]; !held {
+					added = append(added, name)
+				} else if jsonText(cat[name]) != jsonText(old.Engines[name]) {
 					replaced = append(replaced, name)
 				}
 			}
-			if len(replaced) > 0 {
+			switch {
+			case len(replaced) > 0:
 				changed = withheldLine(changed+"; replaced on the node: ", replaced, "")
+				m.replacesEngines = true
+			case keepNodeEngines && len(added) > 0:
+				// This machine never reads the bucket's list, so an engine a
+				// teammate removed comes back here: it is named (D5172).
+				changed = withheldLine(changed+"; added to the node: ", added, "")
 			}
 			old.Engines, old.Engine = cat, pick
 			moved, base, m.moved = patched, patched, patched
@@ -1080,6 +1145,26 @@ func (m *policyMigration) migratesTheNodesOwnMap() bool {
 		m.node != nil && m.node.ImageMap != nil && m.node.RepoImages == nil
 }
 
+// reseedRefuses is whether the re-seed would leave a member to the hand. It
+// asks a scratch parse of the file, because reseedPolicyKeys edits the config
+// it is given; a file it cannot read counts as a refusal.
+func (m *policyMigration) reseedRefuses() bool {
+	old, err := localcfg.ReadConfigFile(m.path)
+	if err != nil {
+		return true
+	}
+	scratch, err := localcfg.ParseJoined(old)
+	if err != nil {
+		return true
+	}
+	var members []string
+	for _, d := range m.reseedDrift() {
+		members = append(members, d.Member)
+	}
+	_, _, hand := reseedPolicyKeys(old, scratch, m.node, members)
+	return len(hand) > 0
+}
+
 // reseedDrift is m.drift without the row the map's own migration added (U1b,
 // R14): this run's file states the new member because the migration is about to
 // write it there, and a re-seed writes the published node's values into the file
@@ -1248,6 +1333,9 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 			}); err != nil {
 				return err
 			}
+			if err := m.takeNow(); err != nil {
+				return err
+			}
 			if err := m.recordGeneration(ctx, cmd); err != nil {
 				return err
 			}
@@ -1258,6 +1346,9 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 		// confirm by name — the file is backed up and replaced the same way, and
 		// the two lines the caller prints say what was recorded and where the
 		// backup is.
+		if err := m.takeNow(); err != nil {
+			return err
+		}
 		return m.recordGeneration(ctx, cmd)
 	}
 	m.show(w)
@@ -1370,6 +1461,13 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 		return err
 	}
 	if err := m.writeLocalPoolPrincipals(cmd); err != nil {
+		return err
+	}
+	// After everything that can still refuse: the file takes an engine only
+	// when this same apply goes on to record the generation, so no update takes
+	// twice. A node written with no take is harmless: the file is still stale
+	// and the next update takes.
+	if err := m.takeNow(); err != nil {
 		return err
 	}
 	if err := m.recordGeneration(ctx, cmd); err != nil {
@@ -1609,6 +1707,14 @@ func (m *policyMigration) recordGeneration(ctx context.Context, cmd *cobra.Comma
 	return policyGenerationRecord(w, m.path, m.lc, m.record)
 }
 
+// takeNow runs the plan's take; a plan that was cut has none.
+func (m *policyMigration) takeNow() error {
+	if m.take == nil {
+		return nil
+	}
+	return m.take()
+}
+
 // detailOr is where the generation record's line goes: the update's detail stream
 // when the stage set one, else w.
 func (m *policyMigration) detailOr(w io.Writer) io.Writer {
@@ -1661,6 +1767,9 @@ func (m *policyMigration) confirmReseed(ctx context.Context, cmd *cobra.Command,
 		if m.stale {
 			return m.importPolicyNodeCloneURLs(w)
 		}
+		if err := m.takeNow(); err != nil {
+			return err
+		}
 		if err := policyGenerationRecord(m.detailOr(w), m.path, m.lc, m.generations.published); err != nil {
 			return err
 		}
@@ -1680,6 +1789,9 @@ func (m *policyMigration) confirmReseed(ctx context.Context, cmd *cobra.Command,
 	// re-seeded from — recording the generation the node was at before the write
 	// would leave the file refusing the operator's own next edit against the node
 	// this very run wrote.
+	if err := m.takeNow(); err != nil {
+		return err
+	}
 	if err := m.recordGeneration(ctx, cmd); err != nil {
 		return err
 	}
@@ -1731,6 +1843,7 @@ func (m *policyMigration) cutTo(w io.Writer, cause, fixLeft, fixMigrated string)
 //
 // A file behind the node's generation records nothing (path empty): recording
 // the node it did not read would make its older keys look like the node's own.
+// Nor does a plan that took an engine, which this write leaves out of the file.
 func (m *policyMigration) withoutEdit() *policyMigration {
 	if m.moved == nil || m.raw == nil {
 		return nil
@@ -1745,7 +1858,7 @@ func (m *policyMigration) withoutEdit() *policyMigration {
 	}
 	out := &policyMigration{lc: m.lc, db: m.db, etag: m.etag, from: m.from, moved: moved, changes: changes,
 		identities: m.identities, raw: m.raw, path: m.path, recorded: m.recorded, importCloneURLs: m.importCloneURLs, detail: m.detail}
-	if m.generations != nil {
+	if m.generations != nil || len(m.tookEngines) > 0 {
 		out.path, out.importCloneURLs = "", nil
 	}
 	return out
@@ -2262,6 +2375,11 @@ type policyMigrateStage struct {
 	// run makes to tell whether a publish is owed (R14); forget drops them.
 	docChecked, docPending bool
 
+	// noMerge is whether this run's project-file publish, in the owner's own
+	// session, returned no merged document: the plan then keeps the node's
+	// engines (D5158).
+	noMerge bool
+
 	// plannedOnMerge is whether the cached plan read the merged engines from
 	// a copy (withMergedEngines), which it does only after this machine's own
 	// config was refused.
@@ -2306,6 +2424,13 @@ func (s *policyMigrateStage) publishDocument(ctx context.Context) (bool, error) 
 	}
 	s.docChecked = false
 	s.takeMergedEngines(res.Merged)
+	// A plan that read another answer from the dry run is made again.
+	if noMerge := res.Merged == nil && res.AgentMarker == ""; noMerge != s.noMerge {
+		s.noMerge = noMerge
+		if s.m != nil && (s.m.replacesEngines || len(s.m.tookEngines) > 0) {
+			s.forget()
+		}
+	}
 	return res.Written, nil
 }
 
@@ -2322,6 +2447,69 @@ func (s *policyMigrateStage) takeMergedEngines(merged []byte) {
 	if doc != nil || s.plannedOnMerge {
 		s.forget()
 	}
+}
+
+// enginesTookLine is the line for an engine the file gave up for the node's.
+func enginesTookLine(name string) string {
+	return "engine " + safetext.Field(name) + ": took the published one; change it with `" + selfCommand() + " engines set`"
+}
+
+// fileWithEngines is the file at path as the take writes it: read again, with
+// took over its own engines. The plan's judgment and the write share it, so
+// they cannot differ.
+func fileWithEngines(path string, took config.Engines) (old []byte, next *localcfg.Config, err error) {
+	if old, err = localcfg.ReadConfigFile(path); err != nil {
+		return nil, nil, err
+	}
+	cur, err := localcfg.ParseJoined(old)
+	if err != nil {
+		return nil, nil, err
+	}
+	file := *cur
+	file.Engines = maps.Clone(cur.Engines)
+	if file.Engines == nil {
+		file.Engines = config.Engines{}
+	}
+	maps.Copy(file.Engines, took)
+	return old, &file, nil
+}
+
+// takenEnginesLoad asks userSave's own question of the file a take would
+// write, and writes nothing: a rule the loader gains is asked here with it.
+func takenEnginesLoad(path string, took config.Engines) bool {
+	_, next, err := fileWithEngines(path, took)
+	if err != nil {
+		return false
+	}
+	data, err := next.Marshal()
+	if err != nil {
+		return false
+	}
+	_, err = localcfg.Parse(data)
+	return err == nil
+}
+
+// takeNodeEngines writes the node's engines the plan kept into this machine's
+// file, before the node's generation is recorded: a file left differing under
+// that record would publish its old value over the teammate's next time.
+func (s *policyMigrateStage) takeNodeEngines(m *policyMigration) error {
+	if len(m.tookEngines) == 0 {
+		return nil
+	}
+	old, next, err := fileWithEngines(s.e.path, m.tookEngines)
+	if err != nil {
+		return userErr("taking the published engines into %s: %v; nothing was written", safetext.Field(s.e.path), err)
+	}
+	mine := maps.Clone(s.e.lc.Engines)
+	maps.Copy(mine, m.tookEngines)
+	if err := userSave(s.e.r.stageDetail(), s.e.path, old, next); err != nil {
+		return err
+	}
+	s.e.lc.Engines = mine
+	for _, name := range slices.Sorted(maps.Keys(m.tookEngines)) {
+		s.e.r.noteShown(enginesTookLine(name))
+	}
+	return nil
 }
 
 // mergedEnginesDoc is the merged project file when its engines differ from
@@ -2354,12 +2542,19 @@ func withMergedEngines(lc *localcfg.Config, merged []byte) *localcfg.Config {
 // mergedBeforePublish is the project file's merge, dry: nil where there is
 // none to take (an agent's session, a skipped or refused publish).
 func (s *policyMigrateStage) mergedBeforePublish(ctx context.Context) []byte {
+	merged, _ := s.dryPublish(ctx)
+	return merged
+}
+
+// dryPublish is the project file's merge, dry, and whether the owner's own
+// publish will return none: a conflict or a failed read is not that answer.
+func (s *policyMigrateStage) dryPublish(ctx context.Context) (merged []byte, none bool) {
 	res, err := publishProjectConfig(withConfigPin(ctx, s.e.r.pin), s.e.lc, projectPublishOptions{
 		DryRun: true, Out: io.Discard, Resolve: s.e.r.o.layerMerge, ConvergeRead: s.e.r.convergeRead})
 	if err != nil {
-		return nil
+		return nil, false
 	}
-	return res.Merged
+	return res.Merged, res.Merged == nil && res.AgentMarker == "" && !res.Pending
 }
 
 // policyNoneDetail is what both doors say for a project that has a budget
@@ -2420,7 +2615,10 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		if s.lifted == nil && !s.e.r.o.afterWrite && s.e.r.o.doorName() == updateDoor.name {
 			lc.SetEmptyPoolHold(effortHeldInUpdate)
 		}
-		m, published, err := policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc), s.e.r.warn)
+		// No take under a typed --json: its confirmation is refused, and the
+		// replace is the widening that cuts the plan instead (D5158).
+		typedJSON := s.e.r.cmd != nil && boolFlag(s.e.r.cmd, "json")
+		m, published, err := policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc), s.noMerge && !typedJSON, s.e.r.warn)
 		// This machine's own config first, and the merged engines only for a
 		// plan that was refused: the copy takes the engines and not the routing
 		// table beside them, so a plan made on it from the start would refuse a
@@ -2435,12 +2633,25 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		if err != nil || m != nil && m.waits {
 			if next := withMergedEngines(lc, s.mergedBeforePublish(ctx)); next != lc {
 				next.SetEffortHold(effortHeldInUpdate)
-				m2, published2, err2 := policyMigrationForIn(ctx, next, s.e.path, s.heldRepos, s.e.r.bbProjects(next), s.e.r.warn)
+				m2, published2, err2 := policyMigrationForIn(ctx, next, s.e.path, s.heldRepos, s.e.r.bbProjects(next), false, s.e.r.warn)
 				if err2 == nil || errors.As(err, new(*mergedEnginesError)) {
 					s.plannedOnMerge = true
 					m, published, err = m2, published2, err2
 				}
 			}
+		}
+		// Asked only of a plan that would replace an engine on the node, so the
+		// preview names what the apply does (D5158).
+		if err == nil && m != nil && m.replacesEngines && !s.noMerge && !typedJSON {
+			if _, none := s.dryPublish(ctx); none {
+				s.noMerge = true
+				m, published, err = policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc), true, s.e.r.warn)
+			}
+		}
+		// A re-seed that refuses records no generation, so its take would be
+		// made again on every update, over each `engines set` (D5158).
+		if err == nil && m != nil && len(m.tookEngines) > 0 && m.generations != nil && m.reseedRefuses() {
+			m, published, err = policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc), false, s.e.r.warn)
 		}
 		s.m, s.published, s.err = m, published, err
 		if m != nil {
@@ -2698,6 +2909,7 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 			return initflow.Outcome{}, &initflow.AgentError{Marker: marker}
 		}
 	}
+	m.take = func() error { return s.takeNodeEngines(m) }
 	s.nameOwnEdit(ctx, m)
 	// The diff, the confirmation and every line of the write go through the
 	// run's own writer, and the questions this stage asks are the shared ones
@@ -2721,6 +2933,11 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 	// m.write having landed — so this run reached every repository that is not
 	// held, which is what RepoLines reports. A confirmation whose whole work was
 	// the generation record writes no node (writesNode) and sets nothing.
+	// The take planned on a copy, which alone got the generation: a later
+	// policy apply of this run would read the run's own config as stale.
+	if len(m.tookEngines) > 0 && m.lc != nil {
+		s.e.lc.PolicyGeneration = m.lc.PolicyGeneration
+	}
 	s.wrote = m.writesNode()
 	if m.grades != nil && s.wrote {
 		m.grades.published = true

@@ -69,7 +69,7 @@ would leave is one the checks refuse, and every refusal names the fix.
 ` + "`ls`" + ` is offline: it reads this machine's files and reaches no bucket, no
 database and no host.`,
 	}
-	cmd.AddCommand(newRoutingLsCmd(), newRoutingSetCmd(), newRoutingRmCmd())
+	cmd.AddCommand(newRoutingLsCmd(), newRoutingAddCmd(), newRoutingSetCmd(), newRoutingRmCmd())
 	return cmd
 }
 
@@ -329,7 +329,9 @@ func routingModels(cmd *cobra.Command, lc *localcfg.Config) ([]routingModel, err
 		out = append(out, m)
 	}
 	for _, name := range config.CraftNames {
-		add(eff[name].Model, name)
+		for _, model := range eff[name].Models.Or(eff[name].Model) {
+			add(model, name)
+		}
 	}
 	for _, agent := range agents {
 		for _, model := range agent.PinnedModels() {
@@ -434,6 +436,18 @@ func routingParseSource(arg string) (routing.Source, error) {
 		config.CodeSpan("provider:NAME"), config.CodeSpan(string(routing.KindVertex)))
 }
 
+func newRoutingAddCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "add <pattern> <source>...",
+		Short: "Write the routing table entry of a pattern that has none",
+		Long: `Write a new entry of this project's routing table. PATTERN and SOURCE are spelled as for ` + "`fugaro routing set`" + `, which changes an entry that exists.
+
+` + "`fugaro update`" + ` publishes it.`,
+		Args: cobra.MinimumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error { return runRoutingSet(cmd, args[0], args[1:], true) },
+	}
+}
+
 func newRoutingSetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "set <pattern> <source>...",
@@ -466,12 +480,12 @@ Only the ` + "`model_routing:`" + ` block of the config is rewritten: every comm
 every other key of the file is kept. The change reaches a run through the
 published policy, which ` + "`fugaro update`" + ` publishes.`,
 		Args: cobra.MinimumNArgs(2),
-		RunE: func(cmd *cobra.Command, args []string) error { return runRoutingSet(cmd, args[0], args[1:]) },
+		RunE: func(cmd *cobra.Command, args []string) error { return runRoutingSet(cmd, args[0], args[1:], false) },
 	}
 	return cmd
 }
 
-func runRoutingSet(cmd *cobra.Command, pattern string, args []string) error {
+func runRoutingSet(cmd *cobra.Command, pattern string, args []string, add bool) error {
 	if strings.TrimSpace(pattern) == "" {
 		return userErr("the pattern is empty: write the model or the pattern the entry answers, such as %s", config.CodeSpan("claude-*"))
 	}
@@ -486,7 +500,18 @@ func runRoutingSet(cmd *cobra.Command, pattern string, args []string) error {
 	what := fmt.Sprintf("set the routing entry %s", config.CodeSpan(pattern))
 	// The command a refused write prints is the whole of what a person runs at
 	// their own terminal, so it carries the arguments this run was given.
-	return routingWrite(cmd, "fugaro routing set "+pattern+" "+strings.Join(args, " "), what, routingSetEdit(pattern, chain))
+	verb, edit := "set", routingSetEdit(pattern, chain)
+	if add {
+		verb = "add"
+		write := edit
+		edit = func(table routing.Table) (routing.Table, error) {
+			if slices.ContainsFunc(table, func(e routing.Entry) bool { return e.Match == pattern }) {
+				return nil, userErr("the table has an entry for %s already: fugaro routing set changes it; nothing was written", config.CodeSpan(pattern))
+			}
+			return write(table)
+		}
+	}
+	return routingWrite(cmd, "fugaro routing "+verb+" "+pattern+" "+strings.Join(args, " "), what, edit)
 }
 
 // routingSetEdit is the one edit `fugaro routing set` makes, and the edit every

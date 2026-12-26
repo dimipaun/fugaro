@@ -20,6 +20,7 @@ cmd	accounts pool contribute
 cmd	accounts pool designate
 cmd	accounts pool ls
 cmd	accounts pool move
+cmd	accounts pool rename
 cmd	accounts pool rm
 cmd	accounts pool rm-member
 cmd	accounts pool set
@@ -93,6 +94,9 @@ cmd	image build
 cmd	image check
 cmd	image ls
 cmd	image map
+cmd	image map add
+cmd	image map ls
+cmd	image map rm
 cmd	image map set
 cmd	image promote
 cmd	image prune
@@ -151,10 +155,15 @@ cmd	plan graph
 cmd	plan status
 cmd	project
 cmd	project binaries
+cmd	project binaries add
 cmd	project binaries allow
 cmd	project binaries deny
+cmd	project binaries ls
 cmd	project binaries max-bytes
+cmd	project binaries rm
+cmd	project binaries set
 cmd	project clone-url
+cmd	project clone-url add
 cmd	project clone-url ls
 cmd	project clone-url rm
 cmd	project clone-url set
@@ -186,7 +195,17 @@ cmd	project routing show
 cmd	project routing unset
 cmd	project show
 cmd	project sync
+cmd	project trusted
+cmd	project trusted add
+cmd	project trusted ls
+cmd	project trusted rm
+cmd	project trusted set
 cmd	project use
+cmd	project verifiers
+cmd	project verifiers add
+cmd	project verifiers ls
+cmd	project verifiers rm
+cmd	project verifiers set
 cmd	reaper
 cmd	recipe
 cmd	recipes
@@ -202,6 +221,9 @@ cmd	review
 cmd	review show
 cmd	rigor
 cmd	rigor floor
+cmd	rigor floor add
+cmd	rigor floor ls
+cmd	rigor floor rm
 cmd	rigor floor set
 cmd	rigor floor show
 cmd	rigor floor unset
@@ -210,6 +232,7 @@ cmd	rigor security add
 cmd	rigor security rm
 cmd	rigor set
 cmd	routing
+cmd	routing add
 cmd	routing ls
 cmd	routing rm
 cmd	routing set
@@ -242,7 +265,9 @@ cmd	secrets user set
 cmd	security
 cmd	security paths
 cmd	settings
+cmd	settings add
 cmd	settings get
+cmd	settings rm
 cmd	settings set
 cmd	settings unset
 cmd	setup
@@ -380,6 +405,8 @@ flag	accounts pool move	bool		--shared
 flag	accounts pool move	bool	-h	--help
 flag	accounts pool move	value		--from
 flag	accounts pool move	value		--to
+flag	accounts pool rename	bool		--shared
+flag	accounts pool rename	bool	-h	--help
 flag	accounts pool rm	bool		--shared
 flag	accounts pool rm	bool	-h	--help
 flag	accounts pool rm	value		--layer
@@ -789,6 +816,22 @@ flag	image ls	value		--project
 flag	image ls	value		--region
 flag	image map	bool	-h	--help
 flag	image map	bool	-v	--verbose
+flag	image map add	bool	-h	--help
+flag	image map add	value		--config
+flag	image map add	value		--gcp-project
+flag	image map add	value		--project
+flag	image map add	value		--region
+flag	image map ls	bool		--json
+flag	image map ls	bool	-h	--help
+flag	image map ls	value		--config
+flag	image map ls	value		--gcp-project
+flag	image map ls	value		--project
+flag	image map ls	value		--region
+flag	image map rm	bool	-h	--help
+flag	image map rm	value		--config
+flag	image map rm	value		--gcp-project
+flag	image map rm	value		--project
+flag	image map rm	value		--region
 flag	image map set	bool	-h	--help
 flag	image map set	value		--config
 flag	image map set	value		--gcp-project
@@ -1113,11 +1156,17 @@ flag	project	bool	-h	--help
 flag	project	bool	-v	--verbose
 flag	project binaries	bool	-h	--help
 flag	project binaries	bool	-v	--verbose
+flag	project binaries add	bool	-h	--help
 flag	project binaries allow	bool	-h	--help
 flag	project binaries deny	bool	-h	--help
+flag	project binaries ls	bool		--json
+flag	project binaries ls	bool	-h	--help
 flag	project binaries max-bytes	bool	-h	--help
+flag	project binaries rm	bool	-h	--help
+flag	project binaries set	bool	-h	--help
 flag	project clone-url	bool	-h	--help
 flag	project clone-url	bool	-v	--verbose
+flag	project clone-url add	bool	-h	--help
 flag	project clone-url ls	bool		--json
 flag	project clone-url ls	bool	-h	--help
 flag	project clone-url rm	bool	-h	--help
@@ -1235,8 +1284,55 @@ flag	project sync	value		--gcp-project
 flag	project sync	value		--github-app-id
 flag	project sync	value		--project
 flag	project sync	value		--region
+flag	project trusted	bool	-h	--help
+flag	project trusted	bool	-v	--verbose
+flag	project trusted add	bool		--dry-run
+flag	project trusted add	bool		--json
+flag	project trusted add	bool		--no-apply
+flag	project trusted add	bool	-h	--help
+flag	project trusted add	value		--config
+flag	project trusted add	value		--project
+flag	project trusted add	value		--repo
+flag	project trusted ls	bool		--json
+flag	project trusted ls	bool	-h	--help
+flag	project trusted rm	bool		--dry-run
+flag	project trusted rm	bool		--json
+flag	project trusted rm	bool		--no-apply
+flag	project trusted rm	bool	-h	--help
+flag	project trusted rm	value		--config
+flag	project trusted rm	value		--project
+flag	project trusted rm	value		--repo
+flag	project trusted set	bool		--dry-run
+flag	project trusted set	bool		--json
+flag	project trusted set	bool		--no-apply
+flag	project trusted set	bool	-h	--help
+flag	project trusted set	value		--config
+flag	project trusted set	value		--project
+flag	project trusted set	value		--repo
 flag	project use	bool		--json
 flag	project use	bool	-h	--help
+flag	project verifiers	bool	-h	--help
+flag	project verifiers	bool	-v	--verbose
+flag	project verifiers add	bool		--dry-run
+flag	project verifiers add	bool		--json
+flag	project verifiers add	bool		--no-apply
+flag	project verifiers add	bool	-h	--help
+flag	project verifiers add	value		--config
+flag	project verifiers add	value		--project
+flag	project verifiers ls	bool		--json
+flag	project verifiers ls	bool	-h	--help
+flag	project verifiers rm	bool		--dry-run
+flag	project verifiers rm	bool		--json
+flag	project verifiers rm	bool		--no-apply
+flag	project verifiers rm	bool	-h	--help
+flag	project verifiers rm	value		--config
+flag	project verifiers rm	value		--project
+flag	project verifiers set	bool		--dry-run
+flag	project verifiers set	bool		--json
+flag	project verifiers set	bool		--no-apply
+flag	project verifiers set	bool	-h	--help
+flag	project verifiers set	value		--config
+flag	project verifiers set	value		--project
 flag	reaper	bool		--dry-run
 flag	reaper	bool	-h	--help
 flag	reaper	value		--config
@@ -1309,16 +1405,21 @@ flag	rigor	bool	-h	--help
 flag	rigor	bool	-v	--verbose
 flag	rigor floor	bool	-h	--help
 flag	rigor floor	bool	-v	--verbose
+flag	rigor floor add	bool	-h	--help
+flag	rigor floor add	value		--config
+flag	rigor floor add	value		--project
+flag	rigor floor ls	bool		--json
+flag	rigor floor ls	bool	-h	--help
+flag	rigor floor ls	value		--config
+flag	rigor floor ls	value		--project
+flag	rigor floor rm	bool	-h	--help
+flag	rigor floor rm	value		--config
+flag	rigor floor rm	value		--project
 flag	rigor floor set	bool	-h	--help
 flag	rigor floor set	value		--config
 flag	rigor floor set	value		--project
-flag	rigor floor show	bool		--json
 flag	rigor floor show	bool	-h	--help
-flag	rigor floor show	value		--config
-flag	rigor floor show	value		--project
 flag	rigor floor unset	bool	-h	--help
-flag	rigor floor unset	value		--config
-flag	rigor floor unset	value		--project
 flag	rigor security	bool	-h	--help
 flag	rigor security	bool	-v	--verbose
 flag	rigor security add	bool		--always-level-3
@@ -1349,6 +1450,7 @@ flag	rigor set	value		--project
 flag	rigor set	value		--repo
 flag	routing	bool	-h	--help
 flag	routing	bool	-v	--verbose
+flag	routing add	bool	-h	--help
 flag	routing ls	bool		--json
 flag	routing ls	bool	-h	--help
 flag	routing ls	value		--config
@@ -1598,11 +1700,27 @@ flag	settings	value		--grep
 flag	settings	value		--layer
 flag	settings	value		--project
 flag	settings	value		--repo
+flag	settings add	bool		--dry-run
+flag	settings add	bool		--json
+flag	settings add	bool		--no-apply
+flag	settings add	bool	-h	--help
+flag	settings add	value		--config
+flag	settings add	value		--layer
+flag	settings add	value		--project
+flag	settings add	value		--repo
 flag	settings get	bool		--json
 flag	settings get	bool	-h	--help
 flag	settings get	value		--config
 flag	settings get	value		--project
 flag	settings get	value		--repo
+flag	settings rm	bool		--dry-run
+flag	settings rm	bool		--json
+flag	settings rm	bool		--no-apply
+flag	settings rm	bool	-h	--help
+flag	settings rm	value		--config
+flag	settings rm	value		--layer
+flag	settings rm	value		--project
+flag	settings rm	value		--repo
 flag	settings set	bool		--ask
 flag	settings set	bool		--dry-run
 flag	settings set	bool		--executable-changes

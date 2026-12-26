@@ -264,6 +264,11 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 		reaches: "move team-a from pools.claude-pool to pools.spare",
 		seed:    closedStdinPoolMoveSeed,
 	},
+	"fugaro accounts pool rename": {
+		args:    []string{"claude-pool", "new-pool", "--shared"},
+		reaches: "rename pools.claude-pool to new-pool",
+		seed:    closedStdinPoolSeed,
+	},
 	// The two alias writes are one edit of the block and one converge, and the
 	// sentence each fixture reads is the diff line of the entry that moved: the
 	// set's is the new target, the rm's the entry on its way out. Both need the
@@ -330,8 +335,16 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 		args:    []string{"--backoff-cap", "1h"},
 		reaches: "write the credentials cascade: backoff.cap = 1h",
 	},
-	"fugaro settings set":   {args: []string{"base_branch", "main"}, reaches: "base_branch → main"},
-	"fugaro settings unset": {args: []string{"base_branch"}, reaches: "remove base_branch from", seed: closedStdinSetBaseBranch},
+	"fugaro settings add":          {args: []string{"followup.trusted", "1002", "--layer", "local"}, reaches: "followup.trusted → add 1002"},
+	"fugaro settings rm":           {args: []string{"followup.trusted", "1001", "--layer", "local"}, reaches: "followup.trusted → remove 1001", seed: closedStdinListsSeed},
+	"fugaro project trusted add":   {args: []string{"1002"}, reaches: "followup.trusted → add 1002"},
+	"fugaro project trusted rm":    {args: []string{"1001"}, reaches: "followup.trusted → remove 1001", seed: closedStdinListsSeed},
+	"fugaro project trusted set":   {args: []string{"1002", "1003"}, reaches: "followup.trusted → 1002, 1003"},
+	"fugaro project verifiers add": {args: []string{"b@acme.test"}, reaches: "verifier_accounts → add b@acme.test"},
+	"fugaro project verifiers rm":  {args: []string{"a@acme.test"}, reaches: "verifier_accounts → remove a@acme.test", seed: closedStdinListsSeed},
+	"fugaro project verifiers set": {args: []string{"b@acme.test"}, reaches: "verifier_accounts → b@acme.test"},
+	"fugaro settings set":          {args: []string{"base_branch", "main"}, reaches: "base_branch → main"},
+	"fugaro settings unset":        {args: []string{"base_branch"}, reaches: "remove base_branch from", seed: closedStdinSetBaseBranch},
 	// The two workflow writes are repository-scoped, so their fixture's world
 	// is a checkout of a repository of the world's own project, whose file
 	// already defines the workflows they work on — and what they write there is
@@ -353,6 +366,7 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// entry it changes is the proof the run reached the write rather than the
 	// refusal a project with no config file of its own meets. rm takes an entry
 	// away, so its seed writes one first.
+	"fugaro project clone-url add": {args: []string{"github/acme/app", "https://github.com/acme/app"}, reaches: "write clone_urls[github/acme/app]"},
 	"fugaro project clone-url set": {
 		args:    []string{"github/acme/app", "https://github.com/acme/app"},
 		reaches: "write clone_urls[github/acme/app] = https://github.com/acme/app in",
@@ -369,15 +383,16 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// and whose cap the fixture lowers — a removal from a file that states no
 	// block is this command's own refusal, and a sentence naming the change is
 	// the proof each run reached its write rather than one of them.
-	"fugaro project binaries allow": {
+	"fugaro project binaries add": {
 		args:    []string{"brand/*.png"},
 		reaches: "binaries.allow → add brand/*.png",
 	},
-	"fugaro project binaries deny": {
+	"fugaro project binaries rm": {
 		args:    []string{"brand/*.png"},
 		reaches: "binaries.allow → remove brand/*.png",
 		seed:    closedStdinBinariesSeed,
 	},
+	"fugaro project binaries set": {args: []string{"brand/*.png", "docs/*.png"}, reaches: "binaries.allow → brand/*.png, docs/*.png"},
 	"fugaro project binaries max-bytes": {
 		args:    []string{"1048576"},
 		reaches: "binaries.max_bytes → 1048576",
@@ -444,6 +459,8 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	"fugaro image allow rm":       {args: []string{"gcp-service-account", `^home/fugaro/\.netrc$`}},
 	"fugaro image gate":           {args: []string{"--record", "r", "--slug", "s", "--bucket", "file:///nonexistent"}},
 	"fugaro image git-credential": {args: []string{"--out", "git-cred"}},
+	"fugaro image map add":        {args: []string{"acme/app", "base"}, reaches: "runs the catalog entry"},
+	"fugaro image map rm":         {args: []string{"acme/app"}, reaches: "is out of the image map", seed: closedStdinImageMapSeed},
 	"fugaro image map set":        {args: []string{"acme/app", "base"}, reaches: "runs the catalog entry"},
 	"fugaro image promote":        {args: []string{"base"}},
 	"fugaro image record":         {args: []string{"--in", "r", "--digest-from", "a", "--base-digest-from", "b", "--image", "i", "--base", "ba", "--build-id", "x", "--slug", "s", "--bucket", "file:///nonexistent"}},
@@ -499,6 +516,7 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// applySettingsEdit's, and this world has no agent marker — so what the
 	// closed stdin has to show is that neither waits for a person to answer,
 	// and the sentence each is read by is the write's own.
+	"fugaro routing add": {args: []string{"claude-*", "anthropic"}, reaches: "set the routing entry `claude-*`"},
 	"fugaro routing set": {args: []string{"claude-*", "anthropic"}, reaches: "set the routing entry `claude-*`"},
 	"fugaro routing rm": {
 		args:    []string{"zzz-*"},
@@ -553,8 +571,9 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// in the world for them to take one out of. Neither may print a question
 	// here: no command waits on stdin any more (D1540, D1552, D1555), and the
 	// sentence naming the change is the proof this fixture reaches the write.
-	"fugaro rigor floor set":   {args: []string{"pro", "l2"}, reaches: "set review_floor.pro from l2, l3 to l2 in", seed: closedStdinRigorFloorSeed},
-	"fugaro rigor floor unset": {args: []string{"pro"}, reaches: "remove review_floor.pro (l2, l3) in", seed: closedStdinRigorFloorSeed},
+	"fugaro rigor floor set": {args: []string{"pro", "l2"}, reaches: "set review_floor.pro from l2, l3 to l2 in", seed: closedStdinRigorFloorSeed},
+	"fugaro rigor floor add": {args: []string{"startup", "l1"}, reaches: "review_floor.startup", seed: closedStdinRigorFloorSeed},
+	"fugaro rigor floor rm":  {args: []string{"pro"}, reaches: "remove review_floor.pro (l2, l3) in", seed: closedStdinRigorFloorSeed},
 	// The security writer's two leaves, over the same layer file `rigor set`'s
 	// seed writes with one row of the list: the add writes a second row and the
 	// removal takes one away — the lowering direction, whose fence is the marker
@@ -639,7 +658,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro accounts cascade":  "is a name for set: a bare run prints its own usage and returns",
 	"fugaro accounts craft":    "is a name for set and rm: a bare run prints its own usage and returns",
 	"fugaro accounts ls":       "selects no project and names the two ways to (--repo, an origin remote)",
-	"fugaro accounts pool":     "is a name for ls, add, set, rm, move, designate, contribute, withdraw and rm-member: a bare run prints its own usage and returns",
+	"fugaro accounts pool":     "is a name for ls, add, set, rm, move, rename, designate, contribute, withdraw and rm-member: a bare run prints its own usage and returns",
 	"fugaro accounts pool ls":  "reads the selected project's own config, which this world's has no pools in, and prints that none are defined",
 	"fugaro backends":          "is a name for ls, use and opt-out: a bare run prints its own usage and returns",
 	"fugaro backends ls":       "lists every backend a project may name, which needs no project",
@@ -746,7 +765,11 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro skills ls":                "prints the no-project-config refusal",
 	"fugaro report":                   "refuses: the edition is not in this build",
 	"fugaro review":                   "refuses from inside its body: --pr is required, and a bare run names it rather than launching a review",
-	"fugaro rigor floor show":         "reads the selected project's own config and prints the floor it carries, which is the whole of what a bare run does",
+	"fugaro project binaries ls":      "reads the published list and the config, and prints both",
+	"fugaro project trusted ls":       "reads the published list and the config, and prints both",
+	"fugaro project verifiers ls":     "reads the published list and the config, and prints both",
+	"fugaro image map ls":             "reads the published map and the config, and prints both",
+	"fugaro rigor floor ls":           "reads the selected project's own config and prints the floor it carries, which is the whole of what a bare run does",
 	"fugaro routing ls":               "prints this world's project's routing table — empty, since the config writes no model_routing block — and one row per model it can be served on, which is the whole of what a bare run does",
 	"fugaro runs digest":              "prints the no-project-config refusal",
 	"fugaro runs ls":                  "prints the no-project-config refusal",
@@ -1014,6 +1037,16 @@ func closedStdinCloneURLSeed(t *testing.T, f *budgetFixture) {
 // writes take a member out of: the pattern the deny removes, and a cap above
 // the one the fixture writes, so the write is the lowering direction — the one
 // a session may make and the one whose sentence names the member (D2617).
+func closedStdinImageMapSeed(t *testing.T, f *budgetFixture) {
+	t.Helper()
+	f.appendConfig(t, "repo_images:\n  github/acme/app: base\n  github/acme/web: base\n")
+}
+
+func closedStdinListsSeed(t *testing.T, f *budgetFixture) {
+	t.Helper()
+	f.appendConfig(t, "followup:\n  trusted:\n    - \"1001\"\n    - \"1009\"\nverifier_accounts:\n  - a@acme.test\n  - z@acme.test\n")
+}
+
 func closedStdinBinariesSeed(t *testing.T, f *budgetFixture) {
 	t.Helper()
 	f.appendConfig(t, "binaries:\n  allow:\n    - brand/*.png\n  max_bytes: 2097152\n")

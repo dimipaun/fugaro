@@ -26,6 +26,15 @@ func (l ModelList) IDs() []string {
 	return ids
 }
 
+// Or is every model a craft may run: the list's, or model alone where there is
+// no list, nil for neither.
+func (l ModelList) Or(model string) []string {
+	if ids := l.IDs(); len(ids) > 0 || model == "" {
+		return ids
+	}
+	return []string{model}
+}
+
 func (l ModelList) MarshalYAML() (any, error) { return l.IDs(), nil }
 
 func (l *ModelList) UnmarshalYAML(n *yaml.Node) error {

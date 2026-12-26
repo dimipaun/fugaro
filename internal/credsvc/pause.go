@@ -803,6 +803,10 @@ func (s *Server) grantResume(ctx context.Context, w http.ResponseWriter, caller 
 	s.resumeGrant(ctx, w, pauseResumeAsk{caller: caller, req: req}, refuse)
 }
 
+// pauseResumeCancelled refuses a pause its launcher cancelled (D3197), whether
+// the cancel came before the grant's read or won at its write.
+const pauseResumeCancelled = "the pause this grant continues was cancelled by its launcher, so nothing resumes it"
+
 // pauseResumeAsk is one ask to continue a pause: the caller the service verified, the
 // grant it names, and — for the launcher-class route and for it alone — the
 // principal the pause must have been recorded for.
@@ -857,7 +861,7 @@ func (s *Server) resumeGrant(ctx context.Context, w http.ResponseWriter, ask pau
 		// The launcher's own cancel (D3197): a pause that was cancelled is
 		// never resumed.
 		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+
-			"the pause this grant continues was cancelled by its launcher, so nothing resumes it")
+			pauseResumeCancelled)
 		return
 	case now.UnixMilli() < rec.ResumeAt:
 		// The instant is the service's own and the answer names it, so a caller
@@ -918,12 +922,14 @@ func (s *Server) resumeGrant(ctx context.Context, w http.ResponseWriter, ask pau
 			// Two asks in one instant, and this one lost: the same answer the
 			// read above gives the loser of a slower race, so the daemon's pass
 			// reads both as the pause being on its way already.
-			status := StatusRequestRefused
-			if errors.Is(err, creds.ErrPauseResumed) {
+			status, message := StatusRequestRefused, "the pause this grant continues was taken by another ask in this instant"
+			switch {
+			case errors.Is(err, creds.ErrPauseResumed):
 				status = StatusPauseAlreadyResumed
+			case errors.Is(err, creds.ErrPauseCancelled):
+				message = pauseResumeCancelled
 			}
-			refuse(status, ErrorRequestRefused, requestRefused+
-				"the pause this grant continues was taken by another ask in this instant")
+			refuse(status, ErrorRequestRefused, requestRefused+message)
 			return
 		}
 		refuse(StatusUnavailable, ErrorStateUnavailable,
