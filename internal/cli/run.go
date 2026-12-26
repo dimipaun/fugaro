@@ -539,6 +539,8 @@ type runOptions struct {
 	fixCI bool
 	// ciReads is each CI this launch has read, so its runs read once.
 	ciReads map[string]ciRead
+	// ciLeft, when set, is the time those reads have left between them.
+	ciLeft *time.Duration
 }
 
 func newRunCmd() *cobra.Command {

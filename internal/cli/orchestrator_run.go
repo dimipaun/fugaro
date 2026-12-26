@@ -1382,6 +1382,7 @@ func (d *orchestratorDaemon) loop(ctx context.Context) error {
 				safetext.Field(d.id), safetext.OneLine(err.Error()))
 		}
 		d.resetBreakers(ctx)
+		d.launcher.newCycle()
 		rep, err := orchestrator.StepWithCache(ctx, d.tick, d.cache)
 		d.report(rep, err)
 		d.writeHealth(ctx, err)

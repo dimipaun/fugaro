@@ -630,8 +630,9 @@ type orchestratorLauncher struct {
 	// chain is set on the copy a follow-up launches with
 	// (orchestratorFollowUpLauncher), and nil for an item's own launch.
 	chain *prChain
-	// ciReads is the last CheckLaunch's read of CI, which its Launch uses once.
+	// ciReads and ciLeft are one cycle's (newCycle), shared by its follow-ups.
 	ciReads map[string]ciRead
+	ciLeft  *time.Duration
 }
 
 var _ orchestrator.LaunchChecker = (*orchestratorLauncher)(nil)
@@ -639,11 +640,13 @@ var _ orchestrator.LaunchChecker = (*orchestratorLauncher)(nil)
 // CheckLaunch is orchestrator.LaunchChecker: CI is read before the intent
 // (D5416). Only the gate's refusal holds; Launch meets and reports the rest.
 func (l *orchestratorLauncher) CheckLaunch(ctx context.Context, spec orchestrator.Spec) error {
-	l.ciReads = nil
 	ctx = withServiceReadCache(withoutCheckout(ctx))
 	runID, err := task.NewRunID(time.Now(), crand.Reader)
 	if err != nil {
 		return err
+	}
+	if l.ciReads == nil {
+		l.newCycle()
 	}
 	quiet := *l
 	quiet.stderr = io.Discard
@@ -663,13 +666,32 @@ func (l *orchestratorLauncher) CheckLaunch(ctx context.Context, spec orchestrato
 	if quiet.chain != nil && followUpFields(ts, spec, quiet.chain) != nil {
 		return nil
 	}
+	l.shareCI(o)
 	err = knownFailuresGate(ctx, l.env, o, slug, ts, io.Discard)
-	l.ciReads = o.ciReads
 	var over *knownFailuresOver
 	if errors.As(err, &over) {
 		return holdForCI(err)
 	}
 	return nil
+}
+
+// ciCycleBudget is all the time one cycle's CI reads may take together: well
+// inside the lease the cycle holds.
+const ciCycleBudget = 20 * time.Second
+
+// newCycle drops the last cycle's reads of CI, so each repository is read once
+// a cycle, a failed read included.
+func (l *orchestratorLauncher) newCycle() {
+	left := ciCycleBudget
+	l.ciReads, l.ciLeft = map[string]ciRead{}, &left
+}
+
+// shareCI hands o this cycle's reads and what is left of their budget.
+func (l *orchestratorLauncher) shareCI(o *runOptions) {
+	if l.ciReads == nil {
+		l.newCycle()
+	}
+	o.ciReads, o.ciLeft = l.ciReads, l.ciLeft
 }
 
 // holdForCI marks the CI gate's refusal as a hold: it lifts when CI is fixed.
@@ -1010,7 +1032,7 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 		if _, err := freshLaunchGates(ctx, l.env, o, slug, s, ts, compression || ts.CompressionOff, l.stderr, false); err != nil {
 			return "", nil, err
 		}
-		o.ciReads, l.ciReads = l.ciReads, nil
+		l.shareCI(o)
 		if err := knownFailuresGate(ctx, l.env, o, slug, ts, l.stderr); err != nil {
 			return "", nil, holdForCI(err)
 		}

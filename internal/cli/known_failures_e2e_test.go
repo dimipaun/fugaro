@@ -123,6 +123,7 @@ func TestKnownFailuresDaemonLaunch(t *testing.T) {
 	if err := l.CheckLaunch(ctx, spec); !errors.As(err, &held) || !held.CycleGoesOn || !strings.Contains(held.By, "3 failing CI tests") || len(err.Error()) > 140 {
 		t.Fatalf("over the limit: %v", err)
 	}
+	l.newCycle()
 	tests = []string{"a"}
 	if err := l.CheckLaunch(ctx, spec); err != nil {
 		t.Fatal(err)
@@ -180,5 +181,48 @@ func TestKnownFailuresDaemonResume(t *testing.T) {
 	pass() // the first retry is the next tick's, and says nothing new
 	if out := pass(); len(out.Refused) != 0 {
 		t.Fatalf("no backoff: %v", out.Refused)
+	}
+}
+
+// One cycle reads a repository's CI once, errors included, and its reads share
+// one short budget; the next cycle reads again.
+func TestKnownFailuresDaemonReadsOncePerCycle(t *testing.T) {
+	f := daemonKnownFailures(t)
+	var reads int
+	var readErr error
+	was := readKnownFailures
+	readKnownFailures = func(ctx context.Context, _ *cloudEnv, _, _, _ string) (testreg.Failures, error) {
+		reads++
+		if d, ok := ctx.Deadline(); !ok || time.Until(d) > ciCycleBudget {
+			t.Errorf("the read is not held to the cycle's budget: %v", time.Until(d))
+		}
+		return testreg.Failures{Tests: []string{"a", "b", "c"}}, readErr
+	}
+	t.Cleanup(func() { readKnownFailures = was })
+	ctx := context.Background()
+	l := f.launcher(t)
+
+	check := func(item string) error {
+		return l.CheckLaunch(ctx, orchestrator.Spec{ItemID: item, Title: "land it", Repo: "acme/app", Recipe: "standard", Brief: "Do it."})
+	}
+	l.newCycle()
+	var held *orchestrator.LaunchHeld
+	for _, item := range []string{"wi-1", "wi-2", "wi-3"} {
+		if err := check(item); !errors.As(err, &held) {
+			t.Fatalf("%s: %v", item, err)
+		}
+	}
+	if reads != 1 {
+		t.Fatalf("%d reads in one cycle, want 1", reads)
+	}
+	l.newCycle()
+	readErr = errors.New("403 Forbidden")
+	for _, item := range []string{"wi-1", "wi-2"} {
+		if err := check(item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if reads != 2 {
+		t.Fatalf("%d reads after a second cycle that fails, want 2", reads)
 	}
 }

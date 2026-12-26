@@ -118,9 +118,17 @@ func knownFailuresGate(ctx context.Context, env *cloudEnv, o *runOptions, slug s
 	key := spec.Repo + "\x00" + k.Workflow + "\x00" + branch
 	r, ok := o.ciReads[key]
 	if !ok {
-		rctx, cancel := context.WithTimeout(ctx, knownFailuresTimeout)
+		timeout := knownFailuresTimeout
+		if o.ciLeft != nil {
+			timeout = min(timeout, *o.ciLeft)
+		}
+		rctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
+		start := time.Now()
 		r.f, r.err = readKnownFailures(rctx, env, spec.Repo, k.Workflow, branch)
+		if o.ciLeft != nil {
+			*o.ciLeft -= time.Since(start)
+		}
 		if o.ciReads == nil {
 			o.ciReads = map[string]ciRead{}
 		}
@@ -128,7 +136,7 @@ func knownFailuresGate(ctx context.Context, env *cloudEnv, o *runOptions, slug s
 	}
 	switch {
 	case errors.Is(r.err, github.ErrNoPersonActions):
-		fmt.Fprintln(warn, "fugaro: warning: the credentials service cannot read CI yet (run fugaro update); launching with no known failures")
+		fmt.Fprintln(warn, "fugaro: warning: the credentials service is older than this release; launching with no known failures")
 		return nil
 	case r.err != nil:
 		warnNoList(warn, "CI not read", r.err)

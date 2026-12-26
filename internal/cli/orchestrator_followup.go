@@ -24,7 +24,6 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 		return followUpRefused(userErr("the follow-up of item %s names no pull request", oneLine(req.Spec.ItemID)))
 	}
 	l := *f.base
-	f.base.ciReads = nil // the copy's launch uses the check's read
 	ctx = withServiceReadCache(withoutCheckout(ctx))
 	slug, err := l.env.repoSlug(req.Spec.Repo, checkoutOf(ctx, req.Spec.Repo))
 	if err != nil {
