@@ -2438,7 +2438,8 @@ func doctorPauseChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 		case oldest.updateFirst:
 			fix = "run `fugaro update`"
 		case oldest.newer:
-			fix = oldest.runNow()
+			problem += oldest.giveUp()
+			fix = "run `brew upgrade dimipaun/tap/fugaro`"
 		case oldest.unread:
 			fix = "run `fugaro doctor` again"
 		}

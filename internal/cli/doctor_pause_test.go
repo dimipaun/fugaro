@@ -112,12 +112,12 @@ func TestDoctorNamesAPauseNothingHasResumed(t *testing.T) {
 			(*stuckPause).update, "the updated orchestrator resumes it by itself  ["},
 		"held by nobody, its task does not decode": {func(r *stuckPause) { r.pausedTask([]byte("{")) }, (*stuckPause).cancelPause, ""},
 		"held by nobody, its task is from a newer fugaro": {func(r *stuckPause) { r.pausedTask(r.newer(firstRunSpec(r.run))) },
-			(*stuckPause).upgrade, "needs a newer fugaro  ["},
+			(*stuckPause).upgrade, "needs a newer fugaro; to give up, `fugaro cancel 2"},
 		"its resume is from a newer fugaro and never started": {func(r *stuckPause) {
 			r.index(r.next)
 			r.hold(r.next)
 			r.put(r.next, r.newer(r.resumeSpec(r.run)))
-		}, (*stuckPause).upgrade, "needs a newer fugaro  ["},
+		}, (*stuckPause).upgrade, "needs a newer fugaro; to give up, `fugaro cancel 2"},
 		"its resume never started, and its task does not decode": {func(r *stuckPause) {
 			r.index(r.next)
 			r.hold(r.next)
@@ -151,7 +151,11 @@ func TestDoctorNamesAPauseNothingHasResumed(t *testing.T) {
 			}
 			named, after := 0, false
 			for l := range strings.Lines(out) {
-				after = after && strings.HasPrefix(l, "  ") || tc.says != "" && strings.Contains(l, tc.says)
+				if tc.says != "" && strings.Contains(l, tc.says) {
+					after = true
+					continue
+				}
+				after = after && strings.HasPrefix(l, "  ")
 				if strings.Contains(l, "fugaro resume") || strings.Contains(l, "fugaro cancel") || after && strings.Contains(l, "fix: ") {
 					named++
 					if !strings.Contains(l, "run `"+want+"`\n") {

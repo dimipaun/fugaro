@@ -1020,9 +1020,9 @@ func pauseOverdueProblem(overdue []overduePause) string {
 	}
 	if overdue[0].newer {
 		if len(overdue) == 1 {
-			return "1 paused run is past its resume time and needs a newer fugaro"
+			return "1 overdue pause needs a newer fugaro"
 		}
-		return fmt.Sprintf("%d paused runs are past their resume time; the oldest needs a newer fugaro", len(overdue))
+		return fmt.Sprintf("%d overdue pauses; one needs a newer fugaro", len(overdue))
 	}
 	if len(overdue) == 1 {
 		return "1 paused run is past its resume time and nothing has resumed it"
@@ -1063,7 +1063,7 @@ func pauseOverdueLine(overdue []overduePause) string {
 // first.
 func (p overduePause) runNow() string {
 	if p.newer {
-		return "run `brew upgrade dimipaun/tap/fugaro`"
+		return "run `brew upgrade dimipaun/tap/fugaro`" + p.giveUp()
 	}
 	if p.unread {
 		return "run `fugaro update` again"
@@ -1072,6 +1072,12 @@ func (p overduePause) runNow() string {
 		return "run `fugaro cancel " + safetext.Field(p.cancel) + "`"
 	}
 	return "run `fugaro resume " + task.ShortRun(p.run) + "`"
+}
+
+// giveUp ends the line of a newer pause: no upgrade clears a task that is JSON
+// and no release's.
+func (p overduePause) giveUp() string {
+	return "; to give up, `fugaro cancel " + safetext.Field(p.run) + "`"
 }
 
 // pauseHoldingLine names the oldest overdue pause the phase-2 gate waits for,
