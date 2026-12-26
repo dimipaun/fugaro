@@ -69,11 +69,12 @@ func TestHeldPublishDropsAChangedList(t *testing.T) {
 	if got := publishCoder("old images", listCraft("x", "z"), listCraft("x", "y")); got != (config.Craft{Model: "x"}) {
 		t.Errorf("held: %+v", got)
 	}
-	// The test selector's block waits whole, but a list the file replaced goes.
+	// A node with a test selector takes its model like any craft's (#6957).
 	node := &projectpolicy.Policy{Crafts: &config.Crafts{TestSelector: listCraft("x", "y")}}
 	for name, c := range map[string]struct{ local, want config.Craft }{
 		"changed": {listCraft("x", "z"), config.Craft{Model: "x"}},
-		"one":     {config.Craft{Model: "z"}, config.Craft{Model: "x"}},
+		"one":     {config.Craft{Model: "z"}, config.Craft{Model: "z"}},
+		"swapped": {config.Craft{Model: "z", Models: config.NewModelList("z", "y"), Effort: "low", MaxOutputTokens: 9}, config.Craft{Model: "z"}},
 		"same":    {listCraft("x", "y"), listCraft("x", "y")},
 		"silent":  {config.Craft{Effort: "low"}, listCraft("x", "y")},
 	} {
@@ -81,6 +82,10 @@ func TestHeldPublishDropsAChangedList(t *testing.T) {
 		lc.SetEffortHold("old images")
 		if got := publishedCrafts(lc, node); got == nil || got.TestSelector != c.want {
 			t.Errorf("test selector, %s: %+v, want %+v", name, got, c.want)
+		}
+		// A node without the craft may have a reader that refuses it.
+		if got := publishedCrafts(lc, &projectpolicy.Policy{Crafts: &config.Crafts{Coder: config.Craft{Model: "x"}}}); got == nil || got.TestSelector != (config.Craft{}) {
+			t.Errorf("no test selector on the node, %s: %+v", name, got)
 		}
 	}
 }

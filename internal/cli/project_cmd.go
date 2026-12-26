@@ -2081,8 +2081,10 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 		if held {
 			c.Effort, c.MaxOutputTokens, c.Models = "", 0, ""
 			// An older reader refuses the whole node over a craft it does not
-			// know, so the test selector's block waits as a whole.
-			if name == config.CraftTestSelector {
+			// know, so a node without the test selector waits for it whole. One
+			// that has it takes the model now: the routing table beside it moves
+			// in this publish and may not route the old one (#6957).
+			if name == config.CraftTestSelector && (node == nil || node.TestSelector == (config.Craft{})) {
 				c = config.Craft{}
 			}
 		}
