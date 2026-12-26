@@ -1,6 +1,6 @@
 # Implementation plan: doctor by role
 
-Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). Nothing is implemented. **No task is approved**; each needs the user's explicit go. Shaped by D5300–D5305.
+Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). Nothing is implemented. **No task is approved**; each needs the user's explicit go. Shaped by D5300–D5307.
 
 ## Conventions
 
@@ -14,15 +14,17 @@ The repository's `CLAUDE.md` and `.claude/rules/tests.md`. Messages are laconic;
 - Unknown never hides and never skips an upgrade: a failed or missing role read or permission probe behaves as today (D5303). Pinned by T1.
 - `--json` only gains fields (D5304). Pinned by T3.
 - `--offline`, `--plugin` and `backends use` behave as today (F5301). Pinned by T3.
-- The role read and probe run under doctor's stage deadline and never fail a command. Pinned by T1.
+- The role read and probe are bounded by their own context deadline and never fail a command. Pinned by T1.
+- U1 is probed by the owner before T1 lands (Check 1290): if a launcher's `testIamPermissions` errors, the feature silently does nothing.
 
 ## Tasks
 
 ### T1: who the caller is
 - Acceptance: one function returns the role word (`admin`, `operator`, `viewer`, `none`, or `""` when unknown) and whether the caller may converge. It answers "may not" only when the role was read and is not `admin` **and** `TestIamPermissions` on the Terraform state bucket answered without `storage.objects.create`.
-- Files: `internal/cli/caller_role.go` (new), `internal/cli/caller_role_test.go` (new).
+- Files: `internal/cli/caller_role.go` (new), `internal/cli/caller_role_test.go` (new), `internal/gcpfake/gcs.go` (its `testPermissions` always answers 200; let a test fail it), `docs/gcp-live-checklist.md` (Check 1290, owner-run).
 - Reuses: `accessJudge`, `accesslib.Self`, `userLsMeRoleWord`; the probe shape of `internal/cli/doctor_bucket.go`; the state bucket default as `--state-bucket` resolves it (`internal/cli/init.go`).
 - Interfaces: produces `callerRole(ctx, lc) callerRoleAnswer{Role string; Converges bool}`.
+- Owner-run: Check 1290.
 - Tests: admin; operator without and with bucket write; none with bucket write; no backend; unmigrated roster; failed role read; failed probe; no credential.
 - Command: `go test ./internal/cli/ -run 'TestCallerRole' -count=1`
 - Red step: the operator-without-write case fails before the function exists.
@@ -31,44 +33,44 @@ The repository's `CLAUDE.md` and `.claude/rules/tests.md`. Messages are laconic;
 - Reviewer tier: opus, independent review (credentials, IAM).
 
 ### T2: every check has an audience
-- Acceptance: a table by ID or prefix as in the reconciliation; longest match wins; an unmatched ID reads `everyone`. A test fails when a check ID literal in non-test source of `internal/cli/doctor*.go` or `internal/preflight` matches no entry.
+- Acceptance: a table by ID or prefix as in the reconciliation; matched as that section says. A test fails when an ID of `doctorCensus` or `doctorFmtIDPrefixes` matches no entry (`project status` rows are not doctor's and are excluded by name).
 - Files: `internal/cli/doctor_audience.go` (new), `internal/cli/doctor_audience_test.go` (new).
-- Reuses: the prefix lists of `internal/cli/doctor_render.go` (`doctorUpdatePrefixes`, `doctorHasPrefix`).
+- Reuses: `doctorCensus`, `doctorFmtIDPrefixes` (`internal/cli/doctor_titles_test.go`), `doctorHasPrefix`.
 - Interfaces: produces `doctorAudienceOf(id string) string` returning `everyone`, `runs` or `admin`.
-- Tests: the literal scan; `bitbucket-token-valid` (everyone) beside `bitbucket-project-unpinned` (runs); an unknown ID.
+- Tests: the census; `bitbucket-token-valid--x` (everyone) beside `bitbucket-project-unpinned` (runs); an unknown ID.
 - Command: `go test ./internal/cli/ -run 'TestDoctorAudience' -count=1`
-- Red step: the scan fails on an empty table.
+- Red step: the census test fails on an empty table.
 - Depends on: none.
 - Commit: `feat(doctor): give every check an audience`
 - Reviewer tier: standard. The reviewer checks each placement against that check's fix (U2).
 
 ### T3: doctor shaped by role
-- Acceptance: for a caller who may not converge: `terraform` is not run and is reported skipped with the reason; `admin` findings are not shown and never fail; `runs` findings print their title only under an "Ask an admin" block and fail as before; `unread` findings of either audience appear only under `--all`, counted in one line; one line names the role and `--all`. For everyone else the output is unchanged. `--json` gains `role` (omitted when unknown) and `audience` on every check. `--strict` follows the same rules.
-- Files: `internal/cli/doctor.go`, `internal/cli/doctor_render.go`, `internal/cli/doctor_role_test.go` (new).
+- Acceptance: for a caller who may not converge: `terraform` is not run and is reported skipped with the reason; `admin` findings are not shown and never fail; `runs` findings print their title only under an "Ask an admin" block and fail as before; `unread` findings of either audience appear only under `--all`, counted in one line, and never fail; every failed read listed in F5309 sets `unread`; no `runs` or `admin` item reaches the update block, Needs you, Yours to decide, the verdict counts or the summary; the skipped notice does not say `--offline`; `--security` prints the sweep as today (D5307); one line names the role and `--all`. For everyone else the output is unchanged. `--json` gains `role` (omitted when unknown) and `audience` on every check. `--strict` follows the same rules.
+- Files: `internal/cli/doctor.go`, `internal/cli/doctor_render.go`, `internal/preflight/preflight.go` and `google.go` (mark a failed read), `internal/cli/doctor_launcher.go`, `internal/cli/doctor_imageenv.go`, `internal/cli/doctor_role_test.go` (new). The role is read before the `terraform` probe, ahead of `runDoctorPhases`.
 - Reuses: `doctorCheck.Skipped`, `doctorCheck.unread`, `printDoctorNeedsYou`.
 - Interfaces: consumes T1, T2.
-- Tests: the same fakes as admin, operator and unknown: screen, `--all`, `--json`, exit code; `backends use` refusals unchanged; `--offline` reads no role.
-- Command: `go test ./internal/cli/ -run 'TestDoctorRole|TestBackendsUse|TestDoctorRender|TestDoctorOffline' -count=1`
+- Tests: the same fakes as admin, operator and unknown: screen, `--all`, `--security`, `--json`, exit code; a launcher whose billing read is a 403; `backends use` refusals unchanged; `--offline` reads no role.
+- Command: `go test ./internal/cli/ -run 'TestDoctorRole|TestBackendsUse|TestDoctorScreen|TestDoctorDefault|TestDoctorSummary|TestDoctorSecurity|TestDoctorJSON|TestDoctorOffline' -count=1`
 - Red step: an operator with no Terraform on PATH still gets the failing `terraform` check.
 - Depends on: T1 (behaviour: the answer), T2 (behaviour: the placements the tests assert).
 - Commit: `feat(doctor): ask each caller only for their own work (#6660)`
 - Reviewer tier: standard.
 
 ### T4: update for a non-admin
-- Acceptance: a bare `fugaro update` (no converge flag, no `--check`, `--plan-only`, or other flag that shapes the run) by a caller who may not converge runs the plugin step alone, prints one line saying it updated this machine only, exits 0, and makes no cloud write. It runs before the managed-mode and agent-session refusals. Everyone else, and every flagged run, behaves as today. A run in flight is untouched.
-- Files: `internal/cli/update.go`, `internal/cli/init.go`, `internal/cli/update_nonadmin_test.go` (new).
-- Reuses: the plugin stage (`internal/cli/init_stages.go`, `pluginStep`).
+- Acceptance: for a caller who may not converge, `fugaro update` with only the flags in the reconciliation's allow-list runs the plugin step and re-renders an installed login unit (D5306), prints one line naming the account, the role and that the project was not updated, and makes no cloud write. A failed step exits 1, a skip prints its reason, `--json` prints an `initResult` carrying the line as a note. It works with the shared config only, on managed and unmanaged projects, at a terminal and in a marked agent session, with the order of the reconciliation. Everyone else and every other flag behave as today.
+- Files: `internal/cli/update.go`, `internal/cli/init.go`, `internal/cli/update_nonadmin_test.go` (new). The fake grants no permission by default, so tests with a roster and a non-admin caller would take the new path: `internal/cli/update_access_test.go`, `update_catalog_armhalf_test.go`, `update_prindex_test.go`, `update_no_terminal_plan_test.go` (or one grant in the shared rig).
+- Reuses: `pluginStep` (`internal/cli/init_plugin_stage.go`) with `leavesThisMachinesPluginAlone`; `newUpdateUnitStage` (`internal/cli/update_unit_stage.go`); `selectWith` with `sharedOK` (`internal/cli/project.go`).
 - Interfaces: consumes T1.
-- Tests: operator on a managed and an unmanaged project, at a terminal and in a marked agent session; `--json` output of the personal path; `--repo` unchanged; unknown role unchanged; no write reaches the fake.
-- Command: `go test ./internal/cli/ -run 'TestUpdateNonAdmin|TestUpdateLeavesARunInFlightRunning' -count=1`
-- Red step: the operator's `fugaro update` reaches the Terraform stage.
+- Tests: operator with a local config and with the shared config only; managed and unmanaged; agent session; `--json`; `--repo` and `--gcp-project` unchanged; unknown role unchanged; a stale unit is re-rendered; no write reaches the fake.
+- Command: `go test ./internal/cli/ -run 'TestUpdateNonAdmin|TestUpdateLeavesARunInFlightRunning|TestUpdateAccess|TestUpdate.*Catalog|TestUpdate.*PRIndex|TestUpdate.*NoTerminal' -count=1`
+- Red step: the operator with only the shared config is refused "there is no project config".
 - Depends on: T1 (behaviour).
 - Commit: `feat(update): a non-admin updates this machine only`
 - Reviewer tier: opus, independent review (the managed gate).
 
 ### T5: documents
 - Acceptance: the teammate how-to, the CLI reference, the update command's help and the update skill say what a non-admin sees and what `update` does for them.
-- Files: `docs/how-to/teammates.md`, `website/content/cli-reference.md`, `plugin/skills/update/SKILL.md`, `internal/cli/update.go` (help), `internal/cli/doctor.go` (help), `internal/cli/docs_doctor_role_test.go` (new), and the release note if one is open (`docs/releases/`): For operators, `fugaro update`.
+- Files: `docs/how-to/teammates.md`, `website/content/cli-reference.md`, `plugin/skills/update/SKILL.md`, `internal/cli/update.go` (help), `internal/cli/doctor.go` (help, and `doctorCheck.Skipped`'s comment: a skip is no longer only `--offline`'s), `internal/cli/docs_doctor_role_test.go` (new), and the release note if one is open (`docs/releases/`): For operators, `fugaro update`.
 - Reuses: none; documents.
 - Interfaces: consumes T3, T4.
 - Tests: the new sentences pinned.

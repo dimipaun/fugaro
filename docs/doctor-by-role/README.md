@@ -8,4 +8,4 @@
 - [spec.md](spec.md): as received.
 - [reconciliation.md](reconciliation.md): wins where the two disagree.
 - [implementation-plan.md](implementation-plan.md) and its [graph](implementation-plan.graph.json).
-- Numbers taken: D5300–D5319 (D5300–D5305 used), F5300–F5319 (F5300–F5307 used).
+- Numbers taken: D5300–D5319 (D5300–D5307 used), F5300–F5319 (F5300–F5310 used), Check 1290.

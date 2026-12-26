@@ -16,7 +16,9 @@
         "prediction": true,
         "paths": [
           "internal/cli/caller_role.go",
-          "internal/cli/caller_role_test.go"
+          "internal/cli/caller_role_test.go",
+          "internal/gcpfake/gcs.go",
+          "docs/gcp-live-checklist.md"
         ]
       }
     },
@@ -47,7 +49,11 @@
         "paths": [
           "internal/cli/doctor.go",
           "internal/cli/doctor_render.go",
-          "internal/cli/doctor_role_test.go"
+          "internal/cli/doctor_role_test.go",
+          "internal/preflight/preflight.go",
+          "internal/preflight/google.go",
+          "internal/cli/doctor_launcher.go",
+          "internal/cli/doctor_imageenv.go"
         ]
       }
     },
@@ -63,7 +69,8 @@
         "paths": [
           "internal/cli/update.go",
           "internal/cli/init.go",
-          "internal/cli/update_nonadmin_test.go"
+          "internal/cli/update_nonadmin_test.go",
+          "internal/cli/update_*_test.go"
         ]
       }
     },

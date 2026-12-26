@@ -21,10 +21,13 @@ Checked against `origin/main` at `25c1f0c1a7`, 2026-12-25. Where this disagrees 
 - **F5301 (Wrong).** The spec treats admin findings' failure as doctor's own. `doctorRefusals` is also what `fugaro backends use` gates on (`backendsUseRefusals`, `internal/cli/backends.go`). Audience must be applied by `runDoctor` and the renderer, never inside `doctorRefusals`.
 - **F5302 (Gap).** Plugin findings say `run fugaro update` (`internal/pluginwire/status.go`, `doctorUpdatePrefixes`), which converges the project. A non-admin cannot run that part.
 - **F5303 (Gap).** A non-admin's IAM reads fail, so many admin checks come back as "could not be read" (`doctorCheck.unread`).
-- **F5304 (Gap).** There is no registry of check IDs: they are string literals across `internal/cli/doctor*.go` and `internal/preflight`, some with a variable suffix. Audience has to be a table by ID or ID prefix, held complete by a test over those literals.
+- **F5304 (Exists).** `doctorCensus` and `doctorFmtIDPrefixes` (`internal/cli/doctor_titles_test.go`) already resolve every check ID, constants and built suffixes included. Audience is a table by ID or prefix, held complete by a test over that census.
 - **F5305 (Gap).** One ID can be the caller's or the admin's (a stored account of their own, or the project's). A table by ID cannot split it; D5305 rules.
+- **F5308 (Gap).** `update` never reads the shared config (only `selectProject` sets `sharedOK`), so a teammate with no local config reads as unknown and is refused by `loadInitConfig`.
+- **F5309 (Gap).** `unread` is not set by every failed read: `billing-linked` (`internal/preflight/google.go`), `image-env-unread`, `launch-route-jobs`, `launch-route-unread`, and `project-secret-stored`'s list failure. Unmarked, a launcher without the billing permission would fail doctor every time.
+- **F5310 (Gap).** The screen has four places that hand out commands (update block, Needs you, Yours to decide, summary), and a skipped check is announced as "not run by `--offline`".
 - **F5306 (Exists).** Anyone listed as a launcher holds `roles/firebasedatabase.viewer` (`modules/firebase/iam.tf`), so a teammate can read the grants node; no new grant or rule is needed.
-- **F5307 (Exists).** `preflight.Terraform` is the only local admin tool doctor probes (`preflight.Docker` is deliberately not run), and `internal/cli/doctor.go` is its only caller.
+- **F5307 (Exists).** `preflight.Terraform` has one caller, `internal/cli/doctor.go`, and is the one local admin tool that fails doctor (`cosign`'s lookup is info only; `preflight.Docker` is not run).
 
 ## Decisions
 
@@ -36,22 +39,28 @@ Checked against `origin/main` at `25c1f0c1a7`, 2026-12-25. Where this disagrees 
 | D5303 | Who counts as a non-admin? | A caller whose role was read and is not `admin` **and** who cannot write the Terraform state bucket. Either read failing means unknown, which behaves as today. Same rule for `doctor` and `update`. 2026-12-25, the recommendation; **amends the approved spec** (F5300). |
 | D5304 | Does `--json` change meaning? | No: it gains `role` and each check's `audience`. `ok` still says whether doctor passed. |
 | D5305 | An ID that can be either's? | Audience `everyone`, so its command is never hidden. |
+| D5306 | A non-admin's stale orchestrator login unit? | Their `fugaro update` also re-renders an installed unit. 2026-12-25, the recommendation; extends D5301. |
+| D5307 | `--security` for a non-admin? | As today: the sweep prints for anyone who asks, and never fails a non-admin. 2026-12-25, the recommendation. |
 
 ### Resolutions
 
-- The non-admin `update` path applies to a bare `fugaro update` only. `--repo` and every other flag behave as today, with their existing gates.
-- It runs before the managed-mode and agent-session refusals, since it changes nothing outside the machine. It reads nothing but the role and the permission probe, writes nothing in the cloud, and so cannot reach a run in flight.
+- The non-admin `update` path applies when the only flags set are among `--project`, `--config`, `--json`, `--verbose`, `--yes`, `--non-interactive`. Any other flag, `--repo`, `--gcp-project` and `--region` (the second-machine join) included, behaves as today.
+- It selects the project read-only, with the shared config as fallback (F5308). That selection feeds this path only.
+- Order: the required-version stamp fence first (an old CLI is still refused), then the role, then the plugin step and the installed unit, then stop: before the managed and agent-session refusals, with no retry offer. It writes nothing in the cloud, so it cannot reach a run in flight.
+- Its line names the account, its role, and that the project was not updated: an owner signed in as a second account must not read it as an upgrade.
+- A failed step exits 1; a skipped one prints its reason. The guard for a binary in a temporary directory (`leavesThisMachinesPluginAlone`) applies.
+- A failed probe means unknown, so `role` is omitted from `--json`, as when the role is unread.
 - An ID the table does not know is `everyone` at run time; the test stops it from shipping.
 
 ## Audience table
 
-| Audience | Check IDs (an ID ending `-` or `*` is a prefix) |
+| Audience | Check IDs (an ID ending `*` is a prefix; anything else is exact) |
 | --- | --- |
-| everyone | `installation`, `gcp-auth`, `env-`, `xdg-temp-dir-`, `project-default`, `release`, `secrets`, `cli-version`, `cli-below-required`, `policy-newer-than-binary`, `plugin-`, `repo-plugin-pin`, `checkout`, `fugaro-yaml`, `repo-yaml-version`, `gcp-project-line`, `shared-config*`, `issues-pending`, `claude-accounts-stored`, `creds-broken`, `creds-unknown-state`, `bitbucket-token-valid`, `bundle-bitbucket-token`, `timeout-` |
-| runs | `billing-*`, `image-config-`, `image-env-`, `image-catalog*`, `catalog-*`, `shared-image-missing-`, `repo-bound-jobs`, `repo-budget-mode`, `job-token-grant`, `launch-route*`, `credentials-service-deployed`, `creds-rules`, `bitbucket-*` (the rest), `budget-mode`, `budget-stops`, `policy-rules-skew`, `policy-older-than-binary`, `policy-published`, `policy-vs-jobs`, `allow-list-*`, `orchestrator-breaker`, `pause-*`, `project-secret-stored`, `secret-scope*`, `dynamic-secret-name`, `vision-coder`, `profile-account-covered` |
-| admin | everything else: `terraform`, `iam-policy`, `runs-bucket-iam*`, `token-signers*`, `secret-readers-unexpected`, `credentials-service-deployers`, `project-secret-extra-accessors`, `project-secret-optional`, `project-secret-scope-stale`, `provider-*`, `secret-rotation-age`, `secrets-intake`, `batch-*`, `workspace-*`, `orchestrator-` (unit, daemon, identity, size), `default-service-accounts`, `managed-audit`, `run-index-incomplete`, `orphan-project-accounts`, `pools-legacy-open`, `base-image`, `cosign`, `build-budget`, `shared-image-cap`, `shared-image-unread`, `spend-drift`, `policy-mode-off`, `policy-unknown-keys`, `project-layer*`, `layer-*`, `local-layer-file`, `locations`, `routing-*`, `reviews-due*`, `mobile-sync` |
+| everyone | `installation`, `gcp-auth`, `env-*`, `xdg-temp-dir`, `project-default`, `release`, `secrets`, `cli-version`, `cli-below-required`, `policy-newer-than-binary`, `plugin-*`, `repo-plugin-pin`, `repo-budget-mode`, `fugaro-yaml`, `repo-yaml-version`, `image-map-both-members`, `vision-coder`, `security-list-unused`, `gcp-project-line`, `shared-config`, `issues-pending`, `claude-accounts-stored`, `creds-broken`, `creds-unknown-state`, `bitbucket-token-valid*`, `bundle-bitbucket-token`, `orchestrator-unit`, `orchestrator-daemon`, `timeout-*` |
+| runs | `billing-*`, `image-config-*`, `image-env-*`, `image-catalog*`, `catalog-*`, `shared-image-missing-*`, `repo-bound-jobs`, `job-token-grant*`, `launch-route*`, `credentials-service-deployed`, `creds-rules`, `bitbucket-*`, `account-in-bundle`, `claude-through-a-provider`, `review-signing-missing`, `workflow-secret-mount*`, `routing-bundle-source`, `batch-run-account-actas`, `github-app*`, `budget-mode`, `budget-stops`, `policy-rules-skew`, `policy-older-than-binary`, `policy-mode-off`, `policy-published`, `policy-vs-jobs`, `allow-list-*`, `orchestrator-breaker`, `pause-*`, `project-secret-stored`, `project-secret-optional`, `secret-scope*`, `dynamic-secret-name`, `profile-account-covered` |
+| admin | `terraform`, `iam-policy`, `runs-bucket-iam*`, `token-signers*`, `secret-readers-unexpected`, `credentials-service-deployers`, `security-list`, `project-secret-extra-accessors`, `project-secret-scope-stale`, `shared-config-differs`, `provider-*`, `secret-rotation-age`, `secrets-intake`, `batch-*`, `workspace-*`, `orchestrator-identity`, `orchestrator-state-size`, `default-service-accounts`, `managed-audit`, `run-index-incomplete`, `orphan-project-accounts`, `pools-legacy-open`, `review-signing-orphan`, `base-image`, `cosign`, `build-budget`, `shared-image-cap`, `shared-image-unread`, `spend-drift`, `policy-unknown-keys`, `project-layer*`, `layer-*`, `local-layer-file`, `locations`, `routing-*`, `reviews-due*`, `mobile-sync` |
 
-The longest matching entry wins.
+An exact entry beats a prefix; among prefixes the longest wins. An unlisted ID is `everyone` and fails the test.
 
 ## Open tensions
 
