@@ -11,3 +11,8 @@ trivy = "0.76.2"
 
 [env]
 GOTOOLCHAIN = "local"
+# What an agent's own compile may take: a job has 8 GiB, its disk included, and
+# one of internal/cli reaches 5 GiB without these (docs/test-time/measurement.md).
+# The shims read them in every checkout, a scratch copy too; a caller's value wins.
+GOGC = "{{ get_env(name='GOGC', default='50') }}"
+GOMEMLIMIT = "{{ get_env(name='GOMEMLIMIT', default='3GiB') }}"

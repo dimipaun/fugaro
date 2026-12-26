@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -307,11 +308,19 @@ func (c Claude) Run(ctx context.Context, req Request) (Result, error) {
 		return p.res, p.err
 	case !p.found && noSession.found:
 		return p.res, fmt.Errorf("%w: claude exited with code %d, saying it has no session %s", ErrNoSession, code, req.SessionID)
+	case !p.found && (code == 137 || code == -1):
+		// The fence reports a child killed by SIGKILL as 128+9; with no fence
+		// procgroup reports any signal as -1.
+		return p.res, fmt.Errorf("claude exited with code %d without a result event: %w", code, ErrKilled)
 	case !p.found:
 		return p.res, fmt.Errorf("claude exited with code %d without a result event", code)
 	}
 	return p.res, nil
 }
+
+// ErrKilled is matched by a run whose claude was killed before its result. Who
+// sent the signal is not known here, so the text claims no cause.
+var ErrKilled = errors.New("a signal killed it, possibly for memory")
 
 // NewSessionID returns a random UUIDv4 for --session-id.
 func NewSessionID() string {
