@@ -77,7 +77,7 @@ func TestLaunchServicesAreTheCatalogsClosedSet(t *testing.T) {
 }
 
 func TestLaunchRefusalReasonsAreShort(t *testing.T) {
-	for _, typ := range []string{identitywire.LaunchNotAdmitted, identitywire.LaunchNoScope, identitywire.LaunchBadAsk, identitywire.LaunchNoTitle, identitywire.LaunchLaunched, identitywire.LaunchNotDeployed, identitywire.LaunchRejected} {
+	for _, typ := range []string{identitywire.LaunchNotAdmitted, identitywire.LaunchNoScope, identitywire.LaunchBadAsk, identitywire.LaunchNoTitle, identitywire.LaunchLaunched, identitywire.LaunchNotDeployed, identitywire.LaunchRejected, identitywire.LaunchResumeRefused} {
 		r, ok := identitywire.LaunchReason(typ)
 		if !ok || len(identitywire.LaunchRefusalMessage(r)) >= 140 {
 			t.Errorf("%s: reason %q ok=%v is missing or too long", typ, r, ok)
