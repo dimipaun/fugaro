@@ -1420,6 +1420,16 @@ which is a graph with holes in it. A band is drawn from the nodes placed **in it
 so no empty band is drawn either way, and `graph.test.ts` counts the placement calls and the
 bands a filtered read draws.
 
+**The Graph opens on an overview of every plan** (2026-12-26), one box per plan packed
+across the window: its open and done counts and how many are running, ready or blocked.
+Live plans come first, then plans with open work (most first), quiet ones, then finished
+ones. A box opens that plan's graph alone (its chips, list and inspector with it), and
+`← All plans` goes back; a quiet plan's tasks are read when its box is pressed. A checkout
+with one plan opens on it. The canvas fills the pane: the plan is scaled between
+`GRAPH_MIN_SCALE` and `GRAPH_MAX_SCALE` and panned when larger, and in a plan with no
+release box the tasks no edge joins are packed in a grid under the graph. Each box also
+carries `data-plan`, which no rule selects.
+
 **The inspector is text, and it is the same facts the card draws.** A selected task opens a
 panel beside the canvas — the card's words again as chips, the stream it is in, its run, what
 it waits on and what waits on it — so a reader who cannot see the canvas, or who never looks
@@ -1450,13 +1460,17 @@ every word already and carries neither kind of line.
 | `graph-toolbar` | `div` | the screen's controls as one row: the stream filter and the three buttons beside it |
 | `graph-filter`, `graph-tab` | `div` + `button` | the segmented stream filter: `role="group"` with the set's one name on the `div`, `aria-pressed` on each button, a roving `tabindex`, and §4.3's own keys — Left and Right, Home and End, each activating the segment it moves to |
 | `graph-actions`, `graph-view`, `graph-refresh`, `graph-fit` | `div` + three `button`s | view switch, refresh, and fit — the last one is drawn only while the canvas is |
+| `graph-back`, `graph-plan-name` | `button`, `h2` | the way back to the overview and the open plan's id, drawn only on a plan opened from it |
+| `graph-overview`, `graph-plan` | `ul`, `li` → `button` | one box per plan; `data-state` is `live`, `ready`, `blocked`, `quiet` or `done` |
+| `graph-plan-title`, `graph-plan-counts` | `span`s inside a box | the plan's id and its open and done counts |
+| `graph-plan-live`, `graph-plan-ready`, `graph-plan-blocked` | `span`s inside a box | how many tasks are running, ready and blocked, each only when not zero |
 | `graph-not-shown` | `p` | a bound dropped plans, tasks or needs: the console's own sentence, in `--warn` |
 | `graph-chips`, `graph-chip-group`, `graph-chip-stream` | `div`, `section`, `h2` | the finished releases, one group per stream |
 | `graph-chip-list`, `graph-chip-item`, `graph-chip` | `ul`, `li`, `button` | one chip per finished release: `aria-expanded` is the fact the click flips |
 | `graph-chip-name`, `graph-chip-mark`, `graph-chip-version` | `span`s inside the chip | the name, the `✓` mark and the version |
 | `graph-chip-body`, `graph-chip-tasks`, `graph-chip-task`, `graph-chip-task-title` | the open chip's own panel | drawn **only** while `aria-expanded` is `true` |
 | `graph-release-bar` | `p` (chip body) and `span` (list heading) | the "n of m done" bar, both places |
-| `graph-canvas` | `svg` | `viewBox` carries the pan and the zoom, and `width`/`height` carry the picture's **scale floor** (`GRAPH_MIN_SCALE`, the whole picture at 0.75) as the element's intrinsic size: the stylesheet draws the element at the pane's width (`width: 100%`, `height: auto`), so the box is the pane's own width and the picture's ratio decides the height (D3711). Its dotted-grid ground is a CSS background on this element rather than an element of its own |
+| `graph-canvas` | `svg` | `viewBox` carries the pan and the zoom, and `width`/`height` carry the picture's **scale floor** (`GRAPH_MIN_SCALE`, the whole picture at 0.75) as the element's intrinsic size: the stylesheet draws the element at the pane's size (`width: 100%`, `height: 100%`), and the `viewBox` is framed to the pane (`framedBounds`). Its dotted-grid ground is a CSS background on this element rather than an element of its own |
 | `graph-canvas-pane` | `div` | the box the canvas is read through: a fixed-height pan surface that wraps the canvas alone and carries `overflow: hidden` — the picture is panned, never scrolled across (D3711, D2900's rule holding). The list draws no pane — it has no width of its own to keep |
 | `graph-band`, `graph-band-box` | `g` + `rect` | one band per stream that has a task on the picture, drawn **first** so it is the ground of its own stream: the `g` carries `data-stream`, and the box is the band's wash |
 | `graph-band-label` | `text` at the band's head | the stream's own `Sanitized` name ("no stream" for the plans that name none) |
@@ -1491,7 +1505,7 @@ every word already and carries neither kind of line.
 
 | Attribute | Values | On |
 |---|---|---|
-| `data-state` | the node's **first** state word (§3.9's list), or the word a legend line stands for | `g.graph-node`, `li.graph-row`, `span.graph-legend-swatch` |
+| `data-state` | the node's **first** state word (§3.9's list), or the word a legend line stands for; on a plan box, the five above | `g.graph-node`, `li.graph-row`, `span.graph-legend-swatch`, `button.graph-plan` |
 | `data-selected` | `true` \| `false` | `g.graph-node`, `li.graph-row` — and, on `g.graph-edge`, whether either end is the selected one |
 | `data-critical` | `true` \| `false` | `g.graph-edge`, and `g.graph-node` — a card's first word cannot say it, because a critical task that is running says `implementing` there |
 | `data-cross` | `true` \| `false` | `g.graph-edge` |

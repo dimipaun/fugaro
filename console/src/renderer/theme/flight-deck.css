@@ -2845,6 +2845,80 @@ div.graph-toolbar {
   margin-left: auto;
 }
 
+h2.graph-plan-name {
+  margin: 0;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+/* The overview: one box per plan, as many across as the window holds. */
+ul.graph-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+ul.graph-overview li {
+  display: flex;
+}
+
+button.graph-plan {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  min-width: 0;
+  padding: var(--space-sm);
+  border: var(--rule-width) solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-sunken);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  text-align: left;
+}
+
+button.graph-plan:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+/* The words say the state; the edge's weight and tone say it again. */
+button.graph-plan[data-state='live'] {
+  border-color: var(--live);
+  border-width: 2px;
+}
+
+button.graph-plan[data-state='blocked'] {
+  border-color: var(--warn);
+  border-style: dashed;
+}
+
+button.graph-plan[data-state='done'],
+button.graph-plan[data-state='quiet'] {
+  background: transparent;
+  border-style: dotted;
+}
+
+span.graph-plan-live {
+  color: var(--live);
+}
+
+span.graph-plan-blocked {
+  color: var(--warn);
+}
+
+span.graph-plan-title {
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
 /* The stream filter is one sunken track of segments, the shape the Spend
  * screen's two pickers use: the chosen stream is raised on `--control-active`,
  * and `aria-pressed` is what says which it is -- a reader hears `pressed` and a
@@ -2891,6 +2965,7 @@ div.graph-actions {
   gap: var(--space-2xs);
 }
 
+button.graph-back,
 button.graph-view,
 button.graph-refresh,
 button.graph-fit {
@@ -2904,6 +2979,7 @@ button.graph-fit {
   transition: color var(--duration-fast) ease;
 }
 
+button.graph-back:hover,
 button.graph-view:hover,
 button.graph-refresh:hover,
 button.graph-fit:hover {
@@ -2925,7 +3001,7 @@ button.graph-fit:hover {
  * **It wraps the canvas and nothing else**, so a screen with no picture -- the
  * list -- grows no clip or pan surface it never uses. */
 div.graph-canvas-pane {
-  height: 70vh;
+  height: 75vh;
   overflow: hidden;
   cursor: grab;
 }
@@ -2947,7 +3023,7 @@ div.graph-canvas-pane:active {
 section.graph svg.graph-canvas {
   display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
   background-color: var(--bg);
   background-image: radial-gradient(var(--line) 1px, transparent 1px);
   background-size: 22px 22px;

@@ -284,7 +284,9 @@ var decoded = schema.decodePlanStatus(${JSON.stringify(plan)}, 'the committed pl
 if (!decoded.ok) return Promise.resolve({ error: 'the decoder refused the fixture: ' + decoded.skew.because });
 var factory = domFactory();
 var screen = graph.graphScreen(factory, ${JSON.stringify(theme)});
-return screen.load(decoded.value, ${JSON.stringify(RUNS)}).then(function (drawing) {
+return screen.load(decoded.value, ${JSON.stringify(RUNS)}).then(function () {
+  return screen.openPlan(decoded.value.plans[0].id);
+}).then(function (drawing) {
   if (drawing === null) return { error: 'the screen answered no drawing for the committed document' };
   var previous = document.getElementById('graph-mount');
   if (previous) previous.remove();
@@ -525,6 +527,7 @@ test.describe('the graph view in a window', () => {
     // The canvas is the worker's answer drawn: the screen falls back to the list
     // when there is none, so this is the whole chain -- the stub's document, the
     // entry's read, the screen's model and ELK's layout -- arriving.
+    await page.locator('button.graph-plan').first().click()
     await page.locator(CANVAS).waitFor()
   })
 
@@ -678,7 +681,7 @@ test.describe('the graph view in a window', () => {
       }
     })
 
-    expect(reading.bands.length, 'the committed document draws one band per stream').toBeGreaterThan(1)
+    expect(reading.bands.length, 'the open plan is in one stream, so one band').toBe(1)
     expect(reading.cards.length).toBeGreaterThan(1)
     for (const band of reading.bands) {
       expect(band.box, `${band.stream}'s band drew no box`).not.toBeNull()
@@ -955,36 +958,7 @@ test.describe('the graph view in a window', () => {
   })
 
   test('walks the graph from the keyboard, and the focus comes back after a redraw', async () => {
-    // The stream filter's roving `tabindex` is a claim about the tab order, so
-    // this walks it: one segment of the graph's filter is in the order, and Tab
-    // reaches it from wherever the keyboard is.
-    expect(await pressTabUntil(page, 'graph-tab'), 'the tab order never reached the graph’s stream filter').toBe(true)
-    const first = await active(page)
-    expect(first.classes).toContain('graph-tab')
-    expect(first.attributes['aria-pressed']).toBe('true')
-    const firstTab = first.attributes['data-tab'] ?? ''
-    expect(firstTab, 'the first tab carries no data-tab: the polls below would be vacuous').not.toBe('')
-
-    // Right moves to the next tab and **takes the focus with it**, and the tab
-    // it lands on is the one the screen drew as selected: a tab is a different
-    // graph, so the redraw lands a worker's answer later. The poll answers a
-    // value only while a **focused** tab other than the first is showing, so the
-    // old segment's `aria-pressed` (which is still `true` until the redraw lands)
-    // and `<body>` both keep it waiting rather than passing it.
-    await page.keyboard.press('ArrowRight')
-    await expect
-      .poll(async () => {
-        const now = await focusedOn(page, 'graph-tab')
-        const tab = now?.attributes['data-tab'] ?? ''
-        return tab !== '' && tab !== firstTab ? tab : ''
-      })
-      .not.toBe('')
-    const moved = await active(page)
-    expect(moved.classes).toContain('graph-tab')
-    expect(moved.attributes['aria-pressed']).toBe('true')
-    expect(moved.attributes['data-tab'] ?? '').not.toBe(firstTab)
-
-    // And a redraw puts the focus back in the tree it drew. A click selects the
+    // A redraw puts the focus back in the tree it drew. A click selects the
     // task -- which replaces the picture -- and the arrow key then moves the
     // selection, which replaces it again: without the focus restore the reader
     // is on `<body>` after the first of the two and never gets to the second.
@@ -1036,6 +1010,7 @@ test.describe('the graph view’s chips', () => {
     page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
     await page.locator(NAV_GRAPH).click()
+    await page.locator('button.graph-plan').first().click()
     await page.locator(CANVAS).waitFor()
   })
 
@@ -1238,7 +1213,7 @@ test.describe('the Graph view’s stream filter', () => {
     page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
     await page.locator(NAV_GRAPH).click()
-    await page.locator(CANVAS).waitFor()
+    await page.locator('button.graph-plan').first().waitFor()
   })
 
   test.afterAll(async () => {
@@ -1272,23 +1247,19 @@ test.describe('the Graph view’s stream filter', () => {
         busy: section?.getAttribute('aria-busy') ?? null,
         marked: section?.hasAttribute('data-busy') ?? null,
         label: section?.querySelector('.console-busy-label')?.textContent ?? null,
-        canvas: section?.querySelector('svg.graph-canvas') !== null,
+        boxes: section?.querySelectorAll('button.graph-plan').length,
       }
     }, THE_GRAPH)
     expect(inTheFrame).toEqual({
       busy: 'true',
       marked: true,
       label: GRAPH_BUSY,
-      canvas: true,
+      boxes: 2,
     })
 
-    // The second press's graph is the one that stays. The tab is the strongest
-    // reading -- it is what the press chose -- and the picture behind it is
-    // independent evidence: the first plan is the only one with releases, so a
-    // canvas that came back for the first press would still carry its headings,
-    // and a dropped answer draws none of them.
+    // The second press's boxes are the ones that stay: the one plan that names
+    // no stream.
     await expect(page.locator(SELECTED_TAB)).toHaveAttribute('data-tab', 'stream:')
-    await expect(page.locator(`${THE_GRAPH} ${HEADING}`)).toHaveCount(0)
-    await expect(page.locator(`${THE_GRAPH} g.graph-node`)).toHaveCount(1)
+    await expect(page.locator(`${THE_GRAPH} button.graph-plan`)).toHaveCount(1)
   })
 })

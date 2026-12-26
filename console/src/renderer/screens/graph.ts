@@ -85,7 +85,7 @@ import type {
   WindowExpand,
   WindowPage,
 } from '../graph/model'
-import type { PlanWindowDocument } from '../../shared/planwindow'
+import type { PlanWindowDocument, PlanWindowPlan } from '../../shared/planwindow'
 import { disabledWrite } from '../writes'
 
 // ---------------------------------------------------------------------------
@@ -192,6 +192,15 @@ export const GRAPH_CHIP_MARK = '✓'
  * the picture, and the tasks are exactly what is not on it. */
 export const GRAPH_NOT_SHOWN_SINGULAR = 'more task is not drawn'
 export const GRAPH_NOT_SHOWN_PLURAL = 'more tasks are not drawn'
+
+/** The overview's words: the button back to it, its accessible name, and what a
+ * plan's box counts. */
+export const GRAPH_ALL_PLANS_LABEL = '← All plans'
+export const GRAPH_OVERVIEW_LABEL = 'every plan of this checkout'
+export const GRAPH_QUIET_PLAN = 'quiet'
+
+/** GRAPH_MAX_SCALE is the most a small plan is enlarged to fill the pane. */
+export const GRAPH_MAX_SCALE = 1.25
 
 /** GRAPH_NO_PLANS is what a picture with nothing in it says. An installation
  * whose checkout holds no plan artifact is not an error and not a broken read:
@@ -519,6 +528,8 @@ const GRAPH_GLOW_RADIUS = String(GRAPH_NODE_RX + GRAPH_GLOW_OFFSET)
  */
 export interface GraphState {
   readonly tab: GraphTab
+  /** the plan whose graph is open, or `null` for the overview of every plan */
+  readonly plan: string | null
   readonly view: GraphViewName
   readonly selected: string | null
   readonly expanded: readonly string[]
@@ -537,6 +548,7 @@ export const GRAPH_NO_PAN: GraphPan = Object.freeze({ x: 0, y: 0 })
  * canvas), nothing selected, no chip open, the whole picture in the frame. */
 export const GRAPH_INITIAL_STATE: GraphState = Object.freeze({
   tab: null,
+  plan: null,
   view: 'graph',
   selected: null,
   expanded: Object.freeze([]),
@@ -554,6 +566,89 @@ export interface GraphPicture {
   readonly state: GraphState
   readonly runs: readonly string[]
   readonly notice: string | null
+  /** the plans' boxes, set when the overview is what is drawn */
+  readonly overview?: readonly PlanSummary[]
+  /** the drawing area in pixels, once the window has measured it */
+  readonly pane?: PaneSize | null
+}
+
+/** PaneSize is the canvas pane as the window measured it. */
+export interface PaneSize {
+  readonly width: number
+  readonly height: number
+}
+
+/** PlanSummary is one plan's box in the overview. A quiet plan is one the window
+ * folded out: its counts are not read until it is opened. */
+export interface PlanSummary {
+  readonly id: string
+  readonly title: Sanitized
+  readonly stream: string
+  readonly quiet: boolean
+  readonly done: number
+  readonly open: number
+  readonly running: number
+  readonly ready: number
+  readonly blocked: number
+}
+
+/**
+ * planSummaries is every plan's box, live plans first, then plans with open work
+ * (most first), then the quiet ones, then the finished ones.
+ *
+ * It reads the document and not the model: the model's bounds are on what is
+ * laid out, and the overview has to name every plan.
+ */
+export function planSummaries(
+  document: PlanStatusView | null,
+  window: PlanWindowDocument | null,
+  pages: readonly WindowPage[] = [],
+): readonly PlanSummary[] {
+  const summary = (
+    id: string,
+    stream: string,
+    states: readonly string[],
+    done: number,
+    hidden: number,
+    quiet = false,
+  ): PlanSummary => ({
+    id,
+    title: sanitizeText(id, 'label', 'plan'),
+    stream,
+    quiet,
+    done,
+    open: states.filter((state) => state !== 'done' && state !== 'cancelled').length + hidden,
+    running: states.filter((state) => state === 'running').length,
+    ready: states.filter((state) => state === 'ready').length,
+    blocked: states.filter((state) => state === 'blocked').length,
+  })
+  const windowed = (plan: PlanWindowPlan): PlanSummary =>
+    summary(
+      plan.plan,
+      '',
+      plan.nodes.map((node) => node.state),
+      plan.doneCount,
+      plan.more.reduce((sum, cut) => sum + cut.count, 0),
+    )
+  let plans: PlanSummary[] = []
+  if (window !== null) {
+    plans = window.plans.map(windowed)
+    for (const id of window.quiet?.plans ?? []) {
+      const read = pages.find((page) => page.plan === id && page.node === null)
+      plans.push(read === undefined ? summary(id, '', [], 0, 0, true) : windowed(read.page))
+    }
+  } else if (document !== null) {
+    plans = document.plans.map((plan) => ({
+      ...summary(plan.id, plan.stream, plan.nodes.map((node) => node.state), 0, 0),
+      // the counters count the closed tasks the read did not list
+      done: plan.closed.value ?? 0,
+      open: plan.open.value ?? 0,
+    }))
+  }
+  const rank = (plan: PlanSummary): number => (plan.running > 0 ? 0 : plan.open > 0 ? 1 : plan.quiet ? 2 : 3)
+  return plans.sort(
+    (a, b) => rank(a) - rank(b) || b.running - a.running || b.open - a.open || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -1107,6 +1202,25 @@ export function viewBoxOf(bounds: Rect, zoom: number, pan: GraphPan = GRAPH_NO_P
 }
 
 /**
+ * framedBounds is what zoom 1 shows: the pane's own shape, at a scale that fills
+ * it with the picture but never under `GRAPH_MIN_SCALE` or over
+ * `GRAPH_MAX_SCALE`. A picture too big for that is centred on nothing: it starts
+ * at its top left and is panned.
+ */
+export function framedBounds(bounds: Rect, pane: PaneSize): Rect {
+  const fit = Math.min(pane.width / bounds.width, pane.height / bounds.height)
+  const scale = Math.min(GRAPH_MAX_SCALE, Math.max(GRAPH_MIN_SCALE, fit))
+  const width = pane.width / scale
+  const height = pane.height / scale
+  return {
+    x: bounds.width <= width ? bounds.x - (width - bounds.width) / 2 : bounds.x,
+    y: bounds.height <= height ? bounds.y - (height - bounds.height) / 2 : bounds.y,
+    width,
+    height,
+  }
+}
+
+/**
  * clampZoom is the one bound on the zoom, and it is applied **where the zoom is
  * stored** and not only where it is drawn.
  *
@@ -1317,15 +1431,26 @@ function header(factory: ScreenFactory, picture: GraphPicture): ScreenElement {
   // three buttons beside it. It is one region because that is what it is -- a
   // reader who tabs into it meets the filter and then the controls, and the
   // stylesheet lays the four out as one line.
+  const open = picture.overview === undefined ? picture.state.plan : null
+  if (open !== null) {
+    const back = cell(element, factory, 'button', 'graph-back')
+    back.setAttribute('type', 'button')
+    literal(back, GRAPH_ALL_PLANS_LABEL)
+    drawn(element, factory, 'h2', sanitizeText(open, 'label', 'plan'), 'graph-plan-name')
+  }
   const toolbar = cell(element, factory, 'div', 'graph-toolbar')
-  const streams = filter(factory, picture)
+  // The stream filter is the overview's: an open plan is in one stream.
+  const streams = open === null ? filter(factory, picture) : null
   if (streams !== null) toolbar.append(streams)
   const actions = cell(toolbar, factory, 'div', 'graph-actions')
-  const view = cell(actions, factory, 'button', 'graph-view')
-  view.setAttribute('type', 'button')
-  view.setAttribute('data-view', picture.state.view)
-  view.setAttribute('title', GRAPH_VIEW_NAMES[picture.state.view])
-  literal(view, GRAPH_VIEW_LABELS[picture.state.view])
+  // The overview is one drawing: its boxes are text already.
+  if (picture.overview === undefined) {
+    const view = cell(actions, factory, 'button', 'graph-view')
+    view.setAttribute('type', 'button')
+    view.setAttribute('data-view', picture.state.view)
+    view.setAttribute('title', GRAPH_VIEW_NAMES[picture.state.view])
+    literal(view, GRAPH_VIEW_LABELS[picture.state.view])
+  }
 
   const refresh = cell(actions, factory, 'button', 'graph-refresh')
   refresh.setAttribute('type', 'button')
@@ -1333,14 +1458,14 @@ function header(factory: ScreenFactory, picture: GraphPicture): ScreenElement {
 
   // Fit is the canvas's own control: there is no viewBox to reset while the list
   // is up, and a button that did nothing would be a control that does nothing.
-  if (picture.state.view === 'graph') {
+  if (picture.overview === undefined && picture.state.view === 'graph') {
     const fit = cell(actions, factory, 'button', 'graph-fit')
     fit.setAttribute('type', 'button')
     literal(fit, GRAPH_FIT_LABEL)
   }
 
   appendNotice(element, factory, picture.notice)
-  if (picture.model.notShown > 0) {
+  if (picture.overview === undefined && picture.model.notShown > 0) {
     // One text run and not two slots: the sentence is the console's own, and the
     // count in it is a number this console counted. A console sentence with a
     // count is a sentence, and splitting it into elements would make a reader
@@ -1728,12 +1853,14 @@ function canvas(factory: GraphFactory, picture: GraphPicture): ScreenElement | n
     placed.set(node.id, { x: node.x, y: node.y, width: node.width, height: node.height })
   }
   const bands = streamBands(picture, placed)
-  const bounds = contentBounds(
+  const content = contentBounds(
     picture.model,
     placed,
     bands.map((one) => one.rect),
   )
-  if (bounds === null) return null
+  if (content === null) return null
+  const pane = picture.pane ?? null
+  const bounds = pane === null ? content : framedBounds(content, pane)
 
   const svg = makeNS(factory, 'svg', 'graph-canvas')
   svg.setAttribute('role', 'group')
@@ -1748,7 +1875,7 @@ function canvas(factory: GraphFactory, picture: GraphPicture): ScreenElement | n
   // **intrinsic size**, which is the ratio the stylesheet's `width: 100%` and
   // `height: auto` draw the picture at the pane's width with -- and the floor
   // `graph.test.ts` reads the picture's scale off.
-  const minimum = minimumCanvas(bounds)
+  const minimum = minimumCanvas(content)
   geometry(svg, 'width', minimum.width)
   geometry(svg, 'height', minimum.height)
 
@@ -2377,6 +2504,28 @@ function listRow(
   return row
 }
 
+/** overview draws every plan as one button, packed across the window. */
+function overview(factory: ScreenFactory, plans: readonly PlanSummary[]): ScreenElement {
+  const element = make(factory, 'ul', 'graph-overview')
+  element.setAttribute('aria-label', GRAPH_OVERVIEW_LABEL)
+  for (const plan of plans) {
+    const item = cell(element, factory, 'li')
+    const button = cell(item, factory, 'button', 'graph-plan')
+    button.setAttribute('type', 'button')
+    button.setAttribute('data-plan', plan.id)
+    const state = plan.running > 0 ? 'live' : plan.ready > 0 ? 'ready' : plan.blocked > 0 ? 'blocked' : plan.quiet ? 'quiet' : 'done'
+    button.setAttribute('data-state', state)
+    drawn(button, factory, 'span', plan.title, 'graph-plan-title')
+    const counts = cell(button, factory, 'span', 'graph-plan-counts')
+    literal(counts, plan.quiet ? GRAPH_QUIET_PLAN : `${String(plan.open)} open · ${String(plan.done)} done`)
+    const found = cell(button, factory, 'span', 'graph-words')
+    if (plan.running > 0) literal(cell(found, factory, 'span', 'graph-plan-live'), `${String(plan.running)} running`)
+    if (plan.ready > 0) literal(cell(found, factory, 'span', 'graph-plan-ready'), `${String(plan.ready)} ready`)
+    if (plan.blocked > 0) literal(cell(found, factory, 'span', 'graph-plan-blocked'), `${String(plan.blocked)} blocked`)
+  }
+  return element
+}
+
 /**
  * renderGraph draws one picture. It is a function of the model, the positions,
  * the state and the run list and of nothing else: two calls with the same four
@@ -2395,6 +2544,11 @@ export function renderGraph(factory: GraphFactory, picture: GraphPicture, theme:
   // graph nobody is re-reading is the drawing it always was.
   cell(root, factory, 'div', BUSY_SLOT_CLASS)
   root.append(header(factory, picture))
+  if (picture.overview !== undefined) {
+    if (picture.overview.length === 0) literal(cell(root, factory, 'p', 'graph-empty'), GRAPH_NO_PLANS)
+    else root.append(overview(factory, picture.overview))
+    return root
+  }
   const group = chips(factory, picture)
   if (group !== null) root.append(group)
   if (picture.model.columns.length === 0) {
@@ -2447,6 +2601,9 @@ export interface GraphScreenDeps {
    * them, which is what `renderLive`'s `withheld` default does.
    */
   readonly costWithheld?: boolean
+  /** overview opens on a box per plan. Absent, a screen built by hand draws the
+   * document as it is. */
+  readonly overview?: boolean
 }
 
 /**
@@ -2493,6 +2650,7 @@ export class GraphScreen {
   /** drawnStages is what the last frame said about **this graph's** stages, as
    * one string, so an identical frame is answered without drawing anything. */
   private drawnStages = ''
+  private paneSize: PaneSize | null = null
   private readonly layout: GraphLayout
 
   constructor(private readonly deps: GraphScreenDeps) {
@@ -2808,12 +2966,47 @@ export class GraphScreen {
     return this.build()
   }
 
+  /** openPlan shows one plan's graph, or the overview for `null`. The view a
+   * gesture left belongs to the picture it was made on, so it goes. */
+  openPlan(plan: string | null): Promise<ScreenElement | null> {
+    this.state = { ...this.state, plan, selected: null, zoom: 1, pan: GRAPH_NO_PAN }
+    return this.build()
+  }
+
+  /** measured keeps the pane's size and redraws when it is news. */
+  measured(pane: PaneSize): ScreenElement | null {
+    if (pane.width <= 0 || pane.height <= 0) return null
+    const known = this.paneSize
+    if (known !== null && known.width === pane.width && known.height === pane.height) return null
+    this.paneSize = pane
+    return this.redraw()
+  }
+
+  /** overviewNow is the boxes to draw when the overview is on screen. A checkout
+   * with one plan has nothing to pick, so that plan is drawn. */
+  private overviewNow(): readonly PlanSummary[] | undefined {
+    if (this.deps.overview !== true || this.state.plan !== null) return undefined
+    const plans = planSummaries(this.document, this.window, this.pages)
+    if (plans.length < 2) return undefined
+    const tab = this.model?.tab ?? null
+    return tab === null ? plans : plans.filter((plan) => plan.stream === tab)
+  }
+
   /** redraw is the drawing the last read and the current state make. */
   redraw(): ScreenElement | null {
     if (this.model === null) return null
+    const overview = this.overviewNow()
     return renderGraph(
       this.deps.factory,
-      { model: this.model, positions: this.positions, state: this.state, runs: this.runs, notice: this.notice },
+      {
+        model: this.model,
+        positions: this.positions,
+        state: this.state,
+        runs: this.runs,
+        notice: this.notice,
+        pane: this.paneSize,
+        ...(overview === undefined ? {} : { overview }),
+      },
       this.deps.theme,
     )
   }
@@ -2872,6 +3065,8 @@ export class GraphScreen {
     // both after the await is what left the previous screen up for as long as a
     // cold layout took.
     this.model = model
+    // The overview is boxes of text: the engine is asked nothing for it.
+    if (this.overviewNow() !== undefined) return this.painted(timer)
     if (shape === this.laidOut) {
       // **The graph did not change**, so the positions in hand are the ones this
       // picture needs: the engine is asked nothing at all, and the read is a
@@ -2926,9 +3121,33 @@ export class GraphScreen {
    * the screen holds no document at all: nothing has been read yet, or a refusal
    * took what it held down. */
   private builtModel(): GraphModel | null {
-    if (this.window !== null) return buildWindowModel({ window: this.window, pages: this.pages })
+    // The open plan is picked out of the document rather than the model, so a
+    // model bound spent on other plans never costs the one on screen a task.
+    if (this.window !== null) return buildWindowModel({ window: this.windowOfPlan(this.window), pages: this.pages })
     if (this.document === null) return null
-    return buildGraphModel({ document: withFeedStages(this.document, this.feed), tab: this.state.tab })
+    const document = withFeedStages(this.document, this.feed)
+    const open = this.openIn(document.plans.map((plan) => plan.id))
+    return buildGraphModel({
+      document: open === null ? document : { ...document, plans: document.plans.filter((plan) => plan.id === open) },
+      tab: open === null ? this.state.tab : null,
+    })
+  }
+
+  /** openIn is the open plan, dropped to the overview when the read no longer
+   * carries it. */
+  private openIn(carried: readonly string[]): string | null {
+    const open = this.state.plan
+    if (open !== null && !carried.includes(open)) this.state = { ...this.state, plan: null }
+    return this.state.plan
+  }
+
+  private windowOfPlan(window: PlanWindowDocument): PlanWindowDocument {
+    const open = this.openIn([...window.plans.map((plan) => plan.plan), ...(window.quiet?.plans ?? [])])
+    if (open === null) return window
+    const plan =
+      window.plans.find((each) => each.plan === open) ??
+      this.pages.find((page) => page.plan === open && page.node === null)?.page
+    return { plans: plan === undefined ? [] : [plan], warnings: window.warnings }
   }
 }
 
@@ -2993,5 +3212,5 @@ export function graphLayoutClient(): LayoutClient {
  * `spend` view -- asked by the caller, which is the only place the question is
  * answered. */
 export function graphScreen(factory: GraphFactory, theme: GraphTheme, costWithheld = false): GraphScreen {
-  return new GraphScreen({ factory, client: graphLayoutClient(), theme, costWithheld })
+  return new GraphScreen({ factory, client: graphLayoutClient(), theme, costWithheld, overview: true })
 }

@@ -378,6 +378,7 @@ test.describe('the Graph’s checkout chooser, in the real window', () => {
 
     // And the read the card was standing in for now answers: the canvas is the
     // stub's `plan status --json` document laid out by the real worker.
+    await page.locator('button.graph-plan').first().click()
     await page.locator(CANVAS).waitFor()
     await expect(page.locator(CARD)).toHaveCount(0)
   })
@@ -469,6 +470,7 @@ test.describe('the Graph’s chooser with exactly one checkout', () => {
 
     // The console sent it without being asked to, and the read answered.
     await expect.poll(() => storedCheckout(app)).toBe(first)
+    await page.locator('button.graph-plan').first().click()
     await page.locator(CANVAS).waitFor()
     await expect(page.locator(CARD)).toHaveCount(0)
   })

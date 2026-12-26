@@ -1525,6 +1525,7 @@ describe('the graph screen and its navigation', () => {
     expect(tabOf('nonsense')).toBeNull()
     expect(GRAPH_INITIAL_STATE).toEqual({
       tab: null,
+      plan: null,
       view: 'graph',
       selected: null,
       expanded: [],
@@ -1869,7 +1870,7 @@ describe('the graph screen and the scale it is drawn at', () => {
     // the shape D2900 reversed.
     const rule = themeRule('flight-deck.css', 'section.graph svg.graph-canvas')
     expect(rule['width']).toBe('100%')
-    expect(rule['height']).toBe('auto')
+    expect(rule['height']).toBe('100%')
     expect(rule['min-width']).toBeUndefined()
   })
 

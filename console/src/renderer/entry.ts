@@ -4367,7 +4367,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
    * a read that was refused, and a sentence left up over the window would be about
    * the press before this one.
    */
-  const readPage = async (mine: number, request: WindowExpand): Promise<void> => {
+  const readPage = async (mine: number, request: WindowExpand, open?: string): Promise<void> => {
     const token = graphRead.start()
     markGraph(token, GRAPH_BUSY)
     const timer = stageTimer('graph')
@@ -4388,7 +4388,8 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
         refuseInPlace(decoded.skew.because)
         return
       }
-      const drawn = await graphScreenNow().loadPage(request, decoded.value, null, timer)
+      let drawn = await graphScreenNow().loadPage(request, decoded.value, null, timer)
+      if (open !== undefined) drawn = await graphScreenNow().openPlan(open)
       if (stale(mine) || drawn === null) return
       graph.inPlaceNotice = null
       redraw(drawn, stopNow())
@@ -4636,7 +4637,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
    * not in the tree the gesture drew, because a reader left on `<body>` is a
    * reader who cannot walk on (design section 4.3). */
   const DRAWING_STOP: FocusTarget = {
-    classes: ['graph-node', 'graph-row', 'graph-chip', 'graph-tab'],
+    classes: ['graph-node', 'graph-row', 'graph-chip', 'graph-tab', 'graph-plan'],
     attribute: 'tabindex',
     value: '0',
   }
@@ -4649,6 +4650,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
    * neither carries an attribute that tells it from a sibling, and the screen
    * draws one of each. */
   const FIT_BUTTON: FocusTarget = { classes: ['graph-fit'] }
+  const BACK_BUTTON: FocusTarget = { classes: ['graph-back'] }
   const VIEW_BUTTON: FocusTarget = { classes: ['graph-view'] }
 
   /** stopOf is where the keyboard is, read off a tree the panel holds: the target
@@ -4695,10 +4697,27 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
    * keyboard on `<body>`, and the reader who pressed an arrow key is no longer
    * anywhere (design section 4.3).
    */
+  /** framedToPane draws the canvas once more when its pane, which has a size
+   * only once it is on the page, turns out to be another size than the drawing
+   * was framed to. A window resize is picked up by the next redraw. */
+  const framedToPane = (drawn: Drawn): Drawn => {
+    const pane = classed(drawn, 'graph-canvas-pane')[0]
+    if (pane === undefined || graph.screen === null) return drawn
+    const measured = surface.nodeOf(pane) as unknown as {
+      getBoundingClientRect?: () => { width: number; height: number }
+    }
+    const size = measured.getBoundingClientRect?.()
+    if (size === undefined) return drawn
+    const framed = graph.screen.measured({ width: size.width, height: size.height })
+    if (framed === null) return drawn
+    replace(framed)
+    return framed as Drawn
+  }
+
   const redraw = (element: SkewElement | null, focus: FocusTarget | null, instead: FocusTarget | null = null): void => {
     if (element === null) return
     replace(element)
-    const next = element as Drawn
+    const next = framedToPane(element as Drawn)
     graphTree = next
     wireGraph(next)
     if (focus === null) return
@@ -4812,6 +4831,25 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
         redraw(element, SELECTED_TAB)
       })
     }
+
+    const openPlan = (plan: string | null): void => {
+      const token = graphRead.start()
+      markGraph(token, GRAPH_BUSY)
+      void screen.openPlan(plan).then((element) => {
+        if (!graphRead.settle(token) || currentView !== 'graph') return
+        redraw(element, plan === null ? DRAWING_STOP : BACK_BUTTON)
+      })
+    }
+    for (const button of classed(drawn, 'graph-plan')) {
+      const plan = button.getAttribute('data-plan') ?? ''
+      surface.nodeOf(button).addEventListener('click', () => {
+        // A quiet plan is not in the window: its tasks are read first.
+        if (button.getAttribute('data-state') === 'quiet') void readPage(claim(), { expand: plan }, plan)
+        else openPlan(plan)
+      })
+    }
+    const back = classed(drawn, 'graph-back')[0]
+    if (back !== undefined) surface.nodeOf(back).addEventListener('click', () => openPlan(null))
 
     const tabButtons = classed(drawn, 'graph-tab')
     for (const button of tabButtons) {
