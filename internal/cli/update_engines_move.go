@@ -683,14 +683,16 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 		return cmp.Or(local.Engines[name].Extends, pub.Engines[name].Extends, repos.engines[name].Extends)
 	}
 	// The value is tested, not the key: `deep: false` removes nothing. An engine
-	// this file states is not removed, whatever a list says (D5164).
+	// a file states is not removed by a list (D5164); this file's own list still
+	// holds against the bucket's statement, a removal not yet published.
 	removed := func(name string) bool {
 		_, stated := local.Engines[name]
-		return !stated && (local.EnginesRemoved[name] || pub.EnginesRemoved[name])
+		_, theirs := pub.Engines[name]
+		return !stated && (local.EnginesRemoved[name] || pub.EnginesRemoved[name] && !theirs)
 	}
 	// An engine that extends a removed one moves flattened (owner, 2026-12-26):
-	// it takes what extends carried, the parent's model and effort craft by
-	// craft under its own (engine.Lineup), so it runs the models it ran and
+	// it takes what extends carried, the parent's model, with its list, and
+	// effort craft by craft under its own (engine.Lineup), so it runs the models it ran and
 	// names no engine that is gone. flat is the parent each such engine had.
 	flat := map[string]string{}
 	repos.engines = maps.Clone(repos.engines)
@@ -702,10 +704,13 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 		e := repos.engines[name]
 		crafts := map[string]config.Craft{}
 		for cn, c := range repos.engines[base].Crafts {
-			crafts[cn] = config.Craft{Model: c.Model, Effort: c.Effort}
+			crafts[cn] = config.Craft{Model: c.Model, Models: c.Models, Effort: c.Effort}
 		}
 		for cn, c := range e.Crafts {
-			c.Model, c.Effort = cmp.Or(c.Model, crafts[cn].Model), cmp.Or(c.Effort, crafts[cn].Effort)
+			if c.Model == "" {
+				c.Model, c.Models = crafts[cn].Model, crafts[cn].Models
+			}
+			c.Effort = cmp.Or(c.Effort, crafts[cn].Effort)
 			crafts[cn] = c
 		}
 		e.Extends, e.Crafts = "", nil

@@ -1590,6 +1590,24 @@ func TestEnginesMoveKeepsWhatNobodyRemoved(t *testing.T) {
 		r.quietAgain(t)
 	})
 
+	// D5164 again: a teammate's machine stated the engine without clearing the
+	// list, so the bucket's file holds both. This file states neither.
+	t.Run("an engine the bucket's file states is not removed", func(t *testing.T) {
+		r := newEnginesMovePlainRig(t)
+		r.reposFile(t, deep+"    wide:\n      extends: deep\n      crafts:\n        review: {model: claude-sonnet-5-5}\n  engine:\n    default: deep\n    repos:\n      acme/app: wide\n")
+		r.base(t)
+		r.publishProject(t, "engines:\n  deep:\n    crafts:\n      coder: {model: claude-opus-5}\n"+removed)
+		all := r.update(t)
+		lc := r.local(t)
+		if lc.Engines["deep"].Description != "thorough" || lc.Engines["wide"].Extends != "deep" || lc.Engine.Default != "deep" || lc.Engine.Repos["acme/app"] != "wide" {
+			t.Errorf("the local engines = %+v and pick = %+v, want deep, wide extending it and both picks:\n%s", lc.Engines, lc.Engine, all)
+		}
+		if strings.Contains(all, "removed engine") || strings.Contains(all, "which was removed") {
+			t.Errorf("the update calls a stated engine removed:\n%s", all)
+		}
+		r.quietAgain(t)
+	})
+
 	// A teammate removed the engine this file still states. The first update
 	// waits, as the project file's merge takes the removal; the second moves
 	// the rest without it.
@@ -1675,7 +1693,7 @@ func TestEnginesMoveReadsTheRemovedValue(t *testing.T) {
 		deep, wide := strings.Repeat("d", 32), strings.Repeat("w", 32)
 		repos := reposEngines{hasEngines: true, hasPick: true, pick: config.LayerEngine{Repos: config.EngineRepos{"acme/app": wide}},
 			engines: config.Engines{
-				deep: {Description: "thorough", Crafts: map[string]config.Craft{config.CraftCoder: {Model: "claude-opus-5", MaxOutputTokens: 9}, config.CraftSecurityReview: {Model: "claude-opus-5", Effort: "high"}}},
+				deep: {Description: "thorough", Crafts: map[string]config.Craft{config.CraftCoder: {Model: "claude-opus-5", Models: "claude-opus-5,claude-sonnet-5-5", MaxOutputTokens: 9}, config.CraftSecurityReview: {Model: "claude-opus-5", Effort: "high"}}},
 				wide: {Extends: deep, Crafts: map[string]config.Craft{config.CraftSecurityReview: {Model: "claude-sonnet-5-5"}}},
 			}}
 		mv := mergeReposEngines(local, withRemoved(map[string]bool{deep: true}), repos, routed)
@@ -1687,6 +1705,10 @@ func TestEnginesMoveReadsTheRemovedValue(t *testing.T) {
 		// named with its command, as the child's own would be.
 		if effort := " --effort " + config.CraftSecurityReview + "=high"; !slices.ContainsFunc(mv.named, func(l string) bool { return strings.HasSuffix(l, "fugaro engines set "+wide+effort) }) {
 			t.Errorf("no line names the inherited effort:\n%s", strings.Join(mv.named, "\n"))
+		}
+		// Nor is a repos-file models list, which extends carries with its model.
+		if want := "engines." + wide + ".crafts." + config.CraftCoder + ".models in the repos file is not moved: set it in the local config"; !slices.Contains(mv.named, want) {
+			t.Errorf("no line is %q:\n%s", want, strings.Join(mv.named, "\n"))
 		}
 		flat := "engine " + wide + " holds the crafts of " + deep + ", which was removed"
 		if !slices.Contains(mv.named, flat) || len([]rune(flat))+len("fugaro update: ") > 140 || enginesLine(flat) != flat {
@@ -1742,6 +1764,18 @@ func TestEnginesMoveReadsTheRemovedValue(t *testing.T) {
 		mv := mergeReposEngines(&stated, withRemoved(map[string]bool{"deep": true}), repos, routed)
 		if mv.engines["deep"].Description != "thorough" || mv.engines["wide"].Extends != "deep" || mv.pick.Default != "deep" || len(mv.named) > 0 {
 			t.Errorf("engines = %+v, pick = %+v, named = %q, want all of it moved as with no list", mv.engines, mv.pick, mv.named)
+		}
+		// The bucket's file states it beside its own list entry.
+		theirs := withRemoved(map[string]bool{"deep": true})
+		theirs.Engines = stated.Engines
+		mv = mergeReposEngines(local, theirs, repos, routed)
+		if mv.engines["deep"].Description != "thorough" || mv.engines["wide"].Extends != "deep" || mv.pick.Default != "deep" || len(mv.named) > 0 {
+			t.Errorf("stated in the bucket's file: engines = %+v, pick = %+v, named = %q, want all of it moved", mv.engines, mv.pick, mv.named)
+		}
+		// A removal here that is not yet published still holds against it.
+		here := withRemoved(map[string]bool{"deep": true})
+		if mv = mergeReposEngines(here, theirs, repos, routed); mv.pick.Default != "" {
+			t.Errorf("removed here, stated in the bucket's file: the pick moved as %+v", mv.pick)
 		}
 	})
 
