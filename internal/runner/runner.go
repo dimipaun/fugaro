@@ -4775,6 +4775,10 @@ func (r *run) bootstrap(ctx context.Context) error {
 		ShardEnv:    r.spec.ShardEnv,
 		TestHistory: wf.TestSelection != nil,
 	}
+	// From the task read at bootstrap, never from a file the agent can write.
+	if k := r.spec.KnownFailures; k != nil {
+		settings.Known = k.Tests
+	}
 	if err := verify.WriteSettings(r.d.StateDir, settings); err != nil {
 		return fmt.Errorf("writing verify settings: %w", err)
 	}
@@ -8051,7 +8055,7 @@ func (r *run) logTail(ready bool, records []verify.Record) *LogTail {
 	}
 	for i := len(records) - 1; i >= 0; i-- {
 		last := records[i]
-		if last.Passed {
+		if last.Good() {
 			return nil
 		}
 		text, err := verify.LogTail(r.d.StateDir, last.N)

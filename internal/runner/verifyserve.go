@@ -211,7 +211,7 @@ func (s *verifyServer) serve(q verify.Request) verify.Response {
 	// is the run's final one (F9).
 	r.noteRunnerVerify(rec, false)
 	r.stopForDocker(rec)
-	return verify.Response{Output: r.redact(out.String()), Summary: r.redact(rec.Summary()), Passed: rec.Passed}
+	return verify.Response{Output: r.redact(out.String()), Summary: r.redact(rec.Summary()), Passed: rec.Good()}
 }
 
 // passedChain is verifiedChainOn, or nil when any test newer than the pass
@@ -219,7 +219,7 @@ func (s *verifyServer) serve(q verify.Request) verify.Response {
 func passedChain(records []verify.Record, head, base string) []verify.Record {
 	pass := latestVerifiedTest(records, head, base)
 	for i := len(records) - 1; i >= 0 && &records[i] != pass; i-- {
-		if rec := records[i]; rec.Kind == verify.KindTest && rec.HeadSHA == head && rec.CleanTree && !rec.Passed {
+		if rec := records[i]; rec.Kind == verify.KindTest && rec.HeadSHA == head && rec.CleanTree && !rec.Good() {
 			return nil
 		}
 	}

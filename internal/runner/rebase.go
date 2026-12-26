@@ -127,7 +127,7 @@ func (r *run) rebaseStep(ctx context.Context) {
 		r.endRebase(ctx, runstore.StatusFailed, r.failureClass(), r.failure(), []verify.Record{rec})
 		return
 	}
-	if !rec.Passed {
+	if !rec.Good() {
 		// The tests are re-run for this: a branch whose tests fail on the
 		// base it was just put on is exactly what rung 0 was launched to
 		// fix, and pushing it would move the pull request's head onto a red

@@ -264,10 +264,7 @@ func verifyTable(rec *runstore.Record) string {
 	b.WriteString("| Verify | Head | Result | Tests | Duration |\n|---|---|---|---|---|\n")
 	total := 0.0
 	for _, v := range rec.Verify {
-		state := "passed"
-		if !v.Passed {
-			state = "failed"
-		}
+		state := v.Status()
 		count := ""
 		switch {
 		case v.Rerun && v.Tests > 0:
@@ -892,10 +889,7 @@ func testsLine(rec *runstore.Record) string {
 	if last == nil {
 		return "**Tests:** no recorded test run on the final commit\n\n"
 	}
-	status := "passed"
-	if !last.Passed {
-		status = "failed"
-	}
+	status := last.Status()
 	sha := last.HeadSHA
 	if len(sha) > 7 {
 		sha = sha[:7]
