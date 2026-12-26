@@ -459,8 +459,10 @@ func (e *initEngine) accessLists(ctx context.Context) []access {
 	}
 	// F29: the budget admins' review follows the budget backend's presence, not
 	// the flag that used to be the only way to build one: a plain update of an
-	// installation whose database this run created or adopted shows them.
-	if e.budgetBackendOn() {
+	// installation whose database this run created or adopted shows them, and so
+	// does the setup whose Firebase stage is about to create it
+	// (budgetBackendForReview).
+	if e.budgetBackendForReview() {
 		bs := "from the local config"
 		if o.budgetAdminsChanged {
 			bs = "from a flag"
@@ -585,7 +587,7 @@ func (e *initEngine) announced(members []string) []string {
 // groups, which the Firebase root makes budget admins; read once, read-only,
 // and empty when it cannot be read (then a plan granting them is not covered).
 func (e *initEngine) projectAdmins(ctx context.Context) []string {
-	if e.adminsRead || !e.budgetBackendOn() {
+	if e.adminsRead || !e.budgetBackendForReview() {
 		return e.admins
 	}
 	e.adminsRead = true

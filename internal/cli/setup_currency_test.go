@@ -15,6 +15,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
+	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/report"
 )
@@ -241,37 +242,80 @@ func TestSetupResumeNamesWhoElseGetsAccessWithoutAReview(t *testing.T) {
 
 // A plan the review does not cover may be a run's first step, and hold the
 // domain grant itself: the access lines come before its banner, once a run.
+// The last two rows are the sessions that confirm nothing — a coding agent's
+// marker and --json — beside which sayAccess shows nothing either, since a
+// line a person cannot answer for is one they were never shown (its
+// CanConfirmRun guard).
 func TestSetupNamesWhoElseGetsAccessBeforeAnUncoveredPlan(t *testing.T) {
 	grant := &tf.Plan{ResourceChanges: []tf.ResourceChange{{Type: "google_project_iam_member", Change: tf.Change{Actions: []string{"create"}, After: map[string]any{"member": "user:node@example.com"}}}}}
 	for name, tc := range map[string]struct {
 		owned bool
 		plan  *tf.Plan
-	}{"not owned": {}, "owned": {owned: true}, "a grant only the node holds": {plan: grant}} {
+		// agent and json are the sessions that take no confirmation: a coding
+		// agent's marker, and --json.
+		agent, json bool
+	}{
+		"not owned":                   {},
+		"owned":                       {owned: true},
+		"a grant only the node holds": {plan: grant},
+		"a coding agent's session":    {plan: grant, agent: true},
+		"--json":                      {plan: grant, json: true},
+	} {
 		t.Run(name, func(t *testing.T) {
 			fakeTerminal(t)
 			noAgentSession(t)
+			if tc.agent {
+				agentSession(t)
+			}
 			tr := newTeeRun(t, setupDoor.name)
 			tr.r.projectName, tr.r.gcpProject = initProjectName, initProject
-			tr.r.o.operatorsChanged, tr.r.o.adminsChanged = true, true
+			tr.r.o.operatorsChanged, tr.r.o.adminsChanged, tr.r.o.asJSON = true, true, tc.json
 			tr.r.accessHeldRead = tc.plan != nil
 			e := &initEngine{r: tr.r, lc: &localcfg.Config{Name: initProjectName}, defaulted: "user:me@example.com", spec: infra.InstallationSpec{RunsBucket: initRunsBucket, StateBucket: initStateBucket,
 				Launchers: []string{"user:me@example.com"}, Operators: []string{"user:me@example.com", "domain:example.com"}}, adminsRead: true}
 			tr.r.review = &runReview{cover: e.cover, screen: e.reviewScreen, access: e.accessOnScreen,
 				owner: func(context.Context) (string, bool) { return "the test's", tc.owned }}
 			tr.open(t)
-			if err := tr.r.confirmPlanned("applies the domain grant", "nothing was applied", tc.plan, "outside the review"); err != nil {
-				t.Fatal(err)
+			if err := tr.r.confirmPlanned("applies the domain grant", "nothing was applied", tc.plan, "outside the review"); (err != nil) != (tc.agent || tc.json) {
+				t.Fatalf("confirmPlanned err = %v", err)
 			}
 			if covered, err := tr.r.runCovers(); err != nil || covered != tc.owned {
 				t.Fatalf("covered %v, err %v", covered, err)
 			}
 			got := tr.screen.String()
-			for _, want := range []string{"access as admins: domain:example.com\n", "WARNING: admins lists domain:example.com"} {
-				if at := strings.Index(got, want); at < 0 || at > strings.Index(got, "CONFIRM (") || strings.Count(got, want) != 1 {
-					t.Errorf("want %q once, before the step's banner:\n%s", want, got)
+			want, warn := "access as admins: domain:example.com\n", "WARNING: admins lists domain:example.com"
+			if tc.agent || tc.json {
+				if strings.Contains(got, want) || strings.Contains(got, warn) {
+					t.Errorf("a session that confirms nothing showed the access lines:\n%s", got)
+				}
+				return
+			}
+			for _, w := range []string{want, warn} {
+				if at := strings.Index(got, w); at < 0 || at > strings.Index(got, "CONFIRM (") || strings.Count(got, w) != 1 {
+					t.Errorf("want %q once, before the step's banner:\n%s", w, got)
 				}
 			}
 		})
+	}
+}
+
+// A setup with no --firebase-project records no database until its Firebase
+// stage runs, so budgetBackendOn is false while the Firebase root is still
+// about to make the project's owners and editors budget admins: the access
+// lines must name them before that apply.
+func TestSetupNamesTheBudgetAdminsTheFirebaseRootIsAboutToGrant(t *testing.T) {
+	tr := newTeeRun(t, setupDoor.name)
+	tr.r.projectName, tr.r.gcpProject = initProjectName, initProject
+	tr.r.o.operatorsChanged, tr.r.o.adminsChanged = true, true
+	e := &initEngine{r: tr.r, lc: &localcfg.Config{Name: initProjectName}, defaulted: "user:me@example.com",
+		spec: infra.InstallationSpec{RunsBucket: initRunsBucket, StateBucket: initStateBucket,
+			Launchers: []string{"user:me@example.com"}, Operators: []string{"user:me@example.com"}},
+		adminsRead: true, admins: []string{"user:owner@example.com"},
+		previewed: []initflow.StageResult{{Name: initflow.Firebase, State: initflow.Todo}}}
+	tr.open(t)
+	e.accessOnScreen(t.Context())
+	if got := tr.screen.String(); !strings.Contains(got, "access as budget admins: user:owner@example.com\n") {
+		t.Errorf("the screen does not name the owners and editors the Firebase root is about to make budget admins:\n%s", got)
 	}
 }
 
