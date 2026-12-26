@@ -74,7 +74,6 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | local-runs | 20/20 | owner-run Checks 1420, 1421 and the second half of 1422 (first half passed 2026-12-22), after 0.47.0 and `fugaro update`; docs/local-runs |
 | location-preference | 18/18 | owner-run Checks 820 and 821; the owner redeploys the key service with LP15 |
 | managed-flag-ergonomics | 12/12 | owner Check 860 (docs/managed-flag-ergonomics; 861 passed 2026-12-06); D2211-D2219 and D3160 answered |
-| merge-judge-slot | 4/4 | owner-run Check 1450 (a named judge model), runnable on 0.44.0 (released 2026-12-20); D4591–D4596 answered; docs/merge-judge-slot |
 | mobile | 73/75 | owner P2.3 and P4.4 and their owner-run checks 81, 82 and 89. Not counted in the 75: the voice-session plan (6/26), which has no row here and waits on D207 and the approval of VS2 |
 | mobile-auth | not counted | owner Checks 621 to 627; P5's D231 gap (revoking the last device empties the node, so the next publish re-seeds the revoked entry), a follow-up awaiting the owner's decision |
 | model-ab-testing | not counted | owner Checks 210 to 212 |
@@ -131,6 +130,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | Spec | Merged | Left |
 | --- | --- | --- |
 | account-aliases | not counted | agent follow-up: find out whether `fugaro accounts alias` still affects any run, or remove it (Check 550 retired) |
+| merge-judge-slot | 4/4 | agent: connect the merge judge to the ladder (#6993); then owner-run Check 1450; D4591–D4596 answered; docs/merge-judge-slot |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | test-selector | 19/20 | T18: draft PR #6632, held until the owner has run `brew upgrade` and `fugaro update` on 0.49.0; then owner-run Checks 1700 to 1702; docs/test-selector |
 
