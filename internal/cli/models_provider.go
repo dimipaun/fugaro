@@ -543,14 +543,19 @@ func runModelsPriceSet(cmd *cobra.Command, id string, o *modelsPriceSetOptions) 
 	if err != nil {
 		return err
 	}
-	entry, exists := lc.ModelPrices[id]
-	complete := exists && entry.InputPerM != nil && entry.OutputPerM != nil
-	if !complete && !(cmd.Flags().Changed(modelsPriceInputFlag) && cmd.Flags().Changed(modelsPriceOutputFlag)) {
-		return userErr("model_prices.%s is not an entry this file carries yet, and one states the two rates it is billed at: pass both --input-per-m and --output-per-m (US dollars per million tokens). The cache and search rates default from them, and each of the six can be changed on its own once the entry is there", oneLine(id))
-	}
 	old, err := settingsReadDocument(settingsTarget{kind: settingsDocLocal, path: sel.Path})
 	if err != nil {
 		return err
+	}
+	seeded, stated, err := seedPublished(cmd.Context(), lc, sel.Path, old, "model_prices")
+	if err != nil {
+		return err
+	}
+	next := seeded
+	entry, exists := stated.ModelPrices[id]
+	complete := exists && entry.InputPerM != nil && entry.OutputPerM != nil
+	if !complete && !(cmd.Flags().Changed(modelsPriceInputFlag) && cmd.Flags().Changed(modelsPriceOutputFlag)) {
+		return userErr("model_prices.%s is not an entry this file carries yet, and one states the two rates it is billed at: pass both --input-per-m and --output-per-m (US dollars per million tokens). The cache and search rates default from them, and each of the six can be changed on its own once the entry is there", oneLine(id))
 	}
 
 	values := map[string]string{
@@ -561,7 +566,6 @@ func runModelsPriceSet(cmd *cobra.Command, id string, o *modelsPriceSetOptions) 
 		"cache_read":        modelsPriceText(o.cacheRead),
 		"web_search_per_1k": modelsPriceText(o.webSearchPer1k),
 	}
-	next := old
 	line := []string{"fugaro", "models", "price", "set", quoteWord(id)}
 	var wrote, said []string
 	for _, leaf := range modelsPriceWriterLeaves {
@@ -585,6 +589,12 @@ func runModelsPriceSet(cmd *cobra.Command, id string, o *modelsPriceSetOptions) 
 	// current price back into itself.
 	if len(wrote) == 0 {
 		return userErr("models price set %s: pass at least one leaf to write (%s)", oneLine(id), modelsPriceFlagList())
+	}
+	if !yamledit.Changed(seeded, next) {
+		next = old
+	}
+	if next, err = keepAllowList(cmd.Context(), lc, sel.Path, old, next); err != nil {
+		return err
 	}
 	var details []string
 	if err := modelsEditLocal(cmd, lc, sel, settingsEdit{

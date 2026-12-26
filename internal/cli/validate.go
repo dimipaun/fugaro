@@ -585,10 +585,10 @@ func providerProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Conf
 func validateCraftLayers(data []byte, rf resolvedFile) []craft.Layer {
 	var layers []craft.Layer
 	if agent, ok := config.AgentOf(data); ok {
-		layers = append(layers, craft.Layer{Name: craft.SourceRepo, Crafts: agent.Crafts})
+		layers = append(layers, craft.Layer{Name: craft.SourceRepo, Crafts: craftNoEffort(agent.Crafts)})
 	}
 	if l := rf.Layer.Layer; l != nil {
-		layers = append(layers, craft.Layer{Name: craft.SourceProject, Crafts: l.Defaults.Agent.Crafts,
+		layers = append(layers, craft.Layer{Name: craft.SourceProject, Crafts: craftNoEffort(l.Defaults.Agent.Crafts),
 			KeyPrefix: craftProjectKeyPrefix})
 	}
 	return layers
@@ -638,10 +638,23 @@ func craftsOf(layers []craft.Layer) craftResolution {
 		if e.Model != "" {
 			r.models[name] = e.Model
 		}
-		r.crafts = append(r.crafts, config.CraftModel{Craft: name, Model: e.Model,
-			Path: craftModelWrittenAt(name, eff, layers), Access: e.Access})
+		r.crafts = append(r.crafts, craftEntries(name, e, craftModelWrittenAt(name, eff, layers))...)
 	}
 	return r
+}
+
+// craftEntries is one entry per model a craft may run, each at the `models` key
+// beside path where the craft has a list, so every check judges and names each.
+func craftEntries(name string, e craft.Effective, path string) []config.CraftModel {
+	if e.Models == "" {
+		return []config.CraftModel{{Craft: name, Model: e.Model, Path: path, Access: e.Access}}
+	}
+	path = strings.TrimSuffix(path, ".model") + ".models"
+	var out []config.CraftModel
+	for _, model := range e.Models.IDs() {
+		out = append(out, config.CraftModel{Craft: name, Model: model, Path: path, Access: e.Access})
+	}
+	return out
 }
 
 // craftModelWrittenAt is the key that wrote the model this craft resolved to,
@@ -2211,7 +2224,11 @@ func newValidateCmd() *cobra.Command {
 				// for them — the guard budgetProblems and providerProblems
 				// carry.
 				if lc != nil && lc.Name == cfg.Project {
-					tp, tw := modelRoutingProblems(lc, []string{repo}, craftModels(cr.crafts))
+					judged := lc
+					if !offline {
+						judged = publishedPoolsOr(cmd.Context(), lc)
+					}
+					tp, tw := modelRoutingProblems(judged, []string{repo}, craftModels(cr.crafts))
 					problems = append(problems, routingProblemLines(tp)...)
 					warnings = append(warnings, routingProblemLines(tw)...)
 				}

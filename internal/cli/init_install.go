@@ -567,6 +567,7 @@ func installOptions(o *initOptions, lc *localcfg.Config) (infra.InstallationSpec
 		// the profile jobs are composed from the effective catalog, so the job
 		// set this spec declares is the one the launcher places runs on (F13).
 		PublishedPolicy: o.publishedPolicy,
+		EnableVertex:    o.keepVertex,
 	}
 	if o.operatorsChanged {
 		opts.Launchers = append([]string{}, o.operators...)
@@ -1776,6 +1777,17 @@ func (r *initRun) refinedJobs(ctx context.Context, c *infra.Clients, lc *localcf
 	return r.carriedBudget(ctx, c, spec)
 }
 
+// schedulesReadable refuses a broken repo settings file where spec has a
+// scheduled job: the file states no schedule, and the job's default would start
+// or stop it, so the root is not planned.
+func schedulesReadable(spec infra.InstallationSpec, lc *localcfg.Config) error {
+	if spec.CatalogCheck == nil && spec.Reports == nil {
+		return nil
+	}
+	_, _, _, err := localLayer(lc)
+	return err
+}
+
 // installationPlanInputs is every input the installation root's tfvars and plan
 // are made from: the spec refined from the cloud as this run finds it, the
 // discovery that comes with it, this run's effective verifier list and the
@@ -1794,13 +1806,8 @@ func (r *initRun) installationPlanInputs(ctx context.Context, c *infra.Clients, 
 	// local layer file cannot answer where this run's layer stage will not keep
 	// its bytes — a file that is not there, or one the published object has
 	// moved past (D854).
-	//
-	// A broken file states no schedule, and its jobs' defaults would start or
-	// stop one: the root is not planned.
-	if spec.CatalogCheck != nil || spec.Reports != nil {
-		if _, _, _, err := localLayer(lc); err != nil {
-			return spec, infra.Imports{}, nil, nil, err
-		}
+	if err := schedulesReadable(spec, lc); err != nil {
+		return spec, infra.Imports{}, nil, nil, err
 	}
 	spec = r.publishedJobsPaused(ctx, lc, spec)
 	spec, err := r.refinedJobs(ctx, c, lc, spec)

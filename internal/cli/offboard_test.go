@@ -169,7 +169,7 @@ func sharedOffboardRig(t *testing.T) *cloudFixture {
 	t.Cleanup(func() { budgetTransport = nil })
 
 	prevRevoke := revokeMemberGrants
-	revokeMemberGrants = func(context.Context, *localcfg.Config, string) (int, error) { return 1, nil }
+	revokeMemberGrants = func(context.Context, *localcfg.Config, string, bool) (int, []string, error) { return 1, nil, nil }
 	t.Cleanup(func() { revokeMemberGrants = prevRevoke })
 	return f
 }

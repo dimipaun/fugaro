@@ -15,14 +15,19 @@ Every field is a name, a bound or a public handle: there is no command, `args`, 
 | `services` | the closed set `postgres`, `redis`, `firebase` |
 | `slip`, `person_slip` | the slip-id shape; `slip` must be one granted to this caller for this run and this profile-job account |
 | `attempt` | `AttemptID.Valid()`; the orchestrator sends exactly one of `attempt` and `resumes`, never both, and it must be a recorded, unstarted attempt; no other class sends either |
-| `resumes` | a valid run id, checked against the service's own pause record (`checkResume`); orchestrator only |
+| `resumes` | a valid run id, checked against the service's own pause record (`checkResume`); orchestrator only. The ask, the slip and the task must name one pause; a person's ask leaves it out |
 | `probe` | answers `admitted`, starts nothing |
 
 ## Response
 Success: `{execution, job, log_url}`. A probe: `{admitted}`. A refusal is `{error, message}` (credsvc `WireError`), the closed type in `error`:
-`not_admitted`, `no_scope`, `bad_ask`, `no_title`, `launched`, `not_deployed`, `rejected` and the non-refusal
+`not_admitted`, `no_scope`, `bad_ask`, `no_title`, `launched`, `not_deployed`, `rejected`, `resume_refused` and the non-refusal
 `unknown`. The message is `the credentials service refused the launch: <reason>; nothing started`, the reason fixed per
 type (`identitywire.LaunchReason`), under 140 characters.
+
+A resumed run is signed its paused run's recorded context repositories, only while the pause names this run, is not
+cancelled, the task asks for no more, and `allow_repos` (and a person's viewer role) still admits each. Otherwise the
+launch is refused: `resume_refused` where the ask holds a slip, `no_scope` where it holds none, because an older CLI
+does not know the new word.
 
 ## What each side may rely on
 - Caller: a refusal is final, no retry loop. `rejected` and `not_deployed` drop its claim. `unknown` keeps it and

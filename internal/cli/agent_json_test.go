@@ -53,13 +53,21 @@ func pinStdinTerminal(t *testing.T, terminal bool) {
 // would be the document of. The refusal comes before anything the command
 // reads — that is what makes the pair a pair — so nothing else is needed.
 var jsonNeedsFlagArgs = map[string][]string{
-	"fugaro image build":    {"image", "build", "app"},
-	"fugaro image add":      {"image", "add", "app"},
-	"fugaro models add":     {"models", "add", "app"},
-	"fugaro secrets rm":     {"secrets", "rm", "appv"},
-	"fugaro secrets set":    {"secrets", "set", "appv", "--allow-data-to", "acme/app"},
-	"fugaro settings set":   {"settings", "set", "agent.review_rounds", "2"},
-	"fugaro settings unset": {"settings", "unset", "agent.review_rounds"},
+	"fugaro image build":           {"image", "build", "app"},
+	"fugaro image add":             {"image", "add", "app"},
+	"fugaro models add":            {"models", "add", "app"},
+	"fugaro secrets rm":            {"secrets", "rm", "appv"},
+	"fugaro secrets set":           {"secrets", "set", "appv", "--allow-data-to", "acme/app"},
+	"fugaro settings add":          {"settings", "add", "followup.trusted", "1"},
+	"fugaro settings rm":           {"settings", "rm", "followup.trusted", "1"},
+	"fugaro project trusted add":   {"project", "trusted", "add", "1"},
+	"fugaro project trusted rm":    {"project", "trusted", "rm", "1"},
+	"fugaro project trusted set":   {"project", "trusted", "set", "1"},
+	"fugaro project verifiers add": {"project", "verifiers", "add", "1"},
+	"fugaro project verifiers rm":  {"project", "verifiers", "rm", "1"},
+	"fugaro project verifiers set": {"project", "verifiers", "set", "1"},
+	"fugaro settings set":          {"settings", "set", "agent.review_rounds", "2"},
+	"fugaro settings unset":        {"settings", "unset", "agent.review_rounds"},
 }
 
 // jsonRefusedWithArgs is each of those commands' own way to its refusal: the

@@ -989,11 +989,7 @@ func (r *initRun) firebaseHistory(ctx context.Context, c *infra.Clients, t *tf.T
 	if err != nil || stop {
 		return err
 	}
-	w := r.w
-	if len(lc.Repos) == 0 {
-		w = r.stageDetail()
-	}
-	fmt.Fprintf(w, "The budget backend of project %s is in Firebase project %s. Each repository needs fugaro update to pick up the jobs' environment.\n", lc.Name, cmp.Or(r.o.firebaseProject(), lc.GCPProject))
+	fmt.Fprintf(r.stageDetail(), "The budget backend of project %s is in Firebase project %s.\n", lc.Name, cmp.Or(r.o.firebaseProject(), lc.GCPProject))
 	return nil
 }
 

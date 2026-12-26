@@ -186,7 +186,7 @@ func runModelsUse(cmd *cobra.Command, args []string, o *modelsUseOptions) error 
 	} else {
 		scope.repos = []string{repo}
 	}
-	if err := modelsUseCheck(lc, launch, target, scope, kind, base, id, table); err != nil {
+	if err := modelsUseCheck(publishedPoolsOr(cmd.Context(), lc), launch, target, scope, kind, base, id, table); err != nil {
 		return err
 	}
 
