@@ -307,6 +307,10 @@ func projectLayerProblems(data []byte, lc *localcfg.Config) (*config.ProjectRepo
 	return l, cps
 }
 
+// codeNoSecretEntry is the Code of a profile secret with no workflow_secrets
+// entry: the config lacks something, and the settings file is not at fault.
+const codeNoSecretEntry = "no_secret_entry"
+
 // profileSecretProblems refuses a profile secret whose name has no
 // workflow_secrets entry in the owner's local config (R8). The entry is what
 // admits the value to a repository, so a name without one reaches nothing: the
@@ -324,7 +328,8 @@ func profileSecretProblems(l *config.ProjectRepos, lc *localcfg.Config) []config
 			}
 			ps = append(ps, config.Problem{
 				Path:    fmt.Sprintf("profiles.%s.secrets[%d].name", name, i),
-				Message: fmt.Sprintf("%s has no workflow_secrets entry in the local config; add workflow_secrets.%s", s.Name, s.Name),
+				Message: fmt.Sprintf("add workflow_secrets.%s to the local config, which has no entry for it", s.Name),
+				Code:    codeNoSecretEntry,
 			})
 		}
 	}

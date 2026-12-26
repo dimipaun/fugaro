@@ -429,6 +429,12 @@ func TestAccountsRmDeletesNothingOnALateRefusal(t *testing.T) {
 		accountsRmBreakInstall(t, r)
 		accountsRmRefusedWhole(t, r, id, accountsRmInstallRefusal)
 	})
+	t.Run("a broken repo settings file", func(t *testing.T) {
+		typed(t)
+		r, id := accountsRmLateRig(t, poolCheckLocal)
+		recordLayer(t, "nonsense: 1\n", "0")
+		accountsRmRefusedWhole(t, r, id, "fix aurora.repos.yaml: nonsense")
+	})
 	t.Run("a publish that needs a terminal", func(t *testing.T) {
 		typed(t)
 		r, id := accountsRmLateRig(t, poolCheckLocal)
