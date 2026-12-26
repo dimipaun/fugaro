@@ -23198,8 +23198,8 @@ check launches a real run.
 
 **What it settles.**
 
-- **The declaration, and nothing echoed.** `fugaro accounts add <name> --type anthropic` and
-  `--type openrouter` both run **at your terminal** — the terminal on the command's input and a terminal on
+- **The declaration, and nothing echoed.** `fugaro accounts add <name> --type anthropic --shared` and
+  `--type openrouter --shared` both run **at your terminal** — the terminal on the command's input and a terminal on
   each of its output streams, which is the whole of the door a managed project's credential is created
   through (`accountsAddOwnTerminal`, `internal/cli/accounts_managed.go`; a pipe, a run or a `--yes` is
   refused before a byte is written) — and each value is read at the **command's own hidden prompt**, the
@@ -23228,8 +23228,9 @@ check launches a real run.
   reads the credentials service's own audit line for that run (`credsvc: audit`,
   `internal/credsvc/audit.go`) — the credential's **name**, never a value.
 - **`accounts rm` and the pool that listed it.** The check's pool has the credential as its only member, so
-  one `accounts rm` takes both, and `fugaro accounts pool ls` and `fugaro accounts ls` then name neither. A
-  pool the removal left behind is a finding, and the check clears it with `fugaro accounts pool rm`.
+  `accounts rm` takes the credential and leaves the pool empty: `fugaro accounts pool ls` still names it. A
+  pool that went with its member is a finding. The check then clears the empty pool with
+  `fugaro accounts pool rm <pool> --shared`, and `fugaro accounts ls` names neither credential.
 
 **The command.** It is **one command**, run from the sandbox checkout at your own terminal:
 

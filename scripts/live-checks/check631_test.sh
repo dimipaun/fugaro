@@ -119,13 +119,13 @@ flag_set() { # flag_set SUBCOMMAND...
   craft) printf '%s' " --config --gcp-project --json --project --region" ;;
   accounts)
     case "${2:-}" in
-    add) printf '%s' " --ask --claude --profile --repos --type" ;;
+    add) printf '%s' " --ask --claude --profile --repos --shared --type" ;;
     rm) printf '%s' " --no-apply --profile" ;;
     ls) printf '%s' " --config --gcp-project --json --project --region --repo" ;;
     pool)
       case "${3:-}" in
-      add) printf '%s' " --allow-user --layer --owner --strategy" ;;
-      rm) printf '%s' " --layer" ;;
+      add) printf '%s' " --allow-user --layer --owner --shared --strategy" ;;
+      rm) printf '%s' " --layer --shared" ;;
       ls) printf '%s' " --config --gcp-project --project --region" ;;
       esac
       ;;
@@ -171,6 +171,20 @@ guard_flags() { # guard_flags — the whole call, command words first, then flag
   done
 }
 guard_flags "$@"
+
+# The release keeps a project's own declarations behind --shared (sharedOnly,
+# internal/cli/accounts_pool_personal.go): without it `add --type` and
+# `pool add --owner` are refused, and `pool rm` acts on the person's own pools.
+case " $* " in
+*" --shared "*) ;;
+*)
+  case "$*" in
+  "accounts add "*" --type "*) printf 'fugaro: `--type` is for a shared pool: add `--shared`\n' >&2; exit 1 ;;
+  "accounts pool add "*" --owner "*) printf 'fugaro: `--owner` is for a shared pool: add `--shared`\n' >&2; exit 1 ;;
+  "accounts pool rm "*) printf 'fugaro: you have no pool %s\n' "$4" >&2; exit 1 ;;
+  esac
+  ;;
+esac
 
 serving_path() {
   # The half that serves a credential, as `fugaro accounts ls --json` prints it:
@@ -365,7 +379,7 @@ accounts)
     ;;
   rm)
     case "$mode" in
-    rm-leaves-pool) printf 'fugaro: removed %s\n' "$3"; remove_cred "$3" ;;
+    rm-takes-pool) rm -f "$state/pool"; printf 'fugaro: removed %s\n' "$3"; remove_cred "$3" ;;
     rm-refused)
       if [ -f "$state/pool" ] && [ "$(cut -f2 "$state/pool")" = "$3" ]; then
         printf 'fugaro: nothing was written: the published policy is newer than this config\n' >&2
@@ -376,7 +390,7 @@ accounts)
       ;;
     *)
       if [ -f "$state/pool" ] && [ "$(cut -f2 "$state/pool")" = "$3" ]; then
-        rm -f "$state/pool"
+        printf '%s\t\n' "$(cut -f1 "$state/pool")" >"$state/pool"
       fi
       printf 'fugaro: removed %s\n' "$3"
       remove_cred "$3"
@@ -889,8 +903,8 @@ test_dry_run_needs_no_terminal() {
   expect_status "$status" 0 "a dry run"
   expect_contains "$out" "FACT dry-run: PASS" "a dry run: the row"
   expect_contains "$out" "FACT add-anthropic: INFO" "a dry run: the planned rows are not measured"
-  expect_contains "$err" "[YOU, write] fugaro accounts add $anthropic --type anthropic at your own terminal" "a dry run: the plan names the declaration it would make"
-  expect_contains "$err" "$openrouter --type openrouter at your own terminal" "a dry run: the plan names the second declaration"
+  expect_contains "$err" "[YOU, write] fugaro accounts add $anthropic --type anthropic --shared at your own terminal" "a dry run: the plan names the declaration it would make"
+  expect_contains "$err" "$openrouter --type openrouter --shared at your own terminal" "a dry run: the plan names the second declaration"
   expect_absent "$fugaro_calls" "accounts add" "a dry run: nothing is declared"
   expect_absent "$fugaro_calls" "fugaro run" "a dry run: no run is launched"
   assert_scratch_removed "a dry run"
@@ -909,8 +923,9 @@ test_the_happy_path_at_a_terminal() {
   expect_absent "$out" ": FAIL" "the happy path: no row failed"
   expect_contains "$out" "CHECK 631 RESULT END (exit 0)" "the happy path: the block ends"
   expect_contains "$out" "credential-$anthropic-key, credential-$openrouter-key" "the happy path: the prompt row names both commands' own prompts"
-  expect_contains "$fugaro_calls" "fugaro accounts add $anthropic --type anthropic (in $dir/sandbox)" "the happy path: the Anthropic change is declared from the checkout"
-  expect_contains "$fugaro_calls" "fugaro accounts pool add $pool $anthropic --owner $owner (in $dir/sandbox)" "the happy path: the check's own pool names the credential and the owner"
+  expect_contains "$fugaro_calls" "fugaro accounts add $anthropic --type anthropic --shared (in $dir/sandbox)" "the happy path: the Anthropic change is declared from the checkout"
+  expect_contains "$fugaro_calls" "fugaro accounts pool add $pool $anthropic --owner $owner --shared (in $dir/sandbox)" "the happy path: the check's own pool names the credential and the owner"
+  expect_contains "$fugaro_calls" "fugaro accounts pool rm $pool --shared (in $dir/sandbox)" "the happy path: the emptied shared pool is cleared"
   expect_contains "$fugaro_calls" "fugaro accounts craft set $craft --access $pool (in $dir/sandbox)" "the happy path: the craft is pointed at the check's pool"
   expect_contains "$fugaro_calls" "fugaro run --repo $dir/sandbox --json" "the happy path: one run is launched"
   assert_scratch_removed "the happy path"
@@ -1117,7 +1132,7 @@ test_a_declaration_is_measured_against_its_own_bound() {
   run_check "$dir" CHECK631_DECLARE_TIMEOUT_SECONDS=1
   stop_feeder
   expect_status "$status" 2 "a declaration nothing answers"
-  expect_contains "$out" "FACT add-anthropic: FAIL — fugaro accounts add $anthropic --type anthropic did not finish inside 1s" "a declaration nothing answers: the row ends on the declaration's own bound"
+  expect_contains "$out" "FACT add-anthropic: FAIL — fugaro accounts add $anthropic --type anthropic --shared did not finish inside 1s" "a declaration nothing answers: the row ends on the declaration's own bound"
   expect_absent "$out" "FACT add-anthropic: PASS" "a declaration nothing answers: no value was read"
 }
 
@@ -1194,7 +1209,7 @@ test_a_session_that_is_refused() {
   expect_contains "$out" "FACT agent-refusal: PASS" "a session that is refused: the row"
   expect_contains "$out" "This creates the credential credentials.$anthropic" "a session that is refused: the refusal's own sentence is quoted"
   expect_contains "$out" "names $anthropic no" "a session that is refused: the row says the declaration was not written either"
-  expect_contains "$fugaro_calls" "fugaro accounts add $anthropic --type anthropic" "a session that is refused: the act was run"
+  expect_contains "$fugaro_calls" "fugaro accounts add $anthropic --type anthropic --shared" "a session that is refused: the act was run"
 }
 
 test_a_session_that_is_not_refused_is_a_finding() {
@@ -1231,7 +1246,7 @@ test_the_project_flag_is_passed_through() {
   # fugaro.yaml, which is the directory every call of this check is made in. The
   # fake refuses an undeclared flag the way cobra does, so handing it one would
   # end the row on 'unknown flag: --project' instead of on the refusal.
-  expect_contains "$fugaro_calls" "fugaro accounts add $anthropic --type anthropic (in $dir/sandbox)" "a named project: the declaration carries no flag accounts add does not take"
+  expect_contains "$fugaro_calls" "fugaro accounts add $anthropic --type anthropic --shared (in $dir/sandbox)" "a named project: the declaration carries no flag accounts add does not take"
   expect_absent "$fugaro_calls" "accounts add $anthropic --type anthropic --project" "a named project: the declaration is handed no --project"
   expect_contains "$out" "FACT agent-refusal: PASS" "a named project: the refusal row is reached and holds"
 }
@@ -1384,15 +1399,15 @@ test_an_audit_line_that_names_no_credential_is_a_finding() {
   expect_contains "$out" "FACT served-by: FAIL" "an audit line that names no credential: the row"
 }
 
-test_a_removal_that_leaves_the_pool_is_a_finding() {
-  local dir=$work/rm-leaves-pool
+test_a_removal_that_takes_the_pool_is_a_finding() {
+  local dir=$work/rm-takes-pool
   prepare "$dir"
   need_pty || return 0
-  run_check_with_terminal "$dir" FAKE_MODE=rm-leaves-pool
-  expect_status "$status" 1 "a removal that leaves the pool"
-  expect_contains "$out" "FACT rm-pool: FAIL" "a removal that leaves the pool: the row"
-  expect_contains "$out" "is still declared: a pool goes with its last member" "a removal that leaves the pool: the row says so"
-  [ ! -f "$dir/state/pool" ] || fail "a removal that leaves the pool: the check left its own pool behind"
+  run_check_with_terminal "$dir" FAKE_MODE=rm-takes-pool
+  expect_status "$status" 1 "a removal that takes the pool"
+  expect_contains "$out" "FACT rm-pool: FAIL" "a removal that takes the pool: the row"
+  expect_contains "$out" "is gone: an emptied pool stays" "a removal that takes the pool: the row says so"
+  expect_contains "$out" "FACT rm-clears: PASS" "a removal that takes the pool: the check still unwinds"
 }
 
 test_a_removal_the_pool_stops_is_a_finding() {
@@ -1610,7 +1625,7 @@ t test_a_record_that_cannot_be_read_is_a_finding
 t test_an_audit_line_naming_another_credential_is_a_finding
 t test_an_audit_read_that_does_not_answer_falls_back_to_the_record
 t test_an_audit_line_that_names_no_credential_is_a_finding
-t test_a_removal_that_leaves_the_pool_is_a_finding
+t test_a_removal_that_takes_the_pool_is_a_finding
 t test_a_removal_the_pool_stops_is_a_finding
 t test_a_credential_still_declared_after_the_removals_is_a_finding
 t test_the_session_guard_stops_the_check
