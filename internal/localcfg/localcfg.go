@@ -1115,6 +1115,9 @@ type Config struct {
 	// off it (SetEffortHold); effortHeld says the question was asked at all.
 	effortHold string
 	effortHeld bool
+	// emptyPoolHold and emptyPoolHeld are the same pair for an empty pool.
+	emptyPoolHold string
+	emptyPoolHeld bool
 	// workflowMapped is the workflow_images keys this run mapped itself, and
 	// workflowGone the published ones it takes away with the value each was
 	// judged at; no file carries either.
@@ -1128,6 +1131,15 @@ func (c *Config) SetEffortHold(why string) { c.effortHold, c.effortHeld = why, t
 
 // EffortHold is the reason set by SetEffortHold, and whether one was set.
 func (c *Config) EffortHold() (why string, decided bool) { return c.effortHold, c.effortHeld }
+
+// SetEmptyPoolHold records, for the publishes made from this value, why the
+// node does not yet take an empty pool ("" when it may).
+func (c *Config) SetEmptyPoolHold(why string) { c.emptyPoolHold, c.emptyPoolHeld = why, true }
+
+// EmptyPoolHold is the reason set by SetEmptyPoolHold, and whether one was set.
+func (c *Config) EmptyPoolHold() (why string, decided bool) {
+	return c.emptyPoolHold, c.emptyPoolHeld
+}
 
 // NodeRemovals is the explicit-unset record (D2607, F22), written in this
 // file's `node_removals` key: the names this machine has taken out of the

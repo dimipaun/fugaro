@@ -21,6 +21,19 @@ func emptyPoolHold(ctx context.Context, lc *localcfg.Config) string {
 	return effortHold(ctx, &imagesStage{e: &initEngine{lc: lc, r: &initRun{o: &initOptions{}, w: io.Discard}}})
 }
 
+// decideEmptyPoolHold is decideEffortHold for an empty pool: every door but the
+// update's policy stage asks. A config with no empty pool never reads the cloud.
+func decideEmptyPoolHold(ctx context.Context, lc *localcfg.Config) {
+	if _, decided := lc.EmptyPoolHold(); decided {
+		return
+	}
+	why := ""
+	if slices.ContainsFunc(lc.Pools, func(p config.Pool) bool { return len(p.Members) == 0 }) {
+		why = emptyPoolHold(ctx, lc)
+	}
+	lc.SetEmptyPoolHold(why)
+}
+
 // emptyPoolWarnings are D5133's lines for the shared pools the edit from before
 // to after empties: where each route's runs go now. The routes are after's, or
 // the published node's where it states none.

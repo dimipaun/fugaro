@@ -1075,6 +1075,7 @@ func mergedEngineProblems(pol, old *projectpolicy.Policy) (string, error) {
 // differ; TestUpdateStageAndTheExplicitDoorBuildTheSameNode is the guard.
 func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *projectpolicy.Policy, base []byte, exists, seed, removeRouting bool, identities map[string]string) ([]byte, *projectpolicy.Policy, map[string]string, []string, error) {
 	decideEffortHold(ctx, lc)
+	decideEmptyPoolHold(ctx, lc)
 	allow, sources, err := publishAllowRepos(ctx, lc, old, seed)
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -1249,7 +1250,8 @@ func modelRoutingForPublish(lc *localcfg.Config, old *projectpolicy.Policy, pool
 	// travel together — the job-model switch reads the marker as "release 2's
 	// migration ran" (update_job_model.go), and a publish that stamped it on its
 	// own would open that gate for a node whose retired members are still there.
-	if len(lc.ModelRouting) > 0 {
+	// A table naming a pool held off the node waits with it.
+	if len(lc.ModelRouting) > 0 && !routesAHeldNewPool(lc, old) {
 		out.Entries = lc.ModelRouting
 	}
 	if len(out.Entries) == 0 && (old == nil || old.ModelRouting == nil) {
@@ -1272,6 +1274,11 @@ func modelRoutingForPublish(lc *localcfg.Config, old *projectpolicy.Policy, pool
 			pub.Rule, pub.Principal, pub.Threshold = held.Rule, held.Principal, held.Threshold
 		}
 		if c, ok := stated[q.Name]; ok {
+			// A held pool is the node's, whole.
+			if was, has := node[q.Name]; has && emptyPoolHeld(lc, c) {
+				out.Pools = append(out.Pools, was)
+				continue
+			}
 			if c.Rule != "" {
 				pub.Rule = c.Rule
 			}
@@ -1285,6 +1292,24 @@ func modelRoutingForPublish(lc *localcfg.Config, old *projectpolicy.Policy, pool
 		out.Pools = append(out.Pools, pub)
 	}
 	return &out
+}
+
+// routesAHeldNewPool is whether the file's table names an empty pool that is
+// held and that the node has never had, so no publish would declare it.
+func routesAHeldNewPool(lc *localcfg.Config, old *projectpolicy.Policy) bool {
+	return slices.ContainsFunc(lc.Pools, func(p config.Pool) bool {
+		if _, held := craftPoolNamed(old, p.Name); held || !emptyPoolHeld(lc, p) {
+			return false
+		}
+		return routesPool(lc.ModelRouting, p.Name)
+	})
+}
+
+// routesPool is whether a source of table names the pool.
+func routesPool(table routing.Table, pool string) bool {
+	return slices.ContainsFunc(table, func(e routing.Entry) bool {
+		return slices.ContainsFunc(e.Chain, func(s routing.Source) bool { return s.Kind == routing.KindPool && s.Pool == pool })
+	})
 }
 
 // pauseForPublish is the node's `pause` member: how long a run waits inside its
@@ -3259,4 +3284,20 @@ func admitChainSources(entries []routing.Entry, allow []string) []routing.Entry 
 		out[i] = e
 	}
 	return out
+}
+
+// recordPatchedGeneration is recordPublishedGeneration for a patch of the node
+// read at etag: a file behind that node stays behind (D854).
+func recordPatchedGeneration(ctx context.Context, w io.Writer, db *rtdb.Client, lc *localcfg.Config, path, etag string, payload []byte) error {
+	if path == "" {
+		return nil
+	}
+	file, err := localcfg.Load(path)
+	if err != nil {
+		return err
+	}
+	if file.PolicyGeneration != "" && file.PolicyGeneration != etag {
+		return nil
+	}
+	return recordPublishedGeneration(ctx, w, db, lc, path, payload, nil)
 }
