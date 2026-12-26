@@ -1,6 +1,6 @@
 # Pool management
 
-Status: plan only; nothing is implemented; no task approved.
+Status: all tasks approved 2026-12-25; being built on `main`.
 
 Owner: Dimi Paun. Specified, reconciled and planned on 2026-12-25. Target: 0.50.0 (D5123).
 
