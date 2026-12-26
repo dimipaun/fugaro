@@ -629,17 +629,23 @@ func (s *Service) purchased(ctx context.Context, e Event) error {
 		// sale for it is refused by the portal workspace's name just as well
 		// (checkout.go's `refuseSubscribedWorkspace` reads both spellings).
 		sub.WorkspaceID = e.WorkspaceID
-		sub.Seats = e.Seats
-		// The term the subscription stands for is the row it was bought on and never
-		// the period this one event stated: a period Paddle computed is not a row
-		// anybody sells, and a record left holding it is one whose every later event
-		// — a seat change, a renewal — is refused for good (D442).
-		sub.TermDays = days
 		sub.Email = to
+	}
+	if !held {
+		// Later seats and cancellations are their own events', which Paddle sends
+		// in any order beside the charge: a charge that wrote the seats or moved
+		// the instant would have the event itself read as already applied.
+		sub.Seats = e.Seats
 		sub.At = e.OccurredAt
 	}
 	if end.After(sub.Expires) {
 		sub.Expires = end
+		// The term the subscription stands for is the row it was bought on and never
+		// the period this one event stated: a period Paddle computed is not a row
+		// anybody sells, and a record left holding it is one whose every later event
+		// — a seat change, a renewal — is refused for good (D442). A charge that adds
+		// no time buys no row, though what is left of a year can measure a month.
+		sub.TermDays = days
 	}
 	if err := s.store.SaveSubscription(ctx, sub); err != nil {
 		return err
@@ -1014,8 +1020,10 @@ func (s *Service) seatChanged(ctx context.Context, e Event, sub Subscription) er
 	if days < 1 {
 		// The term is over and the renewal is the path that covers the next
 		// one; a seat change on an ended term mints nothing rather than
-		// minting something that has already expired.
-		return nil
+		// minting something that has already expired. The seats are kept: the
+		// renewal may only be late, and its key is minted for them.
+		sub.Seats, sub.At = e.Seats, e.OccurredAt
+		return s.store.SaveSubscription(ctx, sub)
 	}
 	// The address is the subscription's own and not the event's: Paddle's
 	// notification carries no address at all, and the one the licence was bought

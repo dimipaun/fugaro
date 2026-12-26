@@ -218,13 +218,15 @@ func (p *PaddleClient) PortalSession(ctx context.Context, customerID string) (st
 // item list on an update and this service knows the quantity but not the price
 // the customer bought under: the price is read off the subscription this service
 // is changing and written back unchanged, so a seat change can never become a
-// price change. Proration is Paddle's own default for an update, which is what a
-// customer expects: the difference is charged at the moment they change it.
+// price change. The difference is charged at the moment they change it, and
+// Paddle leaves the subscription as it was when that payment fails.
 func (p *PaddleClient) SetSeats(ctx context.Context, subscriptionID string, seats int) error {
 	var held struct {
 		Data struct {
 			Items []struct {
-				PriceID string `json:"price_id"`
+				Price struct {
+					ID string `json:"id"`
+				} `json:"price"`
 			} `json:"items"`
 		} `json:"data"`
 	}
@@ -232,7 +234,7 @@ func (p *PaddleClient) SetSeats(ctx context.Context, subscriptionID string, seat
 	if err := p.call(ctx, http.MethodGet, path, nil, &held); err != nil {
 		return err
 	}
-	if len(held.Data.Items) != 1 || strings.TrimSpace(held.Data.Items[0].PriceID) == "" {
+	if len(held.Data.Items) != 1 || strings.TrimSpace(held.Data.Items[0].Price.ID) == "" {
 		return fmt.Errorf("the subscription %s carries %d item(s) and this portal sells one price on one subscription, so its seats are not this service's to set", subscriptionID, len(held.Data.Items))
 	}
 	type sold struct {
@@ -241,8 +243,13 @@ func (p *PaddleClient) SetSeats(ctx context.Context, subscriptionID string, seat
 	}
 	type update struct {
 		Items []sold `json:"items"`
+		// Paddle refuses a change of items that does not say how it is billed.
+		Proration string `json:"proration_billing_mode"`
 	}
-	asked := update{Items: []sold{{PriceID: held.Data.Items[0].PriceID, Quantity: seats}}}
+	asked := update{
+		Items:     []sold{{PriceID: held.Data.Items[0].Price.ID, Quantity: seats}},
+		Proration: "prorated_immediately",
+	}
 	return p.call(ctx, http.MethodPatch, path, asked, nil)
 }
 

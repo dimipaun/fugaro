@@ -160,3 +160,95 @@ func TestARenewalDuringADeletionIsKept(t *testing.T) {
 		t.Error("the deletion left the subscription running")
 	}
 }
+
+// TestAChargeBeforeItsSeatChangeStillReissuesTheKey: Paddle promises no order
+// between the two, and the key is reissued by the seat change alone.
+func TestAChargeBeforeItsSeatChangeStillReissuesTheKey(t *testing.T) {
+	for name, sinceCharge := range map[string]time.Duration{"dated after the charge": time.Second, "dated before it": -time.Second} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.boughtEvent(t, purchaseEvent("evt-1", "acme.example", 5, 30))
+			f.bind("acme.example", paidSubscription)
+			keys := len(f.records())
+			f.advance(17 * day)
+			charged := f.now
+			if code := f.charge("evt-2", charged, 6, 13); code != http.StatusOK {
+				t.Fatalf("the charge was answered %d, want 200", code)
+			}
+			f.advance(time.Minute)
+			if rec := f.event(Event{ID: "evt-3", Type: EventSeatChange, Organisation: "acme.example", Seats: 6, OccurredAt: charged.Add(sinceCharge)}); rec.Code != http.StatusOK {
+				t.Fatalf("the seat change was answered %d, want 200", rec.Code)
+			}
+			if got := len(f.records()); got != keys+1 {
+				t.Errorf("the record holds %d key(s), want %d: six seats were paid for", got, keys+1)
+			}
+			if sub, _, _ := f.store.Subscription(context.Background(), paidSubscription); sub.Seats != 6 {
+				t.Errorf("the subscription holds %d seat(s), want 6", sub.Seats)
+			}
+		})
+	}
+}
+
+// TestACancellationDatedBeforeAChargeStillCancels: a payment says nothing about
+// whether the subscription runs on.
+func TestACancellationDatedBeforeAChargeStillCancels(t *testing.T) {
+	f := newFixture(t)
+	f.purchase("evt-1", "acme.example", 5, 30)
+	f.advance(17 * day)
+	if code := f.charge("evt-2", f.now, 6, 13); code != http.StatusOK {
+		t.Fatalf("the charge was answered %d, want 200", code)
+	}
+	if rec := f.event(Event{ID: "evt-3", Type: EventCancellation, Organisation: "acme.example", OccurredAt: f.now.Add(-time.Second)}); rec.Code != http.StatusOK {
+		t.Fatalf("the cancellation was answered %d, want 200", rec.Code)
+	}
+	if sub, _, _ := f.store.Subscription(context.Background(), paidSubscription); !sub.Cancelled {
+		t.Error("the cancellation was dropped, want the subscription cancelled")
+	}
+}
+
+// TestAPartPeriodChargeKeepsTheTermBought: a month left of a year is not a
+// monthly plan, and a renewal for another term is.
+func TestAPartPeriodChargeKeepsTheTermBought(t *testing.T) {
+	f := newFixture(t)
+	f.purchase("evt-1", "acme.example", 5, 365)
+	term := func(want int) {
+		t.Helper()
+		if sub, _, _ := f.store.Subscription(context.Background(), paidSubscription); sub.TermDays != want {
+			t.Errorf("the subscription stands for %d day(s), want %d", sub.TermDays, want)
+		}
+	}
+	f.advance(335 * day)
+	if code := f.charge("evt-2", f.now, 6, 30); code != http.StatusOK {
+		t.Fatalf("the charge was answered %d, want 200", code)
+	}
+	term(365)
+	f.advance(30 * day)
+	if code := f.charge("evt-3", f.now, 6, 30); code != http.StatusOK {
+		t.Fatalf("the renewal was answered %d, want 200", code)
+	}
+	term(30)
+}
+
+// TestASeatChangeBetweenTwoTermsIsKept: the renewal may still be on its way, and
+// the next key is minted for the seats the record holds.
+func TestASeatChangeBetweenTwoTermsIsKept(t *testing.T) {
+	f := newFixture(t)
+	f.purchase("evt-1", "acme.example", 5, 30)
+	keys := len(f.records())
+	f.advance(30 * day)
+	renewed := f.now
+	f.advance(time.Second)
+	if rec := f.event(Event{ID: "evt-2", Type: EventSeatChange, Organisation: "acme.example", Seats: 6}); rec.Code != http.StatusOK {
+		t.Fatalf("the seat change was answered %d, want 200", rec.Code)
+	}
+	if code := f.charge("evt-3", renewed, 6, 30); code != http.StatusOK {
+		t.Fatalf("the renewal was answered %d, want 200", code)
+	}
+	f.paidThrough(renewed.Add(30 * day))
+	if sub, _, _ := f.store.Subscription(context.Background(), paidSubscription); sub.Seats != 6 {
+		t.Errorf("the subscription holds %d seat(s), want 6", sub.Seats)
+	}
+	if got := len(f.records()); got != keys {
+		t.Errorf("the record holds %d key(s), want %d: nothing is minted for an ended term", got, keys)
+	}
+}
