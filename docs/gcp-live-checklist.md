@@ -30292,9 +30292,9 @@ does not; `gs://fugaro-runs-fugaro-sandbox/fugaro/project-repos.yaml` is listed 
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
-## Check 1460: an engine's coder effort reaches the implement stage and the record (the sandbox installation, never `belong`; run by you; NOT RUN)
+## Check 1460: an engine's coder effort reaches the implement stage and the record (the sandbox installation, never `belong`; run by you; RUN 2026-12-26: PASS)
 
-**NOT RUN.** [`docs/craft-effort/`](craft-effort/implementation-plan.md) task **D1**. **Owner-run**, after the release carrying the craft-effort tasks and `fugaro update`.
+**RUN 2026-12-26 by the owner: PASS.** Run 81d4: `stage_efforts.implement` was `high` (it ended `draft`, not judged here). [`docs/craft-effort/`](craft-effort/implementation-plan.md) task **D1**. **Owner-run**, after the release carrying the craft-effort tasks and `fugaro update`.
 
 ```bash
 # === Check 1460: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -30309,7 +30309,7 @@ echo "Check 1460 ready"
 fugaro engines set v8h --craft coder=claude-opus-5-5 --effort coder=high
 fugaro project policy publish
 printf '# Task: Check 1460 coder effort\nAppend one line to NOTES.md, commit it and stop.\n' > /tmp/chk1460-brief.md
-fugaro run --title "Check 1460 coder effort" /tmp/chk1460-brief.md
+fugaro run --engine v8h --title "Check 1460 coder effort" /tmp/chk1460-brief.md
 fugaro runs show <run> --json
 ```
 
@@ -30320,7 +30320,7 @@ fugaro runs show <run> --json
 
 **Restore.** Close the run's pull request and delete its branch; `rm /tmp/chk1460-brief.md`.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1510: a Bitbucket project pattern admits its project and no other (a sandbox installation whose Bitbucket workspace has projects `core` and `archive`, never `belong`; run by you; NOT RUN)
 
