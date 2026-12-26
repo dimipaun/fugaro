@@ -416,3 +416,24 @@ func TestAdoptRefusesForeignFirebaseOutputs(t *testing.T) {
 		})
 	}
 }
+
+// --firebase-project on a new machine of an existing installation writes the
+// config and applies nothing: this machine's member lists are empty (#6873).
+func TestNewMachineWithFirebaseProjectAppliesNothing(t *testing.T) {
+	r := newFBRig(t)
+	r.installationState(t)
+	r.firebaseState(t)
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{"history_service_account": historyAccount, "history_job": nil})}
+	r.save(t)
+	e := newMachineEngine(t, r.initRig, &initOptions{yes: true, firebase: fpID})
+	res, err := initflow.Run(t.Context(), []initflow.Stage{&preflightStage{e}, newInstallationStage(e), newFirebaseStage(e)}, e.options())
+	if err != nil {
+		t.Fatalf("%v %+v", err, res.Stages)
+	}
+	if n := len(r.ran(t, "apply")) + len(r.ran(t, "plan")); n != 0 {
+		t.Errorf("applied or planned: %q", r.calls(t))
+	}
+	if _, err := os.Stat(e.path); err != nil {
+		t.Errorf("the local config was not written: %v %+v", err, res.Stages)
+	}
+}
