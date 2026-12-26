@@ -5,6 +5,7 @@ package keyservice
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -80,6 +81,11 @@ func TestAPartPeriodChargeDoesNotExtendTheTerm(t *testing.T) {
 		f.advance(17 * day)
 		if code := f.charge("evt-2", f.now, 6, term-17); code != http.StatusOK {
 			t.Fatalf("the charge was answered %d, want 200", code)
+		}
+		f.paidThrough(end)
+		// Nor does one whose period ends sooner take any of it off.
+		if code := f.charge("evt-3", f.now, 6, 3); code != http.StatusOK {
+			t.Fatalf("the short charge was answered %d, want 200", code)
 		}
 		f.paidThrough(end)
 	}
@@ -158,5 +164,224 @@ func TestARenewalDuringADeletionIsKept(t *testing.T) {
 	f.paidThrough(f.now.Add(30 * day))
 	if sub, _, _ := f.store.Subscription(context.Background(), paidSubscription); !sub.Cancelled {
 		t.Error("the deletion left the subscription running")
+	}
+}
+
+// TestAChargeBeforeItsSeatChangeStillReissuesTheKey: Paddle promises no order
+// between the two, and the key is reissued by the seat change alone.
+func TestAChargeBeforeItsSeatChangeStillReissuesTheKey(t *testing.T) {
+	for name, sinceCharge := range map[string]time.Duration{"dated after the charge": time.Second, "dated before it": -time.Second} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.boughtEvent(t, purchaseEvent("evt-1", "acme.example", 5, 30))
+			f.bind("acme.example", paidSubscription)
+			keys := len(f.records())
+			f.advance(17 * day)
+			charged := f.now
+			if code := f.charge("evt-2", charged, 6, 13); code != http.StatusOK {
+				t.Fatalf("the charge was answered %d, want 200", code)
+			}
+			f.advance(time.Minute)
+			if rec := f.event(Event{ID: "evt-3", Type: EventSeatChange, Organisation: "acme.example", Seats: 6, OccurredAt: charged.Add(sinceCharge)}); rec.Code != http.StatusOK {
+				t.Fatalf("the seat change was answered %d, want 200", rec.Code)
+			}
+			if got := len(f.records()); got != keys+1 {
+				t.Errorf("the record holds %d key(s), want %d: six seats were paid for", got, keys+1)
+			}
+			if sub, _, _ := f.store.Subscription(context.Background(), paidSubscription); sub.Seats != 6 {
+				t.Errorf("the subscription holds %d seat(s), want 6", sub.Seats)
+			}
+		})
+	}
+}
+
+// TestACancellationDatedBeforeAChargeStillCancels: a payment says nothing about
+// whether the subscription runs on.
+func TestACancellationDatedBeforeAChargeStillCancels(t *testing.T) {
+	f := newFixture(t)
+	f.purchase("evt-1", "acme.example", 5, 30)
+	f.advance(17 * day)
+	if code := f.charge("evt-2", f.now, 6, 13); code != http.StatusOK {
+		t.Fatalf("the charge was answered %d, want 200", code)
+	}
+	if rec := f.event(Event{ID: "evt-3", Type: EventCancellation, Organisation: "acme.example", OccurredAt: f.now.Add(-time.Second)}); rec.Code != http.StatusOK {
+		t.Fatalf("the cancellation was answered %d, want 200", rec.Code)
+	}
+	if sub, _, _ := f.store.Subscription(context.Background(), paidSubscription); !sub.Cancelled {
+		t.Error("the cancellation was dropped, want the subscription cancelled")
+	}
+}
+
+// TestAPartPeriodChargeKeepsTheTermBought: a month left of a year is not a
+// monthly plan, and a renewal for another term is.
+func TestAPartPeriodChargeKeepsTheTermBought(t *testing.T) {
+	f := newFixture(t)
+	f.purchase("evt-1", "acme.example", 5, 365)
+	term := func(want int) {
+		t.Helper()
+		if sub, _, _ := f.store.Subscription(context.Background(), paidSubscription); sub.TermDays != want {
+			t.Errorf("the subscription stands for %d day(s), want %d", sub.TermDays, want)
+		}
+	}
+	f.advance(335 * day)
+	if code := f.charge("evt-2", f.now, 6, 30); code != http.StatusOK {
+		t.Fatalf("the charge was answered %d, want 200", code)
+	}
+	term(365)
+	f.advance(30 * day)
+	if code := f.charge("evt-3", f.now, 6, 30); code != http.StatusOK {
+		t.Fatalf("the renewal was answered %d, want 200", code)
+	}
+	term(30)
+}
+
+// TestASeatChangeBetweenTwoTermsIsKept: the renewal may still be on its way, and
+// the next key is minted for the seats the record holds.
+func TestASeatChangeBetweenTwoTermsIsKept(t *testing.T) {
+	f := newFixture(t)
+	f.purchase("evt-1", "acme.example", 5, 30)
+	keys := len(f.records())
+	f.advance(30 * day)
+	renewed := f.now
+	f.advance(time.Second)
+	if rec := f.event(Event{ID: "evt-2", Type: EventSeatChange, Organisation: "acme.example", Seats: 6}); rec.Code != http.StatusOK {
+		t.Fatalf("the seat change was answered %d, want 200", rec.Code)
+	}
+	if code := f.charge("evt-3", renewed, 6, 30); code != http.StatusOK {
+		t.Fatalf("the renewal was answered %d, want 200", code)
+	}
+	f.paidThrough(renewed.Add(30 * day))
+	if sub, _, _ := f.store.Subscription(context.Background(), paidSubscription); sub.Seats != 6 {
+		t.Errorf("the subscription holds %d seat(s), want 6", sub.Seats)
+	}
+	if got := len(f.records()); got != keys {
+		t.Errorf("the record holds %d key(s), want %d: nothing is minted for an ended term", got, keys)
+	}
+}
+
+// TestASeatBoughtInThePortalReachesTheInstallation: the portal sells for its own
+// workspace id and the key is bound to the customer's project, so a reissue
+// takes the binding from the key it replaces and not from the event.
+func TestASeatBoughtInThePortalReachesTheInstallation(t *testing.T) {
+	const portalWorkspace = "ws-portal-1"
+	seats := func(f *fixture, id string, want int) {
+		t.Helper()
+		if rec := f.event(Event{ID: id, Type: EventSeatChange, Organisation: "acme.example", WorkspaceID: portalWorkspace, Seats: want}); rec.Code != http.StatusOK {
+			t.Fatalf("the seat change was answered %d, want 200", rec.Code)
+		}
+		if got := f.onlyEntitlement(t).Seats; got != want {
+			t.Errorf("the licence carries %d seat(s), want %d", got, want)
+		}
+	}
+	f := newFixture(t)
+	bought := purchaseEvent("evt-1", "acme.example", 1, 30)
+	bought.WorkspaceID = portalWorkspace
+	f.boughtEvent(t, bought)
+
+	// Before the binding there is no key to replace, and none is mailed.
+	f.advance(time.Minute)
+	seats(f, "evt-2", 4)
+	if got := len(f.records()); got != 0 {
+		t.Fatalf("a seat change before the binding recorded %d key(s), want none", got)
+	}
+	if key := f.bind("acme.example", paidSubscription); key.Seats != 4 {
+		t.Errorf("the first key carries %d seat(s), want the 4 bought", key.Seats)
+	}
+
+	// A key handed out at sign-in is the newest and names the portal's workspace.
+	f.advance(time.Minute)
+	f.svc.mintsV1 = f.recording
+	if _, err := f.svc.signInMint(context.Background(), paidSubscription, "account-1"); err != nil {
+		t.Fatalf("signing in: %v", err)
+	}
+	f.advance(time.Minute)
+	seats(f, "evt-3", 6)
+	records := f.records()
+	key := records[len(records)-1]
+	state, held, err := f.store.KeyState(context.Background(), key.KeyID)
+	if err != nil || !held {
+		t.Fatalf("reading the new key's state (held=%v, err=%v)", held, err)
+	}
+	if len(records) != 3 || key.Seats != 6 || state.WorkspaceID != workspaceID {
+		t.Errorf("%d key(s), the newest for %d seat(s) bound to %q, want 3, 6 and %q", len(records), key.Seats, state.WorkspaceID, workspaceID)
+	}
+}
+
+// TestSeatEventsOutOfOrderKeepTheNewest: five seats, six, and five again.
+func TestSeatEventsOutOfOrderKeepTheNewest(t *testing.T) {
+	f := newFixture(t)
+	f.purchase("evt-1", "acme.example", 5, 30)
+	f.advance(time.Hour)
+	for _, e := range []Event{
+		{ID: "evt-3", Seats: 5, OccurredAt: f.now},
+		{ID: "evt-2", Seats: 6, OccurredAt: f.now.Add(-time.Minute)},
+	} {
+		e.Type, e.Organisation = EventSeatChange, "acme.example"
+		if rec := f.event(e); rec.Code != http.StatusOK {
+			t.Fatalf("%s was answered %d, want 200", e.ID, rec.Code)
+		}
+	}
+	if sub, _, _ := f.store.Subscription(context.Background(), paidSubscription); sub.Seats != 5 {
+		t.Errorf("the subscription holds %d seat(s), want the newest event's 5", sub.Seats)
+	}
+}
+
+// TestACancellationAlwaysCancels: Paddle may send an update dated after the
+// cancellation first, and a cancelled subscription never runs again.
+func TestACancellationAlwaysCancels(t *testing.T) {
+	for name, wait := range map[string]time.Duration{"inside the term": day, "after it": 30 * day} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.purchase("evt-1", "acme.example", 5, 30)
+			f.advance(wait)
+			f.event(Event{ID: "evt-3", Type: EventSeatChange, Organisation: "acme.example", Seats: 6})
+			f.event(Event{ID: "evt-2", Type: EventCancellation, Organisation: "acme.example", OccurredAt: f.now.Add(-time.Second)})
+			sub, _, _ := f.store.Subscription(context.Background(), paidSubscription)
+			if !sub.Cancelled || !sub.At.Equal(f.now) {
+				t.Errorf("cancelled=%v at %s, want true at the newest event's %s", sub.Cancelled, sub.At, f.now)
+			}
+		})
+	}
+}
+
+// TestAFailedSeatChangeLeavesNoSeatsBehind: six seats whose key could not be
+// mailed, and five again before the retry.
+func TestAFailedSeatChangeLeavesNoSeatsBehind(t *testing.T) {
+	f := newFixture(t)
+	f.purchase("evt-1", "acme.example", 5, 30)
+	f.advance(time.Hour)
+	mail := f.svc.mail
+	f.svc.mail = failingMailer{}
+	if rec := f.event(Event{ID: "evt-2", Type: EventSeatChange, Organisation: "acme.example", Seats: 6}); rec.Code == http.StatusOK {
+		t.Fatal("a seat change whose mail failed was answered 200, want the merchant to retry")
+	}
+	f.svc.mail = mail
+	f.advance(time.Minute)
+	f.event(Event{ID: "evt-3", Type: EventSeatChange, Organisation: "acme.example", Seats: 5})
+	if got := f.onlyEntitlement(t).Seats; got != 5 {
+		t.Errorf("the licence carries %d seat(s), want 5", got)
+	}
+}
+
+type failingMailer struct{}
+
+func (failingMailer) Send(context.Context, Message) error { return errors.New("no mail today") }
+
+// TestAnEventDoesNotUndoARevocation: operations revoke outside the events' lock.
+func TestAnEventDoesNotUndoARevocation(t *testing.T) {
+	f := newFixture(t)
+	f.purchase("evt-1", "acme.example", 5, 30)
+	f.advance(29 * day)
+	f.svc.docs = &racingDocs{Docs: f.svc.docs, spy: f.docs, before: func(*docsSpy) {
+		licence := f.onlyEntitlement(t)
+		licence.Status = entitlementRevoked
+		f.seed(entitlementsCollection, licence.ID, licence)
+	}}
+	if code := f.charge("evt-2", f.now, 5, 30); code != http.StatusOK {
+		t.Fatalf("the renewal was answered %d, want 200", code)
+	}
+	licence := f.onlyEntitlement(t)
+	if licence.Status != entitlementRevoked || !licence.EndsAt.Equal(f.now.Add(30*day)) {
+		t.Errorf("the licence is %q until %s, want it revoked and its term moved", licence.Status, licence.EndsAt)
 	}
 }
