@@ -348,12 +348,13 @@ func (s *Service) bindEntitlement(ctx context.Context, actor Caller, entitlement
 	// mint is slower still. What is read here is not revoked here: the
 	// transaction below revokes it, and only if the state this request read is
 	// still the state the store holds.
-	var replacing []string
-	if rebinding {
-		replacing, err = s.bindingKeys(ctx, entitlement.ID)
-		if err != nil {
-			return WireWorkspace{}, err
-		}
+	//
+	// A first binding reads them too: a licence bought for a linked workspace
+	// signs in before it is bound, and that key must not outlive a binding to
+	// another project.
+	replacing, err := s.bindingKeys(ctx, entitlement.ID)
+	if err != nil {
+		return WireWorkspace{}, err
 	}
 	workspace, err := s.bindingWorkspace(ctx, entitlement, projectID, now)
 	if err != nil {
@@ -490,10 +491,8 @@ func (s *Service) bindEntitlement(ctx context.Context, actor Caller, entitlement
 		// revokes nothing at all — which is the whole of what keeps a winner's key
 		// live. Each withdrawal is made through this transaction, so it lands with
 		// the binding or not at all.
-		if rebinding {
-			if err := s.revokeReplacedBindingKeys(ctx, tx, replacing, now); err != nil {
-				return err
-			}
+		if err := s.revokeReplacedBindingKeys(ctx, tx, replacing, now); err != nil {
+			return err
 		}
 		project := projectID
 		current.ProjectID = &project

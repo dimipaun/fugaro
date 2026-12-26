@@ -750,10 +750,19 @@ func (s *Service) licenceSeats(ctx context.Context, e Event) (WireEntitlement, e
 // before the binding. A merchant event names the portal's own workspace, and a
 // key bound to that verifies nowhere.
 func (s *Service) boundProject(ctx context.Context, licence WireEntitlement) (string, error) {
-	if licence.BoundAt == nil || licence.WorkspaceID == nil {
+	if licence.BoundAt == nil {
 		return "", nil
 	}
-	workspace, _, err := getRecord[WireWorkspace](ctx, s.docs, workspacesCollection, *licence.WorkspaceID)
+	return s.workspaceProject(ctx, licence.WorkspaceID)
+}
+
+// workspaceProject is the project one portal workspace is linked to, and empty
+// for one that is linked to none.
+func (s *Service) workspaceProject(ctx context.Context, id *string) (string, error) {
+	if id == nil {
+		return "", nil
+	}
+	workspace, _, err := getRecord[WireWorkspace](ctx, s.docs, workspacesCollection, *id)
 	if err != nil || workspace.ProjectID == nil {
 		return "", err
 	}
