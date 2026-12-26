@@ -6,7 +6,7 @@ package keyservice
 // The paid path: the merchant of record's events (§5, portal plan P4.2). Paddle
 // is the merchant for Team checkout (D442), a purchase grants the customer an
 // **entitlement** and never a key (D2196 — the key is minted at binding, which
-// is workspaces.go's), a seat change reissues under a new key id, a refund or a
+// is workspaces.go's), a seat change reissues under a new key id, a full refund or a
 // chargeback withdraws the keys of the entitlement its transaction or
 // subscription belongs to (§8, D2131 — see `withdrawn` for how the walk finds
 // them and what that does not stop), a cancellation stops the reissue, and a
@@ -1118,8 +1118,65 @@ func (s *Service) seatChanged(ctx context.Context, e Event, sub Subscription) er
 	return s.store.SaveSubscription(ctx, sub)
 }
 
+// refundedInFull answers whether the approved refunds and credits cover everything
+// charged for the period one refund is against, and false for a period that is over: a refund
+// of less leaves the licence as it is (the owner's ruling of 2026-12-26).
+//
+// The money decides and not Paddle's `type`, whose `full` is one transaction's: a
+// seat added part-way through a period is a transaction of its own.
+//
+// shortcut: reads every stored event, as the reports do; query by subscription
+// once refunds are frequent.
+func (s *Service) refundedInFull(ctx context.Context, e Event) (bool, error) {
+	events, err := s.eventsReceived(ctx)
+	if err != nil {
+		return false, err
+	}
+	// By their own ids, because Paddle reports one adjustment more than once.
+	charges, returned := map[string]paddleNotification{}, map[string]paddleNotification{}
+	for _, held := range events {
+		n, err := decodeNotification([]byte(held.Body))
+		if err != nil {
+			continue
+		}
+		switch kind, _ := ledgerKind(n); {
+		case kind == "purchase", kind == "renewal":
+			charges[n.transactionID()] = n
+		case kind == "refund", kind == "adjustment" && n.Data.Action == paddleActionCredit:
+			returned[n.Data.ID] = n
+		}
+	}
+	charge, held := charges[e.Transaction]
+	if !held {
+		// The merchant sends it again, and by then the charge is here.
+		return false, fmt.Errorf("%w: the refund %s is of %s, whose charge the store does not hold yet", ErrNoTransaction, e.ID, e.Transaction)
+	}
+	end := charge.period().EndsAt
+	if !end.After(e.OccurredAt) {
+		return false, nil
+	}
+	samePeriod := func(n paddleNotification) bool {
+		return n.subscriptionID() == charge.subscriptionID() && n.period().EndsAt.Equal(end)
+	}
+	kept := int64(0)
+	for _, n := range charges {
+		if samePeriod(n) {
+			kept += n.grandTotalMicros()
+		}
+	}
+	for _, n := range returned {
+		if of, known := charges[n.transactionID()]; known && samePeriod(of) {
+			// The ledger signs a refund and not a credit; both went back.
+			amount := n.grandTotalMicros()
+			kept -= max(amount, -amount)
+		}
+	}
+	return kept <= 0, nil
+}
+
 // withdrawn writes §8's entries for the keys of a licence the merchant has given
-// the money back for (D2131). It is the whole of the event's effect: those keys
+// the money back for (D2131): all of the running period's, or any part of it that
+// was charged back. It is the whole of the event's effect: those keys
 // stop being renewable and the customer's own job reads them as revoked, and
 // nothing about the subscription moves — a refund is not a cancellation, and the
 // merchant's cancellation is the event that stops the reissue (§5.3).
@@ -1209,6 +1266,11 @@ func (s *Service) withdrawn(ctx context.Context, e Event) error {
 		// reason: a `500` is the merchant's cue to deliver it again, and by then the
 		// licence is there to withdraw.
 		return fmt.Errorf("%w: the %s %s resolves to no licence the store holds yet", ErrNoTransaction, e.Type, e.ID)
+	}
+	if e.Type == EventRefund {
+		if full, err := s.refundedInFull(ctx, e); err != nil || !full {
+			return err
+		}
 	}
 	records, err := s.store.Issuances(ctx)
 	if err != nil {

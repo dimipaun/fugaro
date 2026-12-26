@@ -1862,8 +1862,12 @@ func TestARefundRevokesEveryKeyOfTheLicence(t *testing.T) {
 		t.Fatalf("the endpoint's rotation of %s minted the seat change's key %s", reissued, reissued)
 	}
 
+	// The refund is of the period that is running, which the renewal was charged for.
+	if code := f.charge("evt-renewal", f.now, 8, 30); code != http.StatusOK {
+		t.Fatalf("the renewal's charge was answered %d, want 200", code)
+	}
 	at := f.now
-	f.event(Event{ID: "evt-3", Type: EventRefund, OccurredAt: at, Subscription: refunded.Subscription})
+	f.event(Event{ID: "evt-3", Type: EventRefund, OccurredAt: at, Subscription: refunded.Subscription, Transaction: "txn-evt-renewal"})
 	for _, keyID := range []string{refunded.KeyID, minted.Record.KeyID, reissued, rotated.KeyID} {
 		entry, held, err := f.store.Revocation(context.Background(), keyID)
 		if err != nil || !held {

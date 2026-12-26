@@ -1267,13 +1267,14 @@ step_renewal() {
   fact renewal PASS "Paddle's current period end ${period_end:-unknown} (next billed ${next_billed:-unknown}) and the portal's own mirror ${portal_end:-unknown} agree, and after the renewal the entitlement's term moved from $ENT_ENDS_BEFORE to $ent_after: Paddle's renewal reached v1 and moved the licence the installation reads"
 }
 
-# step_refund: the refund withdraws the WHOLE licence. D2147's rule is that the
+# step_refund: a full refund of the running period withdraws the WHOLE licence.
+# One of less, or of an earlier period, withdraws nothing. D2147's rule is that the
 # event resolves to the entitlement and not to a key — every key the licence ever
 # minted is withdrawn — and the portal's own record (`status: revoked`) is what
 # says so. No key list is read: the entitlement's revocation IS the whole
 # withdrawal (F29).
 step_refund() {
-  manual "refund the transaction $TXN_ID in the Paddle SANDBOX (the sandbox dashboard's transaction screen for $TXN_ID, or Paddle's sandbox API — this check names no command it cannot verify). The check waits up to ${WAIT_WINDOW}s for the entitlement to read 'revoked'. What to paste back: the refund you made and Paddle's own answer"
+  manual "refund IN FULL the renewal you just billed for $SUB_ID in the Paddle SANDBOX (the sandbox dashboard's screen for that transaction, or Paddle's sandbox API — this check names no command it cannot verify). The check waits up to ${WAIT_WINDOW}s for the entitlement to read 'revoked'. What to paste back: the refund you made and Paddle's own answer"
   poll_reset
   local revoked=no ent_id="" status="" ends_at=""
   while :; do
@@ -1292,12 +1293,12 @@ step_refund() {
     if ! poll_again; then break; fi
   done
   if [ "$revoked" != yes ]; then
-    unmeasured refund "the entitlement of the workspace $WORKSPACE_ID did not read 'revoked' within ${WAIT_WINDOW}s of the refund (it read status '${status:-none}'). A refund whose event did not reach the portal is a row this check could not measure: make the refund and run the check again"
+    unmeasured refund "the entitlement of the workspace $WORKSPACE_ID did not read 'revoked' within ${WAIT_WINDOW}s of the refund (it read status '${status:-none}'). A refund whose event did not reach the portal, or one of less than the whole running period, is a row this check could not measure: make the full refund and run the check again"
     stop "the refund did not withdraw the entitlement at the portal, so D2147's rule was not measured"
   fi
   REFUNDED_ENT=$ent_id
   REFUND_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  fact refund PASS "the entitlement $ent_id reads 'revoked' after the refund of the transaction $TXN_ID: the withdrawal resolved to the ENTITLEMENT and not to a key (D2147) — every key the licence ever minted is withdrawn (F29), and the term it held (ending ${ends_at:-unknown}) is kept on the record"
+  fact refund PASS "the entitlement $ent_id reads 'revoked' after the refund of $SUB_ID's running period: the withdrawal resolved to the ENTITLEMENT and not to a key (D2147) — every key the licence ever minted is withdrawn (F29), and the term it held (ending ${ends_at:-unknown}) is kept on the record"
 }
 
 # step_tick: ONE more fire, AFTER the refund. The installation records a
@@ -1373,7 +1374,7 @@ step_install() {
     stop "the installation has recorded no check since the refund, so it has not heard about the withdrawal and the install row was not measured"
   fi
   if [ "$revoked" != true ]; then
-    fact install FAIL "\`$FUGARO_BIN licence status --json\` in $SANDBOX reads revoked=$revoked (state '${state:-none}') after the refund of $TXN_ID: the entitlement is revoked at the portal and the key this installation runs on STILL SERVES, which is the finding this check exists for — a refund that left a key serving (D2147)"
+    fact install FAIL "\`$FUGARO_BIN licence status --json\` in $SANDBOX reads revoked=$revoked (state '${state:-none}') after the refund of $SUB_ID's running period: the entitlement is revoked at the portal and the key this installation runs on STILL SERVES, which is the finding this check exists for — a refund that left a key serving (D2147)"
     stop "the refund left the installation's key serving"
   fi
   if [ "$check_status" != revoked ]; then
@@ -1393,7 +1394,7 @@ step_install() {
 # the command that replaces it.
 step_restore() {
   manual "restore the sandbox installation: it holds a REVOKED key after this run. Take a fresh key for the workspace $WORKSPACE_ID from the portal (or buy a new sandbox licence) and install it with \`$FUGARO_BIN licence set\` in $SANDBOX — this check never writes a key itself, so the install is yours. The portal's withdrawn entitlement and the sandbox transaction $TXN_ID, its subscription $SUB_ID and its refund stay where they are: they are the sandbox's own"
-  fact restore PASS "what this check made is named rather than hidden: the Paddle SANDBOX transaction $TXN_ID, its subscription $SUB_ID and its refund; the withdrawn entitlement ${REFUNDED_ENT:-<unread>} in the deployment $API; and the revoked key in the throwaway installation $SANDBOX. The sandbox objects and the withdrawn entitlement are left as they are — they are the sandbox's — and the revoked key is replaced by the MANUAL line above"
+  fact restore PASS "what this check made is named rather than hidden: the Paddle SANDBOX transaction $TXN_ID, its subscription $SUB_ID and its refund of the renewal; the withdrawn entitlement ${REFUNDED_ENT:-<unread>} in the deployment $API; and the revoked key in the throwaway installation $SANDBOX. The sandbox objects and the withdrawn entitlement are left as they are — they are the sandbox's — and the revoked key is replaced by the MANUAL line above"
 }
 
 plan() {
@@ -1406,7 +1407,7 @@ plan() {
   say "  [local, read-only] ${GCLOUD_BIN} scheduler locations list and jobs describe for $SCHEDULER_JOB — the Scheduler location the renewal job is in, which is NOT the installation's Cloud Run region (K4.2), so the fire is aimed where the job is"
   say "  [browser + network] sign in ONCE at ${FUGARO_BIN} licence login in ${SANDBOX} as the account that bought, then hold the installation's own read against the purchase's tier — the purchase mints no key by itself (F25)"
   say "  [browser + network] bill the renewal, then hold Paddle's period end and the portal's agree and the term MOVED"
-  say "  [browser + network] refund the sandbox transaction, then hold the entitlement reads 'revoked' — the whole licence (D2147)"
+  say "  [browser + network] refund the sandbox renewal in full, then hold the entitlement reads 'revoked' — the whole licence (D2147)"
   say "  [fire + read] fire ${GCLOUD_BIN} scheduler jobs run $SCHEDULER_JOB once more after the refund and wait for a completed execution of the Cloud Run job $LICENCE_JOB created after that fire — the installation hears about a withdrawal only from its own check (K4.1)"
   say "  [read] ${FUGARO_BIN} licence status --json in ${SANDBOX} — revoked=true, last_check 'revoked' and last_check.at AFTER the refund, the tier and the seats still readable (D436)"
   say "  [no write by this check] the revoked key in ${SANDBOX} is replaced by you, per the restore MANUAL line"

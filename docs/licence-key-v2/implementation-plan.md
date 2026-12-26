@@ -7,7 +7,7 @@ built one (D2130); revocation through a visible job (D2131); seats enforced on `
 (D2132, held by TN1); per-key `grace_days`, default 30 (D2133); a required `workspace_id` (the workspace's Firebase project id, TN2) beside
 `organisation` (D2134, not the recommendation); a per-key renewal secret (D2135); the 14-day trial beside
 D440's plans (D2136); the key in the runs bucket (D2137); Firebase Auth in the owner's licence project
-(D2144, not the recommendation); a refund or a chargeback withdrawing the whole licence rather than the
+(D2144, not the recommendation); a full refund or a chargeback withdrawing the whole licence rather than the
 key its event names (D2147), and `/renew` renewing only a key whose record names the subscription the
 checkout sold it for, refusing a key that names none (D2148 — TN6 is what §12.1's Enterprise column needs
 before K2.6, K2.7 and K4.1 can assume otherwise).
@@ -159,7 +159,7 @@ Reviewer tier is **standard** unless a task says `SECURITY`.
   nothing here edits it; and the authorize and device-approve pages are the SPA's
   (`ee/portal/src/screens/cli/*`, P3.5), not the website's.
 - **K2.5 Paddle events to v1. SECURITY.** Files: `ee/keyservice/merchant.go`, `merchant_test.go`. Maps a
-  completed transaction (renewal included) to a v1 key (Team monthly and annual), a refund or
+  completed transaction (renewal included) to a v1 key (Team monthly and annual), a full refund or
   chargeback to a revocation (D2131) **of every key the licence holds — the purchase, a seat change's
   reissue, the merchant's own renewal and the rotations of each (D2147)** — a seat change to a reissue;
   Enterprise is not sold here (D2141).

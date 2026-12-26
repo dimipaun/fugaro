@@ -139,13 +139,18 @@ func notificationBody(t *testing.T, e Event, origin string) []byte {
 	if origin != "" {
 		data["origin"] = origin
 	}
-	if e.Type == EventRefund || e.Type == EventChargeback {
+	if e.Type == EventRefund || e.Type == EventChargeback || e.Type == paddleActionCredit {
 		data["action"] = e.Type
 		// Paddle states an adjustment's status beside its action, and only the
 		// one whose money has gone back is acted on, so the body this fixture
 		// posts for a withdrawal carries it: a case about another status writes
 		// its own (`unapprovedAdjustmentBody`).
 		data["status"] = paddleStatusApproved
+		// An adjustment has an id of its own and always names its transaction.
+		data["id"] = "adj-" + e.ID
+		if e.Transaction == "" {
+			data["transaction_id"] = "txn-" + e.Subscription
+		}
 	}
 	if e.TermDays > 0 {
 		data["billing_period"] = map[string]any{
@@ -196,7 +201,7 @@ func paddleTypeOf(e Event) string {
 		return paddleSubscriptionUpdated
 	case EventCancellation:
 		return paddleSubscriptionCanceled
-	case EventRefund, EventChargeback:
+	case EventRefund, EventChargeback, paddleActionCredit:
 		return paddleAdjustmentCreated
 	default:
 		return "customer.updated"

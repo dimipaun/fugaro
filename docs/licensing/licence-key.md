@@ -203,8 +203,8 @@ status endpoint carries no key, a revoked or unknown key is never renewed, and a
 idempotent. A renewal returns the next key and its new secret, reissued under a new `key_id`, which
 rotates it.
 
-The server keeps a **revocation list** for refunds, chargebacks and leaked keys. A refund or a
-chargeback revokes the key (D2131 overturns T25 for revocable keys), and a leaked key is reissued under
+The server keeps a **revocation list** for refunds, chargebacks and leaked keys. A full refund
+of the running period or a chargeback revokes the key (D2131 overturns T25 for revocable keys), and a leaked key is reissued under
 a new `key_id`, the old one revoked and never renewed. How far any of that reaches is one of the limits
 below.
 

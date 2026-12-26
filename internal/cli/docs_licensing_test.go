@@ -574,7 +574,7 @@ var licenceKeyDesignGroups = []struct {
 			"without a change to the key format",
 			"never in the verifier alone",
 			"revocation is advisory",
-			"a refund or a chargeback revokes the key",
+			"a full refund of the running period or a chargeback revokes the key",
 			"a clock set back extends `paid_through`",
 			"the hand-off reaches one child only where the build has the check",
 			"carries no edition today",

@@ -79,6 +79,8 @@ const (
 const (
 	paddleActionRefund     = "refund"
 	paddleActionChargeback = "chargeback"
+	// A credit withdraws nothing, but it is money the customer did not keep paying.
+	paddleActionCredit = "credit"
 )
 
 // paddleStatusApproved is Paddle's own word for an adjustment whose money has
