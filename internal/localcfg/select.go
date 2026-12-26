@@ -111,9 +111,20 @@ func (e *SelectError) Error() string { return e.Msg }
 // when that project has no config under projects/; when it has one, that
 // one is used (with a note), and a $FUGARO_CONFIG disagreeing with it on
 // the GCP project or the runs bucket is refused.
+//
+// A config whose gcp_project is not the one the checkout names is refused,
+// unless --config named it.
 func Select(in SelectInput) (Selection, *Config, error) {
 	s := selector{in: in}
-	return s.run()
+	sel, c, err := s.run()
+	if co := in.Checkout; err == nil && sel.From != "--config" && c != nil && co != nil && co.GCPProject != "" && c.GCPProject != co.GCPProject {
+		where := sel.Path
+		if where == "" {
+			where = "the shared config"
+		}
+		return Selection{}, nil, s.refuse("fugaro.yaml says gcp_project %s but %s says %s: fix the wrong one", co.GCPProject, where, c.GCPProject)
+	}
+	return sel, c, err
 }
 
 type selector struct {
