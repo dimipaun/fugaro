@@ -16,7 +16,8 @@ var doctorAudiences = map[string]string{
 		cli-below-required policy-newer-than-binary plugin-* repo-plugin-pin repo-budget-mode fugaro-yaml
 		repo-yaml-version image-map-both-members vision-coder security-list-unused gcp-project-line
 		shared-config issues-pending claude-accounts-stored creds-broken creds-unknown-state
-		bitbucket-token-valid* bundle-bitbucket-token orchestrator-unit orchestrator-daemon pause-overdue
+		orchestrator-unit orchestrator-daemon pause-overdue
+		secret-rotation-age
 		timeout-*`,
 	doctorAudienceRuns: `billing-* image-config-* image-env-* image-catalog* catalog-* shared-image-missing-*
 		repo-bound-jobs job-token-grant* launch-route* credentials-service-deployed creds-rules bitbucket-*
@@ -24,10 +25,15 @@ var doctorAudiences = map[string]string{
 		routing-bundle-source batch-run-account-actas github-app* budget-mode budget-stops policy-rules-skew
 		policy-older-than-binary policy-mode-off policy-published policy-vs-jobs allow-list-*
 		orchestrator-breaker pause-* project-secret-stored project-secret-optional secret-scope*
-		dynamic-secret-name`,
+		dynamic-secret-name
+		bundle-bitbucket-token
+		batch-block batch-apis batch-opt-in batch-link-grant batch-budget-seal
+		batch-job-definition batch-image-family batch-network batch-subnetwork batch-job-image
+		batch-launcher-iam batch-run-accounts batch-run-account-roles
+		workspace-service workspace-node workspace-pool workspace-route workspace-firebase`,
 	doctorAudienceAdmin: `terraform iam-policy runs-bucket-iam* token-signers* secret-readers-unexpected
 		credentials-service-deployers security-list project-secret-extra-accessors
-		project-secret-scope-stale shared-config-differs provider-* secret-rotation-age secrets-intake
+		project-secret-scope-stale shared-config-differs provider-* secrets-intake
 		batch-* workspace-* orchestrator-identity* docker orchestrator-state-size default-service-accounts
 		managed-audit run-index-incomplete orphan-project-accounts pools-legacy-open review-signing-orphan
 		base-image cosign build-budget shared-image-cap shared-image-unread spend-drift policy-unknown-keys
