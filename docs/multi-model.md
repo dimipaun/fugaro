@@ -393,7 +393,7 @@ An engine's models beat every project model key. Its `strength` (`fugaro engines
 
 A craft can name several models, and each run takes the cheapest. Put a model on a list only if its quality is good enough for you: Fugaro compares price alone.
 
-- **Write one.** Run `fugaro models add <id>` for each model, then `fugaro engines set <engine> --craft coder=A,B` (it replaces the whole engine, so name every craft), or `fugaro models use crafts.<craft>.models A,B` where no engine sets the craft. `fugaro update` publishes it. If `models add` says the catalog does not price a model it holds, add the ID to `providers.openrouter.models` in the local project config and run it again.
+- **Write one.** Run `fugaro models add <id>` for each model, then `fugaro engines set <engine> --craft coder=A,B` (it replaces the whole engine, so name every craft), or `fugaro models use crafts.<craft>.models A,B` where no engine sets the craft. `fugaro update` publishes it.
 - **Upgrade first.** Upgrade every CLI of the project before the first list: an older one refuses the shared project config that holds it.
 - **What may be listed.** Only models an OpenRouter provider lists in its own `models`. A model claimed only through the project layer's `claude_models` is refused: add it to the provider's `models`. A list in a repository's `fugaro.yaml` is ignored.
 - **The pick.** Once per run, at its start, from OpenRouter's prices at that moment and an estimate of a typical run. The whole run uses that model. It is not a promise about what this run costs.

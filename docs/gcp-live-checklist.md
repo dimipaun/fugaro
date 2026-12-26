@@ -31028,14 +31028,13 @@ fugaro config show 2>&1 | grep -qi belong && { echo "Check 1760 stopped: never b
 echo "Check 1760 ready"
 ```
 
-**Setup**, once. The first line asks for the OpenRouter key at a hidden prompt; the `perl` line lets the route serve the second model:
+**Setup**, once. The first line asks for the OpenRouter key at a hidden prompt:
 
 ```sh
 fugaro secrets set openrouter-api-key --project sandbox
 fugaro settings set budget.per_run_usd 5 --project sandbox
 fugaro settings set budget.mode enforce --project sandbox
 fugaro budget set --global --mode enforce --daily 20 --per-run 5 --project sandbox
-grep -q mistralai/mistral-5-flash ~/.config/fugaro/projects/sandbox.yaml || perl -pi -e 's{^(\s*)- deepseek/\*$}{$1- deepseek/*\n$1- mistralai/mistral-5-flash}' ~/.config/fugaro/projects/sandbox.yaml
 fugaro models add deepseek/deepseek-v4.1-flash --project sandbox
 fugaro models add mistralai/mistral-5-flash --project sandbox
 fugaro engines set check1760 --craft coder=deepseek/deepseek-v4.1-flash,mistralai/mistral-5-flash --craft senior-review=claude-opus-5-5 --project sandbox
@@ -31066,7 +31065,7 @@ gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2
 
 **Passes when:** both pass. Record both `coder` blocks.
 
-**Restore.** The OpenRouter key may stay.
+**Restore.** It puts back `observe` and no caps, as on 2026-12-26. The OpenRouter key may stay.
 
 ```sh
 gh pr close "$(gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1760-r1.txt)/result.json" | jq -r .pr.number)" --repo dimipaun/fugarosandbox2 --delete-branch
@@ -31074,7 +31073,9 @@ fugaro engines rm check1760 --project sandbox
 FUGARO_PROJECT=sandbox fugaro models rm mistralai/mistral-5-flash
 FUGARO_PROJECT=sandbox fugaro models rm deepseek/deepseek-v4.1-flash
 fugaro settings set budget.mode observe --project sandbox
+fugaro settings set budget.per_run_usd 0 --project sandbox
 fugaro budget set --global --mode observe --project sandbox
+fugaro budget set --global --clear --project sandbox
 fugaro update --project sandbox
 rm ~/check1760-r1.txt ~/check1760-r2.txt
 ```
