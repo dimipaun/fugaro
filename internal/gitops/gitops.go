@@ -809,12 +809,18 @@ func (r *Repo) TrackedChanges(ctx context.Context) ([]string, error) {
 // treeChanges reads the checkout against HEAD in an index of its own. The checkout's
 // index only ever answers "changed": that reading is the cheap one.
 func (r *Repo) treeChanges(ctx context.Context, statusArgs ...string) (changed []string, err error) {
+	dir, err := os.MkdirTemp("", "fugaro-index-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
 	env := r.processEnv()
-	git := func(args ...string) ([]string, error) {
+	fresh := append(slices.Clone(env), "GIT_INDEX_FILE="+filepath.Join(dir, "index"))
+	git := func(env []string, in string, args ...string) ([]string, error) {
 		var out bytes.Buffer
 		err := r.gitRun(ctx, env, append(slices.Clone(noHooks), "--work-tree=.", "--no-optional-locks", "--no-replace-objects",
 			"-c", "core.fsmonitor=false", "-c", "core.fileMode=true", "-c", "core.symlinks=true",
-			"-c", "core.attributesFile="+os.DevNull, "-c", "core.splitIndex=false"), nil, &out, args...)
+			"-c", "core.attributesFile="+os.DevNull, "-c", "attr.tree=HEAD", "-c", "core.splitIndex=false"), strings.NewReader(in), &out, args...)
 		return nulPaths(out.Bytes()), err
 	}
 	// No commit carries these attributes.
@@ -830,10 +836,32 @@ func (r *Repo) treeChanges(ctx context.Context, statusArgs ...string) (changed [
 	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
+	if _, err := git(fresh, "", "read-tree", "HEAD"); err != nil {
+		return nil, err
+	}
+	// asWritten reports whether every path is the file a checkout of HEAD writes.
+	asWritten := func(paths []string) bool {
+		// shortcut: at most 1000 files are written out to compare, raise it if an honest checkout holds more.
+		if len(paths) > 1000 {
+			return false
+		}
+		out, err := os.MkdirTemp(dir, "")
+		if err != nil {
+			return false
+		}
+		defer os.RemoveAll(out)
+		// No LFS program and no lazy fetch: neither may reach the network here.
+		if _, err := git(append(slices.Clone(fresh), "GIT_NO_LAZY_FETCH=1"), strings.Join(paths, "\x00")+"\x00",
+			"-c", "filter.lfs.required=false", "-c", "filter.lfs.process=", "-c", "filter.lfs.smudge=",
+			"checkout-index", "-z", "--stdin", "--prefix="+out+"/"); err != nil {
+			return false
+		}
+		return !slices.ContainsFunc(paths, func(p string) bool { return !sameFile(filepath.Join(r.Dir, p), filepath.Join(out, p)) })
+	}
 	status := append([]string{"status", "--porcelain", "--no-renames", "-z"}, statusArgs...)
-	// A file is unchanged if it matches HEAD after its attributes' conversion or byte for byte.
-	differs := func() ([]string, error) {
-		entries, err := git(status...)
+	// A file is unchanged if it matches HEAD after its attributes' conversion, byte for byte, or as a checkout writes it.
+	differs := func(env []string) ([]string, error) {
+		entries, err := git(env, "", status...)
 		if err != nil || len(entries) == 0 {
 			return nil, err
 		}
@@ -841,7 +869,7 @@ func (r *Repo) treeChanges(ctx context.Context, statusArgs ...string) (changed [
 		if err != nil {
 			return nil, err
 		}
-		raw, err := git(append([]string{"--attr-source=" + none}, status...)...)
+		raw, err := git(env, "", append([]string{"--attr-source=" + none}, status...)...)
 		var exit *exec.ExitError
 		switch {
 		case errors.As(err, &exit) && exit.ExitCode() == 129:
@@ -850,36 +878,45 @@ func (r *Repo) treeChanges(ctx context.Context, statusArgs ...string) (changed [
 			return nil, err
 		}
 		var paths []string
+		edits := true
 		for _, e := range entries {
 			if slices.Contains(raw, e) {
 				paths = append(paths, e[3:])
+				edits = edits && e[:2] == " M"
 			}
 		}
-		return paths, nil
+		if edits && len(paths) > 0 && asWritten(paths) {
+			return nil, nil
+		}
+		return paths, ctx.Err()
 	}
-	if changed, err := differs(); err != nil || len(changed) > 0 {
+	if changed, err := differs(env); err != nil || len(changed) > 0 {
 		return changed, err
 	}
-	if changed, err := git("diff", "--cached", "--ita-visible-in-index", "--ignore-submodules=none", "--name-only", "-z", "HEAD"); err != nil || len(changed) > 0 {
+	if changed, err := git(env, "", "diff", "--cached", "--ita-visible-in-index", "--ignore-submodules=none", "--name-only", "-z", "HEAD"); err != nil || len(changed) > 0 {
 		return changed, err
 	}
-	dir, err := os.MkdirTemp("", "fugaro-index-")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
-	env = append(env, "GIT_INDEX_FILE="+filepath.Join(dir, "index"))
-	if _, err := git("read-tree", "HEAD"); err != nil {
-		return nil, err
-	}
-	if changed, err := differs(); err != nil || len(changed) > 0 {
+	if changed, err := differs(fresh); err != nil || len(changed) > 0 {
 		return changed, err
 	}
-	paths, err := git("ls-files", "-z")
+	paths, err := git(fresh, "", "ls-files", "-z")
 	if err != nil {
 		return nil, err
 	}
 	return nil, r.readable(paths)
+}
+
+// sameFile reports whether a and b are regular files with one content and one executable bit.
+func sameFile(a, b string) bool {
+	sa, errA := os.Lstat(a)
+	sb, errB := os.Lstat(b)
+	if errA != nil || errB != nil || !sa.Mode().IsRegular() || !sb.Mode().IsRegular() ||
+		sa.Size() != sb.Size() || (sa.Mode()^sb.Mode())&0o100 != 0 {
+		return false
+	}
+	ca, errA := os.ReadFile(a)
+	cb, errB := os.ReadFile(b)
+	return errA == nil && errB == nil && bytes.Equal(ca, cb)
 }
 
 // readable fails on a tracked path or directory that cannot be read, which git

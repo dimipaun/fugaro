@@ -105,7 +105,7 @@ func (r *run) rebaseStep(ctx context.Context) {
 	} else if len(changed) > 0 {
 		files := clippedInlineText(r.redact(strings.Join(changed[:min(len(changed), 3)], ", ")), 45)
 		r.endRebase(ctx, runstore.StatusFailed, failure.Unclassified, fmt.Sprintf(
-			"%s differs from its commit after the rebase (%s): nothing was pushed", branch, files), nil)
+			"%s differs from its commit after the rebase (%s): nothing was pushed", clipRunes(branch, 32), files), nil)
 		return
 	}
 	rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: verify.KindTest, Final: true, Settings: &settings, Fence: r.childFence(), Env: r.stageVars(r.env, "", verifyFinal), Runner: true, Held: r.runnerVerifyRecords(), BeforeShards: r.lazyRestore, Tests: tests})

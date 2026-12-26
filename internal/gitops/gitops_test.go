@@ -767,7 +767,7 @@ func TestIsCleanAcceptsAFileCommittedUnconverted(t *testing.T) {
 	}
 }
 
-func TestIsCleanWithoutAttrSourceStaysStrict(t *testing.T) {
+func TestIsCleanWithoutAttrSource(t *testing.T) {
 	repo, _ := setup(t)
 	commitRaw(t, repo, "*.bat text eol=crlf\n", "run.bat", "one\r\n")
 	git, err := exec.LookPath("git")
@@ -780,6 +780,10 @@ func TestIsCleanWithoutAttrSourceStaysStrict(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if clean, err := repo.IsClean(ctx); err != nil || !clean {
+		t.Fatalf("IsClean with nothing edited = %v, %v; want true", clean, err)
+	}
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"run.bat": "ONE\r\n"})
 	if clean, err := repo.IsClean(ctx); err != nil || clean {
 		t.Fatalf("IsClean = %v, %v; want a changed tree", clean, err)
 	}
@@ -789,10 +793,14 @@ func TestIsCleanNeedsReadableDirectories(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads every directory")
 	}
-	for _, mode := range []os.FileMode{0, 0o300, 0o600} {
+	for _, mode := range []os.FileMode{0, 0o300, 0o400, 0o600} {
 		t.Run(mode.String(), func(t *testing.T) {
 			repo, _ := setup(t)
-			testutil.WriteFiles(t, repo.Dir, map[string]string{"a/b/c.txt": "c\n"})
+			file := "a/b/c.txt"
+			if mode == 0o400 {
+				file = "a/c.txt" // the directory opens and only the file is out of reach
+			}
+			testutil.WriteFiles(t, repo.Dir, map[string]string{file: "c\n"})
 			testutil.Git(t, repo.Dir, "add", "a")
 			testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "a")
 			dir := filepath.Join(repo.Dir, "a")
@@ -878,6 +886,108 @@ func TestIsCleanReadsNoPersonalAttributes(t *testing.T) {
 				t.Fatalf("IsClean = %v, %v; want a changed tree", clean, err)
 			}
 		})
+	}
+}
+
+func TestIsCleanReadsAttributesFromHEAD(t *testing.T) {
+	const rule = "README.md working-tree-encoding=UTF-16LE\n"
+	for name, set := range map[string]func(t *testing.T, dir string){
+		"attr.tree": func(t *testing.T, dir string) {
+			testutil.WriteFiles(t, dir, map[string]string{"build/rule": rule})
+			blob := testutil.Git(t, dir, "hash-object", "-w", "build/rule")
+			index := "GIT_INDEX_FILE=" + filepath.Join(t.TempDir(), "index")
+			cmd := exec.Command("sh", "-c", index+" git update-index --add --cacheinfo 100644,"+blob+",.gitattributes && "+index+" git write-tree")
+			cmd.Dir = dir
+			tree, err := cmd.Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			testutil.Git(t, dir, "config", "attr.tree", strings.TrimSpace(string(tree)))
+		},
+		"ignored .gitattributes": func(t *testing.T, dir string) {
+			if err := os.WriteFile(filepath.Join(dir, ".git", "info", "exclude"), []byte(".gitattributes\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			testutil.WriteFiles(t, dir, map[string]string{".gitattributes": rule})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, _ := setup(t)
+			set(t, repo.Dir)
+			testutil.WriteFiles(t, repo.Dir, map[string]string{"README.md": "h\x00e\x00l\x00l\x00o\x00\n\x00"})
+			testutil.Git(t, repo.Dir, "add", "README.md")
+			if clean, err := repo.IsClean(ctx); err != nil || clean {
+				t.Fatalf("IsClean = %v, %v; want a changed tree", clean, err)
+			}
+		})
+	}
+}
+
+func TestIsCleanNeedsACommit(t *testing.T) {
+	testutil.IsolateGit(t)
+	repo := &Repo{Dir: t.TempDir()}
+	testutil.Git(t, repo.Dir, "init", "--quiet")
+	if clean, err := repo.IsClean(ctx); err == nil || clean {
+		t.Fatalf("IsClean with no commit = %v, %v; want an error", clean, err)
+	}
+}
+
+func TestIsCleanAcceptsWhatACheckoutWrites(t *testing.T) {
+	for name, tc := range map[string]struct{ attributes, content, edited string }{
+		"mixed line endings": {"run.bat text eol=crlf\n", "one\r\ntwo\n", "one\r\nTWO\r\n"},
+		"expanded ident":     {"run.bat ident\n", "$Id: 1234567 $\none\n", "$Id: 1234567 $\nONE\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, _ := setup(t)
+			commitRaw(t, repo, tc.attributes, "run.bat", tc.content)
+			path := filepath.Join(repo.Dir, "run.bat")
+			checkout := func() {
+				if err := os.RemoveAll(path); err != nil {
+					t.Fatal(err)
+				}
+				testutil.Git(t, repo.Dir, "checkout", "--quiet", "--", "run.bat")
+			}
+			checkout()
+			if got, err := os.ReadFile(path); err != nil || string(got) == tc.content {
+				t.Fatalf("the checkout wrote the blob's own bytes (%v)", err)
+			}
+			if clean, err := repo.IsClean(ctx); err != nil || !clean {
+				t.Fatalf("IsClean after a checkout = %v, %v; want true", clean, err)
+			}
+			if clean, err := trackedClean(repo); err != nil || !clean {
+				t.Fatalf("TrackedChanges after a checkout: %v, %v; want none", clean, err)
+			}
+			for what, change := range map[string]func() error{
+				"edit":       func() error { return os.WriteFile(path, []byte(tc.edited), 0o755) },
+				"mode":       func() error { return os.Chmod(path, 0o644) },
+				"other file": func() error { return os.WriteFile(filepath.Join(repo.Dir, "README.md"), []byte("HELLO\n"), 0o755) },
+			} {
+				checkout()
+				if err := change(); err != nil {
+					t.Fatal(err)
+				}
+				if clean, err := repo.IsClean(ctx); err != nil || clean {
+					t.Errorf("IsClean after %s = %v, %v; want a changed tree", what, clean, err)
+				}
+				testutil.Git(t, repo.Dir, "checkout", "--quiet", "--", "README.md")
+			}
+		})
+	}
+}
+
+func TestIsCleanRunsNoFsmonitor(t *testing.T) {
+	repo, _ := setup(t)
+	ran := filepath.Join(t.TempDir(), "ran")
+	hook := filepath.Join(t.TempDir(), "hook")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\n: > '"+ran+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, repo.Dir, "config", "core.fsmonitor", hook)
+	if clean, err := repo.IsClean(ctx); err != nil || !clean {
+		t.Fatalf("IsClean = %v, %v; want true", clean, err)
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Fatal("IsClean ran the checkout's fsmonitor")
 	}
 }
 
