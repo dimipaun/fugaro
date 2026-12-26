@@ -124,6 +124,117 @@ func TestEnginesUseRepoAndArea(t *testing.T) {
 	}
 }
 
+// TestEnginesUseNoneClears: `use --none` writes the word `none` for the default
+// and for a repository, removes an area rule whole, and refuses every shape
+// that names nothing to clear (D5151, D5166, D5177, D5179).
+func TestEnginesUseNoneClears(t *testing.T) {
+	catalog := "engines:\n  fast:\n    crafts:\n      coder:\n        model: vendor/model-a\n"
+	path := enginesLocal(t, catalog+"engine:\n  default: fast\n  repos:\n    acme/app: fast\n  areas:\n"+
+		"    - name: docs\n      match: 'docs/**'\n      engine: fast\n"+
+		"    - name: web\n      engine: fast\n      members:\n        - repo: acme/app\n          paths: ['web/**']\n")
+	noAgentSession(t)
+	noTerminal(t)
+
+	before := readFileString(t, path)
+	for _, args := range [][]string{
+		{"engines", "use"},
+		{"engines", "use", "fast", "--none"},
+		{"engines", "use", "--none", "--area", "docs/**", "--name", "docs", "--repo", "acme/app"},
+		{"engines", "use", "--none", "--name", "web", "--repo", "acme/app"},
+		{"engines", "use", "--none", "--area", "docs/**"},
+		{"engines", "use", "--none", "--area", "docs/**", "--name", "web"},
+		{"engines", "use", "--none", "--name", "docs"},
+		{"engines", "use", "fast", "--name", "docs"},
+	} {
+		out, _, err := execute(t, args...)
+		if err == nil {
+			t.Fatalf("%v was not refused:\n%s", args, out)
+		}
+		if msg := err.Error(); strings.Contains(msg, "\n") || len(msg) > 140 || !strings.Contains(msg, "nothing was written") {
+			t.Errorf("%v: want one line of at most 140 characters, got %q", args, msg)
+		}
+	}
+	if readFileString(t, path) != before {
+		t.Fatal("a refused clear changed the file")
+	}
+
+	for _, args := range [][]string{
+		{"engines", "use", "--none"},
+		{"engines", "use", "--none", "--repo", "acme/app"},
+		{"engines", "use", "--none", "--area", "docs/**", "--name", "docs"},
+	} {
+		out, _, err := execute(t, args...)
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		if !strings.HasSuffix(strings.TrimSpace(out), "next: fugaro update") {
+			t.Errorf("%v does not end with the update line:\n%s", args, out)
+		}
+	}
+	e := enginesRead(t, path).Engine
+	if e.Default != "none" || e.Repos["acme/app"] != "none" || len(e.Areas) != 1 || e.Areas[0].Name != "web" {
+		t.Fatalf("engine = %+v", e)
+	}
+
+	if out, _, err := execute(t, "engines", "use", "--none", "--name", "web"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := readFileString(t, path); !strings.Contains(got, "areas: []") {
+		t.Fatalf("the last rule's removal does not leave a stated empty list:\n%s", got)
+	}
+
+	cleared := readFileString(t, path)
+	for _, args := range [][]string{
+		{"engines", "use", "--none"},
+		{"engines", "use", "--none", "--repo", "acme/app"},
+		{"engines", "use", "--none", "--area", "docs/**", "--name", "docs"},
+		{"engines", "use", "--none", "--name", "web"},
+	} {
+		out, _, err := execute(t, args...)
+		if err != nil {
+			t.Fatalf("%v, already clear: %v\n%s", args, err, out)
+		}
+		if !strings.Contains(out, "already") || strings.Contains(out, "next: fugaro update") {
+			t.Errorf("%v, already clear, printed:\n%s", args, out)
+		}
+	}
+	if readFileString(t, path) != cleared {
+		t.Error("clearing what is already clear wrote the file")
+	}
+
+	if out, _, err := execute(t, "engines", "use", "fast", "--area", "docs/**", "--name", "docs"); err != nil {
+		t.Fatalf("a rule after the list was emptied: %v\n%s", err, out)
+	}
+	if e := enginesRead(t, path).Engine; len(e.Areas) != 1 || e.Areas[0].Engine != "fast" {
+		t.Fatalf("areas = %+v", e.Areas)
+	}
+	cleared = readFileString(t, path)
+
+	if out, _, err := execute(t, "engines", "set", "none", "--craft", "coder=vendor/model-a"); err == nil || !strings.Contains(err.Error(), "nothing was written") {
+		t.Errorf("engines set none: err = %v\n%s", err, out)
+	}
+	if readFileString(t, path) != cleared {
+		t.Error("a refused set wrote the file")
+	}
+}
+
+// TestEnginesUseNoneRefusesACatalogHoldingNone: a file an earlier release let
+// name an engine `none` is refused naming it, so the word never means two
+// things (D5179).
+func TestEnginesUseNoneRefusesACatalogHoldingNone(t *testing.T) {
+	path := enginesLocal(t, "engines:\n  none:\n    crafts:\n      coder:\n        model: vendor/model-a\n")
+	noAgentSession(t)
+	noTerminal(t)
+	before := readFileString(t, path)
+	out, _, err := execute(t, "engines", "use", "--none")
+	if err == nil || !strings.Contains(err.Error(), "engines.none") {
+		t.Fatalf("err = %v\n%s", err, out)
+	}
+	if readFileString(t, path) != before {
+		t.Error("the refused clear changed the file")
+	}
+}
+
 func TestEnginesWriteAsksNothing(t *testing.T) {
 	enginesLocal(t, "")
 	noAgentSession(t)
@@ -162,6 +273,7 @@ func TestEnginesRefuseAnAgentSessionWhole(t *testing.T) {
 		{"engines", "set", "fast", "--craft", "coder=vendor/model-a"},
 		{"engines", "rm", "fast"},
 		{"engines", "use", "fast"},
+		{"engines", "use", "--none"},
 	} {
 		out, _, err := execute(t, args...)
 		if err == nil {

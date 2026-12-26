@@ -3901,10 +3901,14 @@ sets `engine.default`, the engine every repository starts from.
 --area GLOB --name RULE sets the engine of one path rule; with --repo it
 writes the member of that rule for the repository, as `rigor set` does.
 
+--none takes no NAME and clears a pick: it writes `none` as the default, or
+with --repo as that repository's engine; with --area GLOB --name RULE it removes
+that rule, and with --name RULE alone the rule of that name that has no match.
+
 The engine must be in the catalog. The write ends with `next: fugaro update`
 and asks nothing. In a coding agent's session it is refused.
 
-Usage: `fugaro engines use NAME [--repo REPO] [--area GLOB --name NAME]`
+Usage: `fugaro engines use NAME|--none [--repo REPO] [--area GLOB --name NAME]`
 
 Flags:
 
@@ -3914,6 +3918,7 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `-h`, `--help` | bool | `false` | no | help for use |
 | `--name` | string | "" | no | the area rule's name, required with --area |
+| `--none` | bool | `false` | no | clear the pick instead of naming an engine |
 | `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
 | `--repo` | string | "" | no | the repository the engine is for, as owner/name or a path to its checkout |
 

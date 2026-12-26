@@ -105,6 +105,27 @@ func TestEnginesDefaultMustBeInCatalog(t *testing.T) {
 	}
 }
 
+// TestValidateEnginesAcceptsNoneAsAPick: `none` is the word that clears the
+// default and a repository's pick, so it is no engine's name and never an
+// area's engine (D5177, D5179).
+func TestValidateEnginesAcceptsNoneAsAPick(t *testing.T) {
+	catalog := "  engines:\n    fast:\n      crafts:\n        coder: {model: vendor/model-a}\n"
+	if ps := enginesProblems(t, catalog+"  engine:\n    default: none\n    repos:\n      acme/web: none\n"); len(ps) != 0 {
+		t.Errorf("none as the default and a repos value is refused: %v", problemTexts(ps))
+	}
+	if ps := enginesProblems(t, "  engine:\n    default: none\n"); len(ps) != 0 {
+		t.Errorf("none with an empty catalog is refused: %v", problemTexts(ps))
+	}
+	ps := enginesProblems(t, catalog+"  engine:\n    areas:\n      - name: ui\n        match: 'web/**'\n        engine: none\n")
+	if got := strings.Join(problemTexts(ps), "\n"); !strings.Contains(got, "engine.areas[0].engine") {
+		t.Errorf("none as an area's engine: refusals =\n%s", got)
+	}
+	ps = enginesProblems(t, "  engines:\n    none:\n      crafts:\n        coder: {model: vendor/model-a}\n  engine:\n    default: none\n")
+	if got := strings.Join(problemTexts(ps), "\n"); !strings.Contains(got, "engines.none") {
+		t.Errorf("an engine named none: refusals =\n%s", got)
+	}
+}
+
 // TestEnginesBadNameRefused: an engine's name is 1 to 32 of A-Z, a-z, 0-9 and
 // '-', the shape `fugaro run --engine` takes and the task carries (D4131).
 func TestEnginesBadNameRefused(t *testing.T) {
