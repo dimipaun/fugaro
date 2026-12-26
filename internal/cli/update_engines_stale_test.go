@@ -85,6 +85,32 @@ func TestUpdateStaleMachineTakesTheNodesEngine(t *testing.T) {
 		}
 	})
 
+	t.Run("no terminal", func(t *testing.T) {
+		r := newEnginesMoveRig(t, enginesStaleLocalYAML)
+		r.staleEngines(t)
+		was := nodeJSONOf(t, r.conv)
+		// After the rig, whose own updates need its terminal.
+		noTerminalCron(t)
+
+		out, errOut, _ := executeStdin(t, "", "update")
+		all := out + errOut
+
+		if strings.Contains(all, "panicked") {
+			t.Fatalf("the policy stage panicked:\n%s", all)
+		}
+		wantLines(t, all, "a widening needs a terminal")
+		lc := r.local(t)
+		if got := coderOf(lc.Engines, "deep"); got != "claude-sonnet-5-5" {
+			t.Errorf("this machine's file runs deep's coder on %q, want the node's claude-sonnet-5-5:\n%s", got, all)
+		}
+		if lc.PolicyGeneration != "an-older-generation" {
+			t.Errorf("the file records the policy generation %q for a plan cut to nothing", lc.PolicyGeneration)
+		}
+		if now := nodeJSONOf(t, r.conv); now != was {
+			t.Errorf("the update wrote the node:\n%s\nwas:\n%s", now, was)
+		}
+	})
+
 	t.Run("an agent's session", func(t *testing.T) {
 		r := newEnginesMoveRig(t, enginesStaleLocalYAML)
 		r.staleEngines(t)
@@ -422,5 +448,63 @@ func TestUpdateStaleMachineTakesNoEngineWhileGradesWait(t *testing.T) {
 	}
 	if now := nodeJSONOf(t, r.conv); now != was {
 		t.Errorf("a second update wrote the node:\n%s\nwas:\n%s", now, was)
+	}
+}
+
+// TestUpdateRefusedCallerRecordsNoGenerationOverATake: a caller the roles
+// refuse writes the release's migration and takes nothing. Were the node's
+// generation recorded too, the file would stop being behind with its own deep
+// in it, and an admin's next update would publish that over the teammate's.
+func TestUpdateRefusedCallerRecordsNoGenerationOverATake(t *testing.T) {
+	f := newProjectFixture(t, "engines:\n  deep:\n    crafts:\n      coder: {model: claude-opus-5}\npolicy_generation: an-older-generation\n")
+	f.db.Set(projectpolicy.PathShared(), v3Node(map[string]any{"engines": map[string]any{"deep": staleCoder("claude-sonnet-5-5", "")}}))
+	local := func() *localcfg.Config {
+		t.Helper()
+		lc, err := localcfg.Load(f.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return lc
+	}
+	h := policyGateRig(t, f, policyGateOperator)
+	h.s.noMerge = true
+
+	out, err := h.apply(t, true)
+	if err != nil {
+		t.Fatalf("a refused caller failed the stage: %v\n%s", err, out)
+	}
+	if got := nodeVersionOn(t, f.db); got != projectpolicy.Version {
+		t.Fatalf("the node is version %d, so the refused caller's plan wrote no migration:\n%s", got, out)
+	}
+	lc := local()
+	if strings.Contains(out, "took the published one") || coderOf(lc.Engines, "deep") != "claude-opus-5" {
+		t.Errorf("a refused caller's file took the node's engine (deep on %q):\n%s", coderOf(lc.Engines, "deep"), out)
+	}
+	if lc.PolicyGeneration != "an-older-generation" {
+		t.Errorf("a refused caller's file records the generation %q, want it left behind", lc.PolicyGeneration)
+	}
+
+	userPairAs(t, policyGateAdmin)
+	admin := newMigrationRig(t, f, &initOptions{})
+	admin.s.noMerge = true
+	out, err = admin.apply(t, true)
+	if err != nil {
+		t.Fatalf("the admin's update: %v\n%s", err, out)
+	}
+	for where, engines := range map[string]config.Engines{"the node": publishedPolicy(t, f).Engines, "this machine's file": local().Engines} {
+		if got := coderOf(engines, "deep"); got != "claude-sonnet-5-5" {
+			t.Errorf("after the admin's update %s runs deep's coder on %q, want the teammate's claude-sonnet-5-5:\n%s", where, got, out)
+		}
+	}
+	// The fixture's own accounts keep its plan open, so only the engine is asked.
+	again := newMigrationRig(t, f, &initOptions{})
+	again.s.noMerge = true
+	out, err = again.apply(t, true)
+	if err != nil {
+		t.Fatalf("a further update: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "took the published one") || strings.Contains(out, "replaced on the node") ||
+		coderOf(publishedPolicy(t, f).Engines, "deep") != "claude-sonnet-5-5" || coderOf(local().Engines, "deep") != "claude-sonnet-5-5" {
+		t.Errorf("a further update moved deep again:\n%s", out)
 	}
 }

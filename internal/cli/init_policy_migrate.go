@@ -1793,6 +1793,7 @@ func (m *policyMigration) cutTo(w io.Writer, cause, fixLeft, fixMigrated string)
 //
 // A file behind the node's generation records nothing (path empty): recording
 // the node it did not read would make its older keys look like the node's own.
+// Nor does a plan that took an engine, which this write leaves out of the file.
 func (m *policyMigration) withoutEdit() *policyMigration {
 	if m.moved == nil || m.raw == nil {
 		return nil
@@ -1807,7 +1808,7 @@ func (m *policyMigration) withoutEdit() *policyMigration {
 	}
 	out := &policyMigration{lc: m.lc, db: m.db, etag: m.etag, from: m.from, moved: moved, changes: changes,
 		identities: m.identities, raw: m.raw, path: m.path, recorded: m.recorded, importCloneURLs: m.importCloneURLs, detail: m.detail}
-	if m.generations != nil {
+	if m.generations != nil || len(m.tookEngines) > 0 {
 		out.path, out.importCloneURLs = "", nil
 	}
 	return out
@@ -2850,7 +2851,7 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 	// the generation record writes no node (writesNode) and sets nothing.
 	// The take planned on a copy, which alone got the generation: a later
 	// policy apply of this run would read the run's own config as stale.
-	if took {
+	if took && m.lc != nil {
 		s.e.lc.PolicyGeneration = m.lc.PolicyGeneration
 	}
 	s.wrote = m.writesNode()
