@@ -138,7 +138,7 @@ func (a *Actions) eventRuns(ctx context.Context, workflow, branch, event string)
 			}
 			// A deleted fork has no head repository: HeadRepo stays empty,
 			// which is never this repository.
-			out = append(out, gitprov.CIRun{ID: r.ID, SHA: r.SHA, HeadRepo: r.HeadRepository.FullName, Event: r.Event, At: r.At})
+			out = append(out, gitprov.CIRun{ID: r.ID, SHA: r.SHA, HeadRepo: r.HeadRepository.FullName, Event: r.Event, Conclusion: r.Conclusion, At: r.At})
 		}
 	}
 	return out, nil

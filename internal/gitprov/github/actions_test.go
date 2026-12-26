@@ -179,7 +179,7 @@ func TestActionsRunsListing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].ID != 1 || got[0].SHA != "abc" || got[0].HeadRepo != "fork/r" || got[0].Event != "schedule" || got[0].At.IsZero() || got[1].ID != 3 || got[1].HeadRepo != "" {
+	if len(got) != 2 || got[0].ID != 1 || got[0].SHA != "abc" || got[0].HeadRepo != "fork/r" || got[0].Event != "schedule" || got[0].Conclusion != "failure" || got[0].At.IsZero() || got[1].ID != 3 || got[1].HeadRepo != "" {
 		t.Fatalf("got %+v", got)
 	}
 	if _, err := newActions(t, srv.URL).Runs(context.Background(), "..", "main"); err == nil {
