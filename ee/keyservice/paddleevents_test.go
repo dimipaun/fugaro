@@ -146,6 +146,11 @@ func notificationBody(t *testing.T, e Event, origin string) []byte {
 		// posts for a withdrawal carries it: a case about another status writes
 		// its own (`unapprovedAdjustmentBody`).
 		data["status"] = paddleStatusApproved
+		// An adjustment has an id of its own and always names its transaction.
+		data["id"] = "adj-" + e.ID
+		if e.Transaction == "" {
+			data["transaction_id"] = "txn-" + e.Subscription
+		}
 	}
 	if e.TermDays > 0 {
 		data["billing_period"] = map[string]any{

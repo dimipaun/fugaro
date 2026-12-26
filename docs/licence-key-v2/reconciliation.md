@@ -204,7 +204,8 @@ by the subscription its records name, and the rotations of each of those keys ar
 shape, §5 gives §8's list refunds, chargebacks and leaked keys, and design §5.3 has a cancellation stop
 the reissue while the key the customer holds runs to its end. What a cancellation does is enforced by
 D2148's gate instead; if the owner means it to withdraw keys too, the event needs the key it names and a
-ruling on the leakage §5.3 accepted.
+ruling on the leakage §5.3 accepted. On 2026-12-26 the owner narrowed the refund: one that gives back less
+than everything charged for the running period leaves the licence as it is.
 
 **Threat model of what the spec adds.** (1) *The renewal and status endpoints* are an internet-facing path
 that mints credentials: authenticated by the per-key secret (D2135), throttled, uniform answers, and the
@@ -239,7 +240,7 @@ a viewer **can** copy the key; with the required `workspace_id` (D2134 as amende
 | D2144 | Licence site sign-in (F14) | Recommended: email magic link | **2026-11-11: NOT the recommendation.** Firebase Auth, as the owner asked ("why not use the firebase IDP"); read as the **owner's licence-service project**, TN3 asks the owner to confirm that reading |
 | D2145 | Command spelling (F5) | `licence`, with `license` a hidden alias | **(default)**: stated as a resolution, not asked of the owner |
 | D2146 | Unknown fields in a signed key (F4) | Ignore them, signed keys only | **2026-11-11: the recommendation.** |
-| D2147 | What a refund, a chargeback or a cancellation withdraws (F20) | Every key of the licence the event's key belongs to, matched by the subscription its records name, plus the rotations of each of them (alternatives: the key the event names alone, which leaves the key an installation runs; the rotation chain only, which leaves the key a renewal or a seat change minted) | **2026-11-13: the owner ruled it.** The named key and every other key of that licence, not the named one alone. Read against §5 as: a refund and a chargeback withdraw; a **cancellation** names no key and is D2148's gate instead |
+| D2147 | What a refund, a chargeback or a cancellation withdraws (F20) | Every key of the licence the event's key belongs to, matched by the subscription its records name, plus the rotations of each of them (alternatives: the key the event names alone, which leaves the key an installation runs; the rotation chain only, which leaves the key a renewal or a seat change minted) | **2026-11-13: the owner ruled it.** The named key and every other key of that licence, not the named one alone. Read against §5 as: a refund and a chargeback withdraw; a **cancellation** names no key and is D2148's gate instead. **2026-12-26: the owner narrowed it.** A refund withdraws the licence only when the refunds cover everything charged for the running period; a chargeback always does |
 | D2148 | What `/renew` renews (F19) | Only a key whose issuance record names the subscription the checkout sold it for, and only into a term that subscription's own end already reaches: the merchant's renewal is what moves that end and this route never writes it (alternatives: renew whatever key presents a secret that verifies, which is an unpaid renewal for every hand-minted key; refuse only where the record is missing *and* the mint route was a checkout one, which the record cannot tell) | **2026-11-13: the owner ruled it.** It fails closed, and a term is handed out only where the money for it has arrived. §12.1's Enterprise `renewal_mode` is left saying `auto` and TN6 carries the disagreement |
 
 ## Open tensions and open items for the owner

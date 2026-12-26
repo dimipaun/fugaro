@@ -5,8 +5,11 @@ package keyservice
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -400,5 +403,114 @@ func TestAnEventDoesNotUndoARevocation(t *testing.T) {
 	licence := f.onlyEntitlement(t)
 	if licence.Status != entitlementRevoked || !licence.EndsAt.Equal(f.now.Add(30*day)) {
 		t.Errorf("the licence is %q until %s, want it revoked and its term moved", licence.Status, licence.EndsAt)
+	}
+}
+
+// money is one body with the amount and the billing period a case states, which
+// the canonical event has no field for.
+func (f *fixture) money(t *testing.T, e Event, amount string, starts, ends time.Time) *httptest.ResponseRecorder {
+	t.Helper()
+	e.OccurredAt = f.now
+	var body map[string]any
+	if err := json.Unmarshal(paddleBody(t, e), &body); err != nil {
+		t.Fatal(err)
+	}
+	data := body["data"].(map[string]any)
+	delete(data, "details")
+	data["totals"] = map[string]any{"total": amount}
+	if e.Type == EventPurchase {
+		data["billing_period"] = map[string]any{"starts_at": starts.Format(time.RFC3339), "ends_at": ends.Format(time.RFC3339)}
+	}
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f.deliverRaw(encoded, signEvent(f.secret, f.now, encoded))
+}
+
+// TestOnlyAFullRefundRevokesTheLicence: the owner's ruling of 2026-12-26. Full
+// means everything charged for the period that is running.
+func TestOnlyAFullRefundRevokesTheLicence(t *testing.T) {
+	const sub = "sub-acme.example"
+	refund := func(id, transaction string) Event {
+		return Event{ID: id, Type: EventRefund, Subscription: sub, Transaction: transaction}
+	}
+	type step struct {
+		event   Event
+		amount  string
+		revoked bool
+	}
+	cases := map[string][]step{
+		"the seat bought later, then the rest": {
+			{refund("r1", "txn-seat"), "2000", false},
+			{refund("r2", "txn-"+sub), "12000", true},
+		},
+		"parts that add up": {
+			{refund("r1", "txn-"+sub), "5000", false},
+			{refund("r2", "txn-"+sub), "7000", false},
+			{refund("r3", "txn-seat"), "2000", true},
+		},
+		"a chargeback of one seat": {
+			{Event{ID: "c1", Type: EventChargeback, Subscription: sub, Transaction: "txn-seat"}, "2000", true},
+		},
+	}
+	for name, steps := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.purchase("evt-1", "acme.example", 5, 30)
+			ends := f.now.Add(30 * 24 * time.Hour)
+			f.advance(24 * time.Hour)
+			seat := Event{ID: "evt-seat", Type: EventPurchase, Subscription: sub, Transaction: "txn-seat", Organisation: "acme.example", WorkspaceID: workspaceID, Seats: 1}
+			if rec := f.money(t, seat, "2000", f.now, ends); rec.Code != http.StatusOK {
+				t.Fatalf("the seat's charge was answered %d: %s", rec.Code, rec.Body)
+			}
+			for _, step := range steps {
+				f.advance(time.Hour)
+				if rec := f.money(t, step.event, step.amount, time.Time{}, time.Time{}); rec.Code != http.StatusOK {
+					t.Fatalf("%s was answered %d: %s", step.event.ID, rec.Code, rec.Body)
+				}
+				licence := f.onlyEntitlement(t)
+				if revoked := licence.Status == entitlementRevoked; revoked != step.revoked || (len(f.revocations()) > 0) != step.revoked {
+					t.Errorf("after %s the licence is %s with %d key(s) withdrawn, want revoked=%v", step.event.ID, licence.Status, len(f.revocations()), step.revoked)
+				}
+			}
+		})
+	}
+}
+
+// One refund reported twice is one refund.
+func TestARefundReportedTwiceCountsOnce(t *testing.T) {
+	f := newFixture(t)
+	f.purchase("evt-1", "acme.example", 5, 30)
+	for _, id := range []string{"evt-created", "evt-updated"} {
+		f.advance(time.Hour)
+		body := strings.Replace(string(paddleBody(t, Event{ID: id, Type: EventRefund, OccurredAt: f.now, Subscription: "sub-acme.example"})), "12000", "6000", 1)
+		body = strings.Replace(body, "adj-"+id, "adj-1", 1)
+		if rec := f.deliverRaw([]byte(body), signEvent(f.secret, f.now, []byte(body))); rec.Code != http.StatusOK {
+			t.Fatalf("%s was answered %d: %s", id, rec.Code, rec.Body)
+		}
+	}
+	if got := f.onlyEntitlement(t).Status; got != entitlementActive {
+		t.Errorf("half the money refunded once left the licence %s, want %s", got, entitlementActive)
+	}
+}
+
+func TestARefundOfAnEarlierPeriodKeepsTheLicence(t *testing.T) {
+	f := newFixture(t)
+	f.purchase("evt-1", "acme.example", 5, 30)
+	ends := f.now.Add(30 * 24 * time.Hour)
+	f.advance(30 * 24 * time.Hour)
+	renewal := Event{ID: "evt-2", Type: EventPurchase, Subscription: "sub-acme.example", Transaction: "txn-renewal", Organisation: "acme.example", WorkspaceID: workspaceID, Seats: 5}
+	if rec := f.money(t, renewal, "12000", ends, ends.Add(30*24*time.Hour)); rec.Code != http.StatusOK {
+		t.Fatalf("the renewal was answered %d: %s", rec.Code, rec.Body)
+	}
+	f.advance(time.Hour)
+	f.event(Event{ID: "evt-3", Type: EventRefund, Subscription: "sub-acme.example", Transaction: "txn-sub-acme.example"})
+	if got := f.onlyEntitlement(t).Status; got != entitlementActive {
+		t.Errorf("a refund of the period that ended left the licence %s, want %s", got, entitlementActive)
+	}
+	// A charge the store has not seen yet is the merchant's to send again.
+	if rec := f.event(Event{ID: "evt-4", Type: EventRefund, Subscription: "sub-acme.example", Transaction: "txn-unseen"}); rec.Code != http.StatusInternalServerError {
+		t.Errorf("a refund of an unseen charge was answered %d, want 500", rec.Code)
 	}
 }

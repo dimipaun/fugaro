@@ -23698,7 +23698,8 @@ the seats **still readable** and the key **still installed**, because a withdraw
   `--scheduler-region` names it when there is nothing to read) rather than taken to be the installation's own
   region. A job in no location the project serves, or a fire that fails, is a row that could **not be
   measured**, and the check says so **before** anything is bought.
-- **The refund.** The entitlement reads **`revoked`** — every key it ever minted, and not only the key the event
+- **The refund.** You refund the renewal **in full**: less than the running period's charges withdraws nothing.
+  The entitlement reads **`revoked`** — every key it ever minted, and not only the key the event
   named (**D2147**, **F29**) — and it is the portal's own record that says so.
 - **The tick after the refund.** The installation hears about a withdrawal only from its **own** check
   (**K4.1**): the portal's record and the local store say nothing to it until then. So after the refund the
