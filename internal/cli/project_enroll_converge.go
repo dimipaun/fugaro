@@ -198,6 +198,10 @@ func runProjectReposEnroll(cmd *cobra.Command, o *projectReposOptions, arg strin
 			return plan.kept(cmd.OutOrStdout(), userErr("the image of %s is not built yet, so its job would not start: run `%s image build %s`, then add the repository again; nothing was enrolled", pluginwire.Printable(entry), selfCommand(), pluginwire.Printable(entry)))
 		}
 	}
+	// The warning alone: a read that fails here is the apply's to report.
+	if node, err := reposEnrolmentPolicyNode(ctx, lc, db); err == nil {
+		warnUnknownPolicyKeys(cmd.ErrOrStderr(), node)
+	}
 	reposEnrolmentPlan(cmd.OutOrStdout(), lc, plan)
 	// Said, never asked: no command waits for input (docs/no-prompt-policy),
 	// and enrolment is an agent's too (D3425). Safe while runs are in flight:

@@ -132,11 +132,14 @@ func dropRemovedWorkflowImages(ctx context.Context, path string, lc *localcfg.Co
 			}
 		}()
 		if !behind {
-			_, base, now, _ := workflowImageDocuments(ctx, path)
+			_, base, now, ok := workflowImageDocuments(ctx, path)
 			for key, entry := range node {
 				if now[key] == "" || now[key] == base[key] {
 					lc.DropWorkflowImage(key, entry)
 				}
+			}
+			if !ok && len(node) > 0 {
+				return fmt.Sprintf("workflow_images: {} cleared %d entries; the project config was not read", len(node))
 			}
 			return ""
 		}

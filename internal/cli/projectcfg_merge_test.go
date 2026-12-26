@@ -253,7 +253,7 @@ func TestProjectConfigConflictWritesNothing(t *testing.T) {
 
 	var out strings.Builder
 	_, err := r.publish(projectPublishOptions{Out: &out})
-	if err == nil || !strings.Contains(err.Error(), "max_parallel too; settle with --ours or --theirs") {
+	if err == nil || !strings.Contains(err.Error(), "max_parallel too; settle with fugaro apply --ours or --theirs") {
 		t.Fatalf("a key changed on both sides = %v, want the conflict refusal", err)
 	}
 	for _, want := range []string{"max_parallel: base 20, yours 30, published 40"} {

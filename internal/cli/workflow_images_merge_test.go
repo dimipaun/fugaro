@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -18,6 +19,7 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -810,5 +812,41 @@ func TestUpdateKeepsAnUnknownPolicyKey(t *testing.T) {
 	}
 	if raw := nodeJSONOf(t, w.convergeRig); !strings.Contains(raw, `"future_key":{"a":"b"}`) {
 		t.Errorf("update dropped the key:\n%s", raw)
+	}
+}
+
+// TestBareImagesMapMergesAsEmpty: `workflow_images:` with no value is `{}`, so
+// another machine's added entry is no conflict.
+func TestBareImagesMapMergesAsEmpty(t *testing.T) {
+	const other = "workflow_images:\n  a: x\n"
+	for name, tc := range map[string]struct{ base, ours, want string }{
+		"no base map":   {"project: p\n", "project: p\nworkflow_images:\n", "a: x"},
+		"bare base too": {"project: p\nworkflow_images:\n", "project: p\nworkflow_images:\n", "a: x"},
+		"base entry":    {"project: p\nworkflow_images:\n  b: y\n", "project: p\nworkflow_images:\n", "a: x"},
+	} {
+		theirs := "project: p\n" + other
+		got, err := mergeProject([]byte(tc.base), []byte(tc.ours), []byte(theirs), configmerge.Resolution{}, io.Discard, false, nil, false)
+		if err != nil || !strings.Contains(string(got), tc.want) {
+			t.Errorf("%s: %v %s", name, err, got)
+		}
+	}
+}
+
+// TestEmptyMapWithUnreadConfigSaysSo: {} still clears, and says what it did not read.
+func TestEmptyMapWithUnreadConfigSaysSo(t *testing.T) {
+	lc := &localcfg.Config{WorkflowImages: map[string]string{}}
+	line := dropRemovedWorkflowImages(context.Background(), filepath.Join(t.TempDir(), "none.yaml"), lc, projectpolicy.WorkflowImages{ownImageKey: "base"}, false)
+	if want := "workflow_images: {} cleared 1 entries; the project config was not read"; line != want {
+		t.Errorf("line = %q, want %q", line, want)
+	}
+}
+
+func TestUnknownPolicyKeyHint(t *testing.T) {
+	line := unknownPolicyKeysLine(&projectpolicy.Policy{UnknownKeys: []string{"alow_repos"}})
+	if !strings.Contains(line, "(did you mean allow_repos?)") {
+		t.Error(line)
+	}
+	if line := unknownPolicyKeysLine(&projectpolicy.Policy{UnknownKeys: []string{"future_key"}}); strings.Contains(line, "did you mean") {
+		t.Error(line)
 	}
 }

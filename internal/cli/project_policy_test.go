@@ -1544,8 +1544,8 @@ func TestPolicyReadersIgnoreAnUnknownKey(t *testing.T) {
 		{[]string{"project", "show"}, 1},
 		{[]string{"project", "show", "--json"}, 1},
 		{[]string{"project", "policy", "show"}, 1},
-		{[]string{"project", "repos", "ls"}, 0},
-		{[]string{"project", "repos", "add", "github/acme/app", "--allow-list-only"}, 0},
+		{[]string{"project", "repos", "ls"}, 1},
+		{[]string{"project", "repos", "add", "github/acme/app", "--allow-list-only"}, 1},
 	} {
 		out, errOut, err := execute(t, tc.args...)
 		if err != nil {

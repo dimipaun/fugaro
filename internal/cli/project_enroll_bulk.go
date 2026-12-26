@@ -70,6 +70,7 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 	if node == nil {
 		return userErr("no policy is published for project %s: run `fugaro project policy publish` first", pluginwire.Printable(lc.Name))
 	}
+	warnUnknownPolicyKeys(cmd.ErrOrStderr(), node)
 	var named, patterns []string
 	for _, a := range args {
 		c, err := canonicalEnrolArg(lc, node, a)
