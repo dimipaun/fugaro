@@ -3645,13 +3645,24 @@ func (e *initEngine) installationRootCovered(ctx context.Context) bool {
 // the project it lives in. It is one door earlier than budgetDatabaseKnown: this
 // machine may know only the project, while the installation has the database.
 //
-// It is what the budget admins' review asks (init_review.go), and it is
-// installOptionsCarrying's own expression (init.go), respelled: the two must
+// It is what installOptionsCarrying's own expression (init.go) respells, and
+// budgetBackendForReview builds the budget admins' review on it: the two must
 // answer the same question, because one decides whether the history account is
 // applied and the other who is shown as able to change a cap on it.
 func (e *initEngine) budgetBackendOn() bool {
 	return e.r.o.firebase != "" || e.lc.Terraform.BudgetBackend ||
 		(e.lc.Budget != nil && e.lc.Budget.FirebaseProject != "")
+}
+
+// budgetBackendForReview reports whether the review names the budget admins: the
+// installation has a backend (budgetBackendOn), or this run's own Firebase stage
+// is about to create or adopt one. The second arm is the run with no
+// --firebase-project whose config records no database yet — budgetBackendOn is
+// false until that stage writes the config, while its apply of the Firebase root
+// is what grants the project's owners and editors roles/firebasedatabase.admin,
+// so the review would otherwise leave them out.
+func (e *initEngine) budgetBackendForReview() bool {
+	return e.budgetBackendOn() || e.previewState(initflow.Firebase) == initflow.Todo
 }
 
 // newFirebaseStage is stage 4: update --firebase-project's engine, which is two
