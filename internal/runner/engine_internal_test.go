@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -203,5 +204,43 @@ func TestEngineFirstLineFollowsTheEngineModels(t *testing.T) {
 	}
 	if got := r.stageModel("review_first"); got != anotherCraftModel {
 		t.Errorf("review_first runs %q, want the engine's %q", got, anotherCraftModel)
+	}
+}
+
+// TestResolveEngineRefusalText pins the line a run ends on when its task names
+// an engine the node lacks: the command that adds one, within 140 characters at
+// the longest name, and no offer of another published engine (D5176) — a run
+// cannot be relaunched on one from inside the job.
+func TestResolveEngineRefusalText(t *testing.T) {
+	long := strings.Repeat("e", 32)
+	r := runOnEngine(t, craftAgent(config.Crafts{}), coderEngine(), nil)
+	r.spec.Engine = long
+	_, _, err := r.resolveEngine(context.Background())
+	if err == nil {
+		t.Fatal("a name the node lacks was not refused")
+	}
+	want := `engine "` + long + "\" is not published: add it with `fugaro engines set`, then `fugaro update`"
+	if got := err.Error(); got != want || len(got) > 140 {
+		t.Errorf("the refusal is %d characters:\n got %s\nwant %s", len(got), got, want)
+	}
+	if strings.Contains(err.Error(), "V8") {
+		t.Errorf("the refusal offers a published engine: %v", err)
+	}
+}
+
+// TestEngineConfigKeepsThePolicyReadError: a node the run could not read is not
+// a node with no catalog, so the read's error reaches the resolution instead of
+// the task's engine reading as "not published".
+func TestEngineConfigKeepsThePolicyReadError(t *testing.T) {
+	read := errors.New("the policy node could not be read")
+	r := craftRun(t, craftAgent(config.Crafts{}))
+	r.projPolicy = policyRead{done: true, err: read}
+	r.spec.Engine = "V8"
+	if _, err := r.engineConfig(context.Background()); !errors.Is(err, read) {
+		t.Errorf("engineConfig answered %v, want the read's error", err)
+	}
+	_, _, err := r.resolveEngine(context.Background())
+	if !errors.Is(err, read) {
+		t.Errorf("resolveEngine answered %v, want the read's error and not a refusal of the name", err)
 	}
 }

@@ -1,6 +1,6 @@
 # Implementation plan: doctor by role
 
-Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). Nothing is implemented. **No task is approved**; each needs the user's explicit go. Shaped by D5300–D5307.
+Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). Nothing is implemented. **No task is approved**; each needs the user's explicit go. Shaped by D5300–D5308.
 
 ## Conventions
 

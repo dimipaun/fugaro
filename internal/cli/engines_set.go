@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,7 +50,15 @@ func runEnginesWrite(cmd *cobra.Command, w enginesWrite) error {
 	if err != nil {
 		return err
 	}
-	next, err := w.edit(old, lc)
+	// The edit decides from the bytes the write compares against, never from
+	// the selection's earlier read: a change between the two would be judged
+	// on one and written over the other.
+	// ParseJoined, as Load: a key a newer CLI wrote is set aside, not refused.
+	prev, err := localcfg.ParseJoined(old)
+	if err != nil {
+		return userErr("%s: %v; nothing was written", sel.Path, err)
+	}
+	next, err := w.edit(old, prev)
 	if err != nil {
 		return err
 	}
@@ -88,9 +97,10 @@ func newEnginesSetCmd() *cobra.Command {
 replaced whole, efforts included, when --craft or --extends is given. --craft
 CRAFT=MODEL gives a craft its model and may repeat; crafts left out come from
 --extends, one level only. --strength N orders the engine for the escalation
-ladder; given alone, it sets only the strength of an engine the file holds, or
-copies one only the published policy holds. --effort given alone sets only
-that effort.
+ladder; given alone, it sets only the strength of an engine the file holds.
+--effort given alone sets only that effort. On an engine only the published
+policy holds, either flag copies the engine whole first, less an effort on a
+craft whose model this machine's providers serve.
 
 The catalog is checked before a byte is written. The write ends with
 ` + "`next: fugaro update`" + `, which publishes it; it asks nothing. In a coding agent's
@@ -111,6 +121,9 @@ session it is refused: an engine is the owner's to write.`,
 func runEnginesSet(cmd *cobra.Command, name string, o enginesSetOptions) error {
 	if err := enginesRefuseAgentSession(cmd, "set"); err != nil {
 		return err
+	}
+	if name == config.EngineNone {
+		return userErr("`none` is reserved: it is the word that clears a pick, so name the engine otherwise; nothing was written")
 	}
 	parts := []string{"fugaro", "engines", "set", quoteWord(name)}
 	want := config.Engine{Description: o.description, Extends: o.extends, Crafts: map[string]config.Craft{}}
@@ -172,22 +185,57 @@ func runEnginesSet(cmd *cobra.Command, name string, o enginesSetOptions) error {
 			}
 			_, had := prev.Engines[name]
 			e := want
+			if _, listed := prev.EnginesRemoved[name]; listed {
+				// The last name leaves the mapping stated empty: a deleted key
+				// conflicts whole with a name a teammate adds before the merge.
+				// A flow mapping is refused there, and RemoveKey leaves it `{}`.
+				emptied, emptyErr := yamledit.SetEmptyMapping(next, []string{"engines_removed"})
+				if len(prev.EnginesRemoved) == 1 && emptyErr == nil {
+					next = emptied
+				} else {
+					next, err = yamledit.RemoveKey(next, []string{"engines_removed", name})
+				}
+			}
 			switch {
+			case err != nil:
 			case whole && had:
 				next, err = yamledit.RemoveKey(next, path)
-			case bareStrength && had:
-				e = config.Engine{}
-			case bareStrength:
+			case !whole && !had:
 				// A file entry replaces the node's by name, so a bare strength
-				// would leave an engine with no crafts: the node's is copied whole.
-				if e, err = enginesNodeEngine(cmd, name, o); err != nil {
-					return nil, err
+				// or effort would leave an engine with no crafts: the node's is
+				// copied whole (D5161).
+				catalog, cerr := enginesNodeCatalog(cmd, prev)
+				if cerr != nil {
+					return nil, cerr
+				}
+				held, ok := catalog[name]
+				if !ok && bareStrength {
+					return nil, userErr("engine %s is in neither this file nor the published policy: give --craft CRAFT=MODEL or --extends ENGINE too; nothing was written", safetext.Field(name))
+				}
+				if _, stated := prev.Engines[held.Extends]; held.Extends != "" && !stated {
+					// The loader's own refusal would name a key this file does not hold.
+					return nil, userErr("engine %s extends %s: set that one first; nothing was written", safetext.Field(name), safetext.Field(held.Extends))
+				}
+				// A name the node does not hold keeps e: efforts alone are a legal engine (D4633).
+				if ok {
+					e = held
+				}
+				for craft, c := range e.Crafts {
+					// The loader refuses this pair, and a run drops the effort (D5101).
+					served := config.Engines{name: {Crafts: map[string]config.Craft{craft: c}}}
+					if errs, _ := config.CraftEffortProblems(config.Crafts{}, served, prev.Providers); len(errs) > 0 {
+						c.Effort = ""
+						e.Crafts[craft] = c
+					}
 				}
 			}
 			set(e.Description, "description")
 			set(e.Extends, "extends")
-			if strengthSet {
+			switch {
+			case strengthSet:
 				set(strconv.Itoa(o.strength), "strength")
+			case e.Strength != nil:
+				set(strconv.Itoa(*e.Strength), "strength")
 			}
 			for _, craft := range slices.Sorted(maps.Keys(e.Crafts)) {
 				set(e.Crafts[craft].Model, "crafts", craft, "model")
@@ -204,22 +252,18 @@ func runEnginesSet(cmd *cobra.Command, name string, o enginesSetOptions) error {
 	})
 }
 
-// enginesNodeEngine is the engine of that name the published node holds.
-func enginesNodeEngine(cmd *cobra.Command, name string, o enginesSetOptions) (config.Engine, error) {
-	env, err := openCloud(cmd.Context(), cloudOptions{project: o.project, config: o.config})
+// enginesNodeCatalog is the engines of the node lc's own database publishes.
+// lc is the parse of the file being written: selecting a project again here
+// could land on another one, a checkout's, and copy its engine into this file.
+func enginesNodeCatalog(cmd *cobra.Command, lc *localcfg.Config) (config.Engines, error) {
+	if err := refuseHTTP2Debug(os.Getenv); err != nil {
+		return nil, err
+	}
+	node, found, err := projectPolicyRead(cmd.Context(), lc)
 	if err != nil {
-		return config.Engine{}, err
+		return nil, remote(policyReadErr(err))
 	}
-	defer env.Close()
-	node, err := publishedNode(cmd.Context(), env)
-	if err != nil {
-		return config.Engine{}, remote(err)
-	}
-	e, ok := engineNodeCatalog(node, node != nil)[name]
-	if !ok {
-		return config.Engine{}, userErr("engine %s is in neither this file nor the published policy: give --craft CRAFT=MODEL or --extends ENGINE too; nothing was written", safetext.Field(name))
-	}
-	return e, nil
+	return engineNodeCatalog(node, found), nil
 }
 
 func newEnginesRmCmd() *cobra.Command {
@@ -227,10 +271,13 @@ func newEnginesRmCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "rm NAME",
 		Short: "Remove one engine from this machine's project config, unless something still points at it",
-		Long: `Remove ` + "`engines.NAME`" + ` from this machine's project config. It refuses,
-naming them, while the default, a repository, an area or another engine's
---extends points at it, and writes nothing. It asks nothing, and is refused in
-a coding agent's session.`,
+		Long: `Remove ` + "`engines.NAME`" + ` from this machine's project config and record the
+name in ` + "`engines_removed`" + `, so the next ` + "`fugaro update`" + ` takes the engine off
+the published policy too; an engine only the published policy holds is
+recorded the same way. ` + "`fugaro engines set NAME`" + ` takes the name back. It
+refuses, naming them, while the default, a repository, an area or another
+engine's --extends points at it, and writes nothing. It asks nothing, and is
+refused in a coding agent's session.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return runEnginesRm(cmd, args[0], o) },
 	}
@@ -249,13 +296,35 @@ func runEnginesRm(cmd *cobra.Command, name string, o enginesSetOptions) error {
 		command: "fugaro engines rm " + quoteWord(name),
 		what:    fmt.Sprintf("remove the engine %s", safetext.Field(name)),
 		edit: func(old []byte, prev *localcfg.Config) ([]byte, error) {
-			if _, ok := prev.Engines[name]; !ok {
-				return nil, userErr("no engine named %s in this machine's project config; nothing was removed", safetext.Field(name))
-			}
 			if used := enginePointers(prev, name); len(used) > 0 {
-				return nil, userErr("engine %s is still used by %s: move them first; nothing was removed", safetext.Field(name), strings.Join(used, ", "))
+				tail := ": move them first; nothing was removed"
+				if used[0] == "the default" {
+					tail = ": clear it with `fugaro engines use --none`; nothing was removed"
+					if len(used) > 1 {
+						tail = ": `fugaro engines use --none`, move the rest; nothing was removed"
+					}
+				}
+				return nil, userErr("%s", withheldLine(fmt.Sprintf("engine %s is used by ", safetext.Field(name)), used, tail))
 			}
-			next, err := yamledit.RemoveKeyWithOptions(old, path, yamledit.RemoveOptions{DropEmptyParents: true})
+			next, err := old, error(nil)
+			if _, ok := prev.Engines[name]; ok {
+				next, err = yamledit.RemoveKeyWithOptions(old, path, yamledit.RemoveOptions{DropEmptyParents: true})
+			} else {
+				// runEnginesWrite holds this slice: a node-only name's one key is the record.
+				path[0] = "engines_removed"
+				if !prev.EnginesRemoved[name] {
+					var catalog config.Engines
+					if catalog, err = enginesNodeCatalog(cmd, prev); err != nil {
+						return nil, err
+					}
+					if _, ok := catalog[name]; !ok {
+						return nil, userErr("no engine named %s here or in the published policy; nothing was removed", safetext.Field(name))
+					}
+				}
+			}
+			if err == nil {
+				next, err = yamledit.SetScalar(next, []string{"engines_removed", name}, "true")
+			}
 			if err != nil {
 				return nil, userErr("%s: %v", strings.Join(path, "."), err)
 			}
@@ -282,7 +351,7 @@ func enginePointers(l *localcfg.Config, name string) []string {
 	}
 	for _, other := range slices.Sorted(maps.Keys(l.Engines)) {
 		if l.Engines[other].Extends == name {
-			used = append(used, "engine "+safetext.Field(other)+" (extends)")
+			used = append(used, "engine "+safetext.Field(other))
 		}
 	}
 	return used

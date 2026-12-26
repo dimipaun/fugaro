@@ -1378,13 +1378,14 @@ var localRows = []Row{
 	locLocal("engines.*.crafts.*.model", "the engine it extends, or none", "engines", docEngines),
 	locLocal("engines.*.crafts.*.access", "none: refused, an engine names models and never a credential", "engines", docEngines),
 	locLocal("engines.*.crafts.*.effort", "the engine it extends, else the craft's", "models", docEngines),
-	locLocal("engine.default", "none: the run's own choice and the node's decide", "engines", docEngines),
-	locLocal("engine.repos", "none: every repository starts from the project's own default", "engines", docEngines),
+	locLocal("engine.default", "none: the run's own choice and the node's decide; the word none clears the node's default", "engines", docEngines),
+	locLocal("engine.repos", "none: every repository starts from the project's own default; the word none clears a repository's pick", "engines", docEngines),
 	locLocal("engine.areas.*.name", "none", "engines", docEngines),
 	locLocal("engine.areas.*.match", "none: with no declared paths a rule that matches only by match matches nothing", "engines", docEngines),
 	locLocal("engine.areas.*.members.*.repo", "none", "engines", docEngines),
 	locLocal("engine.areas.*.members.*.paths", "none: the whole repository", "engines", docEngines),
 	locLocal("engine.areas.*.engine", "none", "engines", docEngines),
+	locLocal("engines_removed", "none: no engine is recorded as removed", "engines", docEngines),
 	// The project's routing table (docs/model-credentials-routing/spec.md,
 	// D3182, RT2): the ordered entries that say which credential reaches which
 	// model, and `admit` per source — the repositories a source of the three

@@ -51,9 +51,9 @@ type afterWriteChange struct {
 	// After is the bytes the write left. The file is not read again for them:
 	// another writer's edit would publish as this command's.
 	After []byte
-	// Named is the pool the command line states, published even where the file
+	// Named is the pools the command line states, published even where the file
 	// already said so (D4960).
-	Named *namedPool
+	Named []*namedPool
 }
 
 // afterWriteFunc runs the stages a write owes before the command returns. It

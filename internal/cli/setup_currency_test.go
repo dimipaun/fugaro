@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -168,6 +169,25 @@ func TestAFailedSetupNamesTheDefaultAccountsRoles(t *testing.T) {
 	}
 }
 
+// A setup that created the project and pauses at billing names the default
+// accounts' roles too: the paused run leaves them, and the resumed setup is the
+// one that takes them back, so the pause says so in the same short line a
+// failed run does.
+func TestAPausedSetupNamesTheDefaultAccountsRoles(t *testing.T) {
+	r := newProjectRig(t)
+	r.withDefaultAccountGrants()
+	out, errOut, err := r.run(t, true, newProj+"\n", "--create-project")
+	if ExitCode(err) != ExitUserError || len(r.crm.Creates()) != 1 {
+		t.Fatalf("exit %d, creates %d: want the creation and the pause at billing (%v):\n%s", ExitCode(err), len(r.crm.Creates()), err, refusalText(out, errOut, err))
+	}
+	if !strings.Contains(refusalText(out, errOut, err), "may still hold a primitive role") {
+		t.Errorf("the pause does not name the default accounts' roles:\n%s", refusalText(out, errOut, err))
+	}
+	if !r.holdsPrimitive(defCompute) {
+		t.Error("the paused run removed the roles it only says may still be held")
+	}
+}
+
 // A currency a person chose survives a pause: the rerun refuses another one.
 // One nobody chose takes the account's.
 func TestAChosenCurrencySurvivesAPause(t *testing.T) {
@@ -241,15 +261,27 @@ func TestSetupResumeNamesWhoElseGetsAccessWithoutAReview(t *testing.T) {
 
 // A plan the review does not cover may be a run's first step, and hold the
 // domain grant itself: the access lines come before its banner, once a run.
+//
+// It is where the grant is reached with no confirmation to make it (T7): the
+// lines are sayAccess's, and the sessions that confirm nothing — a coding
+// agent's own and --json — print neither them nor the domain warning.
 func TestSetupNamesWhoElseGetsAccessBeforeAnUncoveredPlan(t *testing.T) {
 	grant := &tf.Plan{ResourceChanges: []tf.ResourceChange{{Type: "google_project_iam_member", Change: tf.Change{Actions: []string{"create"}, After: map[string]any{"member": "user:node@example.com"}}}}}
 	for name, tc := range map[string]struct {
 		owned bool
 		plan  *tf.Plan
-	}{"not owned": {}, "owned": {owned: true}, "a grant only the node holds": {plan: grant}} {
+		// session is who is at the run: the person whose terminal confirms, or
+		// the two sessions that confirm nothing and so are owed no access line.
+		session func(*testing.T, *teeRun)
+		access  bool
+	}{
+		"not owned":                   {session: atATerminal, access: true},
+		"owned":                       {owned: true, session: atATerminal, access: true},
+		"a grant only the node holds": {plan: grant, session: atATerminal, access: true},
+		"a coding agent's session":    {plan: grant, session: anAgentSession},
+		"--json":                      {plan: grant, session: asJSON},
+	} {
 		t.Run(name, func(t *testing.T) {
-			fakeTerminal(t)
-			noAgentSession(t)
 			tr := newTeeRun(t, setupDoor.name)
 			tr.r.projectName, tr.r.gcpProject = initProjectName, initProject
 			tr.r.o.operatorsChanged, tr.r.o.adminsChanged = true, true
@@ -258,20 +290,73 @@ func TestSetupNamesWhoElseGetsAccessBeforeAnUncoveredPlan(t *testing.T) {
 				Launchers: []string{"user:me@example.com"}, Operators: []string{"user:me@example.com", "domain:example.com"}}, adminsRead: true}
 			tr.r.review = &runReview{cover: e.cover, screen: e.reviewScreen, access: e.accessOnScreen,
 				owner: func(context.Context) (string, bool) { return "the test's", tc.owned }}
+			tc.session(t, tr)
 			tr.open(t)
-			if err := tr.r.confirmPlanned("applies the domain grant", "nothing was applied", tc.plan, "outside the review"); err != nil {
-				t.Fatal(err)
+			err := tr.r.confirmPlanned("applies the domain grant", "nothing was applied", tc.plan, "outside the review")
+			if tc.access != (err == nil) {
+				t.Fatalf("confirmPlanned err = %v, want a step the session confirms = %v", err, tc.access)
 			}
 			if covered, err := tr.r.runCovers(); err != nil || covered != tc.owned {
 				t.Fatalf("covered %v, err %v", covered, err)
 			}
 			got := tr.screen.String()
+			if !tc.access {
+				for _, no := range []string{"access as admins:", "WARNING: admins lists"} {
+					if strings.Contains(got, no) {
+						t.Errorf("a session that confirms nothing printed %q:\n%s", no, got)
+					}
+				}
+				return
+			}
 			for _, want := range []string{"access as admins: domain:example.com\n", "WARNING: admins lists domain:example.com"} {
 				if at := strings.Index(got, want); at < 0 || at > strings.Index(got, "CONFIRM (") || strings.Count(got, want) != 1 {
 					t.Errorf("want %q once, before the step's banner:\n%s", want, got)
 				}
 			}
 		})
+	}
+}
+
+// atATerminal is a person's own terminal: the session the run's confirmation
+// is a person's presence in (T7).
+func atATerminal(t *testing.T, _ *teeRun) {
+	t.Helper()
+	fakeTerminal(t)
+	noAgentSession(t)
+}
+
+// anAgentSession is a coding agent's own: no step is confirmed there, and
+// initflow.CanConfirmRun is false for it.
+func anAgentSession(t *testing.T, _ *teeRun) {
+	t.Helper()
+	fakeTerminal(t)
+	noAgentSession(t)
+	t.Setenv(agentMarkers[0], "1")
+}
+
+// asJSON is --json, the other session that confirms nothing (CanConfirmRun).
+func asJSON(t *testing.T, tr *teeRun) {
+	t.Helper()
+	atATerminal(t, tr)
+	tr.r.o.asJSON = true
+}
+
+// A setup with no --firebase-project is about to build the budget backend: its
+// own applies include the Firebase root, which grants the project's other
+// owners and editors roles/firebasedatabase.admin (module firebase's iam.tf,
+// D6). The screen names them before that apply, though the local config records
+// no database yet and budgetBackendOn is still false — the reading the review
+// follows is the preview's own Firebase stage (budgetAdminsGetAccess).
+func TestSetupNamesTheBudgetAdminsBeforeTheFirebaseRootApplies(t *testing.T) {
+	screenOnly(t)
+	r, _ := newManagedCreateRig(t)
+	r.crm.SetPolicy(newProj, gcpfake.Binding{Role: "roles/owner", Members: []string{"user:boss@example.com"}})
+	out, errOut, err := r.run(t, true, createStdin, "--create-project", "--link-billing", billingAcc)
+	if err != nil {
+		t.Fatal(refusalText(out, errOut, err))
+	}
+	if !strings.Contains(out, "access as budget admins: user:boss@example.com\n") {
+		t.Errorf("the screen does not name the other budget admin the Firebase root is about to grant:\n%s", out)
 	}
 }
 

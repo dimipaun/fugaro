@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -414,5 +415,47 @@ func TestAdoptRefusesForeignFirebaseOutputs(t *testing.T) {
 				t.Errorf("no reason given:\n%s", out)
 			}
 		})
+	}
+}
+
+// --firebase-project on a new machine of an existing installation writes the
+// config and applies nothing: this machine's member lists are empty (#6873).
+func TestNewMachineWithFirebaseProjectAppliesNothing(t *testing.T) {
+	r := newFBRig(t)
+	r.installationState(t)
+	r.firebaseState(t)
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{"history_service_account": historyAccount, "history_job": nil})}
+	r.save(t)
+	e := newMachineEngine(t, r.initRig, &initOptions{yes: true, firebase: fpID})
+	res, err := initflow.Run(t.Context(), []initflow.Stage{&preflightStage{e}, newInstallationStage(e), newFirebaseStage(e)}, e.options())
+	if err != nil {
+		t.Fatalf("%v %+v", err, res.Stages)
+	}
+	if n := len(r.ran(t, "apply")) + len(r.ran(t, "plan")); n != 0 {
+		t.Errorf("applied or planned: %q", r.calls(t))
+	}
+	if _, err := os.Stat(e.path); err != nil {
+		t.Errorf("the local config was not written: %v %+v", err, res.Stages)
+	}
+}
+
+// With no flag, the Firebase stage of a first run follows an installation
+// stage that may have just created the installation and written the config:
+// that is not a new machine.
+func TestFirstRunFirebaseStageWithoutTheFlagIsNotANewMachine(t *testing.T) {
+	r := newFBRig(t)
+	r.installationState(t)
+	e := newMachineEngine(t, r.initRig, &initOptions{yes: true})
+	if err := os.MkdirAll(filepath.Dir(e.path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(e.path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var buf strings.Builder
+	e.r.w = &buf
+	res, err := initflow.Run(t.Context(), []initflow.Stage{&preflightStage{e}, newFirebaseStage(e)}, e.options())
+	if out := fmt.Sprint(err, res.Stages, buf.String()); strings.Contains(out, "new machine") || strings.Contains(out, "already exists: a new machine") || res.Stages[1].State == initflow.Skipped {
+		t.Errorf("%s", out)
 	}
 }

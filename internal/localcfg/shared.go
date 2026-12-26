@@ -144,6 +144,7 @@ func (c *Config) Shared() *Config {
 	// ParseShared over keys none of their runs reads (F17).
 	s.Engines = nil
 	s.Engine = config.LayerEngine{}
+	s.EnginesRemoved = nil
 	// The pause block is dropped with them and for the cascade's reason one
 	// step out: its three settings decide how long a run holds a job's time
 	// before it suspends and how long a chain may sit paused in total

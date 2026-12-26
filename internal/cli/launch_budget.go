@@ -14,6 +14,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/craft"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
@@ -749,6 +751,53 @@ func (e *cloudEnv) chainRoutingGate(ctx context.Context, spec *task.Spec) error 
 		}
 	}
 	return nil
+}
+
+// warnEmptyPools is D5127: one line per pool where a model the launch reads has
+// only empty pools to go to, or, where no table serves the run, a craft's
+// access names one (a credential wins over a pool of its name). It reads every
+// model and craft, not only those the recipe calls, so a spare line is possible.
+func (e *cloudEnv) warnEmptyPools(ctx context.Context, spec *task.Spec, warn io.Writer) {
+	if e.lc == nil {
+		return
+	}
+	var empty []string
+	if infra.ChainPlanFor(e.lc, spec.Repo).Serves {
+		for _, model := range launchRunModels(ctx, e, spec) {
+			sources := chainGrantSources(e.lc.ModelRouting, []string{model}, spec.Repo)
+			if slices.ContainsFunc(sources, func(s creds.GrantSource) bool {
+				return routing.Kind(s.Kind) != routing.KindPool || !e.emptyPool(ctx, s.Pool)
+			}) {
+				continue
+			}
+			for _, s := range sources {
+				empty = append(empty, s.Pool)
+			}
+		}
+	} else if cfg := launchLevelsConfig(ctx, e, spec); cfg != nil {
+		eff, _ := craft.Resolve(launchCraftModelLayers(e, cfg), false)
+		for _, name := range config.CraftNames {
+			access := eff[name].Access
+			if _, held := config.CredentialNamed(e.lc.Credentials, access); !held && e.emptyPool(ctx, access) {
+				empty = append(empty, access)
+			}
+		}
+	}
+	slices.Sort(empty)
+	for _, pool := range slices.Compact(empty) {
+		fmt.Fprintf(warn, "warning: pool %s is empty: add an account\n", oneLineCLI(pool))
+	}
+}
+
+// emptyPool reads the published pool first: it is what the service serves from.
+func (e *cloudEnv) emptyPool(ctx context.Context, name string) bool {
+	if p, found, err := e.policy.read(ctx, e.lc); err == nil && found && p != nil {
+		if pub, ok := accountsPoolOf(&localcfg.Config{Pools: p.CraftPools}, name); ok {
+			return len(pub.Members) == 0
+		}
+	}
+	p, ok := accountsPoolOf(e.lc, name)
+	return ok && len(p.Members) == 0
 }
 
 // budgetBranch is the branch the run's identity may push (fb, G6): the branch

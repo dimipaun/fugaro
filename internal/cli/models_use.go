@@ -850,7 +850,7 @@ func craftEffortWrite(cmd *cobra.Command, o settingsWriteOptions, key, value str
 	if !config.ValidEffort(value) {
 		return userErr("%s: %s is not a reasoning effort; one of %s", key, config.CodeSpan(value), strings.Join(config.Efforts, ", "))
 	}
-	sel, lc, err := settingsAimedLocalFile(o, "fugaro models use and fugaro engines set")
+	sel, lc, err := settingsAimedLocalFile(o, "fugaro models use")
 	if err != nil {
 		return err
 	}
