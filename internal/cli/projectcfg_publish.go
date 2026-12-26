@@ -347,7 +347,7 @@ func (e *projectConflictError) Error() string {
 		more = fmt.Sprintf(" and %d more", len(keys)-5)
 		keys = keys[:5]
 	}
-	return fmt.Sprintf("another publisher changed %s%s too; settle with --ours or --theirs", strings.Join(keys, ", "), more)
+	return fmt.Sprintf("another publisher changed %s%s too; settle with fugaro apply --ours or --theirs", strings.Join(keys, ", "), more)
 }
 
 // mergeProject merges and settles the conflicts as resolve says. Conflicts it
@@ -360,22 +360,22 @@ func (e *projectConflictError) Error() string {
 // hold with different values resolves to theirs, the value this machine had
 // listed (R15). A --ours or --theirs naming the key comes first.
 //
-// A side that dropped the base's whole workflow_images removed its entries, so
-// the two sides merge entry by entry; the result never holds an empty map, which
+// A bare `workflow_images:` is `{}`, and a side that dropped the base's whole map
+// removed its entries, so the two sides merge entry by entry; the result never holds an empty map, which
 // would take every machine's entries off the policy node.
 func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out io.Writer, hideBase bool, read map[string]bool, pull bool) ([]byte, error) {
 	const images = "workflow_images"
-	if projectKeyNodes(base)[images] != nil {
-		for _, side := range []*[]byte{&ours, &theirs} {
-			if projectKeyNodes(*side)[images] != nil {
-				continue
-			}
-			filled, err := setTopLevelKey(*side, images, &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle}, "")
-			if err != nil {
-				return nil, userErr("%s", pluginwire.Printable(oneLineCLI(err.Error())))
-			}
-			*side = filled
+	baseHas := projectKeyNodes(base)[images] != nil
+	for _, side := range []*[]byte{&base, &ours, &theirs} {
+		n := projectKeyNodes(*side)[images]
+		if n == nil && (!baseHas || side == &base) || n != nil && n.Tag != "!!null" {
+			continue
 		}
+		filled, err := setTopLevelKey(*side, images, &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle}, "")
+		if err != nil {
+			return nil, userErr("%s", pluginwire.Printable(oneLineCLI(err.Error())))
+		}
+		*side = filled
 	}
 	merged, err := mergeProjectKeys(base, ours, theirs, resolve, out, hideBase, read, pull)
 	if err == nil {

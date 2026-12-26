@@ -65,6 +65,7 @@ func runProjectReposLs(cmd *cobra.Command, o *projectReposOptions, asJSON bool) 
 			fmt.Fprintf(cmd.ErrOrStderr(), "note: %v\n", err)
 		}
 	}()
+	warnUnknownPolicyKeys(cmd.ErrOrStderr(), v.Allow.policy)
 	out := cmd.OutOrStdout()
 	// A read of what has run here that did not answer is an error in this
 	// command, in both output forms, and never a state the listing carries: the

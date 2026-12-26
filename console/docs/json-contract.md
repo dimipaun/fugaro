@@ -4155,7 +4155,7 @@ and a known key with a bad value are refusals (`publishedPolicyOf`), and a
 document that carried the refusal as a sentence would be the one reader acting
 on the half of the policy that decoded. So `ls --json` exits non-zero and prints
 nothing at all, exactly as the text form does. A top-level key this build does
-not know refuses nothing and is not named here.
+not know refuses nothing and is named only on stderr.
 
 **`seen` is what has RUN here, and it is never merged into `repos`** (D2409). A
 repository seen running that the allow-list no longer admits would read as

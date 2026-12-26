@@ -201,6 +201,8 @@ type policyMigration struct {
 	// idle is set where the run has nothing to write. Only a waiting publish
 	// returns such a plan, for the stage to retry on the merged engines.
 	idle bool
+	// behind is set where this file is older than the node (D854).
+	behind bool
 	// stale is set where the file is behind the node and a held pool hid what
 	// differs: no generation is recorded, or the next publish would put the
 	// file over another admin's change.
@@ -398,6 +400,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	m.node = old
 	removalsSaid := false
 	behind := configPath != "" && lc.PolicyGeneration != "" && lc.PolicyGeneration != etag
+	m.behind = behind
 	// The kept-entries line is settleWorkflowImages' to say; only {} is said here.
 	cleared := lc.WorkflowImages != nil && len(lc.WorkflowImages) == 0
 	if line := dropRemovedWorkflowImages(ctx, configPath, lc, old.WorkflowImages, behind); cleared && line != "" {

@@ -556,6 +556,7 @@ func runProjectReposEdit(cmd *cobra.Command, o *projectReposOptions, repo string
 	if err != nil {
 		return err
 	}
+	warnUnknownPolicyKeys(cmd.ErrOrStderr(), p)
 	// before is the list as the node holds it, under its own allocation: allow
 	// is edited in place (slices.DeleteFunc shifts and clears the backing
 	// array; append and Sort write it), and nonNil hands back the argument

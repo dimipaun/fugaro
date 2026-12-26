@@ -4908,7 +4908,34 @@ func unknownPolicyKeysLine(p *projectpolicy.Policy) string {
 	if p == nil || len(p.UnknownKeys) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("policy: ignored %s, unknown to this Fugaro; a newer one may know it: brew upgrade dimipaun/tap/fugaro", unknownKeysText(p.UnknownKeys))
+	hint := ""
+	for _, k := range p.UnknownKeys {
+		if near := nearPolicyKey(k); near != "" {
+			hint = " (did you mean " + near + "?)"
+			break
+		}
+	}
+	return fmt.Sprintf("policy: ignored %s, unknown to this Fugaro%s; a newer one may know it: brew upgrade dimipaun/tap/fugaro", unknownKeysText(p.UnknownKeys), hint)
+}
+
+// nearPolicyKey is the known top-level key within two edits of k, "" with none.
+func nearPolicyKey(k string) string {
+	if len(k) > 40 {
+		return ""
+	}
+	for _, known := range slices.Sorted(maps.Keys(projectpolicy.KnownTopLevelKeys)) {
+		if editDistance(k, known) <= 2 {
+			return known
+		}
+	}
+	return ""
+}
+
+// warnUnknownPolicyKeys prints unknownPolicyKeysLine's warning, if any.
+func warnUnknownPolicyKeys(w io.Writer, p *projectpolicy.Policy) {
+	if line := unknownPolicyKeysLine(p); line != "" {
+		fmt.Fprintln(w, "warning: "+line)
+	}
 }
 
 // notAdmittedNote marks a repository that has run here and that the published

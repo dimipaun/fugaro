@@ -797,7 +797,8 @@ func (s *policyMigrateStage) gateStep(ctx context.Context, m *policyMigration) (
 		// the one thing this gate must never hand to a write.
 		return true, &initflow.GatedError{Reason: gateUnreadable, Err: errors.New("the policy node this step would publish is empty"), Refusal: initflow.GateRefusedUnread}
 	}
-	conv := managedmode.ConvergeAdmitted(doc, policyAdmittedRules)
+	rules := policyAdmittedRules(m.behind)
+	conv := managedmode.ConvergeAdmitted(doc, rules)
 	if len(m.loosening()) > 0 {
 		// A publish that loosens a ceiling, sets an account-choice key, adds or
 		// rewrites a craft grant or writes the project's first node is a step
@@ -805,7 +806,7 @@ func (s *policyMigrateStage) gateStep(ctx context.Context, m *policyMigration) (
 		// whatever the document looks like (D1026): the record decides who is
 		// admitted to the project, so nothing here stands in for the owner's
 		// own word and nothing is recorded for it.
-		conv = managedmode.ConvergeUnjudged(doc, policyAdmittedRules)
+		conv = managedmode.ConvergeUnjudged(doc, rules)
 	}
 	mg, err := r.gate.g.admit(ctx, conv)
 	if err != nil {
@@ -854,9 +855,12 @@ func (s *policyMigrateStage) gateStep(ctx context.Context, m *policyMigration) (
 // (D1017's ownership first, D854's generation after), and what the node is.
 // Neither the document's own content nor a value in it is named here — the
 // record's digest is what an owner checks the node against.
-var policyAdmittedRules = []string{
-	"the database is this installation's: budgetDBUnadopted admitted it (D1017)",
-	fmt.Sprintf("this machine's config is not behind the published node (D854), which is the state in which publishing writes version %d over a node this binary's own may write", projectpolicy.Version),
+func policyAdmittedRules(behind bool) []string {
+	second := fmt.Sprintf("this machine's config is not behind the published node (D854), which is the state in which publishing writes version %d over a node this binary's own may write", projectpolicy.Version)
+	if behind {
+		second = "this machine's config is behind the published node (D854), so the write is the node as read with this machine's merges and migrations"
+	}
+	return []string{"the database is this installation's: budgetDBUnadopted admitted it (D1017)", second}
 }
 
 // gateStep judges the document the workspace stage is about to publish, and
