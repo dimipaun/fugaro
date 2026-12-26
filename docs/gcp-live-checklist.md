@@ -15946,7 +15946,7 @@ and the check stops before it launches anything.
   repository — and the vision model's ID is what every row below looks for in the run's own record. Two IDs
   that name the same model are a finding here: a stage timing naming it then says nothing about the rewrite.
 - **The run.** One sandbox run whose task names a `.png`, launched with `fugaro run --json` from the
-  checkout and followed with `fugaro runs ls --json --limit 1` until it is terminal — a record read while a
+  checkout and followed with `fugaro runs ls --json` until it is terminal — a record read while a
   run is still working is whatever was there before. Its `result.json` is read from the runs bucket at the
   key that listing's own row gives (`runs/<the repository's slug>/<run>/result.json`, where the slug is
   **one path segment** and not the `owner/name` the launch names) and checked against the run id this check
@@ -16148,7 +16148,7 @@ tree can reach:
   write path's own `--dry-run --json`. A check that needs hand-made state before it can run is a check that
   cannot succeed the first time. An alias the block already declares is used as it is and is never removed.
 - **Run 1, and the repoint under it.** One run launched with `fugaro run --json` from the checkout, followed
-  with `fugaro runs ls --json --limit 1` until it is in a stage; `fugaro accounts alias set <alias> <target>
+  with `fugaro runs ls --json` until it is in a stage; `fugaro accounts alias set <alias> <target>
   --yes` is then the **whole** of the repoint (D2096), and the move is read back off `fugaro accounts ls
   --json` rather than taken from the command's exit status. A run that ended before the repoint landed is a
   finding — the task is too short for this check, and it says so.

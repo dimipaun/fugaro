@@ -719,7 +719,7 @@ test_happy_path() {
   expect_contains "$calls" "doctor --json (in $dir/sandbox)" "happy path: doctor runs in the sandbox checkout"
   expect_contains "$calls" "accounts ls --json (in $dir/sandbox)" "happy path: the block is read through the checkout"
   expect_contains "$calls" "run --repo $dir/sandbox --json" "happy path: the runs are launched from the sandbox checkout"
-  expect_contains "$calls" "runs ls --repo acme/sandbox --json --limit 1" "happy path: the runs are followed by their own slug"
+  expect_contains "$calls" "runs ls --repo acme/sandbox --json" "happy path: the runs are followed by their own slug"
   expect_contains "$calls" "accounts alias set $alias_name $team_b (in $dir/sandbox)" "happy path: the repoint is one command, through the checkout"
   expect_contains "$calls" "accounts alias set $alias_name $team_a (in $dir/sandbox)" "happy path: the move back is the same command"
   # A key that already names the alias is used as it is: the check writes none.

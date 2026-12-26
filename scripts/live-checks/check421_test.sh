@@ -684,7 +684,7 @@ test_happy_path() {
   expect_contains "$calls" "project policy show --json (in $dir/sandbox)" "happy path: the node is read through the checkout"
   expect_contains "$calls" "creds ls --json (in $dir/sandbox)" "happy path: the bundle is read through the checkout"
   expect_contains "$calls" "run --repo $dir/sandbox --json" "happy path: the runs are launched from the sandbox checkout"
-  expect_contains "$calls" "runs ls --repo acme/sandbox --json --limit 1" "happy path: the runs are followed by the repository's slug"
+  expect_contains "$calls" "runs ls --repo acme/sandbox --json" "happy path: the runs are followed by the repository's slug"
   assert_run_count "$dir" 2 "happy path"
   local gcloud
   gcloud=$(cat "$dir/logs/gcloud.calls")

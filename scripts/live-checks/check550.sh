@@ -896,10 +896,10 @@ step_repoint() {
     unmeasured repointed "there is no run to repoint under: the row above says why"
     return 0
   fi
-  say "waiting for ${RUN_ID} to reach a stage (up to ${IMPLEMENT_WAIT}s; fugaro runs ls --repo ${LAUNCH_REPO} --json --limit 1)"
+  say "waiting for ${RUN_ID} to reach a stage (up to ${IMPLEMENT_WAIT}s; fugaro runs ls --repo ${LAUNCH_REPO} --json)"
   local waited=0 run_status="" ended="" stage=""
   while [ "$waited" -lt "$IMPLEMENT_WAIT" ]; do
-    run_bounded "$CLI_TIMEOUT" rows "$SANDBOX" "$FUGARO_BIN" runs ls --repo "$LAUNCH_REPO" --json --limit 1
+    run_bounded "$CLI_TIMEOUT" rows "$SANDBOX" "$FUGARO_BIN" runs ls --repo "$LAUNCH_REPO" --json
     run_status="" ended="" stage=""
     if [ "$BOUNDED_STATUS" = 0 ] && read_json rows "$SCRATCH/rows.out" "$SCRATCH/rows.txt"; then
       run_status=$(row_field 3)
@@ -960,7 +960,7 @@ step_terminal() {
   say "waiting for ${RUN_ID} to end (up to ${RUN_TIMEOUT}s)"
   local waited=0 run_status="" ended="" stage=""
   while [ "$waited" -lt "$RUN_TIMEOUT" ]; do
-    run_bounded "$CLI_TIMEOUT" rows "$SANDBOX" "$FUGARO_BIN" runs ls --repo "$LAUNCH_REPO" --json --limit 1
+    run_bounded "$CLI_TIMEOUT" rows "$SANDBOX" "$FUGARO_BIN" runs ls --repo "$LAUNCH_REPO" --json
     run_status="" ended="" stage=""
     if [ "$BOUNDED_STATUS" = 0 ] && read_json rows "$SCRATCH/rows.out" "$SCRATCH/rows.txt"; then
       run_status=$(row_field 3)
@@ -1103,7 +1103,7 @@ step_relaunch_record() {
   say "waiting for ${RUN2_ID} to end (up to ${RUN_TIMEOUT}s)"
   local waited=0 run_status="" ended="" stage=""
   while [ "$waited" -lt "$RUN_TIMEOUT" ]; do
-    run_bounded "$CLI_TIMEOUT" rows2 "$SANDBOX" "$FUGARO_BIN" runs ls --repo "$LAUNCH_REPO" --json --limit 1
+    run_bounded "$CLI_TIMEOUT" rows2 "$SANDBOX" "$FUGARO_BIN" runs ls --repo "$LAUNCH_REPO" --json
     run_status="" ended="" stage=""
     if [ "$BOUNDED_STATUS" = 0 ] && read_json rows "$SCRATCH/rows2.out" "$SCRATCH/rows2.txt"; then
       run_status=$(row_field2 3)
@@ -1309,7 +1309,7 @@ plan() {
   say "  [network, WRITES] when the block declares no alias: fugaro accounts alias set chk550-<stamp> <the first account of claude_accounts this repository may choose> — the alias this check declares for itself, and the converge behind it. An alias the block already declares is used as it is and never removed"
   say "  [local, WRITES] when no choice key names the alias: fugaro settings set stages.review.claude_account <the alias> --layer local — the key that makes a repoint move the review stage's account, written over a backup of the file it lands in"
   say "  [network, BILLABLE] fugaro run --repo ${SANDBOX} --json \"${TASK}\" — run 1, launched BEFORE the repoint"
-  say "  [read] fugaro runs ls --repo <the repository> --json --limit 1 until run 1 is in a stage"
+  say "  [read] fugaro runs ls --repo <the repository> --json until run 1 is in a stage"
   say "  [network, BILLABLE, WRITES] fugaro accounts alias set ${ALIAS:-<the alias to move>} ${TARGET:-<another admitted account>} — the repoint, under run 1, and the converge behind it (the policy node and the job set)"
   say "  [read] gcloud storage cat gs://fugaro-runs-<the project>/runs/<the repository's slug>/<run 1>/result.json — its stage_accounts must name the launch's account for review"
   say "  [network, BILLABLE] fugaro run --repo ${SANDBOX} --json \"${TASK}\" — run 2, launched AFTER the repoint, followed to its own record, whose review stage must name the new target"

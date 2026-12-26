@@ -1413,6 +1413,7 @@ launch_run() { # launch_run KEY TASK
   # outcome or on a status the run will not leave.
   local waited=0
   while [ "$waited" -lt "$RUN_TIMEOUT" ]; do
+    : >"$SCRATCH/$key-show.out"
     run_bounded "$CLI_TIMEOUT" "$key-show" "$SANDBOX" "$FUGARO_BIN" runs show "$RUN_ID" \
       --repo "$REPO" --json --project "$PROJECT"
     if [ "$BOUNDED_STATUS" = 0 ] && read_json show "$SCRATCH/$key-show.out" "$SCRATCH/$key-show.txt"; then

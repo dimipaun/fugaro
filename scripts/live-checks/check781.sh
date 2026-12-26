@@ -622,6 +622,7 @@ step_terminal() {
   say "waiting for ${RUN_ID} to end (up to ${RUN_TIMEOUT}s; fugaro runs ls --repo ${LAUNCH_REPO} --json --limit 5)"
   local waited=0 run_status="" ended="" stage=""
   while [ "$waited" -lt "$RUN_TIMEOUT" ]; do
+    : >"$SCRATCH/rows.out"
     run_bounded "$CLI_TIMEOUT" rows "$SANDBOX" "$FUGARO_BIN" runs ls --repo "$LAUNCH_REPO" --json --limit 5
     run_status="" ended="" stage=""
     if [ "$BOUNDED_STATUS" = 0 ] && read_json rows "$SCRATCH/rows.out" "$SCRATCH/rows.txt"; then

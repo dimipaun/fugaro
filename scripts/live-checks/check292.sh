@@ -1451,6 +1451,7 @@ stage_copy() { # stage_copy KEY
     --region="$REGION" --project="$PROJECT"
   local waited=0
   while [ "$waited" -lt "$STAGE_WAIT" ]; do
+    : >"$SCRATCH/$key-describe.out"
     run_bounded "$CLI_TIMEOUT" "$key-describe" "$SANDBOX" gcloud builds describe "$STAGE_ID" \
       --region="$REGION" --project="$PROJECT" --format=json
     if [ "$BOUNDED_TIMED_OUT" != yes ] && [ "$BOUNDED_STATUS" = 0 ] && read_json build "$SCRATCH/$key-describe.out" "$SCRATCH/$key-describe.txt"; then
@@ -1635,6 +1636,7 @@ step_rebuild() {
   say "following the rebuild the decision submitted: gcloud builds describe ${REBUILD_ID} --region=${REGION} --project=${PROJECT} (up to ${REBUILD_TIMEOUT}s)"
   local waited=0 status="" rebuilt=no
   while [ "$waited" -lt "$REBUILD_TIMEOUT" ]; do
+    : >"$SCRATCH/rebuild-desc.out"
     run_bounded "$CLI_TIMEOUT" rebuild-desc "$SANDBOX" gcloud builds describe "$REBUILD_ID" \
       --region="$REGION" --project="$PROJECT" --format=json
     if [ "$BOUNDED_TIMED_OUT" != yes ] && [ "$BOUNDED_STATUS" = 0 ] && read_json build "$SCRATCH/rebuild-desc.out" "$SCRATCH/rebuild-desc.txt"; then
