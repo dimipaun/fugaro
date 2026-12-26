@@ -157,6 +157,21 @@ func TestAccountsRmDeletesNothingThePublishWouldRefuse(t *testing.T) {
 		{name: "an account only the node types, in no pool", local: poolCheckLocal,
 			world: func(t *testing.T, r *addRig) { poolCheckUntype(t, r) },
 			want:  []string{"this config has no credentials entry for team-a: run this from the config that does"}},
+		{name: "a key only the node types, with no routing table", local: accountsRmKeyPoolLocal, key: true,
+			world: func(t *testing.T, r *addRig) {
+				next, err := yamledit.RemoveSeqItemByKeyWithOptions([]byte(readFileString(t, r.cfg)), []string{"credentials"}, "name", "team-a", yamledit.RemoveOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				next, err = yamledit.UpsertSeqItemListByKey(next, []string{"pools"}, "name", "paid", "members", []string{"team-b"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := localcfg.WriteConfigFile(r.cfg, next); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: []string{"this config has no credentials entry for team-a: run this from the config that does"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			typed(t)
@@ -305,30 +320,19 @@ func poolCheckUntype(t *testing.T, r *addRig) {
 	}
 }
 
-// TestAccountsRmTwoStrandedTokensNameAPool: with a second token in no pool, the
-// refusal names that one and the pool as its fix, never another removal.
-func TestAccountsRmTwoStrandedTokensNameAPool(t *testing.T) {
+// TestAccountsRmWithAnotherIdleToken: a second token in no pool is a warning
+// (D5126), so it blocks no removal.
+func TestAccountsRmWithAnotherIdleToken(t *testing.T) {
 	typed(t)
 	r := newAddRigWith(t, poolCheckLocal)
 	r.add(t, "team-a")
 	poolCheckDrop(t, r, "paid", "team-b")
 	poolCheckDrop(t, r, "rest", "team-b")
 
-	_, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
+	r.rm(t, "team-a")
 
-	if err == nil {
-		t.Fatal("the removal was not refused")
-	}
-	for _, want := range []string{"team-c is in no pool: put it in a pool", "nothing was written"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if strings.Contains(err.Error(), "accounts rm") {
-		t.Errorf("the refusal sends the person round in a circle: %v", err)
-	}
-	if got := r.sm.Deleted(); len(got) != 0 {
-		t.Errorf("the refused removal deleted %v", got)
+	if got := r.sm.Deleted(); len(got) != 1 {
+		t.Errorf("the secret deletes were %v, want the account's own", got)
 	}
 }
 
@@ -384,10 +388,10 @@ func TestPublishRefusalJudgesTheEditInAnAgentSession(t *testing.T) {
 	}
 	t.Cleanup(func() { agentViewRead = old })
 
-	_, err := poolCheckAsk(t, r, strings.Replace(readFileString(t, r.cfg), "      - team-c\n", "      - team-b\n", 1))
+	_, err := poolCheckAsk(t, r, strings.Replace(readFileString(t, r.cfg), "pool: paid}", "pool: nope}", 1))
 
-	if err == nil || !strings.Contains(err.Error(), "team-c is in no pool") {
-		t.Errorf("the check answers %v, want the token the edit strands", err)
+	if err == nil || !strings.Contains(err.Error(), `the source names the pool "nope"`) {
+		t.Errorf("the check answers %v, want the pool the edit's route names", err)
 	}
 }
 
@@ -418,19 +422,15 @@ func poolCheckRefused(t *testing.T, r *addRig, args ...string) string {
 	return err.Error()
 }
 
-const poolCheckDropHint = "to drop the account itself, run `fugaro accounts rm "
-
-// TestPoolSetRefusesToStrandAToken: a list whose publish would be refused is
-// not saved (D5112), and the way out it names works as printed.
-func TestPoolSetRefusesToStrandAToken(t *testing.T) {
+// TestPoolSetMayLeaveATokenIdle: a token in no pool is a warning (D5126), so
+// the edit is saved, and `accounts rm` still removes it.
+func TestPoolSetMayLeaveATokenIdle(t *testing.T) {
 	typed(t)
 	r := newAddRigWith(t, poolCheckLocal)
 	r.add(t, "team-a")
 
-	why := poolCheckRefused(t, r, "set", "paid", "team-b")
-
-	if !strings.Contains(why, "team-a is in no pool: put it in a pool") || !strings.Contains(why, poolCheckDropHint+"team-a`") {
-		t.Fatalf("the refusal does not name the token and both ways out: %s", why)
+	if out, errOut, err := executeStdin(t, "", "accounts", "pool", "set", "paid", "team-b", "--shared"); err != nil {
+		t.Fatalf("pool set: %v\n%s%s", err, out, errOut)
 	}
 	r.rm(t, "team-a")
 	if p, _ := accountsPoolOf(&localcfg.Config{Pools: r.policy(t).CraftPools}, "paid"); !slices.Equal(p.Members, []string{"team-b"}) {
@@ -438,33 +438,8 @@ func TestPoolSetRefusesToStrandAToken(t *testing.T) {
 	}
 }
 
-// TestPoolSetNamesNoRemovalThatIsRefused: dropping the only member of a routed
-// pool is refused to `accounts rm` too, so the refusal does not send there.
-func TestPoolSetNamesNoRemovalThatIsRefused(t *testing.T) {
-	typed(t)
-	r := newAddRigWith(t, poolCheckRouted)
-
-	why := poolCheckRefused(t, r, "set", "paid", "team-b")
-
-	if !strings.Contains(why, "team-a is in no pool") || strings.Contains(why, "accounts rm") {
-		t.Errorf("the refusal names a removal that is refused: %s", why)
-	}
-}
-
-// TestPoolSetRefusesToStrandATokenInAnAgentSession: a session may write a
-// shared pool (D3425), so the check judges its edit and not the published keys.
-func TestPoolSetRefusesToStrandATokenInAnAgentSession(t *testing.T) {
-	r := newAddRigWith(t, poolCheckLocal)
-	t.Setenv("CLAUDECODE", "1")
-	for _, args := range [][]string{{"set", "paid", "team-b"}, {"rm", "rest"}} {
-		if why := poolCheckRefused(t, r, args...); !strings.Contains(why, "is in no pool") {
-			t.Errorf("%v: the refusal does not name the token: %s", args, why)
-		}
-	}
-}
-
-// TestPoolRmRefusesARoutedPool: a pool the table names, and a token's only
-// pool, are not taken out of the file.
+// TestPoolRmRefusesARoutedPool: a pool the table names is not taken out of the
+// file.
 func TestPoolRmRefusesARoutedPool(t *testing.T) {
 	typed(t)
 	r := newAddRigWith(t, poolCheckLocal+`  - name: spare
@@ -476,47 +451,25 @@ func TestPoolRmRefusesARoutedPool(t *testing.T) {
 	if why := poolCheckRefused(t, r, "rm", "paid"); !strings.Contains(why, `the source names the pool "paid"`) || strings.Contains(why, "accounts rm") {
 		t.Errorf("the refusal does not name the routed pool alone: %s", why)
 	}
-	if why := poolCheckRefused(t, r, "rm", "rest"); !strings.Contains(why, "team-c is in no pool") || !strings.Contains(why, poolCheckDropHint+"team-c`") {
-		t.Errorf("the refusal does not name the stranded token and its removal: %s", why)
-	}
-}
-
-// TestPoolAddRefusesToStrandAToken: a pool only the node holds is replaced by
-// the file's new one, so a token it alone listed would be left in no pool.
-func TestPoolAddRefusesToStrandAToken(t *testing.T) {
-	typed(t)
-	r := newAddRigWith(t, poolCheckLocal)
-	r.add(t, "team-a")
-	poolCheckNodePool(t, r, []string{"team-z"}, "team-a", "team-z")
-
-	why := poolCheckRefused(t, r, "add", "theirs", "team-a")
-
-	if !strings.Contains(why, "team-z is in no pool") || strings.Contains(why, "accounts rm") {
-		t.Errorf("the refusal does not name the token alone: %s", why)
-	}
 }
 
 // TestPoolEditRepairsOneProblemAtATime: an edit of a config the publish already
 // refuses is saved, or one with two problems could never be repaired.
 func TestPoolEditRepairsOneProblemAtATime(t *testing.T) {
 	typed(t)
-	r := newAddRigWith(t, poolCheckLocal)
-	poolCheckDrop(t, r, "paid", "team-b")
-	poolCheckDrop(t, r, "rest", "team-b")
+	r := newAddRigWith(t, strings.Replace(poolCheckLocal, "{kind: pool, pool: paid}",
+		"{kind: pool, pool: paid}\n      - {kind: pool, pool: team-b}\n      - {kind: pool, pool: team-c}", 1))
 
-	out, errOut, err := executeStdin(t, "", "accounts", "pool", "add", "rest", "team-c", "--shared")
-	if err == nil || !strings.Contains(out+errOut, "team-a is in no pool") {
+	out, errOut, err := executeStdin(t, "", "accounts", "pool", "add", "team-b", "team-b", "--shared")
+	if err == nil || !strings.Contains(out+errOut, `the source names the pool "team-c"`) {
 		t.Errorf("the publish does not name what is still wrong: %v\n%s%s", err, out, errOut)
 	}
-	if p, _ := accountsPoolOf(r.addLocal(t), "rest"); !slices.Equal(p.Members, []string{"team-b", "team-c"}) {
-		t.Fatalf("the first repair was not saved: %v", p.Members)
+	if _, ok := accountsPoolOf(r.addLocal(t), "team-b"); !ok {
+		t.Fatal("the first repair was not saved")
 	}
 
-	if out, errOut, err := executeStdin(t, "", "accounts", "pool", "add", "paid", "team-a", "--shared"); err != nil {
+	if out, errOut, err := executeStdin(t, "", "accounts", "pool", "add", "team-c", "team-c", "--shared"); err != nil {
 		t.Fatalf("the second repair: %v\n%s%s", err, out, errOut)
-	}
-	if p, _ := accountsPoolOf(&localcfg.Config{Pools: r.policy(t).CraftPools}, "paid"); !slices.Equal(p.Members, []string{"team-b", "team-a"}) {
-		t.Errorf("the published members are %v, want both", p.Members)
 	}
 }
 
