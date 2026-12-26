@@ -30991,3 +30991,17 @@ updated since are unlikely to have (not checked). `TestCopyAccountTokenAbsentIsC
 **WAIVED.** The owner waived it on 2026-12-25. Nothing was run. The check is written in
 [the plan](console-fixes-late-nov/implementation-plan.md).
 
+
+## Check 1290: `doctor` names a launcher's role (project `fugaro`; run by you, after the release with doctor by role)
+
+[`docs/doctor-by-role/`](doctor-by-role/implementation-plan.md), its **Check 1290** (U1: a launcher may call
+`testIamPermissions` on the Terraform state bucket and get an empty answer, not an error).
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.** On a teammate's machine (a launcher, not an operator):
+
+```sh
+fugaro doctor
+```
+
+Pass: the report has the line naming their role (not `admin`). If it does not, run `fugaro doctor --json` there
+and paste it here; `role` missing means the role or the probe could not be read.
