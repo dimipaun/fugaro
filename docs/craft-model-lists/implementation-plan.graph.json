@@ -35,7 +35,9 @@
      "internal/cli/craft.go",
      "internal/cli/docs_config_management_test.go",
      "docs/config-management/README.md",
-     "docs/config-management/reconciliation.md"
+     "docs/config-management/reconciliation.md",
+     "internal/cli/project_cmd.go",
+     "internal/cli/craft_models_fence_test.go"
     ]
    }
   },
@@ -147,7 +149,8 @@
      "internal/projectpolicy/policy.go",
      "internal/projectpolicy/engines.go",
      "internal/cli/craft_models_launch_test.go",
-     "internal/projectpolicy/engines_test.go"
+     "internal/projectpolicy/engines_test.go",
+     "internal/cli/routing.go"
     ]
    }
   },
@@ -184,7 +187,8 @@
      "internal/cli/craft.go",
      "internal/cli/craft_models_test.go",
      "internal/cli/testdata/writer_gaps.golden",
-     "schemas/craft-ls.schema.json"
+     "schemas/craft-ls.schema.json",
+     "website/content/cli-reference.md"
     ]
    }
   },
@@ -201,7 +205,6 @@
      "internal/cli/craft_models_e2e_test.go",
      "docs/multi-model.md",
      "docs/gcp-live-checklist.md",
-     "website/content/cli-reference.md",
      "plugin/skills/working/reference/launch.md",
      "docs/releases/*.md"
     ]
@@ -233,6 +236,11 @@
    "task": "T6",
    "needs": "T3",
    "reason": "both edit internal/projectpolicy/policy.go"
+  },
+  {
+   "task": "T6",
+   "needs": "T5",
+   "reason": "the two-updates test needs the effort stage's routing check"
   },
   {
    "task": "T7",

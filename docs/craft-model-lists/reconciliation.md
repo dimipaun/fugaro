@@ -1,6 +1,6 @@
 # Craft model lists: reconciliation
 
-Checked against `main` at 5b8e872943, 2026-12-26. Decisions D5330–D5343. Where this document and [spec.md](spec.md) disagree, this one wins.
+Checked against `main` at 5b8e872943, 2026-12-26. Decisions D5330–D5344. Where this document and [spec.md](spec.md) disagree, this one wins.
 
 One capability: no module map.
 
@@ -40,10 +40,13 @@ One capability: no module map.
 - **F12 (Rule).** The gateway refuses `models` and `provider` in a request (`routedKeys`). Nothing here sends either. No change.
 - **F13 (Exists).** A trial run of `gencatalog` with `mistralai/mistral-5-flash` succeeded on 2026-12-25: 2 endpoints, 1 of them zero-retention. The catalog row needs no generator change. → T2.
 
-- **F14 (Wrong).** Refusing `model` beside `models` would break Fugaro's own writers: `localcfg.Config.Marshal` renders the loaded struct, and `update`, `setup` and others parse the result again. Found in review round 1. → D5334.
+- **F14 (Wrong).** Refusing `model` beside `models` would break Fugaro's own writers: `localcfg.Config.Marshal` renders the loaded struct, and `update`, `setup` and others parse the result again. Found in review round 1. Keeping both keys in the file is no way out: a hand edit or a key-by-key merge (`configmerge`) would leave a `model` that is not the first. → D5334.
 - **F15 (Wrong).** `validateCraftLayers` reads only the repository's file and the project layer, never the local config, and does not drop the ignored craft keys. → D5335.
 - **F16 (Gap).** Job images up to 0.49 decode the project layer strictly and refuse it whole for an unknown craft key. `StripCraftMaxOutput` exists for that reason. → D5332.
 - **F17 (Gap).** `mergeReposEngines` (`update_engines_move.go`) merges an engine craft's model alone. → D5334.
+- **F18 (Gap).** `crafts` and `engines` are also published in the bucket's `fugaro/project-config.yaml`. `parseProjectDoc` drops unknown top-level keys only, then decodes strictly, at 0.47, 0.48 and 0.49. A teammate's CLI, or an installation job on an old image, refuses the whole document once it holds a list. A coding run does not read it. → D5344.
+- **F19 (Gap).** The effort stage patches the node with no routing check, while the next update reads the node strictly and refuses one with an unrouted model. Publishing an unrouted list would block every later update. The test-selector craft, which that stage copies whole, has this hole today. → T5, T6.
+- **F20 (Gap).** Under the hold a list is not published, so going back from a list to its first model must drop the node's list at once, or runs keep choosing from it. → D5333.
 
 ### The formula against real charges
 
@@ -72,23 +75,25 @@ Seven runs, prices read 2026-12-25, zero-retention endpoints, no route fee:
 | D5330 | Who picks, and from which prices? | Owner, 2026-12-25: **Fugaro, once per run, from live OpenRouter prices.** Declined: OpenRouter per call, a failover list, the built-in catalog, our own cost history. |
 | D5331 | Where may a list be written? (spec question 3, F1) | Owner, 2026-12-26: **on a craft and on an engine's craft.** |
 | D5332 | Which documents carry it? (F2) | Resolution, following D4643: the local config, published to the node. In a repository's `fugaro.yaml` or the project layer it is ignored with one note naming the local key; it never ends a run. A publish strips it from the layer (F16). |
-| D5333 | Older readers (F3) | Resolution: every published list carries `model` too, set to the list's first model, so an older reader runs that one. The top-level crafts' `models` waits under the existing effort hold; an engine's needs no hold. No version bump, no new gate. |
-| D5334 | The shape (F4, F6) | Resolution: `config.ModelList`, a comparable string type that reads and writes as a YAML or JSON list. Reading the local config fills `Model` with the list's first. Fugaro writes that file back whole (F14), so `model` beside `models` is accepted when it equals the first and refused otherwise. In the node both are always present; where they disagree a lenient reader drops the list. Model and list always move together in a merge. |
+| D5333 | Older readers (F3) | Resolution: every published list carries `model` too, set to the list's first model, so an older reader runs that one. The top-level crafts' `models` waits under the existing effort hold; a list the owner removed leaves the node at once, hold or no hold (F20). An engine's list needs no hold. No version bump, no new gate. |
+| D5334 | The shape (F4, F6) | Resolution: `config.ModelList`, a comparable string type that reads and writes as a YAML or JSON list. In the local config a craft sets `model` or `models`, never both. Reading it fills `Model` with the list's first; writing YAML leaves `model` out when there is a list, so Fugaro's own rewrites (F14) read back and a later hand edit of the list cannot disagree with a stale `model`. In the node's JSON a list always has its `model` beside it; where they disagree a lenient reader drops the list. Model and list always move together in a merge. |
 | D5335 | Checks and the grant (F5) | Resolution: every launch check of a craft's model, and the launch's grant, covers every listed model, from the launcher's config and from the node. `fugaro validate` judges none: it reads the repository's file and the layer alone, where a list is ignored (F15). This amends spec requirement 2: allowed and priced are checked at launch. |
 | D5336 | Inheritance (spec question 5, F7) | Resolution: a craft that inherits takes the parent's model and list together. One choice is made per distinct list, so crafts that share a list run one model. The choice is written into both the resolved crafts and the engine's lineup, before `applyCrafts`. |
 | D5337 | The token mix (spec question 1) | Owner, 2026-12-26: **one fixed mix in the code.** The average of the seven runs, rounded: 200,000 input, 10,800,000 cached input, 64,000 output. It is used for every craft. |
-| D5338 | Follow-ups and resumed runs (spec question 4, F8) | Owner, 2026-12-26: **keep the earlier run's model while it is on the list**, else choose again. The choice is made in the job. It reads the earlier run's record (`Resumes`, else `PreviousRun`): its recorded choice for the craft, else the model of that craft's last stage. Where crafts sharing a list ran different models, the first craft in `CraftNames` order with one on the list decides. An unreadable record means choose again. |
+| D5338 | Follow-ups and resumed runs (spec question 4, F8) | Owner, 2026-12-26: **keep the earlier run's model while it is on the list**, else choose again. The choice is made in the job. It reads the earlier run's record (`Resumes`, else `PreviousRun`): its recorded choice for the craft, else the model of that craft's last stage. Where crafts sharing a list ran different models, the first craft in `CraftNames` order with one on the list decides. A record that cannot be read, or names no model for the craft, means choose again. |
 | D5339 | Which endpoints and prices count (spec question 2, F9, F11) | Resolution: the catalog's own rules. `require_zdr` on prices the zero-retention endpoints only; a missing cached price is the input price; time-of-day prices are ignored; the route fee, a percentage, is added. Zero-retention rows match on model and tag; of two prices for one tag the dearer counts. |
 | D5340 | A listed model on another provider (F10) | Resolution: refused when the config is checked. Every listed model must be served by a provider `config.CatalogEligible` accepts. |
 | D5341 | When prices cannot be read | Resolution: 5 seconds for all reads together, no retry. Any failure uses the first model and logs one line with the cause. |
 | D5342 | What is recorded | Resolution: `result.json` gains `model_choices`, by craft: the model, the reason (`cheapest`, `kept`, `prices_unread`) and each candidate's estimate in dollars. It says what was chosen from the list; a review level's own model or a vision swap can still override it, and each stage's `model` says what ran. Additive; the version stays 1. |
 | D5343 | How it is written and shown | Resolution: `fugaro engines set NAME --craft coder=A,B`, `fugaro models use crafts.<craft>.models A,B`; `fugaro craft ls` and `fugaro engines list` print the list. A listed ID may not contain a comma. |
+| D5344 | Older CLIs and the shared project config (F18) | Resolution, open to the owner: **accept it, and say so in the release notes**: upgrade every CLI before the first list. `effort` and `max_output_tokens` shipped with the same exposure, and it starts only when someone writes a list. Declined: keeping lists out of that document, which would hide them from every teammate's CLI. |
 
 Check **1750** (owner, on the sandbox, after the release): publish an engine whose coder lists both models, run one task, and see `model_choices.coder` in its record name the cheaper one with both estimates. Then follow up on its pull request and see `kept`.
 
 ## Open tensions and items
 
-- None open. For the owner to know: when two estimates are close, the pick is near a coin toss (one run's estimate can be off by half). That is acceptable under A1.
+- Outside this plan: `parseProjectDoc` refuses a whole document for one unknown nested key, against the rule that a reader ignores what it does not know. Worth its own issue (F18).
+- For the owner to know: when two estimates are close, the pick is near a coin toss (one run's estimate can be off by half). That is acceptable under A1.
 - Today the feature would keep choosing DeepSeek. Its value comes when prices move.
 
 ## UNVERIFIED
