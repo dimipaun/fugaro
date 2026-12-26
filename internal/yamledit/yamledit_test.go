@@ -2353,3 +2353,76 @@ func TestTabInsideABlockScalarIsAccepted(t *testing.T) {
 		})
 	}
 }
+
+// TestRemoveKeyReadsTheRestBack: a cut that reports no error leaves every
+// other key reading as it did. The tail a block leaves behind (a trailing
+// comment, the end of a wrapped quoted scalar) is otherwise swallowed by the
+// sibling above, or becomes keys of its own.
+func TestRemoveKeyReadsTheRestBack(t *testing.T) {
+	for name, tc := range map[string]struct {
+		doc, want string
+		path      []string
+		opts      yamledit.RemoveOptions
+	}{
+		"a trailing comment under a literal": {
+			doc:  "a:\n  focus: |-\n    races\n  cut:\n    k:\n      v: 1\n      # swap later\nb: 2\n",
+			want: "a:\n  focus: |-\n    races\nb: 2\n",
+			path: []string{"a", "cut"},
+		},
+		"a trailing comment under a folded": {
+			doc:  "a:\n  focus: >-\n    races\n  cut:\n    k:\n      v: 1\n      # swap later\nb: 2\n",
+			want: "a:\n  focus: >-\n    races\nb: 2\n",
+			path: []string{"a", "cut"},
+		},
+		"a wrapped quoted scalar": {
+			doc:  "a:\n  keep: 1\n  cut: {k: {d: \"cheap\n      pair\"}}\nb: 2\n",
+			want: "a:\n  keep: 1\nb: 2\n",
+			path: []string{"a", "cut"},
+		},
+		"a wrapped quoted scalar holding keys": {
+			doc:  "a:\n  keep: 1\n  cut: {k: {d: \"cheap\n  more: x\n  # \"}}\nb: 2\n",
+			want: "a:\n  keep: 1\nb: 2\n",
+			path: []string{"a", "cut"},
+		},
+		"the last key of a block": {
+			doc: "a:\n  b:\n    c: 1\nd: 2\n", want: "a:\n  b:\nd: 2\n", path: []string{"a", "b", "c"},
+		},
+		"the last key, its parents dropped": {
+			doc: "a:\n  b:\n    c: 1\nd: 2\n", want: "d: 2\n", path: []string{"a", "b", "c"},
+			opts: yamledit.RemoveOptions{DropEmptyParents: true},
+		},
+		"the only key of the document": {
+			doc: "# head\n\na:\n  b: 1\n", want: "", path: []string{"a", "b"},
+			opts: yamledit.RemoveOptions{DropEmptyParents: true},
+		},
+		"the last member of a flow mapping": {
+			doc: "a: {b: 1}\nd: &x [1, 2]\ne: *x\n", want: "a: {}\nd: [1, 2]\ne: [1, 2]\n", path: []string{"a", "b"},
+		},
+		"a key that is not written": {
+			doc: "a: 1\nd: 2\n", want: "a: 1\nd: 2\n", path: []string{"x", "b"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, err := yamledit.RemoveKeyWithOptions([]byte(tc.doc), tc.path, tc.opts)
+			if err != nil {
+				if yamledit.ReasonOf(err) != yamledit.ReasonVerification || string(out) != tc.doc {
+					t.Fatalf("err = %v, out:\n%s", err, out)
+				}
+				if !strings.Contains(name, "a trailing comment") && !strings.Contains(name, "a wrapped quoted") {
+					t.Fatalf("a valid cut is refused: %v", err)
+				}
+				return
+			}
+			var got, want any
+			if err := yaml.Unmarshal(out, &got); err != nil {
+				t.Fatalf("the cut does not parse: %v\n%s", err, out)
+			}
+			if err := yaml.Unmarshal([]byte(tc.want), &want); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("the cut reads as %#v, want %#v:\n%s", got, want, out)
+			}
+		})
+	}
+}
