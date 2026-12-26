@@ -410,6 +410,10 @@ type Config struct {
 	// node the run reads them from runs in that order.
 	Engines config.Engines     `yaml:"engines,omitempty"`
 	Engine  config.LayerEngine `yaml:"engine,omitempty"`
+	// EnginesRemoved names the engines `fugaro engines rm` took out, so a publish
+	// from any machine drops them and a stale file cannot bring one back (D5157).
+	// A mapping and not a list, so two machines' removals merge by name (D5175).
+	EnginesRemoved map[string]bool `yaml:"engines_removed,omitempty"`
 	// NodeRemovals is the explicit-unset record (D2607, F22): the names this
 	// machine has taken out of the published node, per block, because silence
 	// in this file keeps the node's value — so a pool, a craft or a credential
