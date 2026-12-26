@@ -1743,7 +1743,7 @@
           "default": "unset = false: only the policy migration writes this, for a pool that predates owners"
         },
         "pools.*.members": {
-          "default": "unset = required: a pool with no members serves nothing"
+          "default": "unset = none: the pool is empty, and a route to it uses its next source"
         },
         "pools.*.name": {
           "default": "unset = required: the name a craft's access speaks"

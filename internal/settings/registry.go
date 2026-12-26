@@ -1282,7 +1282,7 @@ var localRows = []Row{
 	locLocal("credentials.*.type", "required: the provider that serves it, one of "+strings.Join(config.SupportedCredentialTypes(), ", "), "accounts", docCrafts),
 	locLocal("pools.*.name", "required: the name a craft's access speaks", "accounts", docCrafts),
 	locLocal("pools.*.strategy", config.PoolStrategyFailover, "accounts", docCrafts),
-	locLocal("pools.*.members", "required: a pool with no members serves nothing", "accounts", docCrafts),
+	locLocal("pools.*.members", "none: the pool is empty, and a route to it uses its next source", "accounts", docCrafts),
 	// A pool's rule, its principal and its optional threshold (PL1, R5, R21,
 	// D3178, D3181). They are local-only like the rest of the block, and the
 	// principal is the enforcing half of who a pool's credentials are handed

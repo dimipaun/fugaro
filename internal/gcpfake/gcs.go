@@ -114,6 +114,8 @@ type GCS struct {
 	failedPolicy map[string]bool
 	// held is what testIamPermissions reports the caller holds, by bucket.
 	held map[string][]string
+	// refusedTest makes a bucket's testIamPermissions answer 403.
+	refusedTest map[string]bool
 	// versions holds an object's noncurrent versions, oldest first, keyed
 	// "<bucket>/<name>": the runs bucket is versioned, so a publish reads the
 	// generation it recorded as its base even after the object moved on.
@@ -166,7 +168,7 @@ func NewGCS(t *testing.T) *GCS {
 	t.Helper()
 	g := &GCS{gen: 1_700_000_000_000_000, buckets: map[string]map[string]*object{}, meta: map[string]*bucketMeta{},
 		uploads: map[string]*upload{}, projects: map[string]uint64{}, denied: map[string][]string{},
-		refusedPolicy: map[string]bool{}, failedPolicy: map[string]bool{}, held: map[string][]string{},
+		refusedPolicy: map[string]bool{}, failedPolicy: map[string]bool{}, held: map[string][]string{}, refusedTest: map[string]bool{},
 		failWrites: map[string]int{}, writes: map[string]int{}, limitWrites: map[string]int{}, failObject: map[string]int{}, reads: map[string]int{}, failList: map[string]bool{}, noList: map[string][]string{},
 		versions: map[string][]*object{}, clock: time.Now}
 	g.Server = newServer(t, g.handle)
@@ -418,7 +420,18 @@ func (g *GCS) SetHeldPermissions(bucket string, perms ...string) {
 	g.held[bucket] = perms
 }
 
+// RefuseTestPermissions makes bucket's testIamPermissions answer 403.
+func (g *GCS) RefuseTestPermissions(bucket string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.refusedTest[bucket] = true
+}
+
 func (g *GCS) testPermissions(w http.ResponseWriter, bucket string, asked []string) {
+	if g.refusedTest[bucket] {
+		writeError(w, http.StatusForbidden, "PERMISSION_DENIED", "The caller does not have permission")
+		return
+	}
 	var got []string
 	for _, p := range asked {
 		if slices.Contains(g.held[bucket], p) {

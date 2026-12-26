@@ -188,22 +188,6 @@ func TestProblems(t *testing.T) {
 		wantProblems(t, in, CodeUndeclared)
 	})
 
-	t.Run("lone_subscription_is_refused", func(t *testing.T) {
-		in := checksFixture(goodTable(), "claude-sonnet-5-5", "deepseek/deepseek-v4")
-		in.BudgetMode, in.BudgetPerRunUSD = config.BudgetEnforce, 10
-		in.Credentials = append(in.Credentials, config.Credential{Name: "spare", Type: config.CredentialTypeClaudeOAuth})
-		ps, ws := Problems(in)
-		if len(ws) != 0 {
-			t.Fatalf("Problems warned about a table that release 2 refuses: %s", problemsText(ws))
-		}
-		if len(ps) != 1 || ps[0].Code != CodeLoneSubscription {
-			t.Fatalf("Problems reported the problems %s, want exactly one %s: a token in no pool is refused (X2, D3176)", problemsText(ps), CodeLoneSubscription)
-		}
-		if !strings.Contains(ps[0].Message, "spare") {
-			t.Errorf("the refusal is %q, and it does not name the token that is in no pool", ps[0].Message)
-		}
-	})
-
 	t.Run("non_claude_on_vertex", func(t *testing.T) {
 		in := checksFixture(Table{{Match: "gemini-*", Chain: []Source{{Kind: KindVertex}}}},
 			"gemini-2.5-pro")
@@ -305,4 +289,60 @@ func problemsText(ps []Problem) string {
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+// emptiedFixture is goodTable with the pool team emptied and its token left in
+// no pool.
+func emptiedFixture(chain ...Source) Checks {
+	in := checksFixture(Table{{Match: "claude-*", Chain: chain}}, "claude-sonnet-5-5")
+	in.BudgetMode, in.BudgetPerRunUSD = config.BudgetEnforce, 10
+	in.Pools[0].Members = nil
+	return in
+}
+
+// wantWarnings asserts there is no refusal and the warnings are these codes.
+func wantWarnings(t *testing.T, in Checks, codes ...string) []Problem {
+	t.Helper()
+	ps, ws := Problems(in)
+	if len(ps) != 0 {
+		t.Fatalf("Problems refused the table:\n%s", problemsText(ps))
+	}
+	if got := codesOf(ws); !slices.Equal(got, codes) {
+		t.Fatalf("Problems warned %v, want %v:\n%s", got, codes, problemsText(ws))
+	}
+	return ws
+}
+
+// D5126.
+func TestAnIdleTokenIsAWarning(t *testing.T) {
+	in := checksFixture(goodTable(), "claude-sonnet-5-5", "deepseek/deepseek-v4")
+	in.BudgetMode, in.BudgetPerRunUSD = config.BudgetEnforce, 10
+	in.Credentials = append(in.Credentials, config.Credential{Name: "spare", Type: config.CredentialTypeClaudeOAuth})
+	ws := wantWarnings(t, in, CodeLoneSubscription)
+	if !strings.Contains(ws[0].Message, "spare") {
+		t.Errorf("the warning does not name the token: %q", ws[0].Message)
+	}
+}
+
+func TestARouteToAnEmptyPoolIsAWarning(t *testing.T) {
+	for name, tc := range map[string]struct {
+		chain []Source
+		want  string
+	}{
+		"another source":  {[]Source{{Kind: KindPool, Pool: "team"}, {Kind: KindAnthropic}}, "uses its next source"},
+		"no other source": {[]Source{{Kind: KindPool, Pool: "team"}}, "no source is left"},
+	} {
+		in := emptiedFixture(tc.chain...)
+		ws := wantWarnings(t, in, CodeEmptyPool, CodeLoneSubscription)
+		if !strings.Contains(ws[0].Message, tc.want) {
+			t.Errorf("%s: %q, want %q", name, ws[0].Message, tc.want)
+		}
+	}
+}
+
+func TestAPoolThatServesNoneOfTheModelIsStillRefused(t *testing.T) {
+	in := checksFixture(Table{{Match: "claude-*", Chain: []Source{{Kind: KindPool, Pool: "routed"}}}}, "claude-opus-5-6")
+	in.Credentials = in.Credentials[1:]
+	in.Pools = []config.Pool{{Name: "routed", Members: []string{"or"}}}
+	wantProblems(t, in, CodeNoReach)
 }
