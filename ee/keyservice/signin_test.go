@@ -2130,8 +2130,16 @@ func TestSignInKeyIsBoundToTheCustomersProject(t *testing.T) {
 	if spy.minted() != 0 {
 		t.Errorf("a sign-in before the binding minted %d key(s), want none", spy.minted())
 	}
+	// The device page approves and then links, so a poll in between waits.
+	start := f.startDevice(t, "acme-laptop")
+	f.approveDevice(t, start.UserCode, f.acceptedToken(t))
+	if waiting := f.pollDevice(t, start.DeviceCode); waiting.Code != http.StatusOK || !strings.Contains(waiting.Body.String(), DevicePending) {
+		t.Errorf("a poll before the binding was answered %d %s, want %q", waiting.Code, waiting.Body.String(), DevicePending)
+	}
 
 	f.bind(signInOrg, "sub-"+signInOrg)
+	f.advance(devicePollInterval)
+	v1Verified(t, f, f.pollBundle(t, start.DeviceCode).Key)
 	if claims := v1Verified(t, f, f.signInBundle(t).Key); claims.WorkspaceID != workspaceID {
 		t.Errorf("the key is bound to %q, want the project %q", claims.WorkspaceID, workspaceID)
 	}
@@ -2145,7 +2153,13 @@ func TestSignInKeyIsBoundToTheCustomersProject(t *testing.T) {
 	f.advance(time.Minute)
 	bought.ID, bought.Subscription, bought.OccurredAt = "evt-again", "sub-again", f.now
 	f.boughtEvent(t, bought)
-	if again := v1Verified(t, f, f.signInBundle(t).Key); again.WorkspaceID != workspaceID {
+	again := v1Verified(t, f, f.signInBundle(t).Key)
+	if again.WorkspaceID != workspaceID {
 		t.Errorf("the new licence's key is bound to %q, want the project %q", again.WorkspaceID, workspaceID)
+	}
+	// Its first binding may name another project, so that key ends with it.
+	f.bind(signInOrg, "sub-again")
+	if listed := f.revocations(); len(listed) != 1 || listed[0].KeyID != again.KeyID {
+		t.Errorf("the first binding revoked %+v, want only the sign-in key %s", listed, again.KeyID)
 	}
 }

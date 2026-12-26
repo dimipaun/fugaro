@@ -927,6 +927,12 @@ func (s *Service) devicePoll(w http.ResponseWriter, r *http.Request) {
 		// back: a mint that failed is a key nobody received, and the person
 		// already approved this installation once.
 		s.codes.unspendDevice(call.DeviceCode, held, s.now())
+		if errors.Is(err, errUnbound) {
+			// The page approves the code and then links the project, so a poll
+			// between the two waits for the second.
+			writeBundle(w, deviceAnswer{Status: DevicePending})
+			return
+		}
 		s.answerMintFailure(w, err)
 		return
 	}
