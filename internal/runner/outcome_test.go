@@ -1788,3 +1788,92 @@ func TestKnownFailuresNotInherited(t *testing.T) {
 		t.Fatalf("inherited %+v over an excused record", got)
 	}
 }
+
+// selectedInheritCase is an inheritCase whose two runs selected their tests:
+// old passed one file on chainB and mid, which inherited it, the other.
+func selectedInheritCase(t *testing.T) *inheritCase {
+	c := newInheritCase(t)
+	c.r.wf.TestSelection = &config.TestSelection{}
+	for rec, file := range map[*runstore.Record]string{c.old: "a_test.go", c.mid: "b_test.go"} {
+		v := &rec.Verify[0]
+		v.HeadSHA, v.Scope, v.BaseSHA = chainB, verify.ScopeRun, chainBase(chainFrozen)
+		v.TestSelection = &verify.RecordSelection{Selected: 1, Total: 9, End: true, Covered: true, Files: []string{file}}
+	}
+	return c
+}
+
+// TestASelectionIsInheritedOnlyWithoutDoubt changes one thing at a time in two
+// runs whose selected passes are otherwise both inherited.
+func TestASelectionIsInheritedOnlyWithoutDoubt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		edit func(*inheritCase)
+		want string
+	}{
+		"both":           {func(*inheritCase) {}, "a_test.go b_test.go"},
+		"another base":   {func(c *inheritCase) { c.old.Verify[0].BaseSHA, c.mid.Verify[0].BaseSHA = nil, chainBase(chainA) }, "a_test.go b_test.go"},
+		"selection off":  {func(c *inheritCase) { c.r.wf.TestSelection = nil }, ""},
+		"another commit": {func(c *inheritCase) { c.r.follow.startSHA = chainA }, ""},
+		"another config": {func(c *inheritCase) { c.mid.ConfigSHA256 = "c1" }, ""},
+		"unmarked":       {func(c *inheritCase) { c.mid.Verify[0].Runner = false }, "a_test.go"},
+		"failed":         {func(c *inheritCase) { c.mid.Verify[0].Passed = false }, ""},
+		"excused":        {func(c *inheritCase) { c.mid.Verify[0].Passed, c.mid.Verify[0].Excused = false, true }, ""},
+		"unclean":        {func(c *inheritCase) { c.mid.Verify[0].CleanTree = false }, "a_test.go"},
+		"picked":         {func(c *inheritCase) { c.mid.Verify[0].Picked = true }, "a_test.go"},
+		"failures alone": {func(c *inheritCase) { c.mid.Verify[0].Scope = verify.ScopeFailed }, "a_test.go"},
+		"a rerun":        {func(c *inheritCase) { c.mid.Verify[0].Rerun = true }, "a_test.go"},
+		// The newer run's pass came after what the older one leaves in doubt.
+		"an older run failed":      {func(c *inheritCase) { c.old.Verify[0].Passed = false }, "b_test.go"},
+		"an older run was excused": {func(c *inheritCase) { c.old.Verify[0].Passed, c.old.Verify[0].Excused = false, true }, "b_test.go"},
+		"an older run unread": {func(c *inheritCase) {
+			c.after = func(t *testing.T, c *inheritCase) { c.spoil(t, inheritOld, "result.json") }
+		}, "b_test.go"},
+		"it had dropped the older": {func(c *inheritCase) { c.mid.InheritedVerify = nil }, "b_test.go"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := selectedInheritCase(t)
+			tc.edit(c)
+			c.load(t)
+			var files []string
+			for _, v := range c.r.trustedVerifyRecords() {
+				if v.TestSelection.End || v.TestSelection.Covered {
+					t.Errorf("inherited as the run's last verify: %+v", v.TestSelection)
+				}
+				files = append(files, v.TestSelection.Files...)
+			}
+			if got := strings.Join(files, " "); got != tc.want {
+				t.Fatalf("inherited %q, want %q", got, tc.want)
+			}
+			if latest := latestVerifiedTest(c.r.trustedVerifyRecords(), chainB, chainFrozen); latest != nil {
+				t.Fatalf("an inherited selection verifies the commit: %+v", latest)
+			}
+			if held := c.r.heldVerifyRecords(); len(held) != 0 {
+				t.Fatalf("an inherited selection is a base: %+v", held)
+			}
+			if iv := c.r.rec.InheritedVerify; (iv != nil) != (tc.want != "") || iv != nil && (iv.Selected != 1 || iv.Total != 9) {
+				t.Fatalf("inherited_verify = %+v", iv)
+			}
+		})
+	}
+}
+
+// TestARecordWithNoFilesIsNotInherited: one an older release wrote, or one past
+// the cap, does not say which files passed.
+func TestARecordWithNoFilesIsNotInherited(t *testing.T) {
+	c := selectedInheritCase(t)
+	c.old.Verify[0].TestSelection.Files, c.mid.Verify[0].TestSelection.Files = nil, nil
+	c.load(t)
+	if got := c.r.trustedVerifyRecords(); len(got) != 0 || c.r.rec.InheritedVerify != nil {
+		t.Fatalf("inherited %+v (%+v)", got, c.r.rec.InheritedVerify)
+	}
+}
+
+// TestAWholePassIsInheritedOverSelections: with a chain, the selections beside
+// it are not needed.
+func TestAWholePassIsInheritedOverSelections(t *testing.T) {
+	c := selectedInheritCase(t)
+	c.old.Verify[0].TestSelection = nil
+	c.load(t)
+	if got := c.r.trustedVerifyRecords(); len(got) != 1 || got[0].N != 4 || got[0].TestSelection != nil || c.r.rec.InheritedVerify.Total != 0 {
+		t.Fatalf("inherited %+v (%+v), want the whole pass alone", got, c.r.rec.InheritedVerify)
+	}
+}

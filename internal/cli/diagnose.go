@@ -523,12 +523,7 @@ func diagnose(ctx context.Context, env *cloudEnv, s *runstore.Store, l *runstore
 		d.ReviewLevels = reviewLevelsOf(rec.Reviews, rec.Plan)
 		d.Triage = triageRoundsOf(rec.Triage, red)
 		d.Checkpoint = checkpointOf(rec.Checkpoint, red)
-		d.Verify = rec.Verify
-		for i := range d.Verify {
-			v := &d.Verify[i]
-			v.Warning, v.ScopeFilter = red(v.Warning), red(v.ScopeFilter)
-			v.Failed, v.Flaky = redactAll(v.Failed, red), redactAll(v.Flaky, red)
-		}
+		d.Verify = verifyOf(rec, red)
 		if t, ok := lastTest(d.Verify); ok {
 			d.Failed, d.Flaky = t.Failed, t.Flaky
 		}

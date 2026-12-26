@@ -219,6 +219,12 @@ type TestSelection struct {
 	Total int
 	// End is the run's last verify.
 	End bool
+	// PassedBefore is how many files were left out of Files because they had
+	// already passed on the commit PassedOn.
+	PassedBefore int
+	PassedOn     string
+	// Whole is the list before that: a verify that finds HEAD elsewhere runs it.
+	Whole []string
 }
 
 // RecordSelection is what a record says of its selection. A record that has
@@ -230,8 +236,13 @@ type RecordSelection struct {
 	// Covered is set by the runner: this record and those before it on its
 	// commit passed every file of the last verify's selection (D5006).
 	Covered bool `json:"covered,omitempty"`
-	// Files is held by the runner alone, for Covered.
-	Files []string `json:"-"`
+	// Files is what the command was handed: a later verify of the commit leaves
+	// them out once they passed (D5144). Empty in a record written before the
+	// field existed, and in one past the cap on a run's stored lists.
+	Files []string `json:"files,omitempty"`
+	// PassedBefore is how many files of the list were left out because they had
+	// already passed on the commit.
+	PassedBefore int `json:"passed_before,omitempty"`
 }
 
 // Record is the result of one `fugaro verify` invocation.
@@ -572,15 +583,19 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			// The failures alone, by name; a retry of a selected verify is
 			// no more whole than it was.
 			if o.Rerun && prev.TestSelection != nil {
-				selected = &RecordSelection{Selected: prev.TestSelection.Selected, Total: prev.TestSelection.Total, End: prev.TestSelection.End}
+				selected = &RecordSelection{Selected: prev.TestSelection.Selected, Total: prev.TestSelection.Total, End: prev.TestSelection.End, PassedBefore: prev.TestSelection.PassedBefore}
 			}
 		case o.Tests != nil && s.VerifyRun == "":
-			path, err := writeSelection(o.StateDir, o.Tests.Files)
+			files, before := o.Tests.Files, o.Tests.PassedBefore
+			if before > 0 && o.Tests.PassedOn != sha {
+				files, before = o.Tests.Whole, 0
+			}
+			path, err := writeSelection(o.StateDir, files)
 			if err != nil {
 				return Record{}, err
 			}
 			env = append(env, EnvTestSelection+"="+path)
-			selected = &RecordSelection{Selected: len(o.Tests.Files), Total: o.Tests.Total, End: o.Tests.End, Files: slices.Clone(o.Tests.Files)}
+			selected = &RecordSelection{Selected: len(files), Total: o.Tests.Total, End: o.Tests.End, Files: slices.Clone(files), PassedBefore: before}
 		}
 	case KindLint:
 		if o.Rerun {

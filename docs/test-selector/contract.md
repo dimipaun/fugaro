@@ -13,7 +13,7 @@ The shapes the tasks of [the plan](implementation-plan.md) build on: [`internal/
 - `FUGARO_TEST_SELECTION` names a file of the selected test files' paths, one per line, relative to the checkout root (D5013). It is not a `Selection` document.
 - The test command runs every listed file or names on stderr the ones it cannot run, and leaves out the same ones each time: D5006 skips the last verify on that. What is never listed is in [repo-settings](../repo-settings.md).
 - The runner reads `test_selection` from the base branch's `fugaro.yaml`, never the branch's.
-- A verify record that carries `test_selection` ran those files only: it never stands for the whole change. The last verify is skipped only when such records passed every file of its list on the same commit.
+- A verify record that carries `test_selection` ran those files only: it never stands for the whole change. A verify leaves out the files such records passed on the same commit, and is skipped only when they passed every file of its list.
 - `Store.Fold` may call its edit more than once. An edit changes only the registry it is handed, and reports what it found on its last call.
 - `CIRuns.Artifacts` wraps `ErrBadArtifact` when a retry would fail the same way; ingest then remembers the run. A run with some of its reports expired is one of these.
 - `CIRuns.MergedPRs` and `CIRuns.ChangedFiles` are answered from the run's clone, not by the CI host.

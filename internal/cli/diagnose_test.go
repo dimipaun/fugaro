@@ -187,6 +187,13 @@ func TestDiagnoseNamesTheInheritedRun(t *testing.T) {
 		t.Fatalf("human diagnose does not show the run's own test (%v):\n%s", err, human)
 	}
 	wantInheritedJSON(t, secret, "diagnose", "--json", id)
+
+	rec.Verify[0].TestSelection = &verify.RecordSelection{Selected: 1, Total: 900, Files: []string{secret + "_test.go"}}
+	writeRecord(t, f, id, rec)
+	js, _, err := execute(t, "diagnose", "--json", id)
+	if err != nil || strings.Contains(js, secret) || !strings.Contains(js, `"[REDACTED]_test.go"`) {
+		t.Fatalf("the selection's files are not redacted (%v):\n%s", err, js)
+	}
 }
 
 func TestDiagnoseWithoutTranscripts(t *testing.T) {

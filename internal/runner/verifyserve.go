@@ -122,18 +122,20 @@ type verifyState struct {
 	clean bool
 }
 
-// state reads HEAD on both sides of the tree: the agent may not be frozen, and a
+func (s *verifyServer) state() (verifyState, bool) { return s.r.treeState(s.ctx) }
+
+// treeState reads HEAD on both sides of the tree: the agent may not be frozen, and a
 // commit that moved in between is not the one the tree was compared with.
-func (s *verifyServer) state() (verifyState, bool) {
-	head, err := s.r.repo.HeadSHA(s.ctx)
+func (r *run) treeState(ctx context.Context) (verifyState, bool) {
+	head, err := r.repo.HeadSHA(ctx)
 	if err != nil {
 		return verifyState{}, false
 	}
-	clean, err := s.r.repo.IsClean(s.ctx)
+	clean, err := r.repo.IsClean(ctx)
 	if err != nil {
 		return verifyState{}, false
 	}
-	again, err := s.r.repo.HeadSHA(s.ctx)
+	again, err := r.repo.HeadSHA(ctx)
 	return verifyState{head, clean}, err == nil && again == head
 }
 
@@ -162,7 +164,7 @@ func (s *verifyServer) serve(q verify.Request) verify.Response {
 	out := &cappedBuffer{max: verifyMaxOutput}
 	o := verify.Options{
 		StateDir: r.d.StateDir, Kind: q.Kind, Rerun: q.Rerun, Final: q.Final, Pick: q.Shard,
-		Fence: r.childFence(), Env: env, Settings: r.verifySettings, Held: r.trustedVerifyRecords(), Runner: true,
+		Fence: r.childFence(), Env: env, Settings: r.verifySettings, Held: r.heldVerifyRecords(), Runner: true,
 		Stdout: out, Stderr: out, BeforeShards: r.lazyRestore,
 	}
 	if err := verify.Validate(o); err != nil {
@@ -177,7 +179,13 @@ func (s *verifyServer) serve(q verify.Request) verify.Response {
 	}
 	// Before the deadline is set: a selector call is not the command's time.
 	if q.Kind == verify.KindTest && !q.Rerun {
-		o.Tests = r.selectTests(s.ctx, r.frozenBase(), false)
+		if o.Tests = r.selectTests(s.ctx, r.frozenBase(), false); o.Tests != nil {
+			left, covering := r.leaveOutPassed(s.ctx, o.Tests)
+			if covering != nil {
+				return verify.Response{Summary: r.passedAlready([]verify.Record{*covering}), Passed: true}
+			}
+			o.Tests = left
+		}
 	}
 	deadline, _ := r.budget.StepDeadline(r.wf.Timeouts.Verify.Duration)
 	if !r.budget.Now().Before(deadline) {
