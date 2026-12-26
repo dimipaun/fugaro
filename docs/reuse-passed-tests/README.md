@@ -1,6 +1,6 @@
 # Reuse passed tests
 
-Status: plan only; nothing is implemented; no task approved.
+Status: all six tasks approved 2026-12-25; nothing is implemented yet.
 
 Owner: Dimi Paun. Specified, reconciled and planned on 2026-12-25, for #6704.
 

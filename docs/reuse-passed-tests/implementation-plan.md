@@ -4,7 +4,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 
 ## Status
 
-Nothing is implemented. **No task is approved**; each needs the owner's explicit go. The answers that shaped it: D5140 to D5145.
+All six tasks approved by the owner on 2026-12-25. Nothing is implemented yet. The answers that shaped it: D5140 to D5145.
 
 ## Conventions
 
