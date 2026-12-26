@@ -170,7 +170,9 @@
      "internal/runner/modelchoice_test.go",
      "internal/runner/policy.go",
      "internal/modelprice/modelprice.go",
-     "internal/modelprice/modelprice_test.go"
+     "internal/modelprice/modelprice_test.go",
+     "internal/config/levels.go",
+     "internal/cli/recipes_skew.go"
     ]
    }
   },

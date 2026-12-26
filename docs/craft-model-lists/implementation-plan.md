@@ -180,7 +180,7 @@ Answers that shaped it: Fugaro picks once per run from live OpenRouter prices (D
 
 Critical path, as `fugaro plan graph` reads it: C1 → T3 → T6 → T9, 4 of 10 tasks. C1 → T4 → T7 → T9 is as long in tasks, and T7 is the largest task.
 
-**Shared files**, never two writers in one level:
+**Shared files**, never two writers in one level but for the last row, which the release rule orders:
 
 | File | Writers |
 | --- | --- |
@@ -191,6 +191,7 @@ Critical path, as `fugaro plan graph` reads it: C1 → T3 → T6 → T9, 4 of 10
 | `internal/cli/craft_models_fence_test.go` | C1 (0), T5 (1, deletes it) |
 | `internal/cli/testdata/writer_gaps.golden` | C1 (0), T8 (2) |
 | `internal/modelprice/modelprice.go` and its test | T1 (0), T7 (2) |
+| `internal/cli/recipes_skew.go` | T6 (2), T7 (2): T6 merges first |
 
 **Release rule:** T3, T5, T6 and T7 ship in one release, and T6 merges before T7. T5 without T6 could publish an unrouted list the next release refuses to read; T7 without T6 would let a run choose a model its launch neither checked nor was granted. It is an order of merging, not of building, so it is no edge.
 
@@ -205,10 +206,11 @@ That plan is approved and edits the same files (F21). Launch each task here only
 | T4 | T19 | `internal/engine/resolve.go` (comments) |
 | T5 | T6, T7, T8, T9, T12, T13, T21 | `project_cmd.go`, `update_engines_move.go`, `update_effort_publish_stage.go`; T8 for its behaviour |
 | T6 | T11, T16, T19 | `projectpolicy/engines.go`, `projectpolicy/policy.go`, `recipes_skew.go` |
+| T7 | T16 | `recipes_skew.go` |
 | T8 | T2, T4, T5, T10 | `engines_set.go`, `models_use.go`, `writer_gaps.golden`, `cli-reference.md` |
 | T9 | T19, T20 | `docs/multi-model.md`, `docs/gcp-live-checklist.md` |
 
-C1 also shares `docs/repo-settings.md` with its T20: a text merge, not worth a wait. T1, T2 and T7 share nothing with it. These are launch conditions, not edges: the graph holds this plan's tasks only.
+C1 also shares `docs/repo-settings.md` with its T20: a text merge, not worth a wait. T1 and T2 share nothing with it. These are launch conditions, not edges: the graph holds this plan's tasks only.
 
 ## Dependencies broken and kept
 
