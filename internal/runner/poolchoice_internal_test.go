@@ -11,6 +11,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/routing"
 )
 
 // The two placeholders the pool tests mount as provider keys. Neither is a
@@ -758,6 +759,33 @@ func TestThePublishedNodeIsThePoolTheRunWalks(t *testing.T) {
 	for _, want := range []string{"acme-pair", "or-foreign", "or-primary", "allow_repos"} {
 		if !strings.Contains(reason, want) {
 			t.Errorf("the refusal does not name %q: %s", want, reason)
+		}
+	}
+}
+
+// TestRetiredAccessToAnEmptyPool (U3): a craft's access naming an emptied pool
+// does not stop a run the published routing table serves; with no table, or on a
+// local run, the refusal stands.
+func TestRetiredAccessToAnEmptyPool(t *testing.T) {
+	ctx := context.Background()
+	table := &projectpolicy.ModelRouting{Entries: routing.Table{{Match: "*", Chain: []routing.Source{{Kind: routing.KindAnthropic}}}}}
+	for _, c := range []struct {
+		name    string
+		table   *projectpolicy.ModelRouting
+		local   bool
+		refused bool
+	}{
+		{name: "served by the table", table: table},
+		{name: "no table", refused: true},
+		{name: "a table with no entry", table: &projectpolicy.ModelRouting{}, refused: true},
+		{name: "a local run", table: table, local: true, refused: true},
+	} {
+		r, _ := poolRun(t, poolSpec{access: "emptied", pools: []config.Pool{{Name: "emptied"}}})
+		r.cfgRes, r.d.Local = noAuthResolution(), c.local
+		r.d.Env = []string{credentialsServiceURLEnv + "=https://creds.example"}
+		r.projPolicy.policy.ModelRouting = c.table
+		if _, reason := r.checkStagePool(ctx, "implement"); (reason != "") != c.refused {
+			t.Errorf("%s: refused = %q, want refused %v", c.name, reason, c.refused)
 		}
 	}
 }
