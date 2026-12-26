@@ -11,6 +11,6 @@ Owner: Dimi Paun. Filed from the review of #6684. Reconciled and planned on 2026
 | [implementation-plan.md](implementation-plan.md) | Six tasks in three levels: T1, T2 and T3; T4 and T5; T6 |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 
-Numbers taken: decisions D5180–D5189 (all used), Checks 1760–1769 (1760 used), above engines-default's.
+Numbers taken: decisions D5180–D5189 (all used), Checks 1770–1779 (1770 used), above craft-model-lists'.
 
 No typo was fixed in `spec.md`.

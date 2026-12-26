@@ -86,7 +86,7 @@ Nothing is implemented. **No task is approved**: each needs the owner's explicit
 
 ### T6: end to end, and the documents
 - Acceptance: a daemon's resume of a context run takes a slip (the `noSlip` case for context repositories is gone). `fugaro resume` sends the task's list. The launch refuses a task that names a cancelled pause. One test drives grant, launch and claim through the real service handlers for a context run whose first start failed; another cancels a stranded one and starts `fugaro run --pr N`. The fix of `pause-overdue` names `fugaro cancel` where a resumer is recorded and never started. `SECURITY.md` states D5181's rule and limit. D3136 and D3189 carry a note that D5181 amends them.
-- Files: `internal/cli/orchestrator_pause.go`, `internal/cli/launch_identity.go`, `internal/cli/doctor.go`, `internal/credsvc/launch.go`, `internal/cli/orchestrator_pause_test.go`, `internal/cli/launch_identity_test.go`, `internal/cli/resume_end_to_end_test.go` (new), `SECURITY.md`, `website/content/security.md` (generated: `go run ./internal/clidoc`), `docs/model-credentials-routing/contract-pause.md` ("Resuming"), `docs/launcher-does-not-mint/contract.md`, `docs/launcher-does-not-mint/reconciliation.md`, `docs/model-credentials-routing/reconciliation.md`, `docs/gcp-live-checklist.md` (Check 1760). Over five files: seven are documents that state the rule being changed.
+- Files: `internal/cli/orchestrator_pause.go`, `internal/cli/launch_identity.go`, `internal/cli/doctor.go`, `internal/credsvc/launch.go`, `internal/cli/orchestrator_pause_test.go`, `internal/cli/launch_identity_test.go`, `internal/cli/resume_end_to_end_test.go` (new), `SECURITY.md`, `website/content/security.md` (generated: `go run ./internal/clidoc`), `docs/model-credentials-routing/contract-pause.md` ("Resuming"), `docs/launcher-does-not-mint/contract.md`, `docs/launcher-does-not-mint/reconciliation.md`, `docs/model-credentials-routing/reconciliation.md`, `docs/gcp-live-checklist.md` (Check 1770). Over five files: seven are documents that state the rule being changed.
 - Reuses: the rig of `internal/cli/launch_route_e2e_test.go`.
 - Interfaces: consumes T3's claims, T4's retry and T5's cancel.
 - Tests: `TestAPauseTheDaemonResumesGetsItsSlip` (its context case now expects a slip), `TestAContextRunResumesEndToEnd`, `TestAStrandedPauseIsCancelledAndFollowedUp`, `TestAHandResumeAsksForItsContextRepos`.
@@ -106,7 +106,7 @@ Nothing is implemented. **No task is approved**: each needs the owner's explicit
 
 ## Checks
 
-- **Check 1760**, run by the owner after the release and `fugaro update`: start a run with `--context owner/name`, `fugaro pause` it, let the orchestrator resume it, and read that the resumed run cloned the context repository and continued the same pull request. A failed start is not provoked live: T6's tests cover it.
+- **Check 1770**, run by the owner after the release and `fugaro update`: start a run with `--context owner/name`, `fugaro pause` it, let the orchestrator resume it, and read that the resumed run cloned the context repository and continued the same pull request. A failed start is not provoked live: T6's tests cover it.
 
 ## After deploy
 
