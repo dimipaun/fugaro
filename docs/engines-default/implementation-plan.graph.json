@@ -4,24 +4,6 @@
   "stream": "cli",
   "nodes": [
     {
-      "id": "T1",
-      "title": "the weakest engine is the fallback",
-      "run": null,
-      "version": "0.50",
-      "tier": "small",
-      "size": 1,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "internal/engine/resolve.go",
-          "internal/engine/engine.go",
-          "internal/engine/resolve_test.go",
-          "internal/cli/engines.go",
-          "internal/cli/engines_test.go"
-        ]
-      }
-    },
-    {
       "id": "T2",
       "title": "engines use --none",
       "run": null,
@@ -39,22 +21,6 @@
       }
     },
     {
-      "id": "T3",
-      "title": "update names the weakest engine",
-      "run": null,
-      "version": "0.50",
-      "tier": "small",
-      "size": 1,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "internal/cli/update_engines_weakest.go",
-          "internal/cli/update_engines_weakest_test.go",
-          "internal/cli/init_policy_migrate.go"
-        ]
-      }
-    },
-    {
       "id": "T4",
       "title": "the engines_removed key",
       "run": null,
@@ -64,15 +30,16 @@
       "footprint": {
         "prediction": true,
         "paths": [
+          "docs/config-management/README.md",
+          "docs/config-management/reconciliation.md",
+          "internal/cli/docs_config_management_test.go",
+          "internal/cli/sharedcfg.go",
+          "internal/cli/sharedcfg_test.go",
+          "internal/localcfg/engines_removed_test.go",
           "internal/localcfg/localcfg.go",
           "internal/localcfg/shared.go",
-          "internal/localcfg/engines_removed_test.go",
-          "internal/cli/settings_read.go",
-          "internal/cli/settings_set.go",
-          "schemas/settings.schema.json",
-          "internal/cli/docs_config_management_test.go",
-          "docs/config-management/README.md",
-          "docs/config-management/reconciliation.md"
+          "internal/settings/registry.go",
+          "schemas/settings.schema.json"
         ]
       }
     },
@@ -86,8 +53,10 @@
       "footprint": {
         "prediction": true,
         "paths": [
+          "internal/cli/engines_rm_removed_test.go",
           "internal/cli/engines_set.go",
-          "internal/cli/engines_rm_removed_test.go"
+          "internal/cli/engines_write_test.go",
+          "website/content/cli-reference.md"
         ]
       }
     },
@@ -101,11 +70,11 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/cli/project_cmd.go",
-          "internal/cli/init_policy_publish.go",
+          "docs/design/update-in-flight.md",
           "internal/cli/init_policy_migrate.go",
-          "internal/cli/update_engines_removed_test.go",
-          "docs/design/update-in-flight.md"
+          "internal/cli/init_policy_publish.go",
+          "internal/cli/project_cmd.go",
+          "internal/cli/update_engines_removed_test.go"
         ]
       }
     },
@@ -163,9 +132,9 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/cli/update_effort_publish_stage.go",
+          "docs/design/update-in-flight.md",
           "internal/cli/update_effort_only_test.go",
-          "docs/design/update-in-flight.md"
+          "internal/cli/update_effort_publish_stage.go"
         ]
       }
     },
@@ -181,8 +150,9 @@
         "paths": [
           "internal/cli/engines_set.go",
           "internal/cli/engines_strength_test.go",
+          "internal/cli/models_use.go",
           "internal/cli/writers_labels.go",
-          "internal/cli/models_use.go"
+          "website/content/cli-reference.md"
         ]
       }
     },
@@ -196,11 +166,11 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/projectpolicy/engines.go",
-          "internal/projectpolicy/engines_test.go",
-          "internal/cli/init_policy_publish.go",
           "internal/cli/init_policy_migrate.go",
-          "internal/cli/update_engines_validate_test.go"
+          "internal/cli/init_policy_publish.go",
+          "internal/cli/update_engines_validate_test.go",
+          "internal/projectpolicy/engines.go",
+          "internal/projectpolicy/engines_test.go"
         ]
       }
     },
@@ -233,24 +203,7 @@
         "paths": [
           "internal/cli/update_engines_move.go",
           "internal/cli/update_engines_move_test.go",
-          "internal/cli/update_grades_migrate.go",
-          "internal/config/validate.go",
-          "internal/config/validate_test.go"
-        ]
-      }
-    },
-    {
-      "id": "T14",
-      "title": "the local config write keeps its comments and its base",
-      "run": null,
-      "version": "0.50",
-      "tier": "medium",
-      "size": 2,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "internal/cli/user.go",
-          "internal/cli/user_save_test.go"
+          "internal/cli/update_grades_migrate.go"
         ]
       }
     },
@@ -264,8 +217,8 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/cli/update_engines_move_test.go",
-          "internal/cli/engines_one_home_e2e_test.go"
+          "internal/cli/engines_one_home_e2e_test.go",
+          "internal/cli/update_engines_move_test.go"
         ]
       }
     },
@@ -282,7 +235,7 @@
           "internal/cli/recipes_skew.go",
           "internal/cli/run_engine_test.go",
           "internal/runner/engine.go",
-          "internal/runner/engine_test.go"
+          "internal/runner/engine_internal_test.go"
         ]
       }
     },
@@ -313,11 +266,14 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/yamledit/yamledit.go",
-          "internal/yamledit/yamledit_test.go",
           "internal/config/craft_max_output_strip.go",
+          "internal/config/craft_max_output_strip_test.go",
+          "internal/config/retired_grades.go",
+          "internal/config/retired_grades_test.go",
           "internal/configmerge/merge.go",
-          "internal/config/retired_grades.go"
+          "internal/configmerge/merge_test.go",
+          "internal/yamledit/yamledit.go",
+          "internal/yamledit/yamledit_test.go"
         ]
       }
     },
@@ -331,20 +287,21 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "docs/gcp-live-checklist.md",
-          "docs/engines-one-home/reconciliation.md",
           "docs/engines-one-home/implementation-plan.md",
-          "internal/runstore/engine.go",
-          "internal/task/task.go",
-          "internal/engine/engine.go",
-          "internal/engine/resolve.go",
-          "internal/localcfg/localcfg.go",
-          "internal/localcfg/engines_test.go",
+          "docs/engines-one-home/reconciliation.md",
+          "docs/gcp-live-checklist.md",
+          "internal/cli/docs_engines_one_home_test.go",
+          "internal/cli/update_engines_test.go",
           "internal/config/engines.go",
           "internal/config/engines_validate.go",
           "internal/craft/model.go",
+          "internal/engine/engine.go",
+          "internal/engine/resolve.go",
+          "internal/localcfg/engines_test.go",
+          "internal/localcfg/localcfg.go",
           "internal/projectpolicy/policy.go",
-          "internal/cli/update_engines_test.go"
+          "internal/runstore/engine.go",
+          "internal/task/task.go"
         ]
       }
     },
@@ -358,11 +315,10 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "docs/repo-settings.md",
-          "docs/multi-model.md",
-          "website/content/cli-reference.md",
-          "docs/gcp-live-checklist.md",
           "docs/engines/README.md",
+          "docs/gcp-live-checklist.md",
+          "docs/multi-model.md",
+          "docs/repo-settings.md",
           "internal/cli/docs_engines_test.go"
         ]
       }
@@ -383,16 +339,6 @@
     }
   ],
   "edges": [
-    {
-      "task": "T3",
-      "needs": "T1",
-      "reason": "T3 prints what engine.Weakest answers on a real catalog"
-    },
-    {
-      "task": "T3",
-      "needs": "T6",
-      "reason": "one file: internal/cli/init_policy_migrate.go"
-    },
     {
       "task": "T5",
       "needs": "T4",
@@ -431,7 +377,7 @@
     {
       "task": "T10",
       "needs": "T5",
-      "reason": "one file: internal/cli/engines_set.go"
+      "reason": "two files: internal/cli/engines_set.go and website/content/cli-reference.md"
     },
     {
       "task": "T12",
@@ -441,7 +387,7 @@
     {
       "task": "T12",
       "needs": "T18",
-      "reason": "one file: internal/configmerge/merge.go"
+      "reason": "one file and its test: internal/configmerge/merge.go"
     },
     {
       "task": "T13",
@@ -470,18 +416,8 @@
     },
     {
       "task": "T19",
-      "needs": "T1",
-      "reason": "one file each: internal/engine/resolve.go and engine.go"
-    },
-    {
-      "task": "T19",
       "needs": "T4",
       "reason": "one file: internal/localcfg/localcfg.go"
-    },
-    {
-      "task": "T20",
-      "needs": "T2",
-      "reason": "one file: website/content/cli-reference.md"
     },
     {
       "task": "T20",
@@ -492,6 +428,11 @@
       "task": "CK1",
       "needs": "T20",
       "reason": "the owner runs the check T20 writes"
+    },
+    {
+      "task": "T5",
+      "needs": "T2",
+      "reason": "two files: internal/cli/engines_write_test.go and website/content/cli-reference.md"
     }
   ],
   "decoupling": []

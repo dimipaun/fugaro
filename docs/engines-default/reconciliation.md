@@ -1,14 +1,16 @@
 # Reconciliation: a default engine, a removal that sticks, and the engines-one-home follow-ups
 
-Checked against `integration/0.50.0` at `d3bb34439d`, 2026-12-25. Where this disagrees with [spec.md](spec.md), this wins.
+Checked against `integration/0.50.0` at `d3bb34439d`, 2026-12-25; amended the same day after review round 1, and re-checked against `main` at `dbd9ddb0fb`, which took that branch in. The work lands on `main`; the spec's base line is out of date. Where this disagrees with [spec.md](spec.md), this wins.
 
 One capability (the engines of a project), in four slices; no capability map.
+
+**The weakest fallback is dropped** (D5158, the owner after review round 1): with no default a run uses no engine, as today. Spec §1.3, §1.6, §1.7, §1.10 and the fallback half of §1.8 are not built.
 
 ## Assumptions
 
 - A1. "The project file" is this machine's `<project>.yaml` (`internal/localcfg`), which is also the runs bucket's project document.
 - A2. "The node" is the published policy node (`internal/projectpolicy`), the only source a run and a launch resolve an engine from.
-- A3. "The weakest engine" ranks by `config.Engine.Strength` alone; a name never breaks a tie, because strengths are unique (`validateEngineStrengths`).
+- A3. Withdrawn with the fallback (D5158).
 - A4. The release is 0.50.0, the one `integration/0.50.0` becomes.
 - A5. The follow-ups of #6834 to #6837 are taken as the issues wrote them; an item this document does not name is built as filed.
 
@@ -31,57 +33,72 @@ One capability (the engines of a project), in four slices; no capability map.
 
 ## Findings
 
-- **F1 (Exists).** The default is `engine.default`, one scalar, so "at most one" holds by construction. `fugaro engines use NAME` writes it. → D5120.
-- **F2 (Gap).** Nothing clears a pick. `engines use` takes exactly one argument (`cobra.ExactArgs(1)`) and only sets. `yamledit.RemoveKeyWithOptions`, `RemoveSeqItemByKey` and `RemoveSeqItemFieldByKey` already remove a scalar, a rule and a rule's member. → D5121, D5136, T2.
-- **F3 (Gap).** With no rank naming an engine, `resolveName` answers none and the run uses the project's own craft models (`engineLayer` returns the zero layer). The fallback is one new lowest rank in `resolveName`; every caller goes through `engine.Resolve` (`launchEngine`, `run.resolveEngine`, `runEnginesList`), so no caller changes. → D5122, T1.
-- **F4 (Exists).** `engine.FromDefault` is in `engine.Sources`, so `runstore` already accepts `from: default`. The console reads only the engine's name (`engine: 'label'` in `console/src/shared/schema.ts`). No wire version moves. → D5132.
-- **F5 (Rule).** `update` turned model grades into `grade-strong` (strength 10) and `grade-strongest` (20) with no default (`gradeEngines`, `internal/cli/update_grades_migrate.go`). `escalation.PickEngine` reads a run with no engine as below the lowest (D4572), so today such a project runs its craft models and rung 2 takes `grade-strong`. With the fallback every run starts on `grade-strong` and rung 2 takes `grade-strongest`. → D5123, D5124, T3.
-- **F6 (Gap).** "Starts running" needs a before and an after, and `update` keeps no marker (D5092 declined one). → D5124.
-- **F7 (Exists).** `engines rm` already refuses an engine the default, a repository, an area or another engine's `extends` names (`enginePointers`): "is still used by the default: move them first". Only the wording changes. → D5133, T5.
-- **F8 (Gap).** `publishedEngines` keeps an engine only the node holds, and `NodeRemovals` has no engines list (engines-one-home F14, O1). → D5125.
-- **F9 (Rule).** `node_removals` is a local key (`localKeys`, `internal/localcfg/keyhome.go`), is cut from every published copy (`internal/localcfg/shared.go`) and is cleared once the node drops the name (`clearReconciledRemovals`). It cannot stop another machine's repos file. → D5127.
-- **F10 (Gap).** The move takes this machine's repos-file engines even where a teammate's `update` already emptied the published layer (`enginesMoveStage.plan`, the `own` case), and the project file's merge keeps an engine one side added. So a removed engine returns from any stale repos file. → D5126, T7.
-- **F11 (Rule).** `localcfg.Parse` decodes with `KnownFields(true)`. A new project key in the bucket's project file reaches a teammate's file through the merge. → D5137, U1.
-- **F12 (Rule).** A removed list in a launcher-writable copy would let a launcher delete an engine; `shared.go` drops `node_removals`, `engines` and `engine` for that reason (D4130, D2607). The new key is dropped there too. → C-removed.
-- **F13 (Gap).** A pick or an `extends` on the node can still name an engine this machine removes (a teammate's pick). Dropping it would leave the node naming an engine it lacks. → D5133.
-- **F14 (Exists).** The stale machine's patch already names what it replaces (`replaced on the node:` in `policyMigrationForIn`), and the stage already knows whether the project file's merge ran (`takeMergedEngines` gets a nil `merged` when it did not). → D5128, T8.
-- **F15 (Exists).** #6834 lists "the policy stage's `Check` plans before the project file's merge" with the fix `takeMergedEngines` on the dry-run merge. It is the same code as D5128 and is built with it. → T8.
-- **F16 (Exists).** A bare `--strength` on a node-only engine copies the node's engine (`enginesNodeEngine`); a bare `--effort` does not. → D5131, T10.
-- **F17 (Gap).** #6834 says the merged catalog is never checked with `config.ValidateEngines`; a strength tie on the node would make "weakest" ambiguous. → T11, which the fallback's release needs.
-- **F18 (Rule).** A new `Config` field needs a registry row, the pinned row count (`cfmRegistryRows`, 609, stated in `docs/config-management`) and a `schemas/settings.schema.json` entry. → C-removed.
-- **F19 (Rule).** `update` is safe with runs in flight: a run resolved its engine at bootstrap (`run.resolveEngine`, memoized), so neither the fallback nor a removal changes what it holds. A `--pr` follow-up that carries a removed engine is refused as today (`unknownEngineErr`, D4137). `docs/design/update-in-flight.md` gains the removal beside the retirement. → T6.
+- **F1 (Exists).** The default is `engine.default`, one scalar, so "at most one" holds by construction. `fugaro engines use NAME` writes it. → D5140.
+- **F2 (Gap).** Nothing clears a pick. `engines use` takes exactly one argument (`cobra.ExactArgs(1)`) and only sets. `yamledit.RemoveKeyWithOptions`, `RemoveSeqItemByKey` and `RemoveSeqItemFieldByKey` already remove a scalar, a rule and a rule's member. → D5141, D5156, T2.
+- **F3 (Gap).** With no rank naming an engine, `resolveName` answers none and the run uses the project's own craft models (`engineLayer` returns the zero layer). The spec's fallback would be one new lowest rank there, reaching every caller of `engine.Resolve`. → D5142, D5158.
+- **F4 (Exists).** `engine.FromDefault` is in `engine.Sources`, so `runstore` already accepts `from: default`. The console reads only the engine's name (`engine: 'label'` in `console/src/shared/schema.ts`). No wire version moves. → D5152 (withdrawn).
+- **F5 (Rule).** `update` turned model grades into `grade-strong` (strength 10) and `grade-strongest` (20) with no default (`gradeEngines`, `internal/cli/update_grades_migrate.go`). `escalation.PickEngine` reads a run with no engine as below the lowest (D4572), so today such a project runs its craft models and rung 2 takes `grade-strong`. With the fallback every run starts on `grade-strong` and rung 2 takes `grade-strongest`. → D5143, D5158.
+- **F6 (Gap).** "Starts running" needs a before and an after, and `update` keeps no marker (D5092 declined one). → D5144.
+- **F7 (Exists).** `engines rm` already refuses an engine the default, a repository, an area or another engine's `extends` names (`enginePointers`): "is still used by the default: move them first". Only the wording changes. → D5153, T5.
+- **F8 (Gap).** `publishedEngines` keeps an engine only the node holds, and `NodeRemovals` has no engines list (engines-one-home F14, O1). → D5145.
+- **F9 (Rule).** `node_removals` is a local key (`localKeys`, `internal/localcfg/keyhome.go`), is cut from every published copy (`internal/localcfg/shared.go`) and is cleared once the node drops the name (`clearReconciledRemovals`). It cannot stop another machine's repos file. → D5147.
+- **F10 (Gap).** The move takes this machine's repos-file engines even where a teammate's `update` already emptied the published layer (`enginesMoveStage.plan`, the `own` case), and the project file's merge keeps an engine one side added. So a removed engine returns from any stale repos file. → D5146, T7.
+- **F11 (Exists, corrected after review round 1).** An older CLI does not refuse a key it does not know: at `v0.49.0` the load sets it aside (`setAsideUnknown`, `internal/localcfg/configfile.go`) with the warning "the config holds engines_removed, which this release does not know: left as it is", and the project document's read drops it (`withoutUnknownKeys`, `internal/cli/projectcfg_publish.go`). So a teammate on 0.49.0 carries on, ignores the list and can republish a removed engine from their repos file until they upgrade. → D5157.
+- **F12 (Rule, corrected after review round 1).** The copy that carries `engines_removed` is the project document, which only operators can write (`docs/bucket-iam/spec.md`, D4102). An agent's session cannot use it: `WithPublished` (`internal/localcfg/keyhome.go`) takes every project key from the published document there, and `publishProjectConfig` returns early on the agent mark. The legacy shared config names what it never carries (`sharedForbidden`, `sharedNeverPublished` in `internal/cli/sharedcfg.go`; the drop in `internal/localcfg/shared.go`): the new key joins `engines` there for consistency, not as the fence. → T4, T6.
+- **F13 (Gap).** A pick or an `extends` on the node can still name an engine this machine removes (a teammate's pick). Dropping it would leave the node naming an engine it lacks. → D5153.
+- **F14 (Exists).** The stale machine's patch already names what it replaces (`replaced on the node:` in `policyMigrationForIn`), and the stage already knows whether the project file's merge ran (`takeMergedEngines` gets a nil `merged` when it did not). → D5148, T8.
+- **F15 (Exists).** #6834 lists "the policy stage's `Check` plans before the project file's merge" with the fix `takeMergedEngines` on the dry-run merge. It is the same code as D5148 and is built with it. → T8.
+- **F16 (Exists).** A bare `--strength` on a node-only engine copies the node's engine (`enginesNodeEngine`); a bare `--effort` does not. → D5151, T10.
+- **F17 (Gap).** #6834 says the merged catalog is never checked with `config.ValidateEngines`. `EngineRoutingProblems` already refuses the publish at the two places the catalog is built (`policyNodeForPublish`, the generation-behind patch); its third caller, `unrouted` in the move, probes one engine and is left alone. → T11.
+- **F18 (Rule, corrected after review round 1).** A new `Config` field needs a row in `internal/settings/registry.go` (`TestRegistryCoversEveryConfigField`, `internal/settings/registry_test.go`), the pinned row count (`cfmRegistryRows`, 609, stated in `docs/config-management`) and a `schemas/settings.schema.json` entry. → T4.
+- **F19 (Rule, corrected after review round 1).** A run resolves its engine once per execution (`run.resolveEngine` is memoized in the process; `applyEngine` runs from `resolvePolicy`). A later execution of the same run, after a pause, may resolve again (U1). So a removal is a step that can reach a run: `update` names it in its in-flight lines, beside the retirement, and `docs/design/update-in-flight.md` says what such a run and a `--pr` follow-up meet (`unknownEngineErr`, D4137). → T6.
 - **F20 (Wrong, in the issue).** #6835 names `reasonEngines` and `reasonEngineAreas` in `writers_labels.go`; no such symbol exists on the branch. T10 searches that file for the stale wording and says what it found.
 - **F21 (Gap).** No `docs/releases/v0.50.0.md` exists yet; the notes are written when the release is cut (`docs/releases/README.md`). → After-deploy steps in the plan.
-- **F22 (Gap).** A launch on this release with a job image behind it resolves the weakest engine at the launch and none in the run, until the nightly rebuild. → D5135.
+- **F22.** Withdrawn with the fallback (D5158).
+- **F23 (Rule, review round 1).** `applyEngine` refuses a challenger arm whose engine names a coder model, and both grade engines name one: under the fallback every arm of a grade-migrated project would be refused. → D5158.
+- **F24 (Rule, review round 1).** `launchEngine` feeds the resolved lineup into the launch's allowed-model and pool checks, so the fallback would judge every launch by the weakest engine's models from the `brew upgrade` on, before any `update`. → D5158.
+- **F25 (Rule, review round 1).** A `--pr` follow-up carries the record's engine whatever rank chose it (`internal/cli/followup.go`, D4129), so under the fallback every pull request would be pinned to the weakest engine and refused once it was removed. → D5158.
+- **F26 (Rule, review round 1).** `PickEngine` answers false with nothing above the run's engine: a project with one ranked engine would lose rung 2 under the fallback. → D5158.
+- **F27 (Gap, review round 1).** `userSave` (`internal/cli/user.go`) renders from a whole `Config` and has 19 callers, several inside `update`. A compare-and-swap there is a new refusal inside `update`, and keeping comments needs another write path. → D5159.
+- **F28 (Gap, review round 1).** `takeMergedEngines` copies only `Engines` and `Engine` from the merged project file; the removed list must come with them or the first `update` after a teammate's removal plans from the old list. → T6.
+- **F29 (Rule, review round 1).** `website/content/cli-reference.md` is generated from the commands' help and pinned (`internal/cli/docs_website_cliref_test.go`): a task that changes a command's help edits it. → T2, T5, T10.
+- **F30 (Gap, review round 1).** `buildProjectPolicy` also calls `publishedEngines`, so `fugaro project policy publish` drops a removed engine too. → T6, which prints the same line there.
 
 ## Decisions
 
 | # | Question | Answer |
 | --- | --- | --- |
-| D5120 | How the default is stored (F1) | **The `engine.default` scalar; `fugaro engines use NAME` sets it.** Owner, 2026-12-25 (the recommendation). Declined: a `default: true` flag per engine, which needs a uniqueness check. |
-| D5121 | How the default is cleared (F2) | **`fugaro engines use --none`**; with `--repo`, or `--area --name`, it clears that pick. Owner, 2026-12-25 (the recommendation). Declined: a new `engines default` command. |
-| D5122 | "Weakest" when strength is optional (F3) | **The lowest strength, among engines that carry one; with none, no engine, as today.** Owner, 2026-12-25 (the recommendation). Declined: requiring a strength; ranking an unranked engine lowest. |
-| D5123 | The fallback and the grade engines (F5) | **The fallback applies to every catalog with a strength, the grade engines included.** Owner, 2026-12-25 (the recommendation). A project that wants its old base adds a weaker engine (strengths 1 to 9 are free) or sets a default. Declined: skipping untouched grade engines; dropping the fallback. |
-| D5124 | When `update` prints the weakest line (F6) | **On every `update` while no default is published and an engine has a strength.** Owner, 2026-12-25 (the recommendation). One line naming the engine and `fugaro engines use`. Declined: no line in `update`. |
-| D5125 | #6833.1: `engines rm` and the node (F8) | **The removal reaches the node at the next `update`**, which prints one line. Owner, 2026-12-25 (the recommendation). Declined: `rm` writing the node at once; leaving the node alone. |
-| D5126 | #6833.2: a removed engine and an old repos file (F10) | **It stays removed.** The move skips a removed name and says so. `fugaro engines set NAME` takes the name back. Owner, 2026-12-25 (the recommendation). **Amends D5092.** |
-| D5127 | Where the removed record lives (F9, F11) | **A shared key in the project file, `engines_removed`**, a list of names that stays until `engines set NAME`. Owner, 2026-12-25 (the recommendation). Declined: `node_removals.engines`, which sticks on one machine only. |
-| D5128 | #6833.3: a stale machine's engine over a teammate's (F14) | **Where no merge of the project file ran, `update` keeps the node's engine when the local one differs**, and prints one line naming it and `fugaro engines set`. Owner, 2026-12-25 (the recommendation). **Amends D5103.** |
-| D5129 | #6833.4: the unpublished-edit refusal | **It stays.** Owner, 2026-12-25 (not the recommendation, which was to carry the edit over). No task. |
-| D5130 | #6833.5: an effort-only edit | **`update` prints one line**: the engine, that its models were kept from the published policy, and `fugaro engines set`. Owner, 2026-12-25 (the recommendation). **Amends D5095.** |
-| D5131 | #6833.6: `--effort` on a node-only engine (F16) | **It copies the node's engine and sets the effort.** Owner, 2026-12-25 (the recommendation). Declined: a refusal; leaving it. |
-| D5132 | The fallback's rank and wire shape (F4) | Resolution: `from: default`, the existing `engine.FromDefault`. `engines list --json` keeps `default` as the pick and gains `weakest`, the name the fallback answers, present only when no default is set. |
-| D5133 | Removing an engine something still names (F7, F13) | Resolution: `engines rm` keeps its refusal and names `fugaro engines use --none` when the default is the pointer. At publish, a removed engine the node's pick or an `extends` still names stays on the node, and `update` prints one line naming the pointer. Nothing is refused. |
-| D5134 | A name in both `engines` and `engines_removed` | Resolution: the stated engine wins and the list entry is ignored; `engines set NAME` removes the entry in the same write. The load refuses neither. |
-| D5135 | A launch ahead of its job image (F22) | Resolution: no gate. The run's own resolution is the answer, and the nightly rebuild closes the gap ("a writer never judges a reader's release"). |
-| D5136 | `--none`'s shape (F2) | Resolution: `--none` takes no NAME and a NAME with it is refused. Bare, it removes `engine.default`; with `--repo`, that `engine.repos` entry; with `--area --name`, the rule; with all three, that repository's member of the rule. Clearing what is not set writes nothing, says so and exits 0. |
-| D5137 | A teammate on an older CLI (F11) | Resolution: `engines_removed` is written only by `engines rm`, so a project that never removes an engine never carries it. Where it is carried, an older CLI's refusal names the key and `brew upgrade` is the fix; U1 says whether it is refused at all. |
+| D5140 | How the default is stored (F1) | **The `engine.default` scalar; `fugaro engines use NAME` sets it.** Owner, 2026-12-25 (the recommendation). Declined: a `default: true` flag per engine, which needs a uniqueness check. |
+| D5141 | How the default is cleared (F2) | **`fugaro engines use --none`**; with `--repo`, or `--area --name`, it clears that pick. Owner, 2026-12-25 (the recommendation). Declined: a new `engines default` command. |
+| D5142 | "Weakest" when strength is optional (F3) | First answer: the lowest strength, among engines that carry one (owner, 2026-12-25, the recommendation). **Withdrawn by D5158.** |
+| D5143 | The fallback and the grade engines (F5) | First answer: it applies to every ranked catalog, the grade engines included (owner, 2026-12-25, the recommendation). **Withdrawn by D5158.** |
+| D5144 | When `update` prints the weakest line (F6) | First answer: on every `update` while it holds (owner, 2026-12-25, the recommendation). **Withdrawn by D5158.** |
+| D5145 | #6833.1: `engines rm` and the node (F8) | **The removal reaches the node at the next `update`**, which prints one line. Owner, 2026-12-25 (the recommendation). Declined: `rm` writing the node at once; leaving the node alone. |
+| D5146 | #6833.2: a removed engine and an old repos file (F10) | **It stays removed.** The move skips a removed name and says so. `fugaro engines set NAME` takes the name back. Owner, 2026-12-25 (the recommendation). **Amends D5092.** |
+| D5147 | Where the removed record lives (F9, F11) | **A shared key in the project file, `engines_removed`**, a list of names that stays until `engines set NAME`. Owner, 2026-12-25 (the recommendation). Declined: `node_removals.engines`, which sticks on one machine only. |
+| D5148 | #6833.3: a stale machine's engine over a teammate's (F14) | **Where no merge of the project file ran, `update` keeps the node's engine when the local one differs**, and prints one line naming it and `fugaro engines set`. Owner, 2026-12-25 (the recommendation). **Amends D5103.** |
+| D5149 | #6833.4: the unpublished-edit refusal | **It stays.** Owner, 2026-12-25 (not the recommendation, which was to carry the edit over). No task. |
+| D5150 | #6833.5: an effort-only edit | **`update` prints one line**: the engine, that its models were kept from the published policy, and `fugaro engines set`. Owner, 2026-12-25 (the recommendation). **Amends D5095.** |
+| D5151 | #6833.6: `--effort` on a node-only engine (F16) | **It copies the node's engine and sets the effort.** Owner, 2026-12-25 (the recommendation). Declined: a refusal; leaving it. |
+| D5152 | The fallback's rank and wire shape (F4) | Withdrawn by D5158. `engines list` already prints `default: none` and needs no change. |
+| D5153 | Removing an engine something still names (F7, F13) | Resolution: `engines rm` keeps its refusal and names `fugaro engines use --none` when the default is the pointer. At publish, a removed engine the node's pick or an `extends` still names stays on the node, and `update` prints one line naming the pointer. Nothing is refused. O1 asks the owner to confirm it. |
+| D5154 | A name in both `engines` and `engines_removed` | Resolution: the stated engine wins and the list entry is ignored; `engines set NAME` removes the entry in the same write. The load refuses neither. |
+| D5155 | A launch ahead of its job image (F22) | Withdrawn by D5158. |
+| D5156 | `--none`'s shape (F2) | Resolution, **amended after review round 1**: `--none` takes no NAME and a NAME with it is refused. Bare, it removes `engine.default`; with `--repo`, that `engine.repos` entry; with `--name RULE`, that area rule whole, found by its name (`--area` is not needed and is refused). `--repo` with `--name` is refused under `--none`: no helper removes one member of a rule, and the spec asks for none. Clearing what is not set writes nothing, says so and exits 0. |
+| D5157 | A teammate on an older CLI (F11) | Resolution, **amended after review round 1**: nothing is refused. A teammate on 0.49.0 ignores the list with a warning, so D5146 holds for them only once they upgrade; if they republish a removed engine, `engines rm` removes it again. |
+| D5158 | The fallback, after review round 1 (F23–F26) | **Dropped.** With no default a run uses no engine, as today. Owner, 2026-12-25 (not the recommendation, which was to keep it behind guards). Withdraws D5142, D5143, D5144, D5152 and D5155. |
+| D5159 | #6834's `userSave` item (F27) | **Its own spec; not built here.** Owner, 2026-12-25 (the recommendation). It stays open on #6834. |
+| D5160 | T11 and a node that already holds a problem (F17) | Resolution: the publish is refused only for a problem the merge adds. A problem the node already holds without this file is printed as one line and does not stop `update`. |
+| D5161 | #6834's "a model with shell characters still prints" | Resolution: the unrouted line prints a model only when it passes the check the effort line already uses; `config.ModelIDProblem` is not tightened, because real model IDs carry `:` and `[`. |
+| D5162 | D5146 on a machine whose project file never merges (F14) | Resolution: it yields there. Such a machine never reads the bucket's list, so it still adds an engine the node lacks, a removed one included; T8's line names every engine it adds. O2 asks the owner to confirm it. |
 
-D5138–D5139 are reserved and unused.
+D5163–D5169 are reserved and unused.
 
 ## Open items
 
-None.
+- **O1.** Confirm D5153: a removed engine a teammate's pick still names stays on the node until that pick moves.
+- **O2.** Confirm D5162: on a machine whose project file never merges, a removed engine can come back.
+- **O3.** #6835 says `resolveEngine`'s refusal "no longer offers another published engine". T16 pins and shortens the text and does not restore the offer; say if it should.
 
 ## Open tensions
 
@@ -89,7 +106,7 @@ None.
 
 ## UNVERIFIED
 
-- **U1.** Whether a CLI of 0.49.0 refuses a project file that carries `engines_removed` (F11). `localcfg.Parse` is strict on this branch; the 0.49.0 merge path was not run. C-removed's builder runs a 0.49.0 binary against a file with the key and writes what it meets in the pull request.
+- **U1.** Whether a later execution of a paused run resolves its engine again against the node as it then stands (F19). T6's builder reads the resume path and writes what it finds in `docs/design/update-in-flight.md`; the plan assumes it does.
 - **U2.** #6834's open question from E1: whether a real installation with no default profile needs two updates to write one (`init_policy_migrate.go`). T15 checks it against the test rig and says so; only the owner's live `update` settles it.
 - **U3.** #6836's 300 MB figure for a deeply nested `preflight` value is the issue's computation, not a measurement. T17's test measures it.
 - **U4.** Each bullet of #6834 to #6837 was checked for the symbol or file it names (all exist except F20's), not reproduced.
