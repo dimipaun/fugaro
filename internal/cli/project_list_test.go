@@ -171,6 +171,20 @@ func TestTrustedAddToABlockWithNoListKeepsThePublished(t *testing.T) {
 	}
 }
 
+// A removal brings back no account the file already leaves out.
+func TestTrustedRmFromABlockWithNoListWritesNothing(t *testing.T) {
+	f := settingsCloudFixture(t)
+	f.db.Set(projectpolicy.PathShared(), settingsCloudFollowupNode([]string{"1001", "1003"}, false))
+	f.appendConfig(t, "followup:\n  allow_public: false\n")
+	before := readFileString(t, os.Getenv("FUGARO_CONFIG"))
+	if out, errOut, err := execute(t, "project", "trusted", "rm", "1001", "--no-apply"); err != nil {
+		t.Logf("%v\n%s\n%s", err, out, errOut)
+	}
+	if got := readFileString(t, os.Getenv("FUGARO_CONFIG")); got != before {
+		t.Errorf("the removal wrote:\n%s", got)
+	}
+}
+
 func TestBinariesSetNamesWhatItDrops(t *testing.T) {
 	collectionFixture(t)
 	if _, _, err := execute(t, "project", "binaries", "set", "a/*.png, b/*.png"); err == nil || !strings.Contains(err.Error(), "one argument per pattern") {
@@ -231,6 +245,9 @@ func TestImageMapVerbs(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("ls does not say %q:\n%s", want, out)
 		}
+	}
+	if _, _, err := execute(t, "image", "map", "add", "acme/app", "base"); err == nil || !strings.Contains(err.Error(), "already") {
+		t.Errorf("add over a mapping: err = %v, want the refusal", err)
 	}
 	if _, _, err := execute(t, "image", "map", "rm", "acme/gone"); err == nil {
 		t.Error("a mapping that is not there was removed")

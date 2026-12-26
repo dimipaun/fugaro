@@ -3086,7 +3086,7 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 		if start, _, err = seedPublished(cmd.Context(), lc, target.path, old, seed); err != nil {
 			return err
 		}
-		if key == "followup.trusted" {
+		if key == "followup.trusted" && o.add != "" {
 			if start, _, err = seedPublished(cmd.Context(), lc, target.path, start, key); err != nil {
 				return err
 			}
