@@ -1385,6 +1385,7 @@ var localRows = []Row{
 	locLocal("engine.areas.*.members.*.repo", "none", "engines", docEngines),
 	locLocal("engine.areas.*.members.*.paths", "none: the whole repository", "engines", docEngines),
 	locLocal("engine.areas.*.engine", "none", "engines", docEngines),
+	locLocal("engines_removed", "none: no engine is recorded as removed", "engines", docEngines),
 	// The project's routing table (docs/model-credentials-routing/spec.md,
 	// D3182, RT2): the ordered entries that say which credential reaches which
 	// model, and `admit` per source — the repositories a source of the three

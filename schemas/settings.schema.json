@@ -792,6 +792,9 @@
         "engines.*.strength": {
           "default": "unset = none: never escalated to"
         },
+        "engines_removed": {
+          "default": "unset = none: no engine is recorded as removed"
+        },
         "endpoints.api_keys": {
           "default": "unset = the global API Keys endpoint"
         },
