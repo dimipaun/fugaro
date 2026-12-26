@@ -106,8 +106,8 @@ func TestEnginesDefaultMustBeInCatalog(t *testing.T) {
 }
 
 // TestValidateEnginesAcceptsNoneAsAPick: `none` is the word that clears the
-// default and a repository's pick, so it is no engine's name and never an
-// area's engine (D5177, D5179).
+// default and a repository's pick, and never an area's engine; a catalog that
+// already holds an engine of that name still loads (D5177, D5179).
 func TestValidateEnginesAcceptsNoneAsAPick(t *testing.T) {
 	catalog := "  engines:\n    fast:\n      crafts:\n        coder: {model: vendor/model-a}\n"
 	if ps := enginesProblems(t, catalog+"  engine:\n    default: none\n    repos:\n      acme/web: none\n"); len(ps) != 0 {
@@ -120,9 +120,9 @@ func TestValidateEnginesAcceptsNoneAsAPick(t *testing.T) {
 	if got := strings.Join(problemTexts(ps), "\n"); !strings.Contains(got, "engine.areas[0].engine") {
 		t.Errorf("none as an area's engine: refusals =\n%s", got)
 	}
-	ps = enginesProblems(t, "  engines:\n    none:\n      crafts:\n        coder: {model: vendor/model-a}\n  engine:\n    default: none\n")
-	if got := strings.Join(problemTexts(ps), "\n"); !strings.Contains(got, "engines.none") {
-		t.Errorf("an engine named none: refusals =\n%s", got)
+	// An engine an earlier release let be named none must not fail the load.
+	if ps := enginesProblems(t, "  engines:\n    none:\n      crafts:\n        coder: {model: vendor/model-a}\n  engine:\n    default: none\n"); len(ps) != 0 {
+		t.Errorf("an existing engine named none is refused: %v", problemTexts(ps))
 	}
 }
 

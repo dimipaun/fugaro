@@ -16,9 +16,10 @@ var EngineNameRE = regexp.MustCompile(`^[A-Za-z0-9-]{1,32}$`)
 
 // EngineNone is the word that clears a pick: written as engine.default or as
 // an engine.repos value it states "no engine here", which silence cannot say
-// to a publish that only overrides what the file states (D5177). It is
-// therefore no engine's name, and never an area's engine: an area is cleared
-// by removing its rule (D5179).
+// to a publish that only overrides what the file states (D5177). It is never
+// an area's engine: an area is cleared by removing its rule. A catalog an
+// earlier release wrote may hold an engine of this name and still loads; the
+// commands refuse to write a second meaning beside it (D5179).
 const EngineNone = "none"
 
 // ValidateEngines reports every rule the engines catalog and the project's pick
@@ -41,8 +42,7 @@ const EngineNone = "none"
 //   - extends names an engine of the catalog that extends none (D4120): a
 //     chain is a catalog nobody can read a craft's model off.
 //   - default, every repos entry and every area's engine name a catalog engine;
-//     the default and a repos entry may instead be EngineNone, which no engine
-//     may be named.
+//     the default and a repos entry may instead be EngineNone.
 //
 // What is NOT here is whether a routing entry matches a model, or whether a
 // model passes the launch checks: both are asked where the catalog is published
@@ -87,9 +87,6 @@ func validateEngine(engines Engines, name, at string) []Problem {
 	e := engines[name]
 	base := at + "." + showKey(name)
 	var ps []Problem
-	if name == EngineNone {
-		ps = append(ps, Problem{Path: base, Message: "`none` is the word that clears a pick, not an engine's name: rename the engine"})
-	}
 	if !EngineNameRE.MatchString(name) {
 		ps = append(ps, Problem{Path: base, Message: "an engine's name is 1 to 32 characters of A-Z, a-z, 0-9 and '-': rename it, and update the default, the repositories and the areas that name it"})
 	}

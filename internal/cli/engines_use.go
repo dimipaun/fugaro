@@ -160,6 +160,10 @@ func runEnginesUseNone(cmd *cobra.Command, o enginesUseOptions, repo string) err
 			var next []byte
 			var err error
 			if keyField == "" {
+				// Beside an engine of that name the word would pick it, not clear.
+				if _, ok := prev.Engines[config.EngineNone]; ok {
+					return nil, userErr("engines.none exists, so `none` would pick it: rename that engine first; nothing was written")
+				}
 				next, err = yamledit.SetScalar(old, path, config.EngineNone)
 			} else {
 				// The edit removes the first item the key finds, so that item is

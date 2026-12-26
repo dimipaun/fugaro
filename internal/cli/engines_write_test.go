@@ -219,19 +219,51 @@ func TestEnginesUseNoneClears(t *testing.T) {
 }
 
 // TestEnginesUseNoneRefusesACatalogHoldingNone: a file an earlier release let
-// name an engine `none` is refused naming it, so the word never means two
-// things (D5179).
+// name an engine `none` still loads, and beside it neither the word nor a
+// second engine of that name is written (D5179).
 func TestEnginesUseNoneRefusesACatalogHoldingNone(t *testing.T) {
 	path := enginesLocal(t, "engines:\n  none:\n    crafts:\n      coder:\n        model: vendor/model-a\n")
 	noAgentSession(t)
 	noTerminal(t)
+	if _, ok := enginesRead(t, path).Engines["none"]; !ok {
+		t.Fatal("the engine named none did not load")
+	}
 	before := readFileString(t, path)
-	out, _, err := execute(t, "engines", "use", "--none")
-	if err == nil || !strings.Contains(err.Error(), "engines.none") {
-		t.Fatalf("err = %v\n%s", err, out)
+	for _, args := range [][]string{
+		{"engines", "use", "--none"},
+		{"engines", "use", "--none", "--repo", "acme/app"},
+	} {
+		out, _, err := execute(t, args...)
+		if err == nil {
+			t.Fatalf("%v was not refused:\n%s", args, out)
+		}
+		if msg := err.Error(); len(msg) > 140 || !strings.Contains(msg, "engines.none") || !strings.Contains(msg, "nothing was written") {
+			t.Errorf("%v: err = %q", args, msg)
+		}
 	}
 	if readFileString(t, path) != before {
 		t.Error("the refused clear changed the file")
+	}
+}
+
+// TestEnginesSetNoneRefused: `none` is the word that clears a pick, so no
+// engine is written under it, on a file with or without one (D5179).
+func TestEnginesSetNoneRefused(t *testing.T) {
+	for _, body := range []string{"", "engines:\n  none:\n    crafts:\n      coder:\n        model: vendor/model-a\n"} {
+		path := enginesLocal(t, body)
+		noAgentSession(t)
+		noTerminal(t)
+		before := readFileString(t, path)
+		out, _, err := execute(t, "engines", "set", "none", "--craft", "coder=vendor/model-b")
+		if err == nil {
+			t.Fatalf("engines set none was not refused:\n%s", out)
+		}
+		if msg := err.Error(); len(msg) > 140 || !strings.Contains(msg, "reserved") || !strings.Contains(msg, "nothing was written") {
+			t.Errorf("err = %q", msg)
+		}
+		if readFileString(t, path) != before {
+			t.Error("the refused set changed the file")
+		}
 	}
 }
 
