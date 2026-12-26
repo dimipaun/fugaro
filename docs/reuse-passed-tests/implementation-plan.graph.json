@@ -32,14 +32,16 @@
           "internal/runner/inherit_test.go",
           "internal/runner/runner.go",
           "internal/runner/gate.go",
-          "internal/runner/prflow.go",
           "internal/runner/shadow.go",
           "internal/runner/outcome.go",
           "internal/verify/verify.go",
           "internal/verify/shards.go",
           "internal/runstore/runstore.go",
           "schemas/result.schema.json",
-          "schemas/schemas_test.go"
+          "schemas/schemas_test.go",
+          "internal/runner/inherit_internal_test.go",
+          "internal/runner/outcome_test.go",
+          "SECURITY.md"
         ]
       }
     },
@@ -92,7 +94,8 @@
           "internal/runner/verifyserve.go",
           "internal/runner/inherit_e2e_test.go",
           "docs/design/v1.md",
-          "docs/in-run-targeted-verify/README.md"
+          "docs/in-run-targeted-verify/README.md",
+          "internal/runner/export_test.go"
         ]
       }
     }
@@ -101,7 +104,7 @@
     {
       "task": "T4",
       "needs": "T2",
-      "reason": "one file: both write internal/runner/prflow.go, and T4 reads the field T2 adds"
+      "reason": "interface: Record.InheritedVerify; a contract for one struct would lengthen the path"
     },
     {
       "task": "T5",

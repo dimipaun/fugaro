@@ -21,8 +21,9 @@ Nothing is implemented. **No task is approved**; each needs the owner's explicit
 
 ## Review focus
 
-- A forged or edited record cannot make a pull request ready: the `runner` mark, the match and the base are each checked (T2).
-- A failed test newer than the pass, on the same commit, wins over the pass (T2).
+- A record with no `runner` mark, or from a run with no fence mark, makes nothing ready (T2).
+- A failed test newer than the pass, on the same commit, wins over the pass, a `since` one too (T2).
+- A red test gate on an inherited commit never ends ready without a passing test (T2).
 - A pull request retargeted to another base inherits nothing (T2).
 - The conflict-resolving agent cannot choose the rebase's test command (T1).
 - `fugaro verify test` with uncommitted changes always runs (T3).
@@ -43,12 +44,12 @@ Nothing is implemented. **No task is approved**; each needs the owner's explicit
 - Reviewer tier: opus with a mandatory independent review (a later run's readiness rests on this record).
 
 ### T2: a follow-up inherits an earlier run's passed test
-- Acceptance: a follow-up that starts on a commit its chain passed runs no last verify there and can end ready; after a new commit, its tests measure from the inherited pass and its last verify trusts the chain. It inherits nothing in every case the reconciliation's **Which records**, **The rule** and **What matches** exclude, for a local run, or for an implement stage with no fence (F10). `inherited_verify` is on the record exactly when something was inherited, and `final_verify_reused` is never set to an inherited number.
-- Files: `internal/runner/inherit.go` (new), `internal/runner/inherit_test.go` (new), `internal/runner/runner.go` (the field, the call, `Decide`, the change-set verdict), `internal/runner/gate.go` (`finalVerify`, `verifyRecord`), `internal/runner/prflow.go` (`verifiedHead`), `internal/runner/shadow.go`, `internal/runner/outcome.go` (`chainText` names the run), `internal/verify/verify.go`, `internal/verify/shards.go`, `internal/runstore/runstore.go`, `schemas/result.schema.json`, `schemas/schemas_test.go`. Over five files: one accessor, and the readers that must all move to it at once.
-- Reuses: `verifiedChainOn`, `latestVerifiedTest`; the walk of `publishedBefore`; `shardEnvPairs`; `redactAll`.
-- Interfaces: produces `runstore.InheritedVerify{RunID string; N int; HeadSHA string; Tests int; Flaky []string}` as `Record.InheritedVerify`, JSON `inherited_verify`; `verify.Record.FromRun string` with `json:"-"`; `verify.ScopeFilterText`, the exported `scopeFilterText`; `func (r *run) inheritVerifies(ctx context.Context)`, called at the end of bootstrap, after `prepareFollowUp` or `prepareResume`; `func (r *run) trustedVerifyRecords() []verify.Record`, the inherited records and then this run's own.
-- Tests: `TestAFollowUpInheritsAPassedTest` (no last verify, ready, the field), `TestAnInheritedPassIsABase` (a new commit: scope `since` from the start, no last verify), `TestAChainAcrossTwoRunsIsInherited`, `TestNothingIsInheritedOnAnyDoubt` (a table: unmarked, failed, a later failure, unclean, picked, selected, another workflow, config, launch variable, scope or base, no config digest, an unreadable record, a local run), `TestAnotherImageBuildStillInherits`, `TestAnInheritedPassVerifiesTheChangeSetMember`.
-- Command: `go test ./internal/runner/ -run 'Inherit|TestAChainAcross|TestARunEndsWithAFinalVerify|TestTheReportedRun|TestDecide' -count=1 && go test ./internal/verify/ ./internal/runstore/ ./schemas/ -run 'Scope|Shard|Record|Schema' -count=1`
+- Acceptance: a follow-up that starts on a commit its chain passed runs no last verify there and can end ready; after a new commit, its tests measure from the inherited pass and its last verify trusts the chain. Every exclusion in the reconciliation's **Resolutions** holds. A red test gate drops what was inherited, and the last verify runs. `inherited_verify` and `agents_fenced` are written as stated, and `final_verify_reused` is never set to an inherited number.
+- Files: `internal/runner/inherit.go` (new), `internal/runner/inherit_test.go` (new), `internal/runner/inherit_internal_test.go` (new), `internal/runner/runner.go` (the fields, the calls, `Decide`, the change-set verdict), `internal/runner/gate.go` (`finalVerify`, `verifyRecord`, `runGate`), `internal/runner/shadow.go`, `internal/runner/outcome.go` (`latestVerifiedTest`; `chainText` names the run), `internal/runner/outcome_test.go`, `internal/verify/verify.go`, `internal/verify/shards.go`, `internal/runstore/runstore.go`, `schemas/result.schema.json`, `schemas/schemas_test.go`, `SECURITY.md` (the trust boundary, in two sentences). Over five files: one accessor, and the readers that must all move to it at once.
+- Reuses: `verifiedChainOn`; the walk of `publishedBefore`; `publishUnfenced`; `redactAll`.
+- Interfaces: produces `runstore.InheritedVerify{RunID string; N int; HeadSHA string; Tests int; Flaky []string}` as `Record.InheritedVerify`, JSON `inherited_verify`; `Record.AgentsFenced bool`, JSON `agents_fenced,omitempty`; `verify.Record.FromRun string` with `json:"-"`; `verify.ScopeFilterText` and `verify.ShardEnvPairs`, exported from `scopeFilterText` and `shardEnvPairs`; `func (r *run) inheritVerifies(ctx context.Context)`, called in `Run` after `preflight` and before the mode switch, where the fence mark is set too; `func (r *run) trustedVerifyRecords() []verify.Record`, the inherited chain oldest first and then this run's own; `func (r *run) dropInherited()`.
+- Tests: `TestAFollowUpInheritsAPassedTest` (no last verify, ready, the fields), `TestAnInheritedPassIsABase` (a new commit: scope `since` from the start, no last verify), `TestAChainAcrossTwoRunsIsInherited`, `TestNothingIsInheritedOnAnyDoubt` (a table: unmarked, no fence mark, failed, a later `run` failure, a later `since` failure, unclean, picked, selected, another workflow, config, launch variable, scope, publication input or base, a release bump, a redacted value, no config digest, an empty base, a paused run between, an unreadable record or task, an A/B pair, a local run), `TestAnUnfencedRunInheritsNothing` (internal, `IsolationOff` false, as `TestPublishUnfencedRefused`), `TestARedGateDropsTheInheritedPass`, `TestAnotherImageBuildStillInherits`, `TestAnInheritedPassVerifiesTheChangeSetMember`, `TestAFailedSinceIsTheLatestTest`.
+- Command: `go test ./internal/runner/ -run 'Inherit|TestAChainAcross|TestAFailedSince|TestARunEndsWithAFinalVerify|TestTheReportedRun|TestDecide|TestFollowUp' -count=1 & go test ./internal/verify/ ./internal/runstore/ ./schemas/ -run 'Scope|Shard|Record|Schema' -count=1 & go test ./internal/cli/ -run Docs -count=1 & wait`
 - Red step: `TestAFollowUpInheritsAPassedTest` fails: the suite ran.
 - Depends on: none.
 - Commit: `feat(runner): a follow-up inherits an earlier run's passed test (#6704)`
@@ -74,16 +75,16 @@ Nothing is implemented. **No task is approved**; each needs the owner's explicit
 - Tests: `TestTheStatusSectionNamesTheInheritedRun`, `TestTheReportNamesTheInheritedRun`, `TestAnOwnTestIsShownOverAnInheritedOne`, `TestDiagnoseNamesTheInheritedRun`, `TestRunsShowNamesTheInheritedRun`.
 - Command: `go test ./internal/runner/ -run 'TestTheStatusSection|TestTheReport|TestAnOwnTest|Verify' -count=1 & go test ./internal/cli/ -run 'TestDiagnose|TestRunsShow|TestLaconic' -count=1 & wait`
 - Red step: `TestTheStatusSectionNamesTheInheritedRun` fails with "no test run yet".
-- Depends on: T2, for the record field, and for `prflow.go`, which both write.
+- Depends on: T2, for the record field.
 - Commit: `feat(runner): name the run whose tests a follow-up inherited (#6704)`
 - Reviewer tier: standard.
 
 ### T5: join them, and prove the reported case
-- Acceptance: the served verify reads `trustedVerifyRecords`, for the answer and for the base. End to end: a first run left a draft, a rebase run puts it on a moved base, and a follow-up whose agent commits nothing and calls `fugaro verify test` reviews and ends ready with the test command run once in all, in the rebase. The same follow-up with a `check: test` gate runs the gate's command. The docs say it.
-- Files: `internal/runner/verifyserve.go`, `internal/runner/inherit_e2e_test.go` (new), `docs/design/v1.md` (§4.2 and §4.3), `docs/in-run-targeted-verify/README.md` (one line pointing here).
-- Reuses: `followUpHarness`, `rebaseTask`, `resolveTheConflict`; the served fixture's `startVerifyServer`, since the test binary has no fence.
+- Acceptance: the served verify reads `trustedVerifyRecords`, for the answer and for the base. End to end: a first run left a draft, a rebase run puts it on a moved base, and a follow-up whose agent commits nothing and calls `fugaro verify test` reviews and ends ready with the test command run once in all, in the rebase. The same follow-up with a `check: test` gate runs the gate's command, and after a red gate `fugaro verify test` runs the suite. The docs say it.
+- Files: `internal/runner/verifyserve.go`, `internal/runner/inherit_e2e_test.go` (new), `internal/runner/export_test.go`, `docs/design/v1.md` (§4.2, §4.3, and the follow-up's outcome rule, which says "this run's own verification"), `docs/in-run-targeted-verify/README.md` (one line pointing here).
+- Reuses: `followUpHarness`, `rebaseTask`, `resolveTheConflict`. The test binary has no fence, so `serveVerify` gives the agent no socket: `export_test.go` gains `RunHandle.ServeVerify`, which calls `startVerifyServer` with a fake freeze.
 - Interfaces: consumes T1's stored record, T2's `trustedVerifyRecords` and T3's answer.
-- Tests: `TestAFollowUpAfterARebaseDoesNotRerunTheSuite`, `TestTheCheckGateStillRunsAfterAnInheritedPass`, `TestServedVerifyNamesTheInheritedRun`.
+- Tests: `TestAFollowUpAfterARebaseDoesNotRerunTheSuite`, `TestTheCheckGateStillRunsAfterAnInheritedPass`, `TestServedVerifyRunsAfterARedGate`, `TestServedVerifyNamesTheInheritedRun`.
 - Command: `go test ./internal/runner/ -run 'TestAFollowUpAfterARebase|TestTheCheckGateStill|TestServed' -count=1 && go test ./internal/cli/ -run Docs -count=1`
 - Red step: `TestServedVerifyNamesTheInheritedRun` fails: the command ran.
 - Depends on: T1, T2 and T3, for their behaviour.
@@ -103,16 +104,15 @@ Critical path: T2, then T5.
 
 | File | Writers |
 | --- | --- |
-| `internal/runner/prflow.go` | T2 (L0), T4 (L1) |
 | `internal/runner/verifyserve.go`, `docs/design/v1.md` | T3 (L0), T5 (L1) |
 
-**Edges kept.** T2 to T4: only the record field is needed, but a contract for one struct would lengthen the path, and both write `prflow.go`. T1, T2 and T3 to T5: T5 proves their behaviour together.
+**Edges kept.** T2 to T4: only the record field is needed, but a contract for one struct would lengthen the path. T1, T2 and T3 to T5: T5 proves their behaviour together.
 
 **Edges broken.** None. The decoupling pass is on; no break shortens the path.
 
 **Contract changes anticipated.** None.
 
-**Release order.** T1 lands in the same release as T2, or before it. T2 is safe without T1: it finds no rebase record and runs the suite.
+**Release order.** T1 lands in the same release as T2, or before it. T2 is safe without T1: it finds no rebase record and runs the suite. It is safe without T5: a served test then runs again, and a failure there wins.
 
 ## Estimate
 
