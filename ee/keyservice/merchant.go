@@ -6,7 +6,7 @@ package keyservice
 // The paid path: the merchant of record's events (§5, portal plan P4.2). Paddle
 // is the merchant for Team checkout (D442), a purchase grants the customer an
 // **entitlement** and never a key (D2196 — the key is minted at binding, which
-// is workspaces.go's), a seat change reissues under a new key id, a refund or a
+// is workspaces.go's), a seat change reissues under a new key id, a full refund or a
 // chargeback withdraws the keys of the entitlement its transaction or
 // subscription belongs to (§8, D2131 — see `withdrawn` for how the walk finds
 // them and what that does not stop), a cancellation stops the reissue, and a
@@ -1118,8 +1118,8 @@ func (s *Service) seatChanged(ctx context.Context, e Event, sub Subscription) er
 	return s.store.SaveSubscription(ctx, sub)
 }
 
-// refundedInFull answers whether the approved refunds cover everything charged for
-// the period one refund is against, and false for a period that is over: a refund
+// refundedInFull answers whether the approved refunds and credits cover everything
+// charged for the period one refund is against, and false for a period that is over: a refund
 // of less leaves the licence as it is (the owner's ruling of 2026-12-26).
 //
 // The money decides and not Paddle's `type`, whose `full` is one transaction's: a
@@ -1133,17 +1133,17 @@ func (s *Service) refundedInFull(ctx context.Context, e Event) (bool, error) {
 		return false, err
 	}
 	// By their own ids, because Paddle reports one adjustment more than once.
-	charges, refunds := map[string]paddleNotification{}, map[string]paddleNotification{}
+	charges, returned := map[string]paddleNotification{}, map[string]paddleNotification{}
 	for _, held := range events {
 		n, err := decodeNotification([]byte(held.Body))
 		if err != nil {
 			continue
 		}
-		switch kind, _ := ledgerKind(n); kind {
-		case "purchase", "renewal":
+		switch kind, _ := ledgerKind(n); {
+		case kind == "purchase", kind == "renewal":
 			charges[n.transactionID()] = n
-		case "refund":
-			refunds[n.Data.ID] = n
+		case kind == "refund", kind == "adjustment" && n.Data.Action == paddleActionCredit:
+			returned[n.Data.ID] = n
 		}
 	}
 	charge, held := charges[e.Transaction]
@@ -1164,9 +1164,11 @@ func (s *Service) refundedInFull(ctx context.Context, e Event) (bool, error) {
 			kept += n.grandTotalMicros()
 		}
 	}
-	for _, n := range refunds {
+	for _, n := range returned {
 		if of, known := charges[n.transactionID()]; known && samePeriod(of) {
-			kept += n.grandTotalMicros()
+			// The ledger signs a refund and not a credit; both went back.
+			amount := n.grandTotalMicros()
+			kept -= max(amount, -amount)
 		}
 	}
 	return kept <= 0, nil

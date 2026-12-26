@@ -1394,7 +1394,7 @@ step_install() {
 # the command that replaces it.
 step_restore() {
   manual "restore the sandbox installation: it holds a REVOKED key after this run. Take a fresh key for the workspace $WORKSPACE_ID from the portal (or buy a new sandbox licence) and install it with \`$FUGARO_BIN licence set\` in $SANDBOX — this check never writes a key itself, so the install is yours. The portal's withdrawn entitlement and the sandbox transaction $TXN_ID, its subscription $SUB_ID and its refund stay where they are: they are the sandbox's own"
-  fact restore PASS "what this check made is named rather than hidden: the Paddle SANDBOX transaction $TXN_ID, its subscription $SUB_ID and its refund; the withdrawn entitlement ${REFUNDED_ENT:-<unread>} in the deployment $API; and the revoked key in the throwaway installation $SANDBOX. The sandbox objects and the withdrawn entitlement are left as they are — they are the sandbox's — and the revoked key is replaced by the MANUAL line above"
+  fact restore PASS "what this check made is named rather than hidden: the Paddle SANDBOX transaction $TXN_ID, its subscription $SUB_ID and its refund of the renewal; the withdrawn entitlement ${REFUNDED_ENT:-<unread>} in the deployment $API; and the revoked key in the throwaway installation $SANDBOX. The sandbox objects and the withdrawn entitlement are left as they are — they are the sandbox's — and the revoked key is replaced by the MANUAL line above"
 }
 
 plan() {

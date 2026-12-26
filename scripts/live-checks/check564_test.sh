@@ -536,7 +536,7 @@ test_happy_path() {
   expect_row restore "its refund" "the happy path: the restore names the refund"
   expect_contains "$out" "MANUAL: " "the happy path: a MANUAL line is printed"
   expect_contains "$out" "sandbox overlay" "the happy path: the pay MANUAL names the overlay"
-  expect_contains "$out" "refund IN FULL the renewal" "the happy path: the refund MANUAL names the transaction"
+  expect_contains "$out" "refund IN FULL the renewal" "the happy path: the refund MANUAL asks for a full refund"
   expect_contains "$out" "sign in as the account that bought this licence" "the happy path: the bind MANUAL names the account"
   expect_contains "$out" "https://licence.chk564.example/cli/authorize" "the happy path: the bind MANUAL names the address the login printed"
   expect_contains "$out" "CHECK 564 RESULT END (exit 0)" "the happy path: the block's end"

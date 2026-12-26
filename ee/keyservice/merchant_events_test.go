@@ -450,6 +450,11 @@ func TestOnlyAFullRefundRevokesTheLicence(t *testing.T) {
 			{refund("r2", "txn-"+sub), "7000", false},
 			{refund("r3", "txn-seat"), "2000", true},
 		},
+		"a credit, then the rest": {
+			{Event{ID: "a1", Type: "credit", Subscription: sub, Transaction: "txn-" + sub}, "3000", false},
+			{refund("r1", "txn-"+sub), "9000", false},
+			{refund("r2", "txn-seat"), "2000", true},
+		},
 		"a chargeback of one seat": {
 			{Event{ID: "c1", Type: EventChargeback, Subscription: sub, Transaction: "txn-seat"}, "2000", true},
 		},

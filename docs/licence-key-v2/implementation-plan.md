@@ -159,7 +159,7 @@ Reviewer tier is **standard** unless a task says `SECURITY`.
   nothing here edits it; and the authorize and device-approve pages are the SPA's
   (`ee/portal/src/screens/cli/*`, P3.5), not the website's.
 - **K2.5 Paddle events to v1. SECURITY.** Files: `ee/keyservice/merchant.go`, `merchant_test.go`. Maps a
-  completed transaction (renewal included) to a v1 key (Team monthly and annual), a refund or
+  completed transaction (renewal included) to a v1 key (Team monthly and annual), a full refund or
   chargeback to a revocation (D2131) **of every key the licence holds — the purchase, a seat change's
   reissue, the merchant's own renewal and the rotations of each (D2147)** — a seat change to a reissue;
   Enterprise is not sold here (D2141).
