@@ -1152,6 +1152,26 @@ func (m *policyMigration) migratesTheNodesOwnMap() bool {
 // — there is no value of the node's for this member, and the run that carries
 // the migration out is the one that publishes it. Naming it would send the
 // operator to a hand edit for a splice there is nothing to make.
+// reseedRefuses is whether the re-seed would leave a member to the hand. It
+// asks a scratch parse of the file, because reseedPolicyKeys edits the config
+// it is given; a file it cannot read counts as a refusal.
+func (m *policyMigration) reseedRefuses() bool {
+	old, err := localcfg.ReadConfigFile(m.path)
+	if err != nil {
+		return true
+	}
+	scratch, err := localcfg.ParseJoined(old)
+	if err != nil {
+		return true
+	}
+	var members []string
+	for _, d := range m.reseedDrift() {
+		members = append(members, d.Member)
+	}
+	_, _, hand := reseedPolicyKeys(old, scratch, m.node, members)
+	return len(hand) > 0
+}
+
 func (m *policyMigration) reseedDrift() []policyDrift {
 	if !m.migratedMap {
 		return m.drift
@@ -1432,9 +1452,6 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 			return err
 		}
 	}
-	if err := m.takeNow(); err != nil {
-		return err
-	}
 	if err := m.write(ctx); err != nil {
 		return err
 	}
@@ -1445,6 +1462,13 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 		return err
 	}
 	if err := m.writeLocalPoolPrincipals(cmd); err != nil {
+		return err
+	}
+	// After everything that can still refuse: the file takes an engine only
+	// when this same apply goes on to record the generation, so no update takes
+	// twice. A node written with no take is harmless: the file is still stale
+	// and the next update takes.
+	if err := m.takeNow(); err != nil {
 		return err
 	}
 	if err := m.recordGeneration(ctx, cmd); err != nil {
@@ -1729,9 +1753,6 @@ func (m *policyMigration) confirmReseed(ctx context.Context, cmd *cobra.Command,
 			return err
 		}
 	}
-	if err := m.takeNow(); err != nil {
-		return err
-	}
 	written, err := applyPolicyReseed(cmd, m.path, m.lc, m.node, m.reseedDrift())
 	if err != nil {
 		return err
@@ -1746,6 +1767,9 @@ func (m *policyMigration) confirmReseed(ctx context.Context, cmd *cobra.Command,
 		// node and is verified like any other write.
 		if m.stale {
 			return m.importPolicyNodeCloneURLs(w)
+		}
+		if err := m.takeNow(); err != nil {
+			return err
 		}
 		if err := policyGenerationRecord(m.detailOr(w), m.path, m.lc, m.generations.published); err != nil {
 			return err
@@ -1766,6 +1790,9 @@ func (m *policyMigration) confirmReseed(ctx context.Context, cmd *cobra.Command,
 	// re-seeded from — recording the generation the node was at before the write
 	// would leave the file refusing the operator's own next edit against the node
 	// this very run wrote.
+	if err := m.takeNow(); err != nil {
+		return err
+	}
 	if err := m.recordGeneration(ctx, cmd); err != nil {
 		return err
 	}
@@ -2587,6 +2614,11 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 				s.noMerge = true
 				m, published, err = policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc), true, s.e.r.warn)
 			}
+		}
+		// A re-seed that refuses records no generation, so its take would be
+		// made again on every update, over each `engines set` (D5158).
+		if err == nil && m != nil && len(m.tookEngines) > 0 && m.generations != nil && m.reseedRefuses() {
+			m, published, err = policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc), false, s.e.r.warn)
 		}
 		s.m, s.published, s.err = m, published, err
 		if m != nil {

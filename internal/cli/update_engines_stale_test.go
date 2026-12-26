@@ -527,3 +527,54 @@ func TestUpdateRefusedCallerRecordsNoGenerationOverATake(t *testing.T) {
 		t.Errorf("a further update moved deep again:\n%s", out)
 	}
 }
+
+// TestUpdateStaleMachineTakesNoEngineARefusedReseedLeaves: a member the
+// re-seed leaves to the hand (base_branch, which the node dropped) beside a
+// differing engine. Nothing records the generation, so a take would be made
+// again on every update, over each `engines set`.
+func TestUpdateStaleMachineTakesNoEngineARefusedReseedLeaves(t *testing.T) {
+	rig := func(t *testing.T) *enginesMoveRig {
+		r := newEnginesMoveRig(t, "\nengines:\n  deep:\n    crafts:\n      coder: {model: claude-opus-5}\nbase_branch: develop\n")
+		r.staleMachine(t, func(node map[string]any) {
+			delete(node, "base_branch")
+			node["engines"].(map[string]any)["deep"] = map[string]any{"crafts": map[string]any{"coder": map[string]any{"model": "claude-sonnet-5-5"}}}
+		})
+		return r
+	}
+
+	t.Run("at a terminal", func(t *testing.T) {
+		r := rig(t)
+		for _, want := range []string{"claude-opus-5", "claude-haiku-5-5"} {
+			out, errOut, err := executeStdin(t, "aurora\n", "update")
+			if err == nil || !strings.Contains(err.Error(), "base_branch cannot be re-seeded") {
+				t.Fatalf("update: %v, want the re-seed's refusal\n%s", err, out+errOut)
+			}
+			if strings.Contains(out+errOut, "took the published one") {
+				t.Errorf("a refused update took the node's engine:\n%s", out+errOut)
+			}
+			if got := coderOf(r.local(t).Engines, "deep"); got != want {
+				t.Errorf("after a refused update the file runs deep's coder on %q, want its own %s", got, want)
+			}
+			if out, errOut, err := execute(t, "engines", "set", "deep", "--craft", "coder=claude-haiku-5-5"); err != nil {
+				t.Fatalf("engines set: %v\n%s", err, out+errOut)
+			}
+		}
+	})
+
+	t.Run("no terminal", func(t *testing.T) {
+		r := rig(t)
+		noTerminalCron(t)
+		file := string(readJoined(t, r.cfg))
+
+		out, errOut, err := executeStdin(t, "", "update")
+
+		all := out + errOut
+		wantLines(t, all, "a widening needs a terminal")
+		if strings.Contains(all, "took the published one") || strings.Contains(all, "cannot be re-seeded") {
+			t.Errorf("the cut update took an engine or stopped at the re-seed (%v):\n%s", err, all)
+		}
+		if now := string(readJoined(t, r.cfg)); now != file {
+			t.Errorf("the cut update wrote this machine's file:\n%s\nwas:\n%s", now, file)
+		}
+	})
+}
