@@ -12,9 +12,9 @@
 //
 // These commands carry the half:
 //
-//   - `fugaro accounts pool add NAME [--rule R] [MEMBER...]` records
-//     the pool — its rule and the members to add to the ones it walks — and
-//     `fugaro accounts pool set NAME MEMBER...` replaces them (D5111);
+//   - `fugaro accounts pool add NAME [--rule R] [MEMBER...]` sends one edit
+//     that adds the members and sets the rule (D5130), and
+//     `fugaro accounts pool set NAME MEMBER...` replaces the list (D5111);
 //   - `fugaro accounts add NAME [--pool POOL]` (POOL defaults to mine and is created when missing) stores the token you
 //     paste in YOUR OWN container through the intake and adds it to the pool.
 //
@@ -34,7 +34,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -119,6 +118,12 @@ func personalPoolMemberName(member string) string {
 // or mints a token.
 var accountsPoolPersonalDo = func(ctx context.Context, serviceURL string, req credsvc.PersonalPoolRequest) (credsvc.PersonalPoolRecord, error) {
 	return personalPoolPost(ctx, serviceURL, credsvc.PersonalPoolPath, req, "recorded")
+}
+
+var accountsPoolPersonalEditDo = func(ctx context.Context, serviceURL string, req credsvc.PersonalPoolEditRequest) (credsvc.PersonalPoolEditAnswer, error) {
+	var a credsvc.PersonalPoolEditAnswer
+	err := personalPoolCall(ctx, serviceURL, credsvc.PersonalPoolEditPath, req, "edited", &a, "the edited pools")
+	return a, err
 }
 
 // accountsPoolPersonalReadDo reads the caller's own pool back, and found is false
@@ -268,6 +273,11 @@ func personalPoolCall(ctx context.Context, serviceURL, path string, req any, did
 		return errors.New("the installation's credentials service could not be reached")
 	}
 	defer resp.Body.Close()
+	// An older service answers this route a typed 404 listing every route it
+	// does serve, so the status is judged before the body.
+	if path == credsvc.PersonalPoolEditPath && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed) {
+		return userErr("the installation's credentials service cannot edit a pool yet (%d): run `fugaro update`, then try again", resp.StatusCode)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return personalPoolRefusal(resp)
 	}
@@ -346,6 +356,15 @@ func personalPoolServiceURL(lc *localcfg.Config) (string, error) {
 	return raw, nil
 }
 
+// personalPoolRuleRefusal refuses a rule this release does not serve by.
+func personalPoolRuleRefusal(rule string) error {
+	if routing.Rule(rule).Valid() {
+		return nil
+	}
+	return userErr("--rule %s is not one this release serves pools by; want %s; nothing was recorded",
+		pluginwire.Printable(rule), strings.Join(personalPoolRuleWords(), ", "))
+}
+
 // runAccountsPoolAddPersonal is `fugaro accounts pool add NAME` and, with
 // o.replace, `pool set NAME`: the caller's own pool in this project, recorded at
 // the installation's credentials service.
@@ -353,15 +372,19 @@ func personalPoolServiceURL(lc *localcfg.Config) (string, error) {
 // The order is the designation command's: the refusals, the names, the address
 // out of the selected project's config, and only then the call.
 func runAccountsPoolAddPersonal(cmd *cobra.Command, name string, members []string, o accountsPoolWriteOptions) error {
+	// An add is applied by the service to the pool as it stands (#6832); only
+	// `set` sends a whole list.
+	if !o.replace {
+		return personalPoolEditCall(cmd, credsvc.PersonalPoolEditRequest{Op: "add", Pool: name, Rule: o.rule, Members: members})
+	}
 	if err := secretsIntakeRefusal(os.Getenv, "recorded"); err != nil {
 		return err
 	}
 	if msg := config.ValidCredentialRef(name); msg != "" {
 		return userErr("%s needs a pool's name: %s", strings.TrimPrefix(cmd.CommandPath(), "fugaro "), msg)
 	}
-	if !routing.Rule(o.rule).Valid() {
-		return userErr("--rule %s is not one this release serves pools by; want %s; nothing was recorded",
-			pluginwire.Printable(o.rule), strings.Join(personalPoolRuleWords(), ", "))
+	if err := personalPoolRuleRefusal(o.rule); err != nil {
+		return err
 	}
 	for _, m := range members {
 		if msg := personalPoolMemberName(m); msg != "" {
@@ -376,28 +399,19 @@ func runAccountsPoolAddPersonal(cmd *cobra.Command, name string, members []strin
 	if err != nil {
 		return err
 	}
-	// The service takes the whole record on every write, so the pool's own is
-	// read first: a member or a rule this command does not name is kept from it.
-	// A NEW pool has to state its members: one with none serves nothing, which is
-	// the rule accounts_pool.go already applies to a new pool.
+	// The service takes the whole record on this write, so the pool's own is
+	// read first: a rule this command does not name is kept from it.
 	rule := o.rule
 	rec, found, err := accountsPoolPersonalReadDo(cmd.Context(), serviceURL, name)
 	if err != nil {
 		return err
 	}
-	switch {
-	case !found && o.replace:
+	if !found {
 		return userErr("you have no pool %s: create it with `fugaro accounts pool add %s %s`; nothing was recorded",
 			pluginwire.Printable(name), quoteWord(name), strings.Join(members, " "))
-	case !found && len(members) == 0:
-		return userErr("a new pool of your own states the members it walks: list at least one container, or name one you have declared; nothing was recorded")
-	case found:
-		if rule == "" {
-			rule = string(rec.Rule)
-		}
-		if !o.replace {
-			members = slices.Concat(rec.Members, poolMembersToAdd(rec.Members, members))
-		}
+	}
+	if rule == "" {
+		rule = string(rec.Rule)
 	}
 	rec, err = accountsPoolPersonalDo(cmd.Context(), serviceURL, credsvc.PersonalPoolRequest{Pool: name, Rule: rule, Members: members})
 	if err != nil {
@@ -410,7 +424,7 @@ func runAccountsPoolAddPersonal(cmd *cobra.Command, name string, members []strin
 
 // runAccountsAddPersonal is `fugaro accounts add NAME [--pool POOL]` (POOL defaults to mine and is created when missing):
 // the token a person pastes goes into THEIR OWN container of this project through
-// the intake, and the pool is recorded as walking it.
+// the intake, and one edit adds it to the pool.
 //
 // The value is stored first and the membership second, and the order is the safe
 // one: a token in a container the pool does not walk yet is a token the person
@@ -446,15 +460,10 @@ func runAccountsAddPersonal(cmd *cobra.Command, name string, o accountsAddOption
 	if err != nil {
 		return err
 	}
-	// The pool is read first, and it is the caller's OWN record the service
-	// answers: a pool somebody else declared is one this caller has not, so the
-	// read refuses it — which is "nobody else fills it" seen from this side (R9).
-	rec, found, err := accountsPoolPersonalReadDo(ctx, serviceURL, pool)
-	if err != nil {
+	// Read first, so a service or a record that cannot answer refuses before the
+	// person pastes anything.
+	if _, _, err := accountsPoolPersonalReadDo(ctx, serviceURL, pool); err != nil {
 		return err
-	}
-	if !found {
-		rec = credsvc.PersonalPoolRecord{Pool: pool, Rule: routing.RuleFailover}
 	}
 	if o.claude {
 		if err := runClaudeLogin(cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
@@ -473,31 +482,17 @@ func runAccountsAddPersonal(cmd *cobra.Command, name string, o accountsAddOption
 	if err != nil {
 		return err
 	}
-	members := personalPoolWithMember(rec.Members, name)
-	if _, err := accountsPoolPersonalDo(ctx, serviceURL, credsvc.PersonalPoolRequest{
-		Pool:    rec.Pool,
-		Rule:    string(rec.Rule),
-		Members: members,
-	}); err != nil {
+	edited, err := accountsPoolPersonalEditDo(ctx, serviceURL, credsvc.PersonalPoolEditRequest{Op: "add", Pool: pool, Members: []string{name}})
+	if err != nil {
 		return err
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "stored %s in %s and added it to your pool %s, which walks %s\n",
-		pluginwire.Printable(name), dash(answer.ID), pluginwire.Printable(rec.Pool), personalPoolMembersText(members))
-	return nil
-}
-
-// personalPoolWithMember is the member list a contribution leaves: the pool's own
-// with the name added once — a name already in the pool is a rotated token and
-// not a second member.
-func personalPoolWithMember(members []string, name string) []string {
-	for _, m := range members {
-		if m == name {
-			return members
-		}
+	rec, ok := personalPoolNamed(edited.Pools, pool)
+	if !ok {
+		return remote(fmt.Errorf("the credentials service's answer does not name pool %s: check `fugaro accounts pool ls`", pluginwire.Printable(pool)))
 	}
-	out := make([]string, 0, len(members)+1)
-	out = append(out, members...)
-	return append(out, name)
+	fmt.Fprintf(cmd.OutOrStdout(), "stored %s in %s and added it to your pool %s, which walks %s\n",
+		pluginwire.Printable(name), dash(answer.ID), pluginwire.Printable(pool), personalPoolMembersText(rec.Members))
+	return nil
 }
 
 // personalPoolRuleWords is the rule vocabulary as a sentence, from routing's own
