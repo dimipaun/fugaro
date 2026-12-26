@@ -30898,9 +30898,9 @@ Note both times from the `project:` line to the step list, and after the upgrade
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
-## Check 1710: a teammate stores and lists their own token with no local config (project `sandbox`, never `belong`; run by you or a teammate; NOT RUN)
+## Check 1710: a teammate stores and lists their own token with no local config (project `sandbox`, never `belong`; run by you or a teammate; RUN 2026-12-25: PASS)
 
-**NOT RUN.** [`docs/issue-6668/`](issue-6668/implementation-plan.md) task **T2**, U1. **Owner-run**, after the release carrying it. It starts no run. Sign in to `gcloud` as a launcher or operator of the project who has no pool `mine` there: the restore removes that pool.
+**RUN 2026-12-25 by the owner on 0.49.0: PASS.** `claude-a1` was stored, `pool ls` showed `mine` and `cascade`, and no project config was written. It first failed: sandbox had no published routing table (`fugaro routing set 'claude-*' pool:cascade`, then `fugaro update`). [`docs/issue-6668/`](issue-6668/implementation-plan.md) task **T2**, U1. **Owner-run**, after the release carrying it. It starts no run. Sign in to `gcloud` as a launcher or operator of the project who has no pool `mine` there: the restore removes that pool.
 
 **Steps.** The two `XDG` lines stand in for a machine with no Fugaro config and no cache.
 
@@ -30924,7 +30924,7 @@ unset XDG_CONFIG_HOME XDG_CACHE_HOME
 rm -r "$HOME/check1710"
 ```
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1730: `fugaro update` moves the repos file's engines and the node carries their models (project `fugaro`, never `belong`; run by you; NOT RUN)
 

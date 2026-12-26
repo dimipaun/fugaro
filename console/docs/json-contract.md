@@ -1160,7 +1160,8 @@ the binary's tag and commit), `notes`° (`config.Problem`: `path`°,
 `line`° and `message` — what doctor read and did not refuse, one entry per
 line), `error`° (**why doctor
 could not run its checks — `--json` prints an object on every outcome**, so the
-console always gets parseable JSON).
+console always gets parseable JSON), `role`° (the caller's role; absent when
+unknown, and under `--plugin` and `--offline`).
 
 **`notes` is not a check** and never moves `ok` or a `severity`: it carries the
 lines doctor's human view prints as `note: `, and each one says the same thing
@@ -1172,14 +1173,14 @@ the recipes cleanup diff. A renderer shows them as text, after the checks.
 (the one sentence and the one command the CLI's screen prints for the check;
 `problem` and `fix` keep the full text, and a `skipped` check carries neither
 `title` nor `command`), `severity`°, **`skipped`°** (CLI 0.24.0, the plugin-user-scope plan's U3: the
-check was not run at all, which only `doctor --offline` ever writes). **The
+check was not run at all, by `doctor --offline` or, for `terraform`, for a
+caller who is not an admin), `audience`° (who can act on the fix: `everyone`,
+`runs` or `admin`). **The
 environment view renders `problem` and `fix` verbatim**, as
 the CLI worded them — including the "not on the `PATH` the console gives the
 CLI" class of finding the design's §3.4 rule 5 describes.
 
-**`skipped` is absent on every run the console makes** — the console passes
-neither `--offline` nor `--strict` — and a reader may ignore it without
-misreading a check: it is always `true` beside `ok: false` and a `problem`
+**A reader may ignore `skipped` without misreading a check**: it is always `true` beside `ok: false` and a `problem`
 naming what the run could not read, never `ok: true`, so "was not asked" can
 never be rendered as "is fine". A check that carries it is counted in no view's
 total: it is not a finding, and `--all` is where the CLI prints it.

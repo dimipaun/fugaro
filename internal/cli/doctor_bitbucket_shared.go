@@ -201,7 +201,7 @@ func doctorProjectPins(ctx context.Context, projects *bbProjects, lc *localcfg.C
 			Fix:     selfCommand() + " project policy publish"})
 	}
 	if err := cmp.Or(projects.failure(), askErr); err != nil {
-		out = append(out, doctorCheck{ID: "bitbucket-project-unread", Severity: "warning",
+		out = append(out, doctorCheck{ID: "bitbucket-project-unread", Severity: "warning", unread: true,
 			Problem: oneLineCLI(err.Error()), Fix: "rerun doctor when the credentials service answers"})
 	}
 	return out
