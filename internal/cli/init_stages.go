@@ -1009,6 +1009,21 @@ func printedLines(s string) []string {
 	return out
 }
 
+// pausedAtBilling is whether the run stopped at the billing pause: a stage did
+// its part and left the rest for the person because the project has no billing,
+// which the loop records as billing-pending and not as a failure (initflow).
+func pausedAtBilling(res *initflow.Result) bool {
+	if res == nil {
+		return false
+	}
+	for _, s := range res.Stages {
+		if s.State == initflow.BillingPending {
+			return true
+		}
+	}
+	return false
+}
+
 // outcome maps a loop result to init's error, keeping the exit codes the
 // engines always had: an engine's own error is returned as it is (its
 // ExitError code, else 1), a refusal before anything ran is a user error
@@ -1030,11 +1045,15 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 		r.res.Stages, r.res.LeftForYou, r.res.Failed, r.res.Note = res.Stages, res.Left, res.Failed, res.Note
 	}
 	e.markCreated(ctx)
-	if e.envErr != nil || runErr != nil || res.Failed != nil {
-		if r.madeTheProject() {
-			// Only a finished setup takes the roles back (removeDefaultAccountRoles).
-			r.warn("Google's default service accounts may still hold a primitive role; fugaro doctor names the gcloud line that removes it")
-		}
+	stopped := e.envErr != nil || runErr != nil || res.Failed != nil
+	// Only a finished setup takes the roles back (removeDefaultAccountRoles),
+	// so a run that created the project and stops short of the end leaves them:
+	// a failed run, and the billing pause, which stops the run with everything
+	// else owed.
+	if r.madeTheProject() && (stopped || pausedAtBilling(res)) {
+		r.warn("Google's default service accounts may still hold a primitive role; fugaro doctor names the gcloud line that removes it")
+	}
+	if stopped {
 		r.flushShared(ctx)
 		if e.envErr == nil {
 			e.warnListsUnapplied() // before printResult, so that --json carries it
