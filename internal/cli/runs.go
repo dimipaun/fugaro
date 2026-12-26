@@ -731,7 +731,7 @@ func loadRows(ctx context.Context, env *cloudEnv, f lsFilter, now time.Time) ([]
 // loadRowsResumers is loadRows and the resumer map its rows give: the run that
 // resumed each paused run of the window, by the paused run's key (pauseRowKey),
 // which is the run whose own task names the paused one under `resumes`
-// (task.Spec.Resumes, contract-pause R17).
+// (task.Spec.Resumes, contract-pause R17) and that started (resumerStarted).
 //
 // It is loadRows' read and one pass more over the rows it already holds: a
 // paused run's chain is walked backwards and never names the run the
@@ -985,9 +985,10 @@ func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, l
 	// flip between two answers on consecutive reads. It travels back to
 	// loadRowsResumers' caller, because a pause a run of the window resumed
 	// does not stand and the launch guards ask the same question (pauseStands).
+	// A run that never started resumed nothing (resumerStarted).
 	resumers := map[string]string{}
 	for i := range rows {
-		if t := runs[i].in.Task; t != nil && t.Resumes != "" {
+		if t := runs[i].in.Task; t != nil && t.Resumes != "" && resumerStarted(runs[i]) {
 			key := pauseRowKey(rowRef(rows[i]).Slug, t.Resumes)
 			if _, ok := resumers[key]; !ok {
 				resumers[key] = rows[i].RunID

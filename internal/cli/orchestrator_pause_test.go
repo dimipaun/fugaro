@@ -480,14 +480,16 @@ func TestAPauseResumedBeforeTheIndexExistedIsReadAsUnresumed(t *testing.T) {
 	}
 }
 
-// seedResumer writes the two records a resume leaves behind — the run's own
-// task, naming the pause under `resumes`, and the pause's index entry naming
-// that run — and answers the run's id. It is what the launcher writes, minus the
-// launch itself: a test that reads the resumer needs the records, not the
-// execution.
+// seedResumer writes the three records a resume leaves behind — the run's own
+// task, naming the pause under `resumes`, its launch record, and the pause's
+// index entry naming that run — and answers the run's id. A test that reads the
+// resumer needs the records, not the execution.
 func (f *daemonFixture) seedResumer(t *testing.T, p pauseRun) string {
 	t.Helper()
 	resumer := f.seedResumerTask(t, p)
+	if err := f.runStore(t, resumer).WriteLaunch(context.Background(), &runstore.Launch{Version: 1, RunID: resumer, LaunchedAt: p.resume}); err != nil {
+		t.Fatalf("writing the launch record of the run that resumed the pause: %v", err)
+	}
 	if err := runstore.PutResumeIndex(context.Background(), f.pausesBucket(t), runstore.ResumeIndexEntry{
 		Slug: appSlug, PausedRun: p.run, Resumer: resumer, At: p.resume,
 	}); err != nil {
@@ -619,10 +621,11 @@ func TestThePauseReadIsOnePassAndNotOneWindowScanPerPause(t *testing.T) {
 		}
 	}
 	// The cost: every pause costs its own record and, when due, its index entry,
-	// and every resumed one costs the resumer's task beside them. Nothing here is
+	// and every resumed one costs the resumer's task and its launch record, and no
+	// result, beside them. Nothing here is
 	// per-window, so the runs of history cost nothing at all — which is the whole
 	// point, and why the bound does not mention them.
-	bound := 2*pauseReadPaused + 3*len(resumed)
+	bound := pauseReadPaused + pauseReadPaused/2 + 2*len(resumed)
 	if len(reads) > bound {
 		t.Errorf("the read asked the bucket for %d objects, want at most %d (%d pauses, %d resumed); a read that grows with the repository's runs is the window scan this task removes:\n%v",
 			len(reads), bound, pauseReadPaused, len(resumed), reads)

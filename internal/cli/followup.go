@@ -175,8 +175,8 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 	// pull request whose runs never suspended opens no database at all.
 	//
 	// The other thing that ends a pause is beside the node, and it is not a
-	// read: resumers is the run of this pull request whose own task names the
-	// paused run under `resumes` (loadRowsResumers), which is the orchestrator
+	// read: resumers is the started run of this pull request whose own task names
+	// the paused run under `resumes` (loadRowsResumers), which is the orchestrator
 	// having already resumed the chain -- the pause is over and the resumer's
 	// own row is what this guard reads the pull request by.
 	pauses := pauseFactsFor(ctx, env, func(format string, a ...any) { fmt.Fprintf(warn, format, a...) })
@@ -199,14 +199,13 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 			// pause and its resume (F64). So the refusal is the running one's
 			// shape, and the resume instant is the whole of what it adds --
 			// pause.max_pause bounds it (six hours by default, R15), so the
-			// wait it asks for is a bounded one. It names no cancel: a pause is
-			// cancelled by the launcher through the service's own route (PR10,
-			// D3197), not by anything this CLI takes today.
+			// wait it asks for is a bounded one. The cancel is the way out of a
+			// resume that never starts, and it takes the whole run ID.
 			until := ""
 			if !f.resumeAt.IsZero() {
 				until = " until " + f.resumeAt.Format(time.RFC3339)
 			}
-			return nil, busyFollowUp{userErr("run %s on PR #%d is paused%s; wait for it to be resumed (fugaro runs ls --pr %d --repo %s)", task.ShortRun(oneLine(r.Run)), pr, until, pr, repo)}
+			return nil, busyFollowUp{userErr("run %s on PR #%d is paused%s; wait for its resume or run `fugaro cancel %s`", task.ShortRun(oneLine(r.Run)), pr, until, oneLine(r.RunID))}
 		case runview.StatusLaunching, runview.StatusPending, string(runstore.StatusRunning):
 			return nil, busyFollowUp{userErr("run %s on PR #%d is still %s; wait for it to finish (fugaro runs ls --pr %d --repo %s) or cancel it", task.ShortRun(oneLine(r.Run)), pr, r.Status, pr, repo)}
 		case runview.StatusUnlaunched:

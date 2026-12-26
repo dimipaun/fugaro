@@ -365,6 +365,32 @@ func TestCredentialsPhaseTwoGateCountsThePausedChains(t *testing.T) {
 	}
 }
 
+// TestCredentialsPhaseTwoGateSkipsAPauseWhoseResumeNeverStarted: release 0.49.0
+// leaves such a pause standing for good, and only the service this update brings
+// can end it, so the gate must let the image move (issue 6687).
+func TestCredentialsPhaseTwoGateSkipsAPauseWhoseResumeNeverStarted(t *testing.T) {
+	r := credentialsRigAt(t, "1.2.4")
+	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRefAt("1.2.4"))...)
+	credentialsOutputs(t, r)
+	seedCredentialsService(t, r, oldCredentialsRef("1.2.3"))
+	seedRepoClaimDeploy(t, r)
+	fakeRunsBucket(t)
+	startPausedRunWith(t, r.db, false, runstore.StatusPaused, pausedRunAt)
+	plantResumer(t, resumedRunID, pausedRunID, false)
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err != nil {
+		t.Fatalf("update: %v\n%s", err, s)
+	}
+	if got := credentialsServiceEntry(t, r)["image"]; got != r.credentialsRefAt("1.2.4") {
+		t.Errorf("credentials_service.image = %v, want %s: a stranded pause holds the service back for good\n%s", got, r.credentialsRefAt("1.2.4"), s)
+	}
+	if want := "`fugaro resume " + task.ShortRun(pausedRunID) + "`"; !strings.Contains(s, want) {
+		t.Errorf("the update does not name the stranded pause, want %q:\n%s", want, s)
+	}
+}
+
 // TestCredentialsPhaseTwoGateCountsARunStillLaunching is the acceptance's second
 // state: a run that is still launching — or one whose own entry in the registry
 // appears after the recorded deploy because its bootstrap has not run yet. A
