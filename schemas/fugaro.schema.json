@@ -700,7 +700,8 @@
       "additionalProperties": false,
       "description": "One craft. From release B a repository's file states neither half: a craft's model is the project's (D3237), stated in the project layer's defaults.agent.crafts.<craft>.model, and its credential or pool is the project's routing table's (docs/model-credentials-routing/spec.md), so this object decides nothing.",
       "properties": {
-        "max_output_tokens": { "type": "integer", "description": "Accepted and ignored: only the local config's crafts.<craft>.max_output_tokens sets it, and no publish writes it here." }
+        "max_output_tokens": { "type": "integer", "description": "Accepted and ignored: only the local config's crafts.<craft>.max_output_tokens sets it, and no publish writes it here." },
+        "models": { "type": "array", "items": { "type": "string" }, "description": "Accepted and ignored: only the local config's crafts.<craft>.models sets it, and no publish writes it here." }
       }
     },
     "credentialName": {

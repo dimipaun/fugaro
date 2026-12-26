@@ -293,11 +293,12 @@ func craftLsSpread(lc *localcfg.Config) bool {
 // may create either (F12, D1628). The project layer file carries crafts alone,
 // and only their models: config.Scopes refuses a craft access there, since
 // anyone who can write the runs bucket can write that file.
-// craftNoEffort drops the efforts and output limits a repository's file or the
-// project layer holds: a run reads neither from them (D4643, D4923).
+// craftNoEffort drops the efforts, output limits and model lists a repository's
+// file or the project layer holds: a run reads none from them (D4643, D4923).
 func craftNoEffort(c config.Crafts) config.Crafts {
 	c.Coder.Effort, c.Review.Effort, c.SeniorReview.Effort, c.SecurityReview.Effort, c.MergeJudge.Effort, c.TestSelector.Effort = "", "", "", "", "", ""
 	c.Coder.MaxOutputTokens, c.Review.MaxOutputTokens, c.SeniorReview.MaxOutputTokens, c.SecurityReview.MaxOutputTokens, c.MergeJudge.MaxOutputTokens, c.TestSelector.MaxOutputTokens = 0, 0, 0, 0, 0, 0
+	c.Coder.Models, c.Review.Models, c.SeniorReview.Models, c.SecurityReview.Models, c.MergeJudge.Models, c.TestSelector.Models = "", "", "", "", "", ""
 	return c
 }
 
