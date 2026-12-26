@@ -25,9 +25,8 @@ package cli
 // claim, mint and job execution (launchRun) — the same three steps the orchestrator's resume takes
 // (orchestrator_pause.go), so the two cannot come apart. What this file adds is
 // the launcher's own identity where the daemon presents the orchestrator's: the
-// slip asks the manual resume route, and the identity ticket carries no resume
-// reference, because the ticket route admits that reference to the
-// orchestrator's class alone (D3189).
+// slip asks the manual resume route, and the identity ticket names the pause only
+// where the run keeps context repositories (D5181).
 
 import (
 	"context"
@@ -147,10 +146,8 @@ func resumeRun(ctx context.Context, env *cloudEnv, o *resumeOptions, arg string,
 		return err
 	}
 	// The launcher's own resume and not the daemon's: the slip asks the manual
-	// resume route, and the identity ticket carries no resume reference, which
-	// the ticket route admits to the orchestrator's class alone (D3189) — the
-	// caller's authority for the resume is the pause's own launcher, which the
-	// slip route checks against its own record.
+	// resume route, whose authority is the pause's own launcher, checked against
+	// the service's record.
 	if newRep != nil && !started {
 		// The reporter opens where the launch's own work does, once the paused
 		// run's task is read back and the resumed one stored: every refusal
