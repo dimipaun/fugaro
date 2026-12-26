@@ -84,6 +84,7 @@ func IAMPolicy(ctx context.Context, c *crm.Service, project string, sameProjectF
 	if err != nil {
 		return []Check{{
 			ID:      "iam-policy",
+			Unread:  true,
 			Problem: "can't read project " + project + "'s IAM policy: " + firstLine(err.Error()),
 			Fix:     "ask an owner to grant you roles/resourcemanager.projectIamAdmin (or roles/owner) on " + project + ", or ask them to run fugaro setup",
 		}}

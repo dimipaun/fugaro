@@ -89,6 +89,31 @@ func TestDoctorRole(t *testing.T) {
 	}
 }
 
+// A refused read is unknown, not the reader's to ask about; a missing service
+// is, though its own line is only a note.
+func TestDoctorRoleRefusedReadsAndNoService(t *testing.T) {
+	r, f := doctorRoleRig(t, accesslib.RoleOperator), newBatchFakes(t)
+	r.withBatchSelected(t, f, batchBlock, batchLists)
+	r.crm.DenyPolicy("proj-1234")
+	o := doctorJSON(t)
+	out, _, _ := execute(t, "doctor", "--dir", t.TempDir())
+	for _, id := range []string{"batch-launcher-iam", "batch-link-grant"} {
+		if c, ok := doctorCheckByID(o.Checks, id); !ok || c.OK {
+			t.Fatalf("%s = %+v (%v), want a refused read", id, c, ok)
+		}
+		if strings.Contains(out, id) {
+			t.Errorf("%s was not read, and the operator is shown it:\n%s", id, out)
+		}
+	}
+
+	doctorRoleRig(t, accesslib.RoleOperator)
+	out, _, _ = execute(t, "doctor", "--dir", t.TempDir())
+	t.Log(out)
+	if !strings.Contains(out, "Ask an admin") || !strings.Contains(out, "so launches are refused") {
+		t.Errorf("no service, and the operator is not told:\n%s", out)
+	}
+}
+
 // The findings are crafted: what each view does with each audience is the
 // renderer's, whatever the cloud said.
 func TestDoctorRoleScreen(t *testing.T) {
@@ -128,6 +153,11 @@ func TestDoctorRoleScreen(t *testing.T) {
 	has(t, screen(t, []doctorCheck{admin}, doctorView{}), []string{"everything checked is ok"}, []string{"base-image"})
 	has(t, screen(t, all, doctorView{all: true}), []string{"base-image", "token-signers", "image-env", "Ask an admin"}, []string{"Needs you", "everything checked is ok"})
 	has(t, screen(t, all, doctorView{security: true}), []string{"Also read", "token-signers"}, []string{"base-image", "Needs you"})
+
+	absent := doctorCheck{ID: "launch-route", Severity: "info", Problem: "not yet", blocksRuns: "launches are refused."}
+	has(t, screen(t, []doctorCheck{absent}, doctorView{}), []string{"Ask an admin", "launches are refused"}, []string{"everything checked is ok"})
+	mode := doctorCheck{ID: budgetModeCheckID, Severity: "warning", Problem: "the mode is off. More.", Fix: "set it"}
+	has(t, screen(t, []doctorCheck{mode}, doctorView{}), []string{"the mode is off."}, []string{"could not be read"})
 
 	got := doctorForRole(all, "viewer")
 	if len(got) != 1 || got[0].ID != runs.ID {

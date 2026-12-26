@@ -414,7 +414,9 @@ const batchJobsGetPermission = "batch.jobs.get"
 // check here answers with: a warning naming what could not be read, never a
 // silent pass.
 func batchUnchecked(id, what, fix string, err error, lc *localcfg.Config) doctorCheck {
-	return batchProblem(lc, id, "could not check "+what+": "+oneLineCLI(err.Error()), fix)
+	c := batchProblem(lc, id, "could not check "+what+": "+oneLineCLI(err.Error()), fix)
+	c.unread = true
+	return c
 }
 
 // batchRefused is a read a caller does not have the permission for, which for
@@ -433,7 +435,9 @@ func batchUnchecked(id, what, fix string, err error, lc *localcfg.Config) doctor
 // produces. The two are indistinguishable from here, so the message names both
 // readings rather than picking one.
 func batchRefused(id, what, fix string, lc *localcfg.Config) doctorCheck {
-	return batchProblem(lc, id, "could not read "+what+": this credential was refused, which is either a grant that is still propagating (Check 57a measured that a freshly written binding is not readable for a while, design §8.1 task 9) or a credential that may not read it there", fix)
+	c := batchProblem(lc, id, "could not read "+what+": this credential was refused, which is either a grant that is still propagating (Check 57a measured that a freshly written binding is not readable for a while, design §8.1 task 9) or a credential that may not read it there", fix)
+	c.unread = true
+	return c
 }
 
 // batchSkipped is a check this configuration does not make: a test

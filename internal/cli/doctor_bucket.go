@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	crm "google.golang.org/api/cloudresourcemanager/v1"
 	storage "google.golang.org/api/storage/v1"
@@ -25,7 +26,7 @@ func doctorRunsBucketIAM(ctx context.Context, lc *localcfg.Config, c *crm.Servic
 		return nil
 	}
 	unchecked := func(err error) []doctorCheck {
-		return []doctorCheck{{ID: "runs-bucket-iam", Severity: "warning",
+		return []doctorCheck{{ID: "runs-bucket-iam", Severity: "warning", unread: true,
 			Problem: "could not check who can write gs://" + bucket + ": " + oneLineCLI(err.Error()),
 			Fix:     "rerun fugaro doctor with access to the project, or as an admin"}, tokenGrantUnchecked(bucket)}
 	}
@@ -42,6 +43,7 @@ func doctorRunsBucketIAM(ctx context.Context, lc *localcfg.Config, c *crm.Servic
 			fp = lc.Budget.FirebaseProject
 		}
 		fs := infra.RunsBucketFindings(p, bucket, lc.GCPProject, fp, operators, admins)
+		unreadWriters := -1
 		if len(operators) > 0 && c != nil {
 			req := &crm.GetIamPolicyRequest{Options: &crm.GetPolicyOptions{RequestedPolicyVersion: 3}}
 			pp, perr := c.Projects.GetIamPolicy(lc.GCPProject, req).Context(ctx).Do()
@@ -52,12 +54,19 @@ func doctorRunsBucketIAM(ctx context.Context, lc *localcfg.Config, c *crm.Servic
 				// A member's project-level role (roles/editor, say) bypasses
 				// the bucket's own policy entirely: failing to read it must
 				// not silently leave the summary OK, as if nothing bypasses it.
+				unreadWriters = len(fs)
 				fs = append(fs, infra.BucketFinding{Severity: "warning",
 					Problem: "could not check which of this installation's members hold project-level storage roles (which bypass the bucket's own policy): " + oneLineCLI(perr.Error()),
 					Fix:     "rerun fugaro doctor with access to the project, or as an admin"})
 			}
 		}
-		return append(findingChecks(fs), tokenGrantChecks(infra.JobTokenGrantFindings(p, bucket, lc.GCPProject))...)
+		checks := findingChecks(fs)
+		if unreadWriters >= 0 {
+			checks[unreadWriters+1].unread = true // after the summary
+			// The summary warns only of a read that failed where no real finding does.
+			checks[0].unread = !slices.ContainsFunc(fs[:unreadWriters], func(f infra.BucketFinding) bool { return f.Severity == "warning" })
+		}
+		return append(checks, tokenGrantChecks(infra.JobTokenGrantFindings(p, bucket, lc.GCPProject))...)
 	case isAccessDenied(err):
 		r, terr := svc.Buckets.TestIamPermissions(bucket, []string{"storage.objects.create", "storage.objects.delete"}).Context(ctx).Do()
 		if terr != nil {

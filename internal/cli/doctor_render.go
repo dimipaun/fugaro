@@ -492,6 +492,8 @@ func doctorByRole(checks []doctorCheck) (mine, ask, admin, unread []doctorCheck)
 	for _, c := range checks {
 		a, class := doctorAudienceOf(c.ID), doctorClassOf(c)
 		switch {
+		case c.blocksRuns != "":
+			ask = append(ask, c)
 		case a == doctorAudienceEveryone || c.Skipped || class == "" || class == doctorClassMeasure:
 			mine = append(mine, c)
 		case c.unread:
@@ -678,11 +680,21 @@ func printDoctorReport(w io.Writer, checks []doctorCheck, v doctorView, stamp ve
 func printDoctorAsk(w io.Writer, s report.Style, items []doctorCheck) {
 	fmt.Fprintln(w, s.Header("Ask an admin"))
 	for _, g := range doctorCollapse(doctorNeedsYouOrder(items)) {
-		if len(g.items) == 1 {
-			fmt.Fprintln(w, doctorItemHead(s, g.items[0]))
+		if len(g.items) > 1 {
+			fmt.Fprintln(w, doctorGroupHead(s, g))
 			continue
 		}
-		fmt.Fprintln(w, doctorGroupHead(s, g))
+		c := g.items[0]
+		title, mark := doctorShortProblem(c), doctorKind(c)
+		// These three's short titles say "could not be read" of a problem that
+		// was read: an unread one never gets here, so the check's own words do.
+		if doctorHasPrefix(c.ID, []string{budgetModeCheckID, "job-token-grant", doctorRoutingBundleID}) {
+			title = c.Problem
+		}
+		if c.blocksRuns != "" {
+			title, mark = c.blocksRuns, report.KindLeft
+		}
+		fmt.Fprintln(w, s.Mark(mark)+" "+s.Dim(c.ID)+"  "+doctorTitle(title, doctorTitleRoom(c.ID))+doctorTag(s, c.ID))
 	}
 }
 

@@ -427,7 +427,8 @@ func doctorLaunchRouteProbe(ctx context.Context, lc *localcfg.Config) []doctorCh
 	case kind == lrOK && ans.Admitted:
 		return []doctorCheck{{ID: id, OK: true, Severity: "info", Problem: "the credentials service can start runs for you"}}
 	case kind == lrAbsent:
-		return []doctorCheck{{ID: id, Severity: "info", Problem: "the credentials service does not take launches yet", Fix: "run `" + selfCommand() + " update`"}}
+		return []doctorCheck{{ID: id, Severity: "info", Problem: "the credentials service does not take launches yet", Fix: "run `" + selfCommand() + " update`",
+			blocksRuns: "the credentials service does not take launches yet, so launches are refused."}}
 	case kind == lrRefused:
 		reason := typ
 		if r, ok := identitywire.LaunchReason(typ); ok {

@@ -123,6 +123,10 @@ type doctorCheck struct {
 	// Unexported and absent from --json for the reason unread is: it is not a
 	// second class, only the one question a check answers about itself.
 	ownFix bool
+	// blocksRuns is set where every launch is refused though the check's own
+	// line is a note: a caller who cannot converge is told to ask an admin, in
+	// these words.
+	blocksRuns string
 	// fixCommand is the one command the screen prints for this check when it
 	// needs a value only the check knows (a job, a project); --json keeps Fix.
 	fixCommand string
@@ -1107,7 +1111,7 @@ func doctorGitHubApps(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 		case appFailed:
 			out = append(out, doctorCheck{ID: id, OK: false, Problem: c.Problem, Fix: c.Fix})
 		default:
-			out = append(out, doctorCheck{ID: id, OK: false, Severity: "warning", Problem: c.Problem,
+			out = append(out, doctorCheck{ID: id, OK: false, Severity: "warning", unread: true, Problem: c.Problem,
 				Fix: "rerun doctor as a project owner with GitHub reachable, or look at the App's installation by hand (Settings, GitHub Apps, Configure)"})
 		}
 		if c.Optional != "" {

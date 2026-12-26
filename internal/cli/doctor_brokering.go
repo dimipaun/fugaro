@@ -172,6 +172,16 @@ func refuseBitbucketTokenReadInAgent(getenv func(string) string) error {
 // service still to come) is a legitimate state, and --strict is where that is
 // a failure.
 func doctorCredentialsServiceDeployed(ctx context.Context, lc *localcfg.Config) []doctorCheck {
+	cs := credentialsServiceDeployedChecks(ctx, lc)
+	// No URL, no launch route: Cloud Run refuses the launch (errLaunchRouteAbsent).
+	// batchSeverity is "" only where Batch, which takes no route, is selected.
+	if configuredCredentialsServiceURL(lc) == "" && batchSeverity(lc) != "" {
+		cs[0].blocksRuns = "the credentials service is not set up, so launches are refused."
+	}
+	return cs
+}
+
+func credentialsServiceDeployedChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 	const id = "credentials-service-deployed"
 	if lc.CredentialsService == nil {
 		return []doctorCheck{{ID: id, OK: true, Severity: "info",
@@ -616,13 +626,13 @@ func doctorBundleChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck 
 	pins := publishedPins(ctx, lc)
 	proxied, err := proxiedBitbucketRepos(ctx, projects, lc, pins)
 	if err != nil {
-		return []doctorCheck{{ID: idBundle, Severity: "warning",
+		return []doctorCheck{{ID: idBundle, Severity: "warning", unread: true,
 			Problem: "which repositories are proxied could not be checked: " + oneLineCLI(err.Error()),
 			Fix:     "rerun doctor when the credentials service answers"}}
 	}
 	verdicts, err := askBitbucketTokenCheck(ctx, lc)
 	if err != nil {
-		return []doctorCheck{{ID: idBundle, Severity: "warning",
+		return []doctorCheck{{ID: idBundle, Severity: "warning", unread: true,
 			Problem: "the credentials service did not check the Bitbucket tokens (" + oneLineCLI(strings.TrimPrefix(err.Error(), creds.ErrPersonCheck.Error()+": ")) + "), so whether it holds one, and whether Bitbucket accepts it, could not be checked",
 			Fix:     "rerun doctor when the service answers"}}
 	}
