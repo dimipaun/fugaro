@@ -254,6 +254,8 @@ type initEngine struct {
 	inFlightStanding int
 	inFlightOverdue  []overduePause
 	inFlightErr      error
+	// enginesRemovedSaid is the removed engines the door's note named.
+	enginesRemovedSaid []string
 	// inFlightPausedErr is the paused walk's own failure (pausedRuns): the
 	// runs bucket this machine could not open, which the door's note reads as
 	// silence and the phase-2 gate as a refusal. Kept apart from inFlightErr

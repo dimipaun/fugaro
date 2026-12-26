@@ -163,6 +163,9 @@ type policyMigration struct {
 	// own warnings (m.pub.warns), deduplicated, so the two halves of one write
 	// cannot say the same thing twice.
 	derivedWarns []string
+	// enginesDropped is the engines this write takes off the node for
+	// engines_removed.
+	enginesDropped []string
 	// grades is what the retired grades' migration found (update_grades_migrate.go).
 	grades *gradeMigration
 	// gradeEngines is the engines catalog the publish writes: the file's own
@@ -378,6 +381,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		return nil, true, policyMigrationRefusal(derr)
 	}
 	m.node = old
+	removalsSaid := false
 	behind := configPath != "" && lc.PolicyGeneration != "" && lc.PolicyGeneration != etag
 	// The kept-entries line is settleWorkflowImages' to say; only {} is said here.
 	cleared := lc.WorkflowImages != nil && len(lc.WorkflowImages) == 0
@@ -402,7 +406,10 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		// over the node's, and no other member of the node is touched. It asks
 		// the file and the node alone, so an update that stopped before this
 		// write is finished by the next one.
-		if cat, pick := publishedEngines(lc, old); jsonText(cat) != jsonText(old.Engines) || jsonText(pick) != jsonText(old.Engine) {
+		// A removal lands with them (D5155), on any machine.
+		if cat, pick, gone, kept := engineRemovals(lc, old); jsonText(cat) != jsonText(old.Engines) || jsonText(pick) != jsonText(old.Engine) {
+			m.derivedWarns = append(m.derivedWarns, engineRemovalLines(gone, kept)...)
+			m.enginesDropped, removalsSaid = gone, true
 			probe := *old
 			probe.Engines, probe.Engine = cat, pick
 			line, err := mergedEngineProblems(&probe, old)
@@ -431,7 +438,8 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 			changed := "engines merged with this machine's entries"
 			var replaced []string
 			for _, name := range slices.Sorted(maps.Keys(old.Engines)) {
-				if jsonText(cat[name]) != jsonText(old.Engines[name]) {
+				// A dropped engine has its own line.
+				if _, stays := cat[name]; stays && jsonText(cat[name]) != jsonText(old.Engines[name]) {
 					replaced = append(replaced, name)
 				}
 			}
@@ -476,6 +484,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	m.lc = lc
 	m.importCloneURLs = cloneURLsToImport(lc, old, configPath)
 	m.drift = policyConfigDrift(lc, old, identities)
+	_, _, gone, kept := engineRemovals(lc, old)
 	var waits *publishWaits
 	if len(m.drift) > 0 {
 		// The file differs from the node, so it is the publish's to write (or
@@ -513,6 +522,18 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 			// Nothing goes to the node, so no diff prints them: the tail
 			// that removes the blocks does.
 			g.lines = lines
+		}
+	}
+	if m.pub != nil && len(gone) > 0 {
+		m.enginesDropped = gone
+	}
+	if m.pub == nil && !removalsSaid {
+		// No publish prints it, and the engine a removal left on the node is
+		// still the person's to know about (D5163).
+		for _, line := range engineRemovalLines(nil, kept) {
+			for _, f := range say {
+				f(line)
+			}
 		}
 	}
 	if m.pub == nil {
@@ -2313,7 +2334,7 @@ func (s *policyMigrateStage) publishDocument(ctx context.Context) (bool, error) 
 func (s *policyMigrateStage) takeMergedEngines(merged []byte) {
 	doc := mergedEnginesDoc(s.e.lc, merged)
 	if doc != nil {
-		s.e.lc.Engines, s.e.lc.Engine = doc.Engines, doc.Engine
+		s.e.lc.Engines, s.e.lc.Engine, s.e.lc.EnginesRemoved = doc.Engines, doc.Engine, doc.EnginesRemoved
 	}
 	// A plan made on a copy read a merge that may not be the one written.
 	if doc != nil || s.plannedOnMerge {
@@ -2321,14 +2342,28 @@ func (s *policyMigrateStage) takeMergedEngines(merged []byte) {
 	}
 }
 
-// mergedEnginesDoc is the merged project file when its engines differ from
-// lc's, and nil otherwise or when it does not read.
+// enginesRemovedNames is the names lc lists as removed: a name listed false is
+// none.
+func enginesRemovedNames(lc *localcfg.Config) []string {
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(lc.EnginesRemoved)) {
+		if lc.EnginesRemoved[name] {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// mergedEnginesDoc is the merged project file when its engines or the names it
+// lists as removed differ from lc's, and nil otherwise or when it does not
+// read. A stated empty areas list differs from none: it clears the node's.
 func mergedEnginesDoc(lc *localcfg.Config, merged []byte) *localcfg.Config {
 	if merged == nil {
 		return nil
 	}
 	doc, err := parseProjectDoc(merged, SharedAnchor{Name: lc.Name, GCPProject: lc.GCPProject, Bucket: "fugaro-runs-" + lc.GCPProject, ImageSource: lc.ImageSource})
-	if err != nil || jsonText(doc.Engines) == jsonText(lc.Engines) && jsonText(doc.Engine) == jsonText(lc.Engine) {
+	if err != nil || jsonText(doc.Engines) == jsonText(lc.Engines) && jsonText(doc.Engine) == jsonText(lc.Engine) &&
+		(doc.Engine.Areas == nil) == (lc.Engine.Areas == nil) && slices.Equal(enginesRemovedNames(doc), enginesRemovedNames(lc)) {
 		return nil
 	}
 	return doc
@@ -2344,7 +2379,7 @@ func withMergedEngines(lc *localcfg.Config, merged []byte) *localcfg.Config {
 		return lc
 	}
 	next := *lc
-	next.Engines, next.Engine = doc.Engines, doc.Engine
+	next.Engines, next.Engine, next.EnginesRemoved = doc.Engines, doc.Engine, doc.EnginesRemoved
 	return &next
 }
 
@@ -2662,6 +2697,11 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 		return initflow.Outcome{Detail: "No changes"}, nil
 	}
 	m.detail = s.e.r.stageDetail()
+	// The door named this file's own removals; one the project file's merge
+	// brought since is named here, before the write (D5173).
+	if late := slices.DeleteFunc(slices.Clone(m.enginesDropped), func(name string) bool { return slices.Contains(s.e.enginesRemovedSaid, name) }); len(late) > 0 && runsCount(s.e.inFlightAgents)+s.e.inFlightPaused > 0 {
+		s.e.r.warn(enginesRemovedInFlightLine(late))
+	}
 	// The role project policy publish asks (#5825), before the managed gate
 	// judges the document: a refused caller gets the release's migration and
 	// nothing from their own local config, which they control.

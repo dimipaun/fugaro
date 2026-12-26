@@ -1632,7 +1632,10 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// machine whose config merely predates the keys. From this release the local
 	// config carries them, so a file that states a catalog or a pick is the
 	// operator's own edit and wins the names and the members it writes.
-	pol.Engines, pol.Engine = publishedEngines(lc, old)
+	var gone []string
+	var kept map[string][]string
+	pol.Engines, pol.Engine, gone, kept = engineRemovals(lc, old)
+	warns = append(warns, engineRemovalLines(gone, kept)...)
 	warns = append(warns, engineMaxOutputWarns(lc)...)
 	// The designated repository for committed reports is the owner's own word
 	// about where every report of the project lands (D2750, D2751;
@@ -2230,7 +2233,96 @@ func credentialsStated(c *projectpolicy.Credentials) bool {
 // stands. The copy the pick is built from is the node's, the credentials block's
 // reading, so a member the file does not write is the node's own value rather
 // than a default this merge invented.
+//
+// Under the effort hold an engine the file states with efforts alone is the
+// exception to "the file's entry replaces the node's": the node's entry stands,
+// and one the node lacks is left for the effort stage to add (#6790, #6835).
+//
+// An engine the file lists in engines_removed and does not state is left out,
+// which is the one way a name leaves the node (D5155): see engineRemovals.
 func publishedEngines(lc *localcfg.Config, node *projectpolicy.Policy) (config.Engines, *config.LayerEngine) {
+	cat, pick, _, _ := engineRemovals(lc, node)
+	return cat, pick
+}
+
+// engineRemovals is publishedEngines with what engines_removed did to it: the
+// engines dropped, and for each listed engine that stays the pointers keeping
+// it. One the published pick or a staying engine's extends still names stays,
+// because a node naming an engine it lacks resolves nothing for that pointer
+// (D5163). The value is read, not the key: `NAME: false` removes nothing. An
+// agent's session drops nothing, whatever file it reads: a deletion is the
+// owner's (D5174).
+func engineRemovals(lc *localcfg.Config, node *projectpolicy.Policy) (cat config.Engines, pick *config.LayerEngine, dropped []string, kept map[string][]string) {
+	cat, pick = mergedEngines(lc, node)
+	if agentMarker(os.Getenv, stdinIsTerminal(os.Stdin)) != "" {
+		return cat, pick, nil, nil
+	}
+	gone := map[string]bool{}
+	for name, removed := range lc.EnginesRemoved {
+		_, stated := lc.Engines[name]
+		if _, held := cat[name]; removed && held && !stated {
+			gone[name] = true
+		}
+	}
+	if len(gone) == 0 {
+		return cat, pick, nil, nil
+	}
+	left := maps.Clone(cat)
+	for name := range gone {
+		delete(left, name)
+	}
+	view := &localcfg.Config{Engines: left}
+	if pick != nil {
+		view.Engine = *pick
+	}
+	// To a fixed point: an engine kept can be what keeps its own parent.
+	for again := true; again; {
+		again = false
+		for _, name := range slices.Sorted(maps.Keys(gone)) {
+			if used := enginePointers(view, name); len(used) > 0 {
+				if kept == nil {
+					kept = map[string][]string{}
+				}
+				kept[name], left[name], again = used, cat[name], true
+				delete(gone, name)
+			}
+		}
+	}
+	if len(gone) == 0 {
+		return cat, pick, nil, kept
+	}
+	// The database keeps no empty object, so an emptied catalog is none.
+	if len(left) == 0 {
+		left = nil
+	}
+	return left, pick, slices.Sorted(maps.Keys(gone)), kept
+}
+
+// engineRemovalLines is one line per engine a publish drops and one per listed
+// engine it keeps, naming what still points at it.
+func engineRemovalLines(dropped []string, kept map[string][]string) []string {
+	var lines []string
+	for _, name := range dropped {
+		lines = append(lines, fmt.Sprintf("engine %s removed from the published policy", safetext.Field(name)))
+	}
+	for _, name := range slices.Sorted(maps.Keys(kept)) {
+		lines = append(lines, withheldLine(fmt.Sprintf("engine %s stays published, still used by ", safetext.Field(name)), kept[name], ""))
+	}
+	return lines
+}
+
+// enginesRemovedInFlightLine is what an update that drops engines says while
+// runs are in flight (D5173): a run past bootstrap holds its engine already.
+func enginesRemovedInFlightLine(names []string) string {
+	safe := make([]string, len(names))
+	for i, name := range names {
+		safe[i] = safetext.Field(name)
+	}
+	return withheldLine("engines removed: ", safe, "; a paused run whose task names one ends config_invalid on resume")
+}
+
+// mergedEngines is publishedEngines before engines_removed is applied.
+func mergedEngines(lc *localcfg.Config, node *projectpolicy.Policy) (config.Engines, *config.LayerEngine) {
 	var cat config.Engines
 	var pick *config.LayerEngine
 	if node != nil {
