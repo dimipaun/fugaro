@@ -133,7 +133,7 @@ func doctorSecretReaderChecks(ctx context.Context, lc *localcfg.Config, sm *gcp.
 	if err != nil {
 		// The listing is one of the sweep's two reads, and its failure must not
 		// hide the other half: a project-level grant is a read of its own.
-		checks = append(checks, doctorCheck{ID: "secret-readers-unexpected", Severity: "warning",
+		checks = append(checks, doctorCheck{ID: "secret-readers-unexpected", Severity: "warning", unread: true,
 			Problem: "could not list the secret containers of project " + lc.GCPProject + ", so who can read them was not checked: " + oneLineCLI(err.Error()),
 			Fix:     "rerun fugaro doctor with access to the project, or as an operator"})
 	} else {
@@ -148,7 +148,7 @@ func doctorSecretReaderChecks(ctx context.Context, lc *localcfg.Config, sm *gcp.
 	// reader roles are a finding of their own, since a project-level grant is
 	// every container at once.
 	if polErr != nil {
-		checks = append(checks, doctorCheck{ID: "secret-readers-unexpected", Severity: "warning",
+		checks = append(checks, doctorCheck{ID: "secret-readers-unexpected", Severity: "warning", unread: true,
 			Problem: "could not read the IAM policy of project " + lc.GCPProject + ", so whether it grants anyone a role that reads every secret is unknown, not no: " + oneLineCLI(polErr.Error()),
 			Fix:     "rerun fugaro doctor with access to the project, or as an operator"})
 	} else {
@@ -249,7 +249,7 @@ func doctorSecretReaderChecks(ctx context.Context, lc *localcfg.Config, sm *gcp.
 		}
 	}
 	if len(unreadPolicy) > 0 {
-		checks = append(checks, doctorCheck{ID: "secret-readers-unexpected", Severity: "warning",
+		checks = append(checks, doctorCheck{ID: "secret-readers-unexpected", Severity: "warning", unread: true,
 			Problem: fmt.Sprintf("could not read the IAM policy of %d secret container(s): ", len(unreadPolicy)) + strings.Join(unreadPolicy, ", ") +
 				", so whether they grant a role that reads them to anyone else is unknown, not no",
 			Fix: "rerun fugaro doctor with access to the project, or as an operator who can read each container (gcloud secrets get-iam-policy SECRET)"})
@@ -257,7 +257,7 @@ func doctorSecretReaderChecks(ctx context.Context, lc *localcfg.Config, sm *gcp.
 	if len(unreadRoles) > 0 {
 		slices.Sort(unreadRoles)
 		unreadRoles = slices.Compact(unreadRoles)
-		checks = append(checks, doctorCheck{ID: "secret-readers-unexpected", Severity: "warning",
+		checks = append(checks, doctorCheck{ID: "secret-readers-unexpected", Severity: "warning", unread: true,
 			Problem: "could not read " + strings.Join(unreadRoles, ", ") + ", so whether they read every version of those containers is unknown, not no",
 			Fix:     "rerun fugaro doctor with access to the project, or as an operator who can read each role (gcloud iam roles describe ROLE)"})
 	}
@@ -347,7 +347,7 @@ func projectLevelReaderChecks(pol *crm.Policy, project string, known map[string]
 			Fix:     "review each grant and remove the ones Fugaro did not create: gcloud projects remove-iam-policy-binding " + quoteWord(project) + " --member=MEMBER --role=ROLE"})
 	}
 	if len(unread) > 0 {
-		out = append(out, doctorCheck{ID: "secret-readers-unexpected", Severity: "warning",
+		out = append(out, doctorCheck{ID: "secret-readers-unexpected", Severity: "warning", unread: true,
 			Problem: "could not read what " + strings.Join(unread, ", ") + " carries, so whether it reads every secret is unknown, not no",
 			Fix:     "rerun fugaro doctor with access to the project, or as an operator who can read each role (gcloud iam roles describe ROLE)"})
 	}
