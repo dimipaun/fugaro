@@ -2424,15 +2424,22 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		// This machine's own config first, and the merged engines only for a
 		// plan that was refused: the copy takes the engines and not the routing
 		// table beside them, so a plan made on it from the start would refuse a
-		// teammate's new engine whose entry only the project file holds. A
-		// retry refused as well is the answer kept, because the apply takes the
-		// merge before it writes the node. A publish that waits on a held pool
-		// was refused too.
+		// teammate's new engine whose entry only the project file holds. The
+		// merge can cure any refusal this machine's stale engines cause, so a
+		// retry that passes is kept. One refused as well is kept only for a
+		// tie or a chain, where the merged catalog is what the apply would
+		// publish; otherwise this machine's own refusal is the true one, and
+		// the retry's would name a teammate's engine in its place (#6911). A
+		// publish that waits on a held pool is retried too, and stands where
+		// the retry is refused.
 		if err != nil || m != nil && m.waits {
 			if next := withMergedEngines(lc, s.mergedBeforePublish(ctx)); next != lc {
-				s.plannedOnMerge = true
 				next.SetEffortHold(effortHeldInUpdate)
-				m, published, err = policyMigrationForIn(ctx, next, s.e.path, s.heldRepos, s.e.r.bbProjects(next), s.e.r.warn)
+				m2, published2, err2 := policyMigrationForIn(ctx, next, s.e.path, s.heldRepos, s.e.r.bbProjects(next), s.e.r.warn)
+				if err2 == nil || errors.As(err, new(*mergedEnginesError)) {
+					s.plannedOnMerge = true
+					m, published, err = m2, published2, err2
+				}
 			}
 		}
 		s.m, s.published, s.err = m, published, err

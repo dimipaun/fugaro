@@ -2064,6 +2064,8 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 			continue
 		}
 		c := lc.Crafts.Of(name)
+		// No run reads a list yet, and an older reader refuses the node over one.
+		c.Models = ""
 		if held {
 			c.Effort, c.MaxOutputTokens = "", 0
 			// An older reader refuses the whole node over a craft it does not
@@ -2351,12 +2353,12 @@ func engineMaxOutputWarns(lc *localcfg.Config) []string {
 	return out
 }
 
-// withoutEngineMaxOutput is the file's engine with no craft output limit, and a
-// craft that held only one dropped.
+// withoutEngineMaxOutput is the file's engine with no craft output limit or
+// model list, and a craft that held nothing else dropped.
 func withoutEngineMaxOutput(e config.Engine) config.Engine {
 	crafts := make(map[string]config.Craft, len(e.Crafts))
 	for name, c := range e.Crafts {
-		c.MaxOutputTokens = 0
+		c.MaxOutputTokens, c.Models = 0, ""
 		if c != (config.Craft{}) {
 			crafts[name] = c
 		}

@@ -1961,6 +1961,10 @@ type Record struct {
 	// catalog, and every record written before this field existed -- so an old
 	// reader sees the record it always saw.
 	Engine *EngineRecord `json:"engine,omitempty"`
+	// ModelChoices is the model chosen for each craft that names a list, by
+	// craft. A stage's own Model says what ran: a review level's model may
+	// still override the choice. Absent for a run with no list.
+	ModelChoices map[string]ModelChoice `json:"model_choices,omitempty"`
 	// Plan is the plan the runner resolved for this run: one entry per step of
 	// the loop after implement, its kind and the rounds planOf resolved for it
 	// (docs/review-levels-ab-jobmax/implementation-plan.md V1.3). It is the

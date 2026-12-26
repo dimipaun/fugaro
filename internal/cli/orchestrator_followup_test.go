@@ -82,6 +82,25 @@ func TestOrchestratorFollowUpTask(t *testing.T) {
 	}
 }
 
+// A retry of a failed item: no release bump, and the last run failed.
+func TestOrchestratorFollowUpRetriesAFailedRun(t *testing.T) {
+	f, l, req := followUpFixture(t)
+	rec := prRecord(rootID, "", 7, 1)
+	rec.Status, rec.Outcome, rec.StartedAt = runstore.StatusFailed, "", time.Now().Add(-time.Hour)
+	writeRecord(t, f.cloudFixture, rootID, rec)
+	req.Spec.ReleaseBump, req.Spec.PublicationInputs = nil, nil
+	if err := l.LaunchFollowUp(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	got := readSpec(t, f.cloudFixture, fuID)
+	if got.Task != "Do the work." || got.Branch != "fugaro/"+rootID || got.PR != 7 || got.PreviousRun != rootID || len(got.ReleaseBump) != 0 {
+		t.Fatalf("task = %+v", got)
+	}
+	if n := len(f.run.Executions()); n != 1 {
+		t.Fatalf("%d executions", n)
+	}
+}
+
 func TestOrchestratorFollowUpRefusesRunning(t *testing.T) {
 	f, l, req := followUpFixture(t)
 	active := wallRunIDAt(0, "000100", "bbbb")

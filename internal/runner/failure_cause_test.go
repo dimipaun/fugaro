@@ -2,6 +2,7 @@ package runner_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,22 @@ func TestStageTimeoutClass(t *testing.T) {
 	}
 	if rec.FailureClass != failure.StageTimeout {
 		t.Fatalf("class = %q (%s), want %q", rec.FailureClass, rec.Reason, failure.StageTimeout)
+	}
+}
+
+// A killed claude says nothing about the work: the run is the crash class, which
+// a retry may clear, and the reason offers memory as a possibility only.
+func TestKilledStageClass(t *testing.T) {
+	rec, err := newHarness(t, "", nil).run(t, implement("feature"),
+		func(*testing.T, context.Context, agent.Request) (agent.Result, error) {
+			return agent.Result{ExitCode: 137}, fmt.Errorf("claude exited with code 137 without a result event: %w", agent.ErrKilled)
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "stage review failed: claude exited with code 137 without a result event: a signal killed it, possibly for memory"
+	if rec.FailureClass != failure.Crash || rec.Reason != want {
+		t.Fatalf("class = %q, reason = %q, want %q and %q", rec.FailureClass, rec.Reason, failure.Crash, want)
 	}
 }
 

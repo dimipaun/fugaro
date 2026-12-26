@@ -778,7 +778,7 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 			}
 		}
 	}
-	// A craft's effort and output limit are the local config's alone: dropped
+	// A craft's effort, output limit and model list are the local config's alone: dropped
 	// from the tree before the scope check, never refused.
 	var ignored []IgnoredKeyNote
 	if d, ok := tree["defaults"].(map[string]any); ok {
@@ -1512,6 +1512,6 @@ func splicedReadsAs(spliced []byte, want *yaml.Node) bool {
 func clearLocalCraftKeys(d *LayerDefaults) {
 	c := &d.Agent.Crafts
 	for _, cr := range []*Craft{&c.Coder, &c.Review, &c.SeniorReview, &c.SecurityReview, &c.MergeJudge, &c.TestSelector} {
-		cr.Effort, cr.MaxOutputTokens = "", 0
+		cr.Effort, cr.MaxOutputTokens, cr.Models = "", 0, ""
 	}
 }

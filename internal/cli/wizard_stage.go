@@ -308,7 +308,7 @@ func (s *wizardStage) ask(ctx context.Context) error {
 			if !infra.ValidProjectID(v) {
 				return errors.New("a project ID is 6 to 30 of a-z, 0-9 and '-', starting with a letter")
 			}
-			return nil
+			return r.refuseOtherGCPProject(ctx, v)
 		})
 		if err != nil {
 			return s.answer(err)

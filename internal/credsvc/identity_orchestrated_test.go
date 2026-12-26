@@ -214,6 +214,19 @@ func TestOrchestratedAskNeedsARecordedUnstartedAttempt(t *testing.T) {
 		}
 	})
 
+	t.Run("a retry on the failed attempt's pull request is issued", func(t *testing.T) {
+		const retry = "run-2"
+		again := orchestratedAttempt(item, 2, retry, "")
+		again.PR = 12
+		rec := open()
+		rec.state.Intents[0].Outcome = orchestrator.OutcomeFailed
+		rec.state.Intents = append(rec.state.Intents, again)
+		check, _ := orchestratedScopeFor(t, rec)
+		if err := check.Check(context.Background(), IdentityCaller{Address: "orch@example.invalid", Class: identitywire.ClassOrchestrator}, orchestratedAsk(slug, retry, "wi-1:2")); err != nil {
+			t.Fatalf("the retry's ask was refused: %v", err)
+		}
+	})
+
 	refusals := []struct {
 		name string
 		ask  identitywire.TicketRequest

@@ -16,8 +16,9 @@ import (
 
 // emptyPoolHold is why an empty pool may not reach the published policy yet, ""
 // when it may: a reader of an older release refuses the whole policy (D5124),
-// and the readers are the ones effortHold already asks about.
-func emptyPoolHold(ctx context.Context, lc *localcfg.Config) string {
+// and the readers are the ones effortHold already asks about. A var for tests:
+// a test binary is a development build, which always holds.
+var emptyPoolHold = func(ctx context.Context, lc *localcfg.Config) string {
 	return effortHold(ctx, &imagesStage{e: &initEngine{lc: lc, r: &initRun{o: &initOptions{}, w: io.Discard}}})
 }
 
