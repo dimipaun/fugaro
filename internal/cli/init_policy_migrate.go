@@ -409,7 +409,8 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		// the file and the node alone, so an update that stopped before this
 		// write is finished by the next one.
 		// A held pool keeps this file behind on every update (m.stale), so a
-		// take there would undo each `engines set`: the replace stands.
+		// take there would leave each `engines set` unpublished, or put the
+		// node's engine back over it where the plan writes: the replace stands.
 		if keepNodeEngines && !holdsPool(lc, old) {
 			// No merge of the project file ran, so an engine that differs may
 			// be a teammate's edit this machine never read: the node's stands
@@ -441,9 +442,16 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 			// below stands, so the update completes.
 			refused, _ := config.CraftEffortProblems(lc.Crafts, engines, lc.Providers)
 			if len(took) > 0 && len(refused) == 0 && len(config.ValidateEngines(engines, lc.Engine, "engines", "engine")) == 0 {
+				// And the node must be publishable with them: the publish's
+				// own check, on the catalog it would write.
 				next := *lc
-				next.Engines, m.tookEngines = engines, took
-				lc, m.lc = &next, &next
+				next.Engines = engines
+				probe := *old
+				probe.Engines, probe.Engine = publishedEngines(&next, old)
+				if _, err := mergedEngineProblems(&probe, old); err == nil {
+					m.tookEngines = took
+					lc, m.lc = &next, &next
+				}
 			}
 		}
 		if cat, pick := publishedEngines(lc, old); jsonText(cat) != jsonText(old.Engines) || jsonText(pick) != jsonText(old.Engine) {

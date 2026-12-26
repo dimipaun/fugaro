@@ -238,6 +238,34 @@ func TestUpdateStaleMachineTakesAnEngineThisFileLoads(t *testing.T) {
 		}
 	})
 
+	// The node's deep runs a model its own routing table does not route, so
+	// the publish's check refuses the catalog a take would leave.
+	for name, nodeHasMine := range map[string]bool{"an unrouted engine is not taken": false, "nor where nothing else is published": true} {
+		t.Run(name, func(t *testing.T) {
+			r := newEnginesMoveRig(t, enginesStaleLocalYAML)
+			// Only the engine's model moves on the node the rig published.
+			r.staleMachine(t, func(node map[string]any) {
+				engines := node["engines"].(map[string]any)
+				engines["deep"] = staleCoder("vendor/model-x", "")
+				if !nodeHasMine {
+					delete(engines, "mine")
+				}
+			})
+
+			all := twice(t, r)
+
+			wantLines(t, all, "replaced on the node: deep")
+			if strings.Contains(all, "took the published one") {
+				t.Errorf("the update took an engine the node cannot be published with:\n%s", all)
+			}
+			for where, engines := range map[string]config.Engines{"the node": convergeNode(t, r.conv).Engines, "this machine's file": r.local(t).Engines} {
+				if coderOf(engines, "deep") != "claude-opus-5" || coderOf(engines, "mine") != "claude-opus-5" {
+					t.Errorf("%s holds %s, want this machine's routed deep and mine:\n%s", where, jsonText(engines), all)
+				}
+			}
+		})
+	}
+
 	t.Run("a tie the node holds is not taken", func(t *testing.T) {
 		r := newEnginesMoveRig(t, "\nengines:\n  a:\n    strength: 1\n    crafts:\n      coder: {model: claude-opus-5}\n"+
 			"  c:\n    strength: 2\n    crafts:\n      coder: {model: claude-opus-5}\n")
