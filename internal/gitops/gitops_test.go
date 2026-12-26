@@ -2,7 +2,9 @@ package gitops
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -972,6 +974,137 @@ func TestIsCleanAcceptsWhatACheckoutWrites(t *testing.T) {
 				testutil.Git(t, repo.Dir, "checkout", "--quiet", "--", "README.md")
 			}
 		})
+	}
+}
+
+// putObject stores data under id, whatever it hashes to.
+func putObject(t *testing.T, dir, id, kind string, data []byte) {
+	t.Helper()
+	var b bytes.Buffer
+	z := zlib.NewWriter(&b)
+	fmt.Fprintf(z, "%s %d\x00%s", kind, len(data), data)
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, ".git", "objects", id[:2], id[2:])
+	if err := errors.Join(os.Remove(path), os.WriteFile(path, b.Bytes(), 0o444)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestIsCleanVerifiesTheObjectsItReads(t *testing.T) {
+	for name, change := range map[string]func(t *testing.T, repo *Repo){
+		"file": func(t *testing.T, repo *Repo) {
+			commitRaw(t, repo, "run.bat text eol=crlf\n", "run.bat", "one\r\ntwo\n")
+			putObject(t, repo.Dir, testutil.Git(t, repo.Dir, "rev-parse", "HEAD:run.bat"), "blob", []byte("one\r\nTWO\n"))
+			testutil.WriteFiles(t, repo.Dir, map[string]string{"run.bat": "one\r\nTWO\r\n"})
+		},
+		"attributes": func(t *testing.T, repo *Repo) {
+			commitRaw(t, repo, "*.bat text\n", "run.bat", "one\n")
+			putObject(t, repo.Dir, testutil.Git(t, repo.Dir, "rev-parse", "HEAD:.gitattributes"), "blob", []byte("*.bat working-tree-encoding=UTF-16LE\n"))
+			testutil.WriteFiles(t, repo.Dir, map[string]string{"run.bat": "o\x00n\x00e\x00\n\x00"})
+			testutil.Git(t, repo.Dir, "-c", "attr.tree=HEAD", "add", "run.bat")
+		},
+		"tree": func(t *testing.T, repo *Repo) {
+			commitRaw(t, repo, "", "sub/a.txt", "one\n")
+			tree := testutil.Git(t, repo.Dir, "rev-parse", "HEAD:sub")
+			testutil.WriteFiles(t, repo.Dir, map[string]string{"sub/a.txt": "two\n"})
+			testutil.Git(t, repo.Dir, "add", "sub/a.txt")
+			other := testutil.Git(t, repo.Dir, "rev-parse", testutil.Git(t, repo.Dir, "write-tree")+":sub")
+			cmd := exec.Command("git", "cat-file", "tree", other)
+			cmd.Dir = repo.Dir
+			data, err := cmd.Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			putObject(t, repo.Dir, tree, "tree", data)
+			testutil.Git(t, repo.Dir, "read-tree", "HEAD")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, _ := setup(t)
+			change(t, repo)
+			if clean, err := repo.IsClean(ctx); err == nil || clean || !strings.Contains(err.Error(), "does not match its id") {
+				t.Fatalf("IsClean = %v, %v; want an error naming the object", clean, err)
+			}
+		})
+	}
+}
+
+func TestIsCleanReadsTheCommitNotItsGraph(t *testing.T) {
+	repo, _ := setup(t)
+	testutil.Git(t, repo.Dir, "commit-graph", "write", "--reachable")
+	tree := testutil.Git(t, repo.Dir, "rev-parse", "HEAD^{tree}")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"README.md": "edited\n"})
+	testutil.Git(t, repo.Dir, "add", "README.md")
+	other := testutil.Git(t, repo.Dir, "write-tree")
+	path := filepath.Join(repo.Dir, ".git", "objects", "info", "commit-graph")
+	graph, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	from, errFrom := hex.DecodeString(tree)
+	to, errTo := hex.DecodeString(other)
+	if !bytes.Contains(graph, from) {
+		t.Fatal("the commit graph does not name the tree")
+	}
+	if err := errors.Join(errFrom, errTo, os.Remove(path), os.WriteFile(path, bytes.ReplaceAll(graph, from, to), 0o444)); err != nil {
+		t.Fatal(err)
+	}
+	if clean, err := repo.IsClean(ctx); err != nil || clean {
+		t.Fatalf("IsClean = %v, %v; want a changed tree", clean, err)
+	}
+	testutil.Git(t, repo.Dir, "-c", "core.commitGraph=false", "reset", "--quiet", "--hard")
+	if clean, err := repo.IsClean(ctx); err != nil || !clean {
+		t.Fatalf("IsClean with nothing edited = %v, %v; want true", clean, err)
+	}
+}
+
+func TestIsCleanNeedsOnlyTheObjectsItReads(t *testing.T) {
+	_, remote := setup(t)
+	testutil.Git(t, remote, "config", "uploadpack.allowFilter", "true")
+	clone := func(args ...string) func(t *testing.T) *Repo {
+		return func(t *testing.T) *Repo {
+			dir := filepath.Join(t.TempDir(), "work")
+			testutil.Git(t, remote, append(append([]string{"clone", "--quiet"}, args...), "file://"+remote, dir)...)
+			return &Repo{Dir: dir}
+		}
+	}
+	for name, open := range map[string]func(t *testing.T) *Repo{
+		"partial clone": clone("--filter=blob:none"),
+		"shallow clone": clone("--depth=1"),
+		"absent blob": func(t *testing.T) *Repo {
+			repo, _ := setup(t)
+			id := testutil.Git(t, repo.Dir, "rev-parse", "HEAD:README.md")
+			if err := os.Remove(filepath.Join(repo.Dir, ".git", "objects", id[:2], id[2:])); err != nil {
+				t.Fatal(err)
+			}
+			return repo
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if clean, err := open(t).IsClean(ctx); err != nil || !clean {
+				t.Fatalf("IsClean = %v, %v; want true", clean, err)
+			}
+		})
+	}
+}
+
+func TestIsCleanReadsSHA256Objects(t *testing.T) {
+	testutil.IsolateGit(t)
+	repo := &Repo{Dir: t.TempDir()}
+	testutil.Git(t, repo.Dir, "init", "--quiet", "--object-format=sha256")
+	commitRaw(t, repo, "*.bat text eol=crlf\n", "run.bat", "one\r\n")
+	if clean, err := repo.IsClean(ctx); err != nil || !clean {
+		t.Fatalf("IsClean = %v, %v; want true", clean, err)
+	}
+}
+
+func TestIsCleanAcceptsMixedLineEndingsNeverCheckedOut(t *testing.T) {
+	repo, _ := setup(t)
+	commitRaw(t, repo, "run.bat text eol=crlf\n", "run.bat", "one\r\ntwo\n")
+	if clean, err := repo.IsClean(ctx); err != nil || !clean {
+		t.Fatalf("IsClean = %v, %v; want true", clean, err)
 	}
 }
 

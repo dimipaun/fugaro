@@ -2,8 +2,13 @@
 package gitops
 
 import (
+	"bufio"
 	"bytes"
+	"cmp"
 	"context"
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +16,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -820,9 +826,10 @@ func (r *Repo) treeChanges(ctx context.Context, statusArgs ...string) (changed [
 		var out bytes.Buffer
 		err := r.gitRun(ctx, env, append(slices.Clone(noHooks), "--work-tree=.", "--no-optional-locks", "--no-replace-objects",
 			"-c", "core.fsmonitor=false", "-c", "core.fileMode=true", "-c", "core.symlinks=true",
-			"-c", "core.attributesFile="+os.DevNull, "-c", "attr.tree=HEAD", "-c", "core.splitIndex=false"), strings.NewReader(in), &out, args...)
+			"-c", "core.attributesFile="+os.DevNull, "-c", "attr.tree=HEAD", "-c", "core.commitGraph=false", "-c", "core.splitIndex=false"), strings.NewReader(in), &out, args...)
 		return nulPaths(out.Bytes()), err
 	}
+	written := map[string]bool{}
 	// No commit carries these attributes.
 	attrs, err := r.git(ctx, "rev-parse", "--git-path", "info/attributes")
 	if err != nil {
@@ -856,7 +863,13 @@ func (r *Repo) treeChanges(ctx context.Context, statusArgs ...string) (changed [
 			"checkout-index", "-z", "--stdin", "--prefix="+out+"/"); err != nil {
 			return false
 		}
-		return !slices.ContainsFunc(paths, func(p string) bool { return !sameFile(filepath.Join(r.Dir, p), filepath.Join(out, p)) })
+		for _, p := range paths {
+			if !sameFile(filepath.Join(r.Dir, p), filepath.Join(out, p)) {
+				return false
+			}
+			written[p] = true
+		}
+		return true
 	}
 	status := append([]string{"status", "--porcelain", "--no-renames", "-z"}, statusArgs...)
 	// A file is unchanged if it matches HEAD after its attributes' conversion, byte for byte, or as a checkout writes it.
@@ -899,11 +912,77 @@ func (r *Repo) treeChanges(ctx context.Context, statusArgs ...string) (changed [
 	if changed, err := differs(fresh); err != nil || len(changed) > 0 {
 		return changed, err
 	}
-	paths, err := git(fresh, "", "ls-files", "-z")
+	ids, err := git(env, "", "rev-parse", "HEAD", "HEAD^{tree}")
 	if err != nil {
 		return nil, err
 	}
+	need := strings.Fields(strings.Join(ids, ""))
+	entries, err := git(env, "", "ls-tree", "-r", "-t", "-z", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, e := range entries {
+		meta, p, _ := strings.Cut(e, "\t")
+		f := strings.Fields(meta)
+		if len(f) != 3 {
+			return nil, fmt.Errorf("git ls-tree answered %q", e)
+		}
+		if f[1] == "tree" || f[1] == "blob" && (written[p] || path.Base(p) == ".gitattributes") {
+			need = append(need, f[2])
+		}
+		if f[1] != "tree" {
+			paths = append(paths, p)
+		}
+	}
+	// Checking after the reads is enough: the agent is frozen or has ended during any read that counts.
+	if err := r.verifyObjects(ctx, need); err != nil {
+		return nil, err
+	}
 	return nil, r.readable(paths)
+}
+
+// verifyObjects fails unless every object hashes to its id, which git does not check when it reads one.
+func (r *Repo) verifyObjects(ctx context.Context, ids []string) error {
+	pr, pw := io.Pipe()
+	defer pr.Close()
+	go func() {
+		pw.CloseWithError(r.gitRun(ctx, append(r.processEnv(), "GIT_NO_LAZY_FETCH=1"), append(slices.Clone(noHooks), "--no-replace-objects"),
+			strings.NewReader(strings.Join(ids, "\n")+"\n"), pw, "cat-file", "--batch", "--buffer"))
+	}()
+	out := bufio.NewReader(pr)
+	for _, id := range ids {
+		head, err := out.ReadString('\n')
+		if err != nil {
+			return fmt.Errorf("reading object %s: %w", id, err)
+		}
+		f := strings.Fields(head)
+		if len(f) != 3 || f[0] != id {
+			return fmt.Errorf("reading object %s: git answered %q", id, strings.TrimSpace(head))
+		}
+		size, err := strconv.ParseInt(f[2], 10, 64)
+		if err != nil {
+			return fmt.Errorf("reading object %s: %w", id, err)
+		}
+		h := sha1.New()
+		if len(id) == 2*sha256.Size {
+			h = sha256.New()
+		}
+		fmt.Fprintf(h, "%s %d\x00", f[1], size)
+		if _, err := io.CopyN(h, out, size); err != nil {
+			return fmt.Errorf("reading object %s: %w", id, err)
+		}
+		if hex.EncodeToString(h.Sum(nil)) != id {
+			return fmt.Errorf("object %s does not match its id", id)
+		}
+		if _, err := out.Discard(1); err != nil {
+			return fmt.Errorf("reading object %s: %w", id, err)
+		}
+	}
+	if _, err := out.ReadByte(); err != io.EOF {
+		return fmt.Errorf("reading objects: %w", cmp.Or(err, errors.New("git answered more than was asked")))
+	}
+	return nil
 }
 
 // sameFile reports whether a and b are regular files with one content and one executable bit.
