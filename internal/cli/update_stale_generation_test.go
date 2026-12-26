@@ -1,6 +1,6 @@
 package cli
 
-//fugaro:labels policy
+//fugaro:labels init
 
 import (
 	"os"
