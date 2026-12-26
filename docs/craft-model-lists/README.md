@@ -1,6 +1,6 @@
 # Craft model lists
 
-Status: plan only; nothing is implemented; no task approved.
+Status: nothing is implemented; all ten tasks approved by the owner 2026-12-26, built by local agents on `main`.
 
 Owner: Dimi Paun. Specified 2026-12-25; reconciled and planned 2026-12-26.
 
