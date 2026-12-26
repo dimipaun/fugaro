@@ -163,7 +163,7 @@ func TestBinariesAllowRefusedInAnAgentSession(t *testing.T) {
 				marker + " is set",
 				"refusing to write",
 				"run this yourself at your own terminal",
-				"fugaro project binaries allow 'brand/*.png'",
+				"fugaro project binaries add 'brand/*.png'",
 				"nothing was written",
 			} {
 				if !strings.Contains(err.Error(), want) {

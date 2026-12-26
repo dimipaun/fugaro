@@ -274,7 +274,7 @@ A follow-up (`fugaro run --pr N`) reads the repository, the pull request and its
 
 ### Finding an account ID for `followup.trusted`
 
-`followup.trusted` in the base branch's `fugaro.yaml` lists the account IDs whose pull request comments a follow-up acts on (design §5.1, §6.1). Logins and display names aren't accepted: they can be renamed, and then reused by someone else.
+`followup.trusted` in the base branch's `fugaro.yaml` lists the account IDs whose pull request comments a follow-up acts on (design §5.1, §6.1). Logins and display names aren't accepted: they can be renamed, and then reused by someone else. `fugaro project trusted add <id>` adds one to the project's list, which serves every repository that writes none.
 
 - **GitHub:** the numeric user ID, for example with `gh api users/<login> --jq .id`.
 - **Bitbucket:** the `account_id` (such as `557058:00000000-0000-0000-0000-000000000001`), not the `{…}` UUID. Any Bitbucket API response that names the person carries it in its user object: a comment's `user`, a PR's `author`, or a participant. The reviewer lookup above prints it with `account_id` added to its fields (`values.participants.user.account_id`). For a sandbox, `TestLiveInspect` (below) prints the `account_id` and display name of every comment on the PRs it inspects, so the person can post any comment on a sandbox PR and read their ID from its output.

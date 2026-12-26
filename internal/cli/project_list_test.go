@@ -1,0 +1,118 @@
+package cli
+
+//fugaro:labels project
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Each verb, from a file that states no block, published end to end.
+func TestProjectListVerbs(t *testing.T) {
+	const a, b = "a@p.iam.gserviceaccount.com", "b@p.iam.gserviceaccount.com"
+	for _, tc := range []struct {
+		name, member string
+		steps        [][]string
+		want         string
+	}{
+		{"trusted add", "followup", [][]string{{"project", "trusted", "add", "1002"}}, `["1001","1002"]`},
+		{"trusted set", "followup", [][]string{{"project", "trusted", "set", "1002", "1003"}}, `["1002","1003"]`},
+		{"trusted rm", "followup", [][]string{{"project", "trusted", "add", "1002"}, {"project", "trusted", "rm", "1001"}}, `["1002"]`},
+		{"verifiers add", "verifier_accounts", [][]string{{"project", "verifiers", "add", b}}, `["` + a + `","` + b + `"]`},
+		{"verifiers set", "verifier_accounts", [][]string{{"project", "verifiers", "set", b}}, `["` + b + `"]`},
+		{"binaries set", "binaries", [][]string{{"project", "binaries", "set", "new/*.png"}}, `["new/*.png"]`},
+		{"binaries old names", "binaries", [][]string{{"project", "binaries", "allow", "new/*.png"}, {"project", "binaries", "deny", "old/*.png"}}, `["new/*.png"]`},
+		{"settings add", "verifier_accounts", [][]string{{"settings", "add", "verifier_accounts", b}}, `["` + a + `","` + b + `"]`},
+		{"settings set", "followup", [][]string{{"settings", "set", "followup.trusted", "1005", "--layer", "local"}}, `["1005"]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := collectionFixture(t)
+			for _, args := range tc.steps {
+				if out, errOut, err := execute(t, args...); err != nil {
+					t.Fatalf("%v: %v\n%s\n%s", args, err, out, errOut)
+				}
+			}
+			publishCollections(t)
+			if got := f.member(t, tc.member); !strings.Contains(got, tc.want) {
+				t.Errorf("published %s = %s, want %s", tc.member, got, tc.want)
+			}
+		})
+	}
+}
+
+// Taking the last member away reaches the node, and one can be added again.
+func TestProjectListRemovesTheLastMember(t *testing.T) {
+	for _, tc := range []struct{ group, member, item string }{
+		{"trusted", "followup", "1001"},
+		{"verifiers", "verifier_accounts", "a@p.iam.gserviceaccount.com"},
+	} {
+		t.Run(tc.group, func(t *testing.T) {
+			f := collectionFixture(t)
+			if out, errOut, err := execute(t, "project", tc.group, "rm", tc.item); err != nil {
+				t.Fatalf("%v\n%s\n%s", err, out, errOut)
+			}
+			publishCollections(t)
+			if got := f.member(t, tc.member); strings.Contains(got, tc.item) {
+				t.Fatalf("still published: %s", got)
+			}
+			if out, errOut, err := execute(t, "project", tc.group, "add", tc.item); err != nil {
+				t.Fatalf("adding it back: %v\n%s\n%s", err, out, errOut)
+			}
+			publishCollections(t)
+			if got := f.member(t, tc.member); !strings.Contains(got, tc.item) {
+				t.Errorf("not published again: %s", got)
+			}
+		})
+	}
+}
+
+func TestProjectListLsMarksWhatThePublishChanges(t *testing.T) {
+	f := collectionFixture(t)
+	out, _, err := execute(t, "project", "trusted", "ls")
+	if err != nil || strings.TrimSpace(out) != "1001" {
+		t.Fatalf("ls = %q, %v", out, err)
+	}
+	silent := readFileString(t, f.cfg)
+	if err := os.WriteFile(f.cfg, []byte(silent+"\nfollowup:\n  trusted:\n    - \"1002\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err = execute(t, "project", "trusted", "ls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"1001  (not in this", "1002  (not published yet)"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("ls does not say %q:\n%s", want, out)
+		}
+	}
+}
+
+// A replacement with one new member is an addition, whatever verb spells it.
+func TestListReplacementMeetsTheAdditionsFence(t *testing.T) {
+	for _, args := range [][]string{
+		{"project", "trusted", "set", "1001", "1002"},
+		{"settings", "set", "followup.trusted", "1002", "--layer", "local"},
+		{"project", "binaries", "set", "old/*.png", "new/*.png"},
+		{"settings", "set", "budget.allowed_models", "vendor/new", "--layer", "local"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			f := collectionFixture(t)
+			t.Setenv("CLAUDECODE", "1")
+			before := readFileString(t, f.cfg)
+			if out, _, err := execute(t, args...); err == nil {
+				t.Errorf("an agent session widened the list:\n%s", out)
+			}
+			if got := readFileString(t, f.cfg); got != before {
+				t.Errorf("the refused write landed:\n%s", got)
+			}
+		})
+	}
+}
+
+func TestSettingsUnique(t *testing.T) {
+	if got := settingsUnique([]string{"a", "b", "a"}); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("got %v", got)
+	}
+}
