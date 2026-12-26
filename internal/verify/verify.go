@@ -888,7 +888,8 @@ func shortSHA(sha string) string {
 // goes as the record holds it, in the gotestjunit shape a report writes it:
 // commands.rerun_failed is handed the raw ID, and its own command knows how to
 // re-run what it names — including a package-level ID ("[build failed]", "[no
-// test results]"), which is that package's build again.
+// test results]"), which is that package's build again, or "[incomplete]",
+// which it reports failed again.
 func RerunCommand(rf config.RerunFailed, ids []string) string {
 	parts := []string{rf.Command}
 	for _, id := range ids {
@@ -920,7 +921,9 @@ func summarize(cases []TestCase) (tests, skipped int, failed []string) {
 // exception: a run that produces no case at all for a package writes one
 // named "[build failed]" or "[no test results]" (gotestjunit, gotestsum), and
 // that ID can never reappear in a later report -- so it stands only while its
-// package's own cases say so, and a fresh case of that package clears it.
+// package's own cases say so, and a fresh case of that package clears it. A
+// package whose test binary ended early is "[incomplete]" beside its cases, so
+// the rerun command writes that ID again to keep it failed.
 func compareRerun(prevFailed []string, cases []TestCase) (flaky, failed []string) {
 	ran, failedNow := map[string]bool{}, map[string]bool{}
 	for _, c := range cases {

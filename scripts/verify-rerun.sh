@@ -16,6 +16,11 @@
 # (gotestjunit drops a package that ran no test), and only a case of that
 # package clears the id (verify.packageRan), so the passing case is written here.
 #
+# "[incomplete]" is a package whose test binary ended early. Neither a build nor
+# its named tests stand for the rest of it, and the whole package does not fit
+# this step (below), so nothing runs for the ID and its failed case is written
+# again: only a whole test of the package clears it.
+#
 # The build cache is not wiped: emptying it makes the compile that died heavier,
 # not lighter, because the whole dependency graph is then compiled afresh and
 # the container's page cache with it. Measured in this job's 8 GiB container,
@@ -68,16 +73,17 @@ else
   w() { shift 2; "$@"; }
   json=
 fi
-# passed writes a report naming each package that built again: a package that
-# ran no test carries nothing, and a package-level id stands until a case of
-# that package appears.
-passed() {
-  file=$1
-  shift
+# report writes one case of the name given for each package, with the failure
+# element given or none: a package that ran no test carries nothing, and a
+# package-level id stands until a case of that package appears.
+report() {
+  file=$1 case=$2 failure=$3
+  shift 3
+  mkdir -p reports
   {
     printf '<?xml version="1.0" encoding="UTF-8"?>\n<testsuites>\n'
     for pkg in "$@"; do
-      printf '<testsuite name="%s" tests="1"><testcase classname="%s" name="[build passed]"/></testsuite>\n' "$pkg" "$pkg"
+      printf '<testsuite name="%s" tests="1"><testcase classname="%s" name="%s">%s</testcase></testsuite>\n' "$pkg" "$pkg" "$case" "$failure"
     done
     printf '</testsuites>\n'
   } > "$file"
@@ -129,10 +135,17 @@ fi
 named=
 re=
 whole=
+incomplete=
 for id in "$@"; do
   pkg=${id%.*}
   name=${id##*.}
   case "$name" in
+    \[incomplete\])
+      case " $incomplete " in
+        *" $pkg "*) ;;
+        *) incomplete="$incomplete $pkg" ;;
+      esac
+      ;;
     \[*\])
       case " $whole " in
         *" $pkg "*) ;;
@@ -156,12 +169,19 @@ if [ -n "$whole" ]; then
   # -run '^$' builds the test binary and runs no test: that binary is what
   # "[build failed]" says did not build (see the header).
   if w --junitfile reports/rerun-tree.xml go test $json -timeout 0 -p 1 -run '^$' $whole; then
-    passed reports/rerun-tree.xml $whole
+    report reports/rerun-tree.xml '[build passed]' '' $whole
   else
     rc=$?
   fi
 fi
 if [ -n "$re" ]; then
   w --junitfile reports/rerun.xml go test $json -timeout 0 -p 1 -run "^($re)$" $named || rc=$?
+fi
+if [ -n "$incomplete" ]; then
+  report reports/rerun-incomplete.xml '[incomplete]' '<failure>the test binary ended early</failure>' $incomplete
+  for pkg in $incomplete; do
+    echo "verify-rerun: $pkg ended early; run \`fugaro verify test\` again on this commit" >&2
+  done
+  rc=1
 fi
 exit $rc

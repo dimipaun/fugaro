@@ -16,6 +16,7 @@
 package scripts_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -23,6 +24,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/verify"
 )
 
 // stubWrapper is the fixture's internal/verify/gotestjunit: only --junitfile
@@ -326,6 +329,33 @@ func TestVerifyRerunFreesTheCacheOnRequest(t *testing.T) {
 func TestVerifyRerunKeepsTheCacheForATestFailure(t *testing.T) {
 	r := runRerun(t, bareFixture(t), "example.com/m/pkg/gone.TestGone")
 	ran(t, r)
+	kept(t, r.all())
+}
+
+// TestVerifyRerunKeepsAnIncompletePackageFailed: neither a build nor the named
+// tests stand for a package's whole suite, so the re-run writes the [incomplete]
+// case again, runs nothing for it, and says what does clear it.
+func TestVerifyRerunKeepsAnIncompletePackageFailed(t *testing.T) {
+	r := runRerun(t, bareFixture(t), "example.com/m/pkg/gone.[incomplete]", "example.com/m/pkg/gone.[incomplete]")
+	var exit *exec.ExitError
+	if !errors.As(r.err, &exit) {
+		t.Errorf("err = %v, want a non-zero exit", r.err)
+	}
+	if want := "verify-rerun: example.com/m/pkg/gone ended early; run `fugaro verify test` again on this commit\n"; r.out != want {
+		t.Errorf("output = %q, want %q and no `go test`", r.out, want)
+	}
+	f, err := os.Open(filepath.Join(r.dir, "reports", "rerun-incomplete.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	cases, err := verify.ParseJUnit(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) != 1 || cases[0].ID != "example.com/m/pkg/gone.[incomplete]" || !cases[0].Failed {
+		t.Errorf("the report holds %+v, want the one failed [incomplete] case", cases)
+	}
 	kept(t, r.all())
 }
 

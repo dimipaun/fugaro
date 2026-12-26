@@ -97,6 +97,7 @@ func TestReportReadsTheStream(t *testing.T) {
 		"probe/a.TestFail":       "failed",
 		"probe/b.[build failed]": "failed",
 		"probe/d.TestHang":       "failed",
+		"probe/d.[incomplete]":   "failed",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("report holds %v, want %v", got, want)
@@ -155,8 +156,8 @@ func TestReportFailsATestTheStreamLeftRunning(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(cases) != 1 || cases[0].ID != "probe/hang.TestHang" {
-				t.Fatalf("report holds %+v, want one case probe/hang.TestHang", cases)
+			if len(cases) != 2 || cases[0].ID != "probe/hang.TestHang" || cases[1].ID != "probe/hang.[incomplete]" {
+				t.Fatalf("report holds %+v, want probe/hang.TestHang and the package's [incomplete]", cases)
 			}
 			if !cases[0].Failed {
 				t.Errorf("TestHang is not failed in the report: %+v", cases[0])
@@ -310,6 +311,66 @@ func TestConvertStream(t *testing.T) {
 	}
 	if err := convert(filepath.Join(dir, "absent.json"), out); err == nil {
 		t.Error("a stream that is not there converted")
+	}
+}
+
+// TestReportNamesAPackageThatEndedEarly: a test binary that ran to its end
+// prints a bare PASS or FAIL after its last test, and a package without that
+// line gets an [incomplete] case beside its tests.
+func TestReportNamesAPackageThatEndedEarly(t *testing.T) {
+	const (
+		start    = `{"Action":"start","Package":"p"}` + "\n"
+		passA    = `{"Action":"run","Package":"p","Test":"TestA"}` + "\n" + `{"Action":"pass","Package":"p","Test":"TestA"}` + "\n"
+		failB    = `{"Action":"run","Package":"p","Test":"TestB"}` + "\n" + `{"Action":"fail","Package":"p","Test":"TestB"}` + "\n"
+		bareFail = `{"Action":"output","Package":"p","Output":"FAIL\n","OutputType":"frame"}` + "\n"
+		barePass = `{"Action":"output","Package":"p","Output":"PASS\n","OutputType":"frame"}` + "\n"
+		summary  = `{"Action":"output","Package":"p","Output":"FAIL\tp\t0.1s\n","OutputType":"frame"}` + "\n"
+		fail     = `{"Action":"fail","Package":"p"}` + "\n"
+	)
+	text := func(test, out string) string {
+		line, err := json.Marshal(event{Action: "output", Package: "p", Test: test, Output: out})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(line) + "\n"
+	}
+	for _, tc := range []struct{ what, stream, want string }{
+		{"a test failed", start + passA + failB + bareFail + summary + fail, "TestA TestB"},
+		{"a test panicked", start + passA + failB + summary + fail, "TestA TestB [incomplete]"},
+		{"the binary exited between tests", start + passA + summary + fail, "TestA [incomplete]"},
+		{"a test printed both words", start + failB + text("TestB", "FAIL\n") + text("TestB", "PASS\n") + summary + fail, "TestB [incomplete]"},
+		{"the package printed the word before its tests", start + text("", "FAIL\n") + failB + summary + fail, "TestB [incomplete]"},
+		{"the package printed the word with no newline", start + failB + text("", "FAIL") + summary + fail, "TestB [incomplete]"},
+		{"TestMain printed with no newline around the tests", start + text("", "setup") + failB + bareFail + text("", "bye\n") + summary + fail, "TestB"},
+		{"TestMain failed after the tests passed", start + passA + barePass + summary + fail, "TestA"},
+		{"the package passed", start + passA + `{"Action":"pass","Package":"p"}` + "\n", "TestA"},
+		{"no test files", start + text("", "?   \tp\t[no test files]\n") + `{"Action":"skip","Package":"p"}` + "\n", ""},
+		{"no test ran", start + summary + fail, "[no test results]"},
+		{"the build failed", start + `{"Action":"fail","Package":"p","FailedBuild":"p"}` + "\n", "[build failed]"},
+		{"a build of the package, cut", `{"ImportPath":"p [p.test]","Action":"build-output","Output":"# p\n"}` + "\n", ""},
+		{"cut after a test", start + passA, "TestA [incomplete]"},
+		{"cut inside an event", start + passA + `{"Action":"output","Package":"p","Outp`, "TestA [incomplete]"},
+		{"cut before any test", start, "[incomplete]"},
+		{"cut after the last test", start + failB + bareFail, "TestB"},
+	} {
+		t.Run(tc.what, func(t *testing.T) {
+			rep, err := read(strings.NewReader(tc.stream), &strings.Builder{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var names []string
+			for _, s := range rep.suites {
+				for _, c := range s.results() {
+					names = append(names, c.name)
+					if strings.HasPrefix(c.name, "[") && !c.failed {
+						t.Errorf("%s is not failed", c.name)
+					}
+				}
+			}
+			if got := strings.Join(names, " "); got != tc.want {
+				t.Errorf("the report holds %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

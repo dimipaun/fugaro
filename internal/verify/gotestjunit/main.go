@@ -48,6 +48,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -235,6 +236,11 @@ type suite struct {
 	elapsed     float64
 	failed      bool
 	buildFailed bool
+	// running is whether the stream has not reached the package's own outcome.
+	running bool
+	// complete is whether the test binary printed its bare PASS or FAIL line,
+	// which it does only after its last test.
+	complete bool
 	// output is the end of what the package printed outside any test, held only
 	// while it could still be the one account of a package that died.
 	output []byte
@@ -336,6 +342,15 @@ func (r *report) add(ev event, echo io.Writer) {
 		return
 	}
 	s := r.suite(name)
+	if ev.Package != "" {
+		s.running = true
+	}
+	if ev.Test != "" {
+		// A bare line before a test's event was the package's own print.
+		s.complete = false
+	} else if ev.Output == "PASS\n" || ev.Output == "FAIL\n" {
+		s.complete = true
+	}
 	switch ev.Action {
 	case "output":
 		switch {
@@ -353,6 +368,7 @@ func (r *report) add(ev event, echo io.Writer) {
 		s.buildFailed = true
 	case "pass", "fail", "skip":
 		if ev.Test == "" {
+			s.running = false
 			s.elapsed = ev.Elapsed
 			s.failed = ev.Action == "fail"
 			if ev.FailedBuild != "" {
@@ -378,7 +394,14 @@ func (r *report) add(ev event, echo io.Writer) {
 // exit code; the tests it left running are failed already (finish). A package
 // that died carries the end of its own output, the only account of why; one that
 // never built carries none, so a compile error is not read as a test's failure.
+// A package whose test binary ended early gets an [incomplete] case beside its
+// tests, because the ones after that point never started.
 func (s *suite) results() []*caseResult {
+	if !s.complete && !s.buildFailed && (s.running || s.failed && len(s.cases) > 0) {
+		c := &caseResult{name: "[incomplete]", failed: true}
+		c.output.WriteString("the test binary ended early: some tests may not have started\n")
+		return append(slices.Clip(s.cases), c)
+	}
 	if !s.failed || len(s.cases) > 0 {
 		return s.cases
 	}
