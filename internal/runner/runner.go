@@ -7909,10 +7909,12 @@ func (r *run) noteTransientRetry(ctx context.Context, stage string) {
 }
 
 // skippable reports whether a failed Skippable stage may be skipped: the run
-// itself is fine (not cancelled or out of time) and only the stage failed.
+// itself is fine (not cancelled, out of time or without its compression
+// sidecar) and only the stage failed.
 // A halt is decided before this is asked.
 func (r *run) skippable(ctx, stageCtx context.Context) bool {
-	return ctx.Err() == nil && !r.budget.Exhausted() && !errors.Is(context.Cause(stageCtx), ErrCancelled)
+	cause := context.Cause(stageCtx)
+	return ctx.Err() == nil && !r.budget.Exhausted() && !errors.Is(cause, ErrCancelled) && !errors.Is(cause, errSidecarDead)
 }
 
 // stageReason turns an "interrupted" stage reason into the cancel --now one
