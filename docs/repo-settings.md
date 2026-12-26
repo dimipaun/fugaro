@@ -555,7 +555,7 @@ A key in the `providers` row is not an unknown key: the CLI knows it and does no
 
 `known_failures` names the CI `workflow` whose failing base-branch tests a workflow's runs leave alone ([known-failing-tests](known-failing-tests/spec.md)); absent is off. `max` (0 to 200, default 10) is the most failing tests before new runs are refused. Add it only after `fugaro update`: an older release refuses the key.
 
-The test command must run every file `FUGARO_TEST_SELECTION` lists, or say which it did not: the last verify is skipped when the listed files already passed on the commit. Some test files are never selected, even when the change edits them, unless an earlier report named them: those under `testdata`, `vendor`, `node_modules` or a directory starting with a dot, and those not named as a Go, Python, Ruby, Java, Kotlin, JavaScript or TypeScript test (a shell script, for one). Full CI covers them.
+The test command must run every file `FUGARO_TEST_SELECTION` lists, or say which it did not: a file that already passed on the commit, in this run or an earlier one of its chain, is left out of the list, and with none left the test is not run. Some test files are never selected, even when the change edits them, unless an earlier report named them: those under `testdata`, `vendor`, `node_modules` or a directory starting with a dot, and those not named as a Go, Python, Ruby, Java, Kotlin, JavaScript or TypeScript test (a shell script, for one). Full CI covers them.
 
 ## 6. The repo settings file
 

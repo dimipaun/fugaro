@@ -2,6 +2,8 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testreg"
 	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
@@ -154,6 +157,7 @@ func TestSelectionTamper(t *testing.T) {
 	if err := os.Symlink(victim, path); err != nil {
 		t.Fatal(err)
 	}
+	f.commit(t) // the files passed on the commit before
 	f.verify(t)
 	if read(t, victim) != "keep" || read(t, seen) != "handed=yes\nnew_test.go\n" {
 		t.Fatalf("victim %q, seen %q", read(t, victim), read(t, seen))
@@ -256,12 +260,13 @@ func TestSelectionLoopIsNeverTheLastVerify(t *testing.T) {
 }
 
 // TestSelectionLargerEndListRuns: passing part of the last verify's list on the
-// same commit does not skip it.
+// same commit does not skip it, and the rest alone runs.
 func TestSelectionLargerEndListRuns(t *testing.T) {
 	f, _, loop := narrowLoop(t)
 	f.r.finalVerify(context.Background())
 	recs := f.r.runnerVerifyRecords()
-	if len(recs) != 2 || f.r.rec.FinalVerifyReused != 0 || recs[1].HeadSHA != loop.HeadSHA || recs[1].TestSelection.Selected != 2 {
+	if len(recs) != 2 || f.r.rec.FinalVerifyReused != 0 || recs[1].HeadSHA != loop.HeadSHA ||
+		recs[1].TestSelection.Selected != 1 || recs[1].TestSelection.PassedBefore != 1 || slices.Equal(recs[1].TestSelection.Files, loop.TestSelection.Files) {
 		t.Fatalf("reused %d, records %+v", f.r.rec.FinalVerifyReused, recs)
 	}
 }
@@ -397,5 +402,266 @@ func TestSelectionKeepsTimedOutFailures(t *testing.T) {
 	got := f.r.selectTests(context.Background(), f.r.verifySettings.BaseSHA, true)
 	if !slices.Contains(got.Files, "named_test.go") || !slices.Contains(got.Files, "other_test.go") {
 		t.Fatalf("files = %v", got.Files)
+	}
+}
+
+// grow puts files on every later list, as an earlier run's failures would.
+func (f *servedFixture) grow(files ...string) {
+	f.r.tests.mu.Lock()
+	defer f.r.tests.mu.Unlock()
+	f.r.tests.failed, f.r.tests.failedRead = append(f.r.tests.failed, files...), true
+}
+
+func (f *servedFixture) head(t *testing.T) string {
+	t.Helper()
+	return strings.TrimSpace(testutil.Git(t, f.repo, "rev-parse", "HEAD"))
+}
+
+// inheritSelected gives f an earlier run's selected pass on HEAD.
+func (f *servedFixture) inheritSelected(t *testing.T, files ...string) {
+	t.Helper()
+	f.r.inheritSelections([]verify.Record{{N: 5, Kind: verify.KindTest, Runner: true, HeadSHA: f.head(t), CleanTree: true, Passed: true,
+		Tests: 9, Scope: verify.ScopeRun, FromRun: "20261225-120000-ef01",
+		TestSelection: &verify.RecordSelection{Selected: len(files), Total: 2, Files: files}}}, f.head(t))
+	if len(f.r.inherited) != 1 || f.r.rec.InheritedVerify == nil {
+		t.Fatalf("inherited %+v, %+v", f.r.inherited, f.r.rec.InheritedVerify)
+	}
+}
+
+// TestARepeatedSelectionRunsOnlyWhatIsLeft: within one run, what passed on the
+// commit is not run there again, by the agent's verify or the run's last one.
+func TestARepeatedSelectionRunsOnlyWhatIsLeft(t *testing.T) {
+	f, seen := selectedServed(t)
+	first := f.verify(t)
+	if err := os.Remove(seen); err != nil {
+		t.Fatal(err)
+	}
+	for _, final := range []bool{false, true} {
+		resp := f.mustPass(t, verify.Request{Kind: verify.KindTest, Final: final})
+		if want := "fugaro verify test: already passed on " + first.HeadSHA[:7] + " (verify #1); not run again"; resp.Summary != want {
+			t.Errorf("final %v: summary = %q, want %q", final, resp.Summary, want)
+		}
+	}
+	if _, err := os.Stat(seen); err == nil || f.seen() != "freeze,resume" {
+		t.Fatalf("a repeat ran the command (events %s)", f.seen())
+	}
+	f.grow("other_test.go")
+	rec := f.verify(t)
+	if got := read(t, seen); got != "handed=yes\nother_test.go\n" {
+		t.Fatalf("command saw %q", got)
+	}
+	if s := rec.TestSelection; s.Selected != 1 || s.PassedBefore != 1 || !slices.Equal(s.Files, []string{"other_test.go"}) {
+		t.Fatalf("selection = %+v", s)
+	}
+	if line := testsLine(&runstore.Record{HeadSHA: rec.HeadSHA, FinalVerifyReused: rec.N, Verify: f.r.runnerVerifyRecords()}); !strings.Contains(line, "Tests: 1 of 2 selected, 1 passed before;") {
+		t.Fatalf("line = %q", line)
+	}
+	f.r.finalVerify(context.Background())
+	recs := f.r.runnerVerifyRecords()
+	if s := recs[len(recs)-1].TestSelection; len(recs) != 2 || f.r.rec.FinalVerifyReused != rec.N || !s.Covered || s.Selected != 2 || s.PassedBefore != 0 {
+		t.Fatalf("reused %d, selection %+v of %d records", f.r.rec.FinalVerifyReused, s, len(recs))
+	}
+}
+
+// TestAFailureBringsTheWholeListBack: a test that failed on HEAD, whatever it
+// measured, ends what passed there before it, in this run or an earlier one.
+func TestAFailureBringsTheWholeListBack(t *testing.T) {
+	failed := func(edit func(*verify.Record)) func(*testing.T, *servedFixture) {
+		return func(t *testing.T, f *servedFixture) {
+			v := verify.Record{N: 90, Kind: verify.KindTest, Scope: verify.ScopeSince, CleanTree: true, HeadSHA: f.head(t)}
+			edit(&v)
+			f.r.noteRunnerVerify(v, false)
+		}
+	}
+	for name, spoil := range map[string]func(*testing.T, *servedFixture){
+		"a failure":          failed(func(*verify.Record) {}),
+		"a picked failure":   failed(func(v *verify.Record) { v.Picked = true }),
+		"a failed rerun":     failed(func(v *verify.Record) { v.Rerun = true }),
+		"a dirty failure":    failed(func(v *verify.Record) { v.CleanTree = false }),
+		"a selected failure": failed(func(v *verify.Record) { v.TestSelection = &verify.RecordSelection{Selected: 1, Total: 2} }),
+		"an unclean tree":    func(t *testing.T, f *servedFixture) { f.write(t, "wip.txt", "x\n") },
+		"a new commit":       func(t *testing.T, f *servedFixture) { f.commit(t) },
+	} {
+		for _, inherited := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, inherited %v", name, inherited), func(t *testing.T) {
+				f, seen := selectedServed(t)
+				if inherited {
+					f.inheritSelected(t, "new_test.go")
+				} else {
+					f.verify(t)
+				}
+				f.grow("other_test.go")
+				spoil(t, f)
+				rec := f.verify(t)
+				if got := read(t, seen); got != "handed=yes\nnew_test.go\nother_test.go\n" || rec.TestSelection.PassedBefore != 0 {
+					t.Fatalf("command saw %q, selection %+v; want the whole list", got, rec.TestSelection)
+				}
+			})
+		}
+	}
+}
+
+// TestAnAgentsFailureDropsAnInheritedSelection: a test the agent ran in its own
+// process is in no record readiness reads.
+func TestAnAgentsFailureDropsAnInheritedSelection(t *testing.T) {
+	f, seen := selectedServed(t)
+	f.inheritSelected(t, "new_test.go")
+	settings := *f.r.verifySettings
+	settings.Test = "exit 1"
+	if _, err := verify.Run(context.Background(), verify.Options{StateDir: f.r.d.StateDir, Kind: verify.KindTest, Settings: &settings}); err != nil {
+		t.Fatal(err)
+	}
+	f.verify(t)
+	if got := read(t, seen); got != "handed=yes\nnew_test.go\n" || f.r.rec.InheritedVerify != nil {
+		t.Fatalf("command saw %q, inherited_verify = %+v; want the whole list and nothing inherited", got, f.r.rec.InheritedVerify)
+	}
+}
+
+// TestAServedFailureDropsAnInheritedSelection: the failed file ran alone, and
+// the next verify runs the whole list.
+func TestAServedFailureDropsAnInheritedSelection(t *testing.T) {
+	f, seen := selectedServed(t)
+	f.inheritSelected(t, "new_test.go")
+	f.grow("other_test.go")
+	pass := f.r.verifySettings.Test
+	f.r.verifySettings.Test = pass + "; exit 1"
+	if rec := f.verify(t); rec.Passed || read(t, seen) != "handed=yes\nother_test.go\n" || f.r.rec.InheritedVerify != nil {
+		t.Fatalf("record = %+v, command saw %q, inherited_verify = %+v", rec, read(t, seen), f.r.rec.InheritedVerify)
+	}
+	f.r.verifySettings.Test = pass
+	if f.verify(t); read(t, seen) != "handed=yes\nnew_test.go\nother_test.go\n" {
+		t.Fatalf("command saw %q, want the whole list", read(t, seen))
+	}
+}
+
+// TestKnownFailuresSelectionCountsWithinTheRun: an excused selected record is
+// good for the run that made it, as a whole one is (D5408).
+func TestKnownFailuresSelectionCountsWithinTheRun(t *testing.T) {
+	f, _ := selectedServed(t)
+	f.r.noteRunnerVerify(verify.Record{N: 7, Kind: verify.KindTest, Scope: verify.ScopeSince, CleanTree: true, HeadSHA: f.head(t), Excused: true,
+		TestSelection: &verify.RecordSelection{Selected: 1, Total: 2, Files: []string{"new_test.go"}}}, false)
+	f.r.finalVerify(context.Background())
+	if n := len(f.r.runnerVerifyRecords()); n != 1 || f.r.rec.FinalVerifyReused != 7 {
+		t.Fatalf("%d records, reused %d", n, f.r.rec.FinalVerifyReused)
+	}
+	f.grow("other_test.go")
+	if rec := f.verify(t); len(f.r.runnerVerifyRecords()) != 2 || !rec.Passed {
+		t.Fatalf("record = %+v, want a second verify that passed", rec)
+	}
+	if resp := f.mustPass(t, verify.Request{Kind: verify.KindTest}); !strings.Contains(resp.Summary, "only known failures") {
+		t.Errorf("summary = %q, want the known failures named", resp.Summary)
+	}
+}
+
+func TestAnEmptyListWithNoPassStillRuns(t *testing.T) {
+	f, seen := selectedServed(t)
+	f.r.verifySettings.BaseSHA = f.head(t)
+	f.r.finalVerify(context.Background())
+	recs := f.r.runnerVerifyRecords()
+	if len(recs) != 1 || recs[0].TestSelection.Selected != 0 || read(t, seen) != "handed=yes\n" {
+		t.Fatalf("records = %+v, command saw %q", recs, read(t, seen))
+	}
+}
+
+// TestAnInheritedSelectionAloneIsNotReady: the files another run passed are not
+// this run's list until it has checked them against it.
+func TestAnInheritedSelectionAloneIsNotReady(t *testing.T) {
+	verified := func(f *servedFixture) bool {
+		return pushedVerified(f.r.trustedVerifyRecords(), f.head(t), f.r.frozenBase())
+	}
+	for name, noEnd := range map[string]func(*servedFixture){
+		"only the reserve is left": func(f *servedFixture) { f.r.budget.Start = time.Now().Add(-2 * time.Hour) },
+		"malformed report": func(f *servedFixture) {
+			f.r.verifySettings.Test, f.r.verifySettings.Reports = "mkdir -p r; echo '<testsuite' > r/x.xml", []string{"r/*.xml"}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, _ := selectedServed(t)
+			f.inheritSelected(t, "new_test.go")
+			f.grow("other_test.go")
+			noEnd(f)
+			f.r.finalVerify(context.Background())
+			if n := len(f.r.runnerVerifyRecords()); n != 0 || f.r.rec.FinalVerifyReused != 0 || verified(f) {
+				t.Fatalf("%d records, reused %d, verified %v", n, f.r.rec.FinalVerifyReused, verified(f))
+			}
+		})
+	}
+	t.Run("its own list passed", func(t *testing.T) {
+		f, seen := selectedServed(t)
+		f.inheritSelected(t, "new_test.go", "gone_test.go")
+		if verified(f) {
+			t.Fatal("verified before the run checked its list")
+		}
+		f.r.finalVerify(context.Background())
+		if _, err := os.Stat(seen); err == nil || !verified(f) || !f.r.finalVerifyRan || f.r.rec.FinalVerifyReused != 0 {
+			t.Fatalf("ran (%v), verified %v, reused %d", err == nil, verified(f), f.r.rec.FinalVerifyReused)
+		}
+		if iv := f.r.rec.InheritedVerify; iv.Selected != 1 || iv.Total != 2 {
+			t.Fatalf("inherited_verify = %+v, want the run's own list, 1 of 2", iv)
+		}
+	})
+}
+
+func TestAStoredSelectionIsRedacted(t *testing.T) {
+	const planted = "planted-value-1234"
+	r := &run{secrets: []string{planted}}
+	sel := &verify.RecordSelection{Selected: 1, Total: 2, Files: []string{planted + "_test.go"}, PassedBefore: 1}
+	mine := verify.Record{Kind: verify.KindTest, Runner: true, TestSelection: sel}
+	agents := mine
+	agents.Runner = false
+	got := r.redactRecords([]verify.Record{mine, agents})
+	if f := got[0].TestSelection.Files; len(f) != 1 || strings.Contains(f[0], planted) || got[0].TestSelection.PassedBefore != 1 {
+		t.Fatalf("stored = %+v", got[0].TestSelection)
+	}
+	if got[1].TestSelection.Files != nil {
+		t.Fatalf("a record the runner did not make keeps its files: %+v", got[1].TestSelection)
+	}
+	if sel.Files[0] != planted+"_test.go" {
+		t.Fatalf("the run's own record was changed: %+v", sel)
+	}
+}
+
+// TestStoredFileListsAreCapped: the lists leave the record readable, the newest
+// ones first, and one past the cap keeps its counts alone.
+func TestStoredFileListsAreCapped(t *testing.T) {
+	var files []string
+	for i := range 3000 {
+		files = append(files, fmt.Sprintf("dir/%04d_test.go", i))
+	}
+	var records []verify.Record
+	for n := range 20 {
+		records = append(records, verify.Record{N: n + 1, Kind: verify.KindTest, Runner: true,
+			TestSelection: &verify.RecordSelection{Selected: len(files), Total: len(files), Files: files}})
+	}
+	got := (&run{}).redactRecords(records)
+	data, err := json.MarshalIndent(runstore.Record{Verify: got}, "", "  ")
+	if err != nil || len(data) > runstore.MaxRecordBytes {
+		t.Fatalf("the record takes %d bytes (%v)", len(data), err)
+	}
+	if last := got[19].TestSelection; len(last.Files) != len(files) {
+		t.Fatalf("the newest record keeps %d files", len(last.Files))
+	}
+	if first := got[0].TestSelection; first.Files != nil || first.Selected != len(files) {
+		t.Fatalf("the oldest record = %d files, %d selected", len(first.Files), first.Selected)
+	}
+}
+
+// TestAShortenedListSavesNoTime: the files left out of it did run.
+func TestAShortenedListSavesNoTime(t *testing.T) {
+	reg := testreg.Registry{Files: map[string]testreg.Entry{"a_test.go": {Durations: []float64{7}}, "b_test.go": {Durations: []float64{7}}}}
+	for name, tc := range map[string]struct {
+		sel  verify.RecordSelection
+		want float64
+	}{
+		"whole":            {verify.RecordSelection{Selected: 1, Files: []string{"a_test.go"}}, 7},
+		"shortened":        {verify.RecordSelection{Selected: 1, Files: []string{"a_test.go"}, PassedBefore: 1}, 0},
+		"covering a list":  {verify.RecordSelection{Selected: 2, Files: []string{"a_test.go"}, Covered: true}, 0},
+		"files not stored": {verify.RecordSelection{Selected: 1}, 0},
+	} {
+		h := testHistory{root: t.TempDir(), redact: func(s string) string { return s }, registry: reg}
+		h.split(verify.Record{Kind: verify.KindTest, Runner: true, TestSelection: &tc.sel}, nil)
+		if h.res.Loop.SavedSeconds != tc.want {
+			t.Errorf("%s: saved %vs, want %vs", name, h.res.Loop.SavedSeconds, tc.want)
+		}
 	}
 }

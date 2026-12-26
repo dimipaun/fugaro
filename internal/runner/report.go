@@ -295,6 +295,9 @@ func verifyTable(rec *runstore.Record) string {
 		if inherited.Tests > 0 {
 			count = Plural(inherited.Tests, "test")
 		}
+		if sel := InheritedSelection(inherited); sel != "" {
+			count = strings.TrimPrefix(count+", "+sel, ", ")
+		}
 		fmt.Fprintf(&b, "| inherited | `%s` | passed (from run %s, verify %d) | %s | |\n",
 			shortGitHead(inherited.HeadSHA), tableCode(inlineText(task.ShortRun(inherited.RunID))), inherited.N, count)
 	}
@@ -891,8 +894,12 @@ func cellText(s string) string {
 func testsLine(rec *runstore.Record) string {
 	last, inherited := finalTest(rec)
 	if inherited != nil {
-		return fmt.Sprintf("**Tests:** passed on %s (from run `%s`; %s%s)\n\n", shortGitHead(inherited.HeadSHA),
+		s := fmt.Sprintf("**Tests:** passed on %s (from run `%s`; %s%s)", shortGitHead(inherited.HeadSHA),
 			inlineText(task.ShortRun(inherited.RunID)), Plural(inherited.Tests, "test"), flakyText(inherited.Flaky))
+		if sel := InheritedSelection(inherited); sel != "" {
+			s += ". Tests: " + sel + "; full CI is the backstop"
+		}
+		return s + "\n\n"
 	}
 	if last == nil {
 		return "**Tests:** no recorded test run on the final commit\n\n"
@@ -911,19 +918,35 @@ func testsLine(rec *runstore.Record) string {
 		s += ". Excused, already failing in CI: " + excusedNames(names)
 	}
 	if sel := last.TestSelection; sel != nil {
-		if sel.Selected == 0 {
+		if sel.Selected == 0 && sel.PassedBefore == 0 {
 			s += ". Tests: no tests selected"
 		} else {
-			s += fmt.Sprintf(". Tests: %d of %d selected", sel.Selected, sel.Total)
+			s += ". Tests: " + selectedText(sel.Selected, sel.Total)
+			if sel.PassedBefore > 0 {
+				s += fmt.Sprintf(", %d passed before", sel.PassedBefore)
+			}
 		}
 		s += "; full CI is the backstop"
 	}
 	return s + "\n\n"
 }
 
+func selectedText(selected, total int) string {
+	return fmt.Sprintf("%d of %d selected", selected, total)
+}
+
+// InheritedSelection is how much of the tests an inherited selection ran, ""
+// for a pass of the whole change: a reader is never shown the one as the other.
+func InheritedSelection(iv *runstore.InheritedVerify) string {
+	if iv.Total == 0 {
+		return ""
+	}
+	return selectedText(iv.Selected, iv.Total)
+}
+
 // excusedTests is the failures excused in last and in the records it rests on:
-// the chain of bases of a `since` record, and, for a covered selection, the
-// selected records on its commit.
+// the chain of bases of a `since` record, and, for a selection that is covered
+// or was shortened, the selected records on its commit.
 func excusedTests(records []verify.Record, last *verify.Record) []string {
 	var out []string
 	add := func(r *verify.Record) {
@@ -939,7 +962,7 @@ func excusedTests(records []verify.Record, last *verify.Record) []string {
 		if r.Scope == verify.ScopeSince && r.BaseSHA != nil {
 			base = *r.BaseSHA
 		}
-		covered := r.TestSelection != nil && r.TestSelection.Covered
+		covered := r.TestSelection != nil && (r.TestSelection.Covered || r.TestSelection.PassedBefore > 0)
 		head := r.HeadSHA
 		r = nil
 		for i := range records {

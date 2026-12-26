@@ -56,14 +56,18 @@ func TestKnownFailuresPrompt(t *testing.T) {
 }
 
 // TestKnownFailuresReport: the report names the excused tests, also those of a
-// record a `since` chain rests on.
+// record a `since` chain or a shortened selection rests on.
 func TestKnownFailuresReport(t *testing.T) {
 	const hostile = "pkg.<img>[x](y)@u`_"
 	first := verify.Record{N: 1, Kind: verify.KindTest, Scope: verify.ScopeRun, HeadSHA: "aaa", CleanTree: true, Runner: true,
 		Excused: true, Failed: []string{"pkg.Suite.beta", hostile}}
 	base := first.HeadSHA
 	since := verify.Record{N: 2, Kind: verify.KindTest, Scope: verify.ScopeSince, BaseSHA: &base, HeadSHA: "bbb", CleanTree: true, Runner: true, Passed: true}
+	listed, short := first, since
+	listed.TestSelection = &verify.RecordSelection{Selected: 1, Total: 3}
+	short.Scope, short.HeadSHA, short.TestSelection = verify.ScopeRun, "aaa", &verify.RecordSelection{Selected: 1, Total: 3, End: true, PassedBefore: 1}
 	for name, rec := range map[string]*runstore.Record{
+		"a shortened list": {HeadSHA: "aaa", Verify: []verify.Record{listed, short}},
 		"the final record": {HeadSHA: "aaa", Verify: []verify.Record{first}},
 		"a since chain":    {HeadSHA: "bbb", FinalVerifyReused: 2, Verify: []verify.Record{first, since}},
 	} {

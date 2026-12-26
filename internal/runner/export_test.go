@@ -286,6 +286,7 @@ func (h *RunHandle) StageCkptStopRegistered() bool {
 // bootstrap and hidden from everything the run publishes.
 func (h *RunHandle) Secrets() []string      { return h.r.secretList() }
 func (h *RunHandle) Redact(s string) string { return h.r.redact(s) }
+func (h *RunHandle) AddSecret(s string)     { h.r.addSecret(s) }
 func (h *RunHandle) SetStageExtra(f func(stage string) ([]string, int64)) {
 	h.r.mu.Lock()
 	h.r.stageExtra = f

@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -504,50 +505,82 @@ func (r *run) testSelectionResult() (*testreg.Selection, float64, testreg.Regist
 	return &sel, t.usd, reg
 }
 
-// coveredEnd is D5006: the last verify is skipped when this run's own selected
-// verifies on a clean HEAD already passed every file of the end list, with no
-// failure on it since. The newest of them then stands for the last verify.
+// selectedPass says whether v ran the files it was handed on head and they
+// passed: the one reading of a record whose files need not run there again.
+func selectedPass(v verify.Record, head string) bool {
+	return v.Kind == verify.KindTest && v.HeadSHA == head && v.Good() && v.TestSelection != nil &&
+		v.CleanTree && !v.Picked && !v.Rerun && v.Scope != verify.ScopeFailed
+}
+
+// passedFiles is the test files that already passed on a clean HEAD, by this
+// run's records and the inherited ones, and the newest record that says so. A
+// test that failed on HEAD, on a clean tree or not, ends what passed before it.
 // It trusts the test command to have run the files it was handed.
-func (r *run) coveredEnd(ctx context.Context, files []string) bool {
-	head, err := r.repo.HeadSHA(ctx)
-	if err != nil {
-		return false
+func (r *run) passedFiles(ctx context.Context) (files map[string]bool, newest *verify.Record) {
+	at, ok := r.treeState(ctx)
+	if !ok || !at.clean {
+		return nil, nil
 	}
-	if clean, err := r.repo.IsClean(ctx); err != nil || !clean {
-		return false
+	files = map[string]bool{}
+	for _, v := range r.trustedVerifyRecords() {
+		switch {
+		case v.Kind == verify.KindTest && v.HeadSHA == at.head && !v.Good():
+			files, newest = map[string]bool{}, nil
+		case selectedPass(v, at.head):
+			for _, f := range v.TestSelection.Files {
+				files[f] = true
+			}
+			// The answer that names the newest speaks for all of them.
+			v.Excused = v.Excused || newest != nil && newest.Excused
+			newest = &v
+		}
 	}
-	passed := map[string]bool{}
-	n := 0
-	for _, v := range r.runnerVerifyRecords() {
-		if v.Kind != verify.KindTest || v.HeadSHA != head {
-			continue
-		}
-		if !v.Good() {
-			passed, n = map[string]bool{}, 0
-			continue
-		}
-		if v.TestSelection == nil || !v.CleanTree || v.Picked || v.Rerun || v.Scope == verify.ScopeFailed {
-			continue
-		}
-		for _, f := range v.TestSelection.Files {
-			passed[f] = true
-		}
-		n = v.N
+	return files, newest
+}
+
+// leaveOutPassed is tests without the files that already passed on HEAD
+// (D5144). covering is set when none is left to run: the newest of the records
+// that passed them.
+func (r *run) leaveOutPassed(ctx context.Context, tests *verify.TestSelection) (left *verify.TestSelection, covering *verify.Record) {
+	passed, newest := r.passedFiles(ctx)
+	if newest == nil {
+		return tests, nil
 	}
-	if n == 0 || slices.ContainsFunc(files, func(f string) bool { return !passed[f] }) {
-		return false
+	short := *tests
+	short.Files = slices.DeleteFunc(slices.Clone(tests.Files), func(f string) bool { return passed[f] })
+	short.PassedBefore = len(tests.Files) - len(short.Files)
+	if len(short.Files) == 0 {
+		return &short, newest
+	}
+	return &short, nil
+}
+
+// coveredEnd is D5006: covering, and the records before it on HEAD, passed every
+// file of the last verify's list, so that verify is skipped and covering stands
+// for it.
+func (r *run) coveredEnd(covering verify.Record, files int) {
+	mark := func(records []verify.Record) {
+		for i := range records {
+			if v := &records[i]; v.N == covering.N && v.FromRun == covering.FromRun {
+				sel := *v.TestSelection
+				sel.Covered, sel.Selected, sel.PassedBefore = true, files, 0
+				v.TestSelection = &sel
+			}
+		}
 	}
 	r.verifiesMu.Lock()
-	for i := range r.runnerVerifies {
-		if v := &r.runnerVerifies[i]; v.N == n {
-			sel := *v.TestSelection
-			sel.Covered, sel.Selected = true, len(files)
-			v.TestSelection = &sel
-		}
-	}
+	mark(r.runnerVerifies)
+	mark(r.inherited)
 	r.verifiesMu.Unlock()
-	r.d.Log.Info("skipping the run's last verify: its selection already passed on this commit", "record", n, "files", len(files))
-	r.rec.FinalVerifyReused = n
+	r.d.Log.Info("skipping the run's last verify: its selection already passed on this commit",
+		"record", covering.N, "from_run", covering.FromRun, "files", files)
+	if covering.FromRun == "" {
+		r.rec.FinalVerifyReused = covering.N
+	} else {
+		// An empty list keeps the record's own count: 0 would read as a whole pass.
+		r.mu.Lock()
+		r.rec.InheritedVerify.Selected = cmp.Or(files, r.rec.InheritedVerify.Selected)
+		r.mu.Unlock()
+	}
 	r.finalVerifyRan = true
-	return true
 }

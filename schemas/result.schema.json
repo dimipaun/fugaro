@@ -137,7 +137,9 @@
               "selected": { "type": "integer", "minimum": 0 },
               "total": { "type": "integer", "minimum": 0, "description": "How many test files the checkout has." },
               "end": { "type": "boolean", "description": "The run's last verify." },
-              "covered": { "type": "boolean", "description": "This record and those before it on its commit passed every file of the last verify's selection, so the last verify was not run." }
+              "covered": { "type": "boolean", "description": "This record and those before it on its commit passed every file of the last verify's selection, so the last verify was not run." },
+              "files": { "type": "array", "items": { "type": "string" }, "description": "The files the command was handed, redacted: a later verify of this commit, in this run or a follow-up, leaves out the ones that passed. Absent in a record written before the field existed, and in one past the 256 KiB a run's lists may take, which no later run inherits." },
+              "passed_before": { "type": "integer", "minimum": 1, "description": "How many files of the list were left out because they had already passed on this commit. Absent when none was, and when `covered` is set." }
             }
           },
           "shards": {
