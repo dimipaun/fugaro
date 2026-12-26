@@ -31,6 +31,7 @@ func resumeTask(ts *task.Spec, rec *runstore.Record, pausedID, runID string) tas
 		next.PR = rec.PR.Number
 	}
 	next.PreviousRun = pausedID
+	next.PreviousRunNewest = false // the paused task's own, about another run
 	// The stored list is never reused; fix_ci is inherited.
 	if next.KnownFailures != nil {
 		next.KnownFailures = nil

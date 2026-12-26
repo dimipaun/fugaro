@@ -197,6 +197,11 @@ type Spec struct {
 	Draft       bool   `json:"draft,omitempty"`
 	PR          int    `json:"pr,omitempty"`
 	PreviousRun string `json:"previous_run,omitempty"`
+	// PreviousRunNewest says the launcher read the pull request's runs and found
+	// none newer than PreviousRun. PreviousRun is the last run that pushed, so a
+	// newer one may have failed and pushed nothing; absent means not known. An
+	// older runner refuses the task for the unknown field (D4827).
+	PreviousRunNewest bool `json:"previous_run_newest,omitempty"`
 	// Resumes is the run whose pause this one picks up
 	// (runstore.PauseMemberResumes, docs/model-credentials-routing): the run
 	// that suspended itself on this pull request, whose pause.json names the
@@ -2222,6 +2227,9 @@ func (s *Spec) Validate() error {
 	}
 	if s.PreviousRun != "" && !runIDRE.MatchString(s.PreviousRun) {
 		bad("task spec: previous_run %q is not a run ID", s.PreviousRun)
+	}
+	if s.PreviousRunNewest && s.PreviousRun == "" {
+		bad("task spec: previous_run_newest needs previous_run")
 	}
 	if s.Resumes != "" && !runIDRE.MatchString(s.Resumes) {
 		bad("task spec: resumes %q is not a run ID", s.Resumes)

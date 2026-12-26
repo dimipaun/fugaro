@@ -36,7 +36,7 @@ func newVerifyCmd() *cobra.Command {
 				return err
 			}
 			fmt.Fprintln(cmd.ErrOrStderr(), rec.Summary())
-			if !rec.Passed {
+			if !rec.Good() {
 				return &ExitError{Code: ExitUserError, Err: errors.New("verification failed")}
 			}
 			return nil

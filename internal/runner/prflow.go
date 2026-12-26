@@ -139,7 +139,7 @@ func (r *run) verifiedHead(ctx context.Context) (string, bool) {
 		r.d.Log.Warn("reading HEAD for the early pull request failed", "err", r.redact(err.Error()))
 		return "", false
 	}
-	if t := latestVerifiedTest(r.runnerVerifyRecords(), sha, r.frozenBase()); t != nil && t.Passed {
+	if t := latestVerifiedTest(r.runnerVerifyRecords(), sha, r.frozenBase()); t != nil && t.Good() {
 		return sha, true
 	}
 	return sha, false
@@ -722,10 +722,7 @@ func verifyPart(records []verify.Record) string {
 		if v.Kind != verify.KindTest {
 			continue
 		}
-		state := "passed"
-		if !v.Passed {
-			state = "failed"
-		}
+		state := v.Status()
 		if !v.CleanTree {
 			state += " (tree not clean)"
 		}
@@ -766,10 +763,7 @@ func (r *run) buildPart() string {
 		if v.Kind != verify.KindBuild {
 			continue
 		}
-		state := "passed"
-		if !v.Passed {
-			state = "failed"
-		}
+		state := v.Status()
 		if !v.CleanTree {
 			state += " (tree not clean)"
 		}
@@ -1451,7 +1445,7 @@ func (r *run) runningSection(stage string, during bool) string {
 // pushedVerified reports whether sha has a passing test on a clean tree.
 func pushedVerified(records []verify.Record, sha, base string) bool {
 	t := runnerVerifiedTest(records, sha, base)
-	return t != nil && t.Passed
+	return t != nil && t.Good()
 }
 
 // pushedPart says which commit the run branch holds and whether it is
