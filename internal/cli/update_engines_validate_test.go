@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/routing"
 )
 
 const enginesTieRoutingYAML = `
@@ -352,7 +354,7 @@ func TestUpdateTakesATeammatesRenumbering(t *testing.T) {
 // this machine's old effort over the teammate's.
 func TestUpdateKeepsATeammatesEffortItPlannedOn(t *testing.T) {
 	r := newEnginesTeammateRig(t)
-	r.teammate(t, map[string]any{"b": teammateB("high")})
+	r.teammate(t, map[string]any{"a": tieEngine(1), "b": teammateB("high")})
 	lc := r.local(t)
 	_, db, err := budgetDBFor(context.Background(), lc)
 	if err != nil {
@@ -370,7 +372,55 @@ func TestUpdateKeepsATeammatesEffortItPlannedOn(t *testing.T) {
 	all := r.update(t)
 
 	r.wantTeammateB(t, "high", all)
-	if again := r.update(t); strings.Contains(again, "the project config has changes to publish") {
+	if again := r.update(t); strings.Contains(again, "the project config has changes to publish or take") {
 		t.Errorf("the merge is still owed after the update that took it:\n%s", again)
+	}
+}
+
+// TestUpdatePastATeammatesEngineOnlyInTheProjectFile: the bucket's project
+// file is ahead of the node by an engine and the routing entry it needs. This
+// machine's own config is a plan the node takes, so the teammate's engine is
+// never judged against this machine's routing table, which has no entry for it.
+func TestUpdatePastATeammatesEngineOnlyInTheProjectFile(t *testing.T) {
+	r := newEnginesTeammateRig(t)
+	five := 5
+	r.publishProjectWith(t, func(lc *localcfg.Config) {
+		lc.Engines["n"] = config.Engine{Strength: &five, Crafts: map[string]config.Craft{"coder": {Model: "qwen/model-q"}}}
+		p := lc.Providers["openrouter"]
+		p.Models = append(slices.Clone(p.Models), "qwen/*")
+		lc.Providers["openrouter"] = p
+		lc.ModelRouting = append(slices.Clone(lc.ModelRouting),
+			routing.Entry{Match: "qwen/*", Chain: []routing.Source{{Kind: routing.KindProvider, Provider: "openrouter"}}})
+	}, "")
+
+	r.update(t)
+	r.update(t)
+}
+
+// TestUpdateRefusesATieTheMergeDoesNotCure: this machine's b at 1 meets the
+// teammate's a on the node, and the project file that moved b away brings x at
+// 1. Both plans are refused, and the tie named is the merged one: the apply
+// takes the merge before it writes, so b is no longer the engine to change.
+func TestUpdateRefusesATieTheMergeDoesNotCure(t *testing.T) {
+	r := newEnginesTeammateRig(t)
+	r.teammate(t, map[string]any{"a": tieEngine(1), "b": teammateB("low")})
+	var theirs config.Engines
+	if err := json.Unmarshal([]byte(jsonText(map[string]any{"x": tieEngine(1), "b": tieEngine(3)})), &theirs); err != nil {
+		t.Fatal(err)
+	}
+	r.publishProjectWith(t, func(lc *localcfg.Config) { lc.Engines = theirs }, "")
+	before := nodeJSONOf(t, r.conv)
+
+	out, errOut, err := executeStdin(t, "aurora\n", "update")
+	if err == nil {
+		t.Fatalf("the update went past a tie in both its own engines and the merged ones:\n%s", out+errOut)
+	}
+	for _, want := range []string{"engines a and x share strength 1", "fugaro engines set x", "nothing written"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not name %q: %v", want, err)
+		}
+	}
+	if after := nodeJSONOf(t, r.conv); after != before {
+		t.Errorf("the refused update changed the node:\n%s\nwas\n%s", after, before)
 	}
 }
