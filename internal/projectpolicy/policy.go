@@ -1362,7 +1362,10 @@ func (p *Policy) publishedModels() []string {
 	}
 	if p.Crafts != nil {
 		for _, name := range config.CraftNames {
-			add(p.Crafts.Inherited(name).Model)
+			c := p.Crafts.Inherited(name)
+			for _, model := range c.Models.Or(c.Model) {
+				add(model)
+			}
 		}
 	}
 	return out
@@ -2566,6 +2569,9 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 		for _, prob := range append(config.ValidateCrafts(cs), config.ValidateCraftEfforts(cs)...) {
 			return nil, true, fmt.Errorf("projectpolicy: %s: %s", prob.Path, prob.Message)
 		}
+		if ps := config.DropStrayModels(&cs, nil); strict && len(ps) > 0 {
+			return nil, true, fmt.Errorf("projectpolicy: %s: %s", ps[0].Path, ps[0].Message)
+		}
 		// A block that sets no craft is no block, exactly as an empty
 		// orchestrator is none: nil is what the decoder answers for an absent
 		// member, so the two spellings of "this project sets no craft" are one
@@ -2614,6 +2620,9 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 		var cat config.Engines
 		if err := dec.Decode(&cat); err != nil {
 			return nil, true, fmt.Errorf("projectpolicy: engines: %w", err)
+		}
+		if ps := config.DropStrayModels(&config.Crafts{}, cat); strict && len(ps) > 0 {
+			return nil, true, fmt.Errorf("projectpolicy: %s: %s", ps[0].Path, ps[0].Message)
 		}
 		// An effort outside config.Efforts is refused by the writer and dropped
 		// by every other reader, the engines' own tolerance rule above.

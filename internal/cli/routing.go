@@ -329,7 +329,9 @@ func routingModels(cmd *cobra.Command, lc *localcfg.Config) ([]routingModel, err
 		out = append(out, m)
 	}
 	for _, name := range config.CraftNames {
-		add(eff[name].Model, name)
+		for _, model := range eff[name].Models.Or(eff[name].Model) {
+			add(model, name)
+		}
 	}
 	for _, agent := range agents {
 		for _, model := range agent.PinnedModels() {
@@ -583,9 +585,26 @@ func routingWrite(cmd *cobra.Command, command, what string, edit func(routing.Ta
 	if err := refuseSharedWrite(sel); err != nil {
 		return err
 	}
-	next, err := edit(lc.ModelRouting)
+	seeded, err := seedRouting(cmd.Context(), lc)
 	if err != nil {
 		return err
+	}
+	next, err := edit(seeded.ModelRouting)
+	if err != nil {
+		return err
+	}
+	if len(next) == 0 {
+		// A file with no table keeps the published one, so this removal would
+		// reach no run.
+		silent := *lc
+		silent.ModelRouting = nil
+		published, err := seedRouting(cmd.Context(), &silent)
+		if err != nil {
+			return err
+		}
+		if len(published.ModelRouting) > 0 {
+			return userErr("this is the table's last entry and the published table would stand without it: add another with %s first; nothing was written", config.CodeSpan("fugaro routing set"))
+		}
 	}
 	models, err := routingModels(cmd, lc)
 	if err != nil {
@@ -595,7 +614,7 @@ func routingWrite(cmd *cobra.Command, command, what string, edit func(routing.Ta
 	for _, m := range models {
 		names = append(names, m.model)
 	}
-	if err := routingRefuse(cmd, lc, next, names); err != nil {
+	if err := routingRefuse(cmd, seeded, next, names); err != nil {
 		return err
 	}
 	old, err := settingsReadDocument(settingsTarget{kind: settingsDocLocal, path: sel.Path})

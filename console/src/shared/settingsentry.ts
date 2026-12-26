@@ -51,9 +51,9 @@ export const SETTINGS_ENTRY_CAVEAT =
  * A key whose write is `--add V` or `--remove V` is the one class this cannot
  * reach from the read's own members: `settings set` accepts such a key, so the
  * read calls it writable, and no member says which spelling of that command a
- * key takes. The dry run -- R5's authority -- refuses a scalar written to one
- * with the CLI's own sentence naming the flag, and that sentence is shown
- * verbatim. */
+ * key takes. The dry run -- R5's authority -- takes one item written to one as
+ * the whole list and refuses comma-joined items with the CLI's own sentence,
+ * which is shown verbatim. */
 export const SETTINGS_ENTRY_READONLY = 'this key is not written by this window'
 
 /** SETTINGS_ENTRY_REQUIRED is what an empty text or number field is refused

@@ -115,7 +115,7 @@ func TestAgentSessionFollowupNarrowingLands(t *testing.T) {
 func TestAgentSessionFollowupTwoStepLocalThenRepoUnsetRefused(t *testing.T) {
 	_, repoFile := followupFence(t, settingsCloudFollowupNode([]string{"1", "2"}, true), "followup:\n  trusted:\n    - \"1\"\n  allow_public: false\n")
 	// The write lands but reports "saved, not live yet", which is an error value.
-	_, _ = followupFenceWrite(t, "set", "followup.trusted", "--add", "1", "--layer", "local")
+	_, _ = followupFenceWrite(t, "set", "followup.trusted", "--remove", "2", "--layer", "local")
 	if !strings.Contains(readFileString(t, filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", "aurora.yaml")), "followup") {
 		t.Fatal("the local narrowing must land")
 	}

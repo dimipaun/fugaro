@@ -705,7 +705,8 @@ Subcommands:
 - `fugaro accounts pool contribute` -- Contribute your own token to a pool that takes contributions
 - `fugaro accounts pool designate` -- Record which pool of the project's your own runs go out on
 - `fugaro accounts pool ls` -- List the named pools and the members each one walks
-- `fugaro accounts pool rm` -- Remove a pool of your own, or with --shared one from this project's config
+- `fugaro accounts pool move` -- Move one account from a pool to another, in one edit
+- `fugaro accounts pool rm` -- Remove a pool, or take accounts out of it
 - `fugaro accounts pool rm-member` -- Remove a member from a pool, as an admin
 - `fugaro accounts pool set` -- Replace a pool's whole member list, in this order
 - `fugaro accounts pool withdraw` -- Withdraw your own contribution from a pool
@@ -773,7 +774,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--allow-user` | stringArray | `[]` | no | another person the pool is served to, by email; repeat the flag for each. Left out, a pool that exists keeps the users it has |
+| `--allow-user` | stringArray | `[]` | no | another person the pool is served to, by email; repeat the flag for each. The people named replace the pool's list; left out, a pool that exists keeps the users it has |
 | `-h`, `--help` | bool | `false` | no | help for add |
 | `--layer` | string | "" | no | the layer to write (local, project, repo) |
 | `--owner` | string | "" | no | the person the pool is served to, by email: the owner a craft's access is checked against. Left out, a pool that exists keeps the owner it has |
@@ -918,11 +919,42 @@ Subcommands:
 
 This command has no subcommands.
 
+## `fugaro accounts pool move`
+
+Move one account from a pool to another, in one edit
+
+Move ACCOUNT out of one pool and into --to, which must exist. --from may be
+left out when one pool lists the account. An account --to already lists only
+leaves the other pool. The pool left may end empty, and stays.
+
+Without --shared the pools are your own, edited at the credentials service, and
+a coding agent's session is refused. With --shared both are pools of this
+project's config, written in one edit and published once.
+
+Usage: `fugaro accounts pool move ACCOUNT --to POOL [--from POOL]`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--from` | string | "" | no | the pool to take the account from; needed when several list it |
+| `-h`, `--help` | bool | `false` | no | help for move |
+| `--shared` | bool | `false` | no | move between pools of this project's config instead of your own |
+| `--to` | string | "" | no | the pool the account joins |
+
+Subcommands:
+
+This command has no subcommands.
+
 ## `fugaro accounts pool rm`
 
-Remove a pool of your own, or with --shared one from this project's config
+Remove a pool, or take accounts out of it
 
-Without --shared, remove your own pool NAME at the credentials service: your
+With ACCOUNT, take those accounts out of pool NAME: the rest keep their order,
+and a pool left with none stays, empty. An account the pool does not list is
+refused. Without --shared the pool is your own; with it, this project's.
+
+With NAME alone, the pool goes. Without --shared, remove your own pool NAME at the credentials service: your
 designation of it goes too, and the tokens in it stay. A coding agent's session
 is refused.
 
@@ -944,7 +976,7 @@ A removal takes no account away — the credentials a pool named stay declared �
 so a coding agent's session makes it like any other local-config write (D3425
 as amended, AG3).
 
-Usage: `fugaro accounts pool rm NAME`
+Usage: `fugaro accounts pool rm NAME [ACCOUNT...]`
 
 Flags:
 
@@ -3744,6 +3776,14 @@ a problem saying what could not be read, and it fails nothing, with or without
 skipped true as "not checked"; that pair is the whole contract. It is the
 check the Fugaro skills run at the start of a session.
 
+A caller who is not an admin and cannot write the Terraform state bucket is
+asked only for their own work. Terraform is not checked, an admin's findings are
+not shown and do not fail, and a problem only an admin can fix that would stop
+your runs is listed under "Ask an admin". Checks of either kind that could not be
+read are counted on one line and do not fail. --all shows everything, --security
+prints the sweep, and --json adds role and each check's audience. If the role
+cannot be read, doctor behaves as for an admin.
+
 With no local Fugaro installation configured, doctor says so and names
 fugaro setup as the fix, rather than guessing at a project.
 
@@ -6326,7 +6366,9 @@ Stop letting this project run a model: drop its claim, price and allow-list entr
 Remove a model from this project's own config.
 
 The model's exact entry is dropped from the route's models, its model_prices
-entry and its budget.allowed_models entry. A pattern that claims the model
+entry, its budget.allowed_models entry and the model_routing entry models add
+wrote; the last stays while a craft or a pin still runs the model. A pattern
+that claims the model
 is left, and the command says so: the model stays usable until the route's
 own list stops covering it.
 
@@ -7457,7 +7499,9 @@ Subcommands:
 - `fugaro project routing` -- The project's Claude routing switch: where a run's Claude calls go
 - `fugaro project show` -- Show the effective project: caps, policy, allow-list, repositories running now
 - `fugaro project sync` -- Offer the provider's repositories that the allow-list does not admit
+- `fugaro project trusted` -- The accounts whose pull request comments a follow-up acts on
 - `fugaro project use` -- Set, or print, the default project for commands outside a checkout
+- `fugaro project verifiers` -- The accounts that may ask the credentials service to verify a signature
 
 ## `fugaro project binaries`
 
@@ -7465,9 +7509,9 @@ The paths a run may add a binary at, and the cap one is held to
 
 Write the binaries block this machine's project config carries: the paths a run of the project may add a binary at, and how large one may be.
 
-The block is the owner's grant, and a run of the project is the only reader: each of the three writes below publishes it into the project's policy node, where the run's finalize holds an added file to it — one at a path no pattern admits, or one above the cap, fails the run and is held out of the commit. No branch can widen the grant: `fugaro.yaml` carries no such key, and the shared config refuses it.
+The block is the owner's grant, and a run of the project is the only reader: each write below publishes it into the project's policy node, where the run's finalize holds an added file to it — one at a path no pattern admits, or one above the cap, fails the run and is held out of the commit. No branch can widen the grant: `fugaro.yaml` carries no such key, and the shared config refuses it.
 
-`allow PATTERN` admits the paths one doublestar glob matches, relative to the repository root; `deny PATTERN` takes one pattern away. Admitting is the widening write, so it is refused in a coding agent's session whatever the gate says and written at your own terminal, where it says what it widens and asks nothing. Taking a pattern away narrows the grant and is not the widening step, so what it meets is the fence every write to this file meets: a coding agent's session is refused it unless the project's own marks admit a removing write.
+`ls` lists the grant. `add PATTERN` admits the paths one doublestar glob matches, relative to the repository root; `rm PATTERN` takes one pattern away; `set PATTERN...` replaces the list. The older names, `allow` and `deny`, still work. Admitting is the widening write, so it is refused in a coding agent's session whatever the gate says and written at your own terminal, where it says what it widens and asks nothing. Taking a pattern away narrows the grant and is not the widening step, so what it meets is the fence every write to this file meets: a coding agent's session is refused it unless the project's own marks admit a removing write.
 
 `max-bytes N` writes the cap in bytes. It may only be lowered, to at most 2097152 (2 MiB, the ceiling the rule ships); lowering it from a cap this file states narrows the grant and meets the fence every write to this file meets, while raising it back, or writing a cap into a file that states no block at all, is the widening direction and refused in a session whatever the gate says — the published cap and grant cannot be read off this file, so that write is the owner's own step.
 
@@ -7483,11 +7527,13 @@ Flags:
 
 Subcommands:
 
-- `fugaro project binaries allow` -- Admit the paths one pattern of the project's grant matches
-- `fugaro project binaries deny` -- Take one pattern away from the project's binary admission
+- `fugaro project binaries add` -- Admit the paths one pattern of the project's grant matches
+- `fugaro project binaries ls` -- List the patterns a run may add a binary at
 - `fugaro project binaries max-bytes` -- Write the cap an added binary is held to
+- `fugaro project binaries rm` -- Take one pattern away from the project's binary admission
+- `fugaro project binaries set` -- Replace the patterns of the project's binary admission
 
-## `fugaro project binaries allow`
+## `fugaro project binaries add`
 
 Admit the paths one pattern of the project's grant matches
 
@@ -7497,39 +7543,36 @@ The pattern is held to the rule the node itself is held to (`projectpolicy.Valid
 
 Admitting paths is the widening direction: the write is refused in a coding agent's session, whatever the gate would have said, and your own terminal writes it and asks nothing.
 
-The block this file states is the whole block this write publishes, so a file that stated none replaces the published one with this list — which is why the sentence beside this write names the paths it admits.
+A file that states no block starts from the published one, so the patterns already admitted stay.
 
-Usage: `fugaro project binaries allow <pattern>`
+Usage: `fugaro project binaries add <pattern>`
 
 Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for allow |
+| `-h`, `--help` | bool | `false` | no | help for add |
 
 Subcommands:
 
 This command has no subcommands.
 
-## `fugaro project binaries deny`
+## `fugaro project binaries ls`
 
-Take one pattern away from the project's binary admission
+List the patterns a run may add a binary at
 
-Remove one pattern from the binaries.allow list of this machine's project config, so a run may no longer add a file at the paths it matches. Every other pattern stands.
+List the patterns a run may add a binary at: the published list, which is the one a run reads.
 
-The pattern is taken away whole and compared as written, so it is the exact entry the file carries — `fugaro project binaries deny brand/*.png` removes that entry and does not re-aim another one at those paths.
+An item this machine's config adds or leaves out is marked: the next publish makes that change.
 
-A pattern this file does not carry is not a failure and nothing is written: the list this file states is the grant a publish carries, so a file that states one admits no path but the ones in it. A file that states no `binaries:` block at all is refused instead, because there is no entry beside the node's to take away: the published list is what stands until this file states one, and the only edit a removal could make there would take the whole admission away rather than one pattern.
-
-Taking a pattern away narrows the grant and is not the widening step, so it meets the fence every write to this file meets: a coding agent's session is refused it unless the project's own marks admit a removing write. The block this file states is the whole block that reaches the node, and the change reaches a run through this write's own publish.
-
-Usage: `fugaro project binaries deny <pattern>`
+Usage: `fugaro project binaries ls`
 
 Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for deny |
+| `-h`, `--help` | bool | `false` | no | help for ls |
+| `--json` | bool | `false` | no | print machine-readable output |
 
 Subcommands:
 
@@ -7543,7 +7586,7 @@ Write binaries.max_bytes in this machine's project config: the largest a single 
 
 The cap may only be lowered. `projectpolicy.ValidBinariesMaxBytes` is the rule and it refuses anything above 2097152 (2 MiB), which is the ceiling the rule ships; a project that writes no cap at all is held to that ceiling, and a cap of zero is refused rather than read as the absent member, because zero is the one value that would silently raise the cap to it.
 
-Lowering the cap from the one this file states narrows the grant and is not the widening step, so it meets the fence every write to this file meets: a coding agent's session is refused it unless the project's own marks admit a removing write. Raising it back, or writing a cap into a file that states no binaries block at all, is the widening direction, refused in a session whatever the gate says: the published cap is what a file that states none leaves in force and cannot be read here, so that write is the owner's own step — and the block this file states is the whole block that reaches the node, so a first write of one member beside it is a statement about the other member as well.
+Lowering the cap from the one this file states narrows the grant and is not the widening step, so it meets the fence every write to this file meets: a coding agent's session is refused it unless the project's own marks admit a removing write. Raising it back, or writing a cap where neither the file nor the published policy states a binaries block, is the widening direction, refused in a session whatever the gate says. A file that states no block starts from the published one, so the admitted paths stay.
 
 Usage: `fugaro project binaries max-bytes <n>`
 
@@ -7552,6 +7595,50 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for max-bytes |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project binaries rm`
+
+Take one pattern away from the project's binary admission
+
+Remove one pattern from the binaries.allow list of this machine's project config, so a run may no longer add a file at the paths it matches. Every other pattern stands.
+
+The pattern is taken away whole and compared as written, so it is the exact entry the file carries — `fugaro project binaries rm brand/*.png` removes that entry and does not re-aim another one at those paths.
+
+A pattern this file does not carry is not a failure and nothing is written: the list this file states is the grant a publish carries, so a file that states one admits no path but the ones in it. A file that states no `binaries:` block starts from the published one; where neither states one, the removal is refused.
+
+Taking a pattern away narrows the grant and is not the widening step, so it meets the fence every write to this file meets: a coding agent's session is refused it unless the project's own marks admit a removing write. The block this file states is the whole block that reaches the node, and the change reaches a run through this write's own publish.
+
+Usage: `fugaro project binaries rm <pattern>`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for rm |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project binaries set`
+
+Replace the patterns of the project's binary admission
+
+Make the patterns named the whole binaries.allow list: one not named is taken away. The cap stays.
+
+A list with a new pattern widens the grant and is refused in a coding agent's session, as `add` is; a shorter one meets the fence `rm` meets.
+
+Usage: `fugaro project binaries set <pattern>...`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for set |
 
 Subcommands:
 
@@ -8567,6 +8654,132 @@ Subcommands:
 
 This command has no subcommands.
 
+## `fugaro project trusted`
+
+The accounts whose pull request comments a follow-up acts on
+
+The accounts whose pull request comments a follow-up acts on (`followup.trusted`).
+
+An ACCOUNT is the ID that survives a rename: the numeric user ID on GitHub, the account_id on Bitbucket.
+
+Adding one is refused in a coding agent's session. With --repo, a write goes to that repository's fugaro.yaml instead.
+
+add and rm change one item, set replaces the list, ls prints it. Each write publishes the change.
+
+Usage: `fugaro project trusted`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for trusted |
+
+Subcommands:
+
+- `fugaro project trusted add` -- Add one item to followup.trusted
+- `fugaro project trusted ls` -- The accounts whose pull request comments a follow-up acts on
+- `fugaro project trusted rm` -- Remove one item from followup.trusted
+- `fugaro project trusted set` -- Replace the whole of followup.trusted
+
+## `fugaro project trusted add`
+
+Add one item to followup.trusted
+
+Add one item to followup.trusted. An item already there writes nothing.
+
+--dry-run says what the edit would do and writes nothing; --no-apply saves it and leaves the publish to `fugaro apply`.
+
+Usage: `fugaro project trusted add ACCOUNT`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--dry-run` | bool | `false` | no | print what the edit would do and write nothing |
+| `-h`, `--help` | bool | `false` | no | help for add |
+| `--json` | bool | `false` | no | print the dry run's document (with --dry-run) |
+| `--no-apply` | bool | `false` | no | save the change and run none of its follow-up steps: fugaro apply runs them later |
+| `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
+| `--repo` | string | "" | no | the repository whose fugaro.yaml to edit (owner/name, or a path inside its checkout) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project trusted ls`
+
+The accounts whose pull request comments a follow-up acts on
+
+The accounts whose pull request comments a follow-up acts on: the published list, which is the one a run reads.
+
+An item this machine's config adds or leaves out is marked: the next publish makes that change.
+
+Usage: `fugaro project trusted ls`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for ls |
+| `--json` | bool | `false` | no | print machine-readable output |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project trusted rm`
+
+Remove one item from followup.trusted
+
+Remove one item from followup.trusted. Every other item stays. An item that is not there writes nothing.
+
+--dry-run says what the edit would do and writes nothing; --no-apply saves it and leaves the publish to `fugaro apply`.
+
+Usage: `fugaro project trusted rm ACCOUNT`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--dry-run` | bool | `false` | no | print what the edit would do and write nothing |
+| `-h`, `--help` | bool | `false` | no | help for rm |
+| `--json` | bool | `false` | no | print the dry run's document (with --dry-run) |
+| `--no-apply` | bool | `false` | no | save the change and run none of its follow-up steps: fugaro apply runs them later |
+| `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
+| `--repo` | string | "" | no | the repository whose fugaro.yaml to edit (owner/name, or a path inside its checkout) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project trusted set`
+
+Replace the whole of followup.trusted
+
+Replace the whole of followup.trusted. An item not named is removed.
+
+--dry-run says what the edit would do and writes nothing; --no-apply saves it and leaves the publish to `fugaro apply`.
+
+Usage: `fugaro project trusted set ACCOUNT...`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--dry-run` | bool | `false` | no | print what the edit would do and write nothing |
+| `-h`, `--help` | bool | `false` | no | help for set |
+| `--json` | bool | `false` | no | print the dry run's document (with --dry-run) |
+| `--no-apply` | bool | `false` | no | save the change and run none of its follow-up steps: fugaro apply runs them later |
+| `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
+| `--repo` | string | "" | no | the repository whose fugaro.yaml to edit (owner/name, or a path inside its checkout) |
+
+Subcommands:
+
+This command has no subcommands.
+
 ## `fugaro project use`
 
 Set, or print, the default project for commands outside a checkout
@@ -8579,6 +8792,127 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for use |
 | `--json` | bool | `false` | no | machine-readable output |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project verifiers`
+
+The accounts that may ask the credentials service to verify a signature
+
+The accounts that may ask the credentials service to verify a signature (`verifier_accounts`).
+
+An EMAIL is a bare address, with no user: or serviceAccount: before it.
+
+add and rm change one item, set replaces the list, ls prints it. Each write publishes the change.
+
+Usage: `fugaro project verifiers`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for verifiers |
+
+Subcommands:
+
+- `fugaro project verifiers add` -- Add one item to verifier_accounts
+- `fugaro project verifiers ls` -- The accounts that may ask the credentials service to verify a signature
+- `fugaro project verifiers rm` -- Remove one item from verifier_accounts
+- `fugaro project verifiers set` -- Replace the whole of verifier_accounts
+
+## `fugaro project verifiers add`
+
+Add one item to verifier_accounts
+
+Add one item to verifier_accounts. An item already there writes nothing.
+
+--dry-run says what the edit would do and writes nothing; --no-apply saves it and leaves the publish to `fugaro apply`.
+
+Usage: `fugaro project verifiers add EMAIL`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--dry-run` | bool | `false` | no | print what the edit would do and write nothing |
+| `-h`, `--help` | bool | `false` | no | help for add |
+| `--json` | bool | `false` | no | print the dry run's document (with --dry-run) |
+| `--no-apply` | bool | `false` | no | save the change and run none of its follow-up steps: fugaro apply runs them later |
+| `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project verifiers ls`
+
+The accounts that may ask the credentials service to verify a signature
+
+The accounts that may ask the credentials service to verify a signature: the published list, which is the one a run reads.
+
+An item this machine's config adds or leaves out is marked: the next publish makes that change.
+
+Usage: `fugaro project verifiers ls`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for ls |
+| `--json` | bool | `false` | no | print machine-readable output |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project verifiers rm`
+
+Remove one item from verifier_accounts
+
+Remove one item from verifier_accounts. Every other item stays. An item that is not there writes nothing.
+
+--dry-run says what the edit would do and writes nothing; --no-apply saves it and leaves the publish to `fugaro apply`.
+
+Usage: `fugaro project verifiers rm EMAIL`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--dry-run` | bool | `false` | no | print what the edit would do and write nothing |
+| `-h`, `--help` | bool | `false` | no | help for rm |
+| `--json` | bool | `false` | no | print the dry run's document (with --dry-run) |
+| `--no-apply` | bool | `false` | no | save the change and run none of its follow-up steps: fugaro apply runs them later |
+| `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project verifiers set`
+
+Replace the whole of verifier_accounts
+
+Replace the whole of verifier_accounts. An item not named is removed.
+
+--dry-run says what the edit would do and writes nothing; --no-apply saves it and leaves the publish to `fugaro apply`.
+
+Usage: `fugaro project verifiers set EMAIL...`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--dry-run` | bool | `false` | no | print what the edit would do and write nothing |
+| `-h`, `--help` | bool | `false` | no | help for set |
+| `--json` | bool | `false` | no | print the dry run's document (with --dry-run) |
+| `--no-apply` | bool | `false` | no | save the change and run none of its follow-up steps: fugaro apply runs them later |
+| `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
 
 Subcommands:
 
@@ -11162,9 +11496,38 @@ Flags:
 
 Subcommands:
 
+- `fugaro settings add` -- Add one item to a string-list setting
 - `fugaro settings get` -- Show one setting, what decides it, and its default
+- `fugaro settings rm` -- Remove one item from a string-list setting
 - `fugaro settings set` -- Write one setting into one of the three documents
 - `fugaro settings unset` -- Remove one setting from one of the three documents
+
+## `fugaro settings add`
+
+Add one item to a string-list setting
+
+Add one item to a string-list setting. An item already there writes nothing.
+
+--dry-run says what the edit would do and writes nothing; --no-apply saves it and leaves the publish to `fugaro apply`.
+
+Usage: `fugaro settings add KEY VALUE`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--dry-run` | bool | `false` | no | print what the edit would do and write nothing |
+| `-h`, `--help` | bool | `false` | no | help for add |
+| `--json` | bool | `false` | no | print the dry run's document (with --dry-run) |
+| `--layer` | string | "" | no | the layer to write (local, project, repo) |
+| `--no-apply` | bool | `false` | no | save the change and run none of its follow-up steps: fugaro apply runs them later |
+| `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
+| `--repo` | string | "" | no | the repository whose fugaro.yaml to edit (owner/name, or a path inside its checkout) |
+
+Subcommands:
+
+This command has no subcommands.
 
 ## `fugaro settings get`
 
@@ -11192,6 +11555,33 @@ Subcommands:
 
 This command has no subcommands.
 
+## `fugaro settings rm`
+
+Remove one item from a string-list setting
+
+Remove one item from a string-list setting. Every other item stays. An item that is not there writes nothing.
+
+--dry-run says what the edit would do and writes nothing; --no-apply saves it and leaves the publish to `fugaro apply`.
+
+Usage: `fugaro settings rm KEY VALUE`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--dry-run` | bool | `false` | no | print what the edit would do and write nothing |
+| `-h`, `--help` | bool | `false` | no | help for rm |
+| `--json` | bool | `false` | no | print the dry run's document (with --dry-run) |
+| `--layer` | string | "" | no | the layer to write (local, project, repo) |
+| `--no-apply` | bool | `false` | no | save the change and run none of its follow-up steps: fugaro apply runs them later |
+| `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
+| `--repo` | string | "" | no | the repository whose fugaro.yaml to edit (owner/name, or a path inside its checkout) |
+
+Subcommands:
+
+This command has no subcommands.
+
 ## `fugaro settings set`
 
 Write one setting into one of the three documents
@@ -11214,8 +11604,8 @@ and each is refused with the command that states it in its new home —
 `fugaro models use --layer project` for a model, `fugaro rigor set --repo` for the
 rigor level. `fugaro settings unset` still removes one from a repository's file.
 
-A string-list key takes --add V or --remove V instead of a value. A map or an
-object list takes --add-entry and --remove-entry instead: --add-entry carries
+On a string-list key the values given are the whole new list; `fugaro settings add` and `fugaro settings rm` (also spelled --add V and --remove V here) change
+one item. A map or an object list takes --add-entry and --remove-entry instead: --add-entry carries
 one entry, one field=value per member the entry has, and --remove-entry carries
 the one value the entry is addressed by — a map member's name, or an object
 list's key field value, which is how an entry of an object list is named and
@@ -11268,7 +11658,7 @@ then. A step that fails leaves the change saved and the step pending and exits
 non-zero. --no-apply saves the change and runs none of the steps: `fugaro apply`
 runs them later.
 
-Usage: `fugaro settings set KEY VALUE`
+Usage: `fugaro settings set KEY VALUE...`
 
 Flags:
 
@@ -11486,8 +11876,7 @@ different); a database that already exists is adopted as it is, wherever it is,
 when it is empty or carries the Fugaro mark — the plan row says where, and names
 it as outside the installation's place when it is — and a database that holds
 data and carries no mark, or that is not in native mode, is refused; it also deploys
-deny-everything Firestore rules and the Fugaro mark. --plan-only stops after the installation's plan. Each repository then
-needs fugaro setup --repo to pick up the jobs' environment.
+deny-everything Firestore rules and the Fugaro mark. --plan-only stops after the installation's plan.
 
 setup --repo [PATH] onboards the repository of the checkout at PATH (default:
 the current directory), whose fugaro.yaml says what it needs, into the
@@ -12034,6 +12423,14 @@ budget backend included) and applies nothing; it then names the roles you may
 lack and the one command an owner runs to grant them. The next fugaro update
 is the ordinary re-converge.
 
+For a caller who is not an admin and cannot write the Terraform state bucket,
+update changes this machine only: the plugin, and the orchestrator daemon's login
+unit if one is installed (none is added). It prints one line saying the project
+was not updated and makes no cloud write. Rewriting a unit that served one
+project also writes orchestrator_daemon: true into that project's local config.
+This applies with no flags beyond --project, --config, --json and --verbose, and
+needs no local config. If the role cannot be read, update runs as usual.
+
 It creates nothing. The flags that do — --create-project, --display-name,
 --parent, --link-billing and --provision-batch — are fugaro setup's,
 and update refuses each by name rather than ignoring it, so a re-converge
@@ -12453,8 +12850,14 @@ re-read and re-judged rather than overwritten. It refuses:
 
   - a pair outside the scope your own admin covers (a repository admin cannot
     revoke a project-scope pair);
-  - a revoke that would take the installation's last project admin away, your own
-    removal included.
+  - your own project admin role, or your own last pair: another admin has to
+    take it;
+  - a revoke that would take the installation's last project admin away.
+
+Revoking operator or admin at project scope, or a person's last pair, also takes
+their IAM roles on the installation's project at once, which needs a project
+Owner. Only roles Fugaro grants are taken: one granted by hand, such as
+roles/owner, stays and is named, and a role held through a group stays.
 
 Taking a person's LAST pair away also ends their mobile access: the member
 record, every paired device of the address and every refresh family are deleted
