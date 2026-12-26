@@ -193,19 +193,43 @@ func TightenStopFraction(c *Config, set float64) float64 {
 // stops the run. On a refusal the levels are the zero Levels: a caller must
 // not act on a set of levels the run may not use.
 func ResolveLevels(in LevelInputs) (Levels, []Warning, error) {
+	r, err := resolveLevels(in)
+	if r == nil {
+		return Levels{}, nil, err
+	}
+	if len(r.errs) > 0 {
+		return Levels{}, r.warns, errors.Join(r.errs...)
+	}
+	return r.levels, r.warns, nil
+}
+
+// FirstLineModel is the model level 1 runs, "" unless levels 1 and 2 both run.
+// It answers where ResolveLevels refuses the two for running one model, because
+// the senior review's list is chosen around it.
+func FirstLineModel(in LevelInputs) string {
+	r, _ := resolveLevels(in)
+	if r == nil || !r.levels.L1.On || !r.levels.L2.On {
+		return ""
+	}
+	return r.levels.L1.Model
+}
+
+// resolveLevels is the resolver after its one pass, nil where there is nothing
+// to resolve.
+func resolveLevels(in LevelInputs) (*resolver, error) {
 	if in.Config == nil {
-		return Levels{}, nil, errors.New("review levels: there is no configuration to resolve against")
+		return nil, errors.New("review levels: there is no configuration to resolve against")
 	}
 	if in.Recipe != nil && in.Recipe.Mode == recipe.ModeArtifact {
 		// An artifact run calls no reviewer at all (design
 		// artifact-runs.md §6): its recipe takes one render, after an
 		// optional plan, and nothing else, so it has no loop for a level to
 		// join and there is nothing to resolve.
-		return Levels{}, nil, nil
+		return nil, nil
 	}
 	row, err := rigor.DefaultLevels(in.Mode)
 	if err != nil {
-		return Levels{}, nil, err
+		return nil, err
 	}
 	r := &resolver{
 		in:    in,
@@ -219,10 +243,7 @@ func ResolveLevels(in LevelInputs) (Levels, []Warning, error) {
 		reviewOnly: in.Recipe != nil && in.Recipe.Mode == recipe.ModeReview,
 	}
 	r.run()
-	if len(r.errs) > 0 {
-		return Levels{}, r.warns, errors.Join(r.errs...)
-	}
-	return r.levels, r.warns, nil
+	return r, nil
 }
 
 // withRecipeRoles is the recipe's roles mapping applied to a copy of the

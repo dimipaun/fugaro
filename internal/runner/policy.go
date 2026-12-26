@@ -296,8 +296,9 @@ func (r *run) resolvePolicy(ctx context.Context, cfg *config.Config) error {
 	if err := r.applyEngine(ctx); err != nil {
 		return err
 	}
-	// Which model of its list a craft runs is settled between the two, so every
-	// slot written below, and every rewrite after it, reads the one choice.
+	// Which model of its list a craft runs is settled after the engine, whose
+	// lineup may carry the list, and before the crafts are written, so every slot
+	// and every later rewrite reads the one choice.
 	r.chooseModels(ctx)
 	// The crafts' models are written next: a craft's model is the model its
 	// stages run (applyCrafts), and every rewrite below either beats it (the

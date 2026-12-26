@@ -7,10 +7,13 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/craft"
 	"github.com/dimipaun/fugaro/internal/modelprice"
+	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -19,11 +22,23 @@ import (
 // preference, so they may not hold a run. A var for the tests.
 var priceReadLimit = 5 * time.Second
 
+// modelPick is one choice and the crafts it is for.
+type modelPick struct {
+	crafts []string
+	choice runstore.ModelChoice
+	// leftOut is the first-line review's model, which this choice skipped.
+	leftOut string
+	// unread is why prices could not be read, nil where they were or were not
+	// needed.
+	unread error
+}
+
 // chooseModels settles which model of its list each craft runs
 // (docs/craft-model-lists/reconciliation.md). It makes one choice per distinct
 // list and writes it into both memoized answers, the resolved crafts and the
-// engine's lineup, because the review levels are written from each of them. No
-// failure here ends a run: it falls back to the list's first model.
+// engine's lineup, because the review levels are written from each of them.
+// The senior review then chooses again where it landed on the first-line
+// review's model. No failure here ends a run: it falls back to the first model.
 func (r *run) chooseModels(ctx context.Context) {
 	crafts := r.stageCrafts(ctx)
 	var lists []config.ModelList
@@ -45,62 +60,142 @@ func (r *run) chooseModels(ctx context.Context) {
 	earlier := r.earlierRecord(ctx)
 	priceCtx, cancel := context.WithTimeout(ctx, priceReadLimit)
 	defer cancel()
-	chosen := make(map[config.ModelList]string, len(lists))
-	r.rec.ModelChoices = map[string]runstore.ModelChoice{}
+	// Each list's prices are read once at most, and only when a choice needs them.
+	prices := map[config.ModelList]func() (map[string]float64, error){}
+	var picks []modelPick
 	for _, l := range lists {
-		c, err := r.chooseFrom(priceCtx, l.IDs(), sharing[l], earlier)
-		chosen[l] = c.Model
-		for _, name := range sharing[l] {
-			r.rec.ModelChoices[name] = c
-			e := crafts[name]
-			e.Model = c.Model
-			crafts[name] = e
+		prices[l] = sync.OnceValues(func() (map[string]float64, error) { return r.estimateModels(priceCtx, l.IDs()) })
+		p := pickModel(prices[l], l.IDs(), l.IDs(), sharing[l], earlier)
+		r.writePick(crafts, p)
+		picks = append(picks, p)
+	}
+
+	in := r.craftLevelInputs()
+	in.Floor = r.policy.ReviewFloorFor(in.Mode, r.layersRigor)
+	if again, left := SeniorReviewLeft(in, crafts, r.pools.eng.crafts); len(again) > 0 {
+		senior := crafts[config.CraftSeniorReview]
+		p := pickModel(prices[senior.Models], senior.Models.IDs(), left, again, earlier)
+		p.leftOut = senior.Model
+		r.writePick(crafts, p)
+		for i := range picks {
+			picks[i].crafts = slices.DeleteFunc(picks[i].crafts, func(n string) bool { return slices.Contains(again, n) })
 		}
-		attrs := []any{"crafts", strings.Join(sharing[l], ", "), "model", c.Model, "reason", c.Reason}
-		if err != nil {
-			r.d.Log.Warn("model prices could not be read: using the list's first model",
-				append(attrs, "err", safetext.Screen(r.redact(err.Error())))...)
+		picks = append(picks, p)
+	}
+
+	r.rec.ModelChoices = map[string]runstore.ModelChoice{}
+	for _, p := range picks {
+		if len(p.crafts) == 0 {
+			continue
+		}
+		for _, name := range p.crafts {
+			r.rec.ModelChoices[name] = p.choice
+		}
+		attrs := []any{"crafts", strings.Join(p.crafts, ", "), "model", p.choice.Model, "reason", p.choice.Reason}
+		if p.leftOut != "" {
+			attrs = append(attrs, "left_to_first_line_review", p.leftOut)
+		}
+		if p.unread != nil {
+			r.d.Log.Warn("model prices could not be read: using the first model",
+				append(attrs, "err", safetext.Screen(r.redact(p.unread.Error())))...)
 			continue
 		}
 		r.d.Log.Info("chose a model from the list", attrs...)
 	}
+}
+
+// writePick puts p's model where its crafts' models are read from.
+func (r *run) writePick(crafts map[string]craft.Effective, p modelPick) {
 	eng := &r.pools.eng.crafts
-	for _, c := range []*config.Craft{&eng.Coder, &eng.Review, &eng.SeniorReview, &eng.SecurityReview, &eng.MergeJudge, &eng.TestSelector} {
-		if m, ok := chosen[c.Models]; ok {
-			c.Model = m
+	lineup := map[string]*config.Craft{
+		config.CraftCoder: &eng.Coder, config.CraftReview: &eng.Review, config.CraftSeniorReview: &eng.SeniorReview,
+		config.CraftSecurityReview: &eng.SecurityReview, config.CraftMergeJudge: &eng.MergeJudge, config.CraftTestSelector: &eng.TestSelector,
+	}
+	for _, name := range p.crafts {
+		e := crafts[name]
+		e.Model = p.choice.Model
+		crafts[name] = e
+		// A lineup craft with no list has no model of its own either: the craft
+		// took this one from a layer below the engine.
+		if c := lineup[name]; c.Models != "" {
+			c.Model = p.choice.Model
 		}
 	}
 }
 
-// chooseFrom is the choice among ids, which the named crafts share: the earlier
-// run's model while it is listed, else the cheapest, else the first. The error
-// is why prices could not be read.
-func (r *run) chooseFrom(ctx context.Context, ids, crafts []string, earlier *runstore.Record) (runstore.ModelChoice, error) {
-	c := runstore.ModelChoice{Model: ids[0], Candidates: make([]runstore.ModelCandidate, len(ids))}
+// pickModel is the choice among from, the models of the list ids that the named
+// crafts may run: the earlier run's while it is among them, else the cheapest,
+// else the first.
+func pickModel(prices func() (map[string]float64, error), ids, from, crafts []string, earlier *runstore.Record) modelPick {
+	p := modelPick{crafts: slices.Clone(crafts)}
+	c := &p.choice
+	c.Model = from[0]
+	c.Candidates = make([]runstore.ModelCandidate, len(ids))
 	for i, id := range ids {
 		c.Candidates[i].Model = id
 	}
 	for _, name := range crafts {
 		// The earlier record is data a job wrote: it may only pick from the list.
-		if i := slices.Index(ids, earlierModel(earlier, name)); i >= 0 {
-			c.Model, c.Reason = ids[i], runstore.ChoiceKept
-			return c, nil
+		if i := slices.Index(from, earlierModel(earlier, name)); i >= 0 {
+			c.Model, c.Reason = from[i], runstore.ChoiceKept
+			return p
 		}
 	}
-	usd, err := r.estimateModels(ctx, ids)
+	usd, err := prices()
 	if err != nil {
-		c.Reason = runstore.ChoicePricesUnread
-		return c, err
+		c.Reason, p.unread = runstore.ChoicePricesUnread, err
+		return p
 	}
 	c.Reason = runstore.ChoiceCheapest
 	for i, id := range ids {
 		v := usd[id]
 		c.Candidates[i].USD = &v
-		if v < usd[c.Model] {
+	}
+	for _, id := range from {
+		if usd[id] < usd[c.Model] {
 			c.Model = id
 		}
 	}
-	return c, nil
+	return p
+}
+
+// SeniorReviewLeft answers the owner's rule that the first-line review picks
+// first and the senior review from what is left (D5345). Where levels 1 and 2
+// both run and the senior review's model is the one level 1 runs, it is the
+// crafts that choose again, which are the senior review and a security review
+// on the same list, and the models of that list left to them. It is nil where
+// nothing collides, and where nothing is left: the level guard then refuses.
+// A launch asks it too, before a task is written.
+func SeniorReviewLeft(in config.LevelInputs, crafts map[string]craft.Effective, eng config.Crafts) (again, left []string) {
+	senior := crafts[config.CraftSeniorReview]
+	if senior.Models == "" {
+		return nil, nil
+	}
+	// The run's own craft writes, on a copy: they decide what level 1 runs.
+	cfg := *in.Config
+	for _, l := range []policy.Level{policy.LevelL1, policy.LevelL2, policy.LevelL3} {
+		if b := cfgLevelBlockFor(&cfg, l); *b != nil {
+			own := **b
+			*b = &own
+		}
+	}
+	in.Config, in.CraftModels = &cfg, nil
+	WriteCraftRoles(&cfg, crafts, in.Recipe)
+	running := CraftLevelsRunning(in)
+	WriteCraftLevels(&cfg, crafts, running)
+	WriteEngineLevels(&cfg, eng, running)
+	if first := config.FirstLineModel(in); first == "" || first != senior.Model {
+		return nil, nil
+	}
+	left = slices.DeleteFunc(senior.Models.IDs(), func(id string) bool { return id == senior.Model })
+	if len(left) == 0 {
+		return nil, nil
+	}
+	again = []string{config.CraftSeniorReview}
+	if crafts[config.CraftSecurityReview].Models == senior.Models {
+		again = append(again, config.CraftSecurityReview)
+	}
+	return again, left
 }
 
 // estimateModels is what a typical run costs on each model, at the prices of

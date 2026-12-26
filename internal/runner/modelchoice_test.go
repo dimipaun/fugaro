@@ -365,3 +365,134 @@ func TestCraftsSharingAListShareTheChoice(t *testing.T) {
 		}
 	}
 }
+
+// The price list of an unset require_zdr is the zero-retention endpoints.
+func TestListedModelsArePricedWithZeroRetention(t *testing.T) {
+	flat := func(tag, p string) string {
+		return fmt.Sprintf(`{"data":{"endpoints":[{"tag":%q,"pricing":{"prompt":%q,"completion":%q}}]}}`, tag, p, p)
+	}
+	bodies := map[string]string{
+		"/v1/models/" + dearModel + "/endpoints":  flat("keeps-none", "0.000002"),
+		"/v1/models/" + cheapModel + "/endpoints": flat("keeps", "0.000001"),
+		"/v1/endpoints/zdr":                       `{"data":[{"model_id":"` + dearModel + `","tag":"keeps-none"}]}`,
+	}
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, bodies[r.URL.Path]) }))
+	defer s.Close()
+	r, log := listRun(t, coderList(), s.URL)
+	p := priceRoute(s.URL, "vendor/*")
+	p.RequireZDR = nil
+	r.d.Providers = map[string]config.ModelProvider{"openrouter": p}
+	bootstrap(t, r)
+	wantChoice(t, r, config.CraftCoder, dearModel, runstore.ChoicePricesUnread)
+	if !strings.Contains(log.String(), "no priced endpoint with zero retention") {
+		t.Errorf("the log does not name the cause:\n%s", log)
+	}
+}
+
+const otherModel = "vendor/other"
+
+// The first-line review picks first and the senior review from what is left.
+func TestSeniorReviewSkipsTheFirstLineModel(t *testing.T) {
+	list := func(ids ...string) config.Craft {
+		return config.Craft{Model: ids[0], Models: config.NewModelList(ids...)}
+	}
+	prices := map[string]string{dearModel: "0.000003", otherModel: "0.000002", cheapModel: "0.000001"}
+	kept := func(coder, senior string) *runstore.Record {
+		return &runstore.Record{Stages: []runstore.StageTiming{{Name: "implement", Model: coder}, {Name: "review", Model: senior}}}
+	}
+	for name, tc := range map[string]struct {
+		crafts  config.Crafts
+		l1      string
+		off     bool
+		unread  bool
+		earlier *runstore.Record
+		first   string // what level 1 runs
+		senior  string
+		reason  string
+	}{
+		"the same list": {crafts: config.Crafts{Coder: list(dearModel, cheapModel, otherModel), SeniorReview: list(dearModel, cheapModel, otherModel)},
+			first: cheapModel, senior: otherModel, reason: runstore.ChoiceCheapest},
+		"overlapping lists": {crafts: config.Crafts{Coder: list(otherModel, cheapModel), SeniorReview: list(dearModel, cheapModel)},
+			first: cheapModel, senior: dearModel, reason: runstore.ChoiceCheapest},
+		"the review craft's own list": {crafts: config.Crafts{Coder: list(dearModel, otherModel), Review: list(otherModel, cheapModel), SeniorReview: list(cheapModel, dearModel)},
+			first: cheapModel, senior: dearModel, reason: runstore.ChoiceCheapest},
+		"the level's own model": {crafts: config.Crafts{Coder: list(dearModel, otherModel), SeniorReview: list(cheapModel, dearModel)}, l1: cheapModel,
+			first: cheapModel, senior: dearModel, reason: runstore.ChoiceCheapest},
+		"a fixed coder": {crafts: config.Crafts{Coder: config.Craft{Model: cheapModel}, SeniorReview: list(cheapModel, dearModel)},
+			first: cheapModel, senior: dearModel, reason: runstore.ChoiceCheapest},
+		"prices unread": {crafts: config.Crafts{Coder: list(dearModel, cheapModel), SeniorReview: list(dearModel, otherModel)}, unread: true,
+			first: dearModel, senior: otherModel, reason: runstore.ChoicePricesUnread},
+		"a kept model collides": {crafts: config.Crafts{Coder: list(dearModel, cheapModel), SeniorReview: list(otherModel, dearModel, cheapModel)}, earlier: kept(dearModel, dearModel),
+			first: dearModel, senior: cheapModel, reason: runstore.ChoiceCheapest},
+		"the same list, each keeps its own": {crafts: config.Crafts{Coder: list(dearModel, cheapModel, otherModel), SeniorReview: list(dearModel, cheapModel, otherModel)}, earlier: kept(cheapModel, dearModel),
+			first: cheapModel, senior: dearModel, reason: runstore.ChoiceKept},
+		"level 1 off": {crafts: config.Crafts{Coder: list(dearModel, cheapModel), SeniorReview: list(dearModel, cheapModel)}, off: true,
+			first: "", senior: cheapModel, reason: runstore.ChoiceCheapest},
+	} {
+		for _, engine := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, engine %v", name, engine), func(t *testing.T) {
+				if engine && tc.l1 != "" {
+					t.Skip("an engine overwrites the level's own model")
+				}
+				p := prices
+				if tc.unread {
+					p = nil
+				}
+				base, _ := priceServer(t, p)
+				r, log := listRun(t, tc.crafts, base)
+				if engine {
+					in := map[string]config.Craft{config.CraftCoder: tc.crafts.Coder, config.CraftSeniorReview: tc.crafts.SeniorReview}
+					if tc.crafts.Review.Model != "" {
+						in[config.CraftReview] = tc.crafts.Review
+					}
+					r.projPolicy = engineNode(config.Engines{"V8": {Crafts: in}}, &config.LayerEngine{Default: "V8"})
+				}
+				r.cfg.Agent.FirstLineReview = config.FirstLineOn
+				if tc.off {
+					r.cfg.Agent.FirstLineReview = config.FirstLineAuto
+				}
+				if tc.l1 != "" {
+					r.cfg.Agent.Levels.L1 = &config.LevelSetting{Model: tc.l1}
+				}
+				if tc.earlier != nil {
+					follow(t, r, *tc.earlier)
+				}
+				bootstrap(t, r)
+				if r.levels.L1.On == tc.off || r.levels.L1.Model != tc.first {
+					t.Errorf("level 1 = %+v, want %q", r.levels.L1, tc.first)
+				}
+				if got := r.stageModel("review"); got != tc.senior {
+					t.Errorf("the senior review runs %q, want %q", got, tc.senior)
+				}
+				wantChoice(t, r, config.CraftSeniorReview, tc.senior, tc.reason)
+				// The security review follows the senior review.
+				wantChoice(t, r, config.CraftSecurityReview, tc.senior, tc.reason)
+				if c := r.rec.ModelChoices[config.CraftSeniorReview]; len(c.Candidates) != len(tc.crafts.SeniorReview.Models.IDs()) {
+					t.Errorf("candidates = %+v, want the whole list", c.Candidates)
+				}
+				if !tc.off && !strings.Contains(log.String(), "left_to_first_line_review="+tc.first) && tc.reason != runstore.ChoiceKept {
+					t.Errorf("the log does not name the skipped model:\n%s", log)
+				}
+			})
+		}
+	}
+}
+
+func TestSeniorReviewWithNothingLeftIsRefused(t *testing.T) {
+	base, _ := priceServer(t, twoPrices)
+	for name, senior := range map[string]config.Craft{
+		"a fixed model": {Model: cheapModel},
+		"a list of one": {Model: cheapModel, Models: config.NewModelList(cheapModel)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := coderList()
+			c.SeniorReview = senior
+			r, _ := listRun(t, c, base)
+			r.cfg.Agent.FirstLineReview = config.FirstLineOn
+			err := r.resolvePolicy(t.Context(), r.cfg)
+			if err == nil || !strings.Contains(err.Error(), "may not run the same model as level 1") {
+				t.Errorf("err = %v, want the level guard's refusal", err)
+			}
+		})
+	}
+}

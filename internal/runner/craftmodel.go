@@ -192,8 +192,14 @@ func CraftLevelsRunning(in config.LevelInputs) map[policy.Level]bool {
 // off. Levels 2 and 3 read no model, so the answer taken here is their answer
 // everywhere.
 func (r *run) craftLevelsRunning() map[policy.Level]bool {
+	return CraftLevelsRunning(r.craftLevelInputs())
+}
+
+// craftLevelInputs is what the levels are resolved from while the crafts are
+// written.
+func (r *run) craftLevelInputs() config.LevelInputs {
 	mode := r.reachedRigor()
-	return CraftLevelsRunning(config.LevelInputs{
+	return config.LevelInputs{
 		Config:         r.cfg,
 		Mode:           mode,
 		Floor:          r.policy.ReviewFloor(mode),
@@ -201,7 +207,7 @@ func (r *run) craftLevelsRunning() map[policy.Level]bool {
 		Recipe:         r.rcp,
 		CatalogDefault: r.derived,
 		Providers:      r.modelProviders(),
-	})
+	}
 }
 
 // CraftJudgeModel is the model the merge-judge craft names for a run of rcp, ""
