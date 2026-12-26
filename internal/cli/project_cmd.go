@@ -1797,6 +1797,16 @@ func craftMembersForPublish(lc *localcfg.Config, old *projectpolicy.Policy) ([]c
 func publishedCraftCredentials(lc *localcfg.Config, old *projectpolicy.Policy) []config.Credential {
 	node := craftCredentialsOf(old)
 	removed := nameSet(removedNames(lc).CraftCredentials)
+	// A held pool stays as published, and so does every credential it lists.
+	for _, p := range lc.Pools {
+		if !emptyPoolHeld(lc, p) || slices.Contains(removedNames(lc).Pools, p.Name) {
+			continue
+		}
+		q, _ := craftPoolNamed(old, p.Name)
+		for _, m := range slices.Concat(q.Members, routingPoolNamed(old, p.Name).Members) {
+			delete(removed, m)
+		}
+	}
 	if len(lc.Credentials) == 0 && len(removed) == 0 {
 		return node
 	}
@@ -1873,6 +1883,23 @@ func publishedCraftPools(lc *localcfg.Config, old *projectpolicy.Policy, creds [
 			continue
 		}
 		q, held := craftPoolNamed(old, p.Name)
+		// An older release refuses the whole node over an empty pool (D5135).
+		if emptyPoolHeld(lc, p) {
+			switch {
+			case !held:
+				table := ""
+				if routesPool(lc.ModelRouting, p.Name) {
+					table = "; the routing table waits too"
+				}
+				lines = append(lines, fmt.Sprintf("  craft_pools %s not published: %s%s%s", p.Name, emptyPoolCause, table, emptyPoolFix(lc)))
+			case len(q.Members) > 0:
+				lines = append(lines, fmt.Sprintf("  craft_pools %s kept as published: %s%s", p.Name, emptyPoolCause, emptyPoolFix(lc)))
+			}
+			if held {
+				out = append(out, q)
+			}
+			continue
+		}
 		pub := p
 		// A pool's rule, principal and threshold are the config's three new
 		// members (PL1, R21) and the node's craft_pools may not carry them: that
@@ -1903,6 +1930,11 @@ func publishedCraftPools(lc *localcfg.Config, old *projectpolicy.Policy, creds [
 		projectsOwn := p.Principal != nil && p.Principal.Kind == config.PrincipalProject && p.Owner == "" && len(p.AllowedUsers) == 0
 		sharedByProject := p.Cascade || projectsOwn
 		pub.LegacyOpen = sharedByProject
+		// A file that states no strategy keeps the published one, for every
+		// pool (D5121).
+		if pub.Strategy == "" {
+			pub.Strategy = q.Strategy
+		}
 		if held && !sharedByProject {
 			if pub.Owner == "" {
 				pub.Owner = q.Owner
@@ -1933,6 +1965,36 @@ func publishedCraftPools(lc *localcfg.Config, old *projectpolicy.Policy, creds [
 		}
 	}
 	return out, lines
+}
+
+const emptyPoolCause = "an older release cannot read an empty pool"
+
+// emptyPoolHeld is whether p, empty in the file, waits off the node. As with
+// effortHeld, a hold nobody asked about counts as held.
+func emptyPoolHeld(lc *localcfg.Config, p config.Pool) bool {
+	why, decided := lc.EmptyPoolHold()
+	return len(p.Members) == 0 && (!decided || why != "")
+}
+
+// emptyPoolFix is the end of a held pool's line. The update holds its own pools,
+// so it is never told to run itself.
+func emptyPoolFix(lc *localcfg.Config) string {
+	if why, _ := lc.EmptyPoolHold(); why == effortHeldInUpdate {
+		return ""
+	}
+	return "; run " + selfCommand() + " update"
+}
+
+// routingPoolNamed is the node's routing-table pool of this name.
+func routingPoolNamed(old *projectpolicy.Policy, name string) config.Pool {
+	if old != nil && old.ModelRouting != nil {
+		for _, q := range old.ModelRouting.Pools {
+			if q.Name == name {
+				return q
+			}
+		}
+	}
+	return config.Pool{}
 }
 
 // craftPoolNamed is the node's pool of this name, and whether it holds one.
