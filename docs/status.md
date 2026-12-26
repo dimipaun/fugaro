@@ -141,7 +141,6 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | Spec | Merged | Left |
 | --- | --- | --- |
 | orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after `fugaro update` on 0.49.0, which carries slices 1 to 3; not passed. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
-| reuse-passed-tests | 5/6 | T6 in a local build (#6704); docs/reuse-passed-tests |
 
 ## To do or parked
 
@@ -256,6 +255,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | retire-agent-auth | none (28/28; RA25 merged, #5168; RA11's review finding merged as a follow-up, #5082) |
 | retire-allow-data-to | none (17/17; Check 1230 waived 2026-12-24); docs/retire-allow-data-to |
 | retire-image-mirror | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
+| reuse-passed-tests | none (6/6); docs/reuse-passed-tests |
 | review-against-task | none (not counted; Check 750 passed 2026-12-23, its `unmet` row waived) |
 | review-job | none (not counted; Checks 610 and 611 passed 2026-12-23) |
 | rigor-command | none (R2 to R5 closed 2026-11-10 as duplicates of settings-commands and config-management, which win) |
