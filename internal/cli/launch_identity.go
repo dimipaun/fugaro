@@ -379,6 +379,10 @@ func (t *ticketTaken) Unwrap() error { return t.err }
 func resumeTicketTaken(err error, spec *task.Spec) error {
 	var taken *ticketTaken
 	errors.As(err, &taken)
+	if taken.reason == credsvc.TicketClaimed {
+		return redactedError{err, fmt.Sprintf("%s was already resumed as %s; `fugaro cancel %s` ends that run",
+			task.ShortRun(oneLine(spec.Resumes)), task.ShortRun(oneLine(spec.RunID)), safetext.Field(spec.RunID))}
+	}
 	return redactedError{err, fmt.Sprintf("%s was not resumed: %s; `fugaro cancel %s` ends its pause",
 		task.ShortRun(oneLine(spec.Resumes)), taken.reason, safetext.Field(spec.Resumes))}
 }
@@ -747,6 +751,9 @@ func launchTicketRefusal(req identitywire.TicketRequest, status int, body []byte
 		return (&launchIssuer{}).unanswered(remote(fmt.Errorf("%w: the service refused the ask (%d) and the refusal is not one of this contract's bodies (one JSON object naming a code): run '%s doctor' — it reads the installation's service and what it was deployed with — and '%s update', which re-applies it; the service's own log has the answer it wrote", errLaunchTicketAnswer, status, selfCommand(), selfCommand())))
 	}
 	code := safetext.Field(e.Error)
+	if e.Error == credsvc.ErrorStateUnavailable && req.Resumes != "" {
+		return fmt.Errorf("%w: the resume could not be judged just now; run `fugaro resume %s` again", errLaunchTicketRefused, task.ShortRun(oneLine(req.Resumes)))
+	}
 	switch e.Error {
 	case identitywire.RefusalNotServed:
 		// The service's own answer for a revision whose identity half is not

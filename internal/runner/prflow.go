@@ -726,18 +726,7 @@ func verifyPart(records []verify.Record) string {
 		if !v.CleanTree {
 			state += " (tree not clean)"
 		}
-		line := fmt.Sprintf("tests %s on `%s`", state, shortSHA(v.HeadSHA))
-		if len(v.Flaky) > 0 {
-			// The IDs come out of the repository's own reports, so each is
-			// escaped the way every other free text of the section is, and
-			// quoted the way the head is: a name is what a reader goes looking
-			// for, and the whole list is what the record and the report keep.
-			names := make([]string, 0, len(v.Flaky))
-			for _, id := range v.Flaky {
-				names = append(names, "`"+inlineText(id)+"`")
-			}
-			line += ", flaky: " + strings.Join(names, ", ")
-		}
+		line := fmt.Sprintf("tests %s on `%s`", state, shortSHA(v.HeadSHA)) + flakyText(v.Flaky)
 		// The shards this verify ran, each with why, the skipped ones and the
 		// launch's variables (R10): every piece through inlineText, since the
 		// record is a file the run's own agent can rewrite.
@@ -750,6 +739,36 @@ func verifyPart(records []verify.Record) string {
 		return line
 	}
 	return "no test run yet"
+}
+
+// flakyText names the flaky tests of a line, "" for none. The IDs come out of
+// the repository's own reports, so each is escaped the way every other free
+// text of the section is, and quoted the way the head is: a name is what a
+// reader goes looking for, and the whole list is what the record and the report
+// keep.
+func flakyText(ids []string) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	names := make([]string, 0, len(ids))
+	for _, id := range ids {
+		names = append(names, "`"+inlineText(id)+"`")
+	}
+	return ", flaky: " + strings.Join(names, ", ")
+}
+
+// testsPart is verifyPart, or the inherited test where that is the one of the
+// head the section reports.
+func (r *run) testsPart(records []verify.Record) string {
+	r.mu.Lock() // the verify server can drop it meanwhile
+	iv := ShownInherited(r.rec, records)
+	r.mu.Unlock()
+	if iv == nil {
+		return verifyPart(records)
+	}
+	// Redacted before it is escaped, which would hide a secret.
+	return fmt.Sprintf("tests passed on `%s` (from run `%s`)", shortGitHead(iv.HeadSHA), inlineText(task.ShortRun(r.redact(iv.RunID)))) +
+		flakyText(r.redactAll(iv.Flaky))
 }
 
 // buildPart is the section's line for the newest build the runner itself held
@@ -1439,7 +1458,7 @@ func (r *run) runningSection(stage string, during bool) string {
 			what = p
 		}
 	}
-	return r.sectionLines(head, what, r.checkpointReportPart(), verifyPart(records), r.buildPart(), r.pushedPart(records), r.costPart(), r.updated("updated"))
+	return r.sectionLines(head, what, r.checkpointReportPart(), r.testsPart(records), r.buildPart(), r.pushedPart(records), r.costPart(), r.updated("updated"))
 }
 
 // pushedVerified reports whether sha has a passing test on a clean tree.
@@ -1484,7 +1503,7 @@ func (r *run) finalSection(ready bool, reason string, records []verify.Record) s
 	case r.rec.Status == runstore.StatusCancelled:
 		head = "**Cancelled**"
 	}
-	return r.sectionLines(head, why, r.checkpointReportPart(), r.rigorPart(), r.enginePart(), verifyPart(records), r.buildPart(), reviewsPart(r.rec.Reviews, r.findingsPolicy()), r.levelsPart(), r.narrowText, r.binariesPart(), r.promotePart(), r.costPart(), r.handBackPart(), r.titlePart(), r.updated("finished"))
+	return r.sectionLines(head, why, r.checkpointReportPart(), r.rigorPart(), r.enginePart(), r.testsPart(records), r.buildPart(), reviewsPart(r.rec.Reviews, r.findingsPolicy()), r.levelsPart(), r.narrowText, r.binariesPart(), r.promotePart(), r.costPart(), r.handBackPart(), r.titlePart(), r.updated("finished"))
 }
 
 // ---- finalize ----

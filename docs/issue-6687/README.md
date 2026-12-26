@@ -1,6 +1,6 @@
 # A paused run is resumed even when a start fails (#6687)
 
-Status: nothing is implemented; all seven tasks approved by the owner 2026-12-26. See [docs/status.md](../status.md).
+Status: all seven tasks landed 2026-12-26; Check 1770 is not run yet. See [docs/status.md](../status.md).
 
 Owner: Dimi Paun. Filed from the review of #6684. Reconciled and planned on 2026-12-25, amended 2026-12-26 after review rounds 1, 2 and 3.
 

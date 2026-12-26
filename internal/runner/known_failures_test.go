@@ -44,6 +44,10 @@ func TestKnownFailuresPrompt(t *testing.T) {
 	if strings.Contains(got, "build failed") {
 		t.Errorf("prompt names a package result:\n%s", got)
 	}
+	d := runner.PromptData{KnownFailures: []string{"pkg.a"}, KnownFailuresNonce: "n1"}
+	if a, b := runner.SystemPrompt(d, "", ""), runner.SystemPrompt(d, "", ""); a != b || !strings.Contains(a, "<<<fugaro-gate-n1>>>") {
+		t.Errorf("one nonce, two prompts:\n%s\n%s", a, b)
+	}
 	for _, none := range [][]string{nil, {"pkg.[build failed]"}} {
 		if got := runner.SystemPrompt(runner.PromptData{KnownFailures: none}, "", ""); strings.Contains(got, "already fail") {
 			t.Errorf("%q: prompt speaks of known failures:\n%s", none, got)
@@ -54,16 +58,21 @@ func TestKnownFailuresPrompt(t *testing.T) {
 // TestKnownFailuresReport: the report names the excused tests, also those of a
 // record a `since` chain rests on.
 func TestKnownFailuresReport(t *testing.T) {
+	const hostile = "pkg.<img>[x](y)@u`_"
 	first := verify.Record{N: 1, Kind: verify.KindTest, Scope: verify.ScopeRun, HeadSHA: "aaa", CleanTree: true, Runner: true,
-		Excused: true, Failed: []string{"pkg.Suite.beta"}}
+		Excused: true, Failed: []string{"pkg.Suite.beta", hostile}}
 	base := first.HeadSHA
 	since := verify.Record{N: 2, Kind: verify.KindTest, Scope: verify.ScopeSince, BaseSHA: &base, HeadSHA: "bbb", CleanTree: true, Runner: true, Passed: true}
 	for name, rec := range map[string]*runstore.Record{
 		"the final record": {HeadSHA: "aaa", Verify: []verify.Record{first}},
 		"a since chain":    {HeadSHA: "bbb", FinalVerifyReused: 2, Verify: []verify.Record{first, since}},
 	} {
-		if got := runner.Report(rec, "loc", nil); !strings.Contains(got, "Excused, already failing in CI: pkg.Suite.beta") {
+		got := runner.Report(rec, "loc", nil)
+		if !strings.Contains(got, "Excused, already failing in CI: ") || !strings.Contains(got, "pkg.Suite.beta") {
 			t.Errorf("%s: report does not name the excused test:\n%s", name, got)
+		}
+		if strings.Contains(got, hostile) || strings.Contains(got, "<img>") || strings.Contains(got, "@u") {
+			t.Errorf("%s: report carries a hostile name raw:\n%s", name, got)
 		}
 	}
 }

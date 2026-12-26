@@ -1303,6 +1303,7 @@ probe account carries predefined grants only).
 | 1730 | **An engine set on 0.44.0 to 0.48.0 reaches the node with its models** ([`docs/engines-one-home/`](engines-one-home/implementation-plan.md), its **Check 1730** and task **CK1**, U1; #6790): after the release carrying it, `fugaro update` on project `fugaro` ends with no policy error and names each engine it moved, `fugaro engines list` shows every moved engine that had a model or `extends`, and a second `fugaro update` moves nothing and publishes no policy beyond a held craft effort | See "Check 1730" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: two updates and one read. **OWNER-RUN, NOT RUN.** |
 | 1750 | **`engines use --none` clears the default, and a removed engine leaves the published policy** ([`docs/engines-default/`](engines-default/implementation-plan.md), its **Check 1750** and task **CK1**): after 0.50.0 and `fugaro update` on project `fugaro`, `fugaro engines rm` is refused while the default names the engine, `fugaro engines use --none` clears it, the next `fugaro update` names the removal, and a second one publishes no policy | See "Check 1750" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: four updates on one engine made for the check. **OWNER-RUN, NOT RUN.** |
 | 1760 | **A run picks the cheaper model of a coder's list, and its follow-up keeps it** ([`docs/craft-model-lists/`](craft-model-lists/implementation-plan.md), its **Check 1760**, U1): after `brew upgrade` to the release carrying it, the record's `model_choices.coder` names the cheaper model with both estimates, then `kept` | See "Check 1760" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two small paid runs, $5 each at most. **OWNER-RUN, NOT RUN.** |
+| 1770 | **A paused run that reads another repository resumes and still reads it** ([`docs/issue-6687/`](issue-6687/implementation-plan.md), its **Check 1770**): after the release carrying it and `fugaro update`, a run with `--context` is paused, the orchestrator resumes it, and the resumed run reads the context repository and ends on the same pull request | See "Check 1770" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One small paid run in two halves. **OWNER-RUN, NOT RUN.** |
 | 1200 | **The 0.41.x update reads every repository of a Bitbucket-served project** ([`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md), its **Check 1200** and task **T6**; #5495, #5496, #5497, #5499): after 0.41.2 and `fugaro update`, the checkout and secrets stages read every enrolled repository with no `unread`, the update from a `master` checkout warns nothing about `origin/main`, and a context listing past one page is not refused | See "Check 1200" below; **you** run it at your own terminal, from a checkout of the project whose base branch is `master`, **never `belong`**; **no agent runs any step of it** | `fugaro update` (idempotent, the update you run anyway), `fugaro update --check` and one `fugaro image build`, a paid Cloud Build only if the entry's image is stale. **OWNER-RUN, NOT RUN. WAIVED 2026-12-24.** |
 | 1160 | **The fence's passwd: a fenced Maven build finds `$HOME/.m2`, not `/root/.m2`** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1160** and task **K1**; **U3**, **P1**, #5289): after 0.39.1 and `fugaro update`, with no `MAVEN_OPTS` override, a run's `fugaro verify build` gets past `Could not create local repository at /root/.m2/repository` | See "Check 1160" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1160-fence-passwd.sh --checkout <the Maven repository's checkout>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 | 1162 | **The fence's egress: a fenced build reaches the Nexus through the runner's relay, and the metadata server does not resolve** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1162** and task **K2**; **U3**, **R2**, **F9**, #5288): after the fence-egress work and `fugaro update`, with the Nexus host in the image's catalog `egress` and no `warm`, a run's `fugaro verify build` PASSES (so it resolved from the Nexus through the relay), a fenced `getent hosts metadata.google.internal` prints nothing, a fenced write of `metadata.google.internal:80` straight to `egress.sock` is refused and the runner logs it, and the runner's log carries no refusal for the Nexus host | See "Check 1162" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1162-fence-egress.sh --checkout <the Maven repository's checkout> --nexus-host <the host in the image's catalog egress>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
@@ -31239,6 +31240,58 @@ fugaro budget set --global --mode observe --project sandbox
 fugaro budget set --global --clear --project sandbox
 fugaro update --project sandbox
 rm ~/check1760-r1.txt ~/check1760-r2.txt
+```
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+## Check 1770: a paused run that reads another repository resumes and still reads it (project `sandbox`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/issue-6687/`](issue-6687/implementation-plan.md) task **T6**. **Owner-run**, after `brew upgrade` to the release carrying it and `fugaro update --project sandbox`, with the orchestrator of `sandbox` running. A start that fails is not provoked here: `TestAContextRunResumesEndToEnd` covers it.
+
+```bash
+# === Check 1770: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1770 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1770 stopped: no fugaro on PATH" >&2; exit 1; }
+cd /Users/dimi/git.lattica/fugarosandbox2 || exit 1
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1770 stopped: never belong" >&2; exit 1; }
+echo "Check 1770 ready"
+```
+
+1. **The run and its pause.** The `sleep` is what leaves time to pause it. **FACT:** `fugaro pause` prints the instant the run comes back at, five minutes on, the log ends with the run paused, and the last line prints `404`: the reference is not copied yet. **The failure is a run that ends before it pauses, or `200`, where step 3 would prove nothing: launch again.**
+
+   ```sh
+   R1="$(date -u +%Y%m%d-%H%M%S)-1770"; echo "$R1" > ~/check1770-r1.txt
+   fugaro run --project sandbox --repo dimipaun/fugarosandbox2 --context dimipaun/fugaro-rehearsal --run-id "$R1" --title "Check 1770 context resume" "First append one line to NOTES.md and commit it. Then run sleep 240 in the shell. Then copy go.mod of the reference repository to CHECK1770.txt, commit it and stop."
+   sleep 120
+   fugaro pause "$R1" --for 5m --project sandbox
+   fugaro logs "$R1" -f --project sandbox
+   gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1770-r1.txt)/result.json" | jq '{status, branch, pr: .pr.number}'
+   gh api -i "repos/dimipaun/fugarosandbox2/contents/CHECK1770.txt?ref=fugaro/$(cat ~/check1770-r1.txt)" 2>/dev/null | awk 'NR==1 {print $2}'
+   ```
+
+2. **The resume.** Ten minutes later. **FACT:** the first line prints one run ID that is not the paused one's, and the second shows `resumes` and `branch` naming the paused run and `context_repos` naming `dimipaun/fugaro-rehearsal`. **The failure is no run ID: `fugaro doctor --project sandbox` names the pause and the command for it.**
+
+   ```sh
+   gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/*/task.json" | jq -r --arg p "$(cat ~/check1770-r1.txt)" 'select(.resumes == $p) | .run_id' | tee ~/check1770-r2.txt
+   gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1770-r2.txt)/task.json" | jq '{resumes, branch, context_repos}'
+   ```
+
+3. **What it read.** When the resumed run has ended. **FACT:** its `branch` is step 1's, its `pr` is step 1's where step 1 had one, and `CHECK1770.txt` on it begins with `module`. **The failure is an outcome other than `ready` or `draft`, another pull request, or no `CHECK1770.txt`.**
+
+   ```sh
+   fugaro logs "$(cat ~/check1770-r2.txt)" -f --project sandbox
+   gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1770-r2.txt)/result.json" | jq '{status, outcome, branch, pr: .pr.number}'
+   gh api "repos/dimipaun/fugarosandbox2/contents/CHECK1770.txt?ref=fugaro/$(cat ~/check1770-r1.txt)" --jq .content | base64 -d | head -1
+   ```
+
+**Passes when:** all three pass. Record both run IDs and the pull request.
+
+**Restore.**
+
+```sh
+gh pr close "$(gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1770-r2.txt)/result.json" | jq -r .pr.number)" --repo dimipaun/fugarosandbox2 --delete-branch
+rm ~/check1770-r1.txt ~/check1770-r2.txt
 ```
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**

@@ -48,6 +48,8 @@ func (r *run) inheritVerifies(ctx context.Context) {
 		tested := false
 		var kept []verify.Record
 		for _, v := range rec.Verify {
+			// Across runs only Passed counts (D5409).
+			v.Excused = false
 			switch {
 			case v.Kind != verify.KindTest:
 				continue
