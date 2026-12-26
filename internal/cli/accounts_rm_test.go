@@ -1678,35 +1678,56 @@ pools:
 	}
 }
 
-// TestAccountsRmClearsACraftAccess is the same entry named by a craft: the
-// access goes with the entry it named,
-// the sentence names the key it cleared, and the rest of the craft — its model
-// — is left where it was.
-func TestAccountsRmClearsACraftAccess(t *testing.T) {
+// TestAccountsRmRefusesAStatedCraftWithAModel: clearing the access in the file
+// leaves the published one, which would name a deleted credential (D5131 as
+// amended). The command the refusal names opens the way.
+func TestAccountsRmRefusesAStatedCraftWithAModel(t *testing.T) {
 	r := newAddRigWith(t, accountsRmKeyCraftLocal)
+	r.sm.AllowAccess()
 	r.add(t, "team-a")
+	id := accountsRmSeedBundle(t, r, config.CredentialSecret("team-a"), config.ClaudeAccountSecret("team-b"))
 
-	out := r.rm(t, "team-a")
+	accountsRmRefusedWhole(t, r, id, "run `fugaro accounts craft set coder --access NAME` first")
+}
 
-	lc := r.addLocal(t)
-	if got := lc.Credentials; len(got) != 0 {
-		t.Errorf("credentials.team-a is still declared after the removal: %v", got)
+// TestAccountsRmAsksTheHoldForAPoolAlreadyEmpty: a pool the file already holds
+// empty is published with the account still in it while the hold stands, so
+// deleting the secret would strand it.
+func TestAccountsRmAsksTheHoldForAPoolAlreadyEmpty(t *testing.T) {
+	typed(t)
+	r, id := accountsRmLateRig(t, poolCheckRouted)
+	next, err := yamledit.RemoveSeqItemFieldByKey([]byte(readFileString(t, r.cfg)), []string{"pools"}, "name", "paid", []string{"members"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, ok := lc.ClaudeAccounts["team-a"]; ok {
-		t.Errorf("claude_accounts.team-a is still declared: %v", slices.Sorted(maps.Keys(lc.ClaudeAccounts)))
+	if err := localcfg.WriteConfigFile(r.cfg, next); err != nil {
+		t.Fatal(err)
 	}
-	if got := lc.Crafts.Of(config.CraftCoder).Access; got != "" {
-		t.Errorf("crafts.coder.access = %q, want the key cleared with the entry it named", got)
+	old := accountsRmPoolHold
+	accountsRmPoolHold = emptyPoolHold
+	t.Cleanup(func() { accountsRmPoolHold = old })
+
+	accountsRmRefusedWhole(t, r, id, "an older release cannot read an empty pool")
+}
+
+// TestAccountsRmRefusesAFirstPolicyThatAdmitsNoRepository: the converge would
+// refuse that publish after the delete.
+func TestAccountsRmRefusesAFirstPolicyThatAdmitsNoRepository(t *testing.T) {
+	typed(t)
+	r, id := accountsRmLateRig(t, poolCheckLocal)
+	r.db.Set(projectpolicy.PathShared(), nil)
+	next := []byte(readFileString(t, r.cfg))
+	for _, path := range [][]string{{"repos"}, {"profiles", "standard", "allow_repos"}, {"policy_generation"}} {
+		var err error
+		if next, err = yamledit.RemoveKeyWithOptions(next, path, yamledit.RemoveOptions{}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if got := lc.Crafts.Of(config.CraftCoder).Model; got != "deepseek-v4-1" {
-		t.Errorf("crafts.coder.model = %q, want the model half left alone", got)
+	if err := localcfg.WriteConfigFile(r.cfg, next); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(out, "clear crafts.coder.access, which named that entry") {
-		t.Errorf("the sentence does not name the craft key it cleared:\n%s", out)
-	}
-	if _, err := localcfg.Load(r.cfg); err != nil {
-		t.Fatalf("the config this command wrote does not load: %v", err)
-	}
+
+	accountsRmRefusedWhole(t, r, id, "the first policy would admit no repository")
 }
 
 // TestAccountsRmRemovesTheValueToo is the container, for a key credential: its
@@ -1721,7 +1742,7 @@ func TestAccountsRmClearsACraftAccess(t *testing.T) {
 // is: the entry, the declaration and the value all gone in one run, from the
 // container the type decides.
 func TestAccountsRmRemovesTheValueToo(t *testing.T) {
-	r := newAddRigWith(t, accountsRmKeyCraftLocal)
+	r := newAddRigWith(t, strings.Replace(accountsRmKeyCraftLocal, "    model: deepseek-v4-1\n", "", 1))
 	r.add(t, "team-a")
 	id := credentialSecretID("team-a")
 	if r.sm.Latest(id) == nil {

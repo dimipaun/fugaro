@@ -530,7 +530,7 @@ func accountsRmPoolMember(lc *localcfg.Config, name string) (emptied []string, k
 func accountsRmPublishable(ctx context.Context, cmd *cobra.Command, lc, after *localcfg.Config, path string, old, next []byte, plan accountsRmPlan) ([]string, error) {
 	stage, m, err := publishPlan(ctx, cmd, path, next)
 	node, unread := ownPublishedPolicy(ctx, lc)
-	why := cmp.Or(nodeOnlyPoolRefusal(node, lc, plan.name), publishedCraftRefusal(node, lc, plan.name))
+	why := cmp.Or(nodeOnlyPoolRefusal(node, lc, plan.name), publishedCraftRefusal(node, after, plan.name))
 	switch {
 	case why != "":
 		return nil, userErr("nothing was written: %s", why)
@@ -545,7 +545,13 @@ func accountsRmPublishable(ctx context.Context, cmd *cobra.Command, lc, after *l
 	case m != nil && m.generations != nil:
 		return nil, userErr("nothing was written: the published policy is newer than this config: run `fugaro update` first")
 	}
-	if len(plan.emptied) > 0 {
+	// A pool the file already holds empty is published with its account while
+	// the hold stands.
+	stillListed := func(p config.Pool) bool {
+		q, ok := accountsPoolOf(after, p.Name)
+		return ok && len(q.Members) == 0 && slices.Contains(p.Members, plan.name)
+	}
+	if len(plan.emptied) > 0 || slices.ContainsFunc(craftPoolsOf(node), stillListed) {
 		if held := accountsRmPoolHold(ctx, lc); held != "" {
 			return nil, userErr("nothing was written: an older release cannot read an empty pool (%s): run `fugaro update` first", held)
 		}

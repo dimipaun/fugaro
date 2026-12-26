@@ -138,9 +138,9 @@ func nodeOnlyCredential(node *projectpolicy.Policy, lc *localcfg.Config, name st
 }
 
 // publishedCraftRefusal is the way out for a published craft whose access names
-// the account and that this config does not state: a publish keeps that access,
-// so it would name a credential that is gone (D5131). A name that is also a
-// pool's means the pool, which stays.
+// the account and that lc, the config the removal would write, does not state: a
+// publish keeps that access, so it would name a credential that is gone (D5131).
+// A name that is also a pool's means the pool, which stays.
 func publishedCraftRefusal(node *projectpolicy.Policy, lc *localcfg.Config, name string) string {
 	isPool := func(p config.Pool) bool { return p.Name == name }
 	published := policyCraftsOf(node)
