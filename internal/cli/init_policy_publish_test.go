@@ -29,6 +29,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/settings"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
@@ -4471,5 +4472,322 @@ func TestUpdateReseedWithNoTerminalCutsTheDerivedMembers(t *testing.T) {
 	}
 	if !strings.Contains(out, "a widening needs a terminal") {
 		t.Errorf("no line says why:\n%s", out)
+	}
+}
+
+const poolCredsYAML = "credentials:\n  - { name: a, type: claude-oauth }\n  - { name: b, type: claude-oauth }\n"
+
+// poolNode is staleBudgetNode with the credentials a, b and gone, and pools.
+func poolNode(pools ...map[string]any) map[string]any {
+	n := staleBudgetNode()
+	var creds, list []any
+	for _, name := range []string{"a", "b", "gone"} {
+		creds = append(creds, map[string]any{"name": name, "type": "claude-oauth"})
+	}
+	for _, p := range pools {
+		list = append(list, p)
+	}
+	n["craft_credentials"], n["craft_pools"] = creds, list
+	return n
+}
+
+func publishedPool(t *testing.T, f *projectFixture, name string) config.Pool {
+	t.Helper()
+	for _, p := range publishedPolicy(t, f).CraftPools {
+		if p.Name == name {
+			return p
+		}
+	}
+	t.Fatalf("no published pool %s", name)
+	return config.Pool{}
+}
+
+// Both doors, for an owned pool and one of the project's own (D5121).
+func TestPublishKeepsThePublishedStrategy(t *testing.T) {
+	const yaml = poolCredsYAML + "pools:\n  - { name: team, owner: o@example.com, members: [a] }\n" +
+		"  - { name: own, members: [b], principal: { kind: project, id: aurora } }\n"
+	for _, door := range []string{"publish", "update"} {
+		t.Run(door, func(t *testing.T) {
+			f := newProjectFixture(t, yaml)
+			f.db.Set(projectpolicy.PathShared(), poolNode(
+				map[string]any{"name": "team", "owner": "o@example.com", "members": []any{"a"}, "strategy": "round-robin"},
+				map[string]any{"name": "own", "members": []any{"b"}, "legacy_open": true, "strategy": "round-robin"}))
+			if door == "update" {
+				if out, err := newMigrationRig(t, f, &initOptions{}).apply(t, true); err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+			} else if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			for _, name := range []string{"team", "own"} {
+				if got := publishedPool(t, f, name).Strategy; got != "round-robin" {
+					t.Errorf("pool %s strategy %q, want the published round-robin", name, got)
+				}
+			}
+		})
+	}
+}
+
+const heldPoolYAML = poolCredsYAML + "pools:\n  - { name: team, owner: o@example.com }\n"
+
+func heldPoolFixture(t *testing.T, extra string) *projectFixture {
+	t.Helper()
+	f := newProjectFixture(t, heldPoolYAML+extra)
+	f.db.Set(projectpolicy.PathShared(), poolNode(
+		map[string]any{"name": "team", "owner": "o@example.com", "members": []any{"a", "gone"}}))
+	return f
+}
+
+const heldPoolLine = "craft_pools team kept as published: an older release cannot read an empty pool"
+
+func TestPublishKeepsACredentialAHeldPoolLists(t *testing.T) {
+	f := heldPoolFixture(t, "node_removals:\n  craft_credentials: [gone]\n")
+	out, _, err := execute(t, "project", "policy", "publish")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !slices.ContainsFunc(publishedPolicy(t, f).CraftCredentials, func(c config.Credential) bool { return c.Name == "gone" }) {
+		t.Errorf("the credential the held pool lists left the node:\n%s", out)
+	}
+	if file := readFileString(t, f.path); !strings.Contains(file, "craft_credentials: [gone]") {
+		t.Errorf("the removal is no longer recorded:\n%s", file)
+	}
+}
+
+func TestPublishHoldsAnEmptyPoolBeforeTheUpdate(t *testing.T) {
+	f := heldPoolFixture(t, "")
+	out, _, err := execute(t, "project", "policy", "publish")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := publishedPool(t, f, "team").Members; !slices.Equal(got, []string{"a", "gone"}) {
+		t.Errorf("members %v, want the published ones", got)
+	}
+	if strings.Count(out, heldPoolLine+"; run "+selfCommand()+" update") != 1 {
+		t.Errorf("want one line:\n%s", out)
+	}
+}
+
+// A release build has nothing older to wait for, and the update still holds:
+// its images move after the policy. The line shows with nothing to publish too.
+func TestUpdatesPolicyStageHoldsAnEmptyPool(t *testing.T) {
+	releaseBuild(t, "0.50.0")
+	f := heldPoolFixture(t, "")
+	for _, run := range []string{"publishing", "settled"} {
+		h := newMigrationRig(t, f, &initOptions{})
+		out, err := h.apply(t, true)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", run, err, out)
+		}
+		if got := publishedPool(t, f, "team").Members; !slices.Equal(got, []string{"a", "gone"}) {
+			t.Errorf("%s: members %v, want the published ones", run, got)
+		}
+		if strings.Count(out, heldPoolLine) != 1 || strings.Contains(out, selfCommand()+" update") {
+			t.Errorf("%s: want one line that does not send the update to itself:\n%s", run, out)
+		}
+	}
+}
+
+func TestPublishOfAnEmptyPoolSettles(t *testing.T) {
+	releaseBuild(t, "0.50.0")
+	f := heldPoolFixture(t, "")
+	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := publishedPool(t, f, "team").Members; len(got) != 0 {
+		t.Fatalf("members %v, want none", got)
+	}
+	before := nodeETag(t, f)
+	st, err := newMigrationRig(t, f, &initOptions{}).s.Check(t.Context())
+	if err != nil || st.State != initflow.Done || nodeETag(t, f) != before {
+		t.Errorf("the second publish: %s %q %v", st.State, st.Detail, err)
+	}
+}
+
+// A route to a pool held off the node waits with it: publishing the table would
+// name a pool the node does not declare, and stop every update.
+func TestUpdatesPolicyStageHoldsARouteToANeverPublishedPool(t *testing.T) {
+	releaseBuild(t, "0.50.0")
+	const yaml = poolCredsYAML + "pools:\n  - { name: fresh, owner: o@example.com }\n" +
+		"model_routing:\n  - match: \"claude-*\"\n    chain: [{ kind: pool, pool: fresh }]\n"
+	held := func(t *testing.T, p *projectpolicy.Policy) {
+		t.Helper()
+		if p.ModelRouting != nil || len(p.CraftPools) != 0 {
+			t.Errorf("table %+v, pools %+v, want neither yet", p.ModelRouting, p.CraftPools)
+		}
+	}
+	t.Run("a published node", func(t *testing.T) {
+		f := newProjectFixture(t, yaml)
+		f.db.Set(projectpolicy.PathShared(), poolNode())
+		if out, err := newMigrationRig(t, f, &initOptions{}).apply(t, true); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		held(t, publishedPolicy(t, f))
+	})
+	// A first publish seeds the allow-list, which takes a terminal to write, so
+	// the plan is what is read.
+	t.Run("no node", func(t *testing.T) {
+		h := newMigrationRig(t, newProjectFixture(t, yaml), &initOptions{})
+		m, _, err := h.s.plan(t.Context())
+		if err != nil || m == nil || m.pub == nil {
+			t.Fatalf("plan: %+v %v", m, err)
+		}
+		held(t, m.pub.pol)
+	})
+}
+
+// What a held pool leaves unbuildable waits with it: the update goes on, the
+// node keeps its members, and a recorded removal is not spent.
+func TestUpdatesPolicyStageWaitsWhereAHeldPoolRefusesThePublish(t *testing.T) {
+	releaseBuild(t, "0.50.0")
+	pool := func(name string, members ...any) map[string]any {
+		return map[string]any{"name": name, "owner": "o@example.com", "members": members}
+	}
+	entry := func(match, name string) any {
+		return map[string]any{"match": match, "chain": []any{map[string]any{"kind": "pool", "pool": name}}}
+	}
+	node := func(entries []any, pools ...map[string]any) map[string]any {
+		n := poolNode(pools...)
+		var list []any
+		for _, p := range pools {
+			list = append(list, p)
+		}
+		if entries != nil {
+			n["model_routing"] = map[string]any{"entries": entries, "pools": list, "migrated_release": 2}
+		}
+		return n
+	}
+	const fresh, old = "  - { name: fresh, owner: o@example.com }\n", "  - { name: old, owner: o@example.com, members: [a] }\n"
+	for _, tc := range []struct {
+		name, yaml, line string
+		node             map[string]any
+	}{
+		{"a replaced pool removed", "pools:\n" + fresh + "node_removals:\n  pools: [old]\n  craft_credentials: [gone]\n" +
+			"model_routing:\n  - match: \"claude-*\"\n    chain: [{ kind: pool, pool: fresh }]\n",
+			"craft_pools fresh not published", node([]any{entry("claude-*", "old")}, pool("old", "a"))},
+		{"a craft model only the new table routes", "pools:\n" + fresh + old + "crafts:\n  coder: { model: claude-opus-4-8 }\n" +
+			"model_routing:\n  - match: \"claude-opus-*\"\n    chain: [{ kind: pool, pool: old }]\n" +
+			"  - match: \"claude-sonnet-*\"\n    chain: [{ kind: pool, pool: fresh }]\n",
+			"craft_pools fresh not published", node([]any{entry("claude-sonnet-*", "old")}, pool("old", "a"))},
+		{"a credential takes the held pool's name", "  - { name: team, type: claude-oauth }\npools:\n  - { name: team, owner: o@example.com }\n",
+			"craft_pools team kept as published", node(nil, pool("team", "a"))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newProjectFixture(t, poolCredsYAML+tc.yaml)
+			f.db.Set(projectpolicy.PathShared(), tc.node)
+			before := publishedPolicy(t, f)
+			for _, run := range []string{"first", "again"} {
+				out, err := newMigrationRig(t, f, &initOptions{}).apply(t, true)
+				if err != nil {
+					t.Fatalf("%s: %v\n%s", run, err, out)
+				}
+				if !strings.Contains(out, tc.line) || !strings.Contains(out, "other policy edits wait") {
+					t.Errorf("%s: no line says what waits:\n%s", run, out)
+				}
+			}
+			p := publishedPolicy(t, f)
+			if !reflect.DeepEqual(p.CraftPools, before.CraftPools) || !reflect.DeepEqual(p.ModelRouting, before.ModelRouting) ||
+				!reflect.DeepEqual(p.CraftCredentials, before.CraftCredentials) {
+				t.Errorf("the node's members changed: %+v", p)
+			}
+			if file := readFileString(t, f.path); strings.Contains(tc.yaml, "node_removals") && !strings.Contains(file, "craft_credentials: [gone]") {
+				t.Errorf("a removal that was not published left the file:\n%s", file)
+			}
+		})
+	}
+}
+
+// With no pool held, the same refusal still stops the update.
+func TestUpdatesPolicyStageStillRefusesWithNoHeldPool(t *testing.T) {
+	releaseBuild(t, "0.50.0")
+	f := newProjectFixture(t, poolCredsYAML+"pools:\n  - { name: old, owner: o@example.com, members: [a] }\n"+
+		"crafts:\n  coder: { model: claude-opus-4-8 }\nmodel_routing:\n  - match: \"claude-sonnet-*\"\n    chain: [{ kind: pool, pool: old }]\n")
+	f.db.Set(projectpolicy.PathShared(), poolNode())
+	if out, err := newMigrationRig(t, f, &initOptions{}).apply(t, true); err == nil {
+		t.Fatalf("published a table that routes no entry for the coder:\n%s", out)
+	}
+}
+
+// A publish from a config nobody asked the hold of keeps the published pool,
+// and takes its routing-table entry whole.
+func TestPublishOfAnUndecidedHoldKeepsThePoolWhole(t *testing.T) {
+	releaseBuild(t, "0.50.0")
+	node := config.Pool{Name: "team", Owner: "o@example.com", Members: []string{"a"}, Rule: config.PoolRules[0]}
+	craft := config.Pool{Name: "team", Owner: "o@example.com", Members: []string{"a"}}
+	old := &projectpolicy.Policy{CraftPools: []config.Pool{craft}, ModelRouting: &projectpolicy.ModelRouting{
+		Entries: routing.Table{{Match: "claude-*", Chain: []routing.Source{{Kind: routing.KindPool, Pool: "team"}}}},
+		Pools:   []config.Pool{node},
+	}}
+	lc := &localcfg.Config{Pools: []config.Pool{{Name: "team", Rule: "stated", Strategy: "round-robin"}}}
+	pools, _ := publishedCraftPools(lc, old, nil)
+	if !reflect.DeepEqual(pools, []config.Pool{craft}) {
+		t.Errorf("craft_pools %+v, want the published one", pools)
+	}
+	if got := modelRoutingForPublish(lc, old, pools, nil).Pools; !reflect.DeepEqual(got, []config.Pool{node}) {
+		t.Errorf("model_routing.pools %+v, want the published entry whole", got)
+	}
+}
+
+// A file behind the node, with a pool held that the node has members of, is not
+// recorded as current: the next publish would put it over the other admin's
+// change.
+func TestUpdatesPolicyStageLeavesAStaleFileStale(t *testing.T) {
+	releaseBuild(t, "0.50.0")
+	team := func(n map[string]any) {
+		n["craft_pools"] = []any{map[string]any{"name": "team", "owner": "o@example.com", "members": []any{"a", "b"}}}
+	}
+	const routed = poolCredsYAML + "pools:\n  - { name: fresh, owner: o@example.com }\n  - { name: old, owner: o@example.com, members: [a] }\n" +
+		"model_routing:\n  - match: \"claude-*\"\n    chain: [{ kind: pool, pool: fresh }]\n"
+	table := func(match string) map[string]any {
+		return map[string]any{"migrated_release": 2, "entries": []any{map[string]any{"match": match, "chain": []any{map[string]any{"kind": "pool", "pool": "old"}}}},
+			"pools": []any{map[string]any{"name": "old", "owner": "o@example.com", "members": []any{"a"}}}}
+	}
+	for _, tc := range []struct {
+		name, yaml string
+		node       map[string]any
+		other      func(map[string]any)
+		kept       func(*projectpolicy.Policy) bool
+	}{
+		{"another admin's members", heldPoolYAML,
+			poolNode(map[string]any{"name": "team", "owner": "o@example.com", "members": []any{"a"}}), team,
+			func(p *projectpolicy.Policy) bool { return slices.Equal(p.CraftPools[0].Members, []string{"a", "b"}) }},
+		{"the re-seed", heldPoolYAML,
+			poolNode(map[string]any{"name": "team", "owner": "o@example.com", "members": []any{"a"}}),
+			func(n map[string]any) { team(n); n["budget"] = map[string]any{"mode": "enforce", "per_run_usd": 3} },
+			func(p *projectpolicy.Policy) bool { return slices.Equal(p.CraftPools[0].Members, []string{"a", "b"}) }},
+		{"a table behind a held new pool", routed,
+			func() map[string]any {
+				n := poolNode(map[string]any{"name": "old", "owner": "o@example.com", "members": []any{"a"}})
+				n["model_routing"] = table("claude-*")
+				return n
+			}(),
+			func(n map[string]any) { n["model_routing"] = table("claude-opus-*") },
+			func(p *projectpolicy.Policy) bool { return p.ModelRouting.Entries[0].Match == "claude-opus-*" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newProjectFixture(t, tc.yaml)
+			f.db.Set(projectpolicy.PathShared(), tc.node)
+			run := func(o *initOptions) string {
+				out, err := newMigrationRig(t, f, o).apply(t, true)
+				t.Log(err, out)
+				return out
+			}
+			out := run(&initOptions{})
+			if tc.yaml == routed && !strings.Contains(out, "the routing table waits too") {
+				t.Errorf("no line says the table waits:\n%s", out)
+			}
+			recorded := recordedGeneration(t, f)
+			n := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+			tc.other(n)
+			f.db.Set(projectpolicy.PathShared(), n)
+			run(&initOptions{})
+			run(&initOptions{afterWrite: true})
+			if got := recordedGeneration(t, f); got != recorded {
+				t.Errorf("recorded %q, want it left at %q", got, recorded)
+			}
+			if p := publishedPolicy(t, f); !tc.kept(p) {
+				t.Errorf("the other admin's change is gone: %+v %+v", p.CraftPools, p.ModelRouting)
+			}
+		})
 	}
 }

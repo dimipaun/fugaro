@@ -2,9 +2,12 @@ package config
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 // TestLayerWithModelGradesLoads: a project layer that still writes
@@ -75,5 +78,26 @@ func TestLayerWithModelGradesSaysSo(t *testing.T) {
 	l, ps = ParseProjectRepos([]byte(liftLayerHead+"defaults:\n  agent: {model: proj-6}\n"), a)
 	if len(ps) > 0 || l.HadModelGrades {
 		t.Errorf("a layer with no grades: HadModelGrades = %v, problems %v", l != nil && l.HadModelGrades, ps)
+	}
+}
+
+// TestRetiredGradesKeepAFoldedCommand: yaml re-emits a folded scalar with a
+// more-indented line as another value, and a command that read differently
+// once the grades were dropped is an executable change nobody made.
+func TestRetiredGradesKeepAFoldedCommand(t *testing.T) {
+	const rest = "a: >\n  sh test.sh\n    --continued\n  --end\nb:\n  - |1\n     echo hi\n"
+	out, dropped, err := dropRetiredGradesBytes([]byte("model_grades: {strong: {model: m}}\n"+rest), "model_grades")
+	if err != nil || !dropped || strings.Contains(string(out), "model_grades") {
+		t.Fatalf("dropped %v, err %v:\n%s", dropped, err, out)
+	}
+	var got, want any
+	if err := yaml.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal([]byte(rest), &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("reads as %#v, want %#v:\n%s", got, want, out)
 	}
 }

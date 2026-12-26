@@ -29643,9 +29643,9 @@ It refuses a project naming `belong` and a coding agent's session. The block end
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check1182_test.sh`, against a fake `fugaro` held to the real CLI's surface and a local bare git repository, run by `go test ./scripts`.
 
-## Check 1320: the hidden prompts on real terminals (a sandbox installation, never `belong`; run by you; NOT RUN)
+## Check 1320: the hidden prompts on real terminals (a sandbox installation, never `belong`; run by you; RUN 2026-12-26: PASS)
 
-**NOT RUN.** [`docs/hidden-prompt-echo/`](hidden-prompt-echo/implementation-plan.md) task **T3**. **Owner-run**, after the release carrying T1 and T2, in Terminal.app, iTerm2 and one Linux terminal, on a sandbox installation. It settles **U1**: whether each terminal draws the wrap-aware star erase right. A pty only sees bytes; there is **no script**.
+**RUN 2026-12-26: PASS**, as reported by the owner; no screens pasted. [`docs/hidden-prompt-echo/`](hidden-prompt-echo/implementation-plan.md) task **T3**. **Owner-run**, after the release carrying T1 and T2, in Terminal.app, iTerm2 and one Linux terminal, on a sandbox installation. It settles **U1**: whether each terminal draws the wrap-aware star erase right. A pty only sees bytes; there is **no script**.
 
 ```bash
 # === Check 1320: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -29671,7 +29671,7 @@ Use a dummy of 150 characters that is not a credential. Repeat steps 1 to 4 and 
 
 **Restore.** Step 6 removes the dummy; nothing else was written.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1400: WAIVED by the owner (2026-12-24) — doctor no longer flags what `fugaro update` fixes (project `fugaro`; run by you)
 
@@ -30947,10 +30947,16 @@ cat ~/.config/fugaro/projects/fugaro.repos.yaml
 fugaro update --project fugaro 2>&1 | tee ~/check1730-2.txt
 ```
 
-1. **The move.** **FACT:** the first `cat` shows `defaults.engines`, and the first update ends with no policy error and prints `engine NAME moved from the repos file into the local config` per engine and `engine.default (NAME) moved from the repos file into the local config` per pick (`engine.repos.REPO (NAME)`, `engine.areas`). This settles **U1**. An engine whose model has no routing entry stays, with what extends or names it: `engine NAME stays in the repos file: no routing entry matches MODEL; add one with fugaro routing`, then `it extends NAME, which stays` and `it names NAME, which stays`. Such a line may read `is only in the backup` or `is not moved` instead of `stays in the repos file`. None of these is a failure. If the update prints `the engines wait in the repos file` or `the next fugaro update moves them`, nothing failed: do what it says, update again and judge that run. **The failure is `still does not carry what the local config states`, or, in a run that printed neither of those two lines, an engine or pick under `defaults` that no `moved`, `stays in the repos file`, `is only in the backup` or `is not moved` line names.**
-2. **The node.** **FACT:** `fugaro engines list` shows every moved engine that had a model or `extends`, each model in CRAFTS as `CRAFT=MODEL`. Where the update printed `kept M from this machine's config, not the repos file's N` (or `from the published project config`), CRAFTS shows M. **The failure is `no engines are defined`, such an engine missing, or a model missing from CRAFTS that no `kept` line replaced.**
-3. **The repos file.** **FACT:** the second `cat` shows no `engines:` or `engine:` under `defaults`, or only what a `stays in the repos file` line named. **The failure is anything else there.**
-4. **The second update.** **FACT:** it moves nothing: no `moved from the repos file` line (a `stays in the repos file` line may repeat). It publishes no policy beyond a held craft effort: its summary may name `Publishing the craft efforts`, for an effort the first update held, and no other policy step. **The failure is a second move or any other policy write.**
+1. **The move.** **FACT:** the first `cat` shows `defaults.engines`, and the first update ends with no policy error and prints `engine NAME moved from the repos file into the local config` per engine and `engine.default (NAME) moved from the repos file into the local config` per pick (`engine.repos.REPO (NAME)`, `engine.areas`). This settles **U1**.
+
+   An engine whose model has no routing entry stays, with what extends or names it: `engine NAME stays in the repos file: no routing entry matches MODEL; add one with fugaro routing`, then `it extends NAME, which stays` and `it names NAME, which stays`. Such a line may read `is only in the backup` or `is not moved` instead of `stays in the repos file`. None of these is a failure.
+
+   If the update prints `the engines wait in the repos file`, `the engines stay in the repos file`, `the repos file's engines were not moved`, `the repos file changed during the update and was left as it is` or `the repos file was not written`, nothing failed: do what the line says or fix the cause it names, update again and judge that run.
+
+   **The failure is `still does not carry what the local config states`, or, in a run that printed none of those five lines, an engine or pick under `defaults` that no `moved`, `stays in the repos file`, `is only in the backup` or `is not moved` line names.**
+2. **The node.** **FACT:** `fugaro engines list` shows every moved engine that had a model or `extends`, each model in CRAFTS as `CRAFT=MODEL`. Where the update printed `kept M from this machine's config, not the repos file's N` (or `from the published project config`), CRAFTS shows M; a line over 140 characters ends in `...` and may lose N, so match it by its start. **The failure is `no engines are defined`, such an engine missing, or a model missing from CRAFTS that no `kept` line replaced.**
+3. **The repos file.** **FACT:** the second `cat` shows no `engines:` or `engine:` under `defaults`, or only what a `stays in the repos file` or `is not moved` line named. **The failure is anything else there.**
+4. **The second update.** **FACT:** it moves nothing: no `moved from the repos file` line (a `stays in the repos file` line may repeat). It publishes no policy beyond a craft effort the first update held: only the step that publishes craft efforts may report a change (`Publishing the craft efforts`; no live update has shown its wording yet, so record it). **The failure is a second move or any other policy write.**
 
 **Passes when:** all four pass. Record both screens' engine and policy lines.
 

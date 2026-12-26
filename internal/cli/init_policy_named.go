@@ -38,6 +38,9 @@ func (s *policyMigrateStage) nameOwnEdit(ctx context.Context, m *policyMigration
 		}
 		lc = s.e.r.routingForPublish(lc)
 		lc.SetEffortHold(effortHeldInUpdate)
+		if why, _ := m.lc.EmptyPoolHold(); why != "" {
+			lc.SetEmptyPoolHold(why)
+		}
 		old, _, err := projectpolicy.DecodeStrict(node)
 		if err != nil {
 			return nil
@@ -120,7 +123,7 @@ func (m *policyMigration) cutToNamed(w io.Writer, cause, fix string, ownerHand b
 // own edit, entry by entry. A list is the node's, plus what the command adds,
 // minus what it removes. What was already waiting stays out. The image members
 // always follow after (D4850). rest says after holds more than body.
-func ownEdit(base, before, after, whole []byte, named *namedPool) (body []byte, rest bool, err error) {
+func ownEdit(base, before, after, whole []byte, named []*namedPool) (body []byte, rest bool, err error) {
 	var docs [4]map[string]any
 	for i, raw := range [][]byte{base, before, after, whole} {
 		d := json.NewDecoder(bytes.NewReader(raw))
@@ -234,8 +237,10 @@ func ownEdit(base, before, after, whole []byte, named *namedPool) (body []byte, 
 			p["allow_data_to"] = q["allow_data_to"]
 		}
 	}
-	if err := named.into(b, merged, now); err != nil {
-		return nil, false, err
+	for _, n := range named {
+		if err := n.into(b, merged, now); err != nil {
+			return nil, false, err
+		}
 	}
 	for _, k := range []string{"image_catalog", "image_map", "repo_images", "workflow_images"} {
 		if v, ok := all[k]; ok {
@@ -291,6 +296,8 @@ func (n *namedPool) into(node, merged, now map[string]any) error {
 		for _, k := range n.keys {
 			if v, ok := want[k]; ok {
 				have[k] = v
+			} else if k == "members" {
+				delete(have, k) // an empty pool has no key (D5134)
 			}
 		}
 		if len(n.adds) > 0 {

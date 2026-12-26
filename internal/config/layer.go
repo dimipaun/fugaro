@@ -767,10 +767,11 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 	// The retired grades fold away before the scope check and the strict
 	// decode (D4577); fugaro update has already turned them into engines.
 	decoded, hadGrades := data, false
+	var retired []string
 	if d, ok := tree["defaults"].(map[string]any); ok {
 		if _, had := d["model_grades"]; had {
 			delete(d, "model_grades")
-			hadGrades = true
+			hadGrades, retired = true, append(retired, "model_grades")
 			var err error
 			if decoded, _, err = dropRetiredGradesBytes(data, "defaults", "model_grades"); err != nil {
 				return nil, retiredGradesProblem("defaults.model_grades")
@@ -791,8 +792,8 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 				continue
 			}
 			delete(d, key)
-			cut = append(cut, key)
-			ignored = append(ignored, IgnoredKeyNote{Path: "defaults." + key, Why: "defaults." + key + " is ignored: set " + key + " in the local config"})
+			cut, retired = append(cut, key), append(retired, key)
+			ignored = append(ignored, IgnoredKeyNote{Path: "defaults." + key, Why: "defaults." + key + " is ignored: " + retiredEngineFix[key]})
 		}
 		if len(cut) > 0 {
 			// A cut that fails leaves the bytes as they were, and the strict
@@ -859,7 +860,7 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 	strict := yaml.NewDecoder(bytes.NewReader(decoded))
 	strict.KnownFields(true)
 	if err := strict.Decode(&l); err != nil {
-		return nil, safeProblems(err)
+		return nil, strictProblems(data, decoded, retired, err)
 	}
 	// Before validation: a dropped key is never judged (D4634).
 	l.HadModelGrades = hadGrades
@@ -888,6 +889,41 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 	}
 	l.Raw, l.SHA256, l.tree, l.ignored = slices.Clone(data), LayerSum(data), tree, ignored
 	return &l, nil
+}
+
+// retiredEngineFix is what to run instead, per retired defaults key.
+var retiredEngineFix = map[string]string{
+	"engines": "define engines with `fugaro engines set`",
+	"engine":  "pick an engine with `fugaro engines use`",
+}
+
+// strictProblems is the strict decode's refusal, err, with the file's line
+// numbers. decoded lacks the retired blocks, so its lines are not the file's:
+// the file itself is decoded again and its refusals of those blocks left out.
+func strictProblems(data, decoded []byte, retired []string, err error) []Problem {
+	ps := safeProblems(err)
+	if bytes.Equal(data, decoded) {
+		return ps
+	}
+	var l ProjectRepos
+	strict := yaml.NewDecoder(bytes.NewReader(data))
+	strict.KnownFields(true)
+	fileErr := strict.Decode(&l)
+	if fileErr == nil {
+		return ps
+	}
+	var own []Problem
+	for _, p := range safeProblems(fileErr) {
+		if !slices.ContainsFunc(retired, func(key string) bool {
+			return p.Message == fmt.Sprintf("field %s not found in type %T", key, l.Defaults)
+		}) {
+			own = append(own, p)
+		}
+	}
+	if len(own) == 0 {
+		return ps
+	}
+	return own
 }
 
 // layerVersionSupported is whether this release reads a project layer at
@@ -1152,8 +1188,19 @@ func valueProblems(path string, n *yaml.Node) []Problem {
 
 // layerShape refuses anchors, aliases, explicit tags, merge keys, keys that
 // are not strings (1:, null:, true:, which would decode as other types and
-// slip past the checks of the decoded tree) and repeated keys anywhere.
-func layerShape(n *yaml.Node) *Problem {
+// slip past the checks of the decoded tree) and repeated keys anywhere, and a
+// value nested past layerMaxDepth.
+func layerShape(n *yaml.Node) *Problem { return layerShapeAt(n, 0) }
+
+// layerMaxDepth is how deep a project layer may nest. Its own keys stop well
+// short of it; a file under the size cap can nest thousands deep, and a
+// render of that allocates gigabytes.
+const layerMaxDepth = 32
+
+func layerShapeAt(n *yaml.Node, depth int) *Problem {
+	if depth > layerMaxDepth {
+		return &Problem{Line: n.Line, Message: fmt.Sprintf("nests deeper than %d levels", layerMaxDepth)}
+	}
 	if n.Kind == yaml.AliasNode || n.Anchor != "" {
 		return &Problem{Line: n.Line, Message: "uses a YAML anchor or alias, which the project layer refuses"}
 	}
@@ -1178,7 +1225,7 @@ func layerShape(n *yaml.Node) *Problem {
 		}
 	}
 	for _, c := range n.Content {
-		if p := layerShape(c); p != nil {
+		if p := layerShapeAt(c, depth+1); p != nil {
 			return p
 		}
 	}
@@ -1374,7 +1421,19 @@ func validateProfile(p string, pr Profile) []Problem {
 }
 
 // cutLayerDefaultsKeys is a layer's bytes without the keys of its defaults.
+// CutLayerKeys renders only what layerShape vetted, and data can be the grades
+// drop's re-render, not the file: the shape is checked here, and bytes that
+// fail it come back as they are.
 func cutLayerDefaultsKeys(data []byte, keys ...string) ([]byte, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return data, err
+	}
+	if len(doc.Content) == 1 {
+		if p := layerShape(doc.Content[0]); p != nil {
+			return data, errors.New(p.Message)
+		}
+	}
 	paths := make([][]string, len(keys))
 	for i, key := range keys {
 		paths[i] = []string{"defaults", key}
