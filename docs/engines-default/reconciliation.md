@@ -110,7 +110,16 @@ One capability (the engines of a project), in four slices; no capability map.
 | D5178 | How D5158 converges (F39) | **`update` takes the node's engine into this machine's file** and names it, so file and node agree and later updates are quiet. Owner, 2026-12-25 (the recommendation). `fugaro engines set` afterwards is a new edit, which publishes. Declined: back to overwrite-and-name. |
 | D5179 | `none`'s details (F37) | Resolution: `none` is accepted as `engine.default` and as an `engine.repos` value, never as an area's engine. The publish writes it to the node as the member's absence, so no reader of the node meets the word. An area list the file states empty (`areas: []`) is published as no areas. `fugaro engines set none` is refused; where a catalog already holds an engine named `none`, `use --none` is refused naming it. |
 
-The block D5150–D5179 is used whole.
+The owner's rulings of 2026-12-26, made while the tasks were built:
+
+| # | Question | Answer |
+| --- | --- | --- |
+| D5420 | T8 in one pull request or two | **Two.** Owner, 2026-12-26. The merge retry that keeps a cure for any refusal landed first (#6926); the stale machine's take (D5158, D5178) landed after it, alone (#6912). The retry stands without the take, so it did not wait for the take's review. Amends the plan's T8, which stays one task. |
+| D5421 | The move and an engine that extends a removed one (T7) | **It moves flattened**: each craft takes the removed parent's model where it names none, and `extends` is dropped. An inherited effort or `models` list is named and not moved, as any in the repos file is. Owner, 2026-12-26 (#6938). The engine runs the models it ran and the parent stays removed. Completes D5156; D5163's kept `extends` stays the publish's rule. |
+| D5422 | Whether dropping a removed engine needs a terminal (T6) | **No: a removal is not a widening.** `fugaro update` drops it from the node with no terminal, cron included; an added or changed engine in the same write still needs one. An agent's session drops nothing (D5174). An engine a teammate took back is kept: the merged project file, or the bucket's where no merge ran, states it. Owner, 2026-12-26 (#6944). A removal grants nothing. Amends D5155 and the plan's T6, which dropped it "on any machine, merged or not". |
+| D5423 | T12's case of a published pick or `extends` that names an engine only the published file holds | **Not built.** The move copies nothing in and waits one update, as before (#6988). Owner, 2026-12-26. Three reviews each found a new way the copy-in broke: an engine deleted by hand came back, twice, and one with no local route stopped the update. Amends the plan's T12. |
+
+The block D5150–D5179 is used whole. D5420–D5423 are the next free numbers above known-failing-tests' D5400–D5419.
 
 ## Open items
 
