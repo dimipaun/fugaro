@@ -89,6 +89,16 @@ type SelectError struct {
 
 func (e *SelectError) Error() string { return e.Msg }
 
+// MismatchError is a config found whose gcp_project is not the checkout's. It
+// is not a SelectError: a project is selected, so "none selected" would be
+// false. Config is it, for a reader that only gates on it.
+type MismatchError struct {
+	Msg    string
+	Config *Config
+}
+
+func (e *MismatchError) Error() string { return e.Msg }
+
 // Select picks the project config a command acts on. Explicit selectors
 // never lose to the environment; first match wins:
 //
@@ -122,7 +132,7 @@ func Select(in SelectInput) (Selection, *Config, error) {
 		if where == "" {
 			where = "the shared config"
 		}
-		return Selection{}, nil, s.refuse("fugaro.yaml says gcp_project %s but %s says %s: fix the wrong one", co.GCPProject, where, c.GCPProject)
+		return Selection{}, nil, &MismatchError{Config: c, Msg: fmt.Sprintf("fugaro.yaml says gcp_project %s but %s says %s: fix the wrong one, or pass --config", co.GCPProject, where, c.GCPProject)}
 	}
 	return sel, c, err
 }

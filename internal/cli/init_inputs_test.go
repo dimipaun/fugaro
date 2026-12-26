@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1533,5 +1534,24 @@ func TestUpdateTakesTheInstallationFromTheCheckout(t *testing.T) {
 	r = &initRun{o: &initOptions{door: setupDoor.name}, w: &out, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
 	if err := r.gatherInputs(t.Context()); err == nil || r.o.cloud.gcpProject != "" {
 		t.Errorf("setup took the checkout's project: %v %q", err, r.o.cloud.gcpProject)
+	}
+}
+
+// A --gcp-project that is not the checkout's is refused before anything is
+// asked or written.
+func TestSetupAndUpdateRefuseAnotherGCPProjectThanTheCheckouts(t *testing.T) {
+	firstRunEnv(t)
+	testutil.IsolateGit(t)
+	testutil.Git(t, ".", "init", "-q")
+	if err := os.WriteFile("fugaro.yaml", []byte("version: 2\nproject: aurora\ngcp_project: aurora-gcp-1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	noTerminal(t)
+	for _, door := range []string{setupDoor.name, updateDoor.name} {
+		o := &initOptions{door: door, name: "aurora", cloud: cloudOptions{gcpProject: "other-gcp-1", region: "us-east5"}}
+		r := &initRun{o: o, w: io.Discard, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
+		if err := r.gatherInputs(t.Context()); err == nil || !strings.Contains(err.Error(), "fix that line or the ID") {
+			t.Errorf("%s: %v", door, err)
+		}
 	}
 }
