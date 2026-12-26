@@ -129,6 +129,20 @@
       "additionalProperties": {"type": "integer"},
       "description": "The output token limit each stage ran at, keyed by stage, from the run record. Absent when none was recorded."
     },
+    "inherited_verify": {
+      "type": "object",
+      "required": ["run_id", "n", "head_sha", "tests"],
+      "description": "The earlier run's passed test this follow-up trusted, as the run record states it (docs/reuse-passed-tests); strings are redacted. Absent for a run that inherited none.",
+      "properties": {
+        "run_id": {"type": "string", "description": "The run that made the test."},
+        "n": {"type": "integer", "description": "The number of the verify in that run."},
+        "head_sha": {"type": "string"},
+        "tests": {"type": "integer"},
+        "flaky": {"type": "array", "items": {"type": "string"}},
+        "selected": {"type": "integer", "description": "How many test files a selection ran; absent, like `total`, for a pass of the whole change."},
+        "total": {"type": "integer"}
+      }
+    },
     "messages": {
       "$ref": "#/$defs/messages",
       "$comment": "Absent, never null, for a run whose record carries no messages block: a run that reads no messages has the block with accepting false, and a run from before the channel existed has none at all (internal/cli.messagesOf)."

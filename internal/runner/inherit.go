@@ -10,8 +10,9 @@ import (
 
 // inheritVerifies gives a follow-up the passed test an earlier run of its chain
 // left on the commit it starts on (D5140, docs/reuse-passed-tests). It walks the
-// runs newest first and takes one whole chain of passing records or nothing: any
-// doubt ends the walk, and the run's own tests decide as before.
+// runs newest first and takes one whole chain of passing records. With none, a
+// run that selects its tests takes the files the selections it read passed on
+// that commit (D5144). Any doubt ends the walk, and the run's own tests decide.
 func (r *run) inheritVerifies(ctx context.Context) {
 	base := r.frozenBase()
 	// A pair is scored from its own records alone, and a release bump changes
@@ -28,6 +29,8 @@ func (r *run) inheritVerifies(ctx context.Context) {
 	}
 	head := r.follow.startSHA
 	var records []verify.Record
+	// Wherever the walk ends, what it had taken is newer than the reason it ended.
+	defer func() { r.inheritSelections(records, head) }()
 	id := r.spec.PreviousRun
 	for range publishChainDepth {
 		store := r.d.Store.Sibling(id)
@@ -69,6 +72,13 @@ func (r *run) inheritVerifies(ctx context.Context) {
 			case !failedTest(v):
 				continue
 			}
+			if v.TestSelection != nil {
+				// Another run's list, whole or not: only this run's own check of
+				// its list makes the commit ready.
+				sel := *v.TestSelection
+				sel.End, sel.Covered = false, false
+				v.TestSelection = &sel
+			}
 			v.FromRun = id
 			kept = append(kept, v)
 		}
@@ -81,6 +91,7 @@ func (r *run) inheritVerifies(ctx context.Context) {
 			if from := chain[len(chain)-1].BaseSHA; from != nil && *from == base {
 				r.inherit(chain)
 			}
+			records = nil
 			return
 		}
 		if rec.InheritedVerify == nil {
@@ -95,13 +106,34 @@ func (r *run) inheritVerifies(ctx context.Context) {
 	}
 }
 
+// inheritSelections inherits the selected passes on head among records, oldest
+// first, for the files each lists.
+func (r *run) inheritSelections(records []verify.Record, head string) {
+	if r.wf.TestSelection == nil {
+		return
+	}
+	var passes []verify.Record
+	for _, v := range slices.Backward(records) {
+		if v.Runner && selectedPass(v, head) && len(v.TestSelection.Files) > 0 {
+			passes = append(passes, v)
+		}
+	}
+	if len(passes) > 0 {
+		r.inherit(passes)
+	}
+}
+
 // inherit holds chain, newest first, as records this run trusts.
 func (r *run) inherit(chain []verify.Record) {
-	r.d.Log.Info("an earlier run's tests already verify the starting commit", "records", chainText(chain))
+	r.d.Log.Info("an earlier run's tests already passed on the starting commit", "records", chainText(chain))
 	newest := chain[0]
-	r.rec.InheritedVerify = &runstore.InheritedVerify{
+	iv := &runstore.InheritedVerify{
 		RunID: newest.FromRun, N: newest.N, HeadSHA: newest.HeadSHA, Tests: newest.Tests, Flaky: r.redactAll(newest.Flaky),
 	}
+	if sel := newest.TestSelection; sel != nil {
+		iv.Selected, iv.Total = sel.Selected, sel.Total
+	}
+	r.rec.InheritedVerify = iv
 	oldestFirst := slices.Clone(chain)
 	slices.Reverse(oldestFirst)
 	r.verifiesMu.Lock()
@@ -109,7 +141,7 @@ func (r *run) inherit(chain []verify.Record) {
 	r.inherited = oldestFirst
 }
 
-// trustedVerifyRecords is what readiness and the base of a test read: the
+// trustedVerifyRecords is what readiness and the files already passed read: the
 // inherited records, then this run's own. An inherited one is in no list of
 // this run's records, whose numbers it does not share.
 func (r *run) trustedVerifyRecords() []verify.Record {
@@ -117,6 +149,14 @@ func (r *run) trustedVerifyRecords() []verify.Record {
 	r.verifiesMu.Lock()
 	defer r.verifiesMu.Unlock()
 	return append(slices.Clone(r.inherited), own...)
+}
+
+// heldVerifyRecords is trustedVerifyRecords without the inherited selections: a
+// later commit's test never measures from a commit only some files passed on.
+func (r *run) heldVerifyRecords() []verify.Record {
+	return slices.DeleteFunc(r.trustedVerifyRecords(), func(v verify.Record) bool {
+		return v.FromRun != "" && v.TestSelection != nil
+	})
 }
 
 // dropInherited forgets what was inherited, for the rest of the run. The verify

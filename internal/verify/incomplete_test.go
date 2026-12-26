@@ -82,7 +82,7 @@ func TestATestThatDidNotFinishIsIncomplete(t *testing.T) {
 // TestARerunIsAsCompleteAsTheTestItFollows, however many reruns are chained; the
 // pass says so in one line.
 func TestARerunIsAsCompleteAsTheTestItFollows(t *testing.T) {
-	const notice = "the first test did not finish, so this rerun does not count for the commit"
+	const notice = "a test did not finish, so this rerun does not count for the commit"
 	if len(notice) >= 140 {
 		t.Fatalf("the notice is %d characters", len(notice))
 	}

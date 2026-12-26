@@ -151,8 +151,8 @@ func TestAnUnfinishedLastVerifyWithNoTimeLeft(t *testing.T) {
 	}
 }
 
-// TestALastVerifyThatNamedNoFailure: it did not finish, so an earlier commit's
-// failure that passes by name does not stand in for it.
+// TestALastVerifyThatNamedNoFailure: a last verify that names no failure of its
+// own runs whole again.
 func TestALastVerifyThatNamedNoFailure(t *testing.T) {
 	report := func(name, body string) string {
 		return `mkdir -p build/a; echo '<testsuite><testcase classname="a" name="` + name + `">` + body + `</testcase></testsuite>' > build/a/TEST.xml`

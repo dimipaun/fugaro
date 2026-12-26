@@ -1206,6 +1206,8 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 			// before the field existed.
 			N: 2, Kind: verify.KindTest, Scope: verify.ScopeSince, HeadSHA: "abcdef1234567", CleanTree: true,
 			BaseSHA: &verifyBase, Passed: true, Tests: 3, StartedAt: at, DurationS: 1.5,
+			// The files a selection was handed, and how many had passed before.
+			TestSelection: &verify.RecordSelection{Selected: 1, Total: 4, End: true, Covered: true, Files: []string{"a_test.go"}, PassedBefore: 2},
 		}, {
 			// The failed-only scope between fix rounds (S5, D3860): a fix
 			// round's record re-runs only the tests that failed, so the enum
@@ -7664,6 +7666,8 @@ func TestRunsShowSchema(t *testing.T) {
 		{"a chain whose limit could not be read", `{"version": 1, "repo": "acme/app", "run": "github-acme-app-4f2a/20261101-150000-c3c3", "chain": "20261101-090000-a1a1", "run_count": 3, "enforced": true, "limits_read": false, "limits": []}`},
 		{"a halted run", `{"version": 1, "repo": "acme/app", "run": "github-acme-app-4f2a/20261101-150000-c3c3", "chain": "20261101-090000-a1a1", "run_count": 3, "enforced": true, "limits_read": true, "limits": [], ` +
 			`"halt": {"reason": "run_cap", "scope": "run", "at": "2026-11-01T15:05:00Z", "detail": "run spent $5.00 of $5.00"}}`},
+		{"an inherited selection", `{"version": 1, "repo": "acme/app", "run": "github-acme-app-4f2a/20261101-150000-c3c3", "chain": "20261101-150000-c3c3", "run_count": 1, "enforced": true, "limits_read": true, "limits": [], ` +
+			`"inherited_verify": {"run_id": "20261101-090000-a1a1", "n": 2, "head_sha": "abcdef1", "tests": 3, "flaky": ["pkg.A"], "selected": 1, "total": 4}}`},
 		// A member this schema does not know is not refused: a consumer reading
 		// a newer CLI's document must not fall over (D1056's addition rule).
 		{"a member from a newer CLI", `{"version": 1, "repo": "acme/app", "run": "github-acme-app-4f2a/20261101-150000-c3c3", "chain": "20261101-150000-c3c3", "run_count": 1, "enforced": true, "limits_read": true, "limits": [], "spent_days": 3}`},
