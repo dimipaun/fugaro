@@ -388,15 +388,15 @@ func TestRefusalLogNamesTheUpstreamSendThatFailed(t *testing.T) {
 	})
 
 	resp, body := s.call(t, callBody("refused"))
-	if resp.StatusCode != StatusUnavailable {
-		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, http.StatusBadGateway, body)
 	}
 	line := oneRefusalLine(t, s)
 	for field, want := range map[string]any{
-		"type":    ErrorStateUnavailable,
-		"status":  refusedStatus(StatusUnavailable),
+		"type":    StatusProviderUnreachable,
+		"status":  refusedStatus(http.StatusBadGateway),
 		"read":    readUpstream,
-		"message": "credsvc: the upstream could not be reached",
+		"message": "credsvc: the provider could not be reached",
 	} {
 		if line[field] != want {
 			t.Errorf("the refusal's line %s = %v, want %q", field, line[field], want)
@@ -404,9 +404,9 @@ func TestRefusalLogNamesTheUpstreamSendThatFailed(t *testing.T) {
 	}
 	// The transport's error is a *refusalTestErr and send answers a sentence of
 	// this package's own in its place, so the class here is that sentence's.
-	if class, _ := line["error_class"].(string); class != "*errors.errorString" {
+	if class, _ := line["error_class"].(string); class != "*credsvc.providerUnreachable" {
 		t.Errorf("the refusal's line error_class = %q, want %q: the send answers its own sentence",
-			class, "*errors.errorString")
+			class, "*credsvc.providerUnreachable")
 	}
 	if logged := s.logs.String(); strings.Contains(logged, sentinel) {
 		t.Errorf("the service's log carries the transport's error: %s", logged)
