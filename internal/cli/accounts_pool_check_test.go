@@ -117,11 +117,6 @@ func TestAccountsRmDeletesNothingThePublishWouldRefuse(t *testing.T) {
 		world       func(t *testing.T, r *addRig)
 		want        []string
 	}{
-		{name: "the emptied pool is still routed", local: poolCheckRouted,
-			want: []string{`the source names the pool "paid"`}},
-		{name: "the same with no published node", local: poolCheckRouted,
-			world: func(t *testing.T, r *addRig) { r.db.Set(projectpolicy.PathShared(), nil) },
-			want:  []string{`the source names the pool "paid"`}},
 		{name: "the members left serve no routed model", local: poolCheckKeys, key: true,
 			want: []string{`no member of the pool "paid" can be sent "deepseek/deepseek-v4"`}},
 		{name: "a pool only the node holds", local: poolCheckLocal,
@@ -137,6 +132,13 @@ func TestAccountsRmDeletesNothingThePublishWouldRefuse(t *testing.T) {
 				}))
 			},
 			want: []string{"the published policy is newer than this config: run `fugaro update` first"}},
+		{name: "an older release cannot read the emptied pool", local: poolCheckRouted,
+			world: func(t *testing.T, _ *addRig) {
+				old := accountsRmPoolHold
+				accountsRmPoolHold = emptyPoolHold
+				t.Cleanup(func() { accountsRmPoolHold = old })
+			},
+			want: []string{"an older release cannot read an empty pool"}},
 		{name: "the database's mark cannot be read", local: poolCheckRouted,
 			world: func(t *testing.T, r *addRig) { r.db.DenyRead(budget.PathMark) },
 			want:  []string{"budget database unreadable: "}},
@@ -145,9 +147,9 @@ func TestAccountsRmDeletesNothingThePublishWouldRefuse(t *testing.T) {
 				r.db.RefusePath(budget.PathMark, http.StatusInternalServerError, "INTERNAL", "", "backend error")
 			},
 			want: []string{"budget database unreadable: "}},
-		{name: "a refused publish is said before a live run", local: poolCheckRouted,
+		{name: "a refused publish is said before a live run", local: poolCheckKeys, key: true,
 			world: func(t *testing.T, r *addRig) { accountsRmSeedRun(t, r, "run-1", "team-a") },
-			want:  []string{`the source names the pool "paid"`}},
+			want:  []string{`no member of the pool "paid" can be sent`}},
 		{name: "an account with no credentials entry, in a pool only the node holds", local: poolCheckLocal,
 			world: func(t *testing.T, r *addRig) {
 				poolCheckUntype(t, r)
@@ -484,5 +486,18 @@ func TestPoolEditIsSavedWhenTheDatabaseIsUnreadable(t *testing.T) {
 
 	if p, _ := accountsPoolOf(r.addLocal(t), "paid"); !slices.Equal(p.Members, []string{"team-b", "team-a"}) {
 		t.Errorf("the edit was not saved: %v", p.Members)
+	}
+}
+
+// TestNodeOnlyCredential: an entry only the node types is one, unless this
+// config recorded its removal.
+func TestNodeOnlyCredential(t *testing.T) {
+	node := &projectpolicy.Policy{CraftCredentials: []config.Credential{{Name: "team-a", Type: config.CredentialTypeClaudeOAuth}}}
+	if !nodeOnlyCredential(node, &localcfg.Config{}, "team-a") {
+		t.Error("an entry only the node types was not seen")
+	}
+	removed := &localcfg.Config{NodeRemovals: &localcfg.NodeRemovals{CraftCredentials: []string{"team-a"}}}
+	if nodeOnlyCredential(node, removed, "team-a") {
+		t.Error("a recorded removal was refused")
 	}
 }

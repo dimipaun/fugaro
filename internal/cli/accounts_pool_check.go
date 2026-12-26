@@ -29,26 +29,34 @@ import (
 // that puts the published project keys over doc's, and the check would pass an
 // edit the owner's own publish refuses.
 func publishRefusal(ctx context.Context, cmd *cobra.Command, path string, doc []byte) (newer bool, err error) {
+	_, m, err := publishPlan(ctx, cmd, path, doc)
+	return m != nil && m.generations != nil, err
+}
+
+// publishPlan is that plan and the stage that made it; m is nil where nothing
+// would be published.
+func publishPlan(ctx context.Context, cmd *cobra.Command, path string, doc []byte) (*policyMigrateStage, *policyMigration, error) {
 	lc, err := localcfg.ParseAt(os.Getenv, path, doc)
 	if err != nil {
-		return false, userErr("nothing was written: %w", err)
+		return nil, nil, userErr("nothing was written: %w", err)
 	}
 	if policyNodeUnreachable(lc) {
-		return false, nil
+		return nil, nil, nil
 	}
 	r := newInitRun(cmd, &initOptions{asJSON: true})
-	m, _, err := newPolicyMigrateStage(&initEngine{r: r, lc: lc, path: path}).plan(ctx)
+	s := newPolicyMigrateStage(&initEngine{r: r, lc: lc, path: path})
+	m, _, err := s.plan(ctx)
 	var notOurs *policyMigrationNotOurs
 	switch {
 	case errors.As(err, &notOurs):
 		if notOurs.unread != nil {
-			return false, unwrittenErr(notOurs.unread)
+			return nil, nil, unwrittenErr(notOurs.unread)
 		}
-		return false, nil
+		return nil, nil, nil
 	case err != nil:
-		return false, unwrittenErr(err)
+		return nil, nil, unwrittenErr(err)
 	}
-	return m != nil && m.generations != nil, nil
+	return s, m, nil
 }
 
 // budgetDBUnread is budgetDBUnadoptedErr's error where the database could not be
@@ -94,13 +102,8 @@ func poolEditRefusal(ctx context.Context, cmd *cobra.Command, e settingsEdit) er
 
 // nodeOnlyPoolRefusal is the way out for a pool only the published node holds
 // that lists name: a publish keeps such a pool, so it would list a credential
-// that is gone. It is "" where there is none, or nothing would be published;
-// err is a read that failed, so neither is known.
-func nodeOnlyPoolRefusal(ctx context.Context, lc *localcfg.Config, name string) (why string, err error) {
-	node, err := ownPublishedPolicy(ctx, lc)
-	if err != nil {
-		return "", err
-	}
+// that is gone. It is "" where there is none.
+func nodeOnlyPoolRefusal(node *projectpolicy.Policy, lc *localcfg.Config, name string) string {
 	removed := removedNames(lc).Pools
 	for _, p := range craftPoolsOf(node) {
 		if _, stated := accountsPoolOf(lc, p.Name); stated || slices.Contains(removed, p.Name) || !slices.Contains(p.Members, name) {
@@ -110,7 +113,7 @@ func nodeOnlyPoolRefusal(ctx context.Context, lc *localcfg.Config, name string) 
 		for _, m := range p.Members {
 			if _, ok := config.CredentialNamed(lc.Credentials, m); !ok {
 				return fmt.Sprintf("pools.%s also lists %s, which this config does not define: run this from the config that does",
-					pluginwire.Printable(p.Name), pluginwire.Printable(m)), nil
+					pluginwire.Printable(p.Name), pluginwire.Printable(m))
 			}
 			words = append(words, quoteWord(m))
 		}
@@ -118,24 +121,39 @@ func nodeOnlyPoolRefusal(ctx context.Context, lc *localcfg.Config, name string) 
 			words = append(words, "--strategy", quoteWord(p.Strategy))
 		}
 		return fmt.Sprintf("pools.%s is published but not in this config: run `fugaro accounts pool add --shared %s` first",
-			pluginwire.Printable(p.Name), strings.Join(words, " ")), nil
+			pluginwire.Printable(p.Name), strings.Join(words, " "))
 	}
-	return "", nil
+	return ""
 }
 
 // nodeOnlyCredential is whether the published policy types name and this config
 // neither does nor has recorded its removal: the publish would keep that entry,
 // so deleting its secret leaves the project a credential with no value (D5131).
-func nodeOnlyCredential(ctx context.Context, lc *localcfg.Config, name string) (bool, error) {
+func nodeOnlyCredential(node *projectpolicy.Policy, lc *localcfg.Config, name string) bool {
 	if _, ok := config.CredentialNamed(lc.Credentials, name); ok || slices.Contains(removedNames(lc).CraftCredentials, name) {
-		return false, nil
-	}
-	node, err := ownPublishedPolicy(ctx, lc)
-	if err != nil {
-		return false, err
+		return false
 	}
 	_, ok := config.CredentialNamed(craftCredentialsOf(node), name)
-	return ok, nil
+	return ok
+}
+
+// publishedCraftRefusal is the way out for a published craft whose access names
+// the account and that this config does not state: a publish keeps that access,
+// so it would name a credential that is gone (D5131). A name that is also a
+// pool's means the pool, which stays.
+func publishedCraftRefusal(node *projectpolicy.Policy, lc *localcfg.Config, name string) string {
+	isPool := func(p config.Pool) bool { return p.Name == name }
+	published := policyCraftsOf(node)
+	if published == nil || slices.ContainsFunc(lc.Pools, isPool) || slices.ContainsFunc(craftPoolsOf(node), isPool) {
+		return ""
+	}
+	for _, craft := range config.CraftNames {
+		if published.Of(craft).Access == name && lc.Crafts.Of(craft).Access == "" && !slices.Contains(removedNames(lc).Crafts, craft) {
+			return fmt.Sprintf("the published craft %s uses %s: run `fugaro accounts craft set %s --access NAME` first",
+				craft, pluginwire.Printable(name), craft)
+		}
+	}
+	return ""
 }
 
 // ownPublishedPolicy is the published node as a publish of this config would
