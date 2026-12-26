@@ -4,7 +4,10 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -221,5 +224,64 @@ func TestClaudeGateNamesAListedModel(t *testing.T) {
 	lines = gateLinesFor(t, lc, layer)
 	if len(lines) != 1 || !strings.Contains(lines[0].Detail, "engines.deep.crafts.security-review.models: "+gatePinModel) {
 		t.Errorf("lines = %+v, want the engine's listed model", lines)
+	}
+}
+
+const listUpdateYAML = catalogStaleYAML + `providers:
+  openrouter: { kind: anthropic-compat, base_url: "https://openrouter.ai/api", auth: bearer, secret: openrouter-api-key, models: ["deepseek/*", "mistralai/*"] }
+crafts:
+  coder: { models: [deepseek/deepseek-v4.1-flash, mistralai/mistral-5-flash] }
+model_routing:
+  - { match: "deepseek/*", chain: [{ kind: provider, provider: openrouter }] }
+`
+
+// The first update leaves the list off the node, saying why, so the second can
+// still read it; the list lands once its models are all routed.
+func TestUpdateTwiceWithAnUnroutedList(t *testing.T) {
+	r, _, _ := catalogStaleRigYAML(t, listUpdateYAML, thisReleaseBuild(), thisReleaseBuild())
+	fakeTerminal(t)
+	update := func(step string) (string, config.Craft) {
+		t.Helper()
+		out, errOut, err := executeStdin(t, "", "update")
+		if err != nil {
+			t.Fatalf("%s: %v\n%s%s", step, err, out, errOut)
+		}
+		raw, err := json.Marshal(r.db.Value(projectpolicy.PathShared()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		node, _, err := projectpolicy.DecodeStrict(raw)
+		if err != nil || node.Crafts == nil {
+			t.Fatalf("%s: the next update cannot read the node: %v\n%s", step, err, raw)
+		}
+		return out + errOut + newestLog(t, "update"), node.Crafts.Coder
+	}
+	for _, step := range []string{"first", "second"} {
+		said, coder := update(step)
+		if coder != (config.Craft{Model: "deepseek/deepseek-v4.1-flash"}) {
+			t.Errorf("%s: the node's coder = %+v, want the first model alone", step, coder)
+		}
+		if !strings.Contains(said, "mistralai/mistral-5-flash") {
+			t.Errorf("%s: the update does not name the unrouted model:\n%s", step, said)
+		}
+	}
+	path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", initProjectName+".yaml")
+	doc, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	routed := regexp.MustCompile(`model_routing:\n( *)- `).ReplaceAll(doc,
+		[]byte("model_routing:\n${1}- { match: \"mistralai/*\", chain: [{ kind: provider, provider: openrouter }] }\n${1}- "))
+	if string(routed) == string(doc) {
+		t.Fatalf("no table in\n%s", doc)
+	}
+	if err := os.WriteFile(path, routed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := listCraft("deepseek/deepseek-v4.1-flash", "mistralai/mistral-5-flash")
+	for _, step := range []string{"routed", "routed again"} {
+		if _, coder := update(step); coder != want {
+			t.Errorf("%s: the node's coder = %+v, want the list", step, coder)
+		}
 	}
 }
