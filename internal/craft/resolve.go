@@ -99,6 +99,9 @@ type Effective struct {
 	// ModelFrom is where Model came from: the Name of the layer that set it,
 	// InheritedFrom(craft), or config.SourceDefault when nothing set it.
 	ModelFrom string
+	// Models is the list Model is the first of, "" when the craft names one
+	// model. Resolve does not fill it yet.
+	Models config.ModelList
 	// Access names the credential or pool this craft's calls go out on, and is
 	// never empty: an access no layer sets is the project's default credential
 	// (config.DefaultCredential, vertex today), which is what makes a project
