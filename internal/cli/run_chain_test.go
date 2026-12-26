@@ -11,6 +11,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -211,6 +212,123 @@ func TestRunGrantsNothingWithoutATable(t *testing.T) {
 	}
 	if strings.Contains(string(b), "sources") {
 		t.Errorf("the grant this launch sent carries %s, want no sources member at all", b)
+	}
+}
+
+// emptyPoolLocal declares the pools team and other with no account and the pool
+// spare with one.
+const emptyPoolLocal = `credentials:
+    - {name: spare-token, type: claude-oauth}
+pools:
+    - name: team
+    - name: other
+    - name: spare
+      members: [spare-token]
+`
+
+func emptyPoolRoute(sources string) string {
+	return "model_routing:\n    - match: claude-*\n      chain: [" + sources + "]\n"
+}
+
+// emptyPoolLaunch launches over local appended to emptyPoolLocal, with a
+// published pool where one is given, and returns the lines that say a pool is
+// empty.
+func emptyPoolLaunch(t *testing.T, local string, published ...config.Pool) []string {
+	t.Helper()
+	noAgentSession(t)
+	f := newLaunchBudget(t, "off")
+	chainCheckout(t, f.cloudFixture, chainLaunchYAML)
+	f.appendConfig(t, local)
+	if len(published) > 0 {
+		b, err := json.Marshal(&projectpolicy.Policy{
+			Version:          projectpolicy.Version,
+			Budget:           projectpolicy.Budget{Mode: "observe"},
+			AllowRepos:       []string{"github/acme/app"},
+			CraftCredentials: []config.Credential{{Name: "spare-token", Type: config.CredentialTypeClaudeOAuth}},
+			CraftPools:       published,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		publishPolicy(t, f, string(b))
+	}
+	_, stderr, err := runBudget(t)
+	if err != nil {
+		t.Fatalf("the launch did not go on: %v", err)
+	}
+	if n := len(f.run.Executions()); n != 1 {
+		t.Fatalf("%d executions, want 1", n)
+	}
+	var lines []string
+	for line := range strings.Lines(stderr) {
+		if strings.Contains(line, "is empty") {
+			lines = append(lines, strings.TrimSpace(line))
+		}
+	}
+	return lines
+}
+
+const teamIsEmpty = "warning: pool team is empty: add an account"
+
+// TestALaunchOnAnEmptyPoolWarns: a launch with only empty pools to go to goes
+// on and says so, one line per pool (D5127).
+func TestALaunchOnAnEmptyPoolWarns(t *testing.T) {
+	for name, tc := range map[string]struct {
+		local string
+		want  []string
+	}{
+		"the route's only pool": {emptyPoolRoute("{kind: pool, pool: team}"), []string{teamIsEmpty}},
+		"two empty pools": {emptyPoolRoute("{kind: pool, pool: team}, {kind: pool, pool: other}"),
+			[]string{"warning: pool other is empty: add an account", teamIsEmpty}},
+		"a craft's access, no table": {"crafts:\n    coder: {access: team}\n", []string{teamIsEmpty}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := emptyPoolLaunch(t, emptyPoolLocal+tc.local); !slices.Equal(got, tc.want) {
+				t.Errorf("warned %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestALaunchWithAnotherSourceDoesNotWarnOfAnEmptyPool: another source with an
+// account, a retired access the table overrides (U3), a credential of the
+// pool's name, and a catch-all route no unset model goes to.
+func TestALaunchWithAnotherSourceDoesNotWarnOfAnEmptyPool(t *testing.T) {
+	named := strings.Replace(emptyPoolLocal, "credentials:\n", "credentials:\n    - {name: team, type: claude-oauth}\n", 1)
+	for name, local := range map[string]string{
+		"a key":               emptyPoolLocal + emptyPoolRoute("{kind: pool, pool: team}, {kind: anthropic}"),
+		"the launcher's pool": emptyPoolLocal + emptyPoolRoute("{kind: pool, pool: team}, {kind: launcher-pool}"),
+		"a pool with members": emptyPoolLocal + emptyPoolRoute("{kind: pool, pool: team}, {kind: pool, pool: spare}"),
+		"a retired access":    emptyPoolLocal + emptyPoolRoute("{kind: pool, pool: spare}") + "crafts:\n    coder: {access: team}\n",
+		"a credential's name": named + "crafts:\n    coder: {access: team}\n",
+		"a catch-all route": emptyPoolLocal + emptyPoolRoute("{kind: pool, pool: spare}") +
+			"    - match: \"*\"\n      chain: [{kind: pool, pool: team}]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := emptyPoolLaunch(t, local); got != nil {
+				t.Errorf("warned %q", got)
+			}
+		})
+	}
+}
+
+// TestALaunchAsksThePublishedPoolFirst: the service serves from the published
+// policy, so a stale local file decides nothing it states.
+func TestALaunchAsksThePublishedPoolFirst(t *testing.T) {
+	for name, tc := range map[string]struct {
+		pool config.Pool
+		want []string
+	}{
+		"published with an account, local empty": {config.Pool{Name: "team", Members: []string{"spare-token"}, LegacyOpen: true}, nil},
+		"published empty, local with an account": {config.Pool{Name: "spare", LegacyOpen: true},
+			[]string{"warning: pool spare is empty: add an account"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := emptyPoolLaunch(t, emptyPoolLocal+emptyPoolRoute("{kind: pool, pool: "+tc.pool.Name+"}"), tc.pool)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("warned %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

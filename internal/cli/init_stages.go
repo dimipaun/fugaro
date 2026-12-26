@@ -3719,7 +3719,7 @@ func (e *initEngine) firebaseSkip(ctx context.Context) string {
 }
 
 func newFirebaseStage(e *initEngine) *engineStage {
-	return &engineStage{e: e, name: initflow.Firebase,
+	return &engineStage{e: e, name: initflow.Firebase, did: func() string { return e.newMachine },
 		check: func(ctx context.Context) (initflow.Status, error) {
 			if why := e.firebaseSkip(ctx); why != "" {
 				return initflow.Status{State: initflow.Skipped, Detail: why, Idle: true}, nil
@@ -3734,23 +3734,24 @@ func newFirebaseStage(e *initEngine) *engineStage {
 			if err := e.setup(ctx); err != nil {
 				return err
 			}
-			if e.firstRun() { // a first run with --firebase-project: the same default, unless the installation exists
+			if e.r.o.firebase != "" && e.firstRun() { // a first run with --firebase-project: the same default, unless the installation exists. With no flag the installation stage has decided, and may have just created it
 				ok, err := e.r.installationExists(ctx, e.c, e.spec)
 				if err != nil {
 					return err
 				}
 				if ok {
-					if ok, err = e.resumesFirstApply(ctx); err != nil {
+					// An apply from this machine's empty member lists would
+					// remove everyone's roles (#6873).
+					if resume, err := e.resumesFirstApply(ctx); err != nil {
 						return err
+					} else if !resume {
+						return e.r.newMachineConfig(ctx, e)
 					}
-					ok = !ok
 				}
-				if !ok {
-					if err := e.defaultMembers(ctx); err != nil {
-						return err
-					}
-					e.writeFirstApplyPending()
+				if err := e.defaultMembers(ctx); err != nil {
+					return err
 				}
+				e.writeFirstApplyPending()
 			}
 			if err := e.ensureCredentialsService(ctx); err != nil {
 				return err

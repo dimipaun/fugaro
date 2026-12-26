@@ -107,8 +107,8 @@ func TestLayerDropsRetiredEngineBlocks(t *testing.T) {
 				}
 			}
 			want := []string{
-				"defaults.engines | defaults.engines is ignored: set engines in the local config",
-				"defaults.engine | defaults.engine is ignored: set engine in the local config",
+				"defaults.engines | defaults.engines is ignored: define engines with `fugaro engines set`",
+				"defaults.engine | defaults.engine is ignored: pick an engine with `fugaro engines use`",
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("notes = %q, want %q", got, want)

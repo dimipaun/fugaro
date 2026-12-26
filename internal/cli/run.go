@@ -2434,6 +2434,7 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	if err := env.chainRoutingGate(ctx, spec); err != nil {
 		return config.Inputs{}, err
 	}
+	env.warnEmptyPools(ctx, spec, warn)
 	if err := env.poolGate(ctx, o, spec); err != nil {
 		return config.Inputs{}, err
 	}
@@ -5762,6 +5763,14 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		if err == nil || atBackend || spec.Resumes == "" {
 			return
 		}
+		// Another launch's claim means its run may be going, and reading the
+		// task. So does one that cannot be read.
+		cctx, ccancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		c, cerr := s.ReadClaim(cctx)
+		ccancel()
+		if !errors.Is(cerr, runstore.ErrNotFound) && (cerr != nil || holder == "" || c.Holder != holder) {
+			return
+		}
 		// DeleteFile detaches the context itself: the launch's own may already
 		// be cancelled by the failure this is cleaning up after.
 		if derr := s.DeleteFile(ctx, "task.json"); derr != nil {
@@ -5951,8 +5960,6 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	for round := 0; ; round++ {
 		won, other, err := takeClaim(ctx, env, s, holder, now)
 		if err != nil {
-			// The cut launch's execution may still read the task.
-			atBackend = errors.As(err, new(*orchestrator.LaunchHeld))
 			return res, err
 		}
 		if won {

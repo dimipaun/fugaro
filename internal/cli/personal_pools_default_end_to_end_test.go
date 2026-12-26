@@ -54,16 +54,21 @@ func ppCLI(t *testing.T, w *chainWorld, secrets *e2ePersonalSecrets) {
 		t.Fatal(err)
 	}
 
-	// A config only holds a Cloud Run address, so the four calls are the
+	// A config only holds a Cloud Run address, so the calls are the
 	// shipped ones aimed at the loopback service instead.
 	addr := w.svc.address()
+	prevEdit := accountsPoolPersonalEditDo
 	prevID, prevDo, prevPut, prevGet, prevLs, prevRm := accountsPoolPersonalIdentity, secretsIntakeDo,
 		accountsPoolPersonalDo, accountsPoolPersonalReadDo, accountsPoolPersonalListDo, accountsPoolPersonalRmDo
 	t.Cleanup(func() {
 		accountsPoolPersonalIdentity, secretsIntakeDo = prevID, prevDo
+		accountsPoolPersonalEditDo = prevEdit
 		accountsPoolPersonalDo, accountsPoolPersonalReadDo = prevPut, prevGet
 		accountsPoolPersonalListDo, accountsPoolPersonalRmDo = prevLs, prevRm
 	})
+	accountsPoolPersonalEditDo = func(ctx context.Context, _ string, req credsvc.PersonalPoolEditRequest) (credsvc.PersonalPoolEditAnswer, error) {
+		return prevEdit(ctx, addr, req)
+	}
 	accountsPoolPersonalDo = func(ctx context.Context, _ string, req credsvc.PersonalPoolRequest) (credsvc.PersonalPoolRecord, error) {
 		return prevPut(ctx, addr, req)
 	}

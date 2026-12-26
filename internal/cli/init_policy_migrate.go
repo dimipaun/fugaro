@@ -405,8 +405,12 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		if cat, pick := publishedEngines(lc, old); jsonText(cat) != jsonText(old.Engines) || jsonText(pick) != jsonText(old.Engine) {
 			probe := *old
 			probe.Engines, probe.Engine = cat, pick
-			if problems := probe.EngineRoutingProblems(); len(problems) > 0 {
-				return nil, true, userErr("%s: %s (nothing written)", problems[0].Path, problems[0].Message)
+			line, err := mergedEngineProblems(&probe, old)
+			if err != nil {
+				return nil, true, err
+			}
+			if line != "" {
+				m.derivedWarns = append(m.derivedWarns, line)
 			}
 			patched := base
 			for _, member := range []struct {
@@ -2257,17 +2261,26 @@ type policyMigrateStage struct {
 	// docChecked and docPending are the one read of the project document this
 	// run makes to tell whether a publish is owed (R14); forget drops them.
 	docChecked, docPending bool
+
+	// plannedOnMerge is whether the cached plan read the merged engines from
+	// a copy (withMergedEngines), which it does only after this machine's own
+	// config was refused.
+	plannedOnMerge bool
 }
 
 // documentPending is whether the project document has a change to publish: the
 // step is owed by a settings write that touched a project key, and the node
 // alone would call itself done. A read that fails is not an owed publish: the
-// write names its own failure.
+// write names its own failure. A merge that would change this machine's engines
+// is owed too when the plan was made on them (plannedOnMerge): the node can
+// read done while the file the effort stage publishes from is still the old
+// one. Only then: a plan this machine's own config passed owes no merge, and
+// taking one would put a teammate's engine beside this machine's routing table.
 func (s *policyMigrateStage) documentPending(ctx context.Context) bool {
 	if !s.docChecked {
 		s.docChecked = true
 		res, err := publishProjectConfig(ctx, s.e.lc, projectPublishOptions{DryRun: true})
-		s.docPending = err == nil && res.Pending
+		s.docPending = err == nil && (res.Pending || s.plannedOnMerge && mergedEnginesDoc(s.e.lc, res.Merged) != nil)
 	}
 	return s.docPending
 }
@@ -2298,19 +2311,52 @@ func (s *policyMigrateStage) publishDocument(ctx context.Context) (bool, error) 
 // engines over the node's (D5103), and the ones loaded before the merge would
 // put this machine's old value back over theirs.
 func (s *policyMigrateStage) takeMergedEngines(merged []byte) {
+	doc := mergedEnginesDoc(s.e.lc, merged)
+	if doc != nil {
+		s.e.lc.Engines, s.e.lc.Engine = doc.Engines, doc.Engine
+	}
+	// A plan made on a copy read a merge that may not be the one written.
+	if doc != nil || s.plannedOnMerge {
+		s.forget()
+	}
+}
+
+// mergedEnginesDoc is the merged project file when its engines differ from
+// lc's, and nil otherwise or when it does not read.
+func mergedEnginesDoc(lc *localcfg.Config, merged []byte) *localcfg.Config {
 	if merged == nil {
-		return
+		return nil
 	}
-	lc := s.e.lc
 	doc, err := parseProjectDoc(merged, SharedAnchor{Name: lc.Name, GCPProject: lc.GCPProject, Bucket: "fugaro-runs-" + lc.GCPProject, ImageSource: lc.ImageSource})
+	if err != nil || jsonText(doc.Engines) == jsonText(lc.Engines) && jsonText(doc.Engine) == jsonText(lc.Engine) {
+		return nil
+	}
+	return doc
+}
+
+// withMergedEngines is lc for a plan made before the project file's merge is
+// written: a copy that holds the merged engines, so a teammate's change is not
+// judged against this machine's old value. lc itself is left alone, because
+// the publish would read a change to it as this machine's edit.
+func withMergedEngines(lc *localcfg.Config, merged []byte) *localcfg.Config {
+	doc := mergedEnginesDoc(lc, merged)
+	if doc == nil {
+		return lc
+	}
+	next := *lc
+	next.Engines, next.Engine = doc.Engines, doc.Engine
+	return &next
+}
+
+// mergedBeforePublish is the project file's merge, dry: nil where there is
+// none to take (an agent's session, a skipped or refused publish).
+func (s *policyMigrateStage) mergedBeforePublish(ctx context.Context) []byte {
+	res, err := publishProjectConfig(withConfigPin(ctx, s.e.r.pin), s.e.lc, projectPublishOptions{
+		DryRun: true, Out: io.Discard, Resolve: s.e.r.o.layerMerge, ConvergeRead: s.e.r.convergeRead})
 	if err != nil {
-		return
+		return nil
 	}
-	if jsonText(doc.Engines) == jsonText(lc.Engines) && jsonText(doc.Engine) == jsonText(lc.Engine) {
-		return
-	}
-	lc.Engines, lc.Engine = doc.Engines, doc.Engine
-	s.forget()
+	return res.Merged
 }
 
 // policyNoneDetail is what both doors say for a project that has a budget
@@ -2361,12 +2407,27 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		// migrates (ChainPlanFor reads it). The copy is built once per run and
 		// the run's own config is left as it is.
 		lc := s.e.r.routingForPublish(s.e.lc)
+		s.plannedOnMerge = false
 		lc.SetEffortHold(effortHeldInUpdate)
 		// The update's images move after this stage; every other door asks.
 		if !s.e.r.o.afterWrite && s.e.r.o.doorName() == updateDoor.name {
 			lc.SetEmptyPoolHold(effortHeldInUpdate)
 		}
 		m, published, err := policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc), s.e.r.warn)
+		// This machine's own config first, and the merged engines only for a
+		// plan that was refused: the copy takes the engines and not the routing
+		// table beside them, so a plan made on it from the start would refuse a
+		// teammate's new engine whose entry only the project file holds. A
+		// retry refused as well is the answer kept, because the apply takes the
+		// merge before it writes the node. A publish that waits on a held pool
+		// was refused too.
+		if err != nil || m != nil && m.waits {
+			if next := withMergedEngines(lc, s.mergedBeforePublish(ctx)); next != lc {
+				s.plannedOnMerge = true
+				next.SetEffortHold(effortHeldInUpdate)
+				m, published, err = policyMigrationForIn(ctx, next, s.e.path, s.heldRepos, s.e.r.bbProjects(next), s.e.r.warn)
+			}
+		}
 		s.m, s.published, s.err = m, published, err
 		if m != nil {
 			s.e.r.gradeMig = m.grades
@@ -2416,7 +2477,7 @@ func (s *policyMigrateStage) Check(ctx context.Context) (initflow.Status, error)
 	// A stage that skips leaves the step owed as it always did; one that finds
 	// the node done still has the project document to publish.
 	if err == nil && st.State == initflow.Done && s.documentPending(ctx) {
-		return initflow.Status{State: initflow.Todo, Detail: "the project config has changes to publish"}, nil
+		return initflow.Status{State: initflow.Todo, Detail: "the project config has changes to publish or take"}, nil
 	}
 	return st, err
 }

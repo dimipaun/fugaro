@@ -76,7 +76,7 @@ func (f launchedExecutions) RunGoing(ctx context.Context, runID string) (bool, e
 func heldByCutLaunch(ctx context.Context, env *cloudEnv, runID string) error {
 	going, err := launchedExecutions{env: env}.RunGoing(ctx, runID)
 	held := func(err error) error {
-		return &orchestrator.LaunchHeld{By: "an earlier launch of it", Err: err, CycleGoesOn: true}
+		return &orchestrator.LaunchHeld{By: "an earlier launch of it", Err: err, CycleGoesOn: true, AskPerson: true}
 	}
 	switch {
 	case err != nil:

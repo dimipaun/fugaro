@@ -9,6 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 // mergeRoot merges ours and theirs against the base document, keeping ours'
@@ -154,16 +155,25 @@ func keyNodeOf(n *yaml.Node, key string) *yaml.Node {
 // Marshal renders a document node the way every writer of these documents
 // does, so the merged bytes are the shape the readers expect. yaml re-emits
 // some folded scalars (a more-indented line, a tab) with another value;
-// written literal they read back as held, and a merge that would still change
-// a value is refused.
+// written literal they read back as held. A block scalar that starts with a
+// space or a blank line gets an indent that is wrong under a list item, so it
+// is quoted. A render that would still change a value is refused.
 func Marshal(doc *yaml.Node) ([]byte, error) {
+	// Before any render or decode: both follow an alias as often as it is used.
+	if err := yamledit.CheckAliases(doc, yamledit.MaxExpandedNodes); err != nil {
+		return nil, err
+	}
 	out, err := yaml.Marshal(doc)
 	var held any
-	if err != nil || doc.Decode(&held) != nil || readsAs(out, held) {
+	if err != nil || yamledit.SafeDecode(func() error { return doc.Decode(&held) }) != nil || readsAs(out, held) {
 		return out, err
 	}
 	lit := copyNode(doc)
 	restyleFolded(lit)
+	if out, err = yaml.Marshal(lit); err != nil || readsAs(out, held) {
+		return out, err
+	}
+	quoteBlankLed(lit)
 	if out, err = yaml.Marshal(lit); err == nil && !readsAs(out, held) {
 		err = errors.New("the merged config would not read back as written")
 	}
@@ -171,8 +181,10 @@ func Marshal(doc *yaml.Node) ([]byte, error) {
 }
 
 func readsAs(doc []byte, want any) bool {
+	var node yaml.Node
 	var got any
-	if yaml.Unmarshal(doc, &got) != nil {
+	if yaml.Unmarshal(doc, &node) != nil || yamledit.CheckAliases(&node, yamledit.MaxExpandedNodes) != nil ||
+		yamledit.SafeDecode(func() error { return node.Decode(&got) }) != nil {
 		return false
 	}
 	x, err1 := yaml.Marshal(got)
@@ -186,6 +198,15 @@ func restyleFolded(n *yaml.Node) {
 	}
 	for _, c := range n.Content {
 		restyleFolded(c)
+	}
+}
+
+func quoteBlankLed(n *yaml.Node) {
+	if n.Kind == yaml.ScalarNode && n.Style&yaml.LiteralStyle != 0 && (strings.HasPrefix(n.Value, " ") || strings.HasPrefix(n.Value, "\n")) {
+		n.Style = yaml.DoubleQuotedStyle
+	}
+	for _, c := range n.Content {
+		quoteBlankLed(c)
 	}
 }
 

@@ -2,8 +2,11 @@ package runner_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -12,6 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
+	"github.com/dimipaun/fugaro/internal/verify"
 )
 
 // rebaseTask is the task.Recipe a follow-up inherits for a rebase run: the
@@ -166,6 +170,101 @@ func TestRebaseVerifySaysFinal(t *testing.T) {
 	}
 	if got := strings.TrimSpace(string(b)); got != "final" {
 		t.Fatalf("FUGARO_VERIFY in the rebase verify = %q, want final", got)
+	}
+}
+
+// rebasedRecord runs a rebase of the first run's pull request onto a base that
+// moved with files, resolved by resolve, and answers its stored record beside
+// the one it returned.
+func rebasedRecord(t *testing.T, files map[string]string, resolve step) (h *fuHarness, rec, stored *runstore.Record) {
+	t.Helper()
+	h = followUpHarness(t, "", nil, commitOnly("feature"), review("ship", 0))
+	files["feature.txt"] = "the base's side\n"
+	commitToRemote(t, h.harness, func(dir string) { testutil.WriteFiles(t, dir, files) })
+	h.followUpRecipe(t, followID, runID, "Put it back on main.", rebaseTask(t))
+	rec, err := h.run(t, resolve)
+	if err != nil {
+		t.Fatalf("rec = %+v, err = %v", rec, err)
+	}
+	if stored, err = h.store.ReadRecord(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return h, rec, stored
+}
+
+// wantRebaseVerify checks the one test record a rebase run stores, in
+// result.json and in verify/<n>.json, and answers it.
+func wantRebaseVerify(t *testing.T, h *fuHarness, stored *runstore.Record) verify.Record {
+	t.Helper()
+	if len(stored.Verify) != 1 {
+		t.Fatalf("result.json holds %d verify records, want the rebase's one: %+v", len(stored.Verify), stored.Verify)
+	}
+	got := stored.Verify[0]
+	base := testutil.Git(t, h.remote, "rev-parse", "refs/heads/main")
+	if got.Kind != verify.KindTest || !got.Runner || got.Scope != verify.ScopeRun || got.BaseSHA == nil || *got.BaseSHA != base {
+		t.Fatalf("verify = %+v, want the runner's test of scope run from %s", got, base)
+	}
+	data, err := h.bucket.ReadAll(context.Background(), fmt.Sprintf("%sverify/%d.json", h.store.Prefix(), got.N))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file verify.Record
+	if err := json.Unmarshal(data, &file); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(file, got) {
+		t.Fatalf("verify/%d.json = %+v, want result.json's %+v", got.N, file, got)
+	}
+	return got
+}
+
+// TestRebaseStoresItsVerifyRecord: the test of the commit a rebase run pushes
+// is stored as the whole change's, from the base it was put on, so a later run
+// can trust it.
+func TestRebaseStoresItsVerifyRecord(t *testing.T) {
+	h, rec, stored := rebasedRecord(t, map[string]string{}, resolveTheConflict)
+	if rec.Status != runstore.StatusSucceeded {
+		t.Fatalf("rec = %+v, want succeeded", rec)
+	}
+	got := wantRebaseVerify(t, h, stored)
+	if !got.Passed || !got.CleanTree || got.HeadSHA != rec.PushedHead {
+		t.Fatalf("verify = %+v, want a clean pass on the pushed head %s", got, rec.PushedHead)
+	}
+}
+
+// TestRebaseStoresAFailedVerify: a rebase whose tests fail pushes nothing, and
+// still stores the failure.
+func TestRebaseStoresAFailedVerify(t *testing.T) {
+	h, rec, stored := rebasedRecord(t, map[string]string{"test.sh": "exit 1\n"}, resolveTheConflict)
+	if rec.Status != runstore.StatusFailed || rec.PushedHead != "" {
+		t.Fatalf("rec = %+v, want failed with nothing pushed", rec)
+	}
+	if got := wantRebaseVerify(t, h, stored); got.Passed {
+		t.Fatalf("verify = %+v, want the failure", got)
+	}
+}
+
+// TestRebaseVerifyIgnoresARewrittenWorkflowFile: the resolving agent can write
+// the state directory, and must not choose the command behind the record.
+func TestRebaseVerifyIgnoresARewrittenWorkflowFile(t *testing.T) {
+	hacked := filepath.Join(t.TempDir(), "hacked")
+	h, rec, stored := rebasedRecord(t, map[string]string{"test.sh": "exit 1\n"}, func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		dir := envValue(req.Env, "FUGARO_STATE_DIR")
+		s, err := verify.LoadSettings(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Test = "touch " + hacked
+		if err := verify.WriteSettings(dir, s); err != nil {
+			t.Fatal(err)
+		}
+		return resolveTheConflict(t, ctx, req)
+	})
+	if _, err := os.Stat(hacked); err == nil {
+		t.Fatal("the rebase ran the command the resolving agent wrote")
+	}
+	if rec.Status != runstore.StatusFailed || wantRebaseVerify(t, h, stored).Passed {
+		t.Fatalf("rec = %+v, want the workflow's own failing tests", rec)
 	}
 }
 

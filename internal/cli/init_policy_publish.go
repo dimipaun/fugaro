@@ -985,6 +985,89 @@ func policyContextRefusal(p *projectpolicy.Policy, shipped bool) error {
 	return nil
 }
 
+const (
+	enginesNothingWritten   = " (nothing written)"
+	enginesAlreadyPublished = " (already published)"
+)
+
+// engineFixLine is full with the fix and the tail, or short with them when two
+// long names put full over the cap: the fix is what must survive the cut.
+func engineFixLine(full, short, name, tail string) string {
+	fix := selfCommand() + " engines set " + safetext.Field(name) + tail
+	if len(full+fix) <= withheldLineMax {
+		return full + fix
+	}
+	return short + fix
+}
+
+// mergedEngineProblems judges the catalog a publish would write (D5170). Only a
+// strength tie and a two-level extends are asked, and only one the merge adds
+// refuses: one the node holds already is returned as a line, because refusing
+// it would stop every machine over a mistake this file did not make. A pick or
+// an extends that names no engine is not asked: under the effort hold the
+// policy stage publishes one before the effort stage adds its engine (D5095).
+func mergedEngineProblems(pol, old *projectpolicy.Policy) (string, error) {
+	var held config.Engines
+	if old != nil {
+		held = old.Engines
+	}
+	var line string
+	problem := func(isNew bool, full, short, name string) error {
+		if isNew {
+			return userErr("%s", engineFixLine(full, short, name, enginesNothingWritten))
+		}
+		if line == "" {
+			line = engineFixLine(full, short, name, enginesAlreadyPublished)
+		}
+		return nil
+	}
+	names := slices.Sorted(maps.Keys(pol.Engines))
+	holder := map[int]string{}
+	for _, name := range names {
+		s := pol.Engines[name].Strength
+		if s == nil || *s < 1 {
+			continue
+		}
+		other, tied := holder[*s]
+		if !tied {
+			holder[*s] = name
+			continue
+		}
+		// The engine to change is the one this merge brought to the strength.
+		at := func(n string) bool { return held[n].Strength != nil && *held[n].Strength == *s }
+		fix := name
+		if at(name) && !at(other) {
+			fix = other
+		}
+		if err := problem(!at(name) || !at(other),
+			fmt.Sprintf("engines %s and %s share strength %d: change one with ", safetext.Field(other), safetext.Field(name), *s),
+			fmt.Sprintf("engine %s ties another's strength: ", safetext.Field(fix)), fix); err != nil {
+			return "", err
+		}
+	}
+	for _, name := range names {
+		parent := pol.Engines[name].Extends
+		if parent == "" || pol.Engines[parent].Extends == "" {
+			continue
+		}
+		fix := name
+		if held[name].Extends == parent {
+			fix = parent
+		}
+		// A chain whose base moved is still the chain the node held: name was
+		// two levels deep before this merge.
+		if err := problem(held[name].Extends != parent || held[parent].Extends == "",
+			fmt.Sprintf("engine %s extends %s, which extends another: flatten it with ", safetext.Field(name), safetext.Field(parent)),
+			fmt.Sprintf("engine %s extends a chain: ", safetext.Field(fix)), fix); err != nil {
+			return "", err
+		}
+	}
+	if problems := pol.EngineRoutingProblems(); len(problems) > 0 {
+		return "", userErr("%s: %s%s", problems[0].Path, problems[0].Message, enginesNothingWritten)
+	}
+	return line, nil
+}
+
 // policyNodeForPublish is the one build both doors take: the node the operator's
 // config states, on top of the node it replaces, with the allow-list seeded or
 // kept as the writer's rule has it. `fugaro project policy publish` and the
@@ -1043,8 +1126,12 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 	// no engine is not asked, and neither is one that publishes no table: with no
 	// table nothing is routed and every model is served as it was, the gate
 	// ModelRoutingProblems itself reads.
-	if problems := pol.EngineRoutingProblems(); len(problems) > 0 {
-		return nil, nil, nil, nil, userErr("%s: %s (nothing written)", problems[0].Path, problems[0].Message)
+	line, err := mergedEngineProblems(pol, old)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if line != "" {
+		warns = append(warns, line)
 	}
 	// The pause block is the same case one key over (R11, D3184, D3187, D3190):
 	// the local config is its carrier, the node is where the credentials

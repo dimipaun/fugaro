@@ -131,7 +131,7 @@ func TestMissingRoleNamedInFix(t *testing.T) {
 		t.Fatalf("checks = %+v", cs)
 	}
 	c := cs[0]
-	if c.ID != "iam-policy" || c.OK {
+	if c.ID != "iam-policy" || c.OK || !c.Unread {
 		t.Fatalf("got %+v", c)
 	}
 	if !strings.Contains(c.Fix, "roles/") {

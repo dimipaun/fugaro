@@ -10,9 +10,9 @@ import (
 //
 // The order, weakest first:
 //
-//	defaults.engine.default
-//	an area of defaults.engine in effect through its match alone
-//	defaults.engine.repos[req.Repo]
+//	engine.default
+//	an area of engine.areas in effect through its match alone
+//	engine.repos[req.Repo]
 //	an area whose members name req.Repo
 //	the run's own request (req.Engine), carried or typed
 //
@@ -54,7 +54,7 @@ func Resolve(cfg Config, req Request) (Resolved, config.Crafts) {
 // resolveName is the order above, weakest rank first, each overwriting the last
 // so the narrowest that names an engine of the catalog is what is left. A rank
 // that names an engine the catalog lacks is read as one that names none, the
-// way rigor ignores a level outside its vocabulary: the layer is validated
+// way rigor ignores a level outside its vocabulary: the pick is validated
 // where it is written (T1), so this is the fail-closed reading of a value that
 // reached here anyway. The request is the one exception — its name is the
 // caller's, so it is reported whether or not the catalog holds it, and the
@@ -168,7 +168,7 @@ func areaNamesRepo(a config.EngineArea, repo string) bool {
 // matches nothing (D4137): an engine is settled before the coder starts, so
 // there is no diff to read the paths off, and a rule in effect through its
 // match alone has nothing to be in effect for. A pattern the matcher cannot
-// read cannot reach here — the layer refuses it where it is written — so the
+// read cannot reach here — the config refuses it where it is written — so the
 // error is dropped rather than reported.
 func matchesAny(pattern string, paths []string) bool {
 	if pattern == "" {
