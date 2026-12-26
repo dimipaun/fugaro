@@ -14,6 +14,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/craft"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
@@ -740,15 +742,51 @@ func (e *cloudEnv) oauthServiceGate(ctx context.Context, spec *task.Spec) error 
 // matches there is the config's own refusal to make. The table governs a run's
 // models only where it serves the run.
 func (e *cloudEnv) chainRoutingGate(ctx context.Context, spec *task.Spec) error {
-	if e.lc == nil || !infra.ChainPlanFor(e.lc, spec.Repo).Serves {
+	if e.lc == nil {
 		return nil
+	}
+	if !infra.ChainPlanFor(e.lc, spec.Repo).Serves {
+		return e.emptyAccessGate(ctx, spec)
 	}
 	for _, model := range launchRunModels(ctx, e, spec) {
 		if _, err := routing.Resolve(e.lc.ModelRouting, model); errors.Is(err, routing.ErrNoEntry) {
 			return userErr("no model_routing entry matches %s: this run has no source to be served from, so add one with fugaro routing set", oneLineCLI(model))
 		}
+		// D5127: refused only when every source of the model is an empty pool.
+		sources := chainGrantSources(e.lc.ModelRouting, []string{model}, spec.Repo)
+		if len(sources) > 0 && !slices.ContainsFunc(sources, func(s creds.GrantSource) bool {
+			return routing.Kind(s.Kind) != routing.KindPool || !e.emptyPool(s.Pool)
+		}) {
+			return emptyPoolRefusal(sources[0].Pool)
+		}
 	}
 	return nil
+}
+
+// emptyAccessGate is D5127 where no table serves the run, so a craft's access
+// is what its calls go out on. A credential wins over a pool of its name.
+func (e *cloudEnv) emptyAccessGate(ctx context.Context, spec *task.Spec) error {
+	cfg := launchLevelsConfig(ctx, e, spec)
+	if cfg == nil {
+		return nil
+	}
+	eff, _ := craft.Resolve(launchCraftModelLayers(e, cfg), false)
+	for _, name := range config.CraftNames {
+		access := eff[name].Access
+		if _, held := config.CredentialNamed(e.lc.Credentials, access); !held && e.emptyPool(access) {
+			return emptyPoolRefusal(access)
+		}
+	}
+	return nil
+}
+
+func (e *cloudEnv) emptyPool(name string) bool {
+	p, ok := accountsPoolOf(e.lc, name)
+	return ok && len(p.Members) == 0
+}
+
+func emptyPoolRefusal(name string) error {
+	return userErr("pool %s is empty: add an account", oneLineCLI(name))
 }
 
 // budgetBranch is the branch the run's identity may push (fb, G6): the branch

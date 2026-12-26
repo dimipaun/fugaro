@@ -214,6 +214,78 @@ func TestRunGrantsNothingWithoutATable(t *testing.T) {
 	}
 }
 
+// emptyPoolLocal declares the pool team with no account and the pool spare with
+// one, and a key for a route to go on to.
+const emptyPoolLocal = `credentials:
+    - {name: spare-token, type: claude-oauth}
+pools:
+    - name: team
+    - name: other
+    - name: spare
+      members: [spare-token]
+`
+
+func emptyPoolLaunch(t *testing.T, config string) (*launchBudgetFixture, error) {
+	t.Helper()
+	noAgentSession(t)
+	f := newLaunchBudget(t, "off")
+	chainCheckout(t, f.cloudFixture, chainLaunchYAML)
+	f.appendConfig(t, emptyPoolLocal+config)
+	_, _, err := runBudget(t)
+	return f, err
+}
+
+func emptyPoolRoute(sources string) string {
+	return "model_routing:\n    - match: claude-*\n      chain: [" + sources + "]\n"
+}
+
+// TestALaunchOnAnEmptyPoolIsRefused: a launch with nowhere but an empty pool to
+// go is refused before anything is written (D5127).
+func TestALaunchOnAnEmptyPoolIsRefused(t *testing.T) {
+	for name, config := range map[string]string{
+		"the route's only pool":      emptyPoolRoute("{kind: pool, pool: team}"),
+		"two empty pools":            emptyPoolRoute("{kind: pool, pool: team}, {kind: pool, pool: other}"),
+		"a craft's access, no table": "crafts:\n    coder: {access: team}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, err := emptyPoolLaunch(t, config)
+			if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "pool team is empty: add an account") {
+				t.Fatalf("err = %v, want the empty pool refusal", err)
+			}
+			if n := len(f.run.Executions()); n != 0 {
+				t.Errorf("%d executions were created for a refused launch", n)
+			}
+			if storedTask(t, f.cloudFixture) {
+				t.Error("the refused launch stored its task")
+			}
+		})
+	}
+}
+
+// TestALaunchWithASourceAfterAnEmptyPoolGoesOn: a chain that also names the
+// launcher's pool, a key or a pool with members is not refused (D5127).
+func TestALaunchWithASourceAfterAnEmptyPoolGoesOn(t *testing.T) {
+	for name, next := range map[string]string{
+		"a key":               "{kind: anthropic}",
+		"the launcher's pool": "{kind: launcher-pool}",
+		"a pool with members": "{kind: pool, pool: spare}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := emptyPoolLaunch(t, emptyPoolRoute("{kind: pool, pool: team}, "+next)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// TestARetiredAccessToAnEmptyPoolStopsNoRun: where the table serves the run, a
+// craft's retired access decides nothing (U3).
+func TestARetiredAccessToAnEmptyPoolStopsNoRun(t *testing.T) {
+	if _, err := emptyPoolLaunch(t, emptyPoolRoute("{kind: pool, pool: spare}")+"crafts:\n    coder: {access: team}\n"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestRunRefusesAnUnroutedModel: a launch of a project that publishes a table —
 // and whose table serves this repository — is refused, with the fix and before
 // the claim, where no entry matches every model the run can call (R22): the
