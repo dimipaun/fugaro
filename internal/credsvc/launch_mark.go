@@ -85,6 +85,7 @@ type LaunchMarks interface {
 	UpdateLaunchMark(ctx context.Context, slug, run, etag string, m launchMark) error
 	DeleteLaunchMark(ctx context.Context, slug, run, etag string) error
 	PutLaunch(ctx context.Context, slug, run string, rec identitywire.Record, mark launchMark) error
+	Withdraw(ctx context.Context, slug, run, ticketHash string) error
 }
 
 var _ LaunchMarks = rtdbIssuanceStore{}

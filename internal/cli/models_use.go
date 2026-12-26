@@ -890,6 +890,9 @@ func setCraftModels(src []byte, path, ids []string) ([]byte, error) {
 		}
 		return yamledit.RemoveKey(next, models)
 	}
+	if listsModels(src, models, ids) {
+		return yamledit.RemoveKey(src, model)
+	}
 	next, err := yamledit.SetSequence(src, models, ids)
 	if yamledit.ReasonOf(err) == yamledit.ReasonFlowCollection {
 		// An inline [A, B] is not spliced into, so it is written anew.
@@ -901,6 +904,20 @@ func setCraftModels(src []byte, path, ids []string) ([]byte, error) {
 		return nil, err
 	}
 	return yamledit.RemoveKey(next, model)
+}
+
+// listsModels reports whether the list at path already is ids, however written.
+func listsModels(src []byte, path, ids []string) bool {
+	var doc yaml.Node
+	if yaml.Unmarshal(src, &doc) != nil || len(doc.Content) != 1 {
+		return false
+	}
+	n := doc.Content[0]
+	for _, key := range path {
+		n = mappingChildNode(n, key)
+	}
+	var have []string
+	return n != nil && n.Decode(&have) == nil && slices.Equal(have, ids)
 }
 
 // craftLocalWrite makes one edit of a craft's key in this machine's config.

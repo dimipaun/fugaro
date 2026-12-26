@@ -709,6 +709,34 @@ func TestClaimRefusesASlipThatIsNotThisRuns(t *testing.T) {
 	}
 }
 
+// A held pause is marked cancelled too, and the holder is answered from the
+// record the mark was written on: a grant can land between the read and the write.
+func TestCancelAnswersTheRecordItWrote(t *testing.T) {
+	const paused, holder = "20261120-090000-abcd", "20261120-120000-beef"
+	db := newFakeDB()
+	st := slipStore(db)
+	p := Pause{Launcher: routing.Principal{Kind: routing.PrincipalPerson, ID: slipOwner}, Chain: paused, ResumeAt: 1}
+	if _, err := st.Cancel(ctx, run.Slug, paused); !errors.Is(err, ErrNoPause) {
+		t.Errorf("a cancel of no pause answers %v, want %v", err, ErrNoPause)
+	}
+	if err := st.WritePause(ctx, run.Slug, paused, p); err != nil {
+		t.Fatal(err)
+	}
+	p.ResumedBy = holder
+	db.conflicts, db.rival = 1, p
+	got, err := st.Cancel(ctx, run.Slug, paused)
+	p.Cancelled = true
+	if err != nil || got != p {
+		t.Errorf("the cancel answers %+v (%v), want the held pause it marked %+v", got, err, p)
+	}
+	if stored, _, err := st.Pause(ctx, run.Slug, paused); err != nil || stored != p {
+		t.Errorf("the record is %+v (%v), want %+v", stored, err, p)
+	}
+	if err := st.Resume(ctx, run.Slug, paused, holder, time.UnixMilli(2)); !errors.Is(err, ErrPauseCancelled) {
+		t.Errorf("the holder's next mark answers %v, want %v", err, ErrPauseCancelled)
+	}
+}
+
 // The resume mark is one run's: the run that holds it may take it again, and
 // that writes nothing, while any other run is refused in every order. The three
 // rules that are not about the holder are asked before it.

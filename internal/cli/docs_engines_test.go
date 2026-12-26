@@ -45,3 +45,35 @@ func TestDocsEnginesReleaseNotesAskOnlyForUpdate(t *testing.T) {
 		t.Error("the operators entry names a step besides fugaro update")
 	}
 }
+
+const enginesRemovedSentence = "`engines_removed` lists the engines `fugaro engines rm` removed"
+
+func TestDocsEnginesNamesTheRemovalAndTheClear(t *testing.T) {
+	for doc, wants := range map[string][]string{
+		"docs/repo-settings.md": {enginesRemovedSentence, "`fugaro engines use --none`"},
+		"docs/multi-model.md": {
+			"`fugaro engines use --none`", "`engines_removed`",
+			"needs every machine of the project on this release",
+			"reaches every upgraded machine",
+			"stays published while a pick or another engine's `extends` still names it",
+			"launched with `--engine` on it fails when it resumes",
+			"A removal alone needs no terminal", "A coding agent's session drops nothing",
+			"published only at a terminal", "`added to the node: NAME`", "`replaced on the node: NAME`",
+			"with the removed engine's models filled in and no `extends`",
+			"took the published one; change it with `fugaro engines set`",
+		},
+		"docs/gcp-live-checklist.md": {
+			"| 1750 |", "## Check 1750:", "# === Check 1750: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===",
+			"fugaro engines use --none --project fugaro", "fugaro engines rm check-1750 --project fugaro",
+			"engine check-1750 removed from the published policy",
+		},
+		"docs/engines/README.md": {"(../engines-default/README.md)"},
+	} {
+		text := flattenDoc(readDoc(t, doc))
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s lacks %q", doc, want)
+			}
+		}
+	}
+}

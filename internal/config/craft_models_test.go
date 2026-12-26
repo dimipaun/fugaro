@@ -51,6 +51,20 @@ func TestValidateCraftModels(t *testing.T) {
 	}
 }
 
+func TestCraftModelsMessagesFitALongEngineName(t *testing.T) {
+	name := strings.Repeat("e", 32)
+	list := NewModelList("x/a", "claude-opus-5-5", "x/b,x/c")
+	ps := ValidateCraftModels(Crafts{}, Engines{name: {Crafts: map[string]Craft{CraftSecurityReview: {Models: list}}}}, listProviders)
+	if len(ps) != 2 {
+		t.Fatalf("problems = %v, want two", ps)
+	}
+	for _, p := range ps {
+		if line := "local config: " + p.Path + ": " + p.Message; len(line) > 140 {
+			t.Errorf("%d characters: %q", len(line), line)
+		}
+	}
+}
+
 func TestEngineWithOnlyAListIsValid(t *testing.T) {
 	e := Engines{"e": {Crafts: map[string]Craft{"coder": {Models: NewModelList("x/a", "x/b")}}}}
 	if ps := ValidateEngines(e, LayerEngine{}, "engines", "engine"); len(ps) != 0 {
