@@ -19,7 +19,7 @@ type orchestratorFollowUpLauncher struct{ base *orchestratorLauncher }
 
 var _ orchestrator.FollowUpLauncher = (*orchestratorFollowUpLauncher)(nil)
 
-func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req orchestrator.FollowUpRequest) error {
+func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req orchestrator.FollowUpRequest) (err error) {
 	if req.Spec.PR <= 0 {
 		return followUpRefused(userErr("the follow-up of item %s names no pull request", oneLine(req.Spec.ItemID)))
 	}
@@ -30,6 +30,11 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 		// Busy, so a repository gone from the local config reaches the 24h block.
 		return followUpBusy(err)
 	}
+	defer func() {
+		if held := l.refusedOverCutLaunch(ctx, req.Spec.Repo, req.RunID, err); held != nil {
+			err = followUpBusy(held)
+		}
+	}()
 	s := runstore.Open(l.env.bucket.Bucket, slug, req.RunID)
 	stored, err := s.ReadTask(ctx)
 	switch {

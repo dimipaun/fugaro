@@ -2,12 +2,16 @@ package cli
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/docker"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // unrecordedRunLimit bounds a run whose record names no deadline: the default
@@ -65,4 +69,36 @@ func (f launchedExecutions) RunGoing(ctx context.Context, runID string) (bool, e
 		}
 	}
 	return false, nil
+}
+
+// heldByCutLaunch refuses a launch of runID while an earlier one of it is going
+// with no launch record, or while the platform cannot say.
+func heldByCutLaunch(ctx context.Context, env *cloudEnv, runID string) error {
+	going, err := launchedExecutions{env: env}.RunGoing(ctx, runID)
+	held := func(err error) error {
+		return &orchestrator.LaunchHeld{By: "an earlier launch of it", Err: err, CycleGoesOn: true}
+	}
+	switch {
+	case err != nil:
+		return remote(held(fmt.Errorf("an earlier launch of run %s was cut, and whether it is still going could not be read: %w", task.ShortRun(runID), err)))
+	case going:
+		return userErr("%w", held(fmt.Errorf("an earlier launch of run %s is still going and has not reported yet: nothing was started", task.ShortRun(runID))))
+	}
+	return nil
+}
+
+// refusedOverCutLaunch is heldByCutLaunch for a refusal that would close the
+// attempt. A run with no claim never reached the platform.
+func (l *orchestratorLauncher) refusedOverCutLaunch(ctx context.Context, repo, runID string, refusal error) error {
+	if !errors.As(refusal, new(*orchestrator.ItemRefused)) && !errors.Is(refusal, orchestrator.ErrFollowUpRefused) {
+		return nil
+	}
+	slug, err := l.env.repoSlug(repo, checkoutOf(ctx, repo))
+	if err != nil {
+		return nil
+	}
+	if _, err := runstore.Open(l.env.bucket.Bucket, slug, runID).ReadClaim(ctx); errors.Is(err, runstore.ErrNotFound) {
+		return nil
+	}
+	return heldByCutLaunch(ctx, l.env, runID)
 }

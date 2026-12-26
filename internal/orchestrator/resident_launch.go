@@ -70,7 +70,8 @@
 // own behaviour is what makes that true rather than lucky — the command reads
 // the run's launch record before it starts anything and the runstore's
 // launch.json is create-if-absent, so a run that already went is answered with
-// the execution that record names (existingLaunch) rather than started again.
+// the execution that record names (existingLaunch) rather than started again,
+// and a launch cut before that record is refused while its execution is going.
 // ClaimTTL is the second fence around the same question: nothing is re-issued
 // inside the ten minutes a launch beside it may still be in flight.
 //
