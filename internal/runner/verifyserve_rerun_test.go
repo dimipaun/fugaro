@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -146,6 +147,71 @@ func TestAnUnfinishedLastVerifyWithNoTimeLeft(t *testing.T) {
 		records := f.r.runnerVerifyRecords()
 		if len(records) != want || (verifiedChainOn(records, head, head) != nil) == spent {
 			t.Errorf("time spent %v: records = %+v, want %d", spent, records, want)
+		}
+	}
+}
+
+// TestALastVerifyThatNamedNoFailure: it did not finish, so an earlier commit's
+// failure that passes by name does not stand in for it.
+func TestALastVerifyThatNamedNoFailure(t *testing.T) {
+	report := func(name, body string) string {
+		return `mkdir -p build/a; echo '<testsuite><testcase classname="a" name="` + name + `">` + body + `</testcase></testsuite>' > build/a/TEST.xml`
+	}
+	for _, shard := range []bool{false, true} {
+		for _, reports := range []bool{false, true} {
+			for _, again := range []bool{false, true} {
+				t.Run(fmt.Sprintf("shard %v, reports %v, again %v", shard, reports, again), func(t *testing.T) {
+					count := filepath.Join(t.TempDir(), "count")
+					unnamed := "exit 1"
+					if reports {
+						unnamed = report("other", "") + "; exit 1"
+					}
+					third := report("t", "")
+					if again {
+						third = unnamed
+					}
+					cmd := "echo x >> '" + count + "'; case $(grep -c x '" + count + "') in 1) " + report("t", "<failure/>") + "; exit 1 ;; 2) " + unnamed + " ;; *) " + third + " ;; esac"
+					rerun := &config.RerunFailed{Command: report("t", "") + "; :", Each: "{id}"}
+					var shards []verify.Shard
+					if shard {
+						shards = []verify.Shard{{Name: "a", Run: []string{cmd}}}
+					}
+					f := newServed(t, cmd, shards...)
+					if err := os.WriteFile(filepath.Join(f.repo, ".git", "info", "exclude"), []byte("build/\n"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					f.r.wf.Commands.RerunFailed = rerun
+					f.r.verifySettings.RerunFailed, f.r.verifySettings.Reports = rerun, []string{"build/a/*.xml"}
+					base := strings.TrimSpace(testutil.Git(t, f.repo, "rev-parse", "HEAD"))
+					f.r.verifySettings.BaseSHA = base
+					if resp, err := f.ask(verify.Request{Kind: verify.KindTest}); err != nil || resp.Passed {
+						t.Fatalf("first verify = %+v, err = %v, want a failure", resp, err)
+					}
+					testutil.Git(t, f.repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "--allow-empty", "-m", "work")
+					head := strings.TrimSpace(testutil.Git(t, f.repo, "rev-parse", "HEAD"))
+					f.r.finalVerify(t.Context())
+					records := f.r.runnerVerifyRecords()
+					if len(records) != 3 || records[1].Incomplete == "" || records[2].Rerun {
+						t.Fatalf("records = %+v, want the last verify made twice, whole", records)
+					}
+					if got := verifiedChainOn(records, head, base) != nil; got == again {
+						t.Fatalf("the commit is verified: %v", got)
+					}
+				})
+			}
+		}
+	}
+}
+
+// TestAnIncompleteRerunIsNotTheWholeCommand, for what a later run reads of it.
+func TestAnIncompleteRerunIsNotTheWholeCommand(t *testing.T) {
+	for reason, want := range map[string]bool{"": true, "a list": false} {
+		records := []verify.Record{
+			{Kind: verify.KindTest, Runner: true, Scope: verify.ScopeRun, Incomplete: reason},
+			{Kind: verify.KindTest, Runner: true, Scope: verify.ScopeRetry, Rerun: true, Passed: true, Incomplete: reason},
+		}
+		if passed, whole, ran := lastTestVerify(records); !passed || !ran || whole != want {
+			t.Errorf("incomplete %q: passed %v, whole %v, ran %v, want whole %v", reason, passed, whole, ran, want)
 		}
 	}
 }

@@ -365,8 +365,8 @@ func (r Record) Summary() string {
 	if r.Warning != "" {
 		s += "; warning: " + r.Warning
 	}
-	if r.Passed && r.Incomplete != "" {
-		s += "; the first test did not finish, so this pass does not count for the commit"
+	if r.Rerun && (r.Passed || len(r.Flaky) > 0) && r.Incomplete != "" {
+		s += "; the first test did not finish, so this rerun does not count for the commit"
 	}
 	if !r.CleanTree {
 		s += "; working tree not clean, so this run cannot mark the PR ready: commit first"
@@ -668,7 +668,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			rec.Tests, rec.Skipped, _ = summarize(cases)
 			// A selection made for another commit may leave the package out.
 			here := selected == nil || prev.HeadSHA == sha
-			rec.Flaky, rec.Failed = compareWhole(prev.Failed, cases, here && !timedOut && finished(command, code, cases))
+			rec.Flaky, rec.Failed = compareWhole(prev.Failed, cases, !timedOut && finished(command, code, cases), here)
 		default:
 			rec.Tests, rec.Skipped = prev.Tests, prev.Skipped
 			rec.Flaky, rec.Failed = compareRerun(prev.Failed, cases)
@@ -679,6 +679,9 @@ func Run(ctx context.Context, o Options) (Record, error) {
 		}
 		if rec.Incomplete == "" {
 			rec.Incomplete = incomplete(command, code, cases)
+		}
+		if rec.Incomplete == "" && !o.Rerun && len(rec.Failed) > 0 && !finished(command, code, cases) {
+			rec.Incomplete = unnamedFailure
 		}
 		for _, c := range cases {
 			if c.Failed {
@@ -991,14 +994,16 @@ func compareRerun(prevFailed []string, cases []TestCase) (flaky, failed []string
 
 // compareWhole is compareRerun for a verify that ran the whole selection. When
 // that finished and reported tests, a package's whole result it did not report
-// again is cleared: a package with no test never writes a case of its own.
-func compareWhole(prevFailed []string, cases []TestCase, finished bool) (flaky, failed []string) {
+// again is cleared: a package with no test never writes a case of its own. When
+// the selection may leave packages out (all is false), only the whole command's
+// result is.
+func compareWhole(prevFailed []string, cases []TestCase, finished, all bool) (flaky, failed []string) {
 	flaky, failed = compareRerun(prevFailed, cases)
 	if !finished || len(cases) == 0 {
 		return flaky, failed
 	}
 	failed = slices.DeleteFunc(failed, func(id string) bool {
-		cleared := unfinishedPackage(id) && !slices.ContainsFunc(cases, func(c TestCase) bool { return c.ID == id })
+		cleared := (all || id == CommandIncomplete) && unfinishedPackage(id) && !slices.ContainsFunc(cases, func(c TestCase) bool { return c.ID == id })
 		if cleared {
 			flaky = append(flaky, id)
 		}
@@ -1031,12 +1036,20 @@ func incomplete(command string, code int, cases []TestCase) string {
 	return ""
 }
 
+// unnamedFailure is Incomplete for a whole test that failed and named no failure
+// of its own: the failures on its record are an earlier one's.
+const unnamedFailure = "the command named no failed test"
+
 // finished is whether the command ran to its end: it exited well, or its own
 // reports name the failure it exited on.
 func finished(command string, code int, cases []TestCase) bool {
 	return incomplete(command, code, cases) == "" &&
 		(code == 0 || slices.ContainsFunc(cases, func(c TestCase) bool { return c.Failed }))
 }
+
+// CommandIncomplete is the case gotestjunit writes for a test command that ended
+// before it named a package.
+const CommandIncomplete = "command.[incomplete]"
 
 // unfinishedPackage is whether id is one of the cases gotestjunit and gotestsum
 // write for a package that did not finish.

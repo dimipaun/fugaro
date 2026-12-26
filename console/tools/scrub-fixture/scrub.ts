@@ -186,7 +186,7 @@ export const VERIFY_RERUN_FLAG = '--rerun-failed'
 /** VERIFY_CLEAN_TREE is verify.go's note for a run that found the tree dirty. */
 export const VERIFY_CLEAN_TREE = 'working tree not clean, so this run cannot mark the PR ready: commit first'
 /** VERIFY_INCOMPLETE is verify.go's note for a rerun whose first test did not finish. */
-export const VERIFY_INCOMPLETE = 'the first test did not finish, so this pass does not count for the commit'
+export const VERIFY_INCOMPLETE = 'the first test did not finish, so this rerun does not count for the commit'
 /** VERIFY_WARNING_PREFIX is verify.go's own opening for the warning it writes
  * when a workflow declared report paths and none were found -- `rec.Warning =
  * "no JUnit reports found under " + strings.Join(s.Reports, ", ")` -- so the

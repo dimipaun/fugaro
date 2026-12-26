@@ -82,7 +82,7 @@ func TestATestThatDidNotFinishIsIncomplete(t *testing.T) {
 // TestARerunIsAsCompleteAsTheTestItFollows, however many reruns are chained; the
 // pass says so in one line.
 func TestARerunIsAsCompleteAsTheTestItFollows(t *testing.T) {
-	const notice = "the first test did not finish, so this pass does not count for the commit"
+	const notice = "the first test did not finish, so this rerun does not count for the commit"
 	if len(notice) >= 140 {
 		t.Fatalf("the notice is %d characters", len(notice))
 	}
@@ -207,6 +207,9 @@ func TestAnUnfinishedFailureIsNotExcused(t *testing.T) {
 				if rerun.Good() != tc.excused || (rerun.Incomplete == "") != tc.excused || rerun.Passed {
 					t.Fatalf("rerun = %+v, want excused %v", rerun, tc.excused)
 				}
+				if got := strings.Contains(rerun.Summary(), "this rerun does not count for the commit"); got == tc.excused {
+					t.Fatalf("the notice is printed: %v (%s)", got, rerun.Summary())
+				}
 				o.Final, o.Rerun = true, false
 				if whole := runOpts(t, o); !whole.Excused || whole.Incomplete != "" || !slices.Equal(whole.Failed, []string{"p.Known"}) {
 					t.Fatalf("whole = %+v, want it excused", whole)
@@ -223,4 +226,31 @@ func TestAnUnfinishedFailureIsNotExcused(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestASelectionForAnotherCommitClearsNoPackage: it may leave the package out.
+// What stands for the whole command is cleared by any that finished.
+func TestASelectionForAnotherCommitClearsNoPackage(t *testing.T) {
+	f := setup(t)
+	testLines(t, f, false, "true", reportLine("p.A"))
+	old := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
+	commitFile(t, f, "fix.txt")
+	prev := Record{Kind: KindTest, HeadSHA: old, CleanTree: true, Failed: []string{"q.[build failed]", "command.[incomplete]"}}
+	o := Options{StateDir: f.stateDir, Kind: KindTest, Final: true, Prev: &prev, Tests: &TestSelection{Files: []string{"p_test.go"}, Total: 2, End: true}}
+	if rec := runOpts(t, o); rec.Passed || !slices.Equal(rec.Failed, prev.Failed[:1]) || !slices.Equal(rec.Flaky, prev.Failed[1:]) {
+		t.Fatalf("record = %+v, want q's failure alone kept", rec)
+	}
+}
+
+// TestATimeoutIsNotComparedWith: what it named may be the clock's doing.
+func TestATimeoutIsNotComparedWith(t *testing.T) {
+	eachForm(t, func(t *testing.T, shard bool) {
+		f := setup(t)
+		testLines(t, f, shard, "true", reportLine("p.A"))
+		prev := Record{Kind: KindTest, HeadSHA: testutil.Git(t, f.repoDir, "rev-parse", "HEAD"), CleanTree: true, TimedOut: true,
+			Failed: []string{"p.B"}, Shards: []ShardResult{{Name: "s", Ran: true, Failed: []string{"p.B"}}}}
+		if rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Final: true, Prev: &prev}); !rec.Passed || len(rec.Flaky) != 0 {
+			t.Fatalf("record = %+v, want a pass that names nothing", rec)
+		}
+	})
 }

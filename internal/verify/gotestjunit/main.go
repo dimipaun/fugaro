@@ -34,7 +34,8 @@
 // the test command's. The two ways this command fails on its own -- a report it
 // could not write, and a command that printed no events at all (which is what a
 // missing `-json` looks like, and would otherwise leave a green record holding
-// zero tests) -- exit 1 in its place and say why on stderr.
+// zero tests) -- exit 1 in its place and say why on stderr. A command that failed
+// before its first event still leaves a report: one [incomplete] case.
 package main
 
 import (
@@ -126,6 +127,11 @@ func execute(junitfile string, args []string, stdout, stderr io.Writer) (int, er
 	runErr := cmd.Wait()
 
 	if readErr != nil {
+		if runErr != nil {
+			rep = newReport()
+			rep.suite("command").running = true // verify.CommandIncomplete
+			readErr = errors.Join(readErr, rep.write(junitfile))
+		}
 		return 1, readErr
 	}
 	if cmd.ProcessState.ExitCode() < 0 {

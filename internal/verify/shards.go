@@ -476,7 +476,7 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 			// earlier failure, per shard, so a test that failed before and
 			// passes now is recorded flaky (F16).
 			sr.Tests, sr.Skipped, _ = summarize(cases)
-			sr.Flaky, sr.Failed = compareWhole(prevShardFailed(prev, p.shard.Name), cases, !shTimedOut && finished(p.command, code, cases))
+			sr.Flaky, sr.Failed = compareWhole(prevShardFailed(prev, p.shard.Name), cases, !shTimedOut && finished(p.command, code, cases), true)
 		default:
 			if p.whole {
 				sr.Tests, sr.Skipped, _ = summarize(cases)
@@ -490,6 +490,9 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 		}
 		if rec.Incomplete == "" {
 			rec.Incomplete = incomplete(p.command, code, cases)
+		}
+		if rec.Incomplete == "" && !o.Rerun && len(sr.Failed) > 0 && !finished(p.command, code, cases) {
+			rec.Incomplete = unnamedFailure
 		}
 		sr.Failures = len(sr.Failed)
 		sr.Passed = code == 0 && !shTimedOut && sr.Failures == 0

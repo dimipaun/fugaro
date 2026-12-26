@@ -290,6 +290,24 @@ func TestExecuteReportsACommandThatWasKilled(t *testing.T) {
 	}
 }
 
+// TestExecuteReportsACommandWithNoEvent: it ended before it named a package, so
+// the case stands for the command.
+func TestExecuteReportsACommandWithNoEvent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tree.xml")
+	if code, err := execute(path, []string{"sh", "-c", "exit 2"}, io.Discard, io.Discard); err == nil || code != 1 {
+		t.Fatalf("code %d, %v", code, err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	cases, err := verify.ParseJUnit(f)
+	if err != nil || len(cases) != 1 || cases[0].ID != verify.CommandIncomplete || !cases[0].Failed {
+		t.Fatalf("cases = %+v, %v", cases, err)
+	}
+}
+
 // TestExecuteFailsWhenItCannotWriteTheReport: a report that could not be written
 // would leave the record with no counts at all, so the wrapper says so and exits
 // non-zero even though the tests passed.
