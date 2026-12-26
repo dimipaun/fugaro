@@ -6005,7 +6005,7 @@ describe('the installation store', () => {
     expect(store.list()).toEqual([{ project: PROJECT, binaryPath: stub.binary, checkout }])
     const doctor = stub.reports().find((report) => report.argv[0] === 'doctor')
     expect(doctor?.cwd).toBe(checkout)
-    expect(doctor?.argv).toEqual(['doctor', '--json', '--project', PROJECT, '--dir', checkout])
+    expect(doctor?.argv).toEqual(['doctor', '--json', '--project', PROJECT, '--offline', '--dir', checkout])
   })
 
   itHostRoute('refuses to store a checkout that belongs to another project, showing the CLI’s sentence', async () => {

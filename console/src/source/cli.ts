@@ -2392,6 +2392,7 @@ async function verifyWith(
     })
     if (!resolution.ok) throw new SourceRefusal(resolution.reason)
     const plan = planFor('environment.report', {}, {
+      offline: true,
       target,
       binaryPath: resolution.path,
       directory,
@@ -2426,6 +2427,7 @@ async function verifyWith(
   if (!resolution.ok) throw new SourceRefusal(resolution.reason)
 
   const plan = planFor('environment.report', {}, {
+      offline: true,
     target,
     binaryPath: resolution.path,
     directory,

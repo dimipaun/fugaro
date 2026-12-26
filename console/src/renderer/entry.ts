@@ -7915,7 +7915,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       if (stale(mine) || currentView !== 'graph') return
       const accepted = replyData(reply).ok
       answered('installation.checkout', reply, project, true)
-      if (accepted) void readGraph(mine, null)
+      return accepted ? readGraph(mine, null) : undefined
     })
   }
 

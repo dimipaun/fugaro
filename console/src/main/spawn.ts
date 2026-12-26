@@ -506,6 +506,8 @@ export const SPAWN_FLAGS: readonly string[] = Object.freeze([
   // `PLAN_STATUS_NO_MERGES_CLI_FLOOR` (`src/shared/version.ts`) and no release
   // names that floor yet, so it reaches no child today.
   '--no-merges',
+  // `doctor`'s, and the checkout check in `src/source/cli.ts` is its only caller.
+  '--offline',
   // `budget show`'s own opt-in, and the Spend screen's caps read is its only
   // caller: it costs a listing of the runs bucket, so no other row carries it.
   '--compute',
@@ -2308,6 +2310,10 @@ export function argvFor(
      * choose (D1105, D1107), and the third is the one the read of the binary's
      * version decides. */
     readonly settingsEdit?: SettingsEditFacts | undefined
+    /** `offline` is the checkout check's: it reads `doctor`'s exit code and
+     * nothing a cloud check would add (20s against 0.3s). Not a renderer
+     * argument, and refused on every other row. */
+    readonly offline?: boolean | undefined
   },
 ): readonly string[] {
   const row = spawnCommandFor(operation)
@@ -2710,6 +2716,11 @@ export function argvFor(
   // (T-D4), where the alternative -- handing the CLI a `C:\...` path inside a
   // distribution -- is the wrong-spelling bug T-A2's fake refuses by name. The
   // host route always has one, so its argv is unchanged.
+  if (context.offline === true) {
+    if (!row.dirFlag) refused(`${operation} takes no --offline: only doctor's row does`)
+    argv.push('--offline')
+  }
+
   if (row.dirFlag && context.directory !== undefined) {
     if (!isSafeInstallationValue(context.directory)) refused('the working directory is not a value this console will pass')
     argv.push(DIR_FLAG, context.directory)
@@ -4493,6 +4504,8 @@ export function planFor(
      * and a caller can be held to handing over exactly what the store answered;
      * see `childEnvironment`. */
     readonly licenceKey?: string | undefined
+    /** `argvFor`'s `context.offline`. */
+    readonly offline?: boolean | undefined
   },
 ): SpawnPlan {
   // The row is read once, for the one column the two routes below need beyond
@@ -4508,6 +4521,7 @@ export function planFor(
       directory: wsl.directory,
       runId: context.runId,
       settingsEdit: context.settingsEdit,
+      offline: context.offline,
     })
     // Both rules of this route, and both before a process exists: the words the
     // distribution's shell would read as syntax, and the paths spelled for the
@@ -4577,6 +4591,7 @@ export function planFor(
     directory: context.directory,
     runId: context.runId,
     settingsEdit: context.settingsEdit,
+      offline: context.offline,
   })
   return Object.freeze({
     operation,
