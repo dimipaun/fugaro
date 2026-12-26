@@ -1144,6 +1144,8 @@ func (s *Service) refundedInFull(ctx context.Context, e Event) (bool, error) {
 			charges[n.transactionID()] = n
 		case kind == "refund", kind == "adjustment" && n.Data.Action == paddleActionCredit:
 			returned[n.Data.ID] = n
+		case n.Data.Status == paddleStatusReversed:
+			delete(returned, n.Data.ID)
 		}
 	}
 	charge, held := charges[e.Transaction]

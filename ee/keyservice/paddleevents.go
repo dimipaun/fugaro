@@ -91,6 +91,9 @@ const (
 // customer whose key is dead for a refund that did not happen.
 const paddleStatusApproved = "approved"
 
+// paddleStatusReversed is an approved adjustment that Paddle undid later.
+const paddleStatusReversed = "reversed"
+
 // paddleNotification is one Paddle Billing notification, decoded leniently:
 // every field is optional, an unknown one is ignored, and the fields this
 // service reads are read by their Paddle names.

@@ -483,6 +483,28 @@ func TestOnlyAFullRefundRevokesTheLicence(t *testing.T) {
 	}
 }
 
+// A credit Paddle undid is money the customer still paid.
+func TestAReversedCreditIsNotMoneyReturned(t *testing.T) {
+	f := newFixture(t)
+	f.purchase("evt-1", "acme.example", 5, 30)
+	for _, status := range []string{paddleStatusApproved, paddleStatusReversed} {
+		f.advance(time.Hour)
+		body := strings.NewReplacer("12000", "3000", "adj-evt-"+status, "adj-1").Replace(string(unapprovedAdjustmentBody(t, Event{
+			ID: "evt-" + status, Type: paddleActionCredit, OccurredAt: f.now, Subscription: paidSubscription,
+		}, status)))
+		if rec := f.deliverRaw([]byte(body), signEvent(f.secret, f.now, []byte(body))); rec.Code != http.StatusOK {
+			t.Fatalf("the %s credit was answered %d: %s", status, rec.Code, rec.Body)
+		}
+	}
+	f.advance(time.Hour)
+	if rec := f.money(t, Event{ID: "evt-refund", Type: EventRefund, Subscription: paidSubscription}, "9000", time.Time{}, time.Time{}); rec.Code != http.StatusOK {
+		t.Fatalf("the refund was answered %d: %s", rec.Code, rec.Body)
+	}
+	if got := f.onlyEntitlement(t).Status; got != entitlementActive {
+		t.Errorf("9000 of 12000 returned left the licence %s, want %s", got, entitlementActive)
+	}
+}
+
 // One refund reported twice is one refund.
 func TestARefundReportedTwiceCountsOnce(t *testing.T) {
 	f := newFixture(t)
@@ -517,5 +539,30 @@ func TestARefundOfAnEarlierPeriodKeepsTheLicence(t *testing.T) {
 	// A charge the store has not seen yet is the merchant's to send again.
 	if rec := f.event(Event{ID: "evt-4", Type: EventRefund, Subscription: "sub-acme.example", Transaction: "txn-unseen"}); rec.Code != http.StatusInternalServerError {
 		t.Errorf("a refund of an unseen charge was answered %d, want 500", rec.Code)
+	}
+}
+
+// TestACancelledSubscriptionLinksNoProject: a pro-rata refund leaves the licence
+// active, so the cancellation is what stops a new key at the binding.
+func TestACancelledSubscriptionLinksNoProject(t *testing.T) {
+	for name, linked := range map[string]bool{"first link": false, "another project": true} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.boughtEvent(t, purchaseEvent("evt-1", "acme.example", 5, 365))
+			if linked {
+				f.bind("acme.example", paidSubscription)
+			}
+			keys := len(f.records())
+			f.advance(24 * time.Hour)
+			if rec := f.event(Event{ID: "evt-2", Type: EventCancellation, Organisation: "acme.example"}); rec.Code != http.StatusOK {
+				t.Fatalf("the cancellation was answered %d: %s", rec.Code, rec.Body)
+			}
+			if err := f.bindingAttempt("acme.example", paidSubscription); !errors.Is(err, errSubscriptionCancelled) {
+				t.Errorf("the link was answered %v, want %v", err, errSubscriptionCancelled)
+			}
+			if got := len(f.records()); got != keys || len(f.revocations()) != 0 {
+				t.Errorf("the refused link left %d key(s) and %d withdrawn, want %d and none: the installed key stays", got, len(f.revocations()), keys)
+			}
+		})
 	}
 }

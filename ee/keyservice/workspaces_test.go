@@ -2173,3 +2173,21 @@ func (f *bindingFixture) issuances(t *testing.T) []Record {
 	}
 	return issued
 }
+
+func TestTheRouteNamesACancelledSubscription(t *testing.T) {
+	f := newBindingFixture(t)
+	org := f.seededOrganisation("org-dana", "Dana Ltd", orgTypeCustomer, danaUID, danaEmail, roleOwner)
+	workspace := f.seedWorkspace("ws-1", org.ID, "Dana's portal")
+	held := f.grant(t, entitlementGrant{
+		At: f.now, OrganisationID: org.ID, WorkspaceID: &workspace.ID,
+		Source: entitlementSourcePurchase, Row: PolicyTeamMonthly, Seats: 1, StartsAt: f.now,
+	})
+	f.seed(paddleSubscriptionsCollection, "sub-1", paddleOrigin{SubscriptionID: "sub-1", EntitlementID: held.ID})
+	if err := f.store.SaveSubscription(context.Background(), Subscription{ID: "sub-1", Cancelled: true}); err != nil {
+		t.Fatal(err)
+	}
+	rec := f.bind(t, held.ID, exampleProject)
+	if code := f.refused(rec); rec.Code != http.StatusConflict || code != "subscription_cancelled" {
+		t.Errorf("the link was answered %d %q, want 409 subscription_cancelled", rec.Code, code)
+	}
+}

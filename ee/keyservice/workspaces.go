@@ -141,6 +141,9 @@ var (
 	// licence is replaced by the one that superseded it, and an ended one by
 	// buying again.
 	errEntitlementEnded = errors.New("keyservice: that licence's term has ended")
+	// errSubscriptionCancelled is a licence whose subscription is cancelled: the key
+	// it has runs to its own end, and no new one is minted (§5.3).
+	errSubscriptionCancelled = errors.New("keyservice: that licence's subscription is cancelled")
 	// errRebindTooSoon is D2198's window.
 	errRebindTooSoon = errors.New("keyservice: a workspace may be rebound once every thirty days")
 	// errAirGappedRebind is D2206: an air-gapped licence is issued once as a file
@@ -331,6 +334,25 @@ func (s *Service) bindEntitlement(ctx context.Context, actor Caller, entitlement
 	if !entitlement.EndsAt.After(now) {
 		return WireWorkspace{}, errEntitlementEnded
 	}
+	// The key names the merchant's subscription where the licence was bought
+	// under one, which is what lets the customer renew the key they hold: the
+	// renewal endpoint reads the subscription off the record, and a key whose
+	// record names none is refused there (renew.go). A licence no merchant event
+	// sold — a free seat, a trial, an operations grant — names none, and that is
+	// the state its renewals are not a subscription's.
+	subscription, err := s.licenceSubscription(ctx, entitlement.ID)
+	if err != nil {
+		return WireWorkspace{}, err
+	}
+	if subscription != "" {
+		sub, _, err := s.store.Subscription(ctx, subscription)
+		if err != nil {
+			return WireWorkspace{}, err
+		}
+		if sub.Cancelled {
+			return WireWorkspace{}, errSubscriptionCancelled
+		}
+	}
 	rebinding := entitlement.BoundAt != nil
 	if rebinding {
 		if entitlement.AirGapped {
@@ -426,16 +448,6 @@ func (s *Service) bindEntitlement(ctx context.Context, actor Caller, entitlement
 			return WireWorkspace{}, err
 		}
 		request.RenewalSecretHash = digest(dropped)
-	}
-	// The key names the merchant's subscription where the licence was bought
-	// under one, which is what lets the customer renew the key they hold: the
-	// renewal endpoint reads the subscription off the record, and a key whose
-	// record names none is refused there (renew.go). A licence no merchant event
-	// sold — a free seat, a trial, an operations grant — names none, and that is
-	// the state its renewals are not a subscription's.
-	subscription, err := s.licenceSubscription(ctx, entitlement.ID)
-	if err != nil {
-		return WireWorkspace{}, err
 	}
 	answer, err := s.paid(ctx, request, "", source, subscription, entitlement.ID)
 	if err != nil {

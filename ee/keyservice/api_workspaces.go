@@ -124,6 +124,8 @@ func refuseBinding(w http.ResponseWriter, err error) {
 		refuseAPI(w, http.StatusUnprocessableEntity, "no_installation", "No Fugaro installation answers in that project. Run `fugaro setup` there first, then bind it again.")
 	case errors.Is(err, errEntitlementNotActive):
 		refuseAPI(w, http.StatusConflict, "licence_not_active", "This licence is not active, so there is no key to mint for it.")
+	case errors.Is(err, errSubscriptionCancelled):
+		refuseAPI(w, http.StatusConflict, "subscription_cancelled", "This licence's subscription is cancelled, so it cannot be linked. Buy a new one to license this workspace.")
 	case errors.Is(err, errEntitlementEnded):
 		refuseAPI(w, http.StatusConflict, "licence_ended", "This licence's term has ended. Buy a new one to license this workspace.")
 	case errors.Is(err, errEntitlementBound):
