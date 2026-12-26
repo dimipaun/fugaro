@@ -143,7 +143,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 
 | Spec | State |
 | --- | --- |
-| craft-model-lists | 2/10 merged (T1, T2); all ten tasks approved 2026-12-26, local agents by plan level, Check 1760 owner-run; decisions D5330–D5344; docs/craft-model-lists |
+| craft-model-lists | 6/10 merged (C1, T1 to T5); all ten tasks approved 2026-12-26, local agents by plan level, Check 1760 owner-run; decisions D5330–D5345; docs/craft-model-lists |
 | engines-default | 0/20 merged; all 20 tasks approved 2026-12-26, local agents by plan level, CK1 owner-run; decisions D5150–D5179; docs/engines-default |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | issue-6687 | 0/7: T1 to T7 all approved 2026-12-26, local agents; T1 and T3 can start at once; does not hold 0.50.0 (D5182); Check 1770 owner-run; docs/issue-6687 |

@@ -1,6 +1,6 @@
 # Craft model lists: reconciliation
 
-Checked against `main` at c93be710cc, 2026-12-26; 26442218b0 merged afterwards and read for overlap (F21). Decisions D5330–D5344. Where this document and [spec.md](spec.md) disagree, this one wins.
+Checked against `main` at c93be710cc, 2026-12-26; 26442218b0 merged afterwards and read for overlap (F21). Decisions D5330–D5345. Where this document and [spec.md](spec.md) disagree, this one wins.
 
 One capability: no module map.
 
@@ -49,6 +49,7 @@ One capability: no module map.
 - **F20 (Gap).** Under the hold a list is not published, so going back from a list to its first model must drop the node's list at once, or runs keep choosing from it. → D5333.
 - **F21 (Gap).** [engines-default](../engines-default/README.md), 20 tasks approved on 2026-12-26 and landing now, changes the same engine writers and publish. Its T8 copies the node's engine into the local file and its T10 copies a node's engine for `--effort`; either would lose a list if it copies field by field. → T5, T8, and the order in the plan.
 - **F22 (Gap).** `mergeProject` (`projectcfg_publish.go`) merges the shared project config key by key. A published `model` and a local `models` can both survive, and `checkProjectDocument` then refuses the merged file, so nothing publishes. Found after landing. → T5.
+- **F23 (Gap).** The levels guard (`internal/config/levels.go`, D721) refuses a run whose review levels 1 and 2 run one model. With overlapping lists the day's prices could make both pick it. Found while building T7. → D5345.
 
 ### The formula against real charges
 
@@ -89,6 +90,7 @@ Seven runs, prices read 2026-12-25, zero-retention endpoints, no route fee:
 | D5342 | What is recorded | Resolution: `result.json` gains `model_choices`, by craft: the model, the reason (`cheapest`, `kept`, `prices_unread`) and each candidate's estimate in dollars. It says what was chosen from the list; a review level's own model or a vision swap can still override it, and each stage's `model` says what ran. Additive; the version stays 1. |
 | D5343 | How it is written and shown | Resolution: `fugaro engines set NAME --craft coder=A,B`, `fugaro models use crafts.<craft>.models A,B`; `fugaro craft ls` and `fugaro engines list` print the list. A listed ID may not contain a comma. |
 | D5344 | Older CLIs and the shared project config (F18) | Owner, 2026-12-26: **accept it, and say so in the release notes**: upgrade every CLI before the first list. `effort` and `max_output_tokens` shipped with the same exposure, the owner accepted it for `none` (D5177), and it starts only when someone writes a list. Declined: keeping lists out of that document, which would hide them from every teammate's CLI. |
+| D5345 | Lists that let review levels 1 and 2 pick one model (F23) | Owner, 2026-12-26: **the senior review skips it.** Level 1 picks first; level 2 picks from what is left on its list. With nothing left, or a fixed senior model equal to level 1's, the run is refused as today. Declined (the recommendation): refusing every overlap at launch; leaving it to the day's prices. |
 
 Check **1760** (owner, on the sandbox, after the release): publish an engine whose coder lists both models, run one task, and see `model_choices.coder` in its record name the cheaper one with both estimates. Then follow up on its pull request and see `kept`.
 
