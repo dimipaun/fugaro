@@ -985,6 +985,49 @@ func policyContextRefusal(p *projectpolicy.Policy, shipped bool) error {
 	return nil
 }
 
+const (
+	enginesNothingWritten   = " (nothing written)"
+	enginesAlreadyPublished = " (already published)"
+)
+
+// engineProblemLine is one catalog problem with its fix. Two long names fill
+// the validator's sentence, so past the cap the sentence goes and the fix stays.
+func engineProblemLine(p config.Problem, tail string) string {
+	parts := strings.Split(p.Path, ".")
+	if parts[0] != "engines" || len(parts) < 2 {
+		return p.Path + ": " + p.Message + tail
+	}
+	fix := selfCommand() + " engines set " + parts[1]
+	if line := p.Path + ": " + p.Message + ", with " + fix + tail; len(line) <= withheldLineMax {
+		return line
+	}
+	return "engine " + parts[1] + " breaks the engines catalog: " + fix + tail
+}
+
+// mergedEngineProblems judges the catalog a publish would write (D5170): a
+// problem the node holds already is returned as a line, because refusing it
+// would stop every machine over a mistake this file did not make; any other
+// refuses the publish.
+func mergedEngineProblems(pol, old *projectpolicy.Policy) (string, error) {
+	problems := pol.EngineProblems()
+	// The routing problems come last and keep their own sentence, which names
+	// `fugaro routing`, and their refusal whoever published the engine.
+	rules := len(problems) - len(pol.EngineRoutingProblems())
+	held := old.EngineProblems()
+	var line string
+	for i, p := range problems {
+		switch {
+		case i >= rules:
+			return "", userErr("%s: %s%s", p.Path, p.Message, enginesNothingWritten)
+		case !slices.Contains(held, p):
+			return "", userErr("%s", engineProblemLine(p, enginesNothingWritten))
+		case line == "":
+			line = engineProblemLine(p, enginesAlreadyPublished)
+		}
+	}
+	return line, nil
+}
+
 // policyNodeForPublish is the one build both doors take: the node the operator's
 // config states, on top of the node it replaces, with the allow-list seeded or
 // kept as the writer's rule has it. `fugaro project policy publish` and the
@@ -1042,8 +1085,12 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 	// no engine is not asked, and neither is one that publishes no table: with no
 	// table nothing is routed and every model is served as it was, the gate
 	// ModelRoutingProblems itself reads.
-	if problems := pol.EngineRoutingProblems(); len(problems) > 0 {
-		return nil, nil, nil, nil, userErr("%s: %s (nothing written)", problems[0].Path, problems[0].Message)
+	line, err := mergedEngineProblems(pol, old)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if line != "" {
+		warns = append(warns, line)
 	}
 	// The pause block is the same case one key over (R11, D3184, D3187, D3190):
 	// the local config is its carrier, the node is where the credentials

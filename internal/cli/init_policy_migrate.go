@@ -383,8 +383,12 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		if cat, pick := publishedEngines(lc, old); jsonText(cat) != jsonText(old.Engines) || jsonText(pick) != jsonText(old.Engine) {
 			probe := *old
 			probe.Engines, probe.Engine = cat, pick
-			if problems := probe.EngineRoutingProblems(); len(problems) > 0 {
-				return nil, true, userErr("%s: %s (nothing written)", problems[0].Path, problems[0].Message)
+			line, err := mergedEngineProblems(&probe, old)
+			if err != nil {
+				return nil, true, err
+			}
+			if line != "" {
+				m.derivedWarns = append(m.derivedWarns, line)
 			}
 			patched := base
 			for _, member := range []struct {
