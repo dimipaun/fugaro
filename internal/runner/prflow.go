@@ -766,8 +766,12 @@ func (r *run) testsPart(records []verify.Record) string {
 	if iv == nil {
 		return verifyPart(records)
 	}
+	what, of := "tests", ""
+	if sel := InheritedSelection(iv); sel != "" {
+		what, of = "selected tests", sel+", "
+	}
 	// Redacted before it is escaped, which would hide a secret.
-	return fmt.Sprintf("tests passed on `%s` (from run `%s`)", shortGitHead(iv.HeadSHA), inlineText(task.ShortRun(r.redact(iv.RunID)))) +
+	return fmt.Sprintf("%s passed on `%s` (%sfrom run `%s`)", what, shortGitHead(iv.HeadSHA), of, inlineText(task.ShortRun(r.redact(iv.RunID)))) +
 		flakyText(r.redactAll(iv.Flaky))
 }
 

@@ -167,8 +167,9 @@ func (h *testHistory) split(rec verify.Record, cases []verify.TestCase) {
 	}
 	into.Seconds += seconds
 	into.CompileSeconds += max(0, rec.DurationS-seconds)
-	// A rerun is handed no list to measure the saving against.
-	if !rec.Rerun {
+	// A rerun is handed no list to measure the saving against, and a list that
+	// was shortened or not stored whole would count files that ran as saved.
+	if !rec.Rerun && sel.PassedBefore == 0 && len(sel.Files) >= sel.Selected {
 		into.SavedSeconds += testreg.Saved(h.registry, sel.Files)
 	}
 }

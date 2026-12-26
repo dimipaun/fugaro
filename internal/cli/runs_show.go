@@ -805,6 +805,11 @@ func verifyOf(rec *runstore.Record, red func(string) string) []verify.Record {
 	for i := range out {
 		out[i].Warning, out[i].ScopeFilter = red(out[i].Warning), red(out[i].ScopeFilter)
 		out[i].Failed, out[i].Flaky = redactAll(out[i].Failed, red), redactAll(out[i].Flaky, red)
+		if s := out[i].TestSelection; s != nil {
+			sel := *s
+			sel.Files = redactAll(sel.Files, red)
+			out[i].TestSelection = &sel
+		}
 	}
 	return out
 }
@@ -822,8 +827,12 @@ func inheritedVerifyOf(rec *runstore.Record, red func(string) string) *runstore.
 // writeInherited prints the test an earlier run made of the head the run
 // reports, naming that run, and its flaky tests.
 func writeInherited(w io.Writer, iv *runstore.InheritedVerify) {
+	count := runner.Plural(iv.Tests, "test")
+	if sel := runner.InheritedSelection(iv); sel != "" {
+		count += ", " + sel
+	}
 	fmt.Fprintf(w, "  passed on %s (from run %s, verify #%d), %s\n", shortGitHead(iv.HeadSHA),
-		oneLine(task.ShortRun(iv.RunID)), iv.N, runner.Plural(iv.Tests, "test"))
+		oneLine(task.ShortRun(iv.RunID)), iv.N, count)
 	for _, n := range iv.Flaky {
 		fmt.Fprintf(w, "  flaky:  %s\n", oneLine(n))
 	}

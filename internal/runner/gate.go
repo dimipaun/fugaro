@@ -500,7 +500,7 @@ func (r *run) verifyRecord(ctx context.Context, o verify.Options, what string) (
 	// the report's "Tests:" line and the branch's "verified" mark count it and
 	// never a record the agent's own `fugaro verify` wrote (F26).
 	o.Runner = true
-	o.Held = r.trustedVerifyRecords()
+	o.Held = r.heldVerifyRecords()
 	o.BeforeShards = r.lazyRestore
 	rec, err := verify.Run(ctx, o)
 	if err != nil {
@@ -585,8 +585,14 @@ func (r *run) finalVerify(ctx context.Context) {
 		}
 	}
 	tests := r.selectTests(ctx, r.frozenBase(), true)
-	if tests != nil && r.coveredEnd(ctx, tests.Files) {
-		return
+	if tests != nil {
+		left, covering := r.leaveOutPassed(ctx, tests)
+		if covering != nil {
+			r.coveredEnd(*covering, len(tests.Files))
+			return
+		}
+		// Every attempt below runs what is left: the rest passed on this commit.
+		tests = left
 	}
 	settings := r.verifySettings
 	rec, ok := r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings, Tests: tests}, what)

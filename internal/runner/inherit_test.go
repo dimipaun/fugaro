@@ -4,14 +4,17 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testreg"
 	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
@@ -272,5 +275,163 @@ func TestAnInheritedPassVerifiesTheChangeSetMember(t *testing.T) {
 	}
 	if m.Verdict != runstore.VerdictShip || m.HeadSHA != h.first.HeadSHA || !m.Verified {
 		t.Fatalf("member = %+v, want the inherited commit shipped and verified", m)
+	}
+}
+
+// selectedHarness is a first run with test_selection on that ended ready on the
+// file its history names, a_test.go. handed is the lists its tests were handed
+// since the last call, one for each run of the command, "-" for none.
+func selectedHarness(t *testing.T) (h *fuHarness, handed func() []string) {
+	t.Helper()
+	seen := filepath.Join(t.TempDir(), "seen")
+	cfg := withSelection(t, followUpYAML(t, ""), "")
+	counted := strings.Replace(cfg, "      test: sh test.sh\n",
+		"      test: tr '\\n' ' ' < ${FUGARO_TEST_SELECTION:-dash.txt} >> "+seen+"; echo >> "+seen+"; sh test.sh\n", 1)
+	if counted == cfg {
+		t.Fatal("the fixture's test command moved")
+	}
+	h = followUpHarness(t, counted, func(h *harness) {
+		h.deps.Bucket = blobx.Wrap(h.bucket)
+		pushMain(t, h, "tests", map[string]string{"dash.txt": "-\n", "a_test.go": "package a\n", "b_test.go": "package b\n"})
+		putRegistry(t, h, failedOnce("a_test.go"))
+	}, implement("feature"), review("ship", 0))
+	mustReady(t, h.first, nil)
+	handed = func() []string {
+		data, err := os.ReadFile(seen)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(seen, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for line := range strings.Lines(string(data)) {
+			out = append(out, strings.TrimSpace(line))
+		}
+		return out
+	}
+	if got := handed(); len(got) == 0 || got[len(got)-1] != "a_test.go" {
+		t.Fatalf("the first run's tests were handed %q, want a_test.go last", got)
+	}
+	return h, handed
+}
+
+// failedOnce is a history that selects files for the harness's change.
+func failedOnce(files ...string) testreg.Registry {
+	reg := testreg.Registry{Files: map[string]testreg.Entry{}}
+	for _, f := range files {
+		reg.Files[f] = testreg.Entry{Durations: []float64{2}, LastFailure: &testreg.Failure{Changed: []string{"feature.txt"}}}
+	}
+	return reg
+}
+
+// TestASelectionIsInheritedByFile: the follow-up's list has one file more than
+// the run before it passed, and that file alone runs.
+func TestASelectionIsInheritedByFile(t *testing.T) {
+	h, handed := selectedHarness(t)
+	putRegistry(t, h.harness, failedOnce("a_test.go", "b_test.go"))
+	h.followUp(t, followID, runID, "Check it.")
+	rec, err := h.run(t, idle, review("ship", 0))
+	mustReady(t, rec, err)
+	if got := handed(); !slices.Equal(got, []string{"b_test.go"}) {
+		t.Fatalf("the tests were handed %q, want b_test.go alone", got)
+	}
+	if last := rec.Verify[len(rec.Verify)-1].TestSelection; last == nil || last.Selected != 1 || last.PassedBefore != 1 || !slices.Equal(last.Files, []string{"b_test.go"}) {
+		t.Fatalf("selection = %+v, want b_test.go and one passed before", last)
+	}
+	if iv := rec.InheritedVerify; iv == nil || iv.RunID != runID || iv.Selected != 1 || iv.Total != 2 {
+		t.Fatalf("inherited_verify = %+v, want 1 of 2 of the first run", iv)
+	}
+	// The next one inherits from both.
+	h.followUp(t, follow2ID, followID, "Check it.")
+	rec, err = h.run(t, idle, review("ship", 0))
+	mustReady(t, rec, err)
+	if got := handed(); len(got) != 0 {
+		t.Fatalf("the tests were handed %q, want no run", got)
+	}
+}
+
+// TestAFullyPassedSelectionRunsNothing: every file of the follow-up's list
+// passed on the commit it starts on.
+func TestAFullyPassedSelectionRunsNothing(t *testing.T) {
+	h, handed := selectedHarness(t)
+	s := serve(t, h)
+	h.followUp(t, followID, runID, "Check it.")
+	rec, err := h.run(t, s.verifies(nil), review("ship", 0))
+	mustReady(t, rec, err)
+	if got := handed(); len(got) != 0 || len(rec.Verify) != 0 || rec.FinalVerifyReused != 0 {
+		t.Fatalf("the tests were handed %q, verify = %+v, reused %d; want no run", got, rec.Verify, rec.FinalVerifyReused)
+	}
+	if len(s.answers) != 1 || !s.answers[0].Passed || !strings.Contains(s.answers[0].Summary, "(from run "+task.ShortRun(runID)+")") {
+		t.Fatalf("answers = %+v, want the pass of run %s", s.answers, runID)
+	}
+	if iv := rec.InheritedVerify; iv == nil || iv.Selected != 1 || iv.Total != 2 {
+		t.Fatalf("inherited_verify = %+v, want 1 of 2", iv)
+	}
+}
+
+// TestASelectedPassIsNoBaseForALaterCommit: only some files passed on the
+// inherited commit, so a test of a later one measures from the frozen base.
+func TestASelectedPassIsNoBaseForALaterCommit(t *testing.T) {
+	h, handed := selectedHarness(t)
+	s := serve(t, h)
+	h.followUp(t, followID, runID, "Check it.")
+	rec, err := h.run(t, s.verifies(func(req agent.Request) {
+		shell(t, req, "echo more > more.txt && git add -A && git commit -qm 'Add more'")
+	}), review("ship", 0))
+	mustReady(t, rec, err)
+	if got := handed(); !slices.Equal(got, []string{"a_test.go"}) {
+		t.Fatalf("the tests were handed %q, want the whole list once", got)
+	}
+	base := testutil.Git(t, h.remote, "rev-parse", "refs/heads/main")
+	if v := rec.Verify[0]; v.BaseSHA == nil || *v.BaseSHA != base || v.TestSelection.PassedBefore != 0 {
+		t.Fatalf("test = %+v, want it from the frozen base %s", v, base)
+	}
+}
+
+// TestARebaseRunsItsWholeSelection: the step reads this run's own records only.
+func TestARebaseRunsItsWholeSelection(t *testing.T) {
+	h, handed := selectedHarness(t)
+	h.followUpRecipe(t, followID, runID, "Put it back on main.", rebaseTask(t))
+	rebased, err := h.run(t)
+	if err != nil || rebased.PushedHead == "" {
+		t.Fatalf("rebase = %+v, err = %v", rebased, err)
+	}
+	if got := handed(); !slices.Equal(got, []string{"a_test.go"}) {
+		t.Fatalf("the rebase's tests were handed %q, want the whole list", got)
+	}
+	// What it stored, the next run inherits.
+	h.followUp(t, follow2ID, followID, "Check it.")
+	rec, err := h.run(t, idle, review("ship", 0))
+	mustReady(t, rec, err)
+	if got := handed(); len(got) != 0 || rec.InheritedVerify == nil || rec.InheritedVerify.RunID != followID {
+		t.Fatalf("the tests were handed %q, inherited_verify = %+v", got, rec.InheritedVerify)
+	}
+}
+
+// TestTheStoredInheritedTestIsRedactedAgain: the run learns a secret after it
+// inherited a test whose name holds it.
+func TestTheStoredInheritedTestIsRedactedAgain(t *testing.T) {
+	const planted = "planted-later-1234"
+	ctx := context.Background()
+	h := passedHarness(t)
+	h.first.Verify[len(h.first.Verify)-1].Flaky = []string{"pkg." + planted}
+	if err := h.store.WriteRecord(ctx, h.first); err != nil {
+		t.Fatal(err)
+	}
+	var handle *runner.RunHandle
+	runner.OnRun(t, func(rh *runner.RunHandle) { handle = rh })
+	h.followUp(t, followID, runID, "Check it.")
+	rec, err := h.run(t, func(*testing.T, context.Context, agent.Request) (agent.Result, error) {
+		handle.AddSecret(planted)
+		return agent.Result{}, nil
+	}, review("ship", 0))
+	mustReady(t, rec, err)
+	stored, err := h.store.ReadRecord(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if iv := stored.InheritedVerify; iv == nil || len(iv.Flaky) != 1 || strings.Contains(iv.Flaky[0], planted) {
+		t.Fatalf("inherited_verify = %+v, want the name redacted", iv)
 	}
 }

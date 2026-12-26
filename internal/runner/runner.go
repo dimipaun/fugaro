@@ -2014,10 +2014,12 @@ func (r *run) declaredSecrets(wf config.Workflow) []config.Secret {
 // failed ones they copy, the warning quoting them, the scope filter built from
 // the settings it can rewrite, and a sharded verify's own shard names, reasons,
 // per-shard IDs and launch variables) redacted. The records it is given are left
-// as they are.
+// as they are. A selection keeps its files only on a record the runner made, the
+// newest first, while maxStoredFileLists has room.
 func (r *run) redactRecords(records []verify.Record) []verify.Record {
 	out := make([]verify.Record, len(records))
-	for i, v := range records {
+	room := maxStoredFileLists
+	for i, v := range slices.Backward(records) {
 		v.Failed = r.redactAll(v.Failed)
 		v.Flaky = r.redactAll(v.Flaky)
 		v.Retried = r.redactAll(v.Retried)
@@ -2032,9 +2034,33 @@ func (r *run) redactRecords(records []verify.Record) []verify.Record {
 			v.Shards[j].Failed = r.redactAll(v.Shards[j].Failed)
 			v.Shards[j].Flaky = r.redactAll(v.Shards[j].Flaky)
 		}
+		if v.TestSelection != nil {
+			sel := *v.TestSelection
+			sel.Files = r.redactAll(sel.Files)
+			if size := storedSize(sel.Files); v.Runner && size <= room {
+				room -= size
+			} else {
+				sel.Files = nil
+			}
+			v.TestSelection = &sel
+		}
 		out[i] = v
 	}
 	return out
+}
+
+// maxStoredFileLists caps the selections' files a run's record holds: a record
+// over runstore.MaxRecordBytes is not read again.
+const maxStoredFileLists = 256 << 10
+
+// storedSize is what files take in result.json, each on a line of its own.
+func storedSize(files []string) int {
+	size := 0
+	for _, f := range files {
+		quoted, _ := json.Marshal(f)
+		size += len(quoted) + len("          ,\n")
+	}
+	return size
 }
 
 // noteRunnerVerify keeps a record this run's own verify returned in this
@@ -8261,6 +8287,12 @@ func (r *run) finalize(ctx context.Context) error {
 	}
 	// Stored in result.json and verify/<n>.json, like everything published.
 	r.rec.HeadSHA, r.rec.Verify = sha, records
+	if iv := r.rec.InheritedVerify; iv != nil {
+		// Again: the run may have learned a secret since it inherited this.
+		clean := *iv
+		clean.RunID, clean.HeadSHA, clean.Flaky = r.redact(iv.RunID), r.redact(iv.HeadSHA), r.redactAll(iv.Flaky)
+		r.rec.InheritedVerify = &clean
+	}
 	r.uploadVerifyRecords(ctx, records)
 	// Both arms' patch objects (A2.1): the run's own tree diff, from the
 	// commit it started at to the head it is about to push. sha is that head

@@ -884,6 +884,21 @@ func TestRunsShowNamesTheInheritedRun(t *testing.T) {
 		t.Fatalf("runs show does not show the run's own test (%v):\n%s", err, out)
 	}
 	wantInheritedJSON(t, secret, "runs", "show", "--json", id)
+
+	// A selection is named as one, and its files are redacted like the rest.
+	rec.InheritedVerify.Selected, rec.InheritedVerify.Total = 3, 900
+	rec.Verify[0].HeadSHA = strings.Repeat("cd", 20)
+	rec.Verify[0].TestSelection = &verify.RecordSelection{Selected: 1, Total: 900, Files: []string{secret + "_test.go"}}
+	writeRecord(t, f, id, rec)
+	out, _, err = execute(t, "runs", "show", id)
+	if err != nil || !strings.Contains(out, "(from run ef01, verify #3), 12 tests, 3 of 900 selected\n") {
+		t.Fatalf("runs show does not name the selection (%v):\n%s", err, out)
+	}
+	js, _, err := execute(t, "runs", "show", "--json", id)
+	if err != nil || strings.Contains(js, secret) || !strings.Contains(js, `"[REDACTED]_test.go"`) {
+		t.Fatalf("the selection's files are not redacted (%v):\n%s", err, js)
+	}
+	validateRunsShowDoc(t, js)
 }
 
 // validateRunsShowDoc validates one `runs show --json` document against
