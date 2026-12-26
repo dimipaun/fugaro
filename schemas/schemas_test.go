@@ -1190,8 +1190,8 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 			// A sharded workflow's record (test-shards R5): each shard with
 			// whether it ran and why, and the launch's variables. A field the
 			// runner writes and the schema does not name is a record the schema
-			// rejects, so Shards, Picked, ShardEnv and Runner ride along too.
-			Picked: true, ShardEnv: []string{"RUN_E2E=1"}, Runner: true,
+			// rejects, so Shards, Picked, Incomplete, ShardEnv and Runner ride along too.
+			Picked: true, Incomplete: "a package did not finish", ShardEnv: []string{"RUN_E2E=1"}, Runner: true,
 			Shards: []verify.ShardResult{
 				{Name: "cli", Ran: true, Why: "changed", ExitCode: 0, Passed: true, Tests: 3, DurationS: 1.5},
 				{Name: "e2e", Ran: false},

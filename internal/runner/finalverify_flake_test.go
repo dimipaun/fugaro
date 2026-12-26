@@ -1,6 +1,7 @@
 package runner_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,21 +61,26 @@ case "$FUGARO_VERIFY_SCOPE" in ` + scopes + `) fails="beta" ;; esac
 ` + flakeSuite
 }
 
-// flakeBuildFailedScript reports the package's whole result as failing to build
-// on the run's last verify, and its real tests passing on the retry: the case
-// the owner measured, a package that fails to build under the first run and
-// passes once the retry's cache is clean. Only a case of the package clears the
-// id (verify.packageRan), which is why the retry's branch emits the suite.
-func flakeBuildFailedScript() string {
+// flakeUnfinishedScript is the passing suite, whose first last verify reports
+// the failed cases named instead. With always, every last verify does.
+func flakeUnfinishedScript(always bool, names ...string) string {
+	cases := ""
+	for _, n := range names {
+		cases += `<testcase classname="pkg.Suite" name="` + n + `"><failure message="boom"/></testcase>`
+	}
+	again := `[ ! -f "$HOME/flake-first" ]`
+	if always {
+		again = "true"
+	}
 	return `#!/bin/sh
-# pkg.Suite fails to build on the run's last verify; the retry runs it again.
-mkdir -p build/test-results
-if [ "$FUGARO_VERIFY_SCOPE" = run ]; then
-  echo '<testsuite name="suite"><testcase classname="pkg.Suite" name="[build failed]"><failure message="boom"/></testcase></testsuite>' > build/test-results/TEST-suite.xml
+# The run's last verify does not finish; every other selection passes.
+fails=""
+if [ "$FUGARO_VERIFY_SCOPE" = run ] && ` + again + `; then
+  : > "$HOME/flake-first"
+  mkdir -p build/test-results
+  echo '<testsuite name="suite">` + cases + `</testsuite>' > build/test-results/TEST-suite.xml
   exit 1
 fi
-set --
-fails=""
 ` + flakeSuite
 }
 
@@ -195,39 +201,63 @@ func TestVerifyFlakeRerunsAndCountsAsPassed(t *testing.T) {
 	}
 }
 
-// TestVerifyRerunClearsABuildFailedPackage is the [build failed] half of item
-// 1: a package whose whole result failed to build is named by a package-level
-// id that can never reappear in a report, so only a case of that package
-// clears it (verify.packageRan) -- a retry that rebuilds but writes no case
-// leaves it failed and the run a draft. The retry's report here carries the
-// package's tests, so the id clears and counts as flaky, which is the owner's
-// measured case: internal/cli's [build failed] that passes on a rerun once the
-// cache is cleaned.
-func TestVerifyRerunClearsABuildFailedPackage(t *testing.T) {
-	h := flakeHarness(t, flakeCfg(t, "", true), flakeBuildFailedScript())
-	rec, err := h.run(t, implement("feature"), review("ship", 0))
-	if err != nil {
-		t.Fatal(err)
+// listCfg is cfg with commands.test as a list of two lines, the suite last.
+func listCfg(t *testing.T, cfg string) string {
+	t.Helper()
+	out := strings.NewReplacer("version: 1\n", "version: 2\n", "build: sh build.sh", "build: [sh build.sh]",
+		"test: sh flake.sh", "test: [\"true\", sh flake.sh]").Replace(cfg)
+	if !strings.Contains(out, "version: 2\n") || !strings.Contains(out, `test: ["true", sh flake.sh]`) {
+		t.Fatalf("the config took no list:\n%s", out)
 	}
-	if rec.Status != runstore.StatusSucceeded || rec.Outcome != runstore.OutcomeReady {
-		t.Fatalf("rec = %+v (reason %q, class %q), want the run ready: the rebuilt package passed", rec, rec.Reason, rec.FailureClass)
-	}
-	last := flakeTestRecords(t, h)
-	final := last[len(last)-1]
-	if !final.Rerun || final.Scope != verify.ScopeRetry {
-		t.Fatalf("the run's last test record = %+v, want the rerun of the failed set", final)
-	}
-	if !final.Passed || len(final.Failed) != 0 || len(final.Flaky) != 1 || final.Flaky[0] != "pkg.Suite.[build failed]" {
-		t.Fatalf("the rerun record = %+v, want the build-failed package cleared and flaky", final)
-	}
-	pr := onlyPR(t, h.provider)
-	if pr.Draft {
-		t.Fatalf("PR = %+v, want it ready", pr)
-	}
-	// inlineText drops the brackets Markdown would read as structure, so the
-	// section renders the id without them; the record keeps the exact one.
-	if !strings.Contains(pr.Body, "flaky: `pkg.Suite.build failed`") {
-		t.Fatalf("the pull request does not name the build-failed package it tolerated:\n%s", pr.Body)
+	return out
+}
+
+// TestAnUnfinishedLastVerifyRunsWholeAgain: a rerun counts when the test it
+// follows finished, so the second attempt of one that did not is the whole
+// selection, and what failed the first time is still recorded flaky.
+func TestAnUnfinishedLastVerifyRunsWholeAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		list  bool
+		names []string
+	}{
+		"a list":              {list: true, names: []string{"beta"}},
+		"a failed build":      {names: []string{"[build failed]"}},
+		"no test results":     {names: []string{"[no test results]"}},
+		"a package cut short": {names: []string{"beta", "[incomplete]"}},
+	} {
+		for _, always := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, again %v", name, always), func(t *testing.T) {
+				cfg := flakeCfg(t, "", true)
+				if tc.list {
+					cfg = listCfg(t, cfg)
+				}
+				h := flakeHarness(t, cfg, flakeUnfinishedScript(always, tc.names...))
+				rec, err := h.run(t, implement("feature"), review("ship", 0))
+				if err != nil {
+					t.Fatal(err)
+				}
+				tests := flakeTestRecords(t, h)
+				attempts := runScopeTestRecords(tests)
+				if len(attempts) != 2 || attempts[0].Incomplete == "" || tests[len(tests)-1].Rerun {
+					t.Fatalf("test records = %+v, want two whole attempts and no rerun by name", tests)
+				}
+				if always {
+					if rec.Outcome != runstore.OutcomeDraft || rec.Reason != "tests failing on the final commit" {
+						t.Fatalf("outcome %s (%s), want a draft", rec.Outcome, rec.Reason)
+					}
+					return
+				}
+				if rec.Outcome != runstore.OutcomeReady {
+					t.Fatalf("outcome %s (%s), want ready", rec.Outcome, rec.Reason)
+				}
+				if got := attempts[1]; !got.Passed || got.Incomplete != "" || len(got.Flaky) != len(tc.names) {
+					t.Fatalf("second attempt = %+v, want %v flaky", got, tc.names)
+				}
+				if pr := onlyPR(t, h.provider); pr.Draft || !strings.Contains(pr.Body, "flaky: `pkg.Suite.") {
+					t.Fatalf("PR = %+v, want it ready and naming what it tolerated", pr)
+				}
+			})
+		}
 	}
 }
 

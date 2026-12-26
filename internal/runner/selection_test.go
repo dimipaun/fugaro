@@ -464,6 +464,38 @@ func TestARepeatedSelectionRunsOnlyWhatIsLeft(t *testing.T) {
 	}
 }
 
+// TestAnUnfinishedLastVerifyThatMovedHEADRunsTheWholeList: the second attempt
+// leaves files out only on the commit they passed on.
+func TestAnUnfinishedLastVerifyThatMovedHEADRunsTheWholeList(t *testing.T) {
+	for _, moved := range []bool{false, true} {
+		t.Run(fmt.Sprintf("moved %v", moved), func(t *testing.T) {
+			f, seen := selectedServed(t)
+			f.verify(t)
+			f.grow("other_test.go")
+			once, commit := filepath.Join(t.TempDir(), "once"), "true"
+			if moved {
+				commit = "git -c user.name=t -c user.email=t@example.com commit --quiet --allow-empty -m moved"
+			}
+			f.r.verifySettings.Test += "; if [ ! -f '" + once + "' ]; then cp '" + seen + "' '" + once + "'; " + commit + "; kill -9 $$; fi"
+			f.r.finalVerify(t.Context())
+			recs := f.r.runnerVerifyRecords()
+			if len(recs) != 3 || recs[1].TimedOut || recs[1].Incomplete == "" || recs[2].Rerun || !recs[2].Good() || recs[2].HeadSHA != f.head(t) {
+				t.Fatalf("records = %+v, want an unfinished attempt and a whole one", recs)
+			}
+			want, before := "handed=yes\nother_test.go\n", 1
+			if got := read(t, once); got != want {
+				t.Fatalf("the first attempt saw %q", got)
+			}
+			if moved {
+				want, before = "handed=yes\nnew_test.go\nother_test.go\n", 0
+			}
+			if got := read(t, seen); got != want || recs[2].TestSelection.PassedBefore != before {
+				t.Fatalf("the second attempt saw %q, selection %+v, want %q", got, recs[2].TestSelection, want)
+			}
+		})
+	}
+}
+
 // TestAFailureBringsTheWholeListBack: a test that failed on HEAD, whatever it
 // measured, ends what passed there before it, in this run or an earlier one.
 func TestAFailureBringsTheWholeListBack(t *testing.T) {

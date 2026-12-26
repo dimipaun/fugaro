@@ -34,7 +34,8 @@
 // the test command's. The two ways this command fails on its own -- a report it
 // could not write, and a command that printed no events at all (which is what a
 // missing `-json` looks like, and would otherwise leave a green record holding
-// zero tests) -- exit 1 in its place and say why on stderr.
+// zero tests) -- exit 1 in its place and say why on stderr. A command that failed
+// before its first event still leaves a report: one [incomplete] case.
 package main
 
 import (
@@ -126,7 +127,15 @@ func execute(junitfile string, args []string, stdout, stderr io.Writer) (int, er
 	runErr := cmd.Wait()
 
 	if readErr != nil {
+		if runErr != nil {
+			rep = newReport()
+			rep.suite("command").running = true // verify.CommandIncomplete
+			readErr = errors.Join(readErr, rep.write(junitfile))
+		}
 		return 1, readErr
+	}
+	if cmd.ProcessState.ExitCode() < 0 {
+		rep.cut()
 	}
 	code := exitCode(runErr)
 	if err := rep.write(junitfile); err != nil {
@@ -222,6 +231,21 @@ func (r *report) finish() {
 	}
 }
 
+// cut marks a package [incomplete] when a signal ended the command, whose stream
+// can stop between two packages and look finished. It is the last one with a
+// test, so that a whole test clears it.
+func (r *report) cut() {
+	var last *suite
+	for _, s := range r.suites {
+		if last == nil || len(s.cases) > 0 {
+			last = s
+		}
+	}
+	if last != nil {
+		last.running, last.complete = true, false
+	}
+}
+
 // report is the test result one run of the command described, keyed the way
 // JUnit and internal/verify read it: one suite per package, one case per test.
 type report struct {
@@ -236,6 +260,11 @@ type suite struct {
 	elapsed     float64
 	failed      bool
 	buildFailed bool
+	// running is whether the stream has not reached the package's own outcome.
+	running bool
+	// complete is whether the test binary printed its bare PASS or FAIL line,
+	// which it does only after its last test.
+	complete bool
 	// output is the end of what the package printed outside any test, held only
 	// while it could still be the one account of a package that died.
 	output []byte
@@ -337,6 +366,15 @@ func (r *report) add(ev event, echo io.Writer) {
 		return
 	}
 	s := r.suite(name)
+	if ev.Package != "" {
+		s.running = true
+	}
+	if ev.Test != "" {
+		// A bare line before a test's event was the package's own print.
+		s.complete = false
+	} else if ev.Output == "PASS\n" || ev.Output == "FAIL\n" {
+		s.complete = true
+	}
 	switch ev.Action {
 	case "output":
 		switch {
@@ -354,6 +392,7 @@ func (r *report) add(ev event, echo io.Writer) {
 		s.buildFailed = true
 	case "pass", "fail", "skip":
 		if ev.Test == "" {
+			s.running = false
 			s.elapsed = ev.Elapsed
 			s.failed = ev.Action == "fail"
 			if ev.FailedBuild != "" {
@@ -379,8 +418,17 @@ func (r *report) add(ev event, echo io.Writer) {
 // exit code; the tests it left running are failed already (finish). A package
 // that died carries the end of its own output, the only account of why; one that
 // never built carries none, so a compile error is not read as a test's failure.
+// A package with a failing test, or cut while it ran, whose binary ended early
+// gets an [incomplete] case beside its tests, because the ones after that point
+// never started.
 func (s *suite) results() []*caseResult {
-	if !s.failed || slices.ContainsFunc(s.cases, func(c *caseResult) bool { return c.failed }) {
+	failing := slices.ContainsFunc(s.cases, func(c *caseResult) bool { return c.failed })
+	if !s.complete && !s.buildFailed && (s.running || s.failed && failing) {
+		c := &caseResult{name: "[incomplete]", failed: true}
+		c.output.WriteString("the test binary ended early: some tests may not have started\n")
+		return append(slices.Clip(s.cases), c)
+	}
+	if !s.failed || failing {
 		return s.cases
 	}
 	c := &caseResult{name: "[no test results]", failed: true}
