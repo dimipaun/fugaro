@@ -168,6 +168,24 @@ func TestAFailedSetupNamesTheDefaultAccountsRoles(t *testing.T) {
 	}
 }
 
+// The billing pause stops the run before a finished setup takes the roles back,
+// so a created project that pauses there names them too, and keeps them.
+func TestAPausedSetupNamesTheDefaultAccountsRoles(t *testing.T) {
+	r := newProjectRig(t)
+	r.withDefaultAccountGrants()
+	out, errOut, err := r.run(t, true, "", "--create-project", "--display-name", "Fugaro New")
+	all := refusalText(out, errOut, err)
+	if len(r.crm.Creates()) != 1 {
+		t.Fatalf("the run did not create the project, so it did not pause at billing: %v\n%s", err, all)
+	}
+	if !strings.Contains(all, "may still hold a primitive role") {
+		t.Errorf("a setup paused at billing does not name the default accounts' roles:\n%s", all)
+	}
+	if !r.holdsPrimitive(defCompute) {
+		t.Errorf("a run that paused at billing took the roles back, so the warning is false:\n%s", all)
+	}
+}
+
 // A currency a person chose survives a pause: the rerun refuses another one.
 // One nobody chose takes the account's.
 func TestAChosenCurrencySurvivesAPause(t *testing.T) {
