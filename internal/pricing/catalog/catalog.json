@@ -145,6 +145,52 @@
         }
       }
     },
+    "mistralai/mistral-5-flash": {
+      "context_tokens": 1048576,
+      "max_output_tokens": 262144,
+      "endpoints": 2,
+      "zdr_endpoints": 1,
+      "all": {
+        "cache_read_per_m": {
+          "min": "0.01",
+          "max": "0.0125",
+          "min_of": "mistral/contributor",
+          "max_of": "mistral/zdr"
+        },
+        "input_per_m": {
+          "min": "0.084",
+          "max": "0.105",
+          "min_of": "mistral/contributor",
+          "max_of": "mistral/zdr"
+        },
+        "output_per_m": {
+          "min": "0.24",
+          "max": "0.3",
+          "min_of": "mistral/contributor",
+          "max_of": "mistral/zdr"
+        }
+      },
+      "zdr": {
+        "cache_read_per_m": {
+          "min": "0.0125",
+          "max": "0.0125",
+          "min_of": "mistral/zdr",
+          "max_of": "mistral/zdr"
+        },
+        "input_per_m": {
+          "min": "0.105",
+          "max": "0.105",
+          "min_of": "mistral/zdr",
+          "max_of": "mistral/zdr"
+        },
+        "output_per_m": {
+          "min": "0.3",
+          "max": "0.3",
+          "min_of": "mistral/zdr",
+          "max_of": "mistral/zdr"
+        }
+      }
+    },
     "moonshotai/kimi-k3": {
       "context_tokens": 1000000,
       "max_output_tokens": 65535,
