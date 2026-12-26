@@ -160,6 +160,10 @@ func (r *run) watchSidecar(stageCtx context.Context, done <-chan struct{}, stage
 	}
 }
 
+// errSidecarDead is the cause of a stage cancelled because the sidecar died.
+// skippable refuses it: the run is lost, whichever stage it died under.
+var errSidecarDead = errors.New("the Headroom sidecar died or stopped responding")
+
 // stopStageForSidecar cancels the running stage because the compression
 // sidecar died under it. The cause is neither a halt nor a cancel, so the
 // run records no halt and no cancellation: the stage fails, with the reason
@@ -169,6 +173,6 @@ func (r *run) stopStageForSidecar() {
 	cancel := r.haltStage
 	r.mu.Unlock()
 	if cancel != nil {
-		cancel(errors.New("the Headroom sidecar died or stopped responding"))
+		cancel(errSidecarDead)
 	}
 }
