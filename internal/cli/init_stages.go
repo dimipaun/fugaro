@@ -761,7 +761,7 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// The spec was built before the node was read: recompose its profile jobs
 	// from the effective catalog, or the retirement deletes the node default's.
 	if next, err := installOptions(e.r.o, e.lc); err == nil {
-		e.spec.ProfileJobs = next.ProfileJobs
+		e.spec.ProfileJobs, e.spec.EnableVertex = next.ProfileJobs, next.EnableVertex
 	}
 	// The default job profile of every provider this project's repositories
 	// use joins the local config here, before the first stage plans, so that

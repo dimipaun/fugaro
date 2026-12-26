@@ -702,7 +702,13 @@ func (s *enginesMoveStage) unrouted(ctx context.Context) (ask func(model string)
 		case m != nil && m.node != nil && (m.waits || m.recorded != "" && m.recorded != m.etag):
 			table = m.node.ModelRouting
 		case m != nil:
-			table = modelRoutingForPublish(s.e.r.routingForPublish(s.e.lc), m.node, nil, nil)
+			// An engine moved into the file states its model, which no kept
+			// route answers for (keptRoutes).
+			var bare *projectpolicy.Policy
+			if m.node != nil {
+				bare = &projectpolicy.Policy{ModelRouting: m.node.ModelRouting, CraftPools: m.node.CraftPools}
+			}
+			table = modelRoutingForPublish(s.e.r.routingForPublish(s.e.lc), bare, nil, nil)
 		default:
 			table = modelRoutingForPublish(s.e.r.routingForPublish(s.e.lc), nil, nil, nil)
 		}
