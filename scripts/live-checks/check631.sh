@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check 631 — the key credential, on a real installation: `fugaro accounts add
-# <name> --type anthropic` (and `--type openrouter`) at YOUR terminal — the
+# <name> --type anthropic --shared` (and `--type openrouter`) at YOUR terminal — the
 # command's own hidden prompt and nothing echoed, no key shape in a file under
 # ~/.config/fugaro/ and none in a shell history, the refusal in a coding agent's
 # session, `fugaro accounts ls --json` naming each credential's serving path,
@@ -28,7 +28,7 @@
 #     left behind;
 #   * **the command's own hidden prompt, and nothing echoed**: BOTH credentials
 #     are declared with the value pasted at the COMMAND's own hidden prompt —
-#     `fugaro accounts add <name> --type <type>` runs AT your terminal: the
+#     `fugaro accounts add <name> --type <type> --shared` runs AT your terminal: the
 #     terminal on its input and a terminal on its output, which is the whole of
 #     the door a managed project's credential is created through
 #     (accountsAddOwnTerminal, internal/cli/accounts_managed.go) — so this check
@@ -52,10 +52,10 @@
 #     the credentials service's own audit line for that run — the credential's
 #     NAME, never a value;
 #   * **`fugaro accounts rm` and the pool that listed it**: the acceptance's
-#     last clause. The pool has the credential as its only member, so one
-#     `accounts rm` takes both; the check then reads `fugaro accounts pool ls`
-#     and `fugaro accounts ls` to see that neither is named. A pool the removal
-#     left behind is a finding, and is cleared with `fugaro accounts pool rm`.
+#     last clause. The pool has the credential as its only member, so
+#     `accounts rm` takes the credential and leaves the pool empty; the check
+#     reads `fugaro accounts pool ls` to see the pool still named, then clears
+#     it with `fugaro accounts pool rm --shared` and reads `fugaro accounts ls`.
 #
 # Nothing here reads a credential value out of the installation: names, types,
 # paths, prompts, statuses and reason words only. This check holds no value of
@@ -933,7 +933,7 @@ step_preflight() {
     if [ -n "$existing" ]; then
       preflight_block wiring \
         "the pool ${POOL} is already declared (${existing}), and this check declares it with its own member" \
-        "fugaro accounts pool rm $POOL"
+        "fugaro accounts pool rm $POOL --shared"
     fi
   fi
 
@@ -1066,8 +1066,8 @@ step_agent_refusal() {
   # below take the flag itself.
   local penv=()
   [ -z "$PROJECT_ARG" ] || penv=(FUGARO_PROJECT="$PROJECT_ARG")
-  say "reading what a coding agent's session is told: CLAUDECODE=1 fugaro accounts add ${ANTHROPIC} --type anthropic"
-  run_bounded "$CLI_TIMEOUT" add-refused "$SANDBOX" env CLAUDECODE=1 ${penv[@]+"${penv[@]}"} "$FUGARO_BIN" accounts add "$ANTHROPIC" --type anthropic
+  say "reading what a coding agent's session is told: CLAUDECODE=1 fugaro accounts add ${ANTHROPIC} --type anthropic --shared"
+  run_bounded "$CLI_TIMEOUT" add-refused "$SANDBOX" env CLAUDECODE=1 ${penv[@]+"${penv[@]}"} "$FUGARO_BIN" accounts add "$ANTHROPIC" --type anthropic --shared
   local out
   out=$(cat "$SCRATCH/add-refused.out" "$SCRATCH/add-refused.err" 2>/dev/null || true)
   if [ "$BOUNDED_TIMED_OUT" = yes ]; then
@@ -1075,7 +1075,7 @@ step_agent_refusal() {
     return 0
   fi
   if [ "$BOUNDED_STATUS" = 0 ]; then
-    fact agent-refusal FAIL "fugaro accounts add ${ANTHROPIC} --type anthropic exited 0 with CLAUDECODE set: a coding agent's session was not refused a key, and the acceptance's clause is that it is ('no agent runs any step of it'). What it printed is in $SCRATCH/add-refused.out"
+    fact agent-refusal FAIL "fugaro accounts add ${ANTHROPIC} --type anthropic --shared exited 0 with CLAUDECODE set: a coding agent's session was not refused a key, and the acceptance's clause is that it is ('no agent runs any step of it'). What it printed is in $SCRATCH/add-refused.out"
     return 0
   fi
   # The words a session is refused a credential entry in. The release answers
@@ -1101,7 +1101,7 @@ step_agent_refusal() {
       declared=no
     fi
   fi
-  fact agent-refusal PASS "fugaro accounts add ${ANTHROPIC} --type anthropic with CLAUDECODE set exited ${BOUNDED_STATUS} and told the session '$(printf '%s' "$out" | grep -m1 -v '^$' | tr -s ' ' || true)' — and fugaro accounts ls --json after it names ${ANTHROPIC} ${declared}. A session may write the declaration and never the key: no value was read and none was stored, which is what that sentence promises"
+  fact agent-refusal PASS "fugaro accounts add ${ANTHROPIC} --type anthropic --shared with CLAUDECODE set exited ${BOUNDED_STATUS} and told the session '$(printf '%s' "$out" | grep -m1 -v '^$' | tr -s ' ' || true)' — and fugaro accounts ls --json after it names ${ANTHROPIC} ${declared}. A session may write the declaration and never the key: no value was read and none was stored, which is what that sentence promises"
 }
 
 # ADD_STREAMS is the pair of files one declaration's output was captured in.
@@ -1130,27 +1130,27 @@ step_add_anthropic() {
   owner "Paste the value for the credential ${ANTHROPIC} (--type anthropic) now, at the COMMAND's own hidden prompt."
   owner "That prompt is the one the acceptance names: it is hidden by the command itself, what you type is read by the command and by nothing else here, and this check never holds it."
   owner ""
-  say "declaring the Anthropic-key credential: fugaro accounts add ${ANTHROPIC} --type anthropic (at your terminal: its own hidden prompt, and what it prints comes back here)"
-  run_at_terminal "$DECLARE_TIMEOUT" add-anthropic "$SANDBOX" "$FUGARO_BIN" accounts add "$ANTHROPIC" --type anthropic
+  say "declaring the Anthropic-key credential: fugaro accounts add ${ANTHROPIC} --type anthropic --shared (at your terminal: its own hidden prompt, and what it prints comes back here)"
+  run_at_terminal "$DECLARE_TIMEOUT" add-anthropic "$SANDBOX" "$FUGARO_BIN" accounts add "$ANTHROPIC" --type anthropic --shared
   if [ "$BOUNDED_TIMED_OUT" = yes ]; then
-    unmeasured add-anthropic "fugaro accounts add ${ANTHROPIC} --type anthropic did not finish inside ${DECLARE_TIMEOUT}s and was ended: what it printed is in $SCRATCH/add-anthropic.out and $SCRATCH/add-anthropic.err"
+    unmeasured add-anthropic "fugaro accounts add ${ANTHROPIC} --type anthropic --shared did not finish inside ${DECLARE_TIMEOUT}s and was ended: what it printed is in $SCRATCH/add-anthropic.out and $SCRATCH/add-anthropic.err"
     return 0
   fi
   # 3 is the runner's own "no terminal" (at_terminal.py's NO_TERMINAL): the
   # command was never started, so there are no words of its own to read here,
   # and the runner's cause is in the capture it wrote.
   if [ "$BOUNDED_STATUS" = 3 ]; then
-    fact add-anthropic FAIL "fugaro accounts add ${ANTHROPIC} --type anthropic was not run: $(head -n 1 "$SCRATCH/add-anthropic.err" 2>/dev/null || true). A command given anything but your terminal refuses it in your own words and names a cause that is not the one"
+    fact add-anthropic FAIL "fugaro accounts add ${ANTHROPIC} --type anthropic --shared was not run: $(head -n 1 "$SCRATCH/add-anthropic.err" 2>/dev/null || true). A command given anything but your terminal refuses it in your own words and names a cause that is not the one"
     return 0
   fi
   if [ "$BOUNDED_STATUS" != 0 ]; then
-    fact add-anthropic FAIL "fugaro accounts add ${ANTHROPIC} --type anthropic exited ${BOUNDED_STATUS} in ${SANDBOX}: the credential the acceptance's sandbox run is served by was not declared. Its own words are in $SCRATCH/add-anthropic.err — it never quotes a value"
+    fact add-anthropic FAIL "fugaro accounts add ${ANTHROPIC} --type anthropic --shared exited ${BOUNDED_STATUS} in ${SANDBOX}: the credential the acceptance's sandbox run is served by was not declared. Its own words are in $SCRATCH/add-anthropic.err — it never quotes a value"
     return 0
   fi
   ANTHROPIC_DECLARED=yes
   local said
   said=$(grep -m1 'no job is deployed' "$SCRATCH/add-anthropic.out" 2>/dev/null || true)
-  fact add-anthropic PASS "fugaro accounts add ${ANTHROPIC} --type anthropic declared the credential of ${INSTALLATION} from the value you pasted at the command's own hidden prompt, and the CLI stored it under its own derived secret (credential-${ANTHROPIC}-key, never an account's token container)${said:+ — it said: ${said}}"
+  fact add-anthropic PASS "fugaro accounts add ${ANTHROPIC} --type anthropic --shared declared the credential of ${INSTALLATION} from the value you pasted at the command's own hidden prompt, and the CLI stored it under its own derived secret (credential-${ANTHROPIC}-key, never an account's token container)${said:+ — it said: ${said}}"
 }
 
 # step_nothing_echoed: the acceptance's "nothing echoed". This check never holds
@@ -1177,10 +1177,10 @@ step_nothing_echoed() {
     fi
   done
   if [ "$hits" != 0 ]; then
-    fact nothing-echoed FAIL "the output of fugaro accounts add --type for ${named} carries a line shaped like a provider key: a command that echoes the value it stores writes it into every transcript of this check, and the acceptance's clause is that nothing is echoed. This check prints no line shaped like one (it redacts the shape before it relays a command's output to your screen); what each command printed is in $SCRATCH/add-anthropic.err and $SCRATCH/add-openrouter.err"
+    fact nothing-echoed FAIL "the output of fugaro accounts add --shared --type for ${named} carries a line shaped like a provider key: a command that echoes the value it stores writes it into every transcript of this check, and the acceptance's clause is that nothing is echoed. This check prints no line shaped like one (it redacts the shape before it relays a command's output to your screen); what each command printed is in $SCRATCH/add-anthropic.err and $SCRATCH/add-openrouter.err"
     return 0
   fi
-  fact nothing-echoed PASS "neither the stdout nor the stderr of fugaro accounts add --type for ${names[*]} carries a line shaped like a provider key (${scanned} stream(s) scanned, 0 of them carrying one): the value was read with no echo at the command's own hidden prompt and printed nowhere"
+  fact nothing-echoed PASS "neither the stdout nor the stderr of fugaro accounts add --shared --type for ${names[*]} carries a line shaped like a provider key (${scanned} stream(s) scanned, 0 of them carrying one): the value was read with no echo at the command's own hidden prompt and printed nowhere"
 }
 
 # step_add_openrouter: the acceptance's second type, at the COMMAND's own hidden
@@ -1194,22 +1194,22 @@ step_add_openrouter() {
   owner "Now paste the value for the credential ${OPENROUTER} (--type openrouter) at the COMMAND's own prompt."
   owner "That prompt is the one the acceptance names: it is hidden by the command itself, and what you type is read by the command and by nothing else here."
   owner ""
-  say "declaring the OpenRouter credential: fugaro accounts add ${OPENROUTER} --type openrouter (at your terminal: its own hidden prompt, and what it prints comes back here)"
-  run_at_terminal "$DECLARE_TIMEOUT" add-openrouter "$SANDBOX" "$FUGARO_BIN" accounts add "$OPENROUTER" --type openrouter
+  say "declaring the OpenRouter credential: fugaro accounts add ${OPENROUTER} --type openrouter --shared (at your terminal: its own hidden prompt, and what it prints comes back here)"
+  run_at_terminal "$DECLARE_TIMEOUT" add-openrouter "$SANDBOX" "$FUGARO_BIN" accounts add "$OPENROUTER" --type openrouter --shared
   if [ "$BOUNDED_TIMED_OUT" = yes ]; then
-    unmeasured add-openrouter "fugaro accounts add ${OPENROUTER} --type openrouter did not finish inside ${DECLARE_TIMEOUT}s and was ended: what it printed is in $SCRATCH/add-openrouter.out and $SCRATCH/add-openrouter.err"
+    unmeasured add-openrouter "fugaro accounts add ${OPENROUTER} --type openrouter --shared did not finish inside ${DECLARE_TIMEOUT}s and was ended: what it printed is in $SCRATCH/add-openrouter.out and $SCRATCH/add-openrouter.err"
     return 0
   fi
   if [ "$BOUNDED_STATUS" = 3 ]; then
-    fact add-openrouter FAIL "fugaro accounts add ${OPENROUTER} --type openrouter was not run: $(head -n 1 "$SCRATCH/add-openrouter.err" 2>/dev/null || true). A command given anything but your terminal refuses it in your own words and names a cause that is not the one"
+    fact add-openrouter FAIL "fugaro accounts add ${OPENROUTER} --type openrouter --shared was not run: $(head -n 1 "$SCRATCH/add-openrouter.err" 2>/dev/null || true). A command given anything but your terminal refuses it in your own words and names a cause that is not the one"
     return 0
   fi
   if [ "$BOUNDED_STATUS" != 0 ]; then
-    fact add-openrouter FAIL "fugaro accounts add ${OPENROUTER} --type openrouter exited ${BOUNDED_STATUS} in ${SANDBOX}: the acceptance's second type was not declared. Its own words are in $SCRATCH/add-openrouter.err — it never quotes a value"
+    fact add-openrouter FAIL "fugaro accounts add ${OPENROUTER} --type openrouter --shared exited ${BOUNDED_STATUS} in ${SANDBOX}: the acceptance's second type was not declared. Its own words are in $SCRATCH/add-openrouter.err — it never quotes a value"
     return 0
   fi
   OPENROUTER_DECLARED=yes
-  fact add-openrouter PASS "fugaro accounts add ${OPENROUTER} --type openrouter declared the second credential of ${INSTALLATION} at the command's own hidden prompt, and the CLI stored it under credential-${OPENROUTER}-key"
+  fact add-openrouter PASS "fugaro accounts add ${OPENROUTER} --type openrouter --shared declared the second credential of ${INSTALLATION} at the command's own hidden prompt, and the CLI stored it under credential-${OPENROUTER}-key"
 }
 
 # step_prompt_hidden: each command's own prompt, out of that command's own
@@ -1233,7 +1233,7 @@ step_prompt_hidden() {
     esac
   done
   if [ -n "$missing" ]; then
-    fact prompt-hidden FAIL "the output of fugaro accounts add --type for ${missing} does not carry the command's own hidden prompt ('Paste the value for credential-<name>-key (input hidden), then press Enter:'): the acceptance's clause is that the value is read at THAT prompt with nothing echoed, and a command whose prompt never appeared read the value some other way — a flag, an argument or a pipe. What each command printed is in $SCRATCH/add-anthropic.err and $SCRATCH/add-openrouter.err"
+    fact prompt-hidden FAIL "the output of fugaro accounts add --shared --type for ${missing} does not carry the command's own hidden prompt ('Paste the value for credential-<name>-key (input hidden), then press Enter:'): the acceptance's clause is that the value is read at THAT prompt with nothing echoed, and a command whose prompt never appeared read the value some other way — a flag, an argument or a pipe. What each command printed is in $SCRATCH/add-anthropic.err and $SCRATCH/add-openrouter.err"
     return 0
   fi
   fact prompt-hidden PASS "each declaration carries the command's own hidden prompt on the command's own output (${prompts}) and no other door was opened: the values you pasted were read at that prompt, by the commands, on your terminal — never handed over by this check on a pipe, a flag or an argument"
@@ -1351,10 +1351,10 @@ step_wiring() {
     unmeasured wiring "the credential the run should be served by was not declared (its row above says why), so there is no pool this check may put in one"
     return 0
   fi
-  say "wiring the run's craft to the check's own pool: fugaro accounts pool add ${POOL} ${ANTHROPIC} --owner ${OWNER}"
-  run_bounded "$CLI_TIMEOUT" pool-add "$SANDBOX" "$FUGARO_BIN" accounts pool add "$POOL" "$ANTHROPIC" --owner "$OWNER"
+  say "wiring the run's craft to the check's own pool: fugaro accounts pool add ${POOL} ${ANTHROPIC} --owner ${OWNER} --shared"
+  run_bounded "$CLI_TIMEOUT" pool-add "$SANDBOX" "$FUGARO_BIN" accounts pool add "$POOL" "$ANTHROPIC" --owner "$OWNER" --shared
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured wiring "fugaro accounts pool add ${POOL} ${ANTHROPIC} --owner ${OWNER} did not write the pool in ${SANDBOX} (exit ${BOUNDED_STATUS}): a pool published to the policy node needs an owner, and the sandbox installation's own address is what this check passed. Its own words are in $SCRATCH/pool-add.err — pass CHECK631_OWNER with the address this installation serves the pool to, and run the check again"
+    unmeasured wiring "fugaro accounts pool add ${POOL} ${ANTHROPIC} --owner ${OWNER} --shared did not write the pool in ${SANDBOX} (exit ${BOUNDED_STATUS}): a pool published to the policy node needs an owner, and the sandbox installation's own address is what this check passed. Its own words are in $SCRATCH/pool-add.err — pass CHECK631_OWNER with the address this installation serves the pool to, and run the check again"
     return 0
   fi
   POOL_WRITTEN=yes
@@ -1599,15 +1599,15 @@ step_unwiring() {
 }
 
 # step_rm_pool: the acceptance's "fugaro accounts rm clearing a pool that listed
-# it": the check's own pool has the credential as its only member, so the one
-# removal takes both.
+# it": the check's own pool has the credential as its only member, so the
+# removal leaves it empty.
 step_rm_pool() {
   if [ "$ANTHROPIC_DECLARED" != yes ]; then
     unmeasured rm-pool "the credential was not declared (its row above says why), so there is nothing to remove"
     return 0
   fi
   if [ "$POOL_WRITTEN" != yes ]; then
-    unmeasured rm-pool "the check's own pool was not written (the wiring row above says why), so there is no pool for the removal to clear"
+    unmeasured rm-pool "the check's own pool was not written (the wiring row above says why), so there is no pool for the removal to empty"
     return 0
   fi
   say "removing the credential while the pool lists it: fugaro accounts rm ${ANTHROPIC}"
@@ -1619,7 +1619,7 @@ step_rm_pool() {
     return 0
   fi
   if [ "$BOUNDED_STATUS" != 0 ]; then
-    fact rm-pool FAIL "fugaro accounts rm ${ANTHROPIC} exited ${BOUNDED_STATUS} while the pool ${POOL} listed it: '${out}'. The removal takes the credential out of its pools, and this pool had no other member and no route names it"
+    fact rm-pool FAIL "fugaro accounts rm ${ANTHROPIC} exited ${BOUNDED_STATUS} while the pool ${POOL} listed it: '${out}'. The removal takes the credential out of its pools, and an emptied pool stays"
     return 0
   fi
   ANTHROPIC_REMOVED=yes
@@ -1627,18 +1627,18 @@ step_rm_pool() {
   [ -z "$PROJECT_ARG" ] || pflag=(--project "$PROJECT_ARG")
   run_bounded "$CLI_TIMEOUT" pools-after "$SANDBOX" "$FUGARO_BIN" accounts pool ls ${pflag[@]+"${pflag[@]}"}
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured rm-pool "fugaro accounts rm ${ANTHROPIC} succeeded, and fugaro accounts pool ls did not answer (exit ${BOUNDED_STATUS}), so whether the pool ${POOL} went with it is not known"
+    unmeasured rm-pool "fugaro accounts rm ${ANTHROPIC} succeeded, and fugaro accounts pool ls did not answer (exit ${BOUNDED_STATUS}), so whether the pool ${POOL} stayed is not known"
     return 0
   fi
-  if awk -v p="$POOL" 'NR > 2 && $1 == p { found = 1 } END { exit !found }' "$SCRATCH/pools-after.out"; then
-    fact rm-pool FAIL "fugaro accounts rm ${ANTHROPIC} exited 0 and the pool ${POOL}, whose only member it was, is still declared: a pool goes with its last member"
+  if ! awk -v p="$POOL" 'NR > 2 && $1 == p { found = 1 } END { exit !found }' "$SCRATCH/pools-after.out"; then
+    POOL_WRITTEN=no
+    fact rm-pool FAIL "fugaro accounts rm ${ANTHROPIC} exited 0 and the pool ${POOL}, whose only member it was, is gone: an emptied pool stays"
     return 0
   fi
-  POOL_WRITTEN=no
-  fact rm-pool PASS "fugaro accounts rm ${ANTHROPIC} removed the credential and the pool ${POOL}, whose only member it was, in one step: fugaro accounts pool ls no longer names the pool"
+  fact rm-pool PASS "fugaro accounts rm ${ANTHROPIC} removed the credential and left the pool ${POOL}, whose only member it was, empty: fugaro accounts pool ls still names it"
 }
 
-# step_rm_clears: a pool the removal left behind is cleared first, then the
+# step_rm_clears: the emptied pool is cleared first, then the
 # second credential goes and the listing is read back.
 step_rm_clears() {
   if [ "$ANTHROPIC_DECLARED" != yes ]; then
@@ -1646,10 +1646,10 @@ step_rm_clears() {
     return 0
   fi
   if [ "$POOL_WRITTEN" = yes ]; then
-    say "clearing the pool the removal left: fugaro accounts pool rm ${POOL}"
-    run_bounded "$CLI_TIMEOUT" pool-rm "$SANDBOX" "$FUGARO_BIN" accounts pool rm "$POOL"
+    say "clearing the emptied pool: fugaro accounts pool rm ${POOL} --shared"
+    run_bounded "$CLI_TIMEOUT" pool-rm "$SANDBOX" "$FUGARO_BIN" accounts pool rm "$POOL" --shared
     if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-      unmeasured rm-clears "fugaro accounts pool rm ${POOL} did not remove the pool in ${SANDBOX} (exit ${BOUNDED_STATUS}): its own words are in $SCRATCH/pool-rm.err — remove it yourself with that command, then the two credentials with 'fugaro accounts rm'"
+      unmeasured rm-clears "fugaro accounts pool rm ${POOL} --shared did not remove the pool in ${SANDBOX} (exit ${BOUNDED_STATUS}): its own words are in $SCRATCH/pool-rm.err — remove it yourself with that command, then the two credentials with 'fugaro accounts rm'"
       return 0
     fi
     POOL_WRITTEN=no
@@ -1698,7 +1698,7 @@ restore() {
     undone="the craft ${CRAFT}'s access STILL names the check's own pool ${POOL}: put it back yourself with 'fugaro accounts craft set ${CRAFT} --access ${PREV_ACCESS}', and publish the node again with 'fugaro project policy publish'"
   fi
   if [ "$POOL_WRITTEN" = yes ]; then
-    notes="${notes:+$notes; }the pool ${POOL} is still declared: remove it with 'fugaro accounts pool rm ${POOL}'"
+    notes="${notes:+$notes; }the pool ${POOL} is still declared: remove it with 'fugaro accounts pool rm ${POOL} --shared'"
   fi
   if [ "$REMOVED" != yes ] && [ "$ANTHROPIC_DECLARED" = yes ]; then
     notes="${notes:+$notes; }the credential ${ANTHROPIC} is still declared: remove it with 'fugaro accounts rm ${ANTHROPIC}' (and the OpenRouter one with 'fugaro accounts rm ${OPENROUTER}') once no pool lists it"
@@ -1763,15 +1763,15 @@ plan() {
   say "CHECK 631 plan (dry run: nothing below is run, and no row in the block was measured)"
   say "  [read] fugaro doctor --project <name> --all in ${SANDBOX} — the project line: which installation this is"
   say "  [read] fugaro craft ls --json, fugaro project policy show --json, fugaro accounts pool ls and fugaro accounts ls --json in ${SANDBOX} — the craft, its chain, the access the node declares and the pools and credentials as they are"
-  say "  [read] CLAUDECODE=1 fugaro accounts add ${ANTHROPIC} --type anthropic — what a coding agent's session is told"
-  say "  [YOU, write] fugaro accounts add ${ANTHROPIC} --type anthropic at your own terminal: the COMMAND reads the value at its own hidden prompt — the credential, stored under credential-${ANTHROPIC}-key"
-  say "  [YOU, write] fugaro accounts add ${OPENROUTER} --type openrouter at your own terminal, the value again at the command's own hidden prompt"
+  say "  [read] CLAUDECODE=1 fugaro accounts add ${ANTHROPIC} --type anthropic --shared — what a coding agent's session is told"
+  say "  [YOU, write] fugaro accounts add ${ANTHROPIC} --type anthropic --shared at your own terminal: the COMMAND reads the value at its own hidden prompt — the credential, stored under credential-${ANTHROPIC}-key"
+  say "  [YOU, write] fugaro accounts add ${OPENROUTER} --type openrouter --shared at your own terminal, the value again at the command's own hidden prompt"
   say "  [read] the SHAPE of a provider key in the command's own output, in ${FUGARO_CONFIG_DIR:-~/.config/fugaro} and in every shell history file — this check never holds a value, so names and shapes only"
-  say "  [write] fugaro accounts pool add ${POOL} ${ANTHROPIC} --owner ${OWNER}, then fugaro accounts craft set ${CRAFT} --access ${POOL}"
+  say "  [write] fugaro accounts pool add ${POOL} ${ANTHROPIC} --owner ${OWNER} --shared, then fugaro accounts craft set ${CRAFT} --access ${POOL}"
   say "  [write] fugaro project policy publish — the node the run's access half is read from"
   say "  [network, BILLABLE] fugaro run --repo ${SANDBOX}${RECIPE:+ --recipe ${RECIPE}} --json \"${TASK}\" — one sandbox run, followed to its end"
   say "  [read] gcloud storage cat gs://fugaro-runs-<gcp-project>/runs/<slug>/<run>/result.json and gcloud logging read (credsvc: audit for the run)"
-  say "  [write] fugaro accounts craft set ${CRAFT} --access ${PREV_ACCESS:-<the access it had>}, fugaro project policy publish, fugaro accounts rm ${ANTHROPIC} (and fugaro accounts pool rm ${POOL} if it leaves the pool) and fugaro accounts rm ${OPENROUTER} — the unwinding"
+  say "  [write] fugaro accounts craft set ${CRAFT} --access ${PREV_ACCESS:-<the access it had>}, fugaro project policy publish, fugaro accounts rm ${ANTHROPIC} (then fugaro accounts pool rm ${POOL} --shared, the pool it leaves empty) and fugaro accounts rm ${OPENROUTER} — the unwinding"
   for key in installation declaration agent-refusal add-anthropic add-openrouter prompt-hidden nothing-echoed no-file no-history serving-path wiring publish run-launched terminal record served-by unwiring rm-pool rm-clears; do
     fact "$key" INFO "planned: only a real run with your own two declarations at your terminal measures this row; --dry-run did not"
   done
