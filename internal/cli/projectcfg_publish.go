@@ -17,6 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -371,6 +372,9 @@ func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out
 		}
 	}
 	merged, err := mergeProjectKeys(base, ours, theirs, resolve, out, hideBase, read, pull)
+	if err == nil {
+		merged, err = oneModelForm(merged, ours, theirs, resolve, out, read)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -378,6 +382,81 @@ func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out
 		merged, _, err = withoutTopLevel(merged, func(k string) bool { return k == images })
 	}
 	return merged, err
+}
+
+// oneModelForm settles each craft the merge left with both a model from one side
+// and a models list from the other, which no reader accepts: the published form
+// stays where that side was chosen, else this machine's.
+func oneModelForm(merged, ours, theirs []byte, resolve configmerge.Resolution, out io.Writer, read map[string]bool) ([]byte, error) {
+	at := func(n *yaml.Node, path ...string) *yaml.Node {
+		for _, key := range path {
+			n = mappingChildNode(n, key)
+		}
+		return n
+	}
+	// An empty or null list decodes as none.
+	sets := func(craft *yaml.Node, key string) bool {
+		n := at(craft, key)
+		return n != nil && n.Tag != "!!null" && (n.Kind != yaml.SequenceNode || len(n.Content) > 0)
+	}
+	var docs [3]yaml.Node
+	for i, data := range [][]byte{merged, ours, theirs} {
+		if err := yaml.Unmarshal(data, &docs[i]); err != nil {
+			return nil, userErr("%s", pluginwire.Printable(oneLineCLI(err.Error())))
+		}
+		if len(docs[i].Content) != 1 {
+			return merged, nil
+		}
+	}
+	root := docs[0].Content[0]
+	blocks := [][]string{{"crafts"}}
+	if engines := at(root, "engines"); engines != nil {
+		for i := 0; i+1 < len(engines.Content); i += 2 {
+			blocks = append(blocks, []string{"engines", engines.Content[i].Value, "crafts"})
+		}
+	}
+	changed := false
+	for _, block := range blocks {
+		for _, name := range config.CraftNames {
+			path := append(slices.Clone(block), name)
+			craft := at(root, path...)
+			if !sets(craft, "model") || !sets(craft, "models") {
+				continue
+			}
+			side := resolve.All
+			if read[path[0]] {
+				side = configmerge.SideOurs
+			}
+			for _, key := range []string{"model", "models"} {
+				if s, ok := resolve.Keys[configmerge.Conflict{Path: append(slices.Clone(path), key)}.Key()]; ok {
+					side = s
+				}
+			}
+			chosen, whose := docs[1].Content[0], "this machine's"
+			if side == configmerge.SideTheirs {
+				chosen, whose = docs[2].Content[0], "the published"
+			}
+			kept, dropped := "model", "models"
+			if sets(at(chosen, path...), "models") {
+				kept, dropped = dropped, kept
+			}
+			for i := 0; i+1 < len(craft.Content); i += 2 {
+				if craft.Content[i].Value == dropped {
+					craft.Content = slices.Delete(craft.Content, i, i+2)
+					break
+				}
+			}
+			changed = true
+			if out != nil {
+				shown := configmerge.Conflict{Path: path}.ShownKey()
+				fmt.Fprintln(out, cappedLine(pluginwire.Printable(fmt.Sprintf("%s: kept %s %s, not the other side's %s", shown, whose, kept, dropped))))
+			}
+		}
+	}
+	if !changed {
+		return merged, nil
+	}
+	return configmerge.Marshal(&docs[0])
 }
 
 // mergeProjectKeys is mergeProject over documents whose maps are ready to merge.
