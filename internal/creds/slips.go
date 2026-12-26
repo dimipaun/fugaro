@@ -777,6 +777,27 @@ func (s *RTDBStore) Cancel(ctx context.Context, slug, run string) (Pause, error)
 	})
 }
 
+// OtherPauseHeldBy reports whether a pause of this repository other than the one
+// of run also names by as its resumer. A run continues one pause, so two that
+// name it are one real holder and one launcher's word.
+func (s *RTDBStore) OtherPauseHeldBy(ctx context.Context, slug, run, by string) (bool, error) {
+	if slug == "" || run == "" || by == "" {
+		return false, ErrPauseMalformed
+	}
+	var held map[string]struct {
+		ResumedBy string `json:"resumed_by"`
+	}
+	if _, _, err := s.db().GetETag(ctx, pathPauses+"/"+seg("slug", slug), &held); err != nil {
+		return false, fmt.Errorf("creds: reading the pauses held by run %q: %w", by, err)
+	}
+	for name, p := range held {
+		if name != seg("run id", run) && p.ResumedBy == by {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // Resume marks a pause resumed by one run, and it is the whole of "once": the
 // mark is written under a compare-and-set against the record it read, so two
 // asks arriving in the same instant resume one chain once and the loser is

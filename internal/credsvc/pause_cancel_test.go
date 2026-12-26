@@ -569,7 +569,7 @@ func TestCancelAndLaunchInEveryOrder(t *testing.T) {
 			}
 			if tc.cancel == ok {
 				r.wantCancelled(t)
-			} else if !strings.Contains(r.cancelBody, r.run) || tc.cancelled != strings.Contains(r.cancelBody, "the pause is cancelled, but") || r.cancelLines != 1 {
+			} else if !strings.Contains(r.cancelBody, r.run) || tc.cancelled != strings.Contains(r.cancelBody, "cancelled, but ") || r.cancelLines != 1 {
 				t.Errorf("the refused cancel says %s in %d lines, want the run and what became of the pause in one", r.cancelBody, r.cancelLines)
 			}
 		})
@@ -600,7 +600,7 @@ func TestAWithdrawnIdentityCannotBeClaimed(t *testing.T) {
 		if _, err := store.Claim(ctx, ticketTestSlug, run, claim); !errors.Is(err, identitywire.ErrNoRecord) {
 			t.Errorf("a claim after the withdrawal answers %v, want %v", err, identitywire.ErrNoRecord)
 		}
-		if err := marksOf(t, store).Withdraw(ctx, ticketTestSlug, run, ""); err != nil {
+		if err := marksOf(t, store).Withdraw(ctx, ticketTestSlug, run, rec.TicketHash); err != nil {
 			t.Errorf("a second withdrawal answers %v, want none", err)
 		}
 	})
@@ -614,13 +614,13 @@ func TestAWithdrawnIdentityCannotBeClaimed(t *testing.T) {
 		}
 	})
 	t.Run("a claim that wins the race", func(t *testing.T) {
-		store, db, _ := put(t)
+		store, db, rec := put(t)
 		db.beforePut = func(string) error {
 			db.beforePut = nil
 			_, err := store.Claim(ctx, ticketTestSlug, run, claim)
 			return err
 		}
-		if err := marksOf(t, store).Withdraw(ctx, ticketTestSlug, run, ""); !errors.Is(err, identitywire.ErrClaimed) {
+		if err := marksOf(t, store).Withdraw(ctx, ticketTestSlug, run, rec.TicketHash); !errors.Is(err, identitywire.ErrClaimed) {
 			t.Errorf("a withdrawal that lost to a claim answers %v, want %v", err, identitywire.ErrClaimed)
 		}
 		if rec, found, _ := store.Get(ctx, ticketTestSlug, run); !found || rec.Claimed.Account == "" {
@@ -637,5 +637,91 @@ func TestCancelThatWinsAtTheGrantsWriteIsNamed(t *testing.T) {
 	r.grant(t)
 	if r.grantCode != StatusRequestRefused || !strings.Contains(r.grantBody, pauseResumeCancelled) {
 		t.Errorf("the grant is answered %d %s, want the cancel named", r.grantCode, r.grantBody)
+	}
+}
+
+// resumed_by is the word of whoever took the grant, so a launcher can name any
+// run there: a record that is not this pause's resumer is left alone, on the
+// first cancel and on the second, and the pause is still cancelled.
+func TestCancelLeavesARunThatIsNotItsResumerAlone(t *testing.T) {
+	attempt := identitywire.AttemptID("wi-1:1")
+	for name, rec := range map[string]identitywire.Record{
+		"another person's":           {Caller: testOtherLauncher, Class: identitywire.ClassPerson},
+		"the orchestrator's attempt": {Caller: testOrchestratorSA, Class: identitywire.ClassOrchestrator, Attempt: attempt},
+	} {
+		for _, state := range []string{"", launchStarted} {
+			t.Run(name+" "+state, func(t *testing.T) {
+				r := newCancelRig(t)
+				rec.At, rec.TicketHash = r.now, identitywire.Digest("their-ticket")
+				if err := r.store.Put(context.Background(), r.slug, r.run, rec); err != nil {
+					t.Fatal(err)
+				}
+				if state != "" {
+					if err := marksOf(t, r.store).CreateLaunchMark(context.Background(), r.slug, r.run, launchMark{Caller: rec.Caller, State: state, At: r.now, Nonce: "n"}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				r.grant(t)
+				if got := r.pause(t).ResumedBy; got != r.run {
+					t.Fatalf("the pause is held by %q, want the named run", got)
+				}
+				for _, nth := range []string{"first", "second"} {
+					r.cancel(t)
+					if r.cancelCode != http.StatusOK || r.cancelBody != "" || !r.pause(t).Cancelled || !r.nodeCancelled(t) {
+						t.Errorf("the %s cancel is answered %d %q, want the pause cancelled and nothing said of the run", nth, r.cancelCode, r.cancelBody)
+					}
+					if !r.hasRecord(t) || r.recordOf(t).TicketHash != rec.TicketHash {
+						t.Errorf("the %s cancel withdrew a record that is not this pause's resumer's", nth)
+					}
+				}
+			})
+		}
+	}
+}
+
+// The orchestrator resumes everybody's pauses: its record is withdrawn only
+// while no other pause names the run.
+func TestCancelOfAPauseTheOrchestratorResumed(t *testing.T) {
+	const theirs = "20260101-000000-eeee"
+	for name, twice := range map[string]bool{"this pause's": false, "another pause's": true} {
+		t.Run(name, func(t *testing.T) {
+			r := newCancelRig(t)
+			r.grant(t)
+			if twice {
+				r.db.Set(creds.PathPause(r.slug, theirs), creds.Pause{
+					Launcher: routing.Principal{Kind: routing.PrincipalPerson, ID: otherLauncherSub}, ResumeAt: 1, Chain: theirs, ResumedBy: r.run,
+				})
+			}
+			a := r.ask()
+			a.Slip, a.Resumes = r.slip, resumedRun
+			r.be.failWith(errors.New("the platform did not answer"))
+			r.answered(t, r.orchestratorToken(), a, StatusUnavailable, identitywire.LaunchUnknown)
+			r.cancel(t)
+			if !twice {
+				r.wantCancelled(t)
+				return
+			}
+			for range 2 {
+				if r.cancelCode != StatusRequestRefused || !strings.Contains(r.cancelBody, pauseCancelHeldTwice(r.run)) || !r.pause(t).Cancelled || !r.hasRecord(t) {
+					t.Errorf("the cancel is answered %d %s, want the pause cancelled, the record kept and the run named", r.cancelCode, r.cancelBody)
+				}
+				r.cancel(t)
+			}
+		})
+	}
+}
+
+// The CLI prints its own words ahead of the service's (pauseRouteRefusal).
+func TestCancelSentencesFitOneLine(t *testing.T) {
+	const run = "20261120-090000-abcd"
+	for typ, sentences := range map[string][]string{
+		ErrorRequestRefused:   {pauseCancelGoing(run), pauseCancelTooLate(run), pauseCancelHeldTwice(run)},
+		ErrorStateUnavailable: {pauseCancelUnread, pauseCancelUnwithdrawn},
+	} {
+		for _, s := range sentences {
+			if line := "the installation's credentials service refused this call (" + typ + ", 400): " + s; len(line) > 140 {
+				t.Errorf("%d characters: %s", len(line), line)
+			}
+		}
 	}
 }

@@ -197,10 +197,9 @@ func (s rtdbIssuanceStore) Claim(ctx context.Context, slug, run string, claim id
 // under the ETag the record was read with.
 var errWithdraw = errors.New("credsvc: the record is withdrawn")
 
-// Withdraw deletes a run's unclaimed record, so its ticket can never be claimed
-// (D5188). A claimed one is ErrClaimed and stays; a run with no record is
-// already withdrawn. ticketHash, when set, limits it to the record of that one
-// ticket: a launch never withdraws a newer launch's.
+// Withdraw deletes a run's unclaimed record while it is the one of ticketHash,
+// so that ticket can never be claimed (D5188). A claimed one is ErrClaimed and
+// stays; no record, or another ticket's, is nothing to withdraw.
 func (s rtdbIssuanceStore) Withdraw(ctx context.Context, slug, run, ticketHash string) error {
 	path, err := issuancePath(slug, run)
 	if err != nil {
@@ -208,7 +207,7 @@ func (s rtdbIssuanceStore) Withdraw(ctx context.Context, slug, run, ticketHash s
 	}
 	_, err = s.update(ctx, path, nil, func(cur identitywire.Record, found bool) (identitywire.Record, bool, error) {
 		switch {
-		case !found, ticketHash != "" && cur.TicketHash != ticketHash:
+		case !found, cur.TicketHash != ticketHash:
 			return cur, false, nil
 		case cur.Claimed.Account != "":
 			return cur, false, identitywire.ErrClaimed

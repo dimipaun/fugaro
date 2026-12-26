@@ -234,6 +234,10 @@ A pause a run already holds is cancelled too, while that run has not started
 * **Else marked, then withdrawn.** The pause is marked first, then the holder's unclaimed issuance
   record is deleted. The holder is read from the record the mark was written on. If a claim won that
   race, the answer says the pause is cancelled and names the run that started.
+* **Only this pause's resumer is touched.** A grant may name any run, so a record is the holder's only
+  when the pause's launcher asked for it, or the orchestrator did for a resume. Any other record is left
+  alone and nothing is said of that run. Where another pause names an orchestrator's run too, the record
+  stays and the answer says to check that run.
 * **A failed withdrawal** says to run the command again; a second cancel repeats it.
 * **The launch route reads the pause again** after it wrote the run's record and before it starts
   anything. One that is cancelled, missing or unreadable is refused, and the record is withdrawn.
