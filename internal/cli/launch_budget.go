@@ -756,6 +756,10 @@ func (e *cloudEnv) chainRoutingGate(ctx context.Context, spec *task.Spec) error 
 	}
 	// D5127: refused only when every source of a model the run calls is an empty pool.
 	for _, called := range e.calledCrafts(ctx, spec) {
+		// Claude Code's own default: no model to route, and "*" would match it.
+		if called.Model == "" {
+			continue
+		}
 		sources := chainGrantSources(e.lc.ModelRouting, []string{called.Model}, spec.Repo)
 		if len(sources) > 0 && !slices.ContainsFunc(sources, func(s creds.GrantSource) bool {
 			return routing.Kind(s.Kind) != routing.KindPool || !e.emptyPool(ctx, s.Pool)
@@ -780,7 +784,7 @@ func (e *cloudEnv) emptyAccessGate(ctx context.Context, spec *task.Spec) error {
 // calledCrafts are the crafts this run opens a stage of, with the model and the
 // access each stage resolves to, and the background pin: a model it never calls
 // refuses nothing. The vision pin is left out, since only a task with a picture
-// calls it, which refuses too little rather than too much.
+// and a text-only coder calls it.
 func (e *cloudEnv) calledCrafts(ctx context.Context, spec *task.Spec) []config.CraftModel {
 	cfg := launchLevelsConfig(ctx, e, spec)
 	if cfg == nil {
@@ -798,30 +802,57 @@ func (e *cloudEnv) calledCrafts(ctx context.Context, spec *task.Spec) []config.C
 	if r.err != nil {
 		return nil
 	}
-	eff, _ := craft.Resolve(launchCraftModelLayers(e, cfg), false)
+	if rcp != nil {
+		runner.ApplyRoles(&cfg.Agent, rcp)
+	}
+	// The run reads the published node's crafts, never this machine's.
+	layers := launchCraftModelLayers(e, cfg)
+	if p, found, err := e.policy.read(ctx, e.lc); err == nil && found && p != nil {
+		layers = launchCraftLayers(cfg, p, true)
+	}
+	eff, _ := craft.Resolve(layers, false)
 	model := func(name string) string {
-		return cmp.Or(r.lineup.Of(name).Model, eff[name].Model, cfg.Agent.ModelFor(config.RoleCoder))
+		role := config.RoleCoder
+		if name == config.CraftSeniorReview {
+			role = config.RoleReviewer
+		}
+		return cmp.Or(r.lineup.Of(name).Model, eff[name].Model, cfg.Agent.ModelFor(role))
 	}
 	var out []config.CraftModel
 	add := func(name, model string) {
 		out = append(out, config.CraftModel{Craft: name, Model: model, Access: eff[name].Access})
 	}
-	if spec.Mode != recipe.ModeReview {
-		add(config.CraftCoder, model(config.CraftCoder))
-	}
-	level := func(name string, l config.ResolvedLevel) {
-		if l.On {
-			add(name, cmp.Or(r.lineup.Of(name).Model, l.Model))
-		}
-	}
-	level(config.CraftReview, r.levels.L1)
-	level(config.CraftSeniorReview, r.levels.L2)
-	level(config.CraftSecurityReview, r.levels.L3)
-	if rcp != nil && recipe.UsesMergeJudge(rcp) {
+	uses := func(f func(*recipe.Recipe) bool) bool { return rcp != nil && f(rcp) }
+	switch {
+	case uses(recipe.UsesMergeJudge):
 		add(config.CraftMergeJudge, model(config.CraftMergeJudge))
-	}
-	if _, w, err := cfg.SelectWorkflow(spec.Workflow); err == nil && w.TestSelection != nil {
-		add(config.CraftTestSelector, model(config.CraftTestSelector))
+	case uses(recipe.UsesDiagnose):
+		var layer string
+		if cfg.Layer != nil {
+			layer = cfg.Layer.Defaults.Agent.Models.Diagnose
+		}
+		add(config.CraftCoder, cmp.Or(cfg.Agent.Models.Diagnose, layer, config.DefaultDiagnoseModel))
+	case spec.Mode == recipe.ModeReview || len(spec.ReviewPRs) > 0:
+		add(config.CraftSeniorReview, cmp.Or(r.lineup.Of(config.CraftSeniorReview).Model, r.levels.L2.Model, model(config.CraftSeniorReview)))
+	default:
+		// A report run's own step takes implement's place.
+		if !uses(recipe.UsesDigest) && !uses(recipe.UsesCommitReports) {
+			add(config.CraftCoder, model(config.CraftCoder))
+		}
+		artifact := rcp != nil && rcp.Mode == recipe.ModeArtifact
+		if !artifact && !uses(recipe.UsesRebase) {
+			level := func(name string, l config.ResolvedLevel) {
+				if l.On {
+					add(name, cmp.Or(r.lineup.Of(name).Model, l.Model))
+				}
+			}
+			level(config.CraftReview, r.levels.L1)
+			level(config.CraftSeniorReview, r.levels.L2)
+			level(config.CraftSecurityReview, r.levels.L3)
+		}
+		if _, w, err := cfg.SelectWorkflow(spec.Workflow); !artifact && err == nil && w.TestSelection != nil {
+			add(config.CraftTestSelector, model(config.CraftTestSelector))
+		}
 	}
 	agent := cfg.Agent
 	agent.Models.Coder = model(config.CraftCoder)

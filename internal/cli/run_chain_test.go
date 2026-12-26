@@ -228,14 +228,40 @@ pools:
       members: [spare-token]
 `
 
-func emptyPoolLaunch(t *testing.T, config string) (*launchBudgetFixture, error) {
+func emptyPoolLaunch(t *testing.T, config string, node *projectpolicy.Policy) (*launchBudgetFixture, error) {
 	t.Helper()
 	noAgentSession(t)
 	f := newLaunchBudget(t, "off")
 	chainCheckout(t, f.cloudFixture, chainLaunchYAML)
 	f.appendConfig(t, emptyPoolLocal+config)
+	publishEmptyPoolNode(t, f, node)
 	_, _, err := runBudget(t)
 	return f, err
+}
+
+// emptyPoolNode publishes emptyPoolLocal's pools with crafts: a run reads the
+// published crafts, never the local file's.
+func emptyPoolNode(crafts config.Crafts) *projectpolicy.Policy {
+	return &projectpolicy.Policy{
+		Version:          projectpolicy.Version,
+		Budget:           projectpolicy.Budget{Mode: "observe"},
+		AllowRepos:       []string{"github/acme/app"},
+		CraftCredentials: []config.Credential{{Name: "spare-token", Type: config.CredentialTypeClaudeOAuth}},
+		CraftPools:       []config.Pool{{Name: "team", LegacyOpen: true}, {Name: "spare", Members: []string{"spare-token"}, LegacyOpen: true}},
+		Crafts:           &crafts,
+	}
+}
+
+func publishEmptyPoolNode(t *testing.T, f *launchBudgetFixture, node *projectpolicy.Policy) {
+	t.Helper()
+	if node == nil {
+		return
+	}
+	b, err := json.Marshal(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publishPolicy(t, f, string(b))
 }
 
 func emptyPoolRoute(sources string) string {
@@ -245,13 +271,16 @@ func emptyPoolRoute(sources string) string {
 // TestALaunchOnAnEmptyPoolIsRefused: a launch with nowhere but an empty pool to
 // go is refused before anything is written (D5127).
 func TestALaunchOnAnEmptyPoolIsRefused(t *testing.T) {
-	for name, config := range map[string]string{
-		"the route's only pool":      emptyPoolRoute("{kind: pool, pool: team}"),
-		"two empty pools":            emptyPoolRoute("{kind: pool, pool: team}, {kind: pool, pool: other}"),
-		"a craft's access, no table": "crafts:\n    coder: {access: team}\n",
+	for name, tc := range map[string]struct {
+		local  string
+		crafts config.Crafts
+	}{
+		"the route's only pool":      {emptyPoolRoute("{kind: pool, pool: team}"), config.Crafts{}},
+		"two empty pools":            {emptyPoolRoute("{kind: pool, pool: team}, {kind: pool, pool: other}"), config.Crafts{}},
+		"a craft's access, no table": {"", config.Crafts{Coder: config.Craft{Access: "team"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f, err := emptyPoolLaunch(t, config)
+			f, err := emptyPoolLaunch(t, tc.local, emptyPoolNode(tc.crafts))
 			if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "pool team is empty: add an account") {
 				t.Fatalf("err = %v, want the empty pool refusal", err)
 			}
@@ -274,7 +303,7 @@ func TestALaunchWithASourceAfterAnEmptyPoolGoesOn(t *testing.T) {
 		"a pool with members": "{kind: pool, pool: spare}",
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := emptyPoolLaunch(t, emptyPoolRoute("{kind: pool, pool: team}, "+next)); err != nil {
+			if _, err := emptyPoolLaunch(t, emptyPoolRoute("{kind: pool, pool: team}, "+next), nil); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -284,7 +313,7 @@ func TestALaunchWithASourceAfterAnEmptyPoolGoesOn(t *testing.T) {
 // TestARetiredAccessToAnEmptyPoolStopsNoRun: where the table serves the run, a
 // craft's retired access decides nothing (U3).
 func TestARetiredAccessToAnEmptyPoolStopsNoRun(t *testing.T) {
-	if _, err := emptyPoolLaunch(t, emptyPoolRoute("{kind: pool, pool: spare}")+"crafts:\n    coder: {access: team}\n"); err != nil {
+	if _, err := emptyPoolLaunch(t, emptyPoolRoute("{kind: pool, pool: spare}"), emptyPoolNode(config.Crafts{Coder: config.Craft{Access: "team"}})); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -297,13 +326,7 @@ func emptyPoolGate(t *testing.T, yaml, config string, node *projectpolicy.Policy
 	f := newLaunchBudget(t, "off")
 	chainCheckout(t, f.cloudFixture, yaml)
 	f.appendConfig(t, emptyPoolLocal+config)
-	if node != nil {
-		b, err := json.Marshal(node)
-		if err != nil {
-			t.Fatal(err)
-		}
-		publishPolicy(t, f, string(b))
-	}
+	publishEmptyPoolNode(t, f, node)
 	spec.Version, spec.Repo, spec.Ref, spec.Workflow, spec.Task = 1, "acme/app", "main", "web", "x"
 	spec.ProjectLayer = chainLayer(yaml)
 	return fileEnv(t, f.cloudFixture).chainRoutingGate(context.Background(), &spec)
@@ -325,15 +348,74 @@ func TestALaunchJudgesOnlyTheCraftsItOpens(t *testing.T) {
 		yaml, config string
 		spec         task.Spec
 		refused      bool
+		published    string
 	}{
-		"a review run, the coder's model": {chainLaunchYAML, coder, task.Spec{Mode: recipe.ModeReview}, false},
-		"an implement run":                {chainLaunchYAML, coder, task.Spec{}, true},
-		"the task's model override":       {chainLaunchYAML, emptyPoolCoderRoutes, task.Spec{Overrides: task.Overrides{Model: "gpt-5"}}, true},
-		"the background pin":              {background, emptyPoolCoderRoutes, task.Spec{}, true},
+		"a review run, the coder's model": {chainLaunchYAML, coder, task.Spec{Mode: recipe.ModeReview}, false, "gpt-5"},
+		"an implement run":                {chainLaunchYAML, coder, task.Spec{}, true, "gpt-5"},
+		"the task's model override":       {chainLaunchYAML, emptyPoolCoderRoutes, task.Spec{Overrides: task.Overrides{Model: "gpt-5"}}, true, ""},
+		"the background pin":              {background, emptyPoolCoderRoutes, task.Spec{}, true, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if err := emptyPoolGate(t, tc.yaml, tc.config, nil, tc.spec); (err != nil) != tc.refused {
+			if err := emptyPoolGate(t, tc.yaml, tc.config, emptyPoolNode(config.Crafts{Coder: config.Craft{Model: tc.published}}), tc.spec); (err != nil) != tc.refused {
 				t.Errorf("err = %v, want refused %v", err, tc.refused)
+			}
+		})
+	}
+}
+
+// TestALaunchIsNotRefusedForAModelItsRunNeverCalls: each of these runs calls
+// no model that routes to the empty pool.
+func TestALaunchIsNotRefusedForAModelItsRunNeverCalls(t *testing.T) {
+	catalog := func(name string) *task.Recipe {
+		text, ok := recipe.CatalogText(name)
+		if !ok {
+			t.Fatalf("no catalog recipe %s", name)
+		}
+		return &task.Recipe{Name: name, Source: string(recipe.SourceCatalog), SHA256: recipe.Sum(text), YAML: string(text)}
+	}
+	gpt := config.Craft{Model: "gpt-5"}
+	coder := config.Crafts{Coder: gpt}
+	both := config.Crafts{Coder: gpt, SeniorReview: gpt}
+	const catchAll = `model_routing:
+    - match: claude-*
+      chain: [{kind: pool, pool: spare}]
+    - match: "*"
+      chain: [{kind: pool, pool: team}]
+`
+	selection := strings.Replace(chainLaunchYAML, "    timeouts:", "    test_selection: { loop_budget: 1m, final_budget: 2m }\n    timeouts:", 1)
+	premium := strings.Replace(chainLaunchYAML, "agent:\n", "agent:\n  models: {coder: gpt-5, reviewer: claude-sonnet-5-5}\n", 1)
+	for name, tc := range map[string]struct {
+		yaml, routes string
+		crafts       config.Crafts
+		spec         task.Spec
+	}{
+		"a catch-all route and no background": {chainLaunchYAML, catchAll, config.Crafts{}, task.Spec{}},
+		"--pr with a review recipe":           {chainLaunchYAML, emptyPoolCoderRoutes, coder, task.Spec{ReviewPRs: []int{7}, Recipe: catalog("review-only")}},
+		"a review with test selection": {selection, emptyPoolCoderRoutes, config.Crafts{TestSelector: gpt},
+			task.Spec{Mode: recipe.ModeReview, ReviewPRs: []int{7}, Recipe: catalog("review-only")}},
+		"premium ignores the coder slot": {premium, emptyPoolCoderRoutes, config.Crafts{}, task.Spec{Recipe: catalog("premium")}},
+		"merge-judge": {chainLaunchYAML, emptyPoolCoderRoutes, config.Crafts{Coder: gpt, SeniorReview: gpt, MergeJudge: config.Craft{Model: "claude-sonnet-5-5"}},
+			task.Spec{Recipe: catalog("merge-judge")}},
+		"troubleshoot":   {chainLaunchYAML, emptyPoolCoderRoutes, both, task.Spec{Recipe: catalog("troubleshoot")}},
+		"commit-reports": {chainLaunchYAML, emptyPoolCoderRoutes, coder, task.Spec{Recipe: catalog("commit-reports")}},
+		"run-digest":     {chainLaunchYAML, emptyPoolCoderRoutes, coder, task.Spec{Recipe: catalog("run-digest")}},
+		"rebase":         {chainLaunchYAML, emptyPoolCoderRoutes, config.Crafts{SeniorReview: gpt}, task.Spec{Recipe: catalog("rebase")}},
+		"a stale local craft model": {chainLaunchYAML, emptyPoolCoderRoutes + "crafts:\n    coder: {model: gpt-5}\n",
+			config.Crafts{Coder: config.Craft{Model: "claude-sonnet-5-5"}}, task.Spec{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// The local file holds what was published, unless the case wrote its own.
+			routes := tc.routes
+			if !strings.Contains(routes, "crafts:") {
+				b, err := json.Marshal(tc.crafts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				routes += "crafts: " + string(b) + "\n"
+			}
+			err := emptyPoolGate(t, tc.yaml, routes, emptyPoolNode(tc.crafts), tc.spec)
+			if err != nil {
+				t.Error(err)
 			}
 		})
 	}
@@ -368,11 +450,16 @@ func TestALaunchAsksThePublishedPoolFirst(t *testing.T) {
 // TestACredentialWinsOverAnEmptyPoolOfItsName: an emptied pool may keep the
 // name of a credential (D5125), and the access then means the credential.
 func TestACredentialWinsOverAnEmptyPoolOfItsName(t *testing.T) {
-	config := strings.Replace(emptyPoolLocal, "credentials:\n", "credentials:\n    - {name: team, type: claude-oauth}\n", 1)
+	named := config.Credential{Name: "team", Type: config.CredentialTypeClaudeOAuth}
+	access := config.Crafts{Coder: config.Craft{Access: "team"}}
+	local := strings.Replace(emptyPoolLocal, "credentials:\n", "credentials:\n    - {name: team, type: claude-oauth}\n", 1)
 	noAgentSession(t)
 	f := newLaunchBudget(t, "off")
 	chainCheckout(t, f.cloudFixture, chainLaunchYAML)
-	f.appendConfig(t, config+"crafts:\n    coder: {access: team}\n")
+	f.appendConfig(t, local+"crafts:\n    coder: {access: team}\n")
+	node := emptyPoolNode(access)
+	node.CraftCredentials = append(node.CraftCredentials, named)
+	publishEmptyPoolNode(t, f, node)
 	if _, _, err := runBudget(t); err != nil {
 		t.Fatal(err)
 	}
