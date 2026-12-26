@@ -105,7 +105,7 @@ fact that a launcher can read another run's node is not a permission to resume i
 to draw on its pool. It is not a secret, and nothing but a pause lives in it.
 
 The node carries no "resumed" mark. Whether a pause has already been resumed is the service's
-record — a resume is granted once (below) — and a reader that wants the run that resumed a pause
+record — a pause is resumed by one run (below) — and a reader that wants the run that resumed a pause
 finds it in the chain: the run whose task names `resumes` with the paused run's id.
 
 ### The action the answer carries
@@ -225,6 +225,25 @@ cannot tell a project admin from anyone else, and an admin does not cancel anoth
 in this plan. The cancellation is a request to a route of the service that verifies the caller's
 principal against the node's own `launcher` and marks the node `cancelled`. It is the launcher's
 own act and nobody else's, and a cancelled pause is never resumed.
+
+A pause a run already holds is cancelled too, while that run has not started
+(D5188 of [issue-6687](../issue-6687/reconciliation.md)):
+
+* **Refused, naming the run,** when its launch mark is `started` or its identity is claimed: cancel
+  that run instead. An `ambiguous` launch is not a started one.
+* **Else marked, then withdrawn.** The pause is marked first, then the holder's unclaimed issuance
+  record is deleted. The holder is read from the record the mark was written on. If a claim won that
+  race, the answer says the pause is cancelled and names the run that started.
+* **Only this pause's resumer is touched.** A grant may name any run, so a record is the holder's only
+  when the pause's launcher asked for it, or the orchestrator did for a resume. Any other record is left
+  alone and nothing is said of that run. Where another pause names an orchestrator's run too, the record
+  stays and the answer says to check that run.
+* **A failed withdrawal** says to run the command again; a second cancel repeats it.
+* **The launch route reads the pause again** after it wrote the run's record and before it starts
+  anything. One that is cancelled, missing or unreadable is refused, and the record is withdrawn.
+
+So a run whose pause was cancelled gets no identity, unless it had claimed one already. On the ticket
+route a resume's grant still follows its record, and refuses a cancelled pause.
 
 ## The status word
 

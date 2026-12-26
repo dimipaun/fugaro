@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -366,6 +367,9 @@ A list with a new pattern widens the grant and is refused in a coding agent's se
 
 func runProjectBinariesSet(cmd *cobra.Command, args []string) error {
 	patterns := settingsUnique(args)
+	if slices.ContainsFunc(patterns, settingsJoinedItems) {
+		return userErr("binaries.allow takes one argument per pattern, not one joined list; nothing was written")
+	}
 	sel, lc, err := settingsLocalFile("fugaro project binaries edits")
 	if err != nil {
 		return err
@@ -405,6 +409,9 @@ func runProjectBinariesSet(cmd *cobra.Command, args []string) error {
 		New:     next,
 		What:    fmt.Sprintf("binaries.allow → %s", safetext.Field(strings.Join(patterns, ", "))),
 		Command: settingsWords("fugaro project binaries set", patterns),
+	}
+	if gone := slices.DeleteFunc(slices.Clone(have), func(p string) bool { return slices.Contains(patterns, p) }); len(gone) > 0 {
+		edit.What += "; removes " + safetext.Field(strings.Join(gone, ", "))
 	}
 	if len(added) > 0 {
 		edit.Typed, edit.TypedWhy = true, projectBinariesAllowWhy(added...)

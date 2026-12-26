@@ -1,6 +1,6 @@
 # Pool management
 
-Status: all tasks approved 2026-12-25; being built on `main`.
+Status: all twelve tasks merged 2026-12-26; owner-run Check 1740 is left.
 
 Owner: Dimi Paun. Specified, reconciled and planned on 2026-12-25. Target: 0.50.0 (D5123).
 

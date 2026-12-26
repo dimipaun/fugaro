@@ -464,6 +464,9 @@ func RemoveListItemWithOptions(src []byte, path []string, value string, opts Rem
 	if err != nil {
 		return src, err
 	}
+	if v := resolve(d.root, path); v != nil && v.Kind == yaml.SequenceNode && len(v.Content) == 0 {
+		return src, nil
+	}
 	out, err := d.removeItem(op, path, value, opts)
 	if err != nil {
 		return src, err

@@ -1000,8 +1000,9 @@ func engineFixLine(full, short, name, tail string) string {
 	return short + fix
 }
 
-// mergedEnginesError is a tie or a chain the merge adds: the one refusal a
-// plan on the project file's merged engines can cure.
+// mergedEnginesError is a tie or a chain the merge adds: the one refusal whose
+// retry is the answer even when refused too, because the apply publishes the
+// merged catalog.
 type mergedEnginesError struct{ error }
 
 func (e *mergedEnginesError) Unwrap() error { return e.error }
@@ -1887,7 +1888,7 @@ func effortWidening(old, new *projectpolicy.Policy) []policyCeiling {
 	for _, craft := range config.CraftNames {
 		add("crafts "+craft+".effort", was.Inherited(craft).Effort, now.Inherited(craft).Effort)
 	}
-	// A removed engine is unknownWidening's.
+	// A removed engine is no widening.
 	for _, name := range slices.Sorted(maps.Keys(new.Engines)) {
 		a, b := engine.Lineup(old.Engines, name), engine.Lineup(new.Engines, name)
 		for _, craft := range config.CraftNames {
@@ -2198,6 +2199,7 @@ func unknownWidening(old, new *projectpolicy.Policy) []policyCeiling {
 		return nil
 	}
 	new = withoutAdmittedReach(old, new)
+	old = withoutRemovedEngines(old, new)
 	a, b := unreadByClassifiers(old, new), unreadByClassifiers(new, old)
 	var out []policyCeiling
 	for _, key := range slices.Sorted(maps.Keys(projectpolicy.KnownTopLevelKeys)) {
@@ -2206,6 +2208,31 @@ func unknownWidening(old, new *projectpolicy.Policy) []policyCeiling {
 		}
 	}
 	return out
+}
+
+// withoutRemovedEngines is old without the engines new lacks: a removal grants
+// nothing, so it is no widening (owner, 2026-12-26). One new's pick or an
+// extends in new still names is left in, so that write stays a difference.
+func withoutRemovedEngines(old, new *projectpolicy.Policy) *projectpolicy.Policy {
+	view := &localcfg.Config{Engines: new.Engines}
+	if new.Engine != nil {
+		view.Engine = *new.Engine
+	}
+	left := maps.Clone(old.Engines)
+	for name := range old.Engines {
+		if _, stays := new.Engines[name]; !stays && len(enginePointers(view, name)) == 0 {
+			delete(left, name)
+		}
+	}
+	if len(left) == len(old.Engines) {
+		return old
+	}
+	if len(left) == 0 {
+		left = nil
+	}
+	c := *old
+	c.Engines = left
+	return &c
 }
 
 // withoutAdmittedReach is new without the repositories the project's own

@@ -696,11 +696,18 @@ var jsonCases = map[string]jsonCase{
 	"review show": {
 		why: "the read needs a review run's artifact, which the fixture would have to fake a coordinator job to produce",
 	},
-	"rigor floor show": {
+	"image map ls": {
 		reads: true,
 		run: func(t *testing.T) []string {
 			jsonCloud(t)
-			return []string{"rigor", "floor", "show"}
+			return []string{"image", "map", "ls"}
+		},
+	},
+	"rigor floor ls": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			jsonCloud(t)
+			return []string{"rigor", "floor", "ls"}
 		},
 	},
 	"run": {

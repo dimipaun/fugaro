@@ -193,45 +193,49 @@ func TightenStopFraction(c *Config, set float64) float64 {
 // stops the run. On a refusal the levels are the zero Levels: a caller must
 // not act on a set of levels the run may not use.
 func ResolveLevels(in LevelInputs) (Levels, []Warning, error) {
-	r, err := resolveLevels(in)
+	r, l1, l2, err := resolveLevels(in)
 	if r == nil {
 		return Levels{}, nil, err
 	}
+	r.guard(l1, l2)
 	if len(r.errs) > 0 {
 		return Levels{}, r.warns, errors.Join(r.errs...)
 	}
 	return r.levels, r.warns, nil
 }
 
-// FirstLineModel is the model level 1 runs, "" unless levels 1 and 2 both run.
-// It answers where ResolveLevels refuses the two for running one model, because
-// the senior review's list is chosen around it.
-func FirstLineModel(in LevelInputs) string {
-	r, _ := resolveLevels(in)
-	if r == nil || !r.levels.L1.On || !r.levels.L2.On {
-		return ""
+// ResolveLevelsUnguarded is ResolveLevels without the rule that levels 1 and 2
+// may not run one model (guard). It is for a caller that has not written the
+// levels' models yet: the rule would judge models the levels will not run.
+func ResolveLevelsUnguarded(in LevelInputs) (Levels, error) {
+	r, _, _, err := resolveLevels(in)
+	if r == nil {
+		return Levels{}, err
 	}
-	return r.levels.L1.Model
+	if len(r.errs) > 0 {
+		return Levels{}, errors.Join(r.errs...)
+	}
+	return r.levels, nil
 }
 
-// resolveLevels is the resolver after its one pass, nil where there is nothing
-// to resolve.
-func resolveLevels(in LevelInputs) (*resolver, error) {
+// resolveLevels is the resolver after its pass over each level, with the two
+// levels the guard judges. It is nil where there is nothing to resolve.
+func resolveLevels(in LevelInputs) (r *resolver, l1, l2 levelSpec, err error) {
 	if in.Config == nil {
-		return nil, errors.New("review levels: there is no configuration to resolve against")
+		return nil, l1, l2, errors.New("review levels: there is no configuration to resolve against")
 	}
 	if in.Recipe != nil && in.Recipe.Mode == recipe.ModeArtifact {
 		// An artifact run calls no reviewer at all (design
 		// artifact-runs.md §6): its recipe takes one render, after an
 		// optional plan, and nothing else, so it has no loop for a level to
 		// join and there is nothing to resolve.
-		return nil, nil
+		return nil, l1, l2, nil
 	}
 	row, err := rigor.DefaultLevels(in.Mode)
 	if err != nil {
-		return nil, err
+		return nil, l1, l2, err
 	}
-	r := &resolver{
+	r = &resolver{
 		in:    in,
 		agent: withRecipeRoles(in.Config.Agent, in.Recipe),
 		row:   row,
@@ -242,8 +246,8 @@ func resolveLevels(in LevelInputs) (*resolver, error) {
 		// 3 something else asks for there.
 		reviewOnly: in.Recipe != nil && in.Recipe.Mode == recipe.ModeReview,
 	}
-	r.run()
-	return r, nil
+	l1, l2 = r.run()
+	return r, l1, l2, nil
 }
 
 // withRecipeRoles is the recipe's roles mapping applied to a copy of the
@@ -296,10 +300,10 @@ type resolver struct {
 	errs       []error
 }
 
-func (r *resolver) run() {
+func (r *resolver) run() (l1, l2 levelSpec) {
 	cfg := r.in.Config.Agent.Levels
-	l1 := levelSpec{name: policy.LevelL1, craft: CraftReview, role: RoleCoder, cfg: cfg.L1, task: taskLevel(r.in.Task, policy.LevelL1), row: r.row.L1}
-	l2 := levelSpec{name: policy.LevelL2, craft: CraftSeniorReview, role: RoleReviewer, cfg: cfg.L2, task: taskLevel(r.in.Task, policy.LevelL2), row: r.row.L2}
+	l1 = levelSpec{name: policy.LevelL1, craft: CraftReview, role: RoleCoder, cfg: cfg.L1, task: taskLevel(r.in.Task, policy.LevelL1), row: r.row.L1}
+	l2 = levelSpec{name: policy.LevelL2, craft: CraftSeniorReview, role: RoleReviewer, cfg: cfg.L2, task: taskLevel(r.in.Task, policy.LevelL2), row: r.row.L2}
 	l3 := levelSpec{name: policy.LevelL3, craft: CraftSecurityReview, role: RoleReviewer, cfg: cfg.L3, task: taskLevel(r.in.Task, policy.LevelL3), row: r.row.L3}
 	// Only level 1 has a fallback. A mode's row that leaves level 2 or level 3
 	// unset means the level does not run — rigor.defaultLevels places level 2
@@ -309,7 +313,7 @@ func (r *resolver) run() {
 	r.one(l1, first)
 	r.one(l2, false)
 	r.one(l3, false)
-	r.guard(l1, l2)
+	return l1, l2
 }
 
 // one resolves a single level.
