@@ -3073,6 +3073,14 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	if leaf, ok := settingsCommandLeaf(target.keyPath); ok && (leaf == "test" || leaf == "build") && settingsShardedTest(old, target.keyPath) {
 		return userErr("%s is a list of shards: settings set writes none; edit %s by hand", key, target.path)
 	}
+	// start is what the edit works on: the file, with the published block
+	// written in where the file states none.
+	start := old
+	if seed := settingsSeedKey(key, target); seed != "" && !entry {
+		if start, _, err = seedPublished(cmd.Context(), lc, target.path, old, seed); err != nil {
+			return err
+		}
+	}
 	mode := "set"
 	var newData []byte
 	// removed is how a removal's own refusal names what it takes away, and
@@ -3089,11 +3097,11 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	switch {
 	case o.add != "":
 		mode = "add"
-		newData, err = yamledit.AddListItem(old, target.keyPath, o.add)
+		newData, err = yamledit.AddListItem(start, target.keyPath, o.add)
 	case o.remove != "":
 		mode = "remove"
 		removed = quoteWord(o.remove)
-		newData, err = yamledit.RemoveListItem(old, target.keyPath, o.remove)
+		newData, err = yamledit.RemoveListItem(start, target.keyPath, o.remove)
 	case entry:
 		block, ok := settingsEntryBlockOf(key)
 		if !ok {
@@ -3116,10 +3124,13 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 			entryBlock = block
 		}
 	default:
-		newData, err = settingsCommandWrite(old, target.keyPath, value)
+		newData, err = settingsCommandWrite(start, target.keyPath, value)
 	}
 	if err != nil {
 		return userErr("%s: %v", key, err)
+	}
+	if !yamledit.Changed(start, newData) {
+		newData = old
 	}
 	changed := yamledit.Changed(old, newData)
 	if !changed && !o.dryRun {
@@ -3148,6 +3159,9 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	// decide.
 	listRemoval := mode == "remove" || (entryAddr != nil && entryAddr.keyField != "")
 	if changed && removed != "" && listRemoval && settingsListGoneOrEmpty(newData, target.keyPath) {
+		if key == "followup.trusted" || key == "verifier_accounts" {
+			return userErr("removing %s would empty %s, and a file with no list keeps the published one: write an empty list, `[]`, in %s by hand, then run fugaro update", removed, key, target.path)
+		}
 		return userErr("removing %s would leave %s an empty list, and an absent key and an empty list mean different things: remove the key with `fugaro settings unset %s --layer %s` instead", removed, key, key, target.layer)
 	}
 	if err := settingsReparse(target, newData); err != nil {

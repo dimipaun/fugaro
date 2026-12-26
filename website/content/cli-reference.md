@@ -773,7 +773,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--allow-user` | stringArray | `[]` | no | another person the pool is served to, by email; repeat the flag for each. Left out, a pool that exists keeps the users it has |
+| `--allow-user` | stringArray | `[]` | no | another person the pool is served to, by email; repeat the flag for each. The people named replace the pool's list; left out, a pool that exists keeps the users it has |
 | `-h`, `--help` | bool | `false` | no | help for add |
 | `--layer` | string | "" | no | the layer to write (local, project, repo) |
 | `--owner` | string | "" | no | the person the pool is served to, by email: the owner a craft's access is checked against. Left out, a pool that exists keeps the owner it has |
@@ -6317,7 +6317,9 @@ Stop letting this project run a model: drop its claim, price and allow-list entr
 Remove a model from this project's own config.
 
 The model's exact entry is dropped from the route's models, its model_prices
-entry and its budget.allowed_models entry. A pattern that claims the model
+entry, its budget.allowed_models entry and the model_routing entry models add
+wrote; the last stays while a craft or a pin still runs the model. A pattern
+that claims the model
 is left, and the command says so: the model stays usable until the route's
 own list stops covering it.
 
@@ -7488,7 +7490,7 @@ The pattern is held to the rule the node itself is held to (`projectpolicy.Valid
 
 Admitting paths is the widening direction: the write is refused in a coding agent's session, whatever the gate would have said, and your own terminal writes it and asks nothing.
 
-The block this file states is the whole block this write publishes, so a file that stated none replaces the published one with this list — which is why the sentence beside this write names the paths it admits.
+A file that states no block starts from the published one, so the patterns already admitted stay.
 
 Usage: `fugaro project binaries allow <pattern>`
 
@@ -7510,7 +7512,7 @@ Remove one pattern from the binaries.allow list of this machine's project config
 
 The pattern is taken away whole and compared as written, so it is the exact entry the file carries — `fugaro project binaries deny brand/*.png` removes that entry and does not re-aim another one at those paths.
 
-A pattern this file does not carry is not a failure and nothing is written: the list this file states is the grant a publish carries, so a file that states one admits no path but the ones in it. A file that states no `binaries:` block at all is refused instead, because there is no entry beside the node's to take away: the published list is what stands until this file states one, and the only edit a removal could make there would take the whole admission away rather than one pattern.
+A pattern this file does not carry is not a failure and nothing is written: the list this file states is the grant a publish carries, so a file that states one admits no path but the ones in it. A file that states no `binaries:` block starts from the published one; where neither states one, the removal is refused.
 
 Taking a pattern away narrows the grant and is not the widening step, so it meets the fence every write to this file meets: a coding agent's session is refused it unless the project's own marks admit a removing write. The block this file states is the whole block that reaches the node, and the change reaches a run through this write's own publish.
 
@@ -7534,7 +7536,7 @@ Write binaries.max_bytes in this machine's project config: the largest a single 
 
 The cap may only be lowered. `projectpolicy.ValidBinariesMaxBytes` is the rule and it refuses anything above 2097152 (2 MiB), which is the ceiling the rule ships; a project that writes no cap at all is held to that ceiling, and a cap of zero is refused rather than read as the absent member, because zero is the one value that would silently raise the cap to it.
 
-Lowering the cap from the one this file states narrows the grant and is not the widening step, so it meets the fence every write to this file meets: a coding agent's session is refused it unless the project's own marks admit a removing write. Raising it back, or writing a cap into a file that states no binaries block at all, is the widening direction, refused in a session whatever the gate says: the published cap is what a file that states none leaves in force and cannot be read here, so that write is the owner's own step — and the block this file states is the whole block that reaches the node, so a first write of one member beside it is a statement about the other member as well.
+Lowering the cap from the one this file states narrows the grant and is not the widening step, so it meets the fence every write to this file meets: a coding agent's session is refused it unless the project's own marks admit a removing write. Raising it back, or writing a cap where neither the file nor the published policy states a binaries block, is the widening direction, refused in a session whatever the gate says. A file that states no block starts from the published one, so the admitted paths stay.
 
 Usage: `fugaro project binaries max-bytes <n>`
 

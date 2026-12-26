@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -187,7 +188,7 @@ func runModelsAdd(cmd *cobra.Command, id string, o *modelsAddOptions) error {
 	if err != nil {
 		return err
 	}
-	price, priced, err := modelsAddPrice(sel.Path, table, id, o, &next)
+	price, priced, err := modelsAddPrice(cmd.Context(), lc, sel.Path, table, id, o, &next)
 	if err != nil {
 		return err
 	}
@@ -469,7 +470,7 @@ func modelsAddClaim(path string, lc *localcfg.Config, route, id string, next *[]
 // and the command explains what it is charged at; one the table cannot price
 // requires both rates (D782). Rates given for a priced model become a
 // model_prices entry that replaces its row, and the command says so.
-func modelsAddPrice(path string, table *pricing.Table, id string, o *modelsAddOptions, next *[]byte) (modelsAddNote, modelsAddPriceFact, error) {
+func modelsAddPrice(ctx context.Context, lc *localcfg.Config, path string, table *pricing.Table, id string, o *modelsAddOptions, next *[]byte) (modelsAddNote, modelsAddPriceFact, error) {
 	entry, priced := table.Lookup(id)
 	if !priced && !o.priceInSet {
 		why := table.Refusal(id)
@@ -494,7 +495,11 @@ func modelsAddPrice(path string, table *pricing.Table, id string, o *modelsAddOp
 		fact.source = modelsAddPriceCatalog
 		return modelsAddNote{full: modelsCatalogPriceNote(id, entry), summary: "the built-in catalog prices it"}, fact, nil
 	}
-	out, err := yamledit.SetScalar(*next, []string{"model_prices", id, "input_per_m"}, modelsPriceText(o.priceIn))
+	seeded, _, err := seedPublished(ctx, lc, path, *next, "model_prices")
+	if err != nil {
+		return modelsAddNote{}, modelsAddPriceFact{}, err
+	}
+	out, err := yamledit.SetScalar(seeded, []string{"model_prices", id, "input_per_m"}, modelsPriceText(o.priceIn))
 	if err == nil {
 		out, err = yamledit.SetScalar(out, []string{"model_prices", id, "output_per_m"}, modelsPriceText(o.priceOut))
 	}
@@ -595,6 +600,9 @@ func modelsAddAllow(path string, lc *localcfg.Config, id string, next *[]byte) (
 func modelsAddRouting(cmd *cobra.Command, sel localcfg.Selection, next *[]byte, id, route string) (modelsAddNote, []string, error) {
 	lc, err := modelsReparseLocal(sel.Path, *next)
 	if err != nil {
+		return modelsAddNote{}, nil, err
+	}
+	if lc, err = seedRouting(cmd.Context(), lc); err != nil {
 		return modelsAddNote{}, nil, err
 	}
 	if entry, err := routing.Resolve(lc.ModelRouting, id); err == nil {

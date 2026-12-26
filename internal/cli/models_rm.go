@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pricing"
+	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
@@ -32,7 +34,9 @@ func newModelsRmCmd() *cobra.Command {
 		Short: "Stop letting this project run a model: drop its claim, price and allow-list entry",
 		Long: "Remove a model from this project's own config.\n\n" +
 			"The model's exact entry is dropped from the route's models, its model_prices\n" +
-			"entry and its budget.allowed_models entry. A pattern that claims the model\n" +
+			"entry, its budget.allowed_models entry and the model_routing entry models add\n" +
+			"wrote; the last stays while a craft or a pin still runs the model. A pattern\n" +
+			"that claims the model\n" +
 			"is left, and the command says so: the model stays usable until the route's\n" +
 			"own list stops covering it.\n\n" +
 			"A repository that pins the model is not refused (D783). It is a warning:\n" +
@@ -75,11 +79,18 @@ func runModelsRm(cmd *cobra.Command, id string, o *modelsRmOptions) error {
 	if err != nil {
 		return err
 	}
-	if err := modelsRmPrice(sel.Path, lc, id, &next); err != nil {
+	if err := modelsRmPrice(cmd.Context(), sel.Path, lc, id, &next); err != nil {
 		return err
 	}
 	if err := modelsRmAllow(sel.Path, lc, id, &next); err != nil {
 		return err
+	}
+	// A pattern that still claims the model keeps it usable, and its route with it.
+	routeKept := false
+	if claim.by == "" {
+		if routeKept, err = modelsRmRouting(cmd, sel.Path, id, &next); err != nil {
+			return err
+		}
 	}
 
 	changed := yamledit.Changed(old, next)
@@ -120,6 +131,9 @@ func runModelsRm(cmd *cobra.Command, id string, o *modelsRmOptions) error {
 		modelsRmWarn(cmd, lc, id, modelsRmServes(after, id))
 	}
 	out := cmd.OutOrStdout()
+	if routeKept {
+		fmt.Fprintf(out, "the routing entry for %s stays: a craft or a pin still runs the model, or it is the table's last entry\n", oneLine(id))
+	}
 	if changed && claim.by != "" {
 		fmt.Fprintf(out, "%s is still claimed by %s on route %s: a pattern is not this command's to remove\n", oneLine(id), oneLine(claim.by), oneLine(claim.route))
 	}
@@ -223,11 +237,15 @@ func modelsRmClaim(path string, lc *localcfg.Config, id string, next *[]byte) (m
 
 // modelsRmPrice drops the model's model_prices entry, when the file prices it
 // by hand.
-func modelsRmPrice(path string, lc *localcfg.Config, id string, next *[]byte) error {
-	if _, ok := lc.ModelPrices[id]; !ok {
+func modelsRmPrice(ctx context.Context, path string, lc *localcfg.Config, id string, next *[]byte) error {
+	seeded, stated, err := seedPublished(ctx, lc, path, *next, "model_prices")
+	if err != nil {
+		return err
+	}
+	if _, ok := stated.ModelPrices[id]; !ok {
 		return nil
 	}
-	out, err := yamledit.RemoveKeyWithOptions(*next, []string{"model_prices", id}, yamledit.RemoveOptions{DropEmptyParents: true})
+	out, err := yamledit.RemoveKeyWithOptions(seeded, []string{"model_prices", id}, yamledit.RemoveOptions{DropEmptyParents: true})
 	if err != nil {
 		if err, ok := modelsSpliceRefusal(path, err); ok {
 			return err
@@ -303,4 +321,47 @@ func pluralRepos(pins []modelsPin) string {
 		return "that repository"
 	}
 	return "those repositories"
+}
+
+// modelsRmRouting takes out the entry `models add` wrote for the model, one
+// provider source; a longer chain is the owner's own and stays. kept is
+// an entry left in place because the table without it is refused, or because an
+// empty table would leave the published one standing.
+func modelsRmRouting(cmd *cobra.Command, path, id string, next *[]byte) (kept bool, err error) {
+	parsed, err := modelsReparseLocal(path, *next)
+	if err != nil {
+		return false, err
+	}
+	lc, err := seedRouting(cmd.Context(), parsed)
+	if err != nil {
+		return false, err
+	}
+	table := make(routing.Table, 0, len(lc.ModelRouting))
+	for _, e := range lc.ModelRouting {
+		if e.Match != id || len(e.Chain) != 1 || e.Chain[0].Provider == "" {
+			table = append(table, e)
+		}
+	}
+	if len(table) == len(lc.ModelRouting) {
+		return false, nil
+	}
+	if len(table) == 0 {
+		return true, nil
+	}
+	in, err := routingChecks(cmd, lc, table)
+	if err != nil {
+		return false, err
+	}
+	if problems, _ := routing.Problems(in); len(problems) > 0 {
+		return true, nil
+	}
+	out, err := localcfg.SetModelRouting(*next, table)
+	if err != nil {
+		if refusal, ok := modelsSpliceRefusal(path, err); ok {
+			return false, refusal
+		}
+		return false, userErr("%s", err)
+	}
+	*next = out
+	return false, nil
 }

@@ -103,7 +103,7 @@ The pattern is held to the rule the node itself is held to (` + "`projectpolicy.
 
 Admitting paths is the widening direction: the write is refused in a coding agent's session, whatever the gate would have said, and your own terminal writes it and asks nothing.
 
-The block this file states is the whole block this write publishes, so a file that stated none replaces the published one with this list — which is why the sentence beside this write names the paths it admits.`,
+A file that states no block starts from the published one, so the patterns already admitted stay.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return runProjectBinariesAllow(cmd, args[0]) },
 	}
@@ -122,13 +122,17 @@ func runProjectBinariesAllow(cmd *cobra.Command, pattern string) error {
 	if err != nil {
 		return err
 	}
+	seeded, _, err := seedPublished(cmd.Context(), lc, sel.Path, old, "binaries")
+	if err != nil {
+		return err
+	}
 	next, err := projectBinariesSplice(sel.Path, func() ([]byte, error) {
-		return yamledit.AddListItem(old, projectBinariesPath(binariesAllowKey), pattern)
+		return yamledit.AddListItem(seeded, projectBinariesPath(binariesAllowKey), pattern)
 	})
 	if err != nil {
 		return err
 	}
-	if !yamledit.Changed(old, next) {
+	if !yamledit.Changed(seeded, next) {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s: binaries.allow already admits the paths %s matches; nothing was written\n", sel.Path, safetext.Field(pattern))
 		return nil
 	}
@@ -137,22 +141,16 @@ func runProjectBinariesAllow(cmd *cobra.Command, pattern string) error {
 		New:      next,
 		What:     fmt.Sprintf("binaries.allow → add %s", safetext.Field(pattern)),
 		Typed:    true,
-		TypedWhy: projectBinariesAllowWhy(lc, pattern),
+		TypedWhy: projectBinariesAllowWhy(pattern),
 		Command:  fmt.Sprintf("fugaro project binaries allow %s", quoteWord(pattern)),
 	}, binariesAllowKey)
 }
 
 // projectBinariesAllowWhy is the sentence a widening allow prints at the
 // owner's terminal, and the whole of what the refusal in a coding agent's
-// session says beside the diff: what the pattern admits, and — because the block
-// this file states is the block a publish carries — what becomes of a grant the
-// node holds and this file does not state.
-func projectBinariesAllowWhy(lc *localcfg.Config, pattern string) string {
-	why := fmt.Sprintf("this widens the project's binary admission by admitting every path %s matches: a run of the project may add a file there, within the cap, instead of failing finalize", safetext.Field(pattern))
-	if lc != nil && lc.Binaries == nil {
-		return why + "; this file states no binaries block yet, and the block it states now is the whole one this command publishes: whatever paths the published node admits beside this one are replaced by the list this file carries"
-	}
-	return why
+// session says beside the diff.
+func projectBinariesAllowWhy(pattern string) string {
+	return fmt.Sprintf("this widens the project's binary admission by admitting every path %s matches: a run of the project may add a file there, within the cap, instead of failing finalize", safetext.Field(pattern))
 }
 
 func newProjectBinariesDenyCmd() *cobra.Command {
@@ -163,7 +161,7 @@ func newProjectBinariesDenyCmd() *cobra.Command {
 
 The pattern is taken away whole and compared as written, so it is the exact entry the file carries — ` + "`fugaro project binaries deny brand/*.png`" + ` removes that entry and does not re-aim another one at those paths.
 
-A pattern this file does not carry is not a failure and nothing is written: the list this file states is the grant a publish carries, so a file that states one admits no path but the ones in it. A file that states no ` + "`binaries:`" + ` block at all is refused instead, because there is no entry beside the node's to take away: the published list is what stands until this file states one, and the only edit a removal could make there would take the whole admission away rather than one pattern.
+A pattern this file does not carry is not a failure and nothing is written: the list this file states is the grant a publish carries, so a file that states one admits no path but the ones in it. A file that states no ` + "`binaries:`" + ` block starts from the published one; where neither states one, the removal is refused.
 
 Taking a pattern away narrows the grant and is not the widening step, so it meets the fence every write to this file meets: a coding agent's session is refused it unless the project's own marks admit a removing write. The block this file states is the whole block that reaches the node, and the change reaches a run through this write's own publish.`,
 		Args: cobra.ExactArgs(1),
@@ -176,25 +174,21 @@ func runProjectBinariesDeny(cmd *cobra.Command, pattern string) error {
 	if err != nil {
 		return err
 	}
-	// A file that states no binaries block is the one case a removal cannot
-	// answer. What it would have to write is an entry taken out of a list the
-	// file does not carry, and the entry it would have to leave behind is the
-	// published one — the list a stated block replaces: writing `binaries:
-	// {allow: []}` would take away every published admission rather than the one
-	// pattern asked about, and writing nothing would leave the pattern admitted
-	// while the command said it denied it. So the refusal names both, and the
-	// command that states the block is the allow beside this one.
-	if lc.Binaries == nil {
-		return userErr("%s states no binaries block, so there is no allow entry to take away: a file that says nothing keeps the published node's list (D987), and the only list a removal could write here is an empty one — which admits nothing at all. Nothing was written: state the block this project should have with `fugaro project binaries allow <pattern>` for each path it admits, or write the `binaries:` block in %s by hand", sel.Path, sel.Path)
-	}
-	if !projectBinariesAdmits(lc.Binaries.Allow, pattern) {
-		fmt.Fprintf(cmd.OutOrStdout(), "%s: binaries.allow carries no %s; nothing was written\n", sel.Path, safetext.Field(pattern))
-		return nil
-	}
 	target := settingsTarget{kind: settingsDocLocal, path: sel.Path}
 	old, err := settingsReadDocument(target)
 	if err != nil {
 		return err
+	}
+	seeded, stated, err := seedPublished(cmd.Context(), lc, sel.Path, old, "binaries")
+	if err != nil {
+		return err
+	}
+	if stated.Binaries == nil {
+		return userErr("this project admits no binary, so there is no pattern to take away; nothing was written")
+	}
+	if !projectBinariesAdmits(stated.Binaries.Allow, pattern) {
+		fmt.Fprintf(cmd.OutOrStdout(), "%s: binaries.allow carries no %s; nothing was written\n", sel.Path, safetext.Field(pattern))
+		return nil
 	}
 	// The empty list is left as a written empty list and never as a removed key:
 	// `binaries:\n  allow:\n` is the file stating a block that admits nothing,
@@ -203,7 +197,7 @@ func runProjectBinariesDeny(cmd *cobra.Command, pattern string) error {
 	// same bytes a project that never set one publishes, and the opposite of what
 	// a removal of the last pattern is asked for.
 	next, err := projectBinariesSplice(sel.Path, func() ([]byte, error) {
-		return yamledit.RemoveListItem(old, projectBinariesPath(binariesAllowKey), pattern)
+		return yamledit.RemoveListItem(seeded, projectBinariesPath(binariesAllowKey), pattern)
 	})
 	if err != nil {
 		return err
@@ -224,7 +218,7 @@ func newProjectBinariesMaxBytesCmd() *cobra.Command {
 
 The cap may only be lowered. ` + "`projectpolicy.ValidBinariesMaxBytes`" + ` is the rule and it refuses anything above 2097152 (2 MiB), which is the ceiling the rule ships; a project that writes no cap at all is held to that ceiling, and a cap of zero is refused rather than read as the absent member, because zero is the one value that would silently raise the cap to it.
 
-Lowering the cap from the one this file states narrows the grant and is not the widening step, so it meets the fence every write to this file meets: a coding agent's session is refused it unless the project's own marks admit a removing write. Raising it back, or writing a cap into a file that states no binaries block at all, is the widening direction, refused in a session whatever the gate says: the published cap is what a file that states none leaves in force and cannot be read here, so that write is the owner's own step — and the block this file states is the whole block that reaches the node, so a first write of one member beside it is a statement about the other member as well.`,
+Lowering the cap from the one this file states narrows the grant and is not the widening step, so it meets the fence every write to this file meets: a coding agent's session is refused it unless the project's own marks admit a removing write. Raising it back, or writing a cap where neither the file nor the published policy states a binaries block, is the widening direction, refused in a session whatever the gate says. A file that states no block starts from the published one, so the admitted paths stay.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return runProjectBinariesMaxBytes(cmd, args[0]) },
 	}
@@ -247,17 +241,21 @@ func runProjectBinariesMaxBytes(cmd *cobra.Command, value string) error {
 	if err != nil {
 		return err
 	}
+	seeded, stated, err := seedPublished(cmd.Context(), lc, sel.Path, old, "binaries")
+	if err != nil {
+		return err
+	}
 	next, err := projectBinariesSplice(sel.Path, func() ([]byte, error) {
-		return yamledit.SetScalar(old, projectBinariesPath(binariesMaxBytesKey), strconv.FormatInt(n, 10))
+		return yamledit.SetScalar(seeded, projectBinariesPath(binariesMaxBytesKey), strconv.FormatInt(n, 10))
 	})
 	if err != nil {
 		return err
 	}
-	if !yamledit.Changed(old, next) {
+	if !yamledit.Changed(seeded, next) {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s: binaries.max_bytes already reads %d; nothing was written\n", sel.Path, n)
 		return nil
 	}
-	typed, why := projectBinariesMaxBytesDirection(lc, n)
+	typed, why := projectBinariesMaxBytesDirection(stated, n)
 	return projectBinariesWrite(cmd, sel, lc, old, next, settingsEdit{
 		Old:      old,
 		New:      next,
@@ -281,7 +279,7 @@ func runProjectBinariesMaxBytes(cmd *cobra.Command, value string) error {
 // narrowing one and a session may make it.
 func projectBinariesMaxBytesDirection(lc *localcfg.Config, n int64) (bool, string) {
 	if lc == nil || lc.Binaries == nil {
-		return true, fmt.Sprintf("this writes binaries.max_bytes into a file that states no binaries block, and the block this file states is the whole one this command publishes: the published grant's own cap is not read here, so the cap this write states is the owner's own step — raising it admits a larger file at every path the project admits, and the paths this file states are the whole list the node will carry")
+		return true, "this writes the first binaries block of the project: the cap an added binary is held to"
 	}
 	if lc.Binaries.MaxBytes != 0 && n > lc.Binaries.MaxBytes {
 		return true, fmt.Sprintf("this widens the project's binary admission by raising the cap from %d to %d bytes: a run may add a file it could not add before, at every path the project admits", lc.Binaries.MaxBytes, n)

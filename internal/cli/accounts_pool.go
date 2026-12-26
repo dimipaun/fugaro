@@ -629,7 +629,7 @@ AG3).`,
 	f.StringVar(&o.rule, "rule", "", "how the service picks among the members the pool can use ("+strings.Join(config.PoolRules, ", ")+"). Left out, a pool that exists keeps the rule it has and is served by its strategy")
 	f.StringVar(&o.serviceAccount, "service-account", "", "the address of the service account this pool belongs to, written as the pool's principal")
 	f.StringVar(&o.owner, "owner", "", "the person the pool is served to, by email: the owner a craft's access is checked against. Left out, a pool that exists keeps the owner it has")
-	f.StringArrayVar(&o.allowUsers, "allow-user", nil, "another person the pool is served to, by email; repeat the flag for each. Left out, a pool that exists keeps the users it has")
+	f.StringArrayVar(&o.allowUsers, "allow-user", nil, "another person the pool is served to, by email; repeat the flag for each. The people named replace the pool's list; left out, a pool that exists keeps the users it has")
 	f.StringVar(&o.layer, "layer", "", "the layer to write ("+strings.Join(settingsWriteLayers, ", ")+")")
 	f.BoolVar(&o.shared, "shared", false, "declare the pool in this project's config instead of keeping it as your own (served to the runs you launch and to nobody else). --owner, --allow-user, --strategy, --layer and --service-account need it")
 	return cmd
