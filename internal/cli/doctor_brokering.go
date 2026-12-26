@@ -1102,7 +1102,7 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 	}
 	proxied, err := bitbucketAdmits(ctx, newBBProjects(lc), lc, publishedPins(ctx, lc), repo)
 	if err != nil {
-		return []doctorCheck{{ID: id, Severity: "warning",
+		return []doctorCheck{{ID: id, Severity: "warning", unread: true,
 			Problem: fmt.Sprintf("whether %s is proxied could not be checked: %s", printable, oneLineCLI(err.Error())),
 			Fix:     "rerun doctor when the credentials service answers"}}
 	}
@@ -1112,14 +1112,14 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 			Fix:     "to broker it instead, add it to the local config's project_secrets entry for " + config.BitbucketSecret + " (allow_data_to with " + printable + "), publish the policy, then re-apply the repository: run " + selfCommand() + " update in " + quoteWord(repo) + "'s checkout"}}
 	}
 	if lc.Endpoints.NoAuth && lc.Endpoints.Run == "" {
-		return []doctorCheck{{ID: id, Severity: "warning",
+		return []doctorCheck{{ID: id, Severity: "warning", unread: true,
 			Problem: fmt.Sprintf("%s is proxied, and the deployed jobs could not be read (a test configuration), so whether a job still mounts %s could not be checked", printable, config.BitbucketSecret),
 			Fix:     "rerun doctor with the Cloud Run API available"}}
 	}
 	be, err := gcp.New(ctx, gcp.Options{GCPProject: lc.GCPProject, Region: lc.Region, LogView: lc.LogView,
 		Endpoints: gcp.Endpoints{Run: lc.Endpoints.Run, NoAuth: lc.Endpoints.NoAuth}})
 	if err != nil {
-		return []doctorCheck{{ID: id, Severity: "warning",
+		return []doctorCheck{{ID: id, Severity: "warning", unread: true,
 			Problem: fmt.Sprintf("%s is proxied, and the Cloud Run API could not be reached (%s), so whether a job still mounts %s could not be checked", printable, oneLineCLI(err.Error()), config.BitbucketSecret),
 			Fix:     "rerun doctor with your credentials available"}}
 	}
@@ -1169,7 +1169,7 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 	case len(mounting) == 0 && len(unknown) == 0:
 		return []doctorCheck{{ID: id, OK: true}}
 	case len(mounting) == 0:
-		return []doctorCheck{{ID: id, Severity: "warning",
+		return []doctorCheck{{ID: id, Severity: "warning", unread: true,
 			Problem: fmt.Sprintf("%s is proxied, and whether %s still mounts %s could not be checked: the deployed jobs could not be read", printable, strings.Join(unknown, ", "), config.BitbucketSecret),
 			Fix:     "rerun doctor with the Cloud Run API available"}}
 	}

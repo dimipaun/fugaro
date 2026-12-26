@@ -92,7 +92,7 @@ func doctorImageEnvChecks(ctx context.Context, lc *localcfg.Config) []doctorChec
 		out = append(out, doctorImageEnvCheck(shortJobName(lj.Name), j))
 	}
 	if len(unread) > 0 {
-		out = append(out, doctorCheck{ID: doctorImageEnvUnreadID, Severity: "warning",
+		out = append(out, doctorCheck{ID: doctorImageEnvUnreadID, Severity: "warning", unread: true,
 			Problem: fmt.Sprintf("could not read the environment of %d Cloud Run job(s), so which of their variables a run drops is unknown, not none: ", len(unread)) + strings.Join(unread, ", "),
 			Fix:     "rerun fugaro doctor with access to the project, or ask an operator who can read each job (gcloud run jobs describe JOB --region " + quoteWord(lc.Region) + ")"})
 	}
@@ -230,7 +230,7 @@ func doctorJobEnv(j *runapi.GoogleCloudRunV2Job) map[string]string {
 // doctorImageEnvUnread is the report a read that did not answer leaves: the
 // names a run drops are then unknown, which is not the same fact as none.
 func doctorImageEnvUnread(err error) []doctorCheck {
-	return []doctorCheck{{ID: doctorImageEnvUnreadID, Severity: "warning",
+	return []doctorCheck{{ID: doctorImageEnvUnreadID, Severity: "warning", unread: true,
 		Problem: "could not read the Cloud Run jobs' environments to see which of their variables a run drops: " + oneLineCLI(err.Error()),
 		Fix:     "rerun fugaro doctor with access to the project, or as an operator"}}
 }

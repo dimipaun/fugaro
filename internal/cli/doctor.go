@@ -90,6 +90,8 @@ type doctorCheck struct {
 	// that silently reported ok would be the pass the `unread` marker exists to
 	// prevent, in the flag a session-start nudge reads.
 	Skipped bool `json:"skipped,omitempty"`
+	// Audience is who can act on the check's fix (doctorAudienceOf).
+	Audience string `json:"audience,omitempty"`
 	// unread marks a check whose own line says a fact could not be read, or is
 	// unknown: doctorClassOf reads it and never files such a check as a
 	// measurement, because an unknown filed as a measurement prints as part of
@@ -127,7 +129,7 @@ type doctorCheck struct {
 }
 
 func fromPreflight(c preflight.Check) doctorCheck {
-	return doctorCheck{ID: c.ID, OK: c.OK, Problem: c.Problem, Fix: c.Fix}
+	return doctorCheck{ID: c.ID, OK: c.OK, Problem: c.Problem, Fix: c.Fix, unread: c.Unread}
 }
 
 // pluginSettingsChecks are what else the settings file carries, one line per
@@ -269,6 +271,9 @@ type doctorOutput struct {
 	// Error is why doctor could not run its checks (an unreadable or invalid
 	// local config, no credentials), so --json prints an object on every outcome.
 	Error string `json:"error,omitempty"`
+	// Role is the caller's role, omitted when unknown (and by --plugin and
+	// --offline, which read none).
+	Role string `json:"role,omitempty"`
 
 	// requiredStamp is the read of the project's required-CLI stamp; the screen
 	// judges "update did not fix this" from it, so it never reaches the wire.
@@ -560,8 +565,17 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 			o.Checks = append(o.Checks, *c)
 		}
 	}
-	_, tf := preflight.Terraform(doctorLookPath)
-	o.Checks = append(o.Checks, fromPreflight(tf))
+	// Before the terraform probe: a caller who cannot converge is not asked for it.
+	role := callerRole(ctx, lc)
+	o.Role = role.Role
+	if role.Converges {
+		_, tf := preflight.Terraform(doctorLookPath)
+		o.Checks = append(o.Checks, fromPreflight(tf))
+	} else {
+		view.role = role.Role
+		o.Checks = append(o.Checks, doctorCheck{ID: "terraform", Skipped: true, Severity: "info",
+			Problem: "not checked: only an admin's `fugaro update` needs Terraform"})
+	}
 	// preflight.Docker is deliberately not run here: it is only meaningful
 	// with needed=true (a local base-image build is actually pending), and
 	// nothing yet computes that (it depends on the image mirror stage, M11
@@ -620,7 +634,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 		o.Notes = append(o.Notes, out.notes...)
 	}
 
-	o.OK = !checksFail(o.Checks, strict)
+	o.OK = !checksFail(doctorForRole(o.Checks, view.role), strict)
 	return emitDoctor(cmd, o, asJSON, view)
 }
 
@@ -1388,7 +1402,7 @@ func doctorProjectSecretStoredChecks(ctx context.Context, lc *localcfg.Config, f
 		// Fail closed: an owner could not otherwise tell an installation
 		// that stores nothing from one whose secrets could not be read.
 		// A warning, since nothing here proves a value is missing.
-		return []doctorCheck{{ID: "project-secret-stored", Severity: "warning",
+		return []doctorCheck{{ID: "project-secret-stored", Severity: "warning", unread: true,
 			Problem: fmt.Sprintf("could not list the secrets %s may use project-wide (%s), so whether they have a stored value could not be checked",
 				printableRepo, strings.Join(printableNames(names), ", ")),
 			Fix: "rerun doctor with Secret Manager reachable and your credentials available, or check by hand: " + selfCommand() + " secrets ls --repo " + quoteWord(facts.repo) + ", and " + selfCommand() + " secrets ls --project-wide"}}
@@ -1459,7 +1473,7 @@ func doctorProjectSecretStoredChecks(ctx context.Context, lc *localcfg.Config, f
 			Problem: fmt.Sprintf("%s holds %s in a container only, and runs read the credentials bundle", printableRepo, strings.Join(copied, ", ")),
 			Fix:     selfCommand() + " update"})
 	case len(unknown) > 0:
-		out = append(out, doctorCheck{ID: "project-secret-stored", Severity: "warning",
+		out = append(out, doctorCheck{ID: "project-secret-stored", Severity: "warning", unread: true,
 			Problem: fmt.Sprintf("whether the credentials bundle holds %s could not be checked here", strings.Join(unknown, ", ")),
 			Fix:     "check in your own terminal: " + selfCommand() + " creds ls"})
 	case len(optionalMissing) == 0:
@@ -1949,6 +1963,19 @@ func doctorRefusals(checks []doctorCheck, strict bool) []doctorCheck {
 	return out
 }
 
+// doctorForRole are the checks that may fail doctor for a caller shaped by role
+// ("" shapes nothing): not an admin's, and not another's that could not be read.
+// runDoctor applies it, never doctorRefusals, which `backends use` gates on.
+func doctorForRole(checks []doctorCheck, role string) []doctorCheck {
+	if role == "" {
+		return checks
+	}
+	return slices.DeleteFunc(slices.Clone(checks), func(c doctorCheck) bool {
+		a := doctorAudienceOf(c.ID)
+		return a == doctorAudienceAdmin || c.unread && a != doctorAudienceEveryone
+	})
+}
+
 // doctorContextChecks are the release and the repository's secrets as info
 // findings: context doctor read, shown by --all and --json's checks, and never
 // part of the screen's count.
@@ -1977,6 +2004,7 @@ func emitDoctor(cmd *cobra.Command, o doctorOutput, asJSON bool, view doctorView
 	o.Checks = classifyDoctorChecks(append(o.Checks, doctorContextChecks(o)...))
 	for i := range o.Checks {
 		c := &o.Checks[i]
+		c.Audience = doctorAudienceOf(c.ID)
 		if c.Skipped {
 			continue
 		}

@@ -24,6 +24,8 @@ type Check struct {
 	OK      bool
 	Problem string
 	Fix     string
+	// Unread marks a check that failed because its read did not answer.
+	Unread bool
 }
 
 // projectEnvVars name a project to the Google tools, including the one

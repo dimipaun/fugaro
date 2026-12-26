@@ -33,11 +33,12 @@ func Billing(ctx context.Context, c *billing.APIService, project string) []Check
 	case errors.As(err, &ge) && (ge.Code == http.StatusForbidden || ge.Code == http.StatusNotFound):
 		return []Check{{
 			ID:      "billing-linked",
+			Unread:  true,
 			Problem: "you can't read project " + project + "'s billing",
 			Fix:     "ask an owner to grant you billing.resourceAssociations.list (or Owner) on the project",
 		}}
 	case err != nil:
-		return []Check{{ID: "billing-linked", Problem: "reading project " + project + "'s billing: " + firstLine(err.Error()), Fix: "check your network and credentials, then retry"}}
+		return []Check{{ID: "billing-linked", Unread: true, Problem: "reading project " + project + "'s billing: " + firstLine(err.Error()), Fix: "check your network and credentials, then retry"}}
 	case !bi.BillingEnabled:
 		return []Check{{
 			ID:      "billing-linked",

@@ -130,7 +130,7 @@ func doctorLaunchReach(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 		return nil
 	}
 	unchecked := func(err error) []doctorCheck {
-		return []doctorCheck{{ID: "launch-route-jobs", Severity: "warning",
+		return []doctorCheck{{ID: "launch-route-jobs", Severity: "warning", unread: true,
 			Problem: "could not check which Cloud Run jobs a launcher can start: " + oneLineCLI(err.Error()),
 			Fix:     "rerun fugaro doctor with access to the project, or as an operator"}}
 	}
@@ -292,7 +292,7 @@ func doctorLaunchReach(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 			Fix: "remove the public member from each job's IAM policy (gcloud run jobs remove-iam-policy-binding JOB --region " + quoteWord(lc.Region) + " --member allUsers --role ROLE); Fugaro grants only the launchers listed in its config"})
 	}
 	if len(unread) > 0 {
-		out = append(out, doctorCheck{ID: "launch-route-unread", Severity: "warning",
+		out = append(out, doctorCheck{ID: "launch-route-unread", Severity: "warning", unread: true,
 			Problem: "could not read the IAM policy of " + fmt.Sprintf("%d Cloud Run job(s): ", len(unread)) + strings.Join(unread, ", ") +
 				": whether a launcher can start them is unknown, not no",
 			Fix: "rerun fugaro doctor with access to the project, or ask an operator who can read each job (gcloud run jobs get-iam-policy JOB --region " + quoteWord(lc.Region) + ")"})
@@ -418,7 +418,9 @@ func doctorLaunchRouteProbe(ctx context.Context, lc *localcfg.Config) []doctorCh
 	i := &launchIssuer{service: service, now: time.Now(), identity: launchIdentity}
 	status, body, err := launchRouteCall(ctx, i, identitywire.LaunchRequest{Probe: true}, slipGrantTimeout)
 	if err != nil {
-		return warn("could not ask the credentials service about launches: "+oneLineCLI(err.Error()), "rerun `"+selfCommand()+" doctor` with your login and network")
+		cs := warn("could not ask the credentials service about launches: "+oneLineCLI(err.Error()), "rerun `"+selfCommand()+" doctor` with your login and network")
+		cs[0].unread = true
+		return cs
 	}
 	ans, kind, typ := readRouteAnswer(status, body)
 	switch {

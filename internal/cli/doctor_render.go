@@ -480,6 +480,32 @@ type doctorView struct {
 	all      bool
 	security bool
 	explain  string
+	// role is set only for a caller who cannot converge: the screen then asks
+	// for their own work alone.
+	role string
+}
+
+// doctorByRole splits off what such a caller is not asked to do: ask (an
+// admin's fix their runs need), admin housekeeping, and what could not be read
+// of either. Measurements and skips stay in mine.
+func doctorByRole(checks []doctorCheck) (mine, ask, admin, unread []doctorCheck) {
+	for _, c := range checks {
+		a, class := doctorAudienceOf(c.ID), doctorClassOf(c)
+		switch {
+		case a == doctorAudienceEveryone || c.Skipped || class == "" || class == doctorClassMeasure:
+			mine = append(mine, c)
+		case c.unread:
+			unread = append(unread, c)
+		case a == doctorAudienceAdmin:
+			admin = append(admin, c)
+		case class == doctorClassAudit:
+			// A note that fails nothing: counted like anyone's.
+			mine = append(mine, c)
+		default:
+			ask = append(ask, c)
+		}
+	}
+	return mine, ask, admin, unread
 }
 
 // doctorAuditHeld are the audit findings a view left out of its lines: the
@@ -503,20 +529,6 @@ type doctorAuditHeld struct {
 // silent pass in the one shape nobody can see.
 func doctorIsFinding(c doctorCheck) bool {
 	return !c.OK || c.unread
-}
-
-// doctorAuditFindingCount is how many of these lines are findings: an audit
-// check the reader has to know about (doctorIsFinding). The count exists for
-// the verdict line, which is printed above the sweep --security prints, and may
-// not call an installation ok directly above a finding of its own.
-func doctorAuditFindingCount(cs []doctorCheck) int {
-	n := 0
-	for _, c := range cs {
-		if doctorIsFinding(c) && doctorClassOf(c) == doctorClassAudit {
-			n++
-		}
-	}
-	return n
 }
 
 // doctorVisible are the checks a view prints, in the order doctor ran them: the
@@ -572,11 +584,29 @@ func doctorVisible(checks []doctorCheck, v doctorView) (shown, auditSecurity []d
 // --json.
 func printDoctorReport(w io.Writer, checks []doctorCheck, v doctorView, stamp versionstamp.Result) {
 	checks = doctorMarkUpdateUnfixed(checks, stamp)
+	var ask, admin, unread []doctorCheck
+	if v.role != "" {
+		checks, ask, admin, unread = doctorByRole(checks)
+	}
 	shown, auditSecurity, held := doctorVisible(checks, v)
+	// --all prints what was split off (ask has its own block), and --security
+	// the sweep whole, whoever asks.
+	uncounted := len(unread)
+	for i, c := range slices.Concat(ask, admin, unread) {
+		if v.all && i >= len(ask) || v.security && doctorIsSecurity(c) {
+			auditSecurity = append(auditSecurity, c)
+			if c.unread {
+				uncounted--
+			}
+		}
+	}
+	if v.all {
+		uncounted = 0
+	}
 	todo, decisions := doctorSplit(shown)
 	style := doctorStyle(w)
 	switch {
-	case len(shown) == 0 && held.security+held.other == 0 && doctorAuditFindingCount(auditSecurity) == 0:
+	case len(shown) == 0 && held.security+held.other == 0 && !slices.ContainsFunc(auditSecurity, doctorInfoIsFinding) && len(ask)+len(unread) == 0:
 		// Nothing to do, nothing left out, and nothing the sweep is about to
 		// print that is a finding: the one line the owner asked for. Every
 		// measurement doctor made is still in --all and --json, and a
@@ -608,6 +638,9 @@ func printDoctorReport(w io.Writer, checks []doctorCheck, v doctorView, stamp ve
 			printDoctorDecisions(w, style, decisions)
 		}
 	}
+	if len(ask) > 0 {
+		printDoctorAsk(w, style, ask)
+	}
 	// A reader who asked for the security sweep gets it whole: the sweep's
 	// answers are long by nature (who may read which container), and a clipped
 	// one answers nothing. The default view's budget is for the default view.
@@ -619,7 +652,13 @@ func printDoctorReport(w io.Writer, checks []doctorCheck, v doctorView, stamp ve
 	// exist to prevent. The pointer names the count and sends the reader to
 	// --all, which prints each one in its own words.
 	if n := doctorSkippedCount(checks); n > 0 && !v.all {
-		printDoctorSkippedNotice(w, n)
+		printDoctorSkippedNotice(w, n, v.role == "")
+	}
+	if uncounted > 0 {
+		fmt.Fprintf(w, "%s could not be read: `fugaro doctor --all`\n", doctorCount(uncounted, "check"))
+	}
+	if v.role != "" && !v.all {
+		fmt.Fprintf(w, "Shaped for your role (%s): `fugaro doctor --all` shows everything\n", v.role)
 	}
 	// The summary also counts what this view did not print: an audit finding
 	// the reader never hears about is one nobody acts on.
@@ -631,6 +670,19 @@ func printDoctorReport(w io.Writer, checks []doctorCheck, v doctorView, stamp ve
 			b.OtherNote = doctorCount(n, "finding") + " in --all"
 		}
 		b.Render(w, style)
+	}
+}
+
+// printDoctorAsk states what an admin has to fix for the reader's runs: one
+// line each and no command, since the reader could not run it.
+func printDoctorAsk(w io.Writer, s report.Style, items []doctorCheck) {
+	fmt.Fprintln(w, s.Header("Ask an admin"))
+	for _, g := range doctorCollapse(doctorNeedsYouOrder(items)) {
+		if len(g.items) == 1 {
+			fmt.Fprintln(w, doctorItemHead(s, g.items[0]))
+			continue
+		}
+		fmt.Fprintln(w, doctorGroupHead(s, g))
 	}
 }
 
@@ -682,7 +734,8 @@ func doctorFoldTitled(groups []doctorGroup) []doctorGroup {
 // doctorInfoIsFinding is an audit line that is a finding. A measurement says
 // what it read in its own Problem and is never one, even when it is not ok.
 func doctorInfoIsFinding(c doctorCheck) bool {
-	return doctorIsFinding(c) && doctorClassOf(c) == doctorClassAudit
+	class := doctorClassOf(c)
+	return doctorIsFinding(c) && class != doctorClassMeasure && class != ""
 }
 
 // doctorInfoKind is the mark of a read: done when nothing in it is a finding,
@@ -1187,12 +1240,16 @@ func doctorSkippedCount(checks []doctorCheck) int {
 // check is not a finding, nothing is wrong, and the verdict above it is
 // untouched — but the reader is told that the run asked fewer questions than
 // the command can.
-func printDoctorSkippedNotice(w io.Writer, n int) {
+func printDoctorSkippedNotice(w io.Writer, n int, offline bool) {
 	word := "checks"
 	if n == 1 {
 		word = "check"
 	}
-	fmt.Fprintf(w, "%d %s not run by `--offline`: `fugaro doctor --all`\n", n, word)
+	by := ""
+	if offline {
+		by = " by `--offline`"
+	}
+	fmt.Fprintf(w, "%d %s not run%s: `fugaro doctor --all`\n", n, word, by)
 }
 
 // printDoctorItem prints one finding that needs a person: its mark in the run's
