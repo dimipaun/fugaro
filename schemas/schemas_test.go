@@ -1237,7 +1237,9 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 		},
 		StartedAt: at, Deadline: &deadline, FinishedAt: &finished,
 		FinalVerifyReused: 3,
-		FinalizeReserveS:  90,
+		InheritedVerify: &runstore.InheritedVerify{RunID: "20260926-080000-ab12", N: 2, HeadSHA: "abcdef1234567", Tests: 3,
+			Flaky: []string{"pkg.A"}, Selected: 1, Total: 4},
+		FinalizeReserveS: 90,
 		// The artifact fields ride along on the fully-populated record so a
 		// new one that is not in the schema fails this test: that is what
 		// keeps runstore.Record and result.schema.json in step.

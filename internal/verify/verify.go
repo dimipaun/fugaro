@@ -309,12 +309,15 @@ type Record struct {
 	// the agent's `fugaro verify` never marks a record, whatever a file it read
 	// says.
 	Runner bool `json:"runner,omitempty"`
+	// FromRun is the earlier run a record was inherited from, set in memory by
+	// the runner; empty for a record of this run.
+	FromRun string `json:"-"`
 }
 
-// scopeFilterText names a launch's verify scope in one line for the record:
+// ScopeFilterText names a launch's verify scope in one line for the record:
 // the -run expression and the packages it applies to. Empty when the task
 // named no scope, which is every unscoped launch.
-func scopeFilterText(verifyRun, verifyPackages string) string {
+func ScopeFilterText(verifyRun, verifyPackages string) string {
 	if verifyRun == "" && verifyPackages == "" {
 		return ""
 	}
@@ -611,7 +614,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 		Runner: o.Runner,
 	}
 	if o.Kind == KindTest {
-		rec.ScopeFilter = scopeFilterText(s.VerifyRun, s.VerifyPackages)
+		rec.ScopeFilter = ScopeFilterText(s.VerifyRun, s.VerifyPackages)
 		if recBase == nil {
 			b := commandBase(base, s.BaseSHA)
 			recBase = &b

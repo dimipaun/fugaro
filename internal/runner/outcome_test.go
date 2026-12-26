@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"gocloud.dev/blob/memblob"
+
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/gitops"
@@ -1462,5 +1464,239 @@ func TestAPickedRecordNeverVerifies(t *testing.T) {
 	link.Picked = true
 	if got := verifiedChainOn([]verify.Record{link, head}, chainB, chainFrozen); got != nil {
 		t.Fatalf("the chain = %s, want none through a picked link", chainText(got))
+	}
+}
+
+// TestAFailedTestIsTheLatest: a failure on a clean tree is its commit's latest
+// test whatever it measured, so an older pass never hides it. A pass keeps the
+// narrower rule, and only a whole one clears it.
+func TestAFailedTestIsTheLatest(t *testing.T) {
+	pass := chainRecord(1, verify.ScopeRun, chainB, chainBase(chainFrozen), true)
+	for name, edit := range map[string]func(*verify.Record){
+		"since with no chain": func(r *verify.Record) { r.Scope, r.BaseSHA = verify.ScopeSince, chainBase(chainA) },
+		"failed":              func(r *verify.Record) { r.Scope = verify.ScopeFailed },
+		"retry":               func(r *verify.Record) { r.Scope = verify.ScopeRetry },
+		"picked":              func(r *verify.Record) { r.Picked = true },
+		"a loop selection":    func(r *verify.Record) { r.TestSelection = &verify.RecordSelection{Selected: 1, Total: 9} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			fail := chainRecord(2, verify.ScopeRun, chainB, chainBase(chainFrozen), false)
+			edit(&fail)
+			if got := latestVerifiedTest([]verify.Record{pass, fail}, chainB, chainFrozen); got == nil || got.N != 2 {
+				t.Fatalf("latest = %+v, want the failure", got)
+			}
+			if got := verifiedChainOn([]verify.Record{pass, fail}, chainB, chainFrozen); got != nil {
+				t.Fatalf("the chain = %s, want none", chainText(got))
+			}
+			narrow := fail
+			narrow.N, narrow.Passed, narrow.Scope = 3, true, verify.ScopeFailed
+			whole := chainRecord(4, verify.ScopeRun, chainB, chainBase(chainFrozen), true)
+			if got := latestVerifiedTest([]verify.Record{pass, fail, narrow}, chainB, chainFrozen); got == nil || got.N != 2 {
+				t.Fatalf("latest = %+v, want the failure a narrow pass does not clear", got)
+			}
+			if got := latestVerifiedTest([]verify.Record{pass, fail, narrow, whole}, chainB, chainFrozen); got == nil || got.N != 4 {
+				t.Fatalf("latest = %+v, want the whole pass", got)
+			}
+			since := chainRecord(5, verify.ScopeSince, chainA, chainBase(chainB), true)
+			if got := verifiedChainOn([]verify.Record{pass, fail, since}, chainA, chainFrozen); got != nil {
+				t.Fatalf("the chain = %s, want none through a commit a newer test failed on", chainText(got))
+			}
+			fail.CleanTree = false
+			if got := latestVerifiedTest([]verify.Record{pass, fail}, chainB, chainFrozen); got == nil || got.N != 1 {
+				t.Fatalf("latest = %+v, want the pass: the failure was not of the commit", got)
+			}
+		})
+	}
+}
+
+const (
+	inheritOld = "20260926-100000-aa01"
+	inheritMid = "20260926-110000-aa02"
+	inheritNow = "20260926-120000-aa03"
+)
+
+// inheritCase is a follow-up on chainB whose previous run, mid, follows old. As
+// built, mid tested chainB since chainA and old passed chainA whole, so the
+// follow-up inherits both.
+type inheritCase struct {
+	r                *run
+	store            *runstore.Store
+	old, mid         *runstore.Record
+	oldTask, midTask *task.Spec
+	// after damages the stored objects.
+	after func(t *testing.T, c *inheritCase)
+}
+
+func newInheritCase(t *testing.T) *inheritCase {
+	t.Helper()
+	bucket := memblob.OpenBucket(nil)
+	t.Cleanup(func() { bucket.Close() })
+	store := runstore.Open(bucket, "acme-app", inheritNow)
+	spec := func(id, previous string) *task.Spec {
+		s := &task.Spec{Version: 1, RunID: id, Repo: "acme/app", Ref: "main", Workflow: "app", Task: "x",
+			PublicationInputs: []task.PublicationInput{{Name: "lib", Version: "1.2.3", Run: inheritOld}}}
+		if previous != "" {
+			s.PreviousRun, s.PR, s.Branch = previous, 1, "fugaro/"+inheritOld
+		}
+		return s
+	}
+	record := func(id, previous string, v verify.Record) *runstore.Record {
+		v.Runner, v.ScopeFilter, v.ShardEnv = true, verify.ScopeFilterText("TestX", "./..."), []string{"RUN_E2E=1"}
+		return &runstore.Record{Version: 1, RunID: id, Workflow: "app", ConfigSHA256: "c0", Outcome: runstore.OutcomeDraft,
+			FollowUp: &runstore.FollowUp{PreviousRun: previous}, Verify: []verify.Record{v}}
+	}
+	r := &run{d: Deps{Store: store, Log: slog.New(slog.DiscardHandler)}, spec: spec(inheritNow, inheritMid),
+		rec: &runstore.Record{Workflow: "app", ConfigSHA256: "c0"}, follow: &followState{startSHA: chainB},
+		verifySettings: &verify.Settings{BaseSHA: chainFrozen, VerifyRun: "TestX", VerifyPackages: "./...", ShardEnv: map[string]string{"RUN_E2E": "1"}}}
+	return &inheritCase{r: r, store: store,
+		old: record(inheritOld, "", chainRecord(4, verify.ScopeRun, chainA, chainBase(chainFrozen), true)), oldTask: spec(inheritOld, ""),
+		mid: record(inheritMid, inheritOld, chainRecord(7, verify.ScopeSince, chainB, chainBase(chainA), true)), midTask: spec(inheritMid, inheritOld)}
+}
+
+func (c *inheritCase) load(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	for _, p := range []struct {
+		rec  *runstore.Record
+		spec *task.Spec
+	}{{c.old, c.oldTask}, {c.mid, c.midTask}} {
+		s := c.store.Sibling(p.rec.RunID)
+		if err := s.WriteRecord(ctx, p.rec); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.WriteTask(ctx, p.spec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c.after != nil {
+		c.after(t, c)
+	}
+	c.r.inheritVerifies(ctx)
+}
+
+func (c *inheritCase) wantBoth(t *testing.T) {
+	t.Helper()
+	got := c.r.trustedVerifyRecords()
+	if len(got) != 2 || got[0].N != 4 || got[0].FromRun != inheritOld || got[1].N != 7 || got[1].FromRun != inheritMid {
+		t.Fatalf("trusted = %+v, want #4 of the old run, then #7 of the middle one", got)
+	}
+	if iv := c.r.rec.InheritedVerify; iv == nil || iv.RunID != inheritMid || iv.N != 7 || iv.HeadSHA != chainB {
+		t.Fatalf("inherited_verify = %+v", iv)
+	}
+	if own := c.r.runnerVerifyRecords(); len(own) != 0 {
+		t.Fatalf("this run's own records = %+v, want none", own)
+	}
+}
+
+func TestAnotherImageBuildStillInherits(t *testing.T) {
+	c := newInheritCase(t)
+	c.old.Image, c.mid.Image = &runstore.ImageInfo{BakedCommit: chainB}, nil
+	c.r.rec.Image = &runstore.ImageInfo{BakedCommit: chainA}
+	c.load(t)
+	c.wantBoth(t)
+}
+
+// TestNothingIsInheritedOnAnyDoubt changes one thing at a time in a chain that
+// is otherwise inherited whole.
+func TestNothingIsInheritedOnAnyDoubt(t *testing.T) {
+	fails := func(edit func(*verify.Record)) func(*inheritCase) {
+		return func(c *inheritCase) {
+			v := chainRecord(8, verify.ScopeRun, chainB, chainBase(chainFrozen), false)
+			v.Runner, v.ScopeFilter, v.ShardEnv = true, c.mid.Verify[0].ScopeFilter, c.mid.Verify[0].ShardEnv
+			edit(&v)
+			c.mid.Verify = append(c.mid.Verify, v)
+		}
+	}
+	// between makes mid a run that tested nothing, on the commit old passed.
+	between := func(outcome runstore.Outcome, iv *runstore.InheritedVerify) func(*inheritCase) {
+		return func(c *inheritCase) {
+			c.mid.Verify, c.mid.Outcome, c.mid.InheritedVerify = nil, outcome, iv
+			c.r.follow.startSHA = chainA
+		}
+	}
+	iv := &runstore.InheritedVerify{RunID: inheritOld, N: 4, HeadSHA: chainA, Tests: 3}
+	for name, edit := range map[string]func(*inheritCase){
+		"unmarked":                    func(c *inheritCase) { c.mid.Verify[0].Runner = false },
+		"an unmarked link":            func(c *inheritCase) { c.old.Verify[0].Runner = false },
+		"failed":                      func(c *inheritCase) { c.mid.Verify[0].Passed = false },
+		"a failed link":               func(c *inheritCase) { c.old.Verify[0].Passed = false },
+		"a later whole failure":       fails(func(*verify.Record) {}),
+		"a later since failure":       fails(func(v *verify.Record) { v.Scope, v.BaseSHA = verify.ScopeSince, chainBase(chainA) }),
+		"a later retry failure":       fails(func(v *verify.Record) { v.Scope = verify.ScopeRetry }),
+		"a later failed-only failure": fails(func(v *verify.Record) { v.Scope = verify.ScopeFailed }),
+		"a later picked failure":      fails(func(v *verify.Record) { v.Picked = true }),
+		// The gate runs first and its record has no mark; the pass after it does not clear it.
+		"an earlier run's red gate": func(c *inheritCase) {
+			gate := chainRecord(1, verify.ScopeSince, chainB, chainBase(chainFrozen), false)
+			c.mid.Verify = append([]verify.Record{gate}, c.mid.Verify...)
+		},
+		"a later failure on a link": fails(func(v *verify.Record) { v.HeadSHA, v.Scope = chainA, verify.ScopeFailed }),
+		"unclean":                   func(c *inheritCase) { c.mid.Verify[0].CleanTree = false },
+		"picked":                    func(c *inheritCase) { c.mid.Verify[0].Picked = true },
+		"selected": func(c *inheritCase) {
+			c.mid.Verify[0].TestSelection = &verify.RecordSelection{Selected: 1, Total: 1, End: true}
+		},
+		"another commit":                  func(c *inheritCase) { c.r.follow.startSHA = chainFrozen },
+		"another workflow":                func(c *inheritCase) { c.mid.Workflow = "web" },
+		"another config":                  func(c *inheritCase) { c.mid.ConfigSHA256 = "c1" },
+		"another config on a link":        func(c *inheritCase) { c.old.ConfigSHA256 = "c1" },
+		"no config digest":                func(c *inheritCase) { c.r.rec.ConfigSHA256, c.mid.ConfigSHA256, c.old.ConfigSHA256 = "", "", "" },
+		"another launch variable":         func(c *inheritCase) { c.r.verifySettings.ShardEnv["RUN_E2E"] = "2" },
+		"another scope":                   func(c *inheritCase) { c.r.verifySettings.VerifyRun = "TestY" },
+		"a redacted scope":                func(c *inheritCase) { c.r.addSecret("TestX") },
+		"a redacted launch variable":      func(c *inheritCase) { c.r.addSecret("RUN_E2E=1") },
+		"another publication input":       func(c *inheritCase) { c.midTask.PublicationInputs[0].Version = "1.2.4" },
+		"no publication input":            func(c *inheritCase) { c.r.spec.PublicationInputs = nil },
+		"another base":                    func(c *inheritCase) { c.r.verifySettings.BaseSHA = "cccc3333cccc3333cccc3333cccc3333cccc3333" },
+		"an empty base":                   func(c *inheritCase) { c.r.verifySettings.BaseSHA = ""; c.old.Verify[0].BaseSHA = chainBase("") },
+		"a whole pass with no base":       func(c *inheritCase) { c.old.Verify[0].BaseSHA = nil },
+		"a release bump":                  func(c *inheritCase) { c.r.spec.ReleaseBump = []task.ReleaseBump{{Name: "lib"}} },
+		"a release bump before":           func(c *inheritCase) { c.midTask.ReleaseBump = []task.ReleaseBump{{Name: "lib"}} },
+		"a paused run between":            between(runstore.OutcomeNone, nil),
+		"a draft that inherited nothing":  between(runstore.OutcomeDraft, nil),
+		"a paused run that had inherited": between(runstore.OutcomeNone, iv),
+		"an A/B pair":                     func(c *inheritCase) { c.r.spec.AB = &task.AB{PairID: "p", Arm: task.ABArmChampion} },
+		"a first run":                     func(c *inheritCase) { c.r.follow = nil },
+		"a review run":                    func(c *inheritCase) { c.r.review = true },
+		"an evaluate run":                 func(c *inheritCase) { c.r.evaluate = true },
+		"an unreadable record": func(c *inheritCase) {
+			c.after = func(t *testing.T, c *inheritCase) { c.spoil(t, inheritMid, "result.json") }
+		},
+		"an unreadable record on a link": func(c *inheritCase) {
+			c.after = func(t *testing.T, c *inheritCase) { c.spoil(t, inheritOld, "result.json") }
+		},
+		"an unreadable task": func(c *inheritCase) {
+			c.after = func(t *testing.T, c *inheritCase) { c.spoil(t, inheritMid, "task.json") }
+		},
+		"a chain that ends early": func(c *inheritCase) { c.mid.FollowUp = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newInheritCase(t)
+			edit(c)
+			c.load(t)
+			if got := c.r.trustedVerifyRecords(); len(got) != 0 || c.r.rec.InheritedVerify != nil {
+				t.Fatalf("inherited %s (%+v), want nothing", chainText(got), c.r.rec.InheritedVerify)
+			}
+		})
+	}
+	t.Run("the chain unchanged", func(t *testing.T) {
+		c := newInheritCase(t)
+		c.load(t)
+		c.wantBoth(t)
+	})
+	t.Run("a ready run that inherited is walked past", func(t *testing.T) {
+		c := newInheritCase(t)
+		between(runstore.OutcomeReady, iv)(c)
+		c.load(t)
+		if got := c.r.rec.InheritedVerify; got == nil || got.RunID != inheritOld || got.N != 4 {
+			t.Fatalf("inherited_verify = %+v, want the old run's own", got)
+		}
+	})
+}
+
+func (c *inheritCase) spoil(t *testing.T, id, name string) {
+	t.Helper()
+	if err := c.store.Sibling(id).PutFile(context.Background(), name, []byte("{"), "application/json"); err != nil {
+		t.Fatal(err)
 	}
 }

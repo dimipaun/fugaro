@@ -263,7 +263,8 @@ func (r *run) runGate(ctx context.Context, steps []recipe.Step) (gateResult, err
 			fixed = fixed || out.Changed
 		}
 		// The gate checks the repository, not a change: every build and test shard runs,
-		// from the settings bootstrap resolved, not a file the agent could write.
+		// from the settings bootstrap resolved, not a file the agent could write. It reads
+		// this run's own records: an inherited base could leave its command nothing to run.
 		kind := gateVerifyKind(s.Command)
 		rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: kind, Settings: r.verifySettings, AllShards: kind != verify.KindLint, Fence: r.childFence(), Env: r.stageVars(r.env, "", verifyIntermediate), Runner: true, Held: r.runnerVerifyRecords(), BeforeShards: r.lazyRestore})
 		if err != nil {
@@ -271,6 +272,10 @@ func (r *run) runGate(ctx context.Context, steps []recipe.Step) (gateResult, err
 		}
 		if rec.Passed {
 			continue
+		}
+		if kind == verify.KindTest {
+			// This failure is in no record readiness reads, so what it contradicts goes.
+			r.dropInherited()
 		}
 		if r.stopForDocker(rec) {
 			return gateResult{}, errNoDocker
@@ -501,7 +506,7 @@ func (r *run) verifyRecord(ctx context.Context, o verify.Options, what string) (
 	// the report's "Tests:" line and the branch's "verified" mark count it and
 	// never a record the agent's own `fugaro verify` wrote (F26).
 	o.Runner = true
-	o.Held = r.runnerVerifyRecords()
+	o.Held = r.trustedVerifyRecords()
 	o.BeforeShards = r.lazyRestore
 	rec, err := verify.Run(ctx, o)
 	if err != nil {
@@ -566,18 +571,21 @@ func (r *run) verifyAttempt(ctx context.Context, o verify.Options, what string) 
 // re-run or which tests are called flaky.
 func (r *run) finalVerify(ctx context.Context) {
 	const what = "the run's last verify"
-	// A commit this run's own records already verify needs no verify of its
-	// own (D3503, TV6): a passing record on it stands for the whole change, or
+	// A commit the trusted records already verify needs no verify of its own
+	// (D3503, TV6, D5140): a passing record on it stands for the whole change, or
 	// chains back to one that does (latestVerifiedTest, recordChain), and the
 	// run's verifies of a change that reaches most of the tree measure nearly
 	// the whole selection — running it again spent run f51b 31 minutes on the
 	// same 40,645 tests it had just passed. Which records it trusted goes in
 	// the log, so a reader can see what stood in for the verify.
 	if head, err := r.repo.HeadSHA(ctx); err == nil {
-		if chain := verifiedChainOn(r.runnerVerifyRecords(), head, r.frozenBase()); chain != nil {
-			r.d.Log.Info("skipping the run's last verify: this run's own records already verify the commit",
+		if chain := verifiedChainOn(r.trustedVerifyRecords(), head, r.frozenBase()); chain != nil {
+			r.d.Log.Info("skipping the run's last verify: the records already verify the commit",
 				"records", chainText(chain))
-			r.rec.FinalVerifyReused = chain[0].N
+			// An inherited number is another run's (InheritedVerify names it).
+			if chain[0].FromRun == "" {
+				r.rec.FinalVerifyReused = chain[0].N
+			}
 			r.finalVerifyRan = true
 			return
 		}

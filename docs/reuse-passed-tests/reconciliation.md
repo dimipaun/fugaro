@@ -67,7 +67,7 @@ One capability, so no capability map.
 
 An earlier run's stored record can now make a pull request ready. The owner accepted who can write one (D5145); `SECURITY.md` says so:
 
-- **A fenced agent:** not from its own stage. F3 closes the one way it could choose the command behind a record. Code it commits can, on the next run, through `mise install` or a cache's `warm`, which keep the job's network.
+- **An agent in its own run:** an agent that defeats its own run's tests now has that pass inherited by later runs on the same commit.
 - **An agent with no fence, and any job on a shared project account:** yes, for every repository of the project.
 - **A launcher:** yes, for every repository, with write on `runs/`.
 
