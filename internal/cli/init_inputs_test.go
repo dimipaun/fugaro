@@ -1494,6 +1494,25 @@ func TestUpdateTakesTheInstallationFromTheCheckout(t *testing.T) {
 		t.Errorf("name %q, cloud %+v\n%s", r.o.name, c, out.String())
 	}
 
+	// Runs the file must not steer: none fetches, even where a fetch would fail.
+	sharedFetch = func(context.Context, func(string) string, time.Time, string, string) (*localcfg.Config, string, error) {
+		t.Error("fetched")
+		return nil, "", errors.New("nothing published")
+	}
+	for name, o := range map[string]initOptions{
+		"forget":        {forget: true},
+		"print-vars":    {printVars: true},
+		"runs-bucket":   {runsBucket: "fugaro-runs-custom"},
+		"both flags":    {cloud: cloudOptions{gcpProject: "aurora-gcp-1", region: "us-east5"}},
+		"other project": {cloud: cloudOptions{gcpProject: "other-gcp-1"}},
+	} {
+		o.door = updateDoor.name
+		r = &initRun{o: &o, w: &out, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
+		if taken, err := r.takeCheckoutInstallation(t.Context()); taken || err != nil {
+			t.Errorf("%s: taken %v, %v", name, taken, err)
+		}
+	}
+
 	r = &initRun{o: &initOptions{door: setupDoor.name}, w: &out, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
 	if err := r.gatherInputs(t.Context()); err == nil || r.o.cloud.gcpProject != "" {
 		t.Errorf("setup took the checkout's project: %v %q", err, r.o.cloud.gcpProject)

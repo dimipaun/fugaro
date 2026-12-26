@@ -345,7 +345,11 @@ func (r *initRun) firstRunMissing(ctx context.Context) (name, fromCheckout strin
 // an installation and never takes either from the file.
 func (r *initRun) takeCheckoutInstallation(ctx context.Context) (bool, error) {
 	o := r.o
-	if o.door != updateDoor.name {
+	// --forget removes what it names, so a file never names it; --print-vars
+	// keeps stdout to itself; and a run whose flags answer everything, or name
+	// another runs bucket, needs no fetch.
+	if o.door != updateDoor.name || o.forget || o.printVars || o.runsBucket != "" ||
+		(o.cloud.gcpProject != "" && o.cloud.region != "") {
 		return false, nil
 	}
 	_, name, _, creating := r.firstRunMissing(ctx)
