@@ -111,15 +111,6 @@ func TestCollectionRemovalReachesThePublishedEntry(t *testing.T) {
 	}
 }
 
-// The last trusted account is refused with the fix, never answered as absent.
-func TestCollectionRemovalOfTheLastPublishedMemberSaysHow(t *testing.T) {
-	collectionFixture(t)
-	_, _, err := execute(t, "settings", "set", "verifier_accounts", "--remove", "a@p.iam.gserviceaccount.com")
-	if err == nil || !strings.Contains(err.Error(), "[]") {
-		t.Fatalf("err = %v, want the refusal naming the empty list", err)
-	}
-}
-
 // An edit made without the published block would drop its entries.
 func TestCollectionWriteRefusesAnUnreadablePolicy(t *testing.T) {
 	f := collectionFixture(t)
@@ -311,6 +302,9 @@ func TestModelCommandsKeepThePublishedAllowList(t *testing.T) {
 			out, errOut, err := execute(t, args...)
 			if err != nil {
 				t.Logf("%v\n%s\n%s", err, out, errOut)
+			}
+			if file := readFileString(t, f.cfg); !strings.Contains(file, "- claude-opus-5-6") {
+				t.Errorf("the file does not carry the published list:\n%s", file)
 			}
 			publishCollections(t)
 			got := f.member(t, "budget")

@@ -71,7 +71,7 @@ func newProjectCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 	}
 	cmd.AddCommand(newProjectPolicyCmd(), newProjectShowCmd(), newProjectReposCmd(), newProjectSyncCmd(), newProjectCloneURLCmd(),
-		newProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd(), newProjectLeaseCmd(), newProjectOrchestratorCmd(), newProjectUseCmd(), newProjectDestroyCmd())
+		newProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd(), newProjectTrustedCmd(), newProjectVerifiersCmd(), newProjectLeaseCmd(), newProjectOrchestratorCmd(), newProjectUseCmd(), newProjectDestroyCmd())
 	return cmd
 }
 
@@ -2051,8 +2051,8 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 		return node
 	}
 	// While images or the credentials service predate this release the node
-	// takes no effort or output limit from the file: an older reader refuses
-	// either (D4644, R9), so the node's own stands.
+	// takes no effort, output limit or model list from the file: an older reader
+	// refuses each (D4644, R9, D5333), so the node's own stands.
 	held := effortHeld(lc)
 	out := config.Crafts{}
 	for _, name := range config.CraftNames {
@@ -2064,10 +2064,9 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 			continue
 		}
 		c := lc.Crafts.Of(name)
-		// No run reads a list yet, and an older reader refuses the node over one.
-		c.Models = ""
+		stated, list := c.Model != "", c.Models
 		if held {
-			c.Effort, c.MaxOutputTokens = "", 0
+			c.Effort, c.MaxOutputTokens, c.Models = "", 0, ""
 			// An older reader refuses the whole node over a craft it does not
 			// know, so the test selector's block waits as a whole.
 			if name == config.CraftTestSelector {
@@ -2078,6 +2077,11 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 			q := node.Of(name)
 			if c.Model == "" {
 				c.Model = q.Model
+			}
+			// The node's list goes with its model: one the file replaced could
+			// name a model whose route is gone, and block every later update.
+			if !stated || list == q.Models {
+				c.Models = q.Models
 			}
 			if c.Access == "" {
 				c.Access = q.Access
@@ -2353,12 +2357,12 @@ func engineMaxOutputWarns(lc *localcfg.Config) []string {
 	return out
 }
 
-// withoutEngineMaxOutput is the file's engine with no craft output limit or
-// model list, and a craft that held nothing else dropped.
+// withoutEngineMaxOutput is the file's engine with no craft output limit, and a
+// craft that held only one dropped.
 func withoutEngineMaxOutput(e config.Engine) config.Engine {
 	crafts := make(map[string]config.Craft, len(e.Crafts))
 	for name, c := range e.Crafts {
-		c.MaxOutputTokens, c.Models = 0, ""
+		c.MaxOutputTokens = 0
 		if c != (config.Craft{}) {
 			crafts[name] = c
 		}
@@ -3417,7 +3421,7 @@ func craftPoolLines(p *projectpolicy.Policy) map[string]string {
 	return out
 }
 
-// craftLines is one line per craft the block sets: the model it runs and the
+// craftLines is one line per craft the block sets: the model or list it runs and the
 // credential or pool its calls go out on, each named only where the craft sets
 // it — the line is what the node says, and a craft that sets neither half is no
 // craft the node writes (config.Crafts drops it), so it has no line.
@@ -3429,7 +3433,9 @@ func craftLines(p *projectpolicy.Policy) map[string]string {
 	for _, name := range config.CraftNames {
 		c := p.Crafts.Of(name)
 		var parts []string
-		if c.Model != "" {
+		if c.Models != "" {
+			parts = append(parts, "models "+strings.Join(c.Models.IDs(), ","))
+		} else if c.Model != "" {
 			parts = append(parts, "model "+c.Model)
 		}
 		if c.Access != "" {

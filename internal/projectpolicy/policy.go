@@ -1362,7 +1362,10 @@ func (p *Policy) publishedModels() []string {
 	}
 	if p.Crafts != nil {
 		for _, name := range config.CraftNames {
-			add(p.Crafts.Inherited(name).Model)
+			c := p.Crafts.Inherited(name)
+			for _, model := range c.Models.Or(c.Model) {
+				add(model)
+			}
 		}
 	}
 	return out

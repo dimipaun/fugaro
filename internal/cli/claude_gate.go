@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/craft"
 	"github.com/dimipaun/fugaro/internal/engine"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -176,9 +177,9 @@ func runCraftModels(lc *localcfg.Config, cfg *config.Config, repo string) []conf
 		_, lineup := engine.Resolve(engine.Config{Catalog: lc.Engines}, engine.Request{Engine: n})
 		raw := engineRawCrafts(lc.Engines, n)
 		for _, cn := range config.CraftNames {
-			if m := lineup.Of(cn).Model; m != "" {
-				out = append(out, config.CraftModel{Craft: cn, Model: m,
-					Path: "engines." + n + ".crafts." + engineModelOwner(raw, cn) + ".model"})
+			if c := lineup.Of(cn); c.Model != "" {
+				out = append(out, craftEntries(cn, craft.Effective{Model: c.Model, Models: c.Models},
+					"engines."+n+".crafts."+engineModelOwner(raw, cn)+".model")...)
 			}
 		}
 	}

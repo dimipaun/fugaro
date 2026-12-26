@@ -353,11 +353,7 @@ func (s *Server) launchRecord(ctx context.Context, ask launchedAsk) (rec identit
 		FX: token.ExpiryFX(now, time.Duration(req.TimeoutSeconds)*time.Second),
 		FP: project, RB: ask.Caller.Account, Branch: branch, PRs: launchPRs(spec),
 		Repo: ask.Canonical, Workflow: spec.Workflow, Purpose: string(purpose), ProfileJob: ask.Job,
-	}
-	// A run the orchestrator re-issues, or one that resumes a pause, is issued
-	// the chain it continues and no context repository (D3136, D3189).
-	if req.Attempt == "" && spec.Resumes == "" {
-		claims.ContextRepos = launchContextRepos(spec)
+		ContextRepos: ask.ContextRepos,
 	}
 	if signableClaims(claims) != nil {
 		return rec, "", false, nil

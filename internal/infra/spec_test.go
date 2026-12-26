@@ -360,7 +360,7 @@ func TestGitHubSpec(t *testing.T) {
 	}
 }
 
-// TestVertexSpec: a `vertex` repository still reaches Vertex — the API stays
+// TestVertexSpec: a repository recorded as `vertex` still reaches Vertex — the API stays
 // enabled and the credentials service keeps its own permission — while no job's
 // spec carries the grant or the two environment names that went with it (X8's
 // release 2): the service, not the job, is the account that calls Vertex
@@ -368,7 +368,11 @@ func TestGitHubSpec(t *testing.T) {
 // ANTHROPIC_VERTEX_PROJECT_ID would authenticate as an account holding no
 // permission.
 func TestVertexSpec(t *testing.T) {
-	rs, err := Repo(webappInputs(t))
+	in := webappInputs(t)
+	entry := in.LC.Repos["acme/webapp"]
+	entry.Vertex = true
+	in.LC.Repos["acme/webapp"] = entry
+	rs, err := Repo(in)
 	if err != nil {
 		t.Fatal(err)
 	}

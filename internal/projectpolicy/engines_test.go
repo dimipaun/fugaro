@@ -100,3 +100,35 @@ func TestPublishEnginesRefusesAnUnroutedModel(t *testing.T) {
 		t.Errorf("a nil node is reported: %+v", got)
 	}
 }
+
+// listedNode is a node whose engine or craft lists a second model, over a table
+// that claims the first alone.
+func listedNode(block string) []byte {
+	return []byte(`{"version": ` + itoa(Version) + `, "budget": {"mode": "observe"},` + block +
+		`,"model_routing": {"entries": [{"match": "vendor/model-a", "chain": [{"kind": "anthropic"}]}]}}`)
+}
+
+func TestEngineRoutingProblemsNamesAListedModel(t *testing.T) {
+	p, _, err := Decode(listedNode(`"engines": {"small": {"crafts": {"coder": {"model": "vendor/model-a", "models": ["vendor/model-a", "vendor/model-b"]}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps := p.EngineRoutingProblems()
+	if len(ps) != 1 || ps[0].Path != "engines.small.crafts.coder.models" || !strings.Contains(ps[0].Message, "vendor/model-b") {
+		t.Fatalf("EngineRoutingProblems = %+v, want the second listed model alone", ps)
+	}
+}
+
+func TestRoutingProblemsNameAnUnroutedListedModel(t *testing.T) {
+	p, _, err := Decode(listedNode(`"crafts": {"coder": {"model": "vendor/model-a", "models": ["vendor/model-a", "vendor/model-b"]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	problems, _ := p.ModelRoutingProblems()
+	for _, prob := range problems {
+		if strings.Contains(prob.Path+prob.Message, "vendor/model-b") {
+			return
+		}
+	}
+	t.Errorf("ModelRoutingProblems = %+v, want the second listed model named", problems)
+}
