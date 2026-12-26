@@ -533,6 +533,33 @@ func UpsertSeqItemByKey(src []byte, path []string, keyField, keyValue string, fi
 	return out, nil
 }
 
+// RenameSeqItem rewrites the key of the item whose keyField holds from, which
+// no upsert may: the item keeps its place, its other fields and their lines.
+func RenameSeqItem(src []byte, path []string, keyField, from, to string) ([]byte, error) {
+	const op = "RenameSeqItem"
+	if err := checkPath(op, path); err != nil {
+		return src, err
+	}
+	if keyField == "" {
+		return src, refuse(op, pathString(path), ReasonEmptyField)
+	}
+	// An upsert would write an item the sequence does not hold.
+	if gone, err := RemoveSeqItemByKey(src, path, keyField, from); err == nil && !Changed(src, gone) {
+		return src, nil
+	}
+	out, err := upsertField(op, src, path, keyField, from, keyField, to)
+	if err != nil {
+		return src, err
+	}
+	if err := verified(op, path, out, func(root *yaml.Node) bool {
+		seq := resolve(root, path)
+		return keyedItem(seq, keyField, to) != nil && keyedItem(seq, keyField, from) == nil
+	}); err != nil {
+		return src, err
+	}
+	return out, nil
+}
+
 // UpsertSeqItemListByKey sets a LIST-valued field on the item of a sequence of
 // mappings whose keyField holds keyValue: the item is written whole with the
 // field when the sequence does not have it, the field is written beside the
