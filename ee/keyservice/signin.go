@@ -170,6 +170,10 @@ const (
 // owner's, and none of it is something a person at a terminal can act on.
 var ErrNoLicence = errors.New("keyservice: the account holds no licence that is running")
 
+// errUnbound is a licence whose workspace is linked to no project yet: no key
+// for it would verify anywhere, and the person can act on it.
+var errUnbound = errors.New("keyservice: the licence's workspace is linked to no project yet")
+
 // The sentences these routes refuse with. The sign-in's is **uniform** and
 // names nothing — not the parameter that was wrong, not the token's own text and
 // not whether the address is one this service knows — because a refusal is
@@ -182,6 +186,7 @@ const (
 	refuseSignIn    = "This sign-in could not be verified. Return to your terminal and try again."
 	refuseDevice    = "This request cannot be answered."
 	refuseNoLicence = "This account holds no licence that is running. Buy one on the licence site, then sign in again."
+	refuseUnbound   = "This licence is not linked to a project yet. Link it on the licence site, then sign in again."
 	refuseSlowDown  = "That device code is being polled too often."
 )
 
@@ -1242,9 +1247,10 @@ func (s *Service) accountLicence(ctx context.Context, email string) (Subscriptio
 	return found, held, nil
 }
 
-// signInMint mints the key a signed-in account is handed: the subscription's own
-// workspace, organisation and seats, the row its term is sold under, and the rest
-// of the term the customer is in.
+// signInMint mints the key a signed-in account is handed: the project the
+// licence's workspace is linked to, the subscription's own organisation and
+// seats, the row its term is sold under, and the rest of the term the customer
+// is in.
 //
 // The term is the rest of the paid one and never a fresh period. What a person
 // who signs in holds is a licence they have already paid for, and a login that
@@ -1314,10 +1320,30 @@ func (s *Service) signInMint(ctx context.Context, subscriptionID, account string
 	if days < 1 {
 		return MintedV1{}, fmt.Errorf("%w: the subscription %s ended at %s", ErrNoLicence, sub.ID, sub.Expires.UTC().Format(time.RFC3339))
 	}
+	// The subscription names the portal's own workspace where the portal sold it,
+	// and a key verifies only at the project that workspace is linked to. A
+	// licence bought again for a linked workspace needs no binding of its own.
+	origin, bought, err := s.origin(ctx, sub.ID)
+	if err != nil {
+		return MintedV1{}, err
+	}
+	project := sub.WorkspaceID
+	if bought {
+		licence, _, err := getRecord[WireEntitlement](ctx, s.docs, entitlementsCollection, origin.EntitlementID)
+		if err != nil {
+			return MintedV1{}, err
+		}
+		if project, err = s.workspaceProject(ctx, licence.WorkspaceID); err != nil {
+			return MintedV1{}, err
+		}
+		if project == "" {
+			return MintedV1{}, fmt.Errorf("%w: the subscription %s", errUnbound, sub.ID)
+		}
+	}
 	minted, err := s.mintsV1.MintV1(ctx, RequestV1{
 		Environment:  s.cfg.Environment,
 		Policy:       policy,
-		WorkspaceID:  sub.WorkspaceID,
+		WorkspaceID:  project,
 		Organisation: sub.Organisation,
 		Seats:        sub.Seats,
 		TermDays:     days,
@@ -1327,7 +1353,7 @@ func (s *Service) signInMint(ctx context.Context, subscriptionID, account string
 	}
 	if err := s.store.SaveKeyState(ctx, KeyState{
 		KeyID:             minted.Record.KeyID,
-		WorkspaceID:       sub.WorkspaceID,
+		WorkspaceID:       project,
 		RenewalSecretHash: digest(minted.RenewalSecret),
 		LastSeen:          s.now(),
 	}); err != nil {
@@ -1345,11 +1371,7 @@ func (s *Service) signInMint(ctx context.Context, subscriptionID, account string
 	// licence is left as it is rather than refused: the key is still the
 	// customer's, and what follows for it is F27's own rule for a record with no
 	// licence (renew.go).
-	if origin, held, readErr := s.origin(ctx, sub.ID); readErr != nil {
-		return MintedV1{}, readErr
-	} else if held {
-		record.EntitlementID = origin.EntitlementID
-	}
+	record.EntitlementID = origin.EntitlementID
 	if err := s.store.SaveIssuance(ctx, record); err != nil {
 		return MintedV1{}, err
 	}
@@ -1371,6 +1393,10 @@ func signInSource(subscriptionID, keyID string) string {
 func (s *Service) answerMintFailure(w http.ResponseWriter, err error) {
 	if errors.Is(err, ErrNoLicence) {
 		http.Error(w, refuseNoLicence, http.StatusForbidden)
+		return
+	}
+	if errors.Is(err, errUnbound) {
+		http.Error(w, refuseUnbound, http.StatusForbidden)
 		return
 	}
 	fail(w, err)

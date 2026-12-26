@@ -2111,3 +2111,41 @@ func TestTheTwoDoorsOfAStepDecideAlike(t *testing.T) {
 		t.Errorf("the API says %q for the same fault, and the page says %q: one refusal is one wording", message, refuseDevice)
 	}
 }
+
+// TestSignInKeyIsBoundToTheCustomersProject: the portal sells for its own
+// workspace id, and only a key bound to the project verifies there.
+func TestSignInKeyIsBoundToTheCustomersProject(t *testing.T) {
+	f, spy := signingIn(t)
+	const portalWorkspace = "ws-portal-1"
+	bought := purchaseEvent("evt-signin", signInOrg, 5, 365)
+	bought.WorkspaceID, bought.Email = portalWorkspace, signInAddress
+	f.boughtEvent(t, bought)
+
+	verifier := freshVerifier(t)
+	code, _, _ := redirected(t, f.signedIn(t, f.acceptedToken(t), verifier))
+	early := f.exchanged(code, verifier)
+	if body := strings.TrimSpace(early.Body.String()); early.Code != http.StatusForbidden || body != refuseUnbound {
+		t.Errorf("a sign-in before the binding was answered %d %q, want %d %q", early.Code, body, http.StatusForbidden, refuseUnbound)
+	}
+	if spy.minted() != 0 {
+		t.Errorf("a sign-in before the binding minted %d key(s), want none", spy.minted())
+	}
+
+	f.bind(signInOrg, "sub-"+signInOrg)
+	if claims := v1Verified(t, f, f.signInBundle(t).Key); claims.WorkspaceID != workspaceID {
+		t.Errorf("the key is bound to %q, want the project %q", claims.WorkspaceID, workspaceID)
+	}
+	records := f.records()
+	state, held, err := f.store.KeyState(context.Background(), records[len(records)-1].KeyID)
+	if err != nil || !held || state.WorkspaceID != workspaceID {
+		t.Errorf("the key's state names %q (held=%v, err=%v), want %q: a renewal binds to it", state.WorkspaceID, held, err, workspaceID)
+	}
+
+	// A licence bought again is for the same workspace, still linked.
+	f.advance(time.Minute)
+	bought.ID, bought.Subscription, bought.OccurredAt = "evt-again", "sub-again", f.now
+	f.boughtEvent(t, bought)
+	if again := v1Verified(t, f, f.signInBundle(t).Key); again.WorkspaceID != workspaceID {
+		t.Errorf("the new licence's key is bound to %q, want the project %q", again.WorkspaceID, workspaceID)
+	}
+}
