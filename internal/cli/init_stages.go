@@ -3651,10 +3651,12 @@ func (e *initEngine) installationRootCovered(ctx context.Context) bool {
 // the project it lives in. It is one door earlier than budgetDatabaseKnown: this
 // machine may know only the project, while the installation has the database.
 //
-// It is what the budget admins' review asks (init_review.go), and it is
-// installOptionsCarrying's own expression (init.go), respelled: the two must
-// answer the same question, because one decides whether the history account is
-// applied and the other who is shown as able to change a cap on it.
+// It is installOptionsCarrying's own expression (init.go), respelled: the two
+// must answer the same question, because one decides whether the history
+// account is applied and the other who is shown as able to change a cap on it.
+// It is one half of what the budget admins' review asks (init_review.go's
+// budgetAdminsGetAccess), which also answers for a run that is about to build
+// the backend and so grants those admins their role in this run's own applies.
 func (e *initEngine) budgetBackendOn() bool {
 	return e.r.o.firebase != "" || e.lc.Terraform.BudgetBackend ||
 		(e.lc.Budget != nil && e.lc.Budget.FirebaseProject != "")
