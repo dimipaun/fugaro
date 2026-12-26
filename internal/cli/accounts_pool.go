@@ -32,7 +32,7 @@ import (
 //
 // `ls` reads, `add` adds members and says who the pool is served to, `set`
 // replaces the whole list (D5110), `rm` removes the pool or accounts of it,
-// `move` takes one to another. A shared pool
+// `move` takes one to another, `rename` renames one. A shared pool
 // lives in the installation's config: the local file or, for `ls` on a machine
 // with none, the published copy. A person's own pools are read and written at the
 // credentials service, and the figures of `ls --json` are read from the project's
@@ -54,11 +54,11 @@ func newAccountsPoolCmd() *cobra.Command {
 			if len(args) == 0 {
 				return cmd.Help()
 			}
-			return userErr("unknown accounts pool subcommand; want ls, add, set, rm, move, designate, contribute, withdraw or rm-member")
+			return userErr("unknown accounts pool subcommand; want ls, add, set, rm, move, rename, designate, contribute, withdraw or rm-member")
 		},
 	}
 	cmd.AddCommand(newAccountsPoolLsCmd(), newAccountsPoolAddCmd(), newAccountsPoolSetCmd(), newAccountsPoolRmCmd(), newAccountsPoolMoveCmd(),
-		newAccountsPoolDesignateCmd(), newAccountsPoolContributeCmd(),
+		newAccountsPoolRenameCmd(), newAccountsPoolDesignateCmd(), newAccountsPoolContributeCmd(),
 		newAccountsPoolWithdrawCmd(), newAccountsPoolRmMemberCmd())
 	return cmd
 }

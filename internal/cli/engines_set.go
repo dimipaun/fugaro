@@ -95,8 +95,9 @@ func newEnginesSetCmd() *cobra.Command {
 		Short: "Write or replace one engine in this machine's project config",
 		Long: `Write one engine into this machine's project config: ` + "`engines.NAME`" + `,
 replaced whole, efforts included, when --craft or --extends is given. --craft
-CRAFT=MODEL gives a craft its model and may repeat; crafts left out come from
---extends, one level only. --strength N orders the engine for the escalation
+CRAFT=MODEL gives a craft its model and may repeat; CRAFT=A,B gives it a list,
+and each run takes the cheapest. Crafts left out come from --extends, one level
+only. --strength N orders the engine for the escalation
 ladder; given alone, it sets only the strength of an engine the file holds.
 --effort given alone sets only that effort. On an engine only the published
 policy holds, either flag copies the engine whole first, less an effort on a
@@ -110,7 +111,7 @@ session it is refused: an engine is the owner's to write.`,
 	}
 	f := cmd.Flags()
 	settingsAimFlags(cmd, &o.project, &o.config)
-	f.StringArrayVar(&o.crafts, "craft", nil, "a craft and its model, as CRAFT=MODEL; repeat for each craft the engine sets")
+	f.StringArrayVar(&o.crafts, "craft", nil, "a craft and its model, as CRAFT=MODEL, or CRAFT=A,B for the cheapest of a list; repeat for each craft the engine sets")
 	f.StringArrayVar(&o.efforts, "effort", nil, "a craft and its effort, as CRAFT=EFFORT; repeat for each craft")
 	f.StringVar(&o.extends, "extends", "", "the engine whose crafts this one inherits when it leaves them out")
 	f.StringVar(&o.description, "description", "", "what the engine is for, as `engines list` prints it")
@@ -132,7 +133,11 @@ func runEnginesSet(cmd *cobra.Command, name string, o enginesSetOptions) error {
 		if !ok || craft == "" || model == "" {
 			return userErr("--craft %s is not CRAFT=MODEL; nothing was written", safetext.Field(c))
 		}
-		want.Crafts[craft] = config.Craft{Model: model}
+		cr := config.Craft{Model: model}
+		if ids := strings.Split(model, ","); len(ids) > 1 {
+			cr = config.Craft{Model: ids[0], Models: config.NewModelList(ids...)}
+		}
+		want.Crafts[craft] = cr
 		parts = append(parts, "--craft", quoteWord(c))
 	}
 	efforts := map[string]string{}
@@ -238,7 +243,11 @@ func runEnginesSet(cmd *cobra.Command, name string, o enginesSetOptions) error {
 				set(strconv.Itoa(*e.Strength), "strength")
 			}
 			for _, craft := range slices.Sorted(maps.Keys(e.Crafts)) {
-				set(e.Crafts[craft].Model, "crafts", craft, "model")
+				if ids := e.Crafts[craft].Models.IDs(); len(ids) == 0 {
+					set(e.Crafts[craft].Model, "crafts", craft, "model")
+				} else if err == nil {
+					next, err = setCraftModels(next, append(slices.Clone(path), "crafts", craft), ids)
+				}
 				set(e.Crafts[craft].Effort, "crafts", craft, "effort")
 			}
 			for _, craft := range slices.Sorted(maps.Keys(efforts)) {

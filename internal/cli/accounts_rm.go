@@ -96,8 +96,7 @@ account or when the policy without it could not be published. A key credential's
 is still declared.
 
 The account leaves every shared pool that lists it. A pool with other members
-keeps them, in their order; a pool it was the only member of is removed, and a
-craft whose access named that pool is cleared.
+keeps them, in their order; a pool it was the only member of stays, empty.
 
 Removing the declaration also deletes the secret claude-oauth-token-<name>
 through Secret Manager's own delete. That delete cannot be undone — Secret

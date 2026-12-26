@@ -706,6 +706,7 @@ Subcommands:
 - `fugaro accounts pool designate` -- Record which pool of the project's your own runs go out on
 - `fugaro accounts pool ls` -- List the named pools and the members each one walks
 - `fugaro accounts pool move` -- Move one account from a pool to another, in one edit
+- `fugaro accounts pool rename` -- Rename a pool
 - `fugaro accounts pool rm` -- Remove a pool, or take accounts out of it
 - `fugaro accounts pool rm-member` -- Remove a member from a pool, as an admin
 - `fugaro accounts pool set` -- Replace a pool's whole member list, in this order
@@ -946,6 +947,36 @@ Subcommands:
 
 This command has no subcommands.
 
+## `fugaro accounts pool rename`
+
+Rename a pool
+
+Rename pool OLD to NEW. Without --shared the pool is your own, renamed at the
+credentials service, and a coding agent's session is refused.
+
+With --shared, rename a pool of this project wherever it stands: the published
+policy, this config, the project config and everyone's designation of it, in that
+order. Stopped part way, the same command finishes it. It is refused while a live
+or paused run may use the pool, while NEW is taken, and in a coding agent's
+session.
+
+A config on another machine says OLD until it takes the project config, and a
+repository's fugaro.yaml that names OLD is not edited. A contributor withdraws
+their token under the old name, and an admin marks the renamed pool again.
+
+Usage: `fugaro accounts pool rename OLD NEW`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for rename |
+| `--shared` | bool | `false` | no | rename a pool of this project's config instead of one of your own |
+
+Subcommands:
+
+This command has no subcommands.
+
 ## `fugaro accounts pool rm`
 
 Remove a pool, or take accounts out of it
@@ -1098,8 +1129,7 @@ account or when the policy without it could not be published. A key credential's
 is still declared.
 
 The account leaves every shared pool that lists it. A pool with other members
-keeps them, in their order; a pool it was the only member of is removed, and a
-craft whose access named that pool is cleared.
+keeps them, in their order; a pool it was the only member of stays, empty.
 
 Removing the declaration also deletes the secret claude-oauth-token-<name>
 through Secret Manager's own delete. That delete cannot be undone — Secret
@@ -3905,8 +3935,9 @@ Write or replace one engine in this machine's project config
 
 Write one engine into this machine's project config: `engines.NAME`,
 replaced whole, efforts included, when --craft or --extends is given. --craft
-CRAFT=MODEL gives a craft its model and may repeat; crafts left out come from
---extends, one level only. --strength N orders the engine for the escalation
+CRAFT=MODEL gives a craft its model and may repeat; CRAFT=A,B gives it a list,
+and each run takes the cheapest. Crafts left out come from --extends, one level
+only. --strength N orders the engine for the escalation
 ladder; given alone, it sets only the strength of an engine the file holds.
 --effort given alone sets only that effort. On an engine only the published
 policy holds, either flag copies the engine whole first, less an effort on a
@@ -3923,7 +3954,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
-| `--craft` | stringArray | `[]` | no | a craft and its model, as CRAFT=MODEL; repeat for each craft the engine sets |
+| `--craft` | stringArray | `[]` | no | a craft and its model, as CRAFT=MODEL, or CRAFT=A,B for the cheapest of a list; repeat for each craft the engine sets |
 | `--description` | string | "" | no | what the engine is for, as `engines list` prints it |
 | `--effort` | stringArray | `[]` | no | a craft and its effort, as CRAFT=EFFORT; repeat for each craft |
 | `--extends` | string | "" | no | the engine whose crafts this one inherits when it leaves them out |
@@ -6532,6 +6563,9 @@ priced, and budget.allowed_models must
 admit it. A failure is a refusal with nothing written, and the message names
 the `fugaro routing set` or `fugaro models add` that would fix a missing entry,
 claim or price.
+
+crafts.<craft>.models A,B gives a craft a list in this machine's config: each
+run takes the cheapest. One ID sets the craft's model and drops the list.
 
 The command never commits, pushes or opens a pull request — a repository's
 change reaches runs when the owner's own branch is merged to the base branch,
