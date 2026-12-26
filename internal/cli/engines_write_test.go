@@ -71,12 +71,18 @@ func TestEnginesRmRefusesWhileUsed(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "the default") || !strings.Contains(err.Error(), "lean") {
 		t.Fatalf("err = %v, want the default and lean named", err)
 	}
+	if !strings.Contains(err.Error(), "the default with `fugaro engines use --none`") {
+		t.Errorf("err = %v, want the command that clears the default", err)
+	}
 	if readFileString(t, path) != before {
 		t.Error("a refused rm changed the file")
 	}
 	_, _, err = execute(t, "engines", "rm", "lean")
 	if err == nil || !strings.Contains(err.Error(), "acme/app") {
 		t.Fatalf("err = %v, want the repository named", err)
+	}
+	if strings.Contains(err.Error(), "--none") {
+		t.Errorf("err = %v: the default does not point at lean", err)
 	}
 }
 
