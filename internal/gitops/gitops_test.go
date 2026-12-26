@@ -34,6 +34,8 @@ func setup(t *testing.T) (*Repo, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A detached maintenance run holds a lock under .git/objects that a test copying it can lose mid-walk.
+	testutil.Git(t, repo.Dir, "config", "maintenance.auto", "false")
 	return repo, remote
 }
 
