@@ -114,6 +114,10 @@ type Diagnosis struct {
 	// for a run that did not halt, and for one whose chain could not be read,
 	// where the warning says so and the rest of the diagnosis stands.
 	*ChainLimits
+	// InheritedVerify is the record's own: the earlier run's passed test the
+	// run trusted, redacted. Failed and Flaky are never its.
+	InheritedVerify *runstore.InheritedVerify `json:"inherited_verify,omitempty"`
+	showInherited   bool                      // it stands for the head the run reports
 	// Messages is the run's message channel (docs/run-messages F13, F18-F20):
 	// the block the run's record carries, cross-checked against the message
 	// objects still under tokens/<slug>/<run>/messages/, so a message the
@@ -528,6 +532,8 @@ func diagnose(ctx context.Context, env *cloudEnv, s *runstore.Store, l *runstore
 		if t, ok := lastTest(d.Verify); ok {
 			d.Failed, d.Flaky = t.Failed, t.Flaky
 		}
+		d.InheritedVerify = inheritedVerifyOf(rec, red)
+		d.showInherited = runner.ShownInherited(rec, rec.Verify) != nil
 		if n := seniorRound(rec.Reviews); n > 0 {
 			if res, ok := transcriptResult(ctx, s, "review-"+strconv.Itoa(n)); ok {
 				for _, f := range runner.ParseVerdict(res).Findings {
@@ -1846,7 +1852,10 @@ func printDiagnosis(w io.Writer, d *Diagnosis, asJSON bool) error {
 			fmt.Fprintf(&b, "  %s\n", oneLine(p))
 		}
 	}
-	if t, ok := lastTest(d.Verify); ok {
+	if d.showInherited {
+		fmt.Fprintf(&b, "\nTests\n")
+		writeInherited(&b, d.InheritedVerify)
+	} else if t, ok := lastTest(d.Verify); ok {
 		fmt.Fprintf(&b, "\nTests\n  %s\n", oneLine(t.Summary()))
 		// A scoped launch narrowed the run's tests, and the record says by what
 		// (S3): the line sits under the test record it belongs to, so a reader
