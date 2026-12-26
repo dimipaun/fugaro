@@ -336,6 +336,8 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		"workflows.*.test_selection.loop_budget":      InRepo,
 		"workflows.*.test_selection.final_budget":     InRepo,
 		"workflows.*.test_selection.full_ci.workflow": InRepo,
+		"workflows.*.known_failures.workflow":         InRepo,
+		"workflows.*.known_failures.max":              InRepo,
 		"workflows.*.needs":                           InRepo,
 		// A repository's ask for an A/B reviewer arm (O12, the owner's ruling
 		// of 2026-11-16): the repository's own file, as workflows.*.needs
