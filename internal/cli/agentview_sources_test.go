@@ -299,6 +299,7 @@ var configRawAllow = map[string]string{
 	"settings_set.go:settingsResolveTarget":            "the project layer file",
 	"setup_answers.go:readSetupAnswers":                "an answers file",
 	"troubleshoot.go:troubleshootWriteReport":          "a report file",
+	"update_layer_routing.go:stripTheLocalLayerFile":   "the project layer file",
 	"update_retired_auth_file.go:removeRetiredAuthKey": "the repository's fugaro.yaml",
 	"workspace_state.go:LastSaved":                     "the workspace state file",
 	"workspace_state.go:Save":                          "the workspace state file",

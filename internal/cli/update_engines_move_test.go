@@ -756,7 +756,7 @@ func TestUpdateEngineMoveMovesNothingWhenTheNodeDoesNotRead(t *testing.T) {
 	if string(readFile(t, path)) != text || string(readFile(t, reposPath)) != layer {
 		t.Errorf("a file changed though the node did not read")
 	}
-	want := "the engines stay in the repos file: reading the policy node: the database timed out; the next fugaro update moves them"
+	want := "the engines stay in the repos file: reading the policy node: the database timed out"
 	if len(run.res.Warnings) != 1 || run.res.Warnings[0] != want {
 		t.Errorf("the warnings = %q, want %q", run.res.Warnings, want)
 	}
@@ -814,7 +814,7 @@ func TestUpdateEngineMoveWaitsForTheProjectFilesBase(t *testing.T) {
 		t.Errorf("the repos file's fast = %+v, want it left there:\n%s", file.engines["fast"], all)
 	}
 	wantLines(t, all, "the engines wait in the repos file: the merged config is invalid: engines.fast.crafts.coder.effort")
-	if strings.Contains(all, "the next fugaro update moves them") {
+	if strings.Contains(all, "next fugaro update") {
 		t.Errorf("a refusal that is no conflict promises the next update:\n%s", all)
 	}
 
@@ -932,7 +932,7 @@ func TestUpdateEngineMoveWaitsOnATeammatesProjectFileChange(t *testing.T) {
 			r.publishProjectWith(t, func(lc *localcfg.Config) { lc.Engines = theirs }, "")
 
 			all := r.update(t)
-			wantLines(t, all, "the engines wait in the repos file: the published project config changed the same keys; the next fugaro update moves them")
+			wantLines(t, all, "the engines wait in the repos file: the published project config changed the same keys")
 			data, _, err := r.bucket.ReadMaxStrict(context.Background(), infra.ProjectConfigObject, projectConfigMaxBytes)
 			if err != nil {
 				t.Fatal(err)
@@ -1007,7 +1007,7 @@ func TestUpdateEngineMoveWaitsOnAreasThePublishedFileHolds(t *testing.T) {
 	r.reposFile(t, "  engines:\n    deep:\n      crafts:\n        coder: {model: claude-opus-5}\n  engine:\n    areas:\n      - {match: \"acme/*\", engine: deep, name: web}\n")
 	r.publishProject(t, "engines:\n  deep:\n    crafts:\n      coder: {model: claude-opus-5}\nengine:\n  areas:\n    - match: \"acme/*\"\n      engine: deep\n      name: web\n")
 
-	r.waitsThenMoves(t, "the published project config changed the same keys; the next fugaro update moves them")
+	r.waitsThenMoves(t, "the published project config changed the same keys")
 	if got := r.local(t).Engine.Areas; len(got) != 1 || got[0].Engine != "deep" {
 		t.Errorf("the local areas = %+v, want the one area", got)
 	}
@@ -1024,7 +1024,7 @@ func TestUpdateEngineMoveWaitsOnARemovedParent(t *testing.T) {
 		lc.Engines = config.Engines{"deep": {Description: "the deep one"}}
 	}, "")
 
-	r.waitsThenMoves(t, "the published project config changed the same keys; the next fugaro update moves them")
+	r.waitsThenMoves(t, "the published project config changed the same keys")
 	if got := r.local(t).Engines["deep"]; got.Crafts["coder"].Model != "claude-opus-5" || got.Description != "the deep one" || len(got.Crafts) != 1 {
 		t.Errorf("the local deep = %+v, want the teammate's engine and the moved model", got)
 	}
@@ -1147,7 +1147,7 @@ func enginesMoveWaitsOnTheProjectFile(t *testing.T, doc, cause string) {
 
 	all := r.update(t)
 	wantLines(t, all, "the engines wait in the repos file: "+cause+"\n")
-	if strings.Contains(all, "the next fugaro update moves them") {
+	if strings.Contains(all, "next fugaro update") {
 		t.Errorf("the wait promises the next update:\n%s", all)
 	}
 	if now := string(readFile(t, localLayerPath(t))); now != file {

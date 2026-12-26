@@ -47,7 +47,7 @@ var (
 const (
 	enginesMoveNone   = "the repos file holds no engines"
 	enginesMoveAgent  = "the repos file's engines were not moved: the owner's own fugaro update moves them"
-	enginesMoveStale  = "the repos file's engines were not moved: the published repo settings changed them too; the next fugaro update moves them"
+	enginesMoveStale  = "the repos file's engines were not moved: the published repo settings changed them too"
 	enginesMoveNoBase = "the repos file's engines were not moved: the repo settings this file was written from did not read"
 	enginesMoveOwner  = "the repos file holds engines: the owner's own fugaro update moves them"
 	enginesNotMoved   = "the repos file's engines were not moved: "
@@ -333,7 +333,7 @@ func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.
 	}
 	unrouted, unread := s.unrouted(ctx)
 	if unread != "" {
-		line := enginesLine("the engines stay in the repos file: reading the policy node: "+unread, "; the next fugaro update moves them")
+		line := enginesLine("the engines stay in the repos file: reading the policy node: " + unread)
 		r.warn(line)
 		return initflow.Outcome{Warned: true, Detail: line}, nil
 	}
@@ -415,7 +415,7 @@ func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.
 	s.e.reloadOld()
 	switch {
 	case cutErr != nil:
-		r.warn(enginesLine("the repos file keeps its engines: "+oneLineCLI(cutErr.Error()), "; the next fugaro update cuts them"))
+		r.warn(enginesLine("the repos file keeps a copy of the moved engines: " + oneLineCLI(cutErr.Error())))
 	case yamledit.Changed(p.was, cut):
 		if line := s.writeReposFile(p, cut); line != "" {
 			r.warn(line)
@@ -475,13 +475,12 @@ func enginesLine(head string, fix ...string) string {
 // write. A cut left unwritten loses nothing: the keys are in both files, and
 // the next update, which finds them equal, cuts them again.
 func (s *enginesMoveStage) writeReposFile(p *enginesMovePlan, next []byte) string {
-	const again = "; the next fugaro update moves or cuts its engines"
 	now, err := readReposFile(p.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		now, err = nil, nil
 	}
 	if err != nil || !bytes.Equal(now, p.was) {
-		return enginesLine("the repos file changed during the update and was left as it is", again)
+		return enginesLine("the repos file changed during the update and was left as it is")
 	}
 	if bytes.Equal(now, next) {
 		return ""
@@ -493,7 +492,7 @@ func (s *enginesMoveStage) writeReposFile(p *enginesMovePlan, next []byte) strin
 		err = writeFileAtomic(p.path, next)
 	}
 	if err != nil {
-		return enginesLine("the repos file was not written: "+oneLineCLI(err.Error()), again)
+		return enginesLine("the repos file was not written: " + oneLineCLI(err.Error()))
 	}
 	p.was = next
 	return ""
@@ -540,8 +539,9 @@ func (s *enginesMoveStage) publishedProject(ctx context.Context) (*localcfg.Conf
 // own merge, run dry before either file is written. A conflict or an invalid
 // merged document there would stop this update and every later one with the
 // repos file already cut. Left alone, this run's publish takes the published
-// side and moves the base, so the next update's move meets no conflict: fix
-// says so. Any other refusal ends in the publish's own fix, which is kept.
+// side and moves the base, so the next update's move meets no conflict and
+// the line hands over no command. Any other refusal ends in the publish's own
+// fix, which is kept.
 func (s *enginesMoveStage) mergeRefusal(ctx context.Context, next *localcfg.Config) (why, fix string) {
 	probe := *s.e.lc
 	probe.Engines, probe.Engine = next.Engines, next.Engine
@@ -562,7 +562,7 @@ func (s *enginesMoveStage) mergeRefusal(ctx context.Context, next *localcfg.Conf
 		}
 		return why, fix
 	case res.Pending && res.Merged == nil:
-		return "the published project config changed the same keys", "; the next fugaro update moves them"
+		return "the published project config changed the same keys", ""
 	}
 	return "", ""
 }
