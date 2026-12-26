@@ -782,7 +782,7 @@ func TestMountedSecretsAreRedacted(t *testing.T) {
 		t.Fatalf("the mounted secret is stored in %v", keys)
 	}
 	pr := onlyPR(t, b.provider)
-	if body := pr.Spec.Body + strings.Join(pr.Comments, "\n"); strings.Contains(body, mountedSecretValue) {
+	if body := pr.Body + strings.Join(pr.Comments, "\n"); strings.Contains(body, mountedSecretValue) {
 		t.Fatalf("the pull request holds the mounted secret:\n%s", body)
 	}
 }
@@ -825,7 +825,7 @@ func TestFetchedSecretsAreRedacted(t *testing.T) {
 		t.Fatalf("the fetched secret is stored in %v", keys)
 	}
 	pr := onlyPR(t, b.provider)
-	if body := pr.Spec.Body + strings.Join(pr.Comments, "\n"); strings.Contains(body, fetchedSecretValue) {
+	if body := pr.Body + strings.Join(pr.Comments, "\n"); strings.Contains(body, fetchedSecretValue) {
 		t.Fatalf("the pull request holds the fetched secret:\n%s", body)
 	}
 }
@@ -879,7 +879,7 @@ func TestReviewRunFetchedSecretsNeverReachTheAgent(t *testing.T) {
 		t.Fatalf("the fetched secret is stored in %v", keys)
 	}
 	pr := onlyPR(t, b.provider)
-	if posted := strings.Join(pr.Comments, "\n") + pr.Spec.Body; strings.Contains(posted, fetchedSecretValue) {
+	if posted := strings.Join(pr.Comments, "\n") + pr.Body; strings.Contains(posted, fetchedSecretValue) {
 		t.Fatalf("the review run published the fetched secret:\n%s", posted)
 	}
 }

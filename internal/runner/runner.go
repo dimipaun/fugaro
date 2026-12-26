@@ -260,6 +260,9 @@ type run struct {
 	// committed on top of the autofix (handback_part.go, LV5.1).
 	gateHandBack    string
 	gateHandBackSHA string
+	// stateCleared is set once clearStateDir has run, and answerStored once
+	// followup.md is in the run's prefix (storeAccount).
+	stateCleared, answerStored bool
 	// digest is whether the resolved recipe's first step is the digest step
 	// (recipe.UsesDigest, T3.1): a report run, whose first step the runner
 	// executes itself -- the reports it writes are its own work, with no
@@ -460,8 +463,8 @@ type run struct {
 	pools poolChoice
 	// recipeCap is the recipe's own output cap by role (recipeOutputCap).
 	recipeCap config.RoleTokens
-	// mu guards halt, cancelled, failReason, failClass, tokens, gatewayTokens
-	// and haltStage: the cancel watcher and, with the gateway, its halt
+	// mu guards halt, cancelled, needsDocker, failReason, failClass, tokens,
+	// gatewayTokens and haltStage: the cancel watcher and, with the gateway, its halt
 	// callback record into them from other goroutines. Whichever of a halt
 	// and a cancel is recorded first wins (see haltNow and markCancelled).
 	mu sync.Mutex
@@ -472,6 +475,8 @@ type run struct {
 	failReason string
 	cancelled  bool
 	halt       *runstore.Halt
+	// needsDocker is a verify's match that stopped the run (stopForDocker).
+	needsDocker bool
 	// haltDone is closed by the first halt recorded (recordHaltLocked), so a
 	// caller waiting outside a stage stops at once: the credential wait
 	// (C1.17) sleeps for a reset that may be hours away, and nothing else
@@ -1227,12 +1232,13 @@ func (r *run) runKeys() (slug, runID string) {
 // itself returns an error, except when this execution does not own the run
 // (ErrDuplicateExecution, or a record it may not replace): then it writes
 // nothing and returns a nil record. The error is non-nil for an
-// infra_error, for a cancellation seen during bootstrap (before any stage
-// or finalize runs, where the record's status is cancelled rather than
-// infra_error), or when writing the final record itself fails. Whatever error
-// it returns is redacted (redactedErr): the caller prints it — internal/cli's
-// exec hands it to the command's error and cmd/fugaro/main.go writes that to
-// the job's stderr — and a git failure quotes the remote it was given.
+// infra_error, for a cancellation seen during bootstrap or the preflight
+// (before any stage or finalize runs, where the record's status is cancelled
+// rather than infra_error), or when writing the final record itself fails.
+// Whatever error it returns is redacted (redactedErr): the caller prints it —
+// internal/cli's exec hands it to the command's error and cmd/fugaro/main.go
+// writes that to the job's stderr — and a git failure quotes the remote it was
+// given.
 func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	if d.Now == nil {
 		d.Now = time.Now
@@ -1361,6 +1367,9 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 			err = r.redactErr(err)
 			return
 		}
+		// Here and not with the report: a failed push, a pull request that
+		// could not be opened and a panic store no report.
+		r.storeAccount(ctx)
 		wctx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), recordWriteTimeout)
 		defer cancelWrite()
 		final := r.recordSnapshot()
@@ -1404,19 +1413,8 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	defer stopWatch()
 	r.runCtx = runCtx
 	if err := r.bootstrap(runCtx); err != nil {
-		var halt *HaltError
-		switch {
-		case errors.As(err, &halt):
-			// A policy halt before anything was locked, pushed or opened:
-			// an outcome, not a failure, so there is no error to return.
-			r.rec.Halt = &halt.Halt
-			r.recordEnd(runstore.StatusHalted, runstore.OutcomeNone, haltClass(halt.Halt.Reason), halt.Error())
-			d.Log.Warn("run halted at bootstrap", "reason", string(halt.Halt.Reason), "detail", halt.Halt.Detail)
+		if r.stoppedBeforeStages(runCtx, err, "bootstrap") {
 			return r.rec, nil
-		case errors.Is(err, ErrCancelled) || errors.Is(context.Cause(runCtx), ErrCancelled):
-			if r.markCancelled() {
-				r.recordEnd(runstore.StatusCancelled, runstore.OutcomeNone, failure.Cancelled, "cancelled during bootstrap")
-			}
 		}
 		return nil, fmt.Errorf("bootstrap: %w", err)
 	}
@@ -1426,6 +1424,13 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	// run with no list, or a local one, starts nothing (isolation.go).
 	if err := r.startEgressListener(runCtx); err != nil {
 		return nil, fmt.Errorf("starting the egress listener: %w", err)
+	}
+	// After the listener, whose socket childFence hands the commands.
+	if err := r.preflight(runCtx); err != nil {
+		if r.stoppedBeforeStages(runCtx, err, "preflight") {
+			return r.rec, nil
+		}
+		return nil, err
 	}
 	stopMessages := r.watchMessages(runCtx)
 	switch {
@@ -1470,9 +1475,10 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	// makes its own last verify, on the step's commit finalize puts the branch
 	// back to (verifyOnce, digest.go); a reviewer replay runs no test of its own
 	// (abreplay.go, D728), so it gets none here either; a run that halted,
-	// opens no pull request, or has only the reserve left, spends nothing on it.
+	// opens no pull request, or has only the reserve left, spends nothing on it,
+	// nor does one stopped for want of Docker: this verify would fail the same way.
 	_, reportRun := r.deterministicStepOf()
-	if !reportRun && r.replay == "" && !r.skipPR && r.haltValue() == nil && !r.budget.Exhausted() {
+	if !reportRun && r.replay == "" && !r.skipPR && r.haltValue() == nil && !r.stoppedForDocker() && !r.budget.Exhausted() {
 		r.finalVerify(runCtx)
 	}
 	// The stop's own last call, before anything that cannot make one: a
@@ -1528,6 +1534,26 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	r.recordBumped()
 	r.writeback(ctx)
 	return r.rec, nil
+}
+
+// stoppedBeforeStages records the halt or the cancel that err, or runCtx, says
+// ended the run in step, and reports whether it was a halt: a policy halt
+// before anything was pushed or opened is an outcome, not a failure, so Run
+// returns no error for it.
+func (r *run) stoppedBeforeStages(runCtx context.Context, err error, step string) bool {
+	var halt *HaltError
+	switch {
+	case errors.As(err, &halt):
+		r.rec.Halt = &halt.Halt
+		r.recordEnd(runstore.StatusHalted, runstore.OutcomeNone, haltClass(halt.Halt.Reason), halt.Error())
+		r.d.Log.Warn("run halted at "+step, "reason", string(halt.Halt.Reason), "detail", halt.Halt.Detail)
+		return true
+	case errors.Is(err, ErrCancelled) || errors.Is(context.Cause(runCtx), ErrCancelled):
+		if r.markCancelled() {
+			r.recordEnd(runstore.StatusCancelled, runstore.OutcomeNone, failure.Cancelled, "cancelled during "+step)
+		}
+	}
+	return false
 }
 
 // runAgentLoop runs agentLoop, recovering a panic so finalize always runs and
@@ -1775,6 +1801,9 @@ func (r *run) claimRecord(ctx context.Context) error {
 		return ErrDuplicateExecution
 	}
 	r.owned = true
+	if prev.PR != nil && prev.PR.TitleDigest != "" {
+		r.pr.opened = prev.PR.Number
+	}
 	r.save(ctx) // this very execution restarted, or its create landed: carry on
 	return nil
 }
@@ -1977,8 +2006,9 @@ func (r *run) declaredSecrets(wf config.Workflow) []config.Secret {
 // redactRecords returns records with the text the agent can influence
 // (test names from its reports, the retried IDs and the previous record's
 // failed ones they copy, the warning quoting them, the scope filter built from
-// the settings it can rewrite, and a sharded verify's own shard names, per-shard
-// IDs and launch variables) redacted.
+// the settings it can rewrite, and a sharded verify's own shard names, reasons,
+// per-shard IDs and launch variables) redacted. The records it is given are left
+// as they are.
 func (r *run) redactRecords(records []verify.Record) []verify.Record {
 	out := make([]verify.Record, len(records))
 	for i, v := range records {
@@ -1988,8 +2018,11 @@ func (r *run) redactRecords(records []verify.Record) []verify.Record {
 		v.Warning = r.redact(v.Warning)
 		v.ScopeFilter = r.redact(v.ScopeFilter)
 		v.ShardEnv = r.redactAll(v.ShardEnv)
+		// A copy: the runner's own records share the slice.
+		v.Shards = slices.Clone(v.Shards)
 		for j := range v.Shards {
 			v.Shards[j].Name = r.redact(v.Shards[j].Name)
+			v.Shards[j].Why = r.redact(v.Shards[j].Why)
 			v.Shards[j].Failed = r.redactAll(v.Shards[j].Failed)
 			v.Shards[j].Flaky = r.redactAll(v.Shards[j].Flaky)
 		}
@@ -4715,6 +4748,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	if err := clearStateDir(r.d.StateDir); err != nil {
 		return fmt.Errorf("clearing state dir %s: %w", r.d.StateDir, err)
 	}
+	r.stateCleared = true
 	// The commit the shard selection measures from, resolved here and never
 	// later: the agent controls the checkout from the first stage on, and a ref
 	// it can move is not a base (R3, F25). The same settings are kept in memory,
@@ -5317,6 +5351,9 @@ func (r *run) systemPromptData() PromptData {
 	pd := PromptData{Branch: r.rec.Branch, Base: r.cfg.Git.BaseBranch, StateDir: r.d.StateDir,
 		ContextRepos: r.contextRepoLines(),
 		NoWorkflows:  r.providerKind == gitprov.KindGitHub, Checkpoints: r.checkpointsOn(),
+		// A person's machine can have a daemon at the default socket, which no
+		// DOCKER_HOST names, so a local invocation is told nothing.
+		NoDocker:        r.noDockerDaemon() && !r.d.Local,
 		LintConfigured:  strings.TrimSpace(r.wf.Commands.Lint) != "",
 		BuildConfigured: strings.TrimSpace(r.wf.Commands.Build) != "",
 		Shards:          r.wf.Commands.Shards,
@@ -5428,7 +5465,11 @@ func (r *run) agentLoop(ctx context.Context) {
 	if len(r.gateSteps) > 0 {
 		r.rec.Stage = "check"
 		r.save(ctx)
-		switch g, err := r.runGate(ctx, r.gateSteps); {
+		g, err := r.runGate(ctx, r.gateSteps)
+		if r.stoppedForDocker() {
+			return // finalize ends the run, as it does for a failed stage
+		}
+		switch {
 		case err != nil:
 			// Halt takes priority over everything else here, the same
 			// convention the g.Clean case below follows: WatchCancel's
@@ -5478,6 +5519,9 @@ func (r *run) agentLoop(ctx context.Context) {
 		case g.Fixed:
 			r.rec.Gate = "fixed"
 			r.verifyOnce(ctx, verify.KindTest, "the check gate's autofix commit", false)
+			if r.stoppedForDocker() {
+				return
+			}
 			// A follow-up still runs implement with its own instructions,
 			// on top of the autofix commit the gate already made; only a
 			// first run (nothing else asked of it) skips straight to review.
@@ -5501,7 +5545,11 @@ func (r *run) agentLoop(ctx context.Context) {
 	// due: no pull request to open) or hands what it committed to the review
 	// loop below, which is the recipe's one senior round.
 	if r.digest {
-		if err := r.digestStep(ctx); err != nil {
+		err := r.digestStep(ctx)
+		if r.stoppedForDocker() {
+			return
+		}
+		if err != nil {
 			// A halt recorded while the step read or committed outranks the
 			// error, exactly as it does around the check gate.
 			if h := r.haltValue(); h != nil {
@@ -5537,7 +5585,11 @@ func (r *run) agentLoop(ctx context.Context) {
 	// hands what it committed to the review loop below, which is the recipe's
 	// one senior round.
 	if r.commitReports {
-		if err := r.reportsCommitStep(ctx); err != nil {
+		err := r.reportsCommitStep(ctx)
+		if r.stoppedForDocker() {
+			return
+		}
+		if err != nil {
 			// A halt recorded while the step read or committed outranks the
 			// error, exactly as it does around the check gate and the digest
 			// step.
@@ -7047,6 +7099,9 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 		r.save(ctx)
 		return agent.Result{}, false, &HaltError{*h}
 	}
+	if r.stoppedForDocker() {
+		return agent.Result{}, false, errNoDocker
+	}
 	// A run that upgraded itself re-checks the install before every stage:
 	// the binary it re-exec'd is read-only, but the job runs as one non-root
 	// user, which could plant a tool beside it for a later stage to find
@@ -7135,6 +7190,12 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 		return agent.Result{}, false, envErr
 	}
 	log.Info("stage started", "n", n)
+	if r.follow != nil && r.spec.PR != 0 && !r.rebase && n == 1 && len(r.stageN) == 1 {
+		// Not at bootstrap: a refused follow-up, a failed preflight and a
+		// release still pending leave the pull request as it was, and so may a
+		// rebase run even after this stage.
+		r.postBrief(ctx, gitprov.PR{Number: r.spec.PR, URL: r.follow.pr.URL})
+	}
 
 	var transcript bytes.Buffer
 	stderrTail := logtail.New(logtail.DefaultLines, logtail.DefaultLineBytes)
@@ -7397,6 +7458,12 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 	if h := r.haltValue(); h != nil {
 		r.save(ctx)
 		return res, false, &HaltError{*h}
+	}
+	// Ahead of the stage's own timeout, a pause and a skip: none of them may
+	// keep a run going whose tests cannot pass here.
+	if r.stoppedForDocker() {
+		r.save(ctx)
+		return res, false, errNoDocker
 	}
 	// A stage that reached its own governance.stage_timeout is a governance
 	// stop, not a failed stage: the run halts with the checkpoint report the
@@ -8325,21 +8392,17 @@ func (r *run) finalize(ctx context.Context) error {
 	var spec gitprov.PRSpec
 	switch {
 	case r.follow != nil && !r.noPRResume():
-		// The pull request exists: only its draft state changes, and its
-		// title and description stay as people may have edited them.
+		// The pull request exists: only its draft state changes here, and
+		// people may have edited its title and description.
 		spec = gitprov.PRSpec{Number: r.spec.PR, Branch: r.rec.Branch, Base: base, Draft: !ready}
 	case early:
 		// By the recorded number, never by branch: a PR a person closed
 		// must not be answered with a second one.
 		spec = gitprov.PRSpec{Number: r.rec.PR.Number, Branch: r.rec.Branch, Base: base, Draft: !ready}
 	default:
-		title, body := r.prText()
-		if r.cfg.Git.PR.EarlyDraftOn() || r.noPRResume() {
-			// A section will be added, so the text is scrubbed of forged
-			// markers and leaves it room.
-			title, body = r.earlyPRText()
-		}
+		title, body := r.finalPRText()
 		r.noteTitle(title)
+		r.pr.opening = body
 		spec = gitprov.PRSpec{
 			Branch: r.rec.Branch, Base: base, Title: title, Body: body, Draft: !ready,
 		}
@@ -8470,6 +8533,8 @@ func (r *run) finalize(ctx context.Context) error {
 	r.recordChangeSetVerdict(ctx, pr, verdict, sha, pushedVerified(records, sha, r.frozenBase()))
 	r.updateCost()
 	r.narrowText = r.narrowSummary(ctx)
+	// Detached, as the report is: the reserve may have run out by now.
+	r.postBrief(context.WithoutCancel(ctx), pr)
 	notes, gone := r.settlePR(ctx, pr, ready, reason, records)
 	if r.narrowText != "" {
 		notes = append(notes, r.narrowText)
@@ -8517,37 +8582,35 @@ func (r *run) closedWord(ctx context.Context, n int) string {
 	return "closed"
 }
 
-// settlePR does what follows a PR's flip: the final status section (and, for
-// a first run's early draft, the agent's final title and description), then,
+// settlePR does what follows a PR's flip: the final description and status
+// section (settleText says what a follow-up leaves alone), then,
 // only if the PR is now ready, the reviewers and labels. gone is true when
 // the PR turned out to be closed meanwhile; notes are for the report.
 func (r *run) settlePR(ctx context.Context, pr gitprov.PR, ready bool, reason string, records []verify.Record) (notes []string, gone bool) {
 	if pr.DraftFallback {
 		notes = append(notes, "this host has no draft pull requests: the PR is a normal one marked [DRAFT], so reviews may already have been requested")
 	}
-	// early_draft=false keeps a first run's finalize exactly as it was: no
-	// section, and the reviewers go with the creation of a ready PR.
-	early := r.follow != nil || r.cfg.Git.PR.EarlyDraftOn()
-	if early {
-		// Built inside the write, after the title swap has settled whether
-		// the title matches.
-		section := func() string { return r.finalSection(ready, reason, records) }
-		err := r.settleWith(ctx, pr.Number, section)
-		if err != nil && !errors.Is(err, gitprov.ErrPRNotOpen) {
-			// One more try, so a ready PR does not keep saying Running.
-			r.d.Log.Warn("updating the pull request status failed; retrying once", "pr", pr.Number, "err", r.redact(err.Error()))
-			err = r.settleWith(ctx, pr.Number, section)
-		}
-		if errors.Is(err, gitprov.ErrPRNotOpen) {
-			return nil, true
-		} else if err != nil {
-			r.d.Log.Warn("updating the pull request status failed", "pr", pr.Number, "err", r.redact(err.Error()))
-			notes = append(notes, "the pull request description could not be updated; its status section may be out of date")
-		}
+	// Built inside the write, after the title swap has settled whether
+	// the title matches.
+	section := func() string { return r.finalSection(ready, reason, records) }
+	err := r.settleWith(ctx, pr.Number, section)
+	if err != nil && !errors.Is(err, gitprov.ErrPRNotOpen) {
+		// One more try, so a ready PR does not keep saying Running.
+		r.d.Log.Warn("updating the pull request status failed; retrying once", "pr", pr.Number, "err", r.redact(err.Error()))
+		err = r.settleWith(ctx, pr.Number, section)
+	}
+	if errors.Is(err, gitprov.ErrPRNotOpen) {
+		// With early_draft off a first run has only just created it, so its
+		// work is delivered and its outcome stands.
+		return notes, r.follow != nil || r.cfg.Git.PR.EarlyDraftOn()
+	} else if err != nil {
+		r.d.Log.Warn("updating the pull request status failed", "pr", pr.Number, "err", r.redact(err.Error()))
+		notes = append(notes, "the pull request description could not be updated; its status section may be out of date")
 	}
 	// Only a PR that is ready now gets reviewers: a follow-up only when it
-	// is the one that flipped a draft to ready.
-	if ready && !pr.Draft && (r.follow == nil && early || r.follow != nil && !r.follow.wasReady) {
+	// is the one that flipped a draft to ready, and not a first run's with
+	// early_draft off, which was created with them.
+	if ready && !pr.Draft && (r.follow == nil && r.cfg.Git.PR.EarlyDraftOn() || r.follow != nil && !r.follow.wasReady) {
 		if note := r.applyReady(ctx, pr.Number); note != "" {
 			notes = append(notes, note)
 		}
@@ -8564,6 +8627,8 @@ func (r *run) storeReport(ctx context.Context, report string, fu *FollowUpSectio
 	if fu != nil && fu.Answer != "" {
 		if err := r.d.Store.PutFile(ctx, followupFile, []byte(fu.Answer), "text/markdown"); err != nil {
 			r.d.Log.Warn("storing followup.md failed", "err", err)
+		} else {
+			r.answerStored = true
 		}
 	}
 }
@@ -8626,42 +8691,12 @@ func (r *run) uploadVerifyRecords(ctx context.Context, records []verify.Record) 
 	}
 }
 
-// rawPRText returns the PR title and body the agent wrote to pr.md, or
-// defaults built from the task. The agent's text is redacted before it is
-// published.
-//
-// Without a pr.md the title is the run's own, from the ONE place the text
-// comes from (task.Spec.TitleLine): the title its launcher stored (fugaro
-// run --title), else the task prompt's first line. A run launched with a
-// title also carries it as the body's first heading, so a brief whose first
-// line is a shared preamble is told apart in the pull request itself and not
-// only in its title; a run without one keeps the body it always had, byte
-// for byte.
-func (r *run) rawPRText() (string, string) {
-	if data, err := os.ReadFile(filepath.Join(r.d.StateDir, prFile)); err == nil {
-		title, body, _ := strings.Cut(strings.TrimSpace(agent.Redact(string(data), r.secretList())), "\n")
-		title = strings.TrimSpace(strings.TrimLeft(title, "# "))
-		if title != "" {
-			return title, strings.TrimSpace(body)
-		}
-	}
-	first := r.titleLine()
-	// The description names the run by its short ID (spec.md §1, D1701); the
-	// branch, which a follow-up continues, keeps the full ID.
-	body := fmt.Sprintf("Opened by Fugaro run `%s`.\n\n## Task\n\n%s", task.ShortRun(r.rec.RunID), r.spec.Task)
-	if r.spec.Title != "" {
-		body = fmt.Sprintf("Opened by Fugaro run `%s`.\n\n# %s\n\n## Task\n\n%s", task.ShortRun(r.rec.RunID), first, r.spec.Task)
-	}
-	return first, body
-}
-
-// titleLine is the run's own title: the one place the fallback body's first
-// line and the title line of the hand-back the check gate writes (gateHandBackText)
-// are spelled, so the two cannot drift. The 72-rune cut and its ellipsis are the
-// fallback body's own: the title a person stored on the task, else the brief's
-// first line (task.Spec.TitleLine).
+// titleLine is the run's own title, redacted and cut to 72 runes: the title a
+// person stored on the task, else the brief's first line (task.Spec.TitleLine).
+// The draft and the hand-back the check gate writes (gateHandBackText) both
+// take it from here, so the two cannot drift.
 func (r *run) titleLine() string {
-	first := r.spec.TitleLine()
+	first := r.redact(r.spec.TitleLine())
 	if runes := []rune(first); len(runes) > 72 {
 		first = string(runes[:71]) + "…"
 	}
@@ -8678,26 +8713,10 @@ const (
 
 const truncatedNote = "\n\n*(Truncated by Fugaro: the description was longer than a pull request allows.)*"
 
-// prText returns the pull request's title and body, redacted and clipped
-// to what every provider accepts.
-//
-// It is the body of a run whose pull request is opened at finalize alone
-// (git.pr.early_draft off), and earlyPRText beside it is the body of one that
-// carries a status section: each is a run's whole published body on its own
-// path, so the closing line a run for a GitHub item owes its issue goes on
-// both (withFixes, prflow.go, D2727).
-func (r *run) prText() (string, string) {
-	title, body := r.rawPRText()
-	title = r.applyTitleRule(title)
-	if runes := []rune(title); len(runes) > maxTitleRunes {
-		title = string(runes[:maxTitleRunes-1]) + "…"
-	}
-	return title, r.withFixes(clipBody(body, maxBodyBytes))
-}
-
 // clipBody cuts body to at most limit bytes, ending with a note when it
-// was cut.
+// was cut. The note is kept whatever the limit.
 func clipBody(body string, limit int) string {
+	limit = max(limit, len(truncatedNote))
 	if len(body) > limit {
 		body = strings.ToValidUTF8(body[:limit-len(truncatedNote)], "") + truncatedNote
 	}

@@ -157,6 +157,10 @@ func newConfigPublishCmd() *cobra.Command {
 			if local, lerr := localcfg.ReposFile(os.Getenv, env.lc.Name); lerr == nil && filepath.Clean(local) == filepath.Clean(file) {
 				rec = layerRecord{path: policyConfigPath(env.lc), lc: env.lc, file: file, resolve: resolve}
 			}
+			if rec.lc != nil {
+				// The next update takes these out of the file itself.
+				data, _, _ = retiredKeysRemoved(data, config.InProject)
+			}
 			// at is the read the gate judged the layer document against, and the
 			// write below is conditioned on THAT read (the same rule D1024 gives
 			// the two mark reads, one step further out): a publisher that landed
@@ -258,7 +262,7 @@ func newConfigPublishCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&executable, "executable-changes", false, "allow a change to a profile's commands, image.apt or image.setup (they run as shell in every repository that takes the profile); a coding agent's session is refused it")
+	cmd.Flags().BoolVar(&executable, "executable-changes", false, "allow a change to a profile's commands or image steps, or the project's preflight (they run as shell in every repository they apply to); a coding agent's session is refused it")
 	addMergeFlags(cmd, &merge)
 	addCloudFlags(cmd, &o)
 	return cmd
@@ -529,7 +533,7 @@ func publishLayerSplit(ctx context.Context, w, log io.Writer, b *blobx.Bucket, l
 		}
 		if merging || stripped {
 			*l = *next
-			if err := writeMergedLayer(log, rec.file, ours, next.Raw); err != nil {
+			if err := writeMergedLayer(log, layerMergedLine, rec.file, ours, next.Raw); err != nil {
 				return gen, fmt.Errorf("%w: %w", errLayerWritten, err)
 			}
 		}
@@ -637,7 +641,7 @@ func unresolvedConflicts(cs []configmerge.Conflict, res configmerge.Resolution) 
 func layerConflictsRefusal(w io.Writer, cs []configmerge.Conflict, hideBase, hideTheirs bool) error {
 	const hidden = "(hidden: the published layer is invalid)"
 	for _, c := range cs {
-		key := pluginwire.Printable(c.Key())
+		key := pluginwire.Printable(c.ShownKey())
 		// The values that print share what the line keeps after its fixed words
 		// and the hidden ones.
 		shown, left := 3, 140-len(key)-len(":  base , yours , published ")-4
@@ -665,10 +669,13 @@ func layerConflictsRefusal(w io.Writer, cs []configmerge.Conflict, hideBase, hid
 	return userErr("nothing was published: another publisher changed %d key(s) you changed too (above); run fugaro apply --ours or --theirs", len(cs))
 }
 
+const layerMergedLine = "merged the published layer into %s (backup at %s)\n"
+
 // writeMergedLayer puts the merged layer into the local repo settings file, which the
 // generation recorded after a publish says it is written from. The file it
-// replaces is backed up first and the write is atomic.
-func writeMergedLayer(w io.Writer, file string, ours, merged []byte) error {
+// replaces is backed up first and the write is atomic. line says what became of
+// the file and where the backup is.
+func writeMergedLayer(w io.Writer, line, file string, ours, merged []byte) error {
 	if file == "" || bytes.Equal(ours, merged) {
 		return nil
 	}
@@ -679,7 +686,7 @@ func writeMergedLayer(w io.Writer, file string, ours, merged []byte) error {
 	if err := writeFileAtomic(file, merged); err != nil {
 		return userErr("writing the merged layer to %s: %v", file, err)
 	}
-	fmt.Fprintf(w, "merged the published layer into %s (backup at %s)\n", file, backup)
+	fmt.Fprintf(w, line, file, backup)
 	return nil
 }
 
@@ -742,14 +749,15 @@ func cappedDiffText(a, b string) string {
 // publish`, over the document it uploads, and `fugaro settings set|unset` on the
 // layer file, over the document it edits (layerExecutableGate, G4). A person who
 // reads one of them has read the other, which is what the flag on both asks.
-const executableChangesBanner = "=== EXECUTABLE CHANGES: these run as shell in every repository that takes the profile ==="
+const executableChangesBanner = "=== EXECUTABLE CHANGES: these run as shell in every repository they apply to ==="
 
 // executableChanges lists, per profile, each executable key
 // (config.ExecutableKeys) whose stored value differs between prev (nil:
 // none published, or an invalid old object) and next, as
 // `profile p: commands.test: "old" -> "new"`, plus one line when
 // default_profile changes and either profile names has an executable
-// setting (decision L7; the owner's ruling on default_profile). An error
+// setting (decision L7; the owner's ruling on default_profile), plus one for
+// the project's own preflight. An error
 // names a config.ExecutableKeys entry executableKeyValues does not know
 // (a landed key missing its case): the caller must refuse the publish,
 // never guess whether it is executable.
@@ -806,6 +814,17 @@ func executableChanges(prev, next *config.ProjectRepos) ([]string, error) {
 	if c := defaultProfileChange(prev, next); c != "" {
 		out = append(out, c)
 	}
+	// The project's preflight belongs to no profile. %q of the whole list, so
+	// a reorder is a change and nil and empty are equal.
+	list := func(l *config.ProjectRepos) string {
+		if l == nil {
+			return "[]"
+		}
+		return fmt.Sprintf("%q", l.Preflight)
+	}
+	if a, b := list(prev), list(next); a != b {
+		out = append(out, fmt.Sprintf("project: preflight: %s -> %s", a, b))
+	}
 	return out, nil
 }
 
@@ -846,6 +865,9 @@ func executableKeyValues(out map[string]string, p config.Profile, key string) er
 		out["commands.render"] = strconv.Quote(p.Commands.Render)
 	case "workflows.*.commands.probe":
 		out["commands.probe"] = strconv.Quote(p.Commands.Probe)
+	case "workflows.*.commands.preflight":
+		// A profile may not set it, so this is always empty here.
+		out["commands.preflight"] = fmt.Sprintf("%q", p.Commands.Preflight)
 	case "workflows.*.commands.rerun_failed":
 		var cmd, each string
 		if rf := p.Commands.RerunFailed; rf != nil {

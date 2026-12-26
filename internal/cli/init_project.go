@@ -507,7 +507,7 @@ func (s *projectStage) canType() bool { return s.e.r.canType() }
 // person at their own terminal reads the banner and the step goes on.
 func (s *projectStage) confirm(banner, question string) (bool, error) {
 	r := s.e.r
-	fmt.Fprintf(r.w, "⚠ CONFIRM: %s\n", banner)
+	fmt.Fprintf(r.screen(), "⚠ %s\n", banner)
 	if r.stepConfirmation(false) == stepLeave {
 		return false, nil
 	}
@@ -618,15 +618,15 @@ func (s *projectStage) credentialNote() string {
 	who := "as the account of your Application Default Credentials"
 	switch kind {
 	case "authorized_user":
-		who = "as you (your own user credentials), not a service account"
+		who = "as you (your own user credentials)"
 	case "service_account":
 		who = "as the SERVICE ACCOUNT in your credentials, not as you personally (GOOGLE_APPLICATION_CREDENTIALS names a service-account key): check that is the account you mean to own this project"
 	}
 	switch {
 	case os.Getenv("GOOGLE_CLOUD_QUOTA_PROJECT") != "":
-		return who + "; calls are billed to quota project " + sanitized(os.Getenv("GOOGLE_CLOUD_QUOTA_PROJECT")) + " (GOOGLE_CLOUD_QUOTA_PROJECT), not to the new project"
+		return who + "; billed to quota project " + sanitized(os.Getenv("GOOGLE_CLOUD_QUOTA_PROJECT")) + " (GOOGLE_CLOUD_QUOTA_PROJECT)"
 	case adcQuota != "":
-		return who + "; calls are billed to quota project " + sanitized(adcQuota) + " (from your credentials), not to the new project"
+		return who + "; billed to quota project " + sanitized(adcQuota)
 	}
 	return who + "; your credentials name no quota project, so calls may be refused: set one with gcloud auth application-default set-quota-project <a project of yours> (the new project cannot be its own quota project)"
 }
@@ -681,9 +681,8 @@ func (s *projectStage) Apply(ctx context.Context, env initflow.Env) (initflow.Ou
 			name = s.id
 		}
 		s.billingHeadsUp()
-		ok, err := s.confirm(fmt.Sprintf("this CREATES the Google Cloud project %q (display name %q) with %s, and adds Firebase to it, %s. "+
-			"The ID is global and permanent: nobody can reuse it, even after the project is deleted. It will be used for everything Fugaro runs. "+
-			"Billing is linked separately: this step does not link it.",
+		ok, err := s.confirm(fmt.Sprintf("this CREATES the Google Cloud project %q, whose ID is permanent and can never be reused.\n"+
+			"  display name %q; %s; Firebase is added; %s",
 			s.id, name, parent, s.credentialNote()), "create the project "+s.id+"?")
 		if err != nil {
 			return initflow.Outcome{}, err
@@ -692,7 +691,7 @@ func (s *projectStage) Apply(ctx context.Context, env initflow.Env) (initflow.Ou
 			return initflow.Outcome{}, s.declined("the creation of project " + s.id)
 		}
 		spec := infra.CreateSpec{ID: s.id, DisplayName: name, Parent: o.parent, OnOperation: func(op string) {
-			fmt.Fprintf(r.w, "creating project %s (operation %s): if this run stops before it is readable, wait a few minutes and rerun with the same ID\n", s.id, op)
+			fmt.Fprintf(r.stageDetail(), "creating project %s (operation %s): if this run stops before it is readable, wait a few minutes and rerun with the same ID\n", s.id, op)
 		}}
 		if err := infra.CreateProject(ctx, s.pc, spec); err != nil {
 			return initflow.Outcome{}, s.failCreate(err)
@@ -759,8 +758,8 @@ func (s *projectStage) Apply(ctx context.Context, env initflow.Env) (initflow.Ou
 		if !created {
 			lead = s.resumeLead() + ": "
 		}
-		ok, err := s.confirm(fmt.Sprintf("%sthis LINKS billing account %s to project %s. Everything Fugaro runs in the project (Cloud Run jobs, builds, storage, Firestore, Vertex AI calls) may incur charges on that account. "+
-			"It is not undone by deleting resources; unlink it with gcloud billing projects unlink %s.", lead, acct, s.id, quoteWord(s.id)), "link billing account "+acct+" to project "+s.id+"?")
+		ok, err := s.confirm(fmt.Sprintf("%sthis LINKS billing account %s to project %s: what Fugaro runs there may incur charges.\n"+
+			"  undo with: gcloud billing projects unlink %s", lead, acct, s.id, quoteWord(s.id)), "link billing account "+acct+" to project "+s.id+"?")
 		if err != nil {
 			return initflow.Outcome{}, err
 		}
@@ -847,7 +846,7 @@ func (s *projectStage) pauseBecause(did []string, why string) error {
 func (r *initRun) carryPauseAnswers(next *localcfg.Config) {
 	r.carryRigorAnswer(next)
 	if r.o.budget > 0 {
-		next.BudgetPending = &localcfg.BudgetPending{Amount: float64(r.o.budget), Currency: r.o.budgetCurrency}
+		next.BudgetPending = &localcfg.BudgetPending{Amount: float64(r.o.budget), Currency: r.o.budgetCurrency, CurrencyChosen: r.currencyChosen()}
 	}
 }
 
@@ -948,7 +947,14 @@ func (e *initEngine) defaultAccountRolesDue() bool {
 	if r.o.doorName() != setupDoor.name || r.o.planOnly || r.gcpProject == "" || e.c == nil {
 		return false
 	}
-	return r.res.Created == r.gcpProject || (r.resumesOwnSetup && r.resumedCreation == infra.CreatedLabelValue)
+	return r.madeTheProject()
+}
+
+// madeTheProject is whether this setup created the project, now or in the
+// unfinished setup it resumes.
+func (r *initRun) madeTheProject() bool {
+	return r.o.doorName() == setupDoor.name && !r.o.planOnly && r.gcpProject != "" &&
+		(r.res.Created == r.gcpProject || (r.resumesOwnSetup && r.resumedCreation == infra.CreatedLabelValue))
 }
 
 // removeDefaultAccountRoles runs after every stage that enables an API, so the

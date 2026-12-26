@@ -988,7 +988,7 @@ func reviewReport(rec *runstore.Record, location string, failedComments []int) s
 	if rec.Outcome == runstore.OutcomeReviewed {
 		b.WriteString("**Outcome:** reviewed\n\n")
 	} else {
-		fmt.Fprintf(&b, "**Outcome:** stopped — %s\n\n", rec.Reason)
+		fmt.Fprintf(&b, "**Outcome:** stopped — %s\n\n", reasonText(rec.Reason))
 	}
 	if len(rec.Reviewed) > 0 {
 		b.WriteString("| Pull request | Verdict |\n|---|---|\n")

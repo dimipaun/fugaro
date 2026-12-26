@@ -53,14 +53,13 @@ func TestGuidanceStopsTheRunAsADraft(t *testing.T) {
 	}
 }
 
-// TestGuidanceIsNotTheRunnersFallbackBody: the runner's fallback body embeds
-// the task, so a brief that spells the heading asks nothing — the questions are
-// the agent's own file at the door LV5.1 uses, and a run whose agent left no
+// TestGuidanceIsNotTheTaskText: a brief that spells the heading asks nothing —
+// the questions are the agent's own file at the door LV5.1 uses, and a run whose agent left no
 // file is the no-file draft with the flag unset.
 //
-// Mutation: read the questions off the published body instead of handBack(), and
+// Mutation: read the questions off the task instead of handBack(), and
 // the run below asks for guidance it never got.
-func TestGuidanceIsNotTheRunnersFallbackBody(t *testing.T) {
+func TestGuidanceIsNotTheTaskText(t *testing.T) {
 	const brief = "# Task: add a feature\n\n## Open questions\n- should the flag default to off?\n"
 	spec := &task.Spec{Version: 1, RunID: runID, Repo: "acme/app", Ref: "main", Workflow: "app", Task: brief}
 	h := newHarness(t, modeCfg(t, "pro", 2, ""), spec)
@@ -69,8 +68,8 @@ func TestGuidanceIsNotTheRunnersFallbackBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(onlyPR(t, h.provider).Body, "## Open questions") {
-		t.Fatalf("the pull request does not carry the task's own heading, so this case proves nothing:\n%s", onlyPR(t, h.provider).Body)
+	if posted := onlyPR(t, h.provider).Comments[0]; !strings.Contains(posted, "## Open questions") {
+		t.Fatalf("the brief does not carry the task's own heading, so this case proves nothing:\n%s", posted)
 	}
 	if rec.NeedsGuidance || rec.Outcome != runstore.OutcomeDraft || rec.Reason != runner.ReasonNoHandBack {
 		t.Fatalf("outcome = %s (reason %q), needs_guidance = %v; want the no-file draft", rec.Outcome, rec.Reason, rec.NeedsGuidance)

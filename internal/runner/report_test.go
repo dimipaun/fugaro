@@ -464,3 +464,28 @@ func TestReportUnchangedWithoutMessages(t *testing.T) {
 		t.Errorf("a record without the block renders differently:\n--- got ---\n%s\n--- want ---\n%s", got, today)
 	}
 }
+
+// A reason can carry a test's name, which is the repository's text: the report
+// is a pull request comment, so it may neither notify anyone nor add Markdown.
+func TestReportReasonIsInert(t *testing.T) {
+	long := strings.Repeat("x", 2*maxStatusText)
+	for _, tc := range []struct {
+		outcome runstore.Outcome
+		render  func(*runstore.Record) string
+	}{
+		{runstore.OutcomeDraft, func(r *runstore.Record) string { return Report(r, "runs/a/b/", nil) }},
+		{runstore.OutcomeNone, func(r *runstore.Record) string { return Report(r, "runs/a/b/", nil) }},
+		{runstore.OutcomeNone, func(r *runstore.Record) string { return reviewReport(r, "runs/a/b/", nil) }},
+	} {
+		got := tc.render(&runstore.Record{RunID: "20261027-120000-abcd", Outcome: tc.outcome,
+			Reason: "@octocat <img src=x> [a](b)\n## " + long + " needs Docker"})
+		if want := " — @\u200boctocat img src=x a(b) " + long + " needs Docker\n\n"; !strings.Contains(got, want) {
+			t.Errorf("outcome %q: the reason is not one inert, whole line:\n%s", tc.outcome, got)
+		}
+	}
+	got := FollowUpReport(&runstore.Record{RunID: "20261027-120000-abcd", Outcome: runstore.OutcomeDraft, Reason: "@octocat needs Docker"},
+		"runs/a/b/", nil, &FollowUpSection{PreviousRun: "20261027-110000-dcba", MovedToDraft: true})
+	if !strings.Contains(got, "moved back to draft because @\u200boctocat needs Docker") || strings.Contains(got, "@octocat") {
+		t.Errorf("the follow-up's draft line is not inert:\n%s", got)
+	}
+}

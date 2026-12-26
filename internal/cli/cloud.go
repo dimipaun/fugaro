@@ -134,6 +134,8 @@ type cloudEnv struct {
 	// residentService, and launch_identity.go's serviceConfig, the one place
 	// they are read). nil on every other path, whose config is its own.
 	launchService *localcfg.Config
+	// noSlip is why this launch asks for no slip, empty on one that may.
+	noSlip string
 	// personResume is set by `fugaro resume` and nowhere else (resume.go): this
 	// launch is the pause's own launcher starting the run that continues it by
 	// hand. It decides two things and nothing more — the slip asks the manual
@@ -290,6 +292,9 @@ func openCloud(ctx context.Context, o cloudOptions) (*cloudEnv, error) {
 	return env, err
 }
 
+// openCloudBucket is a seam for a test that needs object generations.
+var openCloudBucket = blobx.Open
+
 // openCloudFor connects to the backend and the runs bucket of an already
 // selected project config.
 //
@@ -310,7 +315,7 @@ func openCloudFor(ctx context.Context, lc *localcfg.Config) (*cloudEnv, error) {
 	if err != nil {
 		return nil, remote(err)
 	}
-	b, err := blobx.Open(ctx, lc.BucketURL())
+	b, err := openCloudBucket(ctx, lc.BucketURL())
 	if err != nil {
 		return nil, remote(err)
 	}

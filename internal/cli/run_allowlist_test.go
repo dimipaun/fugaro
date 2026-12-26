@@ -438,6 +438,35 @@ func TestRunRefusesAPolicyNewerThanTheBinary(t *testing.T) {
 	}
 }
 
+// TestRunIgnoresAnUnknownPolicyKey: a newer Fugaro's key is named once and stops
+// no launch, and every key this Fugaro knows still holds. A key a launch must
+// obey moves the version (projectpolicy/version.go), and that still refuses.
+func TestRunIgnoresAnUnknownPolicyKey(t *testing.T) {
+	version := strconv.Itoa(projectpolicy.Version)
+	f := newLaunchBudget(t, "enforce")
+	publishPolicy(t, f, `{"version":`+version+`,"allow_repos":["github/acme/*"],"future_key":true}`)
+	_, errOut, err := execute(t, "run", "--repo", "acme/app", "--attempts", "2", "Add a feature")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(errOut, "policy: ignored future_key"); n != 1 {
+		t.Errorf("the batch names the key %d times, want once:\n%s", n, errOut)
+	}
+	if n := len(f.run.Executions()); n != 2 {
+		t.Errorf("%d executions, want 2", n)
+	}
+	for name, node := range map[string]string{
+		"an allow-list that does not admit it": `{"version":` + version + `,"allow_repos":["github/other/*"],"future_key":true}`,
+		"a newer version":                      `{"version":99,"allow_repos":["*"],"future_key":true}`,
+	} {
+		f := newLaunchBudget(t, "enforce")
+		publishPolicy(t, f, node)
+		if _, _, err := runBudget(t); err == nil || ExitCode(err) != ExitUserError || len(f.run.Executions()) != 0 {
+			t.Errorf("%s: err = %v with %d executions, want a refusal", name, err, len(f.run.Executions()))
+		}
+	}
+}
+
 // The other skew direction, which is the one the message used to get wrong: a
 // node below what this Fugaro understands (a hand-written one, or one a release
 // before this shape wrote — version 1, published before a runner enforced a

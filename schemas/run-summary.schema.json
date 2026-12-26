@@ -212,6 +212,8 @@
             "time_budget_exhausted",
             "crash",
             "config_invalid",
+            "preflight_failed",
+            "environment",
             "git_provider_error",
             "branch_moved",
             "infra_error",
@@ -321,7 +323,11 @@
             },
             "desc": {
               "type": "string",
-              "description": "Digest of the title and description the runner last wrote, outside the status section."
+              "description": "Retired: a digest of the title and description, in records of older runners. Nothing writes or reads it."
+            },
+            "title_digest": {
+              "type": "string",
+              "description": "Digest of the title the runner last wrote: finalize replaces the title only while it still matches. Absent for a follow-up's pull request, for one opened at finalize and for one a person opened."
             },
             "status_at": {
               "type": "string",

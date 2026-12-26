@@ -612,11 +612,11 @@ func TestFirebaseRunTakesOneConfirmationAndPrintsWhereTheDatabaseGoes(t *testing
 		t.Errorf("a base kind was copied into the base registry: %v", r.dst.tags)
 	}
 	// The database's creation is no step at all (LP10, D3090): one line says
-	// where it goes and that its location is permanent, exactly once, and no
-	// banner of its own stands beside it.
+	// where it goes and that its location is permanent, once on the
+	// screen and once in the log, and no banner of its own stands beside it.
 	location := "the Firestore database is created in " + fsLocation("us-east5") + ", and a database's location can NEVER be changed."
 	runC, stepC := prompts(out)
-	if runC != 1 || stepC != 0 || strings.Count(out, location) != 1 {
+	if runC != 1 || stepC != 0 || strings.Count(out, location) != 2 {
 		t.Fatalf("%d run confirmation(s), %d step confirmation(s), location lines %d\n%s", runC, stepC, strings.Count(out, location), out)
 	}
 	if n := strings.Count(out, "covered by the run confirmation"); n < 5 {
@@ -636,7 +636,7 @@ func TestFirebaseRunTakesOneConfirmationAndPrintsWhereTheDatabaseGoes(t *testing
 	if !strings.Contains(out, "the installation's own project") {
 		t.Errorf("the screen does not say which project the Firebase root applies to:\n%s", out)
 	}
-	if i, j := strings.Index(out, "this does NOT create the Firestore database"), strings.Index(out, location); i < 0 || j < i {
+	if i, j := strings.Index(out, "this does NOT create the Firestore database"), strings.LastIndex(out, location); i < 0 || j < i {
 		t.Errorf("the covered write does not say the database is created separately after the local config:\n%s", out)
 	}
 	// And no list of what asks separately names it any more: a step of no

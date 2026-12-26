@@ -219,11 +219,12 @@ func openReporter(cmd *cobra.Command, name string, secrets func() []string, conv
 	// state directory that is a link, foreign-owned or read-only, G5 — cuts
 	// nothing: what it printed is all there is.
 	o.Brief, o.Sink = converge, sink
-	// The update door draws its own summary block, and a step that changed
-	// nothing leaves no line (D4441, D4447).
-	update := converge && name == updateDoor.name && !boolFlag(cmd, "plan-only")
-	o.QuietUnchanged = quiet || update
-	o.NoClosingLine = update
+	// The two doors draw their own summary block, and a step that changed
+	// nothing leaves no line (D4441, D4447). `setup --repo` is no converge and
+	// keeps its closing line.
+	summary := converge && (name == updateDoor.name || name == setupDoor.name) && !boolFlag(cmd, "plan-only") && !boolFlag(cmd, "repo")
+	o.QuietUnchanged = quiet || summary
+	o.NoClosingLine = summary
 	return report.New(o), sink
 }
 

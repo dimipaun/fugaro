@@ -122,6 +122,6 @@ func (e *initEngine) defaultMembers(ctx context.Context) error {
 	// set on the spec before (nothing yet: the defaults come before the plan).
 	e.spec = spec
 	e.defaulted = member
-	fmt.Fprintf(r.w, "operators: %s (you); admins: %s (you); change with --operator/--admin (a new project config grants you the operator and admin roles so that fugaro run works)\n", member, member)
+	fmt.Fprintf(r.screen(), "operator and admin: %s (you); change with --operator and --admin\n", member)
 	return nil
 }

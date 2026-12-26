@@ -1,0 +1,220 @@
+{
+  "schema_version": 3,
+  "stream": "cli",
+  "plan": "docs/update-progress/implementation-plan.md",
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "a step in flight can change its text",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/report/report.go",
+          "internal/report/spinner_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "fewer calls per repository",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/repofiles/reader.go",
+          "internal/repofiles/reader_test.go",
+          "internal/repofiles/calls_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "read repositories 8 at a time",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/repofiles/reader.go",
+          "internal/repofiles/parallel_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "one identity token per opener",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/personid.go",
+          "internal/cli/reviewverify.go",
+          "internal/cli/catalog_provider.go",
+          "internal/cli/update_repos_read.go",
+          "internal/cli/update_lift.go",
+          "internal/cli/image_survey.go",
+          "internal/cli/update_identity_once_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "update shows what it is doing before the first stage",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_stages.go",
+          "internal/cli/update_in_flight.go",
+          "internal/cli/update_progress.go",
+          "internal/cli/update_progress_test.go",
+          "internal/initflow/loop.go",
+          "internal/initflow/loop_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "the shared read is parallel and counted",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_repos.go",
+          "internal/cli/update_repos_read.go",
+          "internal/cli/update_job_model_migrate.go",
+          "internal/cli/update_repos_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "an agent's session reads in parallel too",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_lift.go",
+          "internal/cli/update_jobimages.go",
+          "internal/cli/update_agent_reads_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T8",
+      "title": "the release note and the live check",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/releases/*.md",
+          "docs/gcp-live-checklist.md",
+          "website/data/release-summaries.yaml"
+        ]
+      }
+    },
+    {
+      "id": "T9",
+      "title": "a printed plan takes the spinner down",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_policy_migrate.go",
+          "internal/cli/update_keys.go",
+          "internal/cli/update_route.go",
+          "internal/cli/update_workspace.go",
+          "internal/cli/update_version_stamp.go",
+          "internal/cli/repo_images_retire.go",
+          "internal/cli/update_plan_print_test.go"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T3",
+      "needs": "T2",
+      "reason": "both rewrite internal/repofiles/reader.go"
+    },
+    {
+      "task": "T5",
+      "needs": "T1",
+      "reason": "calls the new Step method; T1 is smaller than a contract"
+    },
+    {
+      "task": "T6",
+      "needs": "T3",
+      "reason": "runs on the parallel read"
+    },
+    {
+      "task": "T6",
+      "needs": "T4",
+      "reason": "8 reads at once need the shared mint"
+    },
+    {
+      "task": "T6",
+      "needs": "T5",
+      "reason": "reports through the helper"
+    },
+    {
+      "task": "T7",
+      "needs": "T3",
+      "reason": "runs on the parallel read"
+    },
+    {
+      "task": "T7",
+      "needs": "T4",
+      "reason": "8 reads at once need the shared mint"
+    },
+    {
+      "task": "T7",
+      "needs": "T5",
+      "reason": "reports through the helper"
+    },
+    {
+      "task": "T8",
+      "needs": "T6",
+      "reason": "the note describes what shipped"
+    },
+    {
+      "task": "T8",
+      "needs": "T7",
+      "reason": "the note describes what shipped"
+    },
+    {
+      "task": "T5",
+      "needs": "T9",
+      "reason": "without it a plan prints over the new line"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}

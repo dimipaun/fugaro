@@ -109,9 +109,9 @@ func TestCraftBlockRoundTrips(t *testing.T) {
 // access is MC2's resolver, and it ships in the same release as the keys. The
 // same node is decoded twice, once under this Fugaro's keys and once under a
 // copy of the list as it stood before the three, and the reader that predates
-// them lists them and goes on: that is the node a CLI of that age refuses at
-// publish time (project_cmd.go's "publishing would drop them") and a runner of
-// it logs (P8), which is why the publisher keeps them and writes none of them.
+// them lists them and goes on: that is the node a CLI of v0.48.0 or
+// earlier refuses at publish time and a runner of it logs (P8), which is why
+// the publisher keeps them and writes none of them.
 func TestCraftMembersAreUnknownToAReaderThatPredatesThem(t *testing.T) {
 	if Version != 15 {
 		t.Fatalf("the policy Version is %d, and this test's node is written for 15: update both together, deliberately", Version)

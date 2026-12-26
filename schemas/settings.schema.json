@@ -577,6 +577,9 @@
         "budget_pending.currency": {
           "default": "unset = none: the wizard's budget answer has been applied"
         },
+        "budget_pending.currency_chosen": {
+          "default": "unset = none: the wizard's budget answer has been applied"
+        },
         "build.machine_type": {
           "$comment": "localcfg.DefaultBuildMachineType",
           "default": "E2_HIGHCPU_8"
@@ -1412,6 +1415,9 @@
         "layer.jobs.reports.paused": {
           "default": "true"
         },
+        "layer.preflight": {
+          "default": "unset = no project checks"
+        },
         "layer.profiles.*.base": {
           "default": "unset = none; the key was removed in 0.7.0"
         },
@@ -2038,6 +2044,9 @@
           "default": "unset = none"
         },
         "workflows.*.commands.lint": {
+          "default": "unset = none"
+        },
+        "workflows.*.commands.preflight": {
           "default": "unset = none"
         },
         "workflows.*.commands.probe": {

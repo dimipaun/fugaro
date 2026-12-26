@@ -371,6 +371,9 @@ type Report struct {
 	PinErr error
 	// BusyErr is every follow-up that cannot start yet and is asked again later.
 	BusyErr error
+	// HeldErrs is why launches were held while the cycle went on (LaunchHeld), one
+	// per distinct refusal.
+	HeldErrs []error
 	// UnreadableRepos is every repository this cycle skipped because its own
 	// configuration could not be read (RepoUnavailable): the repository and the
 	// cause in a few words, one entry each, and the loop's log prints one line
@@ -662,6 +665,19 @@ func (c *cycle) skipUnreadableRepo(err error) bool {
 	}
 	c.unreadable[unreadable.Repo] = true
 	c.rep.UnreadableRepos = append(c.rep.UnreadableRepos, *unreadable)
+	return true
+}
+
+// holdLaunch reports whether err holds one launch and not the cycle, and keeps
+// it for the report.
+func (c *cycle) holdLaunch(err error) bool {
+	var held *LaunchHeld
+	if !errors.As(err, &held) || !held.CycleGoesOn {
+		return false
+	}
+	if !slices.ContainsFunc(c.rep.HeldErrs, func(e error) bool { return e.Error() == err.Error() }) {
+		c.rep.HeldErrs = append(c.rep.HeldErrs, err)
+	}
 	return true
 }
 
@@ -1995,6 +2011,10 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				// about the repository and not about each item of it.
 				continue
 			}
+			if a.Kind == ActionAbandon && c.mayBeGoing(ctx, a.ItemID, a.RunID) {
+				asked[a.ItemID] = true
+				continue
+			}
 			var ticket *Ticket
 			if a.Kind != ActionAbandon {
 				w, _ := c.state.Item(a.ItemID)
@@ -2109,10 +2129,11 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				if c.skipUnreadableRepo(err) {
 					continue
 				}
-				// A dependency's failure holds this work and not the cycle: an
-				// intent already committed is re-issued later. A database
-				// failure still ends the cycle, which cannot write without it.
-				if f := classify(err); c.tick.Breakers != nil && f.Kind != FailureWork && f.Dependency != "" && f.Dependency != DepDatabase {
+				// A dependency's failure, or a pool only this launch lacks, holds
+				// this work and not the cycle: an intent already committed is
+				// re-issued later. A database failure still ends the cycle, which
+				// cannot write without it.
+				if f := classify(err); c.holdLaunch(err) || c.tick.Breakers != nil && f.Kind != FailureWork && f.Dependency != "" && f.Dependency != DepDatabase {
 					c.rep.Held++
 					asked[a.ItemID] = true
 					if w, ok := c.state.Item(a.ItemID); ok {

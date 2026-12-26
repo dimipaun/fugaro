@@ -27,8 +27,7 @@ import (
 //
 // **What refuses, and where the rule lives.** The checks are RT3's
 // (routing.Problems) and this file asks them rather than judging a table
-// itself: a write that would route a model a run can call to nothing, a chain of
-// only the launcher's pool, a source naming a pool the project does not declare,
+// itself: a write that would route a model a run can call to nothing, a source naming a pool the project does not declare,
 // a source that cannot reach the model — every one of them is the answer of that
 // one function, and a second reading of the rules here would be the drift the
 // table exists to prevent. What this file owns is the arguments, the block's

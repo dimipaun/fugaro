@@ -276,7 +276,8 @@ func fcCountWord(n int) string {
 	words := []string{"Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
 		"Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen",
 		"Eighteen", "Nineteen", "Twenty", "Twenty-One", "Twenty-Two", "Twenty-Three",
-		"Twenty-Four", "Twenty-Five"}
+		"Twenty-Four", "Twenty-Five",
+		"Twenty-Six", "Twenty-Seven"}
 	if n >= 0 && n < len(words) {
 		return words[n]
 	}

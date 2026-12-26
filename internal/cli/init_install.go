@@ -19,6 +19,7 @@ import (
 
 	terraform "github.com/dimipaun/fugaro/deploy/terraform"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/billing"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -148,7 +149,8 @@ func (e *initEngine) markCreated(ctx context.Context) {
 		bucket = r.res.Outputs.RunsBucket
 	}
 	if bucket == "" {
-		r.warn(fmt.Sprintf("project %s was %s but the runs bucket it would be marked in is not known in this run (the installation did not finish): it is not marked, so nothing is skipped for it until it is", created, made))
+		// The failed step and the rerun line already say what is left.
+		r.detailOnly(fmt.Sprintf("project %s was %s but the runs bucket it would be marked in is not known in this run (the installation did not finish): it is not marked, so nothing is skipped for it until it is", created, made))
 		return
 	}
 	// The bucket must be the project's own, under the default name, for the
@@ -654,6 +656,9 @@ func jobsPaused(lc *localcfg.Config) (*bool, *bool) {
 	if err != nil {
 		return nil, nil
 	}
+	// The update strips the retired keys from this file later in the run, so
+	// they do not hide the schedules the file states.
+	data, _, _ = retiredKeysRemoved(data, config.InProject)
 	l, ps := projectLayerProblems(data, lc)
 	if len(ps) > 0 || l == nil {
 		return nil, nil
@@ -701,6 +706,10 @@ func (r *initRun) publishedJobsPaused(ctx context.Context, lc *localcfg.Config, 
 	case p.stale != nil || p.seed:
 	case p.publish && p.pubExists && mergedLayerPending(p):
 		doc = mergedLayerForJobs(ctx, lc, p)
+	case p.exists:
+		// The file as it stands now: this run may have renamed it, or merged the
+		// published layer into it, after installOptions read it.
+		doc = p.local
 	default:
 		return spec
 	}
@@ -930,6 +939,23 @@ func (r *initRun) guardDeferred(err error) (string, bool) {
 		return "", false
 	}
 	return r.rootDeferredLine, true
+}
+
+// fenced reports whether plan is one an accounts command leaves to `fugaro
+// update`: it removes something of the installation root, a replace included, and
+// no allow-list exempts it (D5030, D5032). The root is then deferred like the
+// guard's own deferral, with this line as its reason.
+func (r *initRun) fenced(plan *tf.Plan) bool {
+	n := infra.CountPlan(plan).Deletes
+	if n == 0 || !r.o.leavesRemovals() {
+		return false
+	}
+	r.rootDeferred, r.fenceHeld = true, true
+	r.rootDeferredLine = fmt.Sprintf("nothing was applied: the plan removes %d %s; run `fugaro update`", n, plural(n, "resource", "resources"))
+	if r.rootApplied {
+		r.rootDeferredLine = fmt.Sprintf("applied, except %d %s; run `fugaro update`", n, plural(n, "removal", "removals"))
+	}
+	return true
 }
 
 // deferredLine is the one line such a root reports to the step, "" for every
@@ -1163,7 +1189,11 @@ func (r *initRun) managedProject(ctx context.Context, c *infra.Clients) (bool, e
 // read this program could not make.
 func (r *initRun) carriedBudget(ctx context.Context, c *infra.Clients, spec infra.InstallationSpec) (infra.InstallationSpec, error) {
 	if spec.Budget != nil {
-		return r.explicitBudgetAccount(ctx, c, spec)
+		spec, err := r.explicitBudgetAccount(ctx, c, spec)
+		if err != nil {
+			return spec, err
+		}
+		return spec, r.accountCurrency(ctx, c, spec.Budget)
 	}
 	account, found, err := infra.InstallationBudgetAccount(ctx, c, spec.StateBucket)
 	if err != nil {
@@ -1196,6 +1226,30 @@ func (r *initRun) carriedBudget(ctx context.Context, c *infra.Clients, spec infr
 	spec.CarriedBudget = &infra.Budget{BillingAccount: account, Amount: budget.Amount, CurrencyCode: budget.Currency}
 	r.budgetAccount = account
 	return spec, nil
+}
+
+// accountCurrency puts the budget in its billing account's currency. It asks
+// again here because the wizard's read is billed to the credentials' quota
+// project, where the Cloud Billing API may be off; this one is the project's own.
+func (r *initRun) accountCurrency(ctx context.Context, c *infra.Clients, b *infra.Budget) error {
+	currency := r.currencies[b.BillingAccount]
+	if currency == "" && c.Billing != nil {
+		var err error
+		if currency, err = billing.CurrencyOf(ctx, c.Billing, b.BillingAccount); err != nil {
+			fmt.Fprintln(r.progress(), err)
+			r.warn(fmt.Sprintf("billing account %s's currency could not be read; the budget uses %s (--budget-currency changes it)", b.BillingAccount, safetext.Field(b.CurrencyCode)))
+			return nil
+		}
+		if r.currencies == nil {
+			r.currencies = map[string]string{}
+		}
+		r.currencies[b.BillingAccount] = currency
+	}
+	if err := r.settleCurrency(b.BillingAccount, currency); err != nil {
+		return err
+	}
+	_, b.CurrencyCode = r.o.budgetFigures()
+	return nil
 }
 
 // explicitBudgetAccount completes a run's own budget: a --budget with no
@@ -1709,7 +1763,7 @@ func (r *initRun) settleRootFingerprint(ctx context.Context, c *infra.Clients, b
 // and the local config.
 func (r *initRun) install(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec, path string, old []byte) (written bool, err error) {
 	outs, stop, err := r.installRoot(ctx, c, t, wd, lc, spec)
-	if err != nil || stop {
+	if err != nil || stop || r.o.planOnly {
 		return false, err
 	}
 	// 8. The local config.
@@ -1834,20 +1888,14 @@ func (r *initRun) installationPlanInputs(ctx context.Context, c *infra.Clients, 
 	// read held. It is nil when the step found no node (no budget backend, a
 	// database this installation never adopted), and the lists are then the
 	// local config's, as they were before this release.
-	if r.accessDerive != nil {
-		operators, admins, ok, err := r.accessDerive(ctx)
-		if err != nil {
-			return spec, infra.Imports{}, nil, nil, err
-		}
-		if ok {
-			spec.Launchers, spec.Operators = operators, admins
-		}
+	if err := r.rosterOfNow(ctx, &spec); err != nil {
+		return spec, infra.Imports{}, nil, nil, err
 	}
 	return spec, im, verifiers, retiredCopies, nil
 }
 
 // installRoot is the installation root's discovery, plan, guard, confirmation
-// and apply, and its outputs. stop means the run ends here (--plan-only).
+// and apply, and its outputs. stop means the run ends here (--plan-only, or fenced).
 // fugaro update --firebase-project runs it twice more, as the first and third of its
 // applies.
 func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec) (outs infra.InstallationOutputs, stop bool, err error) {
@@ -1855,7 +1903,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// pair (update_orchestrator.go's orchestratorApplied) asks about THIS call,
 	// and a value left over from the stage before it would answer for a plan
 	// that stage made.
-	r.rootPlanEmpty, r.rootApplied, r.rootSkipped, r.rootDeferred = false, false, false, false
+	r.rootPlanEmpty, r.rootApplied, r.rootSkipped, r.rootDeferred, r.fenceHeld = false, false, false, false, false
 	// Taken here so a call that returns before its apply (an empty plan, a
 	// skip, a deferred guard) never leaves it for a later root's apply.
 	first := r.beforeFirstApply
@@ -1893,7 +1941,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		if err := infra.CreateStateBucket(ctx, c, spec.Project, spec.Region, spec.StateBucket); err != nil {
 			return outs, false, initErr(err)
 		}
-		fmt.Fprintf(r.w, "created gs://%s; project Viewers can't read it\n", spec.StateBucket)
+		fmt.Fprintf(r.stageDetail(), "created gs://%s; project Viewers can't read it\n", spec.StateBucket)
 	} else {
 		// A removal that failed after the bucket was created is retried,
 		// since the state holds every name, account and condition.
@@ -1944,7 +1992,13 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		}
 		r.rootPlanEmpty, r.rootSkipped = true, true
 		r.res.Changes = &infra.PlanCounts{}
-		return outs, false, nil
+		if r.o.planOnly {
+			return outs, false, nil
+		}
+		// A root that is not planned still lands the roles step's writes, as an
+		// empty plan does: a list naming someone just revoked is the list the
+		// last apply carried, so nothing moved here while the node did.
+		return outs, false, r.landFlaggedLists(ctx)
 	}
 
 	// This call is about to plan the root, and a plan is what the outputs the
@@ -2027,8 +2081,17 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// afresh, so a retry after an API Google has not caught up with applies
 	// what the new plan holds and never the saved plan of the failed attempt.
 	// stop (the caller's own) is a cycle that ended without applying:
-	// --plan-only's two ways out.
+	// --plan-only's two ways out, and the accounts commands' fence.
+	retrying := false
 	cycle := func(ctx context.Context) (*tf.Plan, error) {
+		if retrying {
+			// The wait is long enough for a revoke made elsewhere, and the
+			// tfvars hold the lists of before it.
+			if err := r.rosterForRetry(ctx, wd, &spec); err != nil {
+				return nil, err
+			}
+		}
+		retrying = true
 		changed, err := t.Plan(ctx, infra.PlanFile)
 		if err != nil {
 			return nil, remote(err)
@@ -2055,6 +2118,12 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 			return nil, remote(err)
 		}
 		r.planBlock(plan)
+		// Before every allow-list, the gate and the guard. stop, so no config is
+		// written from a root that was not applied.
+		if r.fenced(plan) {
+			stop = true
+			return plan, nil
+		}
 		// The 0.7.0 bucket hardening deletes launchers' old objectAdmin
 		// grants; exactly those are allowed, and named (bucket-iam.md H7).
 		// A delete is never covered, so the step still asks its own name.
@@ -2221,6 +2290,37 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		}
 	}
 	return outs, false, nil
+}
+
+// rosterOfNow puts the two lists the node holds now in spec, and leaves it as it
+// is when the run has no roster to read.
+func (r *initRun) rosterOfNow(ctx context.Context, spec *infra.InstallationSpec) error {
+	if r.accessDerive == nil {
+		return nil
+	}
+	operators, admins, ok, err := r.accessDerive(ctx)
+	if err != nil || !ok {
+		return err
+	}
+	spec.Launchers, spec.Operators = operators, admins
+	r.appliedRoster = &infra.InstallationSpec{Launchers: operators, Operators: admins}
+	return nil
+}
+
+// rosterForRetry is rosterOfNow for a root whose tfvars are already written: the
+// lists are put in them too.
+func (r *initRun) rosterForRetry(ctx context.Context, wd *infra.Workdir, spec *infra.InstallationSpec) error {
+	if err := r.rosterOfNow(ctx, spec); err != nil {
+		return err
+	}
+	vars, err := wd.Vars()
+	if err != nil {
+		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
+	}
+	if vars, err = infra.SetRoster(vars, spec.Launchers, spec.Operators); err != nil {
+		return userErr("setting the roster in the installation's %s: %v", infra.VarsFile, err)
+	}
+	return wd.WriteVars(vars)
 }
 
 // keepVoiceHop re-composes the voice hop's block in the installation root's
@@ -2554,7 +2654,19 @@ func (r *initRun) configOnly(ctx context.Context, c *infra.Clients, t *tf.TF, wd
 	case outs.ProjectName != lc.Name:
 		return userErr("the installation's project name is %s; renaming isn't supported (design §2.5): project config %s names it %s", outs.ProjectName, path, lc.Name)
 	}
-	return r.writeConfig(ctx, lc, spec, outs, path, old, false)
+	if err := r.writeConfig(ctx, lc, spec, outs, path, old, false); err != nil {
+		return err
+	}
+	if err == nil && r.listsWritten && lc.Budget != nil && lc.Budget.RTDBURL != "" &&
+		!(slices.Equal(sortedMembers(spec.Operators), sortedMembers(outs.Operators)) &&
+			slices.Equal(sortedMembers(slices.Concat(spec.Launchers, spec.Operators)), sortedMembers(slices.Concat(outs.Launchers, outs.Operators)))) {
+		why := accessListsUnapplied // a new machine's config
+		if r.o.configOnly {
+			why = accessListsConfigOnly
+		}
+		r.warn(why)
+	}
+	return nil
 }
 
 // errNoState is a state bucket that doesn't exist yet.
@@ -2701,6 +2813,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	if old != nil {
 		if cur, moved, err := configMoved(path, old); err == nil && moved {
 			if fresh, err := localcfg.ParseJoined(cur); err == nil && fresh.GCPProject == lc.GCPProject {
+				fresh.FillLike(lc) // the later stages plan from it
 				if r.agentPub != nil {
 					fresh = r.agentViewOf(fresh)
 				}
@@ -2722,11 +2835,15 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	next.BudgetPending = nil
 	next.LogView = outs.LogView
 	next.Terraform.StateBucket = spec.StateBucket
+	r.listsWritten = r.listsWritten || r.o.operatorsChanged || r.o.adminsChanged
 	if r.o.operatorsChanged {
 		next.Terraform.Operators = slices.Clone(spec.Launchers)
 	}
 	if r.o.adminsChanged {
 		next.Terraform.Admins = slices.Clone(spec.Operators)
+	}
+	if r.appliedRoster != nil {
+		next.Terraform.Operators, next.Terraform.Admins = slices.Clone(r.appliedRoster.Launchers), slices.Clone(r.appliedRoster.Operators)
 	}
 	if r.o.alertEmailChanged {
 		next.Terraform.AlertEmail = r.o.alertEmail

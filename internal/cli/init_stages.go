@@ -23,6 +23,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mirror"
+	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/workspace"
@@ -78,9 +79,10 @@ type initEngine struct {
 	declined   map[string]bool // repositories the user was asked about and did not type
 	admins     []string        // the GCP project's owners and editors, read once for the review (init_review.go)
 	adminsRead bool
-	fpChecked  string // "", "yes" or "no": the Firebase project's verification, once
-	defaulted  string // the member a new config's launchers and operators defaulted to (init_members.go)
-	newMachine string // set when the installation stage wrote a new machine's config from an existing installation instead of applying
+	fpChecked  string          // "", "yes" or "no": the Firebase project's verification, once
+	defaulted  string          // the member a new config's launchers and operators defaulted to (init_members.go)
+	accessSaid map[string]bool // the access lines already on the screen (accessOnScreen)
+	newMachine string          // set when the installation stage wrote a new machine's config from an existing installation instead of applying
 	// rootCovered is the images edge's answer, memoized: whether this run's own
 	// installation-root inputs are already covered by the fingerprint the
 	// installation's last converged run stored (installationRootCovered,
@@ -93,6 +95,10 @@ type initEngine struct {
 	// another terminal queued while the run was going stays owed.
 	owedBefore    *apply.Pending
 	owedBeforeErr error
+
+	// The update's progress lines in flight (update_progress.go): the one
+	// ahead of the first stage, and a repository count's own.
+	early, counting *report.Step
 
 	// The one confirmation's review screen is built from the preview's stages
 	// and the two stages it asks about (init_review.go).
@@ -197,6 +203,21 @@ type initEngine struct {
 	// lists the node has never held: the two are one state otherwise, and RS6c's
 	// gates would then never run on it. Cleared by the landing, as accessSeed is.
 	accessMark bool
+
+	// accessRoster is the grants node as last read, before this run's flags are
+	// folded in; nil when the run derives from no node. accessInstalled is the
+	// installation's own outputs, when read. Both are what warnLeftOut compares
+	// with, and accessTold is who it has named.
+	accessRoster    *accesslib.Node
+	accessInstalled *infra.InstallationOutputs
+	accessTold      map[string]bool
+
+	// accessLanded is whether the flags' lists are in the node: from then on the
+	// node is the roster, so a change made elsewhere during this run stands.
+	accessLanded bool
+
+	// accessGrantOwed is whether the marker landed and no admin's grant has.
+	accessGrantOwed bool
 
 	// jobModelSwitched is whether this run's job-model gate kept the
 	// workflow-to-entry mapping and the policy stage will publish it
@@ -409,6 +430,7 @@ func (e *initEngine) options() initflow.Options {
 		// A stage's step line is its summary or its name, and what led to a
 		// failed stage is shown with it (D4445, D4448).
 		opts.SummaryOnly = true
+		opts.OnChecking = e.endEarly
 		prev := opts.OnStage
 		opts.OnStage = func(s initflow.StageResult) {
 			r.stageEnded(s)
@@ -670,12 +692,20 @@ func stagesNamed(e *initEngine, names ...string) (stages []initflow.Stage, unans
 // decides is what is applied and in what order — the canonical one
 // (initflow.Names), not the order the questions were asked in.
 func (e *initEngine) converge(ctx context.Context) error {
+	e.openEarly()
+	defer e.endEarly()
+	e.reposState.count, e.reposState.countEnd = e.readingRepos, e.readingDone
 	// TN1's stop, at the head of the engine and before anything of this run
 	// touches the installation (F16): a project the managed read answers is not
 	// managed is refused here, with the one command that flags it, and the
 	// steps below — every one of which either reads the installation's own
 	// files or writes them — are not reached at all.
 	if err := e.requireManagedInstallation(); err != nil {
+		return err
+	}
+	// A layer file nothing says the origin of refuses the run here, before it
+	// writes anything (settleUnrecordedLayer).
+	if err := e.settleUnrecordedLayer(ctx); err != nil && !errors.Is(err, errReposMoveOwed) {
 		return err
 	}
 	// D2215's rewrite, and R6's currency with it, in the same place and for the
@@ -698,7 +728,7 @@ func (e *initEngine) converge(ctx context.Context) error {
 	e.guardCatalogEntries(ctx)
 	e.announceAlreadySetUp()
 	stages := initStages(e)
-	e.r.review = &runReview{cover: e.cover, firebase: e.firebaseVerified, owner: e.owner, screen: e.reviewScreen}
+	e.r.review = &runReview{cover: e.cover, firebase: e.firebaseVerified, owner: e.owner, screen: e.reviewScreen, access: e.accessOnScreen}
 	e.gateEarly(ctx)
 	// The repository this run is about to onboard joins the local config
 	// before the first stage plans, so the installation stage's own apply
@@ -794,7 +824,9 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// The retired routing keys leave the published layer before any stage
 	// resolves against it: this release refuses a layer that writes one
 	// (update_layer_routing.go).
-	e.stripTheLayerFirst(ctx)
+	if err := e.stripTheLayerFirst(ctx); err != nil {
+		return err
+	}
 	// The door's note about the runs that are running while it converges, and
 	// the last thing the run prints before its own confirmation and before any
 	// stage writes: a person deciding whether it is safe to update now reads it
@@ -805,6 +837,7 @@ func (e *initEngine) converge(ctx context.Context) error {
 	if err := e.announceRunsInFlight(ctx); err != nil {
 		return err
 	}
+	e.openEarly()
 	// The record as this door finds it, read before the first stage: what
 	// clearAnsweredSteps drops when the run ends are the entries still
 	// identical to these, so a step queued while the run was going — which no
@@ -827,6 +860,8 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// its end, however it ends.
 	e.r.sharedOwed = e.r.deferShared
 	res, err := e.r.runStages(ctx, stages, opts)
+	// A run refused before its preview still has the early line up.
+	e.endEarly()
 	e.flushWarnRepeats()
 	// The steps this run answered are steps nothing owes any more: `update`
 	// runs every stage, and the entries of the stages it ran successfully are
@@ -996,7 +1031,14 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	}
 	e.markCreated(ctx)
 	if e.envErr != nil || runErr != nil || res.Failed != nil {
+		if r.madeTheProject() {
+			// Only a finished setup takes the roles back (removeDefaultAccountRoles).
+			r.warn("Google's default service accounts may still hold a primitive role; fugaro doctor names the gcloud line that removes it")
+		}
 		r.flushShared(ctx)
+		if e.envErr == nil {
+			e.warnListsUnapplied() // before printResult, so that --json carries it
+		}
 	}
 	switch {
 	case e.envErr != nil:
@@ -1175,6 +1217,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// once they have all ended. It is the run's own last word before the two
 	// announcements below, exactly as it was when the loop printed it.
 	r.flushShared(ctx)
+	e.warnListsUnapplied()
 	e.endScreen(res)
 	if err := r.printResult(); err != nil {
 		return err
@@ -1599,7 +1642,8 @@ func (s *engineStage) Plan(ctx context.Context, env initflow.Env) (initflow.Plan
 	if line := s.e.r.deferredLine(); line != "" {
 		return initflow.Plan{NothingToDo: true, Detail: line}, nil
 	}
-	if s.unchanged {
+	// A second root of the stage may have a plan of its own.
+	if s.unchanged && (s.changes == nil || *s.changes == infra.PlanCounts{}) {
 		return initflow.Plan{NothingToDo: true, Detail: "unchanged: nothing it plans with has moved"}, nil
 	}
 	return s.e.planned(s.changes), nil
@@ -2667,7 +2711,13 @@ func (e *initEngine) intakeDeployedHere() bool { return e.lc != nil && e.lc.Inta
 // plan the live service, its bundle, mailbox key and pairing key away.
 func (e *initEngine) notDeployed(what string, deployed bool, cause string) error {
 	if !deployed {
-		fmt.Fprintf(e.r.w, "%s is not deployed: %s\n", what, cause)
+		w := e.r.w
+		noDatabase := e.lc == nil || e.lc.Budget == nil || e.lc.Budget.FirebaseProject == ""
+		if (e.firstRun() || e.r.resumesOwnSetup) && (e.r.res.Outputs == nil || noDatabase) {
+			// Nothing is deployed before the first apply and the database: not news.
+			w = e.r.progress()
+		}
+		fmt.Fprintf(w, "%s is not deployed: %s\n", what, cause)
 		return nil
 	}
 	if strings.Contains(cause, "cosign is not installed") {
@@ -3122,9 +3172,13 @@ func (e *initEngine) fillCredentialsAudience(ctx context.Context) (bool, error) 
 	// wrote a few steps before — and because a person the roster gains between
 	// two runs changes no URL at all: a step gated on the audience alone would
 	// leave them refused until the next release.
-	vars, peopleChanged, err := e.renderIntakePeople(ctx, vars)
-	if err != nil {
-		return false, err
+	// An accounts command leaves the roster to `fugaro update`: a person it
+	// dropped would hold this apply's URL back (F17).
+	peopleChanged := false
+	if !r.o.leavesRemovals() {
+		if vars, peopleChanged, err = e.renderIntakePeople(ctx, vars); err != nil {
+			return false, err
+		}
 	}
 	if current == url && currentIntake == intakeURL && !peopleChanged {
 		if e.audienceFirst {
@@ -3170,6 +3224,12 @@ func (e *initEngine) fillCredentialsAudience(ctx context.Context) (bool, error) 
 		return false, remote(err)
 	}
 	r.planBlock(plan)
+	if r.fenced(plan) {
+		if err := e.wd.WriteVars(vars); err != nil {
+			return false, userErr("putting the installation's %s back: %v", infra.VarsFile, err)
+		}
+		return false, nil
+	}
 	// The managed gate judges this plan exactly as it judges the installation
 	// root's own: it is a second apply inside the same stage, and a session the
 	// gate let through may not make one it never read. It is handed no imports
@@ -3391,6 +3451,11 @@ func newInstallationStage(e *initEngine) *engineStage {
 			written, err := e.r.install(ctx, e.c, e.t, e.wd, lc, e.spec, e.path, e.old)
 			if err != nil {
 				return err
+			}
+			// The fill plans the same root again, and would apply what the fence
+			// held or refuse a service that was never created (F11).
+			if e.r.fenceHeld {
+				return nil
 			}
 			if pinFirst && written {
 				e.adoptFirstApplyPin(next, pin)

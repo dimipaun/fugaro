@@ -224,8 +224,7 @@ const ReasonOpenQuestions = "the agent's hand-back asks for guidance: a follow-u
 
 // askedGuidance reports whether the agent's own hand-back file asked the run's
 // questions, which is the one thing LV5.2 reads from it: the section is
-// non-empty, and the text is the agent's file rather than the runner's
-// fallback body built from the task (handBack). The record's needs_guidance,
+// non-empty, and the text is the agent's own file (handBack). The record's needs_guidance,
 // the draft Decide keeps and the status section's OPEN QUESTIONS block are all
 // this one reading.
 func askedGuidance(hb HandBack, fromAgent bool) bool {

@@ -65,7 +65,7 @@ func TestDecideNeedsGuidanceIsTheQuestionsOwnAnswer(t *testing.T) {
 		{"a pro file that asked", rigor.Pro, HandBack{Deferred: HandBackSection{Entries: []string{"the retry loop backs off blindly"}}, OpenQuestions: HandBackSection{Entries: []string{"should the flag default to off?"}}}, true, true},
 		{"a pro file that asked nothing", rigor.Pro, HandBack{Deferred: HandBackSection{Entries: []string{"the retry loop backs off blindly"}}}, true, false},
 		{"a pro file with an empty questions heading", rigor.Pro, HandBack{Deferred: HandBackSection{Entries: []string{"the retry loop backs off blindly"}}, OpenQuestions: HandBackSection{}}, true, false},
-		{"the runner's fallback body", rigor.Pro, HandBack{OpenQuestions: HandBackSection{Entries: []string{"should the flag default to off?"}}}, false, false},
+		{"a text that is not the agent's file", rigor.Pro, HandBack{OpenQuestions: HandBackSection{Entries: []string{"should the flag default to off?"}}}, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			records, last := shipped()
@@ -75,7 +75,7 @@ func TestDecideNeedsGuidanceIsTheQuestionsOwnAnswer(t *testing.T) {
 			}
 			// A run that asked nothing is the run it was: the questions are the
 			// only reading this rule adds, so a file that met its level's
-			// promise is still ready. The fallback body is a draft for the
+			// promise is still ready. A text that is no file is a draft for the
 			// file's own absence, which is LV5.1's answer and not this one.
 			if !tc.want && tc.fromAgent && (!dec.Ready || dec.Reason != "") {
 				t.Errorf("Decide = %v %q, want ready", dec.Ready, dec.Reason)

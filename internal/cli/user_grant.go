@@ -409,7 +409,7 @@ func userPairWrite(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config,
 		if err != nil {
 			return dbErr(lc, err, false)
 		}
-		if err := userPairDrift(lc, node); err != nil {
+		if err := userPairDrift(ctx, lc, db, node); err != nil {
 			return err
 		}
 		if grant && userHoldsPair(node.Grants, member, role, scope) {
@@ -422,8 +422,8 @@ func userPairWrite(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config,
 			return err
 		}
 		if userPairTakesIAM(node.Grants, next, member, role, scope, grant) {
-			// The change takes a role of the roster away — the member's last
-			// grant, or a demotion that leaves them a weaker one — so the IAM
+			// The change takes a role of the roster away — a project role, the
+			// member's last grant, or a demotion to a weaker one — so the IAM
 			// goes at once, before the node is written, and the removal is
 			// recorded for the grants on other projects this command cannot
 			// reach (DG5, D3454). The next update re-grants what the node still
@@ -467,12 +467,14 @@ func userPairWrite(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config,
 
 // userPairTakesIAM reports whether this change takes a role away from the
 // member, which is the change whose reachable IAM the command revokes itself
-// (DG5, D3454): a revoke that leaves the member holding no grant of the roster
-// at all, or a grant that LOWERS the role they hold at that scope. A grant that
-// raises a role, or fills a scope they held nothing at, takes nothing away.
+// (DG5, D3454): a revoke of a role that carries IAM, which is operator or admin
+// at project scope (deriveAccess), or of the member's last grant, or a grant that
+// LOWERS the role they hold at that scope. A grant that raises a role, or fills a
+// scope they held nothing at, takes nothing away.
 func userPairTakesIAM(held, next []accesslib.Grant, member string, role accesslib.Role, scope accesslib.Scope, grant bool) bool {
 	if !grant {
-		return len(userGrantsOf(next, member)) == 0
+		carriesIAM := scope.Kind == accesslib.ScopeProject && role.AtLeast(accesslib.RoleOperator)
+		return carriesIAM || len(userGrantsOf(next, member)) == 0
 	}
 	old, replacing := userGrantAt(held, member, scope)
 	return replacing && !role.AtLeast(old.Role)
@@ -493,13 +495,23 @@ func userPairTakesIAM(held, next []accesslib.Grant, member string, role accessli
 //
 // A machine whose lists hold nobody has nothing to lose, and is written: its
 // roles are entirely the node's, whether the node is absent because it has no
-// grants or because nothing has derived them yet.
-func userPairDrift(lc *localcfg.Config, node accesslib.Node) error {
+// grants or because nothing has derived them yet. So has an installation marked
+// as migrated (access.PathMigrated): its roster is nobody, the next update drops
+// the people these lists name whatever is written here, and it carries their
+// groups and service accounts forward.
+func userPairDrift(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, node accesslib.Node) error {
 	if node.Found {
 		return nil
 	}
 	held := append(slices.Clone(lc.Terraform.Operators), lc.Terraform.Admins...)
 	if len(held) == 0 {
+		return nil
+	}
+	migrated, err := accesslib.Migrated(ctx, db)
+	if err != nil {
+		return dbErr(lc, err, false)
+	}
+	if migrated {
 		return nil
 	}
 	return userErr("nothing was written: project %s has no grants node at %s yet, and this machine's own lists still hold %d member(s) — %s. Their roles are the installation's IAM lists, and the next fugaro update derives those lists FROM the node: a node written now would hold this change and nobody else, so that update would derive the lists from it and drop every member it does not name. Run fugaro update first — it migrates this installation's lists into the node — then run this again",
@@ -587,7 +599,7 @@ func userLastProjectAdmin(lc *localcfg.Config, grants, next []accesslib.Grant, i
 	if len(implicit) > 0 || userProjectAdmins(grants) == 0 || userProjectAdmins(next) > 0 {
 		return nil
 	}
-	remedy := "a project Owner can also do it from outside the grants node, or join terraform.budget_admins (fugaro update --budget-admin, naming each)"
+	remedy := "a project Owner can also run fugaro update --firebase-project <gcp-project-id> --budget-admin, naming every budget admin"
 	if lc == nil {
 		remedy = "a workspace admin puts the admin who is to take over on it with " + installationMemberDoor("grant") + " (D2813, R11), and the member's own update is what derives its IAM lists from the record it then holds"
 	}
@@ -866,5 +878,5 @@ func userPairDenied(lc *localcfg.Config, grant bool) error {
 		return userErr("nothing was %s: this member's grants node cannot be written with your credentials, and writing it needs roles/firebasedatabase.admin on the member's own Firebase project, which its GCP owners and editors and its terraform.budget_admins hold. An admin stored in the member's grants node derives no database write of its own (finding F22, D1592), so it cannot grant either: a project Owner on the member runs fugaro update there, or adds you to the member's terraform.budget_admins; and the change itself is made through %s, the workspace's door, which writes this member's record with exactly those credentials (D2813, R11)",
 			pairPast(grant), installationMemberDoor("grant"))
 	}
-	return userErr("nothing was %s: the grants node cannot be written with your credentials, and writing it needs roles/firebasedatabase.admin, which the GCP project's owners and editors and terraform.budget_admins hold. An admin stored in the grants node derives no database write of its own (finding F22, D1592), so it cannot grant either: a project Owner runs fugaro update on this installation, or adds you to terraform.budget_admins (fugaro update --budget-admin, naming every budget admin)", pairPast(grant))
+	return userErr("nothing was %s: the grants node cannot be written with your credentials, and writing it needs roles/firebasedatabase.admin, which the GCP project's owners and editors and terraform.budget_admins hold. An admin stored in the grants node derives no database write of its own (finding F22, D1592), so it cannot grant either: a project Owner runs fugaro update on this installation, or adds you to terraform.budget_admins (fugaro update --firebase-project <gcp-project-id> --budget-admin, naming every budget admin)", pairPast(grant))
 }

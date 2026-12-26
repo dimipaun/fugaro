@@ -172,6 +172,7 @@ var retiredAuthAllow = []authAllow{
 	{path: "internal/config/layer_test.go", why: "pins the layer's refusal message for the retired key (X2)"},
 	{path: "internal/config/lifted_drop_test.go", why: "exercises the drop of the retired keys"},
 	{path: "internal/cli/update_layer_routing_test.go", why: "pins the strip of defaults.agent.auth from the layer (X5)"},
+	{path: "internal/cli/update_local_retired_key_test.go", line: "func retiredLayer()", why: "pins the strip of a key only the local layer file writes (#6736)"},
 	{path: "internal/cli/update_retired_auth_test.go", why: "pins the drop and the naming of the retired key (D3762)"},
 	{path: "internal/cli/update_routing_migrate_test.go", why: "the routing migration's fixtures write the old key (RA8)"},
 	{path: "internal/cli/update_screen_summary.go", line: `"agent.auth"`, why: "the screen keeps the retired key's update-time lines: a billable or access change"},
@@ -266,6 +267,8 @@ var retiredAuthAllow = []authAllow{
 	{path: "internal/cli/cascade_test.go", line: "auth: cascade", why: "a launch fixture that still writes the key, which is the drop its address and mount tests exercise (D3762, RA20)"},
 	{path: "internal/e2e/cloud_test.go", line: "auth: api-key", why: "the e2e fixture strips the key off the shared one, which is the drop a cloud ref reads (D3762, RA20)"},
 	{path: "internal/e2e/verify_scope_test.go", line: "auth: api-key", why: "the scope rig's own file, cut with the key so the rig's strip has one to drop (D3762, RA20)"},
+	{path: "internal/cli/config_status_test.go", line: "auth: api-key", why: "the fixture of the refusal: a local layer that still holds the retired key (#6720)"},
+	{path: "internal/cli/config_status_test.go", line: "delete retired defaults.agent.auth", why: "the refusal's own words, which name the key to delete (#6720)"},
 	{path: "internal/cli/chain_end_to_end_test.go", line: "auth: api-key", why: "the chain fixture's own file: the migration reads both sources out of it, and its bytes are pinned into the pause record fixtures (D3762, RA20)"},
 
 	// -- RA21's two security documents still describe the runs by the retired

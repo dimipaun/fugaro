@@ -5,8 +5,11 @@ package cli
 import (
 	"context"
 	"errors"
+	"io"
+	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 )
 
@@ -35,6 +38,53 @@ func TestLauncherMarksWhatTheItemSays(t *testing.T) {
 	spec.Repo = "acme/unknown"
 	if _, err := l.Launch(ctx, spec, "20261109-101500-cdef"); err == nil || errors.As(err, new(*orchestrator.ItemRefused)) {
 		t.Errorf("an unknown repository: %v, want an unmarked error", err)
+	}
+}
+
+// A pool or slip refusal is about the daemon's operator: it holds the launch,
+// says what lifts it, and leaves the cycle to the other items.
+func TestLauncherHeldPoolSaysWhatLiftsIt(t *testing.T) {
+	for want, err := range map[string]error{
+		"fugaro accounts add":                      userErr("%w", &noPoolError{"you have no pool"}),
+		"fugaro accounts pool designate NAME":      userErr("%w", &multiplePoolsError{pools: []string{"a", "b"}}),
+		"a slip: the service could not be reached": noSlipRefusal("the service could not be reached"),
+	} {
+		var held *orchestrator.LaunchHeld
+		if got := holdForPool(err); !errors.As(got, &held) || !held.CycleGoesOn || !strings.Contains(held.By, want) || got.Error() != err.Error() {
+			t.Errorf("%v is held as %+v, want by %q with its own words", err, held, want)
+		}
+	}
+	if err := errors.New("the backend answered 503"); holdForPool(err) != err {
+		t.Errorf("%v was held", err)
+	}
+}
+
+func TestLauncherHeldPoolLeavesTheAttemptToStartLater(t *testing.T) {
+	f := newLauncherFixture(t)
+	f.appendConfig(t, "credentials_service:\n  url: "+launchCredsURL+"\n"+poolOnlyTable)
+	l := f.launcher(t)
+	l.stderr = io.Discard
+	refusal := error(&noPoolError{"you have no pool"})
+	prev := slipGrant
+	slipGrant = func(_ context.Context, _ string, req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+		return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, refusal
+	}
+	t.Cleanup(func() { slipGrant = prev })
+	spec := orchestrator.Spec{ItemID: "wi-1", Title: "Start the run", Repo: "acme/app", Recipe: "standard", Brief: "Start the run."}
+	const runID = "20261109-101500-abcd"
+	for range 2 {
+		_, err := l.Launch(context.Background(), spec, runID)
+		var held *orchestrator.LaunchHeld
+		if !errors.As(err, &held) || !held.CycleGoesOn || errors.As(err, new(*orchestrator.ItemRefused)) {
+			t.Fatalf("a launch with no pool answered %v, want it held", err)
+		}
+	}
+	if n := len(f.run.Executions()); n != 0 {
+		t.Fatalf("%d executions of a held launch", n)
+	}
+	refusal = nil
+	if got, err := l.Launch(context.Background(), spec, runID); err != nil || got != runID {
+		t.Fatalf("once the pool exists Launch = %q, %v", got, err)
 	}
 }
 

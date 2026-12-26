@@ -49,6 +49,9 @@ type orchestratorStateOptions struct {
 	offline bool
 	sizes   bool
 	json    bool
+	// plan and backlog name another node than the state node (flagShard).
+	plan    string
+	backlog bool
 }
 
 func newOrchestratorStateCmd() *cobra.Command {
@@ -63,6 +66,8 @@ func newOrchestratorStateCmd() *cobra.Command {
 			"network at all, showing the stamp the daemon wrote it with; with no cache yet it\n" +
 			"says so rather than reading the node. --json prints a versioned document\n" +
 			"(schemas/orchestrator-output.schema.json).\n\n" +
+			"--plan reads one imported plan's node instead, and --backlog the standing\n" +
+			"backlog's: the items `fugaro orchestrator patch` changes under the same flag.\n\n" +
 			"--name reads one of the project's named orchestrators instead of the project's\n" +
 			"own: `--name night` reads `<project>~night`, its node and its cached brief.",
 		Args: cobra.NoArgs,
@@ -72,6 +77,8 @@ func newOrchestratorStateCmd() *cobra.Command {
 	addOrchestratorNameFlag(cmd, &o.name)
 	f.BoolVar(&o.brief, "brief", false, "print only the generated summary")
 	f.BoolVar(&o.offline, "offline", false, "print the brief the daemon cached at session start, reaching no network (goes with --brief)")
+	f.StringVar(&o.plan, "plan", "", "read one imported plan's node, named by the plan's folder under `docs/`")
+	f.BoolVar(&o.backlog, "backlog", false, "read the standing backlog's node")
 	f.BoolVar(&o.sizes, "sizes", false, "print the node's bytes per section and its biggest entries, over its size target or under it")
 	f.BoolVar(&o.json, "json", false, "print machine-readable output")
 	addCloudFlags(cmd, &o.cloudOptions)
@@ -155,6 +162,9 @@ type orchestratorStateItem struct {
 	// rather than parsing the capped summary's prose (SF5, D3625). Absent for an
 	// item that carries none.
 	Note string `json:"note,omitempty"`
+	// Approved is whether an approval stands: a failed item that has one may be
+	// started again.
+	Approved bool `json:"approved,omitempty"`
 	// Held is the pause standing on the item: the brief says so in the item's
 	// line, and this is the same fact for a consumer that reads the items and
 	// not the prose. Absent for an item no one has paused.
@@ -185,7 +195,7 @@ func orchestratorStateItems(s orchestrator.State) []orchestratorStateItem {
 		items = append(items, orchestratorStateItem{
 			ID: w.ID, Phase: string(w.Phase), RunID: w.RunID, Attempts: w.Attempts, Repo: w.Repo, Spec: w.Spec,
 			Digest: string(orchestrator.SpecDigest(w)), Note: w.Note,
-			Held: s.Holds(w.ID), Context: w.Context, Pins: pins,
+			Approved: w.Approved != nil, Held: s.Holds(w.ID), Context: w.Context, Pins: pins,
 			BlockedBy: orchestratorBlockedBy(s, w),
 		})
 	}
@@ -222,6 +232,13 @@ func runOrchestratorState(cmd *cobra.Command, o *orchestratorStateOptions) error
 	if o.sizes && o.brief {
 		return userErr("--sizes prints the node's bytes and not the summary, so it is used without --brief: fugaro orchestrator state --sizes")
 	}
+	shard, err := flagShard(cmd, o.plan, o.backlog)
+	if err != nil {
+		return err
+	}
+	if o.offline && shard != orchestrator.ShardState {
+		return userErr("--offline prints the state node's cached brief: drop it to read --plan or --backlog")
+	}
 	if o.offline {
 		_, id, err := selectOrchestratorProject(ctx, o.cloudOptions, o.name)
 		if err != nil {
@@ -229,7 +246,7 @@ func runOrchestratorState(cmd *cobra.Command, o *orchestratorStateOptions) error
 		}
 		return printCachedOrchestratorBrief(cmd, o, id)
 	}
-	t, err := openOrchestrator(ctx, o.cloudOptions, o.name)
+	t, err := openOrchestratorShard(ctx, o.cloudOptions, shard, o.name)
 	if err != nil {
 		return err
 	}

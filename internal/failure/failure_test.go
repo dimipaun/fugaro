@@ -170,3 +170,35 @@ func TestClassifiesAnAgentCrash(t *testing.T) {
 		t.Errorf("crash's properties = %+v, want infra, a re-run that tells a flake from a fault, and nothing a person has to do first: a crash is not a cap to raise or a checkpoint to read", p)
 	}
 }
+
+// TestPreflightFailedProperties: a failed preflight command is the run's
+// environment, which a person repairs and the same task then passes.
+func TestPreflightFailedProperties(t *testing.T) {
+	if string(PreflightFailed) != "preflight_failed" {
+		t.Errorf("the class is spelled %q, want %q", PreflightFailed, "preflight_failed")
+	}
+	classes := Classes()
+	if i := slices.Index(classes, PreflightFailed); i < 1 || classes[i-1] != ConfigInvalid {
+		t.Errorf("%q is not listed after %q: %v", PreflightFailed, ConfigInvalid, classes)
+	}
+	want := Properties{Kind: KindInfra, Retryable: true, NeedsOwner: true}
+	if p, ok := PropertiesOf(PreflightFailed); !ok || p != want {
+		t.Errorf("PropertiesOf(%q) = %+v, %v, want %+v", PreflightFailed, p, ok, want)
+	}
+}
+
+// TestEnvironmentProperties: a test that needs Docker fails on every run until
+// a person changes the repository, so a rerun is never the answer.
+func TestEnvironmentProperties(t *testing.T) {
+	if string(Environment) != "environment" {
+		t.Errorf("the class is spelled %q, want %q", Environment, "environment")
+	}
+	classes := Classes()
+	if i := slices.Index(classes, Environment); i < 1 || classes[i-1] != PreflightFailed {
+		t.Errorf("%q is not listed after %q: %v", Environment, PreflightFailed, classes)
+	}
+	want := Properties{Kind: KindInfra, Retryable: false, NeedsOwner: true}
+	if p, ok := PropertiesOf(Environment); !ok || p != want {
+		t.Errorf("PropertiesOf(%q) = %+v, %v, want %+v", Environment, p, ok, want)
+	}
+}

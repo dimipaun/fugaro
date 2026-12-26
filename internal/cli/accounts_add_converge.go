@@ -114,7 +114,7 @@ func accountsAddConverge(ctx context.Context, cmd *cobra.Command, after *localcf
 
 	// Step 7: the publish and the deploy, through the registered stages and
 	// nothing else.
-	stages, err := accountsAddRunStages(ctx, cmd, run, after, path, old, before, "accounts add")
+	stages, held, err := accountsAddRunStages(ctx, cmd, run, after, path, old, before, accountsAddDoor)
 	if err != nil {
 		return err
 	}
@@ -143,7 +143,7 @@ func accountsAddConverge(ctx context.Context, cmd *cobra.Command, after *localcf
 	// stage's own (readPolicyNode) and not a second one — nothing is written
 	// here, and a node this reader cannot read says so instead.
 	unpublished := accountsAddNodeAccount(ctx, after, name)
-	accountsAddReport(cmd, after, stages, name, typ, version, mark, check, unpublished, bundleErr)
+	accountsAddReport(cmd, after, stages, name, typ, version, mark, check, unpublished, bundleErr, held)
 	return nil
 }
 
@@ -301,6 +301,13 @@ var (
 	errMarkGone  = errors.New("the mark was removed while this ran")
 )
 
+// accountsAddDoor is the verb this command's converge runs under.
+const accountsAddDoor = "accounts add"
+
+// accountsUpdateLeftLine is the last line of an accounts command whose converge
+// left the installation root to `fugaro update` (D5033).
+const accountsUpdateLeftLine = "Left to run: `fugaro update` (the installation was not converged)."
+
 // accountsAddRunStages invokes the Policy, Installation and running-checkout
 // Repository stages in-process (spec §2.5) and answers what each of them did,
 // keyed by stage name.
@@ -324,7 +331,10 @@ var (
 // header, the fix a stage leaves, the step left for the person), so a removal
 // run that borrowed add's name would print its own progress as add's and hand
 // the person the inverse command to finish with.
-func accountsAddRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun, lc *localcfg.Config, path string, old, before []byte, door string) (map[string]initflow.StageResult, error) {
+//
+// held is whether the installation root was left to `fugaro update` because its
+// plan removes something (initRun.fenced): the policy is published all the same.
+func accountsAddRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun, lc *localcfg.Config, path string, old, before []byte, door string) (stages map[string]initflow.StageResult, held bool, err error) {
 	o := &initOptions{door: door, yes: true, nonInteractive: true, asJSON: true, wroteOver: before, wrote: old}
 	r := newInitRun(cmd, o)
 	// The caller's account, not a second one (CL7a): the stages print one line
@@ -346,7 +356,7 @@ func accountsAddRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun,
 	// in a stage, for the reason runInit.lockWorkdirs states.
 	unlock, err := r.lockDoor(ctx, lc, true)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer unlock()
 	// installSpec and not installOptions: this door composes the same spec
@@ -358,7 +368,7 @@ func accountsAddRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun,
 	r.settlePublishedCatalog(ctx, lc)
 	spec, err := installOptions(o, lc)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	e := &initEngine{r: r, lc: lc, spec: spec, path: path, old: old}
 	// The run's own writer is stderr under asJSON, which newInitRun arranges,
@@ -379,12 +389,12 @@ func accountsAddRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun,
 	res, err := e.r.runStages(ctx, accountsAddStages(e), opts)
 	cmd.SetOut(answer)
 	if err != nil {
-		return nil, userErr("%v", err)
+		return nil, false, userErr("%v", err)
 	}
 	if res.Failed != nil {
 		// The stage's own error, which is a user error or a remote one already:
 		// the fix line names the stage, and this command adds nothing to it.
-		return nil, res.Cause
+		return nil, false, res.Cause
 	}
 	if len(res.Left) > 0 {
 		// A stage that ended NeedsYou (or Blocked behind one that did) is not a
@@ -396,13 +406,13 @@ func accountsAddRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun,
 		// alone would leave the person without the command that finishes the
 		// run (accountsSessionConvergeLeft), which is the same error fugaro
 		// update ends on (init_inputs.go).
-		return nil, &initflow.NeedsYouError{Left: res.Left[0]}
+		return nil, false, &initflow.NeedsYouError{Left: res.Left[0]}
 	}
 	out := make(map[string]initflow.StageResult, len(res.Stages))
 	for _, st := range res.Stages {
 		out[st.Name] = st
 	}
-	return out, nil
+	return out, r.fenceHeld, nil
 }
 
 // accountsAddStages is the run's stage list: the three spec §2.5 names, and
@@ -447,14 +457,14 @@ func accountsAddCheck(cmd *cobra.Command, repo string) (accountsListDoc, error) 
 
 // accountsAddReport is the command's answer (spec §2.6): one block naming what
 // each step did, and then the one line that is the whole point — the thing the
-// owner does next, which is a run and never an update.
+// owner does next, which is a run, or `fugaro update` where the fence held.
 //
 // Every line but the last is read off something that happened: the version the
 // store wrote, the state of the mark the database now holds, the stages' own
 // results and the command's own read-back. A step that was skipped says so in
 // the stage's words, so a project with no budget backend is a sentence rather
 // than a silent "published".
-func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[string]initflow.StageResult, name, typ string, version, mark string, check accountsListDoc, unpublished string, bundleErr error) {
+func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[string]initflow.StageResult, name, typ string, version, mark string, check accountsListDoc, unpublished string, bundleErr error, held bool) {
 	w := cmd.OutOrStdout()
 	// The type this run's value was stored under, resolved exactly as the store
 	// step resolved it: a re-run carries no --type, and both the container this
@@ -475,6 +485,10 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 	if check.Repo != "" {
 		row("check", "accounts ls", pluginwire.Printable(check.Repo)+" may use: "+strings.Join(check.Accounts, ", "))
 	}
+	if held {
+		// Deferred: another step may be left too, and the update is the last line.
+		defer fmt.Fprintln(w, accountsUpdateLeftLine)
+	}
 	// The last line is what the owner does next, and for an account it is a run.
 	// It is not for a key credential: such a name is served by no Claude account
 	// job and no `--token NAME` run, so what it says is the HALF that serves its
@@ -482,7 +496,11 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 	// MC23) — a run that cannot authenticate is the one thing a "ready" here
 	// would promise.
 	if config.KeyCredentialType(typ) {
-		fmt.Fprintf(w, "%s\n", accountsAddKeyServingLine(name, typ))
+		// A provider key's line says nothing is left; an Anthropic key's names a
+		// step of its own, which stands beside the update.
+		if !held || !config.ProviderKeyCredentialType(typ) {
+			fmt.Fprintf(w, "%s\n", accountsAddKeyServingLine(name, typ))
+		}
 		return
 	}
 	// A Claude account's last line is a run, and it is a run only when the token
@@ -498,6 +516,9 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 	if bundleErr != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", oneLine(bundleErr.Error()))
 		fmt.Fprintf(w, "%s\n", accountsAddBundleServingLine(name))
+		return
+	}
+	if held {
 		return
 	}
 	fmt.Fprintf(w, "Nothing else to run: %s is ready; a run draws on it through its pool (fugaro run --pool).\n", pluginwire.Printable(name))

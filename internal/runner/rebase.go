@@ -103,6 +103,10 @@ func (r *run) rebaseStep(ctx context.Context) {
 	// runner made, whatever the run goes on to decide with them — a rebase
 	// run ends itself and decides nothing, so nothing here reads this one.
 	r.noteRunnerVerify(rec, false)
+	if r.stopForDocker(rec) {
+		r.endRebase(ctx, runstore.StatusFailed, r.failureClass(), r.failure(), []verify.Record{rec})
+		return
+	}
 	if !rec.Passed {
 		// The tests are re-run for this: a branch whose tests fail on the
 		// base it was just put on is exactly what rung 0 was launched to

@@ -123,6 +123,7 @@ func runAccountsSwitch(cmd *cobra.Command, from, to string, o accountsSwitchOpti
 	if err != nil {
 		return userErr("the local config this would write does not read back: %v", err)
 	}
+	after.FillLike(lc)
 	accountsSwitchLines(cmd, keys, from, to)
 	accountsSwitchRetiredLines(cmd, lc, from)
 	if o.dryRun {
@@ -349,7 +350,7 @@ const accountsSwitchDoor = "accounts switch"
 func accountsSwitchConverge(ctx context.Context, cmd *cobra.Command, after *localcfg.Config, wrote, before []byte, path, from, to string, keys int) error {
 	run := stepRunFor(cmd, "accounts-switch", cmd.ErrOrStderr())
 	defer run.close()
-	stages, err := accountsAddRunStages(ctx, cmd, run, after, path, wrote, before, accountsSwitchDoor)
+	stages, held, err := accountsAddRunStages(ctx, cmd, run, after, path, wrote, before, accountsSwitchDoor)
 	if err != nil {
 		return err
 	}
@@ -358,20 +359,24 @@ func accountsSwitchConverge(ctx context.Context, cmd *cobra.Command, after *loca
 	// claiming a member the node does not carry would be the one sentence it may
 	// not print.
 	members, why := accountsAliasNode(ctx, after)
-	accountsSwitchReport(cmd, stages, from, to, keys, members, why)
+	accountsSwitchReport(cmd, stages, from, to, keys, members, why, held)
 	return nil
 }
 
 // accountsSwitchReport is the command's answer: the move and its size, the
 // members the node now carries, and the one line that says what is left — which
-// is nothing.
-func accountsSwitchReport(cmd *cobra.Command, stages map[string]initflow.StageResult, from, to string, keys int, members map[string]string, why string) {
+// is nothing, or `fugaro update` where the fence held.
+func accountsSwitchReport(cmd *cobra.Command, stages map[string]initflow.StageResult, from, to string, keys int, members map[string]string, why string, held bool) {
 	w := cmd.OutOrStdout()
 	row := func(label, value, rest string) {
 		fmt.Fprintf(w, "%-10s%-18s%s\n", label, pluginwire.Printable(value), rest)
 	}
 	row("switch", from, fmt.Sprintf("-> %s in %d %s", pluginwire.Printable(to), keys, accountsSwitchKeyWord(keys)))
 	row("publish", "policy node", accountsAliasPublishLine(stages[initflow.Policy], members, why))
+	if held {
+		fmt.Fprintln(w, accountsUpdateLeftLine)
+		return
+	}
 	fmt.Fprintln(w, accountsSwitchLastLine(from, to))
 }
 

@@ -1,12 +1,15 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -75,7 +78,16 @@ type prFlow struct {
 	truncWarn  bool
 	// titleMissed: the last title sent does not match git.pr.title_pattern.
 	titleMissed bool
-	desc        string // the digest notePR records with a new PR (see descDigest)
+	titleDigest string // of the title last sent (see titleDigest)
+	// opened is the pull request the run, an earlier attempt of this execution
+	// included, is known to have opened as its draft; 0 is not known.
+	opened int
+	// opening is the description a resume with no pull request sent to open one.
+	opening string
+	// briefDone: the task brief is on the pull request (postBrief), at briefURL,
+	// which is empty when the host could not say which comment is Fugaro's.
+	briefDone bool
+	briefURL  string
 }
 
 // notePR records a first run's pull request, and saves the record at once.
@@ -85,7 +97,7 @@ func (r *run) notePR(ctx context.Context, pr gitprov.PR) {
 	if r.follow != nil || pr.Number == 0 || (r.rec.PR != nil && r.rec.PR.Number == pr.Number) {
 		return
 	}
-	r.rec.PR = &runstore.PRRef{Number: pr.Number, URL: pr.URL, Desc: r.pr.desc}
+	r.rec.PR = &runstore.PRRef{Number: pr.Number, URL: pr.URL}
 	r.save(ctx)
 	r.noteRegistryPRURL(r.rec.PR.URL)
 	r.noteChangeSetMember(ctx, pr)
@@ -263,14 +275,16 @@ func (r *run) openDraftPR(ctx context.Context, stage string, during bool) {
 		// path that usually reaches it.
 		return
 	}
-	title, desc := r.earlyPRText()
+	// The pending line, even when pr.md exists: it may be half-written.
+	title, desc := r.prTitle(r.titleLine()), r.description("", pendingLine)
+	unlinked := r.taskLine("")
 	r.pr.lastStatus = r.d.Now()
 	section := r.redact(r.runningSection(stage, during))
 	body, trunc := gitprov.ReplaceStatusWith(desc, section, r.statusOptions())
 	r.warnTruncated(trunc)
 	r.noteTitle(title)
 	// A draft carries no reviewers and no labels: they come at ready.
-	r.pr.desc = descDigest(title, desc)
+	r.pr.titleDigest = titleDigest(title)
 	// ensurePR records the number (notePR) the moment the PR exists, before
 	// anything else, so a crash from here on finds it by number and one
 	// before it finds it by branch.
@@ -301,6 +315,8 @@ func (r *run) openDraftPR(ctx context.Context, stage string, during bool) {
 		r.d.Log.Warn("the host has no draft pull requests: the early PR is a normal one marked [DRAFT]", "pr", pr.Number)
 	}
 	r.d.Log.Info("early draft pull request opened", "pr", pr.Number, "url", pr.URL, "checkpoint", during)
+	r.postBrief(ctx, pr)
+	r.settleDraft(ctx, pr.Number, unlinked)
 }
 
 func (r *run) warnTruncated(trunc bool) {
@@ -388,14 +404,11 @@ func (r *run) writeStatus(ctx context.Context, n int, section string, timeout ti
 	return err
 }
 
-// descDigest identifies the title and description (outside the status
-// section) the runner wrote, whitespace and line endings normalised, so a
-// host that trims or converts them does not look like a human edit.
-func descDigest(title, body string) string {
-	norm := func(s string) string {
-		return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
-	}
-	sum := sha256.Sum256([]byte(norm(gitprov.DraftTitle(title, false)) + "\x00" + norm(body)))
+// titleDigest identifies a title the runner wrote, the draft prefix and the
+// space around it aside, so a host that trims it does not look like a person's
+// rename.
+func titleDigest(title string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(gitprov.DraftTitle(title, false))))
 	return hex.EncodeToString(sum[:16])
 }
 
@@ -415,22 +428,123 @@ func scrubDescription(s string) string {
 	return strings.TrimSpace(strings.Join(kept, "\n"))
 }
 
-// earlyPRText is the title and description for a pull request that will
-// carry a status section: scrubbed of forged markers and clipped to leave
-// the section its room.
-func (r *run) earlyPRText() (string, string) {
-	title, body := r.rawPRText()
-	title = scrubDescription(title)
+// The description's own lines (docs/pr-description).
+const (
+	descNotice = "> Fugaro rewrites this description. Put notes in comments."
+	// pendingLine stands where the account goes until the run ends; a
+	// follow-up that finds it knows that no run has written one.
+	pendingLine = "The agent's account goes here when the run ends."
+	noAccount   = "The agent wrote no pr.md."
+)
+
+// prTitle is title as the pull request carries it.
+func (r *run) prTitle(title string) string {
+	title = r.redact(scrubDescription(title))
 	if title == "" {
 		title = "Fugaro run " + inlineText(task.ShortRun(r.rec.RunID)) // the agent title was only markers
 	}
 	title = r.applyTitleRule(title)
-	body = scrubDescription(body)
 	if runes := []rune(title); len(runes) > maxTitleRunes {
 		title = string(runes[:maxTitleRunes-1]) + "…"
 	}
-	body = clipBody(body, min(maxBodyBytes, r.statusOptions().Limit-statusReserve))
-	return title, r.withFixes(body)
+	return title
+}
+
+// finalPRText is the title and description that publish the agent's account.
+// A resume's title is the draft's: a follow-up's agent is asked for none.
+func (r *run) finalPRText() (title, desc string) {
+	title, summary, account := r.agentAccount()
+	if title == "" || r.follow != nil {
+		title = r.titleLine()
+	}
+	return r.prTitle(title), r.description(summary, account)
+}
+
+// description is the pull request's text outside the status section. Only the
+// account is cut to fit the host's limit, less the section's room.
+func (r *run) description(summary, account string) string {
+	head := descNotice + "\n\n"
+	if line := r.taskLine(summary); line != "" {
+		head += line + "\n\n"
+	}
+	footers := r.withFixes("")
+	return head + clipBody(account, r.descriptionLimit()-len(head)-len(footers)) + footers
+}
+
+func (r *run) descriptionLimit() int {
+	return min(maxBodyBytes, r.statusOptions().Limit-statusReserve)
+}
+
+// taskLine says what was asked, in the agent's summary or else the run's
+// title, and where the whole brief is. It is "" for a run with no brief.
+func (r *run) taskLine(summary string) string {
+	if r.briefComment(r.rec.RunID) == "" {
+		return ""
+	}
+	brief := `full brief in the "Task brief" comment`
+	if r.pr.briefURL != "" {
+		brief = "[full brief](" + r.pr.briefURL + ")"
+	}
+	// Redacted again: the cleaning can join a secret.
+	return "**Task:** " + cmp.Or(summary, r.redact(clippedInlineText(r.titleLine(), maxTaskSummary))) + " · " + brief
+}
+
+// settleDraft records whether the draft is Fugaro's own, and puts the brief's
+// link in its task line, which had to be written before the comment existed.
+func (r *run) settleDraft(ctx context.Context, n int, unlinked string) {
+	// Detached and tried twice: once a person has rewritten the description,
+	// nothing else tells that the draft is Fugaro's.
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statusCallTimeout)
+	defer cancel()
+	info, err := r.provider.PullRequest(cctx, n)
+	if err != nil {
+		info, err = r.provider.PullRequest(cctx, n)
+	}
+	if err == nil && r.wroteDescription(n, info.Body) {
+		r.pr.opened, r.rec.PR.TitleDigest = n, r.pr.titleDigest
+		r.save(ctx)
+		if linked := r.taskLine(""); linked != unlinked {
+			if body := replaceLine(info.Body, unlinked, linked); body != info.Body {
+				_, err = r.provider.UpdatePR(cctx, n, gitprov.PRUpdate{Body: &body})
+			}
+		}
+	}
+	if err != nil {
+		r.d.Log.Warn("linking the task brief from the description failed", "pr", n, "err", r.redact(err.Error()))
+	}
+}
+
+// publishPending puts the account in place of body's pending line and changes
+// nothing else: the rest may be a person's (D5072).
+func (r *run) publishPending(body string) string {
+	_, _, account := r.agentAccount()
+	return replaceLine(body, pendingLine, clipBody(account, r.descriptionLimit()-len(gitprov.StripStatus(body))))
+}
+
+// replaceLine puts text, as a block of its own, in place of the first line of
+// body outside the status section that is old, the space around it aside.
+func replaceLine(body, old, text string) string {
+	lines := strings.Split(body, "\n")
+	for i, line := range lines {
+		if strings.TrimSpace(line) != old {
+			continue
+		}
+		block := text
+		if i > 0 && strings.TrimSpace(lines[i-1]) != "" {
+			block = "\n" + block // a leading `---` would make the line above a heading
+		}
+		if i+1 < len(lines) && strings.TrimSpace(lines[i+1]) != "" {
+			block += "\n"
+		}
+		if strings.HasSuffix(line, "\r") {
+			block = strings.ReplaceAll(strings.ReplaceAll(block, "\r\n", "\n"), "\n", "\r\n") + "\r"
+		}
+		out := strings.Join(slices.Concat(lines[:i], []string{block}, lines[i+1:]), "\n")
+		if gitprov.StripStatus(out) != gitprov.StripStatus(body) {
+			return out
+		}
+	}
+	return body
 }
 
 // ticketRE is a work item's external id as this file reads it back:
@@ -509,6 +623,18 @@ func (r *run) waitsOnFooter() string {
 // characters and line breaks become spaces, and the characters Markdown
 // reads as structure or HTML are dropped. It is clipped at maxStatusText.
 func inlineText(s string) string {
+	return clippedInlineText(s, maxStatusText)
+}
+
+// reasonText is a run's reason for its report: inlineText, since a reason can
+// carry a test's name or an agent's words, but whole, since the report is where
+// a long one is read.
+func reasonText(s string) string {
+	return clippedInlineText(s, math.MaxInt)
+}
+
+// clippedInlineText is inlineText clipped at limit runes.
+func clippedInlineText(s string, limit int) string {
 	var b strings.Builder
 	for _, c := range s {
 		switch {
@@ -528,8 +654,8 @@ func inlineText(s string) string {
 		}
 	}
 	out := strings.Join(strings.Fields(b.String()), " ")
-	if runes := []rune(out); len(runes) > maxStatusText {
-		out = string(runes[:maxStatusText-1]) + "…"
+	if runes := []rune(out); len(runes) > limit {
+		out = string(runes[:limit-1]) + "…"
 	}
 	return out
 }
@@ -634,7 +760,7 @@ func verifyPart(records []verify.Record) string {
 // outside readiness, so the line only tells a reader what built and on which
 // commit; "" when no build verify ran.
 func (r *run) buildPart() string {
-	records := r.runnerVerifyRecords()
+	records := r.redactRecords(r.runnerVerifyRecords()) // before a shard's name is escaped
 	for i := len(records) - 1; i >= 0; i-- {
 		v := records[i]
 		if v.Kind != verify.KindBuild {
@@ -1206,8 +1332,7 @@ func (r *run) ownerWaiting() bool {
 // heading, a marker or a line break stays the text it is rather than the
 // section's structure.
 //
-// "" for a run whose own file asked nothing: the runner's fallback body is
-// built from the task text and asks nothing on the agent's behalf (handBack).
+// "" for a run whose own file asked nothing (handBack).
 // A section whose bound left entries out says so, the way the hand-back block
 // does, so a partial list never reads as the whole one.
 func (r *run) openQuestionsPart() string {
@@ -1278,7 +1403,7 @@ func (r *run) binariesPart() string {
 	}
 	paths := make([]string, len(shown))
 	for i, p := range shown {
-		paths[i] = inlineText(p)
+		paths[i] = inlineText(r.redact(p))
 	}
 	out := fmt.Sprintf("binaries: %d admitted (%s", len(r.binariesAdmitted), strings.Join(paths, ", "))
 	if more > 0 {
@@ -1297,7 +1422,9 @@ func (r *run) updated(label string) string {
 // halt recorded while the stage it stopped is still unwinding says so rather
 // than "Running" (governanceHalt writes the section before the stage ends).
 func (r *run) runningSection(stage string, during bool) string {
-	records, _ := verify.Records(r.d.StateDir)
+	// The published records: a mark the agent wrote verifies nothing, and a
+	// test's name is redacted before it is escaped, which would hide a secret.
+	records, _ := r.verifyRecords()
 	head := "**Running**"
 	switch {
 	case r.haltValue() != nil:
@@ -1347,7 +1474,7 @@ func (r *run) pushedPart(records []verify.Record) string {
 // run that held more than one review level lists each level's verdict and the
 // head it approved (levelsPart, D727).
 func (r *run) finalSection(ready bool, reason string, records []verify.Record) string {
-	head, why := "**Draft**", inlineText(reason)
+	head, why := "**Draft**", inlineText(r.redact(reason)) // redacted first: an escaped secret no longer matches
 	switch {
 	case ready:
 		head, why = "**Ready for review**", ""
@@ -1368,13 +1495,32 @@ func (r *run) finalSection(ready bool, reason string, records []verify.Record) s
 
 // ---- finalize ----
 
-// settleText writes the run's final status section to pull request n and,
-// while nobody has edited them, replaces the title and description from
-// pr.md. A follow-up only touches an existing section and never rewrites a
-// description. Best effort: a failure warns and the run goes on. A PR that
-// is no longer open is reported by the error.
+// settleText writes the run's final status section to pull request n. On one
+// whose description is the run's (wroteDescription) it also writes the whole
+// description, and the title while no person has changed it; on any other it
+// only puts the account where the pending line still stands, and a follow-up
+// touches only a section that is there. Best effort: a failure warns and the
+// run goes on. A PR that is no longer open is reported by the error.
 func (r *run) settleText(ctx context.Context, n int, section string) error {
 	return r.settleWith(ctx, n, func() string { return section })
+}
+
+// wroteDescription reports whether body, pull request n's description, is this
+// run's to replace. EnsurePR may have found a pull request on the branch
+// instead of opening one, and a person's words are theirs.
+//
+// A first run's draft stays its own whatever a person edits, and one found by
+// a restarted execution is known by the notice. That is too little for a
+// resume, which may find the paused run's draft with a person's notes on it:
+// only the very text it sent, line endings aside, is its own.
+func (r *run) wroteDescription(n int, body string) bool {
+	body = strings.TrimSpace(strings.ReplaceAll(gitprov.StripStatus(body), "\r\n", "\n"))
+	if r.follow != nil {
+		return r.pr.opening != "" && body == strings.TrimSpace(r.pr.opening)
+	}
+	return r.pr.opened == n || slices.ContainsFunc(strings.Split(body, "\n"), func(line string) bool {
+		return strings.TrimSpace(line) == descNotice
+	})
 }
 
 // settleWith is settleText with a section built after the title is settled.
@@ -1388,31 +1534,38 @@ func (r *run) settleWith(ctx context.Context, n int, build func() string) error 
 	if info.State != gitprov.PROpen {
 		return fmt.Errorf("PR #%d is %s: %w", n, info.State, gitprov.ErrPRNotOpen)
 	}
-	body := info.Body
+	body, section := info.Body, r.cfg.Git.PR.EarlyDraftOn()
 	var u gitprov.PRUpdate
-	if r.follow != nil {
-		if gitprov.StripStatus(body) == body {
-			return nil // no section: a follow-up changes nothing but the draft state
+	if !r.wroteDescription(n, body) {
+		if r.follow != nil {
+			section = gitprov.StripStatus(body) != body
 		}
-	} else if ref := r.rec.PR; ref != nil && ref.Desc != "" && ref.Desc == descDigest(info.Title, gitprov.StripStatus(body)) {
-		// Still what the runner wrote at the start: the agent's final
-		// pr.md replaces the placeholder.
-		title, desc := r.earlyPRText()
-		r.noteTitle(title)
+		body = r.publishPending(body)
+	} else {
+		title, desc := r.finalPRText()
 		body = desc
-		if gitprov.DraftTitle(info.Title, false) != title {
-			u.Title = &title
+		if r.pr.titleDigest == titleDigest(info.Title) {
+			r.noteTitle(title)
+			if gitprov.DraftTitle(info.Title, false) != title {
+				u.Title = &title
+			}
 		}
 	}
-	newBody, trunc := gitprov.ReplaceStatusWith(body, r.redact(build()), r.statusOptions())
-	r.warnTruncated(trunc)
-	if newBody != info.Body {
-		u.Body = &newBody
+	if section {
+		var trunc bool
+		body, trunc = gitprov.ReplaceStatusWith(body, r.redact(build()), r.statusOptions())
+		r.warnTruncated(trunc)
+	}
+	if body != info.Body {
+		u.Body = &body
 	}
 	if u.Title == nil && u.Body == nil {
 		return nil
 	}
-	_, err = r.provider.UpdatePR(cctx, n, u)
+	if _, err = r.provider.UpdatePR(cctx, n, u); err == nil && u.Title != nil {
+		r.pr.titleDigest = titleDigest(*u.Title)
+		r.rec.PR.TitleDigest = r.pr.titleDigest
+	}
 	return err
 }
 

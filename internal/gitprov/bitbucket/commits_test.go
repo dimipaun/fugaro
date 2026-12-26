@@ -463,6 +463,17 @@ func TestTreeRefusesMoreFilesThanItsLimit(t *testing.T) {
 	}
 }
 
+// TestTreeRefusesAPageWithNoValues: an empty body is not a last page.
+func TestTreeRefusesAPageWithNoValues(t *testing.T) {
+	for _, body := range []string{"", "{}"} {
+		f := newCommitsServer(t)
+		f.routes[srcBase+"ci/?pagelen=100&max_depth=100"] = commitsReply{status: 200, ctype: "application/json", body: body}
+		if files, err := f.provider(t).Tree(ctx, "ci", commitSHA, gitprov.TreeLimit{MaxFiles: 10, MaxBytes: 10}); err == nil {
+			t.Errorf("Tree on a page %q = %v, want it refused", body, files)
+		}
+	}
+}
+
 // TestTreeRefusesAPathOutsideTheRepository: a path this read must not carry
 // into an API path is refused before any request — this server holds no route
 // for one, and the record of the requests is what says none was made.
@@ -548,6 +559,25 @@ func TestEntriesFollowsACursorPage(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].Name != "a" || got[0].Dir || got[1].Name != ".fugaro" || !got[1].Dir {
 		t.Fatalf("Entries = %v, want a then .fugaro/", got)
+	}
+}
+
+// TestEntriesRefusesAPageWithNoValues: a page that answers nothing is not the
+// end of the listing, on the first page or a later one.
+func TestEntriesRefusesAPageWithNoValues(t *testing.T) {
+	for _, body := range []string{"", "{}", "null"} {
+		f := newCommitsServer(t)
+		page2 := srcBase + "?pagelen=100&page=2"
+		f.routes[page2] = commitsReply{status: 200, ctype: "application/json", body: body}
+		f.routes[srcBase+"?pagelen=100"] = commitsReply{status: 200, ctype: "application/json",
+			body: `{"values": [{"path": "a", "type": "commit_file"}]` +
+				f.srcNext("/repositories/acme/web/src/"+commitSHA+"/?pagelen=100&page=2") + `}`}
+		f.routes[srcBase+"ci/?pagelen=100"] = f.routes[page2]
+		for _, dir := range []string{"", "ci"} {
+			if got, err := f.provider(t).Entries(ctx, dir, commitSHA); err == nil {
+				t.Errorf("Entries(%q) with a page %q = %v, want an error", dir, body, got)
+			}
+		}
 	}
 }
 

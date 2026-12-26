@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -95,8 +96,9 @@ const yieldFreshNote = "This turn starts a new session: the one that was stopped
 
 // The third is rule 3's instruction, which is the whole of what a wrap-up asks
 // for by itself: the owner wants the run to stop with what it has and open the
-// pull request for a person to look at.
-const yieldWrapUpNote = "Wrap up now: commit what you have and write `pr.md`, then stop. " +
+// pull request for a person to look at. %s is the file the run's account is
+// read from (handBackFile).
+const yieldWrapUpNote = "Wrap up now: commit what you have and write `%s`, then stop. " +
 	"Do not start anything new, and do not leave work half-done in a way a person cannot pick up."
 
 // yieldOpts is how a coder stage's turn is prompted after a message stopped
@@ -404,7 +406,7 @@ func (r *run) resumeBlock(msgs []runmsg.Message, wrapUp, fresh bool) string {
 	}
 	b.WriteString("\n\n")
 	if wrapUp {
-		b.WriteString(yieldWrapUpNote)
+		fmt.Fprintf(&b, yieldWrapUpNote, r.handBackFile())
 		b.WriteString("\n\n")
 	}
 	b.WriteString(MessageBlock(msgs, followup.NewNonce(), r.redact))
@@ -593,10 +595,10 @@ func (r *run) pauseStopped(stage string) bool {
 // ending a run for an ask that could not be honoured is worse for the launcher
 // than the ask waiting, and the message is recorded undelivered at the end the
 // way rule 5 records any message no coder stage was left to carry. A run
-// already cancelled or halted keeps its own ending, which is what the caller
-// would reach a line later anyway (stageOnce).
+// already cancelled, halted or stopped for want of Docker keeps its own ending,
+// which is what the caller would reach a line later anyway (stageOnce).
 func (r *run) pauseAtStageBoundary(ctx context.Context) error {
-	if ctx.Err() != nil || r.haltValue() != nil {
+	if ctx.Err() != nil || r.haltValue() != nil || r.stoppedForDocker() {
 		return nil
 	}
 	// The read first: the ask was written while the stage before this one ran,

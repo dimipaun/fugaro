@@ -719,9 +719,8 @@ func enrolRecordGeneration(t *testing.T, r *addRig, gen string) {
 	}
 }
 
-// TestReposAddMergesThePublishedWorkflowImages is the trap D1906's keep rule
-// sets: a local config that names no workflow_images states, once this step
-// writes one, the project's WHOLE map, so the write starts from the node's.
+// TestReposAddMergesThePublishedWorkflowImages: the enrolment adds its own key
+// to this config, and the publish sets it beside the ones the node has.
 func TestReposAddMergesThePublishedWorkflowImages(t *testing.T) {
 	r := enrolRig(t)
 	// Pinned, so there is a key to merge: a workflow on the default writes none.
@@ -734,8 +733,8 @@ func TestReposAddMergesThePublishedWorkflowImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := r.addLocal(t).WorkflowImages
-	if m["github/owner/repo-a/web"] != "base" || m[enrolWorkflowKey] != "team" {
-		t.Errorf("workflow_images = %v, want the node's mapping and this repository's beside it", m)
+	if len(m) != 1 || m[enrolWorkflowKey] != "team" {
+		t.Errorf("workflow_images = %v, want this repository's mapping alone", m)
 	}
 	if got := r.policy(t).WorkflowImages; got["github/owner/repo-a/web"] != "base" || got[enrolWorkflowKey] != "team" {
 		t.Errorf("the published workflow_images = %v: the other repository's mapping was lost or this one's not carried", got)

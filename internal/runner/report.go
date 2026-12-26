@@ -135,14 +135,14 @@ func reportWithMessages(rec *runstore.Record, location string, tail *LogTail, fu
 	case runstore.OutcomeReady:
 		b.WriteString("**Outcome:** ready for review\n\n")
 	case runstore.OutcomeNone:
-		fmt.Fprintf(&b, "**Outcome:** stopped — %s\n\n", rec.Reason)
+		fmt.Fprintf(&b, "**Outcome:** stopped — %s\n\n", reasonText(rec.Reason))
 	case runstore.OutcomeArtifacts:
 		// Without this arm an artifact run falls into the default below and
 		// reads as a draft pull request with an empty reason, which is the
 		// one thing it is not: it opens no pull request at all.
 		b.WriteString("**Outcome:** artifacts — the deliverable is in this run's bucket, no pull request\n\n")
 	default:
-		fmt.Fprintf(&b, "**Outcome:** draft — %s\n\n", rec.Reason)
+		fmt.Fprintf(&b, "**Outcome:** draft — %s\n\n", reasonText(rec.Reason))
 	}
 	for _, n := range notes {
 		fmt.Fprintf(&b, "**Note:** %s\n\n", n)
@@ -1160,7 +1160,7 @@ func followUpSection(fu *FollowUpSection, reason string) string {
 		b.WriteString("- **Commits:** no new commits; the branch is where this run started\n")
 	}
 	if fu.MovedToDraft {
-		fmt.Fprintf(&b, "- **Draft:** was ready; moved back to draft because %s\n", reason)
+		fmt.Fprintf(&b, "- **Draft:** was ready; moved back to draft because %s\n", reasonText(reason))
 	}
 	b.WriteString("\n")
 	if hb := strings.TrimSpace(fu.HandBack); hb != "" {

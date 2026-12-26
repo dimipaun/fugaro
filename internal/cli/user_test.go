@@ -14,10 +14,13 @@ import (
 	"github.com/spf13/cobra"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/rtdb"
+	"github.com/dimipaun/fugaro/internal/shellword"
 	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/workspace"
 )
@@ -106,7 +109,7 @@ func (r *userRig) installationSets(t *testing.T, operators, admins []string) {
 }
 
 // configNow is the local config as it is on disk now.
-func (r *userRig) configNow(t *testing.T) []byte {
+func (r *initRig) configNow(t *testing.T) []byte {
 	t.Helper()
 	b, err := os.ReadFile(r.cfg)
 	if err != nil {
@@ -228,6 +231,36 @@ func TestUserAddWritesAdmin(t *testing.T) {
 	}
 	r.terraformReadsOnly(t)
 	r.noCloudWrites(t)
+}
+
+// TestUserAddNamesTheGrantWhereARosterDecides: with a roster the update applies
+// no person this config alone lists, so add does not say it will.
+func TestUserAddNamesTheGrantWhereARosterDecides(t *testing.T) {
+	const root = "user:root@example.com"
+	for name, set := range map[string]func(*gcpfake.RTDB){
+		"a roster":         func(*gcpfake.RTDB) {},
+		"one that refuses": func(db *gcpfake.RTDB) { db.DenyRead(budget.PathMark) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			noAgentSession(t)
+			r, db := accessRig(t, []string{root}, []string{root}, []string{root}, []string{root})
+			set(db)
+			// The second add finds the member in the config, which says nothing
+			// about the roster.
+			for range 2 {
+				out, _, err := userCommand(t, "add", "user:new@example.com", "--role", "operator")
+				if err != nil {
+					t.Fatal(err)
+				}
+				r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{"launchers": []string{root, "user:new@example.com"}, "operators": []string{root}})}
+				r.save(t)
+				grant := "`" + selfCommand() + " user grant --config " + shellword.Quote(r.cfg) + " user:new@example.com --role operator --scope project`, which replaces their role there"
+				if !strings.Contains(out, grant) || strings.Contains(out, "takes effect") || strings.Contains(out, "is now") || strings.Contains(out, "already") {
+					t.Errorf("want %s named, and no role claimed:\n%s", grant, out)
+				}
+			}
+		})
+	}
 }
 
 // TestUserAddDoesNotPersistRegion: --region addresses this invocation, and the
@@ -383,6 +416,96 @@ func TestUserRefusesStaleLocalList(t *testing.T) {
 			}
 			r.unchanged(t)
 			r.terraformReadsOnly(t)
+		})
+	}
+}
+
+// TestAStaleListIsSettledWithoutDroppingAnyone: with no grants node a plain
+// update applies this config's lists, so the command named keeps the
+// installation's; with one the update reads the node, and names no list.
+func TestAStaleListIsSettledWithoutDroppingAnyone(t *testing.T) {
+	const root, other = "user:root@example.com", "user:o'brien@example.com"
+	outs := infra.InstallationOutputs{Launchers: []string{root, other, "group:eng@example.com"}, Operators: []string{root, "group:eng@example.com"}}
+	lc, roster := &localcfg.Config{Name: "aurora"}, false
+	reads := func() bool { return roster }
+	lc.Terraform.Operators, lc.Terraform.Admins = []string{root}, []string{root}
+	keep := selfCommand() + " update --project aurora --operator user:root@example.com --operator " + shellword.Quote(other) +
+		" --admin user:root@example.com --admin group:eng@example.com"
+	if err := userFresh(lc, outs, " --project aurora", reads); err == nil || !strings.Contains(err.Error(), "`"+keep+"` to keep those (") {
+		t.Errorf("want %q named: %v", keep, err)
+	}
+	// An installation whose operators are its admin group alone still names one,
+	// or the update would take the operators of this config.
+	group := infra.InstallationOutputs{Launchers: []string{"group:eng@example.com"}, Operators: []string{"group:eng@example.com"}}
+	if err := userFresh(lc, group, " --project aurora", reads); err == nil || !strings.Contains(err.Error(), " --operator group:eng@example.com --admin group:eng@example.com`") {
+		t.Errorf("the command leaves the operators to this config: %v", err)
+	}
+	roster = true
+	if err := userFresh(lc, outs, " --project aurora", reads); err == nil || strings.Contains(err.Error(), "--operator") || !strings.Contains(err.Error(), "run `"+selfCommand()+" update --project aurora` first") {
+		t.Errorf("with a grants node the update alone settles it: %v", err)
+	}
+}
+
+// TestAStaleListNamesTheUpdateThatIsSafe: "run fugaro update first" is said only
+// where that update reads the roster, and the command settles the config named.
+func TestAStaleListNamesTheUpdateThatIsSafe(t *testing.T) {
+	const root, other = "user:root@example.com", "user:other@example.com"
+	for name, tc := range map[string]struct {
+		set   func(*gcpfake.RTDB)
+		first bool
+	}{
+		"its own database": {func(*gcpfake.RTDB) {}, true},
+		"an outage":        {func(db *gcpfake.RTDB) { db.Close() }, true},
+		"one that refuses": {func(db *gcpfake.RTDB) { db.DenyRead(budget.PathMark) }, true},
+		"another installation's": {func(db *gcpfake.RTDB) {
+			db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": "other", "gcp_project": initProject, "version": 1})
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			noAgentSession(t)
+			r, db := accessRig(t, []string{root}, []string{root}, []string{root, other}, []string{root})
+			tc.set(db)
+			// $FUGARO_CONFIG selects the rig's config, which is not the project's
+			// default file: --project would settle another.
+			_, _, err := userCommand(t, "add", "user:new@example.com", "--role", "operator")
+			if err == nil {
+				t.Fatal("a stale list was edited")
+			}
+			update := "`" + selfCommand() + " update --config " + shellword.Quote(r.cfg)
+			if got := strings.Contains(err.Error(), "run "+update+"` first"); got != tc.first {
+				t.Errorf("the update alone is named: %v, want %v: %v", got, tc.first, err)
+			}
+			if !tc.first && !strings.Contains(err.Error(), "Run "+update+" --operator ") {
+				t.Errorf("the command does not name this config: %v", err)
+			}
+		})
+	}
+}
+
+// TestUpdateReadsRosterAsksTheOwnershipQuestion: a config that names no Firebase
+// project, or another one's unmarked database, has an update that applies this
+// machine's lists.
+func TestUpdateReadsRosterAsksTheOwnershipQuestion(t *testing.T) {
+	for name, tc := range map[string]struct {
+		firebase string
+		marked   bool
+		want     bool
+	}{
+		"its own project":            {initProject, true, true},
+		"no firebase_project":        {"", true, false},
+		"a separate one, marked":     {"proj-other", true, true},
+		"a separate one, not marked": {"proj-other", false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := gcpfake.NewRTDB(t)
+			if tc.marked {
+				db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": initProjectName, "gcp_project": initProject, "version": 1})
+			}
+			lc := &localcfg.Config{Name: initProjectName, GCPProject: initProject, Budget: &localcfg.Budget{RTDBURL: db.URL, FirebaseProject: tc.firebase}}
+			lc.Endpoints.NoAuth = true
+			if got, unread := updateReadsRoster(t.Context(), lc); got != tc.want || unread {
+				t.Errorf("updateReadsRoster = %v, want %v", got, tc.want)
+			}
 		})
 	}
 }
@@ -910,7 +1033,7 @@ func TestUserAddWritesWithAHeldDefaultProfile(t *testing.T) {
 	if !slices.Contains(lc.Terraform.Operators, "user:ops2@example.com") {
 		t.Errorf("the file's operators are %v, want the member this command was asked to add:\n%s", lc.Terraform.Operators, all)
 	}
-	if !strings.Contains(all, "user:ops2@example.com") || !strings.Contains(all, "now an operator") {
+	if !strings.Contains(all, "user:ops2@example.com") || !strings.Contains(all, "is in this config") {
 		t.Errorf("the command does not say what it did:\n%s", all)
 	}
 }
@@ -1101,7 +1224,7 @@ func memberRosterHint(t *testing.T, all, also string) {
 			t.Errorf("the refusal does not say %q:\n%s", w, all)
 		}
 	}
-	for _, w := range []string{"update --budget-admin", "update --admin"} {
+	for _, w := range []string{"--budget-admin", "update --admin"} {
 		if strings.Contains(all, w) {
 			t.Errorf("the refusal hands the person the installation-level door %q:\n%s", w, all)
 		}

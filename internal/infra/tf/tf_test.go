@@ -363,7 +363,7 @@ func TestShowState(t *testing.T) {
 		if got := st.Managed(); got != tc.managed {
 			t.Errorf("%s: managed = %v, want %v", name, got, tc.managed)
 		}
-		if got := r.call(t, "show").Args; !slices.Equal(got, []string{"show", "-json"}) {
+		if got := r.call(t, "show").Args; !slices.Equal(got, []string{"show", "-json", "-no-color"}) {
 			t.Errorf("%s: show argv = %q", name, got)
 		}
 	}

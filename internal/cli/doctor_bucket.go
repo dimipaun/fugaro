@@ -37,7 +37,11 @@ func doctorRunsBucketIAM(ctx context.Context, lc *localcfg.Config, c *crm.Servic
 	p, err := svc.Buckets.GetIamPolicy(bucket).OptionsRequestedPolicyVersion(3).Context(ctx).Do()
 	switch {
 	case err == nil:
-		fs := infra.RunsBucketFindings(p, bucket, lc.GCPProject, operators, admins)
+		fp := ""
+		if lc.Budget != nil {
+			fp = lc.Budget.FirebaseProject
+		}
+		fs := infra.RunsBucketFindings(p, bucket, lc.GCPProject, fp, operators, admins)
 		if len(operators) > 0 && c != nil {
 			req := &crm.GetIamPolicyRequest{Options: &crm.GetPolicyOptions{RequestedPolicyVersion: 3}}
 			pp, perr := c.Projects.GetIamPolicy(lc.GCPProject, req).Context(ctx).Do()

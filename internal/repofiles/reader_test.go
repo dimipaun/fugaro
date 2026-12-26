@@ -551,7 +551,7 @@ func TestReadWithoutExtraPathsIsUnchanged(t *testing.T) {
 		t.Errorf("extra paths = %v / %v, want none answered", appRepo.Extra, webRepo.Extra)
 	}
 	// Every exchange the Bitbucket host was asked for is one L8's read makes.
-	l8 := []string{web.at(""), web.yaml(), web.at("/refs/branches?q=name%3D%22main%22"), web.listing(), web.at("/src/" + bitSHA + "/" + recipe.RepoDir + "/poc.yaml")}
+	l8 := []string{web.at(""), web.yaml(), web.branch(), web.rootListing(), web.listing(), web.at("/src/" + bitSHA + "/" + recipe.RepoDir + "/poc.yaml")}
 	for _, asked := range web.asked() {
 		if !slices.Contains(l8, asked) {
 			t.Errorf("acme/web asked for %q, which is not an exchange L8's read makes", asked)
@@ -676,8 +676,8 @@ type ghExtra struct {
 }
 
 // githubFixture replays one GitHub repository's read: the installation token
-// mint, the repository read, the default branch's fugaro.yaml, the branch
-// resolved to a commit, and the tree under .fugaro/recipes/ read one blob at a
+// mint, the repository read, the default branch resolved to a commit, the
+// fugaro.yaml at that commit, and the tree under .fugaro/recipes/ read one blob at a
 // time — the exchanges the adapter's own tests record, in the order the reader
 // makes them. The replay is strict, so a read the fixture did not record fails
 // the test whichever side of it did not happen.
@@ -714,14 +714,14 @@ func githubFixtureWith(t *testing.T, yaml []byte, files []ghEntry, extras []ghEx
 		`{"method": "GET", "path": "/repos/acme/app/installation", "status": 200, "response": {"id": 777}}`,
 		fmt.Sprintf(`{"method": "POST", "path": "/app/installations/777/access_tokens", "status": 201, "response": {"token": %q, "expires_at": "2026-09-27T11:00:00Z"}}`, tok),
 		fmt.Sprintf(`{"method": "GET", "path": "/repos/acme/app", "auth": "Bearer %s", "status": 200, "response": {"private": true, "default_branch": %q}}`, tok, ghBranch),
+		fmt.Sprintf(`{"method": "GET", "path": "/repos/acme/app/commits/HEAD", "status": 200, "response": {"sha": %q}}`, ghSHA),
 	}
 	if yaml != nil {
-		x = append(x, fmt.Sprintf(`{"method": "GET", "path": "/repos/acme/app/contents/%s", "status": 200, "response": {"type": "file", "encoding": "base64", "size": %d, "content": %q}}`,
-			YAML, len(yaml), base64.StdEncoding.EncodeToString(yaml)))
+		x = append(x, fmt.Sprintf(`{"method": "GET", "path": "/repos/acme/app/contents/%s?ref=%s", "status": 200, "response": {"type": "file", "encoding": "base64", "size": %d, "content": %q}}`,
+			YAML, ghSHA, len(yaml), base64.StdEncoding.EncodeToString(yaml)))
 	} else {
-		x = append(x, fmt.Sprintf(`{"method": "GET", "path": "/repos/acme/app/contents/%s", "status": 404, "response": {"message": "Not Found", "documentation_url": "https://docs.github.com/rest"}}`, YAML))
+		x = append(x, fmt.Sprintf(`{"method": "GET", "path": "/repos/acme/app/contents/%s?ref=%s", "status": 404, "response": {"message": "Not Found", "documentation_url": "https://docs.github.com/rest"}}`, YAML, ghSHA))
 	}
-	x = append(x, fmt.Sprintf(`{"method": "GET", "path": "/repos/acme/app/commits/HEAD", "status": 200, "response": {"sha": %q}}`, ghSHA))
 	add(recipe.RepoDir, files)
 	var dirEnds []int
 	for _, e := range extras {
@@ -838,14 +838,33 @@ func newBitServer(t *testing.T, repo string) *bitServer {
 func (f *bitServer) at(path string) string { return "/2.0/repositories/" + f.name + path }
 
 // yaml is the route the default branch's fugaro.yaml is read at, and listing
-// the route the recipes folder is listed at — at the commit the fixture
+// the route the recipes folder is listed at — both at the commit the fixture
 // resolves the default branch to.
-func (f *bitServer) yaml() string    { return f.at("/src/main/" + YAML) }
+func (f *bitServer) yaml() string    { return f.at("/src/" + bitSHA + "/" + YAML) }
 func (f *bitServer) listing() string { return f.listingAt(recipe.RepoDir) }
 
 // listingAt is the route one directory is listed at, at that commit.
 func (f *bitServer) listingAt(path string) string {
 	return f.at("/src/" + bitSHA + "/" + strings.TrimSuffix(path, "/") + "/?pagelen=100&max_depth=100")
+}
+
+// branch is the route the default branch is resolved to its commit at, and
+// rootListing the one the names in the repository's root are listed at.
+func (f *bitServer) branch() string      { return f.at("/refs/branches?q=name%3D%22main%22") }
+func (f *bitServer) rootListing() string { return f.at("/src/" + bitSHA + "/?pagelen=100") }
+
+// root registers the root's listing. A fixture that registers none answers 404
+// for it, a listing that failed. A directory is named without a "/", which the
+// CI read map would take for a read of that whole folder.
+func (f *bitServer) root(files []string, dirs ...string) {
+	var values []string
+	for _, n := range files {
+		values = append(values, fmt.Sprintf(`{"path": %q, "type": "commit_file"}`, n))
+	}
+	for _, n := range dirs {
+		values = append(values, fmt.Sprintf(`{"path": %q, "type": "commit_directory"}`, n))
+	}
+	f.routes[f.rootListing()] = bitReply{status: 200, ctype: "application/json", body: `{"values": [` + strings.Join(values, ", ") + `]}`}
 }
 
 // asked is every path the adapter asked for, in the order it asked.
@@ -860,15 +879,16 @@ func (f *bitServer) asked() []string {
 // files it holds. A nil yaml leaves the file's route out, which is the src
 // endpoint's own 404 — a repository that holds no fugaro.yaml at all.
 func (f *bitServer) repo(yaml []byte, files []ghEntry) {
-	// The repository object is read once for the visibility, once for the
-	// default branch the file is read at, and once for the branch the commit
-	// is resolved from: the adapter asks for it rather than assuming a name.
+	// The repository object names the default branch, which the commit every
+	// other read is made at is resolved from.
 	f.routes[f.at("")] = bitReply{status: 200, ctype: "application/json",
 		body: `{"is_private": true, "mainbranch": {"name": "main"}}`}
 	if yaml != nil {
 		f.routes[f.yaml()] = bitReply{status: 200, ctype: "application/octet-stream", body: string(yaml)}
 	}
-	f.routes[f.at("/refs/branches?q=name%3D%22main%22")] = bitReply{status: 200, ctype: "application/json", body: `{"values": [{"name": "main", "target": {"hash": "` + bitSHA + `"}}]}`}
+	// A 404 on a file is confirmed against the commit before it means absent.
+	f.routes[f.at("/commit/"+bitSHA)] = bitReply{status: 200, ctype: "application/json", body: `{"hash": "` + bitSHA + `"}`}
+	f.routes[f.branch()] = bitReply{status: 200, ctype: "application/json", body: `{"values": [{"name": "main", "target": {"hash": "` + bitSHA + `"}}]}`}
 	var values []string
 	for _, file := range files {
 		values = append(values, fmt.Sprintf(`{"path": "%s/%s", "type": "commit_file", "size": %d}`, recipe.RepoDir, file.Path, len(file.Data)))

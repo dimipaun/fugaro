@@ -44,7 +44,7 @@ func summaryFixture() (*Record, *task.Spec) {
 		BaseBranch:    "main",
 		HeadSHA:       strings.Repeat("a", 40),
 		PushedHead:    strings.Repeat("b", 40),
-		PR:            &PRRef{Number: 42, URL: "https://example.test/acme/app/pull/42", Desc: "the pull request's own description", StatusAt: &statusAt},
+		PR:            &PRRef{Number: 42, URL: "https://example.test/acme/app/pull/42", Desc: "a retired digest", TitleDigest: "the title's digest", StatusAt: &statusAt},
 		DraftFallback: true,
 		// The agent's own stop (LV5.2, LD8): a flag of the projection beside
 		// DraftFallback, so a listing that reads the summary rather than the

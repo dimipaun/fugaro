@@ -204,3 +204,45 @@ func TestReportRunIsNarrowerThanFugaroRun(t *testing.T) {
 		}
 	}
 }
+
+// TestBriefMarker: a brief comment is posted at launch, so reading it as the
+// run's report would suppress the real one, and reading it as FugaroRun does
+// would name a run that may have pushed nothing.
+func TestBriefMarker(t *testing.T) {
+	const id = "20261224-101500-0a1b"
+	m := BriefMarker(id)
+	if m != "<!-- fugaro:brief run=20261224-101500-0a1b -->" {
+		t.Fatalf("BriefMarker = %q", m)
+	}
+	body := "### Task brief\n\nquoted: " + BriefMarker("20260101-000000-dead") + "\n\n" + m + "\n"
+	if got, ok := BriefRun(body); !ok || got != id {
+		t.Fatalf("BriefRun = %q, %v; want the last marker's run", got, ok)
+	}
+	if got, ok := ReportRun(body); ok {
+		t.Fatalf("ReportRun(brief) = %q, true; a brief is not a report", got)
+	}
+	if got, ok := FugaroRun(body); ok {
+		t.Fatalf("FugaroRun(brief) = %q, true; a brief names no run", got)
+	}
+	if got := StripMarkers(body); strings.Contains(got, "fugaro:") {
+		t.Fatalf("StripMarkers left %q", got)
+	}
+	for _, other := range []string{"LGTM", ReportMarker(id), TransitionMarker(id, "R2"), "<!-- fugaro:brief run=../../x -->"} {
+		if got, ok := BriefRun(other); ok {
+			t.Errorf("BriefRun(%q) = %q, true", other, got)
+		}
+	}
+}
+
+func TestStatusSectionCannotForgeABriefMarker(t *testing.T) {
+	for _, forged := range []string{
+		BriefMarker("20261224-101500-0a1b"),
+		"<!--\nFUGARO:brief run=x -->",
+		"<!-- fugaro:brief",
+	} {
+		got := ReplaceStatus("user text", "line1\n"+forged+"\nline2")
+		if strings.Contains(strings.ToLower(got), "fugaro:brief") {
+			t.Errorf("%q: the section kept a brief marker: %q", forged, got)
+		}
+	}
+}

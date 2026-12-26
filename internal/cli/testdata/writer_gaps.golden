@@ -83,6 +83,7 @@ budget.rtdb_url	open:no-writer
 budget.token_signer	open:no-writer
 budget_pending.amount	label:plumbing
 budget_pending.currency	label:plumbing
+budget_pending.currency_chosen	label:plumbing
 build.machine_type	label:file
 build.region	label:file
 build.service_account	label:plumbing
@@ -250,6 +251,7 @@ layer.defaults.rigor.areas.src.name	open:writer-unproven
 layer.defaults.rigor.default	open:writer-unproven
 layer.defaults.rigor.repos	open:writer-unproven
 layer.gcp_project	label:file
+layer.preflight	label:file
 layer.profiles.web.base	open:writer-unproven
 layer.profiles.web.cache.conformance.key	open:writer-unproven
 layer.profiles.web.cache.conformance.paths	open:writer-unproven

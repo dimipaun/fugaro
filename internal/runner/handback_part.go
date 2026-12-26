@@ -2,9 +2,7 @@ package runner
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,9 +35,8 @@ import (
 // Two rules bound the block, and both come from the contract LV4.2 settled:
 //
 //   - The text is the agent's own file and nothing else. A run whose file is
-//     missing — the runner fell back to a body built from the task text
-//     (rawPRText) — writes no hand-back block at any level, whatever headings
-//     the task happens to carry: a brief that spells `## Revert plan` satisfies
+//     missing writes no hand-back block at any level, whatever headings the
+//     task happens to carry: a brief that spells `## Revert plan` satisfies
 //     nothing, which is the same injection the parser refuses at its own door.
 //   - What is published is what parseHandBack returns, which is read from the
 //     redacted text. Every line goes through inlineText like the section's
@@ -78,32 +75,13 @@ func (r *run) handBack() (HandBack, bool) {
 // A follow-up's is the text the report already quotes (answer): redacted,
 // cleaned, its Fugaro markers stripped and its length bounded, which is what
 // may be published, and the same text both readers of that file see so they
-// cannot disagree. A first run's is read here rather than taken from
-// rawPRText, which cannot say whether pr.md was there and whose fallback body
-// is built from the task — the one text the hand-back may never be read from.
+// cannot disagree. A first run's is its pr.md, whole.
 func (r *run) handBackText() (string, bool) {
 	if r.follow != nil {
 		a := r.answer()
 		return a, strings.TrimSpace(a) != ""
 	}
-	f, err := openNoFollow(filepath.Join(r.d.StateDir, prFile))
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			r.d.Log.Warn("reading pr.md for the hand-back failed", "err", r.redact(err.Error()))
-		}
-		return "", false
-	}
-	defer f.Close()
-	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
-		r.d.Log.Warn("pr.md is not a regular file; not reading a hand-back from it")
-		return "", false
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxAnswerRead))
-	if err != nil {
-		r.d.Log.Warn("reading pr.md for the hand-back failed", "err", r.redact(err.Error()))
-		return "", false
-	}
-	return agent.Redact(string(data), r.secretList()), true
+	return r.agentPRFile()
 }
 
 // writeGateHandBack writes the hand-back a first run owes when the check gate's
@@ -113,7 +91,7 @@ func (r *run) handBackText() (string, bool) {
 //
 // It is the run's own account and not an agent's, and it goes to pr.md — the
 // file a first run's hand-back is read from (handBackText) and the file the
-// pull request's title and body come from (rawPRText) — so the pull request says
+// pull request's title and body come from (agentAccount) — so the pull request says
 // what the gate changed and the readiness rule has the file it asks for. Every
 // section is written, not only the ones the level carries right now: the level
 // is resolved again at finalize from the paths the run changed (D22), so a run
@@ -183,8 +161,7 @@ func (r *run) refreshGateHandBack(ctx context.Context) error {
 	return r.writeGateHandBack(ctx)
 }
 
-// gateHandBackText is that account: the run's own title line, which is what the
-// fallback body opens with (rawPRText), and one entry under each of the five
+// gateHandBackText is that account: the run's own title line, and one entry under each of the five
 // sections an agent may write, each stating what the gate's autofix changed and
 // nothing the runner does not know — the checks that passed on it are the ones
 // the recipe named.

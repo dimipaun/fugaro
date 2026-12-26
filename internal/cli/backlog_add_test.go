@@ -166,6 +166,51 @@ func TestBacklogAddAllocatesTheDaysNextID(t *testing.T) {
 	}
 }
 
+// TestBacklogAddAfterTheDaysItemIsArchivedStoresTheNewOne: an archived item's id
+// is taken, or the write drops the new item and the command still says "queued".
+func TestBacklogAddAfterTheDaysItemIsArchivedStoresTheNewOne(t *testing.T) {
+	isolateState(t)
+	f := newOrchestratorFixture(t)
+	if _, _, err := execute(t, addArgs()...); err != nil {
+		t.Fatal(err)
+	}
+	first := addDay + "-01"
+	path := patchFile(t, patchDoc(t, storedBacklogState(t, f).Rev,
+		orchestrator.Op{Op: orchestrator.OpWorkItemCancel, Cancel: &orchestrator.CancelOp{ID: first, Reason: "merged"}},
+		orchestrator.Op{Op: orchestrator.OpWorkItemArchive, Archive: &orchestrator.ArchiveOp{ID: first, Outcome: "merged"}}))
+	if out, _, err := runOrchestrator(t, "", "orchestrator", "patch", "--backlog", "-f", path); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	const title = "Hotfix left the migration unrun"
+	out, _, err := execute(t, addArgs("--title", title)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := addDay + "-02"
+	if got := storedBacklogState(t, f).Facts[orchestrator.BacklogLastIDFact].Value; got != want {
+		t.Errorf("the node records %q as the last id given out, want %s", got, want)
+	}
+	if w, ok := storedBacklogState(t, f).Item(want); !ok || w.Title != title || !strings.Contains(out, want) {
+		t.Errorf("the node carries %+v (found: %v) and the command printed %q, want %s stored", w, ok, out, want)
+	}
+}
+
+// TestBacklogAddNeverReusesAnIDAfterCompaction: a compaction may empty the
+// archive, and the day's next item must still not take a used id.
+func TestBacklogAddNeverReusesAnIDAfterCompaction(t *testing.T) {
+	s := orchestrator.State{Facts: map[string]orchestrator.Fact{orchestrator.BacklogLastIDFact: {Value: addDay + "-02"}}}
+	if got := backlogItemID(s, addDay); got != addDay+"-03" {
+		t.Errorf("after the archive was dropped the next id is %s", got)
+	}
+	s.WorkItems = []orchestrator.WorkItem{{ID: addDay + "-9223372036854775807"}}
+	if got := backlogItemID(s, addDay); got != addDay+"-03" {
+		t.Errorf("beside an absurd id the next one is %s", got)
+	}
+	if got := backlogItemID(s, "20301231"); got != "20301231-01" {
+		t.Errorf("another day's first id is %s", got)
+	}
+}
+
 // TestBacklogAddBriefFileCarriesTheBrief: --brief-file's contents are the brief
 // the run is launched with, which is what makes a filed item more than its
 // title; without the flag the title is the brief.

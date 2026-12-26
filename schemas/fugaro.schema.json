@@ -295,6 +295,7 @@
         "fix": { "$ref": "#/$defs/commandListOptional", "description": "The check step's autofix command; needs lint, since the gate runs fix, then lint. An empty list clears it." },
         "render": { "$ref": "#/$defs/commandListOptional", "description": "A mode: artifact recipe's render command: repository text, run once, in the checkout, as the agent's user (docs/artifact-runs/spec.md §3). Absent, or an empty list, means no recipe with a render step may run against this workflow." },
         "probe": { "$ref": "#/$defs/commandListOptional", "description": "The artifact recipe's optional check on what it rendered: one command, given the outputs directory and the names in its environment. Absent, or an empty list, means the recipe's outputs.probe must be none." },
+        "preflight": { "$ref": "#/$defs/commandListOptional", "description": "Commands that must all exit 0 in the job before the agent starts, each run on its own. Version 2 only." },
         "rerun_failed": { "$ref": "#/$defs/rerunFailed" },
         "reports": { "$ref": "#/$defs/reportGlobs" }
       }

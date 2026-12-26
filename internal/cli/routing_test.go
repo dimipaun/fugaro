@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -491,26 +493,29 @@ func TestRoutingSetRefusesWithTheFix(t *testing.T) {
 		})
 	}
 
-	// The launcher-pool-only chain is RT3's own rule, and it is reached through
-	// `set`, which replaces the entry rather than removing it: the chain it
-	// writes is what is refused.
-	out, errOut, err := execute(t, "routing", "set", "deepseek/*", "launcher-pool")
-	if err == nil {
-		t.Fatalf("set wrote a launcher-pool-only chain:\n%s%s", out, errOut)
-	}
-	if !strings.Contains(err.Error(), "launcher's pool and nothing else") {
-		t.Errorf("a launcher-pool-only chain refused with %q, and D3180's own sentence is what a person needs", err.Error())
-	}
-
 	// A refusal names the command that fixes it, with the model the row is
 	// about, so the person reading it runs one thing rather than looking the
 	// grammar up.
-	out, errOut, err = execute(t, "routing", "rm", "claude-*")
+	out, errOut, err := execute(t, "routing", "rm", "claude-*")
 	if err == nil {
 		t.Fatalf("rm removed the entry the Claude models go out on:\n%s%s", out, errOut)
 	}
 	if !strings.Contains(err.Error(), "fugaro routing set") || !strings.Contains(err.Error(), "<source>") {
 		t.Errorf("the refusal does not name the command and the shape of the fix: %q", err.Error())
+	}
+
+	// A chain of the launcher's pool alone is written.
+	if out, errOut, err = execute(t, "routing", "set", "claude-*", "launcher-pool"); err != nil {
+		t.Fatalf("set refused a launcher-pool-only chain: %v\n%s%s", err, out, errOut)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := routingTableOf(t, saved)
+	only := []routing.Source{{Kind: routing.KindLauncherPool}}
+	if i := slices.IndexFunc(table, func(e routing.Entry) bool { return e.Match == "claude-*" }); i < 0 || !reflect.DeepEqual(table[i].Chain, only) {
+		t.Errorf("the saved table is %+v, want claude-* on the launcher's pool alone", table)
 	}
 }
 

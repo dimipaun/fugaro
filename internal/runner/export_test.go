@@ -19,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/srctree"
 	"github.com/dimipaun/fugaro/internal/testreg"
+	"github.com/dimipaun/fugaro/internal/verify"
 )
 
 // ToolchainHash exposes toolchainHash to the runner_test package.
@@ -229,6 +230,13 @@ func (h *RunHandle) NoteUnreachable(retryAt time.Time, service string) {
 func (h *RunHandle) ServiceAnswer(a gateway.ServiceAnswer) { h.r.serviceAnswer(a) }
 
 func (h *RunHandle) HaltNow(hl runstore.Halt) bool { return h.r.haltNow(hl) }
+
+// StopForDocker is a served verify whose test failed for want of Docker, as
+// verifyServer.serve reports it: the harness's stages have no fence, so none
+// of them is served one.
+func (h *RunHandle) StopForDocker(test string) bool {
+	return h.r.stopForDocker(verify.Record{Kind: verify.KindTest, NoDocker: &test})
+}
 func (h *RunHandle) GovernanceHalt(ctx context.Context, reason runstore.HaltReason, detail string) bool {
 	return h.r.governanceHalt(ctx, reason, detail)
 }
@@ -499,6 +507,13 @@ func SetWarmRun(t *testing.T, f func(context.Context, procgroup.Cmd) (int, error
 	prev := warmRun
 	warmRun = f
 	t.Cleanup(func() { warmRun = prev })
+}
+
+// SetPreflightTimeout replaces the preflight list's limit for the rest of t.
+func SetPreflightTimeout(t *testing.T, d time.Duration) {
+	prev := preflightTimeout
+	preflightTimeout = d
+	t.Cleanup(func() { preflightTimeout = prev })
 }
 
 // SetProvisionUnstartable gives the rest of t a fence that probes clean and a

@@ -106,7 +106,8 @@ value is stored project-wide as a new version of the secret the name derives
 key), the account's broken mark is cleared, and the publisher, the job set and
 this checkout's repository root are converged — the same stages fugaro update
 runs, invoked here rather than forked. It ends on the line that says what is
-left, which is a fugaro run and never an update.
+left: a fugaro run, or fugaro update where converging the installation would
+remove something, which this command never does.
 
 --claude runs Anthropic's own claude setup-token on your own terminal first,
 so the login is the one you would have run yourself: it gets your stdin, stdout
@@ -172,16 +173,17 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	} else if err := accountsAddSharedOnly(o); err != nil {
 		return err
 	}
+	// A pool of one's own is the other document entirely (PL9): nothing below is
+	// written for it — no config, no credential, no admission — so it is answered
+	// here, before the selection of a local config to write and the gate that
+	// guards a project-wide declaration, because it is exactly the act a
+	// NON-admin member makes.
+	if !o.shared {
+		return runAccountsAddPersonal(cmd, name, o)
+	}
 	sel, lc, err := settingsSelection()
 	if err != nil {
 		return err
-	}
-	// A pool of one's own is the other document entirely (PL9): nothing below is
-	// written for it — no config, no credential, no admission — so it is answered
-	// here, before the gate that guards a project-wide declaration, because it is
-	// exactly the act a NON-admin member makes.
-	if !o.shared {
-		return runAccountsAddPersonal(cmd, name, o, lc)
 	}
 	// An account is the project's — what it may be mounted for is a
 	// project-wide list (F19) — so it is declared by a project admin and by
@@ -329,6 +331,9 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	if err != nil {
 		return userErr("the local config this would write does not read back: %v", err)
 	}
+	// Unfilled, a repository whose provider only the project layer says would
+	// drop out of the converge, taking the catalog check with it.
+	after.FillLike(lc)
 
 	// A name this file already defines is a rotation (spec §2.2 step 1): the
 	// token written for it replaces the one in use, and the sentence says so. It is read from the config as it was, before the edit above.

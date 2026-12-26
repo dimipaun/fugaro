@@ -176,9 +176,6 @@ type layerPlan struct {
 	// recordGen: the file and the object agree and the record is not the
 	// generation the file is written from.
 	recordGen bool
-	// adopted: nothing was recorded, so this run records the generation it
-	// publishes as the one the file is written from (D854's first-run answer).
-	adopted bool
 	// stale: D854's refusal — the published object has moved past the
 	// generation this machine's file was written from, so publishing would
 	// replace someone else's newer layer with this older file.
@@ -354,6 +351,11 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 	data, rerr := readReposFile(path)
 	switch {
 	case rerr == nil:
+		// The update takes the retired keys out of the file; a plan or another
+		// door judges it as the update will leave it.
+		if clean, _, err := retiredKeysRemoved(data, config.InProject); err == nil {
+			data = clean
+		}
 		p.exists, p.local = true, data
 	case errors.Is(rerr, os.ErrNotExist):
 	default:
@@ -436,6 +438,12 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 	}
 	recorded, rerr := strconv.ParseInt(p.recorded, 10, 64)
 	hasRecord := p.recorded != "" && rerr == nil
+	if !hasRecord && p.exists && p.pubExists && !isLayerShell(lc, p.local) {
+		// Nothing says which of the two is newer (D854, amended 2026-12-25).
+		if err := unrecordedLayerDiffers(lc, p.local, p.published); err != nil {
+			return nil, err
+		}
+	}
 	// The wizard's rigor answer (task W; D900) is spliced into the file before
 	// the state below is read, and it is read here rather than in Apply because
 	// the check, the plan the operator is shown and the apply are one read: what
@@ -457,7 +465,8 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 	if mode != "" {
 		base, writeBase := p.local, false
 		switch {
-		case p.exists:
+		// A shell is what a setup cut short leaves, not a file of the owner's.
+		case p.exists && !(p.pubExists && isLayerShell(lc, p.local)):
 		case p.pubExists:
 			base, writeBase = p.published, true
 		default:
@@ -466,7 +475,7 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 		if err := p.rigorAnswer(lc, mode, base, writeBase); err != nil {
 			return nil, err
 		}
-		p.publish, p.adopted = true, !hasRecord
+		p.publish = true
 		return p, nil
 	}
 	// Not under D854's refusal: a re-seed replaces the file with the published
@@ -498,7 +507,9 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 	case !p.pubExists:
 		p.publish = true
 	case bytes.Equal(p.local, p.published):
-		p.recordGen = !hasRecord || recorded != gen
+		// Equal only once the level efforts are out of the file: a write is due
+		// even where the generation is already recorded.
+		p.recordGen = !hasRecord || recorded != gen || p.effort != nil
 	default:
 		// Differing bytes are never the whole answer (D854): a record that is not
 		// the generation published now means this file was written from an object
@@ -516,7 +527,6 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 			break
 		}
 		p.publish = true
-		p.adopted = !hasRecord
 	}
 	return p, nil
 }
@@ -619,6 +629,8 @@ func (s *layerStage) Check(ctx context.Context) (initflow.Status, error) {
 		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("the layer's level efforts move into the local config's crafts: this run writes %s and leaves the project layer unpublished, because %s", p.path, p.pubSkip)}, nil
 	case p.effort != nil && p.publish:
 		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("the layer's level efforts move into the local config's crafts: this run writes %s and publishes the project layer, after your confirmation", p.path)}, nil
+	case p.effort != nil && p.recordGen:
+		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("the layer's level efforts move into the local config's crafts: this run writes %s", p.path)}, nil
 	case p.shell:
 		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("there is no local layer file at %s and this project has published no layer: this run writes the minimal one (version, project, gcp_project)", p.path)}, nil
 	case p.seed:
@@ -662,6 +674,8 @@ func (p *layerPlan) planDetail() string {
 		return fmt.Sprintf("move the layer's level efforts into the local config's crafts and leave the project layer unpublished (%s)", p.pubSkip)
 	case p.effort != nil && p.publish:
 		return "move the layer's level efforts into the local config's crafts and publish the project layer, after your confirmation"
+	case p.effort != nil && p.recordGen:
+		return "move the layer's level efforts into the local config's crafts"
 	case p.shell:
 		return fmt.Sprintf("write the minimal local layer file at %s (version, project, gcp_project): it is a new file, so nothing is asked", p.path)
 	case p.seed:
@@ -676,22 +690,24 @@ func (p *layerPlan) planDetail() string {
 	return fmt.Sprintf("the local layer file is the published project layer (generation %d)", p.gen)
 }
 
-// Apply is the write. A coding agent's session reaches it only for the shell:
-// every other step of this stage can publish the object every repository of the
-// project resolves against, and that is a cloud write like any other, while the
-// shell is this machine's own file — the landing pad a project-layer write
-// needs, with nothing published — and it is the file `fugaro models use` sends
-// the session to `fugaro update` to find.
+// Apply is the write. A coding agent's session reaches it only for the shell
+// and the generation record (the file already is the published layer, so all
+// that is written is this machine's own config): every other step of this
+// stage can publish the object every repository of the project resolves
+// against, and that is a cloud write like any other, while the shell is this
+// machine's own file — the landing pad a project-layer write needs, with
+// nothing published — and it is the file `fugaro models use` sends the session
+// to `fugaro update` to find. A move of the level efforts is neither.
 func (s *layerStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outcome, error) {
 	marker := agentMarker(os.Getenv, s.e.r.stdinTerminal())
 	p, err := s.plan(ctx)
 	if err != nil {
 		return initflow.Outcome{}, err
 	}
-	if marker != "" && !p.shell {
+	if marker != "" && !p.shell && !(p.recordGen && p.effort == nil) {
 		return initflow.Outcome{}, &initflow.AgentError{Marker: marker}
 	}
-	if p.effort != nil && p.skip == "" && p.rigor == nil && (p.publish || p.pubSkip != "") {
+	if p.effort != nil && p.skip == "" && p.rigor == nil && (p.publish || p.recordGen || p.pubSkip != "") {
 		if err := s.writeEffort(p); err != nil {
 			return initflow.Outcome{}, err
 		}
@@ -742,22 +758,33 @@ func (s *layerStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outc
 	return initflow.Outcome{Detail: fmt.Sprintf("the local layer file is the published project layer (generation %d)", p.gen)}, nil
 }
 
-// writeEffort writes the layer without its level efforts, then the efforts into
-// the local config. The layer file it replaces is backed up first; the publish
-// that follows is the stage's ordinary one, confirmed as any other.
+// writeEffortCrafts is a seam for the test that fails the write.
+var writeEffortCrafts = writeCraftEfforts
+
+// writeEffort writes the layer's level efforts into the local config, then the
+// layer without them: a write that fails leaves them in the file for the next
+// run. The layer file it replaces is backed up first; the publish that follows
+// is the stage's ordinary one, confirmed as any other.
 func (s *layerStage) writeEffort(p *layerPlan) error {
+	if err := writeEffortCrafts(p.configPath, p.lc, p.effort.m.set); err != nil {
+		return err
+	}
 	if p.effort.writeBase {
 		if err := os.MkdirAll(filepath.Dir(p.path), 0o700); err != nil {
 			return userErr("creating %s: %v", p.path, err)
 		}
-	} else if _, err := backupFile(p.path, p.effort.base, time.Now()); err != nil {
+	} else if backup, err := backupFile(p.path, p.effort.base, time.Now()); err != nil {
 		return userErr("backing up %s before moving its level efforts: %v", p.path, err)
+	} else {
+		p.effort.m.lines = append(p.effort.m.lines, fmt.Sprintf("moved the level efforts out of %s; backup: %s", filepath.Base(p.path), filepath.Base(backup)))
 	}
 	if err := writeFileAtomic(p.path, p.local); err != nil {
 		return userErr("moving the level efforts out of %s: %v", p.path, err)
 	}
-	if err := writeCraftEfforts(p.configPath, p.lc, p.effort.m.set); err != nil {
-		return err
+	if p.effort.writeBase {
+		if err := layerGenerationRecord(s.e.r.w, p.configPath, p.lc, p.gen); err != nil {
+			return err
+		}
 	}
 	for _, line := range p.effort.m.lines {
 		fmt.Fprintln(s.e.r.w, line)
@@ -788,18 +815,25 @@ func (s *layerStage) writeRigor(env initflow.Env, p *layerPlan) error {
 		if err := writeFileAtomic(p.path, p.rigor.base); err != nil {
 			return userErr("creating %s: %v", p.path, err)
 		}
+		if p.pubExists {
+			if err := layerGenerationRecord(r.w, p.configPath, p.lc, p.gen); err != nil {
+				return err
+			}
+		}
 	}
-	return applySettingsEdit(r.cmd, p.lc, settingsEdit{
-		Path: p.path,
-		Old:  p.rigor.base,
-		New:  p.rigor.next,
-		What: fmt.Sprintf("this writes the wizard's rigor answer (%s) into %s, the project layer this run publishes: it is the mode every run of project %s resolves against where nothing narrower sets one", p.rigor.mode, p.path, pluginwire.Printable(p.lc.Name)),
-		Kind: settingsDocLayer,
-		// The command the coding-agent refusal names: the same change, from the
-		// door that makes it outside a setup run.
-		Command: "fugaro rigor set " + string(p.rigor.mode),
-		Yes:     env.Yes,
-		Ask:     r.asksBack(),
+	return r.asking(func() error {
+		return applySettingsEdit(r.cmd, p.lc, settingsEdit{
+			Path: p.path,
+			Old:  p.rigor.base,
+			New:  p.rigor.next,
+			What: fmt.Sprintf("this writes the wizard's rigor answer (%s) into %s, the project layer this run publishes: it is the mode every run of project %s resolves against where nothing narrower sets one", p.rigor.mode, p.path, pluginwire.Printable(p.lc.Name)),
+			Kind: settingsDocLayer,
+			// The command the coding-agent refusal names: the same change, from the
+			// door that makes it outside a setup run.
+			Command: "fugaro rigor set " + string(p.rigor.mode),
+			Yes:     env.Yes,
+			Ask:     r.asksBack(),
+		})
 	})
 }
 
@@ -948,16 +982,16 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	// After a write the screen keeps what a person must act on (the banner, a
 	// conflict, a failed copy) and the log the rest; a run with no log keeps
 	// every line on the screen. The publish sends the whole local layer file,
-	// so its diff stays on the screen when it is a first publish, an adopt or
-	// more than the one key just written: that diff is the only place an
-	// unpublished hand edit shows.
+	// so its diff stays on the screen when it is a first publish or more than
+	// the one key just written: that diff is the only place an unpublished hand
+	// edit shows.
 	screen, log, fanLog := w, w, io.Writer(nil)
 	logOnly := s.e.r.o.afterWrite && s.e.r.repLog != nil
 	if logOnly {
 		screen, log, fanLog = s.e.r.w, s.e.r.repLog, s.e.r.repLog
 	}
 	pubLog := log
-	if logOnly && (p.adopted || !layerDiffersOnlyAt(p.published, p.l.Raw, s.e.r.o.afterWriteKey)) {
+	if logOnly && !layerDiffersOnlyAt(p.published, p.l.Raw, s.e.r.o.afterWriteKey) {
 		pubLog = screen
 	}
 	gen, err := publishLayerSplit(ctx, screen, pubLog, b, p.l, false, at, rec, confirm)
@@ -974,14 +1008,6 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	// claims the document every repository of the project resolves against.
 	s.published = true
 	fmt.Fprintf(log, "published the project layer of %s (generation %d, sha256 %s) from %s\n", p.lc.Name, gen, p.l.SHA256, p.path)
-	if p.adopted {
-		// D854's first-run answer: an installation that records no generation
-		// has no baseline to compare against, so this run records the one it
-		// publishes as the generation the file is written from — and says so,
-		// because the record that appears in the owner's config afterwards is
-		// what their next edit is read against.
-		fmt.Fprintf(log, "this machine's config records no generation for its layer file, so this run adopts the one it publishes (%d) as the generation the file is written from\n", gen)
-	}
 	// The fan-out needs the project's repositories and the bucket this run
 	// already holds: opening a backend it never calls would make the layer
 	// depend on the compute platform being reachable, which the run's own

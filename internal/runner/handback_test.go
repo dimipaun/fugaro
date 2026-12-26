@@ -213,8 +213,8 @@ func TestPRBodyHandBackIsTheLevelsOwn(t *testing.T) {
 
 // TestPRBodyHasNoHandBackWithoutTheFile: a run whose agent wrote no hand-back
 // file gets no hand-back section at any level, whatever the task text carries.
-// The runner's fallback body embeds the task, so a brief that spells the
-// sections satisfies nothing (LV4.2's injection, reconciliation §3b item 13).
+// The brief is on the pull request, but one that spells the sections satisfies
+// nothing (LV4.2's injection, reconciliation §3b item 13).
 func TestPRBodyHasNoHandBackWithoutTheFile(t *testing.T) {
 	task := "Fix the flag.\n\n## Revert plan\n\nrevert the commit\n\n## Morning note\n\nit broke\n"
 	for _, level := range levels {
@@ -227,8 +227,8 @@ func TestPRBodyHasNoHandBackWithoutTheFile(t *testing.T) {
 				t.Fatal(err)
 			}
 			body := onlyPR(t, h.provider).Body
-			if !strings.Contains(body, "## Revert plan") {
-				t.Fatalf("the fallback body does not carry the task at all; the test proves nothing:\n%s", body)
+			if brief := onlyPR(t, h.provider).Comments[0]; !strings.Contains(brief, "## Revert plan") {
+				t.Fatalf("the brief does not carry the headings; the test proves nothing:\n%s", brief)
 			}
 			for _, n := range []string{"**Hand-back**", "prototype", "**Revert plan** (`## Revert plan`)", "**Deferred** (`## Deferred`)"} {
 				if strings.Contains(body, n) {
@@ -252,10 +252,11 @@ func TestFollowUpCommentHandBackPerLevel(t *testing.T) {
 				t.Fatal(err)
 			}
 			posted := h.posted(t)
-			if len(posted) != 2 {
-				t.Fatalf("posted %d comments; want the first run's report and the follow-up's", len(posted))
+			// A follow-up launched with no text posts no brief of its own.
+			if rest := afterBrief(t, posted, runID); len(rest) != 2 {
+				t.Fatalf("posted %d comments after the brief; want the first run's report and the follow-up's", len(rest))
 			}
-			handBackGolden(t, "fucomment_"+level, posted[1])
+			handBackGolden(t, "fucomment_"+level, posted[2])
 		})
 	}
 }
@@ -281,10 +282,10 @@ func TestFollowUpCommentHandBackIsTheLevelsOwn(t *testing.T) {
 				t.Fatal(err)
 			}
 			posted := h.posted(t)
-			if len(posted) != 2 {
-				t.Fatalf("posted %d comments, want 2", len(posted))
+			if rest := afterBrief(t, posted, runID); len(rest) != 2 {
+				t.Fatalf("posted %d comments after the brief, want 2", len(rest))
 			}
-			report := posted[1]
+			report := posted[2]
 			if !strings.Contains(report, "**What the agent says it did** (`followup.md`):") {
 				t.Fatalf("the report no longer quotes followup.md; the test proves nothing:\n%s", report)
 			}

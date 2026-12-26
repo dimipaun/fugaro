@@ -706,7 +706,7 @@ func TestWithNothingToAnswerTheStageIsSkippedWithItsLine(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	l := stepLineOf(reportLines(out), initflow.Firebase)
-	if !strings.HasPrefix(l, markSkipped+" "+initflow.DisplayName(initflow.Firebase)) {
+	if !strings.HasPrefix(l, markSkipped+" "+initflow.Firebase) {
 		t.Errorf("the Firebase stage is %q, want the skip that says what nothing answers\n%s", l, out)
 	}
 	whole := out + newestLog(t, "setup")

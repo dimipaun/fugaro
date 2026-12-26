@@ -266,7 +266,10 @@ func (st configDocStatus) words() string {
 	case st.Moved:
 		parts = append(parts, "the bucket moved (fugaro config pull)")
 	}
-	if st.Unpublished {
+	switch {
+	case st.Unpublished && st.Published && st.Base == "" && st.Document == docLayer:
+		parts = append(parts, "differs from the published copy (fugaro config pull or fugaro config publish)")
+	case st.Unpublished:
 		parts = append(parts, "unpublished changes (fugaro apply)")
 	}
 	if len(parts) == 0 {
@@ -317,8 +320,10 @@ func (s *cfgSession) status(ctx context.Context, d *cfgDoc) (configDocStatus, er
 	}
 	if base == nil {
 		st.Unpublished = true
-		d.executable = d.name == docLayer && layerChangesExecutable(nil, d.ours)
-		return st, nil
+		if d.name == docLayer {
+			d.executable, err = layerChangesExecutable(s.lc.Name, nil, d.ours)
+		}
+		return st, err
 	}
 	ours, err := s.workingCopy(d, base)
 	if err != nil {
@@ -329,22 +334,47 @@ func (s *cfgSession) status(ctx context.Context, d *cfgDoc) (configDocStatus, er
 		return st, userErr("the working copy is not a document this release reads: %s", pluginwire.Printable(oneLineCLI(err.Error())))
 	}
 	st.Unpublished = len(changes) > 0
-	d.executable = st.Unpublished && d.name == docLayer && layerChangesExecutable(base, ours)
-	return st, nil
+	if st.Unpublished && d.name == docLayer {
+		d.executable, err = layerChangesExecutable(s.lc.Name, base, ours)
+	}
+	return st, err
 }
 
 // layerChangesExecutable is publish's gate over two layer documents; a base
 // that does not parse counts every executable key as changed, as publish does.
-func layerChangesExecutable(base, ours []byte) bool {
+// A working copy that does not parse cannot be judged, so it is an error.
+func layerChangesExecutable(project string, base, ours []byte) (bool, error) {
 	var prev *config.ProjectRepos
 	if base != nil {
 		if p, bad := config.ParseProjectRepos(base, config.ReposAnchor{}); len(bad) == 0 {
 			prev = p
 		}
 	}
-	next, _ := config.ParseProjectRepos(ours, config.ReposAnchor{})
+	next, ps := config.ParseProjectRepos(ours, config.ReposAnchor{})
+	if len(ps) > 0 {
+		return false, invalidReposFile(project, ps)
+	}
 	changes, err := executableChanges(prev, next)
-	return err != nil || len(changes) > 0
+	return err != nil || len(changes) > 0, nil
+}
+
+// invalidReposFile is why project's working copy of the repo settings cannot
+// be judged, and what to do.
+func invalidReposFile(project string, ps []config.Problem) error {
+	file, err := localcfg.ReposFile(os.Getenv, project)
+	if err != nil {
+		return userErr("%v", err)
+	}
+	why := ps[0].String()
+	if paths, ok := onlyRetiredPaths(ps); ok {
+		why = "delete retired " + paths
+	}
+	// 99 keeps the line under 140 characters behind apply's own prefix.
+	msg := []rune(pluginwire.Printable(oneLineCLI("fix " + filepath.Base(file) + ": " + why)))
+	if len(msg) > 99 {
+		msg = append(msg[:96], []rune("...")...)
+	}
+	return userErr("%s", string(msg))
 }
 
 // unpublishedDocs names the config documents whose working copy differs from
@@ -416,7 +446,7 @@ func newConfigDiffCmd() *cobra.Command {
 					return userErr("the %s is not a document this release reads: %s", d.name, pluginwire.Printable(oneLineCLI(err.Error())))
 				}
 				for _, c := range changes {
-					fmt.Fprintf(w, "%s: %s %s\n", d.name, c.Kind, cappedLine(pluginwire.Printable(c.Key()+": "+diffValues(c))))
+					fmt.Fprintf(w, "%s: %s %s\n", d.name, c.Kind, cappedLine(pluginwire.Printable(c.ShownKey()+": "+diffValues(c))))
 				}
 			}
 			return nil
@@ -446,6 +476,7 @@ func newConfigPullCmd() *cobra.Command {
 		Short: "Merge the published repo settings and project config into this machine's files",
 		Long: "Merge the published documents into this machine's working copies and record the generations " +
 			"they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. " +
+			"With no recorded generation the published repo settings replace the file, which is backed up. " +
 			"A key of this machine's own <project>.local.yaml is never touched.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -494,6 +525,8 @@ type pullPlan struct {
 	d      *cfgDoc
 	ours   []byte
 	merged []byte
+	// replaces: merged is the published document whole, with none of ours.
+	replaces bool
 }
 
 // planPull merges one document and writes nothing. A document nobody
@@ -501,6 +534,11 @@ type pullPlan struct {
 func (s *cfgSession) planPull(ctx context.Context, d *cfgDoc, resolve configmerge.Resolution, out io.Writer) (*pullPlan, error) {
 	if err := s.read(ctx, d); err != nil {
 		return nil, err
+	}
+	if d.name == docLayer {
+		// The next update takes these out of the bucket; they do not keep a
+		// machine from the settings beside them.
+		d.theirs, _, _ = retiredKeysRemoved(d.theirs, config.InProject)
 	}
 	return s.planRead(ctx, d, resolve, out)
 }
@@ -521,6 +559,7 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 	if err != nil {
 		return nil, err
 	}
+	toOurs := resolve.All == configmerge.SideOurs || len(resolve.Keys) > 0
 	if !known {
 		// No recorded base (R7): the published keys win.
 		base, resolve = []byte("{}\n"), configmerge.Resolution{All: configmerge.SideTheirs}
@@ -532,11 +571,20 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 	if d.name == docLayer && !d.hasOurs {
 		return &pullPlan{d: d, merged: d.theirs}, nil
 	}
+	if _, perr := strconv.ParseInt(d.baseGen, 10, 64); d.name == docLayer && perr != nil && !toOurs {
+		// Nothing says which side a key was removed on, so the pull is the
+		// published layer whole; the file it replaces is backed up.
+		return &pullPlan{d: d, ours: ours, merged: d.theirs, replaces: true}, nil
+	}
+	mine := ours
+	if d.name == docLayer {
+		mine, _, _ = retiredKeysRemoved(ours, config.InProject)
+	}
 	theirs := d.theirs
 	if baseGen, perr := strconv.ParseInt(d.baseGen, 10, 64); d.name == docProject && known && perr == nil {
 		theirs = guardMovedKeys(ctx, s.b, baseGen, base, ours, theirs, s.warnLine)
 	}
-	merged, err := mergeProject(base, ours, theirs, resolve, out, known && s.check(d, base) != nil, nil, true)
+	merged, err := mergeProject(base, mine, theirs, resolve, out, known && s.check(d, base) != nil, nil, true)
 	var ce *projectConflictError
 	if errors.As(err, &ce) {
 		return nil, &pullConflictError{doc: d.name, keys: ce.keys}
@@ -569,7 +617,11 @@ func (s *cfgSession) applyPull(p *pullPlan, w io.Writer) error {
 		return userErr("nothing was pulled: %v", err)
 	}
 	if p.d.hasOurs {
-		if err := writeMergedLayer(w, file, p.ours, p.merged); err != nil {
+		line := layerMergedLine
+		if p.replaces {
+			line = "replaced %s with the published settings (backup at %s)\n"
+		}
+		if err := writeMergedLayer(w, line, file, p.ours, p.merged); err != nil {
 			return err
 		}
 	} else if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {

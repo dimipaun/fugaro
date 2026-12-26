@@ -352,7 +352,36 @@ func (e *projectConflictError) Error() string {
 // under one resolves to ours (R5). A moved key the base lacks that both sides
 // hold with different values resolves to theirs, the value this machine had
 // listed (R15). A --ours or --theirs naming the key comes first.
+//
+// A side that dropped the base's whole workflow_images removed its entries, so
+// the two sides merge entry by entry; the result never holds an empty map, which
+// would take every machine's entries off the policy node.
 func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out io.Writer, hideBase bool, read map[string]bool, pull bool) ([]byte, error) {
+	const images = "workflow_images"
+	if projectKeyNodes(base)[images] != nil {
+		for _, side := range []*[]byte{&ours, &theirs} {
+			if projectKeyNodes(*side)[images] != nil {
+				continue
+			}
+			filled, err := setTopLevelKey(*side, images, &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle}, "")
+			if err != nil {
+				return nil, userErr("%s", pluginwire.Printable(oneLineCLI(err.Error())))
+			}
+			*side = filled
+		}
+	}
+	merged, err := mergeProjectKeys(base, ours, theirs, resolve, out, hideBase, read, pull)
+	if err != nil {
+		return nil, err
+	}
+	if n := projectKeyNodes(merged)[images]; n != nil && n.Kind == yaml.MappingNode && len(n.Content) == 0 {
+		merged, _, err = withoutTopLevel(merged, func(k string) bool { return k == images })
+	}
+	return merged, err
+}
+
+// mergeProjectKeys is mergeProject over documents whose maps are ready to merge.
+func mergeProjectKeys(base, ours, theirs []byte, resolve configmerge.Resolution, out io.Writer, hideBase bool, read map[string]bool, pull bool) ([]byte, error) {
 	// A working copy with no change of its own takes the published bytes whole,
 	// comments and spelling included (R1, R6).
 	mbase, mtheirs := matchCacheSpellings(base, ours, theirs)
@@ -393,9 +422,9 @@ func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out
 			switch {
 			case out == nil:
 			case firstShared[c.Key()]:
-				fmt.Fprintln(out, cappedLine(pluginwire.Printable(fmt.Sprintf("kept the published %s; this machine's %s was %s", c.Key(), c.Ours, fate))))
+				fmt.Fprintln(out, cappedLine(pluginwire.Printable(fmt.Sprintf("kept the published %s; this machine's %s was %s", c.ShownKey(), c.Ours, fate))))
 			case resolve.All == configmerge.SideTheirs:
-				fmt.Fprintf(out, "kept the published %s\n", cappedLine(pluginwire.Printable(c.Key())))
+				fmt.Fprintf(out, "kept the published %s\n", cappedLine(pluginwire.Printable(c.ShownKey())))
 			}
 		}
 		return merged, nil
@@ -408,7 +437,7 @@ func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out
 	}
 	keys := make([]string, len(left))
 	for i, c := range left {
-		keys[i] = c.Key()
+		keys[i] = c.ShownKey()
 	}
 	return nil, &projectConflictError{keys: keys}
 }
@@ -550,7 +579,7 @@ func cappedLine(s string) string {
 // document's, the base's only when it is valid too.
 func projectConflictLine(c configmerge.Conflict, hideBase bool) string {
 	const hidden = "(hidden: the published document is invalid)"
-	key := pluginwire.Printable(c.Key())
+	key := pluginwire.Printable(c.ShownKey())
 	shown, left := 3, 140-len([]rune(key))-len(":  base , yours , published ")-4
 	if hideBase {
 		shown, left = shown-1, left-len(hidden)

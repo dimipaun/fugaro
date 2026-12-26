@@ -1000,6 +1000,141 @@ func TestDiagnoseRedactsAndClips(t *testing.T) {
 	}
 }
 
+// accountRun seeds a finished run holding the given objects, by name.
+func accountRun(t *testing.T, f *cloudFixture, id string, objects map[string]string) {
+	t.Helper()
+	seedRun(t, f, id, "", "", true)
+	ctx := context.Background()
+	b, err := blob.OpenBucket(ctx, f.bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	s := runstore.Open(b, appSlug, id)
+	if err := s.WriteRecord(ctx, &runstore.Record{Version: 1, RunID: id, Repo: "acme/app", Workflow: "web",
+		Status: runstore.StatusSucceeded, Outcome: runstore.OutcomeReady}); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range objects {
+		if err := s.PutFile(ctx, name, []byte(text), "text/markdown"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestDiagnoseShowsTheAccount: the account is the run's followup.md, else its
+// pr.md, cut at 40 lines on the screen and at 60,000 bytes in --json, redacted
+// in both and without the agent's terminal escapes on the screen.
+func TestDiagnoseShowsTheAccount(t *testing.T) {
+	const secret = "cli-env-secret-value"
+	t.Setenv("ANTHROPIC_API_KEY", secret)
+	f := newCloudFixture(t)
+	lines := func(n int) string {
+		var b strings.Builder
+		for i := 1; i <= n; i++ {
+			fmt.Fprintf(&b, "account line %d\n", i)
+		}
+		return b.String()
+	}
+	for i, tc := range []struct {
+		name    string
+		objects map[string]string
+		file    string
+		want    []string
+		not     []string
+	}{
+		{"first run", map[string]string{"pr.md": "Added the parser."}, "pr.md",
+			[]string{"\nAgent's account\n  Added the parser.\n"}, []string{"full text:"}},
+		{"follow-up", map[string]string{"pr.md": "The older account.", "followup.md": "Fixed the review."}, "followup.md",
+			[]string{"\nAgent's account\n  Fixed the review.\n"}, []string{"The older account."}},
+		{"40 lines", map[string]string{"pr.md": lines(40)}, "pr.md",
+			[]string{"  account line 40\n"}, []string{"full text:"}},
+		{"41 lines", map[string]string{"pr.md": lines(41)}, "pr.md",
+			[]string{"  account line 40\n  … full text: runs/"}, []string{"account line 41"}},
+		{"too many bytes", map[string]string{"pr.md": strings.Repeat("é", 40_000)}, "pr.md",
+			[]string{"  … full text: runs/"}, nil},
+		{"a secret across the cut", map[string]string{"pr.md": strings.Repeat("x", 59_990) + secret + strings.Repeat("x", 100)}, "pr.md",
+			[]string{"  … full text: runs/"}, []string{secret[:5]}},
+		{"hostile", map[string]string{"pr.md": "red \x1b[31mtext\x1b[0m " + secret}, "pr.md",
+			[]string{"  red text [REDACTED]\n"}, []string{"\x1b", secret}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id := fmt.Sprintf("20261224-10000%d-ac0%d", i, i)
+			accountRun(t, f, id, tc.objects)
+			human, _, err := execute(t, "diagnose", id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(human, want) {
+					t.Errorf("diagnose lacks %q:\n%.2000s", want, human)
+				}
+			}
+			for _, not := range tc.not {
+				if strings.Contains(human, not) {
+					t.Errorf("diagnose prints %q:\n%.2000s", not, human)
+				}
+			}
+			out, _, err := execute(t, "diagnose", "--json", id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var d struct {
+				Account string `json:"account"`
+				Path    string `json:"account_path"`
+			}
+			if err := json.Unmarshal([]byte(out), &d); err != nil {
+				t.Fatal(err)
+			}
+			if d.Path != "runs/"+appSlug+"/"+id+"/"+tc.file {
+				t.Errorf("account_path = %q, want the run's %s", d.Path, tc.file)
+			}
+			if d.Account == "" || len(d.Account) > 60_000 || !utf8.ValidString(d.Account) || strings.Contains(d.Account, secret[:5]) {
+				t.Errorf("account = %d bytes: %.80q", len(d.Account), d.Account)
+			}
+		})
+	}
+}
+
+// TestDiagnoseWithoutAnAccount: a run that stored neither file, or only blank
+// ones, shows no heading and has neither JSON member.
+func TestDiagnoseWithoutAnAccount(t *testing.T) {
+	f := newCloudFixture(t)
+	for id, objects := range map[string]map[string]string{
+		"20261224-110000-ad01": nil,
+		"20261224-110001-ad02": {"pr.md": " \n"},
+	} {
+		accountRun(t, f, id, objects)
+		human, errOut, err := execute(t, "diagnose", id)
+		if err != nil || strings.Contains(human, "Agent's account") || strings.Contains(errOut, "account") {
+			t.Fatalf("diagnose of %v: %v\n%s%s", objects, err, human, errOut)
+		}
+		out, _, err := execute(t, "diagnose", "--json", id)
+		if err != nil || strings.Contains(out, `"account"`) || strings.Contains(out, `"account_path"`) {
+			t.Fatalf("diagnose --json of %v: %v\n%s", objects, err, out)
+		}
+	}
+}
+
+// TestDiagnoseAccountUnreadable: an account past the read's cap is a warning,
+// and never the older pr.md in its place; the rest of the diagnosis prints.
+func TestDiagnoseAccountUnreadable(t *testing.T) {
+	f := newCloudFixture(t)
+	const id = "20261224-120000-ae01"
+	accountRun(t, f, id, map[string]string{
+		"followup.md": strings.Repeat("x", runstore.MaxRecordBytes+1), "pr.md": "The older account."})
+	human, errOut, err := execute(t, "diagnose", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(errOut, "warning: reading the agent's account") {
+		t.Errorf("no warning on stderr: %q", errOut)
+	}
+	if strings.Contains(human, "Agent's account") || !strings.Contains(human, "Status:   succeeded") || !strings.Contains(human, "Report:") {
+		t.Errorf("diagnose:\n%s", human)
+	}
+}
+
 // TestDiagnoseReadsTheLastImplementAttempt: transcripts are written per
 // attempt (transcripts/<stage>-<n>.jsonl, n the stage's own attempt number),
 // so a run whose implement stage ran twice -- a retried implement after a

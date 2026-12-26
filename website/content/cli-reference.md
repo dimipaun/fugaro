@@ -247,7 +247,8 @@ value is stored project-wide as a new version of the secret the name derives
 key), the account's broken mark is cleared, and the publisher, the job set and
 this checkout's repository root are converged — the same stages fugaro update
 runs, invoked here rather than forked. It ends on the line that says what is
-left, which is a fugaro run and never an update.
+left: a fugaro run, or fugaro update where converging the installation would
+remove something, which this command never does.
 
 --claude runs Anthropic's own claude setup-token on your own terminal first,
 so the login is the one you would have run yourself: it gets your stdin, stdout
@@ -882,8 +883,9 @@ selects by tier, so neither can walk an order that spans them, and a pool that
 names both is refused when it is declared. Name two pools, one per half, and let
 each craft's access name the one its stages need.
 
-The project table is read from the selected project's config file; your own pools
-come from the credentials service, and one line says so when they were not read.
+The project table is read from the selected project's config file or, with none on
+this machine, from the config an operator published; your own pools come from the
+credentials service, and one line says so when they were not read.
 
 --json prints the document the console's pools screen reads
 (docs/model-credentials-routing/contract-pools.md): the project, its pools and
@@ -2429,7 +2431,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
-| `--executable-changes` | bool | `false` | no | allow a change to a profile's commands, image.apt or image.setup (they run as shell in every repository that takes the profile); a coding agent's session is refused it |
+| `--executable-changes` | bool | `false` | no | allow a change to a profile's commands or image steps, or the project's preflight (they run as shell in every repository they apply to); a coding agent's session is refused it |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for publish |
 | `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
@@ -2446,7 +2448,7 @@ This command has no subcommands.
 
 Merge the published repo settings and project config into this machine's files
 
-Merge the published documents into this machine's working copies and record the generations they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. A key of this machine's own <project>.local.yaml is never touched.
+Merge the published documents into this machine's working copies and record the generations they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. With no recorded generation the published repo settings replace the file, which is backed up. A key of this machine's own <project>.local.yaml is never touched.
 
 Usage: `fugaro config pull`
 
@@ -2493,7 +2495,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--document` | string | "" | no | layer or project (default: project) |
-| `--executable-changes` | bool | `false` | no | allow the layer's commands, image.apt or image.setup to change |
+| `--executable-changes` | bool | `false` | no | allow a change to a profile's commands or image steps, or the project's preflight (they run as shell in every repository they apply to) |
 | `-h`, `--help` | bool | `false` | no | help for rollback |
 | `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
 
@@ -3630,9 +3632,9 @@ Explain how a run went: status, tests, review findings, the agent's last word, l
 Gather what is known about RUN (a run ID, <repo-slug>/<run-id>, or the last
 four or more characters of a run ID): its status and reason, the last test
 run's failed and flaky tests, the last
-review's findings, the agent's final message, the newest log lines, its cost
-and its pull request. Everything printed is redacted of the credentials in
-this environment, on top of the runner's own redaction.
+review's findings, the agent's final message and its account of the work, the
+newest log lines, its cost and its pull request. Everything printed is redacted
+of the credentials in this environment, on top of the runner's own redaction.
 
 Usage: `fugaro diagnose RUN`
 
@@ -6845,6 +6847,11 @@ digest is not the item's now is refused, and an edit to the spec revokes it.
 No flag, environment variable or field of the document makes this command the
 daemon or the decision agent: the daemon's bookkeeping is the daemon's.
 
+--plan and --backlog land work_item_cancel and work_item_archive ops on one
+imported plan's node or the standing backlog's; `fugaro orchestrator state`
+takes the same flags and prints the revision to build on. A running item is
+cancelled only when its run never started or has ended.
+
 --name lands the document on one of the project's named orchestrators instead of
 the project's own: `--name night` writes `<project>~night`'s nodes.
 
@@ -6854,12 +6861,14 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
+| `--backlog` | bool | `false` | no | cancel or archive items of the standing backlog's node |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `-f`, `--file` | string | "" | no | the patch document to apply, or - to read it from stdin |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for patch |
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--plan` | string | "" | no | cancel or archive items of one imported plan's node, named by the plan's folder under `docs/` |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
@@ -6928,6 +6937,9 @@ network at all, showing the stamp the daemon wrote it with; with no cache yet it
 says so rather than reading the node. --json prints a versioned document
 (schemas/orchestrator-output.schema.json).
 
+--plan reads one imported plan's node instead, and --backlog the standing
+backlog's: the items `fugaro orchestrator patch` changes under the same flag.
+
 --name reads one of the project's named orchestrators instead of the project's
 own: `--name night` reads `<project>~night`, its node and its cached brief.
 
@@ -6937,6 +6949,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
+| `--backlog` | bool | `false` | no | read the standing backlog's node |
 | `--brief` | bool | `false` | no | print only the generated summary |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
@@ -6944,6 +6957,7 @@ Flags:
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
 | `--offline` | bool | `false` | no | print the brief the daemon cached at session start, reaching no network (goes with --brief) |
+| `--plan` | string | "" | no | read one imported plan's node, named by the plan's folder under `docs/` |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--sizes` | bool | `false` | no | print the node's bytes per section and its biggest entries, over its size target or under it |
@@ -9489,7 +9503,8 @@ launch a new run once it has ended without one, or wait while it is still going.
 --pr N continues Fugaro's pull request N: the run acts on the PR's review comments
 by the authors fugaro.yaml's followup.trusted lists, read on the base branch, on the
 PR's own branch, with the base branch and workflow of the runs before it. TEXT,
-or --task-file, is optional then, and adds instructions.
+or --task-file, is optional then, and adds instructions, which the run posts as a
+comment on the PR.
 
 --recipe NAME --pr N, NAME naming a mode: review recipe such as review-only or pick,
 reviews any open pull request of the repository instead (not only Fugaro's own) and
@@ -9502,10 +9517,11 @@ they have all opened a pull request, compare them with fugaro run --recipe pick.
 It takes no --pr, --run-id or --retry.
 
 --title TEXT names the run: one line, at most 100 characters. It is what
-fugaro watch and runs ls list the run by, and the title (with the body's first
-heading) of the pull request the run opens when the agent writes no pr.md of
-its own. Without it the run is named by the task's first line, so briefs that
-start with the same preamble all read alike. A follow-up (--pr) keeps its run's
+fugaro watch and runs ls list the run by, and the title of the pull request the
+run opens: the agent's own title replaces it when the run ends, unless the
+agent gave none or a person renamed the pull request. Without --title the
+run is named by the task's first line, so briefs that start with the same
+preamble all read alike. A follow-up (--pr) keeps its run's
 title (the first line of its brief when it had none) unless --title is given; one
 whose chain names nothing and which has no task of its own is refused, naming
 --title, and so is any launch left with no title. A review launch with neither is
@@ -9606,7 +9622,7 @@ Flags:
 | `--spec` | string | "" | no | review against the task in this FILE instead of the task of the run that opened the pull request: the way to review a pull request no run produced. Its text is redacted like any other a launcher adds, and a file over 16384 bytes is refused with its size. Needs a mode: review recipe and --pr, and refused with --code-only |
 | `--task-file` | string | "" | no | read the task from this file, or - for stdin |
 | `--tier` | string | "" | no | the expectation tier to dispatch this run at: trivial, small, medium, large. It is what the run is expected to cost and take (governance.tiers in fugaro.yaml and the project layer), and never a cap: the run's own budget cap stays the ceiling. A --pr follow-up keeps the tier its PR's runs recorded; without this flag a run carries no expectation at all |
-| `--title` | string | "" | no | the run's title, one line: what fugaro watch and runs ls list the run by, and the pull request's title unless the agent wrote its own pr.md (default: the task's first line); a follow-up (--pr) keeps its run's title unless this is given, and one whose chain names nothing and which has no task of its own is refused, naming --title |
+| `--title` | string | "" | no | the run's title, one line: what fugaro watch and runs ls list the run by, and the pull request's title until the agent's own replaces it when the run ends (default: the task's first line); a follow-up (--pr) keeps its run's title unless this is given, and one whose chain names nothing and which has no task of its own is refused, naming --title |
 | `--token` | string | "" | no | retired for --pool: the routing table picks a run's credential, and a value is refused |
 | `--total-timeout` | string | "" | no | override the workflow's timeouts.total for this run, such as 45m |
 | `--used-review-rounds` | string | "" | no | state that the chain has already spent N review rounds, such as 2: tighten-only like --used-usd |
@@ -11334,11 +11350,10 @@ same question and is --region's own form, and the two given together must
 agree), the project's name (--name; from the repository's
 owner, else this directory's), the project's rigor mode (--rigor; how much
 review every run of it gets — poc, startup, pro, the built-in default that is
-listed first, or critical — and the one question with no suggestion, so Enter
-is not an answer there), the project's monthly budget alert (--budget; the
+listed first, or critical; startup, which Enter takes), the project's monthly budget alert (--budget; the
 amount Cloud Billing warns the owner at when the month's spend reaches it — an
 alert, not a cap on spending: what stops a run is the gateway's cost cap — in
-whole units of USD, which Enter takes as 100) and whether a
+whole units of the billing account's currency, which Enter takes as 100) and whether a
 repository the build can read is
 baked into the image its job runs (--bake-repos; yes, which makes jobs start
 faster; asked only where it can be answered, so a run with a project config
@@ -11454,10 +11469,9 @@ installation, the Firebase root, the history job and the repository, the state
 bucket, the Cloud Resource Manager API, the Viewer-read removal, image copies
 and base-image pins that only add tags, the Firestore marks and rules, the
 local config) share one
-review screen and one confirmation, taken by the person at the terminal and
-shown when the first of them has something to change (nothing is typed, so a
-rerun with nothing to do shows nothing). Each step
-still prints its own exact plan. It never covers creating a project, linking
+review and one confirmation, taken by the person at the terminal when the first
+of them has something to change (nothing is typed). The review, who gets access
+and each step's exact plan are in the run's log; --verbose shows them. It never covers creating a project, linking
 billing, a Cloud Build, replacing
 a registry tag (--replace-image), an unlisted repository or a secret. Those are
 their own steps: the build, the tag and onboarding an unlisted repository are
@@ -11545,8 +11559,8 @@ billing (above) and the rerun resumes the project it created. The project is lab
 run that created it marks it Fugaro-managed (its runs bucket's
 fugaro/managed.json and the label fugaro_managed=true) once it has applied the
 installation, and the same run records the monthly budget the managed apply
-needs: --budget and --budget-currency where they were given, and 100 USD
-where nobody chose (they are the alert's threshold, not a cap, and the
+needs: --budget and --budget-currency where they were given, and 100 in
+the billing account's currency where nobody chose (they are the alert's threshold, not a cap, and the
 alerts fire at 50%, 90% and 100% of it). A creation that a
 later run finished is marked by that run only where the person at your own
 terminal confirms it: the fugaro_created=true label anyone may set says which
@@ -11594,7 +11608,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--admin` | stringArray | `[]` | no | an IAM member who may onboard repositories, apply Terraform and submit builds (the admin role; repeatable: replaces the whole list, so name every admin; default: the local config's, and for a new config you, the authenticated user) |
+| `--admin` | stringArray | `[]` | no | an IAM member who may onboard repositories, apply Terraform and submit builds (the admin role; repeatable: replaces the whole list, so name every admin; default: the current list, and for a new config you, the authenticated user) |
 | `--alert-email` | string | "" | no | where failed image checks and rebuilds are reported (default: the local config's) |
 | `--answers-file` | string | "" | no | answer the wizard's questions from one JSON document: version, gcp_project, location, region, name, rigor, budget, budget_currency, bake_repos — the questions a first run asks (--gcp-project, --location or its precise form --region, --name, --rigor, --budget with --budget-currency, and --bake-repos), with the document's version. PATH is a file, or - for stdin (what the console passes: the document reaches the child on its stdin, so no file exists for another process to change between a check and the read). A flag given beside the file wins over it, and the run says which. The file answers questions and confirms nothing: the steps that are a person's — creating the GCP project, linking its billing, every secret value — have no member here and are still taken at a real terminal without --json, so a --json run with a whole answers file applies only what needs no confirmation |
 | `--bake-repos` | bool | `false` | no | answer the bake question without a terminal: whether a repository the build can read is baked into the image its job runs (the default is yes, and an absent key means the same). --bake-repos says yes, --bake-repos=false says no, and either one writes the value into the local config this run writes, which the same run publishes. Passing neither asks the question where it can be asked — on a run that creates the installation, and nowhere else: a run with a project config keeps the answer the project's own (the published policy's) and is never asked, which is the rule for a managed project. Either way the answer takes effect in the images built from then on: the build is what bakes a repository in, so the images already built keep what they have until they are rebuilt |
@@ -11624,7 +11638,7 @@ Flags:
 | `--name` | string | "" | no | the project's name: for a project config setup creates, and what names an installation that has no name yet (with a config, it must be its name; an installation's name never changes; with several project configs it names the one to create or use; on a machine with no config for an installation that exists, it defaults to the installation's) |
 | `--no-log-isolation` | bool | `false` | no | leave Fugaro job logs in _Default instead of their own log bucket |
 | `--onboard-repo` | string | "" | no | owner/name of the checkout's origin repository (compared case-insensitively, without .git): the one opt-in that needs no terminal to wire and onboard a repository the project does not list yet, on github.com or bitbucket.org with an origin git config does not rewrite (neither it nor this flag is honoured in a coding agent's session; any other origin takes the confirmation of a person at the terminal) |
-| `--operator` | stringArray | `[]` | no | an IAM member who may start and watch runs (the operator role; repeatable: replaces the whole list, so name every operator; default: the local config's, and for a new config you, the authenticated user) |
+| `--operator` | stringArray | `[]` | no | an IAM member who may start and watch runs (the operator role; repeatable: replaces the whole list, so name every operator; default: the current list, and for a new config you, the authenticated user) |
 | `--parent` | string | "" | no | on a first run, which creates the project: organizations/<number> or folders/<number> to create it under (default: no parent; an organization is never guessed) |
 | `--plan-only` | bool | `false` | no | stop after showing the plan (it creates nothing) |
 | `--print-vars` | bool | `false` | no | print the Terraform variables and exit, with no cloud calls and no Terraform (ungated: no discovery, and with --repo no readiness gates) |
@@ -11634,7 +11648,7 @@ Flags:
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--registry-cleanup` | string | "" | no | Artifact Registry cleanup: dry-run (the default), on or off |
 | `--replace-image` | stringArray | `[]` | no | KIND (history; repeatable): let the converge replace that image's tag in your registry when it names an image the release source never published (a customised or hand-pushed history:latest needs it once; the image of an earlier release needs no flag, and is moved on its own). A base kind is refused: it is pinned by digest through the remote repository, so nothing of it is ever copied over. It names the intent only: replacing is an ordinary covered step, so a person at a real terminal confirms it by being there (a pipe, --json and a coding agent's session confirm nothing) |
-| `--rigor` | string | "" | no | answer the wizard's rigor question without a terminal: the project's default rigor mode, written as defaults.rigor.default of the project layer this run writes and publishes. One of poc, startup, pro or critical; pro keeps what a project that says nothing runs today, and it is not taken for you where nobody can be asked — a scripted run without this flag is refused. hotfix is not a mode a layer sets: it is an operator's own per-run mode, `fugaro run --mode hotfix`. It is a first run's flag: on a project that already has a config it is refused by name, and the one command that changes a project's default is fugaro rigor set |
+| `--rigor` | string | "" | no | answer the wizard's rigor question without a terminal: the project's default rigor mode, written as defaults.rigor.default of the project layer this run writes and publishes. One of poc, startup, pro or critical; Without it, a run that cannot ask takes startup, the suggestion Enter takes at the question. hotfix is not a mode a layer sets: it is an operator's own per-run mode, `fugaro run --mode hotfix`. It is a first run's flag: on a project that already has a config it is refused by name, and the one command that changes a project's default is fugaro rigor set |
 | `--runs-bucket` | string | "" | no | the runs bucket (default: the project config's, else fugaro-runs-<gcp-project>) |
 | `--scheduler-region` | string | "" | no | Cloud Scheduler region of the daily image checks (default: the region, or the nearest one Scheduler offers) |
 | `--state-bucket` | string | "" | no | the Terraform state bucket (default: the project config's, else fugaro-tfstate-<gcp-project>) |
@@ -12026,7 +12040,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--admin` | stringArray | `[]` | no | an IAM member who may onboard repositories, apply Terraform and submit builds (the admin role; repeatable: replaces the whole list, so name every admin; default: the local config's, and for a new config you, the authenticated user) |
+| `--admin` | stringArray | `[]` | no | an IAM member who may onboard repositories, apply Terraform and submit builds (the admin role; repeatable: replaces the whole list, so name every admin; default: the current list, and for a new config you, the authenticated user) |
 | `--alert-email` | string | "" | no | where failed image checks and rebuilds are reported (default: the local config's) |
 | `--answers-file` | string | "" | no | answer the wizard's questions from one JSON document: version, gcp_project, location, region, name, rigor, budget, budget_currency, bake_repos — the questions a first run asks (--gcp-project, --location or its precise form --region, --name, --rigor, --budget with --budget-currency, and --bake-repos), with the document's version. PATH is a file, or - for stdin (what the console passes: the document reaches the child on its stdin, so no file exists for another process to change between a check and the read). A flag given beside the file wins over it, and the run says which. The file answers questions and confirms nothing: the steps that are a person's — creating the GCP project, linking its billing, every secret value — have no member here and are still taken at a real terminal without --json, so a --json run with a whole answers file applies only what needs no confirmation |
 | `--ask` | bool | `false` | no | ask for the confirmations a managed project's gate would have stood in for, one step at a time: without it a managed project takes no confirmation at all (the ruling of 2026-11-01), and this is the flag that puts them back for one run — the review's own question, and each step's own, the billable builds included. It never weakens the gate, which judges every document and refuses in its own sentence before any prompt, and it never stands in for a confirmation: the step's own question is asked, and a no is a no. In a project whose marks do not answer "managed" it changes nothing and says so, and where no prompt can be answered — a coding agent's session, --json, no terminal — it refuses the run rather than letting the gate's verdict stand in: a confirmation nobody can answer is never a silent proceed. `fugaro update --ask` turns on one thing more, on any project: it asks for each repository's missing secret values by name with a hidden prompt, where without the flag the stage prints the `fugaro secrets set` line for each and asks nothing — a coding agent's session and --json ask for none there either, and with no terminal it fails at once with that line rather than waiting for a value. |
@@ -12056,7 +12070,7 @@ Flags:
 | `--name` | string | "" | no | the project's name: for a project config update creates, and what names an installation that has no name yet (with a config, it must be its name; an installation's name never changes; with several project configs it names the one to create or use; on a machine with no config for an installation that exists, it defaults to the installation's) |
 | `--no-log-isolation` | bool | `false` | no | leave Fugaro job logs in _Default instead of their own log bucket |
 | `--onboard-repo` | string | "" | no | owner/name of the checkout's origin repository (compared case-insensitively, without .git): the one opt-in that needs no terminal to wire and onboard a repository the project does not list yet, on github.com or bitbucket.org with an origin git config does not rewrite (neither it nor this flag is honoured in a coding agent's session; any other origin takes the confirmation of a person at the terminal) |
-| `--operator` | stringArray | `[]` | no | an IAM member who may start and watch runs (the operator role; repeatable: replaces the whole list, so name every operator; default: the local config's, and for a new config you, the authenticated user) |
+| `--operator` | stringArray | `[]` | no | an IAM member who may start and watch runs (the operator role; repeatable: replaces the whole list, so name every operator; default: the current list, and for a new config you, the authenticated user) |
 | `--plan-only` | bool | `false` | no | stop after showing the plan (it creates nothing) |
 | `--print-vars` | bool | `false` | no | print the Terraform variables and exit, with no cloud calls and no Terraform (ungated: no discovery, and with --repo no readiness gates) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
@@ -12064,7 +12078,7 @@ Flags:
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--registry-cleanup` | string | "" | no | Artifact Registry cleanup: dry-run (the default), on or off |
 | `--replace-image` | stringArray | `[]` | no | KIND (history; repeatable): let the converge replace that image's tag in your registry when it names an image the release source never published (a customised or hand-pushed history:latest needs it once; the image of an earlier release needs no flag, and is moved on its own). A base kind is refused: it is pinned by digest through the remote repository, so nothing of it is ever copied over. It names the intent only: replacing is an ordinary covered step, so a person at a real terminal confirms it by being there (a pipe, --json and a coding agent's session confirm nothing) |
-| `--rigor` | string | "" | no | answer the wizard's rigor question without a terminal: the project's default rigor mode, written as defaults.rigor.default of the project layer this run writes and publishes. One of poc, startup, pro or critical; pro keeps what a project that says nothing runs today, and it is not taken for you where nobody can be asked — a scripted run without this flag is refused. hotfix is not a mode a layer sets: it is an operator's own per-run mode, `fugaro run --mode hotfix`. It is a first run's flag: on a project that already has a config it is refused by name, and the one command that changes a project's default is fugaro rigor set |
+| `--rigor` | string | "" | no | answer the wizard's rigor question without a terminal: the project's default rigor mode, written as defaults.rigor.default of the project layer this run writes and publishes. One of poc, startup, pro or critical; Without it, a run that cannot ask takes startup, the suggestion Enter takes at the question. hotfix is not a mode a layer sets: it is an operator's own per-run mode, `fugaro run --mode hotfix`. It is a first run's flag: on a project that already has a config it is refused by name, and the one command that changes a project's default is fugaro rigor set |
 | `--runs-bucket` | string | "" | no | the runs bucket (default: the project config's, else fugaro-runs-<gcp-project>) |
 | `--scheduler-region` | string | "" | no | Cloud Scheduler region of the daily image checks (default: the region, or the nearest one Scheduler offers) |
 | `--state-bucket` | string | "" | no | the Terraform state bucket (default: the project config's, else fugaro-tfstate-<gcp-project>) |
@@ -12136,9 +12150,8 @@ repository.
 add and rm are the older door, and they change THIS MACHINE's own copy of the
 two IAM lists — terraform.operators and terraform.admins in this machine's own project config. They are what an installation
 with no Firebase budget backend has: there is no grants node there, so the two
-lists are the roles. On an installation that has a node, a member written here
-alone is dropped by that machine's next fugaro update, which says so; use grant
-and revoke.
+lists are the roles. Where the roles are in a node, updates read it and not
+these lists: add names the grant to run, and rm refuses, naming the revoke.
 
 Every member every subcommand writes is one person, written as user:<email>:
 domain:, group:, serviceAccount:, allUsers, allAuthenticatedUsers and
@@ -12187,7 +12200,10 @@ lists are what the next fugaro update applies: a config that predates a member
 another admin added would revoke that member. The refusal names the list
 that differs and the command that settles it (fugaro update).
 
-It prints an invite naming the project, the install line and the fact that the
+With a Firebase budget, updates read the roster instead of these lists: use
+fugaro user grant and fugaro user revoke there.
+
+Where these lists decide, it prints an invite naming the project, the install line and the fact that the
 repository's fugaro.yaml names the project, to paste wherever the person will
 read it: no email is sent.
 
@@ -12285,10 +12301,10 @@ allow_repos taken into account (a repository the policy does not admit cannot
 run at all, so nobody holds a role in it). A repository outside allow_repos is
 reported as such rather than as a role of nobody.
 
-Legacy members are listed as legacy: a group:, domain: or serviceAccount:
-member in this machine's own config keeps the IAM grant the installation
-derives, and the resolver ranks none of them, because the CLI cannot read a
-caller's groups.
+Legacy members are listed as legacy: the group:, domain: and serviceAccount:
+members in this machine's own config, which the last fugaro update here wrote.
+Their IAM grants are the installation's, and the resolver ranks none of them,
+because the CLI cannot read a caller's groups.
 
 --me prints your own role and the scope it is held at, and nothing about anybody
 else. It reads the same grants node and the same resolver the commands gate on:
@@ -12447,6 +12463,9 @@ refuse when they disagree with this machine's config, because this machine's
 lists are what the next fugaro update applies: a config that predates a member
 another admin added would revoke that member. The refusal names the list
 that differs and the command that settles it (fugaro update).
+
+With a Firebase budget, updates read the roster instead of these lists: use
+fugaro user grant and fugaro user revoke there.
 
 Run it in your own terminal, with your own credentials. A coding agent's
 session is refused.
@@ -12624,9 +12643,9 @@ among them — as a one-item list. A version-1 file writes the one string it alw
 already holds; `workflow rm` removes one the file holds. Both write the repository's
 own fugaro.yaml — the one document a coding agent's session may write — and both
 refuse an executable key (commands.build, commands.test, commands.lint,
-commands.fix, commands.render, commands.probe, commands.rerun_failed, image.apt,
-image.setup, image.tools, image.skip_build_scripts) without --executable-changes:
-those values run as shell in every run of this repository.
+commands.fix, commands.render, commands.probe, commands.preflight,
+commands.rerun_failed, image.apt, image.setup, image.tools, image.skip_build_scripts)
+without --executable-changes: those values run as shell in every run of this repository.
 
 Every write ends with one line: next: fugaro update.
 

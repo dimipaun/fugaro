@@ -130,6 +130,17 @@ func TestSelectIgnoresForgedMarker(t *testing.T) {
 	}
 }
 
+// TestSelectDropsABriefWhenTheAuthorIsUnknown: with no identity to go by, only
+// the marker keeps the run's own brief from coming back as a person's comment.
+func TestSelectDropsABriefWhenTheAuthorIsUnknown(t *testing.T) {
+	brief := general("brief", t0.Add(time.Minute), "### Task brief\n\nrename it\n\n"+gitprov.BriefMarker(runA))
+	brief.SelfKnown = false
+	sel := Select([]gitprov.Comment{brief}, t0, trust(), DefaultLimits, keep)
+	if len(sel.Comments) != 0 || sel.Omitted["fugaro"] != 1 {
+		t.Fatalf("kept %v, omitted %v; want the brief dropped as Fugaro's", ids(sel.Comments), sel.Omitted)
+	}
+}
+
 // TestAgentCommentAsPersonNeverSteers: the identity decides, never the
 // marker. The credentials service may serve one run with several Bitbucket
 // tokens in turn (D2355), so its comments carry more than one account, and
@@ -404,6 +415,19 @@ func TestFugaroRuns(t *testing.T) {
 	}
 	if got := FugaroRuns(nil); len(got) != 0 {
 		t.Fatalf("FugaroRuns(nil) = %v", got)
+	}
+}
+
+// TestFugaroRunsIgnoresBriefs: the runs named here decide which follow-ups
+// are refused as stale, and a brief says only that its run started.
+func TestFugaroRunsIgnoresBriefs(t *testing.T) {
+	all := []gitprov.Comment{self("brief", t0, "### Task brief\n\nrename it\n\n"+gitprov.BriefMarker(runA))}
+	if got := FugaroRuns(all); len(got) != 0 {
+		t.Fatalf("FugaroRuns = %v, want none", got)
+	}
+	all[0].Self, all[0].SelfKnown = false, false
+	if got := FugaroRuns(all); len(got) != 0 {
+		t.Fatalf("identity unknown: FugaroRuns = %v, want none", got)
 	}
 }
 

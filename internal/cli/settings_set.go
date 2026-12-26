@@ -225,6 +225,7 @@ var settingsGenericKeys = map[string]bool{
 	"workflows.*.commands.build":                     true,
 	"workflows.*.commands.test":                      true,
 	"workflows.*.commands.lint":                      true,
+	"workflows.*.commands.preflight":                 true,
 	"workflows.*.commands.fix":                       true,
 	"workflows.*.commands.render":                    true,
 	"workflows.*.commands.probe":                     true,
@@ -1239,9 +1240,9 @@ func settingsResolveTarget(ctx context.Context, row settings.Row, o settingsWrit
 		// The minimal file `fugaro update` leaves is the landing pad a
 		// project-layer write needs, not the owner's document (init_layer_stage.go's
 		// writeShell). With a layer published it is the file update seeds over,
-		// so an edit here would land in a file nothing reads and the next
-		// update would publish three anchor keys over the published layer as an
-		// adoption of them: it is refused as the absent file it is. With
+		// so an edit here would land in a file nothing reads, which the next
+		// update refuses for differing from the published layer: it is refused
+		// as the absent file it is. With
 		// nothing published it IS the file to edit — that is what it was
 		// written for — and a published side that could not be read is not a
 		// published one, so an unreachable bucket refuses nothing here.

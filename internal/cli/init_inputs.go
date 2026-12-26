@@ -490,12 +490,6 @@ type wizardAsk struct {
 	show  string
 	alt   string
 	why   string
-	// empty is what the question says when Enter is pressed at it and it has no
-	// suggestion to take, in place of the "a value is needed" every other
-	// question says. Only the rigor question has none, and saying so here is
-	// what lets it stop being said up front in a sentence above the four modes
-	// (askRigor).
-	empty string
 }
 
 // ask prints one question and reads its answer. It is the one way the wizard
@@ -543,7 +537,7 @@ func (r *initRun) askValue(a wizardAsk, spec valueSpec, valid func(string) error
 		}
 		v := cmp.Or(strings.TrimSpace(string(b)), a.def)
 		if v == "" {
-			fmt.Fprintln(r.w, "  "+cmp.Or(a.empty, "a value is needed"))
+			fmt.Fprintln(r.w, "  a value is needed")
 			continue
 		}
 		if verr := valid(v); verr != nil {

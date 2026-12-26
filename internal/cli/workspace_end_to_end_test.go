@@ -1259,10 +1259,15 @@ func e2eMint(t *testing.T, ctx context.Context, st *e2eStand, run *e2eMemberRun,
 // the workspace's node resolves a caller by, and the repositories each account
 // is a job of are the row's own list.
 const (
-	e2eBitbucketRun     = "20261122-080249-2886"
-	e2eGitHubRun        = "20261122-080250-2887"
 	e2eBitbucketAccount = "fugaro-bbjob-a1b2c3@proj-1234.iam.gserviceaccount.com"
 	e2eGitHubAccount    = "fugaro-ghjob-d4e5f6@proj-1234.iam.gserviceaccount.com"
+)
+
+// Minted now: the service refuses a run ID older than an identity can live
+// (credsvc's maxRunDays), so a fixed one fails once it is 33 days old.
+var (
+	e2eBitbucketRun = computeRunID(time.Now(), "2886")
+	e2eGitHubRun    = computeRunID(time.Now(), "2887")
 )
 
 // e2eStand is one test's whole world: the two services, the two databases

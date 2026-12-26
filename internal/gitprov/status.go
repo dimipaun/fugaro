@@ -68,7 +68,7 @@ type StatusOptions struct {
 var (
 	statusLineRE = regexp.MustCompile(`(?i)^ {0,3}(?:\[//\]:[ \t]*#[ \t]*\([ \t]*fugaro:status[ \t]+(begin|end)[ \t]*\)|<!--[ \t]*fugaro:status[ \t]+(begin|end)[ \t]*-->)[ \t]*$`)
 	// statusInlineRE finds marker-looking text anywhere, for sanitising.
-	openReportRE   = regexp.MustCompile(`(?i)<!--\s*fugaro:report`)
+	openReportRE   = regexp.MustCompile(`(?i)<!--\s*fugaro:(?:report|brief)`)
 	statusInlineRE = regexp.MustCompile(`(?is)<!--\s*fugaro:status.*?-->|\[//\]:\s*#\s*\(\s*fugaro:status[^)\n]*\)?|<!--\s*fugaro:status`)
 )
 
@@ -341,7 +341,7 @@ func ChangeSetLine(setID, selfRunID string, members []ChangeSetMember) string {
 
 // cleanSection normalises the text to lines without terminators, makes
 // sure the header leads, and removes anything that could forge a status
-// or report marker.
+// or comment marker.
 func cleanSection(section string) []string {
 	s := strings.ReplaceAll(section, "\r\n", "\n")
 	s = strings.ReplaceAll(s, "\r", "\n")

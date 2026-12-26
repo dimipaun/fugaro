@@ -520,6 +520,9 @@ const (
 	// ErrorMultiplePersonalPools is a slip grant to a person with two or more
 	// pools of their own and none designated (D4846); Pools names them.
 	ErrorMultiplePersonalPools = "multiple_personal_pools"
+	// ErrorNoPool is a slip grant that requires the launcher's pool
+	// (SlipGrantRequest.PoolRequired) where none resolves.
+	ErrorNoPool = "no_pool"
 	// ErrorRunEnded is a call of a run whose outcome is already written: the
 	// runner stops and exits (D4529).
 	ErrorRunEnded = "run_ended"

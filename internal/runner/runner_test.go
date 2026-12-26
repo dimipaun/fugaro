@@ -603,10 +603,10 @@ func TestReadyPR(t *testing.T) {
 		t.Fatalf("record = %+v", rec)
 	}
 	pr := onlyPR(t, h.provider)
-	if pr.Draft || pr.Title != "Add feature" || gitprov.StripStatus(pr.Body) != owedBody("Adds feature.txt.") || pr.Spec.Base != "main" || pr.Spec.Branch != "fugaro/"+runID {
+	if pr.Draft || pr.Title != "Add feature" || gitprov.StripStatus(pr.Body) != described(linkedTask, owedBody("Adds feature.txt.")) || pr.Spec.Base != "main" || pr.Spec.Branch != "fugaro/"+runID {
 		t.Fatalf("PR = %+v", pr)
 	}
-	if len(pr.Comments) != 1 || !strings.Contains(pr.Comments[0], "ready for review") {
+	if rest := afterBrief(t, pr.Comments, runID); len(rest) != 1 || !strings.Contains(rest[0], "ready for review") {
 		t.Fatalf("comments = %q", pr.Comments)
 	}
 	if got := testutil.Git(t, h.remote, "rev-parse", "refs/heads/fugaro/"+runID); got != rec.HeadSHA {
@@ -988,7 +988,7 @@ func TestTheRunPushesTheCommitItsSuitePassed(t *testing.T) {
 	}
 	// The report names that commit as the tested one, rather than reporting
 	// that no test ran because a later commit moved the head (R3).
-	report := onlyPR(t, h.provider).Comments[0]
+	report := firstReport(t, h.provider)
 	if want := fmt.Sprintf("**Tests:** passed on %s (", rec.HeadSHA[:7]); !strings.Contains(report, want) {
 		t.Errorf("the report does not name the tested commit %s:\n%s", rec.HeadSHA[:7], report)
 	}
@@ -1287,7 +1287,7 @@ func TestPRTextIsRedacted(t *testing.T) {
 		t.Fatal(err)
 	}
 	pr := onlyPR(t, h.provider)
-	if pr.Title != "Add feature [REDACTED]" || gitprov.StripStatus(pr.Body) != owedBody("The key is [REDACTED].") {
+	if pr.Title != "Add feature [REDACTED]" || gitprov.StripStatus(pr.Body) != described(linkedTask, owedBody("The key is [REDACTED].")) {
 		t.Fatalf("PR text is not redacted: title %q, body %q", pr.Title, pr.Body)
 	}
 }
@@ -1510,8 +1510,8 @@ func TestCostBreakdown(t *testing.T) {
 	if rec.CostUSD != c.ModelUSD {
 		t.Fatalf("cost_usd %v must equal the model sum %v", rec.CostUSD, c.ModelUSD)
 	}
-	if !strings.Contains(onlyPR(t, h.provider).Comments[0], "(model $0.04 + compute $") {
-		t.Fatalf("report = %s", onlyPR(t, h.provider).Comments[0])
+	if !strings.Contains(firstReport(t, h.provider), "(model $0.04 + compute $") {
+		t.Fatalf("report = %s", firstReport(t, h.provider))
 	}
 }
 
@@ -1525,7 +1525,7 @@ func TestCostWithoutPricesIsNotEstimated(t *testing.T) {
 	if c := rec.Cost; c == nil || c.ComputeEstimated || c.ComputeUSD != 0 || c.ModelUSD != 0.04 {
 		t.Fatalf("cost = %+v", rec.Cost)
 	}
-	if report := onlyPR(t, g.provider).Comments[0]; !strings.Contains(report, "**Cost:** model $0.04 (compute not estimated)") {
+	if report := firstReport(t, g.provider); !strings.Contains(report, "**Cost:** model $0.04 (compute not estimated)") {
 		t.Fatalf("report = %s", report)
 	}
 }

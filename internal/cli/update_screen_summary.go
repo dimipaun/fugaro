@@ -21,12 +21,12 @@ var summaryGroupOrder = []string{
 // group lines.
 const groupOther = "Other"
 
-// drawsSummary is whether the run ends on the summary block: only an update
+// drawsSummary is whether the run ends on the summary block: only a setup or an update
 // that applied and kept a log, since the block names the log's path and the
 // closing line stays for every other run.
 func (e *initEngine) drawsSummary() bool {
 	r := e.r
-	return r.rep != nil && r.repLog != nil && r.o.doorName() == updateDoor.name && !r.o.planOnly
+	return r.rep != nil && r.repLog != nil && r.quietScreen() && !r.o.planOnly
 }
 
 // endScreen closes the run's account: the reporter's own closing line, or for
@@ -159,14 +159,14 @@ func resourcesCount(s string) (n int, changed, ok bool) {
 	return n, changed, err == nil
 }
 
-// summaryHeader is `fugaro update <release> · <project> (<GCP project>) ·
+// summaryHeader is `fugaro <door> <release> · <project> (<GCP project>) ·
 // <elapsed>`, with the runs in flight when there are any.
 func (e *initEngine) summaryHeader(o report.Outcome) string {
 	ver := releaseVersion()
 	if ver == "" {
 		ver = Version
 	}
-	parts := []string{"fugaro update " + ver}
+	parts := []string{"fugaro " + e.r.o.doorName() + " " + ver}
 	if name := e.lc.Name; name != "" {
 		if gcp := e.lc.GCPProject; gcp != "" {
 			name += " (" + gcp + ")"
@@ -228,7 +228,7 @@ var screenKeeps = []string{
 	"not finished", "failed", "error", "could not", "couldn't", "cannot", "can't",
 	"not deployed", "not published", "not written", "in flight:", "retire", "delet", "destroy", "replacing", "this update moves", "can no longer", "what will stop", "needs an admin", "run stopped",
 	"billable", "git diff", "grant", "it admits", "agent.auth",
-	"rerun", "revoke", "read access", "heads-up", "re-attempt", "alive in gcp", "needs fugaro update", "owed", "bound the", "admission",
+	"rerun", "revoke", "read access", "heads-up", "re-attempt", "alive in gcp", "needs fugaro update", "owed", "bound the", "admission", "loosens", "owner's own step",
 }
 
 // screenLine is whether the update screen keeps the line (see screenKeeps).

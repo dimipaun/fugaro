@@ -84,9 +84,11 @@ const (
 	keyE2EProject   = "aurora"
 	keyE2EFirebase  = "proj-1234"
 	keyE2EProviderH = "openrouter.ai"
-	keyE2ERun       = "20261130-052459-aa11"
 	keyE2EFee       = 5.0
 )
+
+// Minted now: the service refuses a run ID past credsvc's maxRunDays.
+var keyE2ERun = computeRunID(time.Now(), "aa11")
 
 // The two models the installation's provider claims: one a provider runs (the
 // run of the first test) and one Claude's, claimed by the same entry as an

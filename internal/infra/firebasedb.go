@@ -102,7 +102,7 @@ func noCapsErr() error {
 // dbErr turns a refused or failed read into the operator's words.
 func dbErr(what string, err error) error {
 	if errors.Is(err, rtdb.ErrPermission) {
-		return userErr("%s: the database refused you (%v); fugaro writes it as a project owner or editor, or a budget admin (firebasedatabase.admin on the Firebase project; role changes take a few minutes to apply)", what, err)
+		return userErr("%s: the database refused you (%w); fugaro writes it as a project owner or editor, or a budget admin (firebasedatabase.admin on the Firebase project; role changes take a few minutes to apply)", what, err)
 	}
 	return fmt.Errorf("%s: %w", what, err)
 }

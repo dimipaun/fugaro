@@ -206,7 +206,7 @@ func TestStageTimeoutHaltsWithCheckpoint(t *testing.T) {
 		t.Fatal("no comment on the PR")
 	}
 	report := pr.Comments[len(pr.Comments)-1]
-	for _, want := range []string{"**Halted:** a stage passed its own time bound (time)", "halted: stage_budget: time"} {
+	for _, want := range []string{"**Halted:** a stage passed its own time bound (time)", "halted: stage\\_budget: time"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the report lacks %q:\n%s", want, report)
 		}

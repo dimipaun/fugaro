@@ -36,9 +36,10 @@ func TestImagesStageSummary(t *testing.T) {
 	if !strings.Contains(out, "Pinning the release images base 1.2.3") {
 		t.Errorf("the images step does not say what it did:\n%s", out)
 	}
-	// The CONFIRM block keeps the full reference: a prompt is never shortened.
-	if strings.Contains(out, "base base: pin "+r.pinnedBase("base", "1.2.3")) || !strings.Contains(out, "base base: pin fugaro-base 1.2.3 @") {
-		t.Errorf("the plan line is not short:\n%s", out)
+	// The full reference is the log's.
+	full := "base base: pin " + r.pinnedBase("base", "1.2.3")
+	if strings.Contains(screenOf(out), full) || !strings.Contains(out, full) {
+		t.Errorf("the full plan line is on the screen, or not in the log:\n%s", out)
 	}
 }
 
@@ -110,7 +111,7 @@ func TestShortLineIsOnScreenOnceAndFullLineInLogOnce(t *testing.T) {
 	if tr.screen.Len() != 0 || strings.Count(logged, "sha256:0123456789") != 1 {
 		t.Errorf("the update screen shows a plain image line, or the log lacks it once:\nscreen:\n%s\nlog:\n%s", tr.screen, logged)
 	}
-	tr = newTeeRun(t, "setup")
+	tr = newTeeRun(t, "init")
 	closeLog := tr.open(t)
 	tr.r.sayShort("  pin app 1 @0123456\n", "  pin host/p/app:1@sha256:0123456789\n")
 	log := closeLog()

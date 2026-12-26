@@ -576,8 +576,8 @@ JSON
 }
 
 test_a_chain_of_only_the_pool_stops() {
-  # D3180: a chain whose only source is the launcher's pool is refused with the
-  # fix, so there is no key to fall through to.
+  # A chain whose only source is the launcher's pool has no key to fall through
+  # to.
   local dir=$work/onlypool
   setup_case "$dir"
   cat >"$dir/answers/table.json" <<JSON
@@ -586,6 +586,7 @@ JSON
   run_check "$dir" -- $(default_args "$dir")
   expect_status "$status" 2 "a chain of only the pool"
   expect_contains "$out" "names no source after" "a chain of only the pool: what it found"
+  expect_contains "$out" "there is no key to fall through to" "a chain of only the pool: why it stops"
   assert_no_launch "$dir" "a chain of only the pool"
 }
 

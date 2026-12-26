@@ -318,6 +318,14 @@ func configuredCredentialsServiceURL(lc *localcfg.Config) string {
 // fallback this task removes from coming back through the default branch.
 func serviceReadProvider(ctx context.Context, env *cloudEnv, kind, repo, what string) (gitprov.Provider, error) {
 	serviceURL := configuredCredentialsServiceURL(env.lc)
+	identity, alternate := personMintTokens(func(ctx context.Context) (personMint, error) { return serviceReadIdentity(ctx, serviceURL, what) })
+	return serviceReadProviderAs(env, kind, repo, what, personTokens{identity, alternate})
+}
+
+// serviceReadProviderAs is serviceReadProvider with the caller's own token
+// pair, for an opener that shares one across repositories.
+func serviceReadProviderAs(env *cloudEnv, kind, repo, what string, id personTokens) (gitprov.Provider, error) {
+	serviceURL := configuredCredentialsServiceURL(env.lc)
 	if serviceURL == "" {
 		return nil, userErr("this installation has no credentials service (credentials_service is not published in this project's config), and %s with a token the service mints for you: a person's machine holds no GitHub App key to read one with. Ask the owner to opt this installation in to the credentials service and run fugaro update", what)
 	}
@@ -325,7 +333,6 @@ func serviceReadProvider(ctx context.Context, env *cloudEnv, kind, repo, what st
 	if !ok {
 		return nil, userErr("%s from %s, which is not a repository in owner/name form", what, pluginwire.Printable(repo))
 	}
-	identity, alternate := personMintTokens(func(ctx context.Context) (personMint, error) { return serviceReadIdentity(ctx, serviceURL, what) })
 	switch kind {
 	case gitprov.KindGitHub:
 		appID := ""
@@ -346,10 +353,10 @@ func serviceReadProvider(ctx context.Context, env *cloudEnv, kind, repo, what st
 		// repository the call names, and the client refuses an answer naming
 		// another, so a token minted for one repository is never used for a
 		// read of a second.
-		p.UseServiceTokens((&github.ServiceReadTokens{URL: serviceURL, IDToken: identity, AlternateIDToken: alternate}).Repo(repo, appID))
+		p.UseServiceTokens((&github.ServiceReadTokens{URL: serviceURL, IDToken: id.present, AlternateIDToken: id.alternate}).Repo(repo, appID))
 		return p, nil
 	case gitprov.KindBitbucket:
-		return personProxyProvider(serviceURL, owner, name, identity)
+		return personProxyProvider(serviceURL, owner, name, id.present)
 	default:
 		return nil, userErr("%s with a token the installation's credentials service mints, and there is no read mint for the %s provider: only %s and %s have one, so no read is made", what, pluginwire.Printable(kind), gitprov.KindGitHub, gitprov.KindBitbucket)
 	}

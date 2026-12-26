@@ -63,9 +63,7 @@ var wizardAnswers = map[string]string{
 	"--location": "\n",
 	"--region":   "\n",
 	"--name":     "\n",
-	// The rigor question has no suggestion on purpose (task W of
-	// docs/rigor-command/implementation-plan.md; D900): Enter is not an answer,
-	// so this is a value and not the "\n" every other row takes.
+	// Typed, so that a test reading the mode back is not reading the default.
 	"--rigor": "pro\n",
 	// The budget question's suggestion is the default amount (T2b of
 	// docs/managed-flag-ergonomics; D2210, D2212), which Enter takes.
@@ -718,14 +716,15 @@ func TestSetupBudgetQuestionEnterTakesDefault(t *testing.T) {
 	if r.o.billingAccount != billingAcc {
 		t.Errorf("the run answered the budget question and left the alert no account: billing account %q, want the linked one %q", r.o.billingAccount, billingAcc)
 	}
-	want := budgetQuestion.askedLine() + " [" + strconv.FormatInt(managed.DefaultBudgetAmount, 10) + "]: "
+	asked := strings.Replace(budgetQuestion.askedLine(), accountUnits, "USD", 1)
+	want := asked + " [" + strconv.FormatInt(managed.DefaultBudgetAmount, 10) + "]: "
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("the prompt is not %q:\n%s", want, out)
 	}
 	// The one thing the question has to say about the figure: it is the alert's
 	// threshold, not a cap on spending — and it is said on the question's own
 	// line (the row's hint), not in a sentence above it.
-	if !strings.Contains(out.String(), budgetQuestion.hint) {
+	if !strings.Contains(out.String(), "not a cap on spending") {
 		t.Errorf("the question does not say what the number is for:\n%s", out)
 	}
 	if l := strings.ToLower(budgetQuestion.hint); !strings.Contains(l, "alert") || !strings.Contains(l, "not a cap") {

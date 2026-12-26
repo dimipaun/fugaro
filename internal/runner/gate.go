@@ -272,6 +272,9 @@ func (r *run) runGate(ctx context.Context, steps []recipe.Step) (gateResult, err
 		if rec.Passed {
 			continue
 		}
+		if r.stopForDocker(rec) {
+			return gateResult{}, errNoDocker
+		}
 		g.Failures = append(g.Failures, r.redactRecords([]verify.Record{rec})[0])
 		tail, err := verify.LogTail(r.d.StateDir, rec.N)
 		if err != nil {
@@ -506,6 +509,7 @@ func (r *run) verifyRecord(ctx context.Context, o verify.Options, what string) (
 		return verify.Record{}, false
 	}
 	r.noteRunnerVerify(rec, o.Final)
+	r.stopForDocker(rec)
 	return rec, true
 }
 
@@ -550,7 +554,8 @@ func (r *run) verifyAttempt(ctx context.Context, o verify.Options, what string) 
 //
 // A repository without commands.rerun_failed and without shards cannot re-run
 // a failed set, so it keeps the old behavior: one attempt, the record it
-// leaves. No retry is made when the run itself was cancelled or halted:
+// leaves. No retry is made when the attempt needed Docker, which a second one
+// would not have, nor when the run itself was cancelled or halted:
 // verifyAttempt's fresh deadline and the guard here keep a dead context from
 // spawning one.
 //
@@ -583,7 +588,7 @@ func (r *run) finalVerify(ctx context.Context) {
 	}
 	settings := r.verifySettings
 	rec, ok := r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings, Tests: tests}, what)
-	if !ok || rec.Passed {
+	if !ok || rec.Passed || r.stoppedForDocker() || r.haltValue() != nil {
 		return
 	}
 	switch {

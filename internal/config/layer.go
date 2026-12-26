@@ -116,6 +116,12 @@ type ProjectRepos struct {
 	// in the union, which keeps the project's first.
 	Security *LayerSecurity `yaml:"security"`
 
+	// Preflight is the project's commands that must pass before a run's first
+	// agent stage (docs/preflight/spec.md). A top-level key on purpose: under
+	// defaults: a repository's list would replace it, and a repository may only
+	// add (Config.Preflight).
+	Preflight []string `yaml:"preflight"`
+
 	// HadModelGrades: the text wrote defaults.model_grades, which the parse
 	// dropped; callers name it so the file gets updated.
 	HadModelGrades bool `yaml:"-"`
@@ -700,7 +706,7 @@ func LayerSum(data []byte) string {
 	return hex.EncodeToString(s[:])
 }
 
-var layerTopKeys = []string{"version", "project", "gcp_project", "defaults", "profiles", "default_profile", "claude_models", "governance", "ab", "jobs", "security"}
+var layerTopKeys = []string{"version", "project", "gcp_project", "defaults", "profiles", "default_profile", "claude_models", "governance", "ab", "jobs", "security", "preflight"}
 
 // layerReserved are keys a later release defines; this one refuses them
 // with a message saying so.
@@ -709,12 +715,8 @@ var layerReserved = map[string]string{
 	"extends":      "profiles do not extend each other in this release",
 }
 
-// tokenRE matches text shaped like a credential: Anthropic, OpenRouter,
-// GitHub, Slack, Google API, Bitbucket and AWS access keys, PEM private
-// keys and a GCP service-account key file. Nothing in the project layer is
-// a secret, so one is refused rather than published, whether a value or a
-// key.
-var tokenRE = regexp.MustCompile(`sk-ant-[A-Za-z0-9_-]{8,}|sk-or-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gh[osu]_[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,}|ATBB[A-Za-z0-9]{20,}|ATCTT[A-Za-z0-9_=.-]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|"private_key"\s*:|"type"\s*:\s*"service_account"`)
+// tokenRE is pluginwire.TokenRE: a match in the layer is refused, key or value.
+var tokenRE = pluginwire.TokenRE
 
 // showKey is a key of the layer as an error may print it: a credential in
 // it redacted, control and formatting characters escaped.
@@ -815,6 +817,19 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 		}
 	}
 	ps = append(ps, valueProblems("", doc.Content[0])...)
+	// The decoder drops a null list item, which would drop a check in silence.
+	// The decoder's own refusal of a non-list names no key.
+	if items := mappingValue(doc.Content[0], "preflight"); items != nil && items.ShortTag() != "!!null" {
+		if items.Kind != yaml.SequenceNode {
+			ps = append(ps, Problem{Path: "preflight", Message: "must be a list of commands"})
+			items = &yaml.Node{}
+		}
+		for i, v := range items.Content {
+			if v.ShortTag() == "!!null" {
+				ps = append(ps, Problem{Path: fmt.Sprintf("preflight[%d]", i), Message: "must be a non-empty command"})
+			}
+		}
+	}
 	if len(ps) > 0 {
 		return nil, ps
 	}
@@ -1215,6 +1230,11 @@ func validateLayer(l *ProjectRepos, a ReposAnchor) []Problem {
 	ps = append(ps, validateRigor("defaults.rigor", d.Rigor.Default, d.Rigor.Areas, d.Rigor.Repos, true)...)
 	ps = append(ps, validateGovernance("governance", l.Governance)...)
 	ps = append(ps, validateAB("ab", l.AB)...)
+	for i, run := range l.Preflight {
+		if strings.TrimSpace(run) == "" {
+			add(fmt.Sprintf("preflight[%d]", i), "must be a non-empty command")
+		}
+	}
 	if l.Security != nil {
 		// The project's rows, by the rules the repository's own are judged by:
 		// one function, two blocks (D1502, D1506). always_level_3 is a bool and

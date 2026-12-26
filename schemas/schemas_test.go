@@ -3612,7 +3612,7 @@ func TestSchemaAcceptsPRDesc(t *testing.T) {
 	rec := runstore.Record{
 		Version: 1, RunID: "20261003-100000-abcd", Repo: "acme/app", Workflow: "web",
 		Status: runstore.StatusRunning, Stage: "review", Branch: "fugaro/x", StartedAt: at,
-		PR:            &runstore.PRRef{Number: 7, URL: "https://example.com/pr/7", Desc: "0123abcd", StatusAt: &at},
+		PR:            &runstore.PRRef{Number: 7, URL: "https://example.com/pr/7", Desc: "0123abcd", TitleDigest: "4567cdef", StatusAt: &at},
 		DraftFallback: true,
 	}
 	data, err := json.Marshal(rec)
@@ -8968,7 +8968,7 @@ func TestSummarySchemaRoundTrip(t *testing.T) {
 		Status: runstore.StatusSucceeded, Stage: "writeback", Outcome: runstore.OutcomeReady,
 		Branch: "fugaro/" + id, BaseBranch: "main",
 		HeadSHA: strings.Repeat("a", 40), PushedHead: strings.Repeat("b", 40),
-		PR:            &runstore.PRRef{Number: 42, URL: "https://example.test/acme/app/pull/42", StatusAt: &statusAt},
+		PR:            &runstore.PRRef{Number: 42, URL: "https://example.test/acme/app/pull/42", TitleDigest: "4567cdef", StatusAt: &statusAt},
 		DraftFallback: true, NeedsGuidance: true, StartedAt: at, Deadline: &deadline,
 		FollowUp:     &runstore.FollowUp{PR: 41, PreviousRun: "20261119-120000-9999", Comments: 2, Session: "fresh"},
 		OAuthAccount: "someone@example.com", Recipe: &runstore.RecipeRecord{Name: "ship", Source: "repo"},

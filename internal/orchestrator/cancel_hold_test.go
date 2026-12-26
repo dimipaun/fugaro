@@ -433,6 +433,7 @@ func TestACompactionNeverDropsAHold(t *testing.T) {
 	for k, f := range held.Facts {
 		facts[k] = f
 	}
+	facts[orchestrator.BacklogLastIDFact] = orchestrator.Fact{Value: "20261208-07", By: orchestrator.Session}
 	held.Facts = facts
 	if len(held.Facts) <= 32 {
 		t.Fatalf("the node carries %d facts, and this test needs more than the 32 a trim keeps", len(held.Facts))
@@ -444,6 +445,9 @@ func TestACompactionNeverDropsAHold(t *testing.T) {
 	kept := orchestrator.Retain(held, now)
 	if !kept.Holds("zz-1") {
 		t.Fatalf("the compaction dropped the hold, and the daemon starts what a session paused: %v", kept.Facts)
+	}
+	if got := kept.Facts[orchestrator.BacklogLastIDFact].Value; got != "20261208-07" {
+		t.Errorf("the last backlog id given out is %q after the trim, so it can be given out again", got)
 	}
 	if _, ok := kept.Facts["a39"]; ok {
 		t.Errorf("the trim kept the fact %q, so nothing was trimmed and this test proves nothing", "a39")
@@ -487,6 +491,7 @@ func TestAShrinkNeverDropsAHold(t *testing.T) {
 	for k, f := range held.Facts {
 		facts[k] = f
 	}
+	facts[orchestrator.BacklogLastIDFact] = orchestrator.Fact{Value: "20261208-07", By: orchestrator.Session}
 	held.Facts = facts
 	if !orchestrator.OverCap(held) {
 		t.Fatalf("the node is %d bytes and this test needs one over the %d target",
@@ -501,7 +506,10 @@ func TestAShrinkNeverDropsAHold(t *testing.T) {
 	if !kept.Holds("wi-8") {
 		t.Fatalf("the shrink dropped the hold, and the daemon starts what a session paused: %v", kept.Facts)
 	}
-	if len(kept.Facts) != 1 {
+	if got := kept.Facts[orchestrator.BacklogLastIDFact].Value; got != "20261208-07" {
+		t.Errorf("the last backlog id given out is %q after the trim, so it can be given out again", got)
+	}
+	if len(kept.Facts) != 2 {
 		keys := make([]string, 0, len(kept.Facts))
 		for k := range kept.Facts {
 			keys = append(keys, k)

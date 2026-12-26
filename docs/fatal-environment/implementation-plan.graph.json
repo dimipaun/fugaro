@@ -1,0 +1,120 @@
+{
+  "schema_version": 3,
+  "plan": "docs/fatal-environment/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "the environment class",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/failure/failure.go",
+          "internal/stalled/decide.go",
+          "internal/stalled/decide_test.go",
+          "schemas/result.schema.json",
+          "schemas/run-summary.schema.json",
+          "docs/failure-classes/design.md",
+          "internal/cli/docs_pr_state_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "a verify says when Docker is what is missing",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/verify/nodocker.go",
+          "internal/verify/nodocker_test.go",
+          "internal/verify/junit.go",
+          "internal/verify/verify.go",
+          "internal/verify/shards.go"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "the run stops there",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/nodocker.go",
+          "internal/runner/nodocker_stop_test.go",
+          "internal/runner/nodocker_stop_internal_test.go",
+          "internal/runner/export_test.go",
+          "internal/runner/yield.go",
+          "internal/runner/runner.go",
+          "internal/runner/gate.go",
+          "internal/runner/verifyserve.go",
+          "internal/runner/rebase.go",
+          "plugin/skills/setup/SKILL.md",
+          "plugin/skills/setup/reference/services-and-images.md"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "the coder is told not to add tests that need Docker",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/nodocker.go",
+          "internal/runner/nodocker_test.go",
+          "internal/runner/prompts.go",
+          "internal/runner/runner.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "the Go converter keeps a dead package's output",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/verify/gotestjunit/main.go",
+          "internal/verify/gotestjunit/main_test.go"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T3",
+      "needs": "T1",
+      "reason": "the class T3 writes"
+    },
+    {
+      "task": "T3",
+      "needs": "T2",
+      "reason": "T3's tests need the real match, not its shape"
+    },
+    {
+      "task": "T3",
+      "needs": "T4",
+      "reason": "the predicate, and two shared files: internal/runner/nodocker.go, internal/runner/runner.go"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}

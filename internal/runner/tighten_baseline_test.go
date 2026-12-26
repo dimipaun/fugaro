@@ -118,11 +118,14 @@ func TestTheRunsBudgetTakesTheBaseline(t *testing.T) {
 	})
 }
 
+// checkpointSecret is a mounted secret the checkpoint call's answer quotes.
+const checkpointSecret = "mounted_answer_value_1234"
+
 // checkpointCall is the checkpoint stage's work: the call is answered without
-// posting, since nothing here is about the answer — the request the agent was
-// handed is what the case reads, off the harness's own record of the calls.
+// posting. The request the agent was handed is read off the harness's own
+// record of the calls.
 func checkpointCall(_ *testing.T, _ context.Context, _ agent.Request) (agent.Result, error) {
-	return agent.Result{}, nil
+	return agent.Result{Text: "Done: used " + checkpointSecret}, nil
 }
 
 // TestTheCheckpointCallsBudgetTakesTheBaseline is the same rule at the other
@@ -131,11 +134,13 @@ func checkpointCall(_ *testing.T, _ context.Context, _ agent.Request) (agent.Res
 // above config.DefaultMaxBudgetUSD under a project that says nothing about the
 // key is dropped for the baseline there too, so the call a stopped run makes is
 // priced at 25 and not at the 100 the file wrote — and so is the stopped stage's
-// own call, which reads the same figure (yield.go).
+// own call, which reads the same figure (yield.go). The answer reaches the
+// record with its secret redacted.
 func TestTheCheckpointCallsBudgetTakesTheBaseline(t *testing.T) {
 	cfg := gwConfig(t, "  max_budget_usd: 100\n")
 	h := newGW(t, cfg, "enforce", "100", out4k())
 	silentProject(t, h.harness, cfg)
+	h.deps.Env = append(h.deps.Env, "RENAMED_TOKEN="+checkpointSecret, runner.SecretEnvsVar+"=RENAMED_TOKEN")
 	runner.ResetGatewayStageLimitHook(t)
 	if err := runner.SetGatewayStageLimitHook(func(policy.Governance, tier.Tier, pricing.Micros) gateway.StageLimit {
 		return stageStopLimit{detail: "implement stage budget"}
@@ -160,6 +165,9 @@ func TestTheCheckpointCallsBudgetTakesTheBaseline(t *testing.T) {
 	}
 	if rec.Status != runstore.StatusHalted || rec.Checkpoint == nil {
 		t.Fatalf("record = %+v, want the halt and the checkpoint report the stop left", rec)
+	}
+	if got := rec.Checkpoint.Done; got != "used [REDACTED]" {
+		t.Errorf("done = %q, want its secret redacted", got)
 	}
 	calls := h.agent.calls
 	if len(calls) != 2 {

@@ -196,6 +196,7 @@ func TestSetupCreatingRunRecordsDefaultBudget(t *testing.T) {
 // refused at the door, which is the second half of this test.
 func TestSetupBillingAccountDefaultsToLinked(t *testing.T) {
 	r, bucket := newManagedCreateRig(t)
+	r.bill.SetCurrency(billingAcc, "EUR")
 	out, errOut, err := r.run(t, true, createStdin,
 		"--create-project", "--link-billing", billingAcc, "--display-name", "Fugaro New",
 		"--budget", "7", "--budget-currency", "EUR")
@@ -249,6 +250,7 @@ func TestSetupFirstRunTakesTheLinkedAccount(t *testing.T) {
 func TestSetupExplicitBudgetWins(t *testing.T) {
 	const other = "111111-222222-333333"
 	r, bucket := newManagedCreateRig(t)
+	r.bill.SetCurrency(other, "EUR")
 	out, errOut, err := r.run(t, true, createStdin,
 		"--create-project", "--link-billing", billingAcc, "--display-name", "Fugaro New",
 		"--budget", "250", "--budget-currency", "EUR", "--billing-account", other)
@@ -418,6 +420,7 @@ func TestManagedBudgetFiguresAreChecked(t *testing.T) {
 	// creation records the amount and nothing else, whatever the figure.
 	t.Run("the largest amount in the range", func(t *testing.T) {
 		r, bucket := newManagedCreateRig(t)
+		r.bill.SetCurrency(billingAcc, "EUR")
 		out, errOut, err := r.run(t, true, createStdin,
 			"--create-project", "--link-billing", billingAcc, "--display-name", "Fugaro New",
 			"--budget", "10000000", "--budget-currency", "EUR", "--billing-account", billingAcc)

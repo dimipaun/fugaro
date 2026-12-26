@@ -196,6 +196,17 @@ func (h *fuHarness) posted(t *testing.T) []string {
 	return st.PRs[0].Comments
 }
 
+// nothingAfterItsBrief checks that follow-up followID put its brief on the
+// pull request, before its work began, and no report or note after it.
+func (h *fuHarness) nothingAfterItsBrief(t *testing.T) {
+	t.Helper()
+	posted := h.posted(t)
+	wantBriefs(t, posted, runID, followID)
+	if len(posted) != 3 {
+		t.Fatalf("posted = %q, want the first run's brief and report, then the follow-up's brief alone", posted)
+	}
+}
+
 func (h *fuHarness) remoteTip(t *testing.T) string {
 	t.Helper()
 	return testutil.Git(t, h.remote, "rev-parse", "refs/heads/fugaro/"+runID)
@@ -297,10 +308,10 @@ func TestFollowUpUpdatesSamePR(t *testing.T) {
 		t.Fatalf("PRs = %+v", st.PRs)
 	}
 	posted := st.PRs[0].Comments
-	if len(posted) != 2 {
+	if rest := afterBrief(t, posted, runID); len(rest) != 2 {
 		t.Fatalf("posted = %q", posted)
 	}
-	report := posted[1]
+	report := posted[2]
 	if id, ok := gitprov.FugaroRun(report); !ok || id != followID || !strings.Contains(report, "Follow-up") ||
 		!strings.Contains(report, "**Previous run:** `"+task.ShortRun(runID)+"`") {
 		t.Fatalf("report:\n%s", report)
@@ -570,8 +581,8 @@ func TestFollowUpAfterUnpostedReport(t *testing.T) {
 	hp.failPost = true
 	rec, err := h.run(t, implement("tidy"), review("ship", 0))
 	mustReady(t, rec, err)
-	if n := len(h.posted(t)); n != 1 {
-		t.Fatalf("the first follow-up's report was posted: %d comments", n)
+	if rest := afterBrief(t, h.posted(t), runID); len(rest) != 1 {
+		t.Fatalf("the first follow-up's report was posted: %q", rest)
 	}
 	hp.failPost = false
 	h.followUp(t, follow2ID, followID, "More.")
@@ -928,9 +939,7 @@ func TestFollowUpPRMergedDuringRunNoPush(t *testing.T) {
 	if h.remoteTip(t) != tip || rec.PushedHead != "" {
 		t.Fatal("the branch was pushed")
 	}
-	if n := len(h.posted(t)); n != 1 {
-		t.Fatalf("%d comments, want only the first run's report", n)
-	}
+	h.nothingAfterItsBrief(t)
 	if ok, _ := h.bucket.Exists(context.Background(), h.store.Prefix()+"report.md"); !ok {
 		t.Fatal("report.md is not stored")
 	}
@@ -950,12 +959,10 @@ func TestFollowUpPRClosedDuringFinalizeNoNote(t *testing.T) {
 		t.Fatalf("EnsurePR calls %d, pushed_head %q, remote %s", hp.ensureCalls, rec.PushedHead, h.remoteTip(t))
 	}
 	report, err := h.bucket.ReadAll(context.Background(), h.store.Prefix()+"report.md")
-	if err != nil || !strings.Contains(string(report), "**Outcome:** stopped — PR #1 was closed during finalize; the branch was pushed") || strings.Contains(string(report), "not updated") {
+	if err != nil || !strings.Contains(string(report), "**Outcome:** stopped — PR 1 was closed during finalize; the branch was pushed") || strings.Contains(string(report), "not updated") {
 		t.Fatalf("report.md = %s, %v", report, err)
 	}
-	if n := len(h.posted(t)); n != 1 {
-		t.Fatalf("%d comments, want only the first run's report", n)
-	}
+	h.nothingAfterItsBrief(t)
 }
 
 func TestFollowUpPushRefusedWhenBranchDeleted(t *testing.T) {
@@ -971,9 +978,7 @@ func TestFollowUpPushRefusedWhenBranchDeleted(t *testing.T) {
 	if out := testutil.Git(t, h.remote, "for-each-ref", "refs/heads/fugaro/"); out != "" {
 		t.Fatalf("the branch was recreated: %s", out)
 	}
-	if n := len(h.posted(t)); n != 1 {
-		t.Fatalf("%d comments, want only the first run's report", n)
-	}
+	h.nothingAfterItsBrief(t)
 }
 
 func TestFollowUpSomeonePushed(t *testing.T) {
@@ -988,10 +993,11 @@ func TestFollowUpSomeonePushed(t *testing.T) {
 		t.Fatal("their commit was overwritten")
 	}
 	posted := h.posted(t)
-	if len(posted) != 2 || !strings.Contains(posted[1], "someone pushed") {
+	wantBriefs(t, posted, runID, followID)
+	if len(posted) != 4 || !strings.Contains(posted[3], "someone pushed") {
 		t.Fatalf("posted = %q", posted)
 	}
-	if id, _ := gitprov.FugaroRun(posted[1]); id != followID {
+	if id, _ := gitprov.FugaroRun(posted[3]); id != followID {
 		t.Fatalf("the note names run %q", id)
 	}
 }
@@ -1068,8 +1074,9 @@ func TestReportDedupeOnlyForFollowUps(t *testing.T) {
 		hp = &hookProvider{Provider: h.provider}
 		h.deps.OpenProvider = gitprov.Static(hp)
 	})
-	if hp.commentsCalls != 0 {
-		t.Fatalf("a first run listed the PR's comments %d times", hp.commentsCalls)
+	// Looking for the brief, then for its URL.
+	if hp.commentsCalls != 2 {
+		t.Fatalf("a first run listed the PR's comments %d times, want 2: none for its report", hp.commentsCalls)
 	}
 	h.followUp(t, followID, runID, "Tidy up.")
 	h.selfComment(t, "### Fugaro run `"+followID+"`\n\nAlready posted.\n\n"+gitprov.ReportMarker(followID)+"\n")
@@ -1218,9 +1225,7 @@ func TestFollowUpGiveUpNoteSkippedWhenPRClosed(t *testing.T) {
 	if err == nil || rec.Status != runstore.StatusInfraError {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	if n := len(h.posted(t)); n != 1 {
-		t.Fatalf("%d comments: a note went on a closed PR", n)
-	}
+	h.nothingAfterItsBrief(t)
 }
 
 func TestFollowUpPrePushReadRetried(t *testing.T) {
@@ -1245,9 +1250,10 @@ func TestFollowUpPrePushReadFailsNoPush(t *testing.T) {
 	if err == nil || rec.Status != runstore.StatusInfraError || !strings.Contains(rec.Reason, "reading PR #1 before the push") {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	if h.remoteTip(t) != tip || len(h.posted(t)) != 1 {
-		t.Fatal("the branch was pushed or something was posted")
+	if h.remoteTip(t) != tip {
+		t.Fatal("the branch was pushed")
 	}
+	h.nothingAfterItsBrief(t)
 	data, err := h.bucket.ReadAll(context.Background(), h.store.Prefix()+"report.md")
 	if err != nil || !strings.Contains(string(data), "Tidied.") {
 		t.Fatalf("report.md = %q, %v", data, err)
@@ -1276,7 +1282,8 @@ func TestFollowUpRewoundBranchNotPushedOver(t *testing.T) {
 		t.Fatal("the rewind was pushed over")
 	}
 	posted := h.posted(t)
-	if len(posted) != 2 || !strings.Contains(posted[1], "someone pushed") {
+	wantBriefs(t, posted, runID, followID)
+	if len(posted) != 4 || !strings.Contains(posted[3], "someone pushed") {
 		t.Fatalf("posted = %q", posted)
 	}
 }

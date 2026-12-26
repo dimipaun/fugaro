@@ -45,6 +45,12 @@ import (
 const (
 	// agentMessageBytes caps the agent's final message in a diagnosis.
 	agentMessageBytes = 4 << 10
+	// accountBytes caps the agent's account in a diagnosis, and accountLines
+	// what the screen shows of it.
+	accountBytes = 60_000
+	accountLines = 40
+	// accountCut is the mark logtail.Clip leaves on a text it cut.
+	accountCut = " …"
 	// diagnoseLogLines is how many of the newest log lines a diagnosis keeps.
 	diagnoseLogLines = 30
 	// diagnoseStages bounds the stages a diagnosis prints. It sits above the
@@ -125,6 +131,11 @@ type Diagnosis struct {
 	AgentMessage string           `json:"agent_message,omitempty"`
 	LogTail      []string         `json:"log_tail,omitempty"`
 	ReportPath   string           `json:"report_path"`
+	// Account is what the agent wrote about its work: the run's followup.md,
+	// else its pr.md, capped at accountBytes. AccountPath is the object it was
+	// read from. Both are absent for a run that stored neither.
+	Account     string `json:"account,omitempty"`
+	AccountPath string `json:"account_path,omitempty"`
 	// ArtifactPaths are where the run's artifacts live in the runs bucket:
 	// the run prefix followed by artifacts/<name>, the same shape ReportPath
 	// has, so `gcloud storage cp` can take one directly. The record's own
@@ -350,9 +361,9 @@ func newDiagnoseCmd() *cobra.Command {
 		Long: "Gather what is known about RUN (a run ID, <repo-slug>/<run-id>, or the last\n" +
 			"four or more characters of a run ID): its status and reason, the last test\n" +
 			"run's failed and flaky tests, the last\n" +
-			"review's findings, the agent's final message, the newest log lines, its cost\n" +
-			"and its pull request. Everything printed is redacted of the credentials in\n" +
-			"this environment, on top of the runner's own redaction.",
+			"review's findings, the agent's final message and its account of the work, the\n" +
+			"newest log lines, its cost and its pull request. Everything printed is redacted\n" +
+			"of the credentials in this environment, on top of the runner's own redaction.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return runDiagnose(cmd, &o, args[0]) },
 	}
@@ -533,6 +544,7 @@ func diagnose(ctx context.Context, env *cloudEnv, s *runstore.Store, l *runstore
 		}
 		d.AgentMessage = logtail.Clip(red(agentMessage(ctx, s, rec)), agentMessageBytes)
 	}
+	d.Account, d.AccountPath = accountOf(ctx, s, red, warn)
 	// Outside the record's own block: a run whose record carries no messages
 	// block can still have message objects under its prefix — a launcher writes
 	// them under its own grant — and those are the messages it never read
@@ -1339,6 +1351,43 @@ func agentMessage(ctx context.Context, s *runstore.Store, rec *runstore.Record) 
 	return ""
 }
 
+// accountOf is the agent's account of the run and the object it is in: the
+// run's followup.md, else its pr.md. An unreadable one is a warning, and never
+// a reason to show the older file as if it were this run's last word.
+func accountOf(ctx context.Context, s *runstore.Store, red func(string) string, warn io.Writer) (text, key string) {
+	for _, name := range []string{"followup.md", "pr.md"} {
+		data, err := s.ReadFile(ctx, name)
+		if errors.Is(err, runstore.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			fmt.Fprintf(warn, "warning: reading the agent's account: %s\n", oneLine(red(err.Error())))
+			return "", ""
+		}
+		text = strings.TrimSpace(red(string(data)))
+		if text == "" {
+			continue
+		}
+		if len(text) > accountBytes {
+			text = logtail.Clip(text, accountBytes-len(accountCut))
+		}
+		return text, s.Prefix() + name
+	}
+	return "", ""
+}
+
+// accountBlock is the account as the screen shows it: its first accountLines
+// lines, and where the whole text is when that is not all of it.
+func accountBlock(account, key string) string {
+	lines := strings.Split(multiLine(account), "\n")
+	cut := len(lines) > accountLines || strings.HasSuffix(account, accountCut)
+	out := indent(strings.Join(lines[:min(len(lines), accountLines)], "\n"))
+	if cut {
+		out += "\n  … full text: " + oneLine(key)
+	}
+	return out
+}
+
 // transcriptResult is the result event of transcripts/<name>.jsonl, if any.
 func transcriptResult(ctx context.Context, s *runstore.Store, name string) (agent.Result, bool) {
 	data, err := s.ReadFile(ctx, "transcripts/"+name+".jsonl")
@@ -1914,6 +1963,9 @@ func printDiagnosis(w io.Writer, d *Diagnosis, asJSON bool) error {
 	}
 	if d.AgentMessage != "" {
 		fmt.Fprintf(&b, "\nAgent's final message\n%s\n", indent(multiLine(d.AgentMessage)))
+	}
+	if d.Account != "" {
+		fmt.Fprintf(&b, "\nAgent's account\n%s\n", accountBlock(d.Account, d.AccountPath))
 	}
 	if len(d.LogTail) > 0 {
 		fmt.Fprintf(&b, "\nLast %d log lines\n%s\n", len(d.LogTail), indent(multiLine(strings.Join(d.LogTail, "\n"))))

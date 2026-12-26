@@ -1435,7 +1435,7 @@ func (s *workspaceStage) Plan(ctx context.Context, env initflow.Env) (initflow.P
 			p.path, projectpolicy.PathWorkspaceCredentials(p.record.Name))}, nil
 	}
 	if env.Interactive || env.Yes {
-		p.print(s.e.r.cmd.OutOrStdout())
+		p.print(streamThrough(s.e.r.rep, s.e.r.cmd.OutOrStdout()))
 	}
 	return initflow.Plan{Detail: p.planDetail()}, nil
 }

@@ -262,7 +262,7 @@ func (r *run) checkpointPush(ctx context.Context, stage, sha string, during bool
 	case r.asRefusal(err) != nil:
 		// The text names files the agent chose: redacted like every
 		// other text this file logs.
-		r.stopCheckpoints("the host would refuse the push", "reason", r.redact(refusalText(r.asRefusal(err))))
+		r.stopCheckpoints("the host would refuse the push", "reason", r.redact(r.refusalText(r.asRefusal(err))))
 		return
 	case ctx.Err() != nil:
 		return // the stage ended mid-push; the boundary or finalize pushes

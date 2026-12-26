@@ -686,18 +686,19 @@ func reposEnrolmentPolicyNode(ctx context.Context, lc *localcfg.Config, db *rtdb
 // runs — the row's answer, the same resolution `ls` and `status` print — and
 // the workflow_images map this machine's file will hold (D4271). A workflow the
 // map already names is left as it is: the mapping is the project's statement
-// about which entry it runs. A file that names no map starts from the node's,
-// because a file that states a map states the whole one (D1906). repo_images
+// about which entry it runs. Only this repository's keys are added to the file:
+// the publish merges them into the node's map. repo_images
 // is never read or written, so a project that keeps it empty keeps it empty.
 // A workflow that runs the default writes no key (workflowKeyRedundant), and
 // its entry still counts for the build. Unless noApply, the run publishes this
 // config's catalog, so its default is the one the node will have.
 func reposEnrolmentImage(plan *reposEnrolment, lc *localcfg.Config, node *projectpolicy.Policy, row reposViewRepo, noApply bool) error {
 	plan.imageNow = lc.WorkflowImages
-	base := lc.WorkflowImages
-	if base == nil && node != nil {
+	var base map[string]string
+	if node != nil {
 		base = node.WorkflowImages
 	}
+	base = lc.WorkflowImagesEffective(base)
 	plan.imageMap = plan.imageNow
 	var published *config.Catalog
 	if node != nil {
@@ -738,7 +739,7 @@ func reposEnrolmentImage(plan *reposEnrolment, lc *localcfg.Config, node *projec
 			continue
 		}
 		if next == nil {
-			next = maps.Clone(base)
+			next = maps.Clone(lc.WorkflowImages)
 			if next == nil {
 				next = map[string]string{}
 			}
@@ -1056,7 +1057,7 @@ func reposEnrolmentStages(ctx context.Context, cmd *cobra.Command, o *projectRep
 	// printed over a step the run did not answer — a line that says the change is
 	// still owed belongs above it, or nowhere (D1563, and the settle is what
 	// clears the record the run above answered).
-	if err := chainSettle(cmd, lc, plan.path, queued, names, stages); err != nil {
+	if err := chainSettle(cmd, lc, plan.path, queued, names, stages, false); err != nil {
 		return err
 	}
 	reposEnrolmentReport(cmd, lc, plan, stages)

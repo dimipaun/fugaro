@@ -33,25 +33,32 @@ func (e *initEngine) jobModelSwitch(ctx context.Context) bool {
 	if e.lc == nil || o.planOnly || o.forget || o.printVars {
 		return false
 	}
-	if len(e.lc.WorkflowImages) == 0 {
+	// The jobs serve the merged map, so the entries other machines published are
+	// checked and counted with this file's own.
+	var published projectpolicy.Policy
+	if p, _, err := e.r.policyMemo().read(ctx, e.lc); err == nil && p != nil {
+		published = *p
+	}
+	images := workflowImagesForPublish(e.lc, published.WorkflowImages)
+	if len(images) == 0 {
 		return false
 	}
 	// The mapping is kept whatever D3604's pieces say: since J5d-a every launch
 	// runs on a profile job and a workflow the node does not map is refused, so
 	// a dropped map strands the project (the App-key piece alone is never on).
 	// An unbuilt image is only named: the build update started is what fixes it.
-	entry, err := e.jobModelUnbuiltEntry(ctx)
+	unbuilt, err := unbuiltCatalogEntries(ctx, e.lc, published.ImageCatalog, jobModelMappedEntries(images))
 	switch {
 	case err != nil:
 		e.r.warn(fmt.Sprintf("reading the catalog build records failed (%s); whether every mapped image is built is not checked",
 			oneLineCLI(err.Error())))
-	case entry != "" && e.r.nameUnbuiltOnce(entry):
+	case len(unbuilt) > 0 && e.r.nameUnbuiltOnce(unbuilt[0]):
 		e.r.warn(fmt.Sprintf("the image of %s is not built yet: run %s image build %s",
-			pluginwire.Printable(entry), selfCommand(), pluginwire.Printable(entry)))
+			pluginwire.Printable(unbuilt[0]), selfCommand(), pluginwire.Printable(unbuilt[0])))
 	}
 	e.jobModelSwitched = true
 	fmt.Fprintf(e.r.w, "job switch: launches move to the profile jobs (%d mapped entries); the old jobs and accounts stay and runs in flight are untouched\n",
-		len(e.lc.WorkflowImages))
+		len(images))
 	return true
 }
 
@@ -60,8 +67,13 @@ func (e *initEngine) jobModelSwitch(ctx context.Context) bool {
 // carries it is the one whose removals have run.
 const jobModelRoutingRelease2 = 2
 
-// jobModelUnbuiltEntry is the first catalog entry the mapping names whose image
-// no build has produced, and the empty string when every one of them is built.
+// errNoRecords is the config naming no runs bucket: no build record can exist,
+// so a caller that knows that may count every entry unbuilt.
+var errNoRecords = errors.New("the runs bucket, which holds the catalog build records, is not named in this config")
+
+// unbuiltCatalogEntries is every entry no build has produced. "Prebuilt" is
+// judged over the catalog ProfileJobs uses (local, else published), and the
+// read is strict so a 403 is an error, never "unbuilt".
 //
 // A profile job deployed for an entry with no image is a launch that fails, so
 // the switch waits for the build: the update that starts one (IM7's own
@@ -79,27 +91,6 @@ const jobModelRoutingRelease2 = 2
 // a plain or clone workflow now maps onto (AS6, D3680, R7) — is not waited for:
 // no build was ever going to record it, so waiting would drop the whole mapping
 // (jobModelPrebuiltEntries).
-func (e *initEngine) jobModelUnbuiltEntry(ctx context.Context) (string, error) {
-	return unbuiltCatalogEntry(ctx, e.lc, jobModelMappedEntries(e.lc.WorkflowImages))
-}
-
-// errNoRecords is the config naming no runs bucket: no build record can exist,
-// so a caller that knows that may count every entry unbuilt.
-var errNoRecords = errors.New("the runs bucket, which holds the catalog build records, is not named in this config")
-
-// unbuiltCatalogEntry is the first of unbuiltCatalogEntries, judged over the
-// local catalog alone.
-func unbuiltCatalogEntry(ctx context.Context, lc *localcfg.Config, entries []string) (string, error) {
-	got, err := unbuiltCatalogEntries(ctx, lc, nil, entries)
-	if err != nil || len(got) == 0 {
-		return "", err
-	}
-	return got[0], nil
-}
-
-// unbuiltCatalogEntries is every entry no build has produced. "Prebuilt" is
-// judged over the catalog ProfileJobs uses (local, else published), and the
-// read is strict so a 403 is an error, never "unbuilt".
 func unbuiltCatalogEntries(ctx context.Context, lc *localcfg.Config, published *config.Catalog, entries []string) ([]string, error) {
 	url := recordReadURL(lc)
 	if url == "" {
@@ -138,6 +129,16 @@ func unbuiltCatalogEntries(ctx context.Context, lc *localcfg.Config, published *
 		}
 	}
 	return out, nil
+}
+
+// unbuiltCatalogEntry is the first of unbuiltCatalogEntries, judged over the
+// local catalog alone.
+func unbuiltCatalogEntry(ctx context.Context, lc *localcfg.Config, entries []string) (string, error) {
+	got, err := unbuiltCatalogEntries(ctx, lc, nil, entries)
+	if err != nil || len(got) == 0 {
+		return "", err
+	}
+	return got[0], nil
 }
 
 // jobModelPrebuiltEntries is the entries the mapping may name whose image this

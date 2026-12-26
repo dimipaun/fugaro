@@ -22,7 +22,7 @@ func TestDocsProjectConfigPublishing(t *testing.T) {
 			"a rollback is not mirrored. A failed mirror never fails the publish, and `fugaro apply` mirrors the current generation.",
 			"`fugaro-user`, `fugaro-host`, `fugaro-version` and, from `--message`, `fugaro-message`",
 			"Publishing and pulling never add or drop one",
-			"the layer is replaced whole, after its diff",
+			"`fugaro update` refuses a file that differs from the published one and names the keys",
 			"`fugaro apply` says so in one line: the change applies at the next update",
 		},
 		"docs/shared-config/spec.md": {

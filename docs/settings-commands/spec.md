@@ -362,7 +362,7 @@ And one migration, in the same command (SD5, D842, D844):
 stage that writes whenever the file differs from the object would, on a second machine, replace an
 operator's newer layer or policy node with this machine's older file, and say nothing about it. So
 each stage **records the generation** the local file was seeded from or last published at
-(reconciliation §4 holds where it lives and what the first `update` does when nothing is recorded),
+(reconciliation §4 holds where it lives and what `update` does when nothing is recorded),
 and when the published generation has moved since, it **refuses to publish**, shows the three-way
 state (this machine's file, the generation it was written from, the object published now), and
 offers to re-seed the local file from the published one under confirmation, with a backup. The

@@ -230,6 +230,12 @@ type Actor struct {
 	Class Class
 	Name  string
 	Now   time.Time
+	// EndedRuns is the runs the caller read as over or never started, which is
+	// what lets a cancel stop an item the document still calls running.
+	EndedRuns []string
+	// LostRuns is the ended ones nothing will ever report on, so the cancel
+	// closes their attempt itself.
+	LostRuns []string
 }
 
 // Apply returns the state a patch makes of another one, or the refusal that
@@ -812,7 +818,8 @@ func reopenBump(w *WorkItem) {
 	}
 }
 
-// applyCancel stops an item nothing is running: queued, failed or blocked —
+// applyCancel stops an item nothing is running: queued, failed, blocked, or
+// running under an attempt the caller read as over (Actor.EndedRuns) —
 // the moves CanMoveTo already allows into cancelled — land as cancelled with
 // the reason they were stopped for, recorded where an archive's outcome goes,
 // and a later work_item_archive takes the item out of the work list.
@@ -845,6 +852,18 @@ func applyCancel(s *State, op CancelOp, a Actor) error {
 	switch w.Phase {
 	case PhaseQueued, PhaseFailed, PhaseBlocked:
 	case PhaseRunning, PhaseReview:
+		// The attempt stays open: the daemon records how it ended, or abandons
+		// one that never started, and never starts a finished item's again.
+		if _, it, ok := s.RunningAttempt(w.ID); ok && slices.Contains(a.EndedRuns, it.RunID) {
+			if slices.Contains(a.LostRuns, it.RunID) {
+				for n := range s.Intents {
+					if s.Intents[n].ID == it.ID {
+						s.Intents[n].Outcome = OutcomeCancelled
+					}
+				}
+			}
+			break
+		}
 		return fmt.Errorf("%w: %q is %s and a run is in flight: stop the run with `fugaro cancel`", ErrInvalid, safetext.OneLine(w.ID), w.Phase)
 	default:
 		return fmt.Errorf("%w: %q is already %s, and there is nothing to stop", ErrInvalid, safetext.OneLine(w.ID), w.Phase)
@@ -859,6 +878,16 @@ func applyCancel(s *State, op CancelOp, a Actor) error {
 	// The item is stopped for good, so a pause on it has nothing left to hold.
 	dropHold(s, w.ID)
 	return nil
+}
+
+// RunningAttempt is a running item's open attempt.
+func (s State) RunningAttempt(id string) (WorkItem, Intent, bool) {
+	w, ok := s.Item(id)
+	if !ok || w.Phase != PhaseRunning {
+		return WorkItem{}, Intent{}, false
+	}
+	it, open := openIntentOf(s, id)
+	return w, it, open
 }
 
 // applyArchive moves an item out of the work list. What may leave is what

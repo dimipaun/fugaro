@@ -1,6 +1,6 @@
 # Project Claude accounts: one OAuth token per (profile, account)
 
-Status: **0.9.0, released.** The released Fugaro is 0.48.0, and 0.9.0 is the first release any of this page works on:
+Status: **0.9.0, released.** The released Fugaro is 0.49.0, and 0.9.0 is the first release any of this page works on:
 the `claude_accounts` field inside a profile, the `accounts` block in the published policy and the
 jobs they name all ship in 0.9.0 (policy version 3,
 [`internal/projectpolicy/version.go`](../internal/projectpolicy/version.go)), and a 0.8.x binary
@@ -89,15 +89,16 @@ fugaro accounts add <name> --shared
 
 Without `--shared`, `fugaro accounts add <name>` stores a token of your own in your own pool (`mine`
 by default), served to the runs you launch and to nobody else; it writes no config and converges
-nothing. The rest of this page is the project's account, which is `--shared`.
+nothing, and in a checkout whose `fugaro.yaml` has `gcp_project:` it needs no local config. The rest of this page is the project's account, which is `--shared`.
 
 That one command is the whole of it, and it is the path this page is about. It writes both
 declarations of §3 — the account's `claude_accounts.<name>` entry and the name in one
 profile's `claude_accounts` — and does the rest in the same run: the token is stored **project-wide**
 as a new version of `claude-oauth-token-<name>`, and the installation is converged on the account —
 the policy node published, the account's job deployed, this checkout's repository root moved —
-through the stages `fugaro update` runs, behind one confirmation. Its last line says what is left,
-which is a `fugaro run` and never an update.
+through the stages `fugaro update` runs, behind one confirmation. Its last line says what is left: a
+`fugaro run`, or `fugaro update` where the installation's plan would remove something. No `accounts`
+command applies such a plan; the policy is published all the same.
 
 The rules §4 states are applied to the config this would write, before anything is written.
 
@@ -667,11 +668,11 @@ named it**, on the same bytes, rather than leave an access pointing at nothing.
 `fugaro accounts pool ls` prints each pool's strategy, its members in order, which half of a run
 serves them.
 
-All three are **offline** — they read and write this config file and reach no bucket, no database
-and no host, `ls --json` alone excepted, which reads the project's database for its figures — and
-the two writes are the **owner's**: a pool decides where a project's calls may be spent, so a
-coding agent's session is refused, whatever it passes (§7's rule, and the same one `fugaro accounts
-add` states for the token).
+With `--shared`, the two writes edit this config file. `ls` reads it too or, in a checkout on a
+machine with no local config, the config an operator published; it reads your own pools at the
+credentials service, and `--json` reads the project's database for its figures. A coding
+agent's session may run the shared writes, which name only accounts this config already declares
+(D3425), and is refused for your own pools.
 
 **A pool's members are all served by one half of a run, and a pool may not name members of both.**
 An `openrouter` or `vertex` member is served by the run's own gateway; a `claude-oauth` or
@@ -786,8 +787,8 @@ fugaro accounts alias rm <alias>
 
 `set` declares the alias or repoints it and then converges in the same command — the policy node with
 the account the keys now resolve to, the job set, and this checkout's repository root, through the
-stages `fugaro update` runs (§5) — so its last line is what is left, which is nothing. It **adds** the
-new target's job and **never deletes** the old target's (D2095): the account may still be served by
+stages `fugaro update` runs (§5) — so its last line is what is left: nothing, or `fugaro update` (§5). It
+**adds** the new target's job and **never deletes** the old target's (D2095): the account may still be served by
 another profile or named by another alias, and a job delete takes the executions on it. It asks nothing
 — no typed name and no confirmation — and a coding agent's session is refused before it reads anything
 (D2097), as `fugaro accounts add`'s token step is, because a repoint decides which credential this
@@ -859,8 +860,8 @@ fugaro accounts switch <from> <to> --dry-run
 in `default_claude_account: belong -> bmb` — and writes them in one edit. Then it converges, in the
 same command and after the write, exactly as `fugaro accounts alias set` does (§15): the policy node,
 the job set and this checkout's repository root, through the stages `fugaro update` runs, so its last
-line is what is left, which is nothing. It asks nothing, and a coding agent's session is refused
-before it reads anything, as every command that decides which credential this project's stages spend
+line is what is left: nothing, or `fugaro update` (§5). It asks nothing, and a coding agent's session is
+refused before it reads anything, as every command that decides which credential this project's stages spend
 is. `--dry-run` prints the keys and the diff and writes nothing.
 
 **The two blocks that are not the choice are left alone.** `claude_accounts` keeps both names and

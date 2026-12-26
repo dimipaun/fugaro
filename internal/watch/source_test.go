@@ -192,7 +192,10 @@ func TestMidnightResubscribe(t *testing.T) {
 	f.Set(budget.PathSpendGlobal(d+1), map[string]any{"spent": 7000000})
 	f.Set(budget.PathSpendRepo(d, "old"), map[string]any{"spent": 5})
 	r := start(t, f, c, Options{}, false)
-	r.until("yesterday", func(v View) bool { return v.Project.Spent == usd && v.Day == budget.DayDate(d) })
+	// The agents and the counters are streams of their own: both are in first.
+	r.until("yesterday", func(v View) bool {
+		return v.Project.Spent == usd && v.Day == budget.DayDate(d) && len(v.Repos) == 2 && len(runIDs(v)) == 1
+	})
 	c.Add(3 * time.Second)
 	v := r.until("today", func(v View) bool { return v.Day == budget.DayDate(d+1) && v.Project.Spent == 7*usd })
 	if len(v.Repos) != 1 || v.Repos[0].Name != "lib" { // lib has agents; "old" and yesterday's counters are gone

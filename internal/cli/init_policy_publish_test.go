@@ -474,47 +474,22 @@ func TestUpdatePolicyStageRefusesWhenThePublishedGenerationIsNewer(t *testing.T)
 	}
 }
 
-// TestUpdatePolicyPublishRefusesANodeItDoesNotModel: P8 at the publish's own
-// write. A node at this version that carries a top-level key this Fugaro knows
-// nothing about is not one a publish may rewrite — the document it builds does
-// not carry that member, so the write would drop it, and a newer Fugaro's
-// policy is not this binary's to narrow. The refusal names the count of those
-// keys and never a value, and nothing is written.
-func TestUpdatePolicyPublishRefusesANodeItDoesNotModel(t *testing.T) {
+// TestUpdatePolicyPublishCarriesAKeyItDoesNotKnow: the publish builds the node
+// from this machine's config, and keeps a newer Fugaro's key as it was.
+func TestUpdatePolicyPublishCarriesAKeyItDoesNotKnow(t *testing.T) {
 	f := newProjectFixture(t, "")
 	node := staleBudgetNode()
 	node["future_block"] = map[string]any{"a": 1}
 	f.db.Set(projectpolicy.PathShared(), node)
-	h := newMigrationRig(t, f, &initOptions{})
-	before, err := json.Marshal(f.db.Value(projectpolicy.PathShared()))
-	if err != nil {
-		t.Fatal(err)
+	before := nodeETag(t, f)
+	if out, err := newMigrationRig(t, f, &initOptions{}).apply(t, true); err != nil {
+		t.Fatalf("%v\n%s", err, out)
 	}
-
-	out, err := h.apply(t, true)
-	if err == nil {
-		t.Fatalf("the publish rewrote a node it does not model:\n%s", out)
+	if nodeETag(t, f) == before {
+		t.Fatal("the stage published nothing")
 	}
-	for _, want := range []string{"1 key(s) this Fugaro does not know", "brew upgrade dimipaun/tap/fugaro", "update again"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	// The keys are named — it is the values a refusal never carries, since a
-	// node may hold anything under them — so the operator knows which block is
-	// the newer Fugaro's.
-	if !strings.Contains(err.Error(), "future_block") {
-		t.Errorf("the refusal does not name the key: %v", err)
-	}
-	after, err := json.Marshal(f.db.Value(projectpolicy.PathShared()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(before) != string(after) {
-		t.Errorf("the node changed:\nbefore %s\nafter  %s", before, after)
-	}
-	if gen := recordedGeneration(t, f); gen != "" {
-		t.Errorf("a refused publish recorded policy_generation = %q", gen)
+	if raw := nodeJSON(t, f, projectpolicy.PathShared()); !strings.Contains(raw, `"future_block":{"a":1}`) {
+		t.Errorf("the publish dropped or changed the key:\n%s", raw)
 	}
 }
 
@@ -2341,7 +2316,7 @@ func TestConfirmEmptyAllowListNeedsSomebodyWhoCanReadIt(t *testing.T) {
 			if err != nil {
 				t.Fatalf("a person at the terminal was refused: %v", err)
 			}
-			if !strings.Contains(out.String(), "⚠ CONFIRM (project aurora)") {
+			if !strings.Contains(out.String(), "⚠ the published policy admits no repository") {
 				t.Errorf("the warning was not shown:\n%s", out)
 			}
 			if spy.read {
@@ -2395,7 +2370,7 @@ func TestProjectPolicyPublishWarnsBeforeAnEmptyAllowList(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("the publish was refused at a terminal: %v\n%s%s", err, outBuf.String(), errOut.String())
 	}
-	for _, want := range []string{"⚠ CONFIRM (project aurora)", "every run stops before it starts", "fugaro project repos add provider/owner/name"} {
+	for _, want := range []string{"⚠ the published policy admits no repository", "every run stops before it starts", "fugaro project repos add provider/owner/name"} {
 		if !strings.Contains(outBuf.String(), want) {
 			t.Errorf("the publish does not say %q:\n%s", want, outBuf.String())
 		}

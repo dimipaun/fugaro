@@ -157,7 +157,12 @@ func (e *initEngine) checkoutJobRepos(ctx context.Context) []repoView {
 	for _, name := range slices.Sorted(maps.Keys(lc.Repos)) {
 		listed = append(listed, repofiles.Listed{Repo: name, Provider: lc.Repos[name].Provider})
 	}
-	repos, _, err := repofiles.Read(ctx, repofiles.Input{Repos: listed}, open)
+	in := repofiles.Input{Repos: listed}
+	if len(listed) > 1 {
+		in.Progress = e.readingRepos
+		defer e.readingDone()
+	}
+	repos, _, err := repofiles.Read(ctx, in, open)
 	if err != nil {
 		return nil
 	}

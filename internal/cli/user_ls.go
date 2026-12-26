@@ -36,9 +36,9 @@ import (
 //
 // The members this machine's own config carries that a grant cannot hold —
 // group:, domain:, serviceAccount: — are listed as legacy, which is what F25
-// makes of them: they keep the cloud grant RS3's derive carries into the
-// installation's IAM lists, and the resolver ranks none of them, because the
-// CLI cannot read a caller's groups.
+// makes of them: their cloud grant is the installation's, which every update
+// carries on, and the resolver ranks none of them, because the CLI cannot read a
+// caller's groups.
 
 type userLsOptions struct {
 	cloudOptions
@@ -192,10 +192,10 @@ allow_repos taken into account (a repository the policy does not admit cannot
 run at all, so nobody holds a role in it). A repository outside allow_repos is
 reported as such rather than as a role of nobody.
 
-Legacy members are listed as legacy: a group:, domain: or serviceAccount:
-member in this machine's own config keeps the IAM grant the installation
-derives, and the resolver ranks none of them, because the CLI cannot read a
-caller's groups.
+Legacy members are listed as legacy: the group:, domain: and serviceAccount:
+members in this machine's own config, which the last fugaro update here wrote.
+Their IAM grants are the installation's, and the resolver ranks none of them,
+because the CLI cannot read a caller's groups.
 
 --me prints your own role and the scope it is held at, and nothing about anybody
 else. It reads the same grants node and the same resolver the commands gate on:

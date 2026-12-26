@@ -430,6 +430,7 @@ func (r *run) prepareResume(ctx context.Context) error {
 		return fmt.Errorf("resuming run %s: the task has no pr but the paused run opened PR #%d; launch the resume with fugaro resume", pausedID, prevRec.PR.Number)
 	}
 	r.inheritRulings(prevRec, pausedID)
+	r.readPrevAccount(ctx, paused)
 	r.rec.ReadonlyRestored = runstore.NewConflictPaths(prevRec.ReadonlyRestored)
 	if !gitprov.SameCommit(r.follow.startSHA, rec.Checkpoint) {
 		return fmt.Errorf("resuming run %s: %w: it paused at %s and %s is at %s, so this checkout is not the work in progress it pushed",

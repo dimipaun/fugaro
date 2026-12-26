@@ -182,9 +182,17 @@ func coordinatorReadsGitHub(repos []infra.CoordinatorRepo) bool {
 // the account fails the bindings -- and a fresh project's first
 // `fugaro update --firebase-project` would otherwise stop there and ask for a
 // re-run. A retry re-plans and re-judges the new plan; it never applies the
-// saved plan of the failed attempt.
-func (r *initRun) applyRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, root, what string, imports []tf.ImportKey) (applied, stop bool, err error) {
+// saved plan of the failed attempt. rewrite writes the tfvars of a retry, whose
+// wait is long enough for a revoke made elsewhere.
+func (r *initRun) applyRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, root, what string, imports []tf.ImportKey, rewrite func(context.Context) error) (applied, stop bool, err error) {
+	retrying := false
 	cycle := func(ctx context.Context) (*tf.Plan, error) {
+		if retrying {
+			if err := rewrite(ctx); err != nil {
+				return nil, err
+			}
+		}
+		retrying = true
 		changed, err := t.Plan(ctx, infra.PlanFile)
 		if err != nil {
 			return nil, remote(err)
@@ -227,6 +235,7 @@ func (r *initRun) applyRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd 
 			if r.o.planOnly {
 				fmt.Fprintln(r.w, r.planOnlyLine(filepath.Join(wd.Root, infra.PlanFile)))
 				stop = true
+				r.countExtra(counts) // the stage's row says what this root would do
 				return plan, nil
 			}
 			if err := r.confirmPlanned(counts.String()+" applied "+what, "nothing was applied", plan, r.notCoveredFirebase(plan, imports)); err != nil {
@@ -366,6 +375,14 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 	if err != nil {
 		return initErr(err)
 	}
+	if r.madeTheProject() {
+		// This run takes Google's default accounts' roles back at its end.
+		for _, a := range risks {
+			fmt.Fprintf(r.progress(), "default service account with a primitive role, removed at the end of this run: %s\n", a)
+			skipped = slices.DeleteFunc(skipped, func(s string) bool { return s == "serviceAccount:"+a })
+		}
+		risks = nil
+	}
 	for _, s := range skipped {
 		r.warn("not a budget admin (owners and editors who are users or groups are; a service account can be added with --budget-admin): " + s)
 	}
@@ -449,6 +466,9 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 	if err != nil || stop {
 		return err
 	}
+	if r.o.planOnly && (outs.HistoryServiceAccount == "" || spec.Coordinator != nil && outs.CoordinatorServiceAccount == "") {
+		return nil // the apply this preview left out creates them
+	}
 	if outs.HistoryServiceAccount == "" {
 		return remote(errors.New("the installation has no history account in its outputs; the first apply did not create it"))
 	}
@@ -481,7 +501,7 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 	fo, stop, err := r.applyFirebaseRoot(ctx, c, bin, lc, spec, firebaseRootInputs{
 		fp: fp, admins: admins, outs: outs, issuer: issuer, dbExists: dbExists, dbKnown: dbKnown,
 	})
-	if err != nil || stop {
+	if err != nil || stop || r.o.planOnly {
 		return err
 	}
 
@@ -582,9 +602,18 @@ func (r *initRun) applyFirebaseRoot(ctx context.Context, c *infra.Clients, bin s
 	if err != nil {
 		return fo, false, err
 	}
-	fspec, err := infra.Firebase(spec, infra.FirebaseInputs{FP: in.fp, Admins: in.admins, BudgetAdmins: r.budgetAdmins(lc), HistoryAccount: in.outs.HistoryServiceAccount, CoordinatorAccount: in.outs.CoordinatorServiceAccount, WorkspaceServiceAccount: lc.WorkspacePin.ServiceAccount, IssuerAccount: in.issuer, FirestoreDatabaseExists: in.dbExists})
+	// The people are derived here and not taken from the caller, whose copy is
+	// from before the installation root's apply.
+	compose := func(ctx context.Context) (infra.FirebaseSpec, error) {
+		if err := r.rosterOfNow(ctx, &spec); err != nil {
+			return infra.FirebaseSpec{}, err
+		}
+		fspec, err := infra.Firebase(spec, infra.FirebaseInputs{FP: in.fp, Admins: in.admins, BudgetAdmins: r.budgetAdmins(lc), HistoryAccount: in.outs.HistoryServiceAccount, CoordinatorAccount: in.outs.CoordinatorServiceAccount, WorkspaceServiceAccount: lc.WorkspacePin.ServiceAccount, IssuerAccount: in.issuer, FirestoreDatabaseExists: in.dbExists})
+		return fspec, initErr(err)
+	}
+	fspec, err := compose(ctx)
 	if err != nil {
-		return fo, false, initErr(err)
+		return fo, false, err
 	}
 	backend, err := fwd.WriteBackend(spec.StateBucket, infra.StatePrefixFirebase)
 	if err != nil {
@@ -623,15 +652,21 @@ func (r *initRun) applyFirebaseRoot(ctx context.Context, c *infra.Clients, bin s
 	// one is an installation that has them, and it keeps them. A state that
 	// manages none keeps the plan's false, which is the direction that costs a
 	// read and never a failed apply.
-	if !in.dbKnown {
-		fspec.FirestoreDatabaseExists = runIndexIndexesManaged(managed)
+	writeVars := func() error {
+		if !in.dbKnown {
+			fspec.FirestoreDatabaseExists = runIndexIndexesManaged(managed)
+		}
+		vars, err := infra.FirebaseVars(fspec)
+		if err != nil {
+			return err
+		}
+		if err := fwd.WriteVars(vars); err != nil {
+			return userErr("writing the Firebase tfvars: %v", err)
+		}
+		return nil
 	}
-	vars, err := infra.FirebaseVars(fspec)
-	if err != nil {
+	if err := writeVars(); err != nil {
 		return fo, false, err
-	}
-	if err := fwd.WriteVars(vars); err != nil {
-		return fo, false, userErr("writing the Firebase tfvars: %v", err)
 	}
 	// Read-only discovery of the Firebase project's own singletons that the
 	// state does not manage: a look-alike is refused before any plan or
@@ -657,7 +692,12 @@ func (r *initRun) applyFirebaseRoot(ctx context.Context, c *infra.Clients, bin s
 	if names := adoptedNames(im); names != "" {
 		what = fmt.Sprintf("to the Firebase project %s (adopting the existing %s; the Realtime Database, a restricted web API key, the token signer and the grants on it)", in.fp, names)
 	}
-	applied, stop, err := r.applyRoot(ctx, c, ft, fwd, "firebase", what, im.Keys())
+	applied, stop, err := r.applyRoot(ctx, c, ft, fwd, "firebase", what, im.Keys(), func(ctx context.Context) (err error) {
+		if fspec, err = compose(ctx); err != nil {
+			return err
+		}
+		return writeVars()
+	})
 	if err != nil || stop {
 		return fo, stop, err
 	}
@@ -939,6 +979,9 @@ func adoptOrder(name string) int {
 // what initFirebase did.
 func (r *initRun) firebaseHistory(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec) error {
 	if r.fb == nil {
+		if r.o.planOnly {
+			return nil // a preview has no Firebase outputs to plan the job with
+		}
 		return errors.New("the Firebase root's outputs are not known: the firebase stage did not run before the history job")
 	}
 	r.installLabel = " (the history job and its sweep schedule)"
@@ -946,7 +989,11 @@ func (r *initRun) firebaseHistory(ctx context.Context, c *infra.Clients, t *tf.T
 	if err != nil || stop {
 		return err
 	}
-	fmt.Fprintf(r.w, "The budget backend of project %s is in Firebase project %s. Each repository needs fugaro update to pick up the jobs' environment.\n", lc.Name, cmp.Or(r.o.firebaseProject(), lc.GCPProject))
+	w := r.w
+	if len(lc.Repos) == 0 {
+		w = r.stageDetail()
+	}
+	fmt.Fprintf(w, "The budget backend of project %s is in Firebase project %s. Each repository needs fugaro update to pick up the jobs' environment.\n", lc.Name, cmp.Or(r.o.firebaseProject(), lc.GCPProject))
 	return nil
 }
 
@@ -1145,7 +1192,7 @@ func (r *initRun) deployDatabase(ctx context.Context, db *infra.DB, fp string, i
 		fmt.Fprintln(r.w, "  Identity Platform: already initialized, left as it is")
 	}
 	for _, l := range fsLines {
-		fmt.Fprintf(r.w, "  %s\n", l)
+		fmt.Fprintf(r.stageDetail(), "  %s\n", l)
 	}
 	what := "writes the database as listed, as you (project owner, editor or budget admin), and then the local config"
 	if idp.missing {
@@ -1205,7 +1252,7 @@ func (r *initRun) confirmDatabase(what string) error {
 // region itself: the two are different settings, and the location is the one
 // that is permanent.
 func (r *initRun) locationLine(loc string) {
-	fmt.Fprintf(r.w, "the Firestore database is created in %s, and a database's location can NEVER be changed.\n", loc)
+	fmt.Fprintf(r.screen(), "the Firestore database is created in %s, and a database's location can NEVER be changed.\n", loc)
 }
 
 // deployFirestore is the run history's own database, and it is the LAST step of

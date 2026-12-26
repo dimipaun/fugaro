@@ -352,6 +352,8 @@ type Step struct {
 	// an internal ID (StepShown): the log keeps the name, and every line a
 	// person reads carries this.
 	shown string
+	// doing replaces the label on the step in flight (Show); guarded by r.mu.
+	doing string
 	// since is when the step went up: the line in flight carries how long the
 	// step has been running, read from it.
 	since  time.Time
@@ -361,6 +363,18 @@ type Step struct {
 
 // label is the name the step's own line carries on the screen.
 func (s *Step) label() string { return shownName(s.name, s.shown) }
+
+// Show replaces the text a person sees on the step in flight, at the next
+// redraw and in the "still" line; "" gives the step's own back. The log and the
+// result line keep the step's name, and an ended step draws neither.
+func (s *Step) Show(text string) {
+	s.r.mu.Lock()
+	defer s.r.mu.Unlock()
+	s.doing = text
+}
+
+// inFlight is what the line in flight carries. Called with the lock held.
+func (s *Step) inFlight() string { return shownName(s.label(), s.doing) }
 
 // slowStep is the duration a step's result line carries once the work took
 // long enough to be worth saying. Under it the line is what it always was: a
@@ -547,6 +561,7 @@ func (s *Step) Abandon() {
 	}
 	s.ended = true
 	r.dropStep(s)
+	r.resumeDrawing()
 }
 
 // dropStep takes a step out of the lines in flight and clears what was drawn

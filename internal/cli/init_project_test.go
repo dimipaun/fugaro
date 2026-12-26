@@ -73,6 +73,7 @@ func newProjectRig(t *testing.T) *projectRig {
 	fb, bill := gcpfake.NewFirebaseMgmt(t), gcpfake.NewBilling(t)
 	fb.UseCRM(r.crm)
 	bill.UseCRM(r.crm)
+	pickerSources(t, bill)
 	b, err := os.ReadFile(r.cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -318,7 +319,7 @@ func TestProjectAndBillingInConfirmationText(t *testing.T) {
 	r := newProjectRig(t)
 	t.Setenv("GOOGLE_CLOUD_QUOTA_PROJECT", "my-quota-proj")
 	out, _, _ := r.run(t, true, "no\n", "--create-project", "--parent", "organizations/123456", "--display-name", "Fugaro New", "--link-billing", billingAcc)
-	for _, want := range []string{newProj, "organizations/123456", "Fugaro New", "my-quota-proj", "permanent", "Billing is linked separately", "CREATES"} {
+	for _, want := range []string{newProj, "organizations/123456", "Fugaro New", "my-quota-proj", "permanent", "CREATES"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the creation's confirmation lacks %q:\n%s", want, out)
 		}
@@ -967,8 +968,9 @@ func TestResumedProjectBannersSayResuming(t *testing.T) {
 
 	// Nothing on stdin: the two banners are the whole of it, and the resume
 	// runs to both of its changes.
+	screenOnly(t)
 	out, _, _ = r.run(t, true, "", "--create-project", "--link-billing", billingAcc)
-	if n := strings.Count(out, "⚠ CONFIRM: resuming project"); n != 2 {
+	if n := strings.Count(out, "⚠ resuming project"); n != 2 {
 		t.Errorf("%d confirmations say existing, want 2 (Firebase, billing):\n%s", n, out)
 	}
 	if len(r.crm.Creates()) != 0 || len(r.fb.Adds()) != 1 || len(r.bill.Links()) != 1 {
@@ -1355,7 +1357,10 @@ func TestBillingLeftForTheAdminAndTheRerunResumes(t *testing.T) {
 	// budget answer, which no config member holds either (askBudget is asked on
 	// a resumed creation too, R8) — before the typed confirmations of the
 	// creation it resumes.
-	out, errOut, err = r.run(t, true, string(rigor.Critical)+"\n"+resumedBudget+"\n"+initProjectName+"\n"+initProjectName+"\n"+newProj+"\n", "--operator", "user:dev@example.com", "--admin", "user:dev@example.com")
+	out, errOut, err = r.run(t, true, string(rigor.Critical)+"\n"+resumedBudget+"\n"+initProjectName+"\n"+initProjectName+"\n"+newProj+"\n", "--operator", "user:dev@example.com", "--admin", "user:dev@example.com", "--admin", "user:other@example.com")
+	if n := strings.Count(screenOf(out), "access as admins: user:dev@example.com, user:other@example.com\n"); n != 1 {
+		t.Errorf("the resumed setup's screen names who else gets access %d times, want once:\n%s", n, screenOf(out))
+	}
 	all = refusalText(out, errOut, err)
 	if err != nil || strings.Contains(all, "already exists") {
 		t.Fatalf("the rerun after billing was linked did not complete: %v\n%s", err, all)
@@ -1704,30 +1709,5 @@ func TestAdoptAndResumeRunTheQuotaPreflight(t *testing.T) {
 				t.Errorf("Firebase added %d time(s)", n)
 			}
 		})
-	}
-}
-
-// A resumed creation with no terminal owes --rigor only when the pause carried
-// no rigor_pending.
-func TestResumeWizardInputsNamesRigorOnlyWhenNotCarried(t *testing.T) {
-	for carried, wantMissing := range map[bool]bool{true: false, false: true} {
-		r := newProjectRig(t)
-		cfg, err := os.ReadFile(r.cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		add := "setup_pending: billing\n"
-		if carried {
-			add += "rigor_pending: critical\n"
-		}
-		if err := os.WriteFile(r.cfg, append(cfg, []byte(add)...), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		o := &initOptions{door: setupDoor.name, asJSON: true, linkBilling: billingAcc, cloud: cloudOptions{gcpProject: newProj}}
-		run := &initRun{o: o, w: &strings.Builder{}, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
-		_, _, flags, _ := run.wizardInputs(t.Context())
-		if got := len(flags) > 0 && strings.Contains(flags[0], "--rigor"); got != wantMissing {
-			t.Errorf("rigor_pending carried=%v: missing %v, want --rigor missing=%v", carried, flags, wantMissing)
-		}
 	}
 }

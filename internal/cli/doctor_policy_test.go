@@ -126,8 +126,7 @@ func TestDoctorOfflineSkipsThePolicyChecks(t *testing.T) {
 // P8's release skew in each direction: the remedies are opposite, so one
 // check carrying both would print the wrong one for half the states),
 // policy-unknown-keys (warning, a review finding: the node is in force, and
-// the keys this Fugaro does not read have no effect while every CLI reader
-// refuses the node), policy-vs-jobs (warning), allow-list-empty (warning) and
+// the keys this Fugaro does not read have no effect), policy-vs-jobs (warning), allow-list-empty (warning) and
 // policy-rules-skew
 // (warning, in all three of the states it exists for: the fixture an older
 // CLI's update --firebase-project leaves — the marker at RulesVersion and the deployed
@@ -333,12 +332,8 @@ func TestDoctorPolicyChecks(t *testing.T) {
 	})
 
 	t.Run("a policy node with a key this Fugaro does not know", func(t *testing.T) {
-		// A review finding: doctor reported the node as a published policy and
-		// said nothing about the key, though every CLI reader of that same node
-		// refuses it (refuseUnknownPolicyKeys) and the runner warns that the
-		// key has no effect. The check is a warning on top of the info line —
-		// the node is published and governs — and it names both the key and
-		// the remedies the readers name.
+		// The node governs without the key, so this is a warning on top of the
+		// info line.
 		_, db := doctorPolicyRig(t, doctorPolicy(nil), "")
 		db.Set(projectpolicy.PathShared(), map[string]any{
 			"version":     projectpolicy.Version,
@@ -353,8 +348,8 @@ func TestDoctorPolicyChecks(t *testing.T) {
 		if !ok || c.Severity != "warning" {
 			t.Fatalf("policy-unknown-keys = %+v (present %v), want a warning", c, ok)
 		}
-		if !strings.Contains(c.Problem, "model_costs") || !strings.Contains(c.Problem, projectpolicy.PathShared()) {
-			t.Errorf("the check does not name the key and the node: %+v", c)
+		if !strings.Contains(c.Problem, "model_costs") || strings.Contains(c.Problem, "refuse") {
+			t.Errorf("the check does not name the key as ignored: %+v", c)
 		}
 		// The move is a newer binary the operator installs, the same one the
 		// readers' refusal names: doctor cannot offer `fugaro update`, which
@@ -1242,64 +1237,6 @@ func TestDoctorRoutingCheckNamesTheLiveQuestion(t *testing.T) {
 	}
 	if strings.Contains(cm.Problem, "not read") {
 		t.Errorf("a node doctor read and decoded is reported as one it did not read: %+v", cm)
-	}
-}
-
-// TestDoctorReportsAPolicyNodeEveryReaderRefuses is the review of this task's
-// doctor change: a node can be published, in force by version and marker, and
-// still be refused by every reader — policy show, project show, repos ls and
-// the launch gates all refuse a node that lists a top-level key this Fugaro
-// does not know, because a key nobody reads is a policy that never takes
-// effect. doctor, the command an operator runs to find out why a run stopped,
-// printed that node as "a policy is published" (info) and nothing else, so it
-// was the one reader that reported it as governing a run. The check is a
-// warning (it fails doctor under --strict, like allow-list-empty) and is
-// worded by refuseUnknownPolicyKeys, the helper the readers themselves use, so
-// doctor cannot come to say something else about the same node.
-//
-// Mutation (verified, run and restored): carry the check as Severity "info" —
-// the severity subtest fails, "policy-unknown-keys carries severity "info",
-// want warning: runs are refused by this node". Mutation (verified, run and
-// restored): make the branch fire on a node with only known keys
-// (`if err := refuseUnknownPolicyKeys(p); err != nil || len(p.AllowRepos) < 100`)
-// — the second half fails, the check appearing for a node nothing refuses.
-func TestDoctorReportsAPolicyNodeEveryReaderRefuses(t *testing.T) {
-	// The node is seeded as raw JSON: UnknownKeys is json:"-", filled in by
-	// Decode and never written back, so a Policy value built in Go cannot carry
-	// the key the case is about.
-	_, db := doctorPolicyRig(t, nil, "")
-	db.Set(projectpolicy.PathShared(), map[string]any{
-		"version":      projectpolicy.Version,
-		"budget":       map[string]any{"mode": "enforce", "per_run_usd": 5},
-		"allow_repos":  []string{"github/acme/app"},
-		"nonsense_key": true,
-	})
-	checks := doctorChecksByID(t)
-	if _, ok := checks["policy-published"]; !ok {
-		t.Fatal("the node was not read at all: no policy-published check")
-	}
-	c, ok := checks["policy-unknown-keys"]
-	if !ok {
-		t.Fatalf("a node every reader refuses is reported without a policy-unknown-keys check: %+v", checks)
-	}
-	if c.Severity != "warning" {
-		t.Errorf("policy-unknown-keys carries severity %q, want warning: runs are refused by this node", c.Severity)
-	}
-	for _, want := range []string{"nonsense_key", projectpolicy.PathShared(), "does not know", "never takes effect"} {
-		if !strings.Contains(c.Problem, want) {
-			t.Errorf("policy-unknown-keys does not name %q: %s", want, c.Problem)
-		}
-	}
-	// And it must not fire on a node whose keys are all known: a check that
-	// always fires is a check nobody reads.
-	_, known := doctorPolicyRig(t, nil, "")
-	known.Set(projectpolicy.PathShared(), map[string]any{
-		"version":     projectpolicy.Version,
-		"budget":      map[string]any{"mode": "enforce", "per_run_usd": 5},
-		"allow_repos": []string{"github/acme/app"},
-	})
-	if c, ok := doctorChecksByID(t)["policy-unknown-keys"]; ok {
-		t.Errorf("a node with only known keys is refused: %+v", c)
 	}
 }
 

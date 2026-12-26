@@ -296,19 +296,19 @@ func TestEstimateStaleCatalog(t *testing.T) {
 	t.Chdir(t.TempDir())
 	old := budgetNow
 	t.Cleanup(func() { budgetNow = old })
-	budgetNow = func() time.Time { return time.Date(2027, 3, 25, 0, 0, 0, 0, time.UTC) }
+	budgetNow = func() time.Time { return time.Date(2027, 4, 6, 0, 0, 0, 0, time.UTC) }
 	id := recentRunID(t, time.Hour, "abcd")
 	seedEstimateRun(t, f, id, estimateSeed{tokens: map[string]runstore.ModelTokenCounts{"claude-sonnet-5": {Input: 1_000_000}}})
 	ref := appSlug + "/" + id
 	doc := estimateUSD(t, "--run", ref, "--model", "claude-opus-5-5")
-	if doc.Catalog.CheckedAt != "2026-12-13" || doc.Catalog.Source == "" || doc.Catalog.AgeDays != 102 || !doc.Catalog.Stale {
-		t.Errorf("catalog = %+v, want the table's own source and 2026-12-13, 102 days old and stale", doc.Catalog)
+	if doc.Catalog.CheckedAt != "2026-12-25" || doc.Catalog.Source == "" || doc.Catalog.AgeDays != 102 || !doc.Catalog.Stale {
+		t.Errorf("catalog = %+v, want the table's own source and 2026-12-25, 102 days old and stale", doc.Catalog)
 	}
 	out, errOut, err := execute(t, "estimate", "--run", ref, "--model", "claude-opus-5-5")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "checked 2026-12-13") {
+	if !strings.Contains(out, "checked 2026-12-25") {
 		t.Errorf("the output does not name the table's date:\n%s", out)
 	}
 	if !strings.Contains(errOut, "older than 90 days") {
@@ -340,7 +340,7 @@ func TestEstimateNamesARowsOwnPublisher(t *testing.T) {
 		t.Errorf("catalog.source = %q, want Vertex's own page: the row carries its publisher, and the embedded table's source is the Claude page's", doc.Catalog.Source)
 	}
 	if doc.Catalog.CheckedAt != "2026-11-22" {
-		t.Errorf("catalog.checked_at = %q, want the day Vertex's prices were read (2026-11-22) and not the Claude table's 2026-12-13", doc.Catalog.CheckedAt)
+		t.Errorf("catalog.checked_at = %q, want the day Vertex's prices were read (2026-11-22) and not the Claude table's 2026-12-25", doc.Catalog.CheckedAt)
 	}
 	human, _, err := execute(t, "estimate", "--run", ref, "--model", "google/gemini-3-pro")
 	if err != nil {
@@ -349,7 +349,7 @@ func TestEstimateNamesARowsOwnPublisher(t *testing.T) {
 	if !strings.Contains(human, "cloud.google.com") {
 		t.Errorf("the human reading does not name the row's own publisher:\n%s", human)
 	}
-	if strings.Contains(human, "2026-12-13") {
+	if strings.Contains(human, "2026-12-25") {
 		t.Errorf("the human reading shows the Claude table's date beside Vertex's figure:\n%s", human)
 	}
 }

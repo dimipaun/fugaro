@@ -79,7 +79,7 @@ var doctorShorts = map[string]doctorShort{
 	// installed yet, so the upgrade is the one command, and the update behind it
 	// is the class's line once the binary is new.
 	"policy-newer-than-binary":       {"the published policy is newer than this Fugaro, so no run reads it.", "run `brew upgrade fugaro`"},
-	"policy-unknown-keys":            {"an unknown key in the published policy stops every reader from reading it.", "run `fugaro project policy show`"},
+	"policy-unknown-keys":            {"the published policy holds a key this Fugaro does not know and ignores.", "run `fugaro project policy show`"},
 	"allow-list-empty":               {"the published policy admits no repository, so every run stops before it starts.", ""},
 	"project-secret-stored":          {"a secret this checkout's jobs mount has no stored version.", ""},
 	"account-in-bundle":              {"a Claude account's token is not in the credentials bundle.", ""},

@@ -563,7 +563,7 @@ func bulkStages(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, pa
 		applyKeptLine(cmd.OutOrStdout(), names)
 		return err
 	}
-	if err := chainSettle(cmd, lc, path, queued, names, stages); err != nil {
+	if err := chainSettle(cmd, lc, path, queued, names, stages, false); err != nil {
 		return err
 	}
 	w := cmd.OutOrStdout()

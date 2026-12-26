@@ -9,6 +9,7 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -121,6 +122,7 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 		// Firebase stage's own lines, which are about this run's backend.
 		if !e.firstRun() {
 			e.r.warn(accessNoBackend)
+			e.warnFlagsLeaveOut(ctx)
 		}
 		return nil
 	}
@@ -131,8 +133,31 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if why := budgetDBUnadopted(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "this run migrates no roles there", selfCommand()+" update"); why != "" {
+	if why, err := budgetDBUnadoptedErr(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "this run migrates no roles there", selfCommand()+" update"); why != "" {
+		// A refusal says whose database it is; any other error is an outage, and
+		// the next update may read the roster this one could not.
+		e.r.rosterUnread = rosterOutage(err)
 		e.r.warn(why)
+		if !e.r.rosterUnread {
+			e.warnFlagsLeaveOut(ctx)
+			return nil
+		}
+		// An outage changes no roles: this machine's lists may lack someone the
+		// roster holds, and the installation's own are the last it applied.
+		e.readInstalled(ctx)
+		if roles := e.unnamedRoles(); roles != "" && e.accessInstalled != nil {
+			e.r.warn(fmt.Sprintf(accessOutage, roles))
+		}
+		operators, admins := e.previewedLists()
+		for _, m := range admins { // as deriveAccess lists a person who is one
+			if isUserMember(m) && !slices.Contains(operators, m) {
+				operators = append(slices.Clone(operators), m)
+			}
+		}
+		e.warnLeftOut(operators, admins)
+		e.spec.Launchers, e.spec.Operators = sortedMembers(operators), sortedMembers(admins)
+		// The credentials service's roster is read from the config's two lists.
+		e.lc.Terraform.Operators, e.lc.Terraform.Admins = slices.Clone(e.spec.Launchers), slices.Clone(e.spec.Operators)
 		return nil
 	}
 	// The client outlives the step: the installation root re-reads the node
@@ -146,17 +171,6 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 		return remote(err)
 	}
 	if !node.Found {
-		if e.r.o.planOnly {
-			// --plan-only applies nothing, and every other writer in the run
-			// reads the flag for exactly that reason (gateable, managedStage:
-			// the plan the user is shown must not be the one thing that
-			// changed the project). The migration is a write, so a preview of an
-			// installation at the previous shape leaves the node absent and the
-			// two lists the file's — the state the installation is in, which is
-			// what a plan is a plan of — and the next update that runs migrates
-			// them.
-			return nil
-		}
 		// The absent node is two states, and the marker tells them apart
 		// (accesslib.PathMigrated): an installation whose last grant was revoked
 		// holds a roster of nobody, and one whose lists the node has never held
@@ -174,24 +188,36 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 			return remote(err)
 		}
 		if !migrated {
+			if e.r.o.planOnly {
+				// --plan-only applies nothing, and every other writer in the run
+				// reads the flag for exactly that reason (gateable, managedStage:
+				// the plan the user is shown must not be the one thing that
+				// changed the project). The migration is a write, so a preview of an
+				// installation at the previous shape leaves the node absent and the
+				// two lists the file's — the state the installation is in, which is
+				// what a plan is a plan of — and the next update that runs migrates
+				// them. That update starts from the installation's own lists, so
+				// they are what a named one is compared with.
+				e.readForFlags(ctx)
+				e.warnLeftOut(e.previewedLists())
+				return nil
+			}
 			if node, err = e.migrateAccess(ctx, node); err != nil {
 				return err
 			}
-			if !node.Found {
-				// There is nothing to migrate: the lists the installation carries
-				// name no grant at all (a node of no grants IS no node, WriteIfMatch,
-				// and the cloud grants such an installation has are the legacy
-				// members'), or the installation's own outputs could not be read and
-				// that is said (accessNoOutputs). Either way there is nothing to
-				// derive from and the two lists stay the file's for this run, which
-				// is the state the installation was in before the step ran. The
-				// marker the first of the two has to leave is not written here
-				// either: it is a cloud write like the node, and it lands with it,
-				// past the run's confirmation and the guard (landSeed).
+			if !node.Found && !e.accessMark {
+				// A first run with no person to seed, or outputs that could not be
+				// read (accessNoOutputs): there is nothing to derive from, and the
+				// two lists stay the file's. Outputs that were read and name nobody
+				// the node can rank are not this case: the roster is then nobody,
+				// and is derived like any other (accessMark).
+				e.warnLeftOut(e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin))
 				return nil
 			}
 		}
 	}
+	read := node
+	e.accessRoster = &read
 	if e.r.o.operatorsChanged || e.r.o.adminsChanged {
 		// The fold is made in memory and NOT written here (foldedNode): the
 		// node is a cloud write, and this step runs before the run's own
@@ -205,12 +231,99 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 			return err
 		}
 	}
+	e.readInstalled(ctx)
 	e.deriveAccess(node)
-	e.heldAccess(ctx)
+	e.heldAccess()
 	return nil
 }
 
-// heldAccess reads the installation's own outputs and records the members they
+// rosterOutage reports whether err is the budget database out of reach, or
+// closed to this caller, and not its answer that it is another installation's.
+func rosterOutage(err error) bool {
+	var refused *infra.UserError
+	return err != nil && (!errors.As(err, &refused) || errors.Is(err, rtdb.ErrPermission))
+}
+
+// unnamedRoles is the lists no flag of this run names, "" when both are named.
+func (e *initEngine) unnamedRoles() string {
+	var roles []string
+	if !e.r.o.operatorsChanged {
+		roles = append(roles, "operators")
+	}
+	if !e.r.o.adminsChanged {
+		roles = append(roles, "admins")
+	}
+	return strings.Join(roles, " and ")
+}
+
+// warnFlagsLeaveOut is warnLeftOut where the run derives from no roster and
+// applies this machine's lists as they are. The outputs are read only for a
+// named list, so an ordinary update without a roster pays for no extra read.
+func (e *initEngine) warnFlagsLeaveOut(ctx context.Context) {
+	e.readForFlags(ctx)
+	e.warnLeftOut(e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin))
+}
+
+func (e *initEngine) readForFlags(ctx context.Context) {
+	if e.r.o.operatorsChanged || e.r.o.adminsChanged {
+		e.readInstalled(ctx)
+	}
+}
+
+// previewedLists is what the migrating update would leave each role: the flag's
+// list, else what the installation holds. Its launchers hold every admin too,
+// who is an operator only by a list of this machine that says so.
+func (e *initEngine) previewedLists() (operators, admins []string) {
+	operators, admins = e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin)
+	if e.accessInstalled == nil {
+		return operators, admins
+	}
+	// A nil list is an output this installation does not have (carriedMembers).
+	if !e.r.o.operatorsChanged && e.accessInstalled.Launchers != nil {
+		listed := operators
+		operators = slices.DeleteFunc(slices.Clone(e.accessInstalled.Launchers), func(m string) bool {
+			return slices.Contains(e.accessInstalled.Operators, m) && (isUserMember(m) || !slices.Contains(listed, m))
+		})
+	}
+	if !e.r.o.adminsChanged && e.accessInstalled.Operators != nil {
+		admins = e.accessInstalled.Operators
+	}
+	return operators, admins
+}
+
+// readInstalled reads the installation's own outputs, unless the migration has
+// or this is a first run, which has none. A run that cannot read them is not a
+// run that fails: `fugaro update` is the whole upgrade. It carries this
+// machine's own groups, domains and service accounts, and says so.
+func (e *initEngine) readInstalled(ctx context.Context) {
+	if e.accessInstalled != nil || e.firstRun() {
+		return
+	}
+	var spec infra.InstallationSpec
+	err := e.environment()
+	if err == nil {
+		spec, err = infra.Installation(e.lc, infra.InstallOptions{StateBucket: e.r.o.stateBucket})
+	}
+	if err == nil {
+		var outs infra.InstallationOutputs
+		if outs, err = e.r.installationOutputs(ctx, e.lc, e.bin, spec.StateBucket); err == nil {
+			e.accessInstalled = &outs
+			return
+		}
+	}
+	cause, _, _ := strings.Cut(err.Error(), "\n")
+	msg := fmt.Sprintf(accessUnread, report.Short(safetext.Field(cause)))
+	switch {
+	case e.r.o.operatorsChanged && e.r.o.adminsChanged:
+	case e.r.rosterUnread:
+		msg += fmt.Sprintf(accessAllLocal, e.unnamedRoles())
+	default:
+		msg += accessCarriesLocal
+	}
+	e.r.warn(msg)
+}
+
+// heldAccess records the members the installation's own outputs (readInstalled)
 // hold AT EACH OF THE TWO ROLES, so that the review screen announces this run's
 // lists without the grants node's own additions (accessAdded).
 //
@@ -249,29 +362,17 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 // one's: it writes its own config and leaves, and every stage that would change
 // the cloud refuses while that is true (init_new_machine.go's newMachineGuard),
 // so the lists this read would filter are never a plan's.
-func (e *initEngine) heldAccess(ctx context.Context) {
+func (e *initEngine) heldAccess() {
 	if e.firstRun() {
 		return
 	}
-	spec, err := infra.Installation(e.lc, infra.InstallOptions{StateBucket: e.r.o.stateBucket})
-	if err != nil {
+	if e.accessInstalled == nil {
+		// What it costs is said and not hidden: the review's lists are then the
+		// node's whole roster, additions included.
 		e.heldUnreadable()
 		return
 	}
-	// The migration above reads these same outputs on its own path (migrateAccess),
-	// and a converge that migrates pays both reads once: what this one is for is
-	// the review, which is taken later in the run than the node's write.
-	outs, err := e.r.installationOutputs(ctx, e.lc, e.bin, spec.StateBucket)
-	if err != nil {
-		// A run that cannot read them is not a run that fails: `fugaro update`
-		// is the whole upgrade, and this read is one sentence of an
-		// installation whose state bucket the run reads again for itself a
-		// moment later. What it costs is said and not hidden — the review's
-		// lists are then the node's whole roster, additions included.
-		e.heldUnreadable()
-		return
-	}
-	e.holdLists(outs)
+	e.holdLists(*e.accessInstalled)
 	e.r.accessHeldRead = true
 	if added := e.announceHeld(); len(added) > 0 {
 		e.r.warn(fmt.Sprintf(accessAdded, safetext.FieldListLine(added)))
@@ -349,8 +450,7 @@ func (e *initEngine) announceHeld() []string {
 // own outputs do not hold for that list's OWN ROLE: the ones the grants node
 // holds and this run was not told about (heldAccess) — a member it added, and
 // one it raised from the other role. Only `user:` members are read — the other
-// forms are carried from the machine's own list and are announced by the screen
-// with it (F25).
+// forms are carried from the installation's outputs (carriedMembers).
 func addedTo(list, held []string) []string {
 	var out []string
 	for _, m := range list {
@@ -374,9 +474,9 @@ func withoutMembers(members, drop []string) []string {
 // landFlagLists writes the roles step's two computed nodes: the migration's
 // (landSeed) and then this run's own --operator/--admin folded into it.
 //
-// It is called by the installation root on the two paths that lead to an apply,
-// and nowhere else: after the confirmation (or after the gate that stands in for
-// it) and before the plan is applied, and again where the plan was empty, so
+// It is called by the installation root on three paths and nowhere else: after
+// the confirmation (or after the gate that stands in for it) and before the plan
+// is applied, where the plan was empty, and where the root was not planned, so
 // that naming a list is still a change written where the roles live, and so that
 // an installation at the previous shape records its roster. Nothing before that
 // point writes: a run the user declined, one the guard refused, one whose state
@@ -396,7 +496,20 @@ func withoutMembers(members, drop []string) []string {
 // operator who named a list asked for a change to a role, and a change that
 // cannot be written may not look applied. It stops before anything is applied,
 // so the node and GCP then hold the same roster.
+//
+// The root runs more than once in a run, and the flags land once: folded again,
+// they would undo a grant or a revoke made elsewhere since.
 func (e *initEngine) landFlagLists(ctx context.Context) error {
+	err := e.landLists(ctx)
+	if e.accessGrantOwed && (err != nil || !slices.ContainsFunc(e.r.o.admins, isUserMember)) {
+		e.r.noteShown(accessMigratedNoGrants)
+		e.r.owe("grant a role in the grants node: fugaro update --firebase-project <gcp-project-id> --budget-admin, naming every budget admin")
+	}
+	e.accessGrantOwed = false
+	return err
+}
+
+func (e *initEngine) landLists(ctx context.Context) error {
 	if e.accessDB == nil {
 		return nil
 	}
@@ -406,7 +519,7 @@ func (e *initEngine) landFlagLists(ctx context.Context) error {
 	if err := e.landSeed(ctx); err != nil {
 		return err
 	}
-	if !e.r.o.operatorsChanged && !e.r.o.adminsChanged {
+	if e.accessLanded || !e.r.o.operatorsChanged && !e.r.o.adminsChanged {
 		return nil
 	}
 	node, err := accesslib.Read(ctx, e.accessDB)
@@ -414,17 +527,30 @@ func (e *initEngine) landFlagLists(ctx context.Context) error {
 		return remote(err)
 	}
 	if !node.Found {
-		// There is no node to fold into, and this run may not make one out of
-		// its own flags alone: the write above has said what happened to the
-		// migration's (refused by the caller's IAM, accessNeedsAdmin, or there
-		// was nothing to hold), the roster this run applies is the installation's,
-		// and a node written from the flags alone would be every other member's
-		// revocation on the next converge — the fold replaces a role's whole
-		// project-scope list.
-		return nil
+		// An absent node is one of two states (accesslib.PathMigrated). Unmarked,
+		// the installation's members are in no node yet — the migration's write
+		// was refused (accessNeedsAdmin) — and one written from the flags alone
+		// would revoke all of them on the next converge. Marked, the roster is
+		// nobody, so the flags are the whole of it: left unwritten, this run
+		// would grant their IAM and the next converge would take it away.
+		migrated, err := accesslib.Migrated(ctx, e.accessDB)
+		if err != nil {
+			return remote(err)
+		}
+		if !migrated {
+			return nil
+		}
 	}
-	_, err = e.foldFlagLists(ctx, e.accessDB, node)
-	return err
+	folded, err := e.foldFlagLists(ctx, e.accessDB, node)
+	if err != nil {
+		return err
+	}
+	// Someone granted or raised since the root read the node is in neither list
+	// the run has compared so far, so the people are the written node's.
+	e.warnLeftOut(slices.Concat(legacyMembers(e.spec.Launchers), projectMembers(folded, accesslib.RoleOperator)),
+		slices.Concat(legacyMembers(e.spec.Operators), projectMembers(folded, accesslib.RoleAdmin)))
+	e.accessLanded = true
+	return nil
 }
 
 // landFlaggedLists is landFlagLists for the installation root, which the engine
@@ -435,7 +561,33 @@ func (r *initRun) landFlaggedLists(ctx context.Context) error {
 	if r.landFlags == nil {
 		return nil
 	}
+	r.listsReached = true
 	return r.landFlags(ctx)
+}
+
+// warnListsUnapplied says a named list was lost, or may be. A run that stopped
+// before the config was written recorded it nowhere the rerun reads, but for the
+// people the grants node took; one whose every installation root was deferred
+// wrote it into the config alone, and the next update derives the lists from the
+// node and the installation's outputs, which never held it.
+func (e *initEngine) warnListsUnapplied() {
+	r, why := e.r, ""
+	switch {
+	case !r.o.operatorsChanged && !r.o.adminsChanged, r.o.planOnly:
+	case !r.listsWritten:
+		// A first run's own members are in its pending config, which it resumes.
+		if !e.firstRun() {
+			why = accessListsUnreached
+		}
+	case r.rosterUnread:
+		why = accessListsUnrecorded
+	case r.landFlags != nil && !r.listsReached:
+		why = accessListsUnapplied
+	}
+	if why != "" {
+		r.warn(why)
+		r.owe(why)
+	}
 }
 
 // accessNoBackend is the warning an installation without a budget backend gets:
@@ -459,7 +611,7 @@ const accessNeedsAdmin = "cannot write the grants node (needs roles/firebasedata
 // it cannot be landed: unlike the migration, this one is not a step the run may
 // carry on without. An operator who named a list asked for a change to a role,
 // and a change that cannot be written may not look applied.
-const accessFlagsNeedAdmin = "the grants node cannot be written with your credentials (needs roles/firebasedatabase.admin): a project Owner's fugaro update --budget-admin"
+const accessFlagsNeedAdmin = "the grants node cannot be written with your credentials (needs roles/firebasedatabase.admin): a project Owner runs this update"
 
 // accessNoOutputs is the warning a migration gets when the installation's own
 // outputs cannot be read: the migration has no roster to write the node from,
@@ -528,6 +680,7 @@ func (e *initEngine) migrateAccess(ctx context.Context, node accesslib.Node) (ac
 		e.r.warn(accessNoOutputs)
 		return accesslib.Node{}, nil
 	}
+	e.accessInstalled = &outs
 	for _, l := range []struct {
 		what   string
 		local  []string
@@ -658,8 +811,9 @@ func (e *initEngine) landMark(ctx context.Context) error {
 	err := accesslib.MarkMigrated(ctx, e.accessDB)
 	switch {
 	case err == nil:
-		e.r.noteShown(accessMigratedNoGrants)
-		e.r.owe("grant a role in the grants node: fugaro update --budget-admin")
+		// Said once this run's own flags have landed, or failed to
+		// (landFlagLists): an admin they name is the grant this asks for.
+		e.accessGrantOwed = true
 		return nil
 	case errors.Is(err, rtdb.ErrPermission):
 		e.r.warn(accessMarkNeedsAdmin)
@@ -681,11 +835,11 @@ const accessMarkNeedsAdmin = "member lists: not recorded (needs roles/firebaseda
 // whose lists name nobody the node can rank: the marker is all it writes, and
 // the line says what the installation reads as from now on and what that costs
 // a caller who holds no grant — the commands this release gates are judged
-// against a roster of nobody rather than left as they were. terraform.budget_admins
-// are named because they hold admin at project scope without a stored pair
-// (F17.3, resolve.go's Input.Implicit): they, and a grant in the node, are who
-// reaches those commands at all.
-const accessMigratedNoGrants = "member lists hold no user: member, so role-checked commands now need a grant in the node (`fugaro update --budget-admin`)"
+// against a roster of nobody rather than left as they were. landMark's To do
+// item names --budget-admin because terraform.budget_admins hold admin at project
+// scope without a stored pair (F17.3, resolve.go's Input.Implicit): they, and a
+// grant in the node, are who reaches those commands at all.
+const accessMigratedNoGrants = "member lists hold no user: member, so role-checked commands now need a grant in the node"
 
 // accessNodeMoved is what a run says when another writer got to the node first.
 const accessNodeMoved = "another run wrote the grants node first: this run's migration was not written, so the next fugaro update derives the roles from that node"
@@ -747,9 +901,14 @@ func (e *initEngine) foldFlagLists(ctx context.Context, db *rtdb.Client, node ac
 		if sameGrants(folded.Grants, node.Grants) {
 			return node, nil
 		}
+		// What this write replaces, for warnLeftOut: another writer's grant may
+		// have come in since the caller read the node.
+		replaced := node
+		e.accessRoster = &replaced
 		err = accesslib.WriteIfMatch(ctx, db, folded.Grants, node.ETag)
 		switch {
 		case err == nil:
+			e.r.noteShown(accessListsRecorded)
 			return folded, nil
 		case errors.Is(err, rtdb.ErrPrecondition):
 			again, rerr := accesslib.Read(ctx, db)
@@ -909,8 +1068,7 @@ func grantKeys(grants []accesslib.Grant) []string {
 // The legacy members are the ones carried forward: a `group:` or `domain:`
 // member is in no grant and would otherwise fall out of the installation on the
 // first apply after the migration, which is a revocation nobody asked for
-// (F25). They are read off the list THIS RUN would apply — the flag that names
-// it, else the local config's — and kept in the list they came from.
+// (F25, carriedMembers).
 //
 // A machine's list that names a `user:` member the node does not is the one
 // case worth a sentence (accessDropped): the derive is what makes the file
@@ -919,8 +1077,7 @@ func grantKeys(grants []accesslib.Grant) []string {
 // the node — would otherwise lose the role in this run's plan with nothing said.
 func (e *initEngine) deriveAccess(node accesslib.Node) {
 	ranOperators, ranAdmins := e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin)
-	operators := legacyMembers(ranOperators)
-	admins := legacyMembers(ranAdmins)
+	operators, admins := e.carriedMembers()
 	spellings := installedSpellings(ranOperators, ranAdmins)
 	for _, g := range node.Grants {
 		if g.Scope.Kind != accesslib.ScopeProject || !g.Role.Valid() {
@@ -947,20 +1104,114 @@ func (e *initEngine) deriveAccess(node accesslib.Node) {
 	}
 	e.spec.Launchers = sortedMembers(operators)
 	e.spec.Operators = sortedMembers(admins)
+	e.warnLeftOut(e.spec.Launchers, e.spec.Operators)
 	e.lc.Terraform.Operators = slices.Clone(e.spec.Launchers)
 	e.lc.Terraform.Admins = slices.Clone(e.spec.Operators)
+}
+
+// carriedMembers is the `group:`, `domain:` and `serviceAccount:` members of the
+// two lists: the flag that names a list, else what the installation holds, else
+// (its outputs unread) this machine's own. They enter an installation by a flag
+// alone, so a machine that lists one the installation does not is out of date, and
+// carrying it would undo another admin's removal. A flag named in a run that
+// applied nothing has to be named again.
+func (e *initEngine) carriedMembers() (operators, admins []string) {
+	operators, admins = legacyMembers(e.runList(accesslib.RoleOperator)), legacyMembers(e.runList(accesslib.RoleAdmin))
+	if e.accessInstalled == nil {
+		return operators, admins
+	}
+	// A nil list is an output this installation does not have, which is not one
+	// that names nobody.
+	if !e.r.o.adminsChanged && e.accessInstalled.Operators != nil {
+		admins = legacyMembers(e.accessInstalled.Operators)
+	}
+	if !e.r.o.operatorsChanged && e.accessInstalled.Launchers != nil {
+		// The outputs' launchers hold every admin too. One is an operator in its
+		// own right only where this machine's list says so: carried as one
+		// regardless, it would keep the role a named --admin list takes away.
+		listed := operators
+		operators = slices.DeleteFunc(legacyMembers(e.accessInstalled.Launchers), func(m string) bool {
+			return slices.Contains(e.accessInstalled.Operators, m) && !slices.Contains(listed, m)
+		})
+	}
+	return operators, admins
+}
+
+// warnLeftOut names, once a run, everyone who held a role and does not in the
+// lists the run applies. Who held one is read off this machine's lists, the
+// flags, the node before the flags' fold and the installation's outputs: each
+// can hold a member the others do not. Every admin operates too, as the roots
+// grant it (infra's launchersWithOperators).
+func (e *initEngine) warnLeftOut(operators, admins []string) {
+	var roster accesslib.Node
+	if e.accessRoster != nil {
+		roster = *e.accessRoster
+	}
+	var installed infra.InstallationOutputs
+	if e.accessInstalled != nil {
+		installed = *e.accessInstalled
+	}
+	rosterAdmins := projectMembers(roster, accesslib.RoleAdmin)
+	rosterOperators := append(projectMembers(roster, accesslib.RoleOperator), rosterAdmins...)
+	heldAdmins := slices.Concat(e.lc.Terraform.Admins, e.runList(accesslib.RoleAdmin), rosterAdmins, installed.Operators)
+	heldOperators := slices.Concat(e.lc.Terraform.Operators, e.runList(accesslib.RoleOperator), rosterOperators, installed.Launchers, heldAdmins)
 	for _, l := range []struct {
-		role string
-		ran  []string
-		now  []string
+		role              accesslib.Role
+		held, now, roster []string
+		installed         []string // as canonicalMember spells them
 	}{
-		{"operator", ranOperators, e.spec.Launchers},
-		{"admin", ranAdmins, e.spec.Operators},
+		{accesslib.RoleOperator, heldOperators, slices.Concat(operators, admins), rosterOperators, slices.Concat(installed.Launchers, installed.Operators)},
+		{accesslib.RoleAdmin, heldAdmins, admins, rosterAdmins, slices.Clone(installed.Operators)},
 	} {
-		if gone := droppedUsers(l.ran, l.now); len(gone) > 0 {
-			e.r.warn(fmt.Sprintf(accessDropped, safetext.FieldListLine(gone), l.role))
+		for i, m := range l.installed {
+			l.installed[i] = canonicalMember(m)
+		}
+		var lacking, unnamed, never []string
+		for _, m := range leftOut(l.held, l.now) {
+			key := string(l.role) + "\x00" + canonicalMember(m)
+			if e.accessTold[key] {
+				continue
+			}
+			if e.accessTold == nil {
+				e.accessTold = map[string]bool{}
+			}
+			e.accessTold[key] = true
+			// Naming the whole list keeps someone the flags left out. Someone the
+			// node had already lost, or a group the installation had, was removed
+			// elsewhere and may be meant to stay so.
+			gone := e.accessInstalled != nil && !slices.Contains(l.installed, canonicalMember(m))
+			if isUserMember(m) {
+				gone = !slices.Contains(l.roster, canonicalMember(m))
+			}
+			if e.r.rosterUnread && e.accessInstalled != nil && !slices.Contains(l.installed, canonicalMember(m)) {
+				never = append(never, m)
+			} else if e.accessRoster != nil && gone {
+				lacking = append(lacking, m)
+			} else {
+				unnamed = append(unnamed, m)
+			}
+		}
+		if len(lacking) > 0 {
+			e.r.warn(fmt.Sprintf(accessDropped, safetext.FieldListLine(lacking), l.role))
+		}
+		if len(never) > 0 {
+			e.r.warn(fmt.Sprintf(accessNeverHeld, safetext.FieldListLine(never), l.role))
+		}
+		if len(unnamed) > 0 {
+			e.r.warn(fmt.Sprintf(accessLeftOut, safetext.FieldListLine(unnamed), l.role))
 		}
 	}
+}
+
+// projectMembers is who the node holds at one role at project scope.
+func projectMembers(node accesslib.Node, role accesslib.Role) []string {
+	var out []string
+	for _, g := range node.Grants {
+		if g.Scope.Kind == accesslib.ScopeProject && g.Role == role {
+			out = append(out, g.User)
+		}
+	}
+	return out
 }
 
 // deriveAccessAgain is the derive the installation root takes for itself,
@@ -991,9 +1242,19 @@ func (e *initEngine) deriveAccessAgain(ctx context.Context) (operators, admins [
 		return nil, nil, false, remote(err)
 	}
 	if !node.Found {
-		return nil, nil, false, nil
+		// Marked, the roster is nobody and is derived like any other; the lists
+		// of an earlier read would grant again what was revoked since.
+		migrated, err := accesslib.Migrated(ctx, e.accessDB)
+		if err != nil {
+			return nil, nil, false, remote(err)
+		}
+		if !migrated && !e.accessMark || e.accessRoster == nil {
+			return nil, nil, false, nil
+		}
 	}
-	if e.r.o.operatorsChanged || e.r.o.adminsChanged {
+	read := node
+	e.accessRoster = &read
+	if (e.r.o.operatorsChanged || e.r.o.adminsChanged) && !e.accessLanded {
 		// The node does not hold this run's own list yet: the fold is landed by
 		// this root, after the confirmation and just before the apply
 		// (landFlagLists), so what is read here is the roster before it. The
@@ -1022,7 +1283,46 @@ func (e *initEngine) deriveAccessAgain(ctx context.Context) (operators, admins [
 // node (foldFlagLists), and it is named rather than left to be found because
 // the other door on those keys — fugaro user add and rm — writes this machine's
 // file alone, and a change written there is exactly what this sentence is about.
-const accessDropped = "the grants node lacks %s as %s, so they lose that role; `fugaro update --operator/--admin` with the whole list keeps it"
+const accessDropped = "the roster lacks %s as %s, so they lose that role; if they should keep it, name the whole list (--operator/--admin)"
+
+// accessListsRecorded is the one line that says a named list was written, which
+// the installation stage's "unchanged" does not.
+const accessListsRecorded = "recorded this run's --operator/--admin lists in the grants node"
+
+// accessListsUnreached is a run that stopped before a named list was applied and
+// in the config.
+const accessListsUnreached = "the run stopped before it finished applying the --operator/--admin lists: name them again when you rerun"
+
+// accessListsUnrecorded is a named list in a run that could not read the roster.
+const accessListsUnrecorded = "the --operator/--admin lists are not in the roster, so the next fugaro update may drop them: name them again"
+
+// accessListsConfigOnly is a list named with --config-only, which writes no roster
+// and applies nothing.
+const accessListsConfigOnly = "--config-only applies no --operator/--admin list: name them on fugaro update too"
+
+// accessListsUnapplied is a run that wrote a named list into the config alone.
+const accessListsUnapplied = "the --operator/--admin lists were not applied to the installation, and the next fugaro update will not apply them: name them again"
+
+// accessLeftOut is the same loss in a run that named a list: a flag replaces
+// its role's list, so whoever it does not name loses the role.
+const accessLeftOut = "this run's lists leave out %s as %s: they lose that role; to keep it, name the whole list"
+
+// accessCarriesLocal is a run that could not read what the installation holds,
+// so a group another admin added may be missing from the list it applies.
+const accessCarriesLocal = "; groups and accounts are this machine's"
+
+// accessAllLocal is accessCarriesLocal with the roster out of reach too.
+const accessAllLocal = "; this machine's %s apply until an update reads the roster"
+
+// accessOutage is a run that could not read the roster. The installation still
+// holds someone revoked since its last apply, whom this one grants again.
+const accessOutage = "the roster could not be read: the installation's %s stay, and a recent revoke is undone until a fugaro update reads it"
+
+// accessNeverHeld is someone only this machine lists, in such a run.
+const accessNeverHeld = "the installation lacks %s as %s, so they do not get that role; if they should, name the whole list (--operator/--admin)"
+
+// accessUnread is the failed read itself, with its cause.
+const accessUnread = "the installation outputs are unreadable (%s)"
 
 // accessAdded is what the roles step says when the grants node holds a member at
 // a role this installation's own outputs do not: either a member the outputs hold
@@ -1039,17 +1339,34 @@ const accessAdded = "the grants node holds %s, whom the installation's outputs d
 // installation held, so the review's lists are the node's whole roster — and
 // that, rather than silence, is what this sentence is for: the operator is told
 // the screen's lists are the node's and not the installation's.
-const accessAddsUnknown = "the installation's outputs could not be read, so the review lists the node's whole roster, not the members it added"
+const accessAddsUnknown = "the review lists the node's whole roster, not the members it added"
 
-// droppedUsers is the `user:` members of ran that now does not hold.
-func droppedUsers(ran, now []string) []string {
+// leftOut is the members of held that now does not hold, two spellings of one
+// person's address being the same person.
+func leftOut(held, now []string) []string {
+	kept := map[string]bool{}
+	for _, m := range now {
+		kept[canonicalMember(m)] = true
+	}
 	var gone []string
-	for _, m := range ran {
-		if isUserMember(m) && !slices.Contains(now, m) {
+	for _, m := range held {
+		if key := canonicalMember(m); !kept[key] {
+			kept[key] = true
 			gone = append(gone, m)
 		}
 	}
 	return sortedMembers(gone)
+}
+
+// canonicalMember is a `user:` member as the node spells it, and any other
+// member as it is.
+func canonicalMember(m string) string {
+	if isUserMember(m) {
+		if user, err := accesslib.Member(strings.TrimPrefix(m, "user:")); err == nil {
+			return user
+		}
+	}
+	return m
 }
 
 // runList is one of the installation's two IAM lists as THIS run has it: the

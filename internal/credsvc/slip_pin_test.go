@@ -161,3 +161,89 @@ func TestGrantNeverPinsANameTheNodeHolds(t *testing.T) {
 		t.Errorf("the slip pins %q, a name the node holds", sl.ResolvedPool)
 	}
 }
+
+func requiredPoolGrant(t *testing.T, s *slips, named string) (*http.Response, []byte) {
+	t.Helper()
+	return s.grantWith(t, s.launcherBearer(), mustBody(t, SlipGrantRequest{
+		Slug: s.slug, Run: s.run, Account: testJobSA, MaxRuntimeSeconds: 3600,
+		Sources: []creds.GrantSource{launcherPoolSource()}, NamedPool: named, PoolRequired: true,
+	}))
+}
+
+func TestGrantRefusesARequiredPoolThatIsMissing(t *testing.T) {
+	me := routing.Principal{Kind: routing.PrincipalPerson, ID: testLauncherSub}
+	for name, setup := range map[string]func(*testing.T, *slips){
+		"no pool":        func(*testing.T, *slips) {},
+		"one empty pool": func(t *testing.T, s *slips) { declarePersonal(t, s, me, "solo") },
+		"dangling designation": func(t *testing.T, s *slips) {
+			declarePersonal(t, s, me, "solo", testPoolCredential)
+			d := routing.Designation{Principal: me, Project: testProject, Pool: "gone"}
+			if err := creds.WriteDesignation(context.Background(), s.server.cfg.DB.(creds.DB), d); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := personalGrantSvc(t, nil)
+			setup(t, s)
+			resp, answer := requiredPoolGrant(t, s, "")
+			e, err := ReadWireError(resp.StatusCode, answer)
+			if err != nil {
+				t.Fatalf("ReadWireError: %v: %s", err, answer)
+			}
+			if resp.StatusCode != StatusRequestRefused || e.Error != ErrorNoPool || e.Message != noPoolLine {
+				t.Errorf("the grant is answered %d %q %q", resp.StatusCode, e.Error, e.Message)
+			}
+			lines := auditLines(t, s.audit)
+			if len(lines) != 1 {
+				t.Fatalf("wrote %d audit lines, want one: %v", len(lines), lines)
+			}
+			wantSlipLine(t, lines[0], PurposeSlipGrant, ErrorNoPool, map[string]any{
+				"caller": testLauncherAccount, "run": "", "repository": "", "job": "", "credential": "", "tier": "",
+			})
+			wantNoSlipWritten(t, s)
+		})
+	}
+}
+
+func TestGrantAdmitsARequiredPool(t *testing.T) {
+	me := routing.Principal{Kind: routing.PrincipalPerson, ID: testLauncherSub}
+	for name, tc := range map[string]struct {
+		pools              []string
+		named, designation string
+	}{
+		"sole pool":   {pools: []string{"solo"}},
+		"named":       {pools: []string{"one", "two"}, named: "two"},
+		"designation": {pools: []string{"one", "two"}, designation: "one"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := personalGrantSvc(t, nil)
+			for _, pool := range tc.pools {
+				declarePersonal(t, s, me, pool, testPoolCredential)
+			}
+			if tc.designation != "" {
+				d := routing.Designation{Principal: me, Project: testProject, Pool: tc.designation}
+				if err := creds.WriteDesignation(context.Background(), s.server.cfg.DB.(creds.DB), d); err != nil {
+					t.Fatal(err)
+				}
+			}
+			resp, answer := requiredPoolGrant(t, s, tc.named)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("the grant is answered %d, want 200: %s", resp.StatusCode, answer)
+			}
+			grantedSlip(t, s, answer)
+		})
+	}
+}
+
+func TestAResumeIgnoresPoolRequired(t *testing.T) {
+	const resumedRun = "20261120-120000-beef"
+	s := pausedWith(t, -time.Minute)
+	resp, body := s.resumeAs(t, mustBody(t, SlipGrantRequest{
+		Slug: s.slug, Run: resumedRun, Account: testJobSA, MaxRuntimeSeconds: 3600,
+		Resumes: pausedRunForResume, PoolRequired: true,
+	}), s.launcherToken())
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the resume is answered %d: %s", resp.StatusCode, body)
+	}
+}

@@ -235,7 +235,11 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 	// confirmation has been answered, so a retry of the write loop does not ask
 	// the operator the same question again.
 	var emptyAllowListConfirmed bool
+	// Each attempt judges the config as written, never what the last one read.
+	stated := *lc
 	for attempt := 1; attempt <= setAttempts; attempt++ {
+		*lc = stated
+		var unenrolled []string
 		etag, exists, raw, err := readPolicyNode(ctx, db, lc)
 		if err != nil {
 			return err
@@ -296,6 +300,16 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		// flags, and two builds of one node from one config is a node that
 		// depends on which door the operator came through
 		// (TestUpdateStageAndTheExplicitDoorBuildTheSameNode).
+		if old != nil {
+			// This door carries a written empty map out whatever the node's
+			// generation: it is the owner's explicit publish.
+			behind := len(lc.WorkflowImages) > 0 && lc.PolicyGeneration != "" && lc.PolicyGeneration != etag
+			dropRemovedWorkflowImages(ctx, configPath, lc, old.WorkflowImages, behind)
+			// A seed can enrol a repository the old allow-list does not admit.
+			if agent == "" && !o.seedRepos {
+				unenrolled = dropUnenrolledWorkflowImages(lc, old)
+			}
+		}
 		body, pol, sources, warns, err := policyNodeForPublish(ctx, lc, old, raw, exists, o.seedRepos, o.removeRouting, identities)
 		if err != nil {
 			return err
@@ -412,7 +426,7 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 			// allow_repos entry qualifies is left out of the block this publish
 			// just wrote, and the operator reads why rather than finding a
 			// credential silently narrower.
-			for _, line := range warns {
+			for _, line := range slices.Concat(warns, unenrolled, workflowImagesLines(stated.WorkflowImages, old, pol)) {
 				fmt.Fprintln(out, line)
 			}
 			fmt.Fprintf(out, "set %s\n", projectpolicy.PathShared())
@@ -858,16 +872,6 @@ func publishedPolicyOf(raw []byte, exists bool) (*projectpolicy.Policy, error) {
 		return nil, userErr("the published policy at %s cannot be read, so it cannot be replaced: %v; fix it by hand, or remove it with 'fugaro project policy publish --delete'", projectpolicy.PathShared(), err)
 	case !found:
 		return nil, nil
-	case len(p.UnknownKeys) > 0:
-		// The count is named and the values never are: what a key nobody
-		// models holds is the node's, and the publisher prints it in no
-		// message (the keys themselves are printed escaped, which only
-		// says which names were not understood). The remedy is the one
-		// that works, and for the owner's rule of 2026-10-30 it is two
-		// commands: a newer Fugaro knows the keys, and `fugaro update` is
-		// what carries the node over without a deletion.
-		return nil, userErr("%s lists %d key(s) this Fugaro does not know (%s): publishing would drop them; upgrade Fugaro (brew upgrade dimipaun/tap/fugaro), then run 'fugaro update' to migrate the node in place, or fix the node by hand",
-			projectpolicy.PathShared(), len(p.UnknownKeys), unknownKeysText(p.UnknownKeys))
 	}
 	return p, nil
 }
@@ -1369,10 +1373,8 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// step after the credentials service is the one that removes it, so a node
 	// published here carries both and repo_images wins (R2).
 	repoImages := repoImagesForPublish(lc, publishedRepoImages)
-	// The workflow-to-image map is kept by the same rule one member over (IM7,
-	// F29): the config that states workflow_images is its carrier, so a machine
-	// whose config predates the field keeps the node's own mapping rather than
-	// publishing nothing.
+	// The workflow-to-image map is merged and not kept whole (IM7, F29): this
+	// config's entries are set over the node's, and the rest stay.
 	workflowImages := workflowImagesForPublish(lc, publishedWorkflowImages)
 	bakeRepos := lc.BakeReposEffective(publishedBake)
 	// The triage switch is kept by that same rule (D1854), and the cost of the
@@ -2778,8 +2780,8 @@ func checkPolicyBytes(raw []byte) error {
 // knows, so a key a newer release added to a block this Fugaro decodes but does
 // not write — routing's — is dropped, and a dropped tightening key is a quiet
 // loosening, in the one command whose help says only allow_repos changes. The
-// top-level ones are refused before this is called (Decode can list those), and
-// an unknown key inside a providers entry is refused by Decode too
+// top-level ones a full publish carries over (policyNodeForPublish: Decode
+// lists those), and an unknown key inside a providers entry is refused by Decode too
 // (projectpolicy.decodeProviders: ignoring one there means a misspelt
 // allow_data_to is published as "every repository"); a key inside `routing` is
 // the one Decode cannot list, which is exactly why the node is edited as the
@@ -4096,8 +4098,8 @@ func runProjectShow(cmd *cobra.Command, o *projectShowOptions, policyOnly bool) 
 	if err != nil {
 		return policyReadErr(err)
 	}
-	if err := refuseUnknownPolicyKeys(p); err != nil {
-		return err
+	if line := unknownPolicyKeysLine(p); line != "" {
+		fmt.Fprintln(cmd.ErrOrStderr(), "warning: "+line)
 	}
 	var cfg dbConfig
 	if _, err := db.Get(ctx, "config", &cfg); err != nil {
@@ -4611,20 +4613,14 @@ func unknownKeysText(keys []string) string {
 	return strings.Join(out, ", ")
 }
 
-// refuseUnknownPolicyKeys is what every CLI reader of the published node does
-// with a key this Fugaro does not know: it refuses the node rather than acting
-// on a half-read policy, because a key nobody reads is a policy that never
-// takes effect (projectpolicy's Decode tolerates them for the *runner*, which
-// enforces every value it understands and warns about the rest, P8). One
-// function for the readers, so `policy show`, `project show` and `repos ls`
-// cannot disagree on the posture; the writers word their own refusal, because
-// theirs is about dropping the keys (publishedPolicyOf).
-func refuseUnknownPolicyKeys(p *projectpolicy.Policy) error {
+// unknownPolicyKeysLine names the node's keys this Fugaro does not know, "" with
+// none. They stop no reader and no write: a key a reader must obey moves the
+// policy's version, which refuses the whole node (projectpolicy/version.go).
+func unknownPolicyKeysLine(p *projectpolicy.Policy) string {
 	if p == nil || len(p.UnknownKeys) == 0 {
-		return nil
+		return ""
 	}
-	return userErr("%s lists %s, which this Fugaro does not know: a key nobody reads is a policy that never takes effect; fix the policy, or upgrade Fugaro (brew upgrade dimipaun/tap/fugaro), then run 'fugaro update'",
-		projectpolicy.PathShared(), unknownKeysText(p.UnknownKeys))
+	return fmt.Sprintf("policy: ignored %s, unknown to this Fugaro; a newer one may know it: brew upgrade dimipaun/tap/fugaro", unknownKeysText(p.UnknownKeys))
 }
 
 // notAdmittedNote marks a repository that has run here and that the published
