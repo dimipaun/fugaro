@@ -748,6 +748,7 @@ step_terminal() {
   # are `unknown` (run 0650, the owner's).
   local waited=0 run_status="" ended="" stage="" listed=no
   while [ "$waited" -lt "$RUN_TIMEOUT" ]; do
+    : >"$SCRATCH/rows.out"
     run_bounded "$CLI_TIMEOUT" rows "$SANDBOX" "$FUGARO_BIN" runs ls --repo "$LAUNCH_REPO" --json
     run_status="" ended="" stage=""
     if [ "$BOUNDED_STATUS" = 0 ] && read_json rows "$SCRATCH/rows.out" "$SCRATCH/rows.txt"; then

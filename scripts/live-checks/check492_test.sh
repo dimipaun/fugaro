@@ -349,7 +349,7 @@ JSON
   as_document "$dir/json/launch-$leg.json"
 }
 
-# write_rows DIR STATE: the listing `fugaro runs ls --json --limit 1` answers
+# write_rows DIR STATE: the listing `fugaro runs ls --json` answers
 # with. Both runs' rows are in it — each leg reads its own by id — so a state
 # that leaves one run out is a listing that does not know it yet.
 write_rows() { # write_rows DIR STATE

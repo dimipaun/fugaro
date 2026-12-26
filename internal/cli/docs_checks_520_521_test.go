@@ -191,7 +191,7 @@ func TestDocsCheck520StatesWhatOnlyTheRunSettles(t *testing.T) {
 		// The run, its follow, and the record read from the bucket at the key
 		// the listing's own row gives.
 		"`fugaro run --json`",
-		"`fugaro runs ls --json --limit 1`",
+		"`fugaro runs ls --json`",
 		"result.json",
 		"one path segment",
 		// The reading the issue is about: the stage timings and the split.

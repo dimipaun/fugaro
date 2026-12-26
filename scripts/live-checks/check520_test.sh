@@ -188,7 +188,13 @@ run)
   cat "$FAKE_JSON_DIR/launch.json"
   ;;
 runs)
-  cat "$FAKE_JSON_DIR/rows.json"
+  # rows-first.json, when a test writes one, answers the first listing alone.
+  if [ -f "$FAKE_JSON_DIR/rows-first.json" ]; then
+    cat "$FAKE_JSON_DIR/rows-first.json"
+    rm "$FAKE_JSON_DIR/rows-first.json"
+  else
+    cat "$FAKE_JSON_DIR/rows.json"
+  fi
   ;;
 diagnose)
   case "$mode" in
@@ -454,7 +460,7 @@ test_happy_path() {
   expect_contains "$calls" "doctor --json (in $dir/sandbox)" "happy path: doctor runs in the sandbox checkout"
   expect_contains "$calls" "models ls --json (in $dir/sandbox)" "happy path: the models are read through the checkout"
   expect_contains "$calls" "run --repo $dir/sandbox --json" "happy path: the run is launched from the sandbox checkout"
-  expect_contains "$calls" "runs ls --repo acme/sandbox --json --limit 1" "happy path: the run is followed by its own slug"
+  expect_contains "$calls" "runs ls --repo acme/sandbox --json" "happy path: the run is followed by its own slug"
   expect_contains "$calls" "diagnose $run_id --json (in $dir/sandbox)" "happy path: the diagnosis is read through the checkout"
   expect_contains "$(cat "$dir/logs/gcloud.calls")" "gs://fugaro-runs-${project}/runs/${slug}/${run_id}/result.json" "happy path: the record is read at the run's own key"
   expect_absent "$(cat "$dir/logs/gcloud.calls")" "runs/acme/sandbox/" "happy path: the key is the one-segment slug, not the owner/name the launch names"
@@ -691,6 +697,15 @@ test_a_run_that_never_ends_is_not_measured() {
   expect_absent "$(cat "$dir/logs/gcloud.calls")" "storage" "a run that never ended: no record is read"
 }
 
+test_a_run_still_going_at_the_first_poll_is_followed_to_its_end() {
+  local dir=$work/secondpoll
+  prepare "$dir"
+  printf '{"project":"%s","runs":[{"run":"%s/%s","repo":"acme/sandbox","run_id":"%s","status":"running","stage":"implement","terminal":false}],"warnings":[]}\n' \
+    "$project" "$slug" "$run_id" "$run_id" >"$dir/json/rows-first.json"
+  run_check "$dir"
+  expect_contains "$out" "FACT terminal: PASS" "a run that ended after the first poll: the row"
+}
+
 test_a_record_that_cannot_be_read_is_a_finding() {
   local dir=$work/norecord
   prepare "$dir"
@@ -890,6 +905,7 @@ t test_a_row_that_names_one_model_twice_is_a_finding
 t test_a_launch_that_fails_is_a_finding
 t test_a_launch_that_names_no_run_is_a_finding
 t test_a_run_that_never_ends_is_not_measured
+t test_a_run_still_going_at_the_first_poll_is_followed_to_its_end
 t test_a_record_that_cannot_be_read_is_a_finding
 t test_a_record_of_another_run_is_a_finding
 t test_a_run_that_did_not_succeed_is_a_finding

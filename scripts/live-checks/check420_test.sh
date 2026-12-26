@@ -610,7 +610,7 @@ test_happy_path() {
   expect_contains "$calls" "project policy show --json (in $dir/sandbox)" "happy path: the node is read through the checkout"
   expect_contains "$calls" "creds ls --json (in $dir/sandbox)" "happy path: the bundle is read through the checkout"
   expect_contains "$calls" "run --repo $dir/sandbox --json" "happy path: the run is launched from the sandbox checkout"
-  expect_contains "$calls" "runs ls --repo acme/sandbox --json --limit 1" "happy path: the run is followed by its own slug"
+  expect_contains "$calls" "runs ls --repo acme/sandbox --json" "happy path: the run is followed by its own slug"
   expect_contains "$(cat "$dir/logs/gcloud.calls")" "gs://fugaro-runs-${project}/runs/${slug}/${run_id}/result.json" "happy path: the record is read at the run's own key"
   expect_absent "$(cat "$dir/logs/gcloud.calls")" "runs/acme/sandbox/" "happy path: the key is the one-segment slug, not the owner/name the launch names"
   assert_scratch_removed "$dir" "happy path"

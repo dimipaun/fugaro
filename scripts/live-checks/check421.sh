@@ -833,7 +833,7 @@ step_runs() {
     fi
     LAUNCHED=$((LAUNCHED + 1))
     LAUNCH_REPO=$repo
-    say "waiting for ${id} to end (up to ${RUN_TIMEOUT}s; fugaro runs ls --repo ${repo} --json --limit 1)"
+    say "waiting for ${id} to end (up to ${RUN_TIMEOUT}s; fugaro runs ls --repo ${repo} --json)"
     started=0
     ended=no
     status=""
@@ -841,7 +841,8 @@ step_runs() {
       # The output file is the run's own: every command here appends what it
       # printed, and a document read out of a file two runs had written to is not
       # a document at all.
-      run_bounded "$CLI_TIMEOUT" "rows$i" "$SANDBOX" "$FUGARO_BIN" runs ls --repo "$repo" --json --limit 1
+      : >"$SCRATCH/rows$i.out"
+      run_bounded "$CLI_TIMEOUT" "rows$i" "$SANDBOX" "$FUGARO_BIN" runs ls --repo "$repo" --json
       status=""
       ended=no
       if [ "$BOUNDED_STATUS" = 0 ] && read_json rows "$SCRATCH/rows$i.out" "$SCRATCH/rows.txt"; then

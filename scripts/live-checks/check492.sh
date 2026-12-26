@@ -714,10 +714,10 @@ leg_terminal() { # leg_terminal LEG
     unmeasured "terminal-${leg}" "there is no run to follow: the row above says why"
     return 0
   fi
-  say "waiting for ${run} to end (up to ${RUN_TIMEOUT}s; fugaro runs ls --repo $(leg_get "$leg" repo) --json --limit 1)"
+  say "waiting for ${run} to end (up to ${RUN_TIMEOUT}s; fugaro runs ls --repo $(leg_get "$leg" repo) --json)"
   local waited=0 run_status="" ended="" stage="" ref="" pr_url=""
   while [ "$waited" -lt "$RUN_TIMEOUT" ]; do
-    run_bounded "$CLI_TIMEOUT" "rows-${leg}" "$SANDBOX" "$FUGARO_BIN" runs ls --repo "$(leg_get "$leg" repo)" --json --limit 1
+    run_bounded "$CLI_TIMEOUT" "rows-${leg}" "$SANDBOX" "$FUGARO_BIN" runs ls --repo "$(leg_get "$leg" repo)" --json
     run_status="" ended="" stage=""
     if [ "$BOUNDED_STATUS" = 0 ] && read_json rows "$SCRATCH/rows-${leg}.out" "$SCRATCH/rows-${leg}.txt"; then
       run_status=$(run_row "$leg" 3)

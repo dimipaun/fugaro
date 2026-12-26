@@ -345,7 +345,7 @@ test_happy_path() {
   expect_contains "$calls" "image build web (in $dir/sandbox)" "happy path: an entry of the sandbox is built from the sandbox"
   expect_contains "$calls" "image build data (in $dir/sandbox)" "happy path: an inline entry is built from the sandbox too"
   expect_contains "$calls" "run --repo $dir/sandbox --json" "happy path: the run is launched from the sandbox checkout"
-  expect_contains "$calls" "runs ls --repo acme/sandbox --json --limit 1" "happy path: the run is followed by its own slug"
+  expect_contains "$calls" "runs ls --repo acme/sandbox --json" "happy path: the run is followed by its own slug"
   expect_contains "$calls" "fugaro update --plan-only (in $dir/stale)" "happy path: the stale checkout is planned in its own directory"
   expect_contains "$(cat "$dir/logs/gcloud.calls")" "gs://fugaro-runs-${project}/runs/${slug}/${run_id}/result.json" "happy path: the record is read at the run's own key"
   expect_absent "$(cat "$dir/logs/gcloud.calls")" "runs/acme/sandbox/" "happy path: the key is the one-segment slug, not the owner/name the launch names"
