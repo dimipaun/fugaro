@@ -657,7 +657,6 @@
 "hotfix is not a mode a layer sets: it is a per-run mode, reached with `fugaro run --mode hotfix`, and no layer may set it as a default or as an area rule; nothing was written"
 "--name names an area rule's name, so it takes --area: a rule is addressed by its glob, and `fugaro rigor set %s` writes the layer's own default"
 "--area %s is a glob this document does not carry yet, so it needs --name: a rule's name is what the run record and the pull request say decided the mode, and `fugaro rigor set %s --area %s --name NAME` adds it"
-"no review level was named: a floor with no level in it says nothing, and `fugaro rigor floor unset %s` is what removes a mode's floor; name the levels that must run (%s)"
 "--always-level-3 is the project layer's switch and not a row of the list: it takes no --name, --match or --category, and `fugaro rigor security %s --always-level-3` is the whole of what writes it; nothing was written"
 "one write names one thing: `fugaro rigor security %s --name NAME` writes a row of the list by its name, and `--always-level-3` writes the project layer's switch; nothing was written"
 "a removal takes the row away whole, so --match and --category are the add's: `fugaro rigor security add --name %s --match GLOB --category CATEGORY` rewrites the row; nothing was written"

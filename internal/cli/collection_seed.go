@@ -45,6 +45,17 @@ var seededBlocks = map[string]seededBlock{
 		func(lc *localcfg.Config) bool { return lc.Followup != nil },
 		func(p *projectpolicy.Policy) any { return p.Followup },
 	},
+	// A block that states no list publishes as nobody, so an add to it
+	// starts from the published list.
+	"followup.trusted": {
+		func(lc *localcfg.Config) bool { return lc.Followup != nil && lc.Followup.Trusted != nil },
+		func(p *projectpolicy.Policy) any {
+			if p.Followup == nil {
+				return nil
+			}
+			return p.Followup.Trusted
+		},
+	},
 	"model_prices": {
 		func(lc *localcfg.Config) bool { return lc.ModelPrices != nil },
 		func(p *projectpolicy.Policy) any { return map[string]projectpolicy.Price(p.Prices) },
