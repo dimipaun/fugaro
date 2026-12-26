@@ -254,13 +254,14 @@ describe('the spawn surface and the fleet', () => {
   })
 
   it('finds the listing in internal/cli only where the classification says it is', () => {
-    // The four files that pass a `backend.ListFilter` to a backend: the window
+    // The five files that pass a `backend.ListFilter` to a backend: the window
     // listing (`runs.go`, reached by `runs ls` and by `watch`), the live set
     // (`runs_live.go`, the `--state running` arm), the launch's admission
-    // (`run.go`) and the identity queue's own read (`init_identity.go`), which
-    // is no spawn row's. A fifth file is a new listing path, and the table
+    // (`run.go`), the identity queue's own read (`init_identity.go`) and the
+    // orchestrator's check for a cut launch (`orchestrator_sweep.go`); the last
+    // two are no spawn row's. A sixth file is a new listing path, and the table
     // above has to say which command it belongs to.
-    expect(listingFiles()).toEqual(['init_identity.go', 'run.go', 'runs.go', 'runs_live.go'])
+    expect(listingFiles()).toEqual(['init_identity.go', 'orchestrator_sweep.go', 'run.go', 'runs.go', 'runs_live.go'])
   })
 
   it('has runs ls, watch and run implemented by the files the table names', () => {

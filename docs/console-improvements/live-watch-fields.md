@@ -38,6 +38,7 @@ by, with `data-*` where the class is shared and the attribute is what says which
 | `repos` | not drawn — the Live pane draws no per-repository panel (D3704); `repos[]` is decoded to mark a killed repository on its runs' rows and to split off the runs no repository holds |
 | `runs` | `live-runs` |
 | `drift` | not drawn — the CLI's own price-drift alarm (R6, F30); the console's decoder does not read the key at all, so no screen can |
+| `orchestrator` | not drawn — the orchestrator's health line, read by `fugaro orchestrator health` and the terminal Watch; the console's decoder does not read the key |
 | `finished` | `live-paused` — read for the runs a pause suspended (model-credentials-routing plan **VS3**): the section draws those rows, and no other row of `finished[]`; the review inbox is still fed by `ready[]` alone, and the rest of `finished[]` is a history this pane deliberately is not |
 | `ready` | `live-review` |
 | `queued_note` | `live-note` |
