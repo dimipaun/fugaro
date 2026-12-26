@@ -20,6 +20,10 @@ func StripCraftMaxOutput(data []byte) ([]byte, bool, error) {
 	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) == 0 {
 		return data, false, err
 	}
+	// Before any decode below: each follows an alias as often as it is used.
+	if err := yamledit.CheckAliases(&doc, yamledit.MaxExpandedNodes); err != nil {
+		return data, false, err
+	}
 	root := doc.Content[0]
 	d := mappingChild(root, "defaults")
 	paths := maxOutputPaths(mappingChild(mappingChild(d, "agent"), "crafts"), "defaults", "agent", "crafts")
@@ -52,8 +56,13 @@ func StripCraftMaxOutput(data []byte) ([]byte, bool, error) {
 			out, cutErr = yamledit.RemoveKey(out, p)
 		}
 	}
+	// A splice's residue can be live YAML the bytes given did not hold, so the
+	// spliced bytes get the alias walk of their own.
+	var cut yaml.Node
 	var got, want any
-	if cutErr == nil && yaml.Unmarshal(out, &got) == nil && doc.Decode(&want) == nil && reflect.DeepEqual(got, want) {
+	if cutErr == nil && yaml.Unmarshal(out, &cut) == nil && yamledit.CheckAliases(&cut, yamledit.MaxExpandedNodes) == nil &&
+		yamledit.SafeDecode(func() error { return cut.Decode(&got) }) == nil &&
+		yamledit.SafeDecode(func() error { return doc.Decode(&want) }) == nil && reflect.DeepEqual(got, want) {
 		return out, true, nil
 	}
 	out, err := configmerge.Marshal(&doc)

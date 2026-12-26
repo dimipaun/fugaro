@@ -86,7 +86,7 @@ func doctorJobMountChecks(ctx context.Context, lc *localcfg.Config) []doctorChec
 		}
 	}
 	if len(unread) > 0 {
-		out = append(out, doctorCheck{ID: doctorJobMountUnreadID, Severity: "warning",
+		out = append(out, doctorCheck{ID: doctorJobMountUnreadID, Severity: "warning", unread: true,
 			Problem: fmt.Sprintf("could not read the template of %d Cloud Run job(s), so whether they mount a workflow secret is unknown, not none: ", len(unread)) + strings.Join(unread, ", "),
 			Fix:     "rerun fugaro doctor with access to the project, or ask an operator who can read each job (gcloud run jobs describe JOB --region " + quoteWord(lc.Region) + ")"})
 	}
@@ -145,7 +145,7 @@ func doctorWorkflowSecretMounts(j *runapi.GoogleCloudRunV2Job) []string {
 // a job mounts a workflow secret is then unknown, which is not the same fact as
 // none.
 func doctorJobMountUnread(err error) []doctorCheck {
-	return []doctorCheck{{ID: doctorJobMountUnreadID, Severity: "warning",
+	return []doctorCheck{{ID: doctorJobMountUnreadID, Severity: "warning", unread: true,
 		Problem: "could not read the Cloud Run jobs' templates to list the workflow secrets they mount: " + oneLineCLI(err.Error()),
 		Fix:     "rerun fugaro doctor with access to the project, or as an operator"}}
 }

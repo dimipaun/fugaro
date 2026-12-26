@@ -162,6 +162,7 @@ engines.conformance.crafts.conformance.model	open:no-writer
 engines.conformance.description	open:no-writer
 engines.conformance.extends	open:no-writer
 engines.conformance.strength	open:no-writer
+engines_removed	open:no-writer
 exclude_project_uuids	open:writer-unproven
 exclude_repos	label:file
 gcp_project	label:plumbing

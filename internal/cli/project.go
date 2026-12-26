@@ -421,8 +421,8 @@ func selectProject(ctx context.Context, o cloudOptions) (localcfg.Selection, *lo
 	if err != nil {
 		return localcfg.Selection{}, nil, err
 	}
-	// Only here may a missing local config fall back to the shared one: the
-	// offline commands, init and the writers never fetch it.
+	// Only here does selection fall back to the shared config: the offline
+	// commands and the writers never fetch it.
 	o.sharedOK = true
 	sel, lc, err := selectWith(ctx, o, co, false, "")
 	if err != nil {

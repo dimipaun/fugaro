@@ -13,7 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
-// enginesPublishYAML is the project layer's own statement of the two members
+// enginesPublishYAML is the local config's own statement of the two members
 // task T2 publishes: a catalog of two engines — the second extending the first —
 // the project's pick from it (a default, a repository entry and an area rule),
 // and the routing table that claims every model the catalog names, without which
@@ -77,7 +77,7 @@ providers:
 `
 
 // TestPublishEnginesCarriesThem: the catalog and the project's pick from it —
-// `defaults.engines` and `defaults.engine`, the two members this task publishes
+// `engines` and `engine`, the two members this task publishes
 // — reach the published node with `fugaro update` alone (the HARD RULE), on an
 // installation whose node predates the keys. The node is the one place a run
 // reads a catalog (D4130), so a publish that dropped it would leave every

@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"slices"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -22,7 +23,7 @@ import (
 // effort stage's to publish once they are.
 const effortHeldInUpdate = "the images and the credentials service move after the policy"
 
-const effortPublishWhat = "this puts the local config's craft efforts, output limits and test selector craft on the published policy"
+const effortPublishWhat = "this puts the local config's craft efforts, output limits, test selector craft and effort-only engines on the published policy"
 
 // statesEffort is whether the local config writes any member the hold covers: a
 // craft effort or output limit (R9), or the test-selector craft. A config with
@@ -121,6 +122,9 @@ func (e *effortPublishSkip) Error() string { return e.reason }
 type effortPublishStage struct {
 	e *initEngine
 	p *effortPublishPlan
+	// said holds the engines already named: an update reads the node more
+	// than once, and a repeated warning draws a second, counted line.
+	said map[string]bool
 }
 
 func newEffortPublishStage(e *initEngine) *effortPublishStage { return &effortPublishStage{e: e} }
@@ -161,6 +165,18 @@ func (s *effortPublishStage) read(ctx context.Context) (*effortPublishPlan, erro
 	if err != nil || !ok || node == nil {
 		// The preview reads a node the policy stage has not yet migrated.
 		return nil, &effortPublishSkip{reason: "the published policy is another version: the policy stage rewrites it first"}
+	}
+	for _, name := range slices.Sorted(maps.Keys(lc.Engines)) {
+		// An edit down to efforts reads the same as another machine's model,
+		// so the models stay and the person is told (D5160). An engine this
+		// stage itself added has none to keep.
+		if ne, onNode := node.Engines[name]; onNode && effortOnlyEngine(lc.Engines[name]) && !effortOnlyEngine(ne) && !s.said[name] {
+			if s.said == nil {
+				s.said = map[string]bool{}
+			}
+			s.said[name] = true
+			s.e.r.warn(fmt.Sprintf("engine %s keeps its published models; replace them with `%s engines set`", name, selfCommand()))
+		}
 	}
 	p := &effortPublishPlan{lc: lc, db: db, etag: etag, raw: raw}
 	p.why = effortHold(ctx, s.e.images)
@@ -284,9 +300,9 @@ func (s *effortPublishStage) Check(ctx context.Context) (initflow.Status, error)
 	case p.why != "":
 		return initflow.Status{State: initflow.Skipped, Detail: "craft efforts, limits and the test selector stay in the local config: " + p.why + "; they publish once it clears"}, nil
 	case p.owed():
-		return initflow.Status{State: initflow.Todo, Detail: "the local config's craft efforts, limits or test selector are not on the published policy"}, nil
+		return initflow.Status{State: initflow.Todo, Detail: "the local config's craft efforts, limits, test selector or an effort-only engine are not on the published policy"}, nil
 	}
-	return initflow.Status{State: initflow.Done, Detail: "the published policy carries the craft efforts, limits and test selector"}, nil
+	return initflow.Status{State: initflow.Done, Detail: "the published policy carries the craft efforts, limits, test selector and effort-only engines"}, nil
 }
 
 func (s *effortPublishStage) Plan(ctx context.Context, env initflow.Env) (initflow.Plan, error) {
@@ -327,7 +343,7 @@ func (s *effortPublishStage) Apply(ctx context.Context, env initflow.Env) (initf
 		return initflow.Outcome{}, dbErr(p.lc, err, true)
 	}
 	p.wroteIt, s.p = true, p
-	if err := recordPublishedGeneration(ctx, cmd.OutOrStdout(), p.db, p.lc, s.e.path, p.body, nil); err != nil {
+	if err := recordPatchedGeneration(ctx, cmd.OutOrStdout(), p.db, p.lc, s.e.path, p.etag, p.body); err != nil {
 		return initflow.Outcome{}, err
 	}
 	return initflow.Outcome{Changed: true, Detail: "published the craft efforts, limits and test selector"}, nil

@@ -134,7 +134,7 @@ func (e *initEngine) removeRetiredProfileKeys(ctx context.Context) {
 	// difference the next update would report and record, a step that changes
 	// nothing (`rewriteTheLayer` records its own write for the same reason). The
 	// removal stands whatever the record does, so a failure here is a warning.
-	if err := recordPublishedGeneration(ctx, r.w, db, e.lc, e.path, out, nil); err != nil {
+	if err := recordPatchedGeneration(ctx, r.w, db, e.lc, e.path, etag, out); err != nil {
 		r.warn(fmt.Sprintf(profileKeysRecordWarn, names, safetext.FieldErr(err)))
 		return
 	}

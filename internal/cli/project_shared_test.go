@@ -261,7 +261,7 @@ func TestLocalConfigWinsOverTheSharedOne(t *testing.T) {
 	}
 }
 
-// --config and a local config always win: the checkout's gcp_project never
+// --config always wins: the checkout's gcp_project never
 // contradicts the flag then (Override compares the flag with the selected
 // config only).
 func TestConfigFileIgnoresTheCheckoutsGCPProject(t *testing.T) {
