@@ -2923,7 +2923,7 @@ button.graph-fit:hover {
  * carried the whole picture down the window.
  *
  * **It wraps the canvas and nothing else**, so a screen with no picture -- the
- * list, or the coordinator scope -- grows no clip or pan surface it never uses. */
+ * list -- grows no clip or pan surface it never uses. */
 div.graph-canvas-pane {
   height: 70vh;
   overflow: hidden;

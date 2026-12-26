@@ -1094,17 +1094,12 @@ func TestDocsDesktopConsoleContractStatesTheRunsStatsOwnViewRefusal(t *testing.T
 // builds the log reader on the wrong parser, which is what a review of the
 // first revision found here.
 //
-// The count moved twice, and each move is why a stream is quoted here: the
-// graph plan's CG9b puts `graph --watch --json` on the console's spawn
-// table, which is what makes section 6.22's compact stream a document of the
-// console's own set -- before it, the document said the graph was not in the
-// set and named CG9b as the task that would move the count with its row -- and
-// the console improvements plan's AL adds three live reads and the wizard's
-// event feed. The improvement's three are the sharper case: each is a new argv
-// on a command whose one-shot read is indented, so the parser follows the argv
-// and never the command word.
+// The count moved with the console improvements plan's AL, which adds three live
+// reads and the wizard's event feed. The three are the sharper case: each is a
+// new argv on a command whose one-shot read is indented, so the parser follows
+// the argv and never the command word.
 //
-// The claim is scoped to the console's set, and the eighth line-delimited
+// The claim is scoped to the console's set, and the seventh line-delimited
 // document this file describes -- `fugaro cancel RUN --json` (section 6.3),
 // which is a write the console never spawns -- is stated separately and
 // asserted here too. A second review found the document claiming "exactly two
@@ -1118,12 +1113,12 @@ func TestDocsDesktopConsoleContractStatesWhichDocumentsAreLineDelimited(t *testi
 		what   string
 		quotes []string
 	}{
-		{"the seven in the console's set are line-delimited", []string{
+		{"the six in the console's set are line-delimited", []string{
 			"one compact `logLine` object per line",
 			"printLogEntry",
 			"json.Marshal",
-			"Seven of the commands in the console's set are line-delimited",
-			"`watch --json`, `logs RUN --json`, `graph --watch --json` and the console",
+			"Six of the commands in the console's set are line-delimited",
+			"`watch --json`, `logs RUN --json` and the console",
 			"improvements' four",
 			"Every other command in that set is indented",
 			// The console improvements' three live reads sit on an indented
@@ -1756,15 +1751,6 @@ func TestDocsDesktopConsoleDesignAllowListIsExactArgv(t *testing.T) {
 		// optional the way `plan status --json`'s `--all` is: the row's cell
 		// spells the command's argv and names the argument in its parenthesis.
 		"graph --json",
-		// The same graph as a live feed (the graph plan's CG9b, the
-		// `graph.watch` operation): a long-lived child that re-prints the whole
-		// document on every change, which is what makes this the one row here
-		// whose command path carries `--watch` -- the never table's flag, given
-		// this one operation as its exception. Read-only and no path, for the
-		// row above's reason exactly; its scope is the row above's, and the
-		// `visible` argument the window sends to stop the child reaches no word
-		// of this argv, so the row spells the command's argv back whole.
-		"graph --watch --json",
 		// The orchestrator map (the console-fixes plan's CG7a, the
 		// `orchestrator.map` operation, D3221; C-ORCH's document,
 		// `internal/orchestrator/mapdoc.go`): the project's **active**
@@ -1865,14 +1851,6 @@ func TestDocsDesktopConsoleDesignAllowListIsExactArgv(t *testing.T) {
 		// the console's first write and the one thing this table is a fence
 		// against, spelled as rule 11's exact argv and nothing else.
 		"run --task-file - --json --run-id <run id> --repo <owner/name> [--title=<T>] [--plan-task=<P>] --project <name> [--config <path>]",
-		// The record's move (the dependency-graph plan's GV3.2, the
-		// `roadmap.move` operation, rule 14): one task of the project's roadmap
-		// record into a release box or out of one. The two flag words carry the
-		// record's own keys -- `--to` the box the task was dropped on, `--expect`
-		// the release the same document recorded for it -- and the positional is
-		// that document's own `id`, so the row spells the command's argv and
-		// names the argument in its parenthesis, as the `graph --json` row does.
-		"coordinator roadmap move --json TASK --to <release> --expect <release>",
 		// The pending-steps read (the composite-commands plan's AP8, the
 		// `apply.pending` operation, D1569): the steps a management command
 		// saved for a later `fugaro apply`, as the one closed document the
@@ -2263,9 +2241,7 @@ func TestDocsDesktopConsoleDesignAllowListIsReadOnlyInTheCode(t *testing.T) {
 	// screens' CM3: the marks with their trail, and the policy node), the
 	// effective-craft read `craft ls --json` (the model-crafts plan's MC8), the
 	// seat estimate `seats --json` (the subscriptions plan's S4.2, D439), the
-	// launch `fugaro run` (V2.5.1a), the record's move
-	// `coordinator roadmap move` (the dependency-graph plan's GV3.2, rule 14,
-	// and the third row that is not a read at all) and the members read
+	// launch `fugaro run` (V2.5.1a) and the members read
 	// `user ls --json --repo R` (the roles-and-scopes plan's RS7, roles.md
 	// D691(b)), whose one argument is optional and whose five writing relatives
 	// -- `user grant`, `user revoke`, `user add`, `user rm` and `user offboard`
@@ -2315,8 +2291,8 @@ func TestDocsDesktopConsoleDesignAllowListIsReadOnlyInTheCode(t *testing.T) {
 	// with that operation as its one exception. It is not a read in any sense this
 	// list can state -- its child stops every run of the project -- so it is named
 	// in consoleLaunchPaths rather than here, with the surface's other writes.
-	if len(allowed) != 35 {
-		t.Errorf("%s: the allow-list's %d argvs name %d commands, want 35 (logs and apply have two argvs each, `settings` and `settings set` are one command's two rows, `models add` and `image add` are the same for the two writes, each of the console improvements' three streams is a second row on a command the table already carries, and the fleet halt is `budget kill`'s one row)", path, argvs, len(allowed))
+	if len(allowed) != 34 {
+		t.Errorf("%s: the allow-list's %d argvs name %d commands, want 34 (logs and apply have two argvs each, `settings` and `settings set` are one command's two rows, `models add` and `image add` are the same for the two writes, each of the console improvements' three streams is a second row on a command the table already carries, and the fleet halt is `budget kill`'s one row)", path, argvs, len(allowed))
 	}
 	// The other direction: the list carries §5.1's commands and nothing else,
 	// except the read the design names for the console and §5.1 has not grown
@@ -2635,7 +2611,6 @@ func TestDocsDesktopConsoleDesignSurfaceIsTheConsoleSource(t *testing.T) {
 var consoleMovedFlagWords = map[string]string{
 	"--from-store": "fugaro coordinator status",
 	"--source":     "fugaro graph",
-	"--expect":     "fugaro coordinator roadmap move",
 }
 
 // consoleGateFloorConstants names the console constant each gate in
@@ -2943,9 +2918,7 @@ func TestDocsDesktopConsoleSpawnWordsAreFlagsTheCLIRegisters(t *testing.T) {
 // (rule 11, D22), `fugaro settings set`/`fugaro settings unset` are the
 // settings write (the settings-edit plan's C3, D1103, rule 12), whose row on
 // §5.1's table is the `set` form and whose two words share this one entry's
-// reason, `fugaro coordinator roadmap move` is the record's move (the
-// dependency-graph plan's GV3.2, rule 14), whose row the same task added on
-// 2026-11-12, `fugaro apply` is the chain the console runs after a
+// reason, `fugaro apply` is the chain the console runs after a
 // management command saved a change for later (docs/composite-commands,
 // D1572; §5.1 carries its own row), and `fugaro setup` is the first-run
 // wizard's apply (the console improvements plan's AL, rule 5), whose read arm
@@ -2970,15 +2943,14 @@ func TestDocsDesktopConsoleSpawnWordsAreFlagsTheCLIRegisters(t *testing.T) {
 // that is exempt. A command whose every row writes, `run`'s, needs no such
 // note.
 var consoleLaunchPaths = map[string]bool{
-	"fugaro budget kill":              true,
-	"fugaro run":                      true,
-	"fugaro settings set":             true,
-	"fugaro settings unset":           true,
-	"fugaro coordinator roadmap move": true,
-	"fugaro apply":                    true,
-	"fugaro setup":                    true,
-	"fugaro models add":               true,
-	"fugaro image add":                true,
+	"fugaro budget kill":    true,
+	"fugaro run":            true,
+	"fugaro settings set":   true,
+	"fugaro settings unset": true,
+	"fugaro apply":          true,
+	"fugaro setup":          true,
+	"fugaro models add":     true,
+	"fugaro image add":      true,
 }
 
 // planPhaseRow returns the "What ships" cell of the project-centric plan's

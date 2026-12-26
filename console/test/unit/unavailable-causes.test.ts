@@ -80,8 +80,6 @@ import {
 import { GRAPH_NODE_HEIGHT, GRAPH_NODE_WIDTH, buildGraphModel } from '../../src/renderer/graph/model'
 import { nodeKey } from '../../src/renderer/graph/layout'
 import type { Positions } from '../../src/renderer/graph/layout-client'
-import { MOVE_TARGET_CLASS, MOVE_VALUE_CLASS, moveAnswerOf, moveSheet } from '../../src/renderer/graph/move'
-import type { MoveTarget } from '../../src/renderer/graph/move'
 import { KEYS_KIND } from '../../src/renderer/manage/kinds/keys'
 import { MODELS_KIND } from '../../src/renderer/manage/kinds/models'
 import { poolsKind } from '../../src/renderer/manage/kinds/pools'
@@ -538,46 +536,6 @@ const SITES: readonly Site[] = [
     },
   },
   {
-    id: 'move.field',
-    file: 'renderer/graph/move.ts',
-    cause: 'refused-read',
-    text: UNAVAILABLE_MARK,
-    says: refused(MULTILINE, 'label', 'the release the task goes to'),
-    drive: () => {
-      const answer = moveAnswerOf({
-        refusal: null,
-        sentence: null,
-        argv: ['fugaro', 'roadmap', 'move', '--json', 'plans/example/task-one', '--to', '0.13.0'],
-        task: { key: 'plans/example/task-one', id: 'example/task-one', title: 'The first task' },
-        from: { key: '0.12.0', name: '0.12.0' },
-        to: { key: '0.13.0', name: MULTILINE },
-        outcome: null,
-      })
-      if (answer === null) throw new Error('the answer did not read')
-      const tree = moveSheet(factory, { request: null, answer, sentence: null }, [])
-      const cells = all(tree, MOVE_VALUE_CLASS).filter((one) => one.textContent === UNAVAILABLE_MARK)
-      const first = cells[0]
-      if (first === undefined) throw new Error('no refused field in the sheet')
-      return { text: first.textContent, reason: first.getAttribute('title') }
-    },
-  },
-  {
-    id: 'move.target-option',
-    file: 'renderer/graph/move.ts',
-    cause: 'refused-read',
-    text: UNAVAILABLE_MARK,
-    says: null,
-    drive: () => {
-      const target: MoveTarget = { key: '0.13.0', name: sanitizeText(MULTILINE, 'label', 'a release name') }
-      const tree = moveSheet(factory, { request: null, answer: null, sentence: null }, [target])
-      const options = all(tree, MOVE_TARGET_CLASS)[0]
-      if (options === undefined) throw new Error('no target control')
-      const refusedOption = options.childNodes().find((child) => child.textContent === UNAVAILABLE_MARK)
-      if (refusedOption === undefined) throw new Error('the target list drew no mark')
-      return { text: refusedOption.textContent, reason: refusedOption.getAttribute('title') }
-    },
-  },
-  {
     id: 'keys.scope',
     file: 'renderer/manage/kinds/keys.ts',
     cause: 'missing-field',
@@ -810,8 +768,6 @@ const NO_REASON_SENTENCE: Readonly<Record<string, string>> = Object.freeze({
     'the card\'s title lines are SVG text with no title slot; the cause is the refusal the model put on the node\'s title, and the same value is drawn with its reason in the list view (graph.list-cell)',
   'graph.card-label':
     'the card is named by its aria-label, which is a string: the cause is the refusal the model put on the node\'s title',
-  'move.target-option':
-    'an <option> has no title slot the sheet draws; the cause is the refusal of the release name the screen was handed (MoveTarget.name)',
   'keys.scope':
     'the mark is a model cell (ManageRow.cells.scope) the shell draws as text: the cause is the row the contract leaves no scope on',
   'projects.setting-key':

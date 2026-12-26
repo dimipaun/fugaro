@@ -3443,7 +3443,7 @@ built by
 (`ee/graph/key.go`). Cited by symbol, not by line, for §6.11's reason.
 
 **`fugaro graph --json`, its stream and the console's one-shot read have
-landed; the console's live half has not.** CG1 (the document, the key and the
+landed.** CG1 (the document, the key and the
 scope pattern), CG3 (`graph --json`, the coordinator scope), CG7 (`graph
 --watch --json`, the stream) and CG9a (the console's own read of this document —
 the `graph.read` spawn row, its operation and bridge method, and the decoder
@@ -3455,10 +3455,7 @@ is down as a state — are what the released CLI writes. The one exit is a
 *withdrew* is not one of them — that scope goes `down` and the child stays alive
 with its last graph and its clock, which is the rule §10.6 gives `watch` for the
 same event and the rule the graph plan's CG7 pins for this scope, so a withdrawn
-feed is a state a screen ages rather than a child it waits to exit. The
-console's subscription to that stream, and the
-drawing of what it carries (CG9b, CG11), are the tasks that follow: the read the
-console makes today is the one-shot one. **The coordinator scope is two
+feed is a state a screen ages rather than a child it waits to exit. The console makes the one-shot read only, from its Coordinator tab. **The coordinator scope is two
 documents and not one.** The sweep's stored view is the one CG2 landed, and the
 project's own **roadmap record** — its published tasks, its release boxes and
 the dependencies between them — is the one the coordinator's front door writes
@@ -3661,11 +3658,8 @@ within a bounded time, then one document per change, at most one a second
 per line** — so §10's guarantees and the console's reader apply to it unchanged:
 a slow reader makes the child block and never drops a document (§10.3), and a
 closed stdout ends the child on its next write (§10.4). **A lost document needs
-no repair**: the next one is the whole graph. §9 rule 2 counts the
-line-delimited commands of the console's own set, and the graph's stream is in
-that set since CG9b put its spawn row there — `graph --watch --json`, the row
-the console counts in `MAX_LIVE_FEEDS` and stops when the Graph tab is hidden
-(H6).
+no repair**: the next one is the whole graph. The console does not spawn this
+stream.
 
 **`stream_id` and `seq`, and why both.** Each child draws a `stream_id` once and
 prints it in every document it writes; `seq` starts at `1` and rises by one per
@@ -4911,20 +4905,20 @@ table against the live constructors.
    the one it opens because there is no child and no cloud object to confirm —
    what it writes is a file of the console's own, and what it refuses is a key
    that does not verify. The allow-list is by
-   exact argv (design §5.1 rule 6), and all six are on it: `run.launch`,
-   `settings.edit`, `roadmap.move`, `setup.apply`, `models.add` and `image.add`
-   are the six **spawning** operations of
+   exact argv (design §5.1 rule 6), and all five are on it: `run.launch`,
+   `settings.edit`, `setup.apply`, `models.add` and `image.add`
+   are the five **spawning** operations of
    the surface that write — four of them showing the operator a document first,
    from a dry run of the same command they then run (`settings.edit`'s
    `--dry-run --json` phase, `setup.plan`, `models.add.plan` and
-   `image.add.plan`) — and `licence.editor.open` is the seventh that writes and spawns
+   `image.add.plan`) — and `licence.editor.open` is the sixth that writes and spawns
    nothing, which is why
    there is no row of §8 for it (V2.5.1a,
    2026-10-28/29, took the surface to twenty-four; K2a's
    `link.openPullRequest` took it to twenty-five and writes nothing, and C4c's
    `coordinator.intents` took it to twenty-six and writes nothing — **the
    counts in this parenthesis are the history up to that commit, and rule 5's
-   fifty-three is today's**: the console-fixes plan's I-ORCH took four back
+   count is today's**: the console-fixes plan's I-ORCH took four back
    (2026-11-25) — `coordinator.status`, `coordinator.show`,
    `coordinator.intents` and `link.openPullRequest`, none of which any screen
    reaches — so the surface shrank from fifty-seven to fifty-three and this
@@ -4935,19 +4929,17 @@ table against the live constructors.
    console spawns, and `fugaro accounts clear NAME` (§6.5a, credentials-service
    C1.21), the operator's own write to the cascade's state. Nothing else here
    names a write.
-2. **Seven of the commands in the console's set are line-delimited:
-   `watch --json`, `logs RUN --json`, `graph --watch --json` and the console
-   improvements' four** (§2, §6.2, §6.22, §5, §4, §3, §6.32 — the feed through
+2. **Six of the commands in the console's set are line-delimited:
+   `watch --json`, `logs RUN --json` and the console
+   improvements' four** (§2, §6.2, §5, §4, §3, §6.32 — the feed through
    `json.NewEncoder` with no `SetIndent`, the log lines through
-   `json.Marshal`, the graph's stream through `WriteDoc`, which marshals the
-   whole document and writes one newline, and the improvements' four through
+   `json.Marshal`, and the improvements' four through
    the shared writer RS1 landed, which marshals one line at a time, and
    `setup --events`'s own event writer). **Every other command in that set is indented over several
    lines** — `version` is the exception that is no document at all: it prints
-   one plain line (§6.7) — so a line-based parser is right for those seven and
-   wrong for the rest of the set. **The graph's one-shot read is not one of
-   them**: `graph --json` prints §6.22's document indented, and the stream is
-   the sibling argv that carries `--watch`. **Each of the console improvements'
+   one plain line (§6.7) — so a line-based parser is right for those six and
+   wrong for the rest of the set. **`graph --json` is not one of
+   them**: it prints §6.22's document indented. **Each of the console improvements'
    three live reads is a new argv on a command whose one-shot read is indented**,
    so the same command is on both sides of this sentence: `runs ls --stream
    --json` is line-delimited while `runs ls --json` (§5) is not, `report

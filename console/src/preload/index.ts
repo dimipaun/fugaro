@@ -247,8 +247,7 @@ export const BRIDGE_VERSION = 1
  * set (`GRAPH_SCOPE_RE`, `src/main/ipc.ts`), and `src/source/cli.ts` refuses a
  * scope no previous document of this read listed, so a renderer can name only a
  * scope the document itself offered (F21). The command is a **paid** one
- * (`ee/graph`, D1362), and its `--watch` stream form is a different argv, which
- * CG9b put on this surface as the thirty-seventh row (`graph.watch`).
+ * (`ee/graph`, D1362).
  *
  * **The managed screens' plan's CM4 added the thirty-third and thirty-fourth**
  * (`managed.status` / `managedStatus` and `policy.show` / `policyShow`, the
@@ -284,18 +283,6 @@ export const BRIDGE_VERSION = 1
  * the old row is gone: an argument is a document a renderer can carry, and this
  * surface keeps no lane for one.
  *
- * **The graph plan's CG9b added the thirty-seventh** (`graph.watch` /
- * `graphWatch`, the same screen's live feed -- `fugaro graph --watch --json`)
- * and left the other thirty-six exactly where they were. It is **not in 0.119.0**
- * through 0.122.0 as they shipped: it lands in the release that carries CG9b. It
- * sits directly under `graph.read`, whose argv it is with one word added, and it
- * is the third row here whose method has an argument that **reaches no word of
- * any argv** (the settings write's layer and the roadmap move's confirmation are
- * the others, and the reason is theirs: what a renderer may vary is bounded by this
- * table, and a value that can name no word cannot widen a command line). Its
- * `visible` argument is what the Graph tab says when it goes away (H6): `false`
- * stops the child, and there is no value of it that starts one.
- *
  * **The subscriptions plan's S4.2 added the thirty-eighth** (`seats.read` /
  * `readSeats`, the Project tab's advisory seat estimate) and left the other
  * thirty-seven exactly where they were. It sits directly under the licence
@@ -308,27 +295,6 @@ export const BRIDGE_VERSION = 1
  * consults no key, licence or server -- and what comes back is a count of
  * people: no string of it is a credential, and the two tables it carries are
  * drawn through the classes `src/shared/sanitize.ts` declares.
- *
- * **The dependency-graph plan's GV3.2 added the thirty-ninth** (`roadmap.move` /
- * `moveRoadmapTask`, the Graph screen's drag: one task of the project's roadmap
- * record into a release box or out of one) and left the other thirty-eight
- * exactly where they were. It is **not in 0.119.0** through 0.122.0 as they
- * shipped: it lands in the release that carries GV3.2. It is this surface's
- * **third write** (rule 14 of section 5.1, after V2.5.1a's launch and the
- * settings write of C3) and it sits under `orchestrator.map` with the
- * project's stored reads, because the record it writes is the one the Graph
- * draws. It is the only row here whose **every** word is main-process state read
- * out of a document, and the renderer's own two arguments reach it as **ids**
- * rather than as a word: `src/main/ipc.ts` holds
- * them to the node and release-key grammars, `src/source/cli.ts` admits only the
- * keys the graph document it read listed (F21), and the three words the CLI
- * reads are spelled there out of that document -- the qualified `<plan>/<task>`
- * id, the box's key (or the CLI's `none`) and the release the record holds for
- * the task, which is GV3.1's compare-and-set. `confirmed` is the operation's
- * third argument and the fourth on this surface to reach no word of an argv: a
- * call without it is the move's preview -- the exact command line, and no child
- * -- and a confirmation is spawned only when its plan builds the line that
- * preview answered, so what the operator read is what runs.
  *
  * **The roles-and-scopes plan's RS7 added the fortieth** (`members.list` /
  * `listMembers`, the Members view's read of the installation's grants) and left
@@ -385,19 +351,6 @@ export const EXPOSED_OPERATIONS = Object.freeze([
   // else, and `src/source/cli.ts` refuses a scope the previous document did not
   // list -- so a renderer cannot name one the read never offered (F21).
   ['graph.read', 'graphRead'],
-  // The same graph, live (the graph plan's CG9b): `fugaro graph --watch --json`,
-  // the document re-printed whole on every change, which is the argv CG9a's
-  // comment above said was a different one and not on this surface yet. It is
-  // its **own row and not an argument of the read above**, because it is an
-  // operation of its own kind: its child does not end, so what it answers is
-  // whatever the feed has now, and the console stops it when the Graph tab
-  // leaves the screen instead of leaving it to the ceiling (H6, `MAX_LIVE_FEEDS`
-  // = 4, shared with `live.watch`). Its two arguments are the same scope and a
-  // **visibility flag that reaches no word of any argv**: the renderer sends
-  // `false` when the tab goes away, and what the main process does with it is
-  // stop the child -- so the one thing this flag can do is stop a process, never
-  // start a command or add a word to one.
-  ['graph.watch', 'graphWatch'],
   ['run.diagnose', 'diagnoseRun'],
   ['run.logs', 'readRunLogs'],
   ['run.logLink', 'runLogLink'],
@@ -455,30 +408,6 @@ export const EXPOSED_OPERATIONS = Object.freeze([
   // `ORCHESTRATOR_MAP_CLI_FLOOR` (`src/shared/version.ts`) -- a CLI below it is
   // asked for nothing, and the tab names the version it needs.
   ['orchestrator.map', 'orchestratorMap'],
-  // The record's move (the dependency-graph plan's GV3.2): one task of the
-  // project's roadmap record into a release box, or out of one --
-  // `coordinator roadmap move <plan>/<task> --to <release> --expect <release>
-  // --json`.
-  // It is this surface's **third write**, and the row declares the two keys a
-  // renderer names and nothing else: `node` is the document key of the task it
-  // dragged, `toRelease` is the key of the box it was dropped on (or the empty
-  // string for the unassign), and `confirmed` is the boolean that decides
-  // whether the main process spawns at all -- **the fourth argument on this
-  // surface that reaches no word of any argv** (`graph.watch`'s `visible` is the
-  // third, and the settings write's layer is the other one). A call without it is
-  // the move's **preview**: the exact command line
-  // and the before/after, and no child. A confirmation is spawned only when its
-  // plan builds the line that preview answered (`ROADMAP_MOVE_MOVED`,
-  // `src/source/source.ts`). The words of the command line are the console's:
-  // the task's qualified id and the release the record holds for it come out of
-  // the graph document this process read, the box key is one that document
-  // listed (or the CLI's own `none` for the unassign), and a key no read listed
-  // is refused before a child exists (F21). The write asks for `--json`, so its
-  // answer is the group's outcome document -- the request's id, what the record
-  // did with it (`applied`, `refused`, `failed` or `pending`) and why (contract
-  // §6.24) -- and a screen draws that as a status rather than parsing a
-  // sentence.
-  ['roadmap.move', 'moveRoadmapTask'],
   // The managed state and its audit trail (the managed screens' plan, CM4,
   // D1472 to D1477): `managed status --json`, one project's two marks and
   // whether they agree, plus D1476's bounded subset of the newest audit record.
@@ -644,7 +573,7 @@ export const EXPOSED_OPERATIONS = Object.freeze([
 
 /**
  * ExposedName is the closed union of the operation names this file exposes --
- * forty-three string literals, not `string`. It is the type of the `operations`
+ * forty-one string literals, not `string`. It is the type of the `operations`
  * list a screen switches on, so the closure is what lets a screen be exhaustive.
  */
 export type ExposedName = (typeof EXPOSED_OPERATIONS)[number][0]

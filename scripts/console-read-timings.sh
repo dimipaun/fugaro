@@ -18,7 +18,7 @@
 # console's own argvFor puts them there. Each row is run twice: once cold (its
 # first run in this pass) and once warm, in the table's own order.
 #
-# THIS SCRIPT READS. The table's write rows (`settings.edit`, `roadmap.move`,
+# THIS SCRIPT READS. The table's write rows (`settings.edit`,
 # `run.launch`, `models.add`, `image.add`, `setup.apply`, `fleet.halt`) are
 # skipped by name, and so are the two plan rows whose argument only the
 # console's own add form can supply (`models.add.plan`, `image.add.plan`: the
@@ -43,7 +43,7 @@
 # --watch-seconds (5), the window its first line is waited for in. A row the
 # bound ended, and a feed that said nothing inside its window, are printed as
 # the bound they are with the note that says so, never as a time. The feeds are
-# `watch` and `graph --watch` and the three `--stream` reads (`runs ls`,
+# `watch` and the three `--stream` reads (`runs ls`,
 # `report`, `budget show`): the rows of the table whose child does not end by
 # itself, named in STREAM_OPS.
 #
@@ -89,13 +89,12 @@ die() { say "$*"; exit 2; }
 
 # ------------------------------------------------------------------ the table
 # The table's write rows, skipped by name: each changes your installation rather
-# than reading it (`settings.edit` writes the key it edits, `roadmap.move`
-# writes the roadmap record, `run.launch` starts a run, `models.add` writes the
+# than reading it (`settings.edit` writes the key it edits, `run.launch` starts a run, `models.add` writes the
 # model and `image.add` the catalog entry, `setup.apply` creates the
 # installation, and `fleet.halt` kills every run of the project), and this check
 # measures reads. Their argv is never built here: a write row is skipped before
 # anything spawns.
-WRITE_OPS="settings.edit roadmap.move run.launch models.add image.add setup.apply
+WRITE_OPS="settings.edit run.launch models.add image.add setup.apply
 fleet.halt"
 WRITE_OPS=$(printf '%s' "$WRITE_OPS" | tr '\n' ' ')
 
@@ -109,7 +108,7 @@ WRITE_OPS=$(printf '%s' "$WRITE_OPS" | tr '\n' ' ')
 # (init.go), so the closed stdin this pass gives it can only make it answer a
 # refusal -- a row of the table like any other, printed as one.
 READ_OPS="live.watch budget.show spend.report runs.list runs.stats runs.summary
-plan.status graph.read graph.watch run.diagnose run.logs run.logLink
+plan.status graph.read run.diagnose run.logs run.logLink
 secrets.inventory accounts.inventory models.list settings.read cli.version
 environment.report installation.list orchestrator.map managed.status policy.show
 repos.ls repos.status seats.read members.list apply.pending runs.stream
@@ -135,12 +134,12 @@ skip_reason() {
   esac
 }
 
-# The rows whose child does not end by itself: `watch --json`,
-# `graph --watch --json` and the three `--stream` reads are feeds, so what is
+# The rows whose child does not end by itself: `watch --json`
+# and the three `--stream` reads are feeds, so what is
 # measured for them is the time to the first line and the child is killed after
 # --watch-seconds. A feed that says nothing inside that window is reported as a
 # lower bound rather than a time.
-STREAM_OPS="live.watch graph.watch runs.stream spend.stream budget.stream"
+STREAM_OPS="live.watch runs.stream spend.stream budget.stream"
 
 # The floor the table's read count is held to: the table has always named more
 # reads than this, so a parse that finds fewer has stopped reading the table
@@ -166,7 +165,6 @@ STUB_BYTES_REST=${CHECK711_STUB_BYTES_REST:-200}
 # WRITE_OPS spawns it while every other check here still passes.
 # (The argv are the self-test's own: it adds no --project, no --config, no --set.)
 STUB_WRITE_ARGV="settings.edit|settings
-roadmap.move|coordinator roadmap move --json
 run.launch|run --task-file - --json
 models.add|models add --no-apply
 image.add|image add --no-apply
@@ -786,7 +784,7 @@ self_test_verdict() {
 # expectation from the list the mistake would edit), the argv of a row the table
 # holds, and a row the lists agree is a read. A row named in SKIP_OPS is held to
 # the opposite: the stub must never have been handed its argv. Without this the
-# guard is a claim nothing tests: moving `settings.edit`, `roadmap.move` or
+# guard is a claim nothing tests: moving `settings.edit` or
 # `run.launch` into READ_OPS and emptying WRITE_OPS spawns it and leaves the
 # ranking checks above passing exactly as they were.
 self_test_read_only() {

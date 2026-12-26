@@ -274,8 +274,6 @@ const CLOSED_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entry>>
         'the sanitizer\'s own answer, which is the one document-shaped string this screen writes: a `Sanitized` value is built in `graph/model.ts` by `sanitizeText` with each field\'s own class and wire path, and `sanitizeText` refuses anything that is not a string -- so this is `version.ts`\'s `versionText` case ("a drawer may write a sanitizer\'s own answer, and it may write nothing else"), and `drawInto` is the only writer of one',
     },
     UNAVAILABLE_MARK: 'the console\'s own unavailable mark (`app.ts`), the other half of `drawInto`\'s pair of outcomes -- the same constant `version.ts` and `projects.ts` draw a refused value as',
-    MOVE_OPEN_LABEL:
-      'this screen\'s own word for the control that opens the move sheet (`graph/move.ts`, `MOVE_OPEN_LABEL`), a module constant of a sibling renderer module: the label the button is drawn with, and never a string a document sent -- what the sheet draws out of the record reaches the screen through `Sanitized` values (`moveFields`), not through this sink',
     word: {
       within: 'markWord',
       reason:
@@ -318,16 +316,6 @@ const CLOSED_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entry>>
       within: 'legendItem',
       reason:
         'one line of the legend: a word of `GRAPH_LEGEND_WORDS` (`graph/model.ts`\'s own `STATE_WORDS`, which is one exhaustive function over the closed `PlanState` union, less the unreachable `stuck`), or `GRAPH_DEPENDS_ON`/`GRAPH_CRITICAL_PATH` for the two kinds of line -- this file\'s own vocabulary and never a document string',
-    },
-    GRAPH_SCOPE_FROM_PLAN: {
-      within: 'scopeNode',
-      reason:
-        'the model\'s own word for the mark beside a version that is the **plan\'s** and not a release the record holds (D2114, `graph/model.ts`), written beside the version it belongs to -- the same shape of word `GRAPH_SCOPE_KEPT` is, and it is imported rather than re-spelled so the two cannot drift',
-    },
-    'scopeLabel(scope)': {
-      within: 'scopeControl',
-      reason:
-        '`GRAPH_SCOPE_ALL_LABEL`/`GRAPH_SCOPE_PLAN_LABEL`, this file\'s own names for the two scopes it can read, chosen by `scopeLabel` over the same closed union -- so what an operator reads in the menu is the console\'s word for a read it makes, and never a word a document supplied',
     },
   },
   'run.ts': {
@@ -457,33 +445,6 @@ const CLOSED_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entry>>
       within: 'figure',
       reason:
         'the parameter of the `figure` helper itself; every call site passes one of this file\'s own term constants (`SEATS_USED_TERM`, `SEATS_LICENSED_TERM`), which are the console\'s words for the figure beside them',
-    },
-  },
-  // The third drawer outside the screens: `src/renderer/graph/move.ts` draws the
-  // move sheet rule 14 describes -- the confirmation, its three named fields and
-  // the record's own answer (GV3.2). It is a sibling module of the Graph screen
-  // rather than a screen, which is exactly why the review found it unscanned.
-  '../graph/move.ts': {
-    'value.text': {
-      within: 'drawn',
-      reason:
-        'what `drawn` writes is always a `Sanitized` and never a raw string, and the sheet builds one in two places, named here so a reviewer can check the class of each. `moveValue` is the document-shaped one: `sanitizeText` with the class of the wire key the value came by (`wireTextClass`, its own `sentence` fallback), which is `version.ts`\'s `versionText` case -- a field of the record is the sanitizer\'s own answer and the one value of it that is not a field of the answer -- §6.24\'s `reason` -- goes through `moveValue` too (`statusReason`) -- and so do the refusal sentence (`sheetSentence`) and the sheet\'s own reading word (`MOVE_READING_WORD` through `sanitizeText` as the console\'s own `label` rather than a wire key\'s class). `moveArgv` is the other, and **it calls no sanitizer at all, deliberately** (its own doc comment): every word of that line is one of the record\'s identifiers or a flag name, and the class that would redact a 64-hex release key is the class that would draw the sheet\'s command line as `--to [redacted-token]` to the person confirming it, so a word there is bounded by this module\'s `cut` and by nothing else. It is the one cell of this sink a raw string reaches, and no cell composes a string out of another: the fields are one value each, and the sheet\'s own words are module constants (`MOVE_READING_WORD`, `MOVE_UNASSIGNED_WORD`) rather than a document\'s',
-    },
-    UNAVAILABLE_MARK: 'the console\'s own unavailable mark (`app.ts`), the other half of `drawn`\'s pair of outcomes -- the same constant `graph.ts`\'s `drawInto` and `projects.ts` draw a refused value as',
-    'target.name.ok ? target.name.text : UNAVAILABLE_MARK': {
-      within: 'moveSheet',
-      reason:
-        'the `<option>` a release box gets: `target.name` is the `Sanitized` label the Graph screen built with `sanitizeText` when it handed the sheet its targets, so the drawn word is the sanitizer\'s own answer and a refusal is the console\'s mark -- the value the option carries is the box\'s key, below',
-    },
-    'field.label': {
-      within: 'moveSheet',
-      reason:
-        'one named field\'s label, and `moveFields` is the only builder: the three are this module\'s own words (`MOVE_TASK_LABEL`, `MOVE_FROM_LABEL`, `MOVE_TO_LABEL`), written into the cell beside the record\'s `Sanitized` value',
-    },
-    status: {
-      within: 'moveSheet',
-      reason:
-        '§6.24\'s status as this module\'s own word (`statusOf`): `MOVE_OUTCOME_WORDS` is this file\'s table keyed by the closed `MOVE_STATUSES` union, and an answer carrying any other status is refused whole by `moveAnswerOf` -- so a document cannot put a word in this cell. What the record said beside it is not this cell: it is §6.24\'s `reason`, drawn as a `Sanitized` value of its own (`statusReason`, the `graph-move-status-reason` cell)',
     },
   },
 })
@@ -849,86 +810,6 @@ const ATTRIBUTE_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entr
       reason: 'the four numbers of a `ViewBoxNumbers` a gesture computed, each through `coord`: the canvas\'s `viewBox` written in place, with no rebuilt node and no inline style (GF6)',
     },
     theme: 'a `GraphTheme`, the closed `GRAPH_THEMES` tuple, stamped on the root of **both** of this screen\'s drawings: `renderGraph` and the coordinator scope\'s `renderScopeGraph` (CG10) each draw the one `section.graph`, so the tuple is read in two places and a third reading would be the theme arriving from somewhere else',
-    'state.scope': {
-      within: 'scopeControl',
-      reason:
-        '`GraphScope`, the closed two-word union this screen\'s control is built from (`GRAPH_SCOPES`), written as `data-scope` so a drawing says which read it is; the control\'s own `value`s come from the same tuple, and no document names a scope -- the CLI\'s source vocabulary belongs to the wire (`graph.ts`\'s own header)',
-    },
-    scope: {
-      within: 'scopeControl',
-      reason:
-        'one entry of `GRAPH_SCOPES`, this file\'s own scope tuple, written as an `<option>`\'s `value`: what the entry is, and never a string a document chose, so the value the entry reads back through `scopeOf` is one it drew itself',
-    },
-    "source.source.ok ? source.source.text : ''": {
-      within: 'scopeSource',
-      reason:
-        'the sanitizer\'s own answer for a source\'s name (`graph/model.ts` builds every field with `sanitizeText` and its own wire path), or the empty string where it refused -- a hook a rule may key on, and never a second spelling of a document\'s word; what a reader sees beside it is the same `Sanitized` value through `drawInto`',
-    },
-    "source.state.ok ? source.state.text : ''": {
-      within: 'scopeSource',
-      reason:
-        'the same value on `data-state`: a source\'s own state word (`up`, `down`, `stale`, `unreadable` as the document spelled them, through the `label` class) or the empty string, with the word drawn as text beside it -- H10\'s "no state is a colour alone" is why the text is there and this attribute is only the hook',
-    },
-    'release.release': {
-      within: 'scopeRelease',
-      reason:
-        'the release a coordinator node names, which `graph/model.ts` holds as the group\'s **key** (`ScopeRelease.release`) and which is written as `data-release` and never drawn -- the heading beside it is the `Sanitized` version the document carried, or this console\'s own words for a node that names none',
-    },
-    'node.key': {
-      within: 'scopeNode',
-      reason:
-        'the document\'s source-qualified key (`<source>:<id>`, `schema.ts` §6.22), the value the model groups and dedupes by and never spells -- written as `data-key` and never drawn, exactly as a plan card\'s layout key is',
-    },
-    "node.source.ok ? node.source.text : ''": {
-      within: 'scopeNode',
-      reason: 'the sanitizer\'s own answer for the source a node came from, or the empty string where it refused: the same hook `scopeSource` carries, on the node row',
-    },
-    "node.state.ok ? node.state.text : ''": {
-      within: 'scopeNode',
-      reason: 'the same value on the node\'s `data-state`, with the word drawn as text beside it for the reason the source row\'s is',
-    },
-    'lane.stream': {
-      within: 'scopeLane',
-      reason:
-        'the stream a lane is for, which `graph/model.ts` holds as the lane\'s **key** and never spells -- written as `data-stream` so a rule can tell two lanes apart, while the heading beside it is the `Sanitized` stream name (or this console\'s own words for a record task that names none)',
-    },
-    "box.state.ok ? box.state.text : ''": {
-      within: 'scopeBox',
-      reason:
-        'the same shape as a source row\'s hook: the record\'s own word for the release (`open` or `finished`, through the `label` class) or the empty string where the sanitizer refused, with the word drawn as text beside it -- a hook a rule keys on, and never a second spelling of a document\'s word',
-    },
-    'need.key': {
-      within: 'scopeNeed',
-      reason:
-        'the document key of the task a dependency names, which is what a selection is compared with (the marker is drawn highlighted when the task that needs or the task that is needed is the selected one) -- written as `data-need` and never drawn; the sentence a reader sees is the model\'s own `Sanitized` label',
-    },
-    'state.text': {
-      within: 'stateWord',
-      reason:
-        '`stateWord` is `markWord` with the other door into a text slot: a **document\'s** word is a `Sanitized` value, and this is the sanitizer\'s own answer or -- because the write is behind `state.ok` -- no attribute at all. A refused word is deliberately unmarked: a `data-word` holding the console\'s `n/a` would be a state the stylesheet painted as if the source had said it',
-    },
-  },
-  '../graph/move.ts': {
-    "classes.join(' ')": { within: 'make', reason: 'the class list of the `make` helper; every call site passes string-literal class names' },
-    'value.reason': {
-      within: 'drawn',
-      reason: 'the sanitizer\'s own reason for a refused value, written by `sanitizeText` in `moveValue` and naming the field it refused rather than the value it refused -- the same attribute `graph.ts`\'s `drawInto` writes',
-    },
-    phase: {
-      within: 'moveSheet',
-      reason:
-        '`movePhaseOf` answers one of the five literal phases (`MOVE_PHASES`: choosing, preview, reading, refused, answered) out of the sheet it is handed, and the attribute is the hook a rule and a test read which sheet is drawn by -- so the value is this module\'s own word and not one a caller supplied',
-    },
-    'target.key': {
-      within: 'moveSheet',
-      reason:
-        'a `releases[].key` of the graph document this installation last read, written as the `<option>`\'s `value` and never drawn -- the id the select reports back when a box is chosen, which `src/source/cli.ts` holds against that same document before it builds any word of a command line (the box\'s name is the `Sanitized` label the option draws)',
-    },
-    'field.label': {
-      within: 'moveSheet',
-      reason:
-        'one named field\'s label as the cell\'s `data-field` hook: the three are `moveFields`\' own words (`MOVE_TASK_LABEL`, `MOVE_FROM_LABEL`, `MOVE_TO_LABEL`), written here so a rule and a test can find the cell the value beside it is drawn in',
-    },
   },
   'run.ts': {
     "classes.join(' ')": { within: 'make', reason: 'the class list of the `make` helper; every call site passes string-literal class names' },
@@ -1629,9 +1510,7 @@ describe('a screen writes only its own vocabulary through literal', () => {
       '../graph/layout-client.ts',
       '../graph/layout.ts',
       '../graph/model.ts',
-      '../graph/move.ts',
     ])
-    expect(FILES).toContain('../graph/move.ts')
   })
 
   it('walks into subdirectories and reads every module extension (MUTATION)', () => {
@@ -1945,7 +1824,6 @@ describe('no module under src/renderer writes an inline style', () => {
       'graph/layout-client.ts',
       'graph/layout.ts',
       'graph/model.ts',
-      'graph/move.ts',
       'installations.ts',
       'manage/command.ts',
       'manage/kinds/budget.ts',
