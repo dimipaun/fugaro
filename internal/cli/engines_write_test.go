@@ -71,7 +71,7 @@ func TestEnginesRmRefusesWhileUsed(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "the default") || !strings.Contains(err.Error(), "lean") {
 		t.Fatalf("err = %v, want the default and lean named", err)
 	}
-	if !strings.Contains(err.Error(), "the default with `fugaro engines use --none`") {
+	if !strings.Contains(err.Error(), "`fugaro engines use --none`, move the rest; nothing was removed") {
 		t.Errorf("err = %v, want the command that clears the default", err)
 	}
 	if readFileString(t, path) != before {

@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/dimipaun/fugaro/internal/config"
 )
 
 // The tests here pin C1 of docs/grade-engines: `fugaro engines set --strength`
@@ -80,14 +82,14 @@ func TestEnginesSetStrengthCopiesANodeOnlyEngine(t *testing.T) {
 	engineCheckout(t, f, runEngineRepoYAML)
 	appendConfig(t, strengthLocalBody)
 	path := os.Getenv("FUGARO_CONFIG")
-	publishEngines(t, f, `"engines":{"node-only":{"description":"d","crafts":{"coder":{"model":"vendor/model-a"},"senior-review":{"model":"vendor/model-b"}}}}`)
+	publishEngines(t, f, `"engines":{"node-only":{"description":"d","crafts":{"coder":{"model":"vendor/model-a","effort":"low"},"senior-review":{"model":"vendor/model-b"}}}}`)
 	noAgentSession(t)
 	noTerminal(t)
 	if out, _, err := execute(t, "engines", "set", "node-only", "--strength", "40"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	e := enginesRead(t, path).Engines["node-only"]
-	if e.Strength == nil || *e.Strength != 40 || e.Description != "d" || e.Crafts["coder"].Model != "vendor/model-a" || e.Crafts["senior-review"].Model != "vendor/model-b" {
+	if e.Strength == nil || *e.Strength != 40 || e.Description != "d" || e.Crafts["coder"] != (config.Craft{Model: "vendor/model-a", Effort: "low"}) || e.Crafts["senior-review"].Model != "vendor/model-b" {
 		t.Fatalf("engine = %+v, want the node's engine whole with strength 40", e)
 	}
 }
@@ -106,5 +108,56 @@ func TestEnginesSetStrengthUnknownEngineRefuses(t *testing.T) {
 	}
 	if readFileString(t, path) != before {
 		t.Error("a refused write changed the file")
+	}
+}
+
+// D5161: a file entry replaces the node's by name, so a bare --effort on an
+// engine only the node holds would publish an engine with no model.
+func TestEnginesSetEffortCopiesANodeOnlyEngine(t *testing.T) {
+	f := newCloudFixture(t)
+	engineCheckout(t, f, runEngineRepoYAML)
+	appendConfig(t, strengthLocalBody)
+	path := os.Getenv("FUGARO_CONFIG")
+	publishEngines(t, f, `"engines":{"node-only":{"description":"d","strength":30,"crafts":{"coder":{"model":"vendor/model-a","effort":"low"},"senior-review":{"model":"vendor/model-b"}}}}`)
+	noAgentSession(t)
+	noTerminal(t)
+	if out, _, err := execute(t, "engines", "set", "node-only", "--effort", "senior-review=high"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	e := enginesRead(t, path).Engines["node-only"]
+	if e.Strength == nil || *e.Strength != 30 || e.Description != "d" ||
+		e.Crafts["coder"] != (config.Craft{Model: "vendor/model-a", Effort: "low"}) ||
+		e.Crafts["senior-review"] != (config.Craft{Model: "vendor/model-b", Effort: "high"}) {
+		t.Fatalf("engine = %+v, want the node's engine whole with the asked effort", e)
+	}
+	help, _, err := execute(t, "engines", "set", "--help")
+	if err != nil || !strings.Contains(help, "either flag copies the engine whole") {
+		t.Errorf("the help does not say a bare --effort copies a node-only engine: %v\n%s", err, help)
+	}
+}
+
+// The loader refuses an effort on a craft whose model a provider of this
+// machine serves, so a copy that kept the node's would refuse the whole write.
+func TestEnginesSetCopySkipsAServedCraftsEffort(t *testing.T) {
+	for _, flag := range [][]string{{"--strength", "40"}, {"--effort", "senior-review=high"}} {
+		t.Run(flag[0], func(t *testing.T) {
+			f := newCloudFixture(t)
+			engineCheckout(t, f, runEngineRepoYAML)
+			appendConfig(t, "providers:\n  openrouter: { kind: anthropic-compat, base_url: \"https://openrouter.ai/api\", auth: bearer, secret: other-key, models: [\"deepseek/*\"], allow_data_to: [\"acme/app\"] }\n")
+			path := os.Getenv("FUGARO_CONFIG")
+			publishEngines(t, f, `"engines":{"node-only":{"crafts":{"coder":{"model":"deepseek/model-a","effort":"high"},"senior-review":{"model":"vendor/model-b","effort":"low"}}}}`)
+			noAgentSession(t)
+			noTerminal(t)
+			if out, _, err := execute(t, append([]string{"engines", "set", "node-only"}, flag...)...); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			e := enginesRead(t, path).Engines["node-only"]
+			if e.Crafts["coder"] != (config.Craft{Model: "deepseek/model-a"}) {
+				t.Errorf("coder = %+v, want the served model with no effort", e.Crafts["coder"])
+			}
+			if got := e.Crafts["senior-review"]; got.Model != "vendor/model-b" || got.Effort == "" {
+				t.Errorf("senior-review = %+v, want its model and an effort kept", got)
+			}
+		})
 	}
 }
