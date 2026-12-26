@@ -7013,10 +7013,10 @@ func launchCraftModelLayers(env *cloudEnv, co *config.Config) []craft.Layer {
 //
 // Each rung is read from the document the run's own resolution reads, resolved
 // over the installation's config: the crafts through the same two layers
-// slipCredentialNames resolves an access from, and the levels through the
-// resolver the run's own bootstrap resolves them with (launchLevelModels), so
-// the launcher and the runner cannot disagree about what one configuration
-// means.
+// slipCredentialNames resolves an access from, and the levels and the crafts
+// the published node states through the resolver the run's own bootstrap
+// resolves them with (launchLevelModels), so the launcher and the runner cannot
+// disagree about what one configuration means.
 func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []string {
 	cfg := launchLevelsConfig(ctx, env, spec)
 	if cfg == nil {
@@ -7028,7 +7028,8 @@ func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []stri
 			models = append(models, model)
 		}
 	}
-	for _, model := range launchLevelModels(ctx, env, spec, cfg) {
+	levels, roles := launchLevelModels(ctx, env, spec, cfg)
+	for _, model := range levels {
 		add(model)
 	}
 	eff, _ := craft.Resolve(launchCraftModelLayers(env, cfg), false)
@@ -7042,6 +7043,13 @@ func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []stri
 	}
 	add(cfg.Agent.Model)
 	add(spec.Overrides.Model)
+	// Alone and with no file read, these are not the run's models but the few
+	// this launch happens to know: a slip for them would refuse all the others.
+	if len(models) > 0 || launchFileConfig(ctx, env, spec) != nil {
+		for _, model := range roles {
+			add(model)
+		}
+	}
 	return models
 }
 
@@ -7058,24 +7066,26 @@ func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []stri
 // resolution this launch cannot make is that gate's refusal — the launch is
 // refused before its grant — so the configuration's own level blocks stand in
 // and this read asks about no model the refusal did not already cover.
-func launchLevelModels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config) []string {
+//
+// roles is that resolution's models of the crafts no level runs.
+func launchLevelModels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config) (models, roles []string) {
 	recipe, _ := launchRecipeForLevels(ctx, spec)
 	r := launchResolve(ctx, env, spec, cfg, recipe, io.Discard, false)
 	// The engine's write overwrites a running level's model and its coder fills a role, so its models are called whatever the resolution returns.
-	models := r.listed
+	models = r.listed
 	for _, cn := range config.CraftNames {
 		c := r.lineup.Of(cn)
 		models = append(models, c.Models.Or(c.Model)...)
 	}
 	if r.err == nil {
-		return append(models, r.levels.L1.Model, r.levels.L2.Model, r.levels.L3.Model)
+		return append(models, r.levels.L1.Model, r.levels.L2.Model, r.levels.L3.Model), r.roles
 	}
 	for _, level := range []*config.LevelSetting{cfg.Agent.Levels.L1, cfg.Agent.Levels.L2, cfg.Agent.Levels.L3} {
 		if level != nil {
 			models = append(models, level.Model)
 		}
 	}
-	return models
+	return models, r.roles
 }
 
 // chainGrantSources are the sources of the table this run's grant covers: every
