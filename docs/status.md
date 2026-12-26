@@ -48,6 +48,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | cross-repo-context | 15/15 | owner Check 1250; D4250–D4258 answered; docs/cross-repo-context |
 | doctor-by-role | 5/5 | owner-run Check 1290, after the release and `fugaro update` (#6660); decisions D5300–D5309; docs/doctor-by-role |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
+| engines-default | 19/20 | owner-run CK1 (Check 1750), after the 0.50.0 release and `fugaro update`; decisions D5150–D5179 and D5420–D5423; docs/engines-default |
 | engines-one-home | 8/8 | owner Check 1730 after the 0.50.0 release (docs/engines-one-home); decisions D5090–D5103 |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
 | fixes-after-0-41-0 | 10/10 | owner-run Checks 1210 to 1212; D4180–D4185 answered; docs/fixes-after-0-41-0 |
@@ -144,7 +145,6 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 
 | Spec | State |
 | --- | --- |
-| engines-default | 0/20 merged; all 20 tasks approved 2026-12-26, local agents by plan level, CK1 owner-run; decisions D5150–D5179; docs/engines-default |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | issue-6687 | 0/7: T1 to T7 all approved 2026-12-26, local agents; T1 and T3 can start at once; does not hold 0.50.0 (D5182); Check 1770 owner-run; docs/issue-6687 |
 | reuse-passed-tests | 0/6: T1 to T6 all approved 2026-12-25; T1, T2 and T3 can start at once, T4 to T6 wait on their edges (#6704); docs/reuse-passed-tests |

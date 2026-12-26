@@ -44,8 +44,9 @@ package cli
 // same run gets a new ticket and the old one dies (R6).
 //
 // R5, and the one part of it this launch does not keep. The ask is made before
-// the claim this launch takes, before the declaration it writes and before the
-// launch record another launcher reads (launchRun), which is the whole of what
+// the claim this launch takes (a resume's after it, D5187: two launchers share
+// its run ID, and the second ticket would kill the first), before the
+// declaration it writes and before the launch record another launcher reads (launchRun), which is the whole of what
 // THIS launch writes about the run. The task object names the run id and is
 // written by the caller before the launch, and the ask cannot precede it
 // without preceding the guard that answers a run which already went: a resident
@@ -266,9 +267,8 @@ func (u *ticketUnanswered) Error() string { return u.err.Error() }
 func (u *ticketUnanswered) Unwrap() error { return u.err }
 
 // launchTicketFor asks the installation's credentials service for this run's
-// ticket, before the launch takes its claim and before it writes anything of
-// the run, and answers R7's bridge where there is nothing to ask — including
-// where this run is handed no address for the service at all
+// ticket, before the launch writes anything of the run, and answers R7's bridge
+// where there is nothing to ask — including where this run is handed no address for the service at all
 // (executionServesTheService).
 //
 // It is called by launchRun and by nothing else, so every way in — a person's
@@ -347,6 +347,8 @@ func (e *cloudEnv) launchTicketFor(ctx context.Context, slug string, spec *task.
 		return nil, refused(bridgeNotServed, identitywire.RefusalNotServed)
 	case errors.Is(err, errLaunchTicketReleaseBehind):
 		return nil, refused(bridgeReleaseBehind, bridgeReleaseBehind)
+	case spec.Resumes != "" && errors.As(err, new(*ticketTaken)):
+		return nil, resumeTicketTaken(err, spec)
 	case err != nil:
 		return nil, err
 	}
@@ -360,6 +362,25 @@ func (e *cloudEnv) launchTicketFor(ctx context.Context, slug string, spec *task.
 		return nil, remote(fmt.Errorf("%w: the service issued run %s a ticket that had already expired (%s), so it could never be claimed; check this machine's clock against the installation's, and launch again", errLaunchTicketAnswer, task.ShortRun(oneLine(spec.RunID)), ans.ExpiresAt.UTC().Format(time.RFC3339)))
 	}
 	return &launchTicket{value: ans.Ticket, expiresAt: ans.ExpiresAt}, nil
+}
+
+// ticketTaken is a record_taken refusal, with the service's own reason.
+type ticketTaken struct {
+	err    error
+	reason string
+}
+
+func (t *ticketTaken) Error() string { return t.err.Error() }
+func (t *ticketTaken) Unwrap() error { return t.err }
+
+// resumeTicketTaken says why a resume cannot have its run's ticket. A resumed
+// run's ID is the pause's own, so "launch a new run" is no way out, and one
+// taken by the daemon stays closed to the person and the other way round.
+func resumeTicketTaken(err error, spec *task.Spec) error {
+	var taken *ticketTaken
+	errors.As(err, &taken)
+	return redactedError{err, fmt.Sprintf("%s was not resumed: %s; `fugaro cancel %s` ends its pause",
+		task.ShortRun(oneLine(spec.Resumes)), taken.reason, safetext.Field(spec.Resumes))}
 }
 
 // noTicketRefusal is a Cloud Run launch that holds no ticket: R7's three
@@ -544,25 +565,17 @@ func (e *cloudEnv) launchTicketRequest(ctx context.Context, slug string, spec *t
 	if job != nil && job.ProfileJob {
 		req.ProfileJob = job.Name
 	}
-	if e.issuerAttempt != "" || spec.Resumes != "" {
+	if e.issuerAttempt != "" {
 		// A run the resident re-issues reads no context repository (D3136): the
 		// reference its ask carries is what makes it the orchestrator's, and
-		// LM24's check refuses such an ask that names one. A resume applies the
-		// same rule whichever identity asks it — the daemon's pass and the
-		// launcher's own hand resume (D3189, D3186 revisited) — so the resumed
-		// run is issued the chain it continues and nothing beside it, exactly as
-		// the daemon's own resume would issue it.
+		// LM24's check refuses such an ask that names one.
 		req.ContextRepos = nil
 	}
-	// The pause this launch continues (D3189), which the TICKET route admits to
-	// the orchestrator's class alone: the service holds the ask to its own
-	// record of the node it wrote for that run (identity_orchestrated.go), and
-	// refuses a resume from any other class in its own words. So the reference
-	// travels exactly when this launch presents the orchestrator's own identity
-	// — the daemon's pass, whose identity is set — and never on the launcher's
-	// own hand resume (`fugaro resume`), whose authority is the pause's own
-	// launcher, checked by the slip route against its own record.
-	if !e.personResume {
+	// The pause this launch continues (D3189). The orchestrator always names
+	// it. A person names it only where their run keeps context repositories,
+	// which the service signs from the paused run's own record (D5181): their
+	// other resumes take the grant after the ticket, and it checks the pause.
+	if !e.personResume || len(spec.ContextRepos) > 0 {
 		req.Resumes = spec.Resumes
 	}
 	// Job is the full resource name of the Cloud Batch job this launch is about
@@ -751,7 +764,17 @@ func launchTicketRefusal(req identitywire.TicketRequest, status int, body []byte
 		// whose repository this machine could not name.
 		return fmt.Errorf("%w: %s — the service resolves no repository from a slug and this ask names none: run '%s update' to converge them", errLaunchTicketRefused, code, selfCommand())
 	case identitywire.RefusalRecordTaken:
-		return fmt.Errorf("%w: %s — run %s is taken (another caller's, claimed or registered). Launch a new run", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)))
+		// The reason alone: what follows it tells the caller to take a new run
+		// ID, which a resume cannot.
+		reason := strings.TrimPrefix(e.Message, credsvc.RequestRefusedPrefix)
+		if i := strings.IndexAny(reason, ",;"); i >= 0 {
+			reason = reason[:i]
+		}
+		if reason = safetext.Field(reason); reason == "" {
+			reason = "its ticket is taken"
+		}
+		return &ticketTaken{reason: reason,
+			err: fmt.Errorf("%w: %s — run %s is taken (another caller's, claimed or registered). Launch a new run", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)))}
 	case identitywire.RefusalIdentityRefused:
 		// A service of the release behind refuses this ask for what the ASK
 		// carries and not for anything about the run: its route decodes the
@@ -774,8 +797,9 @@ func launchTicketRefusal(req identitywire.TicketRequest, status int, body []byte
 		// the operator's — the fact, and the update that renders it into the
 		// service — so it is named FIRST, because a person sent to launch
 		// another run id by an installation that has not opted in would launch
-		// again and be refused again.
-		if req.Job != "" {
+		// again and be refused again. A resume has causes of its own, so it
+		// prints the service's reason.
+		if req.Job != "" && req.Resumes == "" {
 			return fmt.Errorf("%w: %s — %s's ticket was refused: no Batch opt-in (an operator runs '%s backends use cloud-batch' then '%s update'), or the record is taken", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)), selfCommand(), selfCommand())
 		}
 		// The service's own reason is what a person acts on: a fixed list of

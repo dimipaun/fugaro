@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+<!-- Cut from the fugaro-junit-cli-3 artifact of a CI run on main; two cases made to fail. -->
+  <testsuite name="github.com/dimipaun/fugaro/internal/cli" tests="6" failures="2" errors="0" skipped="0" time="0.620">
+    <testcase classname="github.com/dimipaun/fugaro/internal/cli" name="TestAllReposAdminCannotSetGlobalBudget" time="0.100"><failure message="Failed"></failure></testcase>
+    <testcase classname="github.com/dimipaun/fugaro/internal/cli" name="TestAccessBudgetShowIsAProjectRead" time="0.290"></testcase>
+    <testcase classname="github.com/dimipaun/fugaro/internal/cli" name="TestAccessBudgetShowIsAProjectRead/a_repository_viewer" time="0.080"></testcase>
+    <testcase classname="github.com/dimipaun/fugaro/internal/cli" name="TestAccessBudgetShowIsAProjectRead/a_repository_admin" time="0.070"><failure message="Failed"></failure></testcase>
+    <testcase classname="github.com/dimipaun/fugaro/internal/cli" name="TestAccessBudgetShowIsAProjectRead/an_all-repos_admin" time="0.070"></testcase>
+  </testsuite>
+</testsuites>

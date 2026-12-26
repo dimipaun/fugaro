@@ -280,6 +280,8 @@ var Scopes = []ScopeRow{
 	{Key: "workflows.*.test_selection.loop_budget", In: InRepo, Why: whyRepoShape},
 	{Key: "workflows.*.test_selection.final_budget", In: InRepo, Why: whyRepoShape},
 	{Key: "workflows.*.test_selection.full_ci.workflow", In: InRepo, Why: whyRepoShape},
+	{Key: "workflows.*.known_failures.workflow", In: InRepo, Why: whyRepoShape},
+	{Key: "workflows.*.known_failures.max", In: InRepo, Why: whyRepoShape},
 	// The tags a job of the workflow needs (D1155, spec project-image-catalog
 	// §Repo configuration item 3), beside image_name: the catalog's entries are
 	// the project's policy and a repository chooses among them, so only its own

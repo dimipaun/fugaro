@@ -18,12 +18,18 @@ package credsvc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/routing"
 )
 
 // pausesFake is this service's own record of the pauses it wrote, as a test
@@ -182,46 +188,433 @@ func TestTheIssuerServesOnlyAServiceWrittenPause(t *testing.T) {
 	})
 }
 
-// TestTicketRefusesAResumeOfAnotherClassOrShape is the route's own half: the
-// resume member is the orchestrator's, so a launcher's ask that names one is
-// refused before any record is read, and an orchestrator's ask that names
-// something which is no run id of this installation is refused too — while an
-// orchestrator's well-formed resume reaches the class's check and is issued the
-// ticket for the run it is about.
+// TestTicketRefusesAResumeOfAnotherClassOrShape is the route's own half: a
+// service account names no resume, and nobody names one that is no run id.
 func TestTicketRefusesAResumeOfAnotherClassOrShape(t *testing.T) {
-	const pausedRun = "20261120-090000-abcd"
+	for name, tc := range map[string]struct {
+		caller  IdentityCaller
+		resumes string
+	}{
+		"a service account":        {IdentityCaller{Address: testRosterSA, Class: identitywire.ClassServiceAccount}, resumedRun},
+		"a person's bad id":        {IdentityCaller{Address: testLauncherAccount, Class: identitywire.ClassPerson}, "../../etc/passwd"},
+		"an orchestrator's bad id": {IdentityCaller{Address: testOrchestratorSA, Class: identitywire.ClassOrchestrator}, "../../etc/passwd"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newTickets(t)
+			ask := f.goodAsk()
+			ask.Resumes = tc.resumes
+			rec, body := f.ask(t, tc.caller, ask)
+			e := f.refused(t, rec, body, tc.caller.Address, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
+			if !strings.Contains(e.Message, "resume") {
+				t.Errorf("the refusal does not name the member it refused: %s", e.Message)
+			}
+			f.nothingWritten(t)
+		})
+	}
+}
 
-	t.Run("another class may not name a resume", func(t *testing.T) {
-		f := newTickets(t)
-		ask := f.goodAsk()
-		ask.Resumes = pausedRun
-		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
-		e := f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
-		if !strings.Contains(e.Message, "resume") {
-			t.Errorf("the refusal does not name the member it refused: %s", e.Message)
+// resumeTicket is the ask of a resume of resumedRun for this rig's run.
+func (r *launchRig) resumeTicket(contexts ...string) identitywire.TicketRequest {
+	a := r.identityE2E.ask()
+	a.Resumes, a.ContextRepos, a.Account = resumedRun, contexts, ProfileJobAccount(testFirebase)
+	return a
+}
+
+// ticketAnswered posts one ask and holds its answer: the ticket of a 200, or the
+// code of a refusal, its one audit line and a reason with no path of the
+// database in it.
+func (r *launchRig) ticketAnswered(t *testing.T, bearer string, a identitywire.TicketRequest, status int, code string) string {
+	t.Helper()
+	before := len(r.lines(t))
+	resp, body := r.identityE2E.post(t, identitywire.TicketPath, mustBody(t, a), bearer)
+	if resp.StatusCode != status {
+		t.Fatalf("the ticket ask is answered %d %s, want %d", resp.StatusCode, body, status)
+	}
+	if status == http.StatusOK {
+		var ans identitywire.TicketResponse
+		if err := json.Unmarshal(body, &ans); err != nil {
+			t.Fatal(err)
 		}
-		f.nothingWritten(t)
-	})
+		return ans.Ticket
+	}
+	e := refusal(t, status, body)
+	if e.Error != code || strings.Contains(e.Message, r.slug) {
+		t.Errorf("the answer is %s, want %s and no path", body, code)
+	}
+	if n := len(r.lines(t)) - before; n != 1 {
+		t.Errorf("the refusal wrote %d audit lines, want 1", n)
+	}
+	return e.Message
+}
 
-	t.Run("a resume that is no run id", func(t *testing.T) {
-		f := newTickets(t)
-		ask := f.goodAsk()
-		ask.Resumes = "../../etc/passwd"
-		caller := IdentityCaller{Address: testOrchestratorSA, Class: identitywire.ClassOrchestrator}
-		rec, body := f.ask(t, caller, ask)
-		f.refused(t, rec, body, testOrchestratorSA, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
-		f.nothingWritten(t)
-	})
+func (r *launchRig) ticketRefused(t *testing.T, bearer string, a identitywire.TicketRequest) string {
+	t.Helper()
+	return r.ticketAnswered(t, bearer, a, StatusRequestRefused, identitywire.RefusalIdentityRefused)
+}
 
-	t.Run("an orchestrator's resume is issued", func(t *testing.T) {
-		f := newTickets(t)
-		ask := f.goodAsk()
-		ask.Resumes = pausedRun
-		caller := IdentityCaller{Address: testOrchestratorSA, Class: identitywire.ClassOrchestrator}
-		rec, body := f.ask(t, caller, ask)
-		f.issued(t, rec, body)
-		if got := f.record(t, f.slug, f.run); got.Attempt != "" {
-			t.Errorf("the record carries attempt %q, want none: a resume names no attempt of the orchestrator's own record", got.Attempt)
+func (r *launchRig) bothBearers() map[string]string {
+	return map[string]string{"a person": r.launcherToken(), "the orchestrator": r.orchestratorToken()}
+}
+
+func TestAPersonsTicketMayNameTheirResume(t *testing.T) {
+	r := newResumeRig(t)
+	r.ticketAnswered(t, r.launcherToken(), r.resumeTicket(testOtherRepoPath), http.StatusOK, "")
+	if got := r.recordOf(t).Claims.ContextRepos; !slices.Equal(got, []string{testOtherRepoPath}) {
+		t.Errorf("the ticket is signed %v, want the paused run's list", got)
+	}
+}
+
+// The principal decides, not the address; and a pause must hold this run.
+func TestAPersonsTicketMayNotNameAnothersPause(t *testing.T) {
+	for name, mutate := range map[string]func(*creds.Pause){
+		"another person's": func(p *creds.Pause) { p.Launcher.ID = otherLauncherSub },
+		"the same id, another kind": func(p *creds.Pause) {
+			p.Launcher = routing.Principal{Kind: routing.PrincipalServiceAccount, ID: testLauncherSub}
+		},
+		"held by nobody":  func(p *creds.Pause) { p.ResumedBy = "" },
+		"held by another": func(p *creds.Pause) { p.ResumedBy = "20260101-000000-ffff" },
+	} {
+		for _, contexts := range [][]string{{testOtherRepoPath}, nil} {
+			t.Run(name, func(t *testing.T) {
+				r := newResumeRig(t)
+				if contexts == nil {
+					r.putPausedRecord(t)
+				}
+				r.putPause(t, mutate)
+				r.ticketRefused(t, r.launcherToken(), r.resumeTicket(contexts...))
+				r.nothingStarted(t)
+			})
+		}
+	}
+	t.Run("an address that moved to another account", func(t *testing.T) {
+		r := newResumeRig(t)
+		r.ticketRefused(t, r.launcherToken(func(c map[string]any) { c["sub"] = otherLauncherSub }), r.resumeTicket(testOtherRepoPath))
+		r.nothingStarted(t)
+	})
+	// Their own pause may be granted to any run ID; the record of that run stays
+	// its caller's.
+	t.Run("their pause, another person's run", func(t *testing.T) {
+		r := newResumeRig(t)
+		theirs := ticketRecord(testOtherLauncher)
+		if err := r.store.Put(context.Background(), r.slug, r.run, theirs); err != nil {
+			t.Fatal(err)
+		}
+		r.ticketAnswered(t, r.launcherToken(), r.resumeTicket(testOtherRepoPath), StatusRequestRefused, identitywire.RefusalRecordTaken)
+		if got := r.recordOf(t); got.TicketHash != theirs.TicketHash || got.Caller != testOtherLauncher {
+			t.Errorf("the other person's record is now %+v", got)
 		}
 	})
+}
+
+func TestATicketResumeIsSignedTheRecordedList(t *testing.T) {
+	for who, bearer := range newResumeRig(t).bothBearers() {
+		t.Run(who, func(t *testing.T) {
+			r := newResumeRig(t)
+			r.putPausedRecord(t, testOtherRepoPath, testRepoPath)
+			r.ticketAnswered(t, bearer, r.resumeTicket(testOtherRepoPath), http.StatusOK, "")
+			got := r.recordOf(t)
+			if want := []string{testOtherRepoPath, testRepoPath}; !slices.Equal(got.Claims.ContextRepos, want) {
+				t.Errorf("the resume is signed %v, want the paused run's %v", got.Claims.ContextRepos, want)
+			}
+			if got.Attempt != "" {
+				t.Errorf("the record carries attempt %q, want none", got.Attempt)
+			}
+		})
+	}
+}
+
+func TestATicketResumeMayNotAddAContextRepo(t *testing.T) {
+	r := newResumeRig(t)
+	for _, bearer := range r.bothBearers() {
+		r.ticketRefused(t, bearer, r.resumeTicket(testOtherRepoPath, testRepoPath))
+	}
+	r.nothingStarted(t)
+}
+
+// A 0.49.0 daemon asks before its grant and leaves the list out.
+func TestATicketResumeWithNoListIsRefusedWhereTheRecordHasOne(t *testing.T) {
+	r := newResumeRig(t)
+	for _, bearer := range r.bothBearers() {
+		if got := r.ticketRefused(t, bearer, r.resumeTicket()); !strings.Contains(got, "context repositories") {
+			t.Errorf("the refusal does not say why: %s", got)
+		}
+	}
+	r.nothingStarted(t)
+	for name, paused := range map[string]func(*launchRig){
+		"a record with none": func(r *launchRig) { r.putPausedRecord(t) },
+		"no record":          func(r *launchRig) { r.db.Set(identitywire.PathRecord(r.slug, resumedRun), nil) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newResumeRig(t)
+			paused(r)
+			r.putPause(t, func(p *creds.Pause) { p.ResumedBy = "" })
+			r.ticketAnswered(t, r.orchestratorToken(), r.resumeTicket(), http.StatusOK, "")
+			if got := r.recordOf(t).Claims.ContextRepos; len(got) != 0 {
+				t.Errorf("the resume is signed %v, want none", got)
+			}
+		})
+	}
+}
+
+// onRead runs do right before the nth read of a pause from here.
+func (p *steppedPauses) onRead(n int, do func()) {
+	if n > 1 {
+		next := do
+		do = func() { p.onRead(n-1, next) }
+	}
+	p.before = do
+}
+
+func TestATicketOfACancelledPauseIsRefused(t *testing.T) {
+	for name, spoil := range map[string]func(*testing.T, *launchRig){
+		"cancelled":  func(t *testing.T, r *launchRig) { r.putPause(t, func(p *creds.Pause) { p.Cancelled = true }) },
+		"missing":    func(_ *testing.T, r *launchRig) { r.db.Set(creds.PathPause(r.slug, resumedRun), nil) },
+		"unreadable": func(t *testing.T, r *launchRig) { r.putPause(t, func(p *creds.Pause) { p.Chain = "" }) },
+	} {
+		for who := range newResumeRig(t).bothBearers() {
+			for _, contexts := range [][]string{{testOtherRepoPath}, nil} {
+				rig := func(t *testing.T) (*launchRig, string) {
+					r := newResumeRig(t)
+					if contexts == nil {
+						r.putPausedRecord(t)
+					}
+					return r, r.bothBearers()[who]
+				}
+				t.Run(name+" before, "+who, func(t *testing.T) {
+					r, bearer := rig(t)
+					spoil(t, r)
+					r.ticketRefused(t, bearer, r.resumeTicket(contexts...))
+					r.nothingStarted(t)
+				})
+				t.Run(name+" once the record is written, "+who, func(t *testing.T) {
+					r, bearer := rig(t)
+					pauses, written := &steppedPauses{RTDBStore: r.slips}, false
+					var spoilOnceWritten func()
+					spoilOnceWritten = func() {
+						if _, written, _ = r.store.Get(context.Background(), r.slug, r.run); written {
+							spoil(t, r)
+							return
+						}
+						pauses.before = spoilOnceWritten
+					}
+					pauses.before = spoilOnceWritten
+					r.server.cfg.Slips = pauses
+					r.ticketRefused(t, bearer, r.resumeTicket(contexts...))
+					if !written {
+						t.Error("the pause was not read again once the record was written")
+					}
+					r.nothingStarted(t)
+				})
+			}
+		}
+	}
+	t.Run("a newer ask's record is kept", func(t *testing.T) {
+		r := newResumeRig(t)
+		newer, pauses := identitywire.Digest("a-newer-ticket"), &steppedPauses{RTDBStore: r.slips}
+		pauses.onRead(3, func() {
+			rec := r.recordOf(t)
+			rec.TicketHash = newer
+			r.db.Set(identitywire.PathRecord(r.slug, r.run), rec)
+			r.putPause(t, func(p *creds.Pause) { p.Cancelled = true })
+		})
+		r.server.cfg.Slips = pauses
+		r.ticketRefused(t, r.launcherToken(), r.resumeTicket(testOtherRepoPath))
+		if got := r.recordOf(t).TicketHash; got != newer {
+			t.Errorf("the record's ticket is %q, want the newer ask's", got)
+		}
+	})
+}
+
+// A database that did not answer has judged nothing.
+func TestATicketResumeThatCannotBeReadIsUnavailable(t *testing.T) {
+	for name, fail := range map[string]func(*launchRig){
+		"the pause":        func(r *launchRig) { r.server.cfg.Slips = failedPauses{r.slips} },
+		"the paused run's": func(r *launchRig) { r.server.cfg.Identity.Store = failedRecords{r.server.cfg.Identity.Store} },
+		"no pause store":   func(r *launchRig) { r.server.cfg.Slips = nil },
+	} {
+		for _, contexts := range [][]string{{testOtherRepoPath}, nil} {
+			t.Run(name, func(t *testing.T) {
+				for who := range newResumeRig(t).bothBearers() {
+					r := newResumeRig(t)
+					if contexts == nil {
+						r.putPausedRecord(t)
+					}
+					fail(r)
+					r.ticketAnswered(t, r.bothBearers()[who], r.resumeTicket(contexts...), StatusUnavailable, ErrorStateUnavailable)
+					r.nothingStarted(t)
+				}
+			})
+		}
+	}
+	t.Run("a paused run's record of no known shape", func(t *testing.T) {
+		r := newResumeRig(t)
+		r.db.Set(identitywire.PathRecord(r.slug, resumedRun), json.RawMessage(`{"not_a_field":1}`))
+		for _, contexts := range [][]string{{testOtherRepoPath}, nil} {
+			r.ticketRefused(t, r.launcherToken(), r.resumeTicket(contexts...))
+		}
+		r.nothingStarted(t)
+	})
+}
+
+// ticketRig drives a cancel against a resume that takes a ticket.
+type ticketRig struct {
+	*cancelRig
+	local              bool
+	ticket             string
+	ticketCode, regist int
+}
+
+func newTicketRig(t *testing.T, local bool) *ticketRig {
+	r := &ticketRig{cancelRig: newCancelRig(t), local: local}
+	r.server.cfg.Identity.BatchEnabled = !local
+	r.policy.shared.LocalRuns = &projectpolicy.LocalRuns{Mode: projectpolicy.LocalRunsAll}
+	return r
+}
+
+func (r *ticketRig) take(t *testing.T) {
+	a := r.resumeTicket(testOtherRepoPath)
+	if a.Job = testJobName; r.local {
+		a.Job, a.Account, a.Placement = "", "", identitywire.PlacementLocal
+	}
+	resp, body := r.identityE2E.post(t, identitywire.TicketPath, mustBody(t, a), r.launcherToken())
+	r.ticketCode = resp.StatusCode
+	var ans identitywire.TicketResponse
+	if resp.StatusCode == http.StatusOK && json.Unmarshal(body, &ans) == nil {
+		r.ticket = ans.Ticket
+	}
+}
+
+func (r *ticketRig) register(t *testing.T) {
+	resp, _ := r.identityE2E.post(t, identitywire.JobPath, mustBody(t, identitywire.JobRequest{Slug: r.slug, Run: r.run, Job: testJobName, JobID: testJobID}), r.launcherToken())
+	r.regist = resp.StatusCode
+}
+
+func (r *ticketRig) claimTicket(t *testing.T) {
+	who := r.asAccount(ProfileJobAccount(testFirebase), false)
+	if r.local {
+		who = r.asAccount(testLauncherAccount, true)
+	}
+	resp, _ := r.claim(t, r.ticket, testNonce, who)
+	r.claimCode = resp.StatusCode
+}
+
+// Whatever the order, a run whose pause was cancelled gets no identity, unless
+// it had claimed one, and then the cancel says so.
+func TestCancelAndATicketResumeInEveryOrder(t *testing.T) {
+	const ok, refused, noRecord = http.StatusOK, StatusRequestRefused, http.StatusForbidden
+	for _, tc := range []struct {
+		name  string
+		local bool
+		drive func(*testing.T, *ticketRig)
+		// A zero is a call the order never makes.
+		cancel, grant, ticket, regist, claim int
+	}{
+		{"cancel, grant, ticket", false, func(t *testing.T, r *ticketRig) {
+			r.cancel(t)
+			r.grant(t)
+			r.take(t)
+		}, ok, refused, refused, 0, 0},
+		{"grant, cancel, ticket", false, func(t *testing.T, r *ticketRig) {
+			r.grant(t)
+			r.cancel(t)
+			r.take(t)
+		}, ok, ok, refused, 0, 0},
+		{"the ticket judges the pause, cancel, the ticket's record", false, func(t *testing.T, r *ticketRig) {
+			r.grant(t)
+			r.pauses.onRead(2, func() { r.pauses.after = func() { r.cancel(t) } })
+			r.take(t)
+		}, ok, ok, refused, 0, 0},
+		{"the ticket's record, cancel, the ticket reads again", false, func(t *testing.T, r *ticketRig) {
+			r.grant(t)
+			r.pauses.onRead(3, func() {
+				if !r.hasRecord(t) {
+					t.Error("the ticket read the pause again before it wrote its record")
+				}
+				r.cancel(t)
+			})
+			r.take(t)
+		}, ok, ok, refused, 0, 0},
+		{"grant, ticket, cancel, register, claim", false, func(t *testing.T, r *ticketRig) {
+			r.grant(t)
+			r.take(t)
+			r.cancel(t)
+			r.register(t)
+			r.claimTicket(t)
+		}, ok, ok, ok, refused, noRecord},
+		{"grant, ticket, register, cancel, claim", false, func(t *testing.T, r *ticketRig) {
+			r.grant(t)
+			r.take(t)
+			r.register(t)
+			r.cancel(t)
+			r.claimTicket(t)
+		}, ok, ok, ok, ok, noRecord},
+		{"grant, local ticket, cancel, claim", true, func(t *testing.T, r *ticketRig) {
+			r.grant(t)
+			r.take(t)
+			r.cancel(t)
+			r.claimTicket(t)
+		}, ok, ok, ok, 0, noRecord},
+		{"cancel reads, grant, local ticket, cancel marks, claim", true, func(t *testing.T, r *ticketRig) {
+			r.pauses.after = func() { r.grant(t); r.take(t) }
+			r.cancel(t)
+			r.claimTicket(t)
+		}, ok, ok, ok, 0, noRecord},
+		{"grant, local ticket, claim at once, cancel", true, func(t *testing.T, r *ticketRig) {
+			r.grant(t)
+			r.take(t)
+			r.claimTicket(t)
+			r.cancel(t)
+		}, refused, ok, ok, 0, ok},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newTicketRig(t, tc.local)
+			tc.drive(t, r)
+			got := []int{r.cancelCode, r.grantCode, r.ticketCode, r.regist, r.claimCode}
+			if want := []int{tc.cancel, tc.grant, tc.ticket, tc.regist, tc.claim}; !slices.Equal(got, want) {
+				t.Fatalf("cancel, grant, ticket, registration and claim are %v, want %v (cancel %s, grant %s)", got, want, r.cancelBody, r.grantBody)
+			}
+			if tc.cancel == ok {
+				r.wantCancelled(t)
+			} else if !r.hasRecord(t) || !strings.Contains(r.cancelBody, r.run) {
+				t.Errorf("the refused cancel says %s, want the run that is going and its record kept", r.cancelBody)
+			}
+		})
+	}
+}
+
+// The orchestrator's plain resume takes its ticket before its grant, so a cancel
+// of another pause that names the run can withdraw it in between. The grant sees
+// that pause and is refused once; the retry's ticket is left alone.
+func TestAGrantOfARunTwoPausesNameIsTriedAgain(t *testing.T) {
+	const theirs = "20260101-000000-eeee"
+	r := newCancelRig(t)
+	r.putPausedRecord(t)
+	raw, _ := json.Marshal(creds.Pause{Launcher: routing.Principal{Kind: routing.PrincipalPerson, ID: otherLauncherSub}, ResumeAt: 1, Chain: theirs, ResumedBy: r.run})
+	r.db.Set(creds.PathPause(r.slug, theirs), json.RawMessage(raw))
+	take := func() {
+		t.Helper()
+		r.ticketAnswered(t, r.orchestratorToken(), r.resumeTicket(), http.StatusOK, "")
+	}
+	grant := func() (int, string) {
+		resp, body := r.identityE2E.post(t, PauseResumePath, mustBody(t, SlipGrantRequest{
+			Slug: r.slug, Run: r.run, Account: ProfileJobAccount(testFirebase), MaxRuntimeSeconds: 3600, Resumes: resumedRun,
+		}), r.orchestratorToken())
+		return resp.StatusCode, string(body)
+	}
+	cancelTheirs := func() {
+		r.identityE2E.post(t, PauseCancelPath, cancelBody(t, r.slug, theirs), r.launcherToken(func(c map[string]any) { c["sub"] = otherLauncherSub }))
+	}
+	take()
+	cancelTheirs()
+	if r.hasRecord(t) {
+		t.Fatal("the cancel left the ticket's record: this test no longer drives the window")
+	}
+	if code, body := grant(); code != StatusUnavailable || !strings.Contains(body, pauseResumeNamedTwice) {
+		t.Fatalf("the first grant is answered %d %s, want it to say the run is named twice", code, body)
+	}
+	take()
+	cancelTheirs()
+	if code, body := grant(); code != http.StatusOK || !r.hasRecord(t) {
+		t.Errorf("the retry's grant is answered %d %s and its record is there: %v, want 200 and true", code, body, r.hasRecord(t))
+	}
 }

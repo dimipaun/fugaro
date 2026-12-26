@@ -95,6 +95,11 @@ import (
 // rename of either cannot quietly move the route.
 const GitHubReadPath = "/v1/github/read-token"
 
+// PersonActionsTokenPath is the read mint's second route (D5417): the same
+// body, answer and admission, minted `actions: read` alone for a launch's
+// read of CI. The coordinator is refused; a run has ActionsTokenPath.
+const PersonActionsTokenPath = "/v1/github/person-actions-token"
+
 // GitHubReadRequest is a read mint's body: the one repository the token is
 // asked for, in the installation's own spelling ("owner/name"), and the App ID
 // the mint's JWT is signed as.
@@ -349,6 +354,9 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		s.refuse(w, StatusUnverified, ErrorUnverifiedJobIdentity, err.Error())
 		return
 	}
+	path := r.URL.Path
+	actions := path == PersonActionsTokenPath
+	coordinator := false
 	perms := github.PersonReadTokenPermissions()
 	caller, err := s.cfg.Auth.VerifyPersonCaller(ctx, tok)
 	if errors.Is(err, ErrUnverifiedJob) {
@@ -359,7 +367,7 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		var noClass readNoClassError
 		switch {
 		case cerr == nil:
-			caller, err, perms = c, nil, github.CoordinatorTokenPermissions()
+			caller, err, coordinator, perms = c, nil, true, github.CoordinatorTokenPermissions()
 		case !errors.As(cerr, &noClass):
 			// In a class and failing its checks: say that, not "not a person".
 			err = cerr
@@ -382,13 +390,21 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		s.refuseVerifier(w, err)
 		return
 	}
+	if actions {
+		if coordinator {
+			s.refuseGitHubRead(ctx, w, path, caller, "", "", StatusUnverified, ErrorUnverifiedJobIdentity,
+				"this route mints for a person or the orchestrator, not the coordinator")
+			return
+		}
+		perms = github.ActionsTokenPermissions()
+	}
 	if id := r.Header.Get(HeaderRunIdentity); id != "" {
-		s.refuseGitHubRead(ctx, w, caller, "", "", StatusUnverified, ErrorUnverifiedRunIdentity,
+		s.refuseGitHubRead(ctx, w, path, caller, "", "", StatusUnverified, ErrorUnverifiedRunIdentity,
 			"this route takes no run identity: it mints for a person or the coordinator, and a caller presenting a run is a call of a shape it does not have")
 		return
 	}
 	if job := r.Header.Get(HeaderRunJob); job != "" {
-		s.refuseGitHubRead(ctx, w, caller, "", "", StatusUnverified, ErrorUnverifiedRunIdentity,
+		s.refuseGitHubRead(ctx, w, path, caller, "", "", StatusUnverified, ErrorUnverifiedRunIdentity,
 			"this route takes no run identity: it mints for a person or the coordinator, and a caller naming a job is a call of a shape it does not have")
 		return
 	}
@@ -397,7 +413,7 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		// A body this service will not hold is a refused REQUEST and not an
 		// unavailable service. The read is also what registers the caller's own
 		// token with the call's scrub, so nothing below this line can echo it.
-		s.refuseGitHubRead(ctx, w, caller, "", "", StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
+		s.refuseGitHubRead(ctx, w, path, caller, "", "", StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
 		return
 	}
 	req, err := readGitHubReadRequest(cl.body)
@@ -405,24 +421,24 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		// The refusal names the field and never what the call sent, and it is
 		// answered before the bundle is read: a request this contract refuses
 		// reads no credential at all.
-		s.refuseGitHubRead(ctx, w, caller, "", "", StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
+		s.refuseGitHubRead(ctx, w, path, caller, "", "", StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
 		return
 	}
 	on, which, err := s.cfg.Kills.Stop(ctx, "")
 	if err != nil {
 		// An unreadable switch is not an off switch (budget's own rule), so the
 		// call is refused rather than served.
-		s.refuseGitHubRead(ctx, w, caller, "", ClassStopped, StatusUnavailable, ErrorStateUnavailable, "the operator's stop switches could not be read")
+		s.refuseGitHubRead(ctx, w, path, caller, "", ClassStopped, StatusUnavailable, ErrorStateUnavailable, "the operator's stop switches could not be read")
 		return
 	}
 	if on {
-		s.refuseGitHubRead(ctx, w, caller, "", ClassStopped, StatusUnavailable, ErrorStateUnavailable,
+		s.refuseGitHubRead(ctx, w, path, caller, "", ClassStopped, StatusUnavailable, ErrorStateUnavailable,
 			"the credentials service is stopped by the "+which+" kill switch")
 		return
 	}
 	b, err := s.cfg.Bundles.Load(ctx)
 	if err != nil {
-		s.refuseGitHubRead(ctx, w, caller, "", ClassBundle, StatusUnavailable, ErrorStateUnavailable, BundleRefusal(err))
+		s.refuseGitHubRead(ctx, w, path, caller, "", ClassBundle, StatusUnavailable, ErrorStateUnavailable, BundleRefusal(err))
 		return
 	}
 	key, err := appKey(b)
@@ -436,14 +452,14 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		} else {
 			err = ErrGitHubReadBadAppKey
 		}
-		s.refuseGitHubRead(ctx, w, caller, "", ClassAppKey, StatusUnavailable, ErrorStateUnavailable, err.Error())
+		s.refuseGitHubRead(ctx, w, path, caller, "", ClassAppKey, StatusUnavailable, ErrorStateUnavailable, err.Error())
 		return
 	}
 	br, admitted, err := admittedBodyRepo(ctx, s.cfg.Policy, gitprov.KindGitHub, req.Repository)
 	if err != nil {
 		// A policy that could not be read is the service's own failure and is
 		// answered as unavailable, never as a verdict about the call (R3).
-		s.refuseGitHubRead(ctx, w, caller, "", ClassPolicy, StatusUnavailable, ErrorStateUnavailable, err.Error())
+		s.refuseGitHubRead(ctx, w, path, caller, "", ClassPolicy, StatusUnavailable, ErrorStateUnavailable, err.Error())
 		return
 	}
 	if !admitted {
@@ -451,7 +467,7 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		// not a credential: an operator reading it has to know which repository
 		// was asked about — and only while that text is a repository NAME, so
 		// nothing a caller sent that is not one is repeated (readRefusalMessage).
-		s.refuseGitHubRead(ctx, w, caller, "", "", StatusRequestRefused, ErrorRequestRefused,
+		s.refuseGitHubRead(ctx, w, path, caller, "", "", StatusRequestRefused, ErrorRequestRefused,
 			readRefusalMessage(ErrGitHubReadUnknownRepository, req.Repository))
 		return
 	}
@@ -462,7 +478,7 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 	// refused as the repository it named and never as a missing record.
 	appID := s.serviceAppID(req.AppID, br.slug)
 	if appID == "" {
-		s.refuseGitHubRead(ctx, w, caller, br.slug, ClassAppID, StatusUnavailable, ErrorStateUnavailable, ErrGitHubReadNoAppID.Error())
+		s.refuseGitHubRead(ctx, w, path, caller, br.slug, ClassAppID, StatusUnavailable, ErrorStateUnavailable, ErrGitHubReadNoAppID.Error())
 		return
 	}
 	token, expires, err := github.MintInstallationToken(ctx, github.Options{
@@ -485,7 +501,7 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 			attrs = append(attrs, "status", upstream)
 		}
 		s.log.Warn("credsvc: the GitHub read token could not be minted", attrs...)
-		s.refuseGitHubReadWire(ctx, w, caller, br.slug, StatusUnavailable, WireError{
+		s.refuseGitHubReadWire(ctx, w, path, caller, br.slug, StatusUnavailable, WireError{
 			Error:          ErrorStateUnavailable,
 			Class:          ClassUpstream,
 			UpstreamStatus: upstream,
@@ -493,7 +509,7 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		})
 		return
 	}
-	s.answerGitHubRead(ctx, w, caller, br.slug, GitHubReadResponse{Token: token, ExpiresAt: expires, Repository: req.Repository})
+	s.answerGitHubRead(ctx, w, path, caller, br.slug, GitHubReadResponse{Token: token, ExpiresAt: expires, Repository: req.Repository})
 }
 
 // serviceAppID is the GitHub App a read mint for one repository is signed as:
@@ -516,16 +532,16 @@ func (s *Server) serviceAppID(named, slug string) string {
 // line and no issuance line at all, and the audit line is written before the
 // token is handed over, because an issuance that cannot be audited is not made
 // (C1.13, D143) and a GitHub installation token cannot be unminted.
-func (s *Server) answerGitHubRead(ctx context.Context, w http.ResponseWriter, caller, repository string, ans GitHubReadResponse) {
+func (s *Server) answerGitHubRead(ctx context.Context, w http.ResponseWriter, path, caller, repository string, ans GitHubReadResponse) {
 	body, err := json.Marshal(ans)
 	if err != nil {
 		s.log.Error("credsvc: the read mint's answer could not be built", "error", err)
-		s.refuseGitHubRead(ctx, w, caller, repository, ClassAnswer, StatusUnavailable, ErrorStateUnavailable, readAnswerRefusal)
+		s.refuseGitHubRead(ctx, w, path, caller, repository, ClassAnswer, StatusUnavailable, ErrorStateUnavailable, readAnswerRefusal)
 		return
 	}
-	if err := s.auditGitHubRead(ctx, caller, repository, StatusOK); err != nil {
+	if err := s.auditGitHubRead(ctx, path, caller, repository, StatusOK); err != nil {
 		s.log.Error("credsvc: the read mint's audit line was not written", "error", err)
-		s.refuseGitHubRead(ctx, w, caller, repository, ClassAudit, StatusUnavailable, ErrorStateUnavailable, ErrGitHubReadUnaudited.Error())
+		s.refuseGitHubRead(ctx, w, path, caller, repository, ClassAudit, StatusUnavailable, ErrorStateUnavailable, ErrGitHubReadUnaudited.Error())
 		return
 	}
 	writeReadAnswer(w, body)
@@ -542,8 +558,8 @@ func (s *Server) answerGitHubRead(ctx context.Context, w http.ResponseWriter, ca
 // repository is the installation's SLUG for it and not the "owner/name" the
 // caller typed, so the line is keyed the way every other line of this log is.
 // purpose and credential come from routeAct, the ONE rule.
-func (s *Server) auditGitHubRead(ctx context.Context, caller, repository, status string) error {
-	purpose, credential := routeAct(GitHubReadPath)
+func (s *Server) auditGitHubRead(ctx context.Context, path, caller, repository, status string) error {
+	purpose, credential := routeAct(path)
 	return s.audit.Write(ctx, AuditEvent{
 		Caller:     caller,
 		Repository: repository,
@@ -563,15 +579,15 @@ func (s *Server) auditGitHubRead(ctx context.Context, caller, repository, status
 //
 // It is reached only once the caller IS verified — the refusals above that point
 // are answered by refuse alone, with no line.
-func (s *Server) refuseGitHubRead(ctx context.Context, w http.ResponseWriter, caller, repository, class string, status int, typ, message string) {
-	s.refuseGitHubReadWire(ctx, w, caller, repository, status, WireError{Error: typ, Class: class, Message: message})
+func (s *Server) refuseGitHubRead(ctx context.Context, w http.ResponseWriter, path, caller, repository, class string, status int, typ, message string) {
+	s.refuseGitHubReadWire(ctx, w, path, caller, repository, status, WireError{Error: typ, Class: class, Message: message})
 }
 
 // refuseGitHubReadWire is refuseGitHubRead over a refusal body built whole, for
 // the one refusal of this route that carries a third field: the status the
 // upstream host answered the mint with.
-func (s *Server) refuseGitHubReadWire(ctx context.Context, w http.ResponseWriter, caller, repository string, status int, e WireError) {
-	if err := s.auditGitHubRead(ctx, caller, repository, e.Error); err != nil {
+func (s *Server) refuseGitHubReadWire(ctx context.Context, w http.ResponseWriter, path, caller, repository string, status int, e WireError) {
+	if err := s.auditGitHubRead(ctx, path, caller, repository, e.Error); err != nil {
 		s.log.Error("credsvc: a refused read mint could not be audited", "error", err)
 	}
 	WriteWireError(w, status, e)

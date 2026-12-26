@@ -252,6 +252,8 @@ var settingsGenericKeys = map[string]bool{
 	"workflows.*.test_selection.loop_budget":         true,
 	"workflows.*.test_selection.final_budget":        true,
 	"workflows.*.test_selection.full_ci.workflow":    true,
+	"workflows.*.known_failures.workflow":            true,
+	"workflows.*.known_failures.max":                 true,
 	"layer.profiles.*.description":                   true,
 	"layer.profiles.*.base":                          true,
 	"layer.profiles.*.image.node":                    true,
@@ -3454,10 +3456,10 @@ func settingsSetWhat(key, value string) string {
 
 // runSettingsUnset is `settings unset`: remove the key from one layer so the
 // layer below decides again, never writing a default in its place (spec §4.3).
-// pruneTestSelection removes the full_ci and test_selection blocks an unset
-// emptied: an empty test_selection still turns selection on.
-func pruneTestSelection(data []byte, path []string) ([]byte, error) {
-	i := slices.Index(path, "test_selection")
+// pruneEmptied removes the blocks an unset emptied: an empty test_selection
+// still turns selection on, and an empty known_failures is refused.
+func pruneEmptied(data []byte, path []string) ([]byte, error) {
+	i := slices.IndexFunc(path, func(k string) bool { return k == "test_selection" || k == "known_failures" })
 	if i < 0 {
 		return data, nil
 	}
@@ -3525,7 +3527,7 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 	}
 	newData, err := yamledit.RemoveKey(old, target.keyPath)
 	if err == nil && yamledit.Changed(old, newData) {
-		newData, err = pruneTestSelection(newData, target.keyPath)
+		newData, err = pruneEmptied(newData, target.keyPath)
 	}
 	if err != nil {
 		return userErr("%s: %v", key, err)

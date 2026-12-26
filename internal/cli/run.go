@@ -5871,9 +5871,9 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		return res, userErr("workflow %s is not a plain workflow name, so no per-repository job can be derived from it; nothing started", oneLineCLI(spec.Workflow))
 	}
 	// The run's identity, asked of the installation's credentials service
-	// before this launch takes its claim and before it writes anything of the
-	// run (launch_identity.go): the ticket is what the execution carries to the
-	// run, and the launcher signs nothing and writes no object at all. R7's
+	// before this launch writes anything of the run, and before it takes its
+	// claim unless it is a resume (launch_identity.go): the ticket is what the
+	// execution carries to the run, and the launcher signs nothing and writes no object at all. R7's
 	// three answers — no service configured, a service whose revision holds no
 	// issuer, a service of a release behind — were the bridge LM18 removed, and
 	// each one is a refusal of the launch now.
@@ -5886,7 +5886,6 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	}
 	// Local first (D4524). The launch route starts cloud executions only, so a
 	// local placement asks its own ticket.
-	var ticket *launchTicket
 	placing := time.Now()
 	local := env.placeLocally(ctx, slug, spec, job, reviewJob)
 	release := func() {}
@@ -5898,31 +5897,67 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		// An image pull must not eat the claim's hold.
 		now = now.Add(time.Since(placing))
 	}
-	if local != nil {
-		ticket, err = env.launchTicketFor(withLocalPlacement(ctx), slug, spec, account, variant, job, deployedReview, now)
-		switch {
-		case refusedLocally(launchWarn, err):
-			release()
-			local = nil
-		case err != nil:
-			return res, err
-		default:
-			// The container runs as the person, and its slip must name who the
-			// service will see.
-			account = local.person
-		}
-	}
 	routed := false
 	if local == nil {
-		// The route starts the run and its ticket is the service's own, so a
-		// launch it serves asks for none here.
 		if routed, err = env.launchRouteFor(ctx, slug, spec, job, deployedReview, now); err != nil {
 			return res, err
 		}
-		if !routed {
-			if ticket, err = env.launchTicketFor(ctx, slug, spec, account, variant, job, deployedReview, now); err != nil {
-				return res, err
+	}
+	var ticket *launchTicket
+	var serviceEnv, slipEnv []string
+	granted := false
+	grant := func(ctx context.Context) (err error) {
+		slipEnv, err = launchSlipEnv(ctx, env, spec, slug, account, serviceEnv, deployedReview)
+		granted = err == nil
+		return err
+	}
+	// askTicket takes the ticket, and around it the grant of a resume that takes
+	// one: before it where the service signs the paused run's context
+	// repositories, for it signs them only to the run that holds the pause; after
+	// it otherwise, so that a cancelled pause is refused last (D5187).
+	askTicket := func(ctx context.Context) (err error) {
+		contextResume := spec.Resumes != "" && len(spec.ContextRepos) > 0
+		if contextResume {
+			if err := grant(ctx); err != nil {
+				return err
 			}
+		}
+		if ticket, err = env.launchTicketFor(ctx, slug, spec, account, variant, job, deployedReview, now); err != nil {
+			return err
+		}
+		if spec.Resumes != "" && !contextResume {
+			return grant(ctx)
+		}
+		return nil
+	}
+	ask := func(ctx context.Context) error {
+		if local != nil {
+			cloud := account
+			// The container runs as the person, and its slip must name who the
+			// service will see.
+			account = local.person
+			err := askTicket(withLocalPlacement(ctx))
+			if !refusedLocally(launchWarn, err) {
+				return err
+			}
+			release()
+			// The local run's slip names the person, so the cloud run takes its own.
+			local, account, granted = nil, cloud, false
+			if routed, err = env.launchRouteFor(ctx, slug, spec, job, deployedReview, now); err != nil {
+				return err
+			}
+		}
+		if routed {
+			// The route starts the run and its ticket is the service's own.
+			return nil
+		}
+		return askTicket(ctx)
+	}
+	// A resume asks once it holds the claim: a second launcher's ticket would
+	// replace the one the winner started with.
+	if spec.Resumes == "" {
+		if err := ask(ctx); err != nil {
+			return res, err
 		}
 	}
 	hook(launchHooks.beforeClaim)
@@ -6005,6 +6040,25 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 			return res, err
 		}
 	}
+	// The credentials service, when its switch is on for this repository: a
+	// repository's own job and, since B5.2, the shared project job a switched
+	// profile's launch runs on — judged on the PROFILE, which is the switch
+	// B5.7's drop is taken on (see the helper). A review on a deployed
+	// review-only job is told nothing: that job carries the address; a review
+	// on a profile job is told like any run on one, its job carries none. The
+	// auth argument is the one the launch reads no more (R1, D3762): the empty
+	// pair is the documentless arm both the execution and the proxy gate that
+	// has to know whether this launch is a proxied one (proxiedRepo) take.
+	jobProfile := ""
+	if job != nil {
+		jobProfile = job.Profile
+	}
+	serviceEnv = credentialsServiceLaunchEnv(env.serviceConfig(), jobProfile, spec.Repo, env.policyMode(hctx), deployedReview)
+	if spec.Resumes != "" {
+		if err := ask(hctx); err != nil {
+			return res, err
+		}
+	}
 	// The launch declares itself to the coordinator's record (P4), beside the
 	// claim it just won: the caller the task already names, the branch the run
 	// is about to work on and the release that branch targets. It is a
@@ -6039,20 +6093,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 			lspec.Timeout = job.RunTimeout
 		}
 	}
-	// The credentials service, when its switch is on for this repository: a
-	// repository's own job and, since B5.2, the shared project job a switched
-	// profile's launch runs on — judged on the PROFILE, which is the switch
-	// B5.7's drop is taken on (see the helper). A review on a deployed
-	// review-only job is told nothing: that job carries the address; a review
-	// on a profile job is told like any run on one, its job carries none. The
-	// auth argument is the one the launch reads no more (R1, D3762): the empty
-	// pair is the documentless arm both the execution and the proxy gate that
-	// has to know whether this launch is a proxied one (proxiedRepo) take.
-	jobProfile := ""
-	if job != nil {
-		jobProfile = job.Profile
-	}
-	lspec.Env = credentialsServiceLaunchEnv(env.serviceConfig(), jobProfile, spec.Repo, env.policyMode(ctx), deployedReview)
+	lspec.Env = serviceEnv
 	// A launch on a shared project job writes no model environment: the job is
 	// shared by every repository of its profile, so the routes, the prices and
 	// the allow-list a run goes by are the owner's published policy node's, and
@@ -6088,13 +6129,14 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// not a second derivation of it: the claim is checked against the account
 	// the grant named (slipIsThisRuns, D1937), so a slip naming another account
 	// is one the run can never claim.
-	slipEnv, slipErr := launchSlipEnv(hctx, env, spec, slug, account, lspec.Env, deployedReview)
-	if slipErr != nil {
-		cancel()
-		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		releaseClaim(rctx, env, s, holder)
-		rcancel()
-		return res, slipErr
+	if !granted {
+		if err := grant(hctx); err != nil {
+			cancel()
+			rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			releaseClaim(rctx, env, s, holder)
+			rcancel()
+			return res, err
+		}
 	}
 	lspec.Env = append(lspec.Env, slipEnv...)
 	if !deployedReview {

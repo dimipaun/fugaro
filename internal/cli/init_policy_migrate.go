@@ -198,6 +198,9 @@ type policyMigration struct {
 	// waits is set where a held pool left this run nothing of the file's to
 	// publish.
 	waits bool
+	// idle is set where the run has nothing to write. Only a waiting publish
+	// returns such a plan, for the stage to retry on the merged engines.
+	idle bool
 	// stale is set where the file is behind the node and a held pool hid what
 	// differs: no generation is recorded, or the next publish would put the
 	// file over another admin's change.
@@ -651,7 +654,8 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	// A file whose grades the node already holds as engines still hands the
 	// stage its migration, so the converge's tail takes the block out.
 	gradesSettle := m.grades != nil && m.grades.settled && (m.grades.fromLocal || m.grades.fromLayer)
-	if !writes && m.generations == nil && m.record == "" && len(m.importCloneURLs) == 0 && !gradesSettle {
+	m.idle = !writes && m.generations == nil && m.record == "" && len(m.importCloneURLs) == 0 && !gradesSettle
+	if m.idle && !m.waits {
 		return nil, true, nil
 	}
 	return m, true, nil
@@ -2705,6 +2709,9 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		// made again on every update, over each `engines set` (D5158).
 		if err == nil && m != nil && len(m.tookEngines) > 0 && m.generations != nil && m.reseedRefuses() {
 			m, published, err = policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc), false, s.e.r.warn)
+		}
+		if m != nil && m.idle {
+			m = nil
 		}
 		s.m, s.published, s.err = m, published, err
 		if m != nil {
