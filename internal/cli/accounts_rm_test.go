@@ -39,10 +39,23 @@ import (
 // the name leaves the profile's list, and the declaration leaves the
 // claude_accounts block. Both through internal/yamledit, so the file that is
 // left is the file a person would have written by hand.
-// The rig's add writes a pool of one, so nearly every removal empties a pool.
-// TestAccountsRmDeletesNothingThePublishWouldRefuse asks the real hold.
-func init() {
-	accountsRmPoolHold = func(context.Context, *localcfg.Config) string { return "" }
+var realEmptyPoolHold = emptyPoolHold
+
+// openEmptyPoolHold is for the rm rig: its add writes a pool of one, so nearly
+// every removal empties a pool.
+func openEmptyPoolHold(t *testing.T) {
+	t.Helper()
+	old := emptyPoolHold
+	emptyPoolHold = func(context.Context, *localcfg.Config) string { return "" }
+	t.Cleanup(func() { emptyPoolHold = old })
+}
+
+// askTheRealPoolHold undoes it for a test of the hold itself.
+func askTheRealPoolHold(t *testing.T) {
+	t.Helper()
+	old := emptyPoolHold
+	emptyPoolHold = realEmptyPoolHold
+	t.Cleanup(func() { emptyPoolHold = old })
 }
 
 func TestAccountsRmRemovesTheDeclaration(t *testing.T) {
@@ -306,6 +319,7 @@ crafts:
 // TestAccountsRmOfTheLastAccountLeavesThePool: the pool stays with no members
 // key, in no record, and the run says where its runs go (D5131).
 func TestAccountsRmOfTheLastAccountLeavesThePool(t *testing.T) {
+	openEmptyPoolHold(t)
 	typed(t) // the publish loosens, so it needs a terminal (D4845)
 	r := newAddRigWith(t, accountsRmTypedPoolOfOneLocal+"    owner: test@example.com\n")
 
@@ -1703,9 +1717,7 @@ func TestAccountsRmAsksTheHoldForAPoolAlreadyEmpty(t *testing.T) {
 	if err := localcfg.WriteConfigFile(r.cfg, next); err != nil {
 		t.Fatal(err)
 	}
-	old := accountsRmPoolHold
-	accountsRmPoolHold = emptyPoolHold
-	t.Cleanup(func() { accountsRmPoolHold = old })
+	askTheRealPoolHold(t)
 
 	accountsRmRefusedWhole(t, r, id, "an older release cannot read an empty pool")
 }

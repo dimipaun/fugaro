@@ -82,10 +82,6 @@ const accountsRmDoor = "accounts rm"
 // accountsRmDocDryRun is a test seam over the project document's dry run.
 var accountsRmDocDryRun = publishProjectConfig
 
-// accountsRmPoolHold is a test seam: a test binary is a development build,
-// which always holds an empty pool.
-var accountsRmPoolHold = emptyPoolHold
-
 func newAccountsRmCmd() *cobra.Command {
 	var o accountsRmOptions
 	cmd := &cobra.Command{
@@ -552,7 +548,7 @@ func accountsRmPublishable(ctx context.Context, cmd *cobra.Command, lc, after *l
 		return ok && len(q.Members) == 0 && slices.Contains(p.Members, plan.name)
 	}
 	if len(plan.emptied) > 0 || slices.ContainsFunc(craftPoolsOf(node), stillListed) {
-		if held := accountsRmPoolHold(ctx, lc); held != "" {
+		if held := emptyPoolHold(ctx, lc); held != "" {
 			return nil, userErr("nothing was written: an older release cannot read an empty pool (%s): run `fugaro update` first", held)
 		}
 	}

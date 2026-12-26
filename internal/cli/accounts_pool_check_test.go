@@ -134,9 +134,7 @@ func TestAccountsRmDeletesNothingThePublishWouldRefuse(t *testing.T) {
 			want: []string{"the published policy is newer than this config: run `fugaro update` first"}},
 		{name: "an older release cannot read the emptied pool", local: poolCheckRouted,
 			world: func(t *testing.T, _ *addRig) {
-				old := accountsRmPoolHold
-				accountsRmPoolHold = emptyPoolHold
-				t.Cleanup(func() { accountsRmPoolHold = old })
+				askTheRealPoolHold(t)
 			},
 			want: []string{"an older release cannot read an empty pool"}},
 		{name: "the database's mark cannot be read", local: poolCheckRouted,
