@@ -168,6 +168,25 @@ func TestAFailedSetupNamesTheDefaultAccountsRoles(t *testing.T) {
 	}
 }
 
+// A setup that created the project and pauses at billing names the default
+// accounts' roles too: the paused run leaves them, and the resumed setup is the
+// one that takes them back, so the pause says so in the same short line a
+// failed run does.
+func TestAPausedSetupNamesTheDefaultAccountsRoles(t *testing.T) {
+	r := newProjectRig(t)
+	r.withDefaultAccountGrants()
+	out, errOut, err := r.run(t, true, newProj+"\n", "--create-project")
+	if ExitCode(err) != ExitUserError || len(r.crm.Creates()) != 1 {
+		t.Fatalf("exit %d, creates %d: want the creation and the pause at billing (%v):\n%s", ExitCode(err), len(r.crm.Creates()), err, refusalText(out, errOut, err))
+	}
+	if !strings.Contains(refusalText(out, errOut, err), "may still hold a primitive role") {
+		t.Errorf("the pause does not name the default accounts' roles:\n%s", refusalText(out, errOut, err))
+	}
+	if !r.holdsPrimitive(defCompute) {
+		t.Error("the paused run removed the roles it only says may still be held")
+	}
+}
+
 // A currency a person chose survives a pause: the rerun refuses another one.
 // One nobody chose takes the account's.
 func TestAChosenCurrencySurvivesAPause(t *testing.T) {

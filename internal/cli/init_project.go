@@ -957,6 +957,20 @@ func (r *initRun) madeTheProject() bool {
 		(r.res.Created == r.gcpProject || (r.resumesOwnSetup && r.resumedCreation == infra.CreatedLabelValue))
 }
 
+// pausedForBilling is whether the run stopped at a stage that paused for
+// billing (BillingPending): the project exists and waits for whoever
+// administers billing, and everything that needs billing waits with it. That
+// is one of the two states where a created project's default accounts keep
+// their primitive roles, the failed run being the other.
+func (r *initRun) pausedForBilling() bool {
+	for _, s := range r.res.Stages {
+		if s.State == initflow.BillingPending {
+			return true
+		}
+	}
+	return false
+}
+
 // removeDefaultAccountRoles runs after every stage that enables an API, so the
 // default accounts exist. It never fails the setup: a failed removal is one
 // warning with doctor's own line.

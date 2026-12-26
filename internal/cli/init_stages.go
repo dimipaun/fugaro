@@ -1078,6 +1078,14 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 		}
 		return r.failureShown(res.Cause)
 	}
+	// A setup that stops at the billing pause keeps the project it made, and a
+	// created project's default accounts keep their primitive roles until the
+	// resumed setup takes them back (removeDefaultAccountRoles is a finished
+	// setup's, and this run is not one). The failed run above says so; this is
+	// the pause's own line, and it is before printResult so --json carries it.
+	if r.madeTheProject() && r.pausedForBilling() {
+		r.warn("Google's default service accounts may still hold a primitive role; fugaro doctor names the gcloud line that removes it")
+	}
 	// And D1548's, on the same path and for the same reason: the converge has
 	// applied everything it had, and the mode a managed project's runs read is
 	// raised here or on no run at all (update_budget_mode.go). It returns no
