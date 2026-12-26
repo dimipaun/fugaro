@@ -231,13 +231,39 @@ func SetEmptyMapping(src []byte, path []string) ([]byte, error) {
 	if err != nil {
 		return src, err
 	}
-	out, err := d.setEmptyMapping(op, path)
+	out, err := d.setEmpty(op, path, yaml.MappingNode, "{}")
 	if err != nil {
 		return src, err
 	}
 	if err := verified(op, path, out, func(root *yaml.Node) bool {
 		v := resolve(root, path)
 		return v != nil && v.Kind == yaml.MappingNode && len(v.Content) == 0
+	}); err != nil {
+		return src, err
+	}
+	return out, nil
+}
+
+// SetEmptySequence sets path to an empty sequence, `[]`, by SetEmptyMapping's
+// rules with a block sequence in the block mapping's place. It is how a list
+// that lost its last item stays a statement: a key written with no value is a
+// null, which a reader cannot tell from a list never written.
+func SetEmptySequence(src []byte, path []string) ([]byte, error) {
+	const op = "SetEmptySequence"
+	if err := checkPath(op, path); err != nil {
+		return src, err
+	}
+	d, err := open(op, src)
+	if err != nil {
+		return src, err
+	}
+	out, err := d.setEmpty(op, path, yaml.SequenceNode, "[]")
+	if err != nil {
+		return src, err
+	}
+	if err := verified(op, path, out, func(root *yaml.Node) bool {
+		v := resolve(root, path)
+		return v != nil && v.Kind == yaml.SequenceNode && len(v.Content) == 0
 	}); err != nil {
 		return src, err
 	}
@@ -1132,15 +1158,15 @@ func seqItemsAre(n *yaml.Node, items []string) bool {
 	return true
 }
 
-// setEmptyMapping walks path, creating the mappings it does not find, and writes
-// the empty mapping at the end of it.
-func (d *doc) setEmptyMapping(op string, path []string) ([]byte, error) {
+// setEmpty walks path, creating the mappings it does not find, and writes the
+// empty collection lit, of kind, at the end of it.
+func (d *doc) setEmpty(op string, path []string, kind yaml.Kind, lit string) ([]byte, error) {
 	if d.root == nil {
-		return d.openRoot(chain(path, 0, d.step, emptyMappingLeaf())), nil
+		return d.openRoot(chain(path, 0, d.step, emptyLeaf(lit))), nil
 	}
 	cur := d.root
 	for i := 0; i < len(path)-1; i++ {
-		out, next, done, err := d.descend(op, cur, path, i, emptyMappingLeaf())
+		out, next, done, err := d.descend(op, cur, path, i, emptyLeaf(lit))
 		if err != nil {
 			return nil, err
 		}
@@ -1152,11 +1178,11 @@ func (d *doc) setEmptyMapping(op string, path []string) ([]byte, error) {
 	if err := d.mappingHolding(op, cur, pathString(path)); err != nil {
 		return nil, err
 	}
-	return d.setEmptyEntry(op, cur, path[len(path)-1], pathString(path))
+	return d.setEmptyEntry(op, cur, path[len(path)-1], pathString(path), kind, lit)
 }
 
-// setEmptyEntry writes one key of an existing mapping as an empty mapping.
-func (d *doc) setEmptyEntry(op string, m *yaml.Node, key, path string) ([]byte, error) {
+// setEmptyEntry writes one key of an existing mapping as an empty collection.
+func (d *doc) setEmptyEntry(op string, m *yaml.Node, key, path string, kind yaml.Kind, lit string) ([]byte, error) {
 	if m.Style&yaml.FlowStyle != 0 {
 		return nil, refuse(op, path, ReasonFlowCollection)
 	}
@@ -1168,19 +1194,19 @@ func (d *doc) setEmptyEntry(op string, m *yaml.Node, key, path string) ([]byte, 
 		if mergeKey(m) {
 			return nil, refuse(op, path, ReasonMergeKey)
 		}
-		line := indentOf(d.entryIndent(m)) + renderKey(key) + ": {}"
+		line := indentOf(d.entryIndent(m)) + renderKey(key) + ": " + lit
 		return d.appendBlock(op, m, []string{line})
 	}
 	if err := d.anchorFree(op, e, path); err != nil {
 		return nil, err
 	}
 	v := e.value
-	if v.Kind == yaml.MappingNode && len(v.Content) == 0 {
+	if v.Kind == kind && len(v.Content) == 0 {
 		// A `{}` already: nothing to write, and the caller's Changed tells that
 		// apart from a write of the same bytes.
 		return d.src, nil
 	}
-	if v.Kind != yaml.MappingNode || v.Style&yaml.FlowStyle != 0 {
+	if v.Kind != kind || v.Style&yaml.FlowStyle != 0 {
 		return nil, refuse(op, path, ReasonReplacesCollection)
 	}
 	// Everything the value wrote goes, and nothing else does: the key's line,
@@ -1195,7 +1221,7 @@ func (d *doc) setEmptyEntry(op string, m *yaml.Node, key, path string) ([]byte, 
 	if err != nil {
 		return nil, err
 	}
-	return splice(d.src, colon+1, d.lines.contentEnd(d.lines.lineOf(end)), []byte(" {}")), nil
+	return splice(d.src, colon+1, d.lines.contentEnd(d.lines.lineOf(end)), []byte(" "+lit)), nil
 }
 
 // expandEmptyMapping rewrites the empty mapping at path as a key written with no
