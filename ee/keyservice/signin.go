@@ -1196,46 +1196,9 @@ func (s *Service) verifySignIn(ctx context.Context, raw string) (Caller, bool) {
 // superseded by them), and the seats the account holds rather than bought are
 // the account page's.
 //
-// What "running" is read from is the subscription's own record, and that is a
-// gap this route has rather than one it makes: §8's refund and chargeback write
-// the revocation list for the key the event names and leave the subscription
-// uncancelled (merchant.go's `withdrawn`, which says why — what a refund ends is
-// the owner's decision, not a repair for that path to make), so an address that
-// was refunded can sign in and collect a fresh key for the rest of the term, and
-// a key this route minted before the refund is not named by any entry either.
-// This route is what makes the gap self-serve: the refunded address can ask for
-// another key whenever it likes and as often as it likes, so §8's entry for the
-// key the refund named is left behind on the first one — an eviction of D2131's
-// revocation that needs nobody's help. The fix is one write on the merchant's
-// side — the withdrawal recorded on the subscription (K2.5, K2.2), which this
-// function and signInMint already refuse on — and until it exists
-// TestTokenFromARefundedSubscriptionStillSignsIn measures the behaviour. What
-// `withdrawn` leaves to the pairing the deploy owes (S3.7) is the other half, and
-// the test pins that too: the merchant's cancellation, the event §5.3 says stops
-// the reissue, stops the same sign-in.
-//
-// A sign-in adds a **door** to that hole and not the hole itself: `withdrawn`'s
-// own comment records that a renewal and a seat change inside the window already
-// mint under a fresh id no entry names. What can close it is a record of which
-// key a subscription holds, which the store does not keep — Record, Revocation
-// and KeyState carry no subscription (store.go) — and merchant.go says making
-// the list stop a reissue is the owner's decision (D2131, §5.3, §8, S3.7). So
-// closing it belongs to the merchant half or to the owner's ruling, not to a
-// repair here: reading the list for the issuances **this flow** minted is the
-// half of the second option that is available, and it catches nothing here — the
-// merchant's refund names the key its own record holds, which is the purchase's,
-// not a sign-in's — while a pairing guessed from the workspace or the address
-// would refuse a customer whose earlier key was refunded and who has bought
-// again, or one whose key leaked: a leak is revoked and reissued under the next
-// key_id (§8), so a workspace's revoked keys are not a statement about who is
-// entitled to sign in. What closes a refund is knowing which key a subscription
-// holds, and that is the record the store has never kept.
-//
-// The portal that replaces this reading closes it by keeping that record: a
-// refund resolves to the entitlement (P4.2) and revocation is by entitlement
-// (P3.6, F29, `TestRevocationCoversEveryRotation`), which is the thing this route
-// would then read — so what is missing is that model and not a check this file
-// could invent from the subscription alone.
+// A refund or a revocation withdraws the licence and leaves the subscription
+// running, so the licence is read too: a withdrawn one is passed over, and an
+// older one that still runs is answered in its place.
 func (s *Service) accountLicence(ctx context.Context, email string) (Subscription, bool, error) {
 	subscriptions, err := s.store.Subscriptions(ctx)
 	if err != nil {
@@ -1246,11 +1209,30 @@ func (s *Service) accountLicence(ctx context.Context, email string) (Subscriptio
 		if candidate.Cancelled || !sameAddress(candidate.Email, email) {
 			continue
 		}
-		if !held || candidate.At.After(found.At) {
+		if held && !candidate.At.After(found.At) {
+			continue
+		}
+		licence, _, err := s.boughtLicence(ctx, candidate.ID)
+		if err != nil {
+			return Subscription{}, false, err
+		}
+		if licence.Status != entitlementRevoked {
 			found, held = candidate, true
 		}
 	}
 	return found, held, nil
+}
+
+// boughtLicence is the licence one subscription bought, and false for a
+// subscription whose origin the store does not hold.
+func (s *Service) boughtLicence(ctx context.Context, subscriptionID string) (WireEntitlement, bool, error) {
+	origin, held, err := s.origin(ctx, subscriptionID)
+	if err != nil || !held {
+		return WireEntitlement{}, false, err
+	}
+	licence, _, err := getRecord[WireEntitlement](ctx, s.docs, entitlementsCollection, origin.EntitlementID)
+	licence.ID = origin.EntitlementID
+	return licence, true, err
 }
 
 // signInMint mints the key a signed-in account is handed: the project the
@@ -1306,9 +1288,6 @@ func (s *Service) signInMint(ctx context.Context, subscriptionID, account string
 	if !held {
 		return MintedV1{}, fmt.Errorf("%w: no subscription %s is recorded", ErrNoLicence, subscriptionID)
 	}
-	// What stops a subscription here is the merchant's cancellation and nothing
-	// else — not a refund, which revokes the key it names and leaves this record
-	// as it was (accountLicence's own note on the gap).
 	if sub.Cancelled {
 		return MintedV1{}, fmt.Errorf("%w: the subscription %s is cancelled", ErrNoLicence, sub.ID)
 	}
@@ -1329,16 +1308,16 @@ func (s *Service) signInMint(ctx context.Context, subscriptionID, account string
 	// The subscription names the portal's own workspace where the portal sold it,
 	// and a key verifies only at the project that workspace is linked to. A
 	// licence bought again for a linked workspace needs no binding of its own.
-	origin, bought, err := s.origin(ctx, sub.ID)
+	licence, bought, err := s.boughtLicence(ctx, sub.ID)
 	if err != nil {
 		return MintedV1{}, err
 	}
+	// Read again here: a refund may land after the code was handed out.
+	if licence.Status == entitlementRevoked {
+		return MintedV1{}, fmt.Errorf("%w: the licence %s is revoked", ErrNoLicence, licence.ID)
+	}
 	project := sub.WorkspaceID
 	if bought {
-		licence, _, err := getRecord[WireEntitlement](ctx, s.docs, entitlementsCollection, origin.EntitlementID)
-		if err != nil {
-			return MintedV1{}, err
-		}
 		if project, err = s.workspaceProject(ctx, licence.WorkspaceID); err != nil {
 			return MintedV1{}, err
 		}
@@ -1377,7 +1356,7 @@ func (s *Service) signInMint(ctx context.Context, subscriptionID, account string
 	// licence is left as it is rather than refused: the key is still the
 	// customer's, and what follows for it is F27's own rule for a record with no
 	// licence (renew.go).
-	record.EntitlementID = origin.EntitlementID
+	record.EntitlementID = licence.ID
 	if err := s.store.SaveIssuance(ctx, record); err != nil {
 		return MintedV1{}, err
 	}
