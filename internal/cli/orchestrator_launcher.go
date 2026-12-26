@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"cmp"
 	"context"
+	crand "crypto/rand"
 	"errors"
 	"io"
 	"slices"
@@ -628,6 +630,77 @@ type orchestratorLauncher struct {
 	// chain is set on the copy a follow-up launches with
 	// (orchestratorFollowUpLauncher), and nil for an item's own launch.
 	chain *prChain
+	// ciReads and ciLeft are one cycle's (newCycle), shared by its follow-ups.
+	ciReads map[string]ciRead
+	ciLeft  *time.Duration
+}
+
+var _ orchestrator.LaunchChecker = (*orchestratorLauncher)(nil)
+
+// CheckLaunch is orchestrator.LaunchChecker: CI is read before the intent
+// (D5416). Only the gate's refusal holds; Launch meets and reports the rest.
+func (l *orchestratorLauncher) CheckLaunch(ctx context.Context, spec orchestrator.Spec) error {
+	ctx = withServiceReadCache(withoutCheckout(ctx))
+	runID, err := task.NewRunID(time.Now(), crand.Reader)
+	if err != nil {
+		return err
+	}
+	if l.ciReads == nil {
+		l.newCycle()
+	}
+	quiet := *l
+	quiet.stderr = io.Discard
+	if spec.PR != 0 {
+		slug, err := l.env.repoSlug(spec.Repo, checkoutOf(ctx, spec.Repo))
+		if err != nil {
+			return nil
+		}
+		if quiet.chain, err = resolvePR(ctx, l.env, spec.Repo, slug, spec.PR, runID, false, io.Discard); err != nil {
+			return nil
+		}
+	}
+	o, slug, ts, err := quiet.attemptTask(ctx, spec, cmp.Or(spec.Brief, "-"), runID)
+	if err != nil {
+		return nil
+	}
+	if quiet.chain != nil && followUpFields(ts, spec, quiet.chain) != nil {
+		return nil
+	}
+	l.shareCI(o)
+	err = knownFailuresGate(ctx, l.env, o, slug, ts, io.Discard)
+	var over *knownFailuresOver
+	if errors.As(err, &over) {
+		return holdForCI(err)
+	}
+	return nil
+}
+
+// ciCycleBudget is all the time one cycle's CI reads may take together: well
+// inside the lease the cycle holds.
+const ciCycleBudget = 20 * time.Second
+
+// newCycle drops the last cycle's reads of CI, so each repository is read once
+// a cycle, a failed read included.
+func (l *orchestratorLauncher) newCycle() {
+	left := ciCycleBudget
+	l.ciReads, l.ciLeft = map[string]ciRead{}, &left
+}
+
+// shareCI hands o this cycle's reads and what is left of their budget.
+func (l *orchestratorLauncher) shareCI(o *runOptions) {
+	if l.ciReads == nil {
+		l.newCycle()
+	}
+	o.ciReads, o.ciLeft = l.ciReads, l.ciLeft
+}
+
+// holdForCI marks the CI gate's refusal as a hold: it lifts when CI is fixed.
+func holdForCI(err error) error {
+	var over *knownFailuresOver
+	if !errors.As(err, &over) {
+		return err
+	}
+	return &orchestrator.LaunchHeld{By: over.by, Err: err, CycleGoesOn: true}
 }
 
 // Launch starts the run recorded as runID for one attempt, over the path
@@ -881,23 +954,9 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 	// task carries and every gate are one resolution, and the start that
 	// follows them is judged by the same one.
 	//
-	// The item's rigor_tier is the expectation tier (trivial to large) and not
-	// the rigor mode: a daemon declares no paths and asks for no mode, so the
-	// run resolves its rigor from the configuration alone, which is what a
-	// launch nobody typed can honestly say.
-	o := &runOptions{repo: spec.Repo, recipe: spec.Recipe, tier: spec.RigorTier, runID: runID, title: launchTitle(spec.Title), planTask: spec.PlanTask}
-	// A follow-up keeps its chain's base branch and workflow.
-	if l.chain != nil {
-		o.ref, o.workflow = l.chain.Ref, l.chain.Workflow
-	}
-	plan, err := resolveAttemptPlan(ctx, l.env, o, 0, l.stderr, false)
+	o, slug, ts, err := l.attemptTask(ctx, spec, brief, runID)
 	if err != nil {
 		return "", nil, err
-	}
-	// The run id is given, so all this can refuse is what the task says.
-	slug, ts, err := buildAttemptSpec(plan, o, brief)
-	if err != nil {
-		return "", nil, &orchestrator.ItemRefused{Err: err}
 	}
 	// The item's external id, which no flag carries and only this launch
 	// writes: it is the ticket the item came from, and the pull request of a
@@ -973,9 +1032,40 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 		if _, err := freshLaunchGates(ctx, l.env, o, slug, s, ts, compression || ts.CompressionOff, l.stderr, false); err != nil {
 			return "", nil, err
 		}
+		l.shareCI(o)
+		if err := knownFailuresGate(ctx, l.env, o, slug, ts, l.stderr); err != nil {
+			return "", nil, holdForCI(err)
+		}
 	}
 	if err := createTask(ctx, l.env, s, ts, l.stderr); err != nil {
 		return "", nil, err
 	}
+	// createTask keeps a stored task, and its list may be the job's own writing.
+	if prior == nil && gatesKnownFailures(ctx, ts) {
+		if err := restampKnownFailures(ctx, l.env, s, ts, l.stderr); err != nil {
+			return "", nil, err
+		}
+	}
 	return slug, ts, nil
+}
+
+// attemptTask is the task of one attempt, built as `fugaro run` builds it.
+func (l *orchestratorLauncher) attemptTask(ctx context.Context, spec orchestrator.Spec, brief, runID string) (*runOptions, string, *task.Spec, error) {
+	// The item's rigor_tier is the expectation tier (trivial to large) and not
+	// the rigor mode: a daemon declares no paths and asks for no mode.
+	o := &runOptions{repo: spec.Repo, recipe: spec.Recipe, tier: spec.RigorTier, runID: runID, title: launchTitle(spec.Title), planTask: spec.PlanTask}
+	// A follow-up keeps its chain's base branch and workflow.
+	if l.chain != nil {
+		o.ref, o.workflow = l.chain.Ref, l.chain.Workflow
+	}
+	plan, err := resolveAttemptPlan(ctx, l.env, o, 0, l.stderr, false)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	// The run id is given, so all this can refuse is what the task says.
+	slug, ts, err := buildAttemptSpec(plan, o, brief)
+	if err != nil {
+		return nil, "", nil, &orchestrator.ItemRefused{Err: err}
+	}
+	return o, slug, ts, nil
 }

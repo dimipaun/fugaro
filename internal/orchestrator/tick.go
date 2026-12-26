@@ -2102,7 +2102,11 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 			}
 			// A start that only blocked its item (ItemRefused) says nothing
 			// about any dependency.
-			if w, ok := next.Item(a.ItemID); err != nil || !ok || w.Phase != PhaseBlocked {
+			// A hold before the intent (LaunchChecker) started nothing.
+			var room *LaunchHeld
+			_, committed := openIntentOf(next, a.ItemID)
+			uncommitted := errors.As(err, &room) && !committed
+			if w, ok := next.Item(a.ItemID); !uncommitted && (err != nil || !ok || w.Phase != PhaseBlocked) {
 				ticket.Done(err)
 			} else {
 				ticket.Release()
@@ -2152,6 +2156,9 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				// re-issued later. A database failure still ends the cycle, which
 				// cannot write without it.
 				if f := classify(err); c.holdLaunch(err) || c.tick.Breakers != nil && f.Kind != FailureWork && f.Dependency != "" && f.Dependency != DepDatabase {
+					if uncommitted && slot {
+						c.planned--
+					}
 					c.rep.Held++
 					asked[a.ItemID] = true
 					if w, ok := c.state.Item(a.ItemID); ok {

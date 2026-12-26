@@ -887,6 +887,9 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 	if err != nil {
 		return nil, err
 	}
+	if tok := orchestratorIdentityToken(orchestratorIdentityOf(d.lc)); tok != nil {
+		d.env.ciIdentity = func(ctx context.Context, _ string) (string, error) { return tok(ctx) }
+	}
 	d.launcher = &orchestratorLauncher{
 		env: d.env, stderr: d.warn, started: d.launched,
 		// The ticket behind an item is read through the installation's
@@ -1379,6 +1382,7 @@ func (d *orchestratorDaemon) loop(ctx context.Context) error {
 				safetext.Field(d.id), safetext.OneLine(err.Error()))
 		}
 		d.resetBreakers(ctx)
+		d.launcher.newCycle()
 		rep, err := orchestrator.StepWithCache(ctx, d.tick, d.cache)
 		d.report(rep, err)
 		d.writeHealth(ctx, err)
