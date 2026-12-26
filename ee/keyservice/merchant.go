@@ -188,6 +188,10 @@ type Event struct {
 	CustomerID string `json:"customer_id"`
 	Seats      int    `json:"seats"`
 	TermDays   int    `json:"term_days"`
+	// PeriodEnd is the end of the billing period the merchant states, and so the
+	// end of what the money paid for: a seat bought part-way through a term is
+	// billed to that term's own end.
+	PeriodEnd time.Time `json:"period_end"`
 }
 
 // webhook receives one merchant event, in the order F16 fixes: **verify, store,
@@ -218,6 +222,11 @@ func (s *Service) webhook(w http.ResponseWriter, r *http.Request) {
 		s.accept(w)
 		return
 	}
+	// One event at a time, from the read of its stored state to the last write:
+	// two events of one subscription arrive together (a seat change and the charge
+	// for it), and each saves the whole subscription it read.
+	s.renewMu.Lock()
+	defer s.renewMu.Unlock()
 	ctx := r.Context()
 	n, err := decodeNotification(body)
 	if err != nil {
@@ -397,7 +406,10 @@ func (s *Service) apply(ctx context.Context, e Event) error {
 	// and a purchase and the cancellation that follows it can share one. Dropping
 	// the tied event instead loses it: nothing is stored for it, and the drop is
 	// before the event id is recorded, so its redelivery is dropped the same way.
-	if held && e.OccurredAt.Before(sub.At) {
+	//
+	// A payment is not dropped: an older one still bought its period, and
+	// `purchased` takes the period's end from it and nothing else.
+	if held && e.OccurredAt.Before(sub.At) && e.Type != EventPurchase {
 		return nil
 	}
 	switch e.Type {
@@ -557,7 +569,7 @@ func (s *Service) purchased(ctx context.Context, e Event) error {
 	if !deliverable {
 		return fmt.Errorf("%w: the purchase %s", ErrNoBuyer, e.ID)
 	}
-	end := e.OccurredAt.Add(time.Duration(days) * 24 * time.Hour)
+	end := e.PeriodEnd
 	// The workspace is the checkout's own and never the notification's: it is the
 	// portal workspace the money was for (P4.1's record), and the event's
 	// `custom_data` is the same name stated a second time by the body this
@@ -600,7 +612,8 @@ func (s *Service) purchased(ctx context.Context, e Event) error {
 	// are all read off it, and Paddle's subscription id is what every later
 	// event is matched to a licence by. A renewal moves its end forward and never
 	// back — an event redelivered out of order must not take a term off a
-	// customer who has paid for it — while a first purchase writes it.
+	// customer who has paid for it — while a first purchase writes it. A payment
+	// older than the state moves the end alone: the rest is a later event's.
 	sub, held, err := s.store.Subscription(ctx, e.Subscription)
 	if err != nil {
 		return err
@@ -608,21 +621,23 @@ func (s *Service) purchased(ctx context.Context, e Event) error {
 	if !held {
 		sub = Subscription{ID: e.Subscription}
 	}
-	sub.Organisation = bought.OrganisationID
-	// The workspace the store's own record names is the project id the event
-	// carries where it carries one, and the portal's workspace otherwise: a
-	// workspace a customer has not bound yet has no project, and D2192's second
-	// sale for it is refused by the portal workspace's name just as well
-	// (checkout.go's `refuseSubscribedWorkspace` reads both spellings).
-	sub.WorkspaceID = e.WorkspaceID
-	sub.Seats = e.Seats
-	// The term the subscription stands for is the row it was bought on and never
-	// the period this one event stated: a period Paddle computed is not a row
-	// anybody sells, and a record left holding it is one whose every later event
-	// — a seat change, a renewal — is refused for good (D442).
-	sub.TermDays = days
-	sub.Email = to
-	sub.At = e.OccurredAt
+	if !e.OccurredAt.Before(sub.At) {
+		sub.Organisation = bought.OrganisationID
+		// The workspace the store's own record names is the project id the event
+		// carries where it carries one, and the portal's workspace otherwise: a
+		// workspace a customer has not bound yet has no project, and D2192's second
+		// sale for it is refused by the portal workspace's name just as well
+		// (checkout.go's `refuseSubscribedWorkspace` reads both spellings).
+		sub.WorkspaceID = e.WorkspaceID
+		sub.Seats = e.Seats
+		// The term the subscription stands for is the row it was bought on and never
+		// the period this one event stated: a period Paddle computed is not a row
+		// anybody sells, and a record left holding it is one whose every later event
+		// — a seat change, a renewal — is refused for good (D442).
+		sub.TermDays = days
+		sub.Email = to
+		sub.At = e.OccurredAt
+	}
 	if end.After(sub.Expires) {
 		sub.Expires = end
 	}
