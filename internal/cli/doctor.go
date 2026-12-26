@@ -2399,13 +2399,17 @@ func doctorBudgetStopsChecks(ctx context.Context, sel localcfg.Selection, lc *lo
 // it in a pointer line.
 const pauseOverdueCheckID = "pause-overdue"
 
+// pauseUnreadCheckID is doctor's line about a pause its walk could not settle:
+// without it an overdue pause would go unnamed in silence.
+const pauseUnreadCheckID = "pause-unread"
+
 // doctorPauseChecks is doctor's reading of this project's pauses: the ones past
 // pauseOverdue with nothing resuming them (pauseFigures, runs_prstate.go). It is
 // the walk `fugaro update` makes before it changes anything and `fugaro runs ls`
 // makes row by row, so the three surfaces cannot disagree about which pause is
 // stuck.
 //
-// Every failure here is silence and not a check: no database, no bucket, a
+// Every other failure here is silence and not a check: no database, no bucket, a
 // project this machine may not read, or a walk that answered nothing all leave
 // no line, because a doctor that failed on a pause it could not read would be
 // worse than one that says nothing — the pause is still there and the next
@@ -2424,13 +2428,22 @@ func doctorPauseChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 		return nil
 	}
 	defer b.Close()
-	_, _, overdue := pauseFigures(ctx, b, db, nil, budgetNow())
-	if problem := pauseOverdueProblem(overdue); problem != "" {
-		return []doctorCheck{{ID: pauseOverdueCheckID, Severity: "info",
+	fig := pauseFigures(ctx, b, db, nil, budgetNow())
+	var checks []doctorCheck
+	if problem := pauseOverdueProblem(fig.overdue); problem != "" {
+		fix := "run `fugaro resume " + task.ShortRun(fig.overdue[0].run) + "`"
+		if fig.overdue[0].stranded {
+			fix = "run `fugaro update`, then `fugaro cancel " + safetext.Field(fig.overdue[0].run) + "`"
+		}
+		checks = append(checks, doctorCheck{ID: pauseOverdueCheckID, Severity: "info",
 			Problem: problem,
-			Fix:     "run `fugaro resume " + task.ShortRun(overdue[0].run) + "`"}}
+			Fix:     fix})
 	}
-	return nil
+	if problem := pauseUnreadProblem(fig); problem != "" {
+		checks = append(checks, doctorCheck{ID: pauseUnreadCheckID, Severity: "info",
+			Problem: problem, Fix: "run `fugaro doctor` again"})
+	}
+	return checks
 }
 
 // repoPluginPinCheckID and repoBudgetModeCheckID are the checks U6b adds

@@ -506,7 +506,7 @@ func TestModelsAddNamesNoSecondCommandWhenTheRouteAlreadyClaimedIt(t *testing.T)
 }
 
 // TestModelsAddNoApplyWritesNothingInTheCloud: --no-apply is the one word that
-// keeps a models write a local file edit (D1565). The fakes the fixture points
+// keeps a models write a local file edit (D1565), but for the policy read. The fakes the fixture points
 // at are reachable and counted, so a write that went to the bucket, the
 // database or a host is red here — and what the flag leaves behind is the step
 // the command did not run, recorded for `fugaro apply`.
@@ -520,8 +520,8 @@ func TestModelsAddNoApplyWritesNothingInTheCloud(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if n := len(f.run.Requests()) + len(f.logging.Requests()) + len(f.db.Requests()); n != 0 {
-		t.Errorf("models add --no-apply made %d cloud call(s), want none", n)
+	if n := len(f.run.Requests()) + len(f.logging.Requests()) + dbWrites(f.db.Requests()); n != 0 {
+		t.Errorf("models add --no-apply made %d cloud call(s) beyond reading the policy, want none", n)
 	}
 	lc := modelsWriteLocalConfig(t, path)
 	if _, ok := lc.ModelPrices["vendor/model-z"]; !ok {
@@ -615,5 +615,23 @@ func TestModelsAddWritesNoList(t *testing.T) {
 		if strings.Contains(got, list) {
 			t.Errorf("the add wrote a %s list:\n%s", list, got)
 		}
+	}
+}
+
+// TestModelsAddPricesACatalogModelOnAnExistingRoute: the catalog prices a
+// model only on a route that claims it, and this write is what adds the claim.
+func TestModelsAddPricesACatalogModelOnAnExistingRoute(t *testing.T) {
+	_, path := modelsWriteHomeWith(t, modelsAddCloudExtra)
+
+	const id = "mistralai/mistral-5-flash"
+	if out, _, err := execute(t, "models", "add", id); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	lc := modelsWriteLocalConfig(t, path)
+	if got := lc.Providers["openrouter"].Models; !slices.Equal(got, []string{"deepseek/*", id}) {
+		t.Errorf("the route claims %v, want deepseek/* and %s", got, id)
+	}
+	if _, ok := lc.ModelPrices[id]; ok {
+		t.Error("the add wrote a price the catalog already gives")
 	}
 }

@@ -75,6 +75,8 @@ type genDriver struct {
 	// listing still sees them: a run written between the two listings a
 	// window is read with, which only the earlier one names.
 	unlisted map[string]bool
+	// failing are objects whose read fails, which is not an absent object.
+	failing map[string]bool
 }
 
 // hideFromIndex makes the flat listing -- the one the cache's generations
@@ -167,7 +169,11 @@ func (d *genDriver) NewRangeReader(_ context.Context, key string, offset, length
 	d.mu.Lock()
 	d.reads = append(d.reads, key)
 	body, ok := d.objects[key]
+	failing := d.failing[key]
 	d.mu.Unlock()
+	if failing {
+		return nil, errors.New("the bucket did not answer")
+	}
 	if !ok {
 		return nil, errNoObject
 	}

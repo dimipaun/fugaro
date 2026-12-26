@@ -225,6 +225,9 @@ func (r *run) stageCrafts(ctx context.Context) map[string]craft.Effective {
 // it to tell a member's type), and whether the stage's craft names a pool at
 // all. A craft whose access names a credential, or names nothing any layer
 // holds, is not this walk's business and answers false.
+//
+// So does every craft of a run the routing table serves (U3): the access is
+// retired there, and a pool it names may have been emptied under it.
 func (r *run) stagePool(ctx context.Context, stage string) (config.Pool, []config.Credential, bool) {
 	name := stageCraft(stage)
 	if name == "" {
@@ -236,6 +239,9 @@ func (r *run) stagePool(ctx context.Context, stage string) (config.Pool, []confi
 	}
 	p, found, _ := r.projectPolicy(ctx)
 	if !found || p == nil {
+		return config.Pool{}, nil, false
+	}
+	if r.serviceModelPath() && p.ModelRouting != nil && len(p.ModelRouting.Entries) > 0 {
 		return config.Pool{}, nil, false
 	}
 	for _, pool := range p.CraftPools {

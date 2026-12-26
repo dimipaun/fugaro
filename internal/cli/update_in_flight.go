@@ -145,7 +145,7 @@ func (e *initEngine) announceRunsInFlight(ctx context.Context) error {
 		step = r.rep.Step("Checking for runs in flight")
 	}
 	db, err := e.readRunsInFlight(ctx)
-	paused := e.inFlightPaused
+	paused := e.inFlightPauses.paused
 	n := runsCount(e.inFlightAgents) + paused
 	// Asked under the step's line: these are cloud reads too.
 	var steps []inFlightStep
@@ -164,10 +164,13 @@ func (e *initEngine) announceRunsInFlight(ctx context.Context) error {
 			step.Done("")
 		}
 	}
+	if problem := pauseUnreadProblem(e.inFlightPauses); problem != "" {
+		r.warn(problem)
+	}
 	if err != nil || n == 0 {
 		return nil
 	}
-	standing, overdue := e.inFlightStanding, e.inFlightOverdue
+	standing, overdue := e.inFlightPauses.standing, e.inFlightPauses.overdue
 	note := fmt.Sprintf("%s%s in flight: update waits for none and changes nothing they hold", o.programPrefix(), runsPhrase(n))
 	// The screen and the log read the same note, because it is one note: the
 	// count's line, then one short line per step (r.screen tees into the log; the reporter's stream is the terminal
@@ -270,7 +273,7 @@ func (e *initEngine) readRunsInFlight(ctx context.Context) (*rtdb.Client, error)
 	e.inFlightDB = db
 	e.inFlightAgents, e.inFlightErr = inFlightRegistry(ctx, db, e.lc)
 	if e.inFlightErr == nil {
-		e.inFlightPaused, e.inFlightStanding, e.inFlightOverdue, e.inFlightPausedErr = e.pausedRuns(ctx, db)
+		e.inFlightPauses, e.inFlightPausedErr = e.pausedRuns(ctx, db)
 	}
 	return e.inFlightDB, e.inFlightErr
 }
@@ -291,18 +294,17 @@ func (e *initEngine) readRunsInFlight(ctx context.Context) (*rtdb.Client, error)
 // has (announceRunsInFlight). An installation with no runs bucket configured
 // is the empty answer and not that error: it stores no run of its own, so it
 // has no pause either.
-func (e *initEngine) pausedRuns(ctx context.Context, db *rtdb.Client) (paused, standing int, overdue []overduePause, err error) {
+func (e *initEngine) pausedRuns(ctx context.Context, db *rtdb.Client) (pauseCounts, error) {
 	url := recordReadURL(e.lc)
 	if url == "" {
-		return 0, 0, nil, nil
+		return pauseCounts{}, nil
 	}
 	b, err := openRecordBucket(ctx, url)
 	if err != nil {
-		return 0, 0, nil, err
+		return pauseCounts{}, err
 	}
 	defer b.Close()
-	paused, standing, overdue = pauseFigures(ctx, b, db, nil, time.Now())
-	return paused, standing, overdue, nil
+	return pauseFigures(ctx, b, db, nil, time.Now()), nil
 }
 
 // launchedRun is one run the runs bucket holds a launch record for, with the
@@ -443,6 +445,9 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client, paused 
 	if e.policyReadsLive(ctx, db) {
 		steps = append(steps, inFlightStep{
 			line: "policy: a cascade project's runs pick up the new policy at their next model call"})
+	}
+	if gone := e.enginesRemovedNow(ctx, db); len(gone) > 0 {
+		steps = append(steps, inFlightStep{line: enginesRemovedInFlightLine(gone)})
 	}
 	if e.profileProviderGoes(ctx, db) {
 		steps = append(steps, inFlightStep{
@@ -644,6 +649,38 @@ func (e *initEngine) policyReadsLive(ctx context.Context, db *rtdb.Client) bool 
 		return false
 	}
 	return p.Routing.Claude.Via == projectpolicy.RouteCascade
+}
+
+// enginesRemovedNow is the engines this update's policy stage takes off the
+// node for this file's engines_removed (D5155, D5173). A run past bootstrap
+// holds its engine already; a paused one resolves again when it resumes, and
+// one whose task names a dropped engine ends config_invalid there. A removal
+// the project file's merge brings later is the policy stage's to name.
+func (e *initEngine) enginesRemovedNow(ctx context.Context, db *rtdb.Client) []string {
+	e.holdRemovals(ctx, false)
+	p, found, err := projectpolicy.ReadCarriedForward(ctx, db)
+	if err != nil || !found || p == nil {
+		return nil
+	}
+	_, _, gone, _ := engineRemovals(e.lc, p)
+	e.enginesRemovedSaid = gone
+	return gone
+}
+
+// holdRemovals puts takenBackRemovals' answer on the run's config, which a
+// stage may have replaced since it was asked. fresh asks again: a plan reads
+// the node again, and the hold is asked with the node it guards.
+func (e *initEngine) holdRemovals(ctx context.Context, fresh bool) {
+	if fresh || !e.removalChecked {
+		var why string
+		e.removalHold, why = takenBackRemovals(withConfigPin(ctx, e.r.pin), e.lc, projectPublishOptions{Resolve: e.r.o.layerMerge, ConvergeRead: e.r.convergeRead})
+		if why != "" && !e.removalUnchecked {
+			e.removalUnchecked = true
+			e.r.warn(why)
+		}
+		e.removalChecked = true
+	}
+	e.lc.SetRemovalHold(e.removalHold)
 }
 
 // profileProviderGoes is whether this update takes a profile's provider, or a

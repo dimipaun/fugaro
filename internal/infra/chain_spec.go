@@ -178,10 +178,10 @@ func VertexGrantForJob(mode string) bool {
 // reachesVertex reports whether this repository's runs reach Vertex at all.
 // Where the project publishes a table the answer is the table's alone
 // (ChainPlan.Vertex): a repository the table routes nowhere near Vertex reaches
-// it nowhere. Without a table every repository does: a file names no
-// auth of its own any more, so every one resolves to the vertex default, and the
-// release-1 rule that read the file's own value answers true for all of them
-// (R1, D3762).
+// it nowhere. Without a table it is the local config's own record and no
+// default: a project that never chose Vertex records none (#6672), and one
+// whose installation already holds it was recorded by `fugaro update`
+// (internal/cli's keepVertex).
 //
 // It is RepoSpec.ReachesVertex and RepoSpec.UsesVertex, and it is read where
 // the INSTALLATION is planned — the API and the credentials service's own
@@ -191,7 +191,8 @@ func (c *repoCtx) reachesVertex() bool {
 	if c.chain.Migrated {
 		return c.chain.Vertex
 	}
-	return true
+	entry, _ := localRepo(c.lc, c.in.Repo)
+	return entry.Vertex
 }
 
 // ChainSourceServes reports whether a source may serve repo. Every source does:

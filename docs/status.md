@@ -44,7 +44,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | console-fixes-dec | 40/40 | all tasks approved by the owner 2026-12-04 (docs/console-fixes-dec); feeds console 0.131.0 "Zwetschge" (owner 2026-12-08; no tag go; 0.130.0 "Zucchini" is released); FL8 merged (#4950); owner-run Checks 1010 to 1012 |
 | console-improvements | 46/46 | owner-run Checks 710 (re-record the Live and Graph goldens), 711 (read timings) and 712 (the wizard on a scratch project) |
 | console-windows | not counted | owner Check 119 |
-| craft-effort | 17/17 | owner-run Check 1460, after the release; effort is the node's alone (D4643–D4645); D4630–D4645 answered; docs/craft-effort |
+| craft-model-lists | 10/10 | owner-run Check 1760 on `sandbox`, after the release carrying it; decisions D5330–D5345; docs/craft-model-lists |
 | credentials-service | not counted | owner-run Checks 91, 92, 94, 95 and 99 |
 | cross-repo-context | 15/15 | owner Check 1250; D4250–D4258 answered; docs/cross-repo-context |
 | doctor-by-role | 5/5 | owner-run Check 1290, after the release and `fugaro update` (#6660); decisions D5300–D5309; docs/doctor-by-role |
@@ -74,7 +74,6 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | local-runs | 20/20 | owner-run Checks 1420, 1421 and the second half of 1422 (first half passed 2026-12-22), after 0.47.0 and `fugaro update`; docs/local-runs |
 | location-preference | 18/18 | owner-run Checks 820 and 821; the owner redeploys the key service with LP15 |
 | managed-flag-ergonomics | 12/12 | owner Check 860 (docs/managed-flag-ergonomics; 861 passed 2026-12-06); D2211-D2219 and D3160 answered |
-| merge-judge-slot | 4/4 | owner-run Check 1450 (a named judge model), runnable on 0.44.0 (released 2026-12-20); D4591–D4596 answered; docs/merge-judge-slot |
 | mobile | 73/75 | owner P2.3 and P4.4 and their owner-run checks 81, 82 and 89. Not counted in the 75: the voice-session plan (6/26), which has no row here and waits on D207 and the approval of VS2 |
 | mobile-auth | not counted | owner Checks 621 to 627; P5's D231 gap (revoking the last device empties the node, so the next publish re-seeds the revoked entry), a follow-up awaiting the owner's decision |
 | model-ab-testing | not counted | owner Checks 210 to 212 |
@@ -88,6 +87,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | own-pool-grant | 1/1 | owner-run Check 1530, after the 0.46.0 release, on Check 1520's setup; D4780–D4782 answered; G1 is on `main`; docs/own-pool-grant |
 | periodic-reviews | 16/17 | owner-run R5; owner Checks 136 (a run on 2026-12-08 reads FAIL: nothing is due until the next report period, rerun on 2026-12-09), 341, 342 and 343 |
 | person-identity-header | 2/2 | owner-run Check 1500 on the real 0.45.0; released in 0.45.0; D4720–D4723 answered; docs/person-identity-header |
+| pool-management | 12/12 | owner-run Check 1740, after the 0.50.0 release and `fugaro update`; D5120–D5136 answered; docs/pool-management |
 | portal | 36/42 | owner P0.1 to P0.6, in the order P0.1 and P0.4, then P0.2, then P0.5 and P0.6 (the services half of P0.4, the signing keys, is not applied); owner Checks 570 to 575 |
 | pr-title-pattern | 4/4 | owner-run Check 1580, after 0.47.0 and `fugaro update`; docs/pr-title-pattern |
 | preflight | 5/5 | owner live run of a preflight in a real Cloud Run job, under the Linux fence and with the docs' `fugaro-services` example; docs/preflight |
@@ -130,6 +130,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | Spec | Merged | Left |
 | --- | --- | --- |
 | account-aliases | not counted | agent follow-up: find out whether `fugaro accounts alias` still affects any run, or remove it (Check 550 retired) |
+| merge-judge-slot | 4/4 | agent: connect the merge judge to the ladder (#6993); then owner-run Check 1450; D4591–D4596 answered; docs/merge-judge-slot |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | test-selector | 19/20 | T18: draft PR #6632, held until the owner has run `brew upgrade` and `fugaro update` on 0.49.0; then owner-run Checks 1700 to 1702; docs/test-selector |
 
@@ -138,15 +139,14 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | Spec | Merged | Left |
 | --- | --- | --- |
 | orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after `fugaro update` on 0.49.0, which carries slices 1 to 3; not passed. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
-| pool-management | 0/12 | C1, T1 and T9 in a local build; T2 to T8, T10 and I1 wait on their edges; all approved 2026-12-25, on `main`; then owner-run Check 1740; docs/pool-management |
 
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
-| craft-model-lists | 2/10 merged (T1, T2); all ten tasks approved 2026-12-26, local agents by plan level, Check 1760 owner-run; decisions D5330–D5344; docs/craft-model-lists |
 | engines-default | 0/20 merged; all 20 tasks approved 2026-12-26, local agents by plan level, CK1 owner-run; decisions D5150–D5179; docs/engines-default |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
+| issue-6687 | 0/7: T1 to T7 all approved 2026-12-26, local agents; T1 and T3 can start at once; does not hold 0.50.0 (D5182); Check 1770 owner-run; docs/issue-6687 |
 | reuse-passed-tests | 0/6: T1 to T6 all approved 2026-12-25; T1, T2 and T3 can start at once, T4 to T6 wait on their edges (#6704); docs/reuse-passed-tests |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
@@ -183,6 +183,7 @@ As of 2026-12-25 (US Eastern), after release 0.49.0: read from `main` at `c38448
 | contract-first-decoupling | none |
 | coordinator | P7 and P8 re-planned under mcp-server |
 | coupling-rigidity-audit | none (5/5; CR10 and CR11 ruled public on 2026-12-05); the second pass only on request |
+| craft-effort | none (17/17; Check 1460 passed 2026-12-26); docs/craft-effort |
 | credentials-belong-to-models | superseded by model-credentials-routing (2026-11-21): 5/38 merged; every not-merged task is withdrawn and carried by the new plan, and the owner halted any launch from this one |
 | credentials-identity-repo | none (13/13; T9 the phase-2 gate and table drop #5115, T10 #5212, T11 #5211) |
 | credsrv-on-exhausted | none (12/12; Check 1040 passed 2026-12-21); docs/credsrv-on-exhausted |

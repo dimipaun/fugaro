@@ -41,6 +41,21 @@ func TestCraftEffortOnModelTakingNoneWarns(t *testing.T) {
 	}
 }
 
+func TestCraftEffortMessagesPrintNoControlCharacter(t *testing.T) {
+	errs, warns := CraftEffortProblems(Crafts{
+		Coder:  Craft{Model: "vendor/a\x1b[2J\nb", Effort: "low"},
+		Review: Craft{Model: "claude-haiku-4-5\x1b[2J", Effort: "low"},
+	}, nil, effortProviders)
+	if len(errs) != 1 || len(warns) != 1 {
+		t.Fatalf("errs = %v, warns = %v, want one of each", errs, warns)
+	}
+	for _, p := range append(errs, warns...) {
+		if strings.ContainsAny(p.Message, "\x1b\n") {
+			t.Errorf("a control character is printed: %q", p.Message)
+		}
+	}
+}
+
 func TestLocalCraftsAcceptEffort(t *testing.T) {
 	errs, warns := CraftEffortProblems(Crafts{Coder: Craft{Effort: "high"}, Review: Craft{Model: "claude-opus-5-5", Effort: "low"}}, Engines{"e": {Crafts: map[string]Craft{"coder": {Effort: "high"}}}}, nil)
 	if len(errs)+len(warns) != 0 {

@@ -20,6 +20,7 @@ import (
 
 	"gocloud.dev/blob"
 
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -65,6 +66,19 @@ func TestDoctorNamesAPauseNothingHasResumed(t *testing.T) {
 		}
 	})
 
+	t.Run("held by a run that never started", func(t *testing.T) {
+		f := newCloudFixture(t)
+		run := seedPausedRun(t, f, "170400", "a5a5", pauseOverdue+time.Minute)
+		f.budget.DB.Set(creds.PathPause(appSlug, run)+"/resumed_by", wallRunID(t, 0, "a7a7"))
+		c, _ := doctorCheckByID(doctorJSON(t).Checks, pauseOverdueCheckID)
+		if want := "run `fugaro update`, then `fugaro cancel " + run + "`"; c.Fix != want {
+			t.Errorf("fix = %q, want %q", c.Fix, want)
+		}
+		if n := len(c.Problem) + 1 + len(c.Fix); n > 140 {
+			t.Errorf("the line is %d characters, want under 140: %s %s", n, c.Problem, c.Fix)
+		}
+	})
+
 	t.Run("resumed", func(t *testing.T) {
 		f := newCloudFixture(t)
 		run := seedPausedRun(t, f, "170300", "a4a4", pauseOverdue+time.Minute)
@@ -75,7 +89,11 @@ func TestDoctorNamesAPauseNothingHasResumed(t *testing.T) {
 		spec := firstRunSpec(next)
 		spec.Branch, spec.PR = "fugaro/"+run, 7
 		spec.PreviousRun, spec.Resumes = run, run
-		if err := runstore.Open(b, appSlug, next).CreateTask(ctx, spec); err != nil {
+		s := runstore.Open(b, appSlug, next)
+		if err := s.CreateTask(ctx, spec); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: next, LaunchedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 		if c, ok := doctorCheckByID(doctorJSON(t).Checks, pauseOverdueCheckID); ok {

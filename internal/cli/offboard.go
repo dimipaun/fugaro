@@ -239,7 +239,7 @@ func userOffboard(cmd *cobra.Command, o cloudOptions, email string) error {
 	// member loses the cloud access this installation can reach now rather than
 	// at its next update, and the removal is recorded for the grants on other
 	// projects it cannot. The sweep below is unaffected either way.
-	revoked, err := memberRevokeAtOnce(ctx, lc, db, member)
+	revoked, _, err := memberRevokeAtOnce(ctx, lc, db, member, true)
 	if err != nil {
 		return err
 	}

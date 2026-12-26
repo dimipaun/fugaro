@@ -188,9 +188,9 @@ func matchesAny(pattern string, paths []string) bool {
 // model, D4633; a model brings its list or clears the parent's, D5334), then
 // config.Crafts.Inherited over the result so a craft neither set takes the
 // craft it follows. A name the catalog does not hold yields the empty lineup;
-// an `extends` naming no engine it holds is read as no parent, so the lineup is the child's own crafts — a shape validation refuses
-// at publish (T1), and the fail-closed reading of a catalog that reached here
-// anyway.
+// an `extends` naming no engine it holds is read as no parent, so the lineup is
+// the child's own crafts — a shape validation refuses at publish (T1), and the
+// fail-closed reading of a catalog that reached here anyway.
 func Lineup(cat config.Engines, name string) config.Crafts {
 	e, ok := cat[name]
 	if !ok {

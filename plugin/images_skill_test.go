@@ -377,24 +377,18 @@ func TestImagesSkillRerunProposesDiffOnly(t *testing.T) {
 	if strings.Contains(lowered, "propose the images again") || strings.Contains(lowered, "start over") {
 		t.Errorf("the rerun section re-proposes a project's images rather than its differences:\n%s", section)
 	}
-	// The one way a rerun's write replaces a working setup: a machine whose
-	// project config names no catalog states the whole catalog when it is
-	// written, and the update publishes it over the project's, leaving every
-	// `repo_images` value that named another entry pointing at nothing — which
-	// refuses those repositories' next update and every run of them
-	// (internal/cli/image_catalog.go's whole-catalog note). The skill has to
-	// send the agent to that note and stop it, and the note's own words are read
-	// from the command that prints it.
-	for _, want := range []string{"whole catalog", "setup.catalog", "repo_images` value naming it", "stop"} {
+	// An add on a machine whose config names no catalog starts from the
+	// published one, and its note is read from the command that prints it.
+	for _, want := range []string{"carried in with this change", "setup.catalog", "stop"} {
 		if !strings.Contains(section, want) {
-			t.Errorf("the rerun section never says %q, so a rerun on a machine whose config holds no catalog replaces the project's and is not stopped:\n%s", want, section)
+			t.Errorf("the rerun section never says %q, so an agent does not know the published entries stay:\n%s", want, section)
 		}
 	}
 	if !strings.Contains(section, "a label Fugaro prints") {
 		t.Error("the rerun section never says to leave out the label the survey gives the stock base, so an agent copies it into the config as the operator's own description")
 	}
-	if !strings.Contains(readRepoFile(t, "internal/cli/image_catalog.go"), "written as the project's whole catalog") {
-		t.Error("`fugaro image add` no longer prints the note the rerun section tells the agent to stop on, so the sentence the user is asked to recognise is gone")
+	if !strings.Contains(readRepoFile(t, "internal/cli/collection_seed.go"), "the published one is carried in with this change") {
+		t.Error("`fugaro image add` no longer prints the note the rerun section quotes, so the sentence the user is asked to recognise is gone")
 	}
 }
 

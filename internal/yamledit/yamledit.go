@@ -331,6 +331,9 @@ func SetSequence(src []byte, path []string, items []string) ([]byte, error) {
 	if err != nil {
 		return src, err
 	}
+	if d, err = d.openEmptySequence(op, path); err != nil {
+		return src, err
+	}
 	out, err := d.setSequence(op, path, items)
 	if err != nil {
 		return src, err
@@ -428,6 +431,9 @@ func AddListItem(src []byte, path []string, value string) ([]byte, error) {
 	if err != nil {
 		return src, err
 	}
+	if d, err = d.openEmptySequence(op, path); err != nil {
+		return src, err
+	}
 	out, err := d.addItem(op, path, value)
 	if err != nil {
 		return src, err
@@ -457,6 +463,9 @@ func RemoveListItemWithOptions(src []byte, path []string, value string, opts Rem
 	d, err := open(op, src)
 	if err != nil {
 		return src, err
+	}
+	if v := resolve(d.root, path); v != nil && v.Kind == yaml.SequenceNode && len(v.Content) == 0 {
+		return src, nil
 	}
 	out, err := d.removeItem(op, path, value, opts)
 	if err != nil {
@@ -527,6 +536,33 @@ func UpsertSeqItemByKey(src []byte, path []string, keyField, keyValue string, fi
 			}
 		}
 		return true
+	}); err != nil {
+		return src, err
+	}
+	return out, nil
+}
+
+// RenameSeqItem rewrites the key of the item whose keyField holds from, which
+// no upsert may: the item keeps its place, its other fields and their lines.
+func RenameSeqItem(src []byte, path []string, keyField, from, to string) ([]byte, error) {
+	const op = "RenameSeqItem"
+	if err := checkPath(op, path); err != nil {
+		return src, err
+	}
+	if keyField == "" {
+		return src, refuse(op, pathString(path), ReasonEmptyField)
+	}
+	// An upsert would write an item the sequence does not hold.
+	if gone, err := RemoveSeqItemByKey(src, path, keyField, from); err == nil && !Changed(src, gone) {
+		return src, nil
+	}
+	out, err := upsertField(op, src, path, keyField, from, keyField, to)
+	if err != nil {
+		return src, err
+	}
+	if err := verified(op, path, out, func(root *yaml.Node) bool {
+		seq := resolve(root, path)
+		return keyedItem(seq, keyField, to) != nil && keyedItem(seq, keyField, from) == nil
 	}); err != nil {
 		return src, err
 	}
@@ -1269,6 +1305,23 @@ func (d *doc) setEmptyEntry(op string, m *yaml.Node, key, path string, kind yaml
 // value, which is block style's spelling of the same empty mapping and the shape
 // an item can be written under.
 func (d *doc) expandEmptyMapping(op string, path []string) ([]byte, error) {
+	return d.expandEmpty(op, path, yaml.MappingNode)
+}
+
+// openEmptySequence is the document with a `[]` at path written as a key with
+// no value, which is the shape an item can be written under.
+func (d *doc) openEmptySequence(op string, path []string) (*doc, error) {
+	if d.root == nil || resolve(d.root, path) == nil {
+		return d, nil
+	}
+	out, err := d.expandEmpty(op, path, yaml.SequenceNode)
+	if err != nil {
+		return nil, err
+	}
+	return open(op, out)
+}
+
+func (d *doc) expandEmpty(op string, path []string, kind yaml.Kind) ([]byte, error) {
 	chain, found, err := d.walk(op, path)
 	if err != nil || !found {
 		return d.src, err
@@ -1278,7 +1331,7 @@ func (d *doc) expandEmptyMapping(op string, path []string) ([]byte, error) {
 		return nil, err
 	}
 	v := e.value
-	if v.Kind != yaml.MappingNode || v.Style&yaml.FlowStyle == 0 || len(v.Content) != 0 {
+	if v.Kind != kind || v.Style&yaml.FlowStyle == 0 || len(v.Content) != 0 {
 		return d.src, nil
 	}
 	colon, err := d.keyColon(op, e, pathString(path))

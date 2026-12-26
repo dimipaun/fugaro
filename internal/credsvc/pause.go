@@ -803,6 +803,10 @@ func (s *Server) grantResume(ctx context.Context, w http.ResponseWriter, caller 
 	s.resumeGrant(ctx, w, pauseResumeAsk{caller: caller, req: req}, refuse)
 }
 
+// pauseResumeCancelled refuses a pause its launcher cancelled (D3197), whether
+// the cancel came before the grant's read or won at its write.
+const pauseResumeCancelled = "the pause this grant continues was cancelled by its launcher, so nothing resumes it"
+
 // pauseResumeAsk is one ask to continue a pause: the caller the service verified, the
 // grant it names, and — for the launcher-class route and for it alone — the
 // principal the pause must have been recorded for.
@@ -857,20 +861,22 @@ func (s *Server) resumeGrant(ctx context.Context, w http.ResponseWriter, ask pau
 		// The launcher's own cancel (D3197): a pause that was cancelled is
 		// never resumed.
 		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+
-			"the pause this grant continues was cancelled by its launcher, so nothing resumes it")
-		return
-	case rec.ResumedBy != "":
-		// The mark of use, read before the slip is asked for: the loser of the
-		// race is answered with its own status, because it is the one refusal of
-		// this route a caller acts on differently (StatusPauseAlreadyResumed).
-		refuse(StatusPauseAlreadyResumed, ErrorRequestRefused, requestRefused+
-			"the pause this grant continues has already been resumed, and a pause is resumed once")
+			pauseResumeCancelled)
 		return
 	case now.UnixMilli() < rec.ResumeAt:
 		// The instant is the service's own and the answer names it, so a caller
 		// that asked early knows when to ask again (fugaro resume).
 		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+
 			"the pause this grant continues is not due yet, and the instant it is due at is this service's own")
+		return
+	case rec.ResumedBy != "" && rec.ResumedBy != req.Run:
+		// The mark of use, read before the slip is asked for: the loser of the
+		// race is answered with its own status, because it is the one refusal of
+		// this route a caller acts on differently (StatusPauseAlreadyResumed).
+		// The run that holds the mark passes: its start may have failed after the
+		// grant, and it is granted again under every rule below (D5180).
+		refuse(StatusPauseAlreadyResumed, ErrorRequestRefused, requestRefused+
+			"the pause this grant continues has already been resumed, and a pause is resumed once")
 		return
 	case rec.Launcher.Kind == routing.PrincipalServiceAccount:
 		// A slip's owner is the launcher's verified numeric account id, and a
@@ -907,20 +913,23 @@ func (s *Server) resumeGrant(ctx context.Context, w http.ResponseWriter, ask pau
 	// one instant cannot both be granted: the loser is refused by the record it
 	// read again under the compare-and-set, and the winner's mark is what
 	// carries the chain forward. It is also what makes the manual route and the
-	// orchestrator's tick mutually exclusive — the second ask, whoever makes it,
-	// is refused here.
+	// orchestrator's tick mutually exclusive — a second ask for another run,
+	// whoever makes it, is refused here, and one for the run that holds the mark
+	// writes nothing.
 	if err := store.Resume(ctx, req.Slug, req.Resumes, req.Run, now); err != nil {
 		s.log.Error("credsvc: the pause of a resumed run could not be marked resumed", "repository", req.Slug, "run", req.Resumes, "error", err)
 		if pauseRefusalIsAsk(err) {
 			// Two asks in one instant, and this one lost: the same answer the
 			// read above gives the loser of a slower race, so the daemon's pass
 			// reads both as the pause being on its way already.
-			status := StatusRequestRefused
-			if errors.Is(err, creds.ErrPauseResumed) {
+			status, message := StatusRequestRefused, "the pause this grant continues was taken by another ask in this instant"
+			switch {
+			case errors.Is(err, creds.ErrPauseResumed):
 				status = StatusPauseAlreadyResumed
+			case errors.Is(err, creds.ErrPauseCancelled):
+				message = pauseResumeCancelled
 			}
-			refuse(status, ErrorRequestRefused, requestRefused+
-				"the pause this grant continues was taken by another ask in this instant")
+			refuse(status, ErrorRequestRefused, requestRefused+message)
 			return
 		}
 		refuse(StatusUnavailable, ErrorStateUnavailable,

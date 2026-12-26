@@ -1,6 +1,6 @@
 # Craft model lists: implementation plan
 
-Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Status: in progress ([docs/status.md](../status.md)); all ten tasks approved by the owner 2026-12-26, built by local agents on `main`.** Check 1760 is the owner's.
+Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Status: all ten tasks merged 2026-12-26 ([docs/status.md](../status.md)).** Check 1760 is the owner's.
 
 Answers that shaped it: Fugaro picks once per run from live OpenRouter prices (D5330); lists on crafts and engines (D5331); one fixed token mix (D5337); a follow-up keeps the earlier model (D5338).
 
@@ -131,10 +131,10 @@ Answers that shaped it: Fugaro picks once per run from live OpenRouter prices (D
 
 ### T7: the run picks its model
 - Acceptance: a run whose craft has a list runs the cheapest for every stage of that craft and records why; with no list it makes no request.
-- Files: `internal/runner/modelchoice.go` (new), `internal/runner/modelchoice_test.go` (new), `internal/runner/policy.go` (one call, after `applyEngine` and before `applyCrafts`), `internal/modelprice/modelprice.go` and its test (the two fixes below).
+- Files: `internal/runner/modelchoice.go` (new), `internal/runner/modelchoice_test.go` (new), `internal/runner/policy.go` (one call, after `applyEngine` and before `applyCrafts`), `internal/config/levels.go` and `internal/cli/recipes_skew.go` (D5345 at launch), `internal/modelprice/modelprice.go` and its test (the two fixes below).
 - Reuses: `stageCrafts` and `resolveEngine`, both memoized, whose answers it rewrites; `modelProviders`; `stageCraft`; `Store.Sibling(id).ReadRecord`.
 - Order, per distinct list: the earlier run's model when it is on the list, taken from the first craft in `CraftNames` order that has one (D5338), else `modelprice.Estimate` under one 5-second context for the whole run, else the first model. The lowest estimate wins; a tie goes to the earlier in the list.
-- Rules: write the choice into both the resolved crafts and the engine's lineup, then clear nothing else. A list whose models sit on two providers is estimated per provider. Record one `ModelChoice` per craft that has a list. One log line names the craft, the model and the reason.
+- Rules: write the choice into both the resolved crafts and the engine's lineup, then clear nothing else. A list whose models sit on two providers is estimated per provider. While review levels 1 and 2 are both on, the senior review's choice leaves out the model level 1 runs, and the launch judges its list the same way (D5345). Record one `ModelChoice` per craft that has a list. One log line names the craft, the model and the reason.
 - In `modelprice`, from T1's review: a JSON type error reads "unexpected response shape", not a Go type; and a test pins that the first failure ends the other reads.
 - Tests: `TestEstimateStopsAtTheFirstFailure`, `TestRunPicksTheCheapestListedModel` (slot, pins and record agree), `TestEngineLevelsRunTheChosenModel`, `TestFollowUpKeepsTheEarlierModel`, `TestFollowUpChoosesAgainWhenTheModelLeftTheList`, `TestFollowUpReadsTheStageModelOfAnOlderRecord`, `TestResumeKeepsTheModel`, `TestUnreadPricesUseTheFirstModel`, `TestSlowPricesStopAtTheLimit`, `TestNoListMakesNoRequest`, `TestCraftsSharingAListShareTheChoice`.
 - Command: `go test ./internal/runner/ -run 'ListedModel|ChosenModel|EarlierModel|ChoosesAgain|StageModelOfAnOlder|ResumeKeepsTheModel|UnreadPrices|SlowPrices|NoListMakes|SharingAList' -count=1 && go test -race ./internal/modelprice/ -count=1`
@@ -180,7 +180,7 @@ Answers that shaped it: Fugaro picks once per run from live OpenRouter prices (D
 
 Critical path, as `fugaro plan graph` reads it: C1 → T3 → T6 → T9, 4 of 10 tasks. C1 → T4 → T7 → T9 is as long in tasks, and T7 is the largest task.
 
-**Shared files**, never two writers in one level:
+**Shared files**, never two writers in one level but for the last row, which the release rule orders:
 
 | File | Writers |
 | --- | --- |
@@ -191,6 +191,7 @@ Critical path, as `fugaro plan graph` reads it: C1 → T3 → T6 → T9, 4 of 10
 | `internal/cli/craft_models_fence_test.go` | C1 (0), T5 (1, deletes it) |
 | `internal/cli/testdata/writer_gaps.golden` | C1 (0), T8 (2) |
 | `internal/modelprice/modelprice.go` and its test | T1 (0), T7 (2) |
+| `internal/cli/recipes_skew.go` | T6 (2), T7 (2): T6 merges first |
 
 **Release rule:** T3, T5, T6 and T7 ship in one release, and T6 merges before T7. T5 without T6 could publish an unrouted list the next release refuses to read; T7 without T6 would let a run choose a model its launch neither checked nor was granted. It is an order of merging, not of building, so it is no edge.
 
@@ -205,10 +206,11 @@ That plan is approved and edits the same files (F21). Launch each task here only
 | T4 | T19 | `internal/engine/resolve.go` (comments) |
 | T5 | T6, T7, T8, T9, T12, T13, T21 | `project_cmd.go`, `update_engines_move.go`, `update_effort_publish_stage.go`; T8 for its behaviour |
 | T6 | T11, T16, T19 | `projectpolicy/engines.go`, `projectpolicy/policy.go`, `recipes_skew.go` |
+| T7 | T16 | `recipes_skew.go` |
 | T8 | T2, T4, T5, T10 | `engines_set.go`, `models_use.go`, `writer_gaps.golden`, `cli-reference.md` |
 | T9 | T19, T20 | `docs/multi-model.md`, `docs/gcp-live-checklist.md` |
 
-C1 also shares `docs/repo-settings.md` with its T20: a text merge, not worth a wait. T1, T2 and T7 share nothing with it. These are launch conditions, not edges: the graph holds this plan's tasks only.
+C1 also shares `docs/repo-settings.md` with its T20: a text merge, not worth a wait. T1 and T2 share nothing with it. These are launch conditions, not edges: the graph holds this plan's tasks only.
 
 ## Dependencies broken and kept
 

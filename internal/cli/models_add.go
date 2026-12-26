@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -175,28 +176,31 @@ func runModelsAdd(cmd *cobra.Command, id string, o *modelsAddOptions) error {
 	if err != nil {
 		return err
 	}
-	// The catalog prices a model only on a route that claims it, so a new
-	// route's price is read from the config as this write leaves it.
+	// The catalog prices a model only on a route that claims it, so a claim
+	// made here is priced from the config as this write leaves it.
 	priceCfg := lc
-	if newRoute != "" {
+	if claim.by == "" {
 		if priceCfg, err = localcfg.Parse(next); err != nil {
-			return userErr("providers.%s: the route this command would add does not read back: %v", newRoute, err)
+			return userErr("providers.%s: the route this command would write does not read back: %v", route, err)
 		}
 	}
 	table, _, err := priceTable(priceCfg, budgetNow())
 	if err != nil {
 		return err
 	}
-	price, priced, err := modelsAddPrice(sel.Path, table, id, o, &next)
+	price, priced, err := modelsAddPrice(cmd.Context(), lc, sel.Path, table, id, o, &next)
 	if err != nil {
 		return err
 	}
-	allowed, err := modelsAddAllow(sel.Path, lc, id, &next)
+	allowed, err := modelsAddAllow(cmd.Context(), sel.Path, lc, id, &next)
 	if err != nil {
 		return err
 	}
 	routed, routedChain, err := modelsAddRouting(cmd, sel, &next, id, route)
 	if err != nil {
+		return err
+	}
+	if next, err = keepAllowList(cmd.Context(), lc, sel.Path, old, next); err != nil {
 		return err
 	}
 	if o.dryRun {
@@ -241,7 +245,11 @@ func runModelsAdd(cmd *cobra.Command, id string, o *modelsAddOptions) error {
 	if price.full != "" {
 		fmt.Fprintln(out, price.full)
 	}
-	if lc.Budget == nil || len(lc.Budget.AllowedModels) == 0 {
+	after, err := modelsReparseLocal(sel.Path, next)
+	if err != nil {
+		return err
+	}
+	if after.Budget == nil || len(after.Budget.AllowedModels) == 0 {
 		fmt.Fprintln(out, "budget.allowed_models is not set, so it stays absent: every model the routes open is allowed")
 	}
 	if routed.by != "" {
@@ -469,7 +477,7 @@ func modelsAddClaim(path string, lc *localcfg.Config, route, id string, next *[]
 // and the command explains what it is charged at; one the table cannot price
 // requires both rates (D782). Rates given for a priced model become a
 // model_prices entry that replaces its row, and the command says so.
-func modelsAddPrice(path string, table *pricing.Table, id string, o *modelsAddOptions, next *[]byte) (modelsAddNote, modelsAddPriceFact, error) {
+func modelsAddPrice(ctx context.Context, lc *localcfg.Config, path string, table *pricing.Table, id string, o *modelsAddOptions, next *[]byte) (modelsAddNote, modelsAddPriceFact, error) {
 	entry, priced := table.Lookup(id)
 	if !priced && !o.priceInSet {
 		why := table.Refusal(id)
@@ -494,7 +502,11 @@ func modelsAddPrice(path string, table *pricing.Table, id string, o *modelsAddOp
 		fact.source = modelsAddPriceCatalog
 		return modelsAddNote{full: modelsCatalogPriceNote(id, entry), summary: "the built-in catalog prices it"}, fact, nil
 	}
-	out, err := yamledit.SetScalar(*next, []string{"model_prices", id, "input_per_m"}, modelsPriceText(o.priceIn))
+	seeded, _, err := seedPublished(ctx, lc, path, *next, "model_prices")
+	if err != nil {
+		return modelsAddNote{}, modelsAddPriceFact{}, err
+	}
+	out, err := yamledit.SetScalar(seeded, []string{"model_prices", id, "input_per_m"}, modelsPriceText(o.priceIn))
 	if err == nil {
 		out, err = yamledit.SetScalar(out, []string{"model_prices", id, "output_per_m"}, modelsPriceText(o.priceOut))
 	}
@@ -544,14 +556,18 @@ func modelsCatalogPriceNote(id string, m pricing.Model) string {
 // no run could use the model otherwise; an absent one stays absent, because a
 // list of one would make the owner's config narrower than it was (D786). The
 // returned note is empty when the list already admitted the model.
-func modelsAddAllow(path string, lc *localcfg.Config, id string, next *[]byte) (modelsAddNote, error) {
-	if lc.Budget == nil || len(lc.Budget.AllowedModels) == 0 {
+func modelsAddAllow(ctx context.Context, path string, lc *localcfg.Config, id string, next *[]byte) (modelsAddNote, error) {
+	seeded, stated, err := seedPublished(ctx, lc, path, *next, "budget.allowed_models")
+	if err != nil {
+		return modelsAddNote{}, err
+	}
+	if stated.Budget == nil || len(stated.Budget.AllowedModels) == 0 {
 		return modelsAddNote{}, nil
 	}
-	if slices.Contains(lc.Budget.AllowedModels, id) {
+	if slices.Contains(stated.Budget.AllowedModels, id) {
 		return modelsAddNote{}, nil
 	}
-	out, err := yamledit.AddListItem(*next, []string{"budget", "allowed_models"}, id)
+	out, err := yamledit.AddListItem(seeded, []string{"budget", "allowed_models"}, id)
 	if err != nil {
 		if err, ok := modelsSpliceRefusal(path, err); ok {
 			return modelsAddNote{}, err
@@ -595,6 +611,9 @@ func modelsAddAllow(path string, lc *localcfg.Config, id string, next *[]byte) (
 func modelsAddRouting(cmd *cobra.Command, sel localcfg.Selection, next *[]byte, id, route string) (modelsAddNote, []string, error) {
 	lc, err := modelsReparseLocal(sel.Path, *next)
 	if err != nil {
+		return modelsAddNote{}, nil, err
+	}
+	if lc, err = seedRouting(cmd.Context(), lc); err != nil {
 		return modelsAddNote{}, nil, err
 	}
 	if entry, err := routing.Resolve(lc.ModelRouting, id); err == nil {

@@ -1123,7 +1123,17 @@ type Config struct {
 	// judged at; no file carries either.
 	workflowMapped map[string]bool
 	workflowGone   map[string]string
+	// removalHold is the engines_removed names a publish made from this value
+	// leaves on the node (SetRemovalHold); no file carries it.
+	removalHold map[string]bool
 }
+
+// SetRemovalHold records the listed engines a publish made from this value
+// must not drop: the project file no longer removes them, or could not be asked.
+func (c *Config) SetRemovalHold(names map[string]bool) { c.removalHold = names }
+
+// RemovalHeld is whether SetRemovalHold named the engine.
+func (c *Config) RemovalHeld(name string) bool { return c.removalHold[name] }
 
 // SetEffortHold records, for the publishes made from this value, why the node
 // does not yet take a craft effort ("" when it may).
@@ -2532,7 +2542,7 @@ type Repo struct {
 	// Vertex records that the repository's runs reach Vertex AI at all —
 	// a chain of the project's own routing table that may serve it naming
 	// Vertex — so fugaro update enables the Vertex AI API. fugaro update sets it, from
-	// infra.RepoSpec.UsesVertex.
+	// infra.RepoSpec.UsesVertex; with no table this record is itself the answer.
 	Vertex bool `yaml:"vertex,omitempty"`
 }
 
@@ -4765,8 +4775,25 @@ func (c *Config) Marshal() ([]byte, error) {
 		src = &cp
 	}
 	out, err := yaml.Marshal(src)
-	if err != nil || c.retiredGrades == nil {
-		return out, err
+	if err != nil {
+		return nil, err
+	}
+	// omitempty drops a written `{}`, and a block that is gone keeps the
+	// published one where `{}` takes it away.
+	for _, b := range []struct {
+		key   string
+		empty bool
+	}{
+		{"clone_urls", c.CloneURLs != nil && len(c.CloneURLs) == 0},
+		{"model_prices", c.ModelPrices != nil && len(c.ModelPrices) == 0},
+		{"review_floor", c.ReviewFloor != nil && len(c.ReviewFloor) == 0},
+	} {
+		if b.empty {
+			out = append(out, b.key+": {}\n"...)
+		}
+	}
+	if c.retiredGrades == nil {
+		return out, nil
 	}
 	// Expanded first: an alias inside the block would otherwise be written
 	// without the anchor it names, which stays in the typed half. A copy, not a

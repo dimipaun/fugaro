@@ -26,6 +26,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -253,8 +254,9 @@ var _ orchestrator.PauseReader = (*orchestratorPauseReader)(nil)
 // duePauses refuses it in its own words. Only a read that failed whole — the
 // database — is returned: a daemon whose pauses could not be read must not carry
 // on as though nothing were paused (resume.go). A bucket read that failed is not
-// that: it answers the pause as though the fact it carried were absent, which is
-// the direction both facts fail in here, and the pass resumes the chain.
+// that: it answers the pause as though the fact it carried were absent, and the
+// pass resumes the chain — except for a resumer whose launch could not be read,
+// which holds the pause for the tick (resumedBy).
 func (r *orchestratorPauseReader) Pauses(ctx context.Context) ([]orchestrator.PausedRun, error) {
 	start := time.Now()
 	var nodes map[string]map[string]json.RawMessage
@@ -326,14 +328,17 @@ func (r *orchestratorPauseReader) due(raw json.RawMessage, status runstore.Statu
 
 // resumedBy is the run that has already resumed this pause, empty while nothing
 // has: the resumer the pause's own index entry names, checked against that run's
-// own task (runstore.ResumeIndexEntry, task.Spec.Resumes).
+// own task (runstore.ResumeIndexEntry, task.Spec.Resumes) and against its having
+// started (resumerStarted).
 //
 // The check is what keeps the index a hint: the entry sits where the
 // repository's job account can write, so an entry naming a run whose task does
 // not name the pause answers nothing, and the pause is asked for again — which
 // the credentials service's once-only grant settles, never a second run. An
 // entry that cannot be read at all is the same answer, with one line naming the
-// cause.
+// cause. A run that does name the pause and whose launch could not be read is
+// the other way round: it may be going, so it is answered as the resumer and the
+// next tick reads it again.
 func (r *orchestratorPauseReader) resumedBy(ctx context.Context, slug, run string) string {
 	e, err := runstore.ReadResumeIndex(ctx, r.b.env.bucket.Bucket, slug, run)
 	r.pass.readObject()
@@ -347,6 +352,9 @@ func (r *orchestratorPauseReader) resumedBy(ctx context.Context, slug, run strin
 	}
 	spec, err := r.b.store(slug, e.Resumer).ReadTask(ctx)
 	r.pass.readObject()
+	if errors.Is(err, runstore.ErrNotFound) {
+		return "" // a resume that never stored its task never started
+	}
 	if err != nil {
 		// The resumer's own task is the record the entry is checked against; a
 		// run whose task cannot be read answers nothing, exactly as a run that
@@ -358,6 +366,18 @@ func (r *orchestratorPauseReader) resumedBy(ctx context.Context, slug, run strin
 	if spec == nil || spec.RunID != e.Resumer || spec.Resumes != run {
 		r.pass.warn("warning: %s/%s ended paused and the task of its resumer (%s) does not name the pause; the pause is resumed as one nothing has resumed\n",
 			safetext.Field(slug), task.ShortRun(oneLine(run)), task.ShortRun(oneLine(e.Resumer)))
+		return ""
+	}
+	started, err := readResumerStarted(ctx, r.b.store(slug, e.Resumer))
+	r.pass.readObject()
+	if err != nil {
+		r.pass.warn("warning: %s/%s ended paused and whether its resumer (%s) started could not be read (%s); this tick leaves it\n",
+			safetext.Field(slug), task.ShortRun(oneLine(run)), task.ShortRun(oneLine(e.Resumer)), safetext.OneLine(err.Error()))
+		return e.Resumer
+	}
+	if !started {
+		// The result and the cancel marker were asked for too.
+		r.pass.objects.Add(2)
 		return ""
 	}
 	return e.Resumer

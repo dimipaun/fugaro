@@ -37,7 +37,7 @@ func newProjectCloneURLCmd() *cobra.Command {
 		Short: "The clone URL each of the project's repositories clones from",
 		Args:  cobra.NoArgs,
 	}
-	cmd.AddCommand(newProjectCloneURLLsCmd(), newProjectCloneURLSetCmd(), newProjectCloneURLRmCmd())
+	cmd.AddCommand(newProjectCloneURLLsCmd(), newProjectCloneURLAddCmd(), newProjectCloneURLSetCmd(), newProjectCloneURLRmCmd())
 	return cmd
 }
 
@@ -140,6 +140,21 @@ func runProjectCloneURLLs(cmd *cobra.Command, asJSON bool) error {
 // projectCloneURLOptions are the two write commands' shared flags.
 type projectCloneURLOptions struct {
 	yes bool
+	// add refuses a repository that has a URL already.
+	add bool
+}
+
+func newProjectCloneURLAddCmd() *cobra.Command {
+	o := projectCloneURLOptions{add: true}
+	return &cobra.Command{
+		Use:   "add <provider>/<owner>/<name> <url>",
+		Short: "Give a repository with no clone URL one",
+		Long: `Write one new entry of the project's clone_urls block. ` + "`fugaro project clone-url set`" + ` changes one that exists, and says what a URL may be.
+
+` + "`fugaro update`" + ` publishes it.`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error { return runProjectCloneURLSet(cmd, args[0], args[1], &o) },
+	}
 }
 
 func newProjectCloneURLSetCmd() *cobra.Command {
@@ -186,11 +201,21 @@ func runProjectCloneURLSet(cmd *cobra.Command, canonical, url string, o *project
 	if err != nil {
 		return err
 	}
+	seeded, stated, err := seedPublished(cmd.Context(), lc, sel.Path, old, "clone_urls")
+	if err != nil {
+		return err
+	}
+	if have, ok := stated.CloneURLs[canonical]; ok && o.add {
+		return userErr("%s clones from %s already: fugaro project clone-url set changes it; nothing was written", canonical, have)
+	}
 	next, err := projectCloneURLSplice(sel.Path, func() ([]byte, error) {
-		return yamledit.SetScalar(old, []string{"clone_urls", canonical}, url)
+		return yamledit.SetScalar(seeded, []string{"clone_urls", canonical}, url)
 	})
 	if err != nil {
 		return err
+	}
+	if !yamledit.Changed(seeded, next) {
+		next = old
 	}
 	if err := settingsReparse(target, next); err != nil {
 		return err
@@ -242,7 +267,11 @@ func runProjectCloneURLRm(cmd *cobra.Command, canonical string, o *projectCloneU
 	if err != nil {
 		return err
 	}
-	if _, ok := lc.CloneURLs[canonical]; !ok {
+	seeded, stated, err := seedPublished(cmd.Context(), lc, sel.Path, old, "clone_urls")
+	if err != nil {
+		return err
+	}
+	if _, ok := stated.CloneURLs[canonical]; !ok {
 		return userErr("%s gives no clone URL for %s: fugaro project clone-url ls prints the ones it gives", sel.Path, canonical)
 	}
 	// The last entry is not this command's to take away. What it would leave
@@ -255,11 +284,11 @@ func runProjectCloneURLRm(cmd *cobra.Command, canonical string, o *projectCloneU
 	// S7's `unset` of the last floor as its other caller), and a splice written
 	// by hand here would be the second editor the plan forbids (D847), so the
 	// command refuses and names the line that states it.
-	if len(lc.CloneURLs) == 1 {
+	if len(stated.CloneURLs) == 1 {
 		return userErr("removing %s would leave the clone_urls block with no entry, and that is a statement this release cannot write: an empty block — `clone_urls: {}` — is YAML's only spelling of a project that gives no repository a URL, a key left with no entry under it is one %s reads as saying nothing about the block, and the published node's clone URLs would stand. Nothing was written: put `clone_urls: {}` in %s by hand, then run fugaro update — and take that line out again before the next fugaro project clone-url set, which cannot splice into an empty block", canonical, sel.Path, sel.Path)
 	}
 	next, err := projectCloneURLSplice(sel.Path, func() ([]byte, error) {
-		return yamledit.RemoveKey(old, []string{"clone_urls", canonical})
+		return yamledit.RemoveKey(seeded, []string{"clone_urls", canonical})
 	})
 	if err != nil {
 		return err

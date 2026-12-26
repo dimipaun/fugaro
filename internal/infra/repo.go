@@ -128,6 +128,48 @@ func InstallationBudgetFigures(ctx context.Context, c *Clients, stateBucket stri
 	return amount, currency, found, err
 }
 
+// InstallationHoldsVertex reports whether the installation's state holds Vertex:
+// the API it enabled, or the credentials service's role or its binding. No
+// state is false; one that cannot be read is an error and never "no Vertex".
+func InstallationHoldsVertex(ctx context.Context, c *Clients, stateBucket string) (held bool, err error) {
+	err = eachInstallationState(ctx, c, stateBucket, func(data []byte) (bool, error) {
+		held, err = stateHoldsVertex(data)
+		return held, err
+	})
+	return held, err
+}
+
+func stateHoldsVertex(state []byte) (bool, error) {
+	var st struct {
+		Version   int `json:"version"`
+		Resources []struct {
+			Mode      string `json:"mode"`
+			Type      string `json:"type"`
+			Name      string `json:"name"`
+			Instances []struct {
+				IndexKey any `json:"index_key"`
+			} `json:"instances"`
+		} `json:"resources"`
+	}
+	if err := json.Unmarshal(state, &st); err != nil {
+		return false, fmt.Errorf("reading a Terraform state document: %w", err)
+	}
+	if st.Version != rawStateFormatVersion {
+		return false, fmt.Errorf("the state document is format version %d, and this build reads only %d", st.Version, rawStateFormatVersion)
+	}
+	for _, r := range st.Resources {
+		if r.Mode != "managed" {
+			continue
+		}
+		for _, inst := range r.Instances {
+			if r.Name == "credentials_vertex" || r.Type == "google_project_service" && inst.IndexKey == "aiplatform.googleapis.com" {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 // eachInstallationState reads the installation's state objects until read is done.
 func eachInstallationState(ctx context.Context, c *Clients, stateBucket string, read func([]byte) (done bool, err error)) error {
 	names, err := StateObjects(ctx, c, stateBucket, StatePrefixInstallation)

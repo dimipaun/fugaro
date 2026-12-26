@@ -292,7 +292,8 @@ type Record struct {
 	// why changed, env, always, picked or all. Empty for a workflow without
 	// shards, and every record written before the field existed.
 	Shards []ShardResult `json:"shards,omitempty"`
-	// Picked is whether the agent narrowed this verify with `--shard`. Such a
+	// Picked is whether the agent narrowed this verify with `--shard`, or it
+	// reran the failures of one so narrowed. Such a
 	// record ran only the shards it named, so it is never the final commit's
 	// verified test (latestVerifiedTest, F5) and is no base for a later since
 	// verify (lastPassingHead, F15).
@@ -590,6 +591,10 @@ func Run(ctx context.Context, o Options) (Record, error) {
 		return Record{}, fmt.Errorf("unknown verify kind %q (want build, test or lint)", o.Kind)
 	}
 
+	if o.Kind == KindTest {
+		// An earlier verify's report must fall outside the slack (executeShards).
+		time.Sleep(mtimeSlack)
+	}
 	start := now()
 	runCtx, cancel := ctx, context.CancelFunc(func() {})
 	if s.TimeoutS > 0 {
@@ -792,6 +797,10 @@ func LogTail(stateDir string, n int) (string, error) {
 	return string(data), err
 }
 
+// errRerunTimedOut: the tests a timeout cut off are in no Failed list, so a
+// rerun of the failures would never run them.
+var errRerunTimedOut = errors.New("the previous test run timed out before it finished; run `fugaro verify test` first")
+
 func rerunCommand(o Options, s Settings, sha string, clean bool) (*Record, string, error) {
 	if s.RerunFailed == nil {
 		return nil, "", errors.New("this repository does not configure commands.rerun_failed")
@@ -802,6 +811,9 @@ func rerunCommand(o Options, s Settings, sha string, clean bool) (*Record, strin
 	}
 	if prev == nil {
 		return nil, "", errors.New("no previous `fugaro verify test` run to rerun")
+	}
+	if prev.TimedOut {
+		return nil, "", errRerunTimedOut
 	}
 	if len(prev.Failed) == 0 {
 		return nil, "", errors.New("the previous test run has no failed tests to rerun")

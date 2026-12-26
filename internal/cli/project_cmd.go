@@ -71,7 +71,7 @@ func newProjectCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 	}
 	cmd.AddCommand(newProjectPolicyCmd(), newProjectShowCmd(), newProjectReposCmd(), newProjectSyncCmd(), newProjectCloneURLCmd(),
-		newProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd(), newProjectLeaseCmd(), newProjectOrchestratorCmd(), newProjectUseCmd(), newProjectDestroyCmd())
+		newProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd(), newProjectTrustedCmd(), newProjectVerifiersCmd(), newProjectLeaseCmd(), newProjectOrchestratorCmd(), newProjectUseCmd(), newProjectDestroyCmd())
 	return cmd
 }
 
@@ -235,6 +235,7 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 	// confirmation has been answered, so a retry of the write loop does not ask
 	// the operator the same question again.
 	var emptyAllowListConfirmed bool
+	var uncheckedSaid bool
 	// Each attempt judges the config as written, never what the last one read.
 	stated := *lc
 	for attempt := 1; attempt <= setAttempts; attempt++ {
@@ -286,6 +287,15 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		old, err := publishedPolicyOf(raw, exists)
 		if err != nil {
 			return err
+		}
+		// Asked after the node's read, on every attempt: a teammate's take-back
+		// writes the project file before the node, so it is either seen here or
+		// the node's ETag refuses this write.
+		hold, unchecked := takenBackRemovals(ctx, lc, projectPublishOptions{})
+		lc.SetRemovalHold(hold)
+		if unchecked != "" && !uncheckedSaid {
+			uncheckedSaid = true
+			fmt.Fprintln(out, unchecked)
 		}
 		// The identities the node's bitbucket_tokens key carries (R12) are read
 		// here, once, and handed to the build both doors share: the state store
@@ -1514,7 +1524,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		AllowRepos:              nonNil(allow),
 		BaseBranch:              lc.BaseBranch,
 		Providers:               policyProviders(lc),
-		Prices:                  policyPrices(lc),
+		Prices:                  pricesForPublish(lc, old),
 		Profiles:                profiles,
 		Accounts:                accounts,
 		BitbucketToken:          token,
@@ -1632,7 +1642,10 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// machine whose config merely predates the keys. From this release the local
 	// config carries them, so a file that states a catalog or a pick is the
 	// operator's own edit and wins the names and the members it writes.
-	pol.Engines, pol.Engine = publishedEngines(lc, old)
+	var gone []string
+	var kept map[string][]string
+	pol.Engines, pol.Engine, gone, kept = engineRemovals(lc, old)
+	warns = append(warns, engineRemovalLines(gone, kept)...)
 	warns = append(warns, engineMaxOutputWarns(lc)...)
 	// The designated repository for committed reports is the owner's own word
 	// about where every report of the project lands (D2750, D2751;
@@ -2051,8 +2064,8 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 		return node
 	}
 	// While images or the credentials service predate this release the node
-	// takes no effort or output limit from the file: an older reader refuses
-	// either (D4644, R9), so the node's own stands.
+	// takes no effort, output limit or model list from the file: an older reader
+	// refuses each (D4644, R9, D5333), so the node's own stands.
 	held := effortHeld(lc)
 	out := config.Crafts{}
 	for _, name := range config.CraftNames {
@@ -2064,10 +2077,9 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 			continue
 		}
 		c := lc.Crafts.Of(name)
-		// No run reads a list yet, and an older reader refuses the node over one.
-		c.Models = ""
+		stated, list := c.Model != "", c.Models
 		if held {
-			c.Effort, c.MaxOutputTokens = "", 0
+			c.Effort, c.MaxOutputTokens, c.Models = "", 0, ""
 			// An older reader refuses the whole node over a craft it does not
 			// know, so the test selector's block waits as a whole.
 			if name == config.CraftTestSelector {
@@ -2078,6 +2090,11 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 			q := node.Of(name)
 			if c.Model == "" {
 				c.Model = q.Model
+			}
+			// The node's list goes with its model: one the file replaced could
+			// name a model whose route is gone, and block every later update.
+			if !stated || list == q.Models {
+				c.Models = q.Models
 			}
 			if c.Access == "" {
 				c.Access = q.Access
@@ -2232,7 +2249,138 @@ func credentialsStated(c *projectpolicy.Credentials) bool {
 // stands. The copy the pick is built from is the node's, the credentials block's
 // reading, so a member the file does not write is the node's own value rather
 // than a default this merge invented.
+//
+// Under the effort hold an engine the file states with efforts alone is the
+// exception to "the file's entry replaces the node's": the node's entry stands,
+// and one the node lacks is left for the effort stage to add (#6790, #6835).
+//
+// An engine the file lists in engines_removed and does not state is left out,
+// which is the one way a name leaves the node (D5155): see engineRemovals.
 func publishedEngines(lc *localcfg.Config, node *projectpolicy.Policy) (config.Engines, *config.LayerEngine) {
+	cat, pick, _, _ := engineRemovals(lc, node)
+	return cat, pick
+}
+
+// engineRemovals is publishedEngines with what engines_removed did to it: the
+// engines dropped, and for each listed engine that stays the pointers keeping
+// it. One the published pick or a staying engine's extends still names stays,
+// because a node naming an engine it lacks resolves nothing for that pointer
+// (D5163). The value is read, not the key: `NAME: false` removes nothing. An
+// agent's session drops nothing, whatever file it reads: a deletion is the
+// owner's (D5174).
+func engineRemovals(lc *localcfg.Config, node *projectpolicy.Policy) (cat config.Engines, pick *config.LayerEngine, dropped []string, kept map[string][]string) {
+	cat, pick = mergedEngines(lc, node)
+	if agentMarker(os.Getenv, stdinIsTerminal(os.Stdin)) != "" {
+		return cat, pick, nil, nil
+	}
+	gone := map[string]bool{}
+	for name, removed := range lc.EnginesRemoved {
+		_, stated := lc.Engines[name]
+		if _, held := cat[name]; removed && held && !stated && !lc.RemovalHeld(name) {
+			gone[name] = true
+		}
+	}
+	if len(gone) == 0 {
+		return cat, pick, nil, nil
+	}
+	left := maps.Clone(cat)
+	for name := range gone {
+		delete(left, name)
+	}
+	view := &localcfg.Config{Engines: left}
+	if pick != nil {
+		view.Engine = *pick
+	}
+	// To a fixed point: an engine kept can be what keeps its own parent.
+	for again := true; again; {
+		again = false
+		for _, name := range slices.Sorted(maps.Keys(gone)) {
+			if used := enginePointers(view, name); len(used) > 0 {
+				if kept == nil {
+					kept = map[string][]string{}
+				}
+				kept[name], left[name], again = used, cat[name], true
+				delete(gone, name)
+			}
+		}
+	}
+	if len(gone) == 0 {
+		return cat, pick, nil, kept
+	}
+	// The database keeps no empty object, so an emptied catalog is none.
+	if len(left) == 0 {
+		left = nil
+	}
+	return left, pick, slices.Sorted(maps.Keys(gone)), kept
+}
+
+// takenBackRemovals is the listed engines a person's publish from lc must
+// leave on the node, asked of the project file's merge, run dry: this machine's
+// list can be older than a teammate's `engines set`, which took the removal
+// back and put the engine on the node again. Only a name the merged file still
+// lists and does not state is dropped; this machine's own unmerged removal is
+// in that merge. Where the merge is skipped, a name the bucket's file states is
+// held. why is the cause when the file could not be asked: every name is held.
+func takenBackRemovals(ctx context.Context, lc *localcfg.Config, o projectPublishOptions) (hold map[string]bool, why string) {
+	listed := enginesRemovedNames(lc)
+	if len(listed) == 0 {
+		return nil, ""
+	}
+	o.DryRun, o.Out, o.Warn = true, io.Discard, nil
+	res, err := publishProjectConfig(ctx, lc, o)
+	doc := res.Merged
+	if doc == nil {
+		doc = res.Published
+	}
+	var file *localcfg.Config
+	if err == nil && doc != nil {
+		file, err = parseProjectDoc(doc, SharedAnchor{Name: lc.Name, GCPProject: lc.GCPProject, Bucket: "fugaro-runs-" + lc.GCPProject, ImageSource: lc.ImageSource})
+	}
+	hold = map[string]bool{}
+	if err != nil {
+		for _, name := range listed {
+			hold[name] = true
+		}
+		const head = "removed engines stay published, the project config could not be checked: "
+		cause := []rune(oneLineCLI(err.Error()))
+		return hold, head + string(cause[:min(len(cause), withheldLineMax-len(head))])
+	}
+	if file == nil {
+		return nil, ""
+	}
+	for _, name := range listed {
+		if _, stated := file.Engines[name]; stated || res.Merged != nil && !file.EnginesRemoved[name] {
+			hold[name] = true
+		}
+	}
+	return hold, ""
+}
+
+// engineRemovalLines is one line per engine a publish drops and one per listed
+// engine it keeps, naming what still points at it.
+func engineRemovalLines(dropped []string, kept map[string][]string) []string {
+	var lines []string
+	for _, name := range dropped {
+		lines = append(lines, fmt.Sprintf("engine %s removed from the published policy", safetext.Field(name)))
+	}
+	for _, name := range slices.Sorted(maps.Keys(kept)) {
+		lines = append(lines, withheldLine(fmt.Sprintf("engine %s stays published, still used by ", safetext.Field(name)), kept[name], ""))
+	}
+	return lines
+}
+
+// enginesRemovedInFlightLine is what an update that drops engines says while
+// runs are in flight (D5173): a run past bootstrap holds its engine already.
+func enginesRemovedInFlightLine(names []string) string {
+	safe := make([]string, len(names))
+	for i, name := range names {
+		safe[i] = safetext.Field(name)
+	}
+	return withheldLine("engines removed: ", safe, "; a paused run whose task names one ends config_invalid on resume")
+}
+
+// mergedEngines is publishedEngines before engines_removed is applied.
+func mergedEngines(lc *localcfg.Config, node *projectpolicy.Policy) (config.Engines, *config.LayerEngine) {
 	var cat config.Engines
 	var pick *config.LayerEngine
 	if node != nil {
@@ -2353,12 +2501,12 @@ func engineMaxOutputWarns(lc *localcfg.Config) []string {
 	return out
 }
 
-// withoutEngineMaxOutput is the file's engine with no craft output limit or
-// model list, and a craft that held nothing else dropped.
+// withoutEngineMaxOutput is the file's engine with no craft output limit, and a
+// craft that held only one dropped.
 func withoutEngineMaxOutput(e config.Engine) config.Engine {
 	crafts := make(map[string]config.Craft, len(e.Crafts))
 	for name, c := range e.Crafts {
-		c.MaxOutputTokens, c.Models = 0, ""
+		c.MaxOutputTokens = 0
 		if c != (config.Craft{}) {
 			crafts[name] = c
 		}
@@ -2558,6 +2706,15 @@ func policyProfiles(lc *localcfg.Config) map[string]projectpolicy.Profile {
 		out[name] = projectpolicy.Profile{JobProfile: jp}
 	}
 	return out
+}
+
+// pricesForPublish keeps the published prices for a file that states none; a
+// written `model_prices: {}` publishes none.
+func pricesForPublish(lc *localcfg.Config, old *projectpolicy.Policy) projectpolicy.Prices {
+	if lc.ModelPrices == nil && old != nil {
+		return old.Prices
+	}
+	return policyPrices(lc)
 }
 
 // policyPrices is the operator's model_prices overrides, in the policy's own
@@ -3408,7 +3565,7 @@ func craftPoolLines(p *projectpolicy.Policy) map[string]string {
 	return out
 }
 
-// craftLines is one line per craft the block sets: the model it runs and the
+// craftLines is one line per craft the block sets: the model or list it runs and the
 // credential or pool its calls go out on, each named only where the craft sets
 // it — the line is what the node says, and a craft that sets neither half is no
 // craft the node writes (config.Crafts drops it), so it has no line.
@@ -3420,7 +3577,9 @@ func craftLines(p *projectpolicy.Policy) map[string]string {
 	for _, name := range config.CraftNames {
 		c := p.Crafts.Of(name)
 		var parts []string
-		if c.Model != "" {
+		if c.Models != "" {
+			parts = append(parts, "models "+strings.Join(c.Models.IDs(), ","))
+		} else if c.Model != "" {
 			parts = append(parts, "model "+c.Model)
 		}
 		if c.Access != "" {

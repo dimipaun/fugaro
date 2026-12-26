@@ -17,6 +17,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -362,6 +363,119 @@ func TestCredentialsPhaseTwoGateCountsThePausedChains(t *testing.T) {
 	}
 	if got := credentialsServiceEntry(t, r)["image"]; got != oldCredentialsRef("1.2.3") {
 		t.Errorf("credentials_service.image = %v, want %s left as it stands\n%s", got, oldCredentialsRef("1.2.3"), s)
+	}
+}
+
+// TestCredentialsPhaseTwoGateSkipsAPauseWhoseResumeNeverStarted: release 0.49.0
+// leaves such a pause standing for good, and only the service this update brings
+// can end it, so the gate must let the image move (issue 6687).
+func TestCredentialsPhaseTwoGateSkipsAPauseWhoseResumeNeverStarted(t *testing.T) {
+	r := credentialsRigAt(t, "1.2.4")
+	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRefAt("1.2.4"))...)
+	credentialsOutputs(t, r)
+	seedCredentialsService(t, r, oldCredentialsRef("1.2.3"))
+	seedRepoClaimDeploy(t, r)
+	fakeRunsBucket(t)
+	startPausedRunWith(t, r.db, false, runstore.StatusPaused, pausedRunAt)
+	plantResumer(t, resumedRunID, pausedRunID, false)
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err != nil {
+		t.Fatalf("update: %v\n%s", err, s)
+	}
+	if got := credentialsServiceEntry(t, r)["image"]; got != r.credentialsRefAt("1.2.4") {
+		t.Errorf("credentials_service.image = %v, want %s: a stranded pause holds the service back for good\n%s", got, r.credentialsRefAt("1.2.4"), s)
+	}
+	if want := "`fugaro resume " + task.ShortRun(pausedRunID) + "`"; !strings.Contains(s, want) {
+		t.Errorf("the update does not name the stranded pause, want %q:\n%s", want, s)
+	}
+}
+
+// TestCredentialsPhaseTwoGateReadsWhoHoldsAPauseNoTaskNames: an older release
+// deletes the task of a resume that failed after its grant, so the service's own
+// resumed_by is the one record of it (issue 6990). Only a pause that is held and
+// that nothing started or is starting lets the image move.
+func TestCredentialsPhaseTwoGateReadsWhoHoldsAPauseNoTaskNames(t *testing.T) {
+	slug, err := task.Slug("github", "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mark := creds.PathPause(slug, pausedRunID) + "/resumed_by"
+	object := func(name string, v any) {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		records[runstore.Open(nil, slug, resumedRunID).Prefix()+name] = string(raw)
+	}
+	resume, cancel := "so run `fugaro resume "+task.ShortRun(pausedRunID)+"`", "; after the update, run `fugaro cancel "+pausedRunID+"`"
+	for name, tc := range map[string]struct {
+		seed  func(r *imagesRig)
+		moves bool
+		says  string
+		not   string
+	}{
+		"held, never started": {func(r *imagesRig) { r.db.Set(mark, resumedRunID) }, true, cancel, "fugaro resume"},
+		"held, its claim aged out": {func(r *imagesRig) {
+			r.db.Set(mark, resumedRunID)
+			object("launching", runstore.Claim{Holder: "h", At: time.Now().Add(-2 * runstore.ClaimTTL)})
+		}, true, cancel, "fugaro resume"},
+		"held, being launched now": {func(r *imagesRig) {
+			r.db.Set(mark, resumedRunID)
+			object("launching", runstore.Claim{Holder: "h", At: time.Now()})
+		}, false, resume, "fugaro cancel"},
+		"held and started": {func(r *imagesRig) {
+			r.db.Set(mark, resumedRunID)
+			object("launch.json", runstore.Launch{Version: 1, RunID: resumedRunID, LaunchedAt: time.Now().Add(-24 * time.Hour)})
+		}, true, "", "past its resume time"},
+		"held by nobody": {func(*imagesRig) {}, false, resume, "fugaro cancel"},
+		"the record cannot be read": {func(r *imagesRig) {
+			r.db.Set(mark, resumedRunID)
+			r.db.DenyRead(mark)
+		}, false, "a paused run's resume could not be read, so it is counted: ", "fugaro cancel"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := credentialsRigAt(t, "1.2.4")
+			r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRefAt("1.2.4"))...)
+			credentialsOutputs(t, r)
+			seedCredentialsService(t, r, oldCredentialsRef("1.2.3"))
+			seedRepoClaimDeploy(t, r)
+			fakeRunsBucket(t)
+			startPausedRunWith(t, r.db, false, runstore.StatusPaused, pausedRunAt)
+			tc.seed(r)
+
+			out, errOut, err := executeStdin(t, "", "update")
+			s := out + errOut
+			if err != nil {
+				t.Fatalf("update: %v\n%s", err, s)
+			}
+			want := oldCredentialsRef("1.2.3")
+			if tc.moves {
+				want = r.credentialsRefAt("1.2.4")
+			}
+			if got := credentialsServiceEntry(t, r)["image"]; got != want {
+				t.Errorf("credentials_service.image = %v, want %s\n%s", got, want, s)
+			}
+			if !strings.Contains(s, tc.says) || strings.Contains(s, tc.not) {
+				t.Errorf("want %q said and %q not:\n%s", tc.says, tc.not, s)
+			}
+		})
+	}
+}
+
+// TestAStrandedPausesLinesAreShort: the two doors name the command that works on
+// a stranded pause, and each line stays under 140 characters.
+func TestAStrandedPausesLinesAreShort(t *testing.T) {
+	stranded := overduePause{slug: "s", run: pausedRunID, at: pausedRunAt, stranded: true}
+	for _, overdue := range [][]overduePause{{stranded}, append([]overduePause{stranded}, make([]overduePause, 98)...)} {
+		if line := pauseOverdueLine(overdue); len(line) > 140 || !strings.Contains(line, "`fugaro cancel "+pausedRunID+"`") {
+			t.Errorf("%d characters: %s", len(line), line)
+		}
+	}
+	line := pauseUnreadProblem(pauseCounts{holderUnread: errors.New(strings.Repeat("x", 200))}) + " run `fugaro doctor` again"
+	if len(line) > 140 {
+		t.Errorf("%d characters: %s", len(line), line)
 	}
 }
 

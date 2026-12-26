@@ -400,17 +400,11 @@ func (r *run) runAutofix(ctx context.Context) (autofixOutcome, error) {
 		return autofixOutcome{ExitCode: code,
 			Discarded: "commands.fix committed on its own; its changes were discarded"}, nil
 	}
-	clean, err := r.repo.IsClean(ctx)
+	changed, err := r.repo.CommitAll(ctx, "fugaro: autofix (commands.fix)")
 	if err != nil {
 		return autofixOutcome{}, err
 	}
-	if clean {
-		return autofixOutcome{ExitCode: code}, nil
-	}
-	if _, err := r.repo.CommitAll(ctx, "fugaro: autofix (commands.fix)"); err != nil {
-		return autofixOutcome{}, err
-	}
-	return autofixOutcome{Changed: true, ExitCode: code}, nil
+	return autofixOutcome{Changed: changed, ExitCode: code}, nil
 }
 
 // redactTail is text (a verify.LogTail) redacted whole and then clipped per

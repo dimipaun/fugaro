@@ -667,8 +667,11 @@ var (
 	// mistake is, rather than at a resume days later.
 	ErrPauseMalformed = errors.New("creds: the pause record is not one this service could have written")
 	// ErrPauseResumed is a pause that has already been resumed. A pause is
-	// resumed at most once (contract-pause, "Once").
+	// resumed by at most one run (contract-pause, "Once").
 	ErrPauseResumed = errors.New("creds: that pause has already been resumed")
+	// errPauseHeld ends the compare-and-set of a mark the asking run already
+	// holds, so nothing is written; Resume answers it as success.
+	errPauseHeld = errors.New("creds: that run already holds the pause")
 	// ErrPauseCancelled is a pause its launcher cancelled: nothing resumes it.
 	ErrPauseCancelled = errors.New("creds: that pause was cancelled by its launcher")
 	// ErrPauseEarly is a resume asked for before the instant the service
@@ -749,31 +752,50 @@ func (s *RTDBStore) Pause(ctx context.Context, slug, run string) (Pause, bool, e
 // that stops it ever being resumed: the resume refuses a record carrying it, and
 // so does the orchestrator's own gate. It is written under the same
 // compare-and-set the resume mark is, so a cancel racing a resume is decided by
-// whichever write reaches the record first — and a cancel that finds the pause
-// already resumed is refused, because a chain that is in flight again is not one
-// this mark can end.
+// whichever write reaches the record first. A held pause is marked too, because
+// its resumer may never have started (D5188): the caller asks that before it
+// cancels, and takes the holder from the record this returns, which is the one
+// the mark was written on and never an earlier read.
 //
 // A pause already cancelled is the mark and nothing else: the write is
 // idempotent, because a caller that lost the answer to its own cancel may ask
 // again, and the second ask sets the same mark rather than inventing a state to
 // report.
-func (s *RTDBStore) Cancel(ctx context.Context, slug, run string) error {
+func (s *RTDBStore) Cancel(ctx context.Context, slug, run string) (Pause, error) {
 	if slug == "" || run == "" {
-		return ErrPauseMalformed
+		return Pause{}, ErrPauseMalformed
 	}
-	_, err := cas(ctx, s.db(), PathPause(slug, run), s.attempts(), func(prev Pause, found bool) (Pause, error) {
+	return cas(ctx, s.db(), PathPause(slug, run), s.attempts(), func(prev Pause, found bool) (Pause, error) {
 		switch {
 		case !found:
 			return Pause{}, ErrNoPause
 		case prev.checkWritable() != nil:
 			return Pause{}, ErrPauseMalformed
-		case prev.ResumedBy != "":
-			return Pause{}, ErrPauseResumed
 		}
 		prev.Cancelled = true
 		return prev, nil
 	})
-	return err
+}
+
+// OtherPauseHeldBy reports whether a pause of this repository other than the one
+// of run also names by as its resumer. A run continues one pause, so two that
+// name it are one real holder and one launcher's word.
+func (s *RTDBStore) OtherPauseHeldBy(ctx context.Context, slug, run, by string) (bool, error) {
+	if slug == "" || run == "" || by == "" {
+		return false, ErrPauseMalformed
+	}
+	var held map[string]struct {
+		ResumedBy string `json:"resumed_by"`
+	}
+	if _, _, err := s.db().GetETag(ctx, pathPauses+"/"+seg("slug", slug), &held); err != nil {
+		return false, fmt.Errorf("creds: reading the pauses held by run %q: %w", by, err)
+	}
+	for name, p := range held {
+		if name != seg("run id", run) && p.ResumedBy == by {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // Resume marks a pause resumed by one run, and it is the whole of "once": the
@@ -782,7 +804,11 @@ func (s *RTDBStore) Cancel(ctx context.Context, slug, run string) error {
 // refused (ErrPauseResumed). The three refusals that are not about the mark are
 // asked in the same read for that reason — a pause its launcher cancelled, or
 // one whose resume instant has not passed, is refused by the write that would
-// have resumed it and not only by the check before it.
+// have resumed it and not only by the check before it. They come before the
+// holder, so the run that holds a pause is held to them too.
+//
+// The run that already holds the mark is answered nil and nothing is written: a
+// start that failed after the grant is retried as the same run (D5180).
 func (s *RTDBStore) Resume(ctx context.Context, slug, run, by string, now time.Time) error {
 	if slug == "" || run == "" || by == "" {
 		return ErrPauseMalformed
@@ -795,13 +821,18 @@ func (s *RTDBStore) Resume(ctx context.Context, slug, run, by string, now time.T
 			return Pause{}, ErrPauseMalformed
 		case prev.Cancelled:
 			return Pause{}, ErrPauseCancelled
-		case prev.ResumedBy != "":
-			return Pause{}, ErrPauseResumed
 		case now.UnixMilli() < prev.ResumeAt:
 			return Pause{}, ErrPauseEarly
+		case prev.ResumedBy == by:
+			return Pause{}, errPauseHeld
+		case prev.ResumedBy != "":
+			return Pause{}, ErrPauseResumed
 		}
 		prev.ResumedBy = by
 		return prev, nil
 	})
+	if errors.Is(err, errPauseHeld) {
+		return nil
+	}
 	return err
 }

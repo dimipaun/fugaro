@@ -27,6 +27,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
@@ -644,7 +645,9 @@ type enginesMerge struct {
 // D5098, member by member: the local file's value wins, else the published
 // project file's, which is then written locally so the policy stage's merge
 // meets equal values, else the repos file's. pub is nil when no project file
-// is published.
+// is published. An engine either file's engines_removed names is not moved
+// and is cut all the same (D5156): a stale repos file is how one comes back.
+// What names it is dropped, and nothing else is.
 func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted func(string) bool) *enginesMerge {
 	if pub == nil {
 		pub = &localcfg.Config{}
@@ -679,7 +682,48 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 	extends := func(name string) string {
 		return cmp.Or(local.Engines[name].Extends, pub.Engines[name].Extends, repos.engines[name].Extends)
 	}
+	// The value is tested, not the key: `deep: false` removes nothing. An engine
+	// a file states is not removed by a list (D5164); this file's own list still
+	// holds against the bucket's statement, a removal not yet published.
+	removed := func(name string) bool {
+		_, stated := local.Engines[name]
+		_, theirs := pub.Engines[name]
+		return !stated && (local.EnginesRemoved[name] || pub.EnginesRemoved[name] && !theirs)
+	}
+	// An engine that extends a removed one moves flattened (owner, 2026-12-26):
+	// it takes what extends carried, the parent's model, with its list, and
+	// effort craft by craft under its own (engine.Lineup), so it runs the models
+	// it ran and names no engine that is gone. flat is the parent each such
+	// engine had.
+	flat := map[string]string{}
+	repos.engines = maps.Clone(repos.engines)
 	for _, name := range names {
+		base := extends(name)
+		if removed(name) || !removed(base) {
+			continue
+		}
+		e := repos.engines[name]
+		crafts := map[string]config.Craft{}
+		for cn, c := range repos.engines[base].Crafts {
+			crafts[cn] = config.Craft{Model: c.Model, Models: c.Models, Effort: c.Effort}
+		}
+		for cn, c := range e.Crafts {
+			if c.Model == "" {
+				c.Model, c.Models = crafts[cn].Model, crafts[cn].Models
+			}
+			c.Effort = cmp.Or(c.Effort, crafts[cn].Effort)
+			crafts[cn] = c
+		}
+		e.Extends, e.Crafts = "", nil
+		if len(crafts) > 0 {
+			e.Crafts = crafts
+		}
+		repos.engines[name], flat[name] = e, base
+	}
+	for _, name := range names {
+		if removed(name) {
+			continue
+		}
 		for _, craft := range slices.Sorted(maps.Keys(repos.engines[name].Crafts)) {
 			model := repos.engines[name].Crafts[craft].Model
 			if model == "" || local.Engines[name].Crafts[craft].Model != "" || pub.Engines[name].Crafts[craft].Model != "" {
@@ -709,9 +753,34 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 			}
 		}
 	}
+	// A removed parent stays in the repos file while a child waits there: cut,
+	// the child could never take its crafts. It is named when it is cut.
+	keep := map[string]bool{}
+	for _, name := range names {
+		switch base, child := flat[name], "engine "+safetext.Field(name); {
+		case removed(name), base == "":
+		case stay[name]:
+			keep[base] = true
+		case slices.Contains(names, base):
+			out.named = append(out.named, fmt.Sprintf("%s holds the crafts of %s, which was removed", child, safetext.Field(base)))
+		default:
+			out.named = append(out.named, fmt.Sprintf("%s no longer extends %s, which was removed", child, safetext.Field(base)))
+		}
+	}
+	for _, name := range names {
+		if !removed(name) || keep[name] {
+			continue
+		}
+		// The name was not validated, and the line ends in a command.
+		engine, arg := "a removed engine", "NAME"
+		if config.EngineNameRE.MatchString(name) {
+			engine, arg = "removed engine "+safetext.Field(name), safetext.Field(name)
+		}
+		out.named = append(out.named, enginesLine(engine+" is not moved", ": fugaro engines set "+arg))
+	}
 
 	for _, name := range names {
-		if stay[name] {
+		if stay[name] || removed(name) {
 			continue
 		}
 		l, inLocal := local.Engines[name]
@@ -743,6 +812,9 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 			cat := at + ".crafts." + cn
 			own := c.Model
 			c.Model = pick3(cat+".model", l.Crafts[cn].Model, p.Crafts[cn].Model, rc.Model)
+			if l.Crafts[cn].Model == "" {
+				c.Models = p.Crafts[cn].Models
+			}
 			// None of the three was validated: only known values make a
 			// command a person is told to run.
 			knownCraft := slices.Contains(config.CraftNames, cn)
@@ -752,6 +824,9 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 				out.named = append(out.named, enginesLine(cat+".effort in the repos file is not moved", fmt.Sprintf(": run fugaro engines set %s --effort %s=%s", name, cn, rc.Effort)))
 			default:
 				out.named = append(out.named, enginesLine(cat+".effort in the repos file is not moved"))
+			}
+			if rc.Models != "" {
+				out.named = append(out.named, enginesLine(cat+".models in the repos file is not moved", ": set it in the local config"))
 			}
 			if rc.Access != "" {
 				out.named = append(out.named, enginesLine(cat+".access in the repos file is not moved", ": route its model with fugaro routing set"))
@@ -775,6 +850,11 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 		if len(crafts) > 0 {
 			e.Crafts = crafts
 		}
+		// An empty engine would load here, but the database prunes an empty
+		// object, and the node's pick would then name no engine.
+		if flat[name] != "" && reflect.DeepEqual(e, config.Engine{}) {
+			e.Description = "extended " + flat[name]
+		}
 		if inLocal || inPub || !reflect.DeepEqual(e, config.Engine{}) {
 			out.engines[name] = e
 		}
@@ -786,7 +866,7 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 		out.cut = append(out.cut, reposEnginesKey)
 	default:
 		for _, name := range names {
-			if !stay[name] {
+			if !stay[name] && !keep[name] {
 				out.cut = append(out.cut, append(slices.Clone(reposEnginesKey), name))
 			}
 		}
@@ -807,10 +887,18 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 		kept = true
 		out.named = append(out.named, fmt.Sprintf("%s stays in the repos file: it names %s, which stays", shown, engine))
 	}
+	// A member that names an engine that is not moved is cut and not moved.
+	dropped := func(shown, engine string) {
+		out.named = append(out.named, fmt.Sprintf("%s is not moved: it names %s, which was removed", safetext.Field(shown), safetext.Field(engine)))
+	}
 	if d := repos.pick.Default; d != "" {
-		if stay[d] {
+		switch {
+		case stay[d]:
 			stays("engine.default", d)
-		} else {
+		case removed(d):
+			dropped("engine.default", d)
+			pickCut = append(pickCut, append(slices.Clone(reposEngineKey), "default"))
+		default:
 			out.pick.Default = pick3("engine.default", local.Engine.Default, pub.Engine.Default, d)
 			movePick([]string{"default"}, "engine.default", out.pick.Default)
 		}
@@ -819,9 +907,15 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 	var reposCut [][]string
 	for _, repo := range slices.Sorted(maps.Keys(repos.pick.Repos)) {
 		shown := "engine.repos." + repo
-		if name := repos.pick.Repos[repo]; stay[name] {
+		name := repos.pick.Repos[repo]
+		if stay[name] {
 			stays(shown, name)
 			reposKept = true
+			continue
+		}
+		if removed(name) {
+			dropped(shown, name)
+			reposCut = append(reposCut, append(slices.Clone(reposEngineKey), "repos", repo))
 			continue
 		}
 		if out.pick.Repos == nil {
@@ -842,13 +936,21 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 	if areas := repos.pick.Areas; len(areas) > 0 {
 		if i := slices.IndexFunc(areas, func(a config.EngineArea) bool { return stay[a.Engine] }); i >= 0 {
 			stays("engine.areas", areas[i].Engine)
+		} else if areas = slices.DeleteFunc(slices.Clone(areas), func(a config.EngineArea) bool {
+			if removed(a.Engine) {
+				dropped(strings.TrimSpace("engine.areas rule "+cmp.Or(a.Name, a.Match)), a.Engine)
+			}
+			return removed(a.Engine)
+		}); len(areas) == 0 {
+			pickCut = append(pickCut, append(slices.Clone(reposEngineKey), "areas"))
 		} else {
-			// The list moves whole: its order is the answer (D4135).
+			// The list moves whole: its order is the answer (D4135). A stated
+			// empty list is an answer too, the clear of every rule.
 			from := ""
 			switch {
-			case len(local.Engine.Areas) > 0:
+			case local.Engine.Areas != nil:
 				from = enginesFromLocal
-			case len(pub.Engine.Areas) > 0:
+			case pub.Engine.Areas != nil:
 				out.pick.Areas, from = slices.Clone(pub.Engine.Areas), enginesFromPublished
 			default:
 				out.pick.Areas = slices.Clone(areas)

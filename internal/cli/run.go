@@ -6948,7 +6948,7 @@ func slipCredentialNames(ctx context.Context, env *cloudEnv, spec *task.Spec) ([
 // layers through this one function, so a craft's access and a craft's model
 // cannot be resolved from two different documents.
 func launchCraftModelLayers(env *cloudEnv, co *config.Config) []craft.Layer {
-	layers := []craft.Layer{{Name: craft.SourceRepo, Crafts: co.Agent.Crafts}}
+	layers := []craft.Layer{{Name: craft.SourceRepo, Crafts: craftNoEffort(co.Agent.Crafts)}}
 	if env.lc != nil {
 		layers = append(layers, craft.Layer{Name: craft.SourceLocal, Crafts: env.lc.Crafts,
 			Credentials: env.lc.Credentials, Pools: env.lc.Pools, KeyPrefix: craftLocalKeyPrefix})
@@ -6990,7 +6990,9 @@ func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []stri
 	}
 	eff, _ := craft.Resolve(launchCraftModelLayers(env, cfg), false)
 	for _, name := range config.CraftNames {
-		add(eff[name].Model)
+		for _, model := range eff[name].Models.Or(eff[name].Model) {
+			add(model)
+		}
 	}
 	for _, model := range cfg.Agent.PinnedModels() {
 		add(model)
@@ -7017,9 +7019,10 @@ func launchLevelModels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg 
 	recipe, _ := launchRecipeForLevels(ctx, spec)
 	r := launchResolve(ctx, env, spec, cfg, recipe, io.Discard, false)
 	// The engine's write overwrites a running level's model and its coder fills a role, so its models are called whatever the resolution returns.
-	var models []string
+	models := r.listed
 	for _, cn := range config.CraftNames {
-		models = append(models, r.lineup.Of(cn).Model)
+		c := r.lineup.Of(cn)
+		models = append(models, c.Models.Or(c.Model)...)
 	}
 	if r.err == nil {
 		return append(models, r.levels.L1.Model, r.levels.L2.Model, r.levels.L3.Model)

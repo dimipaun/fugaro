@@ -102,7 +102,8 @@ type RunFacts struct {
 	// run's row say which run resumed it (PausesOf, contract-pause): the
 	// contract keeps the resumer off the pause's node, so the chain is where a
 	// reader finds it, and this is the chain read. "" for every run that
-	// resumed nothing, which is nearly all of them.
+	// resumed nothing, which is nearly all of them, and for a resume that never
+	// started.
 	//
 	// MergeFacts does not stamp it: it names another run, not this row, and
 	// PausesOf is what turns it into the paused run's own ResumedBy.
