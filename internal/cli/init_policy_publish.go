@@ -1014,13 +1014,17 @@ func (e *mergedEnginesError) Unwrap() error { return e.error }
 // an extends that names no engine is not asked: under the effort hold the
 // policy stage publishes one before the effort stage adds its engine (D5095).
 //
-// stated is the engines of the file being published: a refused tie with an
-// engine it lacks also names the removal, the fix for a rename made by hand,
-// which records none (#6911).
-func mergedEngineProblems(pol, old *projectpolicy.Policy, stated config.Engines) (string, error) {
-	var held config.Engines
+// lc is the file being published, or nil: a refused tie with an engine it
+// neither states nor lists as removed also names the removal, the fix for a
+// rename made by hand, which records none (#6911). It is named as a
+// condition, because that engine may as well be a teammate's live one.
+func mergedEngineProblems(pol, old *projectpolicy.Policy, lc *localcfg.Config) (string, error) {
+	var held, stated config.Engines
 	if old != nil {
 		held = old.Engines
+	}
+	if lc != nil {
+		stated = lc.Engines
 	}
 	var line string
 	set := func(name string) string { return selfCommand() + " engines set " + safetext.Field(name) }
@@ -1059,8 +1063,16 @@ func mergedEngineProblems(pol, old *projectpolicy.Policy, stated config.Engines)
 			if otherStated {
 				gone = name
 			}
-			cmd += ", or " + selfCommand() + " engines rm " + safetext.Field(gone)
-			short = "strength tie: "
+			if !lc.EnginesRemoved[gone] {
+				rm := " engines rm " + safetext.Field(gone)
+				short = "strength tie: "
+				// Two longest names leave no room for the second program name.
+				if len(short+cmd+"; if renamed, "+selfCommand()+rm+enginesNothingWritten) > withheldLineMax {
+					cmd += "; if renamed," + rm
+				} else {
+					cmd += "; if renamed, " + selfCommand() + rm
+				}
+			}
 		}
 		if err := problem(isNew,
 			fmt.Sprintf("engines %s and %s share strength %d: change one with ", safetext.Field(other), safetext.Field(name), *s),
@@ -1154,7 +1166,7 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 	// no engine is not asked, and neither is one that publishes no table: with no
 	// table nothing is routed and every model is served as it was, the gate
 	// ModelRoutingProblems itself reads.
-	line, err := mergedEngineProblems(pol, old, lc.Engines)
+	line, err := mergedEngineProblems(pol, old, lc)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
