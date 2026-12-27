@@ -15,12 +15,11 @@
 #   * the installation the sandbox checkout belongs to (`fugaro doctor --project
 #     <name> --all`, whose `project:` line the `--all` view alone prints);
 #   * **the declaration it found** (`fugaro craft ls --json`, the published node
-#     through `fugaro project policy show --json`, `fugaro accounts pool ls`,
-#     `fugaro accounts ls --json`): the craft the sandbox run is served through,
-#     its model and the chain the project's routing table resolves it to, the
-#     access the published node declares for it — the one value this check takes
-#     over and puts back — and the pools and credentials the config already
-#     holds;
+#     `fugaro routing ls --json`, `fugaro project policy show --json`,
+#     `fugaro accounts pool ls`, `fugaro accounts ls --json`): the craft the
+#     sandbox run is served through, its model, the routing table's entry for
+#     exactly that model — the one value this check takes over and puts back —
+#     and the pools and credentials the config already holds;
 #   * **the refusal in a coding agent's session**: `fugaro accounts add <name>
 #     --type anthropic` run with CLAUDECODE set is refused by name — a session
 #     may write the declaration and never the key — and stores nothing. This
@@ -46,9 +45,9 @@
 #     Anthropic-key credential and an OpenRouter one, since a model provider's
 #     key is the service's too — the pool listing's own SERVED BY column answers
 #     the other question, which half walks a pool's order);
-#   * **one sandbox run served by it**: the check declares its own pool, points
-#     the craft the acceptance serves at that pool, publishes the node (the
-#     access half a run reads is the published one), launches one run, and reads
+#   * **one sandbox run served by it**: the check declares its own pool, routes
+#     the craft's model to that pool (`fugaro routing set`), publishes the node
+#     (a run reads the published table), launches one run, and reads
 #     the credentials service's own audit line for that run — the credential's
 #     NAME, never a value;
 #   * **`fugaro accounts rm` and the pool that listed it**: the acceptance's
@@ -70,9 +69,9 @@
 #             bash scripts/live-checks/check631.sh --help
 #             --preflight makes the check's own READS and evaluates every
 #             precondition before anything is written or launched (the
-#             installation, the declaration, the craft's chain and the access
-#             the node declares for it, the pool and the two credential names
-#             the check would declare), prints every blocker at once with the
+#             installation, the declaration, the craft's model and the routing
+#             table, the pool and the two credential names the check would
+#             declare), prints every blocker at once with the
 #             command that clears it, writes nothing and launches nothing, and
 #             exits non-zero when anything blocks.
 # Needs:      bash, mktemp, date, python3, awk, gcloud (authenticated as YOU:
@@ -83,8 +82,8 @@
 #             only, at your own terminal: a coding agent's session is refused by
 #             name, as is a project, pool, craft or credential naming belong.
 # Creates:    two declared credentials (their keys go to Secret Manager under
-#             credential-<name>-key), one pool, one craft access taken over and
-#             put back, one publish, and one sandbox run with its branch and the
+#             credential-<name>-key), one pool, one routing entry taken over and
+#             put back, two publishes, and one sandbox run with its branch and the
 #             pull request it opens. The two credentials and the pool are
 #             removed again by the check itself.
 # Costs:      one sandbox run and what its task costs, on the sandbox's own
@@ -92,9 +91,10 @@
 # Runs:       by YOU. No agent runs any step of it. Its own test
 #             (check631_test.sh) drives it against fake tools only.
 # Cleanup:    the scratch directory, removed from the exit trap even on a failed
-#             assertion or a Ctrl-C. What the check wrote is unwound: the craft's
-#             access is put back and the node re-published, the pool is removed,
-#             and both credentials are removed. What it does NOT put back: the
+#             assertion or a Ctrl-C. What the check wrote is unwound: the
+#             routing table is put back and the node re-published (also on an
+#             interrupted run), the pool is removed, and both credentials are
+#             removed. What it does NOT put back: the
 #             Secret Manager versions of the two keys (a value cannot be
 #             unlearned), and the run's branch and pull request. The Restore row
 #             says exactly that.
@@ -106,8 +106,8 @@
 # Knobs (all CHECK631_*): DRY_RUN, PREFLIGHT, KEEP_SCRATCH, SANDBOX, PROJECT, ANTHROPIC
 # (chk631-anthropic) and OPENROUTER (chk631-openrouter) — the two names the
 # check declares, so the credentials you already have are never touched — POOL
-# (chk631-pool), CRAFT (coder: the craft whose access the sandbox run is served
-# through), OWNER (the address the check's pool is served to; the default is the
+# (chk631-pool), CRAFT (coder: the craft whose model, a Claude one, the sandbox run is
+# routed by), OWNER (the address the check's pool is served to; the default is the
 # address gcloud is authenticated as, and a pool published to the node needs
 # one), TASK and RECIPE (what the run is launched with), REGION (us-east5),
 # LOG_VIEW, RUN_TIMEOUT_SECONDS (3600), POLL_SECONDS (15), CLI_TIMEOUT_SECONDS
@@ -203,14 +203,15 @@ OPENROUTER=""
 POOL=""
 CRAFT=""
 OWNER=""
-PREV_ACCESS=""
-PREV_MODEL=""
+MODEL=""
+PREV_CHAIN=""
 DECLARED_BEFORE=no
 ANTHROPIC_DECLARED=no
 OPENROUTER_DECLARED=no
 POOL_WRITTEN=no
 ANTHROPIC_REMOVED=no
-ACCESS_TAKEN=no
+ROUTE_TAKEN=no
+PUBLISH_OWED=no
 PUBLISHED=no
 RUN_ID=""
 LAUNCH_REPO=""
@@ -292,11 +293,6 @@ elif what == "credentials":
         print("cred\t%s\t%s\t%s" % (
             c.get("name") or "", c.get("type") or "", c.get("serving_path") or ""))
 elif what == "crafts":
-    # Version 2 (RT6, D3170): the chain a craft's model resolves to, in place of
-    # the access, access_from and inert columns the version-1 document carried.
-    # The access this check takes over is not in this document any more — it is
-    # the published node's, read by the `node` branch below, which is the
-    # document a run's access half is read from.
     rows = doc.get("crafts") or []
     print("version=%s" % doc.get("version", ""))
     print("project=%s" % (doc.get("project") or ""))
@@ -316,6 +312,20 @@ elif what == "node":
     pools = policy.get("craft_pools") or []
     creds = policy.get("craft_credentials") or []
     crafts = policy.get("crafts") or {}
+    entries = (policy.get("model_routing") or {}).get("entries") or []
+    print("entries=%d" % len(entries))
+    for e in entries:
+        spelled = []
+        for src in e.get("chain") or []:
+            one = src.get("kind") or ""
+            name = src.get("pool") or src.get("provider")
+            if name:
+                one = ("pool:" if src.get("pool") else "provider:") + name
+            if src.get("model"):
+                one += "@" + src["model"]
+            spelled.append(one)
+        # A publish writes admit itself, so the node's is never a loss.
+        print("entry\t%s\t%s\tno" % (e.get("match") or "", " ".join(spelled)))
     print("version=%s" % policy.get("version", ""))
     print("pools=%d" % len(pools))
     print("credentials=%d" % len(creds))
@@ -326,10 +336,13 @@ elif what == "node":
             ",".join(p.get("members") or [])))
     for c in creds:
         print("cred\t%s\t%s" % (c.get("name") or "", c.get("type") or ""))
-    for name in sorted(crafts):
-        row = crafts[name] or {}
-        print("nodecraft\t%s\t%s\t%s" % (
-            name, row.get("model") or "", row.get("access") or ""))
+elif what == "routing":
+    entries = doc.get("entries") or []
+    print("entries=%d" % len(entries))
+    for e in entries:
+        admit = any(src.get("admit") for src in e.get("sources") or [])
+        print("entry\t%s\t%s\t%s" % (
+            e.get("match") or "", " ".join(e.get("chain") or []), "yes" if admit else "no"))
 elif what == "record":
     cost = doc.get("cost") or {}
     pr = doc.get("pr") or {}
@@ -506,6 +519,7 @@ row_field() { # row_field COLUMN — one column of the run this check launched
 # never earlier.
 bound_loop() { # bound_loop SECONDS PID
   local secs=$1 pid=$2 ticks=$(( $1 * 10 )) waited=0
+  BOUNDED_PID=$pid
   BOUNDED_TIMED_OUT=no
   while kill -0 "$pid" 2>/dev/null; do
     [ "$waited" -lt "$ticks" ] || break
@@ -520,6 +534,7 @@ bound_loop() { # bound_loop SECONDS PID
   fi
   BOUNDED_STATUS=0
   wait "$pid" 2>/dev/null || BOUNDED_STATUS=$?
+  BOUNDED_PID=""
 }
 
 run_bounded() { # run_bounded SECONDS KEY DIR CMD...
@@ -563,6 +578,7 @@ run_at_terminal() { # run_at_terminal SECONDS KEY DIR CMD...
 # shell reaches it, and the runner is the process that can end it and the one that
 # holds the terminal's settings to put back. An interrupt, a signal or any other
 # way out of this check runs this before the check goes.
+BOUNDED_PID=""
 ACTIVE_RUNNER=""
 end_active_runner() {
   [ -n "$ACTIVE_RUNNER" ] || return 0
@@ -827,6 +843,43 @@ version_row() {
   fact "fugaro-version" PASS "${v:-fugaro version printed nothing} (the release whose accounts add and accounts rm this check measures)"
 }
 
+# read_route CRAFTS ROUTING NODE: MODEL, and PREV_CHAIN, the chain of the entry
+# written for exactly that model (empty: none). The table is this checkout's
+# where it states one and the published one where it does not, which is what a
+# `routing set` edits.
+read_route() {
+  local table=$2
+  [ "$(field "$table" entries)" != 0 ] || table=$3
+  MODEL=$(table_field "$1" craft "$CRAFT" 3)
+  PREV_CHAIN=$(table_field "$table" entry "$MODEL" 3)
+  ROUTE_PROBLEM="" ROUTE_FIX=""
+  case "$MODEL" in
+  claude-* | anthropic/*) ;;
+  *)
+    ROUTE_PROBLEM="the craft ${CRAFT} runs ${MODEL:-no model}, and the check's Anthropic key serves only a Claude model"
+    ROUTE_FIX="CHECK631_CRAFT=<a craft whose model is Claude's>"
+    return 1
+    ;;
+  esac
+  if [ "$(field "$table" entries)" = 0 ]; then
+    ROUTE_PROBLEM="the installation has no routing table, and a first entry would leave every other model refused"
+    ROUTE_FIX="cd $SANDBOX && fugaro update"
+    return 1
+  fi
+  if [ "$(table_field "$table" entry "$MODEL" 4)" = yes ]; then
+    ROUTE_PROBLEM="the routing entry ${MODEL} carries an admit list, which 'fugaro routing set' cannot write back"
+    ROUTE_FIX="CHECK631_CRAFT=<a craft whose model has no such entry>"
+    return 1
+  fi
+  case " $PREV_CHAIN " in
+  *" pool:$POOL "*)
+    ROUTE_PROBLEM="the routing entry ${MODEL} already names the check's pool ${POOL}, so an earlier run did not put it back"
+    ROUTE_FIX="cd $SANDBOX && fugaro routing rm $MODEL"
+    return 1
+    ;;
+  esac
+}
+
 # ---------------------------------------------------------------- preflight
 # step_preflight: --preflight. The reads the check makes before it writes or
 # launches anything — the installation, the declaration (the craft, the pools
@@ -861,7 +914,7 @@ step_preflight() {
     preflight_note installation "the installation is ${PROJECT:-unknown} (GCP ${named_gcp:-unknown}), read from fugaro ${args[*]} in ${SANDBOX}"
   fi
 
-  say "preflight: reading the declaration: fugaro craft ls --json, fugaro project policy show --json, fugaro accounts pool ls and fugaro accounts ls --json, in ${SANDBOX}"
+  say "preflight: reading the declaration: fugaro craft ls --json, fugaro routing ls --json, fugaro project policy show --json, fugaro accounts pool ls and fugaro accounts ls --json, in ${SANDBOX}"
   run_bounded "$CLI_TIMEOUT" pf-crafts "$SANDBOX" "$FUGARO_BIN" craft ls --json ${pflag[@]+"${pflag[@]}"}
   local crafts_ok=no
   if [ "$BOUNDED_TIMED_OUT" != yes ] && [ "$BOUNDED_STATUS" = 0 ] &&
@@ -871,6 +924,16 @@ step_preflight() {
     preflight_block declaration \
       "fugaro craft ls --json does not answer in ${SANDBOX} (exit ${BOUNDED_STATUS}), and the craft the sandbox run is served through is in that document" \
       "cd $SANDBOX && fugaro craft ls --json${PROJECT_ARG:+ --project $PROJECT_ARG}"
+  fi
+  run_bounded "$CLI_TIMEOUT" pf-routing "$SANDBOX" "$FUGARO_BIN" routing ls --json ${pflag[@]+"${pflag[@]}"}
+  local routing_ok=no
+  if [ "$BOUNDED_TIMED_OUT" != yes ] && [ "$BOUNDED_STATUS" = 0 ] &&
+    read_json routing "$SCRATCH/pf-routing.out" "$SCRATCH/pf-routing.txt"; then
+    routing_ok=yes
+  else
+    preflight_block declaration \
+      "fugaro routing ls --json does not answer in ${SANDBOX} (exit ${BOUNDED_STATUS}), and the table this check writes an entry of cannot be read" \
+      "cd $SANDBOX && fugaro routing ls --json${PROJECT_ARG:+ --project $PROJECT_ARG}"
   fi
   run_bounded "$CLI_TIMEOUT" pf-pools "$SANDBOX" "$FUGARO_BIN" accounts pool ls ${pflag[@]+"${pflag[@]}"}
   local pools_ok=no
@@ -898,32 +961,21 @@ step_preflight() {
     node_ok=yes
   else
     preflight_block declaration \
-      "fugaro project policy show --json does not answer in ${SANDBOX} (exit ${BOUNDED_STATUS}), and the access this check takes over and puts back is the one the published node declares for the craft" \
+      "fugaro project policy show --json does not answer in ${SANDBOX} (exit ${BOUNDED_STATUS}), and the published routing table is in that document" \
       "cd $SANDBOX && fugaro project policy show --json${PROJECT_ARG:+ --project $PROJECT_ARG}"
   fi
 
-  if [ "$crafts_ok" = yes ] && [ "$node_ok" = yes ]; then
-    local have_craft chain access other target
-    have_craft=$(table_field "$SCRATCH/pf-crafts.txt" craft "$CRAFT" 2)
-    chain=$(table_field "$SCRATCH/pf-crafts.txt" craft "$CRAFT" 5)
-    access=$(table_field "$SCRATCH/pf-node.txt" nodecraft "$CRAFT" 4)
+  if [ "$crafts_ok" = yes ] && [ "$node_ok" = yes ] && [ "$routing_ok" = yes ]; then
+    local other
     other=$(awk -F'\t' '$1 == "craft" { print $2; exit }' "$SCRATCH/pf-crafts.txt" 2>/dev/null || true)
-    target=$(awk -F'\t' '$1 == "cred" { print $2; exit }' "$SCRATCH/pf-creds.txt" 2>/dev/null || true)
-    [ -n "$target" ] || target=$(awk 'NR > 2 && $1 != "" { print $1; exit }' "$SCRATCH/pf-pools.out" 2>/dev/null || true)
-    if [ -z "$have_craft" ]; then
+    if [ -z "$(table_field "$SCRATCH/pf-crafts.txt" craft "$CRAFT" 2)" ]; then
       preflight_block declaration \
-        "the installation names no craft ${CRAFT}, and the sandbox run is served through a craft's access" \
+        "the installation names no craft ${CRAFT}, and the sandbox run is routed by a craft's model" \
         "CHECK631_CRAFT=${other:-$CRAFT} bash scripts/live-checks/check631.sh --sandbox $SANDBOX"
-    elif [ -n "$chain" ]; then
-      preflight_block declaration \
-        "the project's routing table serves ${SANDBOX}: the ${CRAFT} craft's calls go out on its chain (${chain}) and not on the access this check takes over, so the sandbox run would not be served by the credential this check declares" \
-        "cd $SANDBOX && fugaro routing rm <the pattern that matches the ${CRAFT} craft's model>"
-    elif [ -z "$access" ]; then
-      preflight_block declaration \
-        "the craft ${CRAFT} declares no access, and the sandbox run is served by the credential that access names" \
-        "fugaro accounts craft set $CRAFT --access ${target:-$CRAFT}"
+    elif ! read_route "$SCRATCH/pf-crafts.txt" "$SCRATCH/pf-routing.txt" "$SCRATCH/pf-node.txt"; then
+      preflight_block declaration "$ROUTE_PROBLEM" "$ROUTE_FIX"
     else
-      preflight_note declaration "the craft ${CRAFT} declares the access ${access} in the published node, which this check takes over for the sandbox run and puts back"
+      preflight_note declaration "the craft ${CRAFT} runs ${MODEL}, and its own routing entry is ${PREV_CHAIN:-none}: this check takes that entry over for the sandbox run and puts it back"
     fi
   fi
 
@@ -981,8 +1033,8 @@ step_installation() {
   fact installation PASS "${SANDBOX} is a checkout of the installation ${PROJECT} (GCP ${GCP_PROJECT}): the credentials this check declares, the pool it writes and the run it launches are all this installation's"
 }
 
-# step_declaration: what the installation already holds. The craft's own access
-# is read here and not later, because it is what the check takes over for the
+# step_declaration: what the installation already holds. The routing entry is
+# read here and not later, because it is what the check takes over for the
 # sandbox run and the one value it has to put back.
 step_declaration() {
   if [ -z "$INSTALLATION" ]; then
@@ -991,13 +1043,20 @@ step_declaration() {
   fi
   local pflag=()
   [ -z "$PROJECT_ARG" ] || pflag=(--project "$PROJECT_ARG")
-  say "reading the declaration: fugaro craft ls --json, fugaro project policy show --json, fugaro accounts pool ls and fugaro accounts ls --json, in ${SANDBOX}"
+  say "reading the declaration: fugaro craft ls --json, fugaro routing ls --json, fugaro project policy show --json, fugaro accounts pool ls and fugaro accounts ls --json, in ${SANDBOX}"
   run_bounded "$CLI_TIMEOUT" crafts "$SANDBOX" "$FUGARO_BIN" craft ls --json ${pflag[@]+"${pflag[@]}"}
   local crafts_problem=""
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
     crafts_problem="fugaro craft ls --json did not answer in ${SANDBOX} (exit ${BOUNDED_STATUS})"
   elif ! read_json crafts "$SCRATCH/crafts.out" "$SCRATCH/crafts.txt"; then
     crafts_problem="fugaro craft ls --json printed a document this check could not read"
+  fi
+  run_bounded "$CLI_TIMEOUT" routing "$SANDBOX" "$FUGARO_BIN" routing ls --json ${pflag[@]+"${pflag[@]}"}
+  local routing_problem=""
+  if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
+    routing_problem="fugaro routing ls --json did not answer in ${SANDBOX} (exit ${BOUNDED_STATUS})"
+  elif ! read_json routing "$SCRATCH/routing.out" "$SCRATCH/routing.txt"; then
+    routing_problem="fugaro routing ls --json printed a document this check could not read"
   fi
   run_bounded "$CLI_TIMEOUT" node-before "$SANDBOX" "$FUGARO_BIN" project policy show --json ${pflag[@]+"${pflag[@]}"}
   local node_problem=""
@@ -1019,36 +1078,28 @@ step_declaration() {
     creds_problem="fugaro accounts ls --json printed a document this check could not read"
   fi
   local problem="${crafts_problem:-}"
+  if [ -n "$routing_problem" ]; then problem="${problem:+$problem; }${routing_problem}"; fi
   if [ -n "$node_problem" ]; then problem="${problem:+$problem; }${node_problem}"; fi
   if [ -n "$pools_problem" ]; then problem="${problem:+$problem; }${pools_problem}"; fi
   if [ -n "$creds_problem" ]; then problem="${problem:+$problem; }${creds_problem}"; fi
   if [ -n "$problem" ]; then
-    unmeasured declaration "${problem}: the craft, the node that declares its access, the pools and the credentials this check reads before it writes anything are in those answers. What it printed is in $SCRATCH/crafts.out, $SCRATCH/node-before.out, $SCRATCH/pools.out and $SCRATCH/creds.out"
+    unmeasured declaration "${problem}: the craft, the routing table, the pools and the credentials this check reads before it writes anything are in those answers. What it printed is in $SCRATCH/crafts.out, $SCRATCH/routing.out, $SCRATCH/node-before.out, $SCRATCH/pools.out and $SCRATCH/creds.out"
     return 0
   fi
-  PREV_ACCESS=$(table_field "$SCRATCH/node-before.txt" nodecraft "$CRAFT" 4)
-  local have_craft craft_chain
-  have_craft=$(table_field "$SCRATCH/crafts.txt" craft "$CRAFT" 2)
-  craft_chain=$(table_field "$SCRATCH/crafts.txt" craft "$CRAFT" 5)
-  local craft_model="" craft_model_from=""
-  craft_model=$(table_field "$SCRATCH/crafts.txt" craft "$CRAFT" 3)
+  local craft_model_from
   craft_model_from=$(table_field "$SCRATCH/crafts.txt" craft "$CRAFT" 4)
-  if [ -z "$have_craft" ]; then
-    unmeasured declaration "fugaro craft ls --json in ${SANDBOX} names no craft '${CRAFT}' among the crafts of ${INSTALLATION} (its document is in $SCRATCH/crafts.out): the acceptance's sandbox run is served through a craft's access, so this check has nothing to serve it with. Name another with CHECK631_CRAFT, or declare this one, and run the check again"
+  if [ -z "$(table_field "$SCRATCH/crafts.txt" craft "$CRAFT" 2)" ]; then
+    unmeasured declaration "fugaro craft ls --json in ${SANDBOX} names no craft '${CRAFT}' among the crafts of ${INSTALLATION} (its document is in $SCRATCH/crafts.out): the sandbox run is routed by a craft's model, so this check has nothing to serve. Name another with CHECK631_CRAFT, or declare this one, and run the check again"
     return 0
   fi
-  if [ -n "$craft_chain" ]; then
-    unmeasured declaration "the project's routing table serves ${SANDBOX}: the ${CRAFT} craft's calls go out on its chain (${craft_chain}) and not on the access this check takes over, so the sandbox run would not be served by the credential this check declares. Clear the entry that matches the craft's model with 'fugaro routing rm <the pattern>' and run the check again"
-    return 0
-  fi
-  if [ -z "$PREV_ACCESS" ]; then
-    unmeasured declaration "the craft ${CRAFT} of ${INSTALLATION} declares no access in the published node (its model is ${craft_model:-none}, from ${craft_model_from:-nowhere}): the sandbox run of this check is served by the credential that access names, and this check puts the access back when it is done, so it only takes one over that is already declared. Declare one with 'fugaro accounts craft set ${CRAFT} --access <a pool or credential of this installation>', then run this check again"
+  if ! read_route "$SCRATCH/crafts.txt" "$SCRATCH/routing.txt" "$SCRATCH/node-before.txt"; then
+    unmeasured declaration "${ROUTE_PROBLEM}. Fix: ${ROUTE_FIX}"
     return 0
   fi
   DECLARED_BEFORE=yes
   local pools_text
   pools_text=$(awk 'NR > 1 { printf "%s ", $0 }' "$SCRATCH/pools.out" 2>/dev/null || true)
-  fact declaration PASS "the craft ${CRAFT} of ${INSTALLATION} declares the access ${PREV_ACCESS} in the published node, its model is ${craft_model:-none} from ${craft_model_from:-nowhere}, and the installation's pools read ${pools_text:-none}: the craft's access is the one value this check takes over and puts back, and that it is declared is what makes the putting back exact"
+  fact declaration PASS "the craft ${CRAFT} of ${INSTALLATION} runs ${MODEL} from ${craft_model_from:-nowhere}, the routing table's own entry for it is ${PREV_CHAIN:-none}, and the installation's pools read ${pools_text:-none}: that entry is the one value this check takes over and puts back"
 }
 
 # step_agent_refusal: the acceptance's clause about a coding agent's session.
@@ -1339,66 +1390,76 @@ step_serving_path() {
   fact serving-path PASS "fugaro accounts ls --json names both credentials of ${INSTALLATION} with the half that serves them — ${ANTHROPIC} is type ${a_type} served by ${a_path} (the credentials service, which reads the key out of the bundle), ${OPENROUTER} is type ${o_type} served by ${o_path} (the credentials service too: a model provider's key is its own secret there) — which is the acceptance's clause and the thing that decides where a run's calls are spent"
 }
 
-# step_wiring: the check's own pool, and the craft's access pointed at it. This
-# is what makes the sandbox run "served by it"; the craft's own access was read
-# in step_declaration and is put back in step_unwiring.
+# step_wiring: the check's own pool, and the craft's model routed to it. This is
+# what makes the sandbox run "served by it"; the entry was read in
+# step_declaration and is put back by unwire_route.
 step_wiring() {
   if [ "$DECLARED_BEFORE" != yes ]; then
-    unmeasured wiring "the craft's access was not read out of the published node of ${INSTALLATION} (the declaration row above says why), so this check will not take one over: settle that row and run the check again"
+    unmeasured wiring "the routing table of ${INSTALLATION} was not read (the declaration row above says why), so this check will not take an entry over: settle that row and run the check again"
     return 0
   fi
   if [ "$ANTHROPIC_DECLARED" != yes ]; then
     unmeasured wiring "the credential the run should be served by was not declared (its row above says why), so there is no pool this check may put in one"
     return 0
   fi
-  say "wiring the run's craft to the check's own pool: fugaro accounts pool add ${POOL} ${ANTHROPIC} --owner ${OWNER} --shared"
+  say "declaring the check's own pool: fugaro accounts pool add ${POOL} ${ANTHROPIC} --owner ${OWNER} --shared"
   run_bounded "$CLI_TIMEOUT" pool-add "$SANDBOX" "$FUGARO_BIN" accounts pool add "$POOL" "$ANTHROPIC" --owner "$OWNER" --shared
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
     unmeasured wiring "fugaro accounts pool add ${POOL} ${ANTHROPIC} --owner ${OWNER} --shared did not write the pool in ${SANDBOX} (exit ${BOUNDED_STATUS}): a pool published to the policy node needs an owner, and the sandbox installation's own address is what this check passed. Its own words are in $SCRATCH/pool-add.err — pass CHECK631_OWNER with the address this installation serves the pool to, and run the check again"
     return 0
   fi
   POOL_WRITTEN=yes
-  say "pointing the craft at it: fugaro accounts craft set ${CRAFT} --access ${POOL}"
-  run_bounded "$CLI_TIMEOUT" craft-set "$SANDBOX" "$FUGARO_BIN" accounts craft set "$CRAFT" --access "$POOL"
+  say "routing the craft's model to it: fugaro routing set ${MODEL} pool:${POOL}"
+  # Marked before the write, so an interrupt during it still restores.
+  ROUTE_TAKEN=yes
+  run_bounded "$CLI_TIMEOUT" route-set "$SANDBOX" "$FUGARO_BIN" routing set "$MODEL" "pool:$POOL"
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured wiring "fugaro accounts craft set ${CRAFT} --access ${POOL} did not write the access in ${SANDBOX} (exit ${BOUNDED_STATUS}): the run's stages resolve their credential through a craft's access, so with the access unwritten the run below would not be served by this credential. Its own words are in $SCRATCH/craft-set.err — a craft's access naming a pool is checked against the pool's owner, and CHECK631_OWNER is what this check passed"
+    # A refused set writes nothing; a timed-out one may have.
+    [ "$BOUNDED_TIMED_OUT" = yes ] || ROUTE_TAKEN=no
+    unmeasured wiring "fugaro routing set ${MODEL} pool:${POOL} did not write the entry in ${SANDBOX} (exit ${BOUNDED_STATUS}), so the run below would not be served by this credential: $(tr '\n' ' ' <"$SCRATCH/route-set.err")"
     return 0
   fi
-  ACCESS_TAKEN=yes
-  fact wiring PASS "this check declared the pool ${POOL} with ${ANTHROPIC} as its only member (owner ${OWNER}) and pointed the craft ${CRAFT} at it, where its access was ${PREV_ACCESS} before: the run below is served by the pool and so by the credential this check declared, and both writes are put back at the end"
+  fact wiring PASS "this check declared the pool ${POOL} with ${ANTHROPIC} as its only member (owner ${OWNER}) and routed ${MODEL} to it, where that model's own entry was ${PREV_CHAIN:-none} before: the run below is served by the pool and so by the credential this check declared, and both writes are put back at the end"
 }
 
-# step_publish: the access half a run reads is the published node's, so the
-# check publishes the node its own pool is on.
+publish_node() { # publish_node KEY
+  local pflag=()
+  [ -z "$PROJECT_ARG" ] || pflag=(--project "$PROJECT_ARG")
+  run_bounded "$PUBLISH_TIMEOUT" "$1" "$SANDBOX" "$FUGARO_BIN" project policy publish ${pflag[@]+"${pflag[@]}"}
+}
+
+# step_publish: a run reads the published table, so the check publishes the node
+# its own entry is on.
 step_publish() {
-  if [ "$ACCESS_TAKEN" != yes ]; then
-    unmeasured publish "the craft's access was not pointed at the check's pool (the row above says why), so this check does not publish a node from a config it half-wrote: nothing is written"
+  if [ "$ROUTE_TAKEN" != yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
+    unmeasured publish "the craft's model was not routed to the check's pool (the row above says why), so this check does not publish a node from a config it half-wrote: nothing is written"
     return 0
   fi
   local pflag=()
   [ -z "$PROJECT_ARG" ] || pflag=(--project "$PROJECT_ARG")
   say "publishing the policy node of ${INSTALLATION}: fugaro project policy publish"
-  run_bounded "$PUBLISH_TIMEOUT" publish "$SANDBOX" "$FUGARO_BIN" project policy publish ${pflag[@]+"${pflag[@]}"}
+  PUBLISH_OWED=yes
+  publish_node publish
   if [ "$BOUNDED_TIMED_OUT" = yes ]; then
     unmeasured publish "fugaro project policy publish did not finish inside ${PUBLISH_TIMEOUT}s and was ended: what it printed is in $SCRATCH/publish.out and $SCRATCH/publish.err"
     return 0
   fi
   if [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured publish "fugaro project policy publish exited ${BOUNDED_STATUS} in ${SANDBOX}: the node the run's access half is read from was not written. Its own words are in $SCRATCH/publish.err — the two usual refusals are an account that is not an admin of the project and a node carrying no rules marker (which 'fugaro update' deploys)"
+    unmeasured publish "fugaro project policy publish exited ${BOUNDED_STATUS} in ${SANDBOX}: the node the run's table is read from was not written. Its own words are in $SCRATCH/publish.err — the two usual refusals are an account that is not an admin of the project and a node carrying no rules marker (which 'fugaro update' deploys)"
     return 0
   fi
   PUBLISHED=yes
   run_bounded "$CLI_TIMEOUT" node "$SANDBOX" "$FUGARO_BIN" project policy show --json ${pflag[@]+"${pflag[@]}"}
   local node_note="the node was not read back"
   if read_json node "$SCRATCH/node.out" "$SCRATCH/node.txt" 2>/dev/null; then
-    node_note="version $(field "$SCRATCH/node.txt" version), $(field "$SCRATCH/node.txt" crafts) craft(s), $(field "$SCRATCH/node.txt" pools) pool(s), $(field "$SCRATCH/node.txt" credentials) credential(s), and the craft ${CRAFT} names $(awk -F'\t' -v c="$CRAFT" '$1 == "nodecraft" && $2 == c { print $4; exit }' "$SCRATCH/node.txt")"
+    node_note="version $(field "$SCRATCH/node.txt" version), $(field "$SCRATCH/node.txt" crafts) craft(s), $(field "$SCRATCH/node.txt" pools) pool(s), $(field "$SCRATCH/node.txt" credentials) credential(s), and ${MODEL} goes out on $(table_field "$SCRATCH/node.txt" entry "$MODEL" 3)"
   fi
-  fact publish PASS "fugaro project policy publish wrote the policy node of ${INSTALLATION} from the config in ${SANDBOX}, and it reads back as ${node_note}: the craft's access half a run resolves is that node's, so the run below is served by the credential this check declared"
+  fact publish PASS "fugaro project policy publish wrote the policy node of ${INSTALLATION} from the config in ${SANDBOX}, and it reads back as ${node_note}: a run's routing table is that node's, so the run below is served by the credential this check declared"
 }
 
 step_run() {
   if [ "$PUBLISHED" != yes ]; then
-    unmeasured run-launched "the node the run's access half is read from was not published (the row above says why), so a run launched here would not be served by the credential this check declared: nothing is launched"
+    unmeasured run-launched "the node the run's table is read from was not published (the row above says why), so a run launched here would not be served by the credential this check declared: nothing is launched"
     return 0
   fi
   local run_args=(run --repo "$SANDBOX")
@@ -1571,31 +1632,51 @@ step_served_by() {
   unmeasured served-by "the credentials service's ${forward} forward line(s) for ${RUN_ID} carry no credential (${names:-none}) — a refused call names none, by design — and the run's record names no stage with a credential: with every call refused and no stage's credential, neither surface says what answered. What the service wrote is in $SCRATCH/audit.out"
 }
 
-# step_unwiring: the craft's access back, and the node published from the config
+# step_unwiring: the routing table back, and the node published from the config
 # the check found. It runs BEFORE the pool is removed, so the config never names
 # a pool that does not exist and the node never serves the check's own pool.
 step_unwiring() {
-  if [ "$ACCESS_TAKEN" != yes ]; then
-    fact unwiring INFO "this check took no access over (the wiring row above says why), so there is nothing to put back"
+  if [ "$ROUTE_TAKEN$PUBLISH_OWED" = nono ]; then
+    fact unwiring INFO "this check took no routing entry over (the wiring row above says why), so there is nothing to put back"
     return 0
   fi
-  say "putting the craft's access back: fugaro accounts craft set ${CRAFT} --access ${PREV_ACCESS}"
-  run_bounded "$CLI_TIMEOUT" craft-restore "$SANDBOX" "$FUGARO_BIN" accounts craft set "$CRAFT" --access "$PREV_ACCESS"
-  if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    fact unwiring FAIL "fugaro accounts craft set ${CRAFT} --access ${PREV_ACCESS} did not put the access back in ${SANDBOX} (exit ${BOUNDED_STATUS}): the craft still names the check's own pool ${POOL}, which is what this check must not leave behind. Put it back yourself with that command — its own words are in $SCRATCH/craft-restore.err — and read the restore row below"
-    return 0
-  fi
-  ACCESS_TAKEN=no
-  local pflag=()
-  [ -z "$PROJECT_ARG" ] || pflag=(--project "$PROJECT_ARG")
-  say "publishing the node the config now declares: fugaro project policy publish"
-  run_bounded "$PUBLISH_TIMEOUT" publish-restore "$SANDBOX" "$FUGARO_BIN" project policy publish ${pflag[@]+"${pflag[@]}"}
-  if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    fact unwiring FAIL "the craft's access is back to ${PREV_ACCESS}, and fugaro project policy publish did not write the node from that config (exit ${BOUNDED_STATUS}): the published node still carries the check's own pool ${POOL} for the craft ${CRAFT}, which is what a run's access half is read from. Publish it yourself with that command — its own words are in $SCRATCH/publish-restore.err — and read the restore row below"
+  if ! unwire_route; then
+    fact unwiring FAIL "$UNWIRE_PROBLEM"
     return 0
   fi
   PUBLISHED=no
-  fact unwiring PASS "the craft ${CRAFT}'s access is back to ${PREV_ACCESS} and the policy node of ${INSTALLATION} was published again from that config, so no run reads the check's own pool ${POOL} any more: the two writes the wiring row made are unwound"
+  fact unwiring PASS "the routing table's entry for ${MODEL} is ${PREV_CHAIN:-gone} again and the policy node of ${INSTALLATION} was published again from that config, so no run reads the check's own pool ${POOL}: the writes the wiring row made are unwound"
+}
+
+# unwire_route puts the entry back as it was found and publishes, doing only what
+# is still owed, so the unwiring step and the exit trap can both call it.
+UNWIRE_PROBLEM=""
+unwire_route() {
+  if [ "$ROUTE_TAKEN" = yes ]; then
+    local words=(routing rm "$MODEL") chain=()
+    if [ -n "$PREV_CHAIN" ]; then
+      read -r -a chain <<<"$PREV_CHAIN"
+      words=(routing set "$MODEL" "${chain[@]}")
+    fi
+    say "putting the routing table back: fugaro ${words[*]}"
+    : >"$SCRATCH/route-restore.err"
+    run_bounded "$CLI_TIMEOUT" route-restore "$SANDBOX" "$FUGARO_BIN" "${words[@]}"
+    # An interrupted set may never have written the entry there is to remove.
+    if [ "$BOUNDED_TIMED_OUT" = yes ] || { [ "$BOUNDED_STATUS" != 0 ] && ! grep -q 'no entry matching' "$SCRATCH/route-restore.err"; }; then
+      UNWIRE_PROBLEM="fugaro ${words[*]} did not put the routing table back in ${SANDBOX} (exit ${BOUNDED_STATUS}): run it there yourself, then 'fugaro project policy publish'. It said: $(tr '\n' ' ' <"$SCRATCH/route-restore.err")"
+      return 1
+    fi
+    ROUTE_TAKEN=no
+  fi
+  if [ "$PUBLISH_OWED" = yes ]; then
+    say "publishing the table as it was: fugaro project policy publish"
+    publish_node publish-restore
+    if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
+      UNWIRE_PROBLEM="the routing table in ${SANDBOX} is as it was, and fugaro project policy publish did not write the node from it (exit ${BOUNDED_STATUS}): the published table may still send ${MODEL} to ${POOL}. Run it there yourself"
+      return 1
+    fi
+    PUBLISH_OWED=no
+  fi
 }
 
 # step_rm_pool: the acceptance's "fugaro accounts rm clearing a pool that listed
@@ -1693,9 +1774,10 @@ step_rm_clears() {
 
 restore() {
   RESTORE_VERDICT=PASS
-  local undone="the craft's access is back to what it was" notes=""
-  if [ "$ACCESS_TAKEN" = yes ]; then
-    undone="the craft ${CRAFT}'s access STILL names the check's own pool ${POOL}: put it back yourself with 'fugaro accounts craft set ${CRAFT} --access ${PREV_ACCESS}', and publish the node again with 'fugaro project policy publish'"
+  local undone="the routing table is as it was found" notes=""
+  if [ "$ROUTE_TAKEN$PUBLISH_OWED" != nono ] && ! unwire_route; then
+    RESTORE_VERDICT=FAIL
+    undone=$UNWIRE_PROBLEM
   fi
   if [ "$POOL_WRITTEN" = yes ]; then
     notes="${notes:+$notes; }the pool ${POOL} is still declared: remove it with 'fugaro accounts pool rm ${POOL} --shared'"
@@ -1723,6 +1805,8 @@ finish() {
   trap - EXIT
   trap - ERR
   end_active_runner
+  # A write still going would land on top of the restore below.
+  [ -z "$BOUNDED_PID" ] || bound_loop "$PUBLISH_TIMEOUT" "$BOUNDED_PID"
   if [ "$PREFLIGHT_MODE" = yes ]; then
     # A preflight wrote nothing and launched nothing: it prints its own lines
     # and no RESULT block.
@@ -1762,16 +1846,16 @@ finish() {
 plan() {
   say "CHECK 631 plan (dry run: nothing below is run, and no row in the block was measured)"
   say "  [read] fugaro doctor --project <name> --all in ${SANDBOX} — the project line: which installation this is"
-  say "  [read] fugaro craft ls --json, fugaro project policy show --json, fugaro accounts pool ls and fugaro accounts ls --json in ${SANDBOX} — the craft, its chain, the access the node declares and the pools and credentials as they are"
+  say "  [read] fugaro craft ls --json, fugaro routing ls --json, fugaro project policy show --json, fugaro accounts pool ls and fugaro accounts ls --json in ${SANDBOX} — the craft, its model, the routing table and the pools and credentials as they are"
   say "  [read] CLAUDECODE=1 fugaro accounts add ${ANTHROPIC} --type anthropic --shared — what a coding agent's session is told"
   say "  [YOU, write] fugaro accounts add ${ANTHROPIC} --type anthropic --shared at your own terminal: the COMMAND reads the value at its own hidden prompt — the credential, stored under credential-${ANTHROPIC}-key"
   say "  [YOU, write] fugaro accounts add ${OPENROUTER} --type openrouter --shared at your own terminal, the value again at the command's own hidden prompt"
   say "  [read] the SHAPE of a provider key in the command's own output, in ${FUGARO_CONFIG_DIR:-~/.config/fugaro} and in every shell history file — this check never holds a value, so names and shapes only"
-  say "  [write] fugaro accounts pool add ${POOL} ${ANTHROPIC} --owner ${OWNER} --shared, then fugaro accounts craft set ${CRAFT} --access ${POOL}"
-  say "  [write] fugaro project policy publish — the node the run's access half is read from"
+  say "  [write] fugaro accounts pool add ${POOL} ${ANTHROPIC} --owner ${OWNER} --shared, then fugaro routing set <the ${CRAFT} craft's model> pool:${POOL}"
+  say "  [write] fugaro project policy publish — the node a run's routing table is read from"
   say "  [network, BILLABLE] fugaro run --repo ${SANDBOX}${RECIPE:+ --recipe ${RECIPE}} --json \"${TASK}\" — one sandbox run, followed to its end"
   say "  [read] gcloud storage cat gs://fugaro-runs-<gcp-project>/runs/<slug>/<run>/result.json and gcloud logging read (credsvc: audit for the run)"
-  say "  [write] fugaro accounts craft set ${CRAFT} --access ${PREV_ACCESS:-<the access it had>}, fugaro project policy publish, fugaro accounts rm ${ANTHROPIC} (then fugaro accounts pool rm ${POOL} --shared, the pool it leaves empty) and fugaro accounts rm ${OPENROUTER} — the unwinding"
+  say "  [write] fugaro routing set <the model> <the sources it had> (fugaro routing rm <the model> where it had no entry), fugaro project policy publish, fugaro accounts rm ${ANTHROPIC} (then fugaro accounts pool rm ${POOL} --shared, the pool it leaves empty) and fugaro accounts rm ${OPENROUTER} — the unwinding"
   for key in installation declaration agent-refusal add-anthropic add-openrouter prompt-hidden nothing-echoed no-file no-history serving-path wiring publish run-launched terminal record served-by unwiring rm-pool rm-clears; do
     fact "$key" INFO "planned: only a real run with your own two declarations at your terminal measures this row; --dry-run did not"
   done
@@ -1860,7 +1944,7 @@ while [ $# -gt 0 ]; do
     shift 2
     ;;
   --craft)
-    [ $# -ge 2 ] || die "--craft needs the craft whose access the sandbox run is served through"
+    [ $# -ge 2 ] || die "--craft needs the craft whose model the sandbox run is routed by"
     CRAFT_CLI=$2
     shift 2
     ;;
