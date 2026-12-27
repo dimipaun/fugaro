@@ -101,6 +101,10 @@ func (b ArmBuild) Publish(ctx context.Context) error {
 			return err
 		}
 	}
+	// COPY keeps the mode and makes root the owner; the clone step runs as 1000.
+	if err := os.Chmod(filepath.Join(clone, "clone.sh"), 0o644); err != nil {
+		return err
+	}
 	// The docker context's own builder sees local images, which the entry's
 	// COPY --from=fugaro-checkout needs; a container builder does not.
 	var current bytes.Buffer

@@ -1432,6 +1432,17 @@ with one plan opens on it. The canvas fills the pane: the plan is scaled between
 release box the tasks no edge joins are packed in a grid under the graph. Each box also
 carries `data-plan`, which no rule selects.
 
+**A plan's graph is packed** (2026-12-26). Where its cards have no run, pull request or
+mark (every window) they are **208 × 58**, two lines of title and the state, the whole title
+in the tooltip; the gaps are small, edges are straight lines that meet at one point of a card, no band is drawn
+around the open plan, and a wide level wraps into layers of at most six
+(`COMPACT_LAYER_WIDTH`, Coffman-Graham layering), every card still below what it needs.
+This supersedes D3711's one wide layer for these cards. **Finished tasks** of a plan with
+more than `GRAPH_BIG_PLAN` (48) cards are not drawn until `Show N done` is pressed, unless
+nothing is unfinished; `N` counts what the read holds. In a window plan that big, `Show N done`
+takes the place of the `N done` card and reads the finished tasks; pressing either shows them, and a plan with no unfinished task reads its finished ones when opened. The list
+draws every task.
+
 **The inspector is text, and it is the same facts the card draws.** A selected task opens a
 panel beside the canvas — the card's words again as chips, the stream it is in, its run, what
 it waits on and what waits on it — so a reader who cannot see the canvas, or who never looks
@@ -1463,6 +1474,7 @@ every word already and carries neither kind of line.
 | `graph-filter`, `graph-tab` | `div` + `button` | the segmented stream filter: `role="group"` with the set's one name on the `div`, `aria-pressed` on each button, a roving `tabindex`, and §4.3's own keys — Left and Right, Home and End, each activating the segment it moves to |
 | `graph-actions`, `graph-view`, `graph-refresh`, `graph-fit` | `div` + three `button`s | view switch, refresh, and fit — the last one is drawn only while the canvas is |
 | `graph-back`, `graph-plan-name` | `button`, `h2` | the way back to the overview and the open plan's id, drawn only on a plan opened from it |
+| `graph-done` | `button` | shows or hides the finished tasks of the open plan; drawn only when the read holds some and some task is unfinished. Each also carries `data-shown`, which no rule selects |
 | `graph-overview`, `graph-plan` | `ul`, `li` → `button` | one box per plan; `data-state` is `live`, `ready`, `blocked`, `quiet` or `done` |
 | `graph-plan-title`, `graph-plan-counts` | `span`s inside a box | the plan's id and its open and done counts |
 | `graph-plan-live`, `graph-plan-ready`, `graph-plan-blocked` | `span`s inside a box | how many tasks are running, ready and blocked, each only when not zero |
