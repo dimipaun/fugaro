@@ -477,6 +477,53 @@ func TestSettingsUnsetRemovesTheKeyRatherThanWritingTheDefault(t *testing.T) {
 	}
 }
 
+// settingsLayerVision is a layer file whose defaults.agent.models block names
+// the vision slot beside another role: the slot is the key these tests remove,
+// and the member beside it is what keeps the block a mapping once it leaves —
+// the layer's loader refuses a `models:` left with no member under it.
+const settingsLayerVision = "defaults:\n  agent:\n    models:\n      vision: claude-opus-5\n      reviewer: claude-opus-5\n"
+
+// TestSettingsUnsetsAModelKeyTheModelsFamilyOwns: every model key is written by
+// `fugaro models use`, which has no form that takes one away — so refusing the
+// whole family left the key unremovable by any command, which is #6733. A
+// removal states no value, so it hands the decision back to the layer below
+// exactly as spec §4.3 says, and the key `models use` wrote is what goes.
+func TestSettingsUnsetsAModelKeyTheModelsFamilyOwns(t *testing.T) {
+	settingsWriteHome(t)
+	path := settingsWriteLayerFile(t, settingsLayerVision)
+	noTerminal(t)
+	if out, _, err := execute(t, "settings", "unset", "agent.models.vision", "--layer", "project"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	got := readFileString(t, path)
+	if strings.Contains(got, "vision") {
+		t.Errorf("unset left the slot behind:\n%s", got)
+	}
+	if !strings.Contains(got, "reviewer") {
+		t.Errorf("the removal took the role beside it too:\n%s", got)
+	}
+}
+
+// TestSettingsUnsetsAModelKeyAtItsLayerSpelling: the same key at the spelling
+// `fugaro models use` writes and the read prints,
+// `layer.defaults.agent.models.*` — a removal has to reach it too, or the key a
+// write leaves in the layer file has no command that clears it.
+func TestSettingsUnsetsAModelKeyAtItsLayerSpelling(t *testing.T) {
+	settingsWriteHome(t)
+	path := settingsWriteLayerFile(t, settingsLayerVision)
+	noTerminal(t)
+	if out, _, err := execute(t, "settings", "unset", "layer.defaults.agent.models.reviewer", "--layer", "project"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	got := readFileString(t, path)
+	if strings.Contains(got, "reviewer") {
+		t.Errorf("unset left the slot behind:\n%s", got)
+	}
+	if !strings.Contains(got, "vision") {
+		t.Errorf("the removal took the slot beside it too:\n%s", got)
+	}
+}
+
 // TestSettingsUnsetOfACeilingAsksForTheTypedProjectName: removal crosses the
 // same boundary as loosening (spec §4.3), so with no terminal and no --yes it
 // is refused; --yes is the other answer D1107 allows outside a coding agent's

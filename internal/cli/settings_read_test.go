@@ -506,6 +506,41 @@ func TestSettingsWinsNamesALayerTheRowHas(t *testing.T) {
 	}
 }
 
+// settingsLayerVisionDoc is a project layer whose defaults.agent block names the
+// vision slot: the model a stage runs when its own cannot read an image, which
+// `fugaro models use` writes into the project layer and no repository states
+// (#6732).
+const settingsLayerVisionDoc = `version: 1
+project: aurora
+gcp_project: proj-1234
+defaults:
+  git: { provider: github }
+  agent: { model: claude-sonnet-5-5, models: { reviewer: claude-opus-5, background: claude-haiku-4-5, vision: claude-opus-5 } }
+`
+
+// TestSettingsReadsAProjectOnlyKeyFromTheLayer: the project scope reports what
+// the project layer's defaults state for a key whose only layer is the
+// project's. agent.models.vision is one (config.Scopes, InProject alone), and
+// the read printed the key's default for it — WINS default, `unset = none` —
+// while `fugaro config show` read the very value, because the layer was consulted
+// only for a key a repository's own file may carry (#6732).
+func TestSettingsReadsAProjectOnlyKeyFromTheLayer(t *testing.T) {
+	settingsFixture(t, "")
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234",
+		CheckedAt: time.Now(), YAML: settingsLayerVisionDoc,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	row := rowOf(t, readSettingsJSON(t, "agent.models.vision"), "agent.models.vision", "project")
+	if row.Wins != settings.LayerProject {
+		t.Errorf("wins = %q, want %q: the layer's defaults state the slot", row.Wins, settings.LayerProject)
+	}
+	if got := deref(row.Value); got != "claude-opus-5" {
+		t.Errorf("value = %q, want the layer's claude-opus-5", got)
+	}
+}
+
 // TestSettingsValueAtReadsANamedStringKeyedMap: a path element is text, so a
 // map is addressable by a string key whatever the key type is *named* —
 // config.AB's exchange_rate is map[rigor.Rigor]float64, and a comparison of the

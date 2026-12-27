@@ -707,6 +707,13 @@ func settingsWriteRow(key string) (settings.Row, error) {
 	return settingsWriteRowHinted(key, false)
 }
 
+// settingsUnsetRow is settingsWriteRow for a removal: the same row and the same
+// refusals but the family's, because a removal states no value to be judged —
+// see settingsRefuseRow.
+func settingsUnsetRow(key string) (settings.Row, error) {
+	return settingsRowHinted(key, false, true)
+}
+
 // settingsWriteListRow is settingsWriteRow for an --add or a --remove: the same
 // row and the same refusals, and a hint narrowed to the keys that take a list,
 // because a scalar answered `--add` with itself is a name the person has to
@@ -720,12 +727,18 @@ func settingsWriteListRow(key string) (settings.Row, error) {
 // which rows this path writes is the same question either way. What it finds is
 // refused by settingsRefuseRow.
 func settingsWriteRowHinted(key string, list bool) (settings.Row, error) {
+	return settingsRowHinted(key, list, false)
+}
+
+// settingsRowHinted is the row a write or a removal names, refused by
+// settingsRefuseRow.
+func settingsRowHinted(key string, list, remove bool) (settings.Row, error) {
 	row, registry, ok := settingsWriteLookup(key)
 	if !ok {
 		return settings.Row{}, userErr("%s: no setting has that name; the nearest are %s",
 			key, strings.Join(nearestSettings(key, settingsWriteHintRows(list)), ", "))
 	}
-	return settingsRefuseRow(key, registry, row)
+	return settingsRefuseRow(key, registry, row, remove)
 }
 
 // settingsRefuseRow is the refusals over a row and the registry spelling that
@@ -735,15 +748,24 @@ func settingsWriteRowHinted(key string, list bool) (settings.Row, error) {
 // leaves) and a row built here must meet the same sentences in the same order as
 // one found in the registry — a second copy of them would be a second answer to
 // what the generic path writes.
-func settingsRefuseRow(key, registry string, row settings.Row) (settings.Row, error) {
+func settingsRefuseRow(key, registry string, row settings.Row, remove bool) (settings.Row, error) {
 	if row.Sensitive {
 		return settings.Row{}, userErr("%s is a sensitive setting, and the generic path never writes one: its value would be printed in the diff this command shows (spec §2.3)", key)
 	}
 	if family, ok := settingsFamilyCommands[row.Owner]; ok {
-		if w, ok := settingsRefusalWriter(key); ok {
-			return settings.Row{}, userErr("%s", settingsRefusalNamesTheWriter(key, row, w))
+		// A removal states no value, so it is not the second writer of a
+		// family's key: taking the key out hands the decision back to the layer
+		// below (spec §4.3) rather than writing anything, and for a key the
+		// generic path's own list carries it is the one command there is —
+		// `fugaro models use` writes `agent.models.vision` and has no form that
+		// clears it (#6733). The family's sentence stays for every other key,
+		// and for a write either way.
+		if !remove || !settingsGenericKey(registry) {
+			if w, ok := settingsRefusalWriter(key); ok {
+				return settings.Row{}, userErr("%s", settingsRefusalNamesTheWriter(key, row, w))
+			}
+			return settings.Row{}, userErr("%s is written by %s, not by the generic path: settings set writes no route, price, rigor mode, floor, account, job profile, credential, clone URL, image map, binary admission or workspace key", key, family)
 		}
-		return settings.Row{}, userErr("%s is written by %s, not by the generic path: settings set writes no route, price, rigor mode, floor, account, job profile, credential, clone URL, image map, binary admission or workspace key", key, family)
 	}
 	if strings.Contains(key, "*") {
 		return settings.Row{}, userErr("%s varies with a name this command does not take: a key with a * is a map entry, and a map has no generic form", key)
@@ -1772,7 +1794,7 @@ func settingsEntryRow(key string) (settings.Row, error) {
 	if len(row.Layers) == 0 {
 		return settings.Row{}, userErr("%s: no row of the settings registry names a member of it, so this Fugaro has no layer to write the block in", key)
 	}
-	return settingsRefuseRow(key, pattern, row)
+	return settingsRefuseRow(key, pattern, row, false)
 }
 
 // settingsEntryAddr is the entry an entry write is about, in the old bytes and
@@ -3545,7 +3567,7 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 		return userErr("settings unset takes one key")
 	}
 	key := args[0]
-	row, err := settingsWriteRow(key)
+	row, err := settingsUnsetRow(key)
 	if err != nil {
 		return err
 	}

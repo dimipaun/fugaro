@@ -579,7 +579,7 @@ func (r *settingsRead) projectRow(row settings.Row) setting {
 				localFile = r.localFileOf(row.Key)
 			}
 		}
-	case isYAMLKey(row) && r.layer != nil && r.layer.SetsDefault(row.Key):
+	case settingsStatedInTheLayer(row) && r.layer != nil && r.layer.SetsDefault(row.Key):
 		// The layer's defaults: are the project level of a fugaro.yaml key
 		// (spec §2.2), so the project scope reports the value a run gets from
 		// them rather than the key's built-in default. Two answers from two
@@ -858,6 +858,22 @@ func isYAMLKey(row settings.Row) bool {
 		}
 	}
 	return false
+}
+
+// settingsStatedInTheLayer reports whether the project layer's own file states
+// the key under its `defaults:` block, which is the form `fugaro update` writes
+// there and the form the layer's text is asked about. It is isYAMLKey's
+// question widened by one layer: a key whose layers are the project's alone is
+// still a fugaro.yaml key — `agent.models.vision` and the slots beside it are
+// written into `layer.defaults.agent.models.*` by `fugaro models use` and
+// stated nowhere else — and asking only for the repository's layers printed the
+// key's default for a value the layer sets (#6732).
+//
+// The two questions stay apart: a repository's own file may not carry one of
+// these (config.Scopes says InProject), so repoRow keeps answering them from
+// the project scope with isYAMLKey rather than reading the checkout's file.
+func settingsStatedInTheLayer(row settings.Row) bool {
+	return isYAMLKey(row) || slices.Contains(row.Layers, settings.LayerProject)
 }
 
 // settingsLocalWins reports whether this machine's config is a value a run gets
