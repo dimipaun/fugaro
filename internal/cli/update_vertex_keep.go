@@ -69,13 +69,19 @@ func (e *initEngine) keepVertex(ctx context.Context) error {
 // is read where this machine's own file holds no table — the run is not
 // migrated, so the file records no route and nothing else states the need — and
 // it is what tells a run that has lost the Vertex role to restore it (#7138).
+//
+// The pools are the node's whole set (RoutingPools) and not the key's own
+// list: a chain through a pool reaches Vertex wherever the pool is declared,
+// and `craft_pools` is where a reader resolves a pool source — the key's list
+// alone is a route this reader would miss, which is the lost role all over
+// again.
 func publishedPolicyNamesVertex(node *projectpolicy.Policy) bool {
 	if node == nil || node.ModelRouting == nil {
 		return false
 	}
 	return infra.ChainsNameVertex(&localcfg.Config{
 		ModelRouting: node.ModelRouting.Entries,
-		Pools:        node.ModelRouting.Pools,
+		Pools:        node.RoutingPools(),
 		Credentials:  node.CraftCredentials,
 	})
 }

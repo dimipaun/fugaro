@@ -166,6 +166,19 @@ func vertexPolicyNode(t *testing.T, repos ...string) map[string]any {
 	}
 }
 
+// vertexPoolPolicyNode is vertexPolicyNode whose table reaches Vertex through a
+// pool: the pool is declared only in craft_pools, the block a reader resolves a
+// pool source against, and it holds the built-in Vertex credential.
+func vertexPoolPolicyNode(t *testing.T, repos ...string) map[string]any {
+	t.Helper()
+	node := vertexPolicyNode(t, repos...)
+	node["model_routing"] = map[string]any{
+		"entries": []any{map[string]any{"match": "claude-*", "chain": []any{map[string]any{"kind": "pool", "pool": "gcp"}}}},
+	}
+	node["craft_pools"] = []any{map[string]any{"name": "gcp", "owner": "owner@example.com", "members": []any{"vertex"}}}
+	return node
+}
+
 // TestUpdateRestoresVertexThePolicyNames is #7138: a state that has already lost
 // the Vertex API and the credentials service's role — a drop a converging run
 // could make before every one of them guarded it (#7084) — is restored by the
@@ -175,8 +188,27 @@ func vertexPolicyNode(t *testing.T, repos ...string) map[string]any {
 // this machine's own file holds no table; an installation its policy does not
 // route to Vertex is left alone (TestUpdateRecordsNoVertexByDefault).
 func TestUpdateRestoresVertexThePolicyNames(t *testing.T) {
+	restoreVertexFromThePolicy(t, vertexPolicyNode(t, enrolledRootsSandbox, enrolledRootsSibling))
+}
+
+// TestUpdateRestoresVertexThePoolRoutesTo is the same journey through the node's
+// other pool block: the table names no Vertex source of its own, it routes every
+// Claude model to a pool, and that pool is declared only in `craft_pools` — the
+// block internal/credsvc resolves a source of kind pool against (RoutingPools).
+// The chain still reaches Vertex, so the state that lost the role gets it back;
+// a reader of the key's own list alone would leave it off (#7138).
+func TestUpdateRestoresVertexThePoolRoutesTo(t *testing.T) {
+	restoreVertexFromThePolicy(t, vertexPoolPolicyNode(t, enrolledRootsSandbox, enrolledRootsSibling))
+}
+
+// restoreVertexFromThePolicy is one node's journey: the state has lost Vertex,
+// the node still routes to it, and the update restores it and records it. The
+// second update finds the record and writes nothing, which is what keeps a
+// project that is up to date from being moved by this every time.
+func restoreVertexFromThePolicy(t *testing.T, node map[string]any) {
+	t.Helper()
 	r := vertexKeepRig(t, plainState)
-	r.db.Set(projectpolicy.PathShared(), vertexPolicyNode(t, enrolledRootsSandbox, enrolledRootsSibling))
+	r.db.Set(projectpolicy.PathShared(), node)
 	out, err := r.update(t)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
