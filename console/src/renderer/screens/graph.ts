@@ -1478,7 +1478,10 @@ function header(factory: ScreenFactory, picture: GraphPicture): ScreenElement {
     literal(view, GRAPH_VIEW_LABELS[picture.state.view])
   }
 
-  const only = open === null || picture.state.view !== 'graph' ? null : planOf(picture.model, open)
+  // A checkout with one plan opens on it, with no plan chosen.
+  const plans = picture.model.columns.flatMap((column) => column.plans)
+  const sole = picture.overview === undefined && plans.length === 1 ? plans[0] : undefined
+  const only = picture.state.view !== 'graph' ? null : open === null ? (sole ?? null) : planOf(picture.model, open)
   const toggle = only === null ? null : doneToggle(only, picture.state)
   if (toggle !== null) {
     const done = cell(actions, factory, 'button', 'graph-done')

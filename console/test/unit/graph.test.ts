@@ -1998,6 +1998,28 @@ describe('the graph screen and the scale it is drawn at', () => {
     expect(cardsIn(drawingOf(screen))).toHaveLength(GRAPH_BIG_PLAN + 3)
   })
 
+  it('graph: a checkout with one big plan has the done button and no back button', async () => {
+    const screen = new GraphScreen({
+      factory: new Surface(new FakeDocument()),
+      client: new GraphLayoutClient(() => new ElkWorker()),
+      theme: 'light',
+      overview: true,
+    })
+    const big = wideLevel(GRAPH_BIG_PLAN)
+    await screen.load(
+      {
+        ...big,
+        plans: big.plans.map((plan) => ({
+          ...plan,
+          nodes: plan.nodes.map((node, at) => (at === 1 ? { ...node, state: 'done' as const } : node)),
+        })),
+      },
+      [],
+    )
+    expect(classedIn(drawingOf(screen), 'graph-back')).toHaveLength(0)
+    expect(classedIn(drawingOf(screen), 'graph-done')[0]?.textContent).toBe('Show 1 done')
+  })
+
   it('graph: wraps a wide level of compact cards', async () => {
     // Cards with no run, pull request or mark are packed: a level holds at most
     // `COMPACT_LAYER_WIDTH` of them.
