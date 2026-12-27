@@ -1,4 +1,5 @@
 // Package config loads and validates a repository's fugaro.yaml (design §5.1).
+// Resolve merges the project layer in and hands back the notes of what it dropped.
 package config
 
 import (
