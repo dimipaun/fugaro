@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -220,6 +222,40 @@ func TestLocalPlacementEndToEnd(t *testing.T) {
 		t.Errorf("logs read another run's container: %v", err)
 	}
 	d.labels[0] = labels
+
+	// Once the container is gone the kept log is read, this run's only (#7176).
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	kept := filepath.Join(state, "fugaro", "local-logs")
+	if err := os.MkdirAll(kept, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{first, second} {
+		if err := os.WriteFile(filepath.Join(kept, "fugaro-"+id+".log"), []byte("2026-09-27T10:00:00Z line of "+id+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runs, runLabels := d.runs, d.labels
+	d.runs, d.labels = nil, nil
+	if out, errOut, err := execute(t, "logs", first); err != nil || !strings.Contains(out, "line of "+first) {
+		t.Errorf("the kept log: %v\n%s%s", err, out, errOut)
+	}
+	forgedLaunch := *l
+	forgedLaunch.Execution = strings.Replace(l.Execution, first, second, 1)
+	launchKey := "runs/" + appSlug + "/" + first + "/launch.json"
+	writeLaunch := func(l runstore.Launch) {
+		data, err := json.Marshal(l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeBucketFile(t, f, launchKey, string(data))
+	}
+	writeLaunch(forgedLaunch)
+	if out, _, err := execute(t, "logs", first); err == nil || strings.Contains(out, "line of "+second) {
+		t.Errorf("a record naming another run's container read its log: %v\n%s", err, out)
+	}
+	writeLaunch(*l)
+	d.runs, d.labels = runs, runLabels
 
 	// A record naming any other execution never takes cancel off the container.
 	for name, forged := range map[string]string{

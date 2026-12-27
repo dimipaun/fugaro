@@ -470,6 +470,8 @@ def pending(path):
 # a reader matching the other shape finds no row at all on a real run.
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 STEP_GLYPHS = ("✔", "+", "–", "-", "✖", "x", "!")
+# The command prints a stage under its plain-words name (initflow's DisplayName).
+SHOWN = {"Publishing the policy": "policy", "Onboarding the repositories": "repository"}
 STEP_ROW = re.compile(r"^(?:%s) +([^\s:]+)(?:$|[ \t:])"
                       % "|".join(re.escape(g) for g in STEP_GLYPHS))
 
@@ -501,6 +503,8 @@ def transcript(*paths):
     print("read=yes")
     counts = {}
     for line in ANSI.sub("", text).splitlines():
+        for shown, stage in SHOWN.items():
+            line = line.replace(" " + shown, " " + stage, 1)
         m = STEP_ROW.match(line)
         if m:
             counts[m.group(1)] = counts.get(m.group(1), 0) + 1

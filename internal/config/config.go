@@ -1,6 +1,5 @@
 // Package config loads and validates a repository's fugaro.yaml (design §5.1).
-// It is the repository layer: the project layer sets the shared defaults and
-// policy merges the two, so only tightening wins.
+// It is the only place repo-specific behaviour is configured; Fugaro stays generic.
 package config
 
 import (

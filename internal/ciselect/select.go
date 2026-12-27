@@ -23,9 +23,10 @@ const readMapPath = "docs/ci-affected-tests/read-map.json"
 // the bare `ci` of a workflow from before the run-name among them, is not one.
 const fullRunTitle = "ci (full)"
 
-// DefaultMaxLegs is the legs a run may spend: ci.yml's matrix has 27 today,
-// and a selected run is never wider than the full one it replaces.
-const DefaultMaxLegs = 27
+// DefaultMaxLegs is the legs a run may spend, the full run's matrix: the
+// families of cli (24), scripts (8) and runner (6), and 8 packed legs. A
+// selected run is never wider than the full one it replaces.
+const DefaultMaxLegs = 46
 
 // A doubt is a full run, and it names itself (R8): the reason is printed on the
 // run's summary, and a reader of the run goes by it.
@@ -681,9 +682,9 @@ func underTree(p string, trees []string) bool {
 }
 
 // legBudget is what the packer may spend on the packages it packs: the run's
-// ceiling less the legs the cli and scripts families take whole, which CS3
-// spends whatever the budget says. A full run comes out at the 27 legs ci.yml's
-// matrix has today, and a selected one is never wider.
+// ceiling less the legs the cli, scripts and runner families take whole, which
+// CS3 spends whatever the budget says. A full run comes out at DefaultMaxLegs,
+// and a selected one is never wider.
 func legBudget(chosen []string, ceiling int) int {
 	if ceiling < 1 {
 		ceiling = DefaultMaxLegs
@@ -695,6 +696,8 @@ func legBudget(chosen []string, ceiling int) int {
 			budget -= packCliUpdateLegs + packCliOtherLegs
 		case packScriptsPkg:
 			budget -= packScriptsNonliveLegs + packScriptsLiveLegs
+		case packRunnerPkg:
+			budget -= packRunnerLegs
 		}
 	}
 	if budget < 1 {

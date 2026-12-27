@@ -16,6 +16,7 @@ import (
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/backend/docker"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -92,7 +93,13 @@ func runLogs(cmd *cobra.Command, o *logsOptions, ref string) error {
 		}
 		be, err = env.checkedBackend(ctx, l.Execution, s.Slug(), s.RunID())
 		if errors.Is(err, backend.ErrNotFound) {
-			return userErr("run %s has ended, and its container's logs went with it", task.ShortRun(s.RunID()))
+			// The kept log is read by the container's name, which the run's
+			// own objects wrote: only this run's is printed.
+			local := env.dockerBackend(docker.Options{})
+			if !strings.HasSuffix(l.Execution, "/containers/fugaro-"+s.RunID()) || !local.HasKeptLog(l.Execution) {
+				return userErr("run %s has ended, and no log of it was kept", task.ShortRun(s.RunID()))
+			}
+			be, err = local, nil
 		}
 		if err != nil {
 			return remote(err)
