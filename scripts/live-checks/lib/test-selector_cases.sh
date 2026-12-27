@@ -39,7 +39,12 @@ run)
   ;;
 runs)
   [ ! -e "$FAKE_DIR/pending-after" ] || cp "$FAKE_DIR/pending-after" "$FAKE_DIR/pending"
-  cat "$FAKE_DIR/show.json"
+  if [ -e "$FAKE_DIR/show-first.json" ]; then
+    cat "$FAKE_DIR/show-first.json"
+    rm "$FAKE_DIR/show-first.json"
+  else
+    cat "$FAKE_DIR/show.json"
+  fi
   ;;
 logs) cat "$FAKE_DIR/logs" ;;
 *) exit 64 ;;
@@ -136,6 +141,13 @@ test_never_terminal() {
   exec_case
   expect_status "$rc" 2 never-terminal
 }
+test_early_end() {
+  run_case early-end
+  echo '{"status":"infra_error","outcome":"none"}' >"$dir/show-first.json"
+  echo '{}' >"$dir/show.json"
+  exec_case
+  expect_status "$rc" 2 early-end
+}
 test_pass() {
   run_case pass
   exec_case
@@ -156,7 +168,7 @@ t() {
 }
 run_tests() { # run_tests CASE...: the shared cases and the check's own
   local c
-  for c in test_pass test_agent test_forbidden test_selection_off test_dry_run test_never_terminal "$@"; do t "$c"; done
+  for c in test_pass test_agent test_forbidden test_selection_off test_dry_run test_never_terminal test_early_end "$@"; do t "$c"; done
   [ "$failures" = 0 ] || { echo "$failures failure(s)" >&2; exit 1; }
   echo "check${CHECK}_test.sh: ok"
 }
