@@ -70,7 +70,7 @@ func TestDocsChecks520521AreRegistered(t *testing.T) {
 	for _, c := range visionChecks {
 		rowMarker, sectionMarker := "**owner-run, passed 2026-12-26**", "**passed 2026-12-26"
 		if c.number == "521" {
-			rowMarker, sectionMarker = "**owner-run. attempted 2026-12-04, blocked by #4765**", "**attempted 2026-12-04, no result.**"
+			rowMarker, sectionMarker = "**owner-run, passed 2026-12-26**", "**passed 2026-12-26"
 		}
 		row := bitbucketWorkspaceCheckRowRE(c.number).FindString(register)
 		if row == "" {
