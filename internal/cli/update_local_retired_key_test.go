@@ -1100,6 +1100,26 @@ func TestSetupRefusesAnUnrecordedFileBeforeItAppliesAnything(t *testing.T) {
 	}
 }
 
+// TestAPendingSetupRefusesAnUnrecordedFileBeforeItPlans: setup_pending is a
+// first run with a local config, so config pull works and the published
+// schedules are not planned over.
+func TestAPendingSetupRefusesAnUnrecordedFileBeforeItPlans(t *testing.T) {
+	r := newLocalRetiredRig(t)
+	fakeTerminal(t)
+	r.failsAStage(t)
+	r.appendConfig(t, "setup_pending: installation\n")
+	r.b.moveBucket(t, layerAfterUpdate(t, layerNewer("7"))+"jobs:\n  catalog_check: { paused: true }\n  reports: { paused: true }\n")
+	recordLayer(t, layerNewer("2"), "")
+	plans := len(r.ran(t, "plan"))
+	out, errOut, err := executeStdin(t, "", "setup", "--gcp-project", initProject, "--rigor", "startup", "--budget", "100", "--budget-currency", "USD", "--billing-account", "000000-000000-000000")
+	if err == nil || !strings.Contains(err.Error(), "fugaro config pull") {
+		t.Fatalf("setup did not refuse on the settings: %v\n%s%s", err, out, errOut)
+	}
+	if got := len(r.ran(t, "plan")); got != plans {
+		t.Errorf("setup planned %d roots before refusing", got-plans)
+	}
+}
+
 // TestASetupFirstRunDoesNotRefuseTheFileAtItsHead: a machine that holds no
 // local config for this project is joining it, and the head's refusal names
 // fugaro config pull — which cannot run without a project, so that refusal
