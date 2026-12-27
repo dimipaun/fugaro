@@ -218,6 +218,30 @@ func TestMigrate(t *testing.T) {
 			}},
 		},
 	}, {
+		// #6880: the shared pool serves an admitted repository whose file names no
+		// auth at all, exactly as it serves one that names an account (D4200). The
+		// retired rule answers such a file nothing, and nothing is not a source a
+		// chain can name: the run that was refused goes out on the pool after the
+		// migration, which is a move like any other and is reported (buildMoves).
+		name: "an absent auth reaches the shared pool where the installation has one",
+		in: Installation{
+			Project:  "acme/widgets",
+			Accounts: []Account{{Name: "ada", AllowDataTo: []string{"acme/api"}}},
+			Repos: []Repo{{
+				Name:   "acme/api",
+				Models: []Model{claude("claude-haiku-4-5")},
+			}},
+		},
+		want: Table{{
+			Match: "claude-haiku-4-5",
+			Chain: []Source{{Kind: KindPool, Pool: SharedPool}},
+		}},
+		moves: []Move{{
+			Repo:  "acme/api",
+			Model: "claude-haiku-4-5",
+			To:    SourceName{Kind: KindPool, Name: SharedPool},
+		}},
+	}, {
 		name: "a Vertex model with no spelling reaches nothing, even where the file names an account",
 		in: Installation{
 			Project:        "acme/widgets",
