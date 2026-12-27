@@ -214,8 +214,8 @@ image)
     *)
       printf '%s|%s\n' "${3:-}" "sha256:1111111111111111111111111111111111111111111111111111111111111111" >>"$catalog"
       if [[ " $* " == *" --no-apply "* ]]; then
-        pending_add catalog-build repository policy
-        saved_line catalog-build, repository, policy
+        pending_add policy catalog-build repository
+        saved_line policy, catalog-build, repository
       else
         printf 'Image %s added and now available to your jobs.\n' "${3:-}"
       fi
@@ -233,8 +233,8 @@ image)
       grep -v "^${3:-}|" "$catalog" >"$catalog.tmp" 2>/dev/null || true
       mv "$catalog.tmp" "$catalog"
       if [[ " $* " == *" --no-apply "* ]]; then
-        pending_add catalog-build repository policy
-        saved_line catalog-build, repository, policy
+        pending_add policy catalog-build repository
+        saved_line policy, catalog-build, repository
       else
         printf 'Image %s removed.\n' "${3:-}"
       fi
@@ -323,24 +323,24 @@ apply)
   dup)
     stage_row repository
     stage_row policy
-    printf 'applied catalog-build, repository, policy, policy\n'
+    printf 'applied policy, catalog-build, repository, policy\n'
     : >"$pending"
     ;;
   norow)
-    printf 'applied catalog-build, repository, policy\n'
+    printf 'applied policy, catalog-build, repository\n'
     : >"$pending"
     ;;
   twicerow)
     stage_row repository
     stage_row policy
     stage_row policy
-    printf 'applied catalog-build, repository, policy\n'
+    printf 'applied policy, catalog-build, repository\n'
     : >"$pending"
     ;;
   keep)
     stage_row repository
     stage_row policy
-    printf 'applied catalog-build, repository, policy\n'
+    printf 'applied policy, catalog-build, repository\n'
     ;;
   *)
     while IFS= read -r step; do
@@ -507,9 +507,9 @@ test_the_happy_path_passes() {
   expect_contains "$(fact_line saved)" "PASS" "the saved row"
   expect_contains "$(fact_line saved)" "three changes" "the saved row counts them"
   expect_contains "$(fact_line status)" "PASS" "the status row"
-  expect_contains "$(fact_line status)" "catalog-build, repository, policy" "the status row names the three steps"
+  expect_contains "$(fact_line status)" "policy, catalog-build, repository" "the status row names the three steps"
   expect_contains "$(fact_line applied)" "PASS" "the applied row"
-  expect_contains "$(fact_line applied)" "catalog-build, repository, policy" "the applied row names the three steps"
+  expect_contains "$(fact_line applied)" "policy, catalog-build, repository" "the applied row names the three steps"
   expect_contains "$(fact_line stages)" "PASS" "the stages row"
   expect_contains "$(fact_line stages)" "policy x1" "the stages row counts the policy stage once"
   expect_contains "$(fact_line owed)" "owes nothing" "the owed row"
@@ -654,7 +654,7 @@ test_a_saved_line_that_names_the_wrong_steps_is_a_fail() {
   run391_default
   expect_status "$status" 1 "a saved line naming the wrong steps"
   expect_contains "$(fact_line saved)" "FAIL" "the saved row"
-  expect_contains "$(fact_line saved)" "catalog-build, repository, policy" "the saved row says which steps an image add owes"
+  expect_contains "$(fact_line saved)" "policy, catalog-build, repository" "the saved row says which steps an image add owes"
   expect_contains "$(fact_line claim)" "FAIL" "the claim row"
 }
 

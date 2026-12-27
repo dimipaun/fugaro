@@ -605,10 +605,10 @@ fugaro_flags() { # fugaro_flags -- extra flags...
 
 # flags_into NAME: read fugaro_flags into the named array.
 flags_into() { # flags_into ARRAY
-  local -n dest=$1
-  dest=()
+  # No `local -n`: macOS ships bash 3.2.
   local line
-  while IFS= read -r line; do dest+=("$line"); done < <(fugaro_flags)
+  eval "$1=()"
+  while IFS= read -r line; do eval "$1+=(\"\$line\")"; done < <(fugaro_flags)
 }
 
 # ------------------------------------------------------------ the installation

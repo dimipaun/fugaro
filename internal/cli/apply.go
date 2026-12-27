@@ -415,16 +415,45 @@ func applyRunRecord(cmd *cobra.Command, r *initRun, run *stepRun, lc *localcfg.C
 	// notice its no-catalog arm answers with, a step line — is not the answer.
 	answer := cmd.OutOrStdout()
 	cmd.SetOut(cmd.ErrOrStderr())
-	// The catalog image is the one step that is not a stage, and apply.Order
-	// puts it first (D1577): the image is what the project's jobs run, so a run
-	// that cannot build it must not go on to publish the policy that names it.
-	// A build that fails leaves every step owed, this one included, so running
-	// this command again finishes the whole job.
-	if slices.Contains(names, apply.CatalogBuild) {
+	stageNames := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == apply.CatalogBuild || n == apply.ConfigMirror })
+	states := map[string]initflow.StageResult{}
+	var unanswered []string
+	var res *initflow.Result
+	var runErr error
+	runNamed := func(names []string) {
+		stages, un := stagesNamed(e, names...)
+		unanswered = append(unanswered, un...)
+		opts := e.options()
+		opts.ReportBorrowed = true
+		res, runErr = e.r.runStages(cmd.Context(), stages, opts)
+		if res != nil {
+			for _, st := range res.Stages {
+				states[st.Name] = st
+			}
+		}
+	}
+	// The catalog image is the one step that is not a stage (D1577), and it
+	// runs between two halves of the rest, as apply.Order lists them: after the
+	// publish, because the credentials service clones an entry's repository only
+	// for the published catalog (#7098), and before the redeploy that pins its
+	// digest. A publish that fails stops the build, which could only be refused.
+	// A build that fails leaves the entry published and every step owed, so
+	// running this command again finishes the whole job: until then a job keeps
+	// the image it has, as after a build `fugaro update` could not finish.
+	building, stopped := slices.Contains(names, apply.CatalogBuild), false
+	if building && slices.Contains(stageNames, initflow.Policy) {
+		runNamed([]string{initflow.Policy})
+		stopped = runErr != nil || res.Failed != nil || len(res.Left) > 0
+	}
+	switch {
+	case stopped:
+		// Only what was reached is named; the record keeps every step owed.
+		stageNames = []string{initflow.Policy}
+	case building:
 		if err := applyCatalogBuild(cmd, lc, run); err != nil {
 			// --json answers one document on every outcome (G2), and this arm
-			// returns ahead of the answer below: nothing ran, so the document
-			// is the record as it was read, with every step still owed. It goes
+			// returns ahead of the answer below: the document is the record as
+			// it was read, with every step still owed. It goes
 			// on the answer, which the redirect above is not pointed at.
 			if o.asJSON {
 				fmt.Fprintln(answer, string(applyDocJSON(lc, pending, recorded, applyCurrent(pending, recorded, path), nil, applyUnpublished{})))
@@ -435,12 +464,9 @@ func applyRunRecord(cmd *cobra.Command, r *initRun, run *stepRun, lc *localcfg.C
 		}
 		ran = append(ran, apply.CatalogBuild)
 	}
-
-	stageNames := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == apply.CatalogBuild || n == apply.ConfigMirror })
-	stages, unanswered := stagesNamed(e, stageNames...)
-	opts := e.options()
-	opts.ReportBorrowed = true
-	res, runErr := e.r.runStages(cmd.Context(), stages, opts)
+	if !stopped {
+		runNamed(slices.DeleteFunc(slices.Clone(stageNames), func(n string) bool { _, done := states[n]; return done }))
+	}
 	cmd.SetOut(answer)
 	// The mirror is a step of its own, after the stages that publish what it
 	// mirrors; one that is not done stays owed and fails nothing.
@@ -452,12 +478,6 @@ func applyRunRecord(cmd *cobra.Command, r *initRun, run *stepRun, lc *localcfg.C
 		}
 	}
 
-	states := map[string]initflow.StageResult{}
-	if res != nil {
-		for _, st := range res.Stages {
-			states[st.Name] = st
-		}
-	}
 	for _, n := range stageNames {
 		if slices.Contains(unanswered, n) {
 			// A name this door registers no stage under — the services slot,
@@ -476,6 +496,10 @@ func applyRunRecord(cmd *cobra.Command, r *initRun, run *stepRun, lc *localcfg.C
 		}
 		kept = append(kept, n)
 	}
+	if stopped {
+		kept = append(kept, apply.CatalogBuild)
+	}
+	ran = apply.Order(ran)
 
 	policyWarned := states[initflow.Policy].Warned
 

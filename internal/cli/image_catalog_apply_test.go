@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -63,6 +64,7 @@ func imageAddChainWorld(t *testing.T) (*initRig, *gcpfake.Build) {
 	// node is the owner's typed confirmation, which a chain has no terminal
 	// for).
 	r, db := applyWorld(t)
+	r.budget = db
 	// An applied installation whose repository plan has nothing to change:
 	// update --repo of the listed acme/sandbox runs to its end (repoReady).
 	r.repoReady(t)
@@ -254,5 +256,69 @@ func TestAgentMayEditImages(t *testing.T) {
 				t.Errorf("an agent's session was refused %s:\n%s", strings.Join(tc.args, " "), got)
 			}
 		})
+	}
+}
+
+// TestImageAddPublishesBeforeTheBuild (#7098): the credentials service clones
+// an entry's repository only for the published catalog, so the entry is
+// published by the time the build's credential step runs. A build that fails
+// leaves it published and every step owed, and `fugaro apply` finishes the job
+// in the same order.
+func TestImageAddPublishesBeforeTheBuild(t *testing.T) {
+	r, fb := imageAddChainWorld(t)
+	published := func() bool {
+		return strings.Contains(fmt.Sprint(r.budget.Value(projectpolicy.PathShared())), "name:extra")
+	}
+	atCredential := []bool{}
+	fb.SetStep("credential", func(string) error {
+		atCredential = append(atCredential, published())
+		return nil
+	})
+	fb.FailStep = "build"
+	df := entryDockerfile(t, catalogBuildInline)
+
+	out, errOut, err := executeStdin(t, "", "image", "add", "extra", "--inline", df)
+	if err == nil {
+		t.Fatalf("a build that failed exited 0:\n%s", out+errOut)
+	}
+	if !slices.Equal(atCredential, []bool{true}) {
+		t.Fatalf("the entry was published at the credential step: %v, want one build and true\n%s", atCredential, out+errOut)
+	}
+	want := []string{initflow.Policy, apply.CatalogBuild, initflow.Repository}
+	if got := record(t).Names(); !slices.Equal(got, want) {
+		t.Errorf("after the failed build the record owes %v, want %v", got, want)
+	}
+
+	fb.FailStep = ""
+	out, errOut, err = executeStdin(t, "", "apply", "--json")
+	if err != nil {
+		t.Fatalf("apply after the failed build: %v\n%s", err, out+errOut)
+	}
+	if doc := applyDocOf(t, out); !slices.Equal(doc.Applied, want) || len(doc.Pending) != 0 {
+		t.Errorf("apply ran %v and left %v, want %v and nothing", doc.Applied, applySteps(doc.Pending), want)
+	}
+}
+
+// TestImageAddBuildsNothingWhenThePublishFails: the build of an entry nobody
+// published could only be refused, so it is not submitted and every step stays
+// owed.
+func TestImageAddBuildsNothingWhenThePublishFails(t *testing.T) {
+	r, fb := imageAddChainWorld(t)
+	r.budget.Deny(projectpolicy.PathShared())
+	df := entryDockerfile(t, catalogBuildInline)
+
+	out, errOut, err := executeStdin(t, "", "image", "add", "extra", "--inline", df)
+	if err == nil {
+		t.Fatalf("a publish that failed exited 0:\n%s", out+errOut)
+	}
+	if n := buildPosts(fb); n != 0 {
+		t.Errorf("%d builds were submitted for an entry that is not published", n)
+	}
+	want := []string{initflow.Policy, apply.CatalogBuild, initflow.Repository}
+	if got := record(t).Names(); !slices.Equal(got, want) {
+		t.Errorf("the record owes %v, want %v", got, want)
+	}
+	if !strings.Contains(out, "policy, catalog-build still owed") {
+		t.Errorf("the answer does not name the steps still owed:\n%s", out+errOut)
 	}
 }
