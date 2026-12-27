@@ -22059,7 +22059,7 @@ listing and state, the run's row, the pull request's labels, the repository's la
 audit lines — is removed on the way out, from the exit trap on a Ctrl-C as well, and the `restore` row is
 that reading (a FAILed row names the directory to remove by hand). Nothing else is left, because nothing
 else was made: the pull request, its branch and the run's record are the run's own, and the check neither
-closes, edits nor deletes any of them. **OWNER-RUN, NOT RUN: no agent runs any step of it.**
+closes, edits nor deletes any of them. **OWNER-RUN: no agent runs any step of it.**
 
 ## Check 611: a review of a Bitbucket pull request on the profile job (the sandbox Bitbucket repository's own project, never `belong`; run by you; RAN 2026-12-23)
 
@@ -28878,15 +28878,15 @@ echo "Check 1021 ready: installation=$INST (never belong)"
 
 **OWNER-RUN, NOT RUN: no agent runs any step of it.**
 
-## Check 1022: Stage 1's narrowing and misses over ten scoped runs (the repository you name, never `belong`; run by you; NOT RUN)
+## Check 1022: Stage 1's narrowing and misses over ten scoped runs (the repository you name, never `belong`; run by you; FAILED 2026-12-10)
 
 **Ran 2026-12-10 (owner): exit 2, the `scoped-runs` fact FAILED.** No run in the newest ten of `dimipaun/fugaro` named a verify scope, so the check had nothing to measure: every other fact passed and it wrote nothing. Not a verdict on U2. Re-run after ten scoped launches (`--verify-run` with `--verify-packages`); launches carry them from 2026-12-10.
 
-**NOT RUN.** Written by task **I1** of
+Written by task **I1** of
 [docs/test-level-selection/implementation-plan.md](test-level-selection/implementation-plan.md), whose
 **Check 1022** is stage 1's **O1c**. It answers **U2** — how far stage 1 narrows a typical one-area run,
 and how often a scoped verify misses a failure CI finds — by reading the scoped launches a repository has
-already had, rather than by launching new ones. It is **owner-run** and **NOT RUN**; the fact's answer is
+already had, rather than by launching new ones. It is **owner-run**; the fact's answer is
 written by hand into `docs/test-level-selection/measurement.md`.
 
 **What it measures.** One row per run of the newest **ten** of `--repo` (the window narrows with
@@ -28934,7 +28934,7 @@ could not read — which the block names by key.
 writes nothing anywhere but its own scratch directory: no run is launched and no model is called, so it
 costs wall clock and not money. Its Restore removes the scratch directory, which its exit trap does too.
 
-**OWNER-RUN, NOT RUN: no agent runs any step of it.** Its own automated proof is
+**OWNER-RUN: no agent runs any step of it.** Its own automated proof is
 `scripts/live-checks/check1022_test.sh`, which drives it against a fake `fugaro`, `go` and `gh` (no cloud,
 no repository) and is run by `go test ./scripts`.
 

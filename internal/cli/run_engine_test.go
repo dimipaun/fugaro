@@ -382,3 +382,24 @@ func TestUnknownEngineErrFitsTheLine(t *testing.T) {
 		})
 	}
 }
+
+// TestRunEngineNamesAFailedPolicyRead: an engine launch whose policy read
+// fails names that read, not a catalog it never saw (#6897).
+func TestRunEngineNamesAFailedPolicyRead(t *testing.T) {
+	noAgentSession(t)
+	f := newCloudFixture(t)
+	engineCheckout(t, f, runEngineRepoYAML)
+	publishEngines(t, f, engineCatalog)
+	f.budget.DB.DenyRead(projectpolicy.PathShared())
+
+	_, _, err := execute(t, "run", "--run-id", "20261213-100700-abcd", "--engine", "fast", "A task")
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "read its own policy") {
+		t.Fatalf("the launch: err = %v (exit %d), want the failed read named", err, ExitCode(err))
+	}
+	if strings.Contains(err.Error(), "published") {
+		t.Errorf("the refusal blames the catalog: %v", err)
+	}
+	if storedTask(t, f) {
+		t.Error("the refused launch stored its task")
+	}
+}

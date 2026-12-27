@@ -871,28 +871,40 @@ func (s *layerStage) clearRigorPending(p *layerPlan) error {
 	if p.lc == nil || p.lc.RigorPending == "" || p.configPath == "" {
 		return nil
 	}
-	old, err := localcfg.ReadConfigFile(p.configPath)
+	backup, err := cutConfigKey(p.configPath, "rigor_pending", "the wizard's rigor answer")
 	if err != nil {
-		return userErr("clearing the wizard's rigor answer from %s: %v", p.configPath, err)
+		return err
 	}
-	out, err := cutKey(old, []string{"rigor_pending"})
-	if err != nil {
-		return userErr("clearing the wizard's rigor answer from %s: %v", p.configPath, err)
-	}
-	if !yamledit.Changed(old, out) {
+	if backup == "" {
 		p.lc.RigorPending = ""
 		return nil
-	}
-	backup, err := backupConfigFile(p.configPath, time.Now())
-	if err != nil {
-		return userErr("backing up %s before clearing the wizard's rigor answer: %v", p.configPath, err)
-	}
-	if err := localcfg.WriteConfigFile(p.configPath, out); err != nil {
-		return userErr("clearing the wizard's rigor answer from %s: %v", p.configPath, err)
 	}
 	fmt.Fprintf(s.e.r.w, "cleared the wizard's rigor answer from %s: the project layer carries the mode now (backup at %s)\n", p.configPath, backup)
 	p.lc.RigorPending = ""
 	return nil
+}
+
+// cutConfigKey takes one key out of the local config, backed up first; an empty
+// backup means the key was not there.
+func cutConfigKey(path, key, what string) (backup string, err error) {
+	old, err := localcfg.ReadConfigFile(path)
+	if err != nil {
+		return "", userErr("clearing %s from %s: %v", what, path, err)
+	}
+	out, err := cutKey(old, []string{key})
+	if err != nil {
+		return "", userErr("clearing %s from %s: %v", what, path, err)
+	}
+	if !yamledit.Changed(old, out) {
+		return "", nil
+	}
+	if backup, err = backupConfigFile(path, time.Now()); err != nil {
+		return "", userErr("backing up %s before clearing %s: %v", path, what, err)
+	}
+	if err := localcfg.WriteConfigFile(path, out); err != nil {
+		return "", userErr("clearing %s from %s: %v", what, path, err)
+	}
+	return backup, nil
 }
 
 // writeShell writes the minimal local layer file (version, project,
@@ -914,6 +926,15 @@ func (s *layerStage) clearRigorPending(p *layerPlan) error {
 func (s *layerStage) writeShell(p *layerPlan) (initflow.Outcome, error) {
 	w := s.e.r.w
 	fmt.Fprintf(w, "note: %s\n", layerShellWhat)
+	// A generation left from a deleted layer would make this placeholder read as
+	// the owner's document, and publish it over the layer once restored. Cleared
+	// first, so a run killed here leaves no record beside a shell.
+	if p.lc.LayerGeneration != "" && p.configPath != "" {
+		if _, err := cutConfigKey(p.configPath, "layer_generation", "the old layer generation"); err != nil {
+			return initflow.Outcome{}, err
+		}
+		p.lc.LayerGeneration = ""
+	}
 	if err := os.MkdirAll(filepath.Dir(p.path), 0o700); err != nil {
 		return initflow.Outcome{}, userErr("creating %s: %v", p.path, err)
 	}

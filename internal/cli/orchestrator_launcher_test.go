@@ -570,6 +570,43 @@ func TestRunLauncherReIssuesARunItsOwnExecutionWouldRefuse(t *testing.T) {
 	}
 }
 
+// TestRunLauncherRestampsAStoredKnownFailureList: a daemon that dies after
+// storing the task but before starting the run leaves a task the next tick
+// finishes, and createTask keeps that stored task — whose list a run's job
+// account can write. So the gate's fresh read is restamped onto the stored task,
+// as a resume does, rather than the stored list trusted.
+//
+// Mutation (run, restored): read the stored list back off ts after createTask
+// (the old restamp) — it equals what was stored, so the planted list survives
+// and this fails.
+func TestRunLauncherRestampsAStoredKnownFailureList(t *testing.T) {
+	f := newLauncherFixture(t)
+	ctx := context.Background()
+	const runID = "20261109-101500-abcd"
+	spec := orchestrator.Spec{ItemID: "wi-1", Title: "land the daemon", Repo: "acme/app", Recipe: "standard", Brief: "Start the run this attempt recorded."}
+	seedResidentRun(t, f, runID, spec, "someone@example.com")
+	s := f.runStore(t, runID)
+	ts, err := s.ReadTask(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.KnownFailures = &task.KnownFailures{Tests: []string{"planted"}}
+	if err := s.WriteTask(ctx, ts); err != nil {
+		t.Fatal(err)
+	}
+	l := f.launcher(t)
+	if _, err := l.Launch(ctx, spec, runID); err != nil {
+		t.Fatalf("the re-issue: %v", err)
+	}
+	got, err := s.ReadTask(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.KnownFailures != nil {
+		t.Fatalf("the re-issue kept the stored list: %+v", got.KnownFailures)
+	}
+}
+
 // TestRunLauncherGatesAReIssueOnTheStoredProjectLayer: a daemon that dies
 // between storing the task and starting the run leaves a task the next tick
 // finishes, and the runner reads that stored task — its project layer included,

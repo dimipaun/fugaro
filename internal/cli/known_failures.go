@@ -87,6 +87,10 @@ type ciRead struct {
 // fix_ci is inherited. CI that cannot be read warns and launches with no list.
 func knownFailuresGate(ctx context.Context, env *cloudEnv, o *runOptions, slug string, spec *task.Spec, warn io.Writer) error {
 	if !gatesKnownFailures(ctx, spec) {
+		// A launch that gates none reads nothing, so it carries no list: one a
+		// repeat or a retry adopted from the stored task is the job account's
+		// own writing, and the runner reads the field whatever the recipe.
+		spec.KnownFailures = nil
 		return nil
 	}
 	fix, err := inheritsFixCI(ctx, env, o, slug, spec)
@@ -207,6 +211,11 @@ func inheritsFixCI(ctx context.Context, env *cloudEnv, o *runOptions, slug strin
 		return true, nil
 	}
 	var from []*runstore.Store
+	// The run's own stored task, the one a repeated --run-id and the daemon's
+	// re-issue keep: its fix_ci is inherited as a resume's is, never its list.
+	if spec.RunID != "" {
+		from = append(from, runstore.Open(env.bucket.Bucket, slug, spec.RunID))
+	}
 	if spec.PreviousRun != "" {
 		from = append(from, runstore.Open(env.bucket.Bucket, slug, spec.PreviousRun))
 	}
