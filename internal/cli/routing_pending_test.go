@@ -123,11 +123,10 @@ func TestRoutingSetSaysTheChangeIsNotLive(t *testing.T) {
 // TestReseedPolicyKeysModelRouting is the third fact, with the fix of #6950:
 // the one sync that writes the published node's own values back into the local
 // file — the re-seed D854 offers when the recorded generation and the node
-// disagree — now writes the table entry by entry, as it writes model_prices.
-// Before the member had no case, so a machine whose file was behind ended in
-// "cannot be re-seeded ... by one edit"; now the node's own entries are in the
-// file — the pattern it carries is the node's, and the route only this machine
-// added stays beside it, because the node states nothing of its own there.
+// disagree — now splices the table, as it does model_prices. Before the member
+// had no case, so a machine whose file was behind ended in "cannot be re-seeded
+// ... by one edit"; now the node wins and the file takes its table whole, which
+// is what the generation the caller records afterwards claims.
 func TestReseedPolicyKeysModelRouting(t *testing.T) {
 	old := []byte(`version: 1
 name: aurora
@@ -159,13 +158,13 @@ model_routing:
 	if err := yaml.Unmarshal(out, &doc); err != nil {
 		t.Fatalf("the re-seeded file does not read: %v\n%s", err, out)
 	}
-	if len(doc.ModelRouting) != 2 || doc.ModelRouting[0].Match != routingSetPending || doc.ModelRouting[1].Match != "claude-*" {
-		t.Errorf("the file's table = %+v, want the file's own entry beside the node's claude-*:\n%s", doc.ModelRouting, out)
+	if len(doc.ModelRouting) != 1 || doc.ModelRouting[0].Match != "claude-*" {
+		t.Errorf("the file's table = %+v, want the node's claude-* entry:\n%s", doc.ModelRouting, out)
 	}
-	if got := doc.ModelRouting[1].Chain; len(got) != 1 || got[0].Kind != routing.KindAnthropic {
-		t.Errorf("the node's entry came in as %+v, want its own chain", got)
+	if strings.Contains(string(out), routingSetPending) {
+		t.Errorf("an entry the node does not carry stayed in the re-seeded file:\n%s", out)
 	}
-	if len(lc.ModelRouting) != 2 || lc.ModelRouting[1].Match != "claude-*" {
-		t.Errorf("the config learned %+v, want the node's entry beside the file's own", lc.ModelRouting)
+	if len(lc.ModelRouting) != 1 || lc.ModelRouting[0].Match != "claude-*" {
+		t.Errorf("the config learned %+v, want the node's table", lc.ModelRouting)
 	}
 }

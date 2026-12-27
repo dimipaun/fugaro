@@ -165,6 +165,19 @@ func TestCollectionWriteCarriesThePublishedRoutesAndPrices(t *testing.T) {
 		map[string]any{"match": "claude-*", "chain": []any{map[string]any{"kind": "anthropic", "admit": []any{"github/acme/app"}}}},
 	}}
 	f.db.Set(projectpolicy.PathShared(), n)
+	// The fixture's file records the generation its own publish was from, and
+	// these two members moved the node past it. This test is about the seed a
+	// write carries into a block the file does not state, not about D854's
+	// re-seed over a file that is behind — which takes the node's values in
+	// and so is a different subject — so the file is put back on the generation
+	// the node now carries.
+	seeded, err := localcfg.Load(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setConfigJoined(t, f.cfg, func(s string) string {
+		return strings.Replace(s, "policy_generation: "+seeded.PolicyGeneration, "policy_generation: "+renameETag(t, f.db), 1)
+	})
 
 	_, _, _ = execute(t, "models", "price", "set", "vendor/new", "--input-per-m", "1", "--output-per-m", "2")
 	got := readFileString(t, f.cfg)
