@@ -556,7 +556,9 @@ const settingsLayerVisionBody = "defaults:\n  agent:\n    models:\n      vision:
 // TestSettingsReadsAProjectOnlyKeyFromTheLayerFile: the same row with the layer
 // as this machine's own file, which is the layer's one store and the first
 // answer r.layers() gives — so the file decides even where a cached copy says
-// something else, and nothing is `stale` about a value read from a file.
+// something else, and nothing is `stale` about a value read from a file. Nothing
+// is published here, so the file's value is no run's yet and the row says
+// `unpublished` rather than `ok` (spec §2.5).
 func TestSettingsReadsAProjectOnlyKeyFromTheLayerFile(t *testing.T) {
 	settingsCloudFixture(t)
 	settingsLayerOwnLayerFile(t, settingsLayerVisionBody)
@@ -574,8 +576,9 @@ func TestSettingsReadsAProjectOnlyKeyFromTheLayerFile(t *testing.T) {
 	if got := deref(row.Value); got != "claude-opus-5" {
 		t.Errorf("value = %q, want the file's claude-opus-5 rather than the cached copy's", got)
 	}
-	if row.State != stateOK {
-		t.Errorf("state = %q, want ok: a value read from the file is not the cache's copy", row.State)
+	if row.State != stateUnpublished {
+		t.Errorf("state = %q, want %q: the cached copy is not the layer, and the layer is published nowhere",
+			row.State, stateUnpublished)
 	}
 }
 
@@ -591,6 +594,33 @@ func TestSettingsReadsAProjectOnlyKeyFromThePublishedLayer(t *testing.T) {
 	}
 	if got := deref(row.Value); got != "claude-opus-5" {
 		t.Errorf("value = %q, want the published layer's claude-opus-5", got)
+	}
+	if row.State != stateOK {
+		t.Errorf("state = %q, want ok: the value is the published layer's, so it is what a run gets", row.State)
+	}
+}
+
+// TestSettingsReadsAProjectOnlyKeyAsUnpublishedWhereTheLayerDrifted: the project
+// row of a layer-stated key reads the file, so where the file and the published
+// layer disagree it carries the word the file's twin row carries. `ok` here
+// would print the file's value as one a run gets, which is the reading
+// `unpublished` exists to refuse (spec §2.3, §2.5).
+func TestSettingsReadsAProjectOnlyKeyAsUnpublishedWhereTheLayerDrifted(t *testing.T) {
+	f := settingsCloudFixture(t)
+	settingsLayerOwnLayerFile(t, settingsLayerVisionBody)
+	settingsLayerPublish(t, f, layerPreamble+"defaults:\n  agent:\n    models:\n      vision: claude-haiku-4-5\n")
+	row := rowOf(t, readSettingsJSON(t, "agent.models.vision"), "agent.models.vision", "project")
+	if got := deref(row.Value); got != "claude-opus-5" {
+		t.Errorf("value = %q, want the file's claude-opus-5", got)
+	}
+	if row.State != stateUnpublished {
+		t.Errorf("state = %q, want %q: the published layer carries the slot another way, so no run gets the file's value",
+			row.State, stateUnpublished)
+	}
+	twin := rowOf(t, readSettingsJSON(t, "layer.defaults.agent.models.vision"),
+		"layer.defaults.agent.models.vision", "project")
+	if twin.State != stateUnpublished {
+		t.Errorf("the twin row's state = %q, want %q: the two rows read one file, so one comparison decides both", twin.State, stateUnpublished)
 	}
 }
 

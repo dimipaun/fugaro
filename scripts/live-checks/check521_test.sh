@@ -830,10 +830,11 @@ test_a_sandbox_that_is_not_a_git_checkout_is_not_measured() {
 test_a_set_vision_slot_stops_the_check_as_one_it_cannot_measure() {
   # The slot set is Check 520's state: the run would run the picture on that
   # model rather than being refused, which is a different check's reading — and
-  # nothing this check may run unsets the slot (`fugaro models use` only sets
-  # it, `fugaro settings unset` refuses the key, D853), so the row names the
-  # state it needs and the check ends as one that could not measure rather than
-  # pretending the owner's project is a finding about the release.
+  # this check cannot clear the slot (the command that writes it only sets it,
+  # and `fugaro settings unset` would write the project layer file, spec §4.4,
+  # D853), so the row names the state it needs and the check ends as one that
+  # could not measure rather than pretending the owner's project is a finding
+  # about the release.
   local dir=$work/slotset
   prepare "$dir"
   write_doctor "$dir" slot-set
@@ -843,7 +844,7 @@ test_a_set_vision_slot_stops_the_check_as_one_it_cannot_measure() {
   expect_contains "$out" "agent.models.vision is SET" "a set vision slot: what it found"
   expect_contains "$out" "Check 520's state" "a set vision slot: whose state it is"
   expect_contains "$out" "the run below would read the picture on that model" "a set vision slot: why it may not launch"
-  expect_contains "$out" "nothing this check may run unsets the slot" "a set vision slot: why it cannot set the state up itself"
+  expect_contains "$out" "this check writes no layer file" "a set vision slot: why it cannot set the state up itself"
   expect_contains "$out" "fugaro config show" "a set vision slot: the file the operator edits"
   expect_contains "$out" "fugaro config publish" "a set vision slot: how it is put back"
   expect_contains "$err" "could NOT measure premise" "a set vision slot: the exit names the row"

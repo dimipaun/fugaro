@@ -598,6 +598,15 @@ func (r *settingsRead) projectRow(row settings.Row) setting {
 				if age > 0 {
 					s.State = staleState(age)
 				}
+				// The row reads the file where the file is the layer, so the
+				// drift the file's twin row prints is this row's too: the value
+				// is the file's and the published layer does not carry it, so no
+				// run gets it until the next update (spec §2.5) — the same
+				// comparison, per key, and not one it may answer `ok` for while
+				// `layer.defaults.<key>` beside it answers `unpublished`.
+				if r.layerSide.values["layer.defaults."+row.Key] {
+					s.State = stateUnpublished
+				}
 			}
 		}
 	}
