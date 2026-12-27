@@ -1289,6 +1289,8 @@ probe account carries predefined grants only).
 | 1181 | **The update lease on the real server clock** ([`docs/project-config-publishing/`](project-config-publishing/implementation-plan.md), its **Check 1181** and task **K1**; reconciliation U1): a second update from another machine fails fast naming the holder, a dead holder's lease lets a third update take over after five minutes without `--wait`, `--wait` waits it out, `fugaro project lease break` clears a live lease, and the lease shows the generations the update pinned | See "Check 1181" below; **you** run it, on a **sandbox** installation from two machines, **never `belong`**: `bash scripts/live-checks/check1181.sh <hold\|refuse\|takeover\|wait\|break\|release> --project <name>` (refused in a coding agent's session); **no agent runs any step of it** | Real `fugaro update` runs on the sandbox. **OWNER-RUN, NOT RUN.** |
 | 1182 | **The config-mirror act commits a publish to the mirror repository** ([`docs/project-config-publishing/`](project-config-publishing/implementation-plan.md), its **Check 1182** and task **GM5**; R15): one published change makes one new commit on `fugaro/config-mirror`, naming the new generation and holding the published layer, and the restore makes one more | See "Check 1182" below; **you** run it, on a **sandbox** installation whose published policy sets `config_mirror`, **never `belong`**: `bash scripts/live-checks/check1182.sh <publish\|restore> --project <name> --mirror <git url>` (refused in a coding agent's session); **no agent runs any step of it** | One or two generations of the project layer and as many mirror commits; no model call. **OWNER-RUN, NOT RUN.** |
 | 1600 | **The runner's git fence holds on a real job image** ([`docs/issues-5984-6464-6432/`](issues-5984-6464-6432/implementation-plan.md), its **Check 1600** and task **G8**): after the release carrying G6 and G7 and `fugaro update`, a run that plants a `core.fsmonitor` command and a proxy key still pushes and the command never runs; a run that plants a merge driver ends naming the key | See "Check 1600" below; **you** run it, at your own terminal, on a sandbox installation, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | Two paid runs. **PASSED 2026-12-24**, push half waived. |
+| 701 | **A run started by hand joins its imported plan, one approval covers the plan, and merging its pull request launches the dependent, on GitHub and on Bitbucket** ([`docs/orchestrator-graph-estimates/`](orchestrator-graph-estimates/implementation-plan.md), its **Check 701**, **R4**, **G3**, **G5**, **W1**, **B7**; it also takes the one timing of the waived Check 702) | See "Check 701" below; **you** run it, at your own terminal, on projects `sandbox` and `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | Four small runs. **OWNER-RUN, NOT RUN.** |
+| 703 | **An open issue becomes a backlog item, a backlog item becomes an issue, and merging a run's `Fixes #N` closes the issue** ([`docs/orchestrator-graph-estimates/`](orchestrator-graph-estimates/implementation-plan.md), its **Check 703**, **B3**, **B4**, **B5**, **B9**, **G4**) | See "Check 703" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small run. **OWNER-RUN, NOT RUN: BLOCKED**, no command writes `issue_sync`. |
 | 1620 | **Slices 1 to 3 hold: two projects for 72 hours with no unexplained stall, GitHub access cut and restored with no reset, labels present** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 1 to 3 and `fugaro update` | See "Check 1620" below; **you** run it, at your own terminal, on projects `sandbox` and `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | Ordinary small runs. **OWNER-RUN, NOT RUN.** |
 | 1621 | **A chain of three tasks lands by itself; Check 542, the merge permission, comes first** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 4 to 6 and `fugaro update` | See "Check 1621" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | Three small runs. **OWNER-RUN, NOT RUN.** |
 | 1622 | **A pull request on a security path lands only after a signed review** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 4 to 6 and `fugaro update` | See "Check 1622" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small run and one review run. **OWNER-RUN, NOT RUN.** |
@@ -30493,6 +30495,216 @@ fugaro doctor --project sandbox
 - `build-budget`: unread, not a refusal.
 - `orchestrator-daemon`: this machine's daemon, not the installation.
 - `pools-legacy-open`: `sandbox-shared` has no owner in the published policy.
+
+## Check 701: a hand-started run joins its plan, and a merge launches the dependent (projects `sandbox` and `fugaro`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/orchestrator-graph-estimates/`](orchestrator-graph-estimates/implementation-plan.md) tasks **R4**, **G3**, **G5**, **W1** and **B7**, and the timing of the waived Check 702. **Owner-run**, not while Check 1620 has the GitHub App suspended. Do steps 1 to 6 and the restore twice, each time in one terminal: first for GitHub, then for Bitbucket.
+
+Two things differ from the plan's wording. The daemon is already installed, so nothing is installed here. And `fugaro run` now records its own run as a work item, so the daemon meets the run at once; adoption at the daemon's start is only the fallback, covered by `TestAdoptionMeetsImport` and not by this check.
+
+**Setup, GitHub.** A second attempt needs a new `P`, such as `check701a2`: a plan task that already has a pull request is refused.
+
+```bash
+P=check701a PROJ=sandbox REPO=dimipaun/fugarosandbox2 BASE=main
+RUNS=gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e
+cd /Users/dimi/git.lattica/fugarosandbox2 && git switch "$BASE" && git pull --ff-only
+```
+
+**Setup, Bitbucket.** That repository's test command fails on purpose, so this also sets one that passes.
+
+```bash
+P=check701b PROJ=fugaro REPO=edgeappinc/fugarosandbox BASE=master
+RUNS=gs://fugaro-runs-fugaro-dev/runs/edgeappinc-fugarosandbox-27be4c45d773e3b9
+cd /Users/dimi/git.lattica/fugarosandbox && git switch "$BASE" && git pull --ff-only
+perl -pi -e 's/test: \[.*?\] \}/test: ["node --check test.js"] }/' fugaro.yaml
+git diff --quiet fugaro.yaml || git commit fugaro.yaml -m "check 701: a test command that passes"
+git push
+```
+
+**Steps.**
+
+1. Push a plan of two tasks, the second waiting on the first:
+
+   ```bash
+   mkdir -p "docs/$P"
+   jq -n --arg p "$P" '{schema_version: 3, plan: "docs/\($p)/implementation-plan.md", nodes: [("1", "2") | {id: "\($p)-\(.)", title: "add file \(.)", run: null, version: null, tier: "trivial", footprint: {prediction: true, paths: ["\($p)-\(.).md"]}}], edges: [{task: "\($p)-2", needs: "\($p)-1", reason: "the check reads the wait"}]}' > "docs/$P/implementation-plan.graph.json"
+   printf '# Two files\n\n### %s-1: add file 1\n\nAdd the file %s-1.md holding one line.\n\n### %s-2: add file 2\n\nAdd the file %s-2.md holding one line.\n' "$P" "$P" "$P" "$P" > "docs/$P/implementation-plan.md"
+   fugaro plan graph --plan "docs/$P/implementation-plan.md"
+   git add "docs/$P" && git commit -m "check 701: the plan $P" && git push
+   ```
+
+   Stop unless the push succeeded.
+2. Start the first task by hand, then read the plan's items:
+
+   ```bash
+   fugaro run --project "$PROJ" --repo "$REPO" --plan-task "$P/$P-1" --title "$P-1" --tier trivial "Add the file $P-1.md holding one line."
+   items() { fugaro orchestrator state --plan "$P" --json --project "$PROJ" | jq -c '.items[] | {id, phase, run_id, approved, blocked_by}'; }
+   items
+   ```
+
+   **FACT 1:** one item, `$P-1`, `running` (or already `review`), carrying the run's ID.
+3. Import the plan and approve it once:
+
+   ```bash
+   fugaro orchestrator import --plan "docs/$P" --project "$PROJ"
+   fugaro orchestrator import --plan "docs/$P" --json --project "$PROJ" | jq '{base_rev: .rev, ops: [{op: "plan_approve", plan_approve: {node: .plan, items: .items}}]}' | fugaro orchestrator patch -f - --project "$PROJ"
+   items
+   ```
+
+   The last pipe refused as stale was overtaken by the daemon: run it again. **FACT 2:** the first import says `imported 1 op`; there are two items and no duplicate; `$P-1` keeps its run ID; both are `approved`; `$P-2` is `queued`, blocked by `$P-1`.
+4. Repeat `items` until `$P-1` reads `review`. Then:
+
+   ```bash
+   R1=$(fugaro orchestrator state --plan "$P" --json --project "$PROJ" | jq -r --arg i "$P-1" '.items[] | select(.id == $i) | .run_id')
+   gcloud storage cat "$RUNS/$R1/result.json" | jq '{outcome, pr: .pr.number, finished_at}'
+   PR=$(gcloud storage cat "$RUNS/$R1/result.json" | jq -r .pr.number)
+   items
+   ```
+
+   **FACT 3:** the outcome is `ready`, and `$P-2` is still `queued`. Stop if `$P-1` ended `failed`: this check does not judge the run.
+5. Merge that pull request. On GitHub:
+
+   ```bash
+   gh pr merge "$PR" --repo "$REPO" --merge --delete-branch
+   gh pr view "$PR" --repo "$REPO" --json mergedAt --jq .mergedAt
+   ```
+
+   On Bitbucket, open this, press **Merge**, then run the second line at once:
+
+   ```bash
+   open "https://bitbucket.org/$REPO/pull-requests/$PR"
+   date -u +%Y-%m-%dT%H:%M:%SZ
+   ```
+
+   Start nothing yourself. After 2 minutes:
+
+   ```bash
+   items
+   R2=$(fugaro orchestrator state --plan "$P" --json --project "$PROJ" | jq -r --arg i "$P-2" '.items[] | select(.id == $i) | .run_id')
+   gcloud storage cat "$RUNS/$R2/task.json" | jq '{run_id, plan_task}'
+   ```
+
+   **FACT 4:** `$P-1` is `done`; `$P-2` has a run you did not start, and its `plan_task` is `$P/$P-2`.
+6. The timing:
+
+   ```bash
+   fugaro orchestrator events --since 6h --json --project "$PROJ" | jq -r --arg p "$P-" '.events[] | select(.subject | startswith($p)) | "\(.at) \(.subject) \(.text)"'
+   ```
+
+   **FACT 5:** from step 4's `finished_at` to `$P-1`'s `running -> review`: under 10 s, with the Mac awake. **FACT 6:** from the merge to `$P-2`'s `queued -> running`: under 2 minutes, since the daemon reads a repository's merges once a minute. Check 702 asked for one figure, final record to dependent's launch; your merge sits between the two, so it is FACT 5 plus FACT 6.
+
+**Passes when** FACTS 1 to 6 hold on both hosts. **Fails when** a task has two items, `$P-2` starts before the merge, does not start after it, or needs a command from you. A time over its bound with everything else right: record the figure as a failure of that FACT alone.
+
+**Restore**, in the same terminal. When `items` shows `$P-2` in `review`, merge its pull request too, so both items end `done`:
+
+```bash
+PR2=$(gcloud storage cat "$RUNS/$R2/result.json" | jq -r .pr.number)
+[ "$PROJ" = sandbox ] && gh pr merge "$PR2" --repo "$REPO" --merge --delete-branch
+[ "$PROJ" = fugaro ] && open "https://bitbucket.org/$REPO/pull-requests/$PR2"
+```
+
+Once it is merged:
+
+```bash
+git pull --ff-only
+git rm -r "docs/$P" "$P-1.md" "$P-2.md" && git commit -m "check 701: remove $P" && git push
+C=$(git log -1 --format=%H --grep='^check 701: a test command'); [ -z "$C" ] || { git revert --no-edit "$C" && git push; }
+```
+
+If it failed part-way, close the open pull request instead, `git rm` only what landed, and once no run is going cancel what is left:
+
+```bash
+fugaro orchestrator state --plan "$P" --json --project "$PROJ" | jq '{base_rev: .rev, ops: [.items[] | select(.phase == "queued" or .phase == "failed" or .phase == "blocked") | {op: "work_item_cancel", cancel: {id: .id, reason: "check done"}}]}' | fugaro orchestrator patch --plan "$P" -f - --project "$PROJ"
+```
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+## Check 703: an issue becomes a backlog item, and its run's merge closes it (project `sandbox`, never `belong`; run by you; NOT RUN, BLOCKED)
+
+**NOT RUN, BLOCKED.** [`docs/orchestrator-graph-estimates/`](orchestrator-graph-estimates/implementation-plan.md) tasks **B3**, **B4**, **B5**, **B9** and **G4**. **Owner-run**, after Check 1620. The daemon syncs issues only for the repositories the published policy key `issue_sync` names, and **no command writes that key** (0.49.0): `fugaro settings set` refuses it and `fugaro project policy publish` only keeps what is there. Only the sync gives an item its issue, so no later step works without it.
+
+**Gate.**
+
+```bash
+fugaro settings issue_sync --project sandbox --json | jq -r '.settings[0].value'
+```
+
+**Stop while it reads `unset`.** Go on once a release writes the key and it reads `{"github":{"repos":["dimipaun/fugarosandbox2"],"mirror":true}}`.
+
+**Steps**, in one terminal.
+
+1. The daemon reads the key only when a project's loop starts. Restart the loop of `sandbox` alone, with no run in flight:
+
+   ```bash
+   cd ~
+   perl -pi -e 's/^orchestrator_daemon: true$/orchestrator_daemon: false/' ~/.config/fugaro/projects/sandbox.local.yaml
+   sleep 90
+   perl -pi -e 's/^orchestrator_daemon: false$/orchestrator_daemon: true/' ~/.config/fugaro/projects/sandbox.local.yaml
+   sleep 90
+   fugaro orchestrator health --project sandbox
+   ```
+
+2. Open an issue and file a backlog item:
+
+   ```bash
+   REPO=dimipaun/fugarosandbox2
+   URL=$(gh issue create --repo "$REPO" --title "check703: from an issue" --body "Add the file check703.md holding one line.")
+   N=${URL##*/} ID=gh-dimipaun-fugarosandbox2-${URL##*/}
+   fugaro backlog add --title "check703: from the backlog" --repo "$REPO" --project sandbox
+   sleep 180
+   fugaro backlog list --json --project sandbox | jq -c '.items[] | select(.title | startswith("check703"))'
+   gh issue list --repo "$REPO" --state open --json number,title,author --jq '.[] | select(.title | startswith("check703"))'
+   ```
+
+   **FACT 1:** the issue is the item `$ID`: `queued`, not approved, in node `backlog`. **FACT 2:** the filed item has an issue of its own title, opened by the App's bot. **FACT 3:** exactly two items and two issues, and still two of each when the last two lines run again 3 minutes later: the mirrored issue was not ingested back.
+3. Approve the issue's item:
+
+   ```bash
+   fugaro orchestrator state --backlog --json --project sandbox | jq --arg id "$ID" '{base_rev: .rev, ops: [{op: "plan_approve", plan_approve: {node: "backlog", items: [.items[] | select(.id == $id) | {id, digest}]}}]}' | fugaro orchestrator patch -f - --project sandbox
+   ```
+
+   Refused as stale: run it again. **FACT 4:** it prints the issue's title and body before `wrote 1 op`.
+4. When this reads `review`:
+
+   ```bash
+   fugaro orchestrator state --backlog --json --project sandbox | jq -c --arg id "$ID" '.items[] | select(.id == $id) | {phase, run_id}'
+   ```
+
+   ```bash
+   RUN=$(fugaro orchestrator state --backlog --json --project sandbox | jq -r --arg id "$ID" '.items[] | select(.id == $id) | .run_id')
+   PR=$(fugaro runs show "$RUN" --repo "$REPO" --json --project sandbox | jq -r .pr)
+   gh pr view "$PR" --repo "$REPO" --json body --jq .body | grep "Fixes #$N"
+   gh pr diff "$PR" --repo "$REPO" --name-only
+   ```
+
+   **FACT 5:** the body carries `Fixes #` and the issue's number, and the diff adds `check703.md`, a name only the issue's body holds.
+5. Merge it by squash:
+
+   ```bash
+   gh pr merge "$PR" --repo "$REPO" --squash --delete-branch
+   sleep 120
+   gh issue view "$N" --repo "$REPO" --json state --jq .state
+   fugaro orchestrator state --backlog --json --project sandbox | jq -c --arg id "$ID" '.items[] | select(.id == $id) | {phase}'
+   ```
+
+   **FACT 6:** the issue is `CLOSED` and the item is `done`. This settles **U4** for a squash you make; the daemon does not merge ready pull requests yet, so its own half waits for Check 1621.
+
+**Passes when** FACTS 1 to 6 hold. **Fails when** an issue has no item or two, the mirror opens a second issue, the approval does not show the body, or the merged issue stays open.
+
+**Restore.** Close the mirrored issue; its unapproved item then leaves the list by itself:
+
+```bash
+M=$(gh issue list --repo "$REPO" --state open --json number,title --jq '.[] | select(.title == "check703: from the backlog") | .number')
+gh issue close "$M" --repo "$REPO"
+sleep 180
+fugaro backlog list --json --project sandbox | jq -c '.items[] | select(.title == "check703: from the backlog")'
+cd /Users/dimi/git.lattica/fugarosandbox2 && git switch main && git pull --ff-only
+git rm check703.md && git commit -m "check 703: remove its file" && git push
+```
+
+The `backlog list` line prints nothing. Then clear `issue_sync` with the command that wrote it, and repeat step 1.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1620: slices 1 to 3 hold for 72 hours (projects `sandbox` and `fugaro`, never `belong`; run by you; NOT RUN)
 
