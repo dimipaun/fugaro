@@ -66,9 +66,8 @@ As of 2026-12-26 (US Eastern), after release 0.49.0: read from `main` at `faeecb
 | issue-6687 | 7/7 | owner-run Check 1770; docs/issue-6687 |
 | issue-mine | not counted | owner re-runs of Checks 470 (its issue-record read and two human steps), 471 (its cache-cleared row) and 472 (at size) |
 | job-launch-grant | 16/16 | owner-run Check 1451 (steps 1 and 2 passed 2026-12-22, run 43e3, owner launcher; step 3 and a non-owner launcher owed), then Check 1452; CL3, DOC1 and DOC2 are on `main` (0.46.0); the rest is released in 0.45.0; docs/job-launch-grant |
-| keys-through-service | 17/17 | owner-run Checks 50, 780 and 781 (Check 50 flips the Claude-through-a-provider refusal, release A; its script fixes are on `main`, #4470, #4472); `R-entry-name` is a conditional amendment, not counted; KS6, KS9 and KS10 withdrawn (2026-11-20, replaced by model-credentials-routing); D3000–D3015 answered 2026-11-19 and 2026-11-20; two releases |
+| keys-through-service | 17/17 | owner-run Checks 50 and 781 (780 waived 2026-12-26; Check 50 flips the Claude-through-a-provider refusal, release A; its script fixes are on `main`, #4470, #4472); `R-entry-name` is a conditional amendment, not counted; KS6, KS9 and KS10 withdrawn (2026-11-20, replaced by model-credentials-routing); D3000–D3015 answered 2026-11-19 and 2026-11-20; two releases |
 | known-failing-tests | 8/8 | owner-run Check 1800, after the 0.50.0 release and `fugaro update`; docs/known-failing-tests |
-| launcher-does-not-mint | 26/26 | owner-run Checks 840 and 841 |
 | licence-key-v2 | 22/24 | owner-run K0.1 (counsel and the privacy text: the packet is drafted for the owner to send), K0.2 (the production signing keys, the same step as subscriptions S3.8 and portal P0.4; the services half of P0.4 is not applied) and K5.2 (the Paddle account); owner Checks 560–564 |
 | licensing | 23/24 | owner-run L0.2 (confirm the CLA bot's allow-list); the next Terms version is a redline with counsel |
 | local-runs | 20/20 | owner-run Checks 1420, 1421 and the second half of 1422 (first half passed 2026-12-22), after 0.47.0 and `fugaro update`; docs/local-runs |
@@ -217,6 +216,7 @@ As of 2026-12-26 (US Eastern), after release 0.49.0: read from `main` at `faeecb
 | job-model | none (68/68; Checks 980 and 981 passed 2026-12-20 and 2026-12-21; R-JOBNAME-default is conditional, not counted); docs/job-model |
 | key-signing-service | superseded by licence-key-v2 and portal (2026-11-21) |
 | lapse-read-only | superseded by licence-key-v2 and desktop-console rule 13 (2026-11-21) |
+| launcher-does-not-mint | none (26/26; Checks 840 and 841 waived 2026-12-26); docs/launcher-does-not-mint |
 | layered-config | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | m10-multi-model | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | m11-setup-and-skills | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
