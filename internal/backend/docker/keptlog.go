@@ -81,6 +81,7 @@ func (b *Backend) HasKeptLog(execution string) bool {
 	if !ok || b.o.LogDir == "" || container != filepath.Base(container) {
 		return false
 	}
-	_, err := os.Stat(b.logPath(container))
-	return err == nil
+	// A container that died at once leaves only docker's complaint, not a log.
+	kept, err := b.keptLog(container)
+	return err == nil && len(kept) > 0
 }

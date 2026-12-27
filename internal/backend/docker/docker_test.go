@@ -386,3 +386,15 @@ func TestKeptLog(t *testing.T) {
 		t.Fatalf("kept log %q, %v", got, err)
 	}
 }
+
+func TestKeptLogWithNoEntryIsNone(t *testing.T) {
+	o := newBackend(&fakeDocker{}).o
+	o.LogDir = t.TempDir()
+	b := New(o)
+	if err := os.WriteFile(b.logPath("fugaro-x"), []byte("Error response from daemon: dead\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b.HasKeptLog("projects/acme/locations/europe-west1/machines/dimis-mac/containers/fugaro-x") {
+		t.Fatal("docker's complaint counts as a log")
+	}
+}
