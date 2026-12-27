@@ -926,6 +926,57 @@ func TestResidentLauncherStartsTheRecordedAttempt(t *testing.T) {
 	}
 }
 
+// TestResidentLauncherClearsAPlantedKnownFailureList: the task a resident pass
+// starts is the run's own job account's to write, and known_failures is one of
+// the fields the item carries no counterpart for (residentRunIsTheItems), so a
+// planted list would otherwise reach the runner, which reads the field whatever
+// the recipe. The resident launcher runs no gate that read CI, so it trusts no
+// list of its own: the tests are cleared and only the fix_ci mark is inherited
+// (D5407, D5413), and the stored task is rewritten — not merely the in-memory
+// spec, which the runner never reads — so no planted list reaches the run.
+//
+// Mutation (run, restored): drop the rewrite in residentLauncher.start — the
+// planted list survives to the stored task and this fails.
+func TestResidentLauncherClearsAPlantedKnownFailureList(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		plant *task.KnownFailures
+		want  *task.KnownFailures
+	}{
+		{"a planted list is cleared", &task.KnownFailures{Tests: []string{"planted"}}, nil},
+		{"the fix_ci mark is kept", &task.KnownFailures{FixCI: true}, &task.KnownFailures{FixCI: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLauncherFixture(t)
+			ctx := context.Background()
+			const runID = "20261117-050000-abcd"
+			spec := orchestrator.Spec{ItemID: "p5-1d", Title: "the launcher half", Repo: "acme/app", Recipe: "standard", Brief: "Start the run the node recorded."}
+			seedResidentRun(t, f, runID, spec, "dana@example.com")
+			s := f.runStore(t, runID)
+			ts, err := s.ReadTask(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ts.KnownFailures = tc.plant
+			if err := s.WriteTask(ctx, ts); err != nil {
+				t.Fatal(err)
+			}
+			l := f.resident(t)
+
+			if _, err := l.Launch(ctx, spec, runID); err != nil {
+				t.Fatalf("the resident launcher refused the run the node records: %v", err)
+			}
+			got, err := s.ReadTask(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got.KnownFailures, tc.want) {
+				t.Fatalf("the stored task carries known_failures %+v, want %+v: the runner reads the stored task, so a planted list that survived reaches the run", got.KnownFailures, tc.want)
+			}
+		})
+	}
+}
+
 // TestResidentLauncherRefusesARunThatNamesNobody: a stored task whose
 // requested_by is empty is one this launcher will not start, because the name
 // it mints the run's identity under would have to be invented. The refusal is a

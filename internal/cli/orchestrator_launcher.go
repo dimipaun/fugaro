@@ -40,9 +40,10 @@ import (
 // "takes the launch claim, mints the budget token, and starts the job
 // execution. That is fugaro run's existing path with a service account behind
 // it"). Nothing here starts a run the node does not carry, and nothing here
-// writes a task: createTask is the command's and the daemon's, and an attempt
+// builds a task: createTask is the command's and the daemon's, and an attempt
 // whose task the runs bucket does not hold is refused below rather than
-// rebuilt.
+// rebuilt. What it does write is the one job-writable field it must not trust:
+// the stored known_failures, cleared as below.
 //
 // WHAT IT DELIBERATELY DOES NOT RUN IS THE GATE BLOCK, and the trade is worth
 // stating because freshLaunchGates is what the other two launch shapes pass.
@@ -356,6 +357,24 @@ func (l *residentLauncher) start(ctx context.Context, spec orchestrator.Spec, ru
 		return "", userErr("run %s/%s names nobody who asked for it, and a resident launch gives the run the budget identity of the person its own record carries: the task's requested_by is the name the run's own launch record is written with, and this service will not mint a run's identity under a name it invented. Launch it from a machine of your own (fugaro run --retry %s/%s), or patch the item's attempt so that it names a run whose task does", slug, runID, slug, runID)
 	}
 	env.lc.User = ts.RequestedBy
+	// A stored list is never trusted, and known_failures is one of the fields
+	// the item carries no counterpart for (residentRunIsTheItems): a run's job
+	// account can write it, so a planted list would otherwise reach the runner,
+	// which reads the field whatever the recipe. This launcher runs no gate that
+	// read CI, so it carries no list of its own — only the fix_ci mark is
+	// inherited, as any launcher inherits it (D5407, D5413) — and it is written
+	// back, not merely cleared from the in-memory spec: the runner reads the
+	// stored task.
+	if ts.KnownFailures != nil {
+		fix := ts.KnownFailures.FixCI
+		ts.KnownFailures = nil
+		if fix {
+			ts.KnownFailures = &task.KnownFailures{FixCI: true}
+		}
+		if err := restampKnownFailures(ctx, env, runstore.Open(env.bucket.Bucket, slug, runID), ts, launchWarn); err != nil {
+			return "", err
+		}
+	}
 	res, err := launchRun(ctx, env, slug, ts, time.Now())
 	if err != nil {
 		return "", err
