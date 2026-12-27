@@ -499,9 +499,10 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 		args:    []string{"claude-sonnet-5-5", "--input-per-m", "3", "--output-per-m", "15"},
 		reaches: "model_prices.claude-sonnet-5-5: input_per_m → 3",
 	},
-	"fugaro pair revoke":         {args: []string{"--uid", "uid-1"}},
-	"fugaro project profile add": {args: []string{"standard", "--cpu", "2", "--memory", "4Gi"}},
-	"fugaro project profile rm":  {args: []string{"standard"}},
+	"fugaro pair revoke":           {args: []string{"--uid", "uid-1"}},
+	"fugaro project issue-sync on": {args: []string{"acme/app"}},
+	"fugaro project profile add":   {args: []string{"standard", "--cpu", "2", "--memory", "4Gi"}},
+	"fugaro project profile rm":    {args: []string{"standard"}},
 	// The world's config defines no profiles, so this fixture stops at the
 	// command's own refusal — which is still its body, and the whole of what a
 	// bare run cannot reach.
@@ -747,6 +748,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro project clone-url ls":     "reads the selected project's own config, which this world's gives no repository a URL in, and prints that it gives none",
 	"fugaro project lease":            "prints the no-project-config refusal: this world selects no project, and the lease is read after the selection",
 	"fugaro project lease break":      "prints the no-project-config refusal: this world selects no project, and the lease is read after the selection",
+	"fugaro project issue-sync off":   "refuses: the deployed rules here carry no policy marker",
 	"fugaro project orchestrator off": "refuses: the deployed rules here carry no policy marker",
 	"fugaro project orchestrator on":  "refuses: the deployed rules here carry no policy marker",
 	"fugaro project policy publish":   "refuses: the deployed rules here carry no policy marker",

@@ -7599,6 +7599,7 @@ Subcommands:
 - `fugaro project binaries` -- The paths a run may add a binary at, and the cap one is held to
 - `fugaro project clone-url` -- The clone URL each of the project's repositories clones from
 - `fugaro project destroy` -- Delete a project: what Fugaro made in the cloud, and this machine's files
+- `fugaro project issue-sync` -- Feed the project's backlog from its repositories' GitHub issues
 - `fugaro project lease` -- Show the update lease: who holds it, how old it is, what it pinned
 - `fugaro project orchestrator` -- Turn the project's orchestrator off or on
 - `fugaro project policy` -- The project's published policy (config/policy/shared)
@@ -7899,6 +7900,70 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for destroy |
 | `--project` | string | "" | no | the project to delete (required) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project issue-sync`
+
+Feed the project's backlog from its repositories' GitHub issues
+
+Usage: `fugaro project issue-sync`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for issue-sync |
+
+Subcommands:
+
+- `fugaro project issue-sync off` -- Clear issue_sync; no issue is read or opened
+- `fugaro project issue-sync on` -- Publish issue_sync: the open issues of these GitHub repositories become backlog items
+
+## `fugaro project issue-sync off`
+
+Clear issue_sync; no issue is read or opened
+
+Usage: `fugaro project issue-sync off`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for off |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project issue-sync on`
+
+Publish issue_sync: the open issues of these GitHub repositories become backlog items
+
+Publish issue_sync: the open issues of the GitHub repositories named
+become backlog items.
+
+The list and --mirror replace what was published. A running daemon follows on its
+next cycle.
+
+Usage: `fugaro project issue-sync on <owner/name>...`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for on |
+| `--mirror` | bool | `false` | no | also open an issue for an unapproved backlog item that has none |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
 
 Subcommands:
 

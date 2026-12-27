@@ -52,6 +52,13 @@ func init() {
 	}); err != nil {
 		panic(err)
 	}
+	if err := settings.RegisterWriter("issue_sync", settings.Writer{
+		Command: "fugaro project issue-sync",
+		Argv:    []string{"project", "issue-sync", "on", writersValueWord},
+		Store:   settings.StoreNode,
+	}); err != nil {
+		panic(err)
+	}
 }
 
 // writersBudgetRows is the budget's own writers (contract §4): the caps and the

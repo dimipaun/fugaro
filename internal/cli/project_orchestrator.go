@@ -38,10 +38,28 @@ func newProjectOrchestratorCmd() *cobra.Command {
 	return cmd
 }
 
-// runProjectOrchestrator writes the one key to the live node, not a node rebuilt
-// from the local config, so a member a newer writer added survives; it keeps the
-// guards of `project policy publish`.
 func runProjectOrchestrator(cmd *cobra.Command, o cloudOptions, on bool) error {
+	state := map[bool]string{true: "on", false: "off"}[on]
+	return runPolicyNodeEdit(cmd, o, "fugaro project orchestrator", "orchestrator "+state,
+		func(old *projectpolicy.Policy, doc map[string]json.RawMessage) (string, error) {
+			if cur := old.OrchestratorEnabled; (on && (cur == nil || *cur)) || (!on && cur != nil && !*cur) {
+				return "the orchestrator is already " + state, nil
+			}
+			// Absent means on (R5), so an older reader sees what it always did.
+			if on {
+				delete(doc, orchestratorKey)
+			} else {
+				doc[orchestratorKey] = json.RawMessage("false")
+			}
+			return "", nil
+		})
+}
+
+// runPolicyNodeEdit writes one key to the live node, not a node rebuilt from the
+// local config, so a member a newer writer added survives; it keeps the guards
+// of `project policy publish`. edit changes doc, or answers why there is nothing
+// to write; it runs again on every attempt.
+func runPolicyNodeEdit(cmd *cobra.Command, o cloudOptions, what, done string, edit func(old *projectpolicy.Policy, doc map[string]json.RawMessage) (string, error)) error {
 	ctx := cmd.Context()
 	out := cmd.OutOrStdout()
 	agent := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin()))
@@ -49,7 +67,7 @@ func runProjectOrchestrator(cmd *cobra.Command, o cloudOptions, on bool) error {
 	if err != nil {
 		return err
 	}
-	if err := settingsAccessGate(ctx, lc, "fugaro project orchestrator"); err != nil {
+	if err := settingsAccessGate(ctx, lc, what); err != nil {
 		return err
 	}
 	if err := requirePolicyRules(ctx, db, lc); err != nil {
@@ -74,12 +92,19 @@ func runProjectOrchestrator(cmd *cobra.Command, o cloudOptions, on bool) error {
 		if err != nil {
 			return userErr("the published policy does not decode: %v", err)
 		}
-		if cur := old.OrchestratorEnabled; (on && (cur == nil || *cur)) || (!on && cur != nil && !*cur) {
-			state := map[bool]string{true: "on", false: "off"}[on]
-			fmt.Fprintf(out, "the orchestrator is already %s\n", state)
+		var doc map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return userErr("the published policy is not a JSON object: %v", err)
+		}
+		already, err := edit(old, doc)
+		if err != nil {
+			return err
+		}
+		if already != "" {
+			fmt.Fprintln(out, already)
 			return nil
 		}
-		body, err := patchOrchestratorKey(raw, on)
+		body, err := json.Marshal(doc)
 		if err != nil {
 			return err
 		}
@@ -106,11 +131,7 @@ func runProjectOrchestrator(cmd *cobra.Command, o cloudOptions, on bool) error {
 					return err
 				}
 			}
-			if on {
-				fmt.Fprintln(out, "orchestrator on")
-			} else {
-				fmt.Fprintln(out, "orchestrator off")
-			}
+			fmt.Fprintln(out, done)
 			return nil
 		case errors.Is(err, rtdb.ErrPrecondition):
 			fmt.Fprintln(out, "changed by someone else meanwhile; reading it again")
@@ -119,19 +140,4 @@ func runProjectOrchestrator(cmd *cobra.Command, o cloudOptions, on bool) error {
 		}
 	}
 	return remote(fmt.Errorf("the policy node kept changing under the write (%d attempts); it is as it was; run it again", setAttempts))
-}
-
-// patchOrchestratorKey sets or clears the one member of the raw node. Absent
-// means on (R5), so an older reader sees what it always did.
-func patchOrchestratorKey(raw []byte, on bool) ([]byte, error) {
-	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return nil, userErr("the published policy is not a JSON object: %v", err)
-	}
-	if on {
-		delete(doc, orchestratorKey)
-	} else {
-		doc[orchestratorKey] = json.RawMessage("false")
-	}
-	return json.Marshal(doc)
 }

@@ -169,6 +169,9 @@ cmd	project clone-url rm
 cmd	project clone-url set
 cmd	project clone-url show
 cmd	project destroy
+cmd	project issue-sync
+cmd	project issue-sync off
+cmd	project issue-sync on
 cmd	project lease
 cmd	project lease break
 cmd	project orchestrator
@@ -1174,6 +1177,19 @@ flag	project clone-url set	bool	-h	--help
 flag	project clone-url show	bool	-h	--help
 flag	project destroy	bool	-h	--help
 flag	project destroy	value		--project
+flag	project issue-sync	bool	-h	--help
+flag	project issue-sync	bool	-v	--verbose
+flag	project issue-sync off	bool	-h	--help
+flag	project issue-sync off	value		--config
+flag	project issue-sync off	value		--gcp-project
+flag	project issue-sync off	value		--project
+flag	project issue-sync off	value		--region
+flag	project issue-sync on	bool		--mirror
+flag	project issue-sync on	bool	-h	--help
+flag	project issue-sync on	value		--config
+flag	project issue-sync on	value		--gcp-project
+flag	project issue-sync on	value		--project
+flag	project issue-sync on	value		--region
 flag	project lease	bool		--json
 flag	project lease	bool	-h	--help
 flag	project lease	bool	-v	--verbose

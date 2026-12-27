@@ -29,6 +29,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"reflect"
 
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -41,15 +42,8 @@ import (
 // sync over one client per repository `issue_sync` names, the standing backlog's
 // node the patch lands on, and the log the sync's failures go to.
 //
-// The seams are built once, when the daemon starts, and not per cycle: they are
-// the same shape as every other seam of this daemon (the labels, the triage, the
-// decision agent), and a repository's client holds nothing that changes. What
-// that costs is stated rather than hidden: a project that publishes `issue_sync`
-// — or removes a repository from it — after the daemon started is one the next
-// daemon start picks up, so a project that turns the ingest off keeps reading the
-// repositories it named until then. The guardrails are the one reading this
-// daemon repeats every cycle (refreshCaps), because a person's stop has to bite
-// at once; a repository set is not a stop.
+// They are built when the daemon starts, and again when the block a cycle's
+// policy read finds is not the one they were built from (refreshIssueSeams).
 func (d *orchestratorDaemon) orchestratorIssueSeams(ctx context.Context) (orchestrator.IssueSyncSeams, error) {
 	id := orchestratorIdentityOf(d.lc)
 	identity := orchestratorIdentityToken(id)
@@ -61,6 +55,7 @@ func (d *orchestratorDaemon) orchestratorIssueSeams(ctx context.Context) (orches
 		return orchestrator.IssueSyncSeams{}, err
 	}
 	if published == nil || published.IssueSync.SetsNothing() {
+		d.issueSyncBuilt = nil
 		return orchestrator.IssueSyncSeams{}, nil
 	}
 	blk := published.IssueSync.GitHub
@@ -94,6 +89,7 @@ func (d *orchestratorDaemon) orchestratorIssueSeams(ctx context.Context) (orches
 		return orchestrator.IssueSyncSeams{}, err
 	}
 	log := orchestratorDaemonLog{id: d.id, w: d.warn}
+	d.issueSyncBuilt = published.IssueSync
 	return orchestrator.IssueSyncSeams{
 		Sync: &issuesync.Runner{
 			Adapters: adapters, AppIDs: appIDs, Mirror: blk.MirrorOn(), Log: log,
@@ -101,6 +97,22 @@ func (d *orchestratorDaemon) orchestratorIssueSeams(ctx context.Context) (orches
 		Backlog: backlog,
 		Log:     log,
 	}, nil
+}
+
+// refreshIssueSeams rebuilds the seams when the project changed its issue_sync,
+// so a change needs no restart. Rebuilding only then keeps the sync's own
+// cadence, which its Runner holds. One that fails keeps the seams there are and
+// is tried again next cycle.
+func (d *orchestratorDaemon) refreshIssueSeams(ctx context.Context) {
+	if reflect.DeepEqual(d.issueSyncRead, d.issueSyncBuilt) {
+		return
+	}
+	seams, err := d.orchestratorIssueSeams(ctx)
+	if err != nil {
+		fmt.Fprintf(d.warn, "orchestrator %s: the changed issue_sync is not in use yet: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
+		return
+	}
+	d.tick.Issues = seams
 }
 
 // issueAppID is the GitHub App this installation recorded for one repository:
