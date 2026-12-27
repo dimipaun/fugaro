@@ -237,11 +237,34 @@ func TestJoinCostKeepsAMixedRunsNotionalOutOfTheBill(t *testing.T) {
 }
 
 // A running record with no deadline and no execution the backend knows
-// can never finish on its own: infra_error.
+// can never finish on its own: infra_error. The record here names no start
+// at all, so its age is unknown and it is read as it always was.
 func TestJoinRunningWithoutDeadlineOrExecution(t *testing.T) {
 	row := Join(Input{Task: spec, Launch: launch, Record: rec(runstore.StatusRunning, nil)}, prices, now)
 	if row.Status != "infra_error" || !row.Settled {
 		t.Fatalf("row = %+v", row)
+	}
+}
+
+// A record the runner has only just written carries no deadline -- that is
+// written once bootstrap reads the workflow -- so a fresh record with no
+// execution the backend knows is a lookup that missed a run that is starting,
+// not one nothing will ever finish: it reads running, not terminal and not
+// settled, until the claim TTL has passed (#7174).
+func TestJoinFreshRunningWithoutDeadlineOrExecution(t *testing.T) {
+	fresh := rec(runstore.StatusRunning, nil)
+	fresh.StartedAt = now.Add(-30 * time.Second)
+	row := Join(Input{Task: spec, Launch: launch, Record: fresh}, prices, now)
+	if row.Status != string(runstore.StatusRunning) || row.Terminal || row.Settled {
+		t.Fatalf("a just-started run = %+v, want running, not terminal or settled", row)
+	}
+	// Past the claim TTL the same absence does settle it: nothing bounds it
+	// and nothing runs it.
+	stale := rec(runstore.StatusRunning, nil)
+	stale.StartedAt = now.Add(-runstore.ClaimTTL - time.Second)
+	row = Join(Input{Task: spec, Launch: launch, Record: stale}, prices, now)
+	if row.Status != "infra_error" || !row.Settled {
+		t.Fatalf("a record past the claim TTL = %+v, want infra_error, settled", row)
 	}
 }
 
