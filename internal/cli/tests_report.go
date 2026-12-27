@@ -36,6 +36,9 @@ type testsReportDoc struct {
 	Unreadable int  `json:"unreadable"`
 	// RegistryUnreadable means Slowest and Flakiest are empty for that reason.
 	RegistryUnreadable bool `json:"registry_unreadable"`
+	// NoFullCI means the registry was read and holds no full CI run: file costs
+	// are guesses and no miss is counted.
+	NoFullCI bool `json:"no_full_ci"`
 	testreg.Report
 }
 
@@ -124,6 +127,7 @@ func runTestsReport(cmd *cobra.Command, o *testsReportOptions) error {
 		fmt.Fprintf(cmd.ErrOrStderr(), "warning: no slowest or flakiest files: %s\n", oneLine(err.Error()))
 	}
 	doc.Report = testreg.BuildReport(results, reg)
+	doc.NoFullCI = err == nil && reg.LastFull == nil
 
 	if o.asJSON {
 		enc := json.NewEncoder(cmd.OutOrStdout())
@@ -157,6 +161,12 @@ func writeTestsReport(w io.Writer, d testsReportDoc, since string) {
 		}
 	}
 	fmt.Fprintf(w, "caught %d, missed %d (test files), catch rate %s\nselector cost $%.2f\n", d.Caught, d.Missed, rate, d.CostUSD)
+	if d.NoFullCI {
+		fmt.Fprintln(w, "no full CI run in the registry: file costs are guesses and no miss is counted")
+	}
+	if d.FullCIUnread > 0 {
+		fmt.Fprintf(w, "full CI not read by %d runs, last: %s\n", d.FullCIUnread, d.FullCIError)
+	}
 
 	if n := len(d.Selected); n > 0 {
 		fmt.Fprintln(w, "\nselected test files (loop, end, of the suite):")

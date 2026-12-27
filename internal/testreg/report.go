@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -61,9 +62,13 @@ type Report struct {
 	CatchRate *float64 `json:"catch_rate,omitempty"`
 	// MissesCapped means a CI range reached the cap on recorded misses, so
 	// Missed is a floor and CatchRate a ceiling.
-	MissesCapped bool          `json:"misses_capped"`
-	Misses       []Miss        `json:"misses"`
-	CostUSD      float64       `json:"selector_cost_usd"`
+	MissesCapped bool    `json:"misses_capped"`
+	Misses       []Miss  `json:"misses"`
+	CostUSD      float64 `json:"selector_cost_usd"`
+	// FullCIUnread counts the runs that could not read full CI, and FullCIError
+	// is the newest one's reason.
+	FullCIUnread int           `json:"full_ci_unread"`
+	FullCIError  string        `json:"full_ci_error,omitempty"`
 	Slowest      []SlowFile    `json:"slowest"`
 	Flakiest     []FlakyRecord `json:"flakiest"`
 }
@@ -104,6 +109,7 @@ type FlakyRecord struct {
 func BuildReport(results []RunResult, reg Registry) Report {
 	r := Report{Selected: []RunSelect{}, Misses: []Miss{}, Slowest: []SlowFile{}, Flakiest: []FlakyRecord{}}
 	missed := map[Miss]bool{}
+	var unreadAt time.Time
 	for _, res := range results {
 		r.Runs++
 		if s := res.Selection; s != nil {
@@ -118,6 +124,12 @@ func BuildReport(results []RunResult, reg Registry) Report {
 		addSplit(&r.End, res.End, both)
 		r.Caught += len(both)
 		r.CostUSD += bounded(res.CostUSD)
+		if res.FullCIError != "" {
+			r.FullCIUnread++
+			if !res.At.Before(unreadAt) {
+				unreadAt, r.FullCIError = res.At, printable(res.FullCIError)
+			}
+		}
 		for _, m := range res.Misses {
 			m = Miss{Test: printable(m.Test), File: printable(m.File), From: printable(m.From), To: printable(m.To)}
 			// Two records of one miss are one miss, whatever file each names.
