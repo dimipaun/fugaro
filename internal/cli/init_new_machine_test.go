@@ -96,13 +96,15 @@ func TestUpdateRefusesACheckoutProjectWithNoInstallation(t *testing.T) {
 		}
 	}
 
-	// The reproduction the refusal is scoped around: the same world, with the
-	// project named by a flag rather than by the file, is the update that
-	// installs one.
+	// The world the refusal is scoped to and no other: the same
+	// project, named by a flag rather than by the file, is the update that
+	// still installs one. Whether a run the caller typed the project into may
+	// create an installation is a product decision this fix does not take
+	// (#6929).
 	r2 := rig(t)
 	res2, _, out2 := run(t, r2, false)
 	if res2.Failed != nil || len(r2.ran(t, "apply")) != 1 {
-		t.Errorf("an update naming the project itself no longer installs: %+v %q\n%s", res2.Stages, r2.calls(t), out2)
+		t.Errorf("the same world with the project named by a flag changed: %+v %q\n%s", res2.Stages, r2.calls(t), out2)
 	}
 }
 
