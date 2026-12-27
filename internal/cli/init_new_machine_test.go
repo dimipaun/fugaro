@@ -21,12 +21,17 @@ import (
 // bucket: someone's init has applied it.
 func (r *initRig) installationState(t *testing.T) {
 	t.Helper()
+	r.writeInstallationState(t, `{"version":4}`)
+}
+
+func (r *initRig) writeInstallationState(t *testing.T, state string) {
+	t.Helper()
 	r.stateBucket()
 	w, err := r.gcs.Bucket(t, initStateBucket).NewWriter(context.Background(), infra.StatePrefixInstallation+"/default.tfstate", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.Write([]byte(`{"version":4}`)); err != nil {
+	if _, err := w.Write([]byte(state)); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Close(); err != nil {

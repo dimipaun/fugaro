@@ -82,6 +82,9 @@ func TestUpdateScreenLineBudgetNoop(t *testing.T) {
 // opens.
 func TestUpdateScreenPlain(t *testing.T) {
 	r := newConvergeRig(t, v7Node())
+	// An alert with no billing account: every stage that carries it warns, which
+	// is the repeated warning this test reads the count of.
+	r.writeInstallationState(t, `{"version":4,"resources":[{"mode":"managed","type":"google_billing_budget","instances":[{"attributes":{}}]}]}`)
 	out := screenOf(convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"}))
 	if strings.ContainsAny(out, "\x1b\r") {
 		t.Errorf("the screen holds ANSI or a carriage return:\n%q", out)
