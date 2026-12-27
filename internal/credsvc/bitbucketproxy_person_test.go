@@ -403,6 +403,7 @@ func TestPersonProxyLFSBatch(t *testing.T) {
 				t.Fatalf("answered %d %q", resp.StatusCode, body)
 			}
 			if !tc.served {
+				s.onlyAuditLine(t)
 				if n := up.count(); n != 0 {
 					t.Errorf("the upstream saw %d calls", n)
 				}
