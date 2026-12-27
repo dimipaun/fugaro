@@ -103,6 +103,14 @@ bash scripts/live-checks/check-13.sh --project <throwaway-id> \
 ## Check 15: a dated failure under a stale heading (run by you; NOT RUN)
 
 **FAILED 2026-01-06, owner: the loop row.**
+
+## Check 16: a pass written as PASS, with a comma (run by you; PASS, 2026-01-07)
+
+**PASS, 2026-01-07.** Every row.
+
+## Check 17: a run recorded in mixed case (run by you; NOT RUN)
+
+**Ran 2026-01-08 (owner): exit 2, the scope fact FAILED.**
 `
 
 type todoRow struct {
@@ -145,7 +153,7 @@ func TestLiveChecksTodoJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &rows); err != nil {
 		t.Fatalf("todo.sh --json did not print JSON: %v\n%s", err, out)
 	}
-	// 1, 2, 6, 9 and 14 have a recorded pass and are not rows at all: the point of
+	// 1, 2, 6, 9, 14 and 16 have a recorded pass and are not rows at all: the point of
 	// the list is the checks still owed.
 	want := []todoRow{
 		{Check: "3", Class: "FAILED"},
@@ -158,6 +166,7 @@ func TestLiveChecksTodoJSON(t *testing.T) {
 		{Check: "12", Class: "NOT RUN", Script: "scripts/live-checks/check-410.sh", Command: "scripts/live-checks/check-410.sh --second-workspace <sandbox>"},
 		{Check: "13", Class: "NOT RUN", Script: "scripts/live-checks/check-13.sh", Command: "bash scripts/live-checks/check-13.sh --project <throwaway-id> --billing-account <ID> --repo <owner>/<sandbox>"},
 		{Check: "15", Class: "FAILED"},
+		{Check: "17", Class: "FAILED"},
 	}
 	if len(rows) != len(want) {
 		t.Fatalf("got %d rows, want %d: %s", len(rows), len(want), out)
@@ -182,7 +191,8 @@ func TestLiveChecksTodoText(t *testing.T) {
 		"311 NOT RUN scripts/live-checks/check311.ps1 pwsh -NoProfile -File scripts/live-checks/check311.ps1 -Project <fugaro project>\n" +
 		"12 NOT RUN scripts/live-checks/check-410.sh scripts/live-checks/check-410.sh --second-workspace <sandbox>\n" +
 		"13 NOT RUN scripts/live-checks/check-13.sh bash scripts/live-checks/check-13.sh --project <throwaway-id> --billing-account <ID> --repo <owner>/<sandbox>\n" +
-		"15 FAILED - -\n"
+		"15 FAILED - -\n" +
+		"17 FAILED - -\n"
 	if out != want {
 		t.Errorf("todo.sh printed:\n%s\nwant:\n%s", out, want)
 	}
@@ -192,7 +202,7 @@ func TestLiveChecksTodoText(t *testing.T) {
 			owed[f[0]] = true
 		}
 	}
-	for _, num := range []string{"1", "2", "6", "9", "14"} {
+	for _, num := range []string{"1", "2", "6", "9", "14", "16"} {
 		if owed[num] {
 			t.Errorf("todo.sh listed check %s, which has a recorded pass: %s", num, out)
 		}
@@ -234,7 +244,7 @@ func TestLiveChecksTodoRealChecklist(t *testing.T) {
 	for _, r := range rows {
 		byNum[r.Check] = r
 	}
-	for _, num := range []string{"195", "410", "411", "96", "19", "20", "740", "1120", "1700", "1701"} {
+	for _, num := range []string{"195", "410", "411", "96", "19", "20", "740", "1120", "1700", "1701", "340", "640"} {
 		if r, ok := byNum[num]; ok {
 			t.Errorf("Check %s is listed as %s, but its section records a pass in full", num, r.Class)
 		}
