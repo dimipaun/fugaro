@@ -448,7 +448,7 @@ func TestTroubleshootLaunchGrantsTheDiagnoseModelsPool(t *testing.T) {
 // The task carries the catalog's default recipe, the one a task with no recipe
 // resolves to (launchRecipeForLevels), written down here so the case judges
 // recipe.UsesDiagnose rather than the nil check beside it: a guard weakened to
-// `rcp != nil` adds the model and turns this red.
+// the nil check alone adds the model and turns this red.
 func TestRunGrantsNoDiagnoseModelWithoutTheDiagnoseStep(t *testing.T) {
 	r := tcDiagnoseRig(t)
 	text, ok := recipe.CatalogText(recipe.DefaultName)

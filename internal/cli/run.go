@@ -6848,6 +6848,15 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	// installation's grant is byte for byte the one it always was.
 	if env.lc != nil && len(env.lc.ModelRouting) > 0 {
 		models := launchRunModels(ctx, env, spec)
+		// The model the run's diagnose step calls, where its recipe holds that
+		// step: the table may route it to a source no other model of the run
+		// reaches, and a grant that left that source out is the diagnosis
+		// refused at its call — after the run has started and its job is paid
+		// for (#7053). It joins the grant's own list and not the run's: no gate
+		// refuses a launch over this model (launchDiagnoseModel).
+		if d := launchDiagnoseModel(ctx, env, spec); d != "" {
+			models = append(models, d)
+		}
 		needed = chainGrantSources(env.routes(ctx), models, spec.Repo)
 		// A "*" entry matches the empty name too, and would add its sources.
 		if selector := launchSelectorModel(ctx, env, spec); selector != "" {
@@ -7045,8 +7054,7 @@ func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []stri
 			models = append(models, model)
 		}
 	}
-	rcp, _ := launchRecipeForLevels(ctx, spec)
-	levels, roles := launchLevelModels(ctx, env, spec, cfg, rcp)
+	levels, roles := launchLevelModels(ctx, env, spec, cfg)
 	for _, model := range levels {
 		add(model)
 	}
@@ -7068,25 +7076,32 @@ func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []stri
 			add(model)
 		}
 	}
-	// The diagnose model is a model this run calls only where its recipe holds
-	// the diagnose step (recipe.UsesDiagnose, T-TC3): `fugaro troubleshoot`'s
-	// cloud tier reads the evidence it collected with it, and the routing gate
-	// and the grant must cover the entry its source is in exactly as they do for
-	// every rung above. A recipe that holds no diagnose step calls it never, so
-	// a project's table need not route it.
-	if rcp != nil && recipe.UsesDiagnose(rcp) {
-		add(launchDiagnoseModel(cfg))
-	}
 	return models
 }
 
-// launchDiagnoseModel is the model a run's diagnose step calls, read the way the
-// runner reads it (internal/runner's diagnoseModel, D2403's reading of D1607):
-// the configuration's own agent.models.diagnose, else the project layer's
-// default for it, else Fugaro's own choice. It never falls back on a role slot:
-// a diagnosis is a few calls of a model that reads code and logs, and it must
-// not follow a setting that moves every run.
-func launchDiagnoseModel(cfg *config.Config) string {
+// launchDiagnoseModel is the model a run's diagnose step calls, "" where the
+// run's recipe holds no diagnose step. It is the model the launch's grant must
+// cover (runSlipEnv) and no model of launchRunModels: the routing gate reads
+// that set to refuse a launch whose table has no entry for a model the run
+// calls, and an installation whose table never named a diagnose model still
+// runs a diagnosis — refusing it at launch is not what #7053 asks for, where
+// the source its own entry routes to missing from the grant is what the
+// diagnosis dies of.
+//
+// It is read the way the runner reads it (internal/runner's diagnoseModel,
+// D2403's reading of D1607): the configuration's own agent.models.diagnose, else
+// the project layer's default for it, else Fugaro's own choice. It never falls
+// back on a role slot: a diagnosis is a few calls of a model that reads code and
+// logs, and it must not follow a setting that moves every run.
+func launchDiagnoseModel(ctx context.Context, env *cloudEnv, spec *task.Spec) string {
+	rcp, _ := launchRecipeForLevels(ctx, spec)
+	if rcp == nil || !recipe.UsesDiagnose(rcp) {
+		return ""
+	}
+	cfg := launchLevelsConfig(ctx, env, spec)
+	if cfg == nil {
+		return ""
+	}
 	if m := cfg.Agent.Models.Diagnose; m != "" {
 		return m
 	}
@@ -7125,12 +7140,9 @@ func launchSelectorModel(ctx context.Context, env *cloudEnv, spec *task.Spec) st
 // and this read asks about no model the refusal did not already cover.
 //
 // roles is that resolution's models of the crafts no level runs.
-//
-// rcp is the run's own recipe, which the caller reads once (launchRunModels) and
-// judges beside these models: it is passed rather than read here so that one
-// launch reads one recipe.
-func launchLevelModels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, rcp *recipe.Recipe) (models, roles []string) {
-	r := launchResolve(ctx, env, spec, cfg, rcp, io.Discard, false)
+func launchLevelModels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config) (models, roles []string) {
+	recipe, _ := launchRecipeForLevels(ctx, spec)
+	r := launchResolve(ctx, env, spec, cfg, recipe, io.Discard, false)
 	// The engine's write overwrites a running level's model and its coder fills a role, so its models are called whatever the resolution returns.
 	models = r.listed
 	for _, cn := range config.CraftNames {
