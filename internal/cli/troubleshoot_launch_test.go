@@ -444,8 +444,21 @@ func TestTroubleshootLaunchGrantsTheDiagnoseModelsPool(t *testing.T) {
 // the diagnosis `fugaro troubleshoot` may run later; an ordinary coding run
 // calls no such model, and a table that routes it nowhere must not refuse the
 // run over it.
+//
+// The task carries the catalog's default recipe, the one a task with no recipe
+// resolves to (launchRecipeForLevels), written down here so the case judges
+// recipe.UsesDiagnose rather than the nil check beside it: a guard weakened to
+// `rcp != nil` adds the model and turns this red.
 func TestRunGrantsNoDiagnoseModelWithoutTheDiagnoseStep(t *testing.T) {
 	r := tcDiagnoseRig(t)
+	text, ok := recipe.CatalogText(recipe.DefaultName)
+	if !ok {
+		t.Fatalf("%s is not in the catalog", recipe.DefaultName)
+	}
+	r.spec.Recipe = &task.Recipe{Name: recipe.DefaultName, Source: string(recipe.SourceCatalog), SHA256: recipe.Sum(text), YAML: string(text)}
+	if err := runstore.Open(r.env.bucket.Bucket, appSlug, r.spec.RunID).WriteTask(context.Background(), r.spec); err != nil {
+		t.Fatal(err)
+	}
 	r.launch(t, func(req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
 		return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, nil
 	})
