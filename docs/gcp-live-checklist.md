@@ -1290,7 +1290,7 @@ probe account carries predefined grants only).
 | 1182 | **The config-mirror act commits a publish to the mirror repository** ([`docs/project-config-publishing/`](project-config-publishing/implementation-plan.md), its **Check 1182** and task **GM5**; R15): one published change makes one new commit on `fugaro/config-mirror`, naming the new generation and holding the published layer, and the restore makes one more | See "Check 1182" below; **you** run it, on a **sandbox** installation whose published policy sets `config_mirror`, **never `belong`**: `bash scripts/live-checks/check1182.sh <publish\|restore> --project <name> --mirror <git url>` (refused in a coding agent's session); **no agent runs any step of it** | One or two generations of the project layer and as many mirror commits; no model call. **OWNER-RUN, NOT RUN.** |
 | 1600 | **The runner's git fence holds on a real job image** ([`docs/issues-5984-6464-6432/`](issues-5984-6464-6432/implementation-plan.md), its **Check 1600** and task **G8**): after the release carrying G6 and G7 and `fugaro update`, a run that plants a `core.fsmonitor` command and a proxy key still pushes and the command never runs; a run that plants a merge driver ends naming the key | See "Check 1600" below; **you** run it, at your own terminal, on a sandbox installation, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | Two paid runs. **PASSED 2026-12-24**, push half waived. |
 | 701 | **A run started by hand joins its imported plan, one approval covers the plan, and merging its pull request launches the dependent, on GitHub and on Bitbucket** ([`docs/orchestrator-graph-estimates/`](orchestrator-graph-estimates/implementation-plan.md), its **Check 701**, **R4**, **G3**, **G5**, **W1**, **B7**; it also takes the one timing of the waived Check 702) | See "Check 701" below; **you** run it, at your own terminal, on projects `sandbox` and `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | Four small runs. **OWNER-RUN, NOT RUN.** |
-| 703 | **An open issue becomes a backlog item, a backlog item becomes an issue, and merging a run's `Fixes #N` closes the issue** ([`docs/orchestrator-graph-estimates/`](orchestrator-graph-estimates/implementation-plan.md), its **Check 703**, **B3**, **B4**, **B5**, **B9**, **G4**) | See "Check 703" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small run. **OWNER-RUN, NOT RUN: BLOCKED**, no command writes `issue_sync`. |
+| 703 | **An open issue becomes a backlog item, a backlog item becomes an issue, and merging a run's `Fixes #N` closes the issue** ([`docs/orchestrator-graph-estimates/`](orchestrator-graph-estimates/implementation-plan.md), its **Check 703**, **B3**, **B4**, **B5**, **B9**, **G4**) | See "Check 703" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small run. **OWNER-RUN, NOT RUN**, after the release carrying `fugaro project issue-sync`. |
 | 1620 | **Slices 1 to 3 hold: two projects for 72 hours with no unexplained stall, GitHub access cut and restored with no reset, labels present** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 1 to 3 and `fugaro update` | See "Check 1620" below; **you** run it, at your own terminal, on projects `sandbox` and `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | Ordinary small runs. **OWNER-RUN, NOT RUN.** |
 | 1621 | **A chain of three tasks lands by itself; Check 542, the merge permission, comes first** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 4 to 6 and `fugaro update` | See "Check 1621" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | Three small runs. **OWNER-RUN, NOT RUN.** |
 | 1622 | **A pull request on a security path lands only after a signed review** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 4 to 6 and `fugaro update` | See "Check 1622" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small run and one review run. **OWNER-RUN, NOT RUN.** |
@@ -30620,28 +30620,25 @@ fugaro orchestrator state --plan "$P" --json --project "$PROJ" | jq '{base_rev: 
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
-## Check 703: an issue becomes a backlog item, and its run's merge closes it (project `sandbox`, never `belong`; run by you; NOT RUN, BLOCKED)
+## Check 703: an issue becomes a backlog item, and its run's merge closes it (project `sandbox`, never `belong`; run by you; NOT RUN)
 
-**NOT RUN, BLOCKED.** [`docs/orchestrator-graph-estimates/`](orchestrator-graph-estimates/implementation-plan.md) tasks **B3**, **B4**, **B5**, **B9** and **G4**. **Owner-run**, after Check 1620. The daemon syncs issues only for the repositories the published policy key `issue_sync` names, and **no command writes that key** (0.49.0): `fugaro settings set` refuses it and `fugaro project policy publish` only keeps what is there. Only the sync gives an item its issue, so no later step works without it.
+**NOT RUN.** [`docs/orchestrator-graph-estimates/`](orchestrator-graph-estimates/implementation-plan.md) tasks **B3**, **B4**, **B5**, **B9** and **G4**. **Owner-run**, after Check 1620 and the release carrying `fugaro project issue-sync`.
 
-**Gate.**
+**Gate.** Turn the sync on for the sandbox repository, then read the key:
 
 ```bash
+fugaro project issue-sync on dimipaun/fugarosandbox2 --mirror --project sandbox
 fugaro settings issue_sync --project sandbox --json | jq -r '.settings[0].value'
 ```
 
-**Stop while it reads `unset`.** Go on once a release writes the key and it reads `{"github":{"repos":["dimipaun/fugarosandbox2"],"mirror":true}}`.
+**Stop unless** it reads `{"github":{"repos":["dimipaun/fugarosandbox2"],"mirror":true}}`.
 
 **Steps**, in one terminal.
 
-1. The daemon reads the key only when a project's loop starts. Restart the loop of `sandbox` alone, with no run in flight:
+1. The daemon picks the key up on its next cycle:
 
    ```bash
-   cd ~
-   perl -pi -e 's/^orchestrator_daemon: true$/orchestrator_daemon: false/' ~/.config/fugaro/projects/sandbox.local.yaml
-   sleep 90
-   perl -pi -e 's/^orchestrator_daemon: false$/orchestrator_daemon: true/' ~/.config/fugaro/projects/sandbox.local.yaml
-   sleep 90
+   cd ~ && sleep 90
    fugaro orchestrator health --project sandbox
    ```
 
@@ -30703,7 +30700,7 @@ cd /Users/dimi/git.lattica/fugarosandbox2 && git switch main && git pull --ff-on
 git rm check703.md && git commit -m "check 703: remove its file" && git push
 ```
 
-The `backlog list` line prints nothing. Then clear `issue_sync` with the command that wrote it, and repeat step 1.
+The `backlog list` line prints nothing. Then `fugaro project issue-sync off --project sandbox`.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
