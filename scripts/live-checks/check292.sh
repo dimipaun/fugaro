@@ -986,7 +986,8 @@ step_entry() {
     unmeasured entry "cannot write ${CONTEXT}/ in $SANDBOX"
     return 0
   }
-  printf 'FROM %s\nCOPY scripts/marker.sh %s\n' "$BASE" "$MARKER_DEST" >"$SANDBOX/$CONTEXT/Dockerfile"
+  # The build's smoke step refuses the base's setuid sudo and su, so disarm them as the catalog images do.
+  printf 'FROM %s\nCOPY scripts/marker.sh %s\nUSER root\nRUN chmod u-s /usr/bin/sudo /usr/bin/su\nUSER fugaro\n' "$BASE" "$MARKER_DEST" >"$SANDBOX/$CONTEXT/Dockerfile"
   printf 'check 292 marker\n' >"$SANDBOX/$CONTEXT/scripts/marker.sh"
   cp "$SANDBOX/$CONTEXT/scripts/marker.sh" "$SCRATCH/marker.a"
   local commit_a
