@@ -109,6 +109,15 @@ func labelled(f *gcpfake.CRM, project string) {
 	f.SetLabels(project, map[string]string{managed.ProjectLabelKey: managed.ProjectLabelValue})
 }
 
+func hasReposFile(lc *localcfg.Config) bool {
+	path, err := localcfg.ReposFile(os.Getenv, lc.Name)
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(path)
+	return err == nil
+}
+
 func newInitRig(t *testing.T) *initRig {
 	t.Helper()
 	// The converge runs the plugin step: without this, a rig would install
@@ -117,11 +126,12 @@ func newInitRig(t *testing.T) *initRig {
 	noClaudeOnPath(t)
 	// The harness refuses the real runs bucket. A rig's project has published
 	// no settings: a failed read would refuse a run with no settings file.
+	// With a file the read stays failed, so no run goes on to publish it there.
 	read := layerPublishedRead
 	t.Cleanup(func() { layerPublishedRead = read })
 	layerPublishedRead = func(ctx context.Context, lc *localcfg.Config, url string) ([]byte, int64, bool, error) {
 		data, gen, exists, err := read(ctx, lc, url)
-		if err != nil && strings.Contains(err.Error(), "test tried to open the real gs://") {
+		if err != nil && strings.Contains(err.Error(), "test tried to open the real gs://") && !hasReposFile(lc) {
 			return nil, 0, false, nil
 		}
 		return data, gen, exists, err
