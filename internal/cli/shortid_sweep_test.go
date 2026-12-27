@@ -260,6 +260,7 @@ var fullRunIDSites = map[string]string{
 	"cloud.go:fullRows":                       "cancel's list is the one place a person copies a whole ID from: cancel acts on nothing else (D1710)",
 	"diagnose.go:followUpLine":                "the details view names, in full, the run a follow-up continues (D1705)",
 	"diagnose.go:printDiagnosis":              "the head of the details view is where a person copies the whole ID (D1705)",
+	"launch_identity.go:resumeTicketTaken":    "the full ID is only the argument of the `fugaro cancel` line it gives, and cancel takes no ending (D1710)",
 	"plan_status.go:printPlanStatusPlan":      "plan.State.Run is the short suffix already, so the cell carries no full ID",
 	"runs_report.go:printReport":              "lsReportRun.Run is the display ending (task.DisplayRuns) already, so the line carries no full ID",
 	"runs_show.go:printRunsShow":              "the head of the details view is where a person copies the whole ID (D1705)",

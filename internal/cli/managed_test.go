@@ -1384,7 +1384,13 @@ func TestManagedPluginStageApplyIsTheInstallUnderEveryMarker(t *testing.T) {
 		if strings.HasSuffix(path, "_test.go") || path == "init_stages.go" || path == "init_plugin_stage.go" {
 			continue
 		}
-		if b, _ := os.ReadFile(path); strings.Contains(string(b), "newPluginStage(") || strings.Contains(string(b), "pluginStage{") {
+		b, _ := os.ReadFile(path)
+		// The non-admin's update applies it outside the loop: it installs on
+		// this machine only, so no managed gate has anything to decide (D5303).
+		if path == "update.go" && strings.Count(string(b), "newPluginStage(") == 1 && strings.Contains(string(b), "s := newPluginStage(e)\n\tst, err := s.Check(ctx)") {
+			continue
+		}
+		if strings.Contains(string(b), "newPluginStage(") || strings.Contains(string(b), "pluginStage{") {
 			t.Errorf("%s builds a plugin stage outside the loop: its Apply is the one the loop's gate has already decided on", path)
 		}
 	}

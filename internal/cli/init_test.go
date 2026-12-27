@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -109,6 +110,20 @@ func labelled(f *gcpfake.CRM, project string) {
 	f.SetLabels(project, map[string]string{managed.ProjectLabelKey: managed.ProjectLabelValue})
 }
 
+func inSchedulesGuard() bool {
+	pc := make([]uintptr, 16)
+	frames := runtime.CallersFrames(pc[:runtime.Callers(1, pc)])
+	for {
+		f, more := frames.Next()
+		if strings.HasSuffix(f.Function, ".publishedJobsPaused") {
+			return true
+		}
+		if !more {
+			return false
+		}
+	}
+}
+
 func newInitRig(t *testing.T) *initRig {
 	t.Helper()
 	// The converge runs the plugin step: without this, a rig would install
@@ -116,12 +131,14 @@ func newInitRig(t *testing.T) *initRig {
 	// is on PATH.
 	noClaudeOnPath(t)
 	// The harness refuses the real runs bucket. A rig's project has published
-	// no settings: a failed read would refuse a run with no settings file.
+	// no settings, and a failed read would refuse a run with no settings file.
+	// Only that guard is told so: every other reader keeps the failed read, or
+	// it goes on to publish to the refused bucket.
 	read := layerPublishedRead
 	t.Cleanup(func() { layerPublishedRead = read })
 	layerPublishedRead = func(ctx context.Context, lc *localcfg.Config, url string) ([]byte, int64, bool, error) {
 		data, gen, exists, err := read(ctx, lc, url)
-		if err != nil && strings.Contains(err.Error(), "test tried to open the real gs://") {
+		if err != nil && strings.Contains(err.Error(), "test tried to open the real gs://") && inSchedulesGuard() {
 			return nil, 0, false, nil
 		}
 		return data, gen, exists, err

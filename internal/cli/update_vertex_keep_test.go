@@ -107,7 +107,7 @@ func TestUpdateKeepsVertexTheInstallationHolds(t *testing.T) {
 func TestUpdateStopsOnAnUnreadableVertexState(t *testing.T) {
 	r := vertexKeepRig(t, "<html>error</html>")
 	out, err := r.update(t)
-	if err == nil || !strings.Contains(out+err.Error(), "whether this installation uses Vertex AI could not be read") {
+	if err == nil || !strings.Contains(out+err.Error(), "whether this installation uses Vertex AI is unknown") {
 		t.Fatalf("the update did not stop on the unreadable state: %v\n%s", err, out)
 	}
 	if n := vertexRecords(t, r); n != 0 {

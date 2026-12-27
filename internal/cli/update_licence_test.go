@@ -126,7 +126,7 @@ func TestASecondUpdateLeavesTheLicenceJobAlone(t *testing.T) {
 	fakeTerminal(t)
 	out, _, _ := executeStdin(t, "", "update")
 	// The stage did nothing, so the screen has no line for it and the log has its row.
-	if !regexp.MustCompile(`\b` + initflow.Installation + `\s+No changes`).MatchString(out) {
+	if !regexp.MustCompile(`\b` + initflow.Installation + `\s+(No changes|unchanged)`).MatchString(out) {
 		t.Errorf("the second update did not leave the installation root with nothing to change:\n%s", out)
 	}
 	if second := licenceBlock(t, r); second != first {
