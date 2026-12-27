@@ -626,12 +626,23 @@ func (s *bundleStore) apiErr(op string, err error) error {
 	var ge *googleapi.Error
 	switch {
 	case errors.As(err, &ge) && ge.Code == http.StatusNotFound:
-		return userErr("the credentials service's bundle container %s is not in project %s: %s", safetext.Field(s.id), safetext.Field(s.project), s.nextStep)
+		return &ExitError{Code: ExitUserError, Err: bundleContainerMissing{fmt.Sprintf("the credentials service's bundle container %s is not in project %s: %s", safetext.Field(s.id), safetext.Field(s.project), s.nextStep)}}
 	case errors.As(err, &ge) && ge.Code == http.StatusForbidden:
 		return userErr("this identity may not %s the bundle container %s in project %s: these commands work with the owner's own project IAM, which carries secretmanager.versions.get, .add and .disable (Project Owner or Editor) — there is no service account, no actAs and no operator grant on this container", op, safetext.Field(s.id), safetext.Field(s.project))
 	}
 	return err
 }
+
+// bundleContainerMissing is a failed read of the container because the container
+// is not there, as apiErr answers a 404. It is a type and not only a sentence
+// because a caller has to tell that state from a read this identity may not
+// make: the two are one user error each and have two different fixes, and the
+// status is gone once apiErr has turned the API's answer into the message a
+// person reads (doctor's routing report is the caller — an absent container is
+// the state `fugaro update` clears, a refused read is not).
+type bundleContainerMissing struct{ msg string }
+
+func (e bundleContainerMissing) Error() string { return e.msg }
 
 // remoteErr is a store failure as the command reports it: the remote exit
 // code, the text bounded to one printable field (safetext: a server may echo a

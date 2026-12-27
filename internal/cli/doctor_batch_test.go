@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -358,6 +359,104 @@ func TestDoctorBatchReportsADisabledAPI(t *testing.T) {
 	}
 	if strings.Contains(c.Problem, "compute.googleapis.com") {
 		t.Errorf("the warning names an API that is enabled: %s", c.Problem)
+	}
+}
+
+// TestDoctorBatchKeepsAFindingALaterReadWouldDrop: two of these checks read one
+// resource per iteration -- the two APIs, and each run account's own policy --
+// and a read that fails later in the loop must not take the finding already
+// held with it. The finding and the failed read are two states with two
+// different fixes (an apply, a credential), so reporting only the read hides a
+// real one behind a line about a question nobody answered.
+//
+// Mutation (return the unchecked finding alone, as these two checks did): the
+// held finding is dropped in both cases.
+func TestDoctorBatchKeepsAFindingALaterReadWouldDrop(t *testing.T) {
+	t.Run("an API disabled before the second read is refused", func(t *testing.T) {
+		r, f := newDoctorRig(t), newBatchFakes(t)
+		batchProvisioned(t, r, f)
+		// compute is read first and is DISABLED; batch's own get is the read
+		// this credential may not make.
+		f.usage.Disable(batchServiceCompute)
+		f.usage.RefuseGet(batchServiceBatch)
+		r.withBatch(t, f, "")
+
+		o := r.runDoctorJSON(t)
+		cs := checksByID(o, "batch-apis")
+		if len(cs) != 2 {
+			t.Fatalf("batch-apis = %+v, want the disabled API and the refused read", cs)
+		}
+		problems := batchProblems(cs)
+		if !strings.Contains(problems, batchServiceCompute+" is DISABLED") {
+			t.Errorf("the disabled API was dropped for the read that failed after it:\n%s", problems)
+		}
+		if !strings.Contains(problems, batchServiceBatch) || !strings.Contains(problems, "could not check") {
+			t.Errorf("the refused read is not reported:\n%s", problems)
+		}
+	})
+
+	t.Run("a missing actAs before a later account's read is refused", func(t *testing.T) {
+		// A second run-class account of this installation, sorted before the
+		// one the block names: its own policy is readable and holds no actAs
+		// for the launcher, and the read that fails is the block's account.
+		const other = "fugaro-runs-b@proj-1234.iam.gserviceaccount.com"
+		r, f := newDoctorRig(t), newBatchFakes(t)
+		batchProvisioned(t, r, f)
+		f.iam.AddServiceAccount("proj-1234", other, "Fugaro job b")
+		r.withBatch(t, f, batchLists)
+		f.iam.HidePolicy("projects/proj-1234/serviceAccounts/" + batchRunAccount)
+
+		o := r.runDoctorJSON(t)
+		cs := checksByID(o, "batch-run-account-actas")
+		if len(cs) != 2 {
+			t.Fatalf("batch-run-account-actas = %+v, want the missing actAs and the refused read", cs)
+		}
+		problems := batchProblems(cs)
+		if !strings.Contains(problems, batchLauncher+" on "+other) {
+			t.Errorf("the launcher that cannot act as the account was dropped for the read that failed after it:\n%s", problems)
+		}
+		if !strings.Contains(problems, batchRunAccount) || !strings.Contains(problems, "could not check") {
+			t.Errorf("the refused read is not reported:\n%s", problems)
+		}
+	})
+}
+
+// batchProblems joins one check id's problems for an assertion, so a test can
+// read a check that legitimately answers with more than one finding.
+func batchProblems(cs []doctorCheck) string {
+	lines := make([]string, 0, len(cs))
+	for _, c := range cs {
+		lines = append(lines, c.Problem)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// TestDoctorBatchDoesNotAskTheSharedConfigForTheLaunchers: terraform.operators
+// is this machine's own list and the published shared config carries no
+// terraform block at all (localcfg.Shared drops it, and ParseShared refuses the
+// key), so a teammate on the shared config of a project with a batch block has
+// an empty list. The empty-list finding is about a config that IS this
+// machine's -- its fix is `fugaro update --operator`, which only an admin runs
+// -- and reporting it to a teammate is a false statement about their config
+// that fails `--strict` for them.
+//
+// The finding itself is not weakened: TestDoctorBatchReportsAnEmptyLauncherList
+// is the same check on an admin's own config.
+func TestDoctorBatchDoesNotAskTheSharedConfigForTheLaunchers(t *testing.T) {
+	r := newDoctorRig(t)
+	noProjectLayerBucket(t)
+	if err := os.Remove(r.cfgPath); err != nil {
+		t.Fatal(err)
+	}
+	publishFor(t, r, auroraShared())
+	t.Chdir(gitCheckout(t, filepath.Join(r.dir, "app"), "version: 1\nproject: aurora\ngcp_project: proj-1234\n"))
+
+	o := doctorJSON(t)
+	if _, ok := doctorCheckByID(o.Checks, "shared-config"); !ok {
+		t.Fatalf("this machine is not on the shared config, so the case is not the one it asserts: %+v", o.Checks)
+	}
+	if c, ok := doctorCheckByID(o.Checks, "batch-launcher-iam"); ok {
+		t.Errorf("the shared config is answered about a list it never carries: %+v", c)
 	}
 }
 
@@ -1333,7 +1432,7 @@ func batchChecksInProcess(t *testing.T, r *doctorRig) []doctorCheck {
 	if err != nil {
 		t.Fatalf("the rig's own resource_manager endpoint does not open: %v", err)
 	}
-	return doctorBatchChecks(ctx, lc, c)
+	return doctorBatchChecks(ctx, localcfg.Selection{From: "local config"}, lc, c)
 }
 
 type batchGateCondition struct {

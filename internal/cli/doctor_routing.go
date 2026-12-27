@@ -244,6 +244,16 @@ func doctorRoutingBundleChecks(ctx context.Context, lc *localcfg.Config, repos [
 			"rerun doctor at your own terminal, with the bundle's accessor available, "+readWhat)
 	}
 	if err := store.check(ctx); err != nil {
+		// The container's absence is the one failed read here that is a state
+		// of the installation rather than a read this caller may not make: a
+		// 403 is what a non-admin's doctor gets, and reporting it as an absent
+		// container would hand them an apply the container is not missing for,
+		// as a warning --strict fails on.
+		var missing bundleContainerMissing
+		if !errors.As(err, &missing) {
+			return unreadable("the bundle ("+oneLineCLI(err.Error())+")",
+				"rerun doctor at your own terminal, with the bundle's accessor available, "+readWhat)
+		}
 		return []doctorCheck{{ID: doctorRoutingBundleID, Severity: "warning",
 			Problem: fmt.Sprintf("%s, and this installation has no bundle container (%s): every one of those sources is served nothing, and the call falls to the chain's next source", what, pluginwire.Printable(store.id)),
 			Fix:     selfCommand() + " update (re-applies the installation root with the credentials service on, which creates the container), then " + selfCommand() + " creds set NAME"}}

@@ -163,7 +163,7 @@ func doctorStages(cmd *cobra.Command, in doctorStageInputs) []doctorStage {
 		checks("job-mounts", "Jobs & images", func(ctx context.Context) []doctorCheck { return doctorJobMountChecks(ctx, lc) }),
 		checks("orphan-accounts", "Credentials", func(ctx context.Context) []doctorCheck { return doctorOrphanProjectAccounts(ctx, lc) }),
 		checks("creds-service", "Credentials", func(ctx context.Context) []doctorCheck { return doctorCredentialsServiceDeployed(ctx, lc) }),
-		checks("batch", "Jobs & images", func(ctx context.Context) []doctorCheck { return doctorBatchChecks(ctx, lc, crmSvc) }),
+		checks("batch", "Jobs & images", func(ctx context.Context) []doctorCheck { return doctorBatchChecks(ctx, sel, lc, crmSvc) }),
 		checks("policy", "Installation", func(ctx context.Context) []doctorCheck {
 			// A retired profile allow_repos is read off the file: the struct drops it.
 			localSrc, _ := localcfg.ReadConfigFile(sel.Path)

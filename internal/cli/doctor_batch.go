@@ -134,7 +134,7 @@ import (
 // an installation that selected the name without them is exactly the state the
 // gate exists to refuse -- so the block's absence is answered by name rather
 // than read as "not provisioned for Batch, nothing to say".
-func doctorBatchChecks(ctx context.Context, lc *localcfg.Config, c *crm.Service) []doctorCheck {
+func doctorBatchChecks(ctx context.Context, sel localcfg.Selection, lc *localcfg.Config, c *crm.Service) []doctorCheck {
 	if lc.Batch == nil {
 		if lc.Backend() != backend.CloudBatch {
 			return nil
@@ -161,7 +161,7 @@ func doctorBatchChecks(ctx context.Context, lc *localcfg.Config, c *crm.Service)
 	out = append(out, doctorBatchJobImage(ctx, lc))
 	out = append(out, doctorBatchRunAccounts(ctx, lc, c)...)
 	out = append(out, doctorBatchLinkGrant(ctx, lc, c)...)
-	out = append(out, doctorBatchLauncherIAM(ctx, lc, c)...)
+	out = append(out, doctorBatchLauncherIAM(ctx, sel, lc, c)...)
 	out = append(out, doctorBatchReaper(ctx, lc)...)
 	out = append(out, doctorBatchArtifactBoundary())
 	return out
@@ -467,10 +467,16 @@ func doctorBatchAPIs(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 		return []doctorCheck{batchUnchecked("batch-apis", "whether the Compute and Batch APIs are enabled in "+lc.GCPProject, batchReadFix, err, lc)}
 	}
 	var disabled []string
+	var unread []doctorCheck
 	for _, s := range []string{batchServiceCompute, batchServiceBatch} {
 		st, err := svc.Services.Get("projects/" + lc.GCPProject + "/services/" + s).Context(ctx).Do()
 		if err != nil {
-			return []doctorCheck{batchUnchecked("batch-apis", "whether "+s+" is enabled in "+lc.GCPProject, batchReadFix, err, lc)}
+			// The two APIs are read independently, so one read that cannot be
+			// made does not drop the other's finding: a disabled first API
+			// beside a second that could not be read is a state the operator
+			// has to see whole -- the two are fixed by different commands.
+			unread = append(unread, batchUnchecked("batch-apis", "whether "+s+" is enabled in "+lc.GCPProject, batchReadFix, err, lc))
+			continue
 		}
 		// The state is the API's own string, printed inside this check's
 		// sentence: one line of it, like every other value a project answers
@@ -480,9 +486,12 @@ func doctorBatchAPIs(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 		}
 	}
 	if len(disabled) > 0 {
-		return []doctorCheck{batchProblem(lc, "batch-apis",
+		return append([]doctorCheck{batchProblem(lc, "batch-apis",
 			"a Batch run needs both APIs enabled in "+lc.GCPProject+", and "+strings.Join(disabled, ", ")+": the installation module enables them, so this project's apply has not run since they were added (design compute-backend.md §4.4)",
-			"run fugaro update in "+lc.GCPProject+", which applies the installation root")}
+			"run fugaro update in "+lc.GCPProject+", which applies the installation root")}, unread...)
+	}
+	if len(unread) > 0 {
+		return unread
 	}
 	return []doctorCheck{{ID: "batch-apis", OK: true}}
 }
@@ -836,7 +845,15 @@ func logBucketPath(lc *localcfg.Config) string {
 // two states are indistinguishable from here and neither is reported as fact.
 // The same wording covers a grant that is absent for any other reason -- what
 // doctor can say is what it read.
-func doctorBatchLauncherIAM(ctx context.Context, lc *localcfg.Config, c *crm.Service) []doctorCheck {
+func doctorBatchLauncherIAM(ctx context.Context, sel localcfg.Selection, lc *localcfg.Config, c *crm.Service) []doctorCheck {
+	if sel.From == "shared config" {
+		// Publication drops the terraform node (localcfg.Shared), so the shared
+		// config holds no terraform.operators -- and this check reads its
+		// absence as "nobody may start a run, ask an admin". The list a machine
+		// is configured with is not what a shared config carries, so the
+		// question is not doctor's to ask of it (doctorRepoBoundJobs).
+		return nil
+	}
 	// The launcher list is terraform.operators, and it is the WHOLE of it: the
 	// list the compute root hands var.launchers (init_compute.go) and the one
 	// the module's launcher_jobs_editor is for_each over, admins included,
@@ -1095,12 +1112,18 @@ func doctorBatchActAs(ctx context.Context, lc *localcfg.Config, svc *iam.Service
 		return nil
 	}
 	var missing []string
+	var unread []doctorCheck
 	for _, a := range accounts {
 		email := strings.TrimPrefix(a, "serviceAccount:")
 		p, err := svc.Projects.ServiceAccounts.GetIamPolicy("projects/" + lc.GCPProject + "/serviceAccounts/" + email).
 			OptionsRequestedPolicyVersion(3).Context(ctx).Do()
 		if err != nil {
-			return []doctorCheck{batchUnchecked(id, "the launchers' actAs on the run account "+email, batchReadFix, err, lc)}
+			// One account's policy is read on its own, so a refused read does
+			// not drop what another account already answered: a launcher that
+			// cannot act as one run account and a second account whose grant
+			// nobody could read are two states with two fixes.
+			unread = append(unread, batchUnchecked(id, "the launchers' actAs on the run account "+email, batchReadFix, err, lc))
+			continue
 		}
 		for _, m := range launchers {
 			if !iamPolicyHasRole(p, batchActAsRole, m) {
@@ -1109,9 +1132,12 @@ func doctorBatchActAs(ctx context.Context, lc *localcfg.Config, svc *iam.Service
 		}
 	}
 	if len(missing) > 0 {
-		return []doctorCheck{batchRootProblem(lc, id,
+		return append([]doctorCheck{batchRootProblem(lc, id,
 			"these launchers cannot act as the run account their own jobs name, so creating a job that names it is refused: "+strings.Join(missing, ", ")+". Creating a Batch job that names a custom service account takes roles/iam.serviceAccountUser on that account (design compute-backend.md §3.7, cloud.google.com/batch/docs/create-run-job-custom-service-account)",
-			"run fugaro update in "+lc.GCPProject+", which applies the compute root's launcher grants for every run account (or, if a grant was just written, rerun fugaro doctor once it propagates)")}
+			"run fugaro update in "+lc.GCPProject+", which applies the compute root's launcher grants for every run account (or, if a grant was just written, rerun fugaro doctor once it propagates)")}, unread...)
+	}
+	if len(unread) > 0 {
+		return unread
 	}
 	return []doctorCheck{{ID: id, OK: true}}
 }
