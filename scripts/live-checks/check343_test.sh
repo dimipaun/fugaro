@@ -72,7 +72,14 @@ case "${1:-} ${2:-}" in
   pick=$(awk -v n="$n" '{print $n; exit}' "$FAKE343_STATE/launch_order")
   cat "$FAKE343_STATE/launch${pick:-$n}.json" ;;
 "runs ls") cat "$FAKE343_STATE/ls.json" ;;
-"logs "*) cat "$FAKE343_STATE/logs.txt" ;;
+"logs "*)
+  # A run on this machine: its log answers until the listing reads it ended.
+  if [ -e "$FAKE343_STATE/logs.local" ] && [ "$(tail -n 2 "$FAKE343_STATE/calls" | head -n 1 | cut -d' ' -f2,3)" = "runs ls" ]; then
+    echo "fugaro: run $2 has ended, and its container's logs went with it" >&2
+    exit 1
+  fi
+  cat "$FAKE343_STATE/logs.txt"
+  ;;
 *)
   echo "fugaro: unexpected read: $*" >&2
   exit 1
@@ -91,7 +98,10 @@ set -euo pipefail
 strict_gcloud_verify "${FAKE343_ALLOW:?}/check343.gcloud" "$@" || exit $?
 printf 'gcloud %s\n' "$*" >>"${FAKE343_STATE:?}/calls"
 case "${1:-} ${2:-}" in
-"storage ls") cat "$FAKE343_STATE/store.out" ;;
+"storage ls")
+  [ -s "$FAKE343_STATE/store.out" ] || { echo "ERROR: (gcloud.storage.ls) One or more URLs matched no objects." >&2; exit 1; }
+  cat "$FAKE343_STATE/store.out"
+  ;;
 *) echo "gcloud: unexpected read: $*" >&2; exit 1 ;;
 esac
 GCLOUD_EOF
@@ -192,9 +202,9 @@ EOF
   cat >"$state/launch3.json" <<EOF
 {"project":"fugaro","run_id":"$RUN3","repo":"$REPO","branch":"fugaro/$RUN3","status":"launched","recipe":{"name":"commit-reports","source":"catalog"}}
 EOF
-  ls_doc "$RUN1 ready 41" "$RUN2 ready 0" "$RUN3 ready 42"
-  pr_doc 41 "$DIR/2026/2026-W46.md added" "$DIR/README.md modified"
-  pr_doc 42 "$DIR/README.md modified"
+  ls_doc "$RUN1 succeeded 41" "$RUN2 succeeded 0" "$RUN3 succeeded 42"
+  pr_doc 41 "$DIR/2026/2026-W46.md ADDED" "$DIR/README.md MODIFIED"
+  pr_doc 42 "$DIR/README.md MODIFIED"
   : >"$state/empty.diff"
   # What `fugaro logs` prints: `HH:MM:SS SEVERITY [tag] message`, the runner's
   # own JSON entry projected to its message -- so the name the run leaves about
@@ -350,7 +360,7 @@ $DIR/acme-sandbox/2026/2026-11-22.md
 $DIR/2026/2026-W46.md
 $DIR/README.md
 EOF
-  ls_doc "$RUN1 ready 0" "$RUN2 ready 0"
+  ls_doc "$RUN1 succeeded 0" "$RUN2 succeeded 0"
   run_check
   expect_status "$status" 3 "step 3 verifies nothing over a base that already holds the reports"
   expect_contains "$out" "FACT nothing-new: PASS" "the run over a store with nothing new opened no pull request"
@@ -361,7 +371,7 @@ EOF
 
 test_fails_on_a_file_the_store_does_not_hold() {
   reset_state
-  pr_doc 41 "$DIR/2026/2026-W46.md added" "$DIR/README.md modified" "$DIR/2026/2026-11-01.md added"
+  pr_doc 41 "$DIR/2026/2026-W46.md ADDED" "$DIR/README.md MODIFIED" "$DIR/2026/2026-11-01.md ADDED"
   run_check
   expect_status "$status" 1 "a report the store does not have is a finding"
   expect_contains "$out" "FACT files: FAIL" "the row fails"
@@ -370,7 +380,7 @@ test_fails_on_a_file_the_store_does_not_hold() {
 
 test_fails_on_a_report_the_checkout_lacked() {
   reset_state
-  pr_doc 41 "$DIR/README.md modified"
+  pr_doc 41 "$DIR/README.md MODIFIED"
   run_check
   expect_status "$status" 1 "a stored report the folder lacks and the branch does not gain is a finding"
   expect_contains "$out" "FACT files: FAIL" "the row fails"
@@ -379,7 +389,7 @@ test_fails_on_a_report_the_checkout_lacked() {
 
 test_fails_when_the_first_run_opens_no_pull_request() {
   reset_state
-  ls_doc "$RUN1 ready 0" "$RUN2 ready 0"
+  ls_doc "$RUN1 succeeded 0" "$RUN2 succeeded 0"
   run_check
   expect_status "$status" 1 "a checked-out-behind mirror with no pull request is a finding"
   expect_contains "$out" "FACT files: FAIL" "the row fails"
@@ -391,7 +401,7 @@ test_fails_when_the_first_run_opens_no_pull_request() {
 
 test_a_rewritten_report_is_not_a_file_the_store_does_not_hold() {
   reset_state
-  pr_doc 41 "$DIR/README.md modified" "$DIR/acme-sandbox/2026/2026-11-22.md modified" "$DIR/2026/2026-W46.md added"
+  pr_doc 41 "$DIR/README.md MODIFIED" "$DIR/acme-sandbox/2026/2026-11-22.md MODIFIED" "$DIR/2026/2026-W46.md ADDED"
   run_check
   expect_status "$status" 3 "a report the store overwrote is a report the store holds"
   expect_contains "$out" "FACT files: PASS" "the row passes"
@@ -408,8 +418,8 @@ $DIR/acme-sandbox/2026/2026-11-22.md
 $DIR/2026/2026-W46.md
 $DIR/README.md
 EOF
-  pr_doc 41 "$DIR/acme-sandbox/2026/2026-11-22.md modified" "$DIR/2026/2026-W46.md modified" "$DIR/README.md modified"
-  ls_doc "$RUN1 ready 41" "$RUN2 ready 0"
+  pr_doc 41 "$DIR/acme-sandbox/2026/2026-11-22.md MODIFIED" "$DIR/2026/2026-W46.md MODIFIED" "$DIR/README.md MODIFIED"
+  ls_doc "$RUN1 succeeded 41" "$RUN2 succeeded 0"
   run_check
   expect_status "$status" 3 "a base branch the store has since overwritten is not a base branch that holds it"
   expect_contains "$out" "FACT files: PASS" "the pull request is what the commit had to carry"
@@ -426,7 +436,7 @@ $DIR/acme-sandbox/2026/2026-11-22.md
 $DIR/2026/2026-W46.md
 $DIR/README.md
 EOF
-  ls_doc "$RUN1 ready 0" "$RUN2 ready 0"
+  ls_doc "$RUN1 succeeded 0" "$RUN2 succeeded 0"
   run_check
   expect_status "$status" 3 "a caught-up checkout verifies nothing, and says so"
   expect_contains "$out" "FACT files: UNVERIFIED" "the row says the check could not see the commit"
@@ -440,7 +450,7 @@ $DIR/acme-sandbox/2026/2026-11-22.md
 $DIR/2026/2026-W46.md
 $DIR/README.md
 EOF
-  ls_doc "$RUN1 ready 0" "$RUN2 ready 43"
+  ls_doc "$RUN1 succeeded 0" "$RUN2 succeeded 43"
   run_check
   expect_status "$status" 1 "a second run over nothing new is a finding"
   expect_contains "$out" "FACT nothing-new: FAIL" "the row fails"
@@ -480,6 +490,14 @@ test_is_unverified_when_the_run_log_does_not_answer() {
   run_check --stray "$STRAY"
   expect_status "$status" 3 "a log that answered nothing is UNVERIFIED, not a finding"
   expect_contains "$out" "FACT stray: UNVERIFIED" "the row says the log did not answer"
+}
+
+test_a_local_runs_log_is_kept_while_it_goes() {
+  reset_state
+  launches 1 3
+  : >"$state/logs.local"
+  run_check --stray "$STRAY"
+  expect_contains "$out" "FACT stray: PASS" "the log read before the run ended names the file"
 }
 
 test_fails_when_the_run_does_not_name_the_stray_file() {
@@ -619,6 +637,7 @@ t test_fails_when_the_second_run_opens_a_pull_request
 t test_fails_when_the_stray_file_is_not_on_the_base_branch
 t test_fails_when_the_run_deletes_the_stray_file
 t test_is_unverified_when_the_run_log_does_not_answer
+t test_a_local_runs_log_is_kept_while_it_goes
 t test_fails_when_the_run_does_not_name_the_stray_file
 t test_fails_when_the_stray_file_is_not_a_report_of_the_mirror
 t test_fails_when_the_stray_file_is_outside_the_designated_folder

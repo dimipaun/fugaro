@@ -74,7 +74,8 @@ stop() {
 
 fact() { # fact KEY STATE "detail"
   [ -n "$FACTS" ] || return 0
-  printf '%s|%s|%s\n' "$1" "$2" "$3" >>"$FACTS"
+  # One line a row: a tool's own error text may carry newlines.
+  printf '%s|%s|%s\n' "$1" "$2" "$(printf '%s' "$3" | tr '\n' ' ')" >>"$FACTS"
 }
 
 usage() {
@@ -264,8 +265,8 @@ try:
     elif "W" in key:
         y,w=key.split("-W"); d=datetime.date.fromisocalendar(int(y),int(w),1); since=days_ago(d)+7+slack; dim="week"
     elif len(key)==7:
-        y,m=key.split("-"); d=datetime.date(int(y),int(m),1)
-        nxt=datetime.date(int(y)+(m==12),1 if m==12 else m+1,1); since=days_ago(d)+(nxt-d).days+slack; dim="month"
+        y,m=map(int,key.split("-")); d=datetime.date(y,m,1)
+        nxt=datetime.date(y+(m==12),1 if m==12 else m+1,1); since=days_ago(d)+(nxt-d).days+slack; dim="month"
     elif len(key)==4:
         since=days_ago(datetime.date(int(key),1,1))+368+slack; dim="year"
     else:
@@ -418,8 +419,8 @@ print(parts[-2]+"/"+parts[-1] if len(parts)>=2 and parts[-2] and parts[-1] else 
   esac
   local key=$KEY
   [ -n "$key" ] || key=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(days=1)).isoformat())')
-  if ! "$FUGARO" runs digest --stored "$key" --repo "${REPO:-owner/name}" >/dev/null 2>&1; then
-    preflight_block stored "no stored report reads back for $key (runs digest --stored $key)" "$FUGARO runs digest --stored $key --repo ${REPO:-<owner/name>}"
+  if ! "$FUGARO" runs digest --stored "$key" --repo "${repo:-owner/name}" >/dev/null 2>&1; then
+    preflight_block stored "no stored report reads back for $key (runs digest --stored $key)" "$FUGARO runs digest --stored $key --repo ${repo:-<owner/name>}"
   fi
 }
 

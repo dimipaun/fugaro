@@ -98,7 +98,7 @@ case "${1:-} ${2:-}" in
   cat "$FAKE341_STATE/update.log"
   ;;
 "runs digest")
-  [ -e "$FAKE341_STATE/stored.fail" ] && { echo "fugaro: no stored report reads back for this key" >&2; exit 1; }
+  [ -e "$FAKE341_STATE/stored.fail" ] && { printf 'project: fugaro (GCP fugaro-dev)\nfugaro: no report of this key is stored\n' >&2; exit 1; }
   cat "$FAKE341_STATE/stored.md"
   ;;
 *)
@@ -151,6 +151,7 @@ run)
     n=$(( $(cat "$FAKE341_STATE/exec-calls" 2>/dev/null || echo 0) + 1 ))
     printf '%s\n' "$n" >"$FAKE341_STATE/exec-calls"
     [ -e "$FAKE341_STATE/executions.fail" ] && { echo "gcloud: the executions could not be listed" >&2; exit 1; }
+    if [ "$n" -le "${FAKE341_RUNNING_UNTIL:-0}" ]; then cat "$FAKE341_STATE/executions-running.json"; exit 0; fi
     if [ "$n" -le "${FAKE341_FIRE_AFTER:-1}" ]; then cat "$FAKE341_STATE/executions-empty.json"; else cat "$FAKE341_STATE/executions.json"; fi
     ;;
   *) echo "gcloud: unexpected read: $*" >&2; exit 1 ;;
@@ -160,6 +161,8 @@ storage)
   case "${2:-}" in
   ls)
     [ -e "$FAKE341_STATE/store.fail" ] && { echo "gcloud: the listing was refused" >&2; exit 1; }
+    [ -s "$FAKE341_STATE/store.out" ] || { echo "ERROR: (gcloud.storage.ls) One or more URLs matched no objects." >&2; exit 1; }
+    printf 'gs://fugaro-runs-fugaro-dev/reports/:\n'
     cat "$FAKE341_STATE/store.out"
     ;;
   buckets)
@@ -233,7 +236,7 @@ EOF
   jobiam_doc yes
   job_doc fugaro-dev fugaro-runs-fugaro-dev acme-sandbox acme-web
   echo '[]' >"$state/executions.json"
-  executions_doc 2027-01-01T05:37:00Z CONDITION_SUCCEEDED 2027-01-01T05:41:00Z
+  executions_doc 2027-01-01T05:37:00Z True 2027-01-01T05:41:00Z
   echo '[]' >"$state/executions-empty.json"
 }
 
@@ -244,10 +247,14 @@ st,project,bucket=sys.argv[1],sys.argv[2],sys.argv[3]
 repos=sys.argv[4:]
 doc={"version":1,"project":project,"bucket":bucket,"repositories":repos,
      "periods":["day","week","month","year"]}
-job={"template":{"template":{"serviceAccount":"fugaro-reports@%s.iam.gserviceaccount.com"%project,
-                            "timeout":"1800s",
-                            "containers":[{"args":["runs","reports","--job"],
-                                           "env":[{"name":"FUGARO_REPORTS_JOB_SPEC","value":json.dumps(doc)}]}]}}}
+# `gcloud run jobs describe --format=json` prints the v1 shape.
+job={"apiVersion":"run.googleapis.com/v1","kind":"Job","metadata":{"name":"fugarorpt-reports"},
+     "spec":{"template":{"spec":{"taskCount":1,"template":{"spec":{
+         "containers":[{"command":["fugaro"],"args":["runs","reports","--job"],
+                        "env":[{"name":"FUGARO_BUCKET","value":"gs://"+bucket},
+                               {"name":"FUGARO_REPORTS_JOB_SPEC","value":json.dumps(doc)}]}],
+         "maxRetries":0,"timeoutSeconds":"1800",
+         "serviceAccountName":"fugaro-reports@%s.iam.gserviceaccount.com"%project}}}}}}
 json.dump(job,open(os.path.join(st,"job.json"),"w"))
 PY
 }
@@ -264,10 +271,10 @@ bucket_doc() { # bucket_doc RUNS_DAYS REPORTS_DAYS
   python3 - "$state" "$1" "$2" <<'PY'
 import json,os,sys
 st,runs,reports=sys.argv[1],sys.argv[2],sys.argv[3]
-rules=[]
+rules=[{"action":{"type":"Delete"},"condition":{"age":1,"matchesPrefix":["runs/","tokens/"],"matchesSuffix":["/budget-token"]}}]
 if runs!="-": rules.append({"action":{"type":"Delete"},"condition":{"age":int(runs),"matchesPrefix":["runs/"]}})
 if reports!="-": rules.append({"action":{"type":"Delete"},"condition":{"age":int(reports),"matchesPrefix":["reports/"]}})
-json.dump({"name":"fugaro-runs-fugaro-dev","lifecycle":{"rule":rules}},open(os.path.join(st,"bucket.json"),"w"))
+json.dump({"name":"fugaro-runs-fugaro-dev","lifecycle_config":{"rule":rules}},open(os.path.join(st,"bucket.json"),"w"))
 PY
 }
 
@@ -293,14 +300,16 @@ json.dump({"bindings":[{"role":"roles/run.invoker","members":members}]},open(os.
 PY
 }
 
-executions_doc() { # executions_doc START STATE [COMPLETION]
+executions_doc() { # executions_doc START COMPLETED(True|False|Unknown) [COMPLETION]
   python3 - "$state" "$@" <<'PY'
 import json,os,sys
 st,start,cond=sys.argv[1],sys.argv[2],sys.argv[3]
 done=sys.argv[4] if len(sys.argv)>4 else ""
-e={"name":"projects/fugaro-dev/locations/us-east5/jobs/fugarorpt-reports/executions/fugarorpt-reports-abc12",
-   "startTime":start,"status":{"conditions":[{"type":"Completed","state":cond}]}}
-if done: e["completionTime"]=done
+c={"type":"Completed","status":cond}
+if cond=="False": c["reason"]="NonZeroExitCode"
+e={"apiVersion":"run.googleapis.com/v1","kind":"Execution","metadata":{"name":"fugarorpt-reports-abc12"},
+   "status":{"startTime":start,"conditions":[c,{"type":"Started","status":"True"}]}}
+if done: e["status"]["completionTime"]=done
 json.dump([e],open(os.path.join(st,"executions.json"),"w"))
 PY
 }
@@ -403,7 +412,7 @@ test_the_whole_check_passes() {
 
 test_it_requires_a_firing_after_its_own_update() {
   reset_state
-  executions_doc 2020-01-01T05:37:00Z CONDITION_SUCCEEDED 2020-01-01T05:41:00Z
+  executions_doc 2020-01-01T05:37:00Z True 2020-01-01T05:41:00Z
   EXTRA_ENV=(FAKE341_FIRE_AFTER=999 CHECK341_WAIT_MINUTES=0)
   run_check
   unset EXTRA_ENV
@@ -423,6 +432,32 @@ test_the_wait_retries_and_finds_the_firing() {
     fail "the wait polls until the firing appears; calls: $(calls)"
 }
 
+test_a_firing_still_running_is_waited_for() {
+  reset_state
+  cp "$state/executions.json" "$work/done.json"
+  executions_doc 2027-01-01T05:37:00Z Unknown
+  mv "$state/executions.json" "$state/executions-running.json"
+  mv "$work/done.json" "$state/executions.json"
+  EXTRA_ENV=(FAKE341_RUNNING_UNTIL=2 CHECK341_WAIT_MINUTES=0)
+  run_check
+  unset EXTRA_ENV
+  expect_status "$status" 0 "the store is read after the firing ended, past the wait for its start"
+  expect_contains "$out" "FACT fired: PASS" "the row passes"
+}
+
+test_nothing_stored_without_a_firing_is_not_a_finding() {
+  reset_state
+  : >"$state/store.out"
+  : >"$state/stored.fail"
+  EXTRA_ENV=(FAKE341_FIRE_AFTER=999 CHECK341_WAIT_MINUTES=0)
+  run_check
+  unset EXTRA_ENV
+  expect_status "$status" 3 "an empty store before any firing refutes nothing"
+  expect_contains "$out" "FACT store: UNVERIFIED" "the store is not judged"
+  expect_contains "$out" "FACT stored: UNVERIFIED" "nor the read-back"
+  expect_absent "$out" "FACT fugaro:" "a two-line error stays one row"
+}
+
 test_the_executions_read_refusing_is_unverified() {
   reset_state
   : >"$state/executions.fail"
@@ -434,11 +469,11 @@ test_the_executions_read_refusing_is_unverified() {
 
 test_a_failed_execution_is_a_finding() {
   reset_state
-  executions_doc 2027-01-01T05:37:00Z CONDITION_FAILED 2027-01-01T05:39:00Z
+  executions_doc 2027-01-01T05:37:00Z False 2027-01-01T05:39:00Z
   run_check
   expect_status "$status" 1 "a firing that failed stored nothing"
   expect_contains "$out" "FACT fired: FAIL" "the row fails"
-  expect_contains "$out" "CONDITION_FAILED" "and names the state it read"
+  expect_contains "$out" "NonZeroExitCode" "and names the reason it read"
 }
 
 test_the_schedule_still_paused_after_the_update_is_a_finding() {
@@ -485,7 +520,7 @@ test_a_job_with_another_argv_is_a_finding() {
 import json,os,sys
 st=sys.argv[1]
 d=json.load(open(os.path.join(st,"job.json")))
-d["template"]["template"]["containers"][0]["args"]=["runs","reports"]
+d["spec"]["template"]["spec"]["template"]["spec"]["containers"][0]["args"]=["runs","reports"]
 json.dump(d,open(os.path.join(st,"job.json"),"w"))
 PY
   run_check
@@ -527,7 +562,7 @@ test_a_firing_that_stored_nothing_is_a_finding() {
   run_check
   expect_status "$status" 1 "an empty prefix after a firing is the finding"
   expect_contains "$out" "FACT store: FAIL" "the row fails"
-  expect_contains "$out" "stored nothing" "and says so"
+  expect_contains "$out" "nothing is stored" "and says so"
 }
 
 test_a_store_that_does_not_list_is_unverified() {
@@ -690,7 +725,7 @@ test_preflight_passes_and_writes_nothing() {
   run_check --preflight
   expect_status "$status" 0 "a good snapshot passes"
   expect_contains "$err" "preflight passed" "and says so"
-  expect_contains "$err" "read: the reports job fugarorpt-reports is deployed" "the job is read, not assumed"
+  expect_contains "$err" "read: the reports job fugarorpt-reports is deployed in us-east5, running 'fugaro runs reports --job' as fugaro-reports@" "the job is read, not assumed"
   expect_contains "$err" "read: fugaro-reports in us-east5 reads" "the schedule is read in the installation's own region"
   expect_absent "$(calls)" "fugaro update" "nothing was updated"
   [ "$(cat "$state/paused")" = true ] || fail "the preflight left the layer changed"
@@ -762,6 +797,8 @@ t test_stops_on_a_key_this_cli_does_not_write
 t test_the_whole_check_passes
 t test_it_requires_a_firing_after_its_own_update
 t test_the_wait_retries_and_finds_the_firing
+t test_a_firing_still_running_is_waited_for
+t test_nothing_stored_without_a_firing_is_not_a_finding
 t test_the_executions_read_refusing_is_unverified
 t test_a_failed_execution_is_a_finding
 t test_the_schedule_still_paused_after_the_update_is_a_finding
