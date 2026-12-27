@@ -6848,6 +6848,15 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	// installation's grant is byte for byte the one it always was.
 	if env.lc != nil && len(env.lc.ModelRouting) > 0 {
 		models := launchRunModels(ctx, env, spec)
+		// The model the run's diagnose step calls, where its recipe holds that
+		// step: the table may route it to a source no other model of the run
+		// reaches, and a grant that left that source out is the diagnosis
+		// refused at its call — after the run has started and its job is paid
+		// for (#7053). It joins the grant's own list and not the run's: no gate
+		// refuses a launch over this model (launchDiagnoseModel).
+		if d := launchDiagnoseModel(ctx, env, spec); d != "" {
+			models = append(models, d)
+		}
 		needed = chainGrantSources(env.routes(ctx), models, spec.Repo)
 		// A "*" entry matches the empty name too, and would add its sources.
 		if selector := launchSelectorModel(ctx, env, spec); selector != "" {
@@ -7068,6 +7077,40 @@ func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []stri
 		}
 	}
 	return models
+}
+
+// launchDiagnoseModel is the model a run's diagnose step calls, "" where the
+// run's recipe holds no diagnose step. It is the model the launch's grant must
+// cover (runSlipEnv) and no model of launchRunModels: the routing gate reads
+// that set to refuse a launch whose table has no entry for a model the run
+// calls, and an installation whose table never named a diagnose model still
+// runs a diagnosis — refusing it at launch is not what #7053 asks for, where
+// the source its own entry routes to missing from the grant is what the
+// diagnosis dies of.
+//
+// It is read the way the runner reads it (internal/runner's diagnoseModel,
+// D2403's reading of D1607): the configuration's own agent.models.diagnose, else
+// the project layer's default for it, else Fugaro's own choice. It never falls
+// back on a role slot: a diagnosis is a few calls of a model that reads code and
+// logs, and it must not follow a setting that moves every run.
+func launchDiagnoseModel(ctx context.Context, env *cloudEnv, spec *task.Spec) string {
+	rcp, _ := launchRecipeForLevels(ctx, spec)
+	if rcp == nil || !recipe.UsesDiagnose(rcp) {
+		return ""
+	}
+	cfg := launchLevelsConfig(ctx, env, spec)
+	if cfg == nil {
+		return ""
+	}
+	if m := cfg.Agent.Models.Diagnose; m != "" {
+		return m
+	}
+	if l := cfg.Layer; l != nil {
+		if m := l.Defaults.Agent.Models.Diagnose; m != "" {
+			return m
+		}
+	}
+	return config.DefaultDiagnoseModel
 }
 
 // launchSelectorModel is the model of a test selector the run calls, "" for

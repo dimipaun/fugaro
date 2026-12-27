@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,9 +17,12 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/diagnoseagent"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -348,5 +352,118 @@ func TestTroubleshootPlanOpensTheConfigTheFlagNames(t *testing.T) {
 	}
 	if job.env.lc.Name != "aurora" {
 		t.Fatalf("the plan opened project %q, want aurora", job.env.lc.Name)
+	}
+}
+
+// tcDiagnoseModel is the diagnose model the case below puts on a pool of its
+// own: no other rung of the run names it, so a grant that covers it is a grant
+// that read the diagnose step's model.
+const tcDiagnoseModel = "gpt-5"
+
+// tcDiagnoseLaunchYAML is chainLaunchYAML with the diagnose model written down.
+// agent.models.diagnose is a lifted key, so the checkout publishes it as the
+// project layer's defaults.agent.models.diagnose (publishFilePins) and the
+// launch resolves it the way the runner's diagnoseModel does.
+const tcDiagnoseLaunchYAML = `version: 1
+project: aurora
+git:
+  provider: github
+  base_branch: main
+agent:
+  model: claude-sonnet-5-5
+  models:
+    diagnose: ` + tcDiagnoseModel + `
+  review_rounds: 2
+workflows:
+  web:
+    checkout: clone
+    commands:
+      build: sh build.sh
+      test: sh test.sh
+    timeouts: { total: 5m, stage: 2m, verify: 1m, finalize_reserve: 30s }
+`
+
+// tcDiagnoseTableYAML routes every model the run calls through the team pool and
+// the diagnose model through a pool of its own: the state #7053 is about, where
+// no other model of the run shares the diagnosis's source.
+const tcDiagnoseTableYAML = `model_routing:
+    - match: claude-*
+      chain:
+        - kind: pool
+          pool: team
+    - match: ` + tcDiagnoseModel + `
+      chain:
+        - kind: pool
+          pool: diagnose
+`
+
+// tcDiagnoseRig is the installation the two cases below launch into: the
+// fixture's run of acme/app with the diagnose model written down — resolved
+// from the project layer, the way a run reads it — and a table that routes it
+// through a pool of its own.
+func tcDiagnoseRig(t *testing.T) *slipLaunchRig {
+	t.Helper()
+	r := newSlipLaunchRigOver(t, func(t *testing.T, f *launchBudgetFixture) {
+		chainCheckout(t, f.cloudFixture, tcDiagnoseLaunchYAML)
+		f.appendConfig(t, tcDiagnoseTableYAML)
+	})
+	r.spec.ProjectLayer = chainLayer(tcDiagnoseLaunchYAML)
+	return r
+}
+
+// TestTroubleshootLaunchGrantsTheDiagnoseModelsPool is #7053: the model that
+// runs a diagnosis's diagnose step is a model this run calls, so the launch's
+// grant must cover the sources its entry reaches, exactly as it does for every
+// other rung of the run. Where the table serves the run and no other model
+// shares the diagnosis's source, a grant without it is a diagnosis refused at
+// its call — after the run has started and the job is paid for.
+func TestTroubleshootLaunchGrantsTheDiagnoseModelsPool(t *testing.T) {
+	r := tcDiagnoseRig(t)
+	text, ok := recipe.CatalogText(recipe.TroubleshootRecipe)
+	if !ok {
+		t.Fatalf("%s is not in the catalog", recipe.TroubleshootRecipe)
+	}
+	r.spec.Recipe = &task.Recipe{Name: recipe.TroubleshootRecipe, Source: string(recipe.SourceCatalog), SHA256: recipe.Sum(text), YAML: string(text)}
+	r.spec.Mode = recipe.ModeArtifact
+	r.spec.ReviewClass = true
+	if err := runstore.Open(r.env.bucket.Bucket, appSlug, r.spec.RunID).WriteTask(context.Background(), r.spec); err != nil {
+		t.Fatal(err)
+	}
+	r.launch(t, func(req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+		return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, nil
+	})
+	want := creds.GrantSource{Kind: string(routing.KindPool), Pool: "diagnose"}
+	if !slices.Contains(r.req.Sources, want) {
+		t.Errorf("the grant asked for %+v, want the diagnose model's own pool %+v in it: the diagnosis is refused at its call otherwise", r.req.Sources, want)
+	}
+}
+
+// TestRunGrantsNoDiagnoseModelWithoutTheDiagnoseStep: the diagnose model is no
+// rung of a run whose recipe holds no diagnose step, and the launch must not
+// ask the service for its source. An installation sets agent.models.diagnose for
+// the diagnosis `fugaro troubleshoot` may run later; an ordinary coding run
+// calls no such model, and a table that routes it nowhere must not refuse the
+// run over it.
+//
+// The task carries the catalog's default recipe, the one a task with no recipe
+// resolves to (launchRecipeForLevels), written down here so the case judges
+// recipe.UsesDiagnose rather than the nil check beside it: a guard weakened to
+// the nil check alone adds the model and turns this red.
+func TestRunGrantsNoDiagnoseModelWithoutTheDiagnoseStep(t *testing.T) {
+	r := tcDiagnoseRig(t)
+	text, ok := recipe.CatalogText(recipe.DefaultName)
+	if !ok {
+		t.Fatalf("%s is not in the catalog", recipe.DefaultName)
+	}
+	r.spec.Recipe = &task.Recipe{Name: recipe.DefaultName, Source: string(recipe.SourceCatalog), SHA256: recipe.Sum(text), YAML: string(text)}
+	if err := runstore.Open(r.env.bucket.Bucket, appSlug, r.spec.RunID).WriteTask(context.Background(), r.spec); err != nil {
+		t.Fatal(err)
+	}
+	r.launch(t, func(req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+		return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, nil
+	})
+	got := creds.GrantSource{Kind: string(routing.KindPool), Pool: "diagnose"}
+	if slices.Contains(r.req.Sources, got) {
+		t.Errorf("the grant asked for %+v, want no source of the diagnose model: a run of a recipe with no diagnose step calls it never", r.req.Sources)
 	}
 }
