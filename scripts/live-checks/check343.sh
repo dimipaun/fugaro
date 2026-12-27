@@ -95,7 +95,8 @@ stop() {
 
 fact() { # fact KEY STATE "detail"
   [ -n "$FACTS" ] || return 0
-  printf '%s|%s|%s\n' "$1" "$2" "$3" >>"$FACTS"
+  # One line a row: a tool's own error text may carry newlines.
+  printf '%s|%s|%s\n' "$1" "$2" "$(printf '%s' "$3" | tr '\n' ' ')" >>"$FACTS"
 }
 
 usage() {
@@ -287,7 +288,8 @@ PY
 # store_list -- the store's listing into store.out, and a non-zero exit for a
 # listing that did not answer. The preflight and the check read it the same way.
 store_list() {
-  "$GCLOUD" storage ls --recursive --project "$GCP_PROJECT" "gs://${BUCKET}/reports/" >"${SCRATCH}/store.out" 2>"${SCRATCH}/store.err"
+  "$GCLOUD" storage ls --recursive --project "$GCP_PROJECT" "gs://${BUCKET}/reports/" >"${SCRATCH}/store.out" 2>"${SCRATCH}/store.err" ||
+    grep -q 'matched no objects' "${SCRATCH}/store.err" # gcloud exits 1 on an empty prefix
 }
 
 # store_reports -- the reports the listing names, sorted into store.txt, and
@@ -308,10 +310,8 @@ PY
 }
 
 read_store() {
-  store_list || {
-    fact store UNVERIFIED "the store's listing did not answer (gcloud storage ls --recursive gs://${BUCKET}/reports/): $(head -c 300 "${SCRATCH}/store.err")"
-    return 0
-  }
+  store_list ||
+    stop "the store's listing did not answer (gcloud storage ls --recursive gs://${BUCKET}/reports/): $(head -c 300 "${SCRATCH}/store.err")"
   local n
   n=$(store_reports)
   [ "$n" != 0 ] ||
@@ -371,10 +371,19 @@ print(d.get("run_id",""))
 PY
 }
 
+read_logs() { # read_logs RUN_ID -> logs.txt, the last log that answered
+  if "$FUGARO" logs "$1" >"${SCRATCH}/logs.new" 2>"${SCRATCH}/logs.err" && [ -s "${SCRATCH}/logs.new" ]; then
+    mv "${SCRATCH}/logs.new" "${SCRATCH}/logs.txt"
+  fi
+}
+
 wait_for_run() { # wait_for_run RUN_ID -> RUN_STATUS RUN_PR
   local run=$1 deadline=$((SECONDS + SETTLE_SECONDS)) doc row
   RUN_STATUS="" RUN_PR=""
+  : >"${SCRATCH}/logs.txt"
   while :; do
+    # A run on this machine takes its log with it when it ends, so the log is kept while it goes.
+    read_logs "$run"
     doc=$("$FUGARO" runs ls --json --repo "$REPO" 2>/dev/null) || doc=""
     printf '%s' "$doc" >"${SCRATCH}/ls.json"
     row=$(python3 - "$run" "${SCRATCH}/ls.json" <<'PY' 2>/dev/null || true
@@ -391,7 +400,8 @@ PY
     if [ -n "$row" ]; then
       local terminal
       IFS=$'\t' read -r RUN_STATUS terminal RUN_PR <<<"$row"
-      [ "$terminal" = yes ] && return 0
+      # A paused run reads terminal, and the orchestrator resumes it.
+      [ "$terminal" = yes ] && [ "$RUN_STATUS" != paused ] && return 0
     fi
     if [ "$SECONDS" -ge "$deadline" ]; then
       RUN_STATUS=timeout
@@ -414,7 +424,7 @@ step_commit() {
     fact settled1 FAIL "run $run did not settle within ${SETTLE_SECONDS}s: read it with $FUGARO watch $run"
     return 0
     ;;
-  ready | succeeded) ;;
+  succeeded) ;;
   *)
     fact settled1 FAIL "run $run settled as $RUN_STATUS: read it with $FUGARO watch $run"
     return 0
@@ -494,7 +504,7 @@ step_nothing_new() {
   fact launch2 PASS "the second commit run is $run"
   wait_for_run "$run"
   case "$RUN_STATUS" in
-  ready | succeeded) ;;
+  succeeded) ;;
   timeout)
     fact nothing-new FAIL "the second run $run did not settle within ${SETTLE_SECONDS}s: read it with $FUGARO watch $run"
     return 0
@@ -572,7 +582,7 @@ step_stray() {
   fact launch3 PASS "step 5's commit run is $run"
   wait_for_run "$run"
   case "$RUN_STATUS" in
-  ready | succeeded) ;;
+  succeeded) ;;
   timeout)
     fact stray FAIL "step 5's run $run did not settle within ${SETTLE_SECONDS}s: read it with $FUGARO watch $run"
     return 0
@@ -582,10 +592,9 @@ step_stray() {
     return 0
     ;;
   esac
-  local logs has_logs=no named=no deleted=no
-  logs=$("$FUGARO" logs "$run" 2>"${SCRATCH}/logs.err") || logs=""
-  printf '%s' "$logs" >"${SCRATCH}/logs.txt"
-  [ -n "$logs" ] && has_logs=yes
+  local has_logs=no named=no deleted=no
+  read_logs "$run"
+  [ -s "${SCRATCH}/logs.txt" ] && has_logs=yes
   grep -qF "$STRAY" "${SCRATCH}/logs.txt" 2>/dev/null && named=yes
   if [ "$RUN_PR" != 0 ]; then
     local verdict3

@@ -102,7 +102,7 @@ import json,os,sys
 state,cls,runs,derived=sys.argv[1],sys.argv[2],int(sys.argv[3]),sys.argv[4]
 r=[{"run_id":"20261123-101010-abcd","status":"failed","terminal":True,"failure_class":cls}]
 if derived: r[0]["derived"]=derived
-rows=[{"run_id":"20261123-090000-bbbb","status":"ready","terminal":True},
+rows=[{"run_id":"20261123-090000-bbbb","status":"succeeded","terminal":True},
       {"run_id":"20261123-080000-cccc","status":"halted","terminal":True}]
 json.dump({"project":"fugaro","repo":"acme/sandbox","runs":r+rows,
            "totals":{"runs":3},
@@ -181,6 +181,14 @@ test_refuses_a_bad_period_key() {
   run_check --key 2026-13-99
   expect_status "$status" 2 "a key this CLI does not write stops the check"
   expect_contains "$err" "not a period key this CLI writes" "and says so"
+}
+
+test_a_month_key_is_a_period() {
+  reset_state
+  run_check --key 2026-11
+  expect_contains "$out" "FACT window: PASS — period 2026-11 (month)" "a month reads"
+  run_check --key 2025-12
+  expect_contains "$out" "FACT window: PASS — period 2025-12 (month)" "December reads"
 }
 
 test_the_whole_check_passes() {
@@ -330,6 +338,7 @@ t test_refuses_a_coding_agents_session
 t test_refuses_belong
 t test_refuses_another_installation
 t test_refuses_a_bad_period_key
+t test_a_month_key_is_a_period
 t test_the_whole_check_passes
 t test_fails_when_the_window_holds_fewer_runs_than_the_report
 t test_a_class_the_window_holds_alone_is_not_a_finding

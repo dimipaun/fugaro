@@ -52,7 +52,7 @@
 #               INCOMPLETE (exit 3)  a read did not answer (UNVERIFIED).
 #
 # CHECK341_FUGARO, CHECK341_GCLOUD, CHECK341_REPO, CHECK341_KEY, CHECK341_WAIT_MINUTES,
-# CHECK341_POLL_SECONDS, CHECK341_SCHEDULER_REGION and CHECK341_KEEP_SCRATCH exist for this
+# CHECK341_POLL_SECONDS, CHECK341_SETTLE_SECONDS, CHECK341_SCHEDULER_REGION and CHECK341_KEEP_SCRATCH exist for this
 # script's own test and an owner's patience.
 set -Eeuo pipefail
 
@@ -78,6 +78,7 @@ REPO=${CHECK341_REPO:-}
 KEY=${CHECK341_KEY:-}
 WAIT_MINUTES=${CHECK341_WAIT_MINUTES:-20}
 POLL_SECONDS=${CHECK341_POLL_SECONDS:-30}
+SETTLE_SECONDS=${CHECK341_SETTLE_SECONDS:-1800}
 SCHEDULER_REGION=${CHECK341_SCHEDULER_REGION:-}
 KEEP_SCRATCH=${CHECK341_KEEP_SCRATCH:-}
 
@@ -90,6 +91,7 @@ ABORT=""
 REGION=""
 UNPAUSED=no
 UPDATE_FAILED=no
+FIRED=no
 PREVIOUS_PAUSED=""
 PREVIOUS_WINS=""
 POWERED_AT=""
@@ -107,7 +109,8 @@ stop() {
 
 fact() { # fact KEY STATE "detail"
   [ -n "$FACTS" ] || return 0
-  printf '%s|%s|%s\n' "$1" "$2" "$3" >>"$FACTS"
+  # One line a row: a tool's own error text may carry newlines.
+  printf '%s|%s|%s\n' "$1" "$2" "$(printf '%s' "$3" | tr '\n' ' ')" >>"$FACTS"
 }
 
 usage() {
@@ -316,14 +319,15 @@ job_read() { # -> writes $SCRATCH/job.json; 1 when gcloud does not answer
   python3 - "$SCRATCH/job.json" "$JOB_DOC_ENV" "$SCRATCH/job-doc.json" <<'PY'
 import json,sys
 d=json.load(open(sys.argv[1])); want=sys.argv[2]
-t=(d.get("template") or {}).get("template") or {}
-c=(t.get("containers") or [{}])[0]
-args=" ".join(c.get("args") or [])
+# gcloud prints the v1 shape: Job.spec.template (execution).spec.template (task).spec
+t=d["spec"]["template"]["spec"]["template"]["spec"]
+c=t["containers"][0]
+args=" ".join((c.get("command") or [])+(c.get("args") or []))
 doc=""
 for e in c.get("env") or []:
     if e.get("name")==want: doc=e.get("value") or ""
 open(sys.argv[3],"w").write(doc)
-print("\t".join([args, t.get("serviceAccount",""), t.get("timeout","")]))
+print("\t".join([args, t.get("serviceAccountName",""), str(t.get("timeoutSeconds",""))+"s"]))
 PY
 }
 
@@ -380,7 +384,7 @@ print("\t".join([sys.argv[2], d.get("state",""), d.get("schedule",""), d.get("ti
 PY
 }
 
-executions_read() { # -> 0 and $SCRATCH/firing.txt when one started after $POWERED_AT
+executions_read() { # -> 0 and $SCRATCH/firing.txt when one started after $POWERED_AT, 1 when none did
   "$GCLOUD" run jobs executions list --project "$GCP_PROJECT" --region "$REGION" --job "$JOB" --limit 20 --format=json >"$SCRATCH/executions.json" 2>"$SCRATCH/executions.err" || return 2
   python3 - "$SCRATCH/executions.json" "$POWERED_AT" "$SCRATCH/firing.txt" <<'PY'
 import json,sys,datetime
@@ -393,20 +397,20 @@ def ts(s):
     return None
 try: docs=json.load(open(sys.argv[1]))
 except ValueError: sys.exit(2)
-if isinstance(docs,dict): docs=docs.get("executions") or []
 power=ts(sys.argv[2])
 best=None
 for e in docs:
-    st=ts(e.get("startTime"))
+    st=ts((e.get("status") or {}).get("startTime"))
     if st is None or power is None or st<=power: continue
-    if best is None or st>ts(best.get("startTime")): best=e
+    if best is None or st>ts(best["status"]["startTime"]): best=e
 if best is None: sys.exit(1)
 state=""
-for c in ((best.get("status") or {}).get("conditions") or []):
-    if c.get("type")=="Completed": state=c.get("state","")
+for c in (best["status"].get("conditions") or []):
+    if c.get("type")=="Completed" and c.get("status") in ("True","False"):
+        state="succeeded" if c["status"]=="True" else "failed (%s)" % (c.get("reason") or "no reason")
 open(sys.argv[3],"w").write("\t".join([
-    (best.get("name") or "").rsplit("/",1)[-1], best.get("startTime",""), state,
-    str(best.get("completionTime") or "")]))
+    best["metadata"]["name"], best["status"]["startTime"], state,
+    str(best["status"].get("completionTime") or "")]))
 PY
 }
 
@@ -517,8 +521,8 @@ step_job() {
   line=${line#*$'\t'}
   account=${line%%$'\t'*}
   timeout=${line##*$'\t'}
-  if [ "$args" != "runs reports --job" ]; then
-    fact job FAIL "the reports job's argv is '$args' and not 'runs reports --job': run $FUGARO update"
+  if [ "$args" != "fugaro runs reports --job" ]; then
+    fact job FAIL "the reports job's argv is '$args' and not 'fugaro runs reports --job': run $FUGARO update"
   elif [ "$account" != "$REPORTS_ACCOUNT@$GCP_PROJECT.iam.gserviceaccount.com" ]; then
     fact job FAIL "the reports job runs as '$account', and the installation's own reports account is $REPORTS_ACCOUNT@$GCP_PROJECT.iam.gserviceaccount.com: run $FUGARO update"
   else
@@ -602,16 +606,19 @@ step_fired() {
     fact fired UNVERIFIED "nothing was started, so no firing is expected: read the rows above for the step that did not land"
     return 0
   fi
-  local deadline found=no rc=0
+  local deadline found=no rc=0 fire
+  fire="$GCLOUD scheduler jobs run $SCHED --location ${SCHED_LOC:-${SCHEDULER_REGION:-$REGION}} --project $GCP_PROJECT"
   deadline=$(($(date +%s) + WAIT_MINUTES * 60))
-  say "waiting up to ${WAIT_MINUTES} min for $SCHED to fire (the schedule is read above)"
+  say "waiting up to ${WAIT_MINUTES} min for $SCHED to fire; to fire it now, run in another terminal: $fire"
   while :; do
     rc=0
     executions_read || rc=$?
     case "$rc" in
     0)
+      # A firing is seen while it runs: what it stored is read once it has ended.
+      [ "$found" = yes ] || deadline=$(($(date +%s) + SETTLE_SECONDS))
       found=yes
-      break
+      [ -z "$(cut -f3 "$SCRATCH/firing.txt")" ] || break
       ;;
     1) : ;;
     *)
@@ -623,7 +630,7 @@ step_fired() {
     sleep "$POLL_SECONDS"
   done
   if [ "$found" = no ]; then
-    fact fired UNVERIFIED "no execution of $JOB started after $POWERED_AT within ${WAIT_MINUTES} min: run this check shortly before the schedule's own time (read above), raise --wait-minutes, or fire it now with $GCLOUD scheduler jobs run $SCHED --location ${SCHEDULER_REGION:-$REGION} --project $GCP_PROJECT"
+    fact fired UNVERIFIED "no execution of $JOB started after $POWERED_AT within ${WAIT_MINUTES} min: run this check shortly before the schedule's own time (read above), raise --wait-minutes, or fire it during the wait with $fire"
     return 0
   fi
   local id start state done_at
@@ -632,7 +639,8 @@ step_fired() {
   state=$(cut -f3 "$SCRATCH/firing.txt")
   done_at=$(cut -f4 "$SCRATCH/firing.txt")
   case "$state" in
-  CONDITION_SUCCEEDED)
+  succeeded)
+    FIRED=yes
     fact fired PASS "execution $id fired at $start and completed (${done_at:-no completion time})"
     ;;
   "")
@@ -644,8 +652,14 @@ step_fired() {
   esac
 }
 
+# Before a completed firing an empty store refutes nothing.
+unstored() { # unstored KEY "detail"
+  if [ "$FIRED" = yes ]; then fact "$1" FAIL "$2"; else fact "$1" UNVERIFIED "no completed firing was seen, so this is not judged: $2"; fi
+}
+
 step_store() {
-  if ! "$GCLOUD" storage ls --recursive --project "$GCP_PROJECT" "gs://$BUCKET/reports/" >"$SCRATCH/store.out" 2>"$SCRATCH/store.err"; then
+  if ! "$GCLOUD" storage ls --recursive --project "$GCP_PROJECT" "gs://$BUCKET/reports/" >"$SCRATCH/store.out" 2>"$SCRATCH/store.err" &&
+    ! grep -q 'matched no objects' "$SCRATCH/store.err"; then # gcloud exits 1 on an empty prefix
     fact store UNVERIFIED "gs://$BUCKET/reports/ did not list: $(head -c 200 "$SCRATCH/store.err")"
     return 0
   fi
@@ -693,13 +707,13 @@ PY
   missing_aggs=${summary%%$'\t'*}
   extra=${summary##*$'\t'}
   if [ "$total" = 0 ]; then
-    fact store FAIL "the firing stored nothing under gs://$BUCKET/reports/: read the job's own row and the execution's log above"
+    unstored store "nothing is stored under gs://$BUCKET/reports/: read the job's own row and the execution's log above"
     return 0
   fi
   if [ "$missing_slugs" != "-" ]; then
-    fact store FAIL "$missing_slugs of the job's own repositories have no stored report while $nslugs do (E1 asks one each): read it with $FUGARO runs digest --stored $KEY --repo <owner/name>"
+    unstored store "$missing_slugs of the job's own repositories have no stored report while $nslugs do (E1 asks one each): read it with $FUGARO runs digest --stored $KEY --repo <owner/name>"
   elif [ "$missing_aggs" != "-" ]; then
-    fact store FAIL "no project aggregate beside the repository reports of $missing_aggs (E2): the aggregate is reports/<YYYY>/<key>.md at the top of the prefix"
+    unstored store "no project aggregate beside the repository reports of $missing_aggs (E2): the aggregate is reports/<YYYY>/<key>.md at the top of the prefix"
   else
     fact store PASS "$total report(s) under reports/ for $nslugs of the assignment's $nwant repositories, and every key a repository holds has the project's aggregate beside it"
   fi
@@ -710,7 +724,7 @@ PY
 step_stored() {
   local out
   out=$("$FUGARO" runs digest --stored "$KEY" --repo "$REPO" 2>"$SCRATCH/stored.err") || {
-    fact stored FAIL "the stored report of $KEY does not read back with your own account, which is Open item 5's answer no: $(head -c 200 "$SCRATCH/stored.err")"
+    unstored stored "the stored report of $KEY does not read back with your own account (Open item 5): $(head -c 200 "$SCRATCH/stored.err")"
     return 0
   }
   [ -n "$out" ] || {
@@ -730,9 +744,10 @@ step_retention() {
 import json,sys
 d=json.load(open(sys.argv[1]))
 def age_for(prefix):
-    for r in ((d.get("lifecycle") or {}).get("rule") or []):
+    for r in ((d.get("lifecycle_config") or {}).get("rule") or []):
         c=r.get("condition") or {}
         if (r.get("action") or {}).get("type")!="Delete": continue
+        if c.get("matchesSuffix"): continue  # a rule for some objects of the prefix, not for it
         pre=c.get("matchesPrefix") or []
         if any(p==prefix or p==prefix+"/" or p.startswith(prefix) for p in pre):
             a=c.get("age")
@@ -807,7 +822,7 @@ restore_now() {
 }
 
 step_preflight() {
-  local doc name project region tool sched_line
+  local doc name project region tool sched_line job_line
   doc=$("$FUGARO" doctor --json 2>/dev/null) || [ $? = 1 ] || {
     preflight_block doctor "fugaro doctor --json did not answer, so the installation cannot be read" "$FUGARO doctor --json"
     return 0
@@ -847,17 +862,10 @@ r=rows[0] if rows else {}
 print(r.get("value") if r.get("value") is not None else ((r.get("default") or {}).get("value") or "?"))' "$SCRATCH/preflight-get.json" 2>/dev/null) now"
   fi
   if command -v "$GCLOUD" >/dev/null 2>&1; then
-    if "$GCLOUD" run jobs describe "$JOB" --region "$region" --project "$GCP_PROJECT" --format=json >"$SCRATCH/preflight-job.json" 2>"$SCRATCH/preflight-job.err"; then
-      preflight_note job "the reports job $JOB is deployed in $region, running $(python3 -c 'import json,sys
-d=json.load(open(sys.argv[1]))
-t=(d.get("template") or {}).get("template") or {}
-c=(t.get("containers") or [{}])[0]
-print(" ".join(c.get("args") or []) or "?")' "$SCRATCH/preflight-job.json" 2>/dev/null) as $(python3 -c 'import json,sys
-d=json.load(open(sys.argv[1]))
-t=(d.get("template") or {}).get("template") or {}
-print(t.get("serviceAccount","?"))' "$SCRATCH/preflight-job.json" 2>/dev/null)"
+    if job_line=$(job_read); then
+      preflight_note job "the reports job $JOB is deployed in $region, running '$(cut -f1 <<<"$job_line")' as $(cut -f2 <<<"$job_line")"
     else
-      preflight_block job "the reports job $JOB is not deployed in $GCP_PROJECT/$region: $(head -c 140 "$SCRATCH/preflight-job.err")" "$FUGARO update (the job is planned from the layer's jobs.reports.paused)"
+      preflight_block job "the reports job $JOB is not deployed in $GCP_PROJECT/$region: $(head -c 140 "$SCRATCH/job.err")" "$FUGARO update (the job is planned from the layer's jobs.reports.paused)"
     fi
     if sched_line=$(scheduler_read); then
       preflight_note schedule "$SCHED in $(cut -f1 <<<"$sched_line") reads $(cut -f2 <<<"$sched_line"), $(cut -f3 <<<"$sched_line") ($(cut -f4 <<<"$sched_line"))"
