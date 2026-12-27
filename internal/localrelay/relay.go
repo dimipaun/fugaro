@@ -273,7 +273,7 @@ func Ensure(ctx context.Context, dir, key string, argv []string) (string, error)
 		return addr, nil
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
-	detach(cmd)
+	Detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return "", fmt.Errorf("the local relay could not be started: %w", err)
 	}

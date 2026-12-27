@@ -68,6 +68,13 @@ type Options struct {
 	// Token is the person's access token for an Artifact Registry pull; nil is
 	// their Application Default Credentials.
 	Token func(context.Context) (string, error)
+	// LogDir is where runs' logs are kept past their containers; "" keeps none.
+	LogDir string
+	// Follow writes a container's log to a file; nil with a nil Run is the
+	// docker CLI's own, detached.
+	Follow func(container, path string) error
+	// Warnf says a launch could not keep its log; nil says nothing.
+	Warnf func(format string, args ...any)
 }
 
 // Backend runs executions on the local Docker daemon.
@@ -85,6 +92,9 @@ type Backend struct {
 func New(o Options) *Backend {
 	if o.Run == nil {
 		o.Run = dockerCLI
+		if o.Follow == nil {
+			o.Follow = followLog
+		}
 	}
 	return &Backend{o: o, codec: backend.DockerLocalCodec(), cancelled: map[string]backend.Execution{}}
 }
@@ -243,6 +253,9 @@ func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.
 			return reject(err)
 		}
 		return backend.ExecutionRef{}, fmt.Errorf("launching %s locally (the run may have started): %w", spec.RunID, err)
+	}
+	if err := b.keepLog(id); err != nil && b.o.Warnf != nil {
+		b.o.Warnf("the run's log will be gone when it ends: %v", err)
 	}
 	return backend.ExecutionRef{Name: full, Job: b.o.Machine}, nil
 }
@@ -436,13 +449,24 @@ func (b *Backend) Cancel(ctx context.Context, name string) error {
 	return nil
 }
 
-// Logs reads `docker logs`: they are gone with the container, so a follow is
-// the daemon's own stream and not a poll.
+// Logs reads `docker logs`, or the kept log once the container is gone. A
+// follow is the daemon's own stream and not a poll.
 func (b *Backend) Logs(ctx context.Context, q backend.LogQuery, fn func(backend.LogEntry) error) error {
-	if _, err := b.Execution(ctx, q.Execution); err != nil {
+	_, container, _ := strings.Cut(q.Execution, "/containers/")
+	if _, err := b.Execution(ctx, q.Execution); errors.Is(err, backend.ErrNotFound) {
+		kept, kerr := b.keptLog(container)
+		if kerr != nil {
+			return err
+		}
+		for _, e := range kept {
+			if err := fn(e); err != nil {
+				return err
+			}
+		}
+		return nil
+	} else if err != nil {
 		return err
 	}
-	_, container, _ := strings.Cut(q.Execution, "/containers/")
 	args := []string{"logs", "--timestamps"}
 	if !q.Since.IsZero() {
 		args = append(args, "--since", q.Since.UTC().Format(time.RFC3339Nano))

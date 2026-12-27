@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/backendtest"
@@ -348,5 +349,40 @@ func TestPullKeepsTheTokenOutOfArgvAndOffDisk(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); dir == "" || !os.IsNotExist(err) {
 		t.Errorf("the pull's config stayed at %q: %v", dir, err)
+	}
+}
+
+// A run's log outlives its container (#7176), and an expired one is dropped.
+func TestKeptLog(t *testing.T) {
+	f := &fakeDocker{}
+	dir := t.TempDir()
+	o := newBackend(f).o
+	o.LogDir = dir
+	o.Follow = func(_, path string) error {
+		return os.WriteFile(path, []byte("2026-09-27T10:00:02Z {\"message\":\"done\"}\n2026-09-27T10:00:01Z started\n"), 0o600)
+	}
+	old := filepath.Join(dir, "fugaro-old.log")
+	if err := os.WriteFile(old, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(old, time.Unix(0, 0), time.Unix(0, 0)); err != nil {
+		t.Fatal(err)
+	}
+	b := New(o)
+	ref, err := b.Launch(context.Background(), launchSpec())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the expired log is still there: %v", err)
+	}
+	f.running = nil
+	var got []string
+	err = b.Logs(context.Background(), backend.LogQuery{Execution: ref.Name, Follow: true}, func(e backend.LogEntry) error {
+		got = append(got, e.Message)
+		return nil
+	})
+	if err != nil || !slices.Equal(got, []string{"started", "done"}) || !b.HasKeptLog(ref.Name) {
+		t.Fatalf("kept log %q, %v", got, err)
 	}
 }
