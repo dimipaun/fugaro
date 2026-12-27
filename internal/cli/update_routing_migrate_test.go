@@ -419,6 +419,13 @@ repos:
 	if strings.Contains(out.String(), "no account serves") || len(e.r.owed) > 0 {
 		t.Errorf("the update still tells the operator to add an account the installation has:\n%s\nTo do: %q", out.String(), e.r.owed)
 	}
+	// The other half of the circle: the policy this update publishes has to carry
+	// `model_routing`, which is the marker `fugaro accounts add <name> --claude`
+	// reads before it will write a personal pool (credsvc.migrated). A table with
+	// no entry publishes none, and the project refuses every pool write.
+	if rc := e.r.routingForPublish(e.lc); rc == nil || len(rc.ModelRouting) == 0 {
+		t.Errorf("the policy this update publishes carries no model_routing, so the project refuses a pool write with `this project publishes no pools yet`: %+v", rc)
+	}
 }
 
 // routingMigrateNoModelYAML is acme/api's own file as #5125 found it: an oauth
