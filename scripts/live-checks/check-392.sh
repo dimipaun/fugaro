@@ -541,10 +541,11 @@ field() { # field FILE KEY
   sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1
 }
 
-# last_line FILE: the last non-blank line of a file, bounded.
+# last_line FILE: the `Error: ` line when there is one (fugaro prints its log path,
+# help and elapsed time after it), else the last non-blank line, bounded.
 last_line() {
   if [ -f "$1" ]; then
-    grep -v '^[[:space:]]*$' "$1" 2>/dev/null | tail -n 1 | cut -c1-300 || true
+    { grep '^Error: ' "$1" || grep -v '^[[:space:]]*$' "$1"; } 2>/dev/null | tail -n 1 | cut -c1-300 || true
   fi
 }
 
@@ -603,18 +604,18 @@ fugaro_flags() { # fugaro_flags -- extra flags...
   if [ ${#out[@]} -gt 0 ]; then printf '%s\n' "${out[@]}"; fi
 }
 
-# flags_into NAME: read fugaro_flags into the named array.
-flags_into() { # flags_into ARRAY
-  # No `local -n`: macOS ships bash 3.2.
+# read_flags: read fugaro_flags into the caller's own `flags`. No nameref: macOS
+# ships bash 3.2, which has none.
+read_flags() {
   local line
-  eval "$1=()"
-  while IFS= read -r line; do eval "$1+=(\"\$line\")"; done < <(fugaro_flags)
+  flags=()
+  while IFS= read -r line; do flags+=("$line"); done < <(fugaro_flags)
 }
 
 # ------------------------------------------------------------ the installation
 judge_project() {
   local flags=()
-  flags_into flags
+  read_flags
   fugaro_call doctor doctor --json ${flags[@]+"${flags[@]}"}
   local status=$FUGARO_STATUS
   read_json "$SCRATCH/project.txt" doctor "$SCRATCH/doctor.out"
@@ -650,7 +651,7 @@ judge_project() {
 # than bet on which way that fell.
 step_managed() {
   local flags=()
-  flags_into flags
+  read_flags
   fugaro_call managed managed status --json ${flags[@]+"${flags[@]}"}
   local status=$FUGARO_STATUS
   read_json "$SCRATCH/managed.txt" managed "$SCRATCH/managed.out"
@@ -674,7 +675,7 @@ step_managed() {
 # $SCRATCH/sources.txt.
 read_sources() {
   local flags=()
-  flags_into flags
+  read_flags
   fugaro_call sources settings --json ${flags[@]+"${flags[@]}"}
   SOURCES_STATUS=$FUGARO_STATUS
   read_json "$SCRATCH/sources.txt" sources "$SCRATCH/sources.out"
@@ -710,7 +711,7 @@ step_sync() {
 # DEST, with the call's status in FUGARO_STATUS.
 read_setting() { # read_setting KEY DEST
   local flags=()
-  flags_into flags
+  read_flags
   fugaro_call "get-$1" settings get "$1" --json ${flags[@]+"${flags[@]}"}
   read_json "$2" setting "$SCRATCH/get-$1.out" "$1"
 }
@@ -774,7 +775,7 @@ saved_names() { # saved_names FILE
 
 step_saved() {
   local flags=()
-  flags_into flags
+  read_flags
   SAVED_OK=no
   say "the change: ${FUGARO_BIN} settings set ${KEY} ${VALUE} --layer local --no-apply (saved, not live)"
   fugaro_call save settings set "$KEY" "$VALUE" --layer local --no-apply ${flags[@]+"${flags[@]}"}
@@ -827,7 +828,7 @@ step_drift() {
 # what D1563 promises is read off the command's own answer.
 step_forced() {
   local flags=()
-  flags_into flags
+  read_flags
   say "the forced failure: CLAUDECODE=1 ${FUGARO_BIN} apply (a coding agent's session may not publish the policy: D1571)"
   run_bounded "$DEADLINE" forced env CLAUDECODE=1 "$FUGARO_BIN" apply ${flags[@]+"${flags[@]}"}
   FORCED_STATUS=$RUN_STATUS
@@ -916,7 +917,7 @@ step_owed() {
 # ----------------------------------------------------------------- the recovery
 step_finish() {
   local flags=()
-  flags_into flags
+  read_flags
   say "the recovery: ${FUGARO_BIN} apply (no marker, nothing typed)"
   run_bounded "$DEADLINE" finish "$FUGARO_BIN" apply ${flags[@]+"${flags[@]}"}
   FINISH_STATUS=$RUN_STATUS
@@ -972,7 +973,7 @@ step_closed() {
 step_teardown() {
   local flags=()
   TEARDOWN_OK=no
-  flags_into flags
+  read_flags
   say "teardown: undoing what this check wrote"
   if [ "${KEY_WRITTEN:-}" != yes ]; then
     TEARDOWN_STATUS=0
@@ -1026,7 +1027,7 @@ step_teardown() {
 # read_pending DEST: `fugaro apply --status --json`, its document read into DEST.
 read_pending() { # read_pending DEST
   local flags=()
-  flags_into flags
+  read_flags
   fugaro_call status apply --status --json ${flags[@]+"${flags[@]}"}
   PENDING_STATUS=$FUGARO_STATUS
   read_json "$1" pending "$SCRATCH/status.out"

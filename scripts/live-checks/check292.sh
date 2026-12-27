@@ -223,7 +223,6 @@ COMMIT_B=""
 COMMIT_C=""
 IMAGE=""
 IMAGE_DIGEST=""
-SLUG=""
 RECORD_PATH=""
 REPO_ADDED=no
 BRANCH_MADE=no
@@ -232,6 +231,7 @@ BUILT=no
 RECORD_OK=no
 CONTEXT_DIGEST=""
 QUIET_NOTE=""
+LOG_VIEW=()
 
 scratch_up() {
   SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/chk292.XXXXXXXX") || die "Check 292 cannot make a scratch directory"
@@ -494,10 +494,13 @@ wait_bounded() { # wait_bounded PID SECONDS
 # in it too: this check runs commands whose failing exit status is one of its own
 # readings, and a trap inherited here would turn each of them into "an internal
 # error" and a status of 2 before the step could report it.
+#
+# Each call starts its two files afresh: a retry under the same key must never
+# read the build id or the document of the attempt before it.
 run_bounded() { # run_bounded SECONDS KEY DIR CMD...
   local secs=$1 key=$2 dir=$3
   shift 3
-  ( trap - ERR; cd "$dir" || exit 1; exec "$@" ) </dev/null >>"$SCRATCH/$key.out" 2>>"$SCRATCH/$key.err" &
+  ( trap - ERR; cd "$dir" || exit 1; exec "$@" ) </dev/null >"$SCRATCH/$key.out" 2>"$SCRATCH/$key.err" &
   local pid=$!
   wait_bounded "$pid" "$secs"
   BOUNDED_STATUS=0
@@ -642,6 +645,7 @@ bucket_ls() { # bucket_ls SECONDS KEY PATTERN
 bucket_cat() { # bucket_cat SECONDS KEY URI
   local secs=$1 key=$2 uri=$3
   run_bounded "$secs" "$key" "$SANDBOX" gcloud storage cat "$uri"
+  [ "$BOUNDED_TIMED_OUT" != yes ] && [ "$BOUNDED_STATUS" = 0 ]
 }
 
 # bucket_rm KEY PATTERN: remove the objects one pattern matches. A pattern that
@@ -937,6 +941,19 @@ step_sandbox() {
     unmeasured sandbox "the project config at $CFG names no runs_bucket: the entry's staged objects, its record and its check state all live in that bucket, and with no bucket read here the check cannot tell an entry whose copy staged nothing from one it cannot look for. Its own config is in $CFG"
     return 0
   fi
+  # The installation routes its jobs' lines to its own log bucket and excludes
+  # them from _Default, so a read without the view answers an empty list.
+  local view
+  view=$(yaml_scalar "$CFG" log_view)
+  case "$view" in
+  projects/*/locations/*/buckets/*/views/*)
+    LOG_VIEW=("--view=${view##*/views/}")
+    view=${view%/views/*}
+    LOG_VIEW+=("--bucket=${view##*/buckets/}")
+    view=${view%/buckets/*}
+    LOG_VIEW+=("--location=${view##*/locations/}")
+    ;;
+  esac
   if [ -z "$BASE" ]; then
     unmeasured sandbox "no base image: fugaro doctor --json reported none for ${INSTALL:-$PROJECT} (project.base_images.base), and the Dockerfile this check writes is FROM it. Set CHECK292_BASE to the base your jobs run today, or fix what fugaro doctor reports"
     return 0
@@ -1126,7 +1143,7 @@ step_build() {
   text=$(cat "$SCRATCH/build.out" "$SCRATCH/build.err" 2>/dev/null || true)
   BUILD_ID=$(printf '%s\n' "$text" | grep -o 'Cloud Build build [A-Za-z0-9._-]*' | head -n 1 | awk '{print $4}' || true)
   local made
-  made=$(printf '%s\n' "$text" | sed -n 's/^.*built \([^[:space:]]*\)@\([^[:space:]]*\) (Cloud Build build .*$/\1 \2/p' | head -n 1 || true)
+  made=$(printf '%s\n' "$text" | sed -n 's/^.*built \([^[:space:]]*\)@\(sha256:[0-9a-f]*\) .*(Cloud Build build .*$/\1 \2/p' | head -n 1 || true)
   if [ "$BOUNDED_TIMED_OUT" = yes ]; then
     unmeasured build "the build of ${ENTRY} did not finish inside ${BUILD_TIMEOUT}s and was ended: a Cloud Build that hangs is a longer look than a check should take, and this check cannot say whether the entry builds. The build it submitted is ${BUILD_ID:-not named in its output}, and its output is in $SCRATCH/build.out and $SCRATCH/build.err"
     return 0
@@ -1177,23 +1194,16 @@ step_record() {
     unmeasured record "no build ran, so there is no record to read: the row above says why"
     return 0
   fi
-  say "reading the entry's record: gcloud storage ls gs://${BUCKET}/builds/*/catalog/${ENTRY}/image.json"
-  if ! bucket_ls "$CLI_TIMEOUT" recls "gs://${BUCKET}/builds/*/catalog/${ENTRY}/image.json"; then
-    unmeasured record "the listing of the entry's record did not answer (exit ${BOUNDED_STATUS}): the repository whose slug the entry is built under is read from it, and a listing that failed is not a record that is missing. Its output is in $SCRATCH/recls.err"
+  RECORD_PATH="gs://${BUCKET}/builds/catalog/${ENTRY}/image.json"
+  say "reading the entry's record: gcloud storage ls ${RECORD_PATH}"
+  if ! bucket_ls "$CLI_TIMEOUT" recls "$RECORD_PATH"; then
+    unmeasured record "the listing of the entry's record did not answer (exit ${BOUNDED_STATUS}): a listing that failed is not a record that is missing. Its output is in $SCRATCH/recls.err"
     return 0
   fi
   if [ "$BUCKET_LS_ANSWER" = none ]; then
-    fact record FAIL "no build record for ${ENTRY} is in ${BUCKET} (gs://${BUCKET}/builds/*/catalog/${ENTRY}/image.json matched no objects): the record is written by the build's own last step, so a build that reported ${IMAGE}@${IMAGE_DIGEST} and left none did not reach the end of its steps. Read the build with 'gcloud builds log ${BUILD_ID} --region=${REGION} --project=${PROJECT}', and the entry's record key is builds/<slug>/catalog/${ENTRY}/image.json (internal/backend/gcp's CatalogRecordKey)"
+    fact record FAIL "no build record for ${ENTRY} is in ${BUCKET} (${RECORD_PATH} matched no objects): the record is written by the build's own last step, so a build that reported ${IMAGE}@${IMAGE_DIGEST} and left none did not reach the end of its steps. Read the build with 'gcloud builds log ${BUILD_ID} --region=${REGION} --project=${PROJECT}'; the key is internal/backend/gcp's CatalogRecordKey"
     return 0
   fi
-  local count
-  count=$(printf '%s\n' "$BUCKET_LS_OBJECTS" | grep -c . || true)
-  if [ "${count:-0}" != 1 ]; then
-    fact record FAIL "${count} records for ${ENTRY} are in ${BUCKET} — one per repository slug — and the entry belongs to exactly one: $(flat "$(printf '%s' "$BUCKET_LS_OBJECTS" | tr '\n' ' ')"). An entry whose Dockerfile is read out of a repository is built under that repository's slug, and two records are two builds of one entry nothing can compare"
-    return 0
-  fi
-  RECORD_PATH=$BUCKET_LS_OBJECTS
-  SLUG=$(printf '%s' "$RECORD_PATH" | sed -n "s|^gs://[^/]*/builds/\([^/]*\)/catalog/$ENTRY/image.json$|\1|p")
   if ! bucket_cat "$CLI_TIMEOUT" record "$RECORD_PATH"; then
     unmeasured record "reading ${RECORD_PATH} did not answer (exit ${BOUNDED_STATUS}): the record is the entry's one account of what was built, and a read that failed is not a record without the fields below. Its output is in $SCRATCH/record.err"
     return 0
@@ -1252,8 +1262,13 @@ step_content() {
     return 0
   fi
   local ref="$IMAGE@$IMAGE_DIGEST"
-  say "reading the copied file out of the image: docker run --rm --entrypoint cat ${ref} ${MARKER_DEST}"
-  run_bounded "$CLI_TIMEOUT" content "$SANDBOX" docker run --rm --entrypoint cat "$ref" "$MARKER_DEST"
+  say "reading the copied file out of the image: docker run --rm --platform ${PLATFORM} --entrypoint cat ${ref} ${MARKER_DEST}"
+  docker_pull content "$ref"
+  if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
+    unmeasured content "docker pull ${ref} did not answer (exit ${BOUNDED_STATUS}, bound ${BUILD_TIMEOUT}s): '$(flat "$(tail -n 1 "$SCRATCH/content-pull.err" 2>/dev/null)")'. If the daemon is not logged in, run 'gcloud auth configure-docker ${REGION}-docker.pkg.dev' and run the check again"
+    return 0
+  fi
+  run_bounded "$CLI_TIMEOUT" content "$SANDBOX" docker run --rm --platform "$PLATFORM" --entrypoint cat "$ref" "$MARKER_DEST"
   if [ "$BOUNDED_TIMED_OUT" = yes ]; then
     unmeasured content "docker run of ${ref} did not finish inside ${CLI_TIMEOUT}s: the copied file is read out of the image the build wrote, and a read that hung is not an image without the file. Its output is in $SCRATCH/content.out and $SCRATCH/content.err"
     return 0
@@ -1368,6 +1383,7 @@ step_staged() {
 run_check_job() { # run_check_job KEY
   local key=$1
   CHECK_WHY=""
+  CHECK_EXIT=0
   CHECK_SINCE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   say "running the project's catalog check job once, as its schedule does: gcloud run jobs execute ${CHECK_JOB} --region=${REGION} --project=${PROJECT} --wait"
   run_bounded "$CHECK_TIMEOUT" "$key-run" "$SANDBOX" gcloud run jobs execute "$CHECK_JOB" \
@@ -1376,10 +1392,9 @@ run_check_job() { # run_check_job KEY
     CHECK_WHY="gcloud run jobs execute ${CHECK_JOB} did not finish inside ${CHECK_TIMEOUT}s: the decision this row reads is the job's own line, and the job was ended before it wrote one. Its output is in $SCRATCH/$key-run.out and $SCRATCH/$key-run.err"
     return 1
   fi
-  if [ "$BOUNDED_STATUS" != 0 ]; then
-    CHECK_WHY="gcloud run jobs execute ${CHECK_JOB} exited ${BOUNDED_STATUS}: the check's own refusal is not this check's finding, and a job that did not run wrote no line for the entry. What it printed is in $SCRATCH/$key-run.err"
-    return 1
-  fi
+  # The job exits non-zero when ANY entry of the project could not be checked,
+  # after writing every entry's line, so the exit alone settles nothing here.
+  CHECK_EXIT=$BOUNDED_STATUS
   return 0
 }
 
@@ -1391,11 +1406,8 @@ entry_event() { # entry_event KEY SINCE
   local key=$1 since=$2 waited=0 line=""
   EVENT_WHY=""
   while :; do
-    # The retry reads the same file, and `run_bounded` appends: without this the
-    # second pass holds two documents and no JSON reader can take them for one.
-    : >"$SCRATCH/$key.out"
     run_bounded "$CLI_TIMEOUT" "$key" "$SANDBOX" gcloud logging read "$LOG_FILTER" \
-      --project="$PROJECT" --freshness=30m --limit=100 --format=json
+      ${LOG_VIEW[@]+"${LOG_VIEW[@]}"} --project="$PROJECT" --freshness=30m --limit=100 --format=json
     if [ "$BOUNDED_TIMED_OUT" = yes ]; then
       EVENT_WHY="gcloud logging read did not answer inside ${CLI_TIMEOUT}s: the entry's decision is the job's own line and the only place it can be read. Its output is in $SCRATCH/$key.err"
       return 1
@@ -1409,8 +1421,22 @@ entry_event() { # entry_event KEY SINCE
       return 1
     fi
     line=$(head -n 1 "$SCRATCH/$key.txt" 2>/dev/null || true)
-    if [ -n "$line" ] && [ "${line%%$'\t'*}" = event ]; then return 0; fi
+    if [ -n "$line" ] && [ "${line%%$'\t'*}" = event ]; then
+      local decision
+      decision=$(ev_field "$SCRATCH/$key.txt" 3)
+      case "$decision" in
+      check-failed | not-installed | needs-build)
+        EVENT_WHY="the catalog check compared nothing for ${ENTRY}: it decided '${decision}' — '$(flat "$(ev_field "$SCRATCH/$key.txt" 6)")'"
+        return 1
+        ;;
+      esac
+      return 0
+    fi
     if [ "$waited" -ge "$LOG_WAIT" ]; then
+      if [ "$CHECK_EXIT" != 0 ]; then
+        EVENT_WHY="gcloud run jobs execute ${CHECK_JOB} exited ${CHECK_EXIT} and left no line for ${ENTRY} within ${LOG_WAIT}s: the check's own refusal is not this check's finding"
+        return 1
+      fi
       EVENT_WHY="no catalog-check line for ${ENTRY} landed within ${LOG_WAIT}s of the job run: the job prints one line per entry on stdout, so a run that left none for this entry is one this check cannot read a decision from. The filter is jsonPayload.entry=${ENTRY} and the freshness 30m"
       return 1
     fi
@@ -1452,7 +1478,6 @@ stage_copy() { # stage_copy KEY
     --region="$REGION" --project="$PROJECT"
   local waited=0
   while [ "$waited" -lt "$STAGE_WAIT" ]; do
-    : >"$SCRATCH/$key-describe.out"
     run_bounded "$CLI_TIMEOUT" "$key-describe" "$SANDBOX" gcloud builds describe "$STAGE_ID" \
       --region="$REGION" --project="$PROJECT" --format=json
     if [ "$BOUNDED_TIMED_OUT" != yes ] && [ "$BOUNDED_STATUS" = 0 ] && read_json build "$SCRATCH/$key-describe.out" "$SCRATCH/$key-describe.txt"; then
@@ -1526,6 +1551,14 @@ step_quiet() {
 # not answer; the value is empty in both when the read answered nothing.
 LABEL_VALUE=""
 LABEL_WHY=""
+# docker_pull KEY REF: a catalog image is amd64 and near a gigabyte, so an Apple
+# Silicon daemon needs the platform named and the pull needs the long bound.
+PLATFORM=linux/amd64
+docker_pull() { # docker_pull KEY REF
+  say "pulling the image: docker pull --platform ${PLATFORM} $2"
+  run_bounded "$BUILD_TIMEOUT" "$1-pull" "$SANDBOX" docker pull --platform "$PLATFORM" "$2"
+}
+
 docker_label() { # docker_label KEY REF
   local key=$1 ref=$2
   LABEL_VALUE=""
@@ -1533,15 +1566,14 @@ docker_label() { # docker_label KEY REF
   run_bounded "$CLI_TIMEOUT" "$key" "$SANDBOX" docker inspect \
     --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$ref"
   if [ "$BOUNDED_TIMED_OUT" != yes ] && [ "$BOUNDED_STATUS" != 0 ]; then
-    say "the image is not in this machine's daemon: docker pull ${ref}"
-    run_bounded "$CLI_TIMEOUT" "$key-pull" "$SANDBOX" docker pull "$ref"
+    docker_pull "$key" "$ref"
     if [ "$BOUNDED_TIMED_OUT" != yes ] && [ "$BOUNDED_STATUS" = 0 ]; then
       run_bounded "$CLI_TIMEOUT" "$key" "$SANDBOX" docker inspect \
         --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$ref"
     fi
   fi
   if [ "$BOUNDED_TIMED_OUT" = yes ]; then
-    LABEL_WHY="docker could not read ${ref} inside ${CLI_TIMEOUT}s: the label is a property of the image the build pushed, and a read that hung is not an image without one. Its output is in $SCRATCH/$key.err"
+    LABEL_WHY="docker could not pull or read ${ref} inside its bound: the label is a property of the image the build pushed, and a read that hung is not an image without one. Its output is in $SCRATCH/$key.err"
     return 0
   fi
   if [ "$BOUNDED_STATUS" != 0 ]; then
@@ -1608,12 +1640,12 @@ step_trigger() {
   case ",$reasons," in
   *",catalog-context,"*) ;;
   *)
-    fact trigger FAIL "a commit under ${CONTEXT}/ that moves the file the entry's Dockerfile copies (${COMMIT_C}) left the entry's decision without the context's reason: the check decided '${decision}' with '${reasons:-no reason}' — '$(flat "$message")'. The digest a copy stages is a function of the tree under ${CONTEXT}/ alone (internal/catalog's contextDigest), and this commit moved it, so a decision that does not name catalog-context is a rebuild trigger that never fires: every job of the installation then reads the image ${RECORD_PATH} records, built from a tree this commit changed. The decision is written to builds/${SLUG}/catalog/${ENTRY}/check.json"
+    fact trigger FAIL "a commit under ${CONTEXT}/ that moves the file the entry's Dockerfile copies (${COMMIT_C}) left the entry's decision without the context's reason: the check decided '${decision}' with '${reasons:-no reason}' — '$(flat "$message")'. The digest a copy stages is a function of the tree under ${CONTEXT}/ alone (internal/catalog's contextDigest), and this commit moved it, so a decision that does not name catalog-context is a rebuild trigger that never fires: every job of the installation then reads the image ${RECORD_PATH} records, built from a tree this commit changed. The decision is written to builds/<slug>/catalog/${ENTRY}/check.json"
     return 0
     ;;
   esac
   if [ "$decision" != rebuild ]; then
-    fact trigger FAIL "a commit under ${CONTEXT}/ that moves the copied file (${COMMIT_C}) made the check name catalog-context among '${reasons}' and decide '${decision}' rather than rebuild: '$(flat "$message")'. The reason without the decision is a check that sees the context move and does not build — the nightly job would report it for ever and the entry would never catch up. The decision is written to builds/${SLUG}/catalog/${ENTRY}/check.json"
+    fact trigger FAIL "a commit under ${CONTEXT}/ that moves the copied file (${COMMIT_C}) made the check name catalog-context among '${reasons}' and decide '${decision}' rather than rebuild: '$(flat "$message")'. The reason without the decision is a check that sees the context move and does not build — the nightly job would report it for ever and the entry would never catch up. The decision is written to builds/<slug>/catalog/${ENTRY}/check.json"
     return 0
   fi
   if [ -z "$REBUILD_ID" ]; then
@@ -1637,7 +1669,6 @@ step_rebuild() {
   say "following the rebuild the decision submitted: gcloud builds describe ${REBUILD_ID} --region=${REGION} --project=${PROJECT} (up to ${REBUILD_TIMEOUT}s)"
   local waited=0 status="" rebuilt=no
   while [ "$waited" -lt "$REBUILD_TIMEOUT" ]; do
-    : >"$SCRATCH/rebuild-desc.out"
     run_bounded "$CLI_TIMEOUT" rebuild-desc "$SANDBOX" gcloud builds describe "$REBUILD_ID" \
       --region="$REGION" --project="$PROJECT" --format=json
     if [ "$BOUNDED_TIMED_OUT" != yes ] && [ "$BOUNDED_STATUS" = 0 ] && read_json build "$SCRATCH/rebuild-desc.out" "$SCRATCH/rebuild-desc.txt"; then
@@ -1726,7 +1757,7 @@ step_converge() {
   message=$(ev_field "$SCRATCH/converge.txt" 6)
   case ",$reasons," in
   *",catalog-context,"*)
-    fact converge FAIL "a second run of the catalog check, right after the rebuild it asked for had recorded ${REBUILD_STAGED}, decided '${decision}' WITH the context's reason again: '$(flat "$message")'. The record now carries the digest the copy stages, so the two agree and there is nothing left to rebuild — a decision that fires again is the entry rebuilding on every run, which never converges and bills a Cloud Build a night. The state the decision writes is builds/${SLUG}/catalog/${ENTRY}/check.json"
+    fact converge FAIL "a second run of the catalog check, right after the rebuild it asked for had recorded ${REBUILD_STAGED}, decided '${decision}' WITH the context's reason again: '$(flat "$message")'. The record now carries the digest the copy stages, so the two agree and there is nothing left to rebuild — a decision that fires again is the entry rebuilding on every run, which never converges and bills a Cloud Build a night. The state the decision writes is builds/<slug>/catalog/${ENTRY}/check.json"
     return 0
     ;;
   esac
