@@ -977,6 +977,51 @@ func TestResidentLauncherClearsAPlantedKnownFailureList(t *testing.T) {
 	}
 }
 
+// TestResidentLauncherDoesNotRestampAStartedRunsTask: a resident pass re-issues
+// on every tick, and a tick that finds the run already started starts nothing —
+// so it must touch nothing of the live run either. Its task.json is the run's
+// own job account's while it goes, and clearing known_failures there would drop
+// a list the running job is reading (or, with fix_ci, bump CLIVersion and ask
+// the runner floor over a task mid-run).
+//
+// Mutation (run, restored): drop the prior == nil guard from the restamp — the
+// re-issue clears the live run's list and this fails.
+func TestResidentLauncherDoesNotRestampAStartedRunsTask(t *testing.T) {
+	f := newLauncherFixture(t)
+	ctx := context.Background()
+	const runID = "20261117-050000-abcd"
+	spec := orchestrator.Spec{ItemID: "p5-1d", Title: "the launcher half", Repo: "acme/app", Recipe: "standard", Brief: "Start the run the node recorded."}
+	seedResidentRun(t, f, runID, spec, "dana@example.com")
+	l := f.resident(t)
+	if _, err := l.Launch(ctx, spec, runID); err != nil {
+		t.Fatalf("the tick that starts the run: %v", err)
+	}
+	s := f.runStore(t, runID)
+	// The live run's task.json, as the run's own job account would have written
+	// it after the launch.
+	ts, err := s.ReadTask(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.KnownFailures = &task.KnownFailures{Tests: []string{"live"}}
+	if err := s.WriteTask(ctx, ts); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Launch(ctx, spec, runID); err != nil {
+		t.Fatalf("the re-issue of a started run: %v", err)
+	}
+	got, err := s.ReadTask(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.KnownFailures == nil || !reflect.DeepEqual(got.KnownFailures.Tests, []string{"live"}) {
+		t.Fatalf("a re-issue of a started run rewrote its task's known_failures: %+v", got.KnownFailures)
+	}
+	if n := len(f.run.Executions()); n != 1 {
+		t.Fatalf("the run was started %d times, want once: the pass re-issues on every tick", n)
+	}
+}
+
 // TestResidentLauncherRefusesARunThatNamesNobody: a stored task whose
 // requested_by is empty is one this launcher will not start, because the name
 // it mints the run's identity under would have to be invented. The refusal is a

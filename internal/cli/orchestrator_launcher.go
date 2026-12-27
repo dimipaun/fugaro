@@ -357,6 +357,18 @@ func (l *residentLauncher) start(ctx context.Context, spec orchestrator.Spec, ru
 		return "", userErr("run %s/%s names nobody who asked for it, and a resident launch gives the run the budget identity of the person its own record carries: the task's requested_by is the name the run's own launch record is written with, and this service will not mint a run's identity under a name it invented. Launch it from a machine of your own (fugaro run --retry %s/%s), or patch the item's attempt so that it names a run whose task does", slug, runID, slug, runID)
 	}
 	env.lc.User = ts.RequestedBy
+	// The launch that already went, asked before the restamp below and for the
+	// same reason the daemon's launcher and `fugaro run` ask it (prepare,
+	// finishLaunch): a resident pass re-issues on every tick, so a tick that
+	// finds the run already started starts nothing and must touch nothing —
+	// its task.json is the live run's own job account's while it goes, and the
+	// restamp writes that object. What is left of such a tick is the report
+	// that the launch went, which launchRun makes.
+	s := runstore.Open(env.bucket.Bucket, slug, runID)
+	prior, err := existingLaunch(ctx, env, s, ts)
+	if err != nil {
+		return "", err
+	}
 	// A stored list is never trusted, and known_failures is one of the fields
 	// the item carries no counterpart for (residentRunIsTheItems): a run's job
 	// account can write it, so a planted list would otherwise reach the runner,
@@ -365,13 +377,13 @@ func (l *residentLauncher) start(ctx context.Context, spec orchestrator.Spec, ru
 	// inherited, as any launcher inherits it (D5407, D5413) — and it is written
 	// back, not merely cleared from the in-memory spec: the runner reads the
 	// stored task.
-	if ts.KnownFailures != nil {
+	if prior == nil && ts.KnownFailures != nil {
 		fix := ts.KnownFailures.FixCI
 		ts.KnownFailures = nil
 		if fix {
 			ts.KnownFailures = &task.KnownFailures{FixCI: true}
 		}
-		if err := restampKnownFailures(ctx, env, runstore.Open(env.bucket.Bucket, slug, runID), ts, launchWarn); err != nil {
+		if err := restampKnownFailures(ctx, env, s, ts, launchWarn); err != nil {
 			return "", err
 		}
 	}
