@@ -6,20 +6,22 @@ import (
 	"strings"
 )
 
-// The two packages ci.yml cannot take in one go, with the legs each of their
+// The packages ci.yml cannot take in one go, with the legs each of their
 // families keeps: internal/cli's update tests are slow enough to have legs of
-// their own, and the live checks split by LIVE_CHECK_SHARD, which no -run
-// pattern can spell. The packer keeps that splitting rather than re-splitting
-// a family across legs (R5), and it never packs one of these packages into a
-// leg with another.
+// their own, the live checks split by LIVE_CHECK_SHARD, which no -run
+// pattern can spell, and internal/runner alone outlasts a leg's timeout. The
+// packer keeps that splitting rather than re-splitting a family across legs
+// (R5), and it never packs one of these packages into a leg with another.
 const (
 	packCliPkg     = "./internal/cli"
 	packScriptsPkg = "./scripts"
+	packRunnerPkg  = "./internal/runner"
 
-	packCliUpdateLegs      = 3
-	packCliOtherLegs       = 8
+	packCliUpdateLegs      = 6
+	packCliOtherLegs       = 12
 	packScriptsNonliveLegs = 2
 	packScriptsLiveLegs    = 6
+	packRunnerLegs         = 6
 )
 
 // Leg is one entry of the shard matrix a selected run prints. Its names are
@@ -46,8 +48,8 @@ type Leg struct {
 // packages the selector chose, longest first.
 //
 // chosen holds package paths in the read-map's form ("./internal/cli").
-// internal/cli and scripts become the legs of the families ci.yml splits them
-// into, whole and whatever maxLegs says; every other package is packed into at
+// internal/cli, internal/runner and scripts become the legs of the families
+// ci.yml splits them into, whole and whatever maxLegs says; every other package is packed into at
 // most maxLegs legs, longest first greedy -- each package to the least loaded
 // leg -- so a heavy package stands alone and light ones share a leg. A maxLegs
 // below 1 packs nothing, one leg per package, which is the safe reading of a
@@ -70,6 +72,8 @@ func Pack(chosen []string, timings string, maxLegs int) []Leg {
 			legs = append(legs, packCliLegs()...)
 		case packScriptsPkg:
 			legs = append(legs, packScriptsLegs()...)
+		case packRunnerPkg:
+			legs = append(legs, packRunnerFamily()...)
 		default:
 			packable = append(packable, pkg)
 		}
@@ -99,6 +103,16 @@ func packScriptsLegs() []Leg {
 	}
 	for i := 0; i < packScriptsLiveLegs; i++ {
 		legs = append(legs, Leg{Name: "scripts-live-" + strconv.Itoa(i), Pkg: packScriptsPkg, Index: i, Of: packScriptsLiveLegs, Only: "live"})
+	}
+	return legs
+}
+
+// packRunnerFamily has no Only: ci.yml splits any leg with Of > 1 by a hash of
+// the test name.
+func packRunnerFamily() []Leg {
+	legs := make([]Leg, 0, packRunnerLegs)
+	for i := 0; i < packRunnerLegs; i++ {
+		legs = append(legs, Leg{Name: "runner-" + strconv.Itoa(i), Pkg: packRunnerPkg, Index: i, Of: packRunnerLegs})
 	}
 	return legs
 }
