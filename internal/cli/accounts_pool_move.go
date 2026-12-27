@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
@@ -219,6 +221,51 @@ func unpublishedDestination(ctx context.Context, lc *localcfg.Config, next []byt
 	return userErr("%s; nothing was written", strings.TrimSpace(strings.Join(lines, "; ")))
 }
 
+// cutPublish is whether a publish from here carries only this command's own
+// change: its own gate (nameOwnEdit), so the check below reads the node the
+// publish will.
+func cutPublish(cmd *cobra.Command) bool {
+	terminal := stdinIsTerminal(cmd.InOrStdin())
+	return !terminal && agentMarker(os.Getenv, terminal) == ""
+}
+
+// cutEmptiedPools is after with the named pools a no-terminal publish would
+// leave empty held empty too, and the last of their names: the publish carries
+// only the command's own change (D5129), so a member still waiting in the file
+// is left out and a pool the file keeps can reach the node with none.
+func cutEmptiedPools(lc, after *localcfg.Config, node *projectpolicy.Policy, named []*namedPool) (*localcfg.Config, string) {
+	pools, emptied := slices.Clone(after.Pools), ""
+	for _, n := range named {
+		if n == nil {
+			continue
+		}
+		published, held := craftPoolNamed(node, n.name)
+		had, stated := accountsPoolOf(lc, n.name)
+		now, kept := accountsPoolOf(after, n.name)
+		if !held || len(published.Members) == 0 || !stated || !kept {
+			continue
+		}
+		// A published member the file keeps is left on the node; one the file
+		// drops, or never listed, is not.
+		if slices.ContainsFunc(published.Members, func(m string) bool {
+			return !slices.Contains(had.Members, m) || slices.Contains(now.Members, m)
+		}) {
+			continue
+		}
+		for i := range pools {
+			if pools[i].Name == n.name && len(pools[i].Members) > 0 {
+				pools[i].Members, emptied = nil, n.name
+			}
+		}
+	}
+	if emptied == "" {
+		return after, ""
+	}
+	out := *after
+	out.Pools = pools
+	return &out, emptied
+}
+
 // writePoolMembers writes an edit that takes members out of pools. A pool left
 // empty waits for the update, and the routes it served are named once written.
 func writePoolMembers(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Selection, layer, pool string,
@@ -253,14 +300,27 @@ func writePoolMembers(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Sele
 			emptied = p.Name
 		}
 	}
+	var node *projectpolicy.Policy
+	// With no terminal the publish carries only this command's own change
+	// (D5129), so a member still waiting in the file is left out and a pool the
+	// file keeps can reach the node with none: judge the pools as the node will
+	// hold them, not as the file does.
+	if emptied == "" && cutPublish(cmd) {
+		node, _ = ownPublishedPolicy(cmd.Context(), lc)
+		if node != nil {
+			after, emptied = cutEmptiedPools(lc, after, node, named)
+		}
+	}
 	var warnings []string
 	if emptied != "" {
 		if why := emptyPoolHold(cmd.Context(), lc); why != "" {
 			return userErr("pools.%s would be empty: %s: run `fugaro update` first; nothing was written", pluginwire.Printable(emptied), why)
 		}
-		node, err := ownPublishedPolicy(cmd.Context(), lc)
-		if err != nil {
-			warnings = append(warnings, "the published policy was not read: routes only it holds are not listed")
+		if node == nil {
+			node, err = ownPublishedPolicy(cmd.Context(), lc)
+			if err != nil {
+				warnings = append(warnings, "the published policy was not read: routes only it holds are not listed")
+			}
 		}
 		warnings = append(warnings, emptyPoolWarnings(lc, after, node)...)
 	}

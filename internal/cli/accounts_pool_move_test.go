@@ -205,6 +205,42 @@ func TestNoTerminalPoolMovePublishesBothPools(t *testing.T) {
 	published(`[{"name":"x","owner":"o@example.com"},{"members":["b","a"],"name":"y","owner":"o@example.com"},{"members":["c"],"name":"z","owner":"o@example.com"}]`)
 }
 
+// A member waiting in the file is left out of a no-terminal publish, so a pool
+// the file still lists can reach the node empty: the hold refuses it (D5129).
+func TestNoTerminalPoolRmHoldsAPoolThePublishWouldEmpty(t *testing.T) {
+	r, db := afterWriteFixture(t)
+	node := rigDerived(v3Node(nil))
+	node["allow_repos"] = []any{"github/acme/app"}
+	node["craft_credentials"] = []any{
+		map[string]any{"name": "a", "type": "claude-oauth"},
+		map[string]any{"name": "b", "type": "claude-oauth"},
+	}
+	node["craft_pools"] = []any{
+		map[string]any{"name": "x", "owner": "o@example.com", "members": []any{"a"}},
+	}
+	db.Set(projectpolicy.PathShared(), node)
+	noAgentSession(t)
+	noTerminal(t)
+	// The rig's world is a release with no credentials service to read, whose
+	// hold is lifted; a development build holds whatever the installation is.
+	withVersion(t, "dev")
+	// b waits in the file: the published x lists a alone, so removing a leaves
+	// the file's x with b, which the no-terminal publish leaves out.
+	r.appendConfig(t, "credentials:\n  - { name: a, type: claude-oauth }\n  - { name: b, type: claude-oauth }\n"+
+		"pools:\n  - name: x\n    owner: o@example.com\n    members:\n      - a\n      - b\n")
+	before := readFileString(t, os.Getenv("FUGARO_CONFIG"))
+	out, errOut, err := execute(t, "accounts", "pool", "rm", "x", "a", "--shared")
+	if err == nil || !strings.Contains(ErrorText(err), "run `fugaro update` first") {
+		t.Fatalf("got %v\n%s%s", err, out, errOut)
+	}
+	if readFileString(t, os.Getenv("FUGARO_CONFIG")) != before {
+		t.Error("the refused rm wrote the file")
+	}
+	if got, _ := db.Value(projectpolicy.PathShared()).(map[string]any); jsonText(got["craft_pools"]) != `[{"members":["a"],"name":"x","owner":"o@example.com"}]` {
+		t.Errorf("craft_pools %s", jsonText(got["craft_pools"]))
+	}
+}
+
 func TestAccountsSwitchHintWorksOnARoutedProject(t *testing.T) {
 	releaseBuild(t, "0.50.0")
 	// A pool of one, and a pool of one named after its account (F18).
