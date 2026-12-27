@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"io"
 	"slices"
 	"testing"
 
@@ -98,6 +99,32 @@ func TestKnownFailuresNotRerun(t *testing.T) {
 	}
 	if _, err := Run(t.Context(), o); err == nil {
 		t.Fatal("a rerun of only known failures was not refused")
+	}
+}
+
+// TestKnownFailuresExcusedIsNoBaseForSince: an excused record is no more a
+// base than a failed one. A since verify that measured from it would skip the
+// tests it excused and record passed: true, dropping the excuse for a later
+// reader; it walks past it to the commit that really passed.
+func TestKnownFailuresExcusedIsNoBaseForSince(t *testing.T) {
+	f := setup(t)
+	run(t, f, KindTest, false)
+	passing := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
+	commit(t, f, "change.txt")
+	f.fails(t, "beta")
+	s := known(t, f, "pkg.Suite.beta")
+	first, err := Run(t.Context(), Options{StateDir: f.stateDir, Kind: KindTest, Settings: &s, Stdout: io.Discard, Stderr: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Passed || !first.Excused {
+		t.Fatalf("first = %+v, want an excused record", first)
+	}
+	commit(t, f, "later.txt")
+	out := selection(t, f)
+	run(t, f, KindTest, false)
+	if base, scope := readSelection(t, out); scope != string(ScopeSince) || base != passing {
+		t.Fatalf("the command saw base=%q scope=%q, want the passing record's head %q and scope %q: an excused record is no base", base, scope, passing, ScopeSince)
 	}
 }
 

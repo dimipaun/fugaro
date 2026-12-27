@@ -107,7 +107,13 @@ func TestKnownFailuresGate(t *testing.T) {
 		"unreadable":    {err: errors.New("403 Forbidden"), warn: "CI not read (403 Forbidden)"},
 		"older service": {err: github.ErrNoPersonActions, warn: "older than this release"},
 		"red, unnamed":  {f: testreg.Failures{Commit: "abc1234", Unnamed: true}, warn: "names no failing test"},
-		"green":         {f: red()},
+		// A refusal names its fix last: the 60-rune cut keeps the fix, never
+		// the head that would take it with it.
+		"long cause keeps the fix": {
+			err:  userErr("CI is read with a Google ID token, and this machine has no Google account: run `%s auth application-default login`", "gcloud"),
+			warn: "`gcloud auth application-default login`",
+		},
+		"green": {f: red()},
 	} {
 		t.Run(name+" launches with no list", func(t *testing.T) {
 			_, read := setup(t)
