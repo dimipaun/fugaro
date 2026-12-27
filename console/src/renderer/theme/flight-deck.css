@@ -2966,6 +2966,7 @@ div.graph-actions {
 }
 
 button.graph-back,
+button.graph-done,
 button.graph-view,
 button.graph-refresh,
 button.graph-fit {
@@ -2980,6 +2981,7 @@ button.graph-fit {
 }
 
 button.graph-back:hover,
+button.graph-done:hover,
 button.graph-view:hover,
 button.graph-refresh:hover,
 button.graph-fit:hover {

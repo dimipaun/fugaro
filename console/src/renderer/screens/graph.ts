@@ -72,7 +72,7 @@ import { LayoutClient } from '../graph/layout-client'
 import type { LayoutGraph, LayoutRequest, Positions, RouteSection, WorkerLike } from '../graph/layout-client'
 import { WORKER_URL } from '../graph/layout-client'
 import { GraphLayout, edgeKey, nodeKey, structureHash } from '../graph/layout'
-import { STATE_WORDS, buildGraphModel, buildWindowModel } from '../graph/model'
+import { GRAPH_COMPACT_HEIGHT, GRAPH_NODE_HEIGHT, STATE_WORDS, buildGraphModel, buildWindowModel } from '../graph/model'
 import type {
   GraphColumn,
   GraphModel,
@@ -199,6 +199,11 @@ export const GRAPH_ALL_PLANS_LABEL = '← All plans'
 export const GRAPH_OVERVIEW_LABEL = 'every plan of this checkout'
 export const GRAPH_QUIET_PLAN = 'quiet'
 export const GRAPH_QUIET_PARTIAL = 'open tasks are not in this read'
+
+/** A plan with more cards than this is a big one: its finished tasks are drawn
+ * only when asked for. About what one screen holds. */
+export const GRAPH_BIG_PLAN = 48
+export const GRAPH_HIDE_DONE_LABEL = 'Hide done'
 
 /** GRAPH_MAX_SCALE is the most a small plan is enlarged to fill the pane. */
 export const GRAPH_MAX_SCALE = 1.25
@@ -478,6 +483,8 @@ const GRAPH_TITLE_LINE_Y = 18
 const GRAPH_TITLE_LINE_HEIGHT = 15
 const GRAPH_WORD_LINE_Y = 64
 const GRAPH_META_LINE_Y = 78
+const GRAPH_COMPACT_WORD_LINE_Y = 49
+const GRAPH_COMPACT_TITLE_CODE_POINTS = 28
 
 /** GRAPH_RUNNING_WORDS are the four words a task being worked on draws first, and
  * they are the four the comet's own rule selects. Three are the stages a person
@@ -534,6 +541,8 @@ export interface GraphState {
   readonly view: GraphViewName
   readonly selected: string | null
   readonly expanded: readonly string[]
+  /** draw finished tasks; `null` draws them unless the plan is big */
+  readonly done: boolean | null
   readonly zoom: number
   /** `pan` is how far the view is moved across the picture, kept beside the
    * zoom so a redraw paints the view a gesture left rather than recentring the
@@ -553,6 +562,7 @@ export const GRAPH_INITIAL_STATE: GraphState = Object.freeze({
   view: 'graph',
   selected: null,
   expanded: Object.freeze([]),
+  done: null,
   zoom: 1,
   pan: GRAPH_NO_PAN,
 })
@@ -945,11 +955,11 @@ function words(parent: ScreenElement, factory: ScreenFactory, node: GraphNode): 
 
 /** wordsNS is `words` in the SVG namespace: each word its own `text` element, at
  * the slot its position in the list gives it. */
-function wordsNS(parent: ScreenElement, factory: GraphFactory, node: GraphNode): void {
+function wordsNS(parent: ScreenElement, factory: GraphFactory, node: GraphNode, y: number): void {
   for (const [index, word] of node.words.entries()) {
     const element = cellNS(parent, factory, 'text', 'graph-node-word')
     geometry(element, 'x', index === 0 ? GRAPH_WORD_SLOT : GRAPH_CRITICAL_SLOT)
-    geometry(element, 'y', GRAPH_WORD_LINE_Y)
+    geometry(element, 'y', y)
     markWord(element, word)
   }
 }
@@ -997,31 +1007,35 @@ function shift(element: ScreenElement, x: number, y: number): ScreenElement {
  * `[...text]` iterates code points, so a surrogate pair is never split into the
  * two lone halves a font draws as a box -- neither by the wrap nor by the cut.
  */
-function titleLines(value: Sanitized): readonly string[] {
+function titleLines(
+  value: Sanitized,
+  perLine = GRAPH_NODE_TITLE_LINE_CODE_POINTS,
+  most = GRAPH_NODE_TITLE_LINES,
+): readonly string[] {
   if (!value.ok) return [UNAVAILABLE_MARK]
   const lines: string[] = []
   for (const word of wrapWords(value.text)) {
     const at = lines.length - 1
     const line = lines[at] ?? ''
-    if (line !== '' && [...line].length + 1 + [...word].length <= GRAPH_NODE_TITLE_LINE_CODE_POINTS) {
+    if (line !== '' && [...line].length + 1 + [...word].length <= perLine) {
       lines[at] = `${line} ${word}`
       continue
     }
-    if ([...word].length <= GRAPH_NODE_TITLE_LINE_CODE_POINTS) {
+    if ([...word].length <= perLine) {
       lines.push(word)
       continue
     }
     // One word longer than a line: it fills as many lines as it needs, so the
     // rest of the title is not lost behind it.
     const points = [...word]
-    for (let at = 0; at < points.length; at += GRAPH_NODE_TITLE_LINE_CODE_POINTS) {
-      lines.push(points.slice(at, at + GRAPH_NODE_TITLE_LINE_CODE_POINTS).join(''))
+    for (let at = 0; at < points.length; at += perLine) {
+      lines.push(points.slice(at, at + perLine).join(''))
     }
   }
-  if (lines.length <= GRAPH_NODE_TITLE_LINES) return lines
-  const held = lines.slice(0, GRAPH_NODE_TITLE_LINES)
-  const last = [...(held[GRAPH_NODE_TITLE_LINES - 1] ?? '')]
-  held[GRAPH_NODE_TITLE_LINES - 1] = `${last.slice(0, GRAPH_NODE_TITLE_LINE_CODE_POINTS - 1).join('')}…`
+  if (lines.length <= most) return lines
+  const held = lines.slice(0, most)
+  const last = [...(held[most - 1] ?? '')]
+  held[most - 1] = `${last.slice(0, perLine - 1).join('')}…`
   return held
 }
 
@@ -1464,6 +1478,19 @@ function header(factory: ScreenFactory, picture: GraphPicture): ScreenElement {
     literal(view, GRAPH_VIEW_LABELS[picture.state.view])
   }
 
+  // A checkout with one plan opens on it, with no plan chosen.
+  const plans = picture.model.columns.flatMap((column) => column.plans)
+  const sole = picture.overview === undefined && plans.length === 1 ? plans[0] : undefined
+  const only = picture.state.view !== 'graph' ? null : open === null ? (sole ?? null) : planOf(picture.model, open)
+  const toggle = only === null ? null : doneToggle(only, picture.state)
+  if (toggle !== null) {
+    const done = cell(actions, factory, 'button', 'graph-done')
+    done.setAttribute('type', 'button')
+    done.setAttribute('data-shown', toggle.hidden ? 'false' : 'true')
+    if (toggle.unread !== null) done.setAttribute('data-key', toggle.unread)
+    literal(done, toggle.hidden ? toggle.label : GRAPH_HIDE_DONE_LABEL)
+  }
+
   const refresh = cell(actions, factory, 'button', 'graph-refresh')
   refresh.setAttribute('type', 'button')
   literal(refresh, GRAPH_REFRESH_LABEL)
@@ -1864,7 +1891,10 @@ function canvas(factory: GraphFactory, picture: GraphPicture): ScreenElement | n
   for (const node of picture.positions.nodes) {
     placed.set(node.id, { x: node.x, y: node.y, width: node.width, height: node.height })
   }
-  const bands = streamBands(picture, placed)
+  // One compact plan open: its band would say only the name in the header.
+  const bare =
+    picture.state.plan !== null && picture.positions.nodes.every((node) => node.height === GRAPH_COMPACT_HEIGHT)
+  const bands = bare ? [] : streamBands(picture, placed)
   const content = contentBounds(
     picture.model,
     placed,
@@ -1951,7 +1981,34 @@ function drawPlan(
  * always drawn.
  */
 function visibleNodes(picture: GraphPicture, plan: GraphPlan): ReadonlySet<string> {
-  return shownNodes(picture.model, plan, picture.state.expanded)
+  return shownNodes(picture.model, plan, picture.state)
+}
+
+function isDone(node: GraphNode): boolean {
+  return node.page === null && (node.words[0] === 'done' || node.words[0] === 'halted')
+}
+
+/** doneToggle is the choice of drawing a plan's finished tasks, or `null` when
+ * there is none to make: the read holds no finished task or count, or nothing
+ * unfinished to draw instead. `label` states the count the read holds; `unread`
+ * is the key of a window's "N done" card whose tasks are not read yet. */
+function doneToggle(
+  plan: GraphPlan,
+  state: GraphState,
+): { readonly label: string; readonly hidden: boolean; readonly unread: string | null } | null {
+  const read = plan.nodes.filter(isDone).length
+  const card = plan.nodes.find((node) => node.page === 'done')
+  const big = plan.nodes.length > GRAPH_BIG_PLAN
+  // A small plan's unread count is its own card on the canvas.
+  if ((read === 0 && (card === undefined || !big)) || !plan.nodes.some((node) => node.page === null && !isDone(node))) {
+    return null
+  }
+  const total = card !== undefined && card.title.ok ? card.title.text : `${String(read)} done`
+  return {
+    label: `Show ${total}`,
+    hidden: state.done === null ? big : !state.done,
+    unread: read === 0 && card !== undefined && card.expand !== null ? nodeKey(plan.id, card.id) : null,
+  }
 }
 
 /**
@@ -1961,12 +2018,16 @@ function visibleNodes(picture: GraphPicture, plan: GraphPlan): ReadonlySet<strin
  * what to lay out (`layoutModel`) and what to draw (`drawPlan`) -- so the two
  * can never disagree about a task a shut chip hides.
  */
-function shownNodes(model: GraphModel, plan: GraphPlan, expanded: readonly string[]): ReadonlySet<string> {
+function shownNodes(model: GraphModel, plan: GraphPlan, state: GraphState): ReadonlySet<string> {
   const finished = finishedVersions(model, plan.id)
-  const open = new Set(expanded)
+  const open = new Set(state.expanded)
+  const hideDone = doneToggle(plan, state)?.hidden === true
   const shown = new Set<string>()
   for (const node of plan.nodes) {
     if (finished.has(node.release) && !open.has(releaseKey(plan.id, node.release))) continue
+    if (hideDone && isDone(node)) continue
+    // The count is the header's button while the finished tasks are hidden.
+    if (hideDone && node.page === 'done') continue
     shown.add(nodeKey(plan.id, node.id))
   }
   return shown
@@ -1989,7 +2050,7 @@ function layoutModel(model: GraphModel, state: GraphState): GraphModel {
   const columns = model.columns.map((column) => ({
     ...column,
     plans: column.plans.map((plan) => {
-      const shown = shownNodes(model, plan, state.expanded)
+      const shown = shownNodes(model, plan, state)
       if (shown.size === plan.nodes.length) return plan
       const nodes = plan.nodes.filter((node) => shown.has(nodeKey(plan.id, node.id)))
       const kept = new Set(nodes.map((node) => node.id))
@@ -2290,7 +2351,14 @@ function nodeCard(
   const title = makeNS(factory, 'text', 'graph-node-title')
   geometry(title, 'x', GRAPH_WORD_SLOT)
   geometry(title, 'y', GRAPH_TITLE_LINE_Y)
-  titleLines(node.title).forEach((line, at) => {
+  const compact = rect.height < GRAPH_NODE_HEIGHT
+  const lines = compact ? titleLines(node.title, GRAPH_COMPACT_TITLE_CODE_POINTS, 2) : titleLines(node.title)
+  // A title the compact card cut is whole in its tooltip.
+  const tip = group.childNodes().find((child) => child.tag === 'title')
+  if (compact && tip !== undefined && node.title.ok && lines.join(' ').endsWith('…')) {
+    literal(tip, `${node.title.text}\n${door.because}`)
+  }
+  lines.forEach((line, at) => {
     const element = cellNS(title, factory, 'tspan', 'graph-node-title-line')
     geometry(element, 'x', GRAPH_WORD_SLOT)
     geometry(element, 'y', GRAPH_TITLE_LINE_Y + at * GRAPH_TITLE_LINE_HEIGHT)
@@ -2298,7 +2366,7 @@ function nodeCard(
   })
   group.append(title)
 
-  wordsNS(group, factory, node)
+  wordsNS(group, factory, node, compact ? GRAPH_COMPACT_WORD_LINE_Y : GRAPH_WORD_LINE_Y)
 
   if (node.prNumber !== null) {
     const number = makeNS(factory, 'text', 'graph-node-pr')
@@ -2796,6 +2864,14 @@ export class GraphScreen {
     return null
   }
 
+  /** finishedRequest is the read of a plan with no unfinished task: its window
+   * carries only the count, so opening it reads the finished tasks. */
+  finishedRequest(plan: string): WindowExpand | null {
+    const found = this.model === null ? null : planOf(this.model, plan)
+    if (found === null || !found.nodes.every((node) => node.page === 'done')) return null
+    return found.nodes[0]?.expand ?? null
+  }
+
   /**
    * loadPage takes one answer to an `expand` read and answers the drawing it
    * makes, with that page's nodes added (GW3).
@@ -2827,6 +2903,8 @@ export class GraphScreen {
     const answered = page.plans.find((plan) => plan.plan === request.expand)
     if (answered === undefined) return this.redraw()
     this.pages = [...this.pages, { plan: request.expand, node: request.node ?? null, page: answered }]
+    // Asking for the finished tasks is asking to see them.
+    if (request.node === undefined) this.state = { ...this.state, done: true }
     return this.build(timer)
   }
 
@@ -2982,7 +3060,7 @@ export class GraphScreen {
   /** openPlan shows one plan's graph, or the overview for `null`. The view a
    * gesture left belongs to the picture it was made on, so it goes. */
   openPlan(plan: string | null): Promise<ScreenElement | null> {
-    this.state = { ...this.state, plan, selected: null, zoom: 1, pan: GRAPH_NO_PAN }
+    this.state = { ...this.state, plan, selected: null, done: null, zoom: 1, pan: GRAPH_NO_PAN }
     return this.build()
   }
 
@@ -3198,10 +3276,11 @@ export class GraphLayoutClient extends LayoutClient {
     return super.layout(graph, {
       ...request,
       layoutOptions: {
-        ...request.layoutOptions,
         [GRAPH_LAYER_OPTION]: String(GRAPH_LAYER_GAP),
         [GRAPH_NODE_OPTION]: String(GRAPH_LAYER_GAP),
         [GRAPH_COMPONENT_OPTION]: String(GRAPH_LAYER_GAP),
+        // A compact graph names its own, and they win.
+        ...request.layoutOptions,
       },
     })
   }

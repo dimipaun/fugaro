@@ -268,6 +268,8 @@ const CLOSED_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entry>>
       'a fact\'s `dd`, which is the caller\'s own string: the skew notice passes `skewSentence(compatibility)` (composed from this console\'s constants), `versionCell(...)`, which is `versionText` -- the version line **through `sanitizeText`** (the `label` class), answering this console\'s `UNREADABLE_VERSION` when the sanitizer refuses it -- or `unreadableReason(...)`, the reader\'s reason **through `sanitizeText`** (the `sentence` class), or `null`, which is the branch that creates no row at all. The raw line a binary printed reaches none of them, and the spec-text case below is what says so',
   },
   'graph.ts': {
+    'toggle.hidden ? toggle.label : GRAPH_HIDE_DONE_LABEL': { within: 'header', reason: '`doneToggle`\'s `Show N done`: the model\'s own card title or a count of its nodes' },
+    '`${node.title.text}\\n${door.because}`': { within: 'nodeCard', reason: 'the title\'s sanitized text (the branch holds `node.title.ok`) and this file\'s own sentence' },
     '!plan.quiet ? open : plan.done > 0 ? `${String(plan.done)} done` : GRAPH_QUIET_PLAN': { within: 'overview', reason: 'numbers this console counted between this file\'s own words, or its one word' },
     '`${String(plan.running)} running`': { within: 'overview', reason: 'a number this console counted and its own word' },
     '`${String(plan.ready)} ready`': { within: 'overview', reason: 'a number this console counted and its own word' },
@@ -747,6 +749,7 @@ const ATTRIBUTE_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entr
     },
     'plan.id': { within: 'overview', reason: 'a plan id the model holds as a **key**, written as `data-plan` and never drawn: the box\'s title beside it is the `Sanitized` one' },
     state: { within: 'overview', reason: 'one of five literals this file chooses from a box\'s counts' },
+    'toggle.unread': { within: 'header', reason: 'a node\'s layout key, held as a key and never drawn' },
     'picture.state.view': { within: 'header', reason: '`GraphViewName`, the closed `GRAPH_VIEWS` tuple' },
     'GRAPH_VIEW_NAMES[picture.state.view]': { within: 'header', reason: 'this file\'s own table of what each drawing is called, keyed by the same closed union' },
     'tabKey(option.tab)': {

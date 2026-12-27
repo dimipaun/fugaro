@@ -4652,6 +4652,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
   const FIT_BUTTON: FocusTarget = { classes: ['graph-fit'] }
   const BACK_BUTTON: FocusTarget = { classes: ['graph-back'] }
   const VIEW_BUTTON: FocusTarget = { classes: ['graph-view'] }
+  const DONE_BUTTON: FocusTarget = { classes: ['graph-done'] }
 
   /** stopOf is where the keyboard is, read off a tree the panel holds: the target
    * naming `document.activeElement` when that element is one of the tree's own,
@@ -4844,7 +4845,8 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       const plan = button.getAttribute('data-plan') ?? ''
       surface.nodeOf(button).addEventListener('click', () => {
         // A quiet plan is not in the window: its tasks are read first.
-        if (button.getAttribute('data-state') === 'quiet') void readPage(claim(), { expand: plan }, plan)
+        const finished = button.getAttribute('data-state') === 'quiet' ? { expand: plan } : screen.finishedRequest(plan)
+        if (finished !== null) void readPage(claim(), finished, plan)
         else openPlan(plan)
       })
     }
@@ -5035,6 +5037,19 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     if (fit !== undefined) {
       surface.nodeOf(fit).addEventListener('click', () => {
         redraw(screen.change({ zoom: 1, pan: GRAPH_NO_PAN }), FIT_BUTTON)
+      })
+    }
+
+    const done = classed(drawn, 'graph-done')[0]
+    if (done !== undefined) {
+      surface.nodeOf(done).addEventListener('click', () => {
+        const unread = screen.expandRequest(done.getAttribute('data-key') ?? '')
+        if (unread !== null) return void readPage(claim(), unread)
+        // The button answers in its own frame; the layout follows.
+        redraw(screen.change({ done: done.getAttribute('data-shown') !== 'true', zoom: 1, pan: GRAPH_NO_PAN }), DONE_BUTTON)
+        void screen.revealed().then((element) => {
+          if (element !== null && currentView === 'graph') redraw(element, stopNow())
+        })
       })
     }
 
