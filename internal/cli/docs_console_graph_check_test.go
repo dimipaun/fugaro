@@ -70,7 +70,7 @@ func TestDocsCheck123IsRegistered(t *testing.T) {
 	// claim.
 	flat := strings.ToLower(flattenDoc(section))
 	for _, want := range []string{
-		"**not run.**",
+		"**waived by the owner",
 		// The register's own rule for an owner-run check: no agent runs any
 		// step of it, and the text has to say so.
 		"no agent runs any step of it",
@@ -88,7 +88,7 @@ func TestDocsCheck123IsRegistered(t *testing.T) {
 		"runs bucket",
 	} {
 		if !strings.Contains(flat, want) {
-			t.Errorf("Check 123's section does not say %q: the check is owner-run, has not been run, and is about the packed app's graph under the owner's own accessibility setting", want)
+			t.Errorf("Check 123's section does not say %q: the check is owner-run, is about the packed app's graph under the owner's own accessibility setting", want)
 		}
 	}
 

@@ -10308,9 +10308,10 @@ installation, no bucket, no run and no grant. The check's footprint is the machi
 for) and about an hour at the machine. What the console reads are its own installation's reads,
 through the CLI inside the distribution.
 
-## Check 123: the dependency graph in the packed, signed macOS app — the worker under the fuses, the render, and Reduce motion (installation `fugaro`, the sandbox checkout only, never `belong`; run by you; NOT RUN)
+## Check 123: the dependency graph in the packed, signed macOS app — the worker under the fuses, the render, and Reduce motion (installation `fugaro`, the sandbox checkout only, never `belong`; run by you; WAIVED by the owner 2026-12-26)
 
-**NOT RUN.** Written for the **console dependency-graph work** (`docs/console-dependency-graph/README.md`,
+**WAIVED by the owner 2026-12-26**, after opening the graph in the packed app: it "looks ok". No Reduce motion
+reading was reported. Written for the **console dependency-graph work** (`docs/console-dependency-graph/README.md`,
 its "Numbers this work holds" — 123 is the only number it takes — and
 `docs/console-dependency-graph/implementation-plan.md` §6, "Checks", task **GV2.6**), and written
 here rather than left to that plan because this is the file the owner runs live checks out of. It is
