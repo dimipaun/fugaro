@@ -613,3 +613,81 @@ func routingTableOf(t *testing.T, data []byte) routing.Table {
 	}
 	return cfg.ModelRouting
 }
+
+// routingAppendLocal appends lines to the fixture's own project config, the way
+// a person adds a block the fixture does not carry: the engines of the tests
+// below live there and nowhere else (D4122).
+func routingAppendLocal(t *testing.T, path, lines string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(data, []byte(lines)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestRoutingRmRefusesAnEngineModelsEntry is the red step: an engine's model is
+// a model a run of the project can be served on, so removing the last entry that
+// answers it is refused exactly as a craft's is. Before this, the engines were
+// invisible to the read, the removal landed, and the next `fugaro update`
+// refused the table by naming the engine — a refusal the owner met only after
+// the edit that caused it, with nothing left to undo.
+func TestRoutingRmRefusesAnEngineModelsEntry(t *testing.T) {
+	path, _ := routingFixture(t)
+	if out, _, err := execute(t, "routing", "set", "gemini/gemini-3-pro", "launcher-pool"); err != nil {
+		t.Fatalf("the entry the engine's model needs was refused: %v\n%s", err, out)
+	}
+	routingAppendLocal(t, path, "engines:\n  fast:\n    crafts:\n      coder: {model: gemini/gemini-3-pro}\n")
+	before := readFileString(t, path)
+	out, _, err := execute(t, "routing", "rm", "gemini/gemini-3-pro")
+	if err == nil {
+		t.Fatalf("routing rm removed the last entry an engine's model needs:\n%s", out)
+	}
+	if !strings.Contains(err.Error(), "gemini/gemini-3-pro") {
+		t.Errorf("the refusal does not name the model it would leave unrouted: %v", err)
+	}
+	if after := readFileString(t, path); after != before {
+		t.Error("the refused removal wrote the config")
+	}
+}
+
+// TestRoutingSetIsNotDeadlockedByUnroutedEngineModels: two engine-only models
+// no entry answers are not an edit's to blame. Judging them unconditionally
+// would refuse every write — including the one that answers one of them —
+// because of the other, which is the deadlock the first attempt at this fix
+// walked into (issue #6983).
+func TestRoutingSetIsNotDeadlockedByUnroutedEngineModels(t *testing.T) {
+	path, _ := routingFixture(t)
+	routingAppendLocal(t, path, `engines:
+  fast:
+    crafts:
+      coder: {model: gemini/gemini-3-pro}
+      senior-review: {model: gemini/gemini-3-flash}
+`)
+	if out, _, err := execute(t, "routing", "set", "gemini/*", "launcher-pool"); err != nil {
+		t.Fatalf("the write that answers both engine models is refused: %v\n%s", err, out)
+	}
+	if after := readFileString(t, path); !strings.Contains(after, "gemini/*") {
+		t.Errorf("the write did not land:\n%s", after)
+	}
+}
+
+// TestRoutingLsNamesAnEngineModelsRow: the read lists the models the engines
+// name, so a person sees which model an engine runs before a write is refused
+// over it.
+func TestRoutingLsNamesAnEngineModelsRow(t *testing.T) {
+	path, _ := routingFixture(t)
+	if out, _, err := execute(t, "routing", "set", "gemini/*", "launcher-pool"); err != nil {
+		t.Fatalf("the entry was refused: %v\n%s", err, out)
+	}
+	routingAppendLocal(t, path, "engines:\n  fast:\n    crafts:\n      coder: {model: gemini/gemini-3-pro}\n")
+	out, _, err := execute(t, "routing", "ls")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if line := routingLine(t, routingSection(t, out, "MODEL"), "gemini/gemini-3-pro"); !strings.Contains(line, "gemini/*") {
+		t.Errorf("the engine's model is not a row of the read: %q\n%s", line, out)
+	}
+}

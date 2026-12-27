@@ -406,3 +406,39 @@ func TestModelsRmKeepsTheRestOfTheFile(t *testing.T) {
 		t.Errorf("the written config is %v, want 0600", info.Mode().Perm())
 	}
 }
+
+// modelsRmEngineExtra is modelsWriteExtra plus the two blocks an engine's model
+// needs: the catalog that names it, and a table that carries its entry beside
+// one other, so the removal has a table to leave rather than the empty one the
+// last-entry rule already keeps.
+const modelsRmEngineExtra = modelsWriteExtra + `
+engines:
+  fast:
+    crafts:
+      coder: {model: vendor/model-x}
+model_routing:
+  - match: vendor/model-x
+    chain:
+      - {kind: provider, provider: openrouter, admit: [owner/repo-a]}
+  - match: deepseek/*
+    chain:
+      - {kind: provider, provider: openrouter, admit: [owner/repo-a]}
+`
+
+// TestModelsRmKeepsAnEngineModelsRoutingEntry: the entry `models add` wrote stays
+// while an engine still runs the model, exactly as it stays for a craft or a
+// pin. Dropping it would leave the model the next publish refuses, naming the
+// engine — the gap `routing rm` has and this command shares (issue #6983).
+func TestModelsRmKeepsAnEngineModelsRoutingEntry(t *testing.T) {
+	_, path := modelsWriteHomeWith(t, modelsRmEngineExtra)
+	out, _, err := execute(t, "models", "rm", "vendor/model-x")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "the routing entry for vendor/model-x stays") {
+		t.Errorf("the run does not say the entry stays:\n%s", out)
+	}
+	if after := readFileString(t, path); !strings.Contains(after, "match: vendor/model-x") {
+		t.Errorf("the entry an engine's model needs was removed:\n%s", after)
+	}
+}

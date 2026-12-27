@@ -6371,7 +6371,7 @@ Remove a model from this project's own config.
 
 The model's exact entry is dropped from the route's models, its model_prices
 entry, its budget.allowed_models entry and the model_routing entry models add
-wrote; the last stays while a craft or a pin still runs the model. A pattern
+wrote; the last stays while a craft, a pin or an engine still runs the model. A pattern
 that claims the model
 is left, and the command says so: the model stays usable until the route's
 own list stops covering it.
@@ -9851,10 +9851,10 @@ credential is around.
 The table is this project's: it lives in this machine's own config, under the
 `model_routing:` key, and a repository's `fugaro.yaml` has no such key.
 
-`fugaro routing ls` prints the table and, for every model a craft of this
-project runs, the entry that wins and why. `fugaro routing set` writes one
-entry — replacing the entry with the same pattern, where it stands — and
-`fugaro routing rm` takes one out. Both write nothing while the table they
+`fugaro routing ls` prints the table and, for every model a craft or an
+engine of this project runs, the entry that wins and why. `fugaro routing set`
+writes one entry — replacing the entry with the same pattern, where it stands —
+and `fugaro routing rm` takes one out. Both write nothing while the table they
 would leave is one the checks refuse, and every refusal names the fix.
 
 `ls` is offline: it reads this machine's files and reaches no bucket, no
@@ -9905,12 +9905,13 @@ The table is printed entry by entry, in the order the project wrote it, with eac
 entry's chain spelled the way `fugaro routing set` takes it.
 
 Below it is one row per model a run of this project can be served on — the five
-crafts' resolved models, the four models `agent.models` pins and each review
-level's `agent.levels.<level>.model`, out of the agent the run resolves (this
-checkout's file over the project layer's defaults) — with the entry that answers
-it and why that entry won: the only entry that matches, the longest of several
-patterns, or an exact ID over the patterns that also match. A model no entry
-matches is a run that cannot start, and the row says so.
+crafts' resolved models, the four models `agent.models` pins, each review
+level's `agent.levels.<level>.model` out of the agent the run resolves (this
+checkout's file over the project layer's defaults), and the models the project's
+`engines` catalog's crafts name — with the entry that answers it and why that
+entry won: the only entry that matches, the longest of several patterns, or an
+exact ID over the patterns that also match. A model no entry matches is a run
+that cannot start, and the row says so.
 
 The read is offline: it reaches no bucket, no database and no host.
 
