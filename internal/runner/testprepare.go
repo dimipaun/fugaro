@@ -58,19 +58,24 @@ func (r *run) prepareTests(ctx context.Context) {
 	if _, err := r.testStore().Fold(ctx, func(reg *testreg.Registry) { testreg.Prune(reg, r.d.WorkDir) }); err != nil {
 		warn("the test registry was not fully updated", err)
 	}
+	// The log is gone with the container; the record keeps the reason.
+	ciWarn := func(msg string, err error) {
+		warn(msg, err)
+		r.tests.fullCIErr = msg + ": " + safetext.OneLine(r.redact(err.Error()))
+	}
 	if r.wf.TestSelection == nil || r.wf.TestSelection.FullCI.Workflow == "" {
 		return
 	}
 	ci, err := ciRuns(r)
 	if err != nil {
-		warn("full CI was not read", err)
+		ciWarn("full CI was not read", err)
 		return
 	}
 	base := r.cfg.Git.BaseBranch
 	// A full run may be of a commit newer than the checkout, and its range as old
 	// as the last one counted.
 	if err := r.repo.FetchHistory(ctx, base); err != nil {
-		warn("fetching the base branch for full CI failed", err)
+		ciWarn("fetching the base branch for full CI failed", err)
 		return
 	}
 	misses, err := testreg.Ingest{
@@ -79,7 +84,7 @@ func (r *run) prepareTests(ctx context.Context) {
 	}.Run(ctx)
 	r.tests.misses = misses
 	if err != nil {
-		warn("full CI was not fully read", err)
+		ciWarn("full CI was not fully read", err)
 		return
 	}
 	r.d.Log.Info("full CI read into the test registry", "misses", len(misses))

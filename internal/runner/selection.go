@@ -56,6 +56,8 @@ type testSelection struct {
 	unplaced bool
 	// misses is what the full CI this run read says no run selected.
 	misses []testreg.Miss
+	// fullCIErr is why full CI was not read, for the run's record.
+	fullCIErr string
 	// ranked counts the calls that rank, which maxSelectorCalls bounds.
 	ranked int
 	// summaryMu is apart from mu, which a summary's model call holds: the run's

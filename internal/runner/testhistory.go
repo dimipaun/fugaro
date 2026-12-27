@@ -55,6 +55,7 @@ func (r *run) recordTestHistory(ctx context.Context) {
 		h.res.Failing = append(h.res.Failing, h.redact(f))
 	}
 	h.res.Unplaced = unplaced
+	h.res.FullCIError = r.tests.fullCIErr
 	for _, m := range r.tests.misses {
 		h.res.Misses = append(h.res.Misses, testreg.Miss{Test: h.redact(m.Test), File: h.redact(m.File), From: m.From, To: m.To})
 	}

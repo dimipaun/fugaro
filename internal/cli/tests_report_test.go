@@ -25,10 +25,11 @@ func TestTestsReport(t *testing.T) {
 	store := testreg.BucketStore{Bucket: bucket, Slug: appSlug}
 	id := time.Now().UTC().Add(-time.Hour).Format("20060102-150405") + "-abcd"
 	res := testreg.RunResult{
-		Run:       id,
-		Selection: &testreg.Selection{Loop: []testreg.Pick{{Path: "a_test.go"}}, Total: 3},
-		Loop:      testreg.Split{Caught: []string{"a_test.go"}},
-		Misses:    []testreg.Miss{{Test: "p.TestSeeded", File: "m_test.go", From: "a", To: "b"}},
+		Run:         id,
+		Selection:   &testreg.Selection{Loop: []testreg.Pick{{Path: "a_test.go"}}, Total: 3},
+		Loop:        testreg.Split{Caught: []string{"a_test.go"}},
+		Misses:      []testreg.Miss{{Test: "p.TestSeeded", File: "m_test.go", From: "a", To: "b"}},
+		FullCIError: "full CI was not read: no token",
 	}
 	if err := store.Record(ctx, res); err != nil {
 		t.Fatal(err)
@@ -60,14 +61,16 @@ func TestTestsReport(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &doc); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	if doc.Version != 1 || doc.Runs != 1 || doc.Unreadable != 1 || doc.RegistryUnreadable || doc.Caught != 1 || doc.Missed != 1 || *doc.CatchRate != 0.5 || doc.Slowest[0].Path != "slow_test.go" {
+	if doc.Version != 1 || doc.Runs != 1 || doc.Unreadable != 1 || doc.RegistryUnreadable || doc.Caught != 1 || doc.Missed != 1 || *doc.CatchRate != 0.5 || doc.Slowest[0].Path != "slow_test.go" ||
+		!doc.NoFullCI || doc.FullCIUnread != 1 || doc.FullCIError != "full CI was not read: no token" {
 		t.Errorf("document: %s", out)
 	}
 	out, errOut, err = execute(t, "tests", "report")
 	if err != nil {
 		t.Fatalf("%v (%s)", err, errOut)
 	}
-	for _, want := range []string{"catch rate 50%", "p.TestSeeded", "1 of 4  slow_test.go", "1, 0 of 3"} {
+	for _, want := range []string{"catch rate 50%", "p.TestSeeded", "1 of 4  slow_test.go", "1, 0 of 3",
+		"no full CI run in the registry", "full CI not read by 1 runs, last: full CI was not read: no token"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}

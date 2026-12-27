@@ -243,7 +243,8 @@ func TestTestHistoryBuilds(t *testing.T) {
 	if !strings.Contains(logs.String(), "full CI was not fully read") {
 		t.Fatalf("no warning:\n%s", logs.String())
 	}
-	if res := readHistory(t, h.harness); len(res.Files) != 1 || !res.Files[0].Failed {
+	if res := readHistory(t, h.harness); len(res.Files) != 1 || !res.Files[0].Failed ||
+		!strings.HasPrefix(res.FullCIError, "full CI was not fully read: ") || strings.Contains(res.FullCIError, token) {
 		t.Fatalf("first run's history = %+v", res)
 	}
 
