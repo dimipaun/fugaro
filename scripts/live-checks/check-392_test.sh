@@ -126,11 +126,14 @@ saved_line() {
 # that table to the log, and a fake that printed it here would hide a reader that
 # matched the wrong shape.
 stage_row() {
+  local shown=$1
+  [ "$1" != policy ] || shown="Publishing the policy"
+  [ "$1" != repository ] || shown="Onboarding the repositories"
   if [ "${2:-done}" = "left for you" ]; then
-    printf '%s %s: %s\n' "!" "$1" "the $1 stage is left for you" >&2
+    printf '%s %s: %s\n' "!" "$shown" "the $1 stage is left for you" >&2
     return
   fi
-  printf '%s %s %s\n' "✔" "$1" "the $1 stage ran" >&2
+  printf '%s %s %s\n' "✔" "$shown" "the $1 stage ran" >&2
 }
 
 # publish: what a run that really answered the policy step leaves behind -- the
