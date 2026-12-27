@@ -645,6 +645,64 @@ repos:
 	}
 }
 
+// TestUpdateLeavesAPublishedTableAlone: a table published from another machine
+// survives an update whose own config carries none.
+func TestUpdateLeavesAPublishedTableAlone(t *testing.T) {
+	fakeTerminal(t)
+	f := publishFixture(t, "")
+	f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
+	if out, err := newMigrationRig(t, f, &initOptions{yes: true}).apply(t, true); err != nil {
+		t.Fatalf("the first publish: %v\n%s", err, out)
+	}
+	// Make the published table one this machine's migration would not write.
+	node := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+	entries := node["model_routing"].(map[string]any)["entries"].([]any)
+	entries[0].(map[string]any)["match"] = "claude-*"
+	f.db.Set(projectpolicy.PathShared(), node)
+
+	h := newMigrationRig(t, f, &initOptions{yes: true})
+	if out, err := h.apply(t, true); err != nil {
+		t.Fatalf("the second update: %v\n%s", err, out)
+	}
+	pol := publishedPolicy(t, f)
+	if pol.ModelRouting == nil {
+		t.Fatal("the update removed the published table")
+	}
+	if _, ok := routingEntryFor(pol.ModelRouting.Entries, "claude-*"); !ok || len(pol.ModelRouting.Entries) != 1 {
+		t.Errorf("the update replaced the published table: %+v", pol.ModelRouting.Entries)
+	}
+}
+
+// TestUpdatePublishesProjectCraftAndEngineModels: the models the project's own
+// crafts and engines name get entries, so the publisher accepts the table of a
+// repository whose file names no model.
+func TestUpdatePublishesProjectCraftAndEngineModels(t *testing.T) {
+	fakeTerminal(t)
+	f := publishFixture(t, "crafts:\n  coder: { model: deepseek/deepseek-v4-flash }\n"+
+		"engines:\n  cheap: { crafts: { coder: { model: deepseek/deepseek-v4.1-flash } } }\n")
+	for _, name := range []string{"app", "other"} {
+		p := filepath.Join(f.dir, "src", name, "fugaro.yaml")
+		body := strings.NewReplacer("agent: { auth: oauth, oauth_token: ada, model: claude-haiku-4-5 }\n", "").Replace(string(readFile(t, p)))
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
+	h := newMigrationRig(t, f, &initOptions{yes: true})
+	if out, err := h.apply(t, true); err != nil {
+		t.Fatalf("the update ended: %v\n%s", err, out)
+	}
+	pol := publishedPolicy(t, f)
+	if pol.ModelRouting == nil {
+		t.Fatal("the node carries no routing table")
+	}
+	for _, model := range []string{routingAnyModel, "deepseek/deepseek-v4-flash", "deepseek/deepseek-v4.1-flash"} {
+		if _, ok := routingEntryFor(pol.ModelRouting.Entries, model); !ok {
+			t.Errorf("the published table has no entry for %s: %+v", model, pol.ModelRouting.Entries)
+		}
+	}
+}
+
 // routingEntryFor is the table's entry for one model.
 func routingEntryFor(table routing.Table, model string) (routing.Entry, bool) {
 	for _, e := range table {
