@@ -35,8 +35,7 @@ func TestPackIsLongestFirst(t *testing.T) {
 func TestPackKeepsTheCliFamiliesWhole(t *testing.T) {
 	// The budget says nothing about a family: internal/cli is emitted as the
 	// legs ci.yml splits it into whatever maxLegs is, and never packed into a
-	// leg with another package, because its update tests hang when a subset
-	// of the package runs without the tests that precede them.
+	// leg with another package.
 	legs := Pack([]string{packCliPkg, "./internal/runner"}, "", 1)
 	var update, other []Leg
 	for _, leg := range legs {
@@ -53,9 +52,14 @@ func TestPackKeepsTheCliFamiliesWhole(t *testing.T) {
 			other = append(other, leg)
 		}
 	}
-	wantUpdate := Leg{Name: "cli-update", Pkg: packCliPkg, Index: 0, Of: 1, Only: "update"}
-	if len(update) != 1 || update[0] != wantUpdate {
-		t.Fatalf("update family = %+v, want %+v", update, wantUpdate)
+	if len(update) != packCliUpdateLegs {
+		t.Fatalf("update family has %d legs, want %d", len(update), packCliUpdateLegs)
+	}
+	for i, leg := range update {
+		want := Leg{Name: "cli-update-" + strconv.Itoa(i), Pkg: packCliPkg, Index: i, Of: packCliUpdateLegs, Only: "update"}
+		if leg != want {
+			t.Fatalf("update leg %d = %+v, want %+v", i, leg, want)
+		}
 	}
 	if len(other) != packCliOtherLegs {
 		t.Fatalf("other family has %d legs, want %d", len(other), packCliOtherLegs)
