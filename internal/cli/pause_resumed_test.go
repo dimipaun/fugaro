@@ -426,9 +426,9 @@ func TestAnUnstartedResumerLeavesThePauseStanding(t *testing.T) {
 	t.Run("a resumer whose task is missing warns about nothing", func(t *testing.T) {
 		f := newDaemonFixture(t)
 		d, warned := f.daemon(t, "")
-		p := f.seedPausedRun(t, "20261109-101500-abcd", 7, time.Now().Add(-time.Hour))
+		p := f.seedPausedRun(t, wallRunID(t, 2*time.Hour, "abcd"), 7, time.Now().Add(-time.Hour))
 		if err := runstore.PutResumeIndex(context.Background(), f.pausesBucket(t), runstore.ResumeIndexEntry{
-			Slug: appSlug, PausedRun: p.run, Resumer: "20261109-121500-beef", At: p.resume,
+			Slug: appSlug, PausedRun: p.run, Resumer: wallRunID(t, time.Hour, "beef"), At: p.resume,
 		}); err != nil {
 			t.Fatal(err)
 		}

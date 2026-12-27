@@ -320,7 +320,7 @@ func TestSelectDocsOnlyRunsTheDocsReaders(t *testing.T) {
 	if !selectHasPkg(out, "./internal/cli") {
 		t.Errorf("legs = %v, want ./internal/cli to run", selectLegPkgs(out))
 	}
-	if !selectHasLeg(out, "cli-update") {
+	if !selectHasLeg(out, "cli-update-0") {
 		t.Errorf("legs = %v, want the cli families whole", selectLegNames(out))
 	}
 	if selectHasPkg(out, "./internal/bbtokens") {
@@ -701,7 +701,7 @@ func TestSelectAFullRunIsTheWholeMatrix(t *testing.T) {
 	if got := len(out.Legs); got != DefaultMaxLegs {
 		t.Errorf("legs = %d, want the full matrix's %d", got, DefaultMaxLegs)
 	}
-	for _, want := range []string{"cli-update", "cli-0", "cli-7", "scripts-0", "scripts-1", "scripts-live-5"} {
+	for _, want := range []string{"cli-update-0", "cli-update-2", "cli-0", "cli-7", "scripts-0", "scripts-1", "scripts-live-5"} {
 		if !selectHasLeg(out, want) {
 			t.Errorf("legs = %v, want %s", selectLegNames(out), want)
 		}
@@ -718,7 +718,7 @@ func TestSelectWorkflowChangeIsFull(t *testing.T) {
 	}
 	// The matrix the workflow builds is the selector's own answer, so a full
 	// run has to print one: the whole of it, families and all.
-	if !selectHasLeg(out, "cli-update") || !selectHasLeg(out, "scripts-live-0") {
+	if !selectHasLeg(out, "cli-update-0") || !selectHasLeg(out, "scripts-live-0") {
 		t.Errorf("legs = %v, want the full matrix", selectLegNames(out))
 	}
 }

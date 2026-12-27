@@ -7,8 +7,7 @@ import (
 )
 
 // The two packages ci.yml cannot take in one go, with the legs each of their
-// families keeps: internal/cli's update tests hang when a subset of the
-// package runs without the tests that precede them, so they take a leg of
+// families keeps: internal/cli's update tests are slow enough to have legs of
 // their own, and the live checks split by LIVE_CHECK_SHARD, which no -run
 // pattern can spell. The packer keeps that splitting rather than re-splitting
 // a family across legs (R5), and it never packs one of these packages into a
@@ -17,7 +16,7 @@ const (
 	packCliPkg     = "./internal/cli"
 	packScriptsPkg = "./scripts"
 
-	packCliUpdateLegs      = 1
+	packCliUpdateLegs      = 3
 	packCliOtherLegs       = 8
 	packScriptsNonliveLegs = 2
 	packScriptsLiveLegs    = 6
@@ -85,7 +84,7 @@ func Pack(chosen []string, timings string, maxLegs int) []Leg {
 func packCliLegs() []Leg {
 	legs := make([]Leg, 0, packCliUpdateLegs+packCliOtherLegs)
 	for i := 0; i < packCliUpdateLegs; i++ {
-		legs = append(legs, Leg{Name: "cli-update", Pkg: packCliPkg, Index: i, Of: packCliUpdateLegs, Only: "update"})
+		legs = append(legs, Leg{Name: "cli-update-" + strconv.Itoa(i), Pkg: packCliPkg, Index: i, Of: packCliUpdateLegs, Only: "update"})
 	}
 	for i := 0; i < packCliOtherLegs; i++ {
 		legs = append(legs, Leg{Name: "cli-" + strconv.Itoa(i), Pkg: packCliPkg, Index: i, Of: packCliOtherLegs, Only: "other"})
