@@ -474,10 +474,13 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 	// what would catch a layer that moved in the meantime, so the answer is not
 	// gated on it twice.
 	if mode != "" {
+		// A shell is what a setup cut short leaves, not a file of the owner's —
+		// unless it descends from a layer, which this run must not seed over: the
+		// answer is spliced into the owner's own document.
+		placeholder := p.pubExists && isLayerShell(lc, p.local) && !layerShellFromPublished(ctx, lc, p.local, true)
 		base, writeBase := p.local, false
 		switch {
-		// A shell is what a setup cut short leaves, not a file of the owner's.
-		case p.exists && !(p.pubExists && isLayerShell(lc, p.local)):
+		case p.exists && !placeholder:
 		case p.pubExists:
 			base, writeBase = p.published, true
 		default:
@@ -502,12 +505,14 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 	// that publishes a layer later seeds over the shell rather than publishing
 	// the shell over the layer.
 	//
-	// The shell `writeShell` leaves records no generation, so a shell a config
-	// records one for is not that placeholder: it descends from a published
-	// layer and is the owner's document cut to the anchors — by hand, or by the
-	// engine move's cut of `defaults`. A published layer is there to merge the
-	// cut against, so its removals publish rather than being seeded over.
-	if p.exists && isLayerShell(p.lc, p.local) && !(p.pubExists && hasRecord) {
+	// The shell `writeShell` leaves records no generation, and one an earlier
+	// release left beside a layer it then lost records a generation the bucket
+	// does not hold — neither is the owner's. A shell that records a generation
+	// the bucket still holds descends from it and is the owner's document cut to
+	// the anchors — by hand, or by the engine move's cut of `defaults`. A
+	// published layer is there to merge the cut against, so its removals publish
+	// rather than being seeded over.
+	if p.exists && isLayerShell(p.lc, p.local) && !layerShellFromPublished(ctx, p.lc, p.local, p.pubExists) {
 		p.shellHere = true
 		p.exists, p.local, p.l = false, nil, nil
 	}
@@ -949,9 +954,52 @@ func (s *layerStage) writeShell(p *layerPlan) (initflow.Outcome, error) {
 // writeShell leaves: the layer format's three anchor keys and nothing else
 // (layerRigorShell). Such a file is not the owner's document — its whole
 // purpose is that a project-layer write has a file to land in — so a reader
-// that finds one treats it as no file of the owner's.
+// that finds one treats it as no file of the owner's, unless it descends from
+// a layer the bucket still holds (layerShellFromPublished).
 func isLayerShell(lc *localcfg.Config, data []byte) bool {
 	return bytes.Equal(data, layerRigorShell(lc))
+}
+
+// layerRecordRead reads the project layer at a generation a config records: the
+// merge base a publish is compared against (D4091), and the one thing that tells
+// the owner's cut-to-the-anchors file from the placeholder writeShell leaves. A
+// backend that keeps no generations reports blobx.ErrNoGenerations; a generation
+// the object no longer holds — a layer deleted and re-created, or a bucket
+// restored without its generations — reports blobx.ErrNotExist.
+func layerRecordRead(ctx context.Context, lc *localcfg.Config, gen int64) ([]byte, error) {
+	b, err := openRecordBucket(ctx, recordReadURL(lc))
+	if err != nil {
+		return nil, err
+	}
+	defer b.Close()
+	rctx, cancel := context.WithTimeout(ctx, layerBucketTimeout)
+	defer cancel()
+	return readBaseGeneration(rctx, b, config.ReposKey, gen)
+}
+
+// layerShellFromPublished reports whether data is the owner's document cut to
+// the anchors rather than the placeholder writeShell leaves. Both are the same
+// three keys, so the record tells them apart: a shell recording a generation the
+// bucket still holds descends from it — the owner cut the file by hand, or the
+// engine move cut `defaults` out of it — and its removals are published, not
+// seeded over. The shell writeShell writes records no generation, and the one an
+// earlier release left beside a layer it then lost records a generation the
+// object no longer holds (#7146): both are the placeholder.
+//
+// Only a generation the bucket says is gone makes it the placeholder. One it
+// cannot be asked about — a backend that keeps no generations, a bucket that
+// does not answer, a record that does not parse — leaves the shell the owner's,
+// because seeding over a file that may be theirs is the worse of the two.
+func layerShellFromPublished(ctx context.Context, lc *localcfg.Config, data []byte, pubExists bool) bool {
+	if lc == nil || !pubExists || lc.LayerGeneration == "" || !isLayerShell(lc, data) {
+		return false
+	}
+	recorded, err := strconv.ParseInt(lc.LayerGeneration, 10, 64)
+	if err != nil {
+		return true
+	}
+	_, rerr := layerRecordRead(ctx, lc, recorded)
+	return !errors.Is(rerr, blobx.ErrNotExist)
 }
 
 // seed writes the published object's bytes to the local layer file, which is

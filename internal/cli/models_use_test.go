@@ -336,6 +336,26 @@ func TestModelsUseEditsTheMinimalLayerFileOnlyUntilALayerIsPublished(t *testing.
 	})
 }
 
+// TestModelsUseEditsARecordedShell: a shell that records a layer generation is
+// not the placeholder `fugaro update` seeds over — a file the config records a
+// generation for is the owner's own, which the next update publishes or
+// re-seeds (#7146) — so a project-layer write lands in it, unlike the same
+// three anchors with no record at all, which the subtest above refuses.
+func TestModelsUseEditsARecordedShell(t *testing.T) {
+	modelsWriteHomeWith(t, modelsUseLayerProject)
+	rigorPublishedLayer(t, true, nil)
+	shell := layerRigorShell(&localcfg.Config{Name: "aurora", GCPProject: "aurora-gcp"})
+	recordLayer(t, string(shell), "7")
+
+	out, _, err := execute(t, "models", "use", "coder", "deepseek/deepseek-v4-flash")
+	if err != nil && strings.Contains(err.Error(), "no local project layer file") {
+		t.Fatalf("the recorded shell was refused as absent: %v\n%s", err, out)
+	}
+	if after := readFileString(t, localLayerPath(t)); !strings.Contains(after, "coder: deepseek/deepseek-v4-flash") {
+		t.Errorf("the switch did not land in the recorded shell:\n%s", after)
+	}
+}
+
 // TestModelsUseRefusesAnUnpricedModel: a model the price table cannot price is
 // refused, and the refusal names the `models add` that would fix it rather than
 // leaving the owner to guess (spec §6).

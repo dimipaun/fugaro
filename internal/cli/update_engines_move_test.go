@@ -2755,3 +2755,44 @@ func TestUpdateEngineMoveCutsTheFileToTheShell(t *testing.T) {
 	}
 	r.secondUpdateWritesNothing(t)
 }
+
+// enginesMoveOwnerLayer is a published layer whose only non-anchor keys are git,
+// the agent roles and the two engine blocks: cutting this machine's file to the
+// shell removes the engines and nothing executable, so `fugaro update`
+// publishes the cut without the executable gate.
+const enginesMoveOwnerLayer = `version: 1
+project: aurora
+gcp_project: proj-1234
+defaults:
+  git: { provider: github }
+` + testProjectLayerAgent + enginesMoveBlock
+
+// #7146: a file cut to the anchors by hand while the published layer holds
+// engines. The engine move seeds the published layer over such a file, undoing
+// the cut; a shell that records the published generation is the owner's own
+// document, so nothing is seeded and the cut publishes.
+func TestUpdateEngineMoveKeepsAFileCutToTheShell(t *testing.T) {
+	r := newEnginesMoveRig(t, "")
+	doc := layerAfterUpdate(t, enginesMoveOwnerLayer)
+	gen, err := r.bucket.Create(context.Background(), config.ReposKey, []byte(doc), "application/yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := localLayerPath(t)
+	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.appendLocal(t, "layer_generation: \""+strconv.FormatInt(gen, 10)+"\"\n")
+	shell := layerRigorShell(r.local(t))
+	if err := os.WriteFile(path, shell, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	all := r.update(t)
+	if got := readFileString(t, path); got != string(shell) {
+		t.Errorf("the shell was seeded over, undoing the cut:\n%s\nwant:\n%s\n%s", got, shell, all)
+	}
+	if got, _, err := r.bucket.Read(context.Background(), config.ReposKey); err != nil || string(got) != string(shell) {
+		t.Errorf("the published layer is %q, err %v, want the shell the cut left:\n%s", got, err, all)
+	}
+}

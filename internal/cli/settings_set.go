@@ -1313,8 +1313,13 @@ func settingsResolveTarget(ctx context.Context, row settings.Row, o settingsWrit
 		// nothing published it IS the file to edit — that is what it was
 		// written for — and a published side that could not be read is not a
 		// published one, so an unreachable bucket refuses nothing here.
+		//
+		// A shell that descends from a layer the bucket still holds is not that
+		// placeholder but the owner's document cut to the anchors: update
+		// publishes it rather than seeding over it, so the edit lands in the
+		// file that publishes.
 		if data, rerr := os.ReadFile(path); rerr == nil && isLayerShell(lc, data) {
-			if published, known := layerPublished(ctx, lc); known && published {
+			if published, known := layerPublished(ctx, lc); known && published && !layerShellFromPublished(ctx, lc, data, true) {
 				return settingsTarget{}, projectLayerWriteRefusal(ctx, lc, path)
 			}
 		}

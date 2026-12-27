@@ -199,7 +199,7 @@ func (s *enginesMoveStage) plan(ctx context.Context) *enginesMovePlan {
 	}
 	recorded, rerr := strconv.ParseInt(lc.LayerGeneration, 10, 64)
 	hasRecord := lc.LayerGeneration != "" && rerr == nil
-	if lerr != nil || (pubExists && isLayerShell(lc, local)) {
+	if lerr != nil || (pubExists && isLayerShell(lc, local) && !layerShellFromPublished(ctx, lc, local, pubExists)) {
 		if !pubExists {
 			return nil
 		}
@@ -269,14 +269,7 @@ func (s *enginesMoveStage) vetted(p *enginesMovePlan) *enginesMovePlan {
 
 // layerAt is the published layer at generation gen, nil when it does not read.
 func (s *enginesMoveStage) layerAt(ctx context.Context, gen int64) []byte {
-	b, err := openRecordBucket(ctx, recordReadURL(s.e.lc))
-	if err != nil {
-		return nil
-	}
-	defer b.Close()
-	rctx, cancel := context.WithTimeout(ctx, layerBucketTimeout)
-	defer cancel()
-	data, err := readBaseGeneration(rctx, b, config.ReposKey, gen)
+	data, err := layerRecordRead(ctx, s.e.lc, gen)
 	if err != nil {
 		return nil
 	}

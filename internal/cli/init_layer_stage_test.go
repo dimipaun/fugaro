@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -357,6 +358,34 @@ func TestUpdateShellForgetsTheOldLayerGeneration(t *testing.T) {
 	}
 	if got, ok := layerObject(t, r); !ok || got != layerAfterUpdate(t, testProjectLayer) {
 		t.Errorf("the restored layer was replaced: %q %v", got, ok)
+	}
+}
+
+// TestUpdateSeedsOverAPlaceholderBesideAStaleRecord: an installation an earlier
+// release left with the minimal shell beside the generation of a layer that is
+// gone (writeShell did not clear the record, #7146). The record names a
+// generation the bucket does not hold, so the shell is the placeholder and the
+// published layer seeds over it rather than the three anchors being published
+// over the layer. The bucket keeps generations, so the published generation is
+// a real number and the stale record is not the "no generations" state D854
+// re-seeds on its own.
+func TestUpdateSeedsOverAPlaceholderBesideAStaleRecord(t *testing.T) {
+	newLayerRig(t, testProjectLayer)
+	fakeTerminal(t)
+	rig, base := layerOnGCS(t)
+	path := localLayerPath(t)
+	recordLayer(t, minimalAnchored, strconv.FormatInt(base+1, 10))
+
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("fugaro update: %v\n%s%s", err, out, errOut)
+	}
+	want := layerAfterUpdate(t, testProjectLayer)
+	if got := readFileString(t, path); got != want {
+		t.Errorf("the placeholder was not seeded over:\n%s\nwant:\n%s", got, want)
+	}
+	if got := rig.bucketText(t); got != want {
+		t.Errorf("the published layer is %q, want it untouched", got)
 	}
 }
 
