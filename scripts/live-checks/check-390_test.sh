@@ -134,7 +134,7 @@ image)
     printf 'fugaro %s (stdin=%s)\n' "$*" "$(stdin_kind)" >>"$dir/calls"
     case "$(mode_of add)" in
     fail)
-      printf 'Error: the build failed: the Dockerfile was not found\n' >&2
+      printf 'Error: the build failed: the Dockerfile was not found\n  Log: /tmp/x.log\nFailed in 183.8s, 2 steps\n' >&2
       exit 1
       ;;
     silent) exit 0 ;;
@@ -185,7 +185,7 @@ FUGARO_EOF
   cat >"$1/bin/gcloud" <<'GCLOUD_EOF'
 #!/usr/bin/env bash
 # A stand-in for `gcloud`, for check-390.sh's test only: `run jobs list` renders
-# the jobs of the case's own directory (one per line, `name|image|label|remote`)
+# the jobs of the case's own directory (one per line, `name|image|entry`)
 # and `artifacts docker images describe` answers the digest a case sets.
 set -euo pipefail
 dir=${FAKE390_DIR:?FAKE390_DIR is not set}
@@ -202,7 +202,7 @@ run)
   *)
     printf '['
     first=yes
-    while IFS='|' read -r name image label remote entry; do
+    while IFS='|' read -r name image entry; do
       [ -n "$name" ] || continue
       if [ "$first" = yes ]; then first=no; else printf ','; fi
       # The real shape of `gcloud run jobs list` (v1): an env entry's value is
@@ -211,9 +211,11 @@ run)
       # job, which empties the whole reading. FUGARO_IMAGE_NAME is the deploy's
       # own stamp of the entry the job's image came from, empty on a job the
       # catalog chose no image for.
-      printf '{"metadata":{"name":"%s","labels":{"fugaro_repo":"%s"}},"spec":{"template":{"spec":{"template":{"spec":{"containers":[{"image":"%s","env":[{"name":"FUGARO_REMOTE","value":"%s"},{"name":"FUGARO_IMAGE_NAME","value":"%s"}]}]}}}}}}' \
-        "$name" "$label" "$image" "$remote" "$entry"
+      printf '{"metadata":{"name":"%s","labels":{"fugaro":"managed","fugaro_entry":"%s","fugaro_profile":"standard"}},"spec":{"template":{"spec":{"template":{"spec":{"containers":[{"image":"%s","env":[{"name":"FUGARO_IMAGE_NAME","value":"%s"}]}]}}}}}}' \
+        "$name" "$entry" "$image" "$entry"
     done <"$dir/jobs"
+    # The project's own jobs carry a role and no profile, and are not run jobs.
+    printf ',{"metadata":{"name":"fugarochk-catalog","labels":{"fugaro":"managed","fugaro_role":"catalog-check"}},"spec":{"template":{"spec":{"template":{"spec":{"containers":[{"image":"example.com/x:1"}]}}}}}}'
     printf ']\n'
     ;;
   esac
@@ -227,6 +229,13 @@ artifacts)
     ;;
   nosha) printf '{"image_summary":{"fully_qualified_digest":"example.com/x/y:latest"}}\n' ;;
   *)
+    # The real command takes a tag or a digest, never both.
+    case "$5" in
+    *:*@sha256:*)
+      printf 'ERROR: (gcloud.artifacts.docker.images.describe) Image not found.\n' >&2
+      exit 1
+      ;;
+    esac
     reg=${FAKE390_REGISTRY_DIGEST:-${FAKE390_DEFAULT_DIGEST:-}}
     printf '{"image_summary":{"digest":"%s","fully_qualified_digest":"example.com/x@%s"}}\n' "$reg" "$reg"
     ;;
@@ -255,7 +264,7 @@ setup_case() { # name
   # The jobs of the repository the checkout belongs to: one, carrying the
   # deploy's own stamp of the catalog entry its image was deployed from
   # (FUGARO_IMAGE_NAME), which is what the job row holds to the catalog.
-  printf 'fugaro-acme-app-run|%s|acme-app-0123456789abcdef|https://github.com/acme/app.git|base\n' \
+  printf 'fugaro-acme-app-run|%s|base\n' \
     "${REGION}-docker.pkg.dev/${GCP}/fugaro-shared/catalog-base:latest" >"$dir/state/jobs"
   git -C "$dir/repo" init -q
   git -C "$dir/repo" remote add origin "https://github.com/${REPO}.git"
@@ -459,13 +468,24 @@ test_a_job_stamped_with_an_entry_the_catalog_does_not_hold_is_a_fail() {
   setup_case strayjob
   # A job whose deploy stamped it with an entry the project's catalog no longer
   # holds: the redeploy left it on an image no catalog describes.
-  printf 'fugaro-acme-app-run|%s|acme-app-0123456789abcdef|https://github.com/acme/app.git|gone\n' \
+  printf 'fugaro-acme-app-run|%s|gone\n' \
     "${REGION}-docker.pkg.dev/${GCP}/fugaro-shared/catalog-gone:latest" >"$dir/state/jobs"
   run390_default
   expect_status "$status" 1 "a job stamped with an entry the catalog does not hold"
   expect_contains "$(fact_line job)" "FAIL" "the job row"
   expect_contains "$(fact_line job)" "gone" "the job row names the entry the catalog does not hold"
   expect_contains "$(fact_line claim)" "FAIL" "the claim row"
+}
+
+test_a_job_pinned_by_tag_and_digest() {
+  # The shape a prebuilt entry's job really carries.
+  setup_case pinned
+  printf 'fugaro-p-standard-base-0123456789ab|%s|base\n' \
+    "${REGION}-docker.pkg.dev/${GCP}/fugaro-ghcr/acme/fugaro-base:0.49.0@${DIGEST}" >"$dir/state/jobs"
+  run390_default
+  expect_status "$status" 0 "a job pinned by tag and digest"
+  expect_contains "$(fact_line job)" "1 of the 1 job(s)" "the job row leaves the project's own jobs out"
+  expect_call "the tag was dropped" "describe ${REGION}-docker.pkg.dev/${GCP}/fugaro-ghcr/acme/fugaro-base@${DIGEST}"
 }
 
 test_no_job_of_the_repository_is_unmeasured() {
@@ -484,7 +504,7 @@ test_a_job_the_catalog_gives_no_image_is_unmeasured() {
   # installation (O4 b), so the job row holds — and the two rows that read the
   # deployed image's digest have nothing to read, which is NOT MEASURED and not
   # a FAIL about a job that is doing nothing wrong.
-  printf 'fugaro-acme-app-run|%s|acme-app-0123456789abcdef|https://github.com/acme/app.git|\n' \
+  printf 'fugaro-acme-app-run|%s|\n' \
     "${REGION}-docker.pkg.dev/${GCP}/fugaro/acme-app:latest" >"$dir/state/jobs"
   run390_default
   expect_status "$status" 2 "a job the catalog gives no image"
@@ -640,6 +660,7 @@ t test_an_add_that_prints_nothing_is_a_fail
 t test_an_entry_the_add_left_out_of_the_catalog_is_a_fail
 t test_a_digest_that_does_not_match_is_a_fail
 t test_a_job_stamped_with_an_entry_the_catalog_does_not_hold_is_a_fail
+t test_a_job_pinned_by_tag_and_digest
 t test_no_job_of_the_repository_is_unmeasured
 t test_a_job_the_catalog_gives_no_image_is_unmeasured
 t test_a_jobs_listing_that_fails_is_unmeasured

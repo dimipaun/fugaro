@@ -102,7 +102,9 @@ saved_line() { # saved_line NAMES...
 # line: an applying run sends that table to the log, and a fake that printed it
 # here would hide a reader that matched the wrong shape.
 stage_row() {
-  printf '%s %s %s\n' "✔" "$1" "the $1 stage ran" >&2
+  local glyph="✔"
+  [ "$1" != policy ] || glyph="="
+  printf '%s %s %s\n' "$glyph" "$1" "the $1 stage ran" >&2
 }
 
 # render_catalog: the JSON `image ls` answers, one row per line of the catalog

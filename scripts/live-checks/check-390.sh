@@ -31,10 +31,9 @@
 #   4. The digest the build recorded: `fugaro image ls --json`'s row for the
 #      entry, whose `digest` is the `sha256:…` the build promoted `latest` to
 #      (the catalog build's own record, gcp.CatalogRecordKey).
-#   5. The jobs: `gcloud run jobs list --format=json`, the jobs of the
-#      repository the checkout belongs to (matched by the job's own
-#      FUGARO_REMOTE and by its `fugaro_repo` label, the way check 193 reads
-#      them). Every job carries the deploy's own stamp of the catalog entry its
+#   5. The jobs: `gcloud run jobs list --format=json`, the project's shared run
+#      jobs, which every repository of it runs on (the `fugaro_profile` label,
+#      D2312). Every job carries the deploy's own stamp of the catalog entry its
 #      image was deployed from (FUGARO_IMAGE_NAME, D1371), and every stamp must
 #      name an entry the project's catalog holds: a job left on an image no
 #      catalog describes is a job the redeploy missed. The entry this check adds
@@ -376,11 +375,6 @@ def env_of(job, name):
     return ""
 
 
-def remote_of(job):
-    """FUGARO_REMOTE: the repository the job is for."""
-    return env_of(job, "FUGARO_REMOTE")
-
-
 def stamp_of(job):
     """FUGARO_IMAGE_NAME: the catalog entry the job's image was deployed from,
     written by the deploy on every job and empty on a job the catalog chose no
@@ -391,14 +385,13 @@ def stamp_of(job):
     return env_of(job, "FUGARO_IMAGE_NAME")
 
 
-def jobs(path, repo):
-    """The jobs of one repository, one line each: `job=<name> image=<ref>
+def jobs(path):
+    """The project's shared run jobs, one line each: `job=<name> image=<ref>
     entry=<the entry the image came from, or ->`.
 
-    A job is this repository's when its own FUGARO_REMOTE names it or when its
-    `fugaro_repo` label is the repository's slug (`<readable>-<16 hex>`, which is
-    what the installation writes) — the two spellings check 193 matches, and a
-    reading that leaned on either alone would miss a job the other catches.
+    Every repository of the project runs on these (D2312), so no job names one:
+    a run job is the one carrying a `fugaro_profile` label, which the check,
+    history and reports jobs (`fugaro_role`) do not.
     `entry` is the job's own FUGARO_IMAGE_NAME stamp, and `-` is a job the
     catalog chose no image for."""
     doc = load(path)
@@ -406,7 +399,6 @@ def jobs(path, repo):
         print("read=no")
         return
     print("read=yes")
-    slug = repo.lower().replace("/", "-")
     n = 0
     for job in doc:
         if not isinstance(job, dict):
@@ -414,11 +406,7 @@ def jobs(path, repo):
         name = ((job.get("metadata") or {}).get("name")) or ""
         if not name:
             continue
-        label = ((job.get("metadata") or {}).get("labels") or {}).get("fugaro_repo") or ""
-        owns = (label.startswith(slug + "-")
-                and re.fullmatch(r"[0-9a-f]{16}", label[len(slug) + 1:]) is not None)
-        remote = remote_of(job)
-        if not owns and remote != "https://" + repo + ".git" and not remote.endswith("/" + repo + ".git"):
+        if not ((job.get("metadata") or {}).get("labels") or {}).get("fugaro_profile"):
             continue
         n += 1
         print("job=%s image=%s entry=%s" % (name, image_of(job), stamp_of(job) or "-"))
@@ -480,7 +468,7 @@ if __name__ == "__main__":
     elif cmd == "entry":
         entry(sys.argv[2], sys.argv[3])
     elif cmd == "jobs":
-        jobs(sys.argv[2], sys.argv[3])
+        jobs(sys.argv[2])
     elif cmd == "catalog":
         catalog(sys.argv[2])
     elif cmd == "sha":
@@ -502,10 +490,11 @@ field() { # field FILE KEY
   sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1
 }
 
-# last_line FILE: the last non-blank line of a file, bounded.
+# last_line FILE: the `Error: ` line when there is one (fugaro prints its log path,
+# help and elapsed time after it), else the last non-blank line, bounded.
 last_line() {
   if [ -f "$1" ]; then
-    grep -v '^[[:space:]]*$' "$1" 2>/dev/null | tail -n 1 | cut -c1-300 || true
+    { grep '^Error: ' "$1" || grep -v '^[[:space:]]*$' "$1"; } 2>/dev/null | tail -n 1 | cut -c1-300 || true
   fi
 }
 
@@ -723,14 +712,14 @@ step_jobs() {
     unmeasured job "gcloud run jobs list exited $rc: $(last_line "$SCRATCH/jobs.err"). The deployed jobs are what this row reads, and without the listing nothing here is settled about them"
     return 0
   fi
-  read_json "$SCRATCH/jobs.txt" jobs "$SCRATCH/jobs.json" "$REPO_NAME"
+  read_json "$SCRATCH/jobs.txt" jobs "$SCRATCH/jobs.json"
   if [ "$(field "$SCRATCH/jobs.txt" read)" != yes ]; then
     unmeasured job "gcloud run jobs list answered a document this check could not read as a list of jobs: $(last_line "$SCRATCH/jobs.err")"
     return 0
   fi
   JOB_COUNT=$(field "$SCRATCH/jobs.txt" count)
   if [ "${JOB_COUNT:-0}" = 0 ]; then
-    unmeasured job "no job of ${REPO_NAME} was found in 'gcloud run jobs list' (matched by the job's own FUGARO_REMOTE and by its fugaro_repo label): either this checkout's repository is not deployed in this project, or its jobs carry neither. Run this check in a checkout of a repository this project onboards, and after 'fugaro update' has deployed it"
+    unmeasured job "no job of ${REPO_NAME} was found: 'gcloud run jobs list' names no shared run job (label fugaro_profile), so nothing the repository could run on is deployed. Run 'fugaro update' and run the check again"
     return 0
   fi
   JOB_LINES=$(awk '{ printf "%s%s", (n++ ? "; " : ""), $0 }' "$SCRATCH/jobs.txt" | cut -c1-600)
@@ -778,10 +767,14 @@ step_registry() {
   JOB_ENTRY=${line##*entry=}
   JOB_IMAGE=$(printf '%s\n' "$line" | awk -F'image=' '{ print $2 }' | awk '{ print $1 }')
   local ref rc=0
+  # `images describe` answers NOT_FOUND to a reference with a tag AND a digest.
+  ref=${JOB_IMAGE%@*}
   case "$JOB_IMAGE" in
-  *@sha256:*) ref=$JOB_IMAGE ;;
-  *:latest) ref=$JOB_IMAGE ;;
-  *) ref="${JOB_IMAGE}:latest" ;;
+  *@sha256:*)
+    case "${ref##*/}" in *:*) ref=${ref%:*} ;; esac
+    ref="${ref}@${JOB_IMAGE##*@}"
+    ;;
+  *) case "${ref##*/}" in *:*) ;; *) ref="${ref}:latest" ;; esac ;;
   esac
   : >"$SCRATCH/registry.json"
   (trap - ERR; exec "$GCLOUD_BIN" artifacts docker images describe "$ref" --project="$PROJECT_GCP" --format=json) \

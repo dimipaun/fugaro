@@ -328,25 +328,20 @@ def entry_prefix(entry):
     return state_path("bucket", "builds", "catalog", entry)
 
 
-def record_path(slug, entry):
-    return state_path("bucket", "builds", slug, "catalog", entry, "image.json")
-
-
-def record_glob(entry):
-    import glob
-    return sorted(glob.glob(os.path.join(bucket_root(), "builds", "*", "catalog", entry, "image.json")))
+def record_path(entry):
+    return os.path.join(entry_prefix(entry), "image.json")
 
 
 def read_record(entry):
-    found = record_glob(entry)
-    if not found:
-        return None, ""
-    with open(found[0], "r", encoding="utf-8") as fh:
-        return json.load(fh), found[0]
+    try:
+        with open(record_path(entry), "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    except OSError:
+        return None
 
 
-def write_record(slug, entry, rec):
-    path = record_path(slug, entry)
+def write_record(entry, rec):
+    path = record_path(entry)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(rec, fh, indent=1)
@@ -489,7 +484,6 @@ def make_build(entry, root, dockerfile_rel, context, build_id, waited):
     definition = digest_of(os.path.join(root, dockerfile_rel))
     context_digest = staged_digest(root, context)
     commit = env("FAKE_RECORD_COMMIT") or git_head()
-    slug = env("FAKE_SLUG") or default_slug()
     image = "%s-docker.pkg.dev/%s/fugaro/%s:latest" % (region(), gcp_project(), entry)
     digest = "sha256:" + hashlib.sha256((entry + context_digest + build_id).encode()).hexdigest()
     prefix = entry_prefix(entry)
@@ -511,17 +505,18 @@ def make_build(entry, root, dockerfile_rel, context, build_id, waited):
             dest = dst.lstrip("/")
             break
     store_image(image_ref(entry, digest), label, copied, dest)
+    if not waited:
+        print("\u2714 %s submitted Cloud Build build %s of %s from %s; log: https://example.invalid/%s"
+              % (entry, build_id, image, commit[:7], build_id))
+        return None
     print("fugaro: Cloud Build build %s of %s submitted; log: https://example.invalid/%s"
           % (build_id, image, build_id))
-    if not waited:
-        print("submitted Cloud Build build %s of %s; log: https://example.invalid/%s"
-              % (build_id, image, build_id))
-        return None
     if env("FAKE_BUILD_NO_DIGEST"):
         return None
     # A finished step is printed as the glyph and the result on one line
     # (internal/report's Step.Done), not as a "fugaro: ..." sentence.
-    print("\u2713 built %s@%s (Cloud Build build %s)" % (image[:-len(":latest")], digest, build_id))
+    print("\u2714 %s built %s@%s from %s (Cloud Build build %s) (3m57s)"
+          % (entry, image[:-len(":latest")], digest, commit[:7], build_id))
     if env("FAKE_NO_RECORD"):
         return None
     rec = record_for(entry, commit, context_digest, definition, image, digest, build_id)
@@ -531,7 +526,7 @@ def make_build(entry, root, dockerfile_rel, context, build_id, waited):
         rec["context_sha256"] = definition
     if env("FAKE_RECORD_NO_SALT"):
         rec.pop("template_salt")
-    write_record(slug, entry, rec)
+    write_record(entry, rec)
     return rec
 
 
@@ -554,7 +549,7 @@ def finish_staged_build(entry):
     digest = "sha256:" + hashlib.sha256((entry + context_digest + build_id).encode()).hexdigest()
     store_image(image_ref(entry, digest), commit, b"", "")
     write_state(os.path.join("builds", build_id), "SUCCESS")
-    write_record(env("FAKE_SLUG") or default_slug(), entry,
+    write_record(entry,
                  record_for(entry, commit, context_digest, definition, image, digest, build_id))
     return build_id
 
@@ -575,14 +570,14 @@ def catalog_check_job(argv):
             staged_definition = digest_of(os.path.join(prefix, "Dockerfile"))
         except OSError:
             staged_definition = ""
-        rec, rec_path = read_record(entry)
+        rec = read_record(entry)
         reasons = []
         if env("FAKE_DECIDE_ALWAYS"):
             reasons = ["catalog-context"]
         elif env("FAKE_DECIDE_SKIP"):
             reasons = []
         elif rec is None:
-            reasons = ["catalog-missing"]
+            reasons = ["no-record"]
         else:
             if rec.get("context_sha256", "") != staged_context:
                 reasons.append("catalog-context")
@@ -592,17 +587,22 @@ def catalog_check_job(argv):
                 reasons.append("catalog-template")
         decision = "rebuild" if reasons else "skip"
         build_id = ""
-        message = "entry %s: %s (%s)" % (entry, decision, ",".join(reasons) or "no reason")
+        if rec is None:
+            decision = "needs-build"
+        if env("FAKE_CHECK_FAILED"):
+            decision, reasons = "check-failed", []
+        repo = "chk292-sandbox/sandbox-repo"
+        message = "%s (%s): %s" % (entry, repo, decision)
+        if reasons:
+            message += " (%s)" % ", ".join(reasons)
         if decision == "rebuild" and env("FAKE_JOB_NO_BUILD_ID"):
-            decision, build_id = "rebuild", ""
-            message = "entry %s: rebuild (%s)" % (entry, ",".join(reasons))
+            pass
         elif decision == "rebuild":
             status = env("FAKE_REBUILD_STATUS", "SUCCESS")
             commit = read_state(os.path.join("bucket", "builds", "catalog", entry, "source-commit"))
-            slug = os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(rec_path)))) if rec_path else default_slug()
             build_id = env("FAKE_REBUILD_ID") or ("fake-build-%d" % counter("builds/n"))
             write_state(os.path.join("builds", build_id), status)
-            message = "entry %s: rebuild (%s), build %s" % (entry, ",".join(reasons), build_id)
+            message += "; submitted Cloud Build build " + build_id
             if status == "SUCCESS":
                 image = "%s-docker.pkg.dev/%s/fugaro/%s:latest" % (region(), gcp_project(), entry)
                 digest = "sha256:" + hashlib.sha256((entry + staged_context + build_id).encode()).hexdigest()
@@ -618,11 +618,14 @@ def catalog_check_job(argv):
                         dest = dst.lstrip("/")
                         break
                 store_image(image_ref(entry, digest), label, copied, dest)
-                write_record(slug, entry, record_for(entry, commit, staged_context, staged_definition,
-                                                     image, digest, build_id))
+                write_record(entry, record_for(entry, commit, staged_context, staged_definition,
+                                               image, digest, build_id))
         log_line(entry, decision, reasons, build_id, message)
         print(message)
-    return 0
+        # The real job writes the entry's state under the repository's slug.
+        write_state(os.path.join("bucket", "builds", default_slug(), "catalog", entry, "check.json"), "{}")
+    # A job with any entry it could not check exits non-zero after its lines.
+    return 1 if env("FAKE_CHECK_FAILED") or env("FAKE_JOB_OTHER_FAILED") else 0
 FAKELIB2_EOF
 }
 
@@ -725,6 +728,9 @@ if not argv:
     sys.exit(2)
 sub = argv[0]
 ref = argv[-1] if sub == "inspect" else (argv[-2] if len(argv) >= 2 and sub == "run" else "")
+if sub in ("pull", "run") and F.flag(argv, "--platform") != "linux/amd64":
+    sys.stderr.write("fake docker: %s without --platform linux/amd64\n" % sub)
+    sys.exit(2)
 
 if sub == "inspect":
     if F.env("FAKE_DOCKER_REFUSED"):
@@ -739,7 +745,7 @@ if sub == "inspect":
     print(label)
     sys.exit(0)
 if sub == "pull":
-    if F.env("FAKE_PULL_REFUSED"):
+    if F.env("FAKE_PULL_REFUSED") or F.env("FAKE_DOCKER_REFUSED"):
         sys.stderr.write("Error response from daemon: unauthorized: authentication required\n")
         sys.exit(1)
     os.makedirs(F.image_dir(argv[-1]), exist_ok=True)
@@ -852,7 +858,10 @@ if groups[:2] == ["logging", "read"]:
     filter_text = argv[argv.index("read") + 1]
     m = re.search(r"jsonPayload\.entry=(\S+)", filter_text)
     entry = m.group(1) if m else ""
-    rows = F.log_rows()
+    # The jobs' lines are only in the installation's own log bucket: _Default's
+    # sink excludes them, and a read without the view answers [].
+    view = ("--bucket=fugaro", "--location=us", "--view=fugaro-runs")
+    rows = F.log_rows() if all(v in argv for v in view) else []
     if entry:
         rows = [r for r in rows if (r.get("jsonPayload") or {}).get("entry") == entry]
     print(json.dumps(rows))
@@ -1027,6 +1036,7 @@ write_config() { # dir
   mkdir -p "$1/home/.config/fugaro/projects"
   cat >"$1/home/.config/fugaro/projects/$install.yaml" <<CONFIG_EOF
 runs_bucket: $bucket
+log_view: projects/$gcp_project/locations/us/buckets/fugaro/views/fugaro-runs
 image_catalog:
   entries:
     - name: other
@@ -1425,7 +1435,7 @@ test_happy_path() {
   expect_contains "$(row quiet)" "outside ci/" "the quiet row names the commit outside the context"
   expect_contains "$(row trigger)" "catalog-context" "the trigger row names the reason"
   # The copied file is read out of the image, not out of the checkout.
-  expect_contains "$(cat "$dir/logs/docker.calls")" "run --rm --entrypoint cat" "the copied file is read out of the image"
+  expect_contains "$(cat "$dir/logs/docker.calls")" "run --rm --platform linux/amd64 --entrypoint cat" "the copied file is read out of the image"
   expect_contains "$(row content)" "carries the copied file" "the copied file is in the image"
   # The restore leaves three things named and takes the entry back out.
   expect_contains "$(cat "$dir/logs/fugaro.calls")" "image rm $trace_entry --no-apply" "the entry is taken back out"
@@ -1729,6 +1739,23 @@ test_a_check_job_that_fails() {
   assert_row trigger FAIL "a check job that fails: nothing is decided"
 }
 
+test_a_job_that_failed_on_another_entry() {
+  local dir=$work/job-other-failed
+  prepare "$dir"
+  run_check "$dir" FAKE_JOB_OTHER_FAILED=1
+  expect_status "$status" 0 "a job that exits non-zero over another entry"
+  assert_row converge PASS "a job that exits non-zero over another entry"
+}
+
+test_an_entry_the_job_could_not_check() {
+  local dir=$work/check-failed
+  prepare "$dir"
+  run_check "$dir" FAKE_CHECK_FAILED=1
+  expect_status "$status" 2 "an entry the job could not check"
+  assert_row quiet FAIL "an entry the job could not check is not a quiet night"
+  expect_contains "$(row quiet)" "check-failed" "the row quotes the decision"
+}
+
 test_a_log_line_that_never_lands() {
   # The job ran and printed its line, but every line the reader can see is older
   # than the run: an older run's decision must never be read as this one's.
@@ -1750,6 +1777,7 @@ test_a_submitted_build_that_had_already_recorded() {
   expect_status "$status" 0 "a cancel that lost the race"
   assert_row quiet PASS "a cancel that lost the race: the first attempt is quiet"
   assert_row trigger PASS "a cancel that lost the race: the trigger still fires"
+  [ -z "$(grep 'builds cancel' "$dir/logs/gcloud.calls" | sort | uniq -d)" ] || fail "a later attempt cancelled the build of an earlier one"
   [ "$(grep -c 'commit' "$dir/logs/git.calls")" -ge 4 ] || fail "a lost race is pushed over with another commit"
 }
 
@@ -1863,6 +1891,8 @@ t test_the_rebuild_ends_failed
 t test_the_rebuild_is_labelled_with_another_commit
 t test_a_decision_that_fires_twice
 t test_a_check_job_that_fails
+t test_a_job_that_failed_on_another_entry
+t test_an_entry_the_job_could_not_check
 t test_a_log_line_that_never_lands
 t test_a_submitted_build_that_had_already_recorded
 t test_the_scratch_directory_is_kept_when_asked
