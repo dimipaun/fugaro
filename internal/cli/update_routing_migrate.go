@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -124,7 +125,11 @@ func (r *initRun) routingMigrationFor(lc *localcfg.Config) *routingMigrationDone
 	// A table published from another machine is one this file does not carry,
 	// and writing ours would replace it. The carried read counts a node one
 	// version behind.
-	pub, found, err := repoPolicyRead(r.cmd.Context(), lc)
+	ctx := r.cmd.Context()
+	if ctx == nil { // a command that was never executed, as in a test rig
+		ctx = context.Background()
+	}
+	pub, found, err := repoPolicyRead(ctx, lc)
 	if err != nil {
 		r.warn(fmt.Sprintf(routingUnreadableWarn, "the published policy", oneLineCLI(remoteErr(err, nil).Error())))
 		return nil
