@@ -125,7 +125,6 @@ As of 2026-12-27 (US Eastern), after release 0.50.0: read from `main` at `4998f4
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| account-aliases | not counted | agent follow-up: find out whether `fugaro accounts alias` still affects any run, or remove it (Check 550 retired) |
 | merge-judge-slot | 4/4 | agent: connect the merge judge to the ladder (#6993); then owner-run Check 1450; D4591–D4596 answered; docs/merge-judge-slot |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 
@@ -146,6 +145,7 @@ As of 2026-12-27 (US Eastern), after release 0.50.0: read from `main` at `4998f4
 
 | Spec | Left |
 | --- | --- |
+| account-aliases | none (`fugaro accounts alias` removed, #7189; Check 550 retired); docs/account-aliases |
 | account-token-bundle | none (8/8; Check 1190 waived 2026-12-24); docs/account-token-bundle |
 | adopt-firebase-root | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | agent-env | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
