@@ -4,6 +4,7 @@ package cli
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -370,6 +371,32 @@ func TestDoctorRouting(t *testing.T) {
 			}
 			if update, set := strings.Index(cs[0].Fix, selfCommand()+" update"), strings.Index(cs[0].Fix, selfCommand()+" creds set"); update < 0 || set < 0 || update > set {
 				t.Errorf("the fix = %q, want the apply that creates the container first: a `creds set` of this state is refused", cs[0].Fix)
+			}
+		})
+
+		// A read the caller may not make is not the container's absence: a
+		// non-admin's doctor meets this one, and the absent-container finding
+		// its fix names (`fugaro update`, an apply) would be false for them --
+		// and a warning, so --strict would refuse an installation whose only
+		// fault is that this identity may not read the bundle.
+		t.Run("the container's read is refused", func(t *testing.T) {
+			r := doctorRoutingRig(t, doctorRoutingSources)
+			bundleFixtureFor(t, r.sm, "aurora", []byte(config.BitbucketSecret+": "+credsValue(t, "token")+"\n"))
+			r.sm.FailGetWith = http.StatusForbidden
+
+			o, out := doctorRoutingOutput(t, checkBitbucketTokenFlag)
+			cs := checksByID(o, doctorRoutingBundleID)
+			if len(cs) != 1 || cs[0].OK || cs[0].Severity != "info" || cs[0].Class != doctorClassAudit {
+				t.Fatalf("routing-bundle-source = %+v, want one unread audit line:\n%s", cs, out)
+			}
+			if strings.Contains(cs[0].Problem, "has no bundle container") {
+				t.Errorf("a refused read is reported as an absent container: %q", cs[0].Problem)
+			}
+			if !strings.Contains(cs[0].Problem, "could not be checked") {
+				t.Errorf("the line does not say the question was not answered: %q", cs[0].Problem)
+			}
+			if checksFail(cs, true) {
+				t.Errorf("a bundle this identity may not read fails doctor under --strict: %+v", cs)
 			}
 		})
 
