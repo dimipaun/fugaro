@@ -146,6 +146,9 @@ const (
 	// line carries a repository and no run: the caller holds no job (see
 	// callerWithoutJobPurpose and repositoryOnlyPurpose).
 	PurposeBitbucketRead = "bitbucket_read"
+	// PurposeBitbucketFetch is an operator's git fetch through the same route,
+	// which hands over the source (#7129).
+	PurposeBitbucketFetch = "bitbucket_fetch"
 	// PurposeGitHubRead is the read-only GitHub installation token a person
 	// asks the service for (the GitHub read mint, githubread.go). The
 	// credential's name is the App key's (config.GitHubAppKeySecret), which is
@@ -494,7 +497,7 @@ const (
 // carries one purpose field either way.
 func ValidPurpose(purpose string) bool {
 	switch purpose {
-	case PurposeForward, PurposeProbe, PurposeMint, PurposeReviewSign, PurposeReviewVerify, PurposeBitbucketRead, PurposeGitHubRead,
+	case PurposeForward, PurposeProbe, PurposeMint, PurposeReviewSign, PurposeReviewVerify, PurposeBitbucketRead, PurposeBitbucketFetch, PurposeGitHubRead,
 		PurposeGit, PurposeBitbucketAPI, PurposeSlipGrant, PurposeSlipClaim, PurposePoolDesignate, PurposeMergeMint, PurposeWorkflowSecret, PurposeLabel, PurposeIssue, PurposePersonAct, PurposePersonCheck, PurposeRunProjects, PurposePersonProjects, PurposeSettleMint, PurposePause, PurposePauseCancel, PurposePauseResume, PurposePauseRequest,
 		PurposeBuildToken, PurposeBuildGrant, PurposeBuildGit,
 		PurposeBuildBitbucket, PurposeBuildProxy, PurposeContextToken, PurposeActionsToken, PurposePersonActions,
@@ -528,7 +531,7 @@ func ValidPurpose(purpose string) bool {
 // refused for a credential it correctly carries.
 func credentialWithoutTier(purpose string) bool {
 	return purpose == PurposeMint || purpose == PurposeReviewSign ||
-		purpose == PurposeReviewVerify || purpose == PurposeBitbucketRead ||
+		purpose == PurposeReviewVerify || purpose == PurposeBitbucketRead || purpose == PurposeBitbucketFetch ||
 		purpose == PurposeGitHubRead || purpose == PurposeGit ||
 		purpose == PurposeBitbucketAPI || purpose == PurposeMergeMint ||
 		purpose == PurposeWorkflowSecret || purpose == PurposeLabel ||
@@ -564,7 +567,7 @@ func credentialWithoutTier(purpose string) bool {
 // about a run it launched, made with its own token and no run identity, so its
 // line names a run and a repository and no job.
 func callerWithoutJobPurpose(purpose string) bool {
-	return purpose == PurposeReviewVerify || purpose == PurposeBitbucketRead ||
+	return purpose == PurposeReviewVerify || purpose == PurposeBitbucketRead || purpose == PurposeBitbucketFetch ||
 		purpose == PurposeGitHubRead || purpose == PurposePersonActions || purpose == PurposeSlipGrant ||
 		purpose == PurposePoolDesignate || purpose == PurposePauseCancel ||
 		purpose == PurposePauseRequest ||
@@ -628,7 +631,7 @@ func credentiallessPurpose(purpose string) bool {
 // PurposeBuildGrant) are deliberately NOT here: their acts are one credential
 // over several repositories, or no credential at all.
 func repositoryOnlyPurpose(purpose string) bool {
-	return purpose == PurposeBitbucketRead || purpose == PurposeGitHubRead || purpose == PurposePersonActions ||
+	return purpose == PurposeBitbucketRead || purpose == PurposeBitbucketFetch || purpose == PurposeGitHubRead || purpose == PurposePersonActions ||
 		purpose == PurposeMergeMint || purpose == PurposeLabel ||
 		purpose == PurposeIssue || purpose == PurposePersonAct || purpose == PurposePersonCheck || purpose == PurposeSettleMint ||
 		purpose == PurposeBuildGit || purpose == PurposeBuildBitbucket ||

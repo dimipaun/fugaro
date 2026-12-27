@@ -1,6 +1,7 @@
 package credsvc
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -25,12 +26,14 @@ const HeaderPersonProxy = "X-Fugaro-Person-Proxy"
 // this half takes neither.
 const refusalPersonIdentity = "run_identity"
 
+const refusalClassUnread = "caller_unread"
+
 // personProxy serves one read of a person or the coordinator through the
 // Bitbucket proxy (G1, R5): the REST reads the rules name for that class, and
 // an operator's git fetch, nothing else, bound to one repository of the inventory, with the bundle's own
 // token chosen as for a run. It is answered ahead of the shared parse because
 // its caller holds no run identity; every refusal after the caller is verified
-// writes one line (PurposeBitbucketRead, the caller and, once classified, the
+// writes one line (PurposeBitbucketRead or PurposeBitbucketFetch, the caller and, once classified, the
 // repository), and the run-identity and build headers are refused by name.
 func (s *Server) personProxy(ctx context.Context, w http.ResponseWriter, r *http.Request) {
 	tok, err := PersonBearerFromHTTP(r)
@@ -54,7 +57,7 @@ func (s *Server) personProxy(ctx context.Context, w http.ResponseWriter, r *http
 		return
 	}
 	id := Identity{JobAccount: caller}
-	const purpose, credential = PurposeBitbucketRead, config.BitbucketSecret
+	purpose, credential := PurposeBitbucketRead, config.BitbucketSecret
 	for _, h := range []string{HeaderRunIdentity, HeaderRunJob, HeaderBuild} {
 		if r.Header.Get(h) != "" {
 			s.logProxyRefusal(id, purpose, refusalPersonIdentity, nil)
@@ -84,6 +87,9 @@ func (s *Server) personProxy(ctx context.Context, w http.ResponseWriter, r *http
 		s.refuseProxy(ctx, w, id, purpose, credential, reason)
 		return
 	}
+	if req.Kind == gitproxy.KindFetch {
+		purpose = PurposeBitbucketFetch
+	}
 	if orchestrator && req.Call != gitproxy.CallPRRead {
 		s.refuseProxy(ctx, w, id, purpose, credential, gitproxy.ReasonCallNotAllowed)
 		return
@@ -93,6 +99,10 @@ func (s *Server) personProxy(ctx context.Context, w http.ResponseWriter, r *http
 		if slug, err := task.Slug(gitprov.KindBitbucket, name); err == nil {
 			id.Slug = slug
 		}
+	}
+	lfsBody, ok := s.readProxyBatch(ctx, w, r, id, purpose, credential, &req)
+	if !ok {
+		return
 	}
 	sc := scopeOfCall(ctx, s)
 	shared, found, err := sc.Policy().Shared(ctx)
@@ -119,6 +129,11 @@ func (s *Server) personProxy(ctx context.Context, w http.ResponseWriter, r *http
 	// coordinator's: they build a catalog image's ARM half from it (#7129).
 	if req.Kind == gitproxy.KindFetch {
 		_, err := s.cfg.Auth.VerifyPersonCaller(ctx, tok)
+		if err != nil && !errors.Is(err, ErrUnverifiedJob) {
+			s.logProxyRefusal(id, purpose, refusalClassUnread, err)
+			s.refuseUnavailable(ctx, w, id, purpose, credential, "the caller could not be checked")
+			return
+		}
 		person.Clone = err == nil
 	}
 	verdict, err := gitproxy.DecideIn(ctx, serviceProjects{s, shared}, shared.BitbucketProjectPins, req, person, canonical, shared.BitbucketToken)
@@ -154,7 +169,10 @@ func (s *Server) personProxy(ctx context.Context, w http.ResponseWriter, r *http
 	// A REST read sends nothing; a fetch's POST carries what git wants.
 	var body io.Reader
 	length := int64(-1)
-	if req.Kind == gitproxy.KindFetch && r.ContentLength != 0 {
+	switch {
+	case req.LFS == gitproxy.LFSBatch:
+		body, length = bytes.NewReader(lfsBody), int64(len(lfsBody))
+	case req.Kind == gitproxy.KindFetch && r.ContentLength != 0:
 		body, length = r.Body, r.ContentLength
 	}
 	s.forwardBitbucket(ctx, w, r, req, id, purpose, snap, name, token, canonical, body, length)
