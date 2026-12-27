@@ -216,7 +216,8 @@ func (s *reposMoveStage) moveObject(ctx context.Context, p *reposMovePlan) error
 	default:
 		// Merged without the retired keys, which this update strips once it is moved.
 		clean, _, _ := retiredKeysRemoved(old, config.InProject)
-		if err := reposMergeBeforeMove(ctx, r.w, b, lc, p.newPath, clean, oldGen, r.o.layerMerge); err != nil {
+		record, err := reposMergeBeforeMove(ctx, r.w, b, lc, p.newPath, clean, oldGen, r.o.layerMerge)
+		if err != nil {
 			return err
 		}
 		newGen, err := b.Create(ctx, config.ReposKey, old, "application/yaml")
@@ -224,7 +225,7 @@ func (s *reposMoveStage) moveObject(ctx context.Context, p *reposMovePlan) error
 			return remote(fmt.Errorf("writing %s: %w", config.ReposKey, err))
 		}
 		if err == nil {
-			if lc.LayerGeneration != "" && newGen != 0 {
+			if record && lc.LayerGeneration != "" && newGen != 0 {
 				if err := layerGenerationRecord(r.w, policyConfigPath(lc), lc, newGen); err != nil {
 					return err
 				}
@@ -260,34 +261,43 @@ func (s *reposMoveStage) moveObject(ctx context.Context, p *reposMovePlan) error
 
 // reposMergeBeforeMove is today's pull-merge, against the old object: a file
 // written from an older generation takes in what was published since, so the
-// move carries no edit away.
-func reposMergeBeforeMove(ctx context.Context, w io.Writer, b *blobx.Bucket, lc *localcfg.Config, file string, old []byte, oldGen int64, resolve configmerge.Resolution) error {
+// move carries no edit away. It answers whether the copy may be recorded as the
+// file's generation: the file is the copy, or it merged into it.
+//
+// A generation the bucket no longer holds is no base to merge against (D4091).
+// The copy still happens — it loses nothing — but it is not this file's
+// generation, so the layer stage refuses over a file it cannot place and names
+// fugaro config pull, which works from the object the move left at its new name.
+func reposMergeBeforeMove(ctx context.Context, w io.Writer, b *blobx.Bucket, lc *localcfg.Config, file string, old []byte, oldGen int64, resolve configmerge.Resolution) (bool, error) {
 	rec, rerr := strconv.ParseInt(lc.LayerGeneration, 10, 64)
 	if rerr != nil || oldGen == 0 || rec == oldGen {
-		return nil
+		return true, nil
 	}
 	local, err := readReposFile(file)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return nil
+		return true, nil
 	case err != nil:
-		return userErr("reading %s to merge it: %s", file, oneLineCLI(err.Error()))
+		return false, userErr("reading %s to merge it: %s", file, oneLineCLI(err.Error()))
 	case bytes.Equal(local, old):
-		return nil
+		return true, nil
+	}
+	if _, berr := readBaseGeneration(ctx, b, legacyReposKey, rec); errors.Is(berr, blobx.ErrNotExist) {
+		return false, nil
 	}
 	l, ps := projectLayerProblems(local, lc)
 	if len(ps) > 0 {
-		return userErr("%s is invalid and older than the published settings; fix it, then run %s update", file, selfCommand())
+		return false, userErr("%s is invalid and older than the published settings; fix it, then run %s update", file, selfCommand())
 	}
 	lr := layerRecord{path: policyConfigPath(lc), lc: lc, file: file, resolve: resolve}
 	next, merged, err := layerToWrite(ctx, w, b, legacyReposKey, l, old, oldGen, nil, lr)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if merged {
-		return writeMergedLayer(w, layerMergedLine, file, local, next.Raw)
+		return true, writeMergedLayer(w, layerMergedLine, file, local, next.Raw)
 	}
-	return nil
+	return true, nil
 }
 
 func (s *reposMoveStage) Verify(ctx context.Context) error {

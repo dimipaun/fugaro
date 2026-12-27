@@ -1100,6 +1100,25 @@ func TestSetupRefusesAnUnrecordedFileBeforeItAppliesAnything(t *testing.T) {
 	}
 }
 
+// TestASetupFirstRunDoesNotRefuseTheFileAtItsHead: a machine that holds no
+// local config for this project is joining it, and the head's refusal names
+// fugaro config pull — which cannot run without a project, so that refusal
+// leaves the owner nothing to do. The difference is answered at the Layer
+// stage instead, by which time this run's own stages have written the config
+// the remedy reads; that stage's refusal is what this test pins after the head
+// lets the run through.
+func TestASetupFirstRunDoesNotRefuseTheFileAtItsHead(t *testing.T) {
+	fakeTerminal(t)
+	r := newLayerStageRigFor(t, layerWithRounds("7"), layerWithRounds("2"), "", &initOptions{door: setupDoor.name})
+	r.s.e.old = nil // no local config on this machine before this run
+	if err := r.s.e.settleUnrecordedLayer(t.Context()); err != nil {
+		t.Fatalf("the head of a first setup refused the repo settings file, naming a command that cannot run without a project: %v", err)
+	}
+	if _, err := r.s.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "fugaro config pull") {
+		t.Fatalf("the layer stage no longer answers the difference the head let through: %v", err)
+	}
+}
+
 // TestUpdateWithNoFileRefusesAFailedReadOfTheSchedules: the defaults would
 // overwrite schedules this run cannot read.
 func TestUpdateWithNoFileRefusesAFailedReadOfTheSchedules(t *testing.T) {

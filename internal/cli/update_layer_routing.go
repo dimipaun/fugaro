@@ -445,9 +445,12 @@ var errReposMoveOwed = errors.New("the repo settings are still under their old n
 
 // refusesUnrecorded is whether this run applies to an installation from a layer
 // file it must first be able to place: update's and setup's, not one that only
-// plans.
+// plans. A first run is not one of them: it has written no local config yet, so
+// the refusal's own remedy, fugaro config pull, cannot run (it needs a project
+// to select) — the difference is answered at the Layer stage, by which time this
+// run's own stages have written that config.
 func (e *initEngine) refusesUnrecorded() bool {
-	return e.rewritesTheLayer() || e.r != nil && e.lc != nil && e.r.o.doorName() == setupDoor.name && !e.r.o.planOnly
+	return e.rewritesTheLayer() || e.r != nil && e.lc != nil && e.r.o.doorName() == setupDoor.name && !e.r.o.planOnly && !e.firstRun()
 }
 
 // settleUnrecordedLayer judges a layer file this machine records no generation
