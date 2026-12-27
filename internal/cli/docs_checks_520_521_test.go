@@ -59,7 +59,7 @@ var visionChecks = []struct{ number, run, script, scriptTest string }{
 }
 
 // TestDocsChecks520521AreRegistered: each of the two has both halves of its
-// registration, and both say the check has not been run, that the owner runs it,
+// registration, and both say where the check stands, that the owner runs it,
 // that it is never pointed at `belong`, and that no agent runs any step of it.
 // Each section also names the one command the owner types, the sibling test that
 // drives it against fakes and the task that wrote it, because a check that ships
@@ -68,7 +68,7 @@ var visionChecks = []struct{ number, run, script, scriptTest string }{
 func TestDocsChecks520521AreRegistered(t *testing.T) {
 	register := readDoc(t, liveChecksDoc)
 	for _, c := range visionChecks {
-		rowMarker, sectionMarker := "**owner-run, not run.**", "**not run.**"
+		rowMarker, sectionMarker := "**owner-run, passed 2026-12-26**", "**passed 2026-12-26"
 		if c.number == "521" {
 			rowMarker, sectionMarker = "**owner-run. attempted 2026-12-04, blocked by #4765**", "**attempted 2026-12-04, no result.**"
 		}

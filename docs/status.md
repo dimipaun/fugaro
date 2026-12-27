@@ -121,7 +121,7 @@ As of 2026-12-26 (US Eastern), after release 0.49.0: read from `main` at `faeecb
 | update-progress | 9/9 | owner-run Check 1703, after `fugaro update` on 0.49.0; released in 0.49.0; D5050 and D5051 answered; docs/update-progress |
 | update-reliability | 26/26 | owner-run Checks 1560 and 1561, after 0.47.0 and `fugaro update`; docs/update-reliability |
 | upstream-handoff | 14/14 | owner-run Checks 1570 to 1572, after 0.47.0 and `fugaro update`; docs/upstream-handoff |
-| vision-model | not counted | owner Checks 520 and 521 (521's refusal reason merged, #4702; 521 run 2026-12-03, blocked; they wait on a release that carries `agent.auth`'s removal), the reserved Check 522 |
+| vision-model | not counted | owner Check 521 (520 passed 2026-12-26; 521's refusal reason merged, #4702), the reserved Check 522 |
 | workspace-credentials | 18/18 | owner-run Checks 850 and 851 |
 | workspace-pattern-enrolment | 12/12 | owner Checks 1110 and 1111; D3930, D3931, D3932, D3934, D3935 and D3937 answered by the owner 2026-12-10 |
 | workspace-projects-users | 26/26 | owner-run Checks 720 and 721 |
