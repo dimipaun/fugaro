@@ -877,26 +877,9 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 	// on the operation its body named (R4, ReadLFSBatch). The body read is what
 	// is forwarded once the rules have allowed it, so nothing of it is rewritten
 	// on the way out.
-	var lfsBody []byte
-	if req.LFS == gitproxy.LFSBatch {
-		// The operation is read out of the body, so it must be the bytes
-		// bitbucket.org reads: an encoded body is refused as a push's is.
-		if !identityEncoded(r.Header.Values("Content-Encoding")) {
-			s.refuseProxy(ctx, w, id, purpose, credential, refusalEncodedBody)
-			return
-		}
-		operation, consumed, err := gitproxy.ReadLFSBatch(r.Body, maxLFSBatchBodyBytes)
-		if err != nil {
-			// One class for every way the body can be unreadable, as a push's
-			// is: the cause is the operator's (the service's own log line
-			// carries it) and the caller's answer is the class, which is never
-			// a byte of what it sent.
-			s.refuseProxyReason(ctx, w, id, purpose, credential, gitproxy.ReasonCallNotAllowed, err)
-			return
-		}
-		req.LFSOperation = operation
-		req.LFSRef = gitproxy.LFSBatchRef(consumed)
-		lfsBody = consumed
+	lfsBody, ok := s.readProxyBatch(ctx, w, r, id, purpose, credential, &req)
+	if !ok {
+		return
 	}
 
 	shared, found, err := sc.Policy().Shared(ctx)
@@ -1091,6 +1074,31 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 		}
 	}
 	s.forwardBitbucket(ctx, w, r, req, id, purpose, snap, name, token, served, body, contentLength)
+}
+
+// readProxyBatch reads a git-lfs batch call's operation and ref into req and
+// returns the bytes it read, which are what is forwarded. For any other call it
+// reads nothing. When it answers false the call has been refused.
+func (s *Server) readProxyBatch(ctx context.Context, w http.ResponseWriter, r *http.Request, id Identity, purpose, credential string, req *gitproxy.Request) ([]byte, bool) {
+	if req.LFS != gitproxy.LFSBatch {
+		return nil, true
+	}
+	// The operation is read out of the body, so it must be the bytes
+	// bitbucket.org reads: an encoded body is refused as a push's is.
+	if !identityEncoded(r.Header.Values("Content-Encoding")) {
+		s.refuseProxy(ctx, w, id, purpose, credential, refusalEncodedBody)
+		return nil, false
+	}
+	operation, consumed, err := gitproxy.ReadLFSBatch(r.Body, maxLFSBatchBodyBytes)
+	if err != nil {
+		// One class for every way the body can be unreadable: the cause is in
+		// the service's own log line and the caller learns no byte of it.
+		s.refuseProxyReason(ctx, w, id, purpose, credential, gitproxy.ReasonCallNotAllowed, err)
+		return nil, false
+	}
+	req.LFSOperation = operation
+	req.LFSRef = gitproxy.LFSBatchRef(consumed)
+	return consumed, true
 }
 
 // classifyProxy reads one call of the proxy route: the path is the caller's

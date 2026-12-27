@@ -367,8 +367,50 @@ func TestPersonProxyGitFetch(t *testing.T) {
 			if resp.StatusCode != http.StatusOK || string(body) != "refs" || up.count() != 1 {
 				t.Fatalf("answered %d %q", resp.StatusCode, body)
 			}
-			if got := auditField(s.onlyAuditLine(t), "status"); got != StatusOK {
+			line := s.onlyAuditLine(t)
+			if got := auditField(line, "status"); got != StatusOK {
 				t.Errorf("status %q", got)
+			}
+			if got := auditField(line, "purpose"); got != PurposeBitbucketFetch {
+				t.Errorf("purpose %q", got)
+			}
+		})
+	}
+}
+
+// An operator's git-lfs batch is served for a download and refused for an
+// upload; the coordinator gets neither (#7159).
+func TestPersonProxyLFSBatch(t *testing.T) {
+	for _, tc := range []struct {
+		caller, operation string
+		served            bool
+	}{
+		{testPersonAccount, "download", true},
+		{testPersonAccount, "upload", false},
+		{testCoordinatorAccount, "download", false},
+	} {
+		t.Run(tc.operation+" by "+tc.caller, func(t *testing.T) {
+			s, up, _ := personProxySvc(t)
+			up.answerWith(http.StatusOK, "objects")
+			sent := `{"operation":"` + tc.operation + `","objects":[]}`
+			tok := s.personToken(tc.caller)
+			resp, body := s.postRaw(t, http.MethodPost, proxyPath(proxyGitPath("info/lfs/objects/batch")), func(r *http.Request) {
+				r.Header.Set(HeaderPersonProxy, "1")
+				r.Header.Set("Authorization", "Bearer "+tok)
+				r.Body, r.ContentLength = io.NopCloser(strings.NewReader(sent)), int64(len(sent))
+			})
+			if served := resp.StatusCode == http.StatusOK; served != tc.served {
+				t.Fatalf("answered %d %q", resp.StatusCode, body)
+			}
+			if !tc.served {
+				s.onlyAuditLine(t)
+				if n := up.count(); n != 0 {
+					t.Errorf("the upstream saw %d calls", n)
+				}
+				return
+			}
+			if got := string(up.only(t).body); got != sent {
+				t.Errorf("forwarded %q", got)
 			}
 		})
 	}
@@ -403,5 +445,23 @@ func TestPersonProxyRealClone(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "lib.go")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// personUnread is an Authenticator whose person check cannot be made.
+type personUnread struct{ Verifier }
+
+func (personUnread) VerifyPersonCaller(context.Context, string) (string, error) {
+	return "", ErrUnavailable
+}
+
+func TestPersonProxyFetchWithoutPersonCheckIsUnavailable(t *testing.T) {
+	s, up, _ := proxySvc(t, admitPersons(t), func(_ *svc, cfg *Config) { cfg.Auth = personUnread{cfg.Auth} })
+	resp, body := s.personProxyCall(t, http.MethodPost, proxyGitPath("git-upload-pack"), s.personToken(testPersonAccount))
+	if resp.StatusCode < 500 || up.count() != 0 {
+		t.Fatalf("answered %d %q, upstream calls %d", resp.StatusCode, body, up.count())
+	}
+	if got := auditField(s.onlyAuditLine(t), "purpose"); got != PurposeBitbucketFetch {
+		t.Errorf("purpose %q", got)
 	}
 }
