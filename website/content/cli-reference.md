@@ -6371,10 +6371,9 @@ Remove a model from this project's own config.
 
 The model's exact entry is dropped from the route's models, its model_prices
 entry, its budget.allowed_models entry and the model_routing entry models add
-wrote; the last stays while a craft, a pin or an engine still runs the model. A pattern
-that claims the model
-is left, and the command says so: the model stays usable until the route's
-own list stops covering it.
+wrote; the last stays while a craft, a pin or an engine still runs the
+model. A pattern that claims the model is left, and the command says so:
+the model stays usable until the route's own list stops covering it.
 
 A repository that pins the model is not refused (D783). It is a warning:
 the repositories this machine can read that pin it are named, with the role

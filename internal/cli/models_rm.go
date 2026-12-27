@@ -35,10 +35,9 @@ func newModelsRmCmd() *cobra.Command {
 		Long: "Remove a model from this project's own config.\n\n" +
 			"The model's exact entry is dropped from the route's models, its model_prices\n" +
 			"entry, its budget.allowed_models entry and the model_routing entry models add\n" +
-			"wrote; the last stays while a craft, a pin or an engine still runs the model. A pattern\n" +
-			"that claims the model\n" +
-			"is left, and the command says so: the model stays usable until the route's\n" +
-			"own list stops covering it.\n\n" +
+			"wrote; the last stays while a craft, a pin or an engine still runs the\n" +
+			"model. A pattern that claims the model is left, and the command says so:\n" +
+			"the model stays usable until the route's own list stops covering it.\n\n" +
 			"A repository that pins the model is not refused (D783). It is a warning:\n" +
 			"the repositories this machine can read that pin it are named, with the role\n" +
 			"each names it in, and so are the repositories it cannot read. The next run\n" +
