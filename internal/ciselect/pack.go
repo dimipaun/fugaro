@@ -18,7 +18,7 @@ const (
 	packRunnerPkg  = "./internal/runner"
 
 	packCliUpdateLegs      = 6
-	packCliOtherLegs       = 12
+	packCliOtherLegs       = 18
 	packScriptsNonliveLegs = 2
 	packScriptsLiveLegs    = 6
 	packRunnerLegs         = 6

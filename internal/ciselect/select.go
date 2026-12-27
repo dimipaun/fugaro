@@ -24,9 +24,9 @@ const readMapPath = "docs/ci-affected-tests/read-map.json"
 const fullRunTitle = "ci (full)"
 
 // DefaultMaxLegs is the legs a run may spend, the full run's matrix: the
-// families of cli (18), scripts (8) and runner (6), and 8 packed legs. A
+// families of cli (24), scripts (8) and runner (6), and 8 packed legs. A
 // selected run is never wider than the full one it replaces.
-const DefaultMaxLegs = 40
+const DefaultMaxLegs = 46
 
 // A doubt is a full run, and it names itself (R8): the reason is printed on the
 // run's summary, and a reader of the run goes by it.
