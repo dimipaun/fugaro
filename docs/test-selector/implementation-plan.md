@@ -2,7 +2,7 @@
 
 Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), which wins.
 
-**Status: nothing is implemented, and no task is approved.** Each needs the owner's explicit go. Shaped by D5000 (two budgets, 10m and 30m), D5001 (Actions read), D5002 (runs merge), D5003 (a failed end run leaves a draft; not the recommendation) and D5004 (coder's model). D5005-D5017 are resolutions. The spec's phases are kept as slices, but as several task PRs each, not one.
+**Status: all 20 tasks are merged, and Checks 1700 to 1702 passed.** Shaped by D5000 (two budgets, 10m and 30m), D5001 (Actions read), D5002 (runs merge), D5003 (a failed end run leaves a draft; not the recommendation) and D5004 (coder's model). D5005-D5017 are resolutions. The spec's phases are kept as slices, but as several task PRs each, not one.
 
 ## Conventions
 

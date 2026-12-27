@@ -1,6 +1,6 @@
 # Test selector
 
-**Status: plan only; nothing is implemented; no task approved.**
+**Status: all 20 tasks are merged; Checks 1700 and 1701 passed 2026-12-26 and Check 1702 passed 2026-12-27 ([docs/status.md](../status.md)).**
 
 **Spec owner:** Dimi Paun. Received, reconciled and planned on 2026-12-23, against `origin/main` at `af605ab4a2`.
 
