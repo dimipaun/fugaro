@@ -1121,6 +1121,16 @@ func TestAModelPriceEditOnABehindFileIsKeptAndNotLive(t *testing.T) {
 	if !strings.Contains(got, "vendor/old") || !strings.Contains(got, "1.5") {
 		t.Errorf("the re-seed did not write the node's own price:\n%s", got)
 	}
+	// The generation the file is now from is recorded all the same: the file's
+	// other keys are the node's own, and without the record the next run's
+	// re-seed would write the node's block over the entry this one kept.
+	cfg, err := localcfg.Load(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PolicyGeneration == "" {
+		t.Errorf("the re-seed recorded no generation, so the entry it kept stands only until the next run:\n%s", got)
+	}
 }
 
 // TestUpdatePolicyStageAdoptsTheGenerationWhenNothingIsRecorded: the other half
