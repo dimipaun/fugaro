@@ -501,7 +501,13 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 	// in. Every decision below is the one an absent file gets, so a project
 	// that publishes a layer later seeds over the shell rather than publishing
 	// the shell over the layer.
-	if p.exists && isLayerShell(p.lc, p.local) {
+	//
+	// The shell `writeShell` leaves records no generation, so a shell a config
+	// records one for is not that placeholder: it descends from a published
+	// layer and is the owner's document cut to the anchors — by hand, or by the
+	// engine move's cut of `defaults`. A published layer is there to merge the
+	// cut against, so its removals publish rather than being seeded over.
+	if p.exists && isLayerShell(p.lc, p.local) && !(p.pubExists && hasRecord) {
 		p.shellHere = true
 		p.exists, p.local, p.l = false, nil, nil
 	}

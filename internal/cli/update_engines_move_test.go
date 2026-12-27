@@ -2691,43 +2691,67 @@ func TestUpdateEngineMoveStaleMachineAndATeammatesEngine(t *testing.T) {
 	r.secondUpdateWritesNothing(t)
 }
 
-// #6834: the shell-file case after the `defaults` cut. A teammate's layer
+// #7026: the shell-file case after the `defaults` cut. A teammate's layer
 // states no defaults, and this machine took everything else out of its file:
 // cut of its defaults, the file is the shell a created layer starts from,
-// which every reader takes for no file of the owner's.
+// which every reader used to take for no file of the owner's and seed from the
+// published layer — undoing this machine's unpublished removal of the profiles
+// and default_profile. The cut file descends from a published layer (the config
+// records its generation), so it is the owner's document: the removal stands.
+// It is an executable one, which `fugaro update` never publishes, so the update
+// refuses and names the door that does — and that door merges both removals.
 func TestUpdateEngineMoveCutsTheFileToTheShell(t *testing.T) {
 	const rest = "profiles:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_profile: svc\n"
 	r := newEnginesMoveRig(t, "")
 	r.update(t)
 	r.update(t)
-	theirs := r.lostDefaults(t, enginesMoveBlock, rest, "")
+	r.lostDefaults(t, enginesMoveBlock, rest, "")
 	mine := readFileString(t, localLayerPath(t))
 	if mine != string(layerRigorShell(r.local(t)))+"defaults:\n"+enginesMoveBlock {
 		t.Fatalf("the fixture's file is not the shell and its engines:\n%s", mine)
 	}
 
-	all := r.update(t)
-	noLayerConflict(t, all)
+	// The cut file descends from a published layer (the config records its
+	// generation), so the layer stage reads it as this machine's document and
+	// does NOT seed the published layer over it. The removal is executable
+	// (`svc` runs commands), and `fugaro update` publishes no executable
+	// change: it refuses and names the door that takes it.
+	out, errOut, err := executeStdin(t, "aurora\n", "update")
+	all := out + errOut
+	if err == nil || !strings.Contains(all+ErrorText(err), "config publish --executable-changes") {
+		t.Fatalf("the update did not refuse the executable removal, or named no fix: %v\n%s", err, all)
+	}
 	for where, engines := range map[string]config.Engines{"the node": convergeNode(t, r.conv).Engines, "this machine's file": r.local(t).Engines} {
 		if coderOf(engines, "deep") != "claude-opus-5" || engines["wide"].Extends != "deep" {
 			t.Errorf("%s holds %s, want the moved deep and wide:\n%s", where, jsonText(engines), all)
 		}
 	}
-	// The weaker assertion, and a defect reported with this test: a merge of
-	// the two sides is the shell, as this machine removed the profiles and the
-	// teammate the defaults. The layer stage reads the cut file as no file and
-	// seeds it from the published layer, so the profiles this machine removed
-	// are back, with no line for it. What holds is that both are one document
-	// without engines, and that the file as it was is in a backup a line names.
-	for where, text := range r.layerTexts(t) {
-		if text != theirs {
-			t.Errorf("the %s is not the teammate's layer:\n%s", where, text)
-		}
+	// Not undone: the repos file is the shell the cut left, not the published
+	// layer seeded over it.
+	if got := readFileString(t, localLayerPath(t)); got != string(layerRigorShell(r.local(t))) {
+		t.Errorf("the cut file was not left as the shell:\n%s", got)
 	}
 	_, named, _ := strings.Cut(all, "the file as it was is in ")
 	name, _, _ := strings.Cut(named, "\n")
-	if name == "" || readFileString(t, filepath.Join(filepath.Dir(localLayerPath(t)), strings.TrimSpace(name))) != mine {
-		t.Errorf("no line names a backup that holds the file as it was (%q):\n%s", name, all)
+	if name != "" && readFileString(t, filepath.Join(filepath.Dir(localLayerPath(t)), strings.TrimSpace(name))) != mine {
+		t.Errorf("the line names a backup that does not hold the file as it was (%q):\n%s", name, all)
+	}
+
+	// The door the refusal names merges both removals: this machine's of the
+	// profiles and default_profile, the teammate's of the defaults. The repos
+	// file and the published layer are the anchor keys alone.
+	oldCloud := openCloudBucket
+	t.Cleanup(func() { openCloudBucket = oldCloud })
+	openCloudBucket = openRecordBucket
+	pubOut, pubErr, err := executeStdin(t, "aurora\n", "config", "publish", "--executable-changes")
+	if err != nil {
+		t.Fatalf("the named fix failed: %v\n%s%s", err, pubOut, pubErr)
+	}
+	want := string(layerRigorShell(r.local(t)))
+	for _, where := range []string{"repos file", "published layer"} {
+		if text := r.layerTexts(t)[where]; text != want {
+			t.Errorf("the %s is not the two removals merged:\n%s\nwant:\n%s\n%s%s", where, text, want, pubOut, pubErr)
+		}
 	}
 	r.secondUpdateWritesNothing(t)
 }
