@@ -393,7 +393,7 @@ def pending(path):
 # own stream carries is these step lines, which is what a check reading the
 # command's stderr sees.
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
-STEP_GLYPHS = ("✔", "+", "–", "-", "✖", "x", "!")
+STEP_GLYPHS = ("✔", "+", "=", "–", "-", "✖", "x", "⚠", "~", "!")
 STEP_ROW = re.compile(r"^(?:%s) +([^\s:]+)(?:$|[ \t:])"
                       % "|".join(re.escape(g) for g in STEP_GLYPHS))
 
@@ -451,10 +451,11 @@ field() { # field FILE KEY
   sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1
 }
 
-# last_line FILE: the last non-blank line of a file, bounded.
+# last_line FILE: the `Error: ` line when there is one (fugaro prints its log path,
+# help and elapsed time after it), else the last non-blank line, bounded.
 last_line() {
   if [ -f "$1" ]; then
-    grep -v '^[[:space:]]*$' "$1" 2>/dev/null | tail -n 1 | cut -c1-300 || true
+    { grep '^Error: ' "$1" || grep -v '^[[:space:]]*$' "$1"; } 2>/dev/null | tail -n 1 | cut -c1-300 || true
   fi
 }
 
@@ -513,12 +514,12 @@ fugaro_flags() { # fugaro_flags -- extra flags...
   if [ ${#out[@]} -gt 0 ]; then printf '%s\n' "${out[@]}"; fi
 }
 
-# flags_into NAME: read fugaro_flags into the named array.
-flags_into() { # flags_into ARRAY
-  local -n dest=$1
-  dest=()
+# read_flags: read fugaro_flags into the caller's own `flags`. No nameref: macOS
+# ships bash 3.2, which has none.
+read_flags() {
   local line
-  while IFS= read -r line; do dest+=("$line"); done < <(fugaro_flags)
+  flags=()
+  while IFS= read -r line; do flags+=("$line"); done < <(fugaro_flags)
 }
 
 # ---------------------------------------------------------------- the checkout
@@ -565,7 +566,7 @@ PY
 # ------------------------------------------------------------ the installation
 judge_project() {
   local flags=()
-  flags_into flags
+  read_flags
   fugaro_call doctor doctor --json ${flags[@]+"${flags[@]}"}
   local status=$FUGARO_STATUS
   read_json "$SCRATCH/project.txt" doctor "$SCRATCH/doctor.out"
@@ -586,7 +587,7 @@ judge_project() {
 # $SCRATCH/entry.txt.
 image_ls() {
   local flags=()
-  flags_into flags
+  read_flags
   fugaro_call entries image ls --json ${flags[@]+"${flags[@]}"}
   IMAGE_LS_STATUS=$FUGARO_STATUS
   read_json "$SCRATCH/entry.txt" entry "$SCRATCH/entries.out" "$ENTRY"
@@ -607,7 +608,7 @@ step_entry() {
   # takes its own leftover away rather than refusing to run again.
   say "the entry ${ENTRY} is already in the catalog: removing it first, because this check owns that name (a leftover of an earlier attempt)"
   local flags=()
-  flags_into flags
+  read_flags
   fugaro_call rm-leftover image rm "$ENTRY" ${flags[@]+"${flags[@]}"}
   if [ "$FUGARO_STATUS" != 0 ]; then
     unmeasured entry "the catalog already holds an entry named ${ENTRY}, which this check adds and removes, and removing that leftover failed (exit $FUGARO_STATUS: $(last_line "$SCRATCH/rm-leftover.err")). Remove it yourself (fugaro image rm ${ENTRY}) or pass --entry with a name nothing else uses, and run the check again"
@@ -622,7 +623,7 @@ step_entry() {
 # DEST, with the call's status in FUGARO_STATUS.
 read_setting() { # read_setting KEY DEST
   local flags=()
-  flags_into flags
+  read_flags
   fugaro_call "get-$1" settings get "$1" --json ${flags[@]+"${flags[@]}"}
   read_json "$2" setting "$SCRATCH/get-$1.out" "$1"
 }
@@ -670,7 +671,7 @@ saved_names() { # saved_names FILE
 
 step_saved() {
   local flags=() names line
-  flags_into flags
+  read_flags
   SAVED_OK=no
 
   say "change 1 of 3: ${FUGARO_BIN} image add ${ENTRY} --dockerfile ${DOCKERFILE} --no-apply (saved, not live)"
@@ -739,7 +740,7 @@ step_saved() {
 # read_pending DEST: `fugaro apply --status --json`, its document read into DEST.
 read_pending() { # read_pending DEST
   local flags=()
-  flags_into flags
+  read_flags
   fugaro_call status apply --status --json ${flags[@]+"${flags[@]}"}
   PENDING_STATUS=$FUGARO_STATUS
   read_json "$1" pending "$SCRATCH/status.out"
@@ -768,7 +769,7 @@ step_status() {
 # ------------------------------------------------------------ the one apply
 step_applied() {
   local flags=()
-  flags_into flags
+  read_flags
   say "the one apply: ${FUGARO_BIN} apply${PROJECT:+ --project $PROJECT} (deadline ${DEADLINE}s; this BUILDS the catalog image, redeploys the repository's jobs and publishes the catalog)"
   run_bounded "$DEADLINE" apply "$FUGARO_BIN" apply ${flags[@]+"${flags[@]}"}
   APPLY_STATUS=$RUN_STATUS
@@ -857,7 +858,7 @@ restore_key() { # restore_key KEY WRITTEN WINS SET OLD DEST
   local key=$1 written=$2 wins=$3 set=$4 old=$5 dest=$6
   [ "$written" = yes ] || return 0
   local flags=() value=""
-  flags_into flags
+  read_flags
   if [ "$wins" = local ] && [ "$set" = yes ]; then value=$old; fi
   if [ -n "$value" ]; then
     fugaro_call "$dest" settings set "$key" "$value" --layer local --no-apply ${flags[@]+"${flags[@]}"}
@@ -875,7 +876,7 @@ restore_key() { # restore_key KEY WRITTEN WINS SET OLD DEST
 step_teardown() {
   local flags=() wrote=no
   TEARDOWN_OK=no
-  flags_into flags
+  read_flags
   say "teardown: undoing what this check wrote"
   if [ "${ENTRY_ADDED:-}" = yes ]; then
     fugaro_call undo-add image rm "$ENTRY" --no-apply ${flags[@]+"${flags[@]}"}
