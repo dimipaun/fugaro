@@ -1245,12 +1245,12 @@ func projectKeysMoved(old, doc []byte) bool {
 // key whole, appended at the end.
 func setTopLevelKey(src []byte, key string, node *yaml.Node, text string) ([]byte, error) {
 	if node.Kind == yaml.ScalarNode {
-		if out, err := yamledit.SetScalar(src, []string{key}, node.Value); err == nil && projectKeyTexts(out)[key] == text {
+		if out, err := yamledit.SetScalar(src, []string{key}, node.Value); err == nil && topKeyTexts(out)[key] == text {
 			return out, nil
 		}
 	}
 	out := src
-	if _, present := projectKeyTexts(src)[key]; present {
+	if _, present := topKeyTexts(src)[key]; present {
 		var err error
 		if out, err = cutKey(src, []string{key}); err != nil {
 			return nil, err
