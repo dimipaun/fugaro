@@ -99,9 +99,9 @@ function anImageDocument(): string {
       source: `dockerfile ${DOCKERFILE}`,
     },
     steps: [
+      { name: 'policy', saved: true },
       { name: 'catalog-build', saved: true },
       { name: 'repository', saved: true },
-      { name: 'policy', saved: true },
     ],
   })}\n`
 }

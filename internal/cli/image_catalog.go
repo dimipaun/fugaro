@@ -78,9 +78,9 @@ func newImageLsCmd() *cobra.Command {
 			"digest, and the repositories and jobs on it. The two are one command with a\n" +
 			"flag, never two ls commands, so there is no question of which one to run.\n\n" +
 			"A project with no catalog of its own lists nothing: fugaro image add writes\n" +
-			"an entry and makes it live — its image is built, the repository it is read\n" +
-			"out of is redeployed and the catalog is published to the project's policy\n" +
-			"node (image_catalog), which is what a job reads.",
+			"an entry and makes it live — the catalog is published to the project's policy\n" +
+			"node (image_catalog), which is what a job reads, its image is built and the\n" +
+			"repository it is read out of is redeployed.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runImageLs(cmd, o, shared, asJSON) },
 	}
@@ -431,9 +431,10 @@ func newImageAddCmd() *cobra.Command {
 			"<file>), or an image that already exists (--image <ref>), and its tags are\n" +
 			"what a repository's needs: is matched against. The three are one entry's\n" +
 			"alternatives and are refused together rather than resolved.\n\n" +
-			"The entry is added and made live by this one command: its image is built,\n" +
-			"the repository it is read out of is redeployed and the catalog is published,\n" +
-			"so no further command is needed. --no-apply saves the entry and leaves those\n" +
+			"The entry is added and made live by this one command: the catalog is\n" +
+			"published, its image is built and the repository it is read out of is\n" +
+			"redeployed, so no further command is needed. A build that fails leaves the\n" +
+			"entry published with no image: fugaro apply builds it again. --no-apply saves the entry and leaves those\n" +
 			"steps to fugaro apply. --default marks the entry a job whose repositories\n" +
 			"name no needs runs; a catalog marks one entry, or none.\n\n" +
 			"An entry's source decides where the project's jobs are built from, and a\n" +

@@ -102,8 +102,8 @@ func TestStepsMatchesRealSettingKeys(t *testing.T) {
 	}{
 		// A catalog entry's keys are the family's, and owe what the image
 		// resource type owes: the build, the redeploy and the publish.
-		{"image_catalog.entries.*.name", []string{CatalogBuild, initflow.Repository, initflow.Policy}},
-		{"image_catalog.entries.*.source.inline", []string{CatalogBuild, initflow.Repository, initflow.Policy}},
+		{"image_catalog.entries.*.name", []string{initflow.Policy, CatalogBuild, initflow.Repository}},
+		{"image_catalog.entries.*.source.inline", []string{initflow.Policy, CatalogBuild, initflow.Repository}},
 		// The budget mode's key, which the registry itself answers for: the
 		// mode a run reads is the published node's, so a change to it is
 		// published rather than applied and the table above needs no row of
@@ -193,13 +193,17 @@ func checkStepsRow(t *testing.T, change Change, row string, steps []string) {
 	if len(ordered) != len(steps) {
 		t.Errorf("%s: %v orders to %v, which holds a step twice: the table may not declare one step twice", row, steps, ordered)
 	}
-	// The one step that is not a stage sorts ahead of every stage: the digest
-	// the catalog build produces is what the repository stage's redeploy pins,
-	// so a chain that deployed first would pin an image that does not exist yet.
-	if i := slices.Index(ordered, CatalogBuild); i > 0 {
-		t.Errorf("%s: %v runs %s at %d, after a stage: the build runs before every stage", row, ordered, CatalogBuild, i)
+	// The build sorts ahead of every stage but the policy's: its digest is what
+	// the redeploy pins, and its git credential is served from the published
+	// catalog (#7098).
+	build := slices.Index(ordered, CatalogBuild)
+	if build >= 0 && !slices.Equal(ordered[:build], []string{initflow.Policy}) {
+		t.Errorf("%s: %v runs %s after %v, want the policy stage alone before it", row, ordered, CatalogBuild, ordered[:build])
 	}
 	for i, step := range ordered {
+		if i < build {
+			continue // the policy stage, ahead of the build on purpose
+		}
 		for _, need := range initflow.Needs(step) {
 			if j := slices.Index(ordered, need); j > i {
 				t.Errorf("%s: %v runs %s at %d and %s, which it needs, at %d: initflow's order is what a row is read through",

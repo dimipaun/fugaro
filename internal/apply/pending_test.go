@@ -438,7 +438,7 @@ func TestPendingAddKeepsOneEntryPerStep(t *testing.T) {
 	// A step the document does not owe is added, and the entry already there
 	// keeps its place rather than being displaced by it.
 	p.Add(PendingStep{Step: CatalogBuild, Project: "workspace-a", GCPProject: "proj-1234", Change: first})
-	if got, want := p.Names(), []string{CatalogBuild, initflow.Policy}; !slices.Equal(got, want) {
+	if got, want := p.Names(), []string{initflow.Policy, CatalogBuild}; !slices.Equal(got, want) {
 		t.Errorf("after a second step the document owes %v, want %v", got, want)
 	}
 }
@@ -584,11 +584,11 @@ func TestPendingNamesAreDedupedAndOrdered(t *testing.T) {
 		{Step: initflow.Policy},
 	}
 	want := []string{
-		CatalogBuild, initflow.Repository, initflow.Policy, initflow.Workspace,
+		initflow.Policy, CatalogBuild, initflow.Repository, initflow.Workspace,
 		"aaa-unknown", "zzz-unknown",
 	}
 	if got := p.Names(); !slices.Equal(got, want) {
-		t.Errorf("Names() = %v, want %v: deduped, in initflow's order, %s first and a step this build cannot run last", got, want, CatalogBuild)
+		t.Errorf("Names() = %v, want %v: deduped, in initflow's order, the policy and %s first and a step this build cannot run last", got, want, CatalogBuild)
 	}
 }
 

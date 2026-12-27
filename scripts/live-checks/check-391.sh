@@ -36,8 +36,8 @@
 #      `catalog-build`, `repository` and `policy`, each ONCE — a second `policy`
 #      row is the failure this check exists to catch.
 #   6. **The one `fugaro apply`**: it must exit 0, and its own account must name
-#      each of the three steps once ("applied catalog-build, repository,
-#      policy").
+#      each of the three steps once ("applied policy, catalog-build,
+#      repository").
 #   7. The stages it really ran: the run's own stream, where every stage that
 #      reached a result prints one line — internal/report's shape, a glyph, the
 #      stage's name and its detail (`✔ policy published`). The `policy` line and
@@ -693,9 +693,9 @@ step_saved() {
     return 0
   fi
   case "$line" in
-  *catalog-build*repository*policy* | *catalog-build*policy*repository*) ;;
+  *policy*catalog-build*repository*) ;;
   *)
-    fact saved FAIL "the entry's change says it owes '$line', and the steps an image add owes are the build, the repository's redeploy and the publication (catalog-build, repository, policy: apply.Order, D1577). The whole line is in $SCRATCH/save-add.out"
+    fact saved FAIL "the entry's change says it owes '$line', and the steps an image add owes are the publication, the build and the repository's redeploy (policy, catalog-build, repository: apply.Order, D1577). The whole line is in $SCRATCH/save-add.out"
     return 0
     ;;
   esac
@@ -732,7 +732,7 @@ step_saved() {
     ;;
   esac
 
-  fact saved PASS "three changes are saved and not live: the catalog entry ${ENTRY} (owing catalog-build, repository and policy), ${KEY_A} at the local layer and ${KEY_B} at the local layer (each owing policy). Every one of them exited 0 without running a step, which is what --no-apply is (D1565)"
+  fact saved PASS "three changes are saved and not live: the catalog entry ${ENTRY} (owing policy, catalog-build and repository), ${KEY_A} at the local layer and ${KEY_B} at the local layer (each owing policy). Every one of them exited 0 without running a step, which is what --no-apply is (D1565)"
   SAVED_OK=yes
 }
 
@@ -760,7 +760,7 @@ step_status() {
   c_repo=$(sed -n 's/^count=repository n=//p' "$SCRATCH/pending-before.txt" | head -n 1)
   c_policy=$(sed -n 's/^count=policy n=//p' "$SCRATCH/pending-before.txt" | head -n 1)
   if [ "${OWED_BEFORE:-0}" != 3 ] || [ "${c_build:-0}" != 1 ] || [ "${c_repo:-0}" != 1 ] || [ "${c_policy:-0}" != 1 ]; then
-    fact status FAIL "the three changes owe ${OWED_BEFORE} step(s): ${steps} (policy recorded ${c_policy:-0} time(s), repository ${c_repo:-0}, catalog-build ${c_build:-0}). The record keeps ONE entry per step name (D1562, D1570), so three changes that all owe the policy stage leave exactly one policy entry and this run must find three steps: catalog-build, repository and policy, each once"
+    fact status FAIL "the three changes owe ${OWED_BEFORE} step(s): ${steps} (policy recorded ${c_policy:-0} time(s), repository ${c_repo:-0}, catalog-build ${c_build:-0}). The record keeps ONE entry per step name (D1562, D1570), so three changes that all owe the policy stage leave exactly one policy entry and this run must find three steps: policy, catalog-build and repository, each once"
     return 0
   fi
   fact status PASS "the three changes owe exactly three steps and each of them once: ${steps} (fugaro apply --status --json, recorded=$(field "$SCRATCH/pending-before.txt" recorded)). The two settings writes and the entry all owe the policy stage, and the record collapsed them into one entry per step name (D1562, D1570) rather than one per change"
@@ -809,7 +809,7 @@ step_applied() {
   local total
   total=$(printf '%s\n' "$said" | tr ',' '\n' | sed 's/^ *//; s/ *$//' | grep -c . || true)
   if [ "${APPLIED_BUILD:-0}" != 1 ] || [ "${APPLIED_REPO:-0}" != 1 ] || [ "${APPLIED_POLICY:-0}" != 1 ] || [ "${total:-0}" != 3 ]; then
-    fact applied FAIL "the one fugaro apply exited 0 after ${APPLY_SECONDS}s and answered '${said}', where the record owed catalog-build, repository and policy once each. A step answered twice or a step that is not the record's is the finding"
+    fact applied FAIL "the one fugaro apply exited 0 after ${APPLY_SECONDS}s and answered '${said}', where the record owed policy, catalog-build and repository once each. A step answered twice or a step that is not the record's is the finding"
     return 0
   fi
   fact applied PASS "ONE fugaro apply ended after ${APPLY_SECONDS}s with exit 0 and answered exactly the three steps the record owed, each once: ${said} (D1561, D1563)"
@@ -1054,10 +1054,10 @@ print_plan() {
   say "  [reads] ${FUGARO_BIN} doctor --json${PROJECT:+ --project $PROJECT}: the project, its GCP project and its region, with a project named belong refused here and in what doctor answers"
   say "  [reads] ${FUGARO_BIN} image ls --json: whether the catalog already holds ${ENTRY} (a leftover is removed first, so running this check twice works)"
   say "  [reads] ${FUGARO_BIN} settings get ${KEY_A} --json and ${KEY_B} --json: what each holds now and whether the generic write path carries it -- this is what the teardown puts back"
-  say "  [writes] ${FUGARO_BIN} image add ${ENTRY} --dockerfile ${DOCKERFILE} --no-apply: change 1 of 3, saved and not live (it owes catalog-build, repository and policy)"
+  say "  [writes] ${FUGARO_BIN} image add ${ENTRY} --dockerfile ${DOCKERFILE} --no-apply: change 1 of 3, saved and not live (it owes policy, catalog-build and repository)"
   say "  [writes] ${FUGARO_BIN} settings set ${KEY_A} ${VALUE_A} --layer local --no-apply: change 2 of 3, saved and not live (it owes policy)"
   say "  [writes] ${FUGARO_BIN} settings set ${KEY_B} ${VALUE_B} --layer local --no-apply: change 3 of 3, saved and not live (it owes policy)"
-  say "  [reads] ${FUGARO_BIN} apply --status --json: the steps the three changes owe, which must be exactly catalog-build, repository and policy, each ONCE"
+  say "  [reads] ${FUGARO_BIN} apply --status --json: the steps the three changes owe, which must be exactly policy, catalog-build and repository, each ONCE"
   say "  [writes] ${FUGARO_BIN} apply: THE ONE APPLY. It builds the catalog image, redeploys the repository's jobs and publishes the catalog once each, under a ${DEADLINE}s deadline"
   say "  [reads] the one apply's own stream: the policy stage's own line and the repository stage's own line (a glyph, the stage's name and its detail), each printed exactly once"
   say "  [reads] ${FUGARO_BIN} apply --status --json again: which must owe nothing"
@@ -1163,9 +1163,9 @@ main() {
     fact installation INFO "planned: a real run asks fugaro doctor --json which installation the config in force names$( [ -n "$PROJECT" ] && printf ', holds it to the --project %s you typed' "$PROJECT" ) and refuses an installation named belong in that answer too"
     fact entry INFO "planned: a real run reads fugaro image ls --json and removes an entry named ${ENTRY} it finds there (a leftover of an earlier attempt), so running the check twice works"
     fact keys INFO "planned: a real run reads fugaro settings get ${KEY_A} --json and ${KEY_B} --json: what each holds now, and whether the generic write path carries it. A key it cannot read or cannot write is one it does not touch"
-    fact saved INFO "planned: a real run writes three changes with --no-apply: fugaro image add ${ENTRY} --dockerfile ${DOCKERFILE} (owing catalog-build, repository, policy), and fugaro settings set ${KEY_A} ${VALUE_A} --layer local and ${KEY_B} ${VALUE_B} --layer local (each owing policy)"
-    fact status INFO "planned: a real run reads fugaro apply --status --json and holds the record to exactly three steps, one entry per step name: catalog-build, repository and policy, each once (D1562, D1570)"
-    fact applied INFO "planned: a real run runs ONE fugaro apply under a ${DEADLINE}s deadline -- it builds the catalog image, redeploys the repository's jobs and publishes the catalog -- and reads the steps it answered out of its own 'applied' line"
+    fact saved INFO "planned: a real run writes three changes with --no-apply: fugaro image add ${ENTRY} --dockerfile ${DOCKERFILE} (owing policy, catalog-build, repository), and fugaro settings set ${KEY_A} ${VALUE_A} --layer local and ${KEY_B} ${VALUE_B} --layer local (each owing policy)"
+    fact status INFO "planned: a real run reads fugaro apply --status --json and holds the record to exactly three steps, one entry per step name: policy, catalog-build and repository, each once (D1562, D1570)"
+    fact applied INFO "planned: a real run runs ONE fugaro apply under a ${DEADLINE}s deadline -- it publishes the catalog, builds the catalog image and redeploys the repository's jobs -- and reads the steps it answered out of its own 'applied' line"
     fact stages INFO "planned: a real run counts the stages of that apply's own transcript: the policy stage's own line and the repository stage's must each appear exactly once"
     fact owed INFO "planned: a real run reads fugaro apply --status --json again, which must owe nothing"
     fact teardown INFO "planned: a real run removes the entry with fugaro image rm ${ENTRY} --no-apply and puts both settings back the way it found them (their own value at the local layer, or unset), then runs ONE fugaro apply"

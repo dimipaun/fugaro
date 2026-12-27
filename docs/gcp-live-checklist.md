@@ -18752,7 +18752,7 @@ alone. Nothing is built or redeployed until the one `fugaro apply`, and the tear
 - **`status`** — `fugaro apply --status --json`, which must name exactly `catalog-build`, `repository` and `policy`,
   each **once**: a second `policy` row is the failure this check exists to catch (**D1562**, **D1570**).
 - **`applied`** — the one `fugaro apply`, under the deadline (1800 seconds by default). It must exit 0 and its own
-  account must name each of the three steps once ("applied catalog-build, repository, policy"): a run that answered
+  account must name each of the three steps once ("applied policy, catalog-build, repository"): a run that answered
   one twice, or answered something else, did fewer or more steps than the record owed.
 - **`stages`** — the stage rows of that apply's own transcript. The `policy` row and the `repository` row must
   appear exactly once each: three changes that all owed `policy` reached that stage once, which is the collapse the

@@ -101,12 +101,12 @@ type Change struct {
 }
 
 // catalogSteps is what a catalog entry written into the catalog owes (F2): the
-// build that makes the image exist, the repository stage, whose redeploy pins
-// the digest that build produced, and the policy stage, which publishes
-// `image_catalog` into the node every run of the project is admitted by. Both
+// policy stage, which publishes `image_catalog` into the node every run of the
+// project is admitted by, the build that makes the image exist, and the
+// repository stage, whose redeploy pins the digest that build produced. Both
 // the image resource type and every `image_catalog.*` key owe it, which is why
 // it is written once.
-var catalogSteps = []string{CatalogBuild, initflow.Repository, initflow.Policy}
+var catalogSteps = []string{initflow.Policy, CatalogBuild, initflow.Repository}
 
 // removalSteps is what an entry taken out of the catalog owes: the two stages
 // that make the removal live and no build. The repository stage redeploys the
@@ -370,8 +370,10 @@ func WriteSteps(change Change, store settings.Store) []string {
 // Order returns names deduped and in the order initflow runs them: the stage
 // names in initflow.Names order, which is the linear extension of
 // initflow.Needs, so a stage is never asked to run before one it needs — and
-// CatalogBuild ahead of every stage, because the digest it builds is what the
-// repository stage's redeploy pins.
+// CatalogBuild ahead of the stages, because the digest it builds is what the
+// repository stage's redeploy pins. The policy stage alone runs before a
+// build: the credentials service gives a build its git credential from the
+// PUBLISHED catalog, so an entry nobody published cannot be cloned (#7098).
 //
 // A name that is neither a stage nor CatalogBuild is kept, last, rather than
 // dropped: a caller that named something this build cannot run sees it in the
@@ -383,8 +385,12 @@ func Order(names []string) []string {
 	}
 	out := make([]string, 0, len(left))
 	if left[CatalogBuild] {
-		out = append(out, CatalogBuild)
-		delete(left, CatalogBuild)
+		for _, name := range []string{initflow.Policy, CatalogBuild} {
+			if left[name] {
+				out = append(out, name)
+				delete(left, name)
+			}
+		}
 	}
 	for _, name := range initflow.Names() {
 		if left[name] {

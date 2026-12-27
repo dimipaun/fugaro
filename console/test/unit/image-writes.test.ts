@@ -174,9 +174,9 @@ function aDocument(overrides: Record<string, unknown> = {}): Record<string, unkn
       source: SOURCE,
     },
     steps: [
+      { name: 'policy', saved: true },
       { name: 'catalog-build', saved: true },
       { name: 'repository', saved: true },
-      { name: 'policy', saved: true },
     ],
     ...overrides,
   }
@@ -510,9 +510,9 @@ describe('the image write behind the modal', () => {
     expect(shown.entryDefault).toBe(false)
     expect(shown.source).toBe(SOURCE)
     expect(shown.steps).toStrictEqual([
+      { name: 'policy', saved: true },
       { name: 'catalog-build', saved: true },
       { name: 'repository', saved: true },
-      { name: 'policy', saved: true },
     ])
     expect(shown.digest).toBe(createHash('sha256').update(aDocumentText().trim(), 'utf8').digest('hex'))
     expect(shown.argv).toStrictEqual([...WRITE_ARGV])

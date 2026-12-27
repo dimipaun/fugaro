@@ -53,7 +53,7 @@ func TestImageAddUnchanged(t *testing.T) {
 	if !regexp.MustCompile(`^wrote .*aurora\.yaml \(the old file is at .*\.bak-\d{8}T\d{6}Z\)$`).MatchString(lines[0]) {
 		t.Errorf("the write's own line changed:\n%s", lines[0])
 	}
-	if lines[1] != "saved, not live yet: catalog-build, repository, policy owed" {
+	if lines[1] != "saved, not live yet: policy, catalog-build, repository owed" {
 		t.Errorf("the saved line changed:\n%s", lines[1])
 	}
 	if lines[2] != "Run `fugaro apply` to run it: every step checks the state first, so nothing is done twice." {
@@ -74,7 +74,7 @@ func TestImageAddUnchanged(t *testing.T) {
 	if strings.Join(added.Tags, ",") != "redis,postgres" || added.Description != "a redis image" {
 		t.Errorf("the written entry's tags and description = %v %q", added.Tags, added.Description)
 	}
-	if names := record(t).Names(); !slices.Equal(names, []string{"catalog-build", "repository", "policy"}) {
+	if names := record(t).Names(); !slices.Equal(names, []string{"policy", "catalog-build", "repository"}) {
 		t.Errorf("the queued steps = %v, want the catalog's three", names)
 	}
 }
@@ -200,7 +200,7 @@ func TestImageAddDryRunDocument(t *testing.T) {
 		!strings.Contains(doc.Entry.Source, "acme/app:.fugaro/app.Dockerfile") {
 		t.Errorf("the document's entry = %+v", doc.Entry)
 	}
-	wantSteps := []string{apply.CatalogBuild, initflow.Repository, initflow.Policy}
+	wantSteps := []string{initflow.Policy, apply.CatalogBuild, initflow.Repository}
 	if len(doc.Steps) != len(wantSteps) {
 		t.Fatalf("the document's steps = %+v, want %v", doc.Steps, wantSteps)
 	}
