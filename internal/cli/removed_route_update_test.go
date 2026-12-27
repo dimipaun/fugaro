@@ -274,3 +274,53 @@ func TestKeptRoutesServeTheRunsThatUseThem(t *testing.T) {
 		t.Errorf("lines = %q, want one per kept model", lines)
 	}
 }
+
+// A kept route whose chain names a pool only the node holds is planned from the
+// published pools and credentials, not the file's: reading the file alone
+// withdrew Vertex for a pool holding its member, and planned it for a pool whose
+// member is a non-builtin credential the file does not state, which PoolMembers
+// reads as vertex (#7029).
+func TestKeptRoutesReadThePublishedPoolsForVertex(t *testing.T) {
+	noAgentSession(t)
+	const claude = "claude-opus-5"
+	for name, c := range map[string]struct {
+		pool  config.Pool
+		creds []config.Credential
+		want  bool
+	}{
+		"the built-in vertex member": {
+			pool: config.Pool{Name: "shared", Members: []string{config.CredentialVertex}},
+			want: true,
+		},
+		"a non-builtin member the file does not state": {
+			pool:  config.Pool{Name: "shared", Members: []string{"router-one"}},
+			creds: []config.Credential{{Name: "router-one", Type: config.CredentialTypeOpenRouter}},
+			want:  false,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := fileEnv(t, newCloudFixture(t))
+			env.lc.RunsBucket = "fugaro-runs-aurora"
+			env.lc.ModelRouting = routeLeft
+			env.lc.Crafts = config.Crafts{Coder: config.Craft{Model: routedModel}}
+			env.lc.Engines = config.Engines{"deep": effortOnly("high")}
+			node := &projectpolicy.Policy{
+				Engines:          config.Engines{"deep": {Crafts: map[string]config.Craft{config.CraftCoder: {Model: claude}}}},
+				Engine:           &config.LayerEngine{Default: "deep"},
+				ModelRouting:     &projectpolicy.ModelRouting{Entries: routing.Table{{Match: "claude-*", Chain: []routing.Source{{Kind: routing.KindPool, Pool: "shared"}}}}},
+				CraftPools:       []config.Pool{c.pool},
+				CraftCredentials: c.creds,
+			}
+			if len(env.lc.Pools) != 0 || len(env.lc.Credentials) != 0 {
+				t.Fatalf("the file states pools or credentials: %+v %+v", env.lc.Pools, env.lc.Credentials)
+			}
+			spec, err := installOptions(&initOptions{publishedPolicy: node}, env.lc)
+			if err != nil {
+				t.Fatalf("installOptions: %v", err)
+			}
+			if spec.EnableVertex != c.want {
+				t.Errorf("Vertex planned = %v, want %v", spec.EnableVertex, c.want)
+			}
+		})
+	}
+}
