@@ -1163,7 +1163,10 @@ func Records(stateDir string) ([]Record, error) {
 // lastPassingHead is the commit an in-between verify measures from: the head
 // of the newest passing test record on a commit head still contains, so a
 // record an amend or a rebase left off the branch is skipped rather than
-// measured from. A record of scope failed is skipped too: it re-ran only the
+// measured from. An excused record is no passing one: it failed tests it only
+// left alone, so a verify that measured from it would skip them and record
+// passed: true, dropping the excuse for a later reader (D5409). A record of
+// scope failed is skipped too: it re-ran only the
 // failures of the record it followed, not the change since that record's head,
 // so its own tree is not certified and a later verify based on it would be
 // short by the fix committed after the failure. A picked record is skipped for
@@ -1178,7 +1181,7 @@ func lastPassingHead(ctx context.Context, repo *gitops.Repo, o Options, head str
 	}
 	for i := len(recs) - 1; i >= 0; i-- {
 		r := recs[i]
-		if r.Kind != KindTest || !r.Good() || r.Scope == ScopeFailed || r.Picked || r.Incomplete != "" || r.HeadSHA == "" {
+		if r.Kind != KindTest || !r.Passed || r.Scope == ScopeFailed || r.Picked || r.Incomplete != "" || r.HeadSHA == "" {
 			continue
 		}
 		on, err := repo.IsAncestor(ctx, r.HeadSHA, head)

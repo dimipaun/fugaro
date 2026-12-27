@@ -188,8 +188,10 @@ func usableTestName(name string) bool {
 
 func warnNoList(warn io.Writer, what string, err error) {
 	cause := []rune(oneLineCLI(err.Error()))
+	// A refusal names its fix last, so the cut keeps the tail: cutting the head
+	// would drop the one part a person can act on (the login fix, say).
 	if len(cause) > 60 {
-		cause = append(cause[:57], '.', '.', '.')
+		cause = append([]rune{'.', '.', '.'}, cause[len(cause)-57:]...)
 	}
 	fmt.Fprintf(warn, "fugaro: warning: %s (%s); launching with no known failures\n", what, string(cause))
 }
