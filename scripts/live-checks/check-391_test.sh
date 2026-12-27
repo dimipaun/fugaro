@@ -102,9 +102,12 @@ saved_line() { # saved_line NAMES...
 # line: an applying run sends that table to the log, and a fake that printed it
 # here would hide a reader that matched the wrong shape.
 stage_row() {
+  local shown="Publishing the policy"
+  [ "$1" != repository ] || shown="Onboarding the repositories"
+  case "$1" in policy | repository) ;; *) shown=$1 ;; esac
   local glyph="✔"
   [ "$1" != policy ] || glyph="="
-  printf '%s %s %s\n' "$glyph" "$1" "the $1 stage ran" >&2
+  printf '%s %s %s\n' "$glyph" "$shown" "the $1 stage ran" >&2
 }
 
 # render_catalog: the JSON `image ls` answers, one row per line of the catalog
