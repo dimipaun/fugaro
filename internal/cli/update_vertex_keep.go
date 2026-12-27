@@ -9,6 +9,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // keepVertex records Vertex for a project that relied on the default this
@@ -16,6 +17,13 @@ import (
 // installation's own state holds Vertex. The state cannot say whether anyone
 // chose it, so it stays on. It runs before any plan, because a plan made
 // without the record destroys the credentials service's Vertex role.
+//
+// A state that has ALREADY lost the role is restored the same way where the
+// published policy still routes a model to Vertex (#7138): the node is what the
+// runs and the credentials service are served by, so it is a record that the
+// installation needs the API and the role, and update reads it already
+// (settlePublishedCatalog). Nothing else here records the need, so where no
+// table, no record and no policy names Vertex, nothing is turned back on.
 //
 // Only a run that CREATES the installation is skipped (createsInstallation):
 // it has no state to read and nothing to keep. Every other run here converges
@@ -32,7 +40,7 @@ func (e *initEngine) keepVertex(ctx context.Context) error {
 	if err != nil {
 		return remote(fmt.Errorf("nothing was changed: the state bucket could not be read, so whether this installation uses Vertex AI is unknown: %w", err))
 	}
-	if !held {
+	if !held && !publishedPolicyNamesVertex(r.o.publishedPolicy) {
 		return nil
 	}
 	if !r.o.planOnly && len(e.lc.Repos) > 0 {
@@ -47,8 +55,29 @@ func (e *initEngine) keepVertex(ctx context.Context) error {
 		return err
 	}
 	e.spec.EnableVertex, e.spec.ProfileJobs = true, next.ProfileJobs
-	r.note("Vertex AI stays on: this installation already has it")
+	if held {
+		r.note("Vertex AI stays on: this installation already has it")
+	} else {
+		r.note("Vertex AI is back on: the published policy still routes to it")
+	}
 	return nil
+}
+
+// publishedPolicyNamesVertex reports whether the published policy routes any
+// model to Vertex, the installation-wide question the node's own table answers
+// whatever repository a source admits (ChainSourceServes admits every one). It
+// is read where this machine's own file holds no table — the run is not
+// migrated, so the file records no route and nothing else states the need — and
+// it is what tells a run that has lost the Vertex role to restore it (#7138).
+func publishedPolicyNamesVertex(node *projectpolicy.Policy) bool {
+	if node == nil || node.ModelRouting == nil {
+		return false
+	}
+	return infra.ChainsNameVertex(&localcfg.Config{
+		ModelRouting: node.ModelRouting.Entries,
+		Pools:        node.ModelRouting.Pools,
+		Credentials:  node.CraftCredentials,
+	})
 }
 
 // createsInstallation is whether this run stands the installation up rather
