@@ -16,4 +16,5 @@ func Hold(string) (func(), error) { return nil, errors.New("local runs are not s
 
 func held(*os.File) bool { return false }
 
-func detach(*exec.Cmd) {}
+// Detach does nothing where no local run is placed.
+func Detach(*exec.Cmd) {}
