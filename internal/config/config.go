@@ -1,4 +1,5 @@
 // Package config loads and validates a repository's fugaro.yaml (design §5.1).
+// It is the only place repo-specific behaviour is configured; Fugaro stays generic.
 package config
 
 import (
