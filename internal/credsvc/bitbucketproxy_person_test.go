@@ -7,8 +7,14 @@ package credsvc
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"github.com/dimipaun/fugaro/internal/testutil"
 	"io"
 	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -365,5 +371,37 @@ func TestPersonProxyGitFetch(t *testing.T) {
 				t.Errorf("status %q", got)
 			}
 		})
+	}
+}
+
+// A real clone with the git config update writes, against a real git remote.
+func TestPersonProxyRealClone(t *testing.T) {
+	testutil.IsolateGit(t)
+	var bundleToken string
+	remote := testutil.NewHTTPRemote(t, map[string]string{"lib.go": "package lib\n"},
+		func(_, pass string) bool { return bundleToken != "" && pass == bundleToken })
+	base, err := url.Parse(remote.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _, token := proxySvc(t, admitPersons(t), func(_ *svc, cfg *Config) {
+		cfg.Client = &http.Client{Transport: &remoteTransport{base: base}}
+	})
+	bundleToken = token
+	id := s.personToken(testPersonAccount)
+	proxy := s.http.URL + BitbucketProxyPrefix
+	cfg := filepath.Join(t.TempDir(), "cfg")
+	if err := os.WriteFile(cfg, fmt.Appendf(nil, "[http %q]\n\textraHeader = Authorization: Bearer %s\n\textraHeader = %s: %s\n\textraHeader = %s: 1\n",
+		proxy, id, HeaderPersonIdentity, id, HeaderPersonProxy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "clone")
+	cmd := exec.Command("git", "clone", "--quiet", proxy+testBitbucketRepo+".git", dir)
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+cfg)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("clone through the proxy: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "lib.go")); err != nil {
+		t.Fatal(err)
 	}
 }

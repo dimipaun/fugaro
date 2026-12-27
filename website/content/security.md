@@ -508,6 +508,8 @@ The mode decides what reaches the machine:
 
 The machine also pulls the job's image. For that, every launcher on the roster may read the installation's shared image registry, whatever the mode: its images hold the source of every repository baked into them. The pull uses your Application Default Credentials and leaves your Docker configuration alone.
 
+To build an image's ARM half, an operator's `fugaro update` fetches a Bitbucket repository's source through the credentials service's proxy. The service allows a person's `git fetch`, never a push, to its operators alone, for any repository in `allow_repos`, whatever their own Bitbucket access. The operator's ID token is in a temporary file the clone build mounts as a secret.
+
 Nothing tells a member's container from the member: anyone who can launch locally can claim a local run by hand and hold what it would hold. `docker inspect` shows a container's environment to anyone with the Docker socket. The run token crosses Docker Desktop's VM link to the relay in cleartext. `fugaro exec` is unchanged: it never calls the service and uses your own credentials.
 
 ### Known limits

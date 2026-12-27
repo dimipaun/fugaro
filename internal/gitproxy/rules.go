@@ -318,7 +318,7 @@ type Identity struct {
 	ReadOnly bool
 	// Person reports that the caller is a person or the coordinator reading
 	// through the proxy (credsvc's person proxy). It is the only identity the
-	// person-only calls are decided for, and it is always read-only and REST-only.
+	// person-only calls are decided for, and it is always read-only, and REST-only unless Clone.
 	Person bool
 	// Clone lets a Person fetch over git (#7129); only an operator's call sets it.
 	Clone bool
