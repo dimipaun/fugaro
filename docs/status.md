@@ -108,7 +108,7 @@ As of 2026-12-26 (US Eastern), after release 0.49.0: read from `main` at `faeecb
 | shared-jobs-default | 32/32 | owner Checks 580 (waits on a release that carries `agent.auth`'s removal), 581 and 582 |
 | spend-accuracy | not counted | owner-run OR1 and Check 651; Check 650 ran 2026-12-03 (U1 answered, U2 and U5 open) |
 | stalled-pr-follow-up | 6/6 | owner check that the daemon acts on the owner's installation (F64: its state there is unverified) |
-| stateless-orchestrator | not counted | owner Checks 301 to 305 (O16b; 301 deferred); the orchestrator's state is stale (goal not set); the `fugaro` daemon's breaker has held it since 2026-12-08; the fix is released in 0.49.0 and needs `fugaro update` |
+| stateless-orchestrator | not counted | owner Check 303, after Check 1620 ends (301, 302, 304 and 305 waived 2026-12-26); the orchestrator's state is stale (goal not set) |
 | subscriptions | about 41/50 | owner-run S0.7 (the app's first release), S1.10 (Check 178, deferred), S3.7 and S3.8 (now the portal's P0.4 to P0.6 and licence-key-v2's K0.2), S6.4, S7.4, S8.1, S8.2, S8.5 and S8.6 |
 | task-governance | not counted | owner Checks 137 and 138 |
 | test-level-selection | 13/17 | owner-run Checks 1022 (failed 2026-12-09: no scoped runs yet; future launches carry `--verify-run` and `--verify-packages`) and 1024, and step O3c; Check 1023 passed 2026-12-14 (5 rounds, no flake: docs/test-level-selection/measurement.md) (the miss-report step copied into `ci.yml`); T4's narrowing is off (`FUGARO_VERIFY_LABELS=1`) until Check 1024 passes; O1 answered 2026-12-12: a check fails a change that adds a source file with no entry in the label map (a docs PR and a task follow) |

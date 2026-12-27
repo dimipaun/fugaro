@@ -67,10 +67,14 @@ func TestDocsChecks303To305NameTheScriptInTheRowAndTheSection(t *testing.T) {
 		}
 
 		row := registerRow(t, doc, c.row)
+		marker := "**USER-RUN, WAIVED by the owner 2026-12-26.**"
+		if c.row == check303Row {
+			marker = "**USER-RUN, NOT RUN.**"
+		}
 		for _, want := range []string{
 			c.rowRun,
 			"**no agent runs any step of it**",
-			"**USER-RUN, NOT RUN.**",
+			marker,
 			// The owner's standing rule for these checks: none of them runs
 			// against the owner's own installation.
 			"never `belong`",

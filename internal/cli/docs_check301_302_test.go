@@ -89,8 +89,8 @@ func TestDocsCheck301IsOneScriptTheOwnerRuns(t *testing.T) {
 	if row == "" {
 		t.Fatalf("%s's register has no `| 301 |` row: Check 301 is written below it", liveChecksDoc)
 	}
-	if !strings.Contains(row, "USER-RUN, NOT RUN.") {
-		t.Errorf("Check 301's row does not read `USER-RUN, NOT RUN.`: the check is the owner's and has not been run")
+	if !strings.Contains(row, "USER-RUN, WAIVED by the owner 2026-12-26.") {
+		t.Errorf("Check 301's row does not read as waived by the owner")
 	}
 }
 
@@ -160,8 +160,8 @@ func TestDocsCheck302IsOneScriptTheOwnerRuns(t *testing.T) {
 	if row == "" {
 		t.Fatalf("%s's register has no `| 302 |` row: Check 302 is written below it", liveChecksDoc)
 	}
-	if !strings.Contains(row, "USER-RUN, NOT RUN.") {
-		t.Errorf("Check 302's row does not read `USER-RUN, NOT RUN.`: the check is the owner's and has not been run")
+	if !strings.Contains(row, "USER-RUN, WAIVED by the owner 2026-12-26.") {
+		t.Errorf("Check 302's row does not read as waived by the owner")
 	}
 }
 
