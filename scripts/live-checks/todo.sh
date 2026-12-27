@@ -8,7 +8,8 @@
 # work and not the history.
 #
 # For every `## Check N` section it collects the heading and every dated result
-# marker in it -- `RUN <date>`, `RUNS <date>`, `RAN <date>`, `Result, <date>` and
+# marker in it -- `RUN <date>`, `RUNS <date>`, `RAN <date>`, `PASSED <date>`,
+# `FAILED <date>`, `Result, <date>` and
 # a `RESULT: PASS|FAIL` line -- and classifies the check by its latest dated
 # record:
 #
@@ -68,12 +69,12 @@ function addrec(date, text) {
 # carries three runs is three records and the newest one decides.
 function records(line,   rest, st, ln, seg, tail, d) {
   rest = line
-  while (match(rest, /(RUNS?|RAN|Result,?)[ \t]+[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/)) {
+  while (match(rest, /(RUNS?|RAN|PASSED|FAILED|Result,?)[ \t]+[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/)) {
     st = RSTART
     ln = RLENGTH
     seg = substr(rest, st)
     tail = substr(seg, ln + 1)
-    if (match(tail, /(RUNS?|RAN|Result,?)[ \t]+[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/)) seg = substr(seg, 1, ln + RSTART - 1)
+    if (match(tail, /(RUNS?|RAN|PASSED|FAILED|Result,?)[ \t]+[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/)) seg = substr(seg, 1, ln + RSTART - 1)
     d = ""
     if (match(seg, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/)) d = substr(seg, RSTART, RLENGTH)
     addrec(d, seg)
@@ -208,7 +209,7 @@ BEGIN { started = 0 }
     }
     next
   }
-  if (line ~ /^[ \t]*\**[ \t]*(RUNS?|RAN|Result,?)[ \t]+[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/) {
+  if (line ~ /^[ \t]*\**[ \t]*(RUNS?|RAN|PASSED|FAILED|Result,?)[ \t]+[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/) {
     records(line)
     open = 1
     next
