@@ -59,11 +59,15 @@ func TestDocsCompositeChecksAreRegistered(t *testing.T) {
 		// Lowercased, because the register writes its markers in capitals and
 		// the pins below are the sentence and not its case.
 		row := strings.ToLower(flattenDoc(registerRow(t, register, c.n)))
+		rowMarker, sectionMarker := "**owner-run, not run.**", "**not run.**"
+		if c.n == "392" {
+			rowMarker, sectionMarker = "**owner-run, waived by the owner 2026-12-26.**", "**waived by the owner"
+		}
 		for _, want := range []string{
 			// The register's own marker for an owner-run check that has not
 			// been run: a row that lost either half reads as something an
 			// agent did.
-			"**owner-run, not run.**",
+			rowMarker,
 			"no agent runs any step of it",
 			"never `belong`",
 			"bash " + c.script,
@@ -82,7 +86,7 @@ func TestDocsCompositeChecksAreRegistered(t *testing.T) {
 		// breaks.
 		section := strings.ToLower(flattenDoc(registerSection(t, register, "\n## Check "+c.n+":")))
 		for _, want := range []string{
-			"**not run.**",
+			sectionMarker,
 			"no agent runs any step of it",
 			"never `belong`",
 			c.script,
