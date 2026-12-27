@@ -73,6 +73,35 @@ func TestUpdateMovesLayerFileWithAnUnpublishedEdit(t *testing.T) {
 	}
 }
 
+func TestUpdateConvergesWhenTheRecordedGenerationIsGone(t *testing.T) {
+	r := newLocalRetiredRig(t)
+	fakeTerminal(t)
+	ctx := t.Context()
+	if err := r.b.b.Delete(ctx, config.ReposKey); err != nil {
+		t.Fatal(err)
+	}
+	published := layerAfterUpdate(t, retiredLayer())
+	gen, err := r.b.b.Create(ctx, legacyReposKey, []byte(published), "application/yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordLayer(t, layerAfterUpdate(t, layerNewer("2")), strconv.FormatInt(gen+7, 10))
+	out, errOut, err := executeStdin(t, "", "update")
+	if err == nil {
+		t.Fatalf("the update said nothing and converged nothing:\n%s%s", out, errOut)
+	}
+	if msg := err.Error(); !strings.Contains(msg, "fugaro config pull") || len([]rune(msg)) > 140 {
+		t.Fatalf("the refusal is long or names no remedy (%d): %s", len([]rune(msg)), msg)
+	}
+	if got, _, gerr := r.b.b.Read(ctx, config.ReposKey); gerr != nil || string(got) != published {
+		t.Fatalf("the move did not copy the settings to their new name (%v):\n%s", gerr, got)
+	}
+	if out, errOut, err := executeStdin(t, "", "config", "pull"); err != nil {
+		t.Fatalf("config pull does not work from the refusal: %v\n%s%s", err, out, errOut)
+	}
+	r.converges(t)
+}
+
 func TestUpdateKeepsReposFileWhenBothExist(t *testing.T) {
 	newLayerRig(t, "")
 	fakeTerminal(t)
@@ -130,7 +159,7 @@ func TestUpdateMergesBeforeMove(t *testing.T) {
 		t.Fatal(err)
 	}
 	var w bytes.Buffer
-	if err := reposMergeBeforeMove(ctx, &w, r.b, r.lc, r.file, old, gen, configmerge.Resolution{}); err != nil {
+	if _, err := reposMergeBeforeMove(ctx, &w, r.b, r.lc, r.file, old, gen, configmerge.Resolution{}); err != nil {
 		t.Fatalf("%v\n%s", err, w.String())
 	}
 	got, _ := os.ReadFile(r.file)

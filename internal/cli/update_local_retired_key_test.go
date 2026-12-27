@@ -1100,6 +1100,45 @@ func TestSetupRefusesAnUnrecordedFileBeforeItAppliesAnything(t *testing.T) {
 	}
 }
 
+// TestAPendingSetupRefusesAnUnrecordedFileBeforeItPlans: setup_pending is a
+// first run with a local config, so config pull works and the published
+// schedules are not planned over.
+func TestAPendingSetupRefusesAnUnrecordedFileBeforeItPlans(t *testing.T) {
+	r := newLocalRetiredRig(t)
+	fakeTerminal(t)
+	r.failsAStage(t)
+	r.appendConfig(t, "setup_pending: installation\n")
+	r.b.moveBucket(t, layerAfterUpdate(t, layerNewer("7"))+"jobs:\n  catalog_check: { paused: true }\n  reports: { paused: true }\n")
+	recordLayer(t, layerNewer("2"), "")
+	plans := len(r.ran(t, "plan"))
+	out, errOut, err := executeStdin(t, "", "setup", "--gcp-project", initProject, "--rigor", "startup", "--budget", "100", "--budget-currency", "USD", "--billing-account", "000000-000000-000000")
+	if err == nil || !strings.Contains(err.Error(), "fugaro config pull") {
+		t.Fatalf("setup did not refuse on the settings: %v\n%s%s", err, out, errOut)
+	}
+	if got := len(r.ran(t, "plan")); got != plans {
+		t.Errorf("setup planned %d roots before refusing", got-plans)
+	}
+}
+
+// TestASetupFirstRunDoesNotRefuseTheFileAtItsHead: a machine that holds no
+// local config for this project is joining it, and the head's refusal names
+// fugaro config pull — which cannot run without a project, so that refusal
+// leaves the owner nothing to do. The difference is answered at the Layer
+// stage instead, by which time this run's own stages have written the config
+// the remedy reads; that stage's refusal is what this test pins after the head
+// lets the run through.
+func TestASetupFirstRunDoesNotRefuseTheFileAtItsHead(t *testing.T) {
+	fakeTerminal(t)
+	r := newLayerStageRigFor(t, layerWithRounds("7"), layerWithRounds("2"), "", &initOptions{door: setupDoor.name})
+	r.s.e.old = nil // no local config on this machine before this run
+	if err := r.s.e.settleUnrecordedLayer(t.Context()); err != nil {
+		t.Fatalf("the head of a first setup refused the repo settings file, naming a command that cannot run without a project: %v", err)
+	}
+	if _, err := r.s.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "fugaro config pull") {
+		t.Fatalf("the layer stage no longer answers the difference the head let through: %v", err)
+	}
+}
+
 // TestUpdateWithNoFileRefusesAFailedReadOfTheSchedules: the defaults would
 // overwrite schedules this run cannot read.
 func TestUpdateWithNoFileRefusesAFailedReadOfTheSchedules(t *testing.T) {
