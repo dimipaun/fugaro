@@ -366,6 +366,12 @@ func localLayer(lc *localcfg.Config) (path string, data []byte, l *config.Projec
 // operator has to fix before anything can be published from it); a bucket that
 // cannot be read is not, and is reported as the skipped stage it is.
 //
+// The unrecorded-difference refusal — a file that differs from the object with
+// no history to place it — is returned WITH the plan, whose published bytes are
+// the project's answer, because the installation stage runs before this one and
+// corrects the schedules from them (publishedJobsPaused). Every other refusal
+// returns no plan.
+//
 // mode is the wizard's rigor answer, and "" for every run that was not asked
 // (task W of docs/rigor-command/implementation-plan.md; D900): an answer turns
 // the state below into the state it leaves, because the run that asks writes
@@ -451,8 +457,12 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 	hasRecord := p.recorded != "" && rerr == nil
 	if !hasRecord && p.exists && p.pubExists && !isLayerShell(lc, p.local) {
 		// Nothing says which of the two is newer (D854, amended 2026-12-25).
+		// The refusal comes back with the read that answers it: the installation
+		// stage runs before this one and corrects the schedules this same read
+		// decides (publishedJobsPaused), and where this file is refused the
+		// published object is the project's answer.
 		if err := unrecordedLayerDiffers(lc, p.local, p.published); err != nil {
-			return nil, err
+			return p, err
 		}
 	}
 	// The wizard's rigor answer (task W; D900) is spliced into the file before

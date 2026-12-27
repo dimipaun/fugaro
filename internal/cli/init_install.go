@@ -687,7 +687,18 @@ func (r *initRun) publishedJobsPaused(ctx context.Context, lc *localcfg.Config, 
 	// write into the local file, which no published object carries (task W).
 	p, err := layerPlanFor(withConfigPin(ctx, r.pin), lc, "")
 	if err != nil {
-		return spec, nil
+		// The layer stage refuses this file at its own turn — the object and the
+		// file differ with no recorded generation to tell them apart — and it
+		// runs AFTER this one, so nothing of this run leaves the file's bytes in
+		// place and the published object is the project's answer. A first
+		// install on a machine with no local config reaches this stage with a
+		// leftover file (the head lets the difference through, its remedy being
+		// a command that cannot run without a project), and without this the
+		// leftover file's schedules would be planned over the project's own.
+		if p == nil || !p.pubExists {
+			return spec, nil
+		}
+		return jobsPausedFromDoc(spec, p.published, lc), nil
 	}
 	if p.unread != nil && !p.exists {
 		// The driver's preamble would push the cause past the cut.
@@ -712,9 +723,15 @@ func (r *initRun) publishedJobsPaused(ctx context.Context, lc *localcfg.Config, 
 	default:
 		return spec, nil
 	}
+	return jobsPausedFromDoc(spec, doc, lc), nil
+}
+
+// jobsPausedFromDoc sets the spec's two schedules from a project layer
+// document, and returns the spec unchanged where that document does not read.
+func jobsPausedFromDoc(spec infra.InstallationSpec, doc []byte, lc *localcfg.Config) infra.InstallationSpec {
 	l, ps := projectLayerProblems(doc, lc)
 	if len(ps) > 0 || l == nil {
-		return spec, nil
+		return spec
 	}
 	if spec.CatalogCheck != nil {
 		spec.CatalogCheck.Paused = l.CatalogCheckPaused()
@@ -722,7 +739,7 @@ func (r *initRun) publishedJobsPaused(ctx context.Context, lc *localcfg.Config, 
 	if spec.Reports != nil {
 		spec.Reports.Paused = l.ReportsPaused()
 	}
-	return spec, nil
+	return spec
 }
 
 // mergedLayerPending: the layer stage will merge this file with the object
