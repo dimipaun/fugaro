@@ -427,8 +427,9 @@ func TestReposAddConvergesTheRepositoryRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("project repos add %s: %v\nstdout:\n%s\nstderr:\n%s", enrolRepo, err, out, errOut)
 	}
-	if !strings.Contains(out, "the checkout's own root was converged and deployed") {
-		t.Errorf("the report does not say the checkout's own root was converged:\n%s", out)
+	// With no Vertex record the repository has no root of its own (#6672).
+	if !strings.Contains(out, "with no repository-level Terraform: it runs on the project's shared jobs") {
+		t.Errorf("the report does not say the repository stage enrolled it on the shared jobs:\n%s", out)
 	}
 	if got := readFileString(t, enrolCheckoutFile(t)); !strings.Contains(got, "gcp_project: proj-1234") {
 		t.Errorf("the repository stage did not write the checkout's anchor, so its engine never converged the root:\n%s", got)

@@ -24,7 +24,7 @@ func (e *initEngine) keepVertex(ctx context.Context) error {
 	}
 	held, err := infra.InstallationHoldsVertex(ctx, e.c, e.spec.StateBucket)
 	if err != nil {
-		return remote(fmt.Errorf("nothing was changed: whether this installation uses Vertex AI could not be read: %w", err))
+		return remote(fmt.Errorf("nothing was changed: the state bucket could not be read, so whether this installation uses Vertex AI is unknown: %w", err))
 	}
 	if !held {
 		return nil
