@@ -88,10 +88,10 @@ func newArmRig(t *testing.T, definition string) *armRig {
 	}
 
 	prevRecords, prevLease, prevReg := openRecordBucket, openCatalogLeaseBucket, catalogRegistry
-	prevArch, prevRun, prevToken, prevAuth := armHostArch, armRunner, armGitToken, armAuth
+	prevArch, prevRun, prevToken, prevAuth := armHostArch, armRunner, armGitCred, armAuth
 	t.Cleanup(func() {
 		openRecordBucket, openCatalogLeaseBucket, catalogRegistry = prevRecords, prevLease, prevReg
-		armHostArch, armRunner, armGitToken, armAuth = prevArch, prevRun, prevToken, prevAuth
+		armHostArch, armRunner, armGitCred, armAuth = prevArch, prevRun, prevToken, prevAuth
 	})
 	openRecordBucket = func(ctx context.Context, _ string) (*blobx.Bucket, error) { return blobx.Open(ctx, "file://"+records) }
 	openCatalogLeaseBucket = func(ctx context.Context, _ *localcfg.Config) (*blobx.Bucket, error) {
@@ -99,7 +99,7 @@ func newArmRig(t *testing.T, definition string) *armRig {
 	}
 	catalogRegistry = func() catalogRegistryReader { return armTestRegistry{} }
 	armHostArch = "arm64"
-	armGitToken = func(context.Context, *localcfg.Config, string) (string, error) { return "t", nil }
+	armGitCred = func(context.Context, *localcfg.Config, catalogCheckRepo) (string, error) { return "t", nil }
 	armAuth = func(context.Context, string) ([]string, func(), error) { return nil, func() {}, nil }
 	armRunner = func(_ context.Context, c image.Cmd) error {
 		args := strings.Join(c.Args, " ")
@@ -296,4 +296,22 @@ func armCaller(t *testing.T, member string) {
 	prev := userCallerLookup
 	userCallerLookup = func(context.Context) (string, error) { return member, nil }
 	t.Cleanup(func() { userCallerLookup = prev })
+}
+
+func TestArmHalfBitbucketGitConfig(t *testing.T) {
+	got, err := bitbucketPersonGitConfig("https://svc.example", "aa.bb.cc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`[url "https://svc.example/v1/bitbucket/proxy/"]`, "insteadOf = https://bitbucket.org/",
+		"Authorization: Bearer aa.bb.cc", "X-Fugaro-Person-Identity: aa.bb.cc", "X-Fugaro-Person-Proxy: 1",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+	if _, err := bitbucketPersonGitConfig("https://svc.example", "a\nb"); err == nil {
+		t.Error("a token with a newline was written")
+	}
 }
