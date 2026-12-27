@@ -1,0 +1,92 @@
+# Switch on the escalation ladder: reconciliation
+
+Checked against `main` at `f48d383432` on 2026-12-27. Where this file and [spec.md](spec.md) disagree, this file wins. The spec is one capability, so there is no capability map.
+
+The design being switched on is [docs/outer-loop-escalation](../outer-loop-escalation/reconciliation.md) (D2030 to D2049) and [docs/merge-judge-slot](../merge-judge-slot/reconciliation.md) (D4591 to D4596). Nothing here reopens those rulings.
+
+## Assumptions
+
+- **A1.** "The daemon" is `fugaro orchestrator run` on the owner's machine. The opt-in is local config, so the resident `fugaro orchestrator serve`, which has none, keeps the ladder off.
+- **A2.** "Off" means no new launch, comment, merge, question or host read by the daemon, and no failure it did not have before.
+- **A3.** `escalation.ready_drafts` stays on by default (D2046). It acts only once the ladder is on.
+- **A4.** GitHub only for merging. The merge mint is a GitHub App act, so a Bitbucket item that reaches rung 3 ends as a person's question.
+
+## What the spec asks for, and what exists
+
+| Spec | Already on `main` |
+| --- | --- |
+| Rung decision and executor | `internal/escalation`'s `Decide`, `Churn`, `PickEngine`; `internal/orchestrator/escalate_launch.go`, `escalate_merge.go`, `escalate_split.go` |
+| Host reads, comment and merge per repository | `orchestratorTriage.provider` in `internal/cli/orchestrator_triage.go`: opens and caches one provider per repository, merge mint installed |
+| Follow-up run on an existing pull request | `orchestratorFollowUpLauncher` in `internal/cli/orchestrator_followup.go` |
+| Age and cost of an item | `escalationView.spend` and `itemRunIDs` in `internal/cli/escalation.go` |
+| Merge mint, its account and its grant | `internal/credsvc/mergemint.go`, `internal/creds/mergemint.go`, `orchestratorUseMergeMint`; `deploy/terraform/gcp/modules/installation/orchestrator.tf` and `credentials.tf` |
+| Judge run and its brief's reader | `internal/runner/mergejudge.go`'s `MergeJudgeInput`; recipe `merge-judge` |
+
+## Findings
+
+### Wrong or stale in the spec
+
+- **F1 (Wrong).** Gap 7 is closed. The orchestrator account, its invoker grant, the operators' token-creator grant and `FUGARO_ORCHESTRATOR_ACCOUNTS` are in the installation module, behind its own switches, and `fugaro update` applies them. No Terraform task is needed.
+- **F2 (Wrong).** Gap 4 is half true. `MergeHost` has no repository parameter, but `orchestratorTriage.provider` already answers a provider per repository. The seam is resolved per item, not redesigned.
+- **F3 (Wrong).** No App manifest was found in the repository. The App's permissions are a hand list in `docs/git-providers.md`, and `internal/gitprov/github/installcheck.go` holds what `doctor` reports.
+- **F4 (Rule).** `SECURITY.md` and `website/content/security.md` say "None of it is reachable on this tree" and give two reasons: no Terraform grant (stale, F1) and no `Ladder` in the tick (true until this ships). Check 542's `daemon-identity` step says the same.
+
+### Confirmed gaps
+
+- **F5 (Gap).** `newTick` in `internal/cli/orchestrator_run.go` sets no `Ladder`. No production type implements `LadderReader`, `LadderLauncher`, `LadderCommenter`, `LadderEngines`, `BeyondReader` or `BeyondLog`.
+- **F6 (Gap).** No provider reads a pull request's changed files, so `mergeGate` always answers `GatePathsUncorroborated`. A rename must report both paths, or a file moved out of a sensitive folder would read as Routine.
+- **F7 (Gap).** The daemon's read token (`githubRead` in `internal/credsvc/githubread.go`) is minted with `github.CoordinatorTokenPermissions()`: pull requests and metadata only. The coordinator shares that set and must not gain anything.
+
+### Found while checking, not in the spec
+
+- **F8 (Gap).** The ladder considers every idle item. `ladderItem` has no test for a failed run or an open pull request, and `rebaseAvailable` ignores age. Switched on as it is, it would rebase items that are not stalled, ask a person about each queued item with no pull request (its empty head reads as unreadable), and take ready pull requests to rung 3.
+- **F9 (Gap).** The daemon calls `escalate` for the state node only, never for imported plans or the backlog. The stalled step is called for all of them.
+- **F10 (Gap).** One item's read or launch error ends the whole cycle (`ladderItem` returns it). The stalled step records it and goes on (`Report.StalledErr`).
+- **F11 (Gap).** `BeyondSeams.merge` returns a failed `Checks` call as an error. On an installation without the CI permissions, that fails every cycle and never reaches the gate's own "ask a person".
+- **F12 (Gap).** GitHub refuses a token request naming a permission the installation has not granted. Triage reads through this same token, so a plain widening breaks triage on such an installation after `fugaro update`, ladder on or off.
+- **F13 (Gap).** `MergeAt` must find the review run and the judge run for a head. The ledger keeps only the last run ID (`mergeLedgerOp`), and an audit `Entry` has no run ID of its own.
+- **F14 (Gap).** The judge's brief needs each finding's summary. `findings.json` has none, but the review-only run rung 3 already requires (D2043) writes a signed `review.json` with file, summary, fix and scores.
+- **F15 (Gap).** The merge gate reads rulesets under `administration: read` (`mergeGateReadPermissions`). `doctor` and `docs/git-providers.md` name that permission nowhere, so an owner learns of it only from a refused merge.
+- **F16 (Gap).** `checkGitHubApp` says an optional gap is one "only test_selection needs". That is untrue for the ladder's permissions. An App that already holds them is told to remove them, as `Extra`. The list is built in the credentials service (`internal/gitprov/github/installcheck.go`) and reaches the CLI as display names.
+- **F17 (Rule).** The judge launches only after every other gate input passes, and only docs and website paths are Routine (D2047). Checks 540 and 1450 therefore need a stalled, docs-only pull request in a repository that runs CI on pull requests. Fugaro's own repository runs none, so the ladder never merges here.
+- **F18 (Rule).** A merged item ends `cancelled`, not `done`, because the phase table allows no `failed` to `done` move. That is the existing design; the docs task says it.
+- **F19 (Rule).** The local config is read strictly (`KnownFields` in `internal/localcfg/localcfg.go`), so a CLI older than this one refuses a file holding `escalation.enabled`. Every local key behaves so, and one machine's file has one owner, so no change.
+
+## Decisions
+
+Answered by the owner on 2026-12-27.
+
+| # | Question | Answer |
+| --- | --- | --- |
+| **D5440** | Which items does the ladder act on (F8)? | **Stalled pull requests only**: the item's last run failed and its pull request is open. As recommended. A ready pull request still waits for a person, however old. |
+| **D5441** | Which lists does it walk (F9)? | **The main list only.** Not the recommendation (all three). A stalled pull request from an imported plan or the backlog never climbs; the docs say so. |
+| **D5442** | How does the daemon get CI results (F7)? | **Widen the daemon's read token** with `checks: read` and `statuses: read`. Not the recommendation (a separate token). |
+| **D5443** | What happens where the installation has not granted them (F12)? | **Fall back**: when GitHub refuses the wider set, the service mints today's set. As recommended. It keeps "off is exactly as today" and the one-command upgrade. |
+
+## Resolutions
+
+One defensible answer each; no question asked.
+
+- **D5444.** The opt-in is `escalation.enabled`, local layer only, default off. Turning it on is refused in a marked agent session, as `ready_drafts` is; turning it off is not. It records the owner's ruling of 2026-12-26 on #6993 and qualifies D2032 and D2046, which assumed the ladder on.
+- **D5445.** The wider set is the orchestrator's own. The coordinator's set, the person's and every run's stay as they are. Only GitHub's 422 falls back; any other failure is reported as today.
+- **D5446.** A missing CI permission reads as "CI unknown": the gate refuses and asks a person once, before any judge run is paid for. The daemon also prints one line naming the permissions.
+- **D5447.** A failed read or launch for one item is reported and the cycle goes on. A lost lease, a moved state or a missing server clock still ends it.
+- **D5448.** The audit `Entry` gains an optional `run_id`, written on rung 3's two launches. Additive: older readers ignore it.
+- **D5449.** The brief's findings come from the review-only run's `review.json`, used only when the credentials service verifies its signature at that head. An unverified review is unscored, so nothing merges.
+- **D5450.** The changed-files read returns paths, previous paths and patches at a named head, and refuses when the head moved. Triage's own merge stays refused: this work does not switch it on.
+- **D5451.** `doctor` names Checks, Commit statuses and Administration read as optional, and only where `escalation.enabled` is on.
+- **D5452.** With the ladder on, the daemon has one outer loop. The stalled-pull-request step stays unwired, as today.
+
+## What existing installations see
+
+Nothing changes on `fugaro update`: the ladder is off, and a token GitHub refuses falls back. An owner who turns the ladder on and edits the App gets GitHub's usual "accept the new permissions" request for each installation; until accepted, the ladder merges nothing there.
+
+## Open tensions and open items
+
+None. The tension between D5442 and the spec's "off = daemon exactly as today" was settled by D5443.
+
+## UNVERIFIED
+
+- **U1.** That GitHub answers 422, and not another status, when a token request names an ungranted permission. Settled by the owner in Check 231, before the App change is accepted.
+- **U2.** That `checks: read` and `statuses: read` are enough to read a private repository's results. Check 231.
+- **U3.** That the App holds `administration: read` on the owner's repositories. Check 542.

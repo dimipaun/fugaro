@@ -1,0 +1,327 @@
+{
+  "schema_version": 3,
+  "plan": "docs/escalation-ladder-switch-on/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "L1",
+      "title": "escalation.enabled",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/localcfg/escalation.go",
+          "internal/localcfg/escalation_test.go",
+          "internal/settings/registry.go",
+          "internal/settings/registry_test.go",
+          "internal/settings/defaults_test.go",
+          "internal/settings/meta_agent.go",
+          "internal/cli/settings_set.go",
+          "internal/cli/escalation_keys_test.go",
+          "schemas/settings.schema.json"
+        ]
+      }
+    },
+    {
+      "id": "L2",
+      "title": "read a pull request's changed files",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/gitprov/prchanges.go",
+          "internal/gitprov/github/prchanges.go",
+          "internal/gitprov/github/prchanges_test.go",
+          "internal/gitprov/fake/fake.go",
+          "internal/gitprov/fake/merge_test.go"
+        ]
+      }
+    },
+    {
+      "id": "L3",
+      "title": "the daemon's read token, widened with a fallback",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/gitprov/github/apptoken.go",
+          "internal/gitprov/github/apptoken_test.go",
+          "internal/credsvc/githubread.go",
+          "internal/credsvc/orchestratorread_test.go",
+          "SECURITY.md",
+          "website/content/security.md"
+        ]
+      }
+    },
+    {
+      "id": "L4",
+      "title": "doctor names the ladder's permissions",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/gitprov/github/installcheck.go",
+          "internal/gitprov/github/installcheck_test.go",
+          "internal/cli/githubapp.go",
+          "internal/cli/githubapp_test.go",
+          "docs/git-providers.md"
+        ]
+      }
+    },
+    {
+      "id": "L5",
+      "title": "the ladder walks stalled pull requests only",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/orchestrator/escalate_launch.go",
+          "internal/orchestrator/tick.go",
+          "internal/orchestrator/escalate_launch_test.go",
+          "internal/orchestrator/escalate_merge_test.go"
+        ]
+      }
+    },
+    {
+      "id": "L6",
+      "title": "a missing CI permission is a question; rung 3 records its runs",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/orchestrator/escalate_merge.go",
+          "internal/orchestrator/audit.go",
+          "internal/orchestrator/escalate_merge_gate_test.go",
+          "internal/orchestrator/audit_test.go",
+          "schemas/orchestrator-output.schema.json"
+        ]
+      }
+    },
+    {
+      "id": "L7",
+      "title": "the production reading, comment, engines and log",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/orchestrator_ladder_read.go",
+          "internal/cli/orchestrator_ladder_read_test.go",
+          "internal/cli/escalation.go"
+        ]
+      }
+    },
+    {
+      "id": "L8",
+      "title": "the production launcher",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/orchestrator_ladder_launch.go",
+          "internal/cli/orchestrator_ladder_launch_test.go",
+          "internal/cli/orchestrator_followup.go",
+          "internal/cli/orchestrator_launcher.go"
+        ]
+      }
+    },
+    {
+      "id": "L9",
+      "title": "wire rungs 0 to 2 under the opt-in",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/orchestrator_run.go",
+          "internal/cli/orchestrator_ladder_wire.go",
+          "internal/cli/orchestrator_ladder_wire_test.go",
+          "SECURITY.md",
+          "website/content/security.md"
+        ]
+      }
+    },
+    {
+      "id": "L10",
+      "title": "the merge reading at one head",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/orchestrator_ladder_merge.go",
+          "internal/cli/orchestrator_ladder_merge_test.go",
+          "internal/cli/review.go",
+          "internal/runner/triage_stage.go",
+          "internal/runner/triage_stage_test.go"
+        ]
+      }
+    },
+    {
+      "id": "L11",
+      "title": "launch the judge with its brief",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/orchestrator_ladder_launch.go",
+          "internal/cli/orchestrator_ladder_judge_test.go"
+        ]
+      }
+    },
+    {
+      "id": "L12",
+      "title": "wire rung 3",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/orchestrator_ladder_wire.go",
+          "internal/cli/orchestrator_ladder_e2e_test.go",
+          "SECURITY.md",
+          "website/content/security.md"
+        ]
+      }
+    },
+    {
+      "id": "L13",
+      "title": "docs, checks and operator notes",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/outer-loop-escalation/reconciliation.md",
+          "docs/merge-judge-slot/README.md",
+          "docs/gcp-live-checklist.md",
+          "plugin/skills/working/reference/escalation.md",
+          "docs/releases/*.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "L4",
+      "needs": "L1",
+      "reason": "the getter it reads, one small task"
+    },
+    {
+      "task": "L7",
+      "needs": "L5",
+      "reason": "LadderReading.PROpen, a field in the file L5 rewrites"
+    },
+    {
+      "task": "L9",
+      "needs": "L1",
+      "reason": "the switch it reads"
+    },
+    {
+      "task": "L9",
+      "needs": "L5",
+      "reason": "the behaviour of which items are walked"
+    },
+    {
+      "task": "L9",
+      "needs": "L7",
+      "reason": "installs the reading"
+    },
+    {
+      "task": "L9",
+      "needs": "L8",
+      "reason": "installs the launcher"
+    },
+    {
+      "task": "L10",
+      "needs": "L6",
+      "reason": "Entry.RunID, a field in the file L6 edits"
+    },
+    {
+      "task": "L11",
+      "needs": "L8",
+      "reason": "extends the same launch path"
+    },
+    {
+      "task": "L12",
+      "needs": "L3",
+      "reason": "reads CI with the widened token"
+    },
+    {
+      "task": "L12",
+      "needs": "L6",
+      "reason": "the gate's refusal"
+    },
+    {
+      "task": "L12",
+      "needs": "L9",
+      "reason": "extends the same wiring"
+    },
+    {
+      "task": "L12",
+      "needs": "L10",
+      "reason": "runs the real reading"
+    },
+    {
+      "task": "L12",
+      "needs": "L11",
+      "reason": "runs the real judge launch"
+    },
+    {
+      "task": "L13",
+      "needs": "L12",
+      "reason": "describes what L12 made true"
+    },
+    {
+      "task": "L10",
+      "needs": "L2",
+      "reason": "calls the changed-files read"
+    },
+    {
+      "task": "L11",
+      "needs": "L2",
+      "reason": "builds the diff from its patches"
+    },
+    {
+      "task": "L11",
+      "needs": "L10",
+      "reason": "quotes the verified review it reads"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}
