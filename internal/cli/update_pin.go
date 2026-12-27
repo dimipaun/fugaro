@@ -376,12 +376,14 @@ func (r *initRun) agentMinimalWrite(old, next []byte) ([]byte, error) {
 		return nil, err
 	}
 	have, want, nodes := topKeyTexts(base), topKeyTexts(next), projectKeyNodes(next)
+	viewNodes, fileNodes := projectKeyNodes(base), projectKeyNodes(old)
 	out := old
 	for _, key := range slices.Sorted(maps.Keys(want)) {
 		if have[key] == want[key] {
 			continue
 		}
-		if out, err = setTopLevelKey(out, key, nodes[key], want[key]); err != nil {
+		node := keepFileEntries(nodes[key], viewNodes[key], fileNodes[key])
+		if out, err = setTopLevelKey(out, key, node, want[key]); err != nil {
 			return nil, userErr("writing %s: %v", key, err)
 		}
 	}
@@ -394,6 +396,38 @@ func (r *initRun) agentMinimalWrite(old, next []byte) ([]byte, error) {
 		}
 	}
 	return out, nil
+}
+
+// keepFileEntries is the node agentMinimalWrite writes for one changed member:
+// the stage's own node with the entries the file holds that the pulled view does
+// not, so a mapping the run changed — repos among them — keeps the agent's
+// unpublished ones (R28). A node that is not a mapping, and one the file adds
+// nothing to, is answered as it is.
+func keepFileEntries(stage, view, file *yaml.Node) *yaml.Node {
+	if stage == nil || stage.Kind != yaml.MappingNode || file == nil || file.Kind != yaml.MappingNode {
+		return stage
+	}
+	seen := map[string]bool{}
+	if view != nil && view.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(view.Content); i += 2 {
+			seen[view.Content[i].Value] = true
+		}
+	}
+	for i := 0; i+1 < len(stage.Content); i += 2 {
+		seen[stage.Content[i].Value] = true
+	}
+	var kept []*yaml.Node
+	for i := 0; i+1 < len(file.Content); i += 2 {
+		if !seen[file.Content[i].Value] {
+			kept = append(kept, file.Content[i], file.Content[i+1])
+		}
+	}
+	if len(kept) == 0 {
+		return stage
+	}
+	out := *stage
+	out.Content = append(slices.Clone(stage.Content), kept...)
+	return &out
 }
 
 // topKeyTexts maps every top-level key of a document, whatever its class, to
