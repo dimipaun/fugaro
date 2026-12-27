@@ -4351,9 +4351,10 @@ owner/name:path, with --branch), a Dockerfile written out here (--inline
 what a repository's needs: is matched against. The three are one entry's
 alternatives and are refused together rather than resolved.
 
-The entry is added and made live by this one command: its image is built,
-the repository it is read out of is redeployed and the catalog is published,
-so no further command is needed. --no-apply saves the entry and leaves those
+The entry is added and made live by this one command: the catalog is
+published, its image is built and the repository it is read out of is
+redeployed, so no further command is needed. A build that fails leaves the
+entry published with no image: fugaro apply builds it again. --no-apply saves the entry and leaves those
 steps to fugaro apply. --default marks the entry a job whose repositories
 name no needs runs; a catalog marks one entry, or none.
 
@@ -4640,9 +4641,9 @@ digest, and the repositories and jobs on it. The two are one command with a
 flag, never two ls commands, so there is no question of which one to run.
 
 A project with no catalog of its own lists nothing: fugaro image add writes
-an entry and makes it live — its image is built, the repository it is read
-out of is redeployed and the catalog is published to the project's policy
-node (image_catalog), which is what a job reads.
+an entry and makes it live — the catalog is published to the project's policy
+node (image_catalog), which is what a job reads, its image is built and the
+repository it is read out of is redeployed.
 
 Usage: `fugaro image ls`
 
