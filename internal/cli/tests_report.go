@@ -169,7 +169,7 @@ func writeTestsReport(w io.Writer, d testsReportDoc, since string) {
 		if d.FullCIUnread == 1 {
 			runs = "run"
 		}
-		fmt.Fprintf(w, "full CI not fully read by %d %s, last: %s\n", d.FullCIUnread, runs, clipRunes(d.FullCIError, 90))
+		fmt.Fprintf(w, "full CI not fully read by %d %s, last: %s\n", d.FullCIUnread, runs, lastRunes(d.FullCIError, 90))
 	}
 
 	if n := len(d.Selected); n > 0 {
@@ -206,4 +206,13 @@ func writeTestsReport(w io.Writer, d testsReportDoc, since string) {
 			fmt.Fprintf(w, "  %d of %d  %s\n", f.Flaky, f.Runs, f.Path)
 		}
 	}
+}
+
+// lastRunes keeps the end of s, where an error chain names its cause.
+func lastRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return "…" + string(r[len(r)-n+1:])
 }

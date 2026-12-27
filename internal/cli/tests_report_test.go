@@ -76,3 +76,14 @@ func TestTestsReport(t *testing.T) {
 		}
 	}
 }
+
+func TestLastRunesKeepsTheCause(t *testing.T) {
+	long := "full CI was not fully read: " + strings.Repeat("x", 200) + ": HTTP 403"
+	got := lastRunes(long, 90)
+	if !strings.HasSuffix(got, ": HTTP 403") || !strings.HasPrefix(got, "…") || len([]rune(got)) != 90 {
+		t.Errorf("lastRunes = %q", got)
+	}
+	if got := lastRunes("no token", 90); got != "no token" {
+		t.Errorf("a short reason changed: %q", got)
+	}
+}
