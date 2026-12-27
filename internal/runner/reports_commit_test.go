@@ -592,6 +592,35 @@ func TestCommitReportsFindingsDoNotFailTheRun(t *testing.T) {
 	}
 }
 
+// TestCommitReportsAtPOCIsOneFirstLineReview: POC runs no senior review, so the
+// commit run's one review is the cheap one, and its findings buy no fix, stop
+// nothing and leave the pull request ready (#7121).
+func TestCommitReportsAtPOCIsOneFirstLineReview(t *testing.T) {
+	name := repoSlug + "/2026/2026-10-20.md"
+	const body = "# acme/app's report\n"
+	for label, finding := range map[string]map[string]any{
+		"unscored": {"summary": "the totals disagree"},
+		"owner":    {"summary": "which total is right?", "needs_owner": true},
+	} {
+		t.Run(label, func(t *testing.T) {
+			b := policyRun(t, gwConfig(t, "  first_line_review: on\n")+"rigor: { default: poc }\n", "off", "", commitReportsPolicy("acme/app", ""))
+			b.setSpec(t, commitReportsSpec(commitReportsObject(t, b.harness, name, body)))
+
+			rec, err := b.run(t, reviewScored("changes", finding))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rec.Status != runstore.StatusSucceeded || rec.Outcome != runstore.OutcomeReady {
+				t.Fatalf("record = status %s, outcome %s, reason %q", rec.Status, rec.Outcome, rec.Reason)
+			}
+			if got := stageNames(rec); !slices.Equal(got, []string{"commit_reports", "review_first"}) {
+				t.Errorf("stages = %v, want the step and one first-line review", got)
+			}
+			commitReportsAssertStepOnly(t, b, "fugaro/"+runID, map[string]string{name: body})
+		})
+	}
+}
+
 // TestCommitReportsRunAddsNoOtherFile: a fix stage that writes a CLAUDE.md and
 // a skill file -- files a repository would keep, and a review agent's own text
 // -- leaves neither in the pull request, and the report it edited is the step's

@@ -267,6 +267,15 @@ func TestPlanStepsFollowTheLevels(t *testing.T) {
 		if err := checkPlan(catalogRecipe(t, name), levels, plan); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
+		// POC runs no level 2, so the cheap loop is the run's only review.
+		poc := config.Levels{L1: config.ResolvedLevel{On: true, Inserted: true}}
+		plan = planOf(catalogRecipe(t, name), poc, a, nil, rigor.POC)
+		if !slices.Equal(plan, []planStep{{Kind: recipe.StepFirstLine, Rounds: 2, Precedence: 2}}) {
+			t.Fatalf("%s at poc: %v", name, plan)
+		}
+		if err := checkPlan(catalogRecipe(t, name), poc, plan); err != nil {
+			t.Fatalf("%s at poc: %v", name, err)
+		}
 	}
 }
 

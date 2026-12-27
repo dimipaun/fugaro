@@ -6531,6 +6531,11 @@ func (r *run) firstLine(ctx context.Context, rounds int, reviewPrompt func() str
 		if triaged.Judged && triaged.AllDeferred {
 			return sessionID, true
 		}
+		if r.commitReports {
+			// The bytes are the store's: no fix may change them, so one round is
+			// all this loop can buy (findingsPolicy).
+			return sessionID, true
+		}
 		if allOwner(triaged.fixable(v)) {
 			// OD1: the round names nothing but decisions only the owner can
 			// make, so the cheap loop fixes nothing here. Where it decides
