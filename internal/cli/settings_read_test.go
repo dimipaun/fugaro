@@ -518,17 +518,21 @@ defaults:
   agent: { model: claude-sonnet-5-5, models: { reviewer: claude-opus-5, background: claude-haiku-4-5, vision: claude-opus-5 } }
 `
 
-// TestSettingsReadsAProjectOnlyKeyFromTheLayer: the project scope reports what
-// the project layer's defaults state for a key whose only layer is the
+// TestSettingsReadsAProjectOnlyKeyFromTheCachedLayer: the project scope reports
+// what the project layer's defaults state for a key whose only layer is the
 // project's. agent.models.vision is one (config.Scopes, InProject alone), and
 // the read printed the key's default for it — WINS default, `unset = none` —
 // while `fugaro config show` read the very value, because the layer was consulted
 // only for a key a repository's own file may carry (#6732).
-func TestSettingsReadsAProjectOnlyKeyFromTheLayer(t *testing.T) {
+//
+// The cache is the layer here: no file, nothing published. It is the layer that
+// can be out of date, so the row carries the copy's age — the same `stale <age>`
+// a `layer.` row reads from it.
+func TestSettingsReadsAProjectOnlyKeyFromTheCachedLayer(t *testing.T) {
 	settingsFixture(t, "")
 	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234",
-		CheckedAt: time.Now(), YAML: settingsLayerVisionDoc,
+		CheckedAt: time.Now().Add(-3 * time.Minute), YAML: settingsLayerVisionDoc,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -538,6 +542,55 @@ func TestSettingsReadsAProjectOnlyKeyFromTheLayer(t *testing.T) {
 	}
 	if got := deref(row.Value); got != "claude-opus-5" {
 		t.Errorf("value = %q, want the layer's claude-opus-5", got)
+	}
+	if row.State != "stale 3m" {
+		t.Errorf("state = %q, want the cached copy's age", row.State)
+	}
+}
+
+// settingsLayerVisionBody is settingsLayerVisionDoc's defaults block under the
+// header the layer file carries (layerPreamble writes it), for the two tests
+// below: the file is what the layer side parses.
+const settingsLayerVisionBody = "defaults:\n  agent:\n    models:\n      vision: claude-opus-5\n"
+
+// TestSettingsReadsAProjectOnlyKeyFromTheLayerFile: the same row with the layer
+// as this machine's own file, which is the layer's one store and the first
+// answer r.layers() gives — so the file decides even where a cached copy says
+// something else, and nothing is `stale` about a value read from a file.
+func TestSettingsReadsAProjectOnlyKeyFromTheLayerFile(t *testing.T) {
+	settingsCloudFixture(t)
+	settingsLayerOwnLayerFile(t, settingsLayerVisionBody)
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234",
+		CheckedAt: time.Now().Add(-3 * time.Minute),
+		YAML:      layerPreamble + "defaults:\n  agent:\n    models:\n      vision: claude-haiku-4-5\n",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	row := rowOf(t, readSettingsJSON(t, "agent.models.vision"), "agent.models.vision", "project")
+	if row.Wins != settings.LayerProject {
+		t.Errorf("wins = %q, want %q: the file's defaults state the slot", row.Wins, settings.LayerProject)
+	}
+	if got := deref(row.Value); got != "claude-opus-5" {
+		t.Errorf("value = %q, want the file's claude-opus-5 rather than the cached copy's", got)
+	}
+	if row.State != stateOK {
+		t.Errorf("state = %q, want ok: a value read from the file is not the cache's copy", row.State)
+	}
+}
+
+// TestSettingsReadsAProjectOnlyKeyFromThePublishedLayer: the same row on a
+// machine with no layer file yet — the state the issue's installation is in,
+// where the layer was published and seeded the cache — so the published object
+// is the layer the row reads.
+func TestSettingsReadsAProjectOnlyKeyFromThePublishedLayer(t *testing.T) {
+	settingsLayerPublished(t, layerPreamble+settingsLayerVisionBody)
+	row := rowOf(t, readSettingsJSON(t, "agent.models.vision"), "agent.models.vision", "project")
+	if row.Wins != settings.LayerProject {
+		t.Errorf("wins = %q, want %q: the published layer states the slot", row.Wins, settings.LayerProject)
+	}
+	if got := deref(row.Value); got != "claude-opus-5" {
+		t.Errorf("value = %q, want the published layer's claude-opus-5", got)
 	}
 }
 

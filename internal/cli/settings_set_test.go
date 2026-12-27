@@ -524,6 +524,35 @@ func TestSettingsUnsetsAModelKeyAtItsLayerSpelling(t *testing.T) {
 	}
 }
 
+// TestSettingsUnsetStillRefusesAKeyOutsideTheGenericPathsList: the removal
+// reaches a family's key only where the generic path's own list carries it
+// (spec §4.4), and the sentence for every other one is the one it always was.
+// `bitbucket_api_roots` is a key the writer table answers for, so the refusal
+// prints the line that writes it; `batch.secrets` is a key no command of this
+// binary writes, so the refusal names the family — the family's sentence and
+// not the allowlist's, which is the one the removal path has to keep asking for
+// on its own.
+func TestSettingsUnsetStillRefusesAKeyOutsideTheGenericPathsList(t *testing.T) {
+	settingsWriteHome(t)
+	_, _, err := execute(t, "settings", "unset", "bitbucket_api_roots", "--layer", "local")
+	if err == nil {
+		t.Fatal("settings unset removed a key the generic path's list does not carry")
+	}
+	if !strings.Contains(err.Error(), "fugaro secrets set --bitbucket-api-root") {
+		t.Errorf("the refusal does not print the line that writes the key: %v", err)
+	}
+	_, _, err = execute(t, "settings", "unset", "batch.secrets", "--layer", "local")
+	if err == nil {
+		t.Fatal("settings unset removed a key no command writes")
+	}
+	if !strings.Contains(err.Error(), "batch.secrets is written by fugaro secrets, not by the generic path") {
+		t.Errorf("the refusal does not name the family: %v", err)
+	}
+	if strings.Contains(err.Error(), "is not a key the generic path writes") {
+		t.Errorf("the refusal names the allowlist instead of the family: %v", err)
+	}
+}
+
 // TestSettingsUnsetOfACeilingAsksForTheTypedProjectName: removal crosses the
 // same boundary as loosening (spec §4.3), so with no terminal and no --yes it
 // is refused; --yes is the other answer D1107 allows outside a coding agent's

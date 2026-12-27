@@ -579,7 +579,7 @@ func (r *settingsRead) projectRow(row settings.Row) setting {
 				localFile = r.localFileOf(row.Key)
 			}
 		}
-	case settingsStatedInTheLayer(row) && r.layer != nil && r.layer.SetsDefault(row.Key):
+	case settingsStatedInTheLayer(row):
 		// The layer's defaults: are the project level of a fugaro.yaml key
 		// (spec §2.2), so the project scope reports the value a run gets from
 		// them rather than the key's built-in default. Two answers from two
@@ -587,12 +587,17 @@ func (r *settingsRead) projectRow(row settings.Row) setting {
 		// (SetsDefault), and the decoded block says what it writes — the
 		// fields alone cannot tell `review_rounds: 0` from an unset key.
 		//
-		// The layer here is the cached copy, so the state is the cache's,
-		// exactly as it is for a `layer.` key read from the same file.
-		if v, ok := valueAt(r.layer, "defaults."+row.Key); ok {
-			s.Value, s.Wins = v, settings.LayerProject
-			if r.layerAge > 0 {
-				s.State = staleState(r.layerAge)
+		// The layer is r.layers()'s, the one the `layer.` rows above read:
+		// this machine's file, else the published object, else the cached copy
+		// whose state is the cache's — the defaults a run gets and the layer's
+		// own spelling of the key are one answer, so they cannot be read from
+		// two layers.
+		if l, age := r.layers(); l != nil && l.SetsDefault(row.Key) {
+			if v, ok := valueAt(l, "defaults."+row.Key); ok {
+				s.Value, s.Wins = v, settings.LayerProject
+				if age > 0 {
+					s.State = staleState(age)
+				}
 			}
 		}
 	}
