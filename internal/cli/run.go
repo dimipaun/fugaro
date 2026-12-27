@@ -6845,7 +6845,9 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 		Resumes:      spec.Resumes,
 		PoolRequired: required,
 	}
-	// needed is req.Sources without what only the test selector uses.
+	// needed is the sources the run's own models reach (below): the grant the
+	// launch falls back to when the service refuses the whole one, which is the
+	// slip the run had before a model no gate judges joined the list.
 	var needed []creds.GrantSource
 	// The sources the run's models can reach by the project's table (R4, D3171):
 	// what the walk serves this run from, and a positive list — a grant that
@@ -6855,6 +6857,10 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	// installation's grant is byte for byte the one it always was.
 	if env.lc != nil && len(env.lc.ModelRouting) > 0 {
 		models := launchRunModels(ctx, env, spec)
+		// Read before the two lists below join the set: neither the diagnose
+		// model's sources nor the selector's may cost the launch the slip the
+		// run's own models have (#7147).
+		needed = chainGrantSources(env.routes(ctx), models, spec.Repo)
 		// The model the run's diagnose step calls, where its recipe holds that
 		// step: the table may route it to a source no other model of the run
 		// reaches, and a grant that left that source out is the diagnosis
@@ -6864,7 +6870,6 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 		if d := launchDiagnoseModel(ctx, env, spec); d != "" {
 			models = append(models, d)
 		}
-		needed = chainGrantSources(env.routes(ctx), models, spec.Repo)
 		// A "*" entry matches the empty name too, and would add its sources.
 		if selector := launchSelectorModel(ctx, env, spec); selector != "" {
 			models = append(models, selector)
@@ -6884,8 +6889,9 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	}
 	ans, err := slipGrant(sctx, serviceURL, req)
 	// The service refuses a whole grant over one source, and the run goes on
-	// without its selector. A resume's sources are not judged. A spent context
-	// would fail the second ask for a reason that hides the first.
+	// without the diagnose model's source and its selector. A resume's sources
+	// are not judged. A spent context would fail the second ask for a reason
+	// that hides the first.
 	if err != nil && sctx.Err() == nil && spec.Resumes == "" && len(needed) < len(req.Sources) {
 		req.Sources = needed
 		ans, err = slipGrant(sctx, serviceURL, req)

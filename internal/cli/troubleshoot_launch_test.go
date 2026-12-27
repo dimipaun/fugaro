@@ -438,6 +438,71 @@ func TestTroubleshootLaunchGrantsTheDiagnoseModelsPool(t *testing.T) {
 	}
 }
 
+// tcDiagnoseOwnPoolYAML routes every model the run calls through the team pool
+// and the diagnose model through the launcher's own: the state #7147 is about,
+// where the model's own entry reaches a source the launch may not take (several
+// of the launcher's pools and none designated, D4762) and no other model of the
+// run names it.
+const tcDiagnoseOwnPoolYAML = `model_routing:
+    - match: claude-*
+      chain:
+        - kind: pool
+          pool: team
+    - match: ` + tcDiagnoseModel + `
+      chain:
+        - kind: launcher-pool
+`
+
+// TestTroubleshootLaunchKeepsItsSlipWhenTheDiagnoseSourceIsRefused is #7147: the
+// teach of #7053 joins the diagnose model to the grant's own list so its source
+// is covered, and that must never cost the launch the slip `main`'s grant had.
+// The table entry of the model can reach a source the launch may not take at all
+// — the launcher's own pool with several held and none designated — where no
+// other model of the run names it, and the grant that named it is the whole
+// grant refused (CS14).
+//
+// The launch asks again without the diagnose model's source, which is the run
+// it started before the model joined the list, and the request that lands is the
+// run's own sources. Before the fix `needed` carried the model's source too, so
+// the second ask named it again and the refusal was the launch's own.
+func TestTroubleshootLaunchKeepsItsSlipWhenTheDiagnoseSourceIsRefused(t *testing.T) {
+	r := newSlipLaunchRigOver(t, func(t *testing.T, f *launchBudgetFixture) {
+		chainCheckout(t, f.cloudFixture, tcDiagnoseLaunchYAML)
+		f.appendConfig(t, tcDiagnoseOwnPoolYAML)
+	})
+	r.spec.ProjectLayer = chainLayer(tcDiagnoseLaunchYAML)
+	text, ok := recipe.CatalogText(recipe.TroubleshootRecipe)
+	if !ok {
+		t.Fatalf("%s is not in the catalog", recipe.TroubleshootRecipe)
+	}
+	r.spec.Recipe = &task.Recipe{Name: recipe.TroubleshootRecipe, Source: string(recipe.SourceCatalog), SHA256: recipe.Sum(text), YAML: string(text)}
+	r.spec.Mode = recipe.ModeArtifact
+	r.spec.ReviewClass = true
+	if err := runstore.Open(r.env.bucket.Bucket, appSlug, r.spec.RunID).WriteTask(context.Background(), r.spec); err != nil {
+		t.Fatal(err)
+	}
+	own := creds.GrantSource{Kind: string(routing.KindLauncherPool)}
+	plain := r.launch(t, func(req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+		if slices.Contains(req.Sources, own) {
+			return credsvc.SlipGrantResponse{}, &multiplePoolsError{}
+		}
+		return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, nil
+	})
+	if !slices.Contains(plain, envSlip+"="+fakeSlipID) {
+		t.Errorf("the launch handed the job %v, want its slip: the diagnose model's own source must never cost it", plain)
+	}
+	if r.calls != 2 {
+		t.Errorf("the launch made %d grant calls, want two: the second without the diagnose model's source", r.calls)
+	}
+	if slices.Contains(r.req.Sources, own) {
+		t.Errorf("the second grant asked for %+v, want the run's own sources without the diagnose model's: the model's source must never cost the launch its slip", r.req.Sources)
+	}
+	want := creds.GrantSource{Kind: string(routing.KindPool), Pool: "team"}
+	if !slices.Contains(r.req.Sources, want) {
+		t.Errorf("the second grant asked for %+v, want the run's own source %+v in it", r.req.Sources, want)
+	}
+}
+
 // TestRunGrantsNoDiagnoseModelWithoutTheDiagnoseStep: the diagnose model is no
 // rung of a run whose recipe holds no diagnose step, and the launch must not
 // ask the service for its source. An installation sets agent.models.diagnose for
