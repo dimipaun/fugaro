@@ -122,6 +122,17 @@ FAILED 2026-01-10 and that never took place.
 ## Check 19: a longer word ending in a marker is no record (run by you; FAILED 2026-01-11, with the BYPASS 2026-01-12 still in place)
 
 **FAILED 2026-01-11.** The gate row.
+
+## Check 20: a record directly under another (run by you; NOT RUN)
+
+**Ran 2026-01-13 (owner): the scope fact FAILED.**
+Ran 2026-01-14 (owner): every row PASSED.
+
+## Check 21: a record that opens a code block (run by you; NOT RUN)
+
+` + "```" + `
+Ran 2026-01-15 (owner): every row PASSED.
+` + "```" + `
 `
 
 type todoRow struct {
@@ -164,7 +175,7 @@ func TestLiveChecksTodoJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &rows); err != nil {
 		t.Fatalf("todo.sh --json did not print JSON: %v\n%s", err, out)
 	}
-	// 1, 2, 6, 9, 14, 16 and 18 have a recorded pass and are not rows at all: the point of
+	// 1, 2, 6, 9, 14, 16, 18, 20 and 21 have a recorded pass and are not rows at all: the point of
 	// the list is the checks still owed.
 	want := []todoRow{
 		{Check: "3", Class: "FAILED"},

@@ -12,8 +12,9 @@
 # `PASSED <date>`, `FAILED <date>`, `PASS <date>` and `FAIL <date>` (a comma
 # allowed), `Result, <date>` and a `RESULT: PASS|FAIL` line -- and classifies
 # the check by its latest dated record. A marker counts where it stands as a
-# word of its own, and in the body only where it starts a paragraph or is set
-# in bold: a wrapped line of prose is not a record.
+# word of its own, and in the body only where it starts a paragraph or a code
+# block, stands directly under another record, or is set in bold: a wrapped
+# line of prose is not a record.
 #
 #   PASSED   the latest record says PASS, PASSED, PASSES or DONE, with no row
 #            left unmeasured
@@ -203,7 +204,7 @@ BEGIN {
   if (!started) next
   line = $0
   wasbrk = brk
-  brk = (trim(line) == "")
+  brk = (trim(line) == "" || line ~ /^[ \t]*```/)
   # A command continued over lines is one command: join it, dropping each
   # line's own continuation backslash, and offer it once the last line is in.
   if (pending != "") {
@@ -218,10 +219,12 @@ BEGIN {
     next
   }
   # A marker that opens a wrapped line of prose is a sentence going on, not a
-  # record: a record starts its paragraph or is set in bold.
+  # record: a record starts its paragraph or a code block, stands directly
+  # under another record, or is set in bold.
   if (line ~ ("^[ \t]*\\**[ \t]*" mark) && (wasbrk || line ~ /^[ \t]*\*/)) {
     records(line)
     open = 1
+    brk = 1
     next
   }
   if (line ~ /^[ \t]*\**[ \t]*(CHECK [0-9]+[A-Za-z]? )?RESULT:[ \t]*(PASS|FAIL|DONE|PASSED|FAILED)/ && line !~ /\|/) {
