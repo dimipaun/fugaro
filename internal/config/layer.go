@@ -930,12 +930,17 @@ func strictProblems(data, decoded []byte, retired []string, err error) []Problem
 	return own
 }
 
+// layerNewestVersion is the newest project layer version this release reads. A
+// file above it was written by a newer Fugaro, and the refusal names that
+// release rather than a version its author cannot write.
+const layerNewestVersion = 2
+
 // layerVersionSupported is whether this release reads a project layer at
 // version v: 1, whose profile commands are strings, or 2, whose are lists (R4).
 // The layer carries its own version and has no conversion chain (F1), so this
 // is not fugaro.yaml's SupportedVersions, and it is the one place the layer's
 // support is recorded.
-func layerVersionSupported(v int) bool { return v == 1 || v == 2 }
+func layerVersionSupported(v int) bool { return v == 1 || v == layerNewestVersion }
 
 // layerCommandShapeProblems is R3's rule on the project layer's own tree (F9):
 // a version-2 layer refuses a string in a profile's six command keys, and a
@@ -1245,7 +1250,14 @@ func validateLayer(l *ProjectRepos, a ReposAnchor) []Problem {
 		ps = append(ps, Problem{Path: path, Message: fmt.Sprintf(format, args...)})
 	}
 	if !layerVersionSupported(l.Version) {
-		add("version", "must be 1 or 2")
+		if l.Version > layerNewestVersion {
+			// A newer release wrote this file, so its shape is that release's to
+			// read: the owner upgrades instead of downgrading a document whose
+			// keys this binary does not know (the reader-first rule, D3422).
+			add("version", "is %d, newer than the %d this release reads: brew upgrade dimipaun/tap/fugaro", l.Version, layerNewestVersion)
+		} else {
+			add("version", "must be 1 or 2")
+		}
 	}
 	switch {
 	case !ProjectNameRE.MatchString(l.Project):
