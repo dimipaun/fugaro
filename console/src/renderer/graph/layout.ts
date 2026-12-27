@@ -78,7 +78,7 @@ import type {
   Positions,
   RouteSection,
 } from './layout-client'
-import { GRAPH_MAX_PLANS, GRAPH_NODE_HEIGHT, GRAPH_NODE_WIDTH } from './model'
+import { GRAPH_COMPACT_HEIGHT, GRAPH_COMPACT_WIDTH, GRAPH_MAX_PLANS, GRAPH_NODE_HEIGHT, GRAPH_NODE_WIDTH } from './model'
 import type { GraphColumn, GraphModel } from './model'
 
 /**
@@ -167,6 +167,50 @@ const LAYOUT_OPTIONS: Readonly<Record<string, string>> = Object.freeze({
 
 const REQUEST: LayoutRequest = Object.freeze({ layoutOptions: LAYOUT_OPTIONS })
 
+/** COMPACT_LAYER_WIDTH is the most cards a layer of a compact graph holds: what
+ * the pane of the console's own window shows across at `GRAPH_MIN_SCALE`. */
+export const COMPACT_LAYER_WIDTH = 6
+
+/**
+ * COMPACT_REQUEST packs a graph of compact cards (the owner, 2026-12-26):
+ * Coffman-Graham layering wraps a wide level into layers of at most
+ * `COMPACT_LAYER_WIDTH`, every card still below what it needs; edges into one
+ * card meet at one point; and the gaps are small, no heading being drawn in them.
+ */
+const COMPACT_REQUEST: LayoutRequest = Object.freeze({
+  layoutOptions: Object.freeze({
+    ...LAYOUT_OPTIONS,
+    // Straight lines are followed by eye where merged right angles read as frames.
+    'elk.edgeRouting': 'POLYLINE',
+    'elk.layered.layering.strategy': 'COFFMAN_GRAHAM',
+    'elk.layered.layering.coffmanGraham.layerBound': String(COMPACT_LAYER_WIDTH),
+    'elk.layered.mergeEdges': 'true',
+    'elk.layered.spacing.nodeNodeBetweenLayers': '24',
+    'elk.spacing.nodeNode': '14',
+    'elk.spacing.componentComponent': '14',
+    'elk.layered.spacing.edgeEdgeBetweenLayers': '4',
+    'elk.layered.spacing.edgeNodeBetweenLayers': '8',
+  }),
+})
+
+/** isCompact says a stream's cards have nothing but a title and a word to draw. */
+function isCompact(column: GraphColumn): boolean {
+  return column.plans.every(
+    (plan) =>
+      plan.releases.length === 0 &&
+      plan.nodes.every(
+        (node) =>
+          node.prNumber === null && node.run.ok && node.run.text === '' && node.mark.ok && node.mark.text === '',
+      ),
+  )
+}
+
+function cardSize(column: GraphColumn): { readonly width: number; readonly height: number } {
+  return isCompact(column)
+    ? { width: GRAPH_COMPACT_WIDTH, height: GRAPH_COMPACT_HEIGHT }
+    : { width: GRAPH_NODE_WIDTH, height: GRAPH_NODE_HEIGHT }
+}
+
 /**
  * structureHash is the key the cache is kept by: everything one stream's
  * *positions* depend on, and nothing else. Two streams with the same hash draw
@@ -194,9 +238,10 @@ const REQUEST: LayoutRequest = Object.freeze({ layoutOptions: LAYOUT_OPTIONS })
  * the engine: what an expansion costs is one plan's layout and never the picture's.
  */
 export function structureHash(column: GraphColumn): string {
+  const size = cardSize(column)
   const parts: string[] = [
-    part(String(GRAPH_NODE_WIDTH)),
-    part(String(GRAPH_NODE_HEIGHT)),
+    part(String(size.width)),
+    part(String(size.height)),
     part(String(column.plans.length)),
   ]
   for (const plan of column.plans) {
@@ -306,10 +351,11 @@ export class GraphLayout {
     const linked = new Set(graph.edges.flatMap((edge) => [...edge.sources, ...edge.targets]))
     const flat = column.plans.every((plan) => plan.releases.length === 0)
     const loose = flat ? graph.children.filter((node) => !linked.has(node.id)) : []
-    if (loose.length < 2) return this.client.layout(graph, REQUEST)
+    const request = isCompact(column) ? COMPACT_REQUEST : REQUEST
+    if (loose.length < 2) return this.client.layout(graph, request)
     if (loose.length === graph.children.length) return Promise.resolve(withGrid({ nodes: [], edges: [] }, loose))
     const joined = { ...graph, children: graph.children.filter((node) => linked.has(node.id)) }
-    return this.client.layout(joined, REQUEST).then((placed) => withGrid(placed, loose))
+    return this.client.layout(joined, request).then((placed) => withGrid(placed, loose))
   }
 
   private evict(): void {
@@ -341,9 +387,10 @@ export class GraphLayout {
 export function graphOf(column: GraphColumn): LayoutGraph {
   const children: LayoutNode[] = []
   const edges: LayoutEdge[] = []
+  const size = cardSize(column)
   for (const plan of column.plans) {
     for (const node of plan.nodes) {
-      children.push({ id: nodeKey(plan.id, node.id), width: GRAPH_NODE_WIDTH, height: GRAPH_NODE_HEIGHT })
+      children.push({ id: nodeKey(plan.id, node.id), ...size })
     }
     for (const edge of plan.edges) {
       edges.push({
@@ -381,17 +428,25 @@ const GRID_GAP = 24
 function withGrid(placed: Positions, loose: readonly LayoutNode[]): Positions {
   const left = placed.nodes.length === 0 ? 0 : Math.min(...placed.nodes.map((node) => node.x))
   const right = Math.max(left, ...placed.nodes.map((node) => node.x + node.width))
-  const top = placed.nodes.length === 0 ? 0 : Math.max(...placed.nodes.map((node) => node.y + node.height)) + GRID_GAP * 3
-  const pitch = GRAPH_NODE_WIDTH + GRID_GAP
-  const columns = Math.max(Math.floor((right - left + GRID_GAP) / pitch), Math.min(4, loose.length))
+  const top = placed.nodes.length === 0 ? 0 : Math.max(...placed.nodes.map((node) => node.y + node.height)) + GRID_GAP * 2
+  const size = loose[0] ?? { width: GRAPH_NODE_WIDTH, height: GRAPH_NODE_HEIGHT }
+  const compact = size.width === GRAPH_COMPACT_WIDTH
+  const gap = compact ? 14 : GRID_GAP
+  const pitch = size.width + gap
+  const columns = Math.max(Math.floor((right - left + gap) / pitch), Math.min(compact ? COMPACT_LAYER_WIDTH : 4, loose.length))
   const nodes = loose.map((node, at) => ({
     id: node.id,
     x: left + (at % columns) * pitch,
-    y: top + Math.floor(at / columns) * (GRAPH_NODE_HEIGHT + GRID_GAP),
+    y: top + Math.floor(at / columns) * (size.height + gap),
     width: node.width,
     height: node.height,
   }))
-  return { nodes: [...placed.nodes, ...nodes], edges: placed.edges }
+  // A compact graph narrower than its grid is centred over it.
+  const dx = compact && placed.nodes.length > 0 ? Math.max(0, Math.min(columns, loose.length) * pitch - gap - (right - left)) / 2 : 0
+  return {
+    nodes: [...placed.nodes.map((node) => ({ ...node, x: node.x + dx })), ...nodes],
+    edges: placed.edges.map((edge) => ({ id: edge.id, sections: edge.sections.map((section) => moved(section, -dx, 0)) })),
+  }
 }
 
 /**

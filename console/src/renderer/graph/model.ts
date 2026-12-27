@@ -95,6 +95,11 @@ export const GRAPH_MAX_TITLE_CODE_POINTS = 200
 export const GRAPH_NODE_WIDTH = 260
 export const GRAPH_NODE_HEIGHT = 88
 
+/** The box of a card with no run, pull request or mark to draw (every card of a
+ * window): two lines of title and the state's word. */
+export const GRAPH_COMPACT_WIDTH = 208
+export const GRAPH_COMPACT_HEIGHT = 58
+
 /**
  * STATE_WORDS is every word a node can carry, in the order the design's §3.9
  * amendment lists them (`docs/console-styling/spec.md`): each animated state

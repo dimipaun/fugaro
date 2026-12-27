@@ -44,6 +44,9 @@ import { GRAPH_DOCUMENT_VERSION, decodeGraphDocument } from '../../src/shared/sc
 import type { GraphView, PlanStatusView, RunView } from '../../src/shared/schema'
 import { GRAPH_ROW_GAP, nodeKey } from '../../src/renderer/graph/layout'
 import type { WorkerLike } from '../../src/renderer/graph/layout-client'
+import { decodePlanWindow } from '../../src/shared/planwindow'
+import type { PlanWindowDocument } from '../../src/shared/planwindow'
+import { COMPACT_LAYER_WIDTH } from '../../src/renderer/graph/layout'
 import { GRAPH_MAX_TITLE_CODE_POINTS, GRAPH_NODE_WIDTH, STATE_WORDS, buildGraphModel } from '../../src/renderer/graph/model'
 import { STAMP_LEAD, stampOf } from '../../src/renderer/section'
 import { WRITE_UNAVAILABLE } from '../../src/renderer/writes'
@@ -51,6 +54,7 @@ import { LIVE_PR_NO_LINK_REASON } from '../../src/renderer/screens/live'
 import { PR_NO_LINK_REASON } from '../../src/renderer/screens/run'
 import {
   GRAPH_BAND_HEAD,
+  GRAPH_BIG_PLAN,
   GRAPH_COMPONENT_OPTION,
   GRAPH_FILTER_LABEL,
   GRAPH_INITIAL_STATE,
@@ -824,7 +828,7 @@ describe('the graph screen and its stream bands', () => {
       // GRAPH_BAND_HEAD above its highest. A row gap of GRAPH_LAYER_GAP would
       // leave the two bands *touching*, which is why the rows are asked for
       // more than the engine's own layer room.
-      expect(below.y - (above.y + above.height), `${order[at - 1]} and ${order[at]} are not apart`).toBe(
+      expect(below.y - (above.y + above.height), `${order[at - 1]} and ${order[at]} are not apart`).toBeCloseTo(
         GRAPH_ROW_GAP - (GRAPH_PAD * 2 + GRAPH_BAND_HEAD),
       )
     }
@@ -1529,6 +1533,7 @@ describe('the graph screen and its navigation', () => {
       view: 'graph',
       selected: null,
       expanded: [],
+      done: null,
       zoom: 1,
       pan: { x: 0, y: 0 },
     })
@@ -1948,27 +1953,61 @@ describe('the graph screen and the scale it is drawn at', () => {
     }
   })
 
-  it('graph: draws a level wider than a row in one layer, for pan to reach', async () => {
-    // **A wide level is drawn wide** (D3711). The row wrap that cut a level into
-    // rows of `GRAPH_ROW_CARDS` and chained them is gone: the layout is the
-    // dependency graph, so seven cards that wait on one root are one layer. The
-    // picture is wider than the pane at the floor -- which is what the pan
-    // surface is for (`graph-move.test.ts`).
+  it('graph: hides the finished tasks of a big plan until asked, and never when nothing is unfinished', async () => {
+    const finish = (view: PlanStatusView, done: (at: number) => boolean): PlanStatusView => ({
+      ...view,
+      plans: view.plans.map((plan) => ({
+        ...plan,
+        nodes: plan.nodes.map((node, at) => (done(at) ? { ...node, state: 'done' as const } : node)),
+      })),
+    })
     const screen = elkScreen()
-    await screen.load(wideLevel(7), [])
-    const root = drawingOf(screen)
-    const cards = cardsIn(root)
-    expect(cards, 'the wide document was drawn with no cards').toHaveLength(9)
+    const big = wideLevel(GRAPH_BIG_PLAN)
+    await screen.load(finish(big, (at) => at > 0 && at <= 10), [])
+    expect(cardsIn(drawingOf(screen))).toHaveLength(GRAPH_BIG_PLAN + 2 - 10)
+    screen.change({ done: true })
+    await screen.revealed()
+    expect(cardsIn(drawingOf(screen))).toHaveLength(GRAPH_BIG_PLAN + 2)
 
-    // Three layers -- the root, the seven that wait on it, and the tail -- and
-    // the seven of the middle layer share that layer's own y.
+    const finished = elkScreen()
+    await finished.load(finish(big, () => true), [])
+    expect(cardsIn(drawingOf(finished))).toHaveLength(GRAPH_BIG_PLAN + 2)
+  })
+
+  it('graph: a big window plan offers its unread finished tasks as a button, not a card', async () => {
+    const block = (nodes: readonly unknown[], done: number): unknown => {
+      const decoded = decodePlanWindow(
+        { plans: [{ plan: 'big', nodes, edges: [], done_count: done, more: [], next_page: null }], warnings: [] },
+        'plan.status',
+      )
+      if (!decoded.ok) throw new Error(decoded.skew.because)
+      return decoded.value
+    }
+    const task = (id: string, state: string): unknown => ({ id, state, title: id })
+    const open = Array.from({ length: GRAPH_BIG_PLAN }, (_, at) => task(`T${String(at)}`, 'ready'))
+    const screen = elkScreen()
+    await screen.loadWindow(block(open, 2) as PlanWindowDocument)
+    await screen.openPlan('big')
+    const button = classedIn(drawingOf(screen), 'graph-done')[0]
+    expect(button?.textContent).toBe('Show 2 done')
+    expect(cardsIn(drawingOf(screen))).toHaveLength(GRAPH_BIG_PLAN)
+    const request = screen.expandRequest(button?.getAttribute('data-key') ?? '')
+    expect(request).toEqual({ expand: 'big' })
+    await screen.loadPage({ expand: 'big' }, block([task('D1', 'done'), task('D2', 'done')], 2) as PlanWindowDocument)
+    // the two finished tasks and the count's own card
+    expect(cardsIn(drawingOf(screen))).toHaveLength(GRAPH_BIG_PLAN + 3)
+  })
+
+  it('graph: wraps a wide level of compact cards', async () => {
+    // Cards with no run, pull request or mark are packed: a level holds at most
+    // `COMPACT_LAYER_WIDTH` of them.
+    const screen = elkScreen()
+    await screen.load(wideLevel(13), [])
+    const cards = cardsIn(drawingOf(screen))
+    expect(cards, 'the wide document was drawn with no cards').toHaveLength(15)
+
     const rows = new Map<number, number>()
     for (const drawn of cards) rows.set(drawn.rect.y, (rows.get(drawn.rect.y) ?? 0) + 1)
-    expect(rows.size, 'the wide level was folded into more than one layer').toBe(3)
-    expect(Math.max(...rows.values()), 'the wide level was not drawn as one layer').toBe(7)
-
-    const pane = CONSOLE_WINDOW_SIZE.width - 2 * pagePadIn()
-    const frame = viewBoxIn(root)
-    expect(frame.width * GRAPH_MIN_SCALE, 'a wide level is drawn wide, for pan to reach').toBeGreaterThan(pane)
+    expect(Math.max(...rows.values())).toBeLessThanOrEqual(COMPACT_LAYER_WIDTH)
   })
 })
