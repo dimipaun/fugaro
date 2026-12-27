@@ -1780,7 +1780,9 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 	}
 	// What the gate just read, kept across createTask: a repeated --run-id or a
 	// --retry keeps the stored task, and its list may be the job account's own
-	// writing, so it is rewritten from the fresh read (as a resume does).
+	// writing, so it is rewritten from the fresh read (as a resume does). The
+	// guard is not gatesKnownFailures: the runner reads the field whatever the
+	// recipe, so a launch that gates none still clears a stored list.
 	gated := spec.KnownFailures
 	if o.retry == "" {
 		if err := createTask(ctx, env, s, spec, warn); err != nil {
@@ -1793,7 +1795,7 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 			announceProjectLayer(warn, spec, layerData)
 		}
 	}
-	if prior == nil && gatesKnownFailures(ctx, spec) {
+	if prior == nil {
 		spec.KnownFailures = gated
 		if err := restampKnownFailures(ctx, env, s, spec, warn); err != nil {
 			return launchResult{}, err

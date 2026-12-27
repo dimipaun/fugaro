@@ -1039,12 +1039,14 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 	}
 	// The list the gate just read, kept across createTask: createTask keeps a
 	// stored task, and its list may be the job's own writing, so it is rewritten
-	// from the fresh read (as a resume does).
+	// from the fresh read (as a resume does). The guard is not gatesKnownFailures:
+	// the runner reads the field whatever the recipe, so a launch that gates none
+	// still clears a stored list.
 	gated := ts.KnownFailures
 	if err := createTask(ctx, l.env, s, ts, l.stderr); err != nil {
 		return "", nil, err
 	}
-	if prior == nil && gatesKnownFailures(ctx, ts) {
+	if prior == nil {
 		ts.KnownFailures = gated
 		if err := restampKnownFailures(ctx, l.env, s, ts, l.stderr); err != nil {
 			return "", nil, err

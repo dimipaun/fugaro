@@ -147,6 +147,19 @@ func TestKnownFailuresGate(t *testing.T) {
 			t.Fatalf("calls %d, known_failures = %+v", *calls, k)
 		}
 	})
+	t.Run("a repeated run ID inherits fix_ci", func(t *testing.T) {
+		f, read := setup(t)
+		spec := firstRunSpec(id)
+		spec.KnownFailures = &task.KnownFailures{FixCI: true}
+		seedSpec(t, f, spec, false)
+		calls := fakeCIRead(t, red("a", "b", "c"), nil)
+		if _, _, err := execute(t, "run", "--repo", "acme/app", "--ref", "main", "--run-id", id, "x"); err != nil {
+			t.Fatal(err)
+		}
+		if k := read().KnownFailures; *calls != 0 || k == nil || !k.FixCI || len(k.Tests) != 0 {
+			t.Fatalf("calls %d, known_failures = %+v", *calls, k)
+		}
+	})
 	t.Run("a repeated run ID ignores the field", func(t *testing.T) {
 		setup(t)
 		fakeCIRead(t, red("a"), nil)
@@ -168,6 +181,41 @@ func TestKnownFailuresGate(t *testing.T) {
 			t.Fatal(err)
 		}
 		if k := read().KnownFailures; k == nil || !slices.Equal(k.Tests, []string{"real"}) {
+			t.Fatalf("known_failures = %+v", k)
+		}
+	})
+	t.Run("a repeated run ID clears the list for a non-gated run", func(t *testing.T) {
+		f, read := setup(t)
+		// A review launch gates no known failures, so it stores no list of its
+		// own; a list a run's job account wrote onto the task must not survive
+		// the repeat either, since the runner reads the field whatever the
+		// recipe.
+		args := []string{"run", "--repo", "acme/app", "--ref", "main", "--run-id", id, "--recipe", "review-only", "--pr", "7"}
+		if _, _, err := execute(t, args...); err != nil {
+			t.Fatal(err)
+		}
+		// The task a launcher stored but never started: drop its launch record
+		// and claim, plant a list, and repeat.
+		b, _ := blob.OpenBucket(context.Background(), f.bucket)
+		defer b.Close()
+		s := runstore.Open(b, appSlug, id)
+		for _, name := range []string{"launch.json", "launching"} {
+			if err := s.DeleteFile(context.Background(), name); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ts, err := s.ReadTask(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ts.KnownFailures = &task.KnownFailures{Tests: []string{"planted"}}
+		if err := s.WriteTask(context.Background(), ts); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := execute(t, args...); err != nil {
+			t.Fatal(err)
+		}
+		if k := read().KnownFailures; k != nil {
 			t.Fatalf("known_failures = %+v", k)
 		}
 	})
