@@ -506,9 +506,9 @@ None: the plan holds no contract.
 
 ## Checks the plan takes (Checks 700–703, owner-run)
 
-- **Check 700** (R2, R3): on a sandbox installation, `fugaro update` at the terminal on two machines installs the unit on both; one holds the lease, the other stands by; setting `orchestrator_enabled: false` stops launches on the live one within one tick, and a run already going finishes; then leave one machine on the release behind holding the lease after the other has moved the state version, and read whether launches stall (U5). **You** run it; no agent runs any step.
+- **Check 700** (WAIVED by the owner 2026-12-26, never run) (R2, R3): on a sandbox installation, `fugaro update` at the terminal on two machines installs the unit on both; one holds the lease, the other stands by; setting `orchestrator_enabled: false` stops launches on the live one within one tick, and a run already going finishes; then leave one machine on the release behind holding the lease after the other has moved the state version, and read whether launches stall (U5). **You** run it; no agent runs any step.
 - **Check 701** (R4, G3, G5, W1, B7): start a sandbox run by hand with `--plan-task`, then let `update` install the daemon; it adopts the run, the session imports its plan, one `plan_approve`, merge the pull request, and the dependent launches; repeat the merge step on the sandbox Bitbucket repository.
-- **Check 702** (E1): from a run's final record to its dependent's launch, under 10 s on a laptop that is awake; after a sleep, within one ceiling of waking. Read the RTDB plan's connection limit first (U1).
+- **Check 702** (WAIVED by the owner 2026-12-26, never run) (E1): from a run's final record to its dependent's launch, under 10 s on a laptop that is awake; after a sleep, within one ceiling of waking. Read the RTDB plan's connection limit first (U1).
 - **Check 703** (B3, B4, B5, B9, G4): on the sandbox repository, an open issue becomes a backlog item; with `mirror: true`, an item becomes an issue and is not ingested back; a run for the issue's item opens a pull request with `Fixes #N`, and merging it closes the issue. Settles U4; **U3 is settled already** (the owner, 2026-11-17: the App holds `issues: write` and Fugaro requires it), and this check then reads the route against a sandbox installation that has accepted the grant.
 
 ## After-deploy steps
