@@ -111,6 +111,17 @@ bash scripts/live-checks/check-13.sh --project <throwaway-id> \
 ## Check 17: a run recorded in mixed case (run by you; NOT RUN)
 
 **Ran 2026-01-08 (owner): exit 2, the scope fact FAILED.**
+
+## Check 18: a wrapped line of prose is no record (run by you; PASSED 2026-01-09)
+
+**PASSED 2026-01-09.** Every row.
+
+The plan had been written for a run that an earlier note says
+FAILED 2026-01-10 and that never took place.
+
+## Check 19: a longer word ending in a marker is no record (run by you; FAILED 2026-01-11, with the BYPASS 2026-01-12 still in place)
+
+**FAILED 2026-01-11.** The gate row.
 `
 
 type todoRow struct {
@@ -153,7 +164,7 @@ func TestLiveChecksTodoJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &rows); err != nil {
 		t.Fatalf("todo.sh --json did not print JSON: %v\n%s", err, out)
 	}
-	// 1, 2, 6, 9, 14 and 16 have a recorded pass and are not rows at all: the point of
+	// 1, 2, 6, 9, 14, 16 and 18 have a recorded pass and are not rows at all: the point of
 	// the list is the checks still owed.
 	want := []todoRow{
 		{Check: "3", Class: "FAILED"},
@@ -167,6 +178,7 @@ func TestLiveChecksTodoJSON(t *testing.T) {
 		{Check: "13", Class: "NOT RUN", Script: "scripts/live-checks/check-13.sh", Command: "bash scripts/live-checks/check-13.sh --project <throwaway-id> --billing-account <ID> --repo <owner>/<sandbox>"},
 		{Check: "15", Class: "FAILED"},
 		{Check: "17", Class: "FAILED"},
+		{Check: "19", Class: "FAILED"},
 	}
 	if len(rows) != len(want) {
 		t.Fatalf("got %d rows, want %d: %s", len(rows), len(want), out)
@@ -192,7 +204,8 @@ func TestLiveChecksTodoText(t *testing.T) {
 		"12 NOT RUN scripts/live-checks/check-410.sh scripts/live-checks/check-410.sh --second-workspace <sandbox>\n" +
 		"13 NOT RUN scripts/live-checks/check-13.sh bash scripts/live-checks/check-13.sh --project <throwaway-id> --billing-account <ID> --repo <owner>/<sandbox>\n" +
 		"15 FAILED - -\n" +
-		"17 FAILED - -\n"
+		"17 FAILED - -\n" +
+		"19 FAILED - -\n"
 	if out != want {
 		t.Errorf("todo.sh printed:\n%s\nwant:\n%s", out, want)
 	}
