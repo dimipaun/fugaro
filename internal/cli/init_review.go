@@ -240,12 +240,13 @@ func coverSentence(items []string) string {
 // under it is the one written for that session (CLAUDE.md, D3425 — an agent's
 // update reaches every stage). What the gate never stands in for keeps the
 // refusal a marked session has always read: a plan the review did not announce
-// (notCovered, which prints its note and then takes ask below — a delete, a
-// replace, an IAM grant), and every step of a project whose read did not
-// answer.
+// (notCovered — a delete, a replace, an IAM grant), and every step of a project
+// whose read did not answer. Both are refused before anything is printed: the
+// note below is written for a person who is deciding, and nobody is deciding
+// here.
 func (r *initRun) askOrdinary(what, notCovered string) (bool, error) {
-	if m := agentMarker(os.Getenv, r.stdinTerminal()); m != "" && notCovered == "" {
-		if !r.gateStandsIn() {
+	if m := agentMarker(os.Getenv, r.stdinTerminal()); m != "" {
+		if notCovered != "" || !r.gateStandsIn() {
 			return false, &initflow.AgentError{Marker: m}
 		}
 		r.willDo(what)
