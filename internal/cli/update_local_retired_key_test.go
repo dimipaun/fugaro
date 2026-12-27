@@ -1263,3 +1263,20 @@ func TestPrintVarsRefusesABrokenSettingsFile(t *testing.T) {
 // schedule value is observable in the tfvars.
 const scheduleCatalog = "base_images: { base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc }\n" +
 	"image_catalog:\n  entries:\n    - name: tools\n      tags: [node]\n      source: { kind: inline, inline: \"FROM scratch\\n\" }\n"
+
+// TestSchedulesReadAPublishedLayerThroughARetiredKeyAndAnUnknownSecret: neither
+// says anything about the schedules, so neither refuses nor gives the defaults.
+func TestSchedulesReadAPublishedLayerThroughARetiredKeyAndAnUnknownSecret(t *testing.T) {
+	lc := &localcfg.Config{Name: initProjectName, GCPProject: initProject}
+	const stopped = "jobs: { catalog_check: { paused: true } }\n"
+	for name, doc := range map[string]string{
+		"retired key":                          retiredLayer() + stopped,
+		"secret this machine has no entry for": stopped + strings.Replace(testProjectLayer, "test: sh test.sh }", "test: sh test.sh }\n    secrets: [{ name: npm-token, env: NPM_TOKEN }]", 1),
+	} {
+		spec := infra.InstallationSpec{CatalogCheck: &infra.CatalogCheckSpec{}}
+		got, err := schedulesFromDoc(spec, []byte(doc), lc)
+		if err != nil || !got.CatalogCheck.Paused {
+			t.Errorf("%s: paused=%v err=%v", name, got.CatalogCheck.Paused, err)
+		}
+	}
+}

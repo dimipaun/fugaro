@@ -734,6 +734,8 @@ func (r *initRun) publishedJobsPaused(ctx context.Context, lc *localcfg.Config, 
 // file is read and judged already (localLayer), so only the published object or
 // a merge that fell back to it reaches this check.
 func schedulesFromDoc(spec infra.InstallationSpec, doc []byte, lc *localcfg.Config) (infra.InstallationSpec, error) {
+	// The next update removes a retired key, so it must not refuse this one.
+	doc, _, _ = retiredKeysRemoved(doc, config.InProject)
 	if _, ps := config.ParseProjectRepos(doc, config.ReposAnchor{Project: lc.Name, GCPProject: lc.GCPProject}); len(ps) > 0 {
 		return spec, publishedLayerRefusal(doc, lc)
 	}
@@ -743,7 +745,9 @@ func schedulesFromDoc(spec infra.InstallationSpec, doc []byte, lc *localcfg.Conf
 // jobsPausedFromDoc sets the spec's two schedules from a project layer
 // document, and returns the spec unchanged where that document does not read.
 func jobsPausedFromDoc(spec infra.InstallationSpec, doc []byte, lc *localcfg.Config) infra.InstallationSpec {
-	l, ps := projectLayerProblems(doc, lc)
+	// Not projectLayerProblems: a secret this machine has no entry for says
+	// nothing about the schedules.
+	l, ps := config.ParseProjectRepos(doc, config.ReposAnchor{Project: lc.Name, GCPProject: lc.GCPProject})
 	if len(ps) > 0 || l == nil {
 		return spec
 	}
