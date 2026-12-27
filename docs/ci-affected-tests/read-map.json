@@ -23164,6 +23164,7 @@
         "docs/ci-affected-tests/read-map.json",
         "docs/model-credentials-routing/**",
         "docs/plans/*",
+        "docs/project-claude-accounts.md",
         "docs/release-streams.yaml",
         "docs/retire-allow-data-to/**",
         "ee/ab/**",

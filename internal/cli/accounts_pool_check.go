@@ -153,7 +153,7 @@ func publishedCraftRefusal(node *projectpolicy.Policy, lc *localcfg.Config, name
 	}
 	for _, craft := range config.CraftNames {
 		if published.Of(craft).Access == name && lc.Crafts.Of(craft).Access == "" && !slices.Contains(removedNames(lc).Crafts, craft) {
-			return fmt.Sprintf("the published craft %s uses %s: run `fugaro accounts craft set %s --access NAME` first",
+			return fmt.Sprintf("the published craft %s uses %s: run `fugaro accounts craft rm %s` first",
 				craft, pluginwire.Printable(name), craft)
 		}
 	}

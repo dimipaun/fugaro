@@ -461,7 +461,7 @@ func TestAccountsRmRefusesAPublishedCraftThatNamesIt(t *testing.T) {
 	accountsRmPublishPolicyNode(t, r, poolCheckNode(t, r, func(node map[string]any) {
 		node["crafts"] = map[string]any{"coder": map[string]any{"access": "team-a"}}
 	}))
-	accountsRmRefusedWhole(t, r, id, "run `fugaro accounts craft set coder --access NAME` first")
+	accountsRmRefusedWhole(t, r, id, "run `fugaro accounts craft rm coder` first")
 }
 
 // TestAccountsRmRefusesACraftNamingAPoolThePendingRemovalTakesAway: a pool the
@@ -1754,7 +1754,7 @@ func TestAccountsRmRefusesAStatedCraftWithAModel(t *testing.T) {
 	r.add(t, "team-a")
 	id := accountsRmSeedBundle(t, r, config.CredentialSecret("team-a"), config.ClaudeAccountSecret("team-b"))
 
-	accountsRmRefusedWhole(t, r, id, "run `fugaro accounts craft set coder --access NAME` first")
+	accountsRmRefusedWhole(t, r, id, "run `fugaro accounts craft rm coder` first")
 }
 
 // TestAccountsRmAsksTheHoldForAPoolAlreadyEmpty: a pool the file already holds
