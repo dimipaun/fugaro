@@ -1501,6 +1501,11 @@ func TestUpdateTakesTheInstallationFromTheCheckout(t *testing.T) {
 		if c := r.o.cloud; r.o.name != "aurora" || c.gcpProject != "aurora-gcp-1" || c.region != "europe-west4" {
 			t.Errorf("name %q, cloud %+v\n%s", r.o.name, c, out.String())
 		}
+		// The file alone named the project, which the installation stage
+		// answers for where the installation is not there (#6929).
+		if !r.projectFromCheckout {
+			t.Errorf("a project taken from the checkout is not recorded as such")
+		}
 	}
 	// A bucket that is not the project's is refused, with the cause.
 	ownedInstallationName = func(context.Context, *localcfg.Config) (string, error) { return "", errors.New("not yours") }
@@ -1526,8 +1531,8 @@ func TestUpdateTakesTheInstallationFromTheCheckout(t *testing.T) {
 	} {
 		o.door = updateDoor.name
 		r = &initRun{o: &o, w: &out, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
-		if taken, err := r.takeCheckoutInstallation(t.Context()); taken || err != nil {
-			t.Errorf("%s: taken %v, %v", name, taken, err)
+		if taken, err := r.takeCheckoutInstallation(t.Context()); taken || err != nil || r.projectFromCheckout {
+			t.Errorf("%s: taken %v, %v, from the checkout %v", name, taken, err, r.projectFromCheckout)
 		}
 	}
 
