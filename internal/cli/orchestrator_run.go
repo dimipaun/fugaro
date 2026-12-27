@@ -301,6 +301,9 @@ type orchestratorDaemon struct {
 	desktop *orchestrator.DesktopSink
 	// deadlines are the project's, as the last policy read left them.
 	deadlines *projectpolicy.OrchestratorDeadlines
+	// issueSyncRead is the project's issue_sync as the last policy read left it,
+	// and issueSyncBuilt the one the tick's issue seams were built from.
+	issueSyncRead, issueSyncBuilt *projectpolicy.IssueSync
 	// launcher is the launcher the tick starts runs through, kept here because
 	// the list of nodes it finds an item in moves with the plans (nodes,
 	// refreshNodes): the tick is built once and the launcher inside it must be
@@ -1252,8 +1255,10 @@ func (d *orchestratorDaemon) caps(ctx context.Context) (orchestrator.Caps, error
 		killOn = found && kg.On
 	}
 	var deadlines *projectpolicy.OrchestratorDeadlines
+	d.issueSyncRead = nil
 	if published != nil {
 		deadlines = published.OrchestratorDeadlines
+		d.issueSyncRead = published.IssueSync
 	}
 	d.deadlines = d.lc.OrchestratorDeadlinesEffective(deadlines)
 	on := published.OrchestratorOn()
@@ -1312,6 +1317,7 @@ func (d *orchestratorDaemon) refreshCaps(ctx context.Context) {
 		caps.KillSwitch = true
 	}
 	d.tick.Caps, d.tick.Deadlines = caps, d.deadlines
+	d.refreshIssueSeams(ctx)
 }
 
 // loop is the daemon's life after start-up: beat, tick, write the cache, check

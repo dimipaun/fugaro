@@ -201,6 +201,8 @@ var managedFencedCommands = map[string]string{
 	"orchestrator run":            "no daemon was started: it takes a lease on the project and writes its state",
 	"pair":                        "nothing was paired: the pairing record is written into the project's own database",
 	"pair revoke":                 "nothing was revoked: the pairing record is dropped from the project's own database",
+	"project issue-sync off":      "nothing was published: the policy node is the project's own",
+	"project issue-sync on":       "nothing was published: the policy node is the project's own",
 	"project lease break":         "nothing was removed: the update lease is an object of the project's state bucket",
 	"project orchestrator off":    "nothing was published: the policy node is the project's own",
 	"project orchestrator on":     "nothing was published: the policy node is the project's own",

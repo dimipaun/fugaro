@@ -326,6 +326,8 @@ var exemptAnswers = map[string]string{
 	"project clone-url add":      "writes one repository's first clone URL into this machine's project config, and prints the row it wrote",
 	"project clone-url set":      "writes one repository's clone URL into this machine's project config, and prints the row it wrote",
 	"project destroy":            "prints what goes, asks the owner's typed ID and prints what is left, by hand",
+	"project issue-sync off":     "publishes the policy with issue_sync cleared, and prints what it wrote",
+	"project issue-sync on":      "publishes the policy with the issue_sync named, and prints what it wrote",
 	"project orchestrator off":   "publishes the policy with orchestrator_enabled false, and prints what it wrote",
 	"project orchestrator on":    "publishes the policy with orchestrator_enabled cleared, and prints what it wrote",
 	"project policy publish":     "publishes the operator's policy, printing its own account of the write by hand",

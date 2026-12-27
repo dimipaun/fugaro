@@ -2046,11 +2046,9 @@ var policyRows = []Row{
 	// path refuse them in that family's name rather than write them somewhere
 	// they do not live: handing orchestration back and naming the repositories
 	// whose issues feed the backlog are not scalars `settings set` may land.
-	// What the family does *not* have is a carrier for either: no key of the
-	// local config states the switch or the adapter (D2701, D2733), so a person
-	// writes the node's own member and `publish` carries it from the node
-	// forward — which is why the two are testdata/writer_gaps.golden's, as the
-	// cascade's own twelve are.
+	// No key of the local config states either (D2701, D2733): `fugaro project
+	// orchestrator` and `fugaro project issue-sync` each write one member of the
+	// live node, and `publish` carries both forward.
 	//
 	// The switch merges by Tighten, and it is the rule rather than a figure
 	// here: false is its stricter value and the only one that can undo the
