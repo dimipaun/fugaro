@@ -45,11 +45,12 @@ func TestTestsSection(t *testing.T) {
 	picks := []testreg.Pick{{Path: planted, Reason: planted}}
 	full := testreg.RunResult{
 		Run: planted, Changed: []string{planted},
-		Files:     []testreg.FileResult{{Path: planted}},
-		Selection: &testreg.Selection{Loop: picks, End: append(picks, picks...), Total: 10},
-		Loop:      testreg.Split{Seconds: 60, SavedSeconds: 600, CompileSeconds: 30, Caught: []string{planted}},
-		CostUSD:   0.25,
-		Misses:    []testreg.Miss{{Test: planted, File: planted, From: planted, To: planted}},
+		Files:       []testreg.FileResult{{Path: planted}},
+		Selection:   &testreg.Selection{Loop: picks, End: append(picks, picks...), Total: 10},
+		Loop:        testreg.Split{Seconds: 60, SavedSeconds: 600, CompileSeconds: 30, Caught: []string{planted}},
+		CostUSD:     0.25,
+		Misses:      []testreg.Miss{{Test: planted, File: planted, From: planted, To: planted}},
+		FullCIError: planted,
 	}
 	result(sel, full)
 	result(outside, full)

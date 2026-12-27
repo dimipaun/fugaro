@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"gocloud.dev/blob/memblob"
+
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -695,6 +698,27 @@ func TestAShortenedListSavesNoTime(t *testing.T) {
 		h.split(verify.Record{Kind: verify.KindTest, Runner: true, TestSelection: &tc.sel}, nil)
 		if h.res.Loop.SavedSeconds != tc.want {
 			t.Errorf("%s: saved %vs, want %vs", name, h.res.Loop.SavedSeconds, tc.want)
+		}
+	}
+}
+
+// TestTestHistoryKeepsAFullCIReasonAlone: a run with nothing else to record
+// still says why it did not read full CI.
+func TestTestHistoryKeepsAFullCIReasonAlone(t *testing.T) {
+	ctx := context.Background()
+	store := testreg.BucketStore{Bucket: blobx.Wrap(memblob.OpenBucket(nil)), Slug: "app"}
+	for reason, want := range map[string]bool{"": false, "full CI was not read: no token": true} {
+		id := fmt.Sprintf("20261021-090000-%04d", len(reason))
+		h := testHistory{
+			records: func() ([]verify.Record, error) { return nil, nil },
+			root:    t.TempDir(), store: store, res: testreg.RunResult{Run: id, FullCIError: reason},
+		}
+		if err := h.save(ctx); err != nil {
+			t.Fatal(err)
+		}
+		res, err := store.Result(ctx, id)
+		if err != nil || (res != nil) != want || (want && res.FullCIError != reason) {
+			t.Errorf("reason %q: record %+v, %v", reason, res, err)
 		}
 	}
 }

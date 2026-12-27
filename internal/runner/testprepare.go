@@ -19,6 +19,8 @@ const (
 	// ciReadTimeout is the CI host's share of it: the rest is for counting what
 	// was read.
 	ciReadTimeout = 3 * time.Minute
+	// maxFullCIErr bounds the reason a run's record keeps, in runes.
+	maxFullCIErr = 500
 )
 
 // ciRuns opens the reader of the repository's full CI, a var so a test can
@@ -58,10 +60,11 @@ func (r *run) prepareTests(ctx context.Context) {
 	if _, err := r.testStore().Fold(ctx, func(reg *testreg.Registry) { testreg.Prune(reg, r.d.WorkDir) }); err != nil {
 		warn("the test registry was not fully updated", err)
 	}
-	// The log is gone with the container; the record keeps the reason.
+	// The log is gone with the container; the record keeps the reason, clipped:
+	// an ingest names every file it skipped.
 	ciWarn := func(msg string, err error) {
 		warn(msg, err)
-		r.tests.fullCIErr = msg + ": " + safetext.OneLine(r.redact(err.Error()))
+		r.tests.fullCIErr = safetext.Clip(msg+": "+safetext.OneLine(r.redact(err.Error())), maxFullCIErr)
 	}
 	if r.wf.TestSelection == nil || r.wf.TestSelection.FullCI.Workflow == "" {
 		return
