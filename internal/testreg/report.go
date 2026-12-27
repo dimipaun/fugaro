@@ -65,8 +65,8 @@ type Report struct {
 	MissesCapped bool    `json:"misses_capped"`
 	Misses       []Miss  `json:"misses"`
 	CostUSD      float64 `json:"selector_cost_usd"`
-	// FullCIUnread counts the runs that could not read full CI, and FullCIError
-	// is the newest one's reason.
+	// FullCIUnread counts the runs that did not fully read full CI, and
+	// FullCIError is the newest one's reason.
 	FullCIUnread int           `json:"full_ci_unread"`
 	FullCIError  string        `json:"full_ci_error,omitempty"`
 	Slowest      []SlowFile    `json:"slowest"`

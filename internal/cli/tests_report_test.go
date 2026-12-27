@@ -70,7 +70,7 @@ func TestTestsReport(t *testing.T) {
 		t.Fatalf("%v (%s)", err, errOut)
 	}
 	for _, want := range []string{"catch rate 50%", "p.TestSeeded", "1 of 4  slow_test.go", "1, 0 of 3",
-		"no full CI run in the registry", "full CI not read by 1 runs, last: full CI was not read: no token"} {
+		"no full CI run in the registry", "full CI not fully read by 1 run, last: full CI was not read: no token"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}

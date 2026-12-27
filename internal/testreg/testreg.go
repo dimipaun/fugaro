@@ -41,8 +41,8 @@ type RunResult struct {
 	// CostUSD is every selector call of the run.
 	CostUSD float64 `json:"cost_usd,omitempty"`
 	Misses  []Miss  `json:"misses,omitempty"`
-	// FullCIError is why the run did not read the repository's full CI; empty
-	// when it did, or reads none.
+	// FullCIError is why the run did not fully read the repository's full CI
+	// (some of it may have been counted); empty when it did, or reads none.
 	FullCIError string `json:"full_ci_error,omitempty"`
 }
 

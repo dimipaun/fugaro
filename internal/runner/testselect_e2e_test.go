@@ -205,6 +205,8 @@ func (f *fakeCI) serve(t *testing.T, token string) string {
 		switch {
 		case f.broken:
 			w.WriteHeader(http.StatusForbidden)
+			// A host may echo the credential; the record must not keep it.
+			_, _ = io.WriteString(w, r.Header.Get("Authorization"))
 		case rest == "workflows/ci.yml/runs" && r.URL.Query().Get("event") == "schedule":
 			_ = json.NewEncoder(w).Encode(map[string]any{"workflow_runs": f.runs})
 		case rest == "workflows/ci.yml/runs":
