@@ -2736,6 +2736,14 @@ func TestUpdateEngineMoveCutsTheFileToTheShell(t *testing.T) {
 	if err == nil || !strings.Contains(all+ErrorText(err), "config publish --executable-changes") {
 		t.Fatalf("the update did not refuse the executable removal, or named no fix: %v\n%s", err, all)
 	}
+	// The cut is the published layer's own shape, so the record it takes with the
+	// move is the published generation: the layer stage reads the shell the cut
+	// left as this machine's own by it, and not as the file to seed over.
+	if _, pubGen, rerr := r.bucket.Read(context.Background(), config.ReposKey); rerr != nil {
+		t.Fatal(rerr)
+	} else if got := r.local(t).LayerGeneration; got != strconv.FormatInt(pubGen, 10) {
+		t.Errorf("the cut file records generation %q, want the published %d:\n%s", got, pubGen, all)
+	}
 
 	// The door the refusal names merges both removals: this machine's of the
 	// profiles and default_profile, the teammate's of the defaults. The repos

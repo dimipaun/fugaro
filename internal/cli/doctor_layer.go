@@ -255,11 +255,12 @@ func localLayerState(lc *localcfg.Config, project string, pub *config.ProjectRep
 	// owner's file would name an edit that lands nowhere and a publish that
 	// replaces every key of the published layer with three.
 	//
-	// A shell that records a generation is not read as that placeholder: it is
-	// the owner's document cut to the anchors by hand, which the next update
-	// publishes or re-seeds. This check reads no bucket, so the record alone
-	// decides — and either reading names the owner the same `fugaro update`.
-	if lc != nil && st.Exists && isLayerShell(lc, data) && !(pub != nil && lc.LayerGeneration != "") {
+	// A shell that records the generation published now is not read as that
+	// placeholder: it is the owner's document cut to the anchors by hand, which
+	// the next update publishes. This check reads no bucket, and a record that
+	// only reads is no answer anyway (bucket.tf keeps every generation under
+	// `fugaro/`), so the published generation is what the record is put against.
+	if lc != nil && st.Exists && isLayerShell(lc, data) && !(pub != nil && lc.LayerGeneration == strconv.FormatInt(gen, 10)) {
 		st.Exists, st.SHA256 = false, ""
 	}
 	if pub == nil {
