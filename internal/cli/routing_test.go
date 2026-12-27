@@ -628,12 +628,11 @@ func routingAppendLocal(t *testing.T, path, lines string) {
 	}
 }
 
-// TestRoutingRmRefusesAnEngineModelsEntry is the red step: an engine's model is
-// a model a run of the project can be served on, so removing the last entry that
-// answers it is refused exactly as a craft's is. Before this, the engines were
-// invisible to the read, the removal landed, and the next `fugaro update`
-// refused the table by naming the engine — a refusal the owner met only after
-// the edit that caused it, with nothing left to undo.
+// TestRoutingRmRefusesAnEngineModelsEntry: an engine's model is a model a run of
+// the project can be served on, so removing the last entry that answers it is
+// refused exactly as a craft's is. Left in, the removal lands and the next
+// `fugaro update` refuses the table by naming the engine — a refusal the owner
+// meets only after the edit that caused it, with nothing left to undo.
 func TestRoutingRmRefusesAnEngineModelsEntry(t *testing.T) {
 	path, _ := routingFixture(t)
 	if out, _, err := execute(t, "routing", "set", "gemini/gemini-3-pro", "launcher-pool"); err != nil {
@@ -675,8 +674,8 @@ func TestRoutingSetIsNotDeadlockedByUnroutedEngineModels(t *testing.T) {
 }
 
 // TestRoutingLsNamesAnEngineModelsRow: the read lists the models the engines
-// name, so a person sees which model an engine runs before a write is refused
-// over it.
+// name, in the craft that runs them, so a person sees which model an engine runs
+// before a write is refused over it.
 func TestRoutingLsNamesAnEngineModelsRow(t *testing.T) {
 	path, _ := routingFixture(t)
 	if out, _, err := execute(t, "routing", "set", "gemini/*", "launcher-pool"); err != nil {
@@ -687,7 +686,8 @@ func TestRoutingLsNamesAnEngineModelsRow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if line := routingLine(t, routingSection(t, out, "MODEL"), "gemini/gemini-3-pro"); !strings.Contains(line, "gemini/*") {
-		t.Errorf("the engine's model is not a row of the read: %q\n%s", line, out)
+	line := routingLine(t, routingSection(t, out, "MODEL"), "gemini/gemini-3-pro")
+	if !strings.Contains(line, "coder") || !strings.Contains(line, "gemini/*") {
+		t.Errorf("the engine's model is not a row of the read, in the craft that runs it: %q\n%s", line, out)
 	}
 }
