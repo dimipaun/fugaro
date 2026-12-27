@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
@@ -205,39 +206,136 @@ func TestNoTerminalPoolMovePublishesBothPools(t *testing.T) {
 	published(`[{"name":"x","owner":"o@example.com"},{"members":["b","a"],"name":"y","owner":"o@example.com"},{"members":["c"],"name":"z","owner":"o@example.com"}]`)
 }
 
-// A member waiting in the file is left out of a no-terminal publish, so a pool
-// the file still lists can reach the node empty: the hold refuses it (D5129).
-func TestNoTerminalPoolRmHoldsAPoolThePublishWouldEmpty(t *testing.T) {
+// poolWorld is the world the tests below share: a published project of accounts
+// a, b and c holding craft_pools, and the config file the command edits. Its
+// publish has no terminal and no agent marker, so it carries only the command's
+// own change (D5129).
+type poolWorld struct {
+	db     *gcpfake.RTDB
+	config string
+}
+
+// noTerminalPoolWorld is that world at build version, with the given pools
+// published: a development build's empty-pool hold stands whatever the
+// installation is, a release's is lifted where there is nothing to read
+// (empty_pool.go).
+func noTerminalPoolWorld(t *testing.T, version, file string, pools ...any) *poolWorld {
+	t.Helper()
 	r, db := afterWriteFixture(t)
-	node := rigDerived(v3Node(nil))
-	node["allow_repos"] = []any{"github/acme/app"}
-	node["craft_credentials"] = []any{
-		map[string]any{"name": "a", "type": "claude-oauth"},
-		map[string]any{"name": "b", "type": "claude-oauth"},
-	}
-	node["craft_pools"] = []any{
-		map[string]any{"name": "x", "owner": "o@example.com", "members": []any{"a"}},
-	}
-	db.Set(projectpolicy.PathShared(), node)
+	n := rigDerived(v3Node(nil))
+	n["allow_repos"] = []any{"github/acme/app"}
+	n["craft_credentials"] = []any{map[string]any{"name": "a", "type": "claude-oauth"}, map[string]any{"name": "b", "type": "claude-oauth"}, map[string]any{"name": "c", "type": "claude-oauth"}}
+	n["craft_pools"] = pools
+	db.Set(projectpolicy.PathShared(), n)
 	noAgentSession(t)
 	noTerminal(t)
-	// The rig's world is a release with no credentials service to read, whose
-	// hold is lifted; a development build holds whatever the installation is.
-	withVersion(t, "dev")
+	withVersion(t, version)
+	r.appendConfig(t, "credentials:\n  - { name: a, type: claude-oauth }\n  - { name: b, type: claude-oauth }\n  - { name: c, type: claude-oauth }\n"+file)
+	return &poolWorld{db: db, config: os.Getenv("FUGARO_CONFIG")}
+}
+
+// run is one command over this world, and what it said.
+func (w *poolWorld) run(t *testing.T, args string) (string, error) {
+	t.Helper()
+	_, errOut, err := execute(t, strings.Fields(args)...)
+	return errOut, err
+}
+
+// node is the published node as it stands.
+func (w *poolWorld) node() map[string]any {
+	got, _ := w.db.Value(projectpolicy.PathShared()).(map[string]any)
+	return got
+}
+
+// published is the node's craft_pools as JSON.
+func (w *poolWorld) published() string {
+	return jsonText(w.node()["craft_pools"])
+}
+
+// file is the config file as it stands.
+func (w *poolWorld) file(t *testing.T) string {
+	t.Helper()
+	return readFileString(t, w.config)
+}
+
+// poolRouteNode is this world's node with the claude-* route going to pool.
+func (w *poolWorld) poolRouteNode(pool string) {
+	n := w.node()
+	n["model_routing"] = map[string]any{"entries": []any{map[string]any{"match": "claude-*",
+		"chain": []any{map[string]any{"kind": "pool", "pool": pool}, map[string]any{"kind": "anthropic"}}}}}
+	w.db.Set(projectpolicy.PathShared(), n)
+}
+
+func TestNoTerminalPoolRmHoldsAPoolThePublishWouldEmpty(t *testing.T) {
 	// b waits in the file: the published x lists a alone, so removing a leaves
 	// the file's x with b, which the no-terminal publish leaves out.
-	r.appendConfig(t, "credentials:\n  - { name: a, type: claude-oauth }\n  - { name: b, type: claude-oauth }\n"+
-		"pools:\n  - name: x\n    owner: o@example.com\n    members:\n      - a\n      - b\n")
-	before := readFileString(t, os.Getenv("FUGARO_CONFIG"))
-	out, errOut, err := execute(t, "accounts", "pool", "rm", "x", "a", "--shared")
+	w := noTerminalPoolWorld(t, "dev", "pools:\n"+filePool("x", "o@example.com", "a", "b"), publishedPoolNode("x", "a"))
+	before := w.file(t)
+	errOut, err := w.run(t, "accounts pool rm x a --shared")
 	if err == nil || !strings.Contains(ErrorText(err), "run `fugaro update` first") {
-		t.Fatalf("got %v\n%s%s", err, out, errOut)
+		t.Fatalf("got %v\n%s", err, errOut)
 	}
-	if readFileString(t, os.Getenv("FUGARO_CONFIG")) != before {
+	if w.file(t) != before {
 		t.Error("the refused rm wrote the file")
 	}
-	if got, _ := db.Value(projectpolicy.PathShared()).(map[string]any); jsonText(got["craft_pools"]) != `[{"members":["a"],"name":"x","owner":"o@example.com"}]` {
-		t.Errorf("craft_pools %s", jsonText(got["craft_pools"]))
+	if got := w.published(); got != `[{"members":["a"],"name":"x","owner":"o@example.com"}]` {
+		t.Errorf("craft_pools %s", got)
+	}
+}
+
+// A move's from half is read the same way: what the account leaving leaves of
+// the node's from is none, so the hold refuses it before anything is written.
+func TestNoTerminalPoolMoveHoldsAPoolThePublishWouldEmpty(t *testing.T) {
+	w := noTerminalPoolWorld(t, "dev", "pools:\n"+filePool("x", "o@example.com", "a", "b")+filePool("y", "o@example.com", "b"),
+		publishedPoolNode("x", "a"), publishedPoolNode("y", "b"))
+	before := w.file(t)
+	errOut, err := w.run(t, "accounts pool move a --from x --to y --shared")
+	if err == nil || !strings.Contains(ErrorText(err), "pools.x would be empty") {
+		t.Fatalf("got %v\n%s", err, errOut)
+	}
+	if w.file(t) != before {
+		t.Error("the refused move wrote the file")
+	}
+	if got := w.published(); got != `[{"members":["a"],"name":"x","owner":"o@example.com"},{"members":["b"],"name":"y","owner":"o@example.com"}]` {
+		t.Errorf("craft_pools %s", got)
+	}
+}
+
+// The policy the destination is judged against may not be read: a move
+// published blind could leave the account in no published pool, so it is
+// refused unwritten (#5928).
+func TestPoolMoveIsRefusedWhenThePolicyCannotBeRead(t *testing.T) {
+	w := noTerminalPoolWorld(t, "dev", "pools:\n"+filePool("x", "o@example.com", "a", "b")+filePool("y", "o@example.com", "b"),
+		publishedPoolNode("x", "a"), publishedPoolNode("y", "b"))
+	w.db.DenyRead(projectpolicy.PathShared())
+	before := w.file(t)
+	errOut, err := w.run(t, "accounts pool move a --from x --to y --shared")
+	if err == nil || !strings.Contains(ErrorText(err), "nothing was written") {
+		t.Fatalf("got %v\n%s", err, errOut)
+	}
+	if w.file(t) != before {
+		t.Error("the refused move wrote the file")
+	}
+}
+
+// A route that would lose its source is the cut's own refusal and not the
+// pool's: the publish leaves the local edits out, the node keeps the members it
+// had, and nothing is emptied — so no pool is held and no pool is said empty.
+func TestNoTerminalPoolRmLeavesARoutedPoolToThePublish(t *testing.T) {
+	w := noTerminalPoolWorld(t, "0.50.0", "pools:\n"+filePool("x", "o@example.com", "a", "b"), publishedPoolNode("x", "a"))
+	w.poolRouteNode("x")
+	errOut, err := w.run(t, "accounts pool rm x a --shared")
+	if err == nil || !strings.Contains(ErrorText(err), "is saved and is not live yet") {
+		t.Fatalf("got %v\n%s", err, errOut)
+	}
+	if got := w.published(); got != `[{"members":["a"],"name":"x","owner":"o@example.com"}]` {
+		t.Errorf("craft_pools %s", got)
+	}
+	if !strings.Contains(errOut, "the policy node is migrated without your local edits") {
+		t.Errorf("want the publish's own reason:\n%s", errOut)
+	}
+	if strings.Contains(errOut, "pool x is empty") {
+		t.Errorf("a pool the publish leaves alone is not emptied:\n%s", errOut)
 	}
 }
 

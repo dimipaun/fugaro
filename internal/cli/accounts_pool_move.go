@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -221,49 +222,47 @@ func unpublishedDestination(ctx context.Context, lc *localcfg.Config, next []byt
 	return userErr("%s; nothing was written", strings.TrimSpace(strings.Join(lines, "; ")))
 }
 
-// cutPublish is whether a publish from here carries only this command's own
-// change: its own gate (nameOwnEdit), so the check below reads the node the
-// publish will.
-func cutPublish(cmd *cobra.Command) bool {
+// cutEmptiedPools is the pools a publish with no terminal would write with no
+// members where the published node holds some: such a publish carries only the
+// command's own change (D5129), so a member still waiting in the file is left
+// out and the node receives a pool the file does not state as empty. The file
+// alone cannot tell, so the cut is run here as the publish would run it — named
+// as the command names its change — and the pools are read off the node it
+// writes. A cut the publish would not take (a widening the file states, where
+// the node keeps the node's own pools) empties nothing.
+func cutEmptiedPools(ctx context.Context, cmd *cobra.Command, path string, old, next []byte, named []*namedPool) []string {
 	terminal := stdinIsTerminal(cmd.InOrStdin())
-	return !terminal && agentMarker(os.Getenv, terminal) == ""
-}
-
-// cutEmptiedPools is after with the named pools a no-terminal publish would
-// leave empty held empty too, and the last of their names: the publish carries
-// only the command's own change (D5129), so a member still waiting in the file
-// is left out and a pool the file keeps can reach the node with none.
-func cutEmptiedPools(lc, after *localcfg.Config, node *projectpolicy.Policy, named []*namedPool) (*localcfg.Config, string) {
-	pools, emptied := slices.Clone(after.Pools), ""
-	for _, n := range named {
-		if n == nil {
-			continue
-		}
-		published, held := craftPoolNamed(node, n.name)
-		had, stated := accountsPoolOf(lc, n.name)
-		now, kept := accountsPoolOf(after, n.name)
-		if !held || len(published.Members) == 0 || !stated || !kept {
-			continue
-		}
-		// A published member the file keeps is left on the node; one the file
-		// drops, or never listed, is not.
-		if slices.ContainsFunc(published.Members, func(m string) bool {
-			return !slices.Contains(had.Members, m) || slices.Contains(now.Members, m)
-		}) {
-			continue
-		}
-		for i := range pools {
-			if pools[i].Name == n.name && len(pools[i].Members) > 0 {
-				pools[i].Members, emptied = nil, n.name
-			}
+	if terminal || agentMarker(os.Getenv, terminal) != "" {
+		return nil
+	}
+	stage, m, err := publishPlan(ctx, cmd, path, next)
+	if err != nil || m == nil {
+		return nil
+	}
+	stage.e.r.o.wroteOver, stage.e.r.o.wrote, stage.e.r.o.named = old, next, named
+	stage.nameOwnEdit(ctx, m)
+	if len(m.loosening()) == 0 || !m.cutToNamed(io.Discard, "", "", false) {
+		return nil
+	}
+	released, err := m.releaseNode()
+	if err != nil {
+		return nil
+	}
+	before, err := decodedNode(released)
+	if err != nil || before == nil {
+		return nil
+	}
+	cut, err := decodedNode(m.payload())
+	if err != nil || cut == nil {
+		return nil
+	}
+	var emptied []string
+	for _, p := range craftPoolsOf(before) {
+		if now, held := craftPoolNamed(cut, p.Name); len(p.Members) > 0 && held && len(now.Members) == 0 {
+			emptied = append(emptied, p.Name)
 		}
 	}
-	if emptied == "" {
-		return after, ""
-	}
-	out := *after
-	out.Pools = pools
-	return &out, emptied
+	return emptied
 }
 
 // writePoolMembers writes an edit that takes members out of pools. A pool left
@@ -301,14 +300,9 @@ func writePoolMembers(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Sele
 		}
 	}
 	var node *projectpolicy.Policy
-	// With no terminal the publish carries only this command's own change
-	// (D5129), so a member still waiting in the file is left out and a pool the
-	// file keeps can reach the node with none: judge the pools as the node will
-	// hold them, not as the file does.
-	if emptied == "" && cutPublish(cmd) {
-		node, _ = ownPublishedPolicy(cmd.Context(), lc)
-		if node != nil {
-			after, emptied = cutEmptiedPools(lc, after, node, named)
+	if emptied == "" {
+		if cut := cutEmptiedPools(cmd.Context(), cmd, target.path, old, next, named); len(cut) > 0 {
+			emptied = cut[0]
 		}
 	}
 	var warnings []string
