@@ -285,7 +285,7 @@ def env_of(spec):
 
 
 def secret_of(entry):
-    src = entry.get("valueSource") or {}
+    src = entry.get("valueFrom") or entry.get("valueSource") or {}
     ref = ((src.get("secretKeyRef") or {}).get("secret")
            or (src.get("secretKeyRef") or {}).get("name") or "")
     return ref.split(":")[-1].split("/")[-1]

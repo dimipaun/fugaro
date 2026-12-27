@@ -198,22 +198,22 @@ write_job() { # json-dir clean|key-mount|no-url|key-var
   case "$2" in
   key-mount)
     cat >"$1/job.json" <<'JSON'
-{"metadata":{"name":"fugaro-run-9f8e7d6c"},"spec":{"template":{"spec":{"template":{"spec":{"containers":[{"image":"img","env":[{"name":"FUGARO_CREDENTIALS_SERVICE_URL","value":"https://credsvc.invalid"},{"name":"FUGARO_MODEL_KEY","valueSource":{"secretKeyRef":{"secret":"anthropic-api-key-0123456789abcdef","key":"latest"}}}]}]}}}}}}
+{"metadata":{"name":"fugaro-run-9f8e7d6c"},"spec":{"template":{"spec":{"containers":[{"image":"img","env":[{"name":"FUGARO_CREDENTIALS_SERVICE_URL","value":"https://credsvc.invalid"},{"name":"FUGARO_MODEL_KEY","valueFrom":{"secretKeyRef":{"name":"anthropic-api-key-0123456789abcdef","key":"latest"}}}]}]}}}}
 JSON
     ;;
   key-var)
     cat >"$1/job.json" <<'JSON'
-{"metadata":{"name":"fugaro-run-9f8e7d6c"},"spec":{"template":{"spec":{"template":{"spec":{"containers":[{"image":"img","env":[{"name":"FUGARO_CREDENTIALS_SERVICE_URL","value":"https://credsvc.invalid"},{"name":"FUGARO_PROVIDER_KEY_DEEPSEEK","value":"x"}]}]}}}}}}
+{"metadata":{"name":"fugaro-run-9f8e7d6c"},"spec":{"template":{"spec":{"containers":[{"image":"img","env":[{"name":"FUGARO_CREDENTIALS_SERVICE_URL","value":"https://credsvc.invalid"},{"name":"FUGARO_PROVIDER_KEY_DEEPSEEK","value":"x"}]}]}}}}
 JSON
     ;;
   no-url)
     cat >"$1/job.json" <<'JSON'
-{"metadata":{"name":"fugaro-run-9f8e7d6c"},"spec":{"template":{"spec":{"template":{"spec":{"containers":[{"image":"img","env":[{"name":"FUGARO_TASK","value":"hello"}]}]}}}}}}
+{"metadata":{"name":"fugaro-run-9f8e7d6c"},"spec":{"template":{"spec":{"containers":[{"image":"img","env":[{"name":"FUGARO_TASK","value":"hello"}]}]}}}}
 JSON
     ;;
   *)
     cat >"$1/job.json" <<'JSON'
-{"metadata":{"name":"fugaro-run-9f8e7d6c"},"spec":{"template":{"spec":{"template":{"spec":{"containers":[{"image":"img","env":[{"name":"FUGARO_CREDENTIALS_SERVICE_URL","value":"https://credsvc.invalid"},{"name":"FUGARO_TASK","value":"hello"}]}]}}}}}}
+{"metadata":{"name":"fugaro-run-9f8e7d6c"},"spec":{"template":{"spec":{"containers":[{"image":"img","env":[{"name":"FUGARO_CREDENTIALS_SERVICE_URL","value":"https://credsvc.invalid"},{"name":"FUGARO_TASK","value":"hello"}]}]}}}}
 JSON
     ;;
   esac
