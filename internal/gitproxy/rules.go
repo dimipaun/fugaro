@@ -320,6 +320,8 @@ type Identity struct {
 	// through the proxy (credsvc's person proxy). It is the only identity the
 	// person-only calls are decided for, and it is always read-only and REST-only.
 	Person bool
+	// Clone lets a Person fetch over git (#7129); only an operator's call sets it.
+	Clone bool
 	// ContextRepos are the run's context repositories in the provider-qualified
 	// canonical form (the fcr claim, no ref): Decide serves a fetch of a listed
 	// repository and refuses everything else (B1).
@@ -937,7 +939,7 @@ func DecideIn(ctx context.Context, r projectpolicy.ProjectResolver, pins map[str
 	}
 	switch req.Kind {
 	case KindFetch, KindAdvertisement:
-		if id.Person {
+		if id.Person && !(id.Clone && req.Kind == KindFetch) {
 			return Verdict{Reason: ReasonCallNotAllowed}, nil
 		}
 		// Both are reads of the run's own repository, and the push that may

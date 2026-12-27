@@ -182,7 +182,6 @@ func TestPersonProxyRefusesWrite(t *testing.T) {
 		{"a pull request update", http.MethodPut, proxyRESTPath("/pullrequests/3"), gitproxy.ReasonReadOnly},
 		{"a comment", http.MethodPost, proxyRESTPath("/pullrequests/3/comments"), gitproxy.ReasonReadOnly},
 		{"a push", http.MethodPost, proxyGitPath("git-receive-pack"), gitproxy.ReasonReadOnly},
-		{"a fetch", http.MethodGet, proxyGitPath("info/refs") + "?service=git-upload-pack", gitproxy.ReasonCallNotAllowed},
 		{"who the token is", http.MethodGet, "2.0/user", gitproxy.ReasonNotAdmitted},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -330,3 +329,41 @@ func TestPersonProxyClientReadsThroughTheRealHandler(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A git fetch is an operator's alone (#7129): the coordinator reads REST only,
+// and the push advertisement stays refused.
+func TestPersonProxyGitFetch(t *testing.T) {
+	const upload, receive = "?service=git-upload-pack", "?service=git-receive-pack"
+	for _, tc := range []struct {
+		name, caller, rest string
+		served             bool
+	}{
+		{"an operator", testPersonAccount, proxyGitPath("info/refs") + upload, true},
+		{"the coordinator", testCoordinatorAccount, proxyGitPath("info/refs") + upload, false},
+		{"the pack", testPersonAccount, proxyGitPath("git-upload-pack"), true},
+		{"a push advertisement", testPersonAccount, proxyGitPath("info/refs") + receive, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, up, _ := personProxySvc(t)
+			up.answerWith(http.StatusOK, "refs")
+			method := http.MethodGet
+			if !strings.Contains(tc.rest, "?") {
+				method = http.MethodPost
+			}
+			resp, body := s.personProxyCall(t, method, tc.rest, s.personToken(tc.caller))
+			if !tc.served {
+				proxyRefused(t, resp, body, http.StatusBadRequest, ErrorRequestRefused, gitproxy.ReasonCallNotAllowed)
+				if n := up.count(); n != 0 {
+					t.Errorf("the upstream saw %d calls", n)
+				}
+				return
+			}
+			if resp.StatusCode != http.StatusOK || string(body) != "refs" || up.count() != 1 {
+				t.Fatalf("answered %d %q", resp.StatusCode, body)
+			}
+			if got := auditField(s.onlyAuditLine(t), "status"); got != StatusOK {
+				t.Errorf("status %q", got)
+			}
+		})
+	}
+}

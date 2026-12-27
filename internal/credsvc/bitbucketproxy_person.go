@@ -114,6 +114,12 @@ func (s *Server) personProxy(ctx context.Context, w http.ResponseWriter, r *http
 		return
 	}
 	person := gitproxy.Identity{ReadOnly: true, Person: true}
+	// A git fetch hands over the source, so it is the operators' alone, never the
+	// coordinator's: they build a catalog image's ARM half from it (#7129).
+	if req.Kind == gitproxy.KindFetch {
+		_, err := s.cfg.Auth.VerifyPersonCaller(ctx, tok)
+		person.Clone = err == nil
+	}
 	verdict, err := gitproxy.DecideIn(ctx, serviceProjects{s, shared}, shared.BitbucketProjectPins, req, person, canonical, shared.BitbucketToken)
 	if err != nil {
 		s.refuseUnavailable(ctx, w, id, purpose, credential, unreadProject)
