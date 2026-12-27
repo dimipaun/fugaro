@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -21,11 +23,20 @@ type armFake struct {
 	calls  []string
 	amd64  []string // what each AMD64Digest read answers, the last repeating
 	passed bool
+
+	cloneMode os.FileMode // clone.sh as the clone build saw it
 }
 
 func (f *armFake) run(_ context.Context, c Cmd) error {
 	args := strings.Join(c.Args, " ")
 	f.calls = append(f.calls, args)
+	if strings.Contains(args, "--target checkout") {
+		info, err := os.Stat(filepath.Join(c.Args[len(c.Args)-1], "clone.sh"))
+		if err != nil {
+			return err
+		}
+		f.cloneMode = info.Mode().Perm()
+	}
 	if strings.HasSuffix(args, "image selftest") {
 		rep := Report{Passed: f.passed}
 		for _, n := range rootCheckNames {
@@ -117,5 +128,16 @@ func TestArmHalfSmokeFailureSkips(t *testing.T) {
 	}
 	if all := strings.Join(f.calls, "\n"); strings.Contains(all, "push ") || strings.Contains(all, "imagetools") {
 		t.Fatalf("pushed or tagged:\n%s", all)
+	}
+}
+
+// The clone step runs as user 1000 and COPY leaves the file root's (#7076).
+func TestArmHalfCloneScriptIsReadable(t *testing.T) {
+	f := &armFake{amd64: []string{armX86}, passed: true}
+	if err := f.publish(armX86); err != nil {
+		t.Fatal(err)
+	}
+	if f.cloneMode&0o004 == 0 {
+		t.Fatalf("clone.sh mode %o", f.cloneMode)
 	}
 }
