@@ -312,28 +312,34 @@ func TestSetupWritesNoAdminList(t *testing.T) {
 	}
 }
 
-// TestUpdateInACodingAgentsSessionWritesNoAdminList: the door in a coding
-// agent's session leaves the object alone. The list is the authorization object
-// the intake reads before it admits a caller to the shared `fugaro_p_` prefix,
-// so publishing it is an act outside this machine — and `--yes`'s help promises
-// exactly the opposite of one under a marker: the door "changes nothing outside
-// this machine, --yes included", and every step it will not run is listed under
-// left_for_you.
+// TestUpdateInACodingAgentsSessionPublishesTheAdminList: D1940's step at the
+// door, in the session the gate stands in for. The roster is seeded and the
+// runs bucket is a real one a write lands in, and the list this run derives
+// from the roster is published there.
 //
-// The fixture is the session that would otherwise reach the write: the roster
-// is seeded and the runs bucket is a real one a write lands in, so a step that
-// ran here would leave the object behind. It is also the case the finding is
-// about rather than a corner of it — the run stops at its first stage that
-// needs the person, so it applies nothing at all, and a list published out of
-// it would be the one write of a run that changed nothing.
+// The session is the gate's own case (D1016, update.go's writeAdminList): the
+// marks say the project is managed, so the gate's read stands in for the
+// confirmations this run would otherwise have asked for, the session IS the run
+// that converges the installation, and the list is part of what it converges.
+// It is the door-level twin of TestAdminListAgentSessionAndTheGate's second
+// case, and it is the world #7127 is about: a step that refuses the session
+// before it asks whether the gate stands in (the shape the images stage had)
+// leaves the object to the owner on a project whose runs the gate converges,
+// and the stages behind that step do not run either.
 //
-// The failure this pins is a silent one: a session that publishes the list
-// looks like any other run (the object is there, an earlier update's or this
-// one's, and nothing says which), while the promise the person read said
-// nothing left the machine.
-func TestUpdateInACodingAgentsSessionWritesNoAdminList(t *testing.T) {
+// The other half of the step's own read — a session the gate does not stand in
+// for writes nothing — is not separable here, and that is why it is pinned at
+// the step: a session whose run arrives at this step is one no stage of it
+// asked a question in, and a session the gate refused stops at its first asking
+// stage and never arrives. What the door can hold is that the session that does
+// arrive publishes.
+func TestUpdateInACodingAgentsSessionPublishesTheAdminList(t *testing.T) {
 	currentRelease(t)
-	r := newConvergeRig(t, v7Node())
+	// The node this binary writes: nothing has to be migrated, so the run is
+	// about the roster and the release's own moves (the rules generation, the
+	// base image, the plugin), and the list is derived from the roster as it
+	// stands.
+	r := newConvergeRig(t, currentNode())
 	setRoster(t, r, rosterGrant("owner@example.com", "admin", "project"))
 	// The marker last, as the rigs that drive a session do
 	// (agentUpdateCheckout): the fixture's own helpers clear every marker
@@ -341,17 +347,15 @@ func TestUpdateInACodingAgentsSessionWritesNoAdminList(t *testing.T) {
 	// session the door runs in.
 	agentSession(t)
 
-	out, _, err := executeStdin(t, "", "update")
-	if err == nil {
-		t.Errorf("the run reported success in a coding agent's session, over an installation it applied nothing to:\n%s", out)
+	out, errOut, err := executeStdin(t, "", "update")
+	got := out + errOut
+	if err != nil {
+		t.Fatalf("the run was refused in a coding agent's session on a managed project (exit %d): the gate stands in for its confirmations, so the session is the run that converges the installation:\n%s",
+			ExitCode(err), got)
 	}
-	b := adminListBucket(t, rigBucket(t, r))
-	if _, _, err := b.ReadMaxStrict(context.Background(), roleaccess.PathAdminList, roleaccess.MaxAdminListBytes); !errors.Is(err, blobx.ErrNotExist) {
-		t.Errorf("%s exists after an update in a coding agent's session (%v): the object is the intake's authorization list, and a session that applies nothing is not the run that publishes it",
-			roleaccess.PathAdminList, err)
-	}
-	if strings.Contains(out, roleaccess.PathAdminList) {
-		t.Errorf("the session names %s, the object it did not write:\n%s", roleaccess.PathAdminList, out)
+	assertAdminList(t, rigBucket(t, r), []string{"owner@example.com"}, "after the update in the session the gate stands in for")
+	if !strings.Contains(got, roleaccess.PathAdminList) {
+		t.Errorf("the run does not name %s, the object it published: the line is how a person knows the intake was given the list\n%s", roleaccess.PathAdminList, got)
 	}
 }
 
