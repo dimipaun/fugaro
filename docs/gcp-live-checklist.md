@@ -30551,7 +30551,7 @@ git push
    items
    ```
 
-   The last pipe refused as stale was overtaken by the daemon: run it again. **FACT 2:** the first import says `imported 1 op`; there are two items and no duplicate; `$P-1` keeps its run ID; both are `approved`; `$P-2` is `queued`, blocked by `$P-1`.
+   The last pipe refused as stale was overtaken by the daemon: run it again. **FACT 2:** the first import says `imported 1 op`; there are two items and no duplicate; `$P-1` keeps its run ID; both are `approved`; `$P-2` is `queued`.
 4. Repeat `items` until `$P-1` reads `review`. Then:
 
    ```bash
