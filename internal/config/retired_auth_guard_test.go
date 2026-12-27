@@ -389,6 +389,11 @@ func sweptFiles(t *testing.T, root string) []string {
 // namesRetiredAuth answers whether a line names the key: the mention spellings,
 // or one of A1's deleted Go symbols as a whole identifier.
 func namesRetiredAuth(line string) bool {
+	// Every pattern below holds "auth", and running them on every line of the
+	// checkout takes 14 minutes under -race.
+	if !strings.Contains(strings.ToLower(line), "auth") {
+		return false
+	}
 	if mention.MatchString(line) {
 		return true
 	}

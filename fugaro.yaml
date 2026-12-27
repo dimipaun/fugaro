@@ -119,7 +119,7 @@ workflows:
       # 2026-12-02, which is what capped runs of this repository however little they
       # changed (docs/test-time/measurement.md). Every test of the package still runs here,
       # because the bound moves and the selection does not; CI splits the same package by
-      # name too (cli-update and cli-0..7).
+      # name too (cli-update-*, cli-* and runner-*).
       build:
         - |
           set -e
