@@ -210,6 +210,17 @@ type policyMigration struct {
 	// partial is set where the write was narrowed to that edit, so the node
 	// does not state all the config does.
 	partial bool
+	// wroteOver is the bytes this machine's config held before the write whose
+	// steps this run answers (initOptions.wroteOver: the after-write hook's own
+	// record and a management command's chain). It is what ownReseedEdit reads to
+	// keep that write's change when a re-seed replaces a member's whole block,
+	// and nil for every run that is not such a write's own.
+	wroteOver []byte
+	// keptOwnEdit is set where the re-seed kept that write's change, so the file
+	// still states a value the node does not: the member the command wrote is not
+	// live, the step stays owed (D1575), and the command ends on the sentence
+	// that says so instead of claiming the node carries the change.
+	keptOwnEdit bool
 	// refused is the access gate's cause when this run was cut to withoutEdit.
 	refused string
 	// detail takes the generation record's line in an update, whose screen keeps
@@ -1216,7 +1227,9 @@ func (m *policyMigration) reseedRefuses() bool {
 	for _, d := range m.reseedDrift() {
 		members = append(members, d.Member)
 	}
-	_, _, hand := reseedPolicyKeys(old, scratch, m.node, members)
+	// No own edit: the question is what the file as it stands would go to the
+	// hand for, which is a property of the file and the node alone.
+	_, _, hand := reseedPolicyKeys(old, scratch, m.node, members, reseedOwnEdit{})
 	return len(hand) > 0
 }
 
@@ -1807,10 +1820,14 @@ func (m *policyMigration) confirmReseed(ctx context.Context, cmd *cobra.Command,
 			return err
 		}
 	}
-	written, err := applyPolicyReseed(cmd, m.path, m.lc, m.node, m.reseedDrift())
+	written, kept, err := applyPolicyReseed(cmd, m.path, m.lc, m.node, m.reseedDrift(), m.wroteOver)
 	if err != nil {
 		return err
 	}
+	// The file keeps the change this run's own write made (m.wroteOver), so the
+	// member that write set is not the node's yet and the step it owed is owed:
+	// the caller reports it as such rather than as a policy the node carries.
+	m.keptOwnEdit = kept
 	fmt.Fprintf(w, "re-seeded %s from the published policy node: %s\n", m.path, strings.Join(written, ", "))
 	if !m.writesNode() {
 		// Nothing was written to the node, so the generation recorded is the one
@@ -3019,6 +3036,10 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 		}
 	}
 	m.take = func() error { return s.takeNodeEngines(m) }
+	// Read before nameOwnEdit, which bails where the command may not publish its
+	// own edit: a re-seed reached from a local write keeps that write's change
+	// whatever the session is, so the pair is this run's either way.
+	m.wroteOver = s.e.r.o.wroteOver
 	s.nameOwnEdit(ctx, m)
 	// The diff, the confirmation and every line of the write go through the
 	// run's own writer, and the questions this stage asks are the shared ones
@@ -3069,7 +3090,12 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 }
 
 func policyOutcome(m *policyMigration) initflow.Outcome {
-	out := initflow.Outcome{Changed: m.refused == "" || m.writesNode(), Detail: m.doneDetail(), Warned: m.refused != ""}
+	// A re-seed that kept the write's own change left it unpublished — the node
+	// does not carry it until a publish does — so the step the write owed stays
+	// owed: the warned outcome is the one a caller the roles refuse and a
+	// widening with no terminal get (D1575), and it is what keeps the command
+	// from saying the node carries a change it does not.
+	out := initflow.Outcome{Changed: m.refused == "" || m.writesNode(), Detail: m.doneDetail(), Warned: m.refused != "" || m.keptOwnEdit}
 	// A refused migration keeps its Detail on the screen: the reason is the line.
 	if out.Changed && !out.Warned {
 		out.Summary = m.summary()

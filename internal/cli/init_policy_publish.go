@@ -3076,7 +3076,12 @@ func confirmEmptyAllowList(cmd *cobra.Command, lc *localcfg.Config, c initflow.C
 // the write the caller ends with is guarded on exactly those bytes
 // (writeFileAtomicGuarded), and a second read of the same file would be a splice
 // made against contents the backup beside it does not hold.
-func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, members []string) (out []byte, written, hand []string) {
+//
+// own is what this run's own local write changed in the two members it splices
+// whole (ownReseedEdit): a run reached from such a write keeps the change its
+// own command made and leaves out what that command removed, instead of writing
+// the node's values over the reason the command ran.
+func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, members []string, own reseedOwnEdit) (out []byte, written, hand []string) {
 	out = old
 	// apply is what the caller's own config learns from a splice that landed:
 	// the members this re-seed writes are the published node's now, and a config
@@ -3144,22 +3149,30 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 			// so no spelling of a rate the node dropped survives beside the
 			// ones it carries — which is what makes the generation the caller
 			// records afterwards honest, the file being the node's own on this
-			// member. A node that prices nothing is a member it leaves out
-			// whole, which one splice cannot state (the block would have to
+			// member. The entries this run's own write made or changed stay as
+			// the file has them and the ones it removed stay out (own), because
+			// that write's change is what the run is for: a re-seed that wrote
+			// the node's block over it would lose the edit the command had just
+			// written (#6950). A node that prices nothing is a member it leaves
+			// out whole, which one splice cannot state (the block would have to
 			// go), so the member is named rather than skipped, the rule above.
-			// A price edit on a machine whose file is behind is exactly this
-			// member, and before it had a case the re-seed refused it (#6950).
 			if len(p.Prices) == 0 {
 				hand = append(hand, member)
 				continue
 			}
-			next, err := setNodeModelPrices(out, p.Prices)
+			next, err := setNodeModelPrices(out, p.Prices, own)
 			if err != nil {
 				hand = append(hand, member)
 				continue
 			}
 			out = next
 			lc.ModelPrices = modelPricesFromPolicy(p.Prices)
+			for id, entry := range own.prices {
+				lc.ModelPrices[id] = entry
+			}
+			for id := range own.dropPrices {
+				delete(lc.ModelPrices, id)
+			}
 			written = append(written, member)
 		case "model_routing":
 			// The table is the node's whole too, block for block, written by
@@ -3171,16 +3184,24 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 			// carries the published table into a file with none leaves them:
 			// the file never states them — every publish writes them from the
 			// project's own allow list (admitChainSources) — so the node's
-			// would be a shape no writer of this key produces. A node that
-			// routes nothing is a member it leaves out whole, named rather
-			// than skipped as the price block is. A routing edit on a machine
-			// behind is this member, and before it had a case the re-seed
-			// refused it (#6950).
+			// would be a shape no writer of this key produces. The entries this
+			// run's own write made or changed are the table's as the file has
+			// them and the ones it removed stay out, as the price block's are
+			// (own, #6950). A node that routes nothing is a member it leaves
+			// out whole, named rather than skipped as the price block is.
 			if p.ModelRouting == nil || len(p.ModelRouting.Entries) == 0 {
 				hand = append(hand, member)
 				continue
 			}
 			table := routing.Table(admitChainSources(p.ModelRouting.Entries, nil))
+			for _, entry := range own.routes {
+				if i := slices.IndexFunc(table, func(e routing.Entry) bool { return e.Match == entry.Match }); i >= 0 {
+					table[i] = entry
+					continue
+				}
+				table = append(table, entry)
+			}
+			table = slices.DeleteFunc(table, func(e routing.Entry) bool { return own.dropRoutes[e.Match] })
 			next, err := localcfg.SetModelRouting(out, table)
 			if err != nil {
 				hand = append(hand, member)
@@ -3322,19 +3343,26 @@ func nodePriceLeaves(p projectpolicy.Price) []priceLeaf {
 // every model the file prices and the node does not leaves, and every model the
 // node prices is rewritten whole — the entry first taken out, then its own
 // rates written — so no spelling of a rate the node dropped survives beside the
-// ones it carries, which a leaf-wise set alone would leave behind. The block is
-// the node's own when this returns, which is what the generation the caller
-// records afterwards claims. The models the file prices are read from doc
-// itself, so the edits are made against the bytes they land on rather than
-// against a config the caller may have moved on from.
-func setNodeModelPrices(doc []byte, node projectpolicy.Prices) ([]byte, error) {
+// ones it carries, which a leaf-wise set alone would leave behind. The entries
+// own holds are not the node's to write: they are the change this run's own
+// write made, and the file states them already, so they are left as they are;
+// the ones it removed are left out even where the node prices them. Apart from
+// those the block is the node's own when this returns, which is what the
+// generation the caller records afterwards claims. The models the file prices
+// are read from doc itself, so the edits are made against the bytes they land on
+// rather than against a config the caller may have moved on from.
+func setNodeModelPrices(doc []byte, node projectpolicy.Prices, own reseedOwnEdit) ([]byte, error) {
 	have, err := modelPriceIDs(doc)
 	if err != nil {
 		return nil, err
 	}
+	kept := func(id string) bool {
+		_, ok := own.prices[id]
+		return ok
+	}
 	out := doc
 	for _, id := range have {
-		if _, ok := node[id]; ok {
+		if _, ok := node[id]; ok || kept(id) {
 			continue
 		}
 		next, err := yamledit.RemoveKey(out, []string{"model_prices", id})
@@ -3344,6 +3372,9 @@ func setNodeModelPrices(doc []byte, node projectpolicy.Prices) ([]byte, error) {
 		out = next
 	}
 	for _, id := range slices.Sorted(maps.Keys(node)) {
+		if kept(id) || own.dropPrices[id] {
+			continue
+		}
 		if slices.Contains(have, id) {
 			next, err := yamledit.RemoveKey(out, []string{"model_prices", id})
 			if err != nil {
@@ -3404,6 +3435,106 @@ func modelPricesFromPolicy(ps projectpolicy.Prices) map[string]localcfg.ModelPri
 	return out
 }
 
+// reseedOwnEdit is what this run's own local write changed in the two blocks a
+// re-seed takes whole: the price entries and the routes the write made or
+// changed, which the re-seed keeps as the file has them, and the ids and
+// matches it took out of the block, which the re-seed leaves out. A re-seed
+// reached from a local write is that write's own run and the change is the whole
+// reason the command ran, so writing the node's values over it would lose it
+// (#6950) — and the step that write owed stays owed, because the node carries
+// the change only once a publish does.
+type reseedOwnEdit struct {
+	prices map[string]localcfg.ModelPrice
+	routes routing.Table
+	// The ids and matches the write took out of the block, which the node's own
+	// entry for is left out of the file for.
+	dropPrices map[string]bool
+	dropRoutes map[string]bool
+}
+
+// pending is whether the write left the file stating something the node does
+// not, or not stating something it does: the member the command wrote is not the
+// node's until a publish carries it.
+func (e reseedOwnEdit) pending() bool {
+	return len(e.prices) > 0 || len(e.routes) > 0 || len(e.dropPrices) > 0 || len(e.dropRoutes) > 0
+}
+
+// ownReseedEdit reads what this run's own write changed, from the bytes it wrote
+// over (before) and the config it left (now). A run with no such pair — every
+// door but a command that wrote this file itself — has no edit of its own, and a
+// pair it cannot read leaves every member to the node's value: the re-seed is
+// then what it is for every other door.
+func ownReseedEdit(before []byte, now *localcfg.Config, p *projectpolicy.Policy) reseedOwnEdit {
+	var out reseedOwnEdit
+	if before == nil || now == nil || p == nil {
+		return out
+	}
+	was, err := localcfg.ParseJoined(before)
+	if err != nil {
+		return reseedOwnEdit{}
+	}
+	priced := modelPricesFromPolicy(p.Prices)
+	for _, id := range slices.Sorted(maps.Keys(now.ModelPrices)) {
+		entry := now.ModelPrices[id]
+		if held, ok := was.ModelPrices[id]; ok && jsonText(held) == jsonText(entry) {
+			continue // the write did not touch this entry
+		}
+		if stated, ok := priced[id]; ok && jsonText(stated) == jsonText(entry) {
+			continue // the node states the same value already
+		}
+		if out.prices == nil {
+			out.prices = map[string]localcfg.ModelPrice{}
+		}
+		out.prices[id] = entry
+	}
+	for _, id := range slices.Sorted(maps.Keys(was.ModelPrices)) {
+		if _, ok := now.ModelPrices[id]; ok {
+			continue
+		}
+		if _, ok := p.Prices[id]; !ok {
+			continue // a model the node prices not is one the block drops anyway
+		}
+		if out.dropPrices == nil {
+			out.dropPrices = map[string]bool{}
+		}
+		out.dropPrices[id] = true
+	}
+	routed := routing.Table(admitChainSources(p.ModelRouting.Entries, nil))
+	for _, entry := range now.ModelRouting {
+		if held, ok := routeEntry(was.ModelRouting, entry.Match); ok && jsonText(held) == jsonText(entry) {
+			continue
+		}
+		if stated, ok := routeEntry(routed, entry.Match); ok && jsonText(stated) == jsonText(entry) {
+			continue
+		}
+		out.routes = append(out.routes, entry)
+	}
+	for _, entry := range was.ModelRouting {
+		if _, ok := routeEntry(now.ModelRouting, entry.Match); ok {
+			continue
+		}
+		if _, ok := routeEntry(routed, entry.Match); !ok {
+			continue
+		}
+		if out.dropRoutes == nil {
+			out.dropRoutes = map[string]bool{}
+		}
+		out.dropRoutes[entry.Match] = true
+	}
+	return out
+}
+
+// routeEntry is the table's entry for a match, which is the entry the file and
+// the node written out of it both name.
+func routeEntry(t routing.Table, match string) (routing.Entry, bool) {
+	for _, e := range t {
+		if e.Match == match {
+			return e, true
+		}
+	}
+	return routing.Entry{}, false
+}
+
 // applyPolicyReseed is the accepted offer: the file is backed up and written
 // with what the re-seed could splice, and a member it could not write is
 // refused rather than skipped — a re-seed that recorded a generation while
@@ -3416,16 +3547,23 @@ func modelPricesFromPolicy(ps projectpolicy.Prices) map[string]localcfg.ModelPri
 // The generation this file is now written from is the caller's to record and
 // not this function's: the caller is the one that knows whether the node is
 // still going to be written afterwards in the same run.
-func applyPolicyReseed(cmd *cobra.Command, path string, lc *localcfg.Config, p *projectpolicy.Policy, drift []policyDrift) ([]string, error) {
+//
+// before is the file this run's own write replaced, when the run is such a
+// write's own (ownReseedEdit): the change it made is kept in the file rather
+// than written over, and the second return says the file still states something
+// the node does not, so the caller can leave the step that write owed owed
+// instead of reporting it live.
+func applyPolicyReseed(cmd *cobra.Command, path string, lc *localcfg.Config, p *projectpolicy.Policy, drift []policyDrift, before []byte) (written []string, pending bool, err error) {
 	members := make([]string, 0, len(drift))
 	for _, d := range drift {
 		members = append(members, d.Member)
 	}
 	old, err := localcfg.ReadConfigFile(path)
 	if err != nil {
-		return nil, userErr("re-seeding %s from the published policy node: %v", path, err)
+		return nil, false, userErr("re-seeding %s from the published policy node: %v", path, err)
 	}
-	out, written, hand := reseedPolicyKeys(old, lc, p, members)
+	own := ownReseedEdit(before, lc, p)
+	out, written, hand := reseedPolicyKeys(old, lc, p, members, own)
 	if len(hand) > 0 {
 		// The members this re-seed could splice are written even though the
 		// offer is refused, because the remedy the sentence below names for an
@@ -3440,7 +3578,7 @@ func applyPolicyReseed(cmd *cobra.Command, path string, lc *localcfg.Config, p *
 		// named: a record here would claim a baseline the file does not have,
 		// and the next run's refusal is what carries the rest over.
 		if err := writeFileAtomicGuarded(cmd, path, old, out); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		// The remedy is per member, because the two kinds need different ones
 		// and naming the wrong one leaves the operator where they started: a
@@ -3479,12 +3617,12 @@ func applyPolicyReseed(cmd *cobra.Command, path string, lc *localcfg.Config, p *
 		} else {
 			left += ", so the file was left as it is"
 		}
-		return written, userErr("%s: %s", left, strings.Join(remedies, "; and "))
+		return written, false, userErr("%s: %s", left, strings.Join(remedies, "; and "))
 	}
 	if err := writeFileAtomicGuarded(cmd, path, old, out); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return written, nil
+	return written, own.pending(), nil
 }
 
 // writeFileAtomicGuarded writes out over path with a backup of old beside it,

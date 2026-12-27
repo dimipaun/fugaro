@@ -145,7 +145,7 @@ model_routing:
 		Match: "claude-*",
 		Chain: []routing.Source{{Kind: routing.KindAnthropic}},
 	}}}}
-	out, written, hand := reseedPolicyKeys(old, lc, p, []string{"model_routing"})
+	out, written, hand := reseedPolicyKeys(old, lc, p, []string{"model_routing"}, reseedOwnEdit{})
 	if len(hand) != 0 {
 		t.Fatalf("the re-seed could not write model_routing: %v", hand)
 	}
