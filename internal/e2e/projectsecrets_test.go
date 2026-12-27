@@ -863,10 +863,13 @@ func (r *psRig) migrate(t *testing.T) cliResult {
 		t.Fatal(err)
 	}
 	t.Setenv("FUGARO_CONFIG", alt)
-	// An installation's machine holds its repo settings file; without one, and
-	// with the published copy unreadable (fake storage), the door refuses.
+	// An installation's machine holds its own repo settings file, and that file
+	// is the answer for the project's schedules: without one, and with the
+	// published copy unreadable (fake storage), the door refuses. The comment
+	// line keeps it no shell, whose silence would leave the schedules the
+	// project's published copy alone answers.
 	layer := filepath.Join(filepath.Dir(alt), initRepoProjectName+".repos.yaml")
-	if err := os.WriteFile(layer, []byte("version: 1\nproject: "+initRepoProjectName+"\ngcp_project: "+initRepoProject+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(layer, []byte("# the owner's own file, so it is no shell\nversion: 1\nproject: "+initRepoProjectName+"\ngcp_project: "+initRepoProject+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	res := r.migrateIn(t, op.env(), initRepoProjectName+"\n")

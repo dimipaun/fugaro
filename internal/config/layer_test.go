@@ -493,7 +493,8 @@ func TestParseProjectLayerRefusesMore(t *testing.T) {
 		{"a tab in a comment after a block scalar", layerHead + "profiles:\n  p:\n    commands:\n      build: |\n        a\n      test: x\n# z\ty\n", "line 10: holds a control or invisible formatting character (in a comment or directive)"},
 		{"a tab in a %TAG directive", "%TAG !e!\ttag:x,2002:\n---\n" + layerHead + "profiles: {}\n", "line 1: holds a control or invisible formatting character (in a comment or directive)"},
 		// validateLayer
-		{"a version above the newest", "version: 3\nproject: acme\ngcp_project: acme-fugaro\n", "version: must be 1 or 2"},
+		{"a version above the newest", "version: 3\nproject: acme\ngcp_project: acme-fugaro\n", "version: is 3, newer than the 2 this release reads: brew upgrade dimipaun/tap/fugaro"},
+		{"a version below the oldest", "version: 0\nproject: acme\ngcp_project: acme-fugaro\n", "version: must be 1 or 2"},
 		{"a project name", "version: 1\nproject: Acme_1\ngcp_project: acme-fugaro\n", "project: must be a project name"},
 		{"a gcp project", "version: 1\nproject: acme\ngcp_project: X\n", "gcp_project: must be a GCP project ID"},
 		{"a provider", layerHead + "defaults: {git: {provider: gitlab-ish}}\n", "defaults.git.provider: must be one of"},

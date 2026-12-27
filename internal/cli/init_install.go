@@ -670,10 +670,11 @@ func jobsPaused(lc *localcfg.Config) (*bool, *bool) {
 // file is published as it stands, or it already is the published layer —
 // settles the question by itself, whatever it says: silence in the file the
 // stage publishes is each job's own default, and nothing the published object
-// says may overrule it. A layer this CLI does not read and a spec that carries
-// neither of the scheduled jobs leave the spec exactly as installOptions built
-// it, and so does a bucket that cannot be read where this machine has a file.
-// With no file that is refused: the defaults would overwrite schedules unread.
+// says may overrule it. A spec that carries neither of the scheduled jobs
+// leaves the spec exactly as installOptions built it. A document this CLI does
+// not read is refused rather than read as silence, and so is a bucket that
+// cannot be read unless this machine's own file answers instead: the defaults
+// would run or stop a schedule nobody can read.
 //
 // Both jobs are corrected together, and the read is one: jobs.catalog_check and
 // jobs.reports are two keys of one object, so a run that has to ask the bucket
@@ -698,9 +699,9 @@ func (r *initRun) publishedJobsPaused(ctx context.Context, lc *localcfg.Config, 
 		if p == nil || !p.pubExists {
 			return spec, nil
 		}
-		return jobsPausedFromDoc(spec, p.published, lc), nil
+		return schedulesFromDoc(spec, p.published, lc)
 	}
-	if p.unread != nil && !p.exists {
+	if p.unread != nil && (!p.exists || isLayerShell(lc, p.local)) {
 		// The driver's preamble would push the cause past the cut.
 		cause := oneLineCLI(p.unread.Error())
 		if _, after, ok := strings.Cut(cause, "): "); ok {
@@ -723,13 +724,30 @@ func (r *initRun) publishedJobsPaused(ctx context.Context, lc *localcfg.Config, 
 	default:
 		return spec, nil
 	}
+	return schedulesFromDoc(spec, doc, lc)
+}
+
+// schedulesFromDoc applies a layer document's jobs: block to the spec, and
+// refuses where the document that answers the schedules is one this CLI cannot
+// read: its defaults would start or stop a schedule the project set otherwise.
+// A document that is this machine's own file never refuses here — the local
+// file is read and judged already (localLayer), so only the published object or
+// a merge that fell back to it reaches this check.
+func schedulesFromDoc(spec infra.InstallationSpec, doc []byte, lc *localcfg.Config) (infra.InstallationSpec, error) {
+	// The next update removes a retired key, so it must not refuse this one.
+	doc, _, _ = retiredKeysRemoved(doc, config.InProject)
+	if _, ps := config.ParseProjectRepos(doc, config.ReposAnchor{Project: lc.Name, GCPProject: lc.GCPProject}); len(ps) > 0 {
+		return spec, publishedLayerRefusal(doc, lc)
+	}
 	return jobsPausedFromDoc(spec, doc, lc), nil
 }
 
 // jobsPausedFromDoc sets the spec's two schedules from a project layer
 // document, and returns the spec unchanged where that document does not read.
 func jobsPausedFromDoc(spec infra.InstallationSpec, doc []byte, lc *localcfg.Config) infra.InstallationSpec {
-	l, ps := projectLayerProblems(doc, lc)
+	// Not projectLayerProblems: a secret this machine has no entry for says
+	// nothing about the schedules.
+	l, ps := config.ParseProjectRepos(doc, config.ReposAnchor{Project: lc.Name, GCPProject: lc.GCPProject})
 	if len(ps) > 0 || l == nil {
 		return spec
 	}
