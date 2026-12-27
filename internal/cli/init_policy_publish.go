@@ -1384,14 +1384,20 @@ func keptRoutes(lc *localcfg.Config, node *projectpolicy.Policy) (kept []routing
 	return kept, lines
 }
 
-// withKeptRoutes is lc with keptRoutes in its table, for a reader that asks
-// what the published models are served by. The hold is the policy stage's own:
-// lifted, an engine cut to its efforts would lose the models the node keeps.
+// withKeptRoutes is lc with keptRoutes in its table and the pools the publish
+// would write, for a reader that asks what the published models are served by.
+// The hold is the policy stage's own: lifted, an engine cut to its efforts would
+// lose the models the node keeps.
+//
+// The pools are the published block, not the file's: a kept route may name a
+// pool only the node holds, and reading the file's pools alone would withdraw
+// the Vertex permission such a pool carries (#7029).
 func withKeptRoutes(lc *localcfg.Config, node *projectpolicy.Policy) *localcfg.Config {
 	next := *lc
 	next.SetEffortHold(effortHeldInUpdate)
 	kept, _ := keptRoutes(&next, node)
 	next.ModelRouting = append(slices.Clone(lc.ModelRouting), kept...)
+	next.Pools, _ = publishedCraftPools(lc, node, publishedCraftCredentials(lc, node))
 	return &next
 }
 

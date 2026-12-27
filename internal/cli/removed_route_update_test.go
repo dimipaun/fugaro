@@ -274,3 +274,32 @@ func TestKeptRoutesServeTheRunsThatUseThem(t *testing.T) {
 		t.Errorf("lines = %q, want one per kept model", lines)
 	}
 }
+
+// A kept route whose chain names a pool only the node holds keeps Vertex
+// planned: the pool is not in the file, and reading the file's pools alone
+// withdrew the permission (#7029).
+func TestKeptRoutesKeepVertexForAPoolOnlyTheNodeHolds(t *testing.T) {
+	noAgentSession(t)
+	const claude = "claude-opus-5"
+	env := fileEnv(t, newCloudFixture(t))
+	env.lc.RunsBucket = "fugaro-runs-aurora"
+	env.lc.ModelRouting = routeLeft
+	env.lc.Crafts = config.Crafts{Coder: config.Craft{Model: routedModel}}
+	env.lc.Engines = config.Engines{"deep": effortOnly("high")}
+	node := &projectpolicy.Policy{
+		Engines:      config.Engines{"deep": {Crafts: map[string]config.Craft{config.CraftCoder: {Model: claude}}}},
+		Engine:       &config.LayerEngine{Default: "deep"},
+		ModelRouting: &projectpolicy.ModelRouting{Entries: routing.Table{{Match: "claude-*", Chain: []routing.Source{{Kind: routing.KindPool, Pool: "shared"}}}}},
+		CraftPools:   []config.Pool{{Name: "shared", Members: []string{config.CredentialVertex}}},
+	}
+	if len(env.lc.Pools) != 0 {
+		t.Fatalf("the file states a pool: %+v", env.lc.Pools)
+	}
+	spec, err := installOptions(&initOptions{publishedPolicy: node}, env.lc)
+	if err != nil {
+		t.Fatalf("installOptions: %v", err)
+	}
+	if !spec.EnableVertex {
+		t.Error("Vertex is withdrawn though the kept route's pool holds its member")
+	}
+}
