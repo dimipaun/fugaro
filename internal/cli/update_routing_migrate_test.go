@@ -352,6 +352,82 @@ func TestUpdatePublishesTheTableAndItsSharedPool(t *testing.T) {
 	}
 }
 
+// routingMigrateNoAuthYAML is acme/api's own file as #6880 found it: the file
+// names no auth, no model and no account, so nothing in it says where its calls
+// go out.
+const routingMigrateNoAuthYAML = "version: 1\nproject: aurora\ngit: { provider: github }\n" +
+	"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
+
+// TestUpdateRoutesARepositoryThatNamesNoAuthToTheSharedPool is #6880: an
+// installation whose own accounts make the shared pool serves a repository
+// whose file names no auth, so `fugaro update` writes the table from that pool
+// — the installation's two accounts landing in the cascade the file describes —
+// instead of leaving the repository unserved and telling the operator to add an
+// account the installation already has. The published policy then carries
+// `model_routing`, which is what `fugaro accounts add <name> --claude` reads
+// before it will write a personal pool (credsvc.migrated).
+//
+// The red step is what the migration answers for such a file: nothing, so no
+// table is written at all, and the one line the operator gets names a command
+// that changes nothing here.
+func TestUpdateRoutesARepositoryThatNamesNoAuthToTheSharedPool(t *testing.T) {
+	e, path, out := routingMigrateRig(t, routingMigrateNoAuthYAML)
+	// The state the issue reports: two claude-oauth accounts in a failover pool
+	// named cascade and held by the project, and no table on the installation.
+	const local = `version: 1
+name: aurora
+gcp_project: aurora-gcp
+region: us-east5
+runs_bucket: fugaro-runs-aurora-gcp
+credentials:
+  - { name: acct-a, type: claude-oauth }
+  - { name: acct-b, type: claude-oauth }
+pools:
+  - { name: cascade, strategy: failover, principal: { kind: project, id: aurora }, members: [acct-a, acct-b] }
+repos:
+  acme/api: {}
+`
+	e.lc = parseLocalConfig(t, local)
+	convergeTail(t, e, path, nil)
+	written := parseLocalConfigBytes(t, readFile(t, path))
+
+	entry, ok := routingEntryFor(written.ModelRouting, routingAnyModel)
+	if !ok {
+		t.Fatalf("the migration wrote no table for a repository whose file names no auth: %+v", written.ModelRouting)
+	}
+	if want := (routing.Source{Kind: routing.KindPool, Pool: routing.SharedPool}); len(entry.Chain) != 1 || entry.Chain[0].Kind != want.Kind || entry.Chain[0].Pool != want.Pool {
+		t.Errorf("the entry's chain is %+v, want the shared pool %s alone: the pool the installation's own accounts make serves the repository (D4200)", entry.Chain, routing.SharedPool)
+	}
+	// The pool the chain names is the cascade the file already describes, with
+	// both its accounts: the migration is what resolves it, and it moves none of
+	// its members.
+	var shared config.Pool
+	for _, p := range written.Pools {
+		if p.Name == routing.SharedPool {
+			shared = p
+		}
+	}
+	if !slices.Equal(shared.Members, []string{"acct-a", "acct-b"}) {
+		t.Errorf("the shared pool %s holds %v, want the installation's two accounts in their own order", routing.SharedPool, shared.Members)
+	}
+	// The repository's calls are served by the pool after this update, and the
+	// migration names that pair: it reached nothing of its own before (F49), and
+	// a call whose first reachable source the table sets is a move (D3182, R20).
+	if want := "routing: acme/api's calls of " + routingAnyModel + " move from nothing to the pool " + routing.SharedPool; !strings.Contains(out.String(), want) {
+		t.Errorf("the report does not name the move onto the pool (%q):\n%s", want, out.String())
+	}
+	if strings.Contains(out.String(), "no account serves") || len(e.r.owed) > 0 {
+		t.Errorf("the update still tells the operator to add an account the installation has:\n%s\nTo do: %q", out.String(), e.r.owed)
+	}
+	// The other half of the circle: the policy this update publishes has to carry
+	// `model_routing`, which is the marker `fugaro accounts add <name> --claude`
+	// reads before it will write a personal pool (credsvc.migrated). A table with
+	// no entry publishes none, and the project refuses every pool write.
+	if rc := e.r.routingForPublish(e.lc); rc == nil || len(rc.ModelRouting) == 0 {
+		t.Errorf("the policy this update publishes carries no model_routing, so the project refuses a pool write with `this project publishes no pools yet`: %+v", rc)
+	}
+}
+
 // routingMigrateNoModelYAML is acme/api's own file as #5125 found it: an oauth
 // repository that names no model at all, so MG1 — which builds an entry per
 // model a file names — answered nothing and the repository stayed on Vertex.
@@ -566,6 +642,64 @@ repos:
 	}
 	if written := parseLocalConfigBytes(t, readFile(t, path)); len(written.ModelRouting) > 0 {
 		t.Errorf("the migration wrote a table while a repository's own file was not here: %+v", written.ModelRouting)
+	}
+}
+
+// TestUpdateLeavesAPublishedTableAlone: a table published from another machine
+// survives an update whose own config carries none.
+func TestUpdateLeavesAPublishedTableAlone(t *testing.T) {
+	fakeTerminal(t)
+	f := publishFixture(t, "")
+	f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
+	if out, err := newMigrationRig(t, f, &initOptions{yes: true}).apply(t, true); err != nil {
+		t.Fatalf("the first publish: %v\n%s", err, out)
+	}
+	// Make the published table one this machine's migration would not write.
+	node := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+	entries := node["model_routing"].(map[string]any)["entries"].([]any)
+	entries[0].(map[string]any)["match"] = "claude-*"
+	f.db.Set(projectpolicy.PathShared(), node)
+
+	h := newMigrationRig(t, f, &initOptions{yes: true})
+	if out, err := h.apply(t, true); err != nil {
+		t.Fatalf("the second update: %v\n%s", err, out)
+	}
+	pol := publishedPolicy(t, f)
+	if pol.ModelRouting == nil {
+		t.Fatal("the update removed the published table")
+	}
+	if _, ok := routingEntryFor(pol.ModelRouting.Entries, "claude-*"); !ok || len(pol.ModelRouting.Entries) != 1 {
+		t.Errorf("the update replaced the published table: %+v", pol.ModelRouting.Entries)
+	}
+}
+
+// TestUpdatePublishesProjectCraftAndEngineModels: the models the project's own
+// crafts and engines name get entries, so the publisher accepts the table of a
+// repository whose file names no model.
+func TestUpdatePublishesProjectCraftAndEngineModels(t *testing.T) {
+	fakeTerminal(t)
+	f := publishFixture(t, "crafts:\n  coder: { model: deepseek/deepseek-v4-flash }\n"+
+		"engines:\n  cheap: { crafts: { coder: { model: deepseek/deepseek-v4.1-flash } } }\n")
+	for _, name := range []string{"app", "other"} {
+		p := filepath.Join(f.dir, "src", name, "fugaro.yaml")
+		body := strings.NewReplacer("agent: { auth: oauth, oauth_token: ada, model: claude-haiku-4-5 }\n", "").Replace(string(readFile(t, p)))
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
+	h := newMigrationRig(t, f, &initOptions{yes: true})
+	if out, err := h.apply(t, true); err != nil {
+		t.Fatalf("the update ended: %v\n%s", err, out)
+	}
+	pol := publishedPolicy(t, f)
+	if pol.ModelRouting == nil {
+		t.Fatal("the node carries no routing table")
+	}
+	for _, model := range []string{routingAnyModel, "deepseek/deepseek-v4-flash", "deepseek/deepseek-v4.1-flash"} {
+		if _, ok := routingEntryFor(pol.ModelRouting.Entries, model); !ok {
+			t.Errorf("the published table has no entry for %s: %+v", model, pol.ModelRouting.Entries)
+		}
 	}
 }
 

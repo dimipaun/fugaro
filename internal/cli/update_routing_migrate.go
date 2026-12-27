@@ -121,6 +121,17 @@ func (r *initRun) routingMigrationFor(lc *localcfg.Config) *routingMigrationDone
 	if len(lc.ModelRouting) > 0 {
 		return nil
 	}
+	// A table published from another machine is one this file does not carry,
+	// and writing ours would replace it. The carried read counts a node one
+	// version behind.
+	pub, found, err := repoPolicyRead(r.cmd.Context(), lc)
+	if err != nil {
+		r.warn(fmt.Sprintf(routingUnreadableWarn, "the published policy", oneLineCLI(remoteErr(err, nil).Error())))
+		return nil
+	}
+	if found && pub.ModelRouting != nil && len(pub.ModelRouting.Entries) > 0 {
+		return nil
+	}
 	// The answer is the one the config written from this one would produce, and
 	// every write of the local config converts the craft keys first
 	// (migrateCraftKeys, init_craft_migrate.go): the credentials an account's
@@ -485,7 +496,8 @@ const routingAnyModel = "*"
 // entry that claims it: `agent.model`, `agent.models.*` and a craft's model
 // (MG1's Repo.Models). A file and a layer that name none answer the one
 // catch-all pattern instead, so such a repository reaches its credential rather
-// than nothing.
+// than nothing. The project's own craft and engine models follow it: a publish
+// refuses a table that serves none of them.
 //
 // Every one of those keys is the project's now (R21), so the file itself is the
 // document they are read from and the resolved config is only the fallback: the
@@ -527,6 +539,20 @@ func routingRepoModels(lc *localcfg.Config, cfg, written *config.Config) []routi
 	// no-entry state MG1 would otherwise answer and the launch would refuse.
 	if len(ids) == 0 {
 		ids = []string{routingAnyModel}
+	}
+	crafts := make([]config.Craft, 0, len(config.CraftNames))
+	for _, name := range config.CraftNames {
+		crafts = append(crafts, lc.Crafts.Of(name))
+	}
+	for _, name := range slices.Sorted(maps.Keys(lc.Engines)) {
+		for _, craft := range slices.Sorted(maps.Keys(lc.Engines[name].Crafts)) {
+			crafts = append(crafts, lc.Engines[name].Crafts[craft])
+		}
+	}
+	for _, c := range crafts {
+		for _, id := range c.Models.Or(c.Model) {
+			ids = appendName(ids, id)
+		}
 	}
 	out := make([]routing.Model, 0, len(ids))
 	for _, id := range ids {

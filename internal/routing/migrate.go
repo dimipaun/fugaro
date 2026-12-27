@@ -65,9 +65,12 @@ import (
 // retired (D3171): their accounts are members of the pools below, which is what
 // folding them into one chain means once the table has one chain per model. A
 // file that writes no auth at all is the state that rule answers nothing for and
-// never Vertex (F49), and this migration reproduces it: an empty Auth reaches
-// nothing rather than the platform's own model, which is the answer the config
-// layer's default would give it.
+// never Vertex (F49): the migration keeps it off the platform's own model, and
+// serves it from the installation's shared pool wherever there is one, because
+// every source serves every admitted repository (D4200) and nothing is not a
+// source a chain can keep. Where the installation names no account the call still
+// reaches nothing, which is the answer the config layer's default would otherwise
+// give it.
 //
 // # What the caller must do with the answer
 //
@@ -644,8 +647,15 @@ func (m *migrator) addAuthSource(c *chain, repo Repo, model Model, name string) 
 	// all has no shared pool to send a call to, and a chain naming one the config
 	// does not hold would be refused whole. Such a repository then reaches
 	// nothing, which is what it reaches today.
+	//
+	// A file that names no auth at all is the fourth: the retired rule answers it
+	// nothing (F49), and nothing is not a source a chain can keep, so the pool
+	// serves it wherever the installation has one — every source serves every
+	// admitted repository (D4200), and a repository left out of the chain is a
+	// run the launch refuses (#6880). Where the installation has no account it
+	// still reaches nothing, and MG2 says so in one line.
 	pool := m.shared && model.Claude &&
-		(len(repo.Accounts) > 0 || repo.Auth == authOAuth || repo.Auth == authCascade)
+		(repo.Auth == "" || len(repo.Accounts) > 0 || repo.Auth == authOAuth || repo.Auth == authCascade)
 	if pool {
 		c.addPool(SharedPool)
 	}

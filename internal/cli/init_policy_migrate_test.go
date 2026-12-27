@@ -55,6 +55,7 @@ func newMigrationRig(t *testing.T, f *projectFixture, o *initOptions) *migration
 	}
 	out := &syncBuf{}
 	cmd := NewRootCmd()
+	cmd.SetContext(context.Background())
 	cmd.SetOut(out)
 	cmd.SetErr(&syncBuf{})
 	cmd.SetIn(strings.NewReader(""))
