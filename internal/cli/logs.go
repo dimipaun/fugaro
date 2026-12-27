@@ -16,7 +16,6 @@ import (
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/docker"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -91,15 +90,9 @@ func runLogs(cmd *cobra.Command, o *logsOptions, ref string) error {
 		if o.url {
 			return userErr("a local run has no console link")
 		}
-		be, err = env.checkedBackend(ctx, l.Execution, s.Slug(), s.RunID())
+		be, err = env.logBackend(ctx, l.Execution, s.Slug(), s.RunID())
 		if errors.Is(err, backend.ErrNotFound) {
-			// The kept log is read by the container's name, which the run's
-			// own objects wrote: only this run's is printed.
-			local := env.dockerBackend(docker.Options{})
-			if !strings.HasSuffix(l.Execution, "/containers/fugaro-"+s.RunID()) || !local.HasKeptLog(l.Execution) {
-				return userErr("run %s has ended, and no log of it was kept", task.ShortRun(s.RunID()))
-			}
-			be, err = local, nil
+			return userErr("run %s has ended, and no log of it was kept", task.ShortRun(s.RunID()))
 		}
 		if err != nil {
 			return remote(err)
@@ -134,7 +127,7 @@ func runLogs(cmd *cobra.Command, o *logsOptions, ref string) error {
 	if err != nil && !(o.follow && errors.Is(err, context.Canceled)) {
 		return remote(fmt.Errorf("reading the logs: %w", err))
 	}
-	if err == nil && n == 0 {
+	if _, local := localMachine(env, l.Execution); err == nil && n == 0 && !local {
 		emptyViewHint(cmd.ErrOrStderr(), env, l.LogURL)
 	}
 	return nil

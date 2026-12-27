@@ -493,7 +493,7 @@ The workspace adds **no endpoint to a member's own API** — the member's `/oaut
 
 ### Local runs
 
-A run may execute in Docker on a member's own machine. It is off until an operator sets `local_runs.mode`.
+A run may execute in Docker on a member's own machine. It is off until an operator sets `local_runs.mode`. The run's log is copied into your state directory there (mode 0600) and deleted at the first local run or log read after 30 days; if the copy is cut off, the stopped container stays until your next local run.
 
 A relay process on that machine adds the member's own Google ID token to the container's calls and forwards only a local run's routes to the project's credentials service. The service honours a local run's token only with that same person at the door, on those routes, until the launch's timeout or the run's end. The budget is enforced and the model keys stay in the service, as in the cloud.
 
