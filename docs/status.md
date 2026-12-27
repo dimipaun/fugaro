@@ -31,7 +31,6 @@ As of 2026-12-26 (US Eastern), after release 0.49.0: read from `main` at `faeecb
 | c39-review-identity | not counted | owner Check 601 (this spec's check, numbered 530 until renumbered); step 8 cannot pass while open item 5 is open |
 | cache-fallback-warm | 11/11 | owner-run Check 1131 (its script merged, #5720); decisions D3970–D3980; docs/cache-fallback-warm |
 | cache-shards | 9/9 | owner-run Check 1270 (its script merged, #5758); decisions D4300–D4305; docs/cache-shards |
-| catalog-build-context | not counted | owner Check 292 (run 2026-12-08: failed at `fugaro update`, which wanted a terminal confirmation; the script now runs it at a pseudo-terminal, #5084; rerun it; waits on a release that carries `agent.auth`'s removal), on the sandbox installation only |
 | catalog-build-converge-cycle | 6/6 | owner-run Check 1490 on the real 0.45.0; released in 0.45.0; D4700–D4704 answered; docs/catalog-build-converge-cycle |
 | catalog-downloads-mirror | 11/11 | owner-run Check 1170 (`TestLiveCatalogDownloadsMount`, its live test) and Check 1171; decisions D4070–D4077; docs/catalog-downloads-mirror |
 | cli-output-console-graph | not counted | owner Check 310 (its `--scratch` run passed 2026-12-03: every measured row PASS; the converged-run reading, which `--scratch` cannot measure, is not measured), Checks 311 and 313, and Check 314 (run 2026-12-03, incomplete: T2 needs a viewer-only account) |
@@ -161,6 +160,7 @@ As of 2026-12-26 (US Eastern), after release 0.49.0: read from `main` at `faeecb
 | binary-allow-rule | none (all approved 2026-11-15) |
 | bucket-iam | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | budget-token-channel | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
+| catalog-build-context | none (Check 292 passed 2026-12-26); docs/catalog-build-context |
 | catalog-builds-are-the-projects | none (15/15; I2 merged, #5323, #5327; the plan's spec reverses repo-image-removal §2.4 and D1202) |
 | central-orchestrator | superseded by stateless-orchestrator |
 | checkpoint-pushes | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
