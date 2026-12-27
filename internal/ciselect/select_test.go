@@ -393,8 +393,9 @@ func TestSelectTheReadMapNarrowingIsPinned(t *testing.T) {
 		// in cloud runs) is one more, the same way, and `internal/backend/docker`,
 		// `internal/gcloudexec` and `internal/localrelay` (local runs) three more. `internal/testreg`
 		// (the test registry), which reads `internal/verify`, is one more.
-		{"internal/policy/policy.go", 152},
-		{"internal/cli/creds.go", 152},
+		// `internal/modelprice` (the run cost estimate), which `internal/runner` imports and which imports `internal/config`, is one more.
+		{"internal/policy/policy.go", 153},
+		{"internal/cli/creds.go", 153},
 		// A document: the readers alone (R7), which is the map and nothing
 		// else. 17 since the leak-scan allowance (issue #5146): its over-broad
 		// patterns ("*", "**", ".*") stand in internal/backend/gcp's catalog
