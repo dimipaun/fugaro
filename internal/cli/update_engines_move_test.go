@@ -2718,23 +2718,23 @@ func TestUpdateEngineMoveCutsTheFileToTheShell(t *testing.T) {
 	// change: it refuses and names the door that takes it.
 	out, errOut, err := executeStdin(t, "aurora\n", "update")
 	all := out + errOut
-	if err == nil || !strings.Contains(all+ErrorText(err), "config publish --executable-changes") {
-		t.Fatalf("the update did not refuse the executable removal, or named no fix: %v\n%s", err, all)
-	}
 	for where, engines := range map[string]config.Engines{"the node": convergeNode(t, r.conv).Engines, "this machine's file": r.local(t).Engines} {
 		if coderOf(engines, "deep") != "claude-opus-5" || engines["wide"].Extends != "deep" {
 			t.Errorf("%s holds %s, want the moved deep and wide:\n%s", where, jsonText(engines), all)
 		}
 	}
-	// Not undone: the repos file is the shell the cut left, not the published
-	// layer seeded over it.
+	// The removal stands: the repos file is the shell the cut left, not the
+	// published layer seeded over it.
 	if got := readFileString(t, localLayerPath(t)); got != string(layerRigorShell(r.local(t))) {
-		t.Errorf("the cut file was not left as the shell:\n%s", got)
+		t.Errorf("the cut file is not the shell, so the removal was undone:\n%s", got)
 	}
 	_, named, _ := strings.Cut(all, "the file as it was is in ")
 	name, _, _ := strings.Cut(named, "\n")
-	if name != "" && readFileString(t, filepath.Join(filepath.Dir(localLayerPath(t)), strings.TrimSpace(name))) != mine {
-		t.Errorf("the line names a backup that does not hold the file as it was (%q):\n%s", name, all)
+	if name == "" || readFileString(t, filepath.Join(filepath.Dir(localLayerPath(t)), strings.TrimSpace(name))) != mine {
+		t.Errorf("no line names a backup that holds the file as it was (%q):\n%s", name, all)
+	}
+	if err == nil || !strings.Contains(all+ErrorText(err), "config publish --executable-changes") {
+		t.Fatalf("the update did not refuse the executable removal, or named no fix: %v\n%s", err, all)
 	}
 
 	// The door the refusal names merges both removals: this machine's of the
