@@ -16028,9 +16028,10 @@ stage's work already paid for.
   sentence has the coder priced without an image rate and `agent.models.vision` **unset**. The slot set is
   Check 520's state and the check says so rather than launching: a run with the slot set would run the
   picture on that model instead of being refused, and this check's cost is nothing only because the refusal
-  comes first. **A project that sets the slot is a state the check cannot set up for itself** — nothing it
-  may run unsets the key (`fugaro models use` only sets it, `fugaro settings unset` refuses it, **D853**), and
-  the project layer file is the operator's — so the premise row names the state it needs and the check ends as
+  comes first. **A project that sets the slot is a state the check cannot set up for itself** — the command
+  that writes the slot only sets it, and clearing it (`fugaro settings unset agent.models.vision --layer
+  project`, spec §4.4, **D853**) would write the project layer file, which is the operator's — so the premise
+  row names the state it needs and the check ends as
   one that could not measure (**exit 2**) rather than launching a run that would be Check 520's. A coder that
   reads images itself (**D2016**) is the same kind of finding. The task must name an image file, by name or by
   the kind's own word — the two spellings the run's own check matches — and a `--task` that names neither is

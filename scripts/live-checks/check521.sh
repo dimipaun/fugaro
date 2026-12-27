@@ -22,10 +22,11 @@
 #     check refuses a `--task` that names none, because the refusal it measures
 #     is the one the task's own text triggers. **A project that SETS the slot
 #     is not a state this check can measure and not one it may write away**:
-#     nothing the check may run unsets it (`fugaro models use` only sets the
-#     key, `fugaro settings unset` refuses it, D853), so the premise row names
-#     the state it needs and the check ends as one that could not measure
-#     rather than launching a run that would be Check 520's;
+#     the command that writes the slot only sets it, and clearing it (`fugaro
+#     settings unset agent.models.vision --layer project`, spec §4.4, D853)
+#     would write the project layer file, which is the operator's — so the
+#     premise row names the state it needs and the check ends as one that could
+#     not measure rather than launching a run that would be Check 520's;
 #   * the run's own model path, from `fugaro config show --json` and `fugaro
 #     validate --json` read in the sandbox checkout: the bootstrap judges an
 #     image only where the gateway carries the run's calls (`checkImages` runs
@@ -576,13 +577,13 @@ step_premise() {
     return 0
     ;;
   *"is priced without an image rate"*)
-    # The slot is NOT unset in this project, and nothing this check may run can
-    # unset it: `fugaro models use` only sets it and `fugaro settings unset`
-    # refuses the key (D853), so the project layer file is the operator's and
-    # this check may not write it. The row says what state it needs rather than
-    # launching a run that would be Check 520's (the picture read on that
-    # model), and the check ends as one that could not measure.
-    unmeasured premise "doctor says: ${problem} — agent.models.vision is SET in ${SANDBOX}'s project, and this check's premise is a project whose slot is UNSET: the run below would read the picture on that model (Check 520's state) rather than being refused, and nothing this check may run unsets the slot. Clear it in the project layer file ('fugaro config show' names it; publish it with 'fugaro config publish') or point --sandbox at a repository whose project never set one, and run this check again. Doctor's own remedy line reads: ${fix}"
+    # The slot is NOT unset in this project, and this check cannot clear it:
+    # the command that writes the slot only sets it, and `fugaro settings unset`
+    # (spec §4.4, D853) would write the project layer file, which is the
+    # operator's and which this check may not write. The row says what state it
+    # needs rather than launching a run that would be Check 520's (the picture
+    # read on that model), and the check ends as one that could not measure.
+    unmeasured premise "doctor says: ${problem} — agent.models.vision is SET in ${SANDBOX}'s project, and this check's premise is a project whose slot is UNSET: the run below would read the picture on that model (Check 520's state) rather than being refused, and this check writes no layer file, so it cannot clear the slot. Clear it in the project layer file ('fugaro config show' names it; publish it with 'fugaro config publish') or point --sandbox at a repository whose project never set one, and run this check again. Doctor's own remedy line reads: ${fix}"
     return 0
     ;;
   esac
