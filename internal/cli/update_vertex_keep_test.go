@@ -1,6 +1,6 @@
 package cli
 
-//fugaro:labels update
+//fugaro:labels project,update
 
 import (
 	"reflect"
@@ -29,7 +29,7 @@ func vertexKeepRig(t *testing.T, state string) *enrolledRootsRig {
 	return r
 }
 
-func loadedConfig(t *testing.T, r *enrolledRootsRig) *localcfg.Config {
+func loadedConfig(t *testing.T, r *initRig) *localcfg.Config {
 	t.Helper()
 	lc, err := localcfg.Load(r.cfg)
 	if err != nil {
@@ -38,7 +38,7 @@ func loadedConfig(t *testing.T, r *enrolledRootsRig) *localcfg.Config {
 	return lc
 }
 
-func vertexRecords(t *testing.T, r *enrolledRootsRig) int {
+func vertexRecords(t *testing.T, r *initRig) int {
 	t.Helper()
 	lc := loadedConfig(t, r)
 	if len(lc.ModelRouting) > 0 {
@@ -61,7 +61,7 @@ func TestUpdateRecordsNoVertexByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if n := vertexRecords(t, r); n != 0 {
+	if n := vertexRecords(t, r.initRig); n != 0 {
 		t.Errorf("%d repositories were recorded as using Vertex", n)
 	}
 	if r.tfvars(t)["enable_vertex"] != false {
@@ -81,7 +81,7 @@ func TestUpdateKeepsVertexTheInstallationHolds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if n := vertexRecords(t, r); n != 2 {
+	if n := vertexRecords(t, r.initRig); n != 2 {
 		t.Errorf("%d of 2 repositories were recorded as using Vertex:\n%s", n, out)
 	}
 	if r.tfvars(t)["enable_vertex"] != true {
@@ -90,11 +90,11 @@ func TestUpdateKeepsVertexTheInstallationHolds(t *testing.T) {
 	if n := strings.Count(out, "Vertex AI stays on"); n != 1 {
 		t.Errorf("the update says %d times that Vertex stays on, want once:\n%s", n, out)
 	}
-	before := loadedConfig(t, r)
+	before := loadedConfig(t, r.initRig)
 	if out, err = r.update(t); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if after := loadedConfig(t, r); !reflect.DeepEqual(after, before) {
+	if after := loadedConfig(t, r.initRig); !reflect.DeepEqual(after, before) {
 		t.Errorf("the second update changed the config:\n%+v\n%+v", before, after)
 	}
 	if strings.Contains(out, "Vertex AI stays on") || r.tfvars(t)["enable_vertex"] != true {
@@ -110,10 +110,33 @@ func TestUpdateStopsOnAnUnreadableVertexState(t *testing.T) {
 	if err == nil || !strings.Contains(out+err.Error(), "whether this installation uses Vertex AI is unknown") {
 		t.Fatalf("the update did not stop on the unreadable state: %v\n%s", err, out)
 	}
-	if n := vertexRecords(t, r); n != 0 {
+	if n := vertexRecords(t, r.initRig); n != 0 {
 		t.Errorf("%d repositories were recorded as using Vertex", n)
 	}
 	if n := len(r.ran(t, "plan")) + len(r.ran(t, "apply")); n != 0 {
 		t.Errorf("terraform planned or applied %d times", n)
+	}
+}
+
+// TestReposAddKeepsVertexTheInstallationHolds is #7084: a machine whose config
+// holds no Vertex record while the installation's own state does — a second
+// machine with an incomplete config, or records removed by hand — runs
+// `project repos add` before the release that dropped the default ever ran its
+// update. That command converges the installation's own stage too, so the plan
+// it applies must keep the Vertex the state holds: without it the plan destroys
+// the credentials service's Vertex role and binding, and no later update
+// restores them.
+func TestReposAddKeepsVertexTheInstallationHolds(t *testing.T) {
+	r := enrolRig(t)
+	r.writeInstallationState(t, vertexState)
+	out, errOut, err := r.enrol(t, enrolRepo)
+	if err != nil {
+		t.Fatalf("project repos add %s: %v\nstdout:\n%s\nstderr:\n%s", enrolRepo, err, out, errOut)
+	}
+	if r.tfvars(t)["enable_vertex"] != true {
+		t.Errorf("the plan drops the Vertex the installation holds:\n%s\n%s", out, errOut)
+	}
+	if n := vertexRecords(t, r.initRig); n != 2 {
+		t.Errorf("%d of 2 repositories were recorded as using Vertex:\n%s", n, out)
 	}
 }

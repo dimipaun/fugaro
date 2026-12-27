@@ -16,9 +16,15 @@ import (
 // installation's own state holds Vertex. The state cannot say whether anyone
 // chose it, so it stays on. It runs before any plan, because a plan made
 // without the record destroys the credentials service's Vertex role.
+//
+// Only a run that CREATES the installation is skipped (createsInstallation):
+// it has no state to read and nothing to keep. Every other run here converges
+// an installation that is already there and plans its root, `fugaro apply` and
+// `project repos add` included, so each of them must keep the Vertex the state
+// holds before its plan can drop it (#7084).
 func (e *initEngine) keepVertex(ctx context.Context) error {
 	r := e.r
-	if e.lc == nil || r.o.forget || r.o.configOnly || !e.convergesAnInstallation() ||
+	if e.lc == nil || r.o.forget || r.o.configOnly || e.createsInstallation() ||
 		len(e.lc.ModelRouting) > 0 || e.spec.EnableVertex {
 		return nil
 	}
@@ -43,6 +49,18 @@ func (e *initEngine) keepVertex(ctx context.Context) error {
 	e.spec.EnableVertex, e.spec.ProfileJobs = true, next.ProfileJobs
 	r.note("Vertex AI stays on: this installation already has it")
 	return nil
+}
+
+// createsInstallation is whether this run stands the installation up rather
+// than converging one that is there: the first run of `fugaro setup`, which
+// has no state bucket to read and no Vertex record to keep. It is the negation
+// of convergesAnInstallation's subject and not that predicate itself: a run
+// that converges an installation without being `fugaro update` — `fugaro
+// apply`, `project repos add`, `accounts add` — plans the installation root
+// too, and its plan drops the credentials service's Vertex role exactly as
+// update's would (#7084).
+func (e *initEngine) createsInstallation() bool {
+	return e.r.o.createProject || e.r.o.setupCreates(e.firstRun())
 }
 
 // recordVertex writes the record into the file now: a later stage builds on the
