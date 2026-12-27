@@ -313,7 +313,7 @@ func TestSetupWritesNoAdminList(t *testing.T) {
 }
 
 // TestUpdateInACodingAgentsSessionWritesNoAdminList: the door in a coding
-// agent's session leaves the object alone. The list is the authorization object
+// agent's session on an unmanaged project leaves the object alone. The list is the authorization object
 // the intake reads before it admits a caller to the shared `fugaro_p_` prefix,
 // so publishing it is an act outside this machine — and `--yes`'s help promises
 // exactly the opposite of one under a marker: the door "changes nothing outside
@@ -335,6 +335,7 @@ func TestUpdateInACodingAgentsSessionWritesNoAdminList(t *testing.T) {
 	currentRelease(t)
 	r := newConvergeRig(t, v7Node())
 	setRoster(t, r, rosterGrant("owner@example.com", "admin", "project"))
+	r.removeManagedInstallation(t) // unmanaged: no gate stands in for the owner
 	// The marker last, as the rigs that drive a session do
 	// (agentUpdateCheckout): the fixture's own helpers clear every marker
 	// (convergeEnv), so a session set before the rig is built is not the
