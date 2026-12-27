@@ -1049,6 +1049,49 @@ func TestUpdatePolicyReseedLetsTheDerivedAccountsBlockMoveOn(t *testing.T) {
 	}
 }
 
+// TestUpdatePolicyReseedSplicesAModelPriceEdit is #6950's own case: a price edit
+// on a machine whose file records a generation the node has moved past is
+// re-seeded from the node, not refused. The member had no case in the re-seed,
+// so the run ended in "cannot be re-seeded ... by one edit" and wrote nothing;
+// now the node's prices win and the file takes them.
+func TestUpdatePolicyReseedSplicesAModelPriceEdit(t *testing.T) {
+	f := newProjectFixture(t, "")
+	setConfig(t, f, func(s string) string {
+		return s + "model_prices:\n  claude-sonnet-5-5:\n    input_per_m: 1\n    output_per_m: 2\npolicy_generation: etag-from-an-earlier-publish\n"
+	})
+	node := staleBudgetNodeAt(5)
+	node["model_prices"] = map[string]any{"claude-sonnet-5-5": map[string]any{"input_per_m": 3, "output_per_m": 15}}
+	f.db.Set(projectpolicy.PathShared(), node)
+	h := newMigrationRig(t, f, &initOptions{})
+
+	lc, err := localcfg.Load(f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var members []string
+	for _, d := range policyConfigDrift(lc, publishedPolicy(t, f), nil) {
+		members = append(members, d.Member)
+	}
+	if !slices.Equal(members, []string{"model_prices"}) {
+		t.Fatalf("the fixture's drift is %v, want the price edit alone: this test is about the member #6950 named", members)
+	}
+
+	out, err := h.apply(t, true)
+	if err != nil {
+		t.Fatalf("the re-seed of a price edit was refused: %v\n%s", err, out)
+	}
+	if gen, want := recordedGeneration(t, f), nodeETag(t, f); gen != want {
+		t.Errorf("policy_generation = %q, want the generation of the node this run re-seeded from (%q)", gen, want)
+	}
+	got, err := localcfg.Load(f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := got.ModelPrices["claude-sonnet-5-5"]; e.InputPerM == nil || *e.InputPerM != 3 || e.OutputPerM == nil || *e.OutputPerM != 15 {
+		t.Errorf("the file's price is %+v, want the node's 3/15", e)
+	}
+}
+
 // TestUpdatePolicyStageAdoptsTheGenerationWhenNothingIsRecorded: the other half
 // of D854, and the state of every installation before its first publish of this
 // release — a file that records no generation has no baseline to compare
@@ -3878,6 +3921,98 @@ func TestReseedPolicyKeysFollowup(t *testing.T) {
 		t.Errorf("the config learned %+v, want the node's block", lc.Followup)
 	}
 }
+
+// TestReseedPolicyKeysModelPrices: a machine whose file is behind adopts the
+// node's model_prices whole — every rate the node states is written, the
+// spellings of the rates it dropped are taken out, and a model the node does
+// not price leaves the file (#6950, D854). The member had no case before, so a
+// price edit on such a machine ended in "cannot be re-seeded ... by one edit"
+// and wrote nothing.
+func TestReseedPolicyKeysModelPrices(t *testing.T) {
+	old := []byte(`version: 1
+name: aurora
+gcp_project: aurora-gcp
+region: us-central1
+runs_bucket: my-runs
+model_prices:
+  claude-sonnet-5-5:
+    input_per_m: 1
+    output_per_m: 2
+    cache_read_mult: 0.5
+  vendor/gone:
+    input_per_m: 9
+    output_per_m: 9
+`)
+	f := reseedF64
+	lc := &localcfg.Config{ModelPrices: map[string]localcfg.ModelPrice{
+		"claude-sonnet-5-5": {InputPerM: f(1), OutputPerM: f(2), CacheReadMult: f(0.5)},
+		"vendor/gone":       {InputPerM: f(9), OutputPerM: f(9)},
+	}}
+	p := &projectpolicy.Policy{Prices: projectpolicy.Prices{
+		"claude-sonnet-5-5": {
+			InputPerM: f(3), OutputPerM: f(15),
+			LongContext: &projectpolicy.PriceTier{AboveInputTokens: 200000, InputPerM: f(6), OutputPerM: f(22)},
+		},
+		"vendor/new": {InputPerM: f(4), OutputPerM: f(8)},
+	}}
+	out, written, hand := reseedPolicyKeys(old, lc, p, []string{"model_prices"})
+	if len(hand) != 0 {
+		t.Fatalf("the re-seed could not write model_prices: %v", hand)
+	}
+	if !slices.Equal(written, []string{"model_prices"}) {
+		t.Errorf("written = %v, want the one model_prices row", written)
+	}
+	if _, err := localcfg.Parse(out); err != nil {
+		t.Fatalf("the re-seeded file does not parse: %v\n%s", err, out)
+	}
+	var doc struct {
+		ModelPrices map[string]struct {
+			InputPerM   *float64 `yaml:"input_per_m"`
+			OutputPerM  *float64 `yaml:"output_per_m"`
+			CacheRead   *float64 `yaml:"cache_read"`
+			CacheReadMu *float64 `yaml:"cache_read_mult"`
+			LongContext *struct {
+				AboveInputTokens int64    `yaml:"above_input_tokens"`
+				InputPerM        *float64 `yaml:"input_per_m"`
+				OutputPerM       *float64 `yaml:"output_per_m"`
+			} `yaml:"long_context"`
+		} `yaml:"model_prices"`
+	}
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("the re-seeded file does not read: %v", err)
+	}
+	if len(doc.ModelPrices) != 2 {
+		t.Fatalf("the file prices %d models, want the node's 2:\n%s", len(doc.ModelPrices), out)
+	}
+	if _, gone := doc.ModelPrices["vendor/gone"]; gone {
+		t.Errorf("a model the node does not price stayed in the file:\n%s", out)
+	}
+	if e, ok := doc.ModelPrices["vendor/new"]; !ok || e.InputPerM == nil || *e.InputPerM != 4 || e.OutputPerM == nil || *e.OutputPerM != 8 {
+		t.Errorf("vendor/new = %+v, want the node's 4/8", e)
+	}
+	e, ok := doc.ModelPrices["claude-sonnet-5-5"]
+	if !ok || e.InputPerM == nil || *e.InputPerM != 3 || e.OutputPerM == nil || *e.OutputPerM != 15 {
+		t.Fatalf("claude-sonnet-5-5 = %+v, want the node's 3/15", e)
+	}
+	if e.CacheRead != nil || e.CacheReadMu != nil {
+		t.Errorf("a rate the node dropped survived as %v/%v", e.CacheRead, e.CacheReadMu)
+	}
+	if e.LongContext == nil || e.LongContext.AboveInputTokens != 200000 || e.LongContext.InputPerM == nil || *e.LongContext.InputPerM != 6 || e.LongContext.OutputPerM == nil || *e.LongContext.OutputPerM != 22 {
+		t.Errorf("the long-context tier = %+v, want the node's 200000/6/22", e.LongContext)
+	}
+	if lc.ModelPrices["claude-sonnet-5-5"].InputPerM == nil || *lc.ModelPrices["claude-sonnet-5-5"].InputPerM != 3 {
+		t.Errorf("the config learned %+v, want the node's prices", lc.ModelPrices)
+	}
+	if _, gone := lc.ModelPrices["vendor/gone"]; gone {
+		t.Errorf("the config kept a model the node does not price: %v", lc.ModelPrices)
+	}
+	if _, ok := lc.ModelPrices["vendor/new"]; !ok {
+		t.Errorf("the config did not learn the node's new model: %v", lc.ModelPrices)
+	}
+}
+
+// reseedF64 is a float64 for the pointer fields a price states.
+func reseedF64(v float64) *float64 { return &v }
 
 // TestPolicyPublishRefusalNamesTheDroppedPool: a routing refusal caused by a
 // pool the publish left out names that pool and its fix, so the operator is

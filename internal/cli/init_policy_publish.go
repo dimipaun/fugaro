@@ -3138,6 +3138,40 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 			setList(member, []string{"budget", "allowed_models"}, p.Budget.AllowedModels, lc.Budget.AllowedModels, func() {
 				lc.Budget.AllowedModels = slices.Clone(p.Budget.AllowedModels)
 			})
+		case "model_prices":
+			// The block is the node's whole: a model it does not price leaves
+			// the file and one it does is rewritten from its own rates, so no
+			// spelling of a rate the node dropped survives beside the ones it
+			// carries (yamledit's SetScalar is one leaf at a time). A price
+			// edit on a machine whose file is behind is exactly this member,
+			// and before it had a case the re-seed refused it (#6950).
+			next, err := setNodeModelPrices(out, p.Prices)
+			if err != nil {
+				hand = append(hand, member)
+				continue
+			}
+			out = next
+			lc.ModelPrices = modelPricesFromPolicy(p.Prices)
+			written = append(written, member)
+		case "model_routing":
+			// The table is the node's whole, block for block: a splice of the
+			// list one item at a time cannot express the chains inside an
+			// entry, and the writer that owns model_routing already replaces
+			// the block in place (localcfg.SetModelRouting, the routing
+			// family's own write). A routing edit on a machine behind is this
+			// member, and before it had a case the re-seed refused it (#6950).
+			table := routing.Table(nil)
+			if p.ModelRouting != nil {
+				table = p.ModelRouting.Entries
+			}
+			next, err := localcfg.SetModelRouting(out, table)
+			if err != nil {
+				hand = append(hand, member)
+				continue
+			}
+			out = next
+			lc.ModelRouting = slices.Clone(table)
+			written = append(written, member)
 		case "followup":
 			// The owner's follow-up trust is one block of two members, and this
 			// re-seed writes both shapes a splice can express: the public switch
@@ -3231,6 +3265,127 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 		}
 	}
 	return out, written, hand
+}
+
+// priceLeaf is one scalar of a model_prices entry, addressable by its path
+// under the block.
+type priceLeaf struct {
+	path  []string
+	value string
+}
+
+// nodePriceLeaves is the node's entry for one model as the scalars a splice
+// writes, in the config's own key spelling: the two rates every entry states,
+// each optional rate it carries, then its long-context tier's own three.
+func nodePriceLeaves(p projectpolicy.Price) []priceLeaf {
+	var out []priceLeaf
+	add := func(path []string, v *float64) {
+		if v != nil {
+			out = append(out, priceLeaf{path: path, value: modelsPriceText(*v)})
+		}
+	}
+	add([]string{"input_per_m"}, p.InputPerM)
+	add([]string{"output_per_m"}, p.OutputPerM)
+	add([]string{"cache_write_5m"}, p.CacheWrite5m)
+	add([]string{"cache_write_1h"}, p.CacheWrite1h)
+	add([]string{"cache_read"}, p.CacheRead)
+	add([]string{"web_search_per_1k"}, p.WebSearchPer1k)
+	if p.ImageTokens != nil {
+		out = append(out, priceLeaf{path: []string{"image_tokens"}, value: strconv.FormatInt(*p.ImageTokens, 10)})
+	}
+	if t := p.LongContext; t != nil {
+		out = append(out, priceLeaf{path: []string{"long_context", "above_input_tokens"}, value: strconv.FormatInt(t.AboveInputTokens, 10)})
+		add([]string{"long_context", "input_per_m"}, t.InputPerM)
+		add([]string{"long_context", "output_per_m"}, t.OutputPerM)
+	}
+	return out
+}
+
+// setNodeModelPrices replaces the file's model_prices block with the node's:
+// every model the file prices and the node does not leaves, and every model the
+// node prices is rewritten whole — the entry first removed, then its own rates
+// written — so no spelling of a rate the node dropped survives beside the ones
+// it carries, which a leaf-wise set alone would leave behind. The models the
+// file prices are read from doc itself, so the edits are made against the bytes
+// they land on rather than against a config the caller may have moved on from.
+func setNodeModelPrices(doc []byte, node projectpolicy.Prices) ([]byte, error) {
+	have, err := modelPriceIDs(doc)
+	if err != nil {
+		return nil, err
+	}
+	out := doc
+	for _, id := range have {
+		if _, ok := node[id]; ok {
+			continue
+		}
+		next, err := yamledit.RemoveKey(out, []string{"model_prices", id})
+		if err != nil {
+			return nil, err
+		}
+		out = next
+	}
+	if len(node) == 0 {
+		return yamledit.SetEmptyMapping(out, []string{"model_prices"})
+	}
+	for _, id := range slices.Sorted(maps.Keys(node)) {
+		if slices.Contains(have, id) {
+			next, err := yamledit.RemoveKey(out, []string{"model_prices", id})
+			if err != nil {
+				return nil, err
+			}
+			out = next
+		}
+		for _, leaf := range nodePriceLeaves(node[id]) {
+			path := append([]string{"model_prices", id}, leaf.path...)
+			next, err := yamledit.SetScalar(out, path, leaf.value)
+			if err != nil {
+				return nil, err
+			}
+			out = next
+		}
+	}
+	return out, nil
+}
+
+// modelPriceIDs is the model IDs a document prices, sorted; a document with no
+// block, or one written as something other than a mapping, prices none.
+func modelPriceIDs(doc []byte) ([]string, error) {
+	var top map[string]any
+	if err := yaml.Unmarshal(doc, &top); err != nil {
+		return nil, err
+	}
+	block, ok := top["model_prices"].(map[string]any)
+	if !ok {
+		return nil, nil
+	}
+	out := make([]string, 0, len(block))
+	for id := range block {
+		out = append(out, id)
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// modelPricesFromPolicy is the node's prices as the local config's own type, so
+// a stage re-planned later in the same run reads the values the file now holds.
+func modelPricesFromPolicy(ps projectpolicy.Prices) map[string]localcfg.ModelPrice {
+	if len(ps) == 0 {
+		return nil
+	}
+	out := make(map[string]localcfg.ModelPrice, len(ps))
+	for id, p := range ps {
+		mp := localcfg.ModelPrice{
+			InputPerM: p.InputPerM, OutputPerM: p.OutputPerM,
+			CacheWrite5m: p.CacheWrite5m, CacheWrite1h: p.CacheWrite1h,
+			CacheRead: p.CacheRead, WebSearchPer1k: p.WebSearchPer1k,
+			ImageTokens: p.ImageTokens,
+		}
+		if t := p.LongContext; t != nil {
+			mp.LongContext = &localcfg.LongContext{AboveInputTokens: t.AboveInputTokens, InputPerM: t.InputPerM, OutputPerM: t.OutputPerM}
+		}
+		out[id] = mp
+	}
+	return out
 }
 
 // applyPolicyReseed is the accepted offer: the file is backed up and written
