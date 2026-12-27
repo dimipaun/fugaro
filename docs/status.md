@@ -108,7 +108,6 @@ As of 2026-12-27 (US Eastern), after release 0.50.0: read from `main` at `4998f4
 | subscriptions | about 41/50 | owner-run S0.7 (the app's first release), S1.10 (Check 178, deferred), S3.7 and S3.8 (now the portal's P0.4 to P0.6 and licence-key-v2's K0.2), S6.4, S7.4, S8.1, S8.2, S8.5 and S8.6 |
 | task-governance | not counted | owner Checks 137 and 138 |
 | test-level-selection | 13/17 | owner-run Checks 1022 (failed 2026-12-10: no scoped runs yet; future launches carry `--verify-run` and `--verify-packages`) and 1024, and step O3c; Check 1023 passed 2026-12-14 (5 rounds, no flake: docs/test-level-selection/measurement.md) (the miss-report step copied into `ci.yml`); T4's narrowing is off (`FUGARO_VERIFY_LABELS=1`) until Check 1024 passes; O1 answered 2026-12-12: a check fails a change that adds a source file with no entry in the label map (a docs PR and a task follow) |
-| test-selector | 20/20 | owner-run Checks 1700 and 1701 passed 2026-12-26 and Check 1702 passed 2026-12-27; docs/test-selector |
 | test-shards | 14/14 | owner-run Check 1130 (its script merged, #5559); a workflow's `test` may be a list of named shards in `fugaro.yaml` version 2, never narrowing the final verify; D3970–D3981; docs/test-shards |
 | update-after-0-39-0 | 15/15 | owner Check 1141 and the image rehearsal, still owed (Check 1141: a Bitbucket catalog entry over 100 context entries; Check 1140 passed 2026-12-12 on 0.39.2, run bb47 opened PR #8 on dimipaun/fugarosandbox); 0.39.1 and 0.39.2 released 2026-12-12 with P4 and R1 added; D4000 to D4008 answered; issues #5282 to #5284 closed |
 | update-base-branch | 2/2 | owner decision U2: an entry 0.41.2 already rewrote is restored by hand, or `update` repairs it; docs/update-base-branch |
@@ -267,6 +266,7 @@ As of 2026-12-27 (US Eastern), after release 0.50.0: read from `main` at `4998f4
 | shared-config | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | shared-table-removal | none (3/3; fixes CR7 and CR11 of coupling-rigidity-audit); T1 #4949, T2 #5011, T3 #4946 |
 | short-run-ids | none (Checks 440 and 441 passed 2026-12-24) |
+| test-selector | none (20/20; Checks 1700 and 1701 passed 2026-12-26, Check 1702 passed 2026-12-27); docs/test-selector |
 | troubleshoot-cloud | none (Check 680 passed 2026-12-26); docs/troubleshoot-cloud |
 | troubleshoot-issue | none |
 | update-after-0-41-0 | none (6/6; Check 1200 and the image rehearsal waived 2026-12-24); docs/update-after-0-41-0 |
