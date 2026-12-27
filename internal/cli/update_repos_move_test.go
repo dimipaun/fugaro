@@ -454,6 +454,28 @@ func TestUpdateMoveAsksNothing(t *testing.T) {
 	}
 }
 
+// TestAnAgentSessionRefusesAnInvalidLocalFileWithTheMoveOwed: the old-name
+// published object cannot be moved in an agent's session, so the run leaves it
+// for the owner; a local settings file this CLI cannot read is refused before
+// anything plans or applies its default schedules.
+func TestAnAgentSessionRefusesAnInvalidLocalFileWithTheMoveOwed(t *testing.T) {
+	r := newLayerRig(t, "")
+	fakeTerminal(t)
+	t.Setenv("CLAUDECODE", "1")
+	layerRigFile(t, filepath.Join(r.runs, filepath.FromSlash(legacyReposKey)), testProjectLayer)
+	r.appendConfig(t, scheduleCatalog)
+	r.save(t)
+	recordLayer(t, "nonsense: 1\n", "0")
+	applies := len(r.ran(t, "apply"))
+	out, errOut, err := executeStdin(t, "", "update")
+	if err == nil || !strings.Contains(err.Error(), "nonsense") {
+		t.Fatalf("the invalid settings file was accepted with the move owed: %v\n%s%s", err, out, errOut)
+	}
+	if got := len(r.ran(t, "apply")); got != applies {
+		t.Errorf("the update applied %d roots", got-applies)
+	}
+}
+
 // Until the move is done a resolve reads the settings under their old name.
 func TestLayerReadFallsBackToTheOldObject(t *testing.T) {
 	r := newLayerRig(t, "")

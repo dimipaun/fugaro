@@ -1078,6 +1078,14 @@ func TestNoDoorPlansTheSchedulesOfABrokenFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := infra.InstallationSpec{CatalogCheck: &infra.CatalogCheckSpec{}}
+	// A regression here drops the read that refuses the file, and the run then
+	// walks on to the cloud it was given no client for: recovered so the test
+	// fails on the missing guard instead of panicking past it.
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("the root is planned from a broken file: the guard was skipped (%v)", r)
+		}
+	}()
 	if _, _, _, _, err := (&initRun{}).installationPlanInputs(t.Context(), nil, lc, spec, false); err == nil || !strings.Contains(err.Error(), "nonsense") {
 		t.Errorf("the root is planned from a broken file: %v", err)
 	}
@@ -1171,3 +1179,87 @@ func TestUpdateWithNoFileRefusesAFailedReadOfTheSchedules(t *testing.T) {
 		t.Errorf("the update applied %d roots", got-applies)
 	}
 }
+
+// TestAShellFileWithAnUnreadableObjectRefusesTheSchedules: the minimal shell is
+// not the owner's document, so the project's published schedules are the answer;
+// a bucket this run cannot read leaves no value to apply, and the shell's
+// defaults would start or stop a schedule the project set otherwise.
+func TestAShellFileWithAnUnreadableObjectRefusesTheSchedules(t *testing.T) {
+	r := newLocalRetiredRig(t)
+	fakeTerminal(t)
+	lc, err := localcfg.Load(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(r.path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.path, layerRigorShell(lc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old, oldShared := layerPublishedRead, sharedBucketOpener
+	t.Cleanup(func() { layerPublishedRead, sharedBucketOpener = old, oldShared })
+	sharedBucketOpener = func(context.Context, string) (*blobx.Bucket, error) {
+		return nil, errors.New("googleapi: Error 503: backend unavailable")
+	}
+	layerPublishedRead = func(context.Context, *localcfg.Config, string) ([]byte, int64, bool, error) {
+		return nil, 0, false, errors.New("googleapi: Error 503: backend unavailable")
+	}
+	r.appendConfig(t, scheduleCatalog)
+	applies := len(r.ran(t, "apply"))
+	out, errOut, err := executeStdin(t, "", "update")
+	if err == nil {
+		t.Fatalf("the shell file's default schedules were applied over the unread project's:\n%s%s", out, errOut)
+	}
+	if msg := err.Error(); !strings.Contains(msg, "503") || len(msg) > 140 || strings.Contains(msg, "\n") {
+		t.Errorf("the refusal is long or names no cause (%d): %s", len(msg), msg)
+	}
+	if got := len(r.ran(t, "apply")); got != applies {
+		t.Errorf("the update applied %d roots", got-applies)
+	}
+}
+
+// TestAPublishedObjectThatDoesNotParseRefusesTheSchedules: no local file, so the
+// project's published layer is the schedules' answer; an object this CLI cannot
+// read leaves no value, and the defaults would start or stop a schedule the
+// project set otherwise.
+func TestAPublishedObjectThatDoesNotParseRefusesTheSchedules(t *testing.T) {
+	r := newLayerRig(t, "nonsense: 1\n")
+	fakeTerminal(t)
+	r.appendConfig(t, scheduleCatalog)
+	r.save(t)
+	applies := len(r.ran(t, "apply"))
+	out, errOut, err := executeStdin(t, "", "update")
+	if err == nil {
+		t.Fatalf("a published object that does not parse gave the default schedules with no error:\n%s%s", out, errOut)
+	}
+	if msg := err.Error(); !strings.Contains(msg, "published repo settings") || len(msg) > 140 || strings.Contains(msg, "\n") {
+		t.Errorf("the refusal is long or names no cause (%d): %s", len(msg), msg)
+	}
+	if got := len(r.ran(t, "apply")); got != applies {
+		t.Errorf("the update applied %d roots", got-applies)
+	}
+}
+
+// TestPrintVarsRefusesABrokenSettingsFile: --print-vars reads no cloud, so the
+// local file is the only schedules' answer; a file it cannot read must not print
+// the defaults as if the file stated them.
+func TestPrintVarsRefusesABrokenSettingsFile(t *testing.T) {
+	r := newLayerRig(t, "")
+	fakeTerminal(t)
+	r.appendConfig(t, scheduleCatalog)
+	r.save(t)
+	recordLayer(t, "nonsense: 1\n", "0")
+	out, errOut, err := executeStdin(t, "", "update", "--print-vars")
+	if err == nil {
+		t.Fatalf("--print-vars printed the default schedules of a broken settings file:\n%s%s", out, errOut)
+	}
+	if strings.Contains(out, "catalog_check") {
+		t.Errorf("a document was printed for a broken settings file:\n%s", out)
+	}
+}
+
+// scheduleCatalog makes the installation plan its two scheduled jobs, so a
+// schedule value is observable in the tfvars.
+const scheduleCatalog = "base_images: { base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc }\n" +
+	"image_catalog:\n  entries:\n    - name: tools\n      tags: [node]\n      source: { kind: inline, inline: \"FROM scratch\\n\" }\n"
