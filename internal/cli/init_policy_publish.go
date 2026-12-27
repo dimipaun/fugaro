@@ -843,24 +843,16 @@ func stageAccountMember(stage string) string { return "claude_account_stages." +
 // as well, because the publish states nothing for it either
 // (config.AccountStageHeldBack): the member this function reports is the one a
 // publish would write, and a stage held back is not.
-//
-// A key may hold an alias (D2091), and the value reported is the account it
-// resolves to, so that the diff, the widening sentence and the node the publish
-// writes all speak the account rather than a name no job image knows (F4,
-// D2090). This is the same resolution project_cmd.go copies the members with: a
-// name that is no alias is reported unchanged.
 func configAccountValues(lc *localcfg.Config) map[string]string {
 	out := map[string]string{}
 	if lc.DefaultClaudeAccount != "" {
-		account, _ := lc.ResolveAccount(lc.DefaultClaudeAccount)
-		out["default_claude_account"] = account
+		out["default_claude_account"] = lc.DefaultClaudeAccount
 	}
 	for stage, choice := range lc.ClaudeAccountStages {
 		if choice.ClaudeAccount == "" || config.AccountStageHeldBack(stage) {
 			continue
 		}
-		account, _ := lc.ResolveAccount(choice.ClaudeAccount)
-		out[stageAccountMember(stage)] = account
+		out[stageAccountMember(stage)] = choice.ClaudeAccount
 	}
 	return out
 }
@@ -2046,8 +2038,7 @@ func craftMaxOutputWidening(old, new *projectpolicy.Policy) []policyCeiling {
 // never off the node's accounts block: that block is each credential's own
 // record and leaves out one whose own reach is empty (DeriveOwnAccounts), so a
 // name the config declares can be absent from it. Every name the conversion
-// writes is one of the config's own, the alias a stage key may carry resolved
-// to the account it stands for first (D2092).
+// writes is one of the config's own.
 //
 // The access half is asked per craft and not by the account it names: a craft
 // moved onto ANOTHER account the installation declares is an access the
@@ -2492,7 +2483,7 @@ func unreadByClassifiers(p, other *projectpolicy.Policy) map[string]string {
 // and a grant is a widening the owner's own command publishes. The account
 // choice beside it is NOT this and keeps the confirmation: it has its own fence
 // (D2097's door, and policyAccountWidening at a real terminal), and
-// the alias command's waiver is the narrower accountChoiceOnly. So is a ceiling
+// the switch command's waiver is the narrower accountChoiceOnly. So is a ceiling
 // raised in the same publish, which is the separate decision D846 reserves for
 // the project's own hand, and so is a widened follow-up trust, which waits for the
 // terminal on the account choice's ground rather than the grant's: it is who

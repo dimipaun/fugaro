@@ -258,12 +258,40 @@ func TestNoTerminalEnrolmentAddsToAnOlderAccountList(t *testing.T) {
 	}
 }
 
-// choiceRig is a node that states all the alias rig does but the account
-// choice, with an implement stage waiting in the file.
+// choiceRigLocal is the converge rig's local config.
+const choiceRigLocal = `version: 1
+name: aurora
+gcp_project: proj-1234
+region: us-east5
+runs_bucket: fugaro-runs-proj-1234
+registry: us-east5-docker.pkg.dev/proj-1234/fugaro
+build: { service_account: fugaro-build@proj-1234.iam.gserviceaccount.com }
+user: test@example.com
+base_images: { base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc }
+claude_accounts:
+  team-a: { allow_data_to: [owner/repo-a] }
+  team-b: { allow_data_to: [owner/repo-a] }
+default_claude_account: team-a
+stages:
+  review: { claude_account: team-a }
+profiles:
+  standard:
+    provider: github
+    cpu: 2
+    memory: 8Gi
+    timeout_class: 6h
+    allow_repos:
+      - github/owner/repo-a
+    claude_accounts: [team-a, team-b]
+repos:
+  owner/repo-a: { provider: github, github_app_id: "12345", workflows: [web] }
+`
+
+// choiceRig is a node that states all the rig does but the account choice, with an implement stage waiting in the file.
 func choiceRig(t *testing.T) *addRig {
 	t.Helper()
-	r := newAddRigWith(t, strings.Replace(aliasRigLocal, "  review: { claude_account: reviewer }\n",
-		"  review: { claude_account: reviewer }\n  implement: { claude_account: team-a }\n", 1))
+	r := newAddRigWith(t, strings.Replace(choiceRigLocal, "  review: { claude_account: team-a }\n",
+		"  review: { claude_account: team-a }\n  implement: { claude_account: team-a }\n", 1))
 	noAgentSession(t)
 	noTerminal(t)
 	reach := map[string]any{"allow_data_to": []any{"github/owner/repo-a"}}
@@ -278,21 +306,7 @@ func choiceRig(t *testing.T) *addRig {
 	return r
 }
 
-// accounts alias set publishes the account it names, not the stage choice that
-// waits beside it (D4960).
-func TestNoTerminalAliasSetPublishesOnlyTheAccountChoice(t *testing.T) {
-	r := choiceRig(t)
-	out, errOut, err := executeStdin(t, "", "accounts", "alias", "set", "reviewer", "team-b")
-	if err != nil {
-		t.Fatalf("%v\n%s%s", err, out, errOut)
-	}
-	got, _ := r.db.Value(projectpolicy.PathShared()).(map[string]any)
-	if stages := jsonText(got["claude_account_stages"]); got["default_claude_account"] != "team-b" || stages != `{"review":"team-b"}` {
-		t.Errorf("default %v, stages %s:\n%s%s", got["default_claude_account"], stages, out, errOut)
-	}
-}
-
-// Only the alias and switch commands are the hand that makes an account choice.
+// Only the switch command is the hand that makes an account choice.
 func TestNoTerminalSettingsSetDoesNotPublishAnAccountChoice(t *testing.T) {
 	r := choiceRig(t)
 	out, errOut, _ := executeStdin(t, "", "settings", "set", "stages.review.claude_account", "team-b", "--layer", "local")

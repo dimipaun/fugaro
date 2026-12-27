@@ -398,13 +398,7 @@ type SharedAnchor struct {
 // through the policy node instead, which the owner writes and the runner fails
 // closed on, and localcfg.Config.Shared nils them.
 //
-// claude_account_aliases joins them (docs/account-aliases, D2090): an alias is
-// a name the choice keys above may hold in place of an account's own name, so a
-// launcher who could publish one could name an account the shared file never
-// admitted — the same way around the allow-list, written one indirection in. It
-// is the owner's own, and the publish resolves a key that holds one before it
-// writes the node, so what a launcher reads there is the account and never the
-// alias; localcfg.Config.Shared nils it besides.
+// claude_account_aliases, retired, stays refused with them.
 //
 // credentials, pools and crafts are that same rule one step further out
 // (docs/model-crafts/reconciliation.md F12, D1628): a credential is the name of

@@ -37,8 +37,6 @@ image_catalog:
 	vars := filepath.Join(r.root(), infra.VarsFile)
 	for _, args := range [][]string{
 		{"accounts", "add", "--shared", "team-c"},
-		{"accounts", "alias", "set", "reviewer", "team-b"},
-		{"accounts", "alias", "rm", "reviewer"},
 		{"accounts", "switch", "team-a", "team-b"},
 		{"accounts", "rm", "team-c"},
 	} {

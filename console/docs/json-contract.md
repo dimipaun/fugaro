@@ -1237,14 +1237,6 @@ and a `state_note` naming the bound. A project with no backend, by contrast,
 makes no call at all: it stays offline and answers with the names and a
 `state_note` of its own.
 
-**`aliases` (the account-aliases work's AL3, D2099)** is this machine's
-`claude_account_aliases` block: each name an account-choice key may hold, to the
-account it stands for. It is **additive within this document's version** (D848),
-so a reader of an older release sees exactly the document it always did, and it
-is **names only**: the block is the owner's own local file and is never published
-(D2090), so a screen draws it as what a launch on this machine would resolve, not
-as anything a run in the project could read.
-
 **`credentials` (the key credentials' work, MC24, D1671)** is the project
 config's `credentials` block, one object per entry: `name`, `type`, and
 `serving_path` — the half of a run that serves a credential of that type

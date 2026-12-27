@@ -1413,7 +1413,7 @@ func TestResidentLauncherAcceptsTheDefaultRecipeTheItemNamed(t *testing.T) {
 // table picks a run's credential, so the recorded name chooses nothing.
 //
 // Mutation (run, restore): hold a recorded name to the allow-list again in
-// claudeAccountChoice — every tick refuses the task and the test fails.
+// claudeAccountFor — every tick refuses the task and the test fails.
 func TestResidentLauncherRunsATaskRecordedOnANamedAccount(t *testing.T) {
 	f := newLauncherFixture(t)
 	ctx := context.Background()

@@ -204,8 +204,6 @@ func TestAccountsHaveNoYes(t *testing.T) {
 	noTerminal(t)
 
 	for _, argv := range [][]string{
-		{"accounts", "alias", "set", "reviewer", "team-a", "--yes"},
-		{"accounts", "alias", "rm", "reviewer", "--yes"},
 		{"accounts", "switch", "team-a", "--yes"},
 	} {
 		t.Run(strings.Join(argv, " "), func(t *testing.T) {
@@ -220,7 +218,6 @@ func TestAccountsHaveNoYes(t *testing.T) {
 	}
 
 	for _, argv := range [][]string{
-		{"accounts", "alias", "--help"},
 		{"accounts", "switch", "--help"},
 	} {
 		out, _, err := execute(t, argv...)

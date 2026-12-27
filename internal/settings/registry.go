@@ -1260,21 +1260,10 @@ var localRows = []Row{
 		Doc:      docModels,
 		TypedWhy: "this lets Fugaro choose an account for the owner: a run then spreads one project across several accounts, which is the owner's own decision about the terms the subscriptions are held under",
 	},
-	// The choice keys' own vocabulary (docs/account-aliases, D2090–D2093): one
-	// name the owner points at one account, so moving every stage that names it
-	// is one edit. Local-only for `claude_account_auto`'s reason and one of its
-	// own — a launcher who could write an alias into the shared file could name
-	// an account the file never admitted, one indirection in.
-	//
-	// The owner is the `accounts` family, which D2096 gives the write to:
-	// `fugaro accounts alias set ALIAS ACCOUNT` and `accounts alias rm ALIAS`
-	// are the two doors, and their whole point is converging the node and the
-	// job set on the repoint, so the generic path carries neither row. The bare
-	// row is the block the file holds and the wildcard is one entry of it: a
-	// reader that asks about `claude_account_aliases.<name>` is asking about the
-	// key the same command writes.
-	locLocal("claude_account_aliases", "none: no alias is defined, and every choice key names an account of claude_accounts directly", "accounts", docModels),
-	locLocal("claude_account_aliases.*", "required: the one account the alias stands for, an account of claude_accounts or default", "accounts", docModels),
+	retiredLoc("claude_account_aliases", "none", "accounts", docModels,
+		"`fugaro update` writes each alias's account into the keys and removes the block, see docs/project-claude-accounts.md"),
+	retiredLoc("claude_account_aliases.*", "none", "accounts", docModels,
+		"`fugaro update` writes each alias's account into the keys and removes the block, see docs/project-claude-accounts.md"),
 	// The installation's credentials, pools and crafts (docs/model-crafts/
 	// spec.md §1–3). They are local-only for claude_accounts' reason, and the
 	// one key here that names a credential rather than holding one is why: a

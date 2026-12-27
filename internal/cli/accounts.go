@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -33,10 +32,10 @@ func newAccountsCmd() *cobra.Command {
 			if len(args) == 0 {
 				return cmd.Help()
 			}
-			return userErr("unknown accounts subcommand; want ls, add, allow, deny, rm, clear, pool, alias, switch, craft, grade, cascade or repo (see fugaro accounts --help)")
+			return userErr("unknown accounts subcommand; see fugaro accounts --help")
 		},
 	}
-	cmd.AddCommand(newAccountsLsCmd(), newAccountsAddCmd(), newAccountsRmCmd(), newAccountsClearCmd(), newAccountsPoolCmd(), newAccountsAliasCmd(), newAccountsSwitchCmd(), newAccountsCraftCmd(), newAccountsCascadeCmd())
+	cmd.AddCommand(newAccountsLsCmd(), newAccountsAddCmd(), newAccountsRmCmd(), newAccountsClearCmd(), newAccountsPoolCmd(), newAccountsSwitchCmd(), newAccountsCraftCmd(), newAccountsCascadeCmd())
 	return cmd
 }
 
@@ -86,13 +85,6 @@ type accountsListDoc struct {
 	// make about marks it actually read.
 	States    map[string]accountState `json:"states,omitempty"`
 	StateNote string                  `json:"state_note,omitempty"`
-	// Aliases is this machine's claude_account_aliases block: each name the
-	// choice keys may hold, and the account it stands for (docs/account-aliases
-	// §7, D2099). It is additive — a member added within this document's own
-	// version (D848) — so a reader of an older release sees exactly the document
-	// it always did, and the read is names only: no alias here is resolved, and
-	// no token is read or printed.
-	Aliases map[string]string `json:"aliases,omitempty"`
 	// Credentials is the credentials block, each entry with the half that serves
 	// it: what a pool's members may list and a craft's access may name, which is
 	// exactly what the names above are NOT (config.ClaudeAccountTokenNames drops
@@ -254,7 +246,6 @@ func accountsLs(cmd *cobra.Command, o accountsOptions) error {
 		// The block is copied rather than shared: it is the read's own document,
 		// and a caller holding onto it may not reach the config the command
 		// loaded.
-		doc.Aliases = maps.Clone(lc.ClaudeAccountAliases)
 		doc.Credentials = accountsCredentials(lc.Credentials)
 	}
 	doc.States, doc.StateNote, err = accountsStates(ctx, lc, names, note)
@@ -274,8 +265,8 @@ func accountsLs(cmd *cobra.Command, o accountsOptions) error {
 // accountsCredentials is the credentials block as this read reports it: each
 // entry's name, its type and the path that serves it. The order is the names'
 // order, sorted, because it is what the two readings of this same document
-// beside it do — the accounts and the aliases — and a listing an operator diffs
-// against the file is not the place for a third convention.
+// beside it do, and a listing an operator diffs against the file is not the
+// place for a third convention.
 func accountsCredentials(creds []config.Credential) []accountsCredential {
 	out := make([]accountsCredential, 0, len(creds))
 	for _, c := range creds {
@@ -431,8 +422,7 @@ func nameCell(n string) string {
 }
 
 // printAccounts writes doc: the names alone when no state was read, and the
-// plan's state column beside them when one was, then the credentials block and
-// the aliases.
+// plan's state column beside them when one was, then the credentials block.
 func printAccounts(w io.Writer, doc accountsListDoc, asJSON bool) error {
 	if asJSON {
 		enc := json.NewEncoder(w)
@@ -445,10 +435,7 @@ func printAccounts(w io.Writer, doc accountsListDoc, asJSON bool) error {
 				return err
 			}
 		}
-		if err := printCredentials(w, doc); err != nil {
-			return err
-		}
-		return printAliases(w, doc)
+		return printCredentials(w, doc)
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	for _, n := range doc.Accounts {
@@ -459,10 +446,7 @@ func printAccounts(w io.Writer, doc accountsListDoc, asJSON bool) error {
 	if err := tw.Flush(); err != nil {
 		return err
 	}
-	if err := printCredentials(w, doc); err != nil {
-		return err
-	}
-	return printAliases(w, doc)
+	return printCredentials(w, doc)
 }
 
 // printCredentials writes the credentials block after the account names, one
@@ -476,20 +460,6 @@ func printAccounts(w io.Writer, doc accountsListDoc, asJSON bool) error {
 func printCredentials(w io.Writer, doc accountsListDoc) error {
 	for _, c := range doc.Credentials {
 		if _, err := fmt.Fprintf(w, "%s (%s, served by %s)\n", nameCell(c.Name), pluginwire.Printable(c.Type), accountsCredentialServingText(c.Type)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// printAliases writes each alias and the account it stands for, one line each,
-// after the names: an alias is a NAME a choice key may hold, so a read that listed the
-// accounts and not the aliases would leave the operator to open the file for the one thing that decides what
-// a choice key does. A machine with no aliases prints nothing here and the read
-// is byte-identical to what it always was.
-func printAliases(w io.Writer, doc accountsListDoc) error {
-	for _, alias := range slices.Sorted(maps.Keys(doc.Aliases)) {
-		if _, err := fmt.Fprintf(w, "%s -> %s\n", nameCell(alias), nameCell(doc.Aliases[alias])); err != nil {
 			return err
 		}
 	}

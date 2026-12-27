@@ -46,12 +46,10 @@ package cli
 // every value here is a literal in the source or one of builtLogNames' two
 // builders.
 var reporterCommands = map[string]string{
-	"accounts add":       "accounts-add",
-	"accounts alias rm":  "accounts-alias-rm",
-	"accounts alias set": "accounts-alias-set",
-	"accounts clear":     "accounts-clear",
-	"accounts rm":        "accounts-rm",
-	"accounts switch":    "accounts-switch",
+	"accounts add":    "accounts-add",
+	"accounts clear":  "accounts-clear",
+	"accounts rm":     "accounts-rm",
+	"accounts switch": "accounts-switch",
 	// The one command that runs what a management command saved for later
 	// (docs/composite-commands, D1560): it runs a subset of the converge's
 	// stages through the loop, so its account of the steps is the reporter's
@@ -132,12 +130,10 @@ type builtLogName struct {
 // the builder returns or the door spec writes down -- a comment that says
 // "update" is not a name.
 var builtLogNames = map[string]builtLogName{
-	"accounts alias rm":  {builder: "accountsAliasLogName"},
-	"accounts alias set": {builder: "accountsAliasLogName"},
-	"budget kill":        {builder: "budgetKillLogName"},
-	"budget resume":      {builder: "budgetKillLogName"},
-	"setup":              {builder: "doorName", door: "setupDoor"},
-	"update":             {builder: "doorName", door: "updateDoor"},
+	"budget kill":   {builder: "budgetKillLogName"},
+	"budget resume": {builder: "budgetKillLogName"},
+	"setup":         {builder: "doorName", door: "setupDoor"},
+	"update":        {builder: "doorName", door: "updateDoor"},
 }
 
 // exemptListing is one command D1354 keeps off the reporter because its stdout
@@ -254,7 +250,6 @@ var exemptAnswers = map[string]string{
 	"tests report":               "prints one period's test selection figures: the answer itself, as text or a document under --json",
 	"ab":                         "a paid name this build carries no code for: the stub refuses and prints one line",
 	"accounts":                   "prints its own help: the reading is the accounts ls beside it",
-	"accounts alias":             "prints its own help: the work is in the set and rm subcommands beside it",
 	"accounts pool":              "prints its own help: the work is in the ls, add, set, rm, move, rename, designate, contribute, withdraw and rm-member subcommands beside it",
 	"accounts pool add":          "with --shared writes one pool into this machine's project config, and prints the entry it wrote",
 	"accounts pool set":          "with --shared writes one pool's member list into this machine's project config, and prints the entry it wrote",

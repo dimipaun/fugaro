@@ -82,7 +82,7 @@ const retiredReviewToken = "token"
 // the project's routing table, so there is no account for `fugaro review` to
 // name, and `--token` is refused with the fix rather than aliased. The account
 // the launch still resolves, read the way every other launch reads it
-// (claudeAccountChoice), only picks the review-only job it runs on.
+// (claudeAccountFor), only picks the review-only job it runs on.
 type reviewOptions struct {
 	cloud  cloudOptions
 	pr     int

@@ -31,8 +31,7 @@ run — coder, first-line review, senior review, security review and the escalat
 judge — choose the model they run (§14). What serves a craft's calls is the project's **routing
 table** (§17): each model matches one entry, and the entry's ordered chain of sources — the
 launcher's pool, a named pool, the project's Anthropic key, a provider key or Vertex — is where the
-call goes. §1 to §11 describe the account itself, and every rule in them still holds; §15 adds one
-further indirection over the account-choice keys of §8, without changing any of them, and §16 is the
+call goes. §1 to §11 describe the account itself, and every rule in them still holds, and §16 is the
 one command that moves those keys off one account and onto another.
 
 ## 1. What a named account is
@@ -785,90 +784,12 @@ being read only, and what stands in their place:
   serves the craft's calls, in the order the node lists its members, on the one half §13 keeps a pool
   on ([repo-settings.md](repo-settings.md)).
 
-## 15. Aliases: one name the choice keys may hold
+## 15. Aliases are retired
 
-An **alias** is another name for one account, so the keys that choose an account can name the alias
-instead of the account, and moving every key that names it takes one command rather than an edit per
-key. It lives in **your local project config alone** — the block `claude_account_aliases`, beside
-`claude_accounts` — and it never reaches the published policy node, a task, a run record or a job image
-by its own name (D2090): every reader resolves it first, so what it writes down is the account.
-
-It is local-only in the same sense the choice keys of §8 are, and for the same reason: the block joins
-`default_claude_account`, `stages` and `claude_account_auto` in the keys a **shared file** in the runs
-bucket may not carry, so a launcher on another machine reads no alias, exactly as it reads no
-`default_claude_account` today. It is in no `fugaro.yaml` and in no repo settings either — which is why
-the tighten-only policy merge never sees one, and why no repository can name one.
-
-```yaml
-# per installation: the project's local config
-claude_account_aliases:
-  reviewer: acme-team       # alias -> one account of claude_accounts (§3), or default
-default_claude_account: reviewer
-stages:
-  review: {claude_account: reviewer}
-```
-
-**The one command**, per installation, in your own terminal:
-
-```bash
-fugaro accounts alias set <alias> <account>
-fugaro accounts alias rm <alias>
-```
-
-`set` declares the alias or repoints it and then converges in the same command — the policy node with
-the account the keys now resolve to, the job set, and this checkout's repository root, through the
-stages `fugaro update` runs (§5) — so its last line is what is left: nothing, or `fugaro update` (§5). It
-**adds** the new target's job and **never deletes** the old target's (D2095): the account may still be served by
-another profile or named by another alias, and a job delete takes the executions on it. It asks nothing
-— no typed name and no confirmation — and a coding agent's session is refused before it reads anything
-(D2097), as `fugaro accounts add`'s token step is, because a repoint decides which credential this
-project's stages spend.
-
-`alias rm` is the inverse, and it is **refused while a choice key still names the alias**, naming every
-key: the key would resolve to a name this config no longer defines. Point those keys at the account they
-should choose instead (`fugaro accounts alias set <alias> <account>`) or change them, and remove the
-alias once nothing names it. `fugaro accounts rm <account>` is refused the same way while an alias
-stands for the account, naming the `alias set` that moves it (D2101).
-
-**What may name an alias (D2091):** `default_claude_account`, every `stages.<stage>.claude_account`
-(§8). Nothing else does: a repository's own
-file may not depend on a name only your config holds, and neither may the lists that decide which jobs
-exist — `profiles.<p>.claude_accounts` and `job_profiles.*.claude_accounts`.
-
-**What an alias may stand for (D2093):** one account `claude_accounts` defines, or `default` for the
-unsuffixed account. Never another alias (a chain would need a cycle check and a reader that prints the
-path a name came through), never a pool (its members are chosen inside the run, at the stage boundary,
-which is the re-resolution a repoint must not cause), and never a credential of another type. Its own
-name follows the account name rule and the credential names that are reserved, in **one namespace** with
-`claude_accounts`, `credentials` and `pools` (D2092), so a name written in a choice key always means
-exactly one thing.
-
-**A repoint changes new launches only.** The launch resolves the alias, and it does so **before** the
-project's `allow_repos` is asked about the account: it is asked about the account the run will
-hold and never about the alias, so an alias is no way around it. What the run then
-carries is the resolved account — the task's account, the job variant it lands on, and the record's
-`oauth_account` and `stage_accounts` all name the account, and no alias field is added anywhere
-(D2099). **A run already in flight keeps the account its launch resolved**: its job mounts that
-account's token, and the runner reads the account choice once, at bootstrap, so a repoint never rewrites
-a record, a ledger or a counter. A follow-up keeps its previous run's account name too; `--token` is refused.
-
-**What the reads show (D2099).**
-
-```bash
-fugaro accounts ls --json
-```
-
-`fugaro accounts ls` prints each alias and the account it stands for, one `alias -> account` line per
-alias after the account names, and `--json` gains an additive `aliases` member (alias to account) — a
-field added within the document's own version, so a reader of an older release sees exactly the
-document it always did. `fugaro settings` shows the `claude_account_aliases.<alias>` rows, owned by the
-`accounts` family. The run record names the resolved account only.
-
-**What an alias is not.** `claude_account_auto`'s walk is a walk over the accounts, and an alias is
-never one of its candidates; a pool may not list an alias, and a craft's access may name one only in a
-later release, after the stage keys move into it (D2100). Nothing about this adds reach: the target must
-be an account you already defined, the block lives only where you alone write — so a repoint moves which account a stage uses,
-and cannot make an account usable by a repository the project does not admit.
+`claude_account_aliases` and the command that edited it are gone: a repoint changed no model call's
+credential. `fugaro update` writes each alias's account into `default_claude_account` and every
+`stages.<stage>.claude_account` that named it, and removes the block. Until then the file loads and
+reads exactly that way. To move keys from one account to another, use `fugaro accounts switch` (§16).
 
 ## 16. Moving every key from one account to another: one command
 
@@ -888,7 +809,7 @@ fugaro accounts switch <from> <to> --dry-run
 
 `switch` prints one line per key it rewrites — the key as the file spells it and the move it takes, as
 in `default_claude_account: belong -> bmb` — and writes them in one edit. Then it converges, in the
-same command and after the write, exactly as `fugaro accounts alias set` does (§15): the policy node,
+same command and after the write: the policy node,
 the job set and this checkout's repository root, through the stages `fugaro update` runs, so its last
 line is what is left: nothing, or `fugaro update` (§5). It asks nothing, and a coding agent's session is
 refused before it reads anything, as every command that decides which credential this project's stages spend
@@ -899,19 +820,15 @@ is. `--dry-run` prints the keys and the diff and writes nothing.
 job — so a switch is reversible by running it the other way, and nothing this command does deletes a
 secret, a job or an execution.
 
-**`<to>` must already be declared here**, as an account of `claude_accounts` — never an alias standing
-for one, and never `default`, which is the unsuffixed secret rather than a declaration. Nothing about
+**`<to>` must already be declared here**, as an account of `claude_accounts` — never `default`, which is the unsuffixed secret rather than a declaration. Nothing about
 a repository is checked: the project's `allow_repos` is the whole of an account's reach (§1, §3), and the
 keys a switch moves name the credential a stage spends, never a repository, so a switch reads no
 repository and no list has to cover one before the write.
 
-**`<from>` may be a declared account, `default`, or a craft's own credential.** It may not be an
-**alias**: the keys naming one are meant to keep naming it, and what moves is the block's single entry
-— which is what `fugaro accounts alias set <alias> <account>` does, in one edit, for every key (§15).
-It may not be a **pool** or one of a pool's **members** either (§13): a pool's members are chosen
-inside a run, at the stage boundary, so pointing a craft that names a pool at one account would change
-what this project spends without changing the pool's own answer. Both refusals name the command that
-settles them.
+**`<from>` may be a declared account, `default`, or a craft's own credential.** It may not be a
+**pool** or one of a pool's **members** (§13): a pool's members are chosen inside a run, at the stage
+boundary, so pointing a craft that names a pool at one account would change what this project spends
+without changing the pool's own answer. The refusal names the command that settles it.
 
 **A switch changes new launches only.** A run already in flight keeps the account its launch resolved:
 its job mounts that account's token and the runner read the account choice once, at bootstrap, so

@@ -575,7 +575,7 @@ func routingRepoModels(lc *localcfg.Config, cfg, written *config.Config) []routi
 func legacyInput(lc *localcfg.Config, cfg *config.Config, auth string) craft.LegacyInput {
 	in := craft.LegacyInput{
 		Auth:           auth,
-		OAuthToken:     resolveAccount(lc, cfg.Agent.OAuthToken),
+		OAuthToken:     cfg.Agent.OAuthToken,
 		StageAccounts:  stageAccountsOf(lc),
 		DefaultAccount: defaultAccountOf(lc),
 		Accesses:       cfg.Agent.Crafts,
@@ -586,18 +586,12 @@ func legacyInput(lc *localcfg.Config, cfg *config.Config, auth string) craft.Leg
 	return in
 }
 
-// resolveAccount is a name the config wrote, resolved past any alias.
-func resolveAccount(lc *localcfg.Config, name string) string {
-	account, _ := lc.ResolveAccount(name)
-	return account
-}
-
-// defaultAccountOf is the project's default_claude_account, past any alias, and
+// defaultAccountOf is the project's default_claude_account, and
 // "" where it names none or names the unsuffixed-default sentinel: the
 // sentinel is no account of its own (config.DefaultClaudeAccount), and MG1
 // reads it as the walk's last rung rather than as a name.
 func defaultAccountOf(lc *localcfg.Config) string {
-	account, _ := lc.ResolveAccount(lc.DefaultClaudeAccount)
+	account := lc.DefaultClaudeAccount
 	if account == config.DefaultClaudeAccount {
 		return ""
 	}

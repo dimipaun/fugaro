@@ -17,7 +17,7 @@ import (
 // TestTokenOnAProfileJobNamesPool: a written --token is refused before any
 // launch, and the refusal names the flag that replaced it.
 //
-// Mutation (run, restore): let a written name through claudeAccountChoice as a
+// Mutation (run, restore): let a written name through claudeAccountFor as a
 // recorded one is — the launch starts and the test fails.
 func TestTokenOnAProfileJobNamesPool(t *testing.T) {
 	f := newProjectJobServingFixture(t)

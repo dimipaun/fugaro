@@ -269,23 +269,6 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 		reaches: "rename pools.claude-pool to new-pool",
 		seed:    closedStdinPoolSeed,
 	},
-	// The two alias writes are one edit of the block and one converge, and the
-	// sentence each fixture reads is the diff line of the entry that moved: the
-	// set's is the new target, the rm's the entry on its way out. Both need the
-	// seed for the reason the pool writes do — an alias stood for by no account
-	// is the resolve's refusal, and one no document defines is the rm's own —
-	// and neither writes a key, which is what keeps the rm off its
-	// "a key still names it" refusal.
-	"fugaro accounts alias set": {
-		args:    []string{"reviewer", "team-b"},
-		reaches: "reviewer: team-b",
-		seed:    closedStdinAccountAliasSeed,
-	},
-	"fugaro accounts alias rm": {
-		args:    []string{"reviewer"},
-		reaches: "reviewer: team-a",
-		seed:    closedStdinAccountAliasSeed,
-	},
 	// The switch rewrites every key naming an account, and the sentence its
 	// fixture reads is the first line of its own list — the key as the file
 	// spells it and the move it takes, printed before the write. The seed
@@ -655,7 +638,6 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro apply":             "owes nothing in this world, which holds no record: the whole of what a bare run does is the answer of a run with nothing to apply, and it reaches its own body to print it",
 	"fugaro accounts":          "is a name for the twelve subcommands beside it: a bare run prints its own usage and returns",
 	"fugaro project destroy":   "refuses on a closed stdin before it reads anything: no terminal is no consent",
-	"fugaro accounts alias":    "is a name for set and rm: a bare run prints its own usage and returns",
 	"fugaro accounts cascade":  "is a name for set: a bare run prints its own usage and returns",
 	"fugaro accounts craft":    "is a name for set and rm: a bare run prints its own usage and returns",
 	"fugaro accounts ls":       "selects no project and names the two ways to (--repo, an origin remote)",
@@ -1078,17 +1060,6 @@ func closedStdinPoolMoveSeed(t *testing.T, f *budgetFixture) {
 func closedStdinRoutingSeed(t *testing.T, f *budgetFixture) {
 	t.Helper()
 	f.appendConfig(t, "model_routing:\n  - match: \"zzz-*\"\n    chain:\n      - {kind: anthropic}\n")
-}
-
-// closedStdinAccountAliasSeed gives the world the two halves an alias write
-// needs: the accounts an alias may stand for, and an alias already declared, so
-// the set's fixture moves an entry rather than declaring one and the rm's has
-// one to take away. No choice key names the alias — a key naming it is exactly
-// what the rm refuses — and the set's target is the second account rather than
-// the one the alias already holds, so the diff it reaches is a move.
-func closedStdinAccountAliasSeed(t *testing.T, f *budgetFixture) {
-	t.Helper()
-	f.appendConfig(t, "claude_accounts:\n  team-a: {}\n  team-b: {}\nclaude_account_aliases:\n  reviewer: team-a\n")
 }
 
 // closedStdinAccountSwitchSeed gives the world the two things a switch needs

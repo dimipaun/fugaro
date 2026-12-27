@@ -739,7 +739,7 @@ func storedFollowUp(ctx context.Context, env *cloudEnv, slug string, o *runOptio
 // different task. The task is what the run reads; a repeat answers with it.
 func storedRepeat(ctx context.Context, env *cloudEnv, slug string, o *runOptions, pr int, text string, total time.Duration) (*task.Spec, error) {
 	// A repeat compares its flags with the stored task and resolves no account,
-	// so a written --token is refused here, where claudeAccountChoice never runs.
+	// so a written --token is refused here, where claudeAccountFor never runs.
 	if o.token != "" {
 		return nil, tokenRetiredErr()
 	}
@@ -796,17 +796,8 @@ func storedRepeat(ctx context.Context, env *cloudEnv, slug string, o *runOptions
 	// none repeats the stored task — the ruling it holds stands — rather than
 	// being refused as a different one.
 	//
-	// --token is a name a person writes, so it may name an alias (D2091), and
-	// what the flag is held to is the account this launch would go out on: the
-	// name resolved through the file's aliases and no other step (nameOrigin's
-	// nameWritten; the allow-list is asked below, over the stored account). A
-	// repeat of `--token ALIAS` whose alias stands for the account the stored
-	// task mounts is the launch the id already holds — refused as a different
-	// task it would answer a caller who asked for exactly what is there, and
-	// the plugin's repeat is documented as idempotent.
-	token, _ := env.lc.ResolveAccount(o.token)
 	if have.PR != pr || have.Task != text || have.Batch != o.batch || (o.title != "" && have.Title != o.title) || string(a) != string(b) || (o.recipe != "" && o.recipe != haveRecipe) ||
-		(o.token != "" && token != cmp.Or(have.OAuthToken, config.DefaultClaudeAccount)) ||
+		(o.token != "" && o.token != cmp.Or(have.OAuthToken, config.DefaultClaudeAccount)) ||
 		(o.planTask != "" && have.PlanTask != o.planTask) ||
 		(o.draft && !have.Draft) ||
 		(o.rigor != "" && string(have.Rigor) != o.rigor) ||
@@ -934,7 +925,7 @@ func newFollowUpSpec(ctx context.Context, env *cloudEnv, o *runOptions, repo str
 	//
 	// A follow-up inherits its previous run's account as a recorded name, and a
 	// recorded name chooses nothing: the routing table picks the run's
-	// credential, so claudeAccountChoice launches it with one note and the task
+	// credential, so claudeAccountFor launches it with one note and the task
 	// keeps the name. A written --token is refused there, naming --pool.
 	account := c.OAuthToken
 	origin := nameRecorded
@@ -944,11 +935,10 @@ func newFollowUpSpec(ctx context.Context, env *cloudEnv, o *runOptions, repo str
 	if o.token != "" {
 		account, origin = o.token, nameWritten
 	}
-	resolved, alias, err := claudeAccountChoice(ctx, env, repo, account, "", c.Ref, checkout(), origin)
+	resolved, err := claudeAccountFor(ctx, env, repo, account, "", c.Ref, checkout(), origin)
 	if err != nil {
 		return nil, err
 	}
-	o.account = launchAccount{Name: resolved, Alias: alias}
 	// Every arm but the inherited-YAML one resolves its name the launch's own
 	// way (resolveLaunchRecipe): the repository's own copy in the project store
 	// first, then the name itself, then the catalog. A follow-up and a first run

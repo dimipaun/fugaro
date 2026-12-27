@@ -17,7 +17,7 @@ import (
 // name chooses nothing, so a retry never fails on its history.
 //
 // Mutation (run, restore): hold a recorded name to the allow-list again in
-// claudeAccountChoice — the retry is refused naming claude_accounts.
+// claudeAccountFor — the retry is refused naming claude_accounts.
 func TestRetryOfAnAccountRunLaunches(t *testing.T) {
 	f := newCloudFixture(t)
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)

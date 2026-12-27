@@ -1301,7 +1301,7 @@ func policyMigrationRefusal(err error) error {
 // ruling of 2026-11-09 is that `fugaro update` is safe while runs are in flight
 // and never tells anybody to wait, the doors that reach the stage without being
 // the update door (`fugaro setup`, and the composite doors running a named
-// subset of the stages: `fugaro accounts add`, `accounts rm`, `accounts alias`)
+// subset of the stages: `fugaro accounts add`, `accounts rm`, `accounts switch`)
 // pass inflightManaged
 // and keep the answer of 2026-11-06. It is a parameter and not a field of the
 // migration for
@@ -1317,7 +1317,7 @@ func policyMigrationRefusal(err error) error {
 //
 // ownerHand is whether the command this run is converging for already IS the
 // owner's hand at their own terminal (initOptions.ownerHand): `fugaro accounts
-// alias set` is refused in a coding agent's session before it reads anything, so
+// switch` is refused in a coding agent's session before it reads anything, so
 // the account choice its publish carries was made by the owner typing that
 // command, and leaving it for a terminal would second-guess the same decision —
 // which D2097 does not do (F10, D1540). It waives the terminal for the
@@ -1581,7 +1581,7 @@ const (
 	// refused without --yes.
 	//
 	// It is `fugaro setup`'s and the composite doors' — `fugaro accounts add`,
-	// `accounts rm` and `accounts alias` converge the same stages through
+	// `accounts rm` and `accounts switch` converge the same stages through
 	// stagesNamed (spec §2.5 rule 2) and none of them is the update door, so
 	// none gets the update door's answer, and the update door's own line
 	// (announceRunsInFlight) is not one of theirs. What they keep is what they
@@ -3097,7 +3097,7 @@ func (m *policyMigration) summary() string {
 // the whole upgrade is that command, it is safe while runs are in flight, and
 // it never asks anybody to wait. That ruling is that door's, and the doors that
 // reach this stage without being it — `fugaro setup`, and the composite doors
-// (`fugaro accounts add`, `accounts rm`, `accounts alias`), whose stage list is
+// (`fugaro accounts add`, `accounts rm`, `accounts switch`), whose stage list is
 // built from initStages through stagesNamed too — keep
 // the answer they had before it (inflightManaged), which is the ruling of
 // 2026-11-06 those doors' own users were given: a managed project's own session
