@@ -234,11 +234,23 @@ func coverSentence(items []string) string {
 // note below and then takes the confirmation every other step of the run takes
 // (T7: the name it used to ask for is gone; --ask puts the question back).
 //
-// The marker is refused above either way: a coding agent's session is not this
-// case (PersonAtTheTerminal reads the marker).
+// A coding agent's session on a managed project is this case too: the gate
+// stands in for the confirmation exactly as it does at the owner's terminal and
+// in a session nobody is at, so the step is the run's own and the sentence
+// under it is the one written for that session (CLAUDE.md, D3425 — an agent's
+// update reaches every stage). What the gate never stands in for keeps the
+// refusal a marked session has always read: a plan the review did not announce
+// (notCovered, which prints its note and then takes ask below — a delete, a
+// replace, an IAM grant), and every step of a project whose read did not
+// answer.
 func (r *initRun) askOrdinary(what, notCovered string) (bool, error) {
-	if m := agentMarker(os.Getenv, r.stdinTerminal()); m != "" {
-		return false, &initflow.AgentError{Marker: m}
+	if m := agentMarker(os.Getenv, r.stdinTerminal()); m != "" && notCovered == "" {
+		if !r.gateStandsIn() {
+			return false, &initflow.AgentError{Marker: m}
+		}
+		r.willDo(what)
+		fmt.Fprintf(r.stageDetail(), "  %s\n", initflow.AgentProceeded(m))
+		return true, nil
 	}
 	if notCovered == "" {
 		covered, err := r.runCovers()

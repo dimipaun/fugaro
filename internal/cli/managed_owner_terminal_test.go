@@ -313,27 +313,70 @@ func TestManagedOwnerTerminalPlanOutsideTheReviewKeepsTheOwnersTerminal(t *testi
 	}
 }
 
-// TestManagedOwnerTerminalOrdinaryStepRefusesAnAgentSession is the other half
-// of the same case, and it is the mutation a "person at a terminal" read as
-// "a terminal" would make: a coding agent's session is at a terminal too, and
-// the marker in its environment is what keeps it out. The refusal comes before
-// anything is printed — a session told only that a step proceeded learns
-// nothing about why it did not.
-func TestManagedOwnerTerminalOrdinaryStepRefusesAnAgentSession(t *testing.T) {
-	_, e, out, _ := managedTerminalUpdate(t, true, true)
-	t.Setenv(agentMarkers[0], "1")
+// TestManagedOwnerTerminalOrdinaryStepAdmitsAnAgentSession is the other half of
+// the same case, and it is the mutation a "person at a terminal" read as "a
+// terminal" would make in the other direction: a coding agent's session is at a
+// terminal too, and the marker is the whole of what keeps it out of the OWNER'S
+// SENTENCE — the step itself proceeds, because on a managed project the gate
+// stands in for the ordinary steps in that session exactly as it does at the
+// owner's own terminal (D3425: an agent's update reaches every stage, and the
+// images stage is one of them). What the session reads is the sentence written
+// for its own case (initflow.AgentProceeded), nothing is typed, and the step's
+// banner is never shown: a step no confirmation is asked for may not read as
+// one.
+//
+// The two controls are the other worlds the same read has to be told apart in,
+// and each keeps the whole of the refusal: a project whose marks do not answer
+// (there is no verdict to read, so the marker is the only fact left), and a step
+// the run's confirmation did not cover (the plan that may delete, replace or
+// remove an IAM grant is not one the gate stands in for).
+func TestManagedOwnerTerminalOrdinaryStepAdmitsAnAgentSession(t *testing.T) {
+	agentSessionIn := func(t *testing.T, managed bool) (*initEngine, *syncBuf) {
+		t.Helper()
+		// After the rig and not before: the rig clears every marker for the
+		// worlds that are a person's or nobody's (noAgentSession).
+		_, e, out, _ := managedTerminalUpdate(t, managed, true)
+		t.Setenv(agentMarkers[0], "1")
+		return e, out
+	}
 
-	ok, err := e.r.askOrdinary("writes the Terraform state bucket (cents a month)", "")
-	var refused *initflow.AgentError
-	if ok || !errors.As(err, &refused) {
-		t.Fatalf("a coding agent's session on a managed project got (%v, %v), want the agent's own refusal:\n%s", ok, err, out)
-	}
-	if strings.Contains(out.String(), initflow.OwnerProceeded()) {
-		t.Errorf("a coding agent's session read the owner's own sentence:\n%s", out)
-	}
-	if strings.Contains(out.String(), "⚠ CONFIRM") {
-		t.Errorf("a coding agent's session was shown the step's banner before its refusal:\n%s", out)
-	}
+	t.Run("a managed project", func(t *testing.T) {
+		e, out := agentSessionIn(t, true)
+		ok, err := e.r.askOrdinary("writes the Terraform state bucket (cents a month)", "")
+		if err != nil || !ok {
+			t.Fatalf("a coding agent's session on a managed project got (%v, %v), want the step the gate stands in for:\n%s", ok, err, out)
+		}
+		if !strings.Contains(out.String(), initflow.AgentProceeded(agentMarkers[0])) {
+			t.Errorf("the session does not read the sentence for its own case:\n%s", out)
+		}
+		for _, owner := range []string{initflow.OwnerProceeded(), initflow.GateOrdinary()} {
+			if strings.Contains(out.String(), owner) {
+				t.Errorf("a coding agent's session read the line meant for the owner at a terminal:\n%s", out)
+			}
+		}
+		if strings.Contains(out.String(), "⚠ CONFIRM") {
+			t.Errorf("a coding agent's session was shown the step's banner, which asks a question nobody put:\n%s", out)
+		}
+	})
+
+	t.Run("a project whose marks do not answer", func(t *testing.T) {
+		e, out := agentSessionIn(t, false)
+		ok, err := e.r.askOrdinary("writes the Terraform state bucket (cents a month)", "")
+		var refused *initflow.AgentError
+		if ok || !errors.As(err, &refused) {
+			t.Fatalf("a coding agent's session on a project that is not managed got (%v, %v), want the agent's own refusal:\n%s", ok, err, out)
+		}
+	})
+
+	t.Run("a step the run's confirmation did not cover", func(t *testing.T) {
+		e, out := agentSessionIn(t, true)
+		const notCovered = "the plan is outside what the review announced (a destroy of one resource)"
+		ok, err := e.r.askOrdinary("applies the plan as shown", notCovered)
+		var refused *initflow.AgentError
+		if ok || !errors.As(err, &refused) {
+			t.Fatalf("a coding agent's session got (%v, %v) for a plan the run did not cover, want the agent's own refusal:\n%s", ok, err, out)
+		}
+	})
 }
 
 // TestManagedOwnerTerminalUnmanagedKeepsTheOwnersTerminal: what a project's

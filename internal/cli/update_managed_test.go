@@ -1592,6 +1592,57 @@ func TestUpdateManagedAppliesInASessionNobodyIsAt(t *testing.T) {
 	}
 }
 
+// TestUpdateManagedImagesStageAppliesInACodingAgentsSession is #7127 through
+// the whole run: a managed project, a coding agent's session (a marker, no
+// terminal, nothing typed, no --json — the release canary's own call,
+// scripts/release-canary.sh) and an images stage with the release's base image
+// really to pin, which is what puts the stage's own confirmation in front of
+// the gate at all. The pin is an ordinary step, the run's one confirmation
+// covered it at a person's terminal, and on a managed project the gate stands
+// in for it in this session exactly as it does at that terminal and in a
+// session nobody is at: the stage applies, and the stages behind it run.
+//
+// The mutation it catches is a step that refuses the session before it asks
+// whether the gate stands in: it leaves images for the owner, the stages that
+// need it read "waits for images" and do not run, and the run exits 1 with 22
+// steps not run — the canary red.
+//
+// The run still ends at the policy stage, and that is the step's own refusal
+// and not this one's: the node is a document no plan gate judges (D1026), so a
+// session may not write it (the same one the canary's own project, with a
+// published node under this release, has nothing to do in). The rig is the
+// converge one because it is the world where the images stage has the pin to
+// make; the marks are its own.
+func TestUpdateManagedImagesStageAppliesInACodingAgentsSession(t *testing.T) {
+	r := newConvergeRig(t, currentNode())
+	publishCredentialsImage(t, r.imagesRig, convergeRelease)
+	currentRelease(t)
+	t.Setenv(agentMarkers[0], "1")
+
+	out, errOut, _ := executeStdin(t, "", "update")
+	got := out + errOut
+	if left := leftFor(got, initflow.Images, initflow.LeftPrompt); left != "" {
+		t.Errorf("the images stage is the owner's own step in a session the gate opened: %s\n%s", left, got)
+	}
+	if strings.Contains(got, "not run (they need "+initflow.Images+")") {
+		t.Errorf("the stages behind the images stage did not run:\n%s", got)
+	}
+	// The sentence the gate's own step prints goes where the run's account goes:
+	// the log, which is where this session keeps it.
+	if log := newestLog(t, "update"); !strings.Contains(log, initflow.AgentProceeded(agentMarkers[0])) {
+		t.Errorf("the images step does not say what it proceeded on:\n%s", log)
+	}
+	// And the pin the stage is for is recorded at this release, which only an
+	// applied images stage does.
+	lc, lerr := localcfg.Load(installationConfigPath())
+	if lerr != nil {
+		t.Fatal(lerr)
+	}
+	if pin, want := lc.BaseImages["base"], r.pinnedBase("base", convergeRelease); pin != want {
+		t.Errorf("the config records base %q, want the release's pin %q:\n%s", pin, want, got)
+	}
+}
+
 // The control the whole rule is read against, in the shape T3 of
 // docs/managed-flag-ergonomics leaves it: the same run on an installation the
 // managed read answers is not managed. TN1's stop reads the fact at the head of
