@@ -130,11 +130,16 @@ TASK
 
 # finish_run: waits for the run's outcome and leaves its log in $SCRATCH/logs.
 finish_run() {
-  local waited=0
+  local waited=0 seen=""
   while :; do
     if (cd "$CHECKOUT" && fugaro runs show "$RUN" --json) >"$SCRATCH/show.json" 2>/dev/null &&
       [ -n "$(jget "$SCRATCH/show.json" outcome)" ]; then
-      break
+      # A run just launched can read as ended for a moment (run 598a, 2026-12-27):
+      # an outcome counts on its second reading in a row.
+      [ -z "$seen" ] || break
+      seen=1
+    else
+      seen=""
     fi
     [ "$waited" -lt "$WAIT_SECONDS" ] || stop "run $RUN had no outcome after ${WAIT_SECONDS}s: read it yourself (fugaro watch)"
     sleep "$POLL_SECONDS"

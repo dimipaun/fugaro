@@ -31098,6 +31098,8 @@ bash scripts/live-checks/check1701.sh --checkout /Users/dimi/git.lattica/fugaros
 
 ## Check 1702: a run stays within its test budgets (project `fugaro`, never `belong`; run by you; FAILED 2026-12-26)
 
+**Ran 2026-12-27 (owner): exit 3, INCOMPLETE.** run 598a: the check read the run about a minute after its launch, while it was still going, so there was no `tests.json` yet and no budget was measured. Not a verdict; the record of 2026-12-26 stands.
+
 **Ran 2026-12-26 (owner): exit 1, FAILED.** run 421c, the `loop` fact: 1162s of test time in its one loop verify against 600s, 163s more compile; the end was skipped. `internal/cli/writer_conformance_test.go` took 1120s and was costed at the 1.36s median: the registry had durations for 58 of 1,509 files and no full CI run counted. Re-run once full CI durations reach the registry. [`docs/test-selector/`](test-selector/implementation-plan.md) task **T18**, D5000. **Owner-run**, after T18 is merged. It launches **one paid run**, which adds a comment to `internal/config/config.go`.
 
 **Setup**, once: the steps of Check 1700 on this repository (the App's Actions permission, `docs/pending-workflows/ci-test-junit.yml.snippet` copied into `ci.yml`, one full CI run on `main`), then one finished run, which reads that CI run into the registry. Without history every file costs a guess.
