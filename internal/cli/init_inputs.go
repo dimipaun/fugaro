@@ -390,6 +390,10 @@ func (r *initRun) takeCheckoutInstallation(ctx context.Context) (bool, error) {
 		r.warn(note)
 	}
 	o.name, o.cloud.gcpProject = lc.Name, lc.GCPProject
+	// The file named the project and nothing else did: the installation stage
+	// keeps a project a checkout named where the installation is not there
+	// (#6929).
+	r.projectFromCheckout = true
 	if o.cloud.region == "" {
 		o.cloud.region = lc.Region
 	}

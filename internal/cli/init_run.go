@@ -288,6 +288,14 @@ type initRun struct {
 	// answers the pause carried are read from (askRigor, askBudget).
 	pending *localcfg.Config
 
+	// projectFromCheckout is whether this run's project came from the
+	// checkout's fugaro.yaml alone (takeCheckoutInstallation): no local config
+	// and no flag named it, so nothing confirmed it. The installation stage
+	// refuses such a run where the installation does not exist — a file in a
+	// checkout must not steer a whole first installation into the project it
+	// names (#6929).
+	projectFromCheckout bool
+
 	// resumeConfirmed is whether the person typed the resumed project's ID to
 	// have it marked managed (confirmResumedMark).
 	resumeConfirmed bool

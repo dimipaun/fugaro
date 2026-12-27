@@ -49,6 +49,64 @@ func newMachineEngine(t *testing.T, r *initRig, o *initOptions) *initEngine {
 	return e
 }
 
+// #6929: an update on a machine with no local config whose project the
+// checkout's fugaro.yaml named alone, on a project whose state bucket holds no
+// installation state, is refused by the installation stage and applies
+// nothing, naming `fugaro setup`. Without the refusal the stage falls through
+// to a whole first installation — a plan and an apply — so a file in a
+// checkout steers an install into whatever project it names.
+func TestUpdateRefusesACheckoutProjectWithNoInstallation(t *testing.T) {
+	rig := func(t *testing.T) *initRig {
+		r := newInitRig(t)
+		r.stateBucket() // the bucket is there; its installation state is not
+		r.save(t)
+		return r
+	}
+	run := func(t *testing.T, r *initRig, fromCheckout bool) (*initflow.Result, *initEngine, string) {
+		t.Helper()
+		e := newMachineEngine(t, r, &initOptions{door: updateDoor.name, yes: true})
+		e.r.projectFromCheckout = fromCheckout
+		// The members the published config of the project a checkout names
+		// carries: without them the first run stops to ask who the caller is.
+		e.lc.Terraform.Operators = []string{"user:ann@example.com"}
+		e.lc.Terraform.Admins = []string{"user:ann@example.com"}
+		var out strings.Builder
+		e.r.w = &out
+		res, err := initflow.Run(t.Context(), []initflow.Stage{&preflightStage{e}, newInstallationStage(e)}, e.options())
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out.String())
+		}
+		return res, e, out.String()
+	}
+
+	r := rig(t)
+	res, e, out := run(t, r, true)
+	if res.Failed == nil || res.Failed.Stage != initflow.Installation || !strings.Contains(res.Failed.Error, "fugaro setup") {
+		t.Fatalf("the run did not refuse the checkout-only project, naming fugaro setup: %+v\n%s", res.Stages, out)
+	}
+	if n := len(r.ran(t, "apply")) + len(r.ran(t, "plan")); n != 0 {
+		t.Errorf("a checkout-only project with no installation was planned or applied: %q", r.calls(t))
+	}
+	if _, err := os.Stat(e.path); err == nil {
+		t.Error("the run wrote a local config for a project that has no installation")
+	}
+	for _, rq := range r.gcs.Requests() {
+		if rq.Method != "GET" {
+			t.Errorf("the refusal wrote where it found no installation: %s %s", rq.Method, rq.Path)
+		}
+	}
+
+	// The world the refusal is scoped to and no other: the same project, named
+	// by a flag rather than by the file, is the update that still installs one.
+	// Whether a run the caller typed the project into may create an
+	// installation is a product decision this fix does not take (#6929).
+	r2 := rig(t)
+	res2, _, out2 := run(t, r2, false)
+	if res2.Failed != nil || len(r2.ran(t, "apply")) != 1 {
+		t.Errorf("the same world with the project named by a flag changed: %+v %q\n%s", res2.Stages, r2.calls(t), out2)
+	}
+}
+
 // An installation that exists, with no local config here: the installation
 // stage writes the config from the installation's outputs and applies nothing
 // (no plan, no apply, no bucket created), and the config keeps the

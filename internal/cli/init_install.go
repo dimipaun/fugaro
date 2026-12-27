@@ -3263,7 +3263,7 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 			return err
 		}
 	}
-	if _, err := localcfg.Parse(data); err != nil {
+	if _, err := localcfg.ParseJoined(data); err != nil {
 		return userErr("the new local config: %v", err)
 	}
 	// What the next read returns, so the comparison and the diff below see the
