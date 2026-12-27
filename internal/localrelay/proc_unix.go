@@ -47,5 +47,5 @@ func held(f *os.File) bool {
 	return false
 }
 
-// detach keeps the relay alive past the launch and its terminal's signals.
-func detach(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }
+// Detach keeps a child alive past the launch and its terminal's signals.
+func Detach(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }

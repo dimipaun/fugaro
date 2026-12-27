@@ -8,10 +8,12 @@
 # work and not the history.
 #
 # For every `## Check N` section it collects the heading and every dated result
-# marker in it -- `RUN <date>`, `RUNS <date>`, `RAN <date>`, `PASSED <date>`,
-# `FAILED <date>`, `Result, <date>` and
-# a `RESULT: PASS|FAIL` line -- and classifies the check by its latest dated
-# record:
+# marker in it -- `RUN <date>`, `RUNS <date>`, `RAN <date>`, `Ran <date>`,
+# `PASSED <date>`, `FAILED <date>`, `PASS <date>` and `FAIL <date>` (a comma
+# allowed), `Result, <date>` and a `RESULT: PASS|FAIL` line -- and classifies
+# the check by its latest dated record. A marker counts where it stands as a
+# word of its own, and in the body only where it starts a paragraph or is set
+# in bold: a wrapped line of prose is not a record.
 #
 #   PASSED   the latest record says PASS, PASSED, PASSES or DONE, with no row
 #            left unmeasured
@@ -69,12 +71,12 @@ function addrec(date, text) {
 # carries three runs is three records and the newest one decides.
 function records(line,   rest, st, ln, seg, tail, d) {
   rest = line
-  while (match(rest, /(RUNS?|RAN|PASSED|FAILED|Result,?)[ \t]+[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/)) {
+  while (match(rest, ("(^|[^A-Za-z])" mark))) {
     st = RSTART
     ln = RLENGTH
     seg = substr(rest, st)
     tail = substr(seg, ln + 1)
-    if (match(tail, /(RUNS?|RAN|PASSED|FAILED|Result,?)[ \t]+[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/)) seg = substr(seg, 1, ln + RSTART - 1)
+    if (match(tail, ("(^|[^A-Za-z])" mark))) seg = substr(seg, 1, ln + RSTART - 1)
     d = ""
     if (match(seg, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/)) d = substr(seg, RSTART, RLENGTH)
     addrec(d, seg)
@@ -182,7 +184,10 @@ function flush(   i, d, v, cls) {
   cmdpref = ""
   cmdany = ""
 }
-BEGIN { started = 0 }
+BEGIN {
+  started = 0
+  mark = "(RUNS?|RAN|Ran|PASSED|FAILED|(PASS|FAIL),?|Result,?)[ \t]+[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]"
+}
 /^## Check [^ ]+ (RETIRED|WAIVED)/ { flush(); started = 0; next }
 /^## Check / {
   flush()
@@ -190,12 +195,15 @@ BEGIN { started = 0 }
   num = $3
   sub(/:$/, "", num)
   records($0)
+  brk = 1
   next
 }
 /^## / { flush(); started = 0; next }
 {
   if (!started) next
   line = $0
+  wasbrk = brk
+  brk = (trim(line) == "")
   # A command continued over lines is one command: join it, dropping each
   # line's own continuation backslash, and offer it once the last line is in.
   if (pending != "") {
@@ -209,7 +217,9 @@ BEGIN { started = 0 }
     }
     next
   }
-  if (line ~ /^[ \t]*\**[ \t]*(RUNS?|RAN|PASSED|FAILED|Result,?)[ \t]+[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/) {
+  # A marker that opens a wrapped line of prose is a sentence going on, not a
+  # record: a record starts its paragraph or is set in bold.
+  if (line ~ ("^[ \t]*\\**[ \t]*" mark) && (wasbrk || line ~ /^[ \t]*\*/)) {
     records(line)
     open = 1
     next

@@ -7,8 +7,14 @@ package credsvc
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"github.com/dimipaun/fugaro/internal/testutil"
 	"io"
 	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -182,7 +188,6 @@ func TestPersonProxyRefusesWrite(t *testing.T) {
 		{"a pull request update", http.MethodPut, proxyRESTPath("/pullrequests/3"), gitproxy.ReasonReadOnly},
 		{"a comment", http.MethodPost, proxyRESTPath("/pullrequests/3/comments"), gitproxy.ReasonReadOnly},
 		{"a push", http.MethodPost, proxyGitPath("git-receive-pack"), gitproxy.ReasonReadOnly},
-		{"a fetch", http.MethodGet, proxyGitPath("info/refs") + "?service=git-upload-pack", gitproxy.ReasonCallNotAllowed},
 		{"who the token is", http.MethodGet, "2.0/user", gitproxy.ReasonNotAdmitted},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -330,3 +335,133 @@ func TestPersonProxyClientReadsThroughTheRealHandler(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A git fetch is an operator's alone (#7129): the coordinator reads REST only,
+// and the push advertisement stays refused.
+func TestPersonProxyGitFetch(t *testing.T) {
+	const upload, receive = "?service=git-upload-pack", "?service=git-receive-pack"
+	for _, tc := range []struct {
+		name, caller, rest string
+		served             bool
+	}{
+		{"an operator", testPersonAccount, proxyGitPath("info/refs") + upload, true},
+		{"the coordinator", testCoordinatorAccount, proxyGitPath("info/refs") + upload, false},
+		{"the pack", testPersonAccount, proxyGitPath("git-upload-pack"), true},
+		{"a push advertisement", testPersonAccount, proxyGitPath("info/refs") + receive, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, up, _ := personProxySvc(t)
+			up.answerWith(http.StatusOK, "refs")
+			method := http.MethodGet
+			if !strings.Contains(tc.rest, "?") {
+				method = http.MethodPost
+			}
+			resp, body := s.personProxyCall(t, method, tc.rest, s.personToken(tc.caller))
+			if !tc.served {
+				proxyRefused(t, resp, body, http.StatusBadRequest, ErrorRequestRefused, gitproxy.ReasonCallNotAllowed)
+				if n := up.count(); n != 0 {
+					t.Errorf("the upstream saw %d calls", n)
+				}
+				return
+			}
+			if resp.StatusCode != http.StatusOK || string(body) != "refs" || up.count() != 1 {
+				t.Fatalf("answered %d %q", resp.StatusCode, body)
+			}
+			line := s.onlyAuditLine(t)
+			if got := auditField(line, "status"); got != StatusOK {
+				t.Errorf("status %q", got)
+			}
+			if got := auditField(line, "purpose"); got != PurposeBitbucketFetch {
+				t.Errorf("purpose %q", got)
+			}
+		})
+	}
+}
+
+// An operator's git-lfs batch is served for a download and refused for an
+// upload; the coordinator gets neither (#7159).
+func TestPersonProxyLFSBatch(t *testing.T) {
+	for _, tc := range []struct {
+		caller, operation string
+		served            bool
+	}{
+		{testPersonAccount, "download", true},
+		{testPersonAccount, "upload", false},
+		{testCoordinatorAccount, "download", false},
+	} {
+		t.Run(tc.operation+" by "+tc.caller, func(t *testing.T) {
+			s, up, _ := personProxySvc(t)
+			up.answerWith(http.StatusOK, "objects")
+			sent := `{"operation":"` + tc.operation + `","objects":[]}`
+			tok := s.personToken(tc.caller)
+			resp, body := s.postRaw(t, http.MethodPost, proxyPath(proxyGitPath("info/lfs/objects/batch")), func(r *http.Request) {
+				r.Header.Set(HeaderPersonProxy, "1")
+				r.Header.Set("Authorization", "Bearer "+tok)
+				r.Body, r.ContentLength = io.NopCloser(strings.NewReader(sent)), int64(len(sent))
+			})
+			if served := resp.StatusCode == http.StatusOK; served != tc.served {
+				t.Fatalf("answered %d %q", resp.StatusCode, body)
+			}
+			if !tc.served {
+				s.onlyAuditLine(t)
+				if n := up.count(); n != 0 {
+					t.Errorf("the upstream saw %d calls", n)
+				}
+				return
+			}
+			if got := string(up.only(t).body); got != sent {
+				t.Errorf("forwarded %q", got)
+			}
+		})
+	}
+}
+
+// A real clone with the git config update writes, against a real git remote.
+func TestPersonProxyRealClone(t *testing.T) {
+	testutil.IsolateGit(t)
+	var bundleToken string
+	remote := testutil.NewHTTPRemote(t, map[string]string{"lib.go": "package lib\n"},
+		func(_, pass string) bool { return bundleToken != "" && pass == bundleToken })
+	base, err := url.Parse(remote.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _, token := proxySvc(t, admitPersons(t), func(_ *svc, cfg *Config) {
+		cfg.Client = &http.Client{Transport: &remoteTransport{base: base}}
+	})
+	bundleToken = token
+	id := s.personToken(testPersonAccount)
+	proxy := s.http.URL + BitbucketProxyPrefix
+	cfg := filepath.Join(t.TempDir(), "cfg")
+	if err := os.WriteFile(cfg, fmt.Appendf(nil, "[http %q]\n\textraHeader = Authorization: Bearer %s\n\textraHeader = %s: %s\n\textraHeader = %s: 1\n",
+		proxy, id, HeaderPersonIdentity, id, HeaderPersonProxy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "clone")
+	cmd := exec.Command("git", "clone", "--quiet", proxy+testBitbucketRepo+".git", dir)
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+cfg)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("clone through the proxy: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "lib.go")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// personUnread is an Authenticator whose person check cannot be made.
+type personUnread struct{ Verifier }
+
+func (personUnread) VerifyPersonCaller(context.Context, string) (string, error) {
+	return "", ErrUnavailable
+}
+
+func TestPersonProxyFetchWithoutPersonCheckIsUnavailable(t *testing.T) {
+	s, up, _ := proxySvc(t, admitPersons(t), func(_ *svc, cfg *Config) { cfg.Auth = personUnread{cfg.Auth} })
+	resp, body := s.personProxyCall(t, http.MethodPost, proxyGitPath("git-upload-pack"), s.personToken(testPersonAccount))
+	if resp.StatusCode < 500 || up.count() != 0 {
+		t.Fatalf("answered %d %q, upstream calls %d", resp.StatusCode, body, up.count())
+	}
+	if got := auditField(s.onlyAuditLine(t), "purpose"); got != PurposeBitbucketFetch {
+		t.Errorf("purpose %q", got)
+	}
+}

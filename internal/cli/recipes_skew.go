@@ -604,9 +604,12 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 	var node *projectpolicy.Policy
 	var foundNode bool
 	var providers map[string]config.ModelProvider
+	var readErr error
 	if lc := env.lc; lc != nil {
 		providers = lc.Providers
-		if p, found, err := env.policy.read(ctx, lc); err == nil && found && p != nil {
+		p, found, err := env.policy.read(ctx, lc)
+		readErr = err
+		if err == nil && found && p != nil {
 			node, foundNode = p, true
 			// The same two rows the run's own resolution reads: a request that
 			// takes the run off the axis leaves the floor of the mode the layers
@@ -634,6 +637,10 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 	// read them, so a launch judges the models the run will use (D4136). A name
 	// the catalog does not hold is refused here, before anything is written.
 	name, lineup, engineErr := launchEngine(node, foundNode, spec, engineAsked)
+	// An unread node holds no catalog: the engine is not unpublished, the read failed.
+	if spec.Engine != "" && readErr != nil {
+		engineErr = policyReadErr(readErr)
+	}
 	if engineErr != nil {
 		return launchResolution{craftErr: engineErr, raised: fromTask || fromSwitch, floor: floor}
 	}

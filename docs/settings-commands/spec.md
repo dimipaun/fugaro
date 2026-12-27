@@ -280,7 +280,10 @@ allowed_models,unreachable_grace}`, `base_branch`, `repos.<r>.base_branch`, `max
 `update_check`, `watch.burn_alert_usd_per_hour`, `commit_name`, `commit_email`, `defaults.git.*`,
 `defaults.agent.*`, the repository's `agent.*`, `git.*`, `followup.*`, `governance.*` scalars,
 `default_profile`, and the new `credentials.*` and `clone_urls.*` scalars whose family is §5.6. A key
-with a family is refused with a pointer, never written twice by two paths.
+with a family is refused with a pointer, never written twice by two paths — `unset` alone excepted
+for a key this list carries, because a removal states no value: `fugaro settings unset
+agent.models.vision --layer project` clears what `fugaro models use` wrote, where that command has no
+form that takes one away.
 
 The **ceiling keys** among them, whose loosening §4.2 types, are `budget.*`, `governance.*` and the
 agent block's two caps, `agent.max_budget_usd` and `agent.max_run_tokens` — each of them also typed

@@ -72,6 +72,17 @@ func TestPackKeepsTheCliFamiliesWhole(t *testing.T) {
 	}
 }
 
+func TestPackGivesRunnerItsOwnLegs(t *testing.T) {
+	legs := sortLegsByName(Pack([]string{packRunnerPkg, "./a"}, "", 1))
+	want := []Leg{{Name: "pack-0", Pkg: "./a", Index: 0, Of: 1}}
+	for i := 0; i < packRunnerLegs; i++ {
+		want = append(want, Leg{Name: "runner-" + strconv.Itoa(i), Pkg: packRunnerPkg, Index: i, Of: packRunnerLegs})
+	}
+	if !slices.Equal(legs, want) {
+		t.Fatalf("Pack = %+v, want %+v", legs, want)
+	}
+}
+
 func TestPackSplitsScriptsIntoLiveAndNonlive(t *testing.T) {
 	// scripts holds the live checks, whose items the test builds itself and
 	// no -run pattern can choose between, so their legs carry the

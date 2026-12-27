@@ -60,6 +60,9 @@ func TestDocsCompositeChecksAreRegistered(t *testing.T) {
 		// the pins below are the sentence and not its case.
 		row := strings.ToLower(flattenDoc(registerRow(t, register, c.n)))
 		rowMarker, sectionMarker := "**owner-run, not run.**", "**not run.**"
+		if c.n == "390" {
+			rowMarker, sectionMarker = "**owner-run, passed 2026-12-27.**", "passed 2026-12-27"
+		}
 		if c.n == "392" {
 			rowMarker, sectionMarker = "**owner-run, waived by the owner 2026-12-26.**", "**waived by the owner"
 		}

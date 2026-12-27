@@ -21,6 +21,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/image"
 	"github.com/dimipaun/fugaro/internal/imagebake"
@@ -51,7 +52,7 @@ const (
 var (
 	armHostArch = runtime.GOARCH
 	armRunner   image.Runner // nil is image.ExecRunner
-	armGitToken = serviceReadGitToken
+	armGitCred  = serviceGitCredential
 	armAuth     = adcDockerConfig
 )
 
@@ -131,8 +132,8 @@ func (s *imagesStage) armDue(ctx context.Context) (due []armEntry, skips []strin
 // reads the checkouts the definition bakes.
 func (d *armEntry) refusal(ctx context.Context) string {
 	switch {
-	case d.repo.Provider != gitprov.KindGitHub:
-		return "its source is not on GitHub"
+	case d.repo.Provider != gitprov.KindGitHub && d.repo.Provider != gitprov.KindBitbucket:
+		return "its source is on neither GitHub nor Bitbucket"
 	case len(d.entry.Downloads) > 0:
 		return "its downloads are fetched only by Cloud Build"
 	}
@@ -356,7 +357,7 @@ func (s *imagesStage) armBuild(ctx context.Context, env catalogLeaseEnv, gate *b
 		return fmt.Errorf("signing Docker in to the registry: %w", err)
 	}
 	defer cleanup()
-	token, err := armGitToken(ctx, lc, d.repo.Repo)
+	credential, err := armGitCred(ctx, lc, d.repo)
 	if err != nil {
 		return fmt.Errorf("reading its source: %w", err)
 	}
@@ -368,7 +369,7 @@ func (s *imagesStage) armBuild(ctx context.Context, env catalogLeaseEnv, gate *b
 	b := image.ArmBuild{
 		Image: d.rec.Image, Amd64: d.rec.ImageDigest, Base: base,
 		Dockerfile: def, CloneDockerfile: cloneDockerfile, CloneScript: cloneScript,
-		Credential: "https://x-access-token:" + token + "@github.com\n",
+		Credential: credential,
 		Context:    d.entry.Source.Context,
 		RepoURL:    d.repo.RepoURL, Branch: d.repo.BaseBranch, Commit: commit,
 		Selftest: selftest, Env: auth, Log: log, Run: armRunner,
@@ -388,16 +389,43 @@ func (s *imagesStage) armBuild(ctx context.Context, env catalogLeaseEnv, gate *b
 	return b.Publish(ctx)
 }
 
-// serviceReadGitToken is the operator's own read mint for one repository
-// (GitHubReadPath), through the credentials service.
-func serviceReadGitToken(ctx context.Context, lc *localcfg.Config, repo string) (string, error) {
-	open := serviceRepoOpener(lc, openSurveyProvider, "building a catalog image's ARM half", func(string) {})
-	p, _, err := open(ctx, gitprov.KindGitHub, repo)
+// serviceGitCredential is what the clone step reads one repository with, as the
+// operator: GitHub's read mint, or for Bitbucket a git config that sends the
+// fetch through the service's proxy with their own ID token.
+func serviceGitCredential(ctx context.Context, lc *localcfg.Config, r catalogCheckRepo) (string, error) {
+	const what = "building a catalog image's ARM half"
+	if r.Provider == gitprov.KindBitbucket {
+		service, err := checkBuildServiceURL(repoServiceURL(lc, r.Repo))
+		if err != nil {
+			return "", err
+		}
+		id, err := sharedPersonTokens(what)(service).present(ctx)
+		if err != nil {
+			return "", err
+		}
+		return bitbucketPersonGitConfig(service, id)
+	}
+	open := serviceRepoOpener(lc, openSurveyProvider, what, func(string) {})
+	p, _, err := open(ctx, gitprov.KindGitHub, r.Repo)
 	if err != nil {
 		return "", err
 	}
 	auth, err := p.GitAuth(ctx, 10*time.Minute)
-	return auth.Token, err
+	if err != nil {
+		return "", err
+	}
+	return "https://x-access-token:" + auth.Token + "@github.com\n", nil
+}
+
+func bitbucketPersonGitConfig(service, id string) (string, error) {
+	// A JWT's alphabet: anything else could write a second config line.
+	if id == "" || strings.Trim(id, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") != "" {
+		return "", errors.New("your identity token is not one clean value")
+	}
+	proxy := service + credsvc.BitbucketProxyPrefix
+	return fmt.Sprintf("[url %q]\n\tinsteadOf = %s\n[http %q]\n"+
+		"\textraHeader = Authorization: Bearer %s\n\textraHeader = %s: %s\n\textraHeader = %s: 1\n",
+		proxy, buildGrantOrigin, proxy, id, credsvc.HeaderPersonIdentity, id, credsvc.HeaderPersonProxy), nil
 }
 
 // adcDockerConfig signs docker in to the registry with the operator's ADC in a

@@ -506,6 +506,124 @@ func TestSettingsWinsNamesALayerTheRowHas(t *testing.T) {
 	}
 }
 
+// settingsLayerVisionDoc is a project layer whose defaults.agent block names the
+// vision slot: the model a stage runs when its own cannot read an image, which
+// `fugaro models use` writes into the project layer and no repository states
+// (#6732).
+const settingsLayerVisionDoc = `version: 1
+project: aurora
+gcp_project: proj-1234
+defaults:
+  git: { provider: github }
+  agent: { model: claude-sonnet-5-5, models: { reviewer: claude-opus-5, background: claude-haiku-4-5, vision: claude-opus-5 } }
+`
+
+// TestSettingsReadsAProjectOnlyKeyFromTheCachedLayer: the project scope reports
+// what the project layer's defaults state for a key whose only layer is the
+// project's. agent.models.vision is one (config.Scopes, InProject alone), and
+// the read printed the key's default for it — WINS default, `unset = none` —
+// while `fugaro config show` read the very value, because the layer was consulted
+// only for a key a repository's own file may carry (#6732).
+//
+// The cache is the layer here: no file, nothing published. It is the layer that
+// can be out of date, so the row carries the copy's age — the same `stale <age>`
+// a `layer.` row reads from it.
+func TestSettingsReadsAProjectOnlyKeyFromTheCachedLayer(t *testing.T) {
+	settingsFixture(t, "")
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234",
+		CheckedAt: time.Now().Add(-3 * time.Minute), YAML: settingsLayerVisionDoc,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	row := rowOf(t, readSettingsJSON(t, "agent.models.vision"), "agent.models.vision", "project")
+	if row.Wins != settings.LayerProject {
+		t.Errorf("wins = %q, want %q: the layer's defaults state the slot", row.Wins, settings.LayerProject)
+	}
+	if got := deref(row.Value); got != "claude-opus-5" {
+		t.Errorf("value = %q, want the layer's claude-opus-5", got)
+	}
+	if row.State != "stale 3m" {
+		t.Errorf("state = %q, want the cached copy's age", row.State)
+	}
+}
+
+// settingsLayerVisionBody is settingsLayerVisionDoc's defaults block under the
+// header the layer file carries (layerPreamble writes it), for the two tests
+// below: the file is what the layer side parses.
+const settingsLayerVisionBody = "defaults:\n  agent:\n    models:\n      vision: claude-opus-5\n"
+
+// TestSettingsReadsAProjectOnlyKeyFromTheLayerFile: the same row with the layer
+// as this machine's own file, which is the layer's one store and the first
+// answer r.layers() gives — so the file decides even where a cached copy says
+// something else, and nothing is `stale` about a value read from a file. Nothing
+// is published here, so the file's value is no run's yet and the row says
+// `unpublished` rather than `ok` (spec §2.5).
+func TestSettingsReadsAProjectOnlyKeyFromTheLayerFile(t *testing.T) {
+	settingsCloudFixture(t)
+	settingsLayerOwnLayerFile(t, settingsLayerVisionBody)
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234",
+		CheckedAt: time.Now().Add(-3 * time.Minute),
+		YAML:      layerPreamble + "defaults:\n  agent:\n    models:\n      vision: claude-haiku-4-5\n",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	row := rowOf(t, readSettingsJSON(t, "agent.models.vision"), "agent.models.vision", "project")
+	if row.Wins != settings.LayerProject {
+		t.Errorf("wins = %q, want %q: the file's defaults state the slot", row.Wins, settings.LayerProject)
+	}
+	if got := deref(row.Value); got != "claude-opus-5" {
+		t.Errorf("value = %q, want the file's claude-opus-5 rather than the cached copy's", got)
+	}
+	if row.State != stateUnpublished {
+		t.Errorf("state = %q, want %q: the cached copy is not the layer, and the layer is published nowhere",
+			row.State, stateUnpublished)
+	}
+}
+
+// TestSettingsReadsAProjectOnlyKeyFromThePublishedLayer: the same row on a
+// machine with no layer file yet — the state the issue's installation is in,
+// where the layer was published and seeded the cache — so the published object
+// is the layer the row reads.
+func TestSettingsReadsAProjectOnlyKeyFromThePublishedLayer(t *testing.T) {
+	settingsLayerPublished(t, layerPreamble+settingsLayerVisionBody)
+	row := rowOf(t, readSettingsJSON(t, "agent.models.vision"), "agent.models.vision", "project")
+	if row.Wins != settings.LayerProject {
+		t.Errorf("wins = %q, want %q: the published layer states the slot", row.Wins, settings.LayerProject)
+	}
+	if got := deref(row.Value); got != "claude-opus-5" {
+		t.Errorf("value = %q, want the published layer's claude-opus-5", got)
+	}
+	if row.State != stateOK {
+		t.Errorf("state = %q, want ok: the value is the published layer's, so it is what a run gets", row.State)
+	}
+}
+
+// TestSettingsReadsAProjectOnlyKeyAsUnpublishedWhereTheLayerDrifted: the project
+// row of a layer-stated key reads the file, so where the file and the published
+// layer disagree it carries the word the file's twin row carries. `ok` here
+// would print the file's value as one a run gets, which is the reading
+// `unpublished` exists to refuse (spec §2.3, §2.5).
+func TestSettingsReadsAProjectOnlyKeyAsUnpublishedWhereTheLayerDrifted(t *testing.T) {
+	f := settingsCloudFixture(t)
+	settingsLayerOwnLayerFile(t, settingsLayerVisionBody)
+	settingsLayerPublish(t, f, layerPreamble+"defaults:\n  agent:\n    models:\n      vision: claude-haiku-4-5\n")
+	row := rowOf(t, readSettingsJSON(t, "agent.models.vision"), "agent.models.vision", "project")
+	if got := deref(row.Value); got != "claude-opus-5" {
+		t.Errorf("value = %q, want the file's claude-opus-5", got)
+	}
+	if row.State != stateUnpublished {
+		t.Errorf("state = %q, want %q: the published layer carries the slot another way, so no run gets the file's value",
+			row.State, stateUnpublished)
+	}
+	twin := rowOf(t, readSettingsJSON(t, "layer.defaults.agent.models.vision"),
+		"layer.defaults.agent.models.vision", "project")
+	if twin.State != stateUnpublished {
+		t.Errorf("the twin row's state = %q, want %q: the two rows read one file, so one comparison decides both", twin.State, stateUnpublished)
+	}
+}
+
 // TestSettingsValueAtReadsANamedStringKeyedMap: a path element is text, so a
 // map is addressable by a string key whatever the key type is *named* —
 // config.AB's exchange_rate is map[rigor.Rigor]float64, and a comparison of the

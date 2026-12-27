@@ -48,6 +48,10 @@ var (
 	fakeTFErr  error
 )
 
+// pkgDir is read before any test runs: a test that has moved to a temporary
+// checkout may be the first to build.
+var pkgDir, _ = os.Getwd()
+
 // fakeTerraform builds the fake terraform once per test binary.
 func fakeTerraform(t *testing.T) string {
 	t.Helper()
@@ -58,7 +62,9 @@ func fakeTerraform(t *testing.T) string {
 			return
 		}
 		fakeTFBin = filepath.Join(dir, "faketerraform")
-		out, err := exec.Command("go", "build", "-o", fakeTFBin, "github.com/dimipaun/fugaro/internal/infra/tf/faketerraform").CombinedOutput()
+		build := exec.Command("go", "build", "-o", fakeTFBin, "github.com/dimipaun/fugaro/internal/infra/tf/faketerraform")
+		build.Dir = pkgDir
+		out, err := build.CombinedOutput()
 		if err != nil {
 			fakeTFErr = fmt.Errorf("building the fake terraform: %v\n%s", err, out)
 		}

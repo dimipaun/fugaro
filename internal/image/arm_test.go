@@ -25,6 +25,7 @@ type armFake struct {
 	passed bool
 
 	cloneMode os.FileMode // clone.sh as the clone build saw it
+	credMode  os.FileMode
 }
 
 func (f *armFake) run(_ context.Context, c Cmd) error {
@@ -36,6 +37,15 @@ func (f *armFake) run(_ context.Context, c Cmd) error {
 			return err
 		}
 		f.cloneMode = info.Mode().Perm()
+		for _, a := range c.Args {
+			if src, ok := strings.CutPrefix(a, "id=git-credentials,src="); ok {
+				cred, err := os.Stat(src)
+				if err != nil {
+					return err
+				}
+				f.credMode = cred.Mode().Perm()
+			}
+		}
 	}
 	if strings.HasSuffix(args, "image selftest") {
 		rep := Report{Passed: f.passed}
@@ -139,5 +149,8 @@ func TestArmHalfCloneScriptIsReadable(t *testing.T) {
 	}
 	if f.cloneMode&0o004 == 0 {
 		t.Fatalf("clone.sh mode %o", f.cloneMode)
+	}
+	if f.credMode != 0o600 {
+		t.Fatalf("credential mode %o", f.credMode)
 	}
 }

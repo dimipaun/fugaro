@@ -56,6 +56,10 @@ func localMachineName() string {
 func (e *cloudEnv) dockerBackend(o docker.Options) *docker.Backend {
 	o.GCPProject, o.Region, o.FugaroProject = e.lc.GCPProject, e.lc.Region, e.lc.Name
 	o.Machine, o.Run, o.Token = localMachineName(), localDocker, localPullToken
+	if state, err := localcfg.UserDir(os.Getenv, runtime.GOOS, localcfg.DirState); err == nil {
+		o.LogDir = filepath.Join(state, "fugaro", "local-logs")
+	}
+	o.Warnf = func(format string, args ...any) { fmt.Fprintf(launchWarn, format+"\n", args...) }
 	return docker.New(o)
 }
 

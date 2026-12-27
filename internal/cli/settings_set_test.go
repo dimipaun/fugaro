@@ -477,6 +477,112 @@ func TestSettingsUnsetRemovesTheKeyRatherThanWritingTheDefault(t *testing.T) {
 	}
 }
 
+// settingsLayerVision is a layer file whose defaults.agent.models block names
+// the vision slot beside another role: the slot is the key these tests remove,
+// and the member beside it is what keeps the block a mapping once it leaves —
+// the layer's loader refuses a `models:` left with no member under it.
+const settingsLayerVision = "defaults:\n  agent:\n    models:\n      vision: claude-opus-5\n      reviewer: claude-opus-5\n"
+
+// TestSettingsUnsetsAModelKeyTheModelsFamilyOwns: every model key is written by
+// `fugaro models use`, which has no form that takes one away — so refusing the
+// whole family left the key unremovable by any command, which is #6733. A
+// removal states no value, so it hands the decision back to the layer below
+// exactly as spec §4.3 says, and the key `models use` wrote is what goes.
+func TestSettingsUnsetsAModelKeyTheModelsFamilyOwns(t *testing.T) {
+	settingsWriteHome(t)
+	path := settingsWriteLayerFile(t, settingsLayerVision)
+	noTerminal(t)
+	if out, _, err := execute(t, "settings", "unset", "agent.models.vision", "--layer", "project"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	got := readFileString(t, path)
+	if strings.Contains(got, "vision") {
+		t.Errorf("unset left the slot behind:\n%s", got)
+	}
+	if !strings.Contains(got, "reviewer") {
+		t.Errorf("the removal took the role beside it too:\n%s", got)
+	}
+}
+
+// A block the removal emptied goes with the key: the loader refuses a `models:`
+// left with no member.
+func TestSettingsUnsetsTheOnlyModelKeyAndItsEmptiedBlocks(t *testing.T) {
+	settingsWriteHome(t)
+	path := settingsWriteLayerFile(t, "defaults:\n  agent:\n    models:\n      vision: claude-opus-5\n")
+	noTerminal(t)
+	if out, _, err := execute(t, "settings", "unset", "agent.models.vision", "--layer", "project"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := readFileString(t, path); strings.Contains(got, "defaults") || strings.Contains(got, "models") {
+		t.Errorf("unset left an emptied block behind:\n%s", got)
+	}
+}
+
+func TestSettingsUnsetOfTheABPairCapIsRefusedInAnAgentSession(t *testing.T) {
+	settingsWriteHome(t)
+	path := settingsWriteLayerFile(t, "ab:\n  rate: 0.05\n  max_pairs_per_day: 3\n")
+	before := readFileString(t, path)
+	noTerminal(t)
+	t.Setenv("CLAUDECODE", "1")
+	out, _, err := execute(t, "settings", "unset", "layer.ab.max_pairs_per_day", "--layer", "project")
+	if err == nil || !strings.Contains(err.Error(), "max_pairs_per_day") {
+		t.Fatalf("not refused: %v\n%s", err, out)
+	}
+	t.Log(err)
+	if readFileString(t, path) != before {
+		t.Error("the file changed in a coding agent's session")
+	}
+}
+
+// TestSettingsUnsetsAModelKeyAtItsLayerSpelling: the same key at the spelling
+// `fugaro models use` writes and the read prints,
+// `layer.defaults.agent.models.*` — a removal has to reach it too, or the key a
+// write leaves in the layer file has no command that clears it.
+func TestSettingsUnsetsAModelKeyAtItsLayerSpelling(t *testing.T) {
+	settingsWriteHome(t)
+	path := settingsWriteLayerFile(t, settingsLayerVision)
+	noTerminal(t)
+	if out, _, err := execute(t, "settings", "unset", "layer.defaults.agent.models.reviewer", "--layer", "project"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	got := readFileString(t, path)
+	if strings.Contains(got, "reviewer") {
+		t.Errorf("unset left the slot behind:\n%s", got)
+	}
+	if !strings.Contains(got, "vision") {
+		t.Errorf("the removal took the slot beside it too:\n%s", got)
+	}
+}
+
+// TestSettingsUnsetStillRefusesAKeyOutsideTheGenericPathsList: the removal
+// reaches a family's key only where the generic path's own list carries it
+// (spec §4.4), and the sentence for every other one is the one it always was.
+// `bitbucket_api_roots` is a key the writer table answers for, so the refusal
+// prints the line that writes it; `batch.secrets` is a key no command of this
+// binary writes, so the refusal names the family — the family's sentence and
+// not the allowlist's, which is the one the removal path has to keep asking for
+// on its own.
+func TestSettingsUnsetStillRefusesAKeyOutsideTheGenericPathsList(t *testing.T) {
+	settingsWriteHome(t)
+	_, _, err := execute(t, "settings", "unset", "bitbucket_api_roots", "--layer", "local")
+	if err == nil {
+		t.Fatal("settings unset removed a key the generic path's list does not carry")
+	}
+	if !strings.Contains(err.Error(), "fugaro secrets set --bitbucket-api-root") {
+		t.Errorf("the refusal does not print the line that writes the key: %v", err)
+	}
+	_, _, err = execute(t, "settings", "unset", "batch.secrets", "--layer", "local")
+	if err == nil {
+		t.Fatal("settings unset removed a key no command writes")
+	}
+	if !strings.Contains(err.Error(), "batch.secrets is written by fugaro secrets, not by the generic path") {
+		t.Errorf("the refusal does not name the family: %v", err)
+	}
+	if strings.Contains(err.Error(), "is not a key the generic path writes") {
+		t.Errorf("the refusal names the allowlist instead of the family: %v", err)
+	}
+}
+
 // TestSettingsUnsetOfACeilingAsksForTheTypedProjectName: removal crosses the
 // same boundary as loosening (spec §4.3), so with no terminal and no --yes it
 // is refused; --yes is the other answer D1107 allows outside a coding agent's

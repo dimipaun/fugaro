@@ -331,6 +331,35 @@ func TestUpdateWritesTheMinimalLayerFileWhenNoneIsPublished(t *testing.T) {
 	}
 }
 
+// TestUpdateShellForgetsTheOldLayerGeneration: a record left over from a layer
+// deleted by hand would make the placeholder read as the owner's document and
+// publish it over a restored layer (#7146).
+func TestUpdateShellForgetsTheOldLayerGeneration(t *testing.T) {
+	r := newLayerRig(t, "")
+	fakeTerminal(t)
+	recordLayer(t, localEdit, "5")
+	path := localLayerPath(t)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if out, errOut, err := executeStdin(t, "", "update"); err != nil {
+		t.Fatalf("fugaro update: %v\n%s%s", err, out, errOut)
+	}
+	if lc, err := localcfg.Load(os.Getenv("FUGARO_CONFIG")); err != nil || lc.LayerGeneration != "" {
+		t.Fatalf("the old generation is still recorded: %+v %v", lc, err)
+	}
+	r.put(t, testProjectLayer)
+	if out, errOut, err := executeStdin(t, "", "update"); err != nil {
+		t.Fatalf("fugaro update after the restore: %v\n%s%s", err, out, errOut)
+	}
+	if got := readFileString(t, path); got != layerAfterUpdate(t, testProjectLayer) {
+		t.Errorf("the restored layer was not seeded over the shell:\n%s", got)
+	}
+	if got, ok := layerObject(t, r); !ok || got != layerAfterUpdate(t, testProjectLayer) {
+		t.Errorf("the restored layer was replaced: %q %v", got, ok)
+	}
+}
+
 // TestUpdateWritesTheMinimalLayerFileInAnAgentsSession: the file the shell case
 // writes is new, so nothing is confirmed and an agent's session — which the
 // stage's three other writes refuse, each replacing something — finishes the
