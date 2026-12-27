@@ -1037,11 +1037,15 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 			return "", nil, holdForCI(err)
 		}
 	}
+	// The list the gate just read, kept across createTask: createTask keeps a
+	// stored task, and its list may be the job's own writing, so it is rewritten
+	// from the fresh read (as a resume does).
+	gated := ts.KnownFailures
 	if err := createTask(ctx, l.env, s, ts, l.stderr); err != nil {
 		return "", nil, err
 	}
-	// createTask keeps a stored task, and its list may be the job's own writing.
 	if prior == nil && gatesKnownFailures(ctx, ts) {
+		ts.KnownFailures = gated
 		if err := restampKnownFailures(ctx, l.env, s, ts, l.stderr); err != nil {
 			return "", nil, err
 		}

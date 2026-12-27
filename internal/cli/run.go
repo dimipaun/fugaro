@@ -1750,11 +1750,6 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 		if err := knownFailuresGate(ctx, env, o, slug, spec, warn); err != nil {
 			return launchResult{}, err
 		}
-		if o.retry != "" && gatesKnownFailures(ctx, spec) {
-			if err := restampKnownFailures(ctx, env, s, spec, warn); err != nil {
-				return launchResult{}, err
-			}
-		}
 		// The upload, last of everything an --attach launch does and still
 		// before createTask: every refusal this launcher can make from what
 		// it already has has been made above, so a refused launch leaves no
@@ -1783,6 +1778,10 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 			return launchResult{}, err
 		}
 	}
+	// What the gate just read, kept across createTask: a repeated --run-id or a
+	// --retry keeps the stored task, and its list may be the job account's own
+	// writing, so it is rewritten from the fresh read (as a resume does).
+	gated := spec.KnownFailures
 	if o.retry == "" {
 		if err := createTask(ctx, env, s, spec, warn); err != nil {
 			return launchResult{}, err
@@ -1792,6 +1791,12 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 			// adopted (the stored task's layer), not whatever this call
 			// happened to resolve first.
 			announceProjectLayer(warn, spec, layerData)
+		}
+	}
+	if prior == nil && gatesKnownFailures(ctx, spec) {
+		spec.KnownFailures = gated
+		if err := restampKnownFailures(ctx, env, s, spec, warn); err != nil {
+			return launchResult{}, err
 		}
 	}
 	chooses := runnerChooses(ctx, spec)

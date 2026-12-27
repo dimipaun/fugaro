@@ -158,6 +158,19 @@ func TestKnownFailuresGate(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("a repeated run ID restamps the stored list", func(t *testing.T) {
+		f, read := setup(t)
+		spec := firstRunSpec(id)
+		spec.KnownFailures = &task.KnownFailures{Tests: []string{"planted"}}
+		seedSpec(t, f, spec, false)
+		fakeCIRead(t, red("real"), nil)
+		if _, _, err := execute(t, "run", "--repo", "acme/app", "--ref", "main", "--run-id", id, "x"); err != nil {
+			t.Fatal(err)
+		}
+		if k := read().KnownFailures; k == nil || !slices.Equal(k.Tests, []string{"real"}) {
+			t.Fatalf("known_failures = %+v", k)
+		}
+	})
 	t.Run("attempts read once", func(t *testing.T) {
 		setup(t)
 		calls := fakeCIRead(t, red("a"), nil)
