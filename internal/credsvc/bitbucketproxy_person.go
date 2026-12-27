@@ -3,6 +3,7 @@ package credsvc
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -25,8 +26,8 @@ const HeaderPersonProxy = "X-Fugaro-Person-Proxy"
 const refusalPersonIdentity = "run_identity"
 
 // personProxy serves one read of a person or the coordinator through the
-// Bitbucket proxy (G1, R5): the REST reads the rules name for that class and
-// nothing else, bound to one repository of the inventory, with the bundle's own
+// Bitbucket proxy (G1, R5): the REST reads the rules name for that class, and
+// an operator's git fetch, nothing else, bound to one repository of the inventory, with the bundle's own
 // token chosen as for a run. It is answered ahead of the shared parse because
 // its caller holds no run identity; every refusal after the caller is verified
 // writes one line (PurposeBitbucketRead, the caller and, once classified, the
@@ -114,6 +115,12 @@ func (s *Server) personProxy(ctx context.Context, w http.ResponseWriter, r *http
 		return
 	}
 	person := gitproxy.Identity{ReadOnly: true, Person: true}
+	// A git fetch hands over the source, so it is the operators' alone, never the
+	// coordinator's: they build a catalog image's ARM half from it (#7129).
+	if req.Kind == gitproxy.KindFetch {
+		_, err := s.cfg.Auth.VerifyPersonCaller(ctx, tok)
+		person.Clone = err == nil
+	}
 	verdict, err := gitproxy.DecideIn(ctx, serviceProjects{s, shared}, shared.BitbucketProjectPins, req, person, canonical, shared.BitbucketToken)
 	if err != nil {
 		s.refuseUnavailable(ctx, w, id, purpose, credential, unreadProject)
@@ -144,5 +151,11 @@ func (s *Server) personProxy(ctx context.Context, w http.ResponseWriter, r *http
 		s.refuseUnavailable(ctx, w, id, purpose, credential, "the Bitbucket token could not be chosen")
 		return
 	}
-	s.forwardBitbucket(ctx, w, r, req, id, purpose, snap, name, token, canonical, nil, -1)
+	// A REST read sends nothing; a fetch's POST carries what git wants.
+	var body io.Reader
+	length := int64(-1)
+	if req.Kind == gitproxy.KindFetch && r.ContentLength != 0 {
+		body, length = r.Body, r.ContentLength
+	}
+	s.forwardBitbucket(ctx, w, r, req, id, purpose, snap, name, token, canonical, body, length)
 }
