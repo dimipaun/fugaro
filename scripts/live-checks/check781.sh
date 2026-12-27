@@ -27,7 +27,7 @@
 #     for the execution the run ran as (the job name is in that path, and it is
 #     the job whose environment the next row reads) and for `cost.reported_usd`,
 #     `cost.route_by` and `cost.model_usd`;
-#   * **the job's own environment**: `gcloud run jobs describe` of the job the
+#   * **the job's own environment**: `gcloud run jobs executions describe` of the
 #     run's execution names, read for the model credential containers it is fed
 #     from. No provider key may be mounted at all — the credential families the
 #     config reserves (`credential-<name>-key`, `anthropic-api-key`,
@@ -694,22 +694,24 @@ step_job_env() {
     unmeasured job-env "the run's record names no execution this check could take a job name from (execution=${EXECUTION:-none}), so there is no job whose environment could be read"
     return 0
   fi
-  say "reading the job the run ran as: gcloud run jobs describe ${RUN_JOB} --region ${REGION_USED:-us-east5}"
-  run_bounded "$CLI_TIMEOUT" job "$SANDBOX" gcloud run jobs describe "$RUN_JOB" \
+  # The execution, not the job: the service URL is set on each run.
+  local execution=${EXECUTION##*/}
+  say "reading the run's execution: gcloud run jobs executions describe ${execution} --region ${REGION_USED:-us-east5}"
+  run_bounded "$CLI_TIMEOUT" job "$SANDBOX" gcloud run jobs executions describe "$execution" \
     --region="${REGION_USED:-us-east5}" --project="${PROJECT}" --format=json
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured job-env "gcloud run jobs describe ${RUN_JOB} did not answer (exit ${BOUNDED_STATUS}): this check cannot read the job's environment, which is where a provider key would have to be mounted. What gcloud printed is in $SCRATCH/job.err"
+    unmeasured job-env "gcloud run jobs executions describe ${execution} did not answer (exit ${BOUNDED_STATUS}): this check cannot read the job's environment, which is where a provider key would have to be mounted. What gcloud printed is in $SCRATCH/job.err"
     return 0
   fi
   if ! read_json job "$SCRATCH/job.out" "$SCRATCH/job.txt"; then
-    unmeasured job-env "gcloud run jobs describe printed a document this check could not read: what it printed is in $SCRATCH/job.out"
+    unmeasured job-env "gcloud run jobs executions describe printed a document this check could not read: what it printed is in $SCRATCH/job.out"
     return 0
   fi
   local mounts url
   mounts=$(field "$SCRATCH/job.txt" keymounts)
   url=$(field "$SCRATCH/job.txt" url)
   if [ "$mounts" != none ]; then
-    fact job-env FAIL "the job ${RUN_JOB} mounts a model key (${mounts}): every model credential is served by the credentials service, so a job that still holds one is a job whose calls did not need the service at all — and the rows below then say nothing about the bundle. Read the mounts back with 'gcloud run jobs describe ${RUN_JOB} --region ${REGION_USED:-us-east5} --project ${PROJECT}' and run \`fugaro update\` in the checkout"
+    fact job-env FAIL "the job ${RUN_JOB} mounts a model key (${mounts}): every model credential is served by the credentials service, so a job that still holds one is a job whose calls did not need the service at all — and the rows below then say nothing about the bundle. Read the mounts back with 'gcloud run jobs executions describe ${EXECUTION##*/} --region ${REGION_USED:-us-east5} --project ${PROJECT}' and run \`fugaro update\` in the checkout"
     return 0
   fi
   if [ "$url" != present ]; then
@@ -851,7 +853,7 @@ plan() {
   say "  [read] gcloud secrets list — the installation's one bundle container, by the name internal/backend/gcp derives"
   say "  [network, BILLABLE] fugaro run --repo ${SANDBOX}${RECIPE:+ --recipe ${RECIPE}} --json \"${TASK}\" — one sandbox run, followed with fugaro runs ls --json until it is terminal"
   say "  [read] gcloud storage cat gs://fugaro-runs-<project>/runs/<slug>/<run>/result.json — the record: the execution, the outcome and the cost figures"
-  say "  [read] gcloud run jobs describe <the run's job> — its environment: no model key mounted, the credentials service's URL present"
+  say "  [read] gcloud run jobs executions describe <the run's execution> — its environment: no model key mounted, the credentials service's URL present"
   say "  [read] gcloud logging read (jsonPayload.message=\"model call\" for the execution) — the calls that carry route, serving_model, priced_as and reported_micros"
   say "  [read] gcloud logging read (credsvc: audit for the run) — the credential NAME and tier the service served the call from"
   for key in installation bundle run-launched terminal result-json job-env calls charged key-from-bundle; do

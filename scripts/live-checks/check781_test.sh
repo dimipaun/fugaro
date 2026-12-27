@@ -105,7 +105,7 @@ storage)
   fi
   ;;
 run)
-  if [ "${2:-}" = "jobs" ] && [ "${3:-}" = "describe" ]; then
+  if [ "${2:-}" = "jobs" ] && [ "${3:-}" = "executions" ] && [ "${4:-}" = "describe" ]; then
     cat "$FAKE_JSON_DIR/job.json"
   fi
   ;;
@@ -376,7 +376,7 @@ test_happy_path() {
   expect_contains "$out" "credential=deepseek-key" "the happy path: the audit row names the credential"
   expect_contains "$fugaro_calls" "fugaro run --repo $dir/sandbox" "the happy path: the run is launched from the checkout"
   expect_contains "$gcloud_calls" "gcloud secrets list --project=$project" "the happy path: the secrets list is the installation's"
-  expect_contains "$gcloud_calls" "gcloud run jobs describe $job" "the happy path: the job the record named is read"
+  expect_contains "$gcloud_calls" "gcloud run jobs executions describe $job-abc123" "the happy path: the execution the record named is read"
   expect_contains "$gcloud_calls" "gcloud logging read" "the happy path: the logs are read"
   expect_contains "$gcloud_calls" "jsonPayload.run=\"$run_id\"" "the happy path: the audit read is this run's"
   assert_scratch_removed "$dir" "the happy path"
@@ -490,7 +490,7 @@ test_a_record_of_another_run_is_a_finding() {
   run_check "$dir"
   expect_status "$status" 1 "a record of another run"
   expect_contains "$out" "FACT result-json: FAIL" "a record of another run: the row"
-  expect_absent "$gcloud_calls" "run jobs describe" "a record of another run: no job is read"
+  expect_absent "$gcloud_calls" "run jobs executions describe" "a record of another run: no execution is read"
 }
 
 test_a_job_that_still_mounts_a_provider_key_is_a_finding() {
