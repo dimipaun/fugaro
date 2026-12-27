@@ -6,7 +6,7 @@ The Fugaro console ships files that are not ours: the elkjs layout worker; the s
 Instrument Sans and IBM Plex Mono, both under the SIL Open Font License 1.1 (their versions and
 digests are `src/renderer/fonts/README.md`); and the two runtime dependencies the main process
 runs, `electron-updater` 6.8.11 with the fifteen packages of its tree, and `@sentry/electron`
-8.5.0 with the fourteen packages of its. Every licence text is in this file, one section each:
+8.6.0 with the fourteen packages of its. Every licence text is in this file, one section each:
 elkjs's first, then the two fonts', then the update client's and its tree's, then the crash
 reporter's and its tree's.
 
@@ -14,7 +14,7 @@ Both runtime dependencies are packed into the asar's `node_modules` because the 
 requires them at run time -- `dist/main/updater-electron.js` for the update client, and
 `dist/main/crash-electron.js` for the crash reporter, which is the one file in the console that
 imports it (the owner's rulings D733 and D734 of 2026-10-30) -- and the packages of their trees are packed beside
-them. Their sections are the last thirty in this file, and every version in them is the one
+them. Their sections are the last thirty-one in this file, and every version in them is the one
 `package-lock.json` pins. The last section of all is the one the crash reporter's two server
 packages need beside their own: each of them vendors other projects' code, which has no section of
 its own because it is not a package of the archive.
@@ -62,7 +62,7 @@ here where the two paragraphs above cite it. Run on Linux against `electron-buil
 - and nothing in the archive requires either of them: the only `require('supports-color')` in the
   whole tree is `debug`'s, inside a `try`, and no file of the console, of `electron-updater` or of
   `@sentry/electron` names `has-flag`;
-- packed **with** the exclusions, the archive's package list is the thirty this file's package
+- packed **with** the exclusions, the archive's package list is the thirty-one this file's package
   sections name -- that is what `check:packed` prints, and it is the check that would have caught
   the hoist rather than the probe;
 - what loads at run time is what the console's own sources import: `node:` builtins, `electron`,
@@ -1368,7 +1368,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @sentry/electron 8.5.0 -- MIT License
+## @sentry/electron 8.6.0 -- MIT License
 
 The crash reporter the console's main process starts behind a per-user switch that is off by default
 (the owner's rulings D733 and D734 of 2026-10-30), and one of the two runtime dependencies `package.json`
@@ -1378,8 +1378,8 @@ it -- and the fourteen packages of its tree are packed beside it. Its bundler su
 build-time tree that subpath carried, are not: the paragraph above names what fix round A took
 out and why.
 
-Its source is the `@sentry/electron@8.5.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/electron/-/electron-8.5.0.tgz), whose repository is
+Its source is the `@sentry/electron@8.6.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/electron/-/electron-8.6.0.tgz), whose repository is
 https://github.com/getsentry/sentry-electron.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -1409,13 +1409,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @sentry/browser 11.16.0 -- MIT License
+## @sentry/browser 11.28.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.6.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/browser@11.16.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/browser/-/browser-11.16.0.tgz), whose repository is
+Its source is the `@sentry/browser@11.28.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/browser/-/browser-11.28.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -1444,13 +1444,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @sentry/browser-utils 11.16.0 -- MIT License
+## @sentry/browser-utils 11.28.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.6.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/browser-utils@11.16.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/browser-utils/-/browser-utils-11.16.0.tgz), whose repository is
+Its source is the `@sentry/browser-utils@11.28.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/browser-utils/-/browser-utils-11.28.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -1481,7 +1481,7 @@ SOFTWARE.
 
 ## web-vitals 6.2.3 -- Apache License 2.0
 
-One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.6.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
 Its source is the `web-vitals@6.2.3` package from the npm registry
@@ -1695,13 +1695,13 @@ The licence text below is copied verbatim from that package's `LICENSE`.
    limitations under the License.
 ```
 
-## @sentry/feedback 11.16.0 -- MIT License
+## @sentry/feedback 11.28.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.6.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/feedback@11.16.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/feedback/-/feedback-11.16.0.tgz), whose repository is
+Its source is the `@sentry/feedback@11.28.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/feedback/-/feedback-11.28.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -1730,13 +1730,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @sentry/replay-canvas 11.16.0 -- MIT License
+## @sentry/replay-canvas 11.28.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.6.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/replay-canvas@11.16.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/replay-canvas/-/replay-canvas-11.16.0.tgz), whose repository is
+Its source is the `@sentry/replay-canvas@11.28.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/replay-canvas/-/replay-canvas-11.28.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -1765,13 +1765,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @sentry/replay 11.16.0 -- MIT License
+## @sentry/replay 11.28.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.6.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/replay@11.16.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/replay/-/replay-11.16.0.tgz), whose repository is
+Its source is the `@sentry/replay@11.28.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/replay/-/replay-11.28.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -1800,13 +1800,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @sentry/conventions 0.34.0 -- MIT License
+## @sentry/conventions 0.37.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.6.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/conventions@0.34.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/conventions/-/conventions-0.34.0.tgz), whose repository is
+Its source is the `@sentry/conventions@0.37.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/conventions/-/conventions-0.37.0.tgz), whose repository is
 https://github.com/getsentry/sentry-conventions.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -1835,13 +1835,48 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @sentry/core 11.16.0 -- MIT License
+## @sentry/conventions 0.38.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.6.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/core@11.16.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/core/-/core-11.16.0.tgz), whose repository is
+Its source is the `@sentry/conventions@0.38.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/conventions/-/conventions-0.38.0.tgz), whose repository is
+https://github.com/getsentry/sentry-conventions.git.
+
+The licence text below is copied verbatim from that package's `LICENSE`.
+
+```text
+MIT License
+
+Copyright (c) 2023-2025 Functional Software, Inc. dba Sentry
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## @sentry/core 11.28.0 -- MIT License
+
+One of the fourteen packages in `@sentry/electron` 8.6.0's tree, pinned in `package-lock.json`
+and packed beside it.
+
+Its source is the `@sentry/core@11.28.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/core/-/core-11.28.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -1870,13 +1905,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @sentry/node 11.16.0 -- MIT License
+## @sentry/node 11.28.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.6.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/node@11.16.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/node/-/node-11.16.0.tgz), whose repository is
+Its source is the `@sentry/node@11.28.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/node/-/node-11.28.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -1916,7 +1951,7 @@ Functional Source License, Version 1.1, Apache 2.0 Future License
 
 ## @opentelemetry/api 1.10.0 -- Apache License 2.0
 
-One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.6.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
 Its source is the `@opentelemetry/api@1.10.0` package from the npm registry
@@ -2129,13 +2164,13 @@ The licence text below is copied verbatim from that package's `LICENSE`.
    limitations under the License.
 ```
 
-## @sentry/opentelemetry 11.16.0 -- MIT License
+## @sentry/opentelemetry 11.28.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.6.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/opentelemetry@11.16.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/opentelemetry/-/opentelemetry-11.16.0.tgz), whose repository is
+Its source is the `@sentry/opentelemetry@11.28.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/opentelemetry/-/opentelemetry-11.28.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
 The licence text below is copied verbatim from that package's `LICENSE`.
@@ -2164,80 +2199,130 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @sentry/server-runtime-injection 11.16.0 -- MIT License
+## @sentry/server-runtime-injection 11.28.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.6.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/server-runtime-injection@11.16.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/server-runtime-injection/-/server-runtime-injection-11.16.0.tgz), whose repository is
+Its source is the `@sentry/server-runtime-injection@11.28.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/server-runtime-injection/-/server-runtime-injection-11.28.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
-**That package ships no licence file**: its `package.json` declares `"license": "MIT"` and
-nothing more, so there is no text to reproduce there.
+The licence text below is copied verbatim from that package's `LICENSE`.
+
+```text
+MIT License
+
+Copyright (c) 2012 Functional Software, Inc. dba Sentry
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Third-Party Dependency Notice
+
+The MIT License above applies to the code in this repository. Some packages
+published from this repository have the Sentry CLI (the `sentry` package on npm,
+https://github.com/getsentry/cli) as a direct or transitive dependency. The
+Sentry CLI is not part of this repository and is not covered by the MIT License
+above. It is licensed under the Functional Source License, Version 1.1, Apache
+2.0 Future License (FSL-1.1-Apache-2.0):
+https://github.com/getsentry/cli/blob/main/LICENSE.md
+```
 
 **And it carries other projects' code besides.** See the section at the end of this file.
 
-## @sentry/server-utils 11.16.0 -- MIT License
+## @sentry/server-utils 11.28.0 -- MIT License
 
-One of the fourteen packages in `@sentry/electron` 8.5.0's tree, pinned in `package-lock.json`
+One of the fourteen packages in `@sentry/electron` 8.6.0's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `@sentry/server-utils@11.16.0` package from the npm registry
-(https://registry.npmjs.org/@sentry/server-utils/-/server-utils-11.16.0.tgz), whose repository is
+Its source is the `@sentry/server-utils@11.28.0` package from the npm registry
+(https://registry.npmjs.org/@sentry/server-utils/-/server-utils-11.28.0.tgz), whose repository is
 https://github.com/getsentry/sentry-javascript.git.
 
-**That package ships no licence file**: its `package.json` declares `"license": "MIT"` and
-nothing more, so there is no text to reproduce there.
+The licence text below is copied verbatim from that package's `LICENSE`.
+
+```text
+MIT License
+
+Copyright (c) 2012 Functional Software, Inc. dba Sentry
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Third-Party Dependency Notice
+
+The MIT License above applies to the code in this repository. Some packages
+published from this repository have the Sentry CLI (the `sentry` package on npm,
+https://github.com/getsentry/cli) as a direct or transitive dependency. The
+Sentry CLI is not part of this repository and is not covered by the MIT License
+above. It is licensed under the Functional Source License, Version 1.1, Apache
+2.0 Future License (FSL-1.1-Apache-2.0):
+https://github.com/getsentry/cli/blob/main/LICENSE.md
+```
 
 **And it carries other projects' code besides.** See the section at the end of this file.
 
 ## The code the Sentry server packages vendor
 
-The three sections above are not only Sentry's code, and the three packages account for what
-they carry in three different ways: the two `@sentry/server-*` packages with a licence file
-beside it, the one `@sentry/node` with a header inside the source maps of it.
+Three of the packages above are not only Sentry's code: `@sentry/server-utils`,
+`@sentry/server-runtime-injection` and `@sentry/node` compile other projects' sources into their
+build output.
 
-`@sentry/server-utils` and
-`@sentry/server-runtime-injection` each carry a `vendored/` directory under `build/cjs/` and
-`build/esm/` holding whole copies of other projects' sources, compiled in; the two formats carry
-the same projects. **Neither directory names a version, a repository or a licence** -- there is no
-`LICENSE` file, no `package.json` to read a `license` field from, and no banner in the files -- so a
-reader who opens the archive cannot tell what that code is or what it is under.
-
-**The packages do account for it one level up.** Each ships a `build/THIRD-PARTY-LICENSES.txt`
-beside the vendored code, and `package.json`'s `files` is `["/build"]`, so that file is inside the
-packed app too: an installed copy carries the attribution, not only this file. It names every
-vendored project with its version, its licence and its licence text, it is complete (one entry per
-vendored project, the two lists agreeing exactly), and **this section is that file's list** -- the
-versions and the licence names in the table are its, and the texts below are copied from it
-verbatim.
+The two `@sentry/server-*` packages each ship a `build/THIRD-PARTY-LICENSES.txt` naming those
+projects with their versions, licences and texts. `package.json`'s `files` includes `/build`, so
+that file is inside the packed app too. The table is those two files' list, and the texts below are
+copied from them verbatim.
 
 | vendored project | version | licence | vendored by |
 | --- | --- | --- | --- |
-| `@apm-js-collab/code-transformer` | 0.18.1 | Apache-2.0 | both |
-| `@apm-js-collab/code-transformer-bundler-plugins` | 0.7.4 | MIT declared, no text shipped | `server-utils` |
-| `@apm-js-collab/tracing-hooks` | 0.13.3 | Apache-2.0 | `server-runtime-injection` |
+| `@apm-js-collab/code-transformer` | 0.19.0 | Apache-2.0 | both |
+| `@apm-js-collab/code-transformer-bundler-plugins` | 0.7.7 | MIT declared, no text shipped | `server-utils` |
+| `@apm-js-collab/tracing-hooks` | 0.14.0 | Apache-2.0 | `server-runtime-injection` |
 | `astring` | 1.9.0 | MIT | both |
-| `debug` | 4.4.3 | MIT | `server-runtime-injection` |
 | `esquery` | 1.7.0 | BSD-3-Clause | both |
-| `has-flag` | 4.0.0 | MIT | `server-runtime-injection` |
 | `meriyah` | 6.1.4 | ISC | both |
 | `module-details-from-path` | 1.0.4 | MIT | both |
-| `ms` | 2.1.3 | MIT | `server-runtime-injection` |
 | `semifies` | 1.0.0 | Apache-2.0 | both |
 | `source-map` | 0.6.1 | BSD-3-Clause | both |
-| `supports-color` | 7.2.0 | MIT | `server-runtime-injection` |
 
 **Three licence texts are not repeated in full here, and each is a reference rather than a gap.**
-The console packs `debug` 4.4.3 and `ms` 2.1.3 for `electron-updater` as well, at the same versions
-the vendored copies are, and their texts are reproduced in their own sections above. The Apache
-License 2.0 is reproduced in full in this file's `## @opentelemetry/api 1.10.0` section:
+The Apache License 2.0 is reproduced in full in this file's `## @opentelemetry/api 1.10.0` section:
 `semifies` ships exactly that text, and the two `@apm-js-collab` projects ship it with the
 appendix's placeholder line filled in, which is the whole of the difference and is reproduced
-below. Repeating two hundred lines of the same licence five times would not add a fact.
+below.
 
-### @apm-js-collab/code-transformer 0.18.1 and @apm-js-collab/tracing-hooks 0.13.3 (Apache-2.0)
+### @apm-js-collab/code-transformer 0.19.0 and @apm-js-collab/tracing-hooks 0.14.0 (Apache-2.0)
 
 Both mark the appendix's `Copyright [yyyy] [name of copyright owner]` line with the holder, and
 neither changes another line of the text above. This is the appendix as each ships it, verbatim:
@@ -2269,7 +2354,7 @@ neither changes another line of the text above. This is the appendix as each shi
    limitations under the License.
 ```
 
-`@apm-js-collab/code-transformer` -- which is `@apm-js-collab/code-transformer@0.18.1`, whose
+`@apm-js-collab/code-transformer` -- which is `@apm-js-collab/code-transformer@0.19.0`, whose
 `package.json` names `https://github.com/nodejs/orchestrion-js.git` as its repository -- carries
 one thing more, the notice its entry ends with:
 
@@ -2283,46 +2368,55 @@ This product includes software developed at Datadog (<https://www.datadoghq.com/
 ```
 
 **One entry has nothing to reproduce, and it is the one question this section leaves open.**
-`@apm-js-collab/code-transformer-bundler-plugins` is listed with `License: MIT` and then carries no
-text at all: the entry has the header fields and no `License Text` under them. Its upstream
-repository is public and the declaration is unambiguous, so this is a gap in the shipped file
-rather than a licensing doubt -- but the shipped file is what an installed copy has, and it is what
-this section can honestly report. **It is flagged for counsel in the pull request**, because it is
-a licensing question and not a code decision: no change in this round turns on it.
+`@apm-js-collab/code-transformer-bundler-plugins` is listed with `License: MIT` and no licence text.
+The declaration is unambiguous, so this is a gap in the shipped file rather than a licensing doubt.
+**It was flagged for counsel.**
 
-**A third package of the archive carries vendored files, and its attribution is in its source
-maps rather than beside them.** `@sentry/node` -- which the console packs, and which is the crash
-reporter's own base package -- has `build/cjs/integrations/fs/vendored/` and its `esm` and
-`types` twins, holding three built files (`constants`, `instrumentation`, `utils`) in each
-compiled format and a fourth under `types/` (the type-only `types.d.ts`). The emitted `.js` and
-`.d.ts` files carry no banner, and the package ships no `THIRD-PARTY-LICENSES.txt` the way the two
-server packages do. What does name them is the `sourcesContent` of the six `.js.map` files beside
-the two compiled formats: the first lines of every vendored source are that source's header, and
-they are the same six times, which is where the following is read from:
+**Vendored sources the table does not name.** `@sentry/node` 11.28.0 and `@sentry/server-utils`
+11.28.0 ship no licence file for the sources below, and their source maps no longer carry the
+sources. The names and versions are the headers those files carried in the 11.16.0 maps; the maps
+of 11.28.0 still list the files. The Apache-2.0 text is in the `@opentelemetry/api` section above.
+
+| source file | upstream | licence |
+| --- | --- | --- |
+| `node`: `integrations/fs/vendored/` | `@opentelemetry/instrumentation-fs` 0.37.0 | Apache-2.0 |
+| `node`: `integrations/node-fetch/undici-instrumentation` | `@opentelemetry/instrumentation-undici` 0.24.0 | Apache-2.0 |
+| `server-utils`: `integrations/hapi/` | `@opentelemetry/instrumentation-hapi` 0.64.0 | Apache-2.0 |
+| `server-utils`: `integrations/kafkajs/` | `@opentelemetry/instrumentation-kafkajs` 0.27.0 | Apache-2.0 |
+| `server-utils`: `integrations/redis/redis-statement-serializer` | `@opentelemetry/redis-common` 0.38.2 | Apache-2.0 |
+| `server-utils`: `integrations/prisma/` | `@prisma/instrumentation` and `-contract` 7.8.0 | Apache-2.0 |
+| `server-utils`: `integrations/fastify/instrumentation` | `@fastify/otel` 0.18.1, (c) 2024-present The Fastify team | MIT |
+
+**`@sentry/node`'s proxy agent** (`proxy/`) is forked from TooTallNate/proxy-agents. This is the
+header of the installed `build/types/proxy/base.d.ts`, verbatim less the comment marks:
 
 ```text
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- *
- * NOTICE from the Sentry authors:
- * - Vendored from: https://github.com/open-telemetry/opentelemetry-js-contrib/tree/15ef7506553f631ea4181391e0c5725a56f0d082/packages/instrumentation-fs
- * - Upstream version: @opentelemetry/instrumentation-fs@0.37.0
- */
-```
+This code was originally forked from https://github.com/TooTallNate/proxy-agents/tree/b133295fd16f6475578b6b15bd9b4e33ecb0d0b7
+With the following LICENSE:
 
-So the vendored code is `@opentelemetry/instrumentation-fs@0.37.0`, an OpenTelemetry Authors
-project at upstream version `15ef7506553f631ea4181391e0c5725a56f0d082` of
-`opentelemetry-js-contrib`, and its licence is Apache-2.0, whose text is reproduced in full in
-this file's `## @opentelemetry/api 1.10.0` section above. The maps are inside the packed app, so
-an installed copy carries the attribution too, and the file it sits in is the compiled output's
-own source map: the header is a comment in the original TypeScript, and the build strips it from
-what it emits. `instrumentation.js.map` carries five further lines after those, the Sentry authors'
-list of what they changed on the way in -- TypeScript strictness adjustments, OpenTelemetry's
-tracer APIs replaced with Sentry's spans, the upstream `fs_error` span attribute replaced with
-the conventions-backed `error.type`. The four `.d.ts.map` files under `types/` carry no
-`sourcesContent` at all, so the declarations have nothing beside them; they are the declarations
-of these same files, and the attribution above is the one that covers them.
+(The MIT License)
+
+Copyright (c) 2013 Nathan Rajlich <nathan@tootallnate.net>*
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:*
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.*
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 ### astring 1.9.0 (MIT)
 
@@ -2375,20 +2469,6 @@ LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
 ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-```
-
-### has-flag 4.0.0 (MIT)
-
-```text
-MIT License
-
-Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 ### meriyah 6.1.4 (ISC)
@@ -2459,18 +2539,4 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-```
-
-### supports-color 7.2.0 (MIT)
-
-```text
-MIT License
-
-Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
