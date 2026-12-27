@@ -34,6 +34,26 @@ func TestSetTopLevelKeyReplacesAnExistingLocalKey(t *testing.T) {
 	}
 }
 
+// The same presence test, on a local key whose value is a mapping: the scalar
+// splice above answers only a scalar, so the presence test is the only thing
+// that cuts the old copy, and with the project-only list endpoints is appended
+// a second time and the result does not load (#7065).
+func TestSetTopLevelKeyReplacesAnExistingLocalMapping(t *testing.T) {
+	src := []byte(projProjectKeys + "endpoints:\n    no_auth: true\n")
+	mem := []byte("endpoints:\n    no_auth: true\n    storage: http://127.0.0.1:1\n")
+	node, text := projectKeyNodes(mem)["endpoints"], topKeyTexts(mem)["endpoints"]
+	out, err := setTopLevelKey(src, "endpoints", node, text)
+	if err != nil {
+		t.Fatalf("setting a local mapping that is already there was refused: %v", err)
+	}
+	if n := strings.Count(string(out), "endpoints:"); n != 1 {
+		t.Errorf("endpoints appears %d times, want once:\n%s", n, out)
+	}
+	if _, err := localcfg.ParseJoined(out); err != nil {
+		t.Errorf("the result does not load: %v\n%s", err, out)
+	}
+}
+
 // An agent session's update keeps a top-level key this release does not know:
 // the file's own bytes carry it, and the write's parse must not refuse it
 // (#6968).
