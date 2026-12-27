@@ -376,6 +376,9 @@ func TestKeptLog(t *testing.T) {
 	if _, err := os.Stat(old); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("the expired log is still there: %v", err)
 	}
+	if slices.Contains(f.calls[len(f.calls)-1], "--rm") {
+		t.Error("the container is removed before its log is read")
+	}
 	f.running = nil
 	var got []string
 	err = b.Logs(context.Background(), backend.LogQuery{Execution: ref.Name, Follow: true}, func(e backend.LogEntry) error {
@@ -396,5 +399,26 @@ func TestKeptLogWithNoEntryIsNone(t *testing.T) {
 	}
 	if b.HasKeptLog("projects/acme/locations/europe-west1/machines/dimis-mac/containers/fugaro-x") {
 		t.Fatal("docker's complaint counts as a log")
+	}
+}
+
+// A container whose follower is gone is saved and removed at the next launch.
+func TestSweepSavesAnAbandonedContainer(t *testing.T) {
+	f := &fakeDocker{logs: [2]string{"2026-09-27T10:00:01Z left behind\n", ""}}
+	o := newBackend(f).o
+	o.LogDir, o.Follow = t.TempDir(), func(string, string) error { return nil }
+	b := New(o)
+	ref, err := b.Launch(context.Background(), launchSpec())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.running[0].State.Status, f.running[0].State.FinishedAt = "exited", "2026-09-27T10:00:02Z"
+	next := launchSpec()
+	next.RunID = "20260927-100001-abcd"
+	if _, err := b.Launch(context.Background(), next); err != nil {
+		t.Fatal(err)
+	}
+	if !b.HasKeptLog(ref.Name) || !slices.ContainsFunc(f.calls, func(a []string) bool { return a[0] == "rm" }) {
+		t.Errorf("not saved and removed: %v", f.calls)
 	}
 }

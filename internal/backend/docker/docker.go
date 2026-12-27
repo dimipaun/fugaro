@@ -1,6 +1,6 @@
 // Package docker implements the backend seam on the launching machine's own
-// Docker daemon, over the docker CLI (D4526). One run is one `docker run --rm`
-// container, so an execution is forgotten once it ends.
+// Docker daemon, over the docker CLI (D4526). One run is one container,
+// removed when it ends, so an execution is then forgotten.
 package docker
 
 import (
@@ -222,10 +222,11 @@ func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.
 		return reject(fmt.Errorf("writing the seccomp profile: %w", err))
 	}
 	defer os.Remove(profile)
+	b.sweep(ctx)
 	run := spec.Repo.Slug + "/" + spec.RunID
 	_, id, _ := strings.Cut(full, "/containers/")
 	args := []string{
-		"run", "-d", "--rm", "--name", id,
+		"run", "-d", "--name", id,
 		"--label", runLabel + "=" + run, "--label", executionLabel + "=" + full,
 		"--memory", strconv.FormatInt(int64(b.o.MemoryGiB*(1<<30)), 10),
 		"--cpus", strconv.FormatFloat(b.o.CPU, 'f', -1, 64),
@@ -241,6 +242,10 @@ func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.
 		"--security-opt", "seccomp=" + profile,
 		"--security-opt", "systempaths=unconfined",
 	}
+	// A kept log's follower removes the container once it has read it.
+	if !b.keeps() {
+		args = append(args, "--rm")
+	}
 	var values []string
 	for _, name := range slices.Sorted(maps.Keys(env)) {
 		args = append(args, "-e", name)
@@ -255,7 +260,7 @@ func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.
 		return backend.ExecutionRef{}, fmt.Errorf("launching %s locally (the run may have started): %w", spec.RunID, err)
 	}
 	if err := b.keepLog(id); err != nil && b.o.Warnf != nil {
-		b.o.Warnf("the run's log will be gone when it ends: %v", err)
+		b.o.Warnf("the run's log is not being copied: %v", err)
 	}
 	return backend.ExecutionRef{Name: full, Job: b.o.Machine}, nil
 }
@@ -397,6 +402,14 @@ func (b *Backend) Execution(ctx context.Context, name string) (backend.Execution
 	if id.GCPProject != b.o.GCPProject || id.Job != b.o.Machine {
 		return backend.Execution{}, fmt.Errorf("run %s is not on this machine (%s)", name, b.o.Machine)
 	}
+	// What this process stopped stays cancelled: its container may still be
+	// there, exited, until its log is copied.
+	b.mu.Lock()
+	e, stopped := b.cancelled[name]
+	b.mu.Unlock()
+	if stopped {
+		return e, nil
+	}
 	cs, err := b.inspect(ctx, id.Name)
 	if err != nil {
 		return backend.Execution{}, err
@@ -405,11 +418,6 @@ func (b *Backend) Execution(ctx context.Context, name string) (backend.Execution
 		if e, ok := b.execution(c); ok && e.Name == name {
 			return e, nil
 		}
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if e, ok := b.cancelled[name]; ok {
-		return e, nil
 	}
 	return backend.Execution{}, fmt.Errorf("local run %s: %w", name, backend.ErrNotFound)
 }

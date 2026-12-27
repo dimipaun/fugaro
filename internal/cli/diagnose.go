@@ -420,7 +420,7 @@ func runDiagnose(cmd *cobra.Command, o *diagnoseOptions, ref string) error {
 		return err
 	}
 	if l != nil && l.Execution != "" {
-		if m, ok := localMachine(env, l.Execution); ok {
+		if m, ok := localMachine(env, l.Execution); ok && m != localMachineName() {
 			fmt.Fprintf(cmd.ErrOrStderr(), "note: this run is on machine %s; its logs are only there\n", m)
 			l = nil
 		}
@@ -558,7 +558,7 @@ func diagnose(ctx context.Context, env *cloudEnv, s *runstore.Store, l *runstore
 	// A ring of the newest lines: the read runs oldest first.
 	tail := make([]string, diagnoseLogLines)
 	seen := 0
-	be, err := env.checkedBackend(ctx, l.Execution, s.Slug(), s.RunID())
+	be, err := env.logBackend(ctx, l.Execution, s.Slug(), s.RunID())
 	if err == nil {
 		err = be.Logs(ctx, logQuery(l, false), func(e backend.LogEntry) error {
 			tail[seen%diagnoseLogLines] = humanLogLine(redactEntry(e, red))
@@ -566,7 +566,10 @@ func diagnose(ctx context.Context, env *cloudEnv, s *runstore.Store, l *runstore
 			return nil
 		})
 	}
-	if err != nil {
+	_, local := localMachine(env, l.Execution)
+	if local && errors.Is(err, backend.ErrNotFound) {
+		fmt.Fprintln(warn, "note: no log of this run was kept")
+	} else if err != nil {
 		// Deliberately not exit 2, unlike every other GCP API error: the
 		// log tail is the one optional part of a diagnosis. The row, tests,
 		// findings and agent message all come from the bucket and matter
@@ -574,7 +577,7 @@ func diagnose(ctx context.Context, env *cloudEnv, s *runstore.Store, l *runstore
 		// unreachable or lack the caller's permission. fugaro logs, whose
 		// whole job is the logs, still fails with exit 2.
 		fmt.Fprintf(warn, "warning: reading the logs: %s\n", oneLine(red(err.Error())))
-	} else if seen == 0 {
+	} else if seen == 0 && !local {
 		emptyViewHint(warn, env, l.LogURL)
 	}
 	for i := max(0, seen-diagnoseLogLines); i < seen; i++ {
