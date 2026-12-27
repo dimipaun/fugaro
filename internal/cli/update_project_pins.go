@@ -292,7 +292,9 @@ func rewriteAtKeys(w io.Writer, path string) (*localcfg.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	lc, err := localcfg.Parse(old)
+	// ParseJoined, like every reader of the file: a top-level key this release
+	// does not know must not refuse the rewrite (#6968).
+	lc, err := localcfg.ParseJoined(old)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +312,7 @@ func rewriteAtKeys(w io.Writer, path string) (*localcfg.Config, error) {
 	if lines == nil {
 		return nil, nil
 	}
-	next, err := localcfg.Parse(out)
+	next, err := localcfg.ParseJoined(out)
 	if err != nil {
 		// Both spellings recorded already; the @KEY one is still read.
 		fmt.Fprintf(w, "exclude_repos keeps its @KEY entries, the rewrite would not load: %s\n", oneLineCLI(err.Error()))
