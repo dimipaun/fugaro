@@ -539,6 +539,10 @@ func TestRunsReportsWritesTheProjectAggregateBesideTheRepositoryReports(t *testi
 			t.Errorf("%s does not carry %s's own %d runs:\n%s", key, repo, want, body)
 		}
 	}
+	// The block's figures that are not plain sums say how they were made (#7122).
+	if !strings.Contains(body, "the median of the reports' medians") {
+		t.Errorf("%s does not say what its recipes figures are:\n%s", key, body)
+	}
 	summary, err := digest.ReadSummary(data)
 	if err != nil {
 		t.Fatalf("the aggregate is not one this package reads back: %v", err)

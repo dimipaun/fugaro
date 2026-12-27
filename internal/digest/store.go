@@ -363,7 +363,7 @@ func (a Aggregate) Markdown() []byte {
 		b.WriteString("Why the period's runs did not succeed, over every run of every repository of the project and not only the rows a repository's report shows. A class is the one a run's own record names.\n\n")
 		b.WriteString(failuresByClass(a.Total.Failures))
 	}
-	b.WriteString("## Summary\n\n")
+	b.WriteString("## Summary\n\n" + addedUpNote)
 	b.WriteString("```json\n")
 	// Marshal cannot fail on this type: it holds strings, ints and maps of
 	// them, and every dollar figure is one of the strings.

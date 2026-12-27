@@ -266,7 +266,7 @@ func (r *run) writeCommitReports(ctx context.Context) ([]string, error) {
 	}
 	r.nameUnhandedReports(dir, rows, handed)
 	index := dir + "/" + digest.IndexName
-	body := []byte(digest.IndexMarkdown(rows))
+	body := []byte(digest.MirrorIndexMarkdown(rows))
 	path, err := r.reportTreePath(index)
 	if err != nil {
 		return nil, err

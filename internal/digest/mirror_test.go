@@ -180,6 +180,14 @@ func TestMirrorRowsReadsTheFolder(t *testing.T) {
 	if r := rows[2]; r.Summary.Runs != 5 || r.Summary.Halts != 1 {
 		t.Errorf("the repository's row = %+v", r)
 	}
+	// The index speaks of every repository, not of the one it is committed in.
+	index := MirrorIndexMarkdown(rows)
+	if strings.Contains(index, "this repository alone") || strings.Contains(index, "fugaro runs digest") {
+		t.Errorf("the mirror's index carries a repository index's words:\n%s", index)
+	}
+	if want := "| [2026-11-18](" + storedSlug + "/2026/2026-11-18.md) | 5 |"; !strings.Contains(index, want) {
+		t.Errorf("the mirror's index lacks %q:\n%s", want, index)
+	}
 	// A folder that is not there holds no reports: the first run into a fresh
 	// folder reads it without a word.
 	empty, err := MirrorRows(filepath.Join(dir, "not-there"))

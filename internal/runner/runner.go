@@ -5992,7 +5992,7 @@ func (r *run) seniorLoop(ctx context.Context, st planStep, tier string, reviewPr
 		// TestNeedsOwnerFindingStillStopsTheLoopWhenTriaged) — the fixer has
 		// nothing to change for either finding, and the deferred one is filed as
 		// the follow-up it is.
-		if v.Verdict != "ship" && allOwner(triaged.fixable(v)) {
+		if v.Verdict != "ship" && !r.commitReports && allOwner(triaged.fixable(v)) {
 			r.ownerStop(ctx, triaged.fixable(v))
 			return false
 		}
@@ -6133,7 +6133,7 @@ func (r *run) adversarialLoop(ctx context.Context, st planStep, reviewPrompt fun
 		// run whose mode enabled it, so a round that names only the owner's
 		// decisions stops the run here rather than buying a fix round and a
 		// further adversarial review of code that cannot change.
-		if v.Verdict != "ship" && allOwner(triaged.fixable(v)) {
+		if v.Verdict != "ship" && !r.commitReports && allOwner(triaged.fixable(v)) {
 			r.ownerStop(ctx, triaged.fixable(v))
 			return false
 		}
@@ -6529,6 +6529,11 @@ func (r *run) firstLine(ctx context.Context, rounds int, reviewPrompt func() str
 		// level, whose review is what decides (F21). The stop's rounds half is
 		// not set here — the level did not spend its rounds, it settled them.
 		if triaged.Judged && triaged.AllDeferred {
+			return sessionID, true
+		}
+		if r.commitReports {
+			// The bytes are the store's: no fix may change them, so one round is
+			// all this loop can buy (findingsPolicy).
 			return sessionID, true
 		}
 		if allOwner(triaged.fixable(v)) {

@@ -1152,7 +1152,15 @@ func findingsPolicyOf(cfg rigor.Config, repo string, mode rigor.Rigor, round int
 // configuration that mode was read from, the raise the run's mode took during
 // it (noteRigorRaise, rigor.go), the outer level the deciding one held back,
 // if any, and the half of the stop rule the run's rounds ended on, if any.
+//
+// A commit run tolerates every finding, whatever the mode: its files are the
+// store's bytes, which no stage may change, so a finding about them is the
+// reports job's to answer. It is recorded and named on the pull request, and it
+// does not fail the run (#7121).
 func (r *run) findingsPolicy() FindingsPolicy {
+	if r.commitReports {
+		return FindingsPolicy{Mode: r.reachedRigor(), FrozenBase: r.frozenBase(), Round: r.lastSenior.Round, Tolerated: scoresOf(r.lastSenior.Findings)}
+	}
 	// The deciding round's deferrals, read from the round the loop kept and
 	// never from the recorded verdict word: a round a judge deferred whole
 	// records `changes` and is a round the mode does not block on (F21).

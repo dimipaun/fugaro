@@ -183,6 +183,11 @@ func MonthsOf(rows []Row, year string) []Summary {
 	return months
 }
 
+// addedUpNote says how a summary built from other reports' summaries reads:
+// its recipes figures are not means of the reports', and dropped is not every
+// run the tables leave out (#7122).
+const addedUpNote = "`shown` and `dropped` add up the reports' own: rows shown, and rows cut for size. A `recipes` figure is the median of the reports' medians.\n\n"
+
 // YearMarkdown is a yearly report's head. A year has no runs of its own to
 // read -- the records are kept 90 days (F24) -- so the body is the monthly
 // reports of that year added up, the months it read listed, and the same
@@ -198,7 +203,7 @@ func YearMarkdown(p Period, months []Summary, s Summary) []byte {
 	for _, m := range months {
 		fmt.Fprintf(&b, "| %s | %d | %d | %s | %s |\n", m.Period, m.Runs, m.Flagged, m.Billed, m.Notional)
 	}
-	b.WriteString("\n## Summary\n\n```json\n")
+	b.WriteString("\n## Summary\n\n" + addedUpNote + "```json\n")
 	// Marshal cannot fail on this type: it holds strings, ints and a map of
 	// them, and every dollar figure is one of the strings.
 	block, _ := json.Marshal(s)
@@ -232,6 +237,14 @@ func IndexMarkdown(rows []Row) string {
 	b.WriteString("One file per period under `<YYYY>/`, named `<key>.md`, and this index, which\n" +
 		"`fugaro runs digest` regenerates from them. **Do not edit it: regenerate it.**\n" +
 		"A report is of this repository alone and holds no person and no task text.\n\n")
+	b.WriteString(indexTable(rows))
+	return b.String()
+}
+
+// indexTable is an index's body, shared by a repository's own index and the
+// mirror's (MirrorIndexMarkdown).
+func indexTable(rows []Row) string {
+	var b strings.Builder
 	if len(rows) == 0 {
 		b.WriteString("No reports yet.\n")
 		return b.String()
