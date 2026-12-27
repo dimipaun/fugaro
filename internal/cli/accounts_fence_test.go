@@ -67,8 +67,6 @@ func TestAccountsConvergeNeverDeletes(t *testing.T) {
 		{"add", []string{"accounts", "add", "--shared", "team-c"}, ""},
 		{"add provider key", []string{"accounts", "add", "--shared", "router", "--type", "openrouter"}, ""},
 		{"add anthropic key", []string{"accounts", "add", "--shared", "direct", "--type", "anthropic"}, "run `fugaro creds set credential-direct-key`"},
-		{"alias set", []string{"accounts", "alias", "set", "reviewer", "team-b"}, ""},
-		{"alias rm", []string{"accounts", "alias", "rm", "reviewer"}, ""},
 		{"switch", []string{"accounts", "switch", "team-a", "team-b"}, ""},
 		{"rm", []string{"accounts", "rm", "team-c"}, ""},
 	}

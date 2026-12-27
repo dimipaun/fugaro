@@ -194,7 +194,7 @@ func troubleshootDiagnosisSpec(ctx context.Context, env *cloudEnv, ev diagnoseag
 		return "", nil, err
 	}
 	if account == config.DefaultClaudeAccount {
-		account, _ = env.lc.ResolveAccount(env.lc.DefaultClaudeAccount)
+		account = env.lc.DefaultClaudeAccount
 	}
 	if account != "" && account != config.DefaultClaudeAccount {
 		spec.OAuthToken = account

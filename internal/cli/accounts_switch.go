@@ -13,6 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
@@ -22,17 +23,11 @@ import (
 // crafts.<craft>.access (four), default_claude_account and
 // stages.<stage>.claude_account (two) — followed by `fugaro update`, and an
 // update after an edit is the second step the HARD RULE forbids. The rewrite and
-// the converge are one command here, as they are in `accounts alias set`, whose
-// guards, write path and converge this reuses.
-//
-// It is not `accounts alias set` and neither command replaces the other: an
-// alias IS the indirection, so repointing one moves the block's single entry and
-// leaves every key naming the alias as it was, while a switch moves the keys
-// themselves, one by one, and there may be no alias in the file at all.
+// the converge are one command here.
 
 // accountsSwitchOptions are the flags `accounts switch` takes. There is no
 // --json and no flag that carries a value: the whole output is the diff, the
-// keys and the block a person reads, as `accounts alias set`'s is.
+// keys and the block a person reads.
 type accountsSwitchOptions struct {
 	dryRun bool
 }
@@ -60,17 +55,14 @@ and the credentials block keeps both credentials, so both accounts stay declared
 and a switch takes no token away.
 
 TO must already be declared here — an account of the claude_accounts block,
-never an alias and never a pool.
+never a pool.
 
 FROM may be a declared account or the default account (the unsuffixed
-claude-oauth-token secret). It may not be an alias:
-the keys naming one are meant to keep naming it, and fugaro accounts alias set
-moves all of them in one edit. It may not be a pool or one of a pool's members:
+claude-oauth-token secret). It may not be a pool or one of a pool's members:
 a pool is walked inside a run, at the stage boundary, and a switch may not
 re-resolve what a run spends mid-stage.
 
-Then it converges, in the same command and after the write, exactly as
-fugaro accounts alias set does: the policy node, the job set and this checkout's
+Then it converges, in the same command and after the write: the policy node, the job set and this checkout's
 repository root, through the stages fugaro update runs.
 
 A run already in flight keeps the account its launch resolved: nothing here
@@ -199,19 +191,13 @@ func accountsSwitchEdit(old []byte, keys []accountsSwitchKey, from, to string) (
 // anything is read off the file, so that the refusals a person meets name the
 // command that settles them.
 //
-// The three refusals on FROM are one rule: this command moves the keys that
-// NAME an account, and each of the three names something else. An alias is the
-// indirection the keys are meant to keep naming, so `accounts alias set` repoints
-// all of them in one edit — which is what the alias is FOR. A pool and a pool's
+// The refusals on FROM are one rule: this command moves the keys that
+// NAME an account, and each names something else. A pool and a pool's
 // member are walked inside a run, at the stage boundary: the members are chosen
 // there, and a switch of a craft that names a pool would re-resolve what a run
 // spends while the run is going, which is the one thing D2094's in-flight rule
 // says nothing here may do.
 func accountsSwitchRefusals(lc *localcfg.Config, from, to string) error {
-	if _, isAlias := lc.ClaudeAccountAliases[from]; isAlias {
-		return userErr("claude_account_aliases.%s is an alias, and every key naming it is meant to keep naming it: an alias IS the indirection, so what moves is the block's one entry, and one command moves it for every key — run `%s` to make them all choose %s; nothing was written",
-			pluginwire.Printable(from), accountsAliasSetCommand(from, to), pluginwire.Printable(to))
-	}
 	// Asked first: a pool named after its one account is left by the command
 	// below, and an empty pool then stands in nobody's way (F18).
 	if pool := accountsSwitchPoolNaming(lc, from); pool != "" {
@@ -224,12 +210,7 @@ func accountsSwitchRefusals(lc *localcfg.Config, from, to string) error {
 	}
 	// TO is a declaration this file already holds, never "default": the default
 	// account is the unsuffixed secret, which no claude_accounts entry declares
-	// and which therefore has no entry for the rule below to read. The
-	// alias's own target rule (accountsAliasProblem) is the shape of this one.
-	if target, isAlias := lc.ClaudeAccountAliases[to]; isAlias {
-		return userErr("claude_account_aliases.%s is an alias, and a switch names a declared account and never a name standing for one: the account here is %s, so run this switch with that name; nothing was written",
-			pluginwire.Printable(to), pluginwire.Printable(target))
-	}
+	// and which therefore has no entry for the rule below to read.
 	if _, declared := lc.ClaudeAccounts[to]; !declared {
 		return userErr("%s is not a declared account: run `fugaro accounts add %s --shared`, then this switch again; nothing was written",
 			pluginwire.Printable(to), pluginwire.Printable(to))
@@ -323,8 +304,7 @@ func accountsSwitchKeyWord(n int) string {
 const accountsSwitchDoor = "accounts switch"
 
 // accountsSwitchConverge is the publish and the deploy, through `accounts add`'s
-// own runner over the registered stages (accountsAddRunStages), exactly as
-// accountsAliasConverge is: the node has to carry the account the keys now name,
+// own runner over the registered stages (accountsAddRunStages), : the node has to carry the account the keys now name,
 // and the job set has to mount that account's token, whichever command moved
 // them.
 func accountsSwitchConverge(ctx context.Context, cmd *cobra.Command, after *localcfg.Config, wrote, before []byte, path, from, to string, keys int) error {
@@ -334,11 +314,11 @@ func accountsSwitchConverge(ctx context.Context, cmd *cobra.Command, after *loca
 	if err != nil {
 		return err
 	}
-	// The block the node carries is read back off the node, as the alias write's
+	// The block the node carries is read back off the node, as `accounts add`'s
 	// is: this command's last line says there is nothing left to run, and a line
 	// claiming a member the node does not carry would be the one sentence it may
 	// not print.
-	members, why := accountsAliasNode(ctx, after)
+	members, why := accountsChoiceNode(ctx, after)
 	accountsSwitchReport(cmd, stages, from, to, keys, members, why, held)
 	return nil
 }
@@ -352,7 +332,7 @@ func accountsSwitchReport(cmd *cobra.Command, stages map[string]initflow.StageRe
 		fmt.Fprintf(w, "%-10s%-18s%s\n", label, pluginwire.Printable(value), rest)
 	}
 	row("switch", from, fmt.Sprintf("-> %s in %d %s", pluginwire.Printable(to), keys, accountsSwitchKeyWord(keys)))
-	row("publish", "policy node", accountsAliasPublishLine(stages[initflow.Policy], members, why))
+	row("publish", "policy node", accountsChoicePublishLine(stages[initflow.Policy], members, why))
 	if held {
 		fmt.Fprintln(w, accountsUpdateLeftLine)
 		return
@@ -371,4 +351,93 @@ func accountsSwitchReport(cmd *cobra.Command, stages map[string]initflow.StageRe
 func accountsSwitchLastLine(from, to string) string {
 	return fmt.Sprintf("Nothing else to run: every account-choice key that named %s now names %s, so new launches choose it; a run already going keeps the account its launch resolved.\n",
 		pluginwire.Printable(from), pluginwire.Printable(to))
+}
+
+// accountsChoiceNode reads the published node's account-choice members back: what
+// each of them resolves to now, which is what a new launch reads. why says why
+// the node could not be read, and is "" when it was.
+func accountsChoiceNode(ctx context.Context, lc *localcfg.Config) (map[string]string, string) {
+	_, db, err := budgetDBFor(ctx, lc)
+	if err != nil {
+		return nil, oneLine(err.Error())
+	}
+	_, found, raw, err := readPolicyNode(ctx, db, lc)
+	switch {
+	case err != nil:
+		return nil, oneLine(err.Error())
+	case !found:
+		return nil, "nothing is published at " + projectpolicy.PathShared()
+	}
+	p, err := publishedPolicyOf(raw, found)
+	if err != nil {
+		return nil, oneLine(err.Error())
+	}
+	return policyAccountValues(p), ""
+}
+
+// accountsChoicePublishLine is what the published node's account-choice members
+// now resolve to, read back from the node. A stage that was skipped prints its
+// own reason, and a node that could not be read prints the reader's.
+func accountsChoicePublishLine(st initflow.StageResult, members map[string]string, why string) string {
+	switch {
+	case st.State == initflow.Skipped:
+		return "skipped: " + oneLine(st.Detail)
+	case why != "":
+		return "not read: " + why
+	case len(members) == 0:
+		return "no account-choice member: no key of this config names an account, so the node carries none"
+	}
+	keys := slices.Sorted(maps.Keys(members))
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, k+" = "+pluginwire.Printable(members[k]))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// accountsAimedAtTheInstallation is settingsEdit.AgentAimed for the accounts
+// doors, which are the ones this fact is true of by construction: they take
+// neither --config nor --project (settingsSelection), so the file they write is
+// the config the installation resolved rather than one a session named, and the
+// lift AG3 gives them is the project's own (settingsWrite.go's AgentAimed).
+// settingsAimedAtTheProject is the answer for the doors that CAN aim (settings,
+// rigor), where a session-chosen path is a session-chosen project.
+const accountsAimedAtTheInstallation = true
+
+// ownerHand is whether this run's own command already IS the hand that made the
+// account choice its publish carries: `fugaro accounts switch`. The command typed is that
+// confirmation, and the typed name the publish asks of every other door would
+// be a second one for the same decision — which the no-prompt policy does not
+// have (D1540, F10).
+//
+// D2097 read that hand as the owner's at their own terminal, because the
+// command refused a coding agent's session before they read anything. It does
+// not refuse it any more (D3425 as amended, AG3): picking which declared account
+// spends is a session's decision now, and a typed name a session cannot type
+// would refuse the publish of the very write AG3 lifted. Its scope is the
+// account-choice widening (policyMigration.accountChoiceOnly, and cutToNamed
+// with no terminal), and a ceiling raised in the same publish keeps the
+// owner's own name (D846).
+func (o *initOptions) ownerHand() bool {
+	return o.door == accountsSwitchDoor
+}
+
+// leavesRemovals is whether this run leaves every removal of the installation
+// root to `fugaro update`: an accounts command never destroys (D5030).
+func (o *initOptions) leavesRemovals() bool {
+	switch o.door {
+	case accountsAddDoor, accountsRmDoor, accountsSwitchDoor:
+		return true
+	}
+	return false
+}
+
+// quoteKeys backticks each key of a refusal, so the sentence a person reads
+// separates the keys it is about from the prose around them.
+func quoteKeys(keys []string) []string {
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, "`"+k+"`")
+	}
+	return out
 }

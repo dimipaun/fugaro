@@ -813,6 +813,8 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// on_exhausted list the credentials service reads, so no file of a release
 	// ahead keeps a setting this one retired.
 	e.rewriteLocalPauseMode()
+	// And the retired claude_account_aliases block leaves it.
+	e.removeLocalAccountAliases()
 	if e.lc != nil {
 		if line := continueSpendLine(e.lc.Pause); line != "" {
 			e.r.note(line)

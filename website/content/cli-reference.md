@@ -187,7 +187,6 @@ Flags:
 Subcommands:
 
 - `fugaro accounts add` -- Declare a named Claude account
-- `fugaro accounts alias` -- Point a name at one named Claude account, so the keys naming it choose that account
 - `fugaro accounts cascade` -- State the credentials cascade this installation publishes to its project
 - `fugaro accounts clear` -- Clear one account's broken or exhausted credential mark, after replacing its token
 - `fugaro accounts craft` -- Point a craft at the credential or pool its calls go out on
@@ -277,104 +276,6 @@ Flags:
 | `--pool` | string | "" | no | put the token in the named pool (your own, default mine; with --shared, the project's): declare the pool, the project's, with this account's credential as its one member, or join the members it already has. Refused for a key credential; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone |
 | `--shared` | bool | `false` | no | declare the account in the project's config, served to every admitted run, instead of keeping the token in a pool of your own. --type, --ask and --yes need it |
 | `--type` | string | "" | no | declare the name as a typed credential too, so a craft or a pool may spend it: claude-oauth (this command's OAuth token step), or a key type (openrouter or anthropic), whose value is read the same way and stored under the credential's own derived secret name (without it, a name no credential holds is declared claude-oauth) |
-
-Subcommands:
-
-This command has no subcommands.
-
-## `fugaro accounts alias`
-
-Point a name at one named Claude account, so the keys naming it choose that account
-
-Manage this machine's claude_account_aliases block: the names the account-choice
-keys may hold instead of an account.
-
-A key that names an alias — default_claude_account, and each
-stages.<stage>.claude_account — keeps the alias as written, and whoever reads it
-resolves the alias before it asks anything else. So moving every stage that
-names one is one edit here, and an alias never reaches the policy node, a task, a run record or a job
-image under its own name.
-
-The block is the owner's own and is never published (D2090): it is stated in
-this machine's config, and the read of it is local.
-
-A repoint decides which credential this project's stages spend, and both
-accounts stay declared with their credentials: nothing is entered and nothing
-is spent that the project did not already hold, so a coding agent's session
-makes it.
-
-Usage: `fugaro accounts alias`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for alias |
-
-Subcommands:
-
-- `fugaro accounts alias rm` -- Drop an alias no account-choice key names any more
-- `fugaro accounts alias set` -- Point ALIAS at ACCOUNT, so every key naming the alias chooses it
-
-## `fugaro accounts alias rm`
-
-Drop an alias no account-choice key names any more
-
-Drop one alias from this machine's claude_account_aliases block.
-
-An alias a choice key still names is refused, naming every key: the key would
-resolve to a name this config no longer defines, which is the file the loader
-refuses. Point those keys at the account they should choose instead
-(fugaro accounts alias set ALIAS ACCOUNT), or change them, and remove the alias
-once nothing names it.
-
-Then it converges, as fugaro accounts alias set does: the block is local and
-never published, so the node, the job set and this checkout's repository root
-are converged on the config this wrote and nothing is deleted.
-
-Usage: `fugaro accounts alias rm ALIAS`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for rm |
-
-Subcommands:
-
-This command has no subcommands.
-
-## `fugaro accounts alias set`
-
-Point ALIAS at ACCOUNT, so every key naming the alias chooses it
-
-Point an alias at one named Claude account, and converge this installation on
-the repoint.
-
-The alias stands for exactly one account of this config's claude_accounts
-block, or for "default" (the unsuffixed claude-oauth-token secret). It never
-stands for another alias, a pool or a credential: a chain would need a cycle
-check and a reader that prints the path a name came through, and a pool is
-walked inside a run — its members are chosen there, at the stage boundary —
-which is the re-resolution a repoint must not cause.
-
-Then it converges, in the same command and after the write: the policy node
-with the account the keys now resolve to, the job set and this checkout's
-repository root, through the stages fugaro update runs. The new target's job is
-added; the old target's job is never deleted (D2095), because the account may
-still be served by another profile or named by another alias.
-
-A run already in flight keeps the account its launch resolved: nothing here
-rewrites a record, a ledger or a counter (docs/design/update-in-flight.md), and
-a stage already going spends the credential it started with.
-
-Usage: `fugaro accounts alias set ALIAS ACCOUNT`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for set |
 
 Subcommands:
 
@@ -1189,17 +1090,14 @@ and the credentials block keeps both credentials, so both accounts stay declared
 and a switch takes no token away.
 
 TO must already be declared here — an account of the claude_accounts block,
-never an alias and never a pool.
+never a pool.
 
 FROM may be a declared account or the default account (the unsuffixed
-claude-oauth-token secret). It may not be an alias:
-the keys naming one are meant to keep naming it, and fugaro accounts alias set
-moves all of them in one edit. It may not be a pool or one of a pool's members:
+claude-oauth-token secret). It may not be a pool or one of a pool's members:
 a pool is walked inside a run, at the stage boundary, and a switch may not
 re-resolve what a run spends mid-stage.
 
-Then it converges, in the same command and after the write, exactly as
-fugaro accounts alias set does: the policy node, the job set and this checkout's
+Then it converges, in the same command and after the write: the policy node, the job set and this checkout's
 repository root, through the stages fugaro update runs.
 
 A run already in flight keeps the account its launch resolved: nothing here

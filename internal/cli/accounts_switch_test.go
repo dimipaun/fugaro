@@ -250,7 +250,7 @@ repos:
 // `apply`'s, so no managed gate opens them (initRun.gateable) and every one of
 // them is left for the person in the run's own words — which is the same
 // refusal this command gave a session before AG3, at the step it belongs to.
-// door is the door the left step names — `accounts alias` for either leaf of
+// door is the door the left step names — `accounts switch` for
 // that command — and it is asked as the tail of the command line: what stands
 // in front of it is the program the run was started as (selfCommand), which in
 // a test is this process's own name rather than `fugaro`. The assertion is
@@ -348,22 +348,18 @@ func TestAccountsSwitchWritesInAgentSession(t *testing.T) {
 	}
 }
 
-// TestAccountsSwitchRefusesAliasPoolAndPoolMember: FROM has to be a name a
-// choice key may hold as the account itself. An alias is the indirection such a
-// key is meant to keep naming — `accounts alias set` moves every key naming one
-// in a single edit, which is what the alias is for — and a pool or a pool's
+// TestAccountsSwitchRefusesPoolAndPoolMember: FROM has to be a name a
+// choice key may hold as the account itself. A pool or a pool's
 // member is chosen INSIDE a run, at the stage boundary, so a switch of a craft
 // naming one would re-resolve what a run spends while it is going (D2094).
 //
 // Each refusal is checked to leave the file alone and to name the command that
 // settles it, because a refusal that printed the block's own name and no command
 // would leave the person where the nine hand edits started.
-func TestAccountsSwitchRefusesAliasPoolAndPoolMember(t *testing.T) {
+func TestAccountsSwitchRefusesPoolAndPoolMember(t *testing.T) {
 	switchFixture(t, switchChoiceTail+`credentials:
   - name: team-cred
     type: claude-oauth
-claude_account_aliases:
-  reviewer: team-b
 pools:
   - name: claude-pool
     strategy: failover
@@ -371,7 +367,6 @@ pools:
 `)
 	before := switchFile(t)
 	for _, tc := range []struct{ name, from, want string }{
-		{"alias", "reviewer", "fugaro accounts alias set reviewer team-b"},
 		{"pool", "claude-pool", "fugaro accounts pool"},
 		{"pool-member", "team-cred", "pools.claude-pool.members"},
 	} {
@@ -394,19 +389,16 @@ pools:
 }
 
 // TestAccountsSwitchRefusesATargetItMayNotUse: TO is a declaration this file
-// already holds — an account of the claude_accounts block, never an alias
-// standing for one and never a name nothing here defines — because the switch
+// already holds — an account of the claude_accounts block, never a name
+// nothing here defines — because the switch
 // moves the keys onto an account this project may already spend, and a name that
 // is not one would leave the file the loader refuses. "default" is the third
 // case of that rule and not a fourth kind: the unsuffixed secret is no
 // claude_accounts entry, so it has no allow_data_to for the write to read.
 func TestAccountsSwitchRefusesATargetItMayNotUse(t *testing.T) {
-	switchFixture(t, switchChoiceTail+`claude_account_aliases:
-  reviewer: team-b
-`)
+	switchFixture(t, switchChoiceTail)
 	before := switchFile(t)
 	for _, tc := range []struct{ name, to, want string }{
-		{"alias", "reviewer", "claude_account_aliases.reviewer is an alias"},
 		{"undeclared", "nope", "is not a declared account"},
 		{"default", "default", "is not a declared account"},
 	} {

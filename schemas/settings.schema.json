@@ -609,10 +609,12 @@
           "default": "unset = observe"
         },
         "claude_account_aliases": {
-          "default": "unset = none: no alias is defined, and every choice key names an account of claude_accounts directly"
+          "default": "unset = none",
+          "retired": "`fugaro update` writes each alias's account into the keys and removes the block, see docs/project-claude-accounts.md"
         },
         "claude_account_aliases.*": {
-          "default": "unset = required: the one account the alias stands for, an account of claude_accounts or default"
+          "default": "unset = none",
+          "retired": "`fugaro update` writes each alias's account into the keys and removes the block, see docs/project-claude-accounts.md"
         },
         "claude_account_auto": {
           "default": "unset = false: nothing chooses an account for the owner"

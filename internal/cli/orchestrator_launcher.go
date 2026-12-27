@@ -67,7 +67,7 @@ import (
 // A recorded account is no question for a container: a resident container
 // holds no project file and sees no `claude_accounts`, and a task that recorded
 // a named account still launches, because the routing table picks a run's
-// credential and the recorded name chooses nothing (claudeAccountChoice;
+// credential and the recorded name chooses nothing (claudeAccountFor;
 // TestResidentLauncherRunsATaskRecordedOnANamedAccount pins it).
 type residentLauncher struct {
 	// open is the environment each launch starts through, and it is opened
