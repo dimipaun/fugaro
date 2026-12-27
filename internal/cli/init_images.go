@@ -1065,7 +1065,16 @@ func (s *imagesStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 				notCovered = "it replaces a tag in your registry"
 			}
 		}
-		err := r.confirmOrdinary(s.confirmText(pl, n, bytes, unpinned), s.undone(), notCovered)
+		var err error
+		// A managed project's gate stands in for the owner in an agent's
+		// session too (the hard rule: every stage of update runs there); a
+		// replaced tag stays theirs.
+		if c := r.conditions(); c.Agent != "" && r.gateStandsIn() && notCovered == "" {
+			r.willDo(s.confirmText(pl, n, bytes, unpinned))
+			fmt.Fprintf(r.stageDetail(), "  %s\n", initflow.AgentProceeded(c.Agent))
+		} else {
+			err = r.confirmOrdinary(s.confirmText(pl, n, bytes, unpinned), s.undone(), notCovered)
+		}
 		o.yes = yes
 		if err != nil {
 			return initflow.Outcome{}, err
