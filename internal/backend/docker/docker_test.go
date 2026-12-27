@@ -412,13 +412,44 @@ func TestSweepSavesAnAbandonedContainer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.running[0].State.Status, f.running[0].State.FinishedAt = "exited", "2026-09-27T10:00:02Z"
+	rm := func() int {
+		n := 0
+		for _, a := range f.calls {
+			if a[0] == "rm" {
+				n++
+			}
+		}
+		return n
+	}
+	// A running container, and one its follower still has, are left alone.
+	soon := launchSpec()
+	soon.RunID = "20260927-100002-abcd"
+	f.running[0].State.Status, f.running[0].State.FinishedAt = "exited", time.Now().Format(time.RFC3339Nano)
+	if _, err := b.Launch(context.Background(), soon); err != nil || rm() != 0 {
+		t.Fatalf("a container that just ended was removed: %v %v", err, f.calls)
+	}
+	f.running[0].State.FinishedAt = "2026-09-27T10:00:02Z"
 	next := launchSpec()
 	next.RunID = "20260927-100001-abcd"
 	if _, err := b.Launch(context.Background(), next); err != nil {
 		t.Fatal(err)
 	}
-	if !b.HasKeptLog(ref.Name) || !slices.ContainsFunc(f.calls, func(a []string) bool { return a[0] == "rm" }) {
+	if !b.HasKeptLog(ref.Name) || rm() != 1 {
 		t.Errorf("not saved and removed: %v", f.calls)
+	}
+}
+
+// A container made and never started is removed, so a retry can take its name.
+func TestFailedStartLeavesNoContainer(t *testing.T) {
+	f := &fakeDocker{runErr: exit(125)}
+	o := newBackend(f).o
+	o.LogDir, o.Follow = t.TempDir(), func(string, string) error { return nil }
+	f.running = []*inspected{{Name: "/fugaro-" + launchSpec().RunID}}
+	f.running[0].State.Status = "created"
+	if _, err := New(o).Launch(context.Background(), launchSpec()); err == nil {
+		t.Fatal("no error")
+	}
+	if !slices.ContainsFunc(f.calls, func(a []string) bool { return a[0] == "rm" }) {
+		t.Errorf("left behind: %v", f.calls)
 	}
 }

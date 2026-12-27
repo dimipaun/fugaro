@@ -29,7 +29,7 @@ const (
 
 // followScript copies the container's log and then removes it, so one that
 // exits at once is still read. A failed copy leaves it for the next launch.
-const followScript = `docker logs --follow --timestamps "$1" && docker rm "$1" >/dev/null 2>&1`
+const followScript = `docker logs --follow --timestamps "$1" && docker rm -v "$1" >/dev/null 2>&1`
 
 // followLog writes container's log to path from a process of its own, which
 // outlives this one and ends with the container.
@@ -83,7 +83,7 @@ func (b *Backend) sweep(ctx context.Context) {
 		}
 		name := strings.TrimPrefix(c.Name, "/")
 		if b.saveLog(ctx, name) == nil {
-			_, _ = b.docker(ctx, nil, "rm", name)
+			_, _ = b.docker(ctx, nil, "rm", "-v", name)
 		}
 	}
 	b.expire()
@@ -91,13 +91,20 @@ func (b *Backend) sweep(ctx context.Context) {
 
 // saveLog replaces the kept log with everything docker still holds.
 func (b *Backend) saveLog(ctx context.Context, container string) error {
-	f, err := os.OpenFile(b.logPath(container), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	// Written aside, so a failed read keeps the copy there is.
+	f, err := os.CreateTemp(b.o.LogDir, "*.tmp")
 	if err != nil {
 		return err
 	}
 	err = b.o.Run(ctx, nil, f, f, "logs", "--timestamps", container)
 	if cerr := f.Close(); err == nil {
 		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), b.logPath(container))
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
 	}
 	return err
 }
@@ -113,9 +120,10 @@ func (b *Backend) expire() {
 	}
 	slices.SortFunc(logs, func(a, z os.FileInfo) int { return z.ModTime().Compare(a.ModTime()) })
 	var total int64
-	for _, info := range logs {
+	for i, info := range logs {
 		total += info.Size()
-		if time.Since(info.ModTime()) > keptLogFor || total > keptLogsMax {
+		// The newest is never dropped for its size.
+		if time.Since(info.ModTime()) > keptLogFor || i > 0 && total > keptLogsMax {
 			_ = os.Remove(filepath.Join(b.o.LogDir, info.Name()))
 		}
 	}

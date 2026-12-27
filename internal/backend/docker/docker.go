@@ -83,7 +83,7 @@ type Backend struct {
 	codec backend.Codec
 
 	mu sync.Mutex
-	// cancelled is what this process stopped: --rm removes the container, so
+	// cancelled is what this process stopped: the container is removed, so
 	// the daemon can no longer say how it ended.
 	cancelled map[string]backend.Execution
 }
@@ -252,6 +252,7 @@ func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.
 		values = append(values, name+"="+env[name])
 	}
 	if _, err := b.docker(ctx, values, append(args, b.o.Image)...); err != nil {
+		b.removeUnstarted(ctx, id)
 		// 125 is the CLI's own refusal; anything else may have started it.
 		var ee interface{ ExitCode() int }
 		if ctx.Err() == nil && (errors.Is(err, exec.ErrNotFound) || errors.As(err, &ee) && ee.ExitCode() == 125) {
@@ -263,6 +264,19 @@ func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.
 		b.o.Warnf("the run's log is not being copied: %v", err)
 	}
 	return backend.ExecutionRef{Name: full, Job: b.o.Machine}, nil
+}
+
+// removeUnstarted removes a container that was made and never started, which
+// --rm did itself: it would block a retry by its name.
+func (b *Backend) removeUnstarted(ctx context.Context, container string) {
+	if !b.keeps() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), askTimeout)
+	defer cancel()
+	if cs, _ := b.inspect(ctx, container); len(cs) == 1 && cs[0].State.Status == "created" {
+		_, _ = b.docker(ctx, nil, "rm", "-v", container)
+	}
 }
 
 // environment is the run's variables: the deployed job's, this launch's own,
