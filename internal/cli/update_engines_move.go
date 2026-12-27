@@ -237,14 +237,19 @@ func (s *enginesMoveStage) plan(ctx context.Context) *enginesMovePlan {
 				p.found = theirs
 			}
 		case !theirs.found:
-			// The published layer holds no engines, so the cut leaves the file
-			// with the layer's own shape: the generation it takes with the move
-			// is the published one, and the layer stage reads the shell the cut
-			// leaves as this machine's own by it. Keeping the old record would
-			// have that stage seed the published layer back over the cut (#7146).
+			// The published layer holds no engines. Where the keys the cut
+			// takes are the whole difference between the base and it, the cut
+			// really has the published layer's shape and may record its
+			// generation: the layer stage reads the shell a cut to the anchors
+			// leaves as this machine's own by it, and not as the file to seed
+			// the published layer back over (#7146). Any other difference —
+			// something a teammate published this machine never saw — keeps the
+			// record, and with it the merge D4091 publishes through.
 			p.own, p.drops = true, readReposEngines(base).hasEngines
 			p.baseDefaults = theirs.noDefaults && configmerge.NodeEqual(readReposEngines(base).defaults, p.found.defaults)
-			p.record = strconv.FormatInt(gen, 10)
+			if enginesMoveCutIsTheLayer(base, pub, p.noDefaults, p.baseDefaults) {
+				p.record = strconv.FormatInt(gen, 10)
+			}
 		default:
 			// The layer stage's merge conflicts only where the published
 			// side changed the engines since the base, as that merge reads a
@@ -256,6 +261,31 @@ func (s *enginesMoveStage) plan(ctx context.Context) *enginesMovePlan {
 		}
 	}
 	return s.vetted(p)
+}
+
+// enginesMoveCutIsTheLayer reports whether the keys this move's cut takes are
+// the whole difference between the layer a file records (base) and the one
+// published now (pub): nothing else of a teammate's is in either, so recording
+// the published generation loses none of their changes, the merge the layer
+// stage would run having nothing of theirs to keep. The defaults the cut takes
+// with the engines are taken here as Apply takes them, and the two documents
+// are compared by what they hold: the cut and the published object are two
+// writers' renderings.
+func enginesMoveCutIsTheLayer(base, pub []byte, noDefaults, baseDefaults bool) bool {
+	cut, _, err := config.CutLayerKeys(base, reposEnginesKey, reposEngineKey)
+	if err != nil {
+		return false
+	}
+	if noDefaults && (baseDefaults || readReposEngines(cut).emptyDefaults) {
+		if cut, _, err = config.CutLayerKeys(cut, []string{"defaults"}); err != nil {
+			return false
+		}
+	}
+	var cutDoc, pubDoc yaml.Node
+	if yaml.Unmarshal(cut, &cutDoc) != nil || yaml.Unmarshal(pub, &pubDoc) != nil {
+		return false
+	}
+	return len(cutDoc.Content) == 1 && len(pubDoc.Content) == 1 && configmerge.NodeEqual(cutDoc.Content[0], pubDoc.Content[0])
 }
 
 // vetted marks a plan whose document the layer refuses: the stage edits only

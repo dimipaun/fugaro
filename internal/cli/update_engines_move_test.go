@@ -1131,6 +1131,36 @@ func TestUpdateEngineMoveCutsDefaultsThePublishedLayerDropped(t *testing.T) {
 	}
 }
 
+// The same cut, and a teammate published a key of its own since the record: the
+// record stays the one the file was written from — the cut's keys are not the
+// whole difference between the two layers — so the publish merges against it.
+// Recording the published generation instead writes the file over the layer
+// whole, silently reverting the teammate (#7146).
+func TestUpdateEngineMoveKeepsATeammateProfileBesideTheCut(t *testing.T) {
+	r := newEnginesMoveRig(t, "")
+	pub := r.lostDefaults(t, enginesMoveBlock, "  svc:\n", "  svc:\n    description: the service\n")
+	r.replaceLayer(t, strings.Replace(pub, "profiles:\n", "profiles:\n  web:\n    description: teammate web\n", 1))
+
+	all := r.update(t)
+	for _, bad := range []string{"another publisher changed", "changed here and in the bucket"} {
+		if strings.Contains(all, bad) {
+			t.Errorf("the update says %q:\n%s", bad, all)
+		}
+	}
+	now, _, err := r.bucket.Read(context.Background(), config.ReposKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"description: teammate web", "description: the service"} {
+		if !strings.Contains(string(now), want) {
+			t.Errorf("the published layer does not hold %q:\n%s\n%s", want, now, all)
+		}
+	}
+	if got := r.local(t).Engines["deep"].Crafts["coder"].Model; got != "claude-opus-5" {
+		t.Errorf("the local deep runs coder on %q, want claude-opus-5", got)
+	}
+}
+
 // The teammate's layer replaces a file equal to its base, so an engine that
 // is not moved is said to be in the backup, not in the repos file.
 func TestUpdateEngineMoveNamesTheBackupForAnEngineThatIsNotMoved(t *testing.T) {
