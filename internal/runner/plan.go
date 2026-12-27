@@ -369,12 +369,17 @@ func recipeHasStep(rcp *recipe.Recipe, kind recipe.StepKind) bool {
 // `escalate` is for on every mode, Critical included (where level 3's step is
 // otherwise inserted by default) and with agent.first_line_review on (where
 // level 1's is).
+//
+// Level 1's step is not inserted into a recipe that begins with the runner's
+// own step either (digest, commit_reports): no coder wrote its files, finalize
+// discards every fix, and the cheap loop's fix rounds would spend the clock the
+// one senior review needs (#7121).
 func planRecipe(rcp *recipe.Recipe, levels config.Levels) []recipe.Step {
 	if rcp.Mode != recipe.ModeImplement || recipe.UsesRebase(rcp) {
 		return rcp.Steps
 	}
 	out := make([]recipe.Step, 0, len(rcp.Steps)+2)
-	if levelOn(levels, policy.LevelL1) && resolvedLevel(levels, policy.LevelL1).Inserted && !recipe.UsesHandOver(rcp) {
+	if levelOn(levels, policy.LevelL1) && resolvedLevel(levels, policy.LevelL1).Inserted && !recipe.UsesHandOver(rcp) && !recipe.UsesDigest(rcp) && !recipe.UsesCommitReports(rcp) {
 		out = append(out, recipe.Step{Kind: recipe.StepFirstLine})
 	}
 	for _, s := range rcp.Steps {

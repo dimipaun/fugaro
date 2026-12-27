@@ -425,8 +425,8 @@ first wins, and the checkpoint report is the core plumbing that reads `runstore.
   measuring the rendered report — ran the hook once per dropped row and let one build's sections
   change which runs another build's readers see, so it is the core report the cap is measured over
   (`TestCapMeasuresTheCoreReportNotTheSectionHook`), and the report's own dropped-rows sentence says
-  so: *"The report is capped at N bytes before extra sections, and the cheapest unflagged rows go
-  first"* (`TestDigestSizeCap` pins the wording).
+  so: *"The size cap (N bytes before extra sections, flagged rows always kept) cut D of them"*
+  (`TestDigestSizeCap` pins the wording).
 
 ### 5.5 The rule the seams share
 

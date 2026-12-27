@@ -5992,7 +5992,7 @@ func (r *run) seniorLoop(ctx context.Context, st planStep, tier string, reviewPr
 		// TestNeedsOwnerFindingStillStopsTheLoopWhenTriaged) — the fixer has
 		// nothing to change for either finding, and the deferred one is filed as
 		// the follow-up it is.
-		if v.Verdict != "ship" && allOwner(triaged.fixable(v)) {
+		if v.Verdict != "ship" && !r.commitReports && allOwner(triaged.fixable(v)) {
 			r.ownerStop(ctx, triaged.fixable(v))
 			return false
 		}
@@ -6133,7 +6133,7 @@ func (r *run) adversarialLoop(ctx context.Context, st planStep, reviewPrompt fun
 		// run whose mode enabled it, so a round that names only the owner's
 		// decisions stops the run here rather than buying a fix round and a
 		// further adversarial review of code that cannot change.
-		if v.Verdict != "ship" && allOwner(triaged.fixable(v)) {
+		if v.Verdict != "ship" && !r.commitReports && allOwner(triaged.fixable(v)) {
 			r.ownerStop(ctx, triaged.fixable(v))
 			return false
 		}

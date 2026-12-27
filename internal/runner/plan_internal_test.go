@@ -256,6 +256,18 @@ func TestPlanStepsFollowTheLevels(t *testing.T) {
 	if got := planOf(reviewOnly, config.Levels{}, a, nil, rigor.Critical); !slices.Equal(got, []planStep{{Kind: recipe.StepReview, Rounds: 1, Precedence: 1}}) {
 		t.Fatalf("mode: review: %v", got)
 	}
+	// A recipe that begins with the runner's own step gains no cheap loop: its
+	// one review is the whole of it (#7121).
+	for _, name := range []string{"commit-reports", "run-digest"} {
+		levels := config.Levels{L1: config.ResolvedLevel{On: true, Inserted: true}, L2: config.ResolvedLevel{On: true}}
+		plan := planOf(catalogRecipe(t, name), levels, a, nil, rigor.Startup)
+		if !slices.Equal(plan, []planStep{{Kind: recipe.StepReview, Rounds: 1, Precedence: 1}}) {
+			t.Fatalf("%s: %v", name, plan)
+		}
+		if err := checkPlan(catalogRecipe(t, name), levels, plan); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
 }
 
 func TestPlanPrecedence(t *testing.T) {

@@ -786,8 +786,8 @@ func TestDigestSizeCap(t *testing.T) {
 		flaggedRun(t, "20261021-090000-0002", 0.02),
 	}
 	// Enough unflagged runs that the table holds four of them: the note a drop
-	// adds costs about three rows, so a table of three would lose every
-	// unflagged row and the rule would show nothing.
+	// adds costs about two rows, so a shorter table would leave the rule little
+	// to show.
 	for i := 1; i <= 22; i++ {
 		recs = append(recs, run(t, fmt.Sprintf("20261021-090000-%04d", 100+i), "2026-10-21T09:00:00Z", float64(i), 0))
 	}
@@ -807,11 +807,12 @@ func TestDigestSizeCap(t *testing.T) {
 	if out := Markdown(got); len(out) > budget {
 		t.Errorf("capTo left the report at %d bytes, over its %d-byte budget", len(out), budget)
 	}
-	// How many it left out, and the rule the cap went by: the sentence says the
+	// How many runs the table leaves out, how many of them the cap cut, and the
+	// rule it went by: the sentence says the
 	// cap is on the report's own bytes and that extra sections come after it,
 	// which is what a reader of a build that registered a section hook needs to
 	// know to read the file's size (capTo, design ee-boundary-moves §5.4).
-	wantNote := fmt.Sprintf("Rows not shown: %d. The report is capped at %d bytes before extra sections, and the cheapest unflagged rows go first.", got.Dropped, MaxBytes)
+	wantNote := fmt.Sprintf("Rows not shown: %d, the cheapest unflagged ones. The size cap (%d bytes before extra sections, flagged rows always kept) cut %d of them.", got.Total.Runs-len(got.Runs), MaxBytes, got.Dropped)
 	if out := string(Markdown(got)); !strings.Contains(out, wantNote) {
 		t.Errorf("the report does not carry the cap's rule %q:\n%s", wantNote, out)
 	}
@@ -1144,6 +1145,22 @@ func TestDigestRunTableShortID(t *testing.T) {
 	}
 }
 
+// TestDigestCountsEveryRunItDoesNotShow: a report whose table leaves runs out
+// says how many, whether or not the size cap cut any of them (#7122).
+func TestDigestCountsEveryRunItDoesNotShow(t *testing.T) {
+	var recs []runstore.Record
+	for i := 1; i <= 8; i++ {
+		recs = append(recs, run(t, fmt.Sprintf("20261021-090000-%04d", i), "2026-10-21T09:00:00Z", float64(i), 0))
+	}
+	d := Build(recs, week43(t))
+	if d.Dropped != 0 || len(d.Runs) != MinDear {
+		t.Fatalf("shown %d, dropped %d: want %d shown and the cap unused", len(d.Runs), d.Dropped, MinDear)
+	}
+	if out := string(Markdown(d)); !strings.Contains(out, "\nRows not shown: 5, the cheapest unflagged ones.\n") {
+		t.Errorf("the report does not count the 5 runs it leaves out:\n%s", out)
+	}
+}
+
 // TestDigestFailureExampleOffTheRunTableShortID: the failures table names a run
 // the run table need not show -- its example is picked over every run of the
 // period, and the cap drops rows afterwards -- so markdownCore computes its
@@ -1160,8 +1177,9 @@ func TestDigestFailureExampleOffTheRunTableShortID(t *testing.T) {
 	}
 	// A period long enough that the table holds four unflagged rows -- MinDear's
 	// three and the share's fourth -- because the cap drops the three cheapest of
-	// them (the note a drop adds costs about three rows, TestDigestSizeCap): a row
-	// is still shown beside the example it drops.
+	// them (the budget below is a row short, and the note a drop adds costs about
+	// two more, TestDigestSizeCap): a row is still shown beside the example it
+	// drops.
 	for i := 1; i <= 20; i++ {
 		recs = append(recs, run(t, fmt.Sprintf("20261021-0900%02d-0000", i), "2026-10-21T09:00:00Z", float64(i), 0))
 	}
@@ -1172,7 +1190,7 @@ func TestDigestFailureExampleOffTheRunTableShortID(t *testing.T) {
 		failing(t, "20261021-100001-a1b2", 21, failure.InfraError, "the stage timed out"),
 	)
 	small := Build(recs, p)
-	got := capTo(small, len(markdownCore(small))-1)
+	got := capTo(small, len(markdownCore(small))-60)
 	shown := map[string]bool{}
 	for _, r := range got.Runs {
 		shown[r.ID] = true

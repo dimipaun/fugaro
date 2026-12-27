@@ -61,9 +61,14 @@ func markdownCore(d Digest) []byte {
 		}
 		b.WriteString(RunsTable(rows))
 	}
-	if d.Dropped > 0 {
-		fmt.Fprintf(&b, "Rows not shown: %d. The report is capped at %d bytes before extra sections, and the cheapest unflagged rows go first.\n\n",
-			d.Dropped, MaxBytes)
+	if hidden := d.Total.Runs - len(d.Runs); hidden > 0 {
+		// Every run left out is counted, and the size cap's share apart: the
+		// block's dropped is that share alone (#7122).
+		fmt.Fprintf(&b, "Rows not shown: %d, the cheapest unflagged ones.", hidden)
+		if d.Dropped > 0 {
+			fmt.Fprintf(&b, " The size cap (%d bytes before extra sections, flagged rows always kept) cut %d of them.", MaxBytes, d.Dropped)
+		}
+		b.WriteString("\n\n")
 	}
 
 	if len(d.Failures) > 0 {

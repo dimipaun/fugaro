@@ -219,9 +219,10 @@ func (r *run) decidingOwnerDecisions() *runstore.OwnerDecisions {
 // A run that stopped for its own reason records nothing: a cap the run
 // crossed, a kill switch or a cancel is why it ended, and the decisions are
 // not what it is waiting for. That is the same rule ownerStop follows by
-// writing only after its halt is the one that landed.
+// writing only after its halt is the one that landed. A commit run records none
+// either: no finding holds it back (findingsPolicy).
 func (r *run) recordOwnerDecisions(halt *runstore.Halt) bool {
-	if r.rec.OwnerDecisions != nil || halt != nil || r.isCancelled() {
+	if r.commitReports || r.rec.OwnerDecisions != nil || halt != nil || r.isCancelled() {
 		return false
 	}
 	blk := r.decidingOwnerDecisions()
