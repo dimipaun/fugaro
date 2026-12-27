@@ -464,6 +464,53 @@ func TestAccountsRmRefusesAPublishedCraftThatNamesIt(t *testing.T) {
 	accountsRmRefusedWhole(t, r, id, "run `fugaro accounts craft set coder --access NAME` first")
 }
 
+// TestAccountsRmRefusesACraftNamingAPoolThePendingRemovalTakesAway: a pool the
+// node still holds and this config records as removed is going away, so a
+// craft's published access to its name is the account, and the removal would
+// leave it naming a credential that is gone (#6931).
+func TestAccountsRmRefusesACraftNamingAPoolThePendingRemovalTakesAway(t *testing.T) {
+	typed(t)
+	r, id := accountsRmLateRig(t, poolCheckLocal)
+	accountsRmPublishPolicyNode(t, r, poolCheckNode(t, r, func(node map[string]any) {
+		node["craft_pools"] = []any{map[string]any{"name": "team-a", "owner": "test@example.com", "members": []any{"team-a"}}}
+		node["crafts"] = map[string]any{"coder": map[string]any{"access": "team-a"}}
+	}))
+	// A `pool rm team-a` saved but not published: the file records the removal
+	// while the node still holds the pool.
+	next, err := yamledit.AddListItem([]byte(readFileString(t, r.cfg)), []string{"node_removals", "pools"}, "team-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := localcfg.WriteConfigFile(r.cfg, next); err != nil {
+		t.Fatal(err)
+	}
+
+	accountsRmRefusedWhole(t, r, id, "the published craft coder uses team-a")
+}
+
+// TestAccountsRmRefusesACutThatKeepsACraftNamingIt: with no terminal a publish
+// cut to the removal alone keeps the node's own craft access, so a craft edit
+// waiting beside a widening would leave the access naming the account whose
+// secret is gone (#6931).
+func TestAccountsRmRefusesACutThatKeepsACraftNamingIt(t *testing.T) {
+	r, id := accountsRmLateRig(t, poolCheckLocal+"crafts:\n  coder:\n    access: team-a\n")
+	// A craft edit (team-a -> team-b) waiting beside a widening (rest gains
+	// team-b): the cut drops both and keeps the node's own access.
+	next, err := yamledit.SetScalar([]byte(readFileString(t, r.cfg)), []string{"crafts", "coder", "access"}, "team-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next, err = yamledit.UpsertSeqItemListByKey(next, []string{"pools"}, "name", "rest", "members", []string{"team-c", "team-b"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := localcfg.WriteConfigFile(r.cfg, next); err != nil {
+		t.Fatal(err)
+	}
+	accountsRmNoTerminal(t)
+
+	accountsRmRefusedWhole(t, r, id, "publishing this needs a terminal")
+}
+
 // TestAccountsRmClearsTheCraftThatNamedTheCredential: the access a craft names
 // the entry with goes with it — an access left behind resolves to no credential
 // at all — while the craft's own block stays, because its model is the owner's.

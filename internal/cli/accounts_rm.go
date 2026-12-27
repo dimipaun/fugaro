@@ -574,7 +574,7 @@ func accountsRmPublishable(ctx context.Context, cmd *cobra.Command, lc, after *l
 			// terminal too.
 			return nil, userErr("nothing was written: the first policy would admit no repository: run `fugaro repos add` first")
 		}
-		if !m.firstPublish && !stdinIsTerminal(cmd.InOrStdin()) && accountsRmHeldBack(ctx, stage, m, old, next) {
+		if !m.firstPublish && !stdinIsTerminal(cmd.InOrStdin()) && accountsRmHeldBack(ctx, stage, m, old, next, plan.name) {
 			return nil, userErr("nothing was written: publishing this needs a terminal: run `%s` at one", accountsRmCommand(plan))
 		}
 	}
@@ -583,8 +583,11 @@ func accountsRmPublishable(ctx context.Context, cmd *cobra.Command, lc, after *l
 
 // accountsRmHeldBack is whether a publish with no terminal would leave the
 // removal out, as policyMigrationConfirm decides it: the node would keep the
-// account whose secret is gone. It narrows m, which is this check's own.
-func accountsRmHeldBack(ctx context.Context, s *policyMigrateStage, m *policyMigration, old, next []byte) bool {
+// account whose secret is gone. It narrows m, which is this check's own. The
+// cut is the whole of what goes out, so a craft the cut node still names the
+// account with is the same hole read from the other side: the file states
+// another access, the cut keeps the node's own, and the removal goes out alone.
+func accountsRmHeldBack(ctx context.Context, s *policyMigrateStage, m *policyMigration, old, next []byte, name string) bool {
 	s.e.r.o.wroteOver, s.e.r.o.wrote = old, next
 	s.nameOwnEdit(ctx, m)
 	loosening := m.loosening()
@@ -592,9 +595,32 @@ func accountsRmHeldBack(ctx context.Context, s *policyMigrateStage, m *policyMig
 	case len(loosening) == 0:
 		return false
 	case m.named:
-		return !m.cutToNamed(io.Discard, "", "", false)
+		if !m.cutToNamed(io.Discard, "", "", false) {
+			return true
+		}
+		return cutCraftNaming(m.payload(), name)
 	}
 	return !m.grantOnly(loosening)
+}
+
+// cutCraftNaming is whether a policy a no-terminal publish would write still
+// names name with a craft: the cut keeps the node's own access where the file
+// states another edit, so the access would name the credential whose secret is
+// gone. A name a pool of the same policy carries is the pool, which stays; a
+// node that will not read fails closed.
+func cutCraftNaming(raw []byte, name string) bool {
+	pol, err := decodedNode(raw)
+	if err != nil || pol == nil {
+		return true
+	}
+	if slices.ContainsFunc(craftPoolsOf(pol), func(p config.Pool) bool { return p.Name == name }) {
+		return false
+	}
+	crafts := policyCraftsOf(pol)
+	if crafts == nil {
+		return false
+	}
+	return slices.ContainsFunc(config.CraftNames, func(craft string) bool { return crafts.Of(craft).Access == name })
 }
 
 // craftsNaming is the crafts whose access names this credential or pool, in

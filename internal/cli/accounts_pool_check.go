@@ -144,7 +144,11 @@ func nodeOnlyCredential(node *projectpolicy.Policy, lc *localcfg.Config, name st
 func publishedCraftRefusal(node *projectpolicy.Policy, lc *localcfg.Config, name string) string {
 	isPool := func(p config.Pool) bool { return p.Name == name }
 	published := policyCraftsOf(node)
-	if published == nil || slices.ContainsFunc(lc.Pools, isPool) || slices.ContainsFunc(craftPoolsOf(node), isPool) {
+	// A pool of that name the node holds means the pool, which stays — unless
+	// this config records its removal, and the publish would then take it off
+	// the node: the access would be left naming the account instead.
+	heldPool := slices.ContainsFunc(craftPoolsOf(node), isPool) && !slices.Contains(removedNames(lc).Pools, name)
+	if published == nil || slices.ContainsFunc(lc.Pools, isPool) || heldPool {
 		return ""
 	}
 	for _, craft := range config.CraftNames {
