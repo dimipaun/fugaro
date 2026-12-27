@@ -3139,30 +3139,68 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 				lc.Budget.AllowedModels = slices.Clone(p.Budget.AllowedModels)
 			})
 		case "model_prices":
-			// The block is the node's whole: a model it does not price leaves
-			// the file and one it does is rewritten from its own rates, so no
-			// spelling of a rate the node dropped survives beside the ones it
-			// carries (yamledit's SetScalar is one leaf at a time). A price
-			// edit on a machine whose file is behind is exactly this member,
-			// and before it had a case the re-seed refused it (#6950).
+			// The node writes its own rates in, model by model
+			// (setNodeModelPrices): what it prices is the file's own from here,
+			// and a price only this machine states stays beside them, so the
+			// edit that made this file drift is not the re-seed's to take away.
+			// A node that prices nothing would have to drop the block whole,
+			// which one splice cannot state, so the member is named rather than
+			// skipped, the rule above. A price edit on a machine whose file is
+			// behind is exactly this member, and before it had a case the
+			// re-seed refused it (#6950).
+			if len(p.Prices) == 0 {
+				hand = append(hand, member)
+				continue
+			}
 			next, err := setNodeModelPrices(out, p.Prices)
 			if err != nil {
 				hand = append(hand, member)
 				continue
 			}
 			out = next
-			lc.ModelPrices = modelPricesFromPolicy(p.Prices)
+			merged := maps.Clone(lc.ModelPrices)
+			if merged == nil {
+				merged = map[string]localcfg.ModelPrice{}
+			}
+			for id, price := range modelPricesFromPolicy(p.Prices) {
+				merged[id] = price
+			}
+			lc.ModelPrices = merged
 			written = append(written, member)
 		case "model_routing":
-			// The table is the node's whole, block for block: a splice of the
-			// list one item at a time cannot express the chains inside an
-			// entry, and the writer that owns model_routing already replaces
-			// the block in place (localcfg.SetModelRouting, the routing
-			// family's own write). A routing edit on a machine behind is this
-			// member, and before it had a case the re-seed refused it (#6950).
-			table := routing.Table(nil)
-			if p.ModelRouting != nil {
-				table = p.ModelRouting.Entries
+			// The node's entries go in one at a time, by the edit that owns
+			// what writing an entry means (routingSetEdit, the one `fugaro
+			// routing set` writes through): an entry the node carries replaces
+			// the file's for its pattern and is added where the file states
+			// none, and a pattern only this machine routes stays where it is,
+			// so the edit that made this file drift is not the re-seed's to
+			// take away. The writer that owns the block is the routing family's
+			// own (localcfg.SetModelRouting), because a splice of the list one
+			// item at a time cannot express the chains inside an entry. The
+			// admit lists are left out, as the seed that carries the published
+			// table into a file with none leaves them: this file never states
+			// them — every publish writes them from the project's own allow
+			// list (admitChainSources) — so the node's would be a shape no
+			// writer of this key produces. A routing edit on a machine behind
+			// is this member, and before it had a case the re-seed refused it
+			// (#6950).
+			if p.ModelRouting == nil || len(p.ModelRouting.Entries) == 0 {
+				hand = append(hand, member)
+				continue
+			}
+			table := slices.Clone(lc.ModelRouting)
+			wrote := true
+			for _, e := range admitChainSources(p.ModelRouting.Entries, nil) {
+				next, err := routingSetEdit(e.Match, e.Chain)(table)
+				if err != nil {
+					wrote = false
+					break
+				}
+				table = next
+			}
+			if !wrote {
+				hand = append(hand, member)
+				continue
 			}
 			next, err := localcfg.SetModelRouting(out, table)
 			if err != nil {
@@ -3170,7 +3208,7 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 				continue
 			}
 			out = next
-			lc.ModelRouting = slices.Clone(table)
+			lc.ModelRouting = table
 			written = append(written, member)
 		case "followup":
 			// The owner's follow-up trust is one block of two members, and this
@@ -3301,32 +3339,21 @@ func nodePriceLeaves(p projectpolicy.Price) []priceLeaf {
 	return out
 }
 
-// setNodeModelPrices replaces the file's model_prices block with the node's:
-// every model the file prices and the node does not leaves, and every model the
-// node prices is rewritten whole — the entry first removed, then its own rates
-// written — so no spelling of a rate the node dropped survives beside the ones
-// it carries, which a leaf-wise set alone would leave behind. The models the
-// file prices are read from doc itself, so the edits are made against the bytes
-// they land on rather than against a config the caller may have moved on from.
+// setNodeModelPrices writes the node's prices into the file's model_prices
+// block, one model at a time: a model the node prices has its entry replaced —
+// taken out whole and written again from the node's own rates — so no spelling
+// of a rate the node dropped survives beside the ones it carries, which a
+// leaf-wise set alone would leave behind, and a model only this machine prices
+// stays where it is, because the node states nothing of its own to write over
+// it. The models the file prices are read from doc itself, so the edits are
+// made against the bytes they land on rather than against a config the caller
+// may have moved on from.
 func setNodeModelPrices(doc []byte, node projectpolicy.Prices) ([]byte, error) {
 	have, err := modelPriceIDs(doc)
 	if err != nil {
 		return nil, err
 	}
 	out := doc
-	for _, id := range have {
-		if _, ok := node[id]; ok {
-			continue
-		}
-		next, err := yamledit.RemoveKey(out, []string{"model_prices", id})
-		if err != nil {
-			return nil, err
-		}
-		out = next
-	}
-	if len(node) == 0 {
-		return yamledit.SetEmptyMapping(out, []string{"model_prices"})
-	}
 	for _, id := range slices.Sorted(maps.Keys(node)) {
 		if slices.Contains(have, id) {
 			next, err := yamledit.RemoveKey(out, []string{"model_prices", id})

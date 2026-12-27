@@ -1053,7 +1053,8 @@ func TestUpdatePolicyReseedLetsTheDerivedAccountsBlockMoveOn(t *testing.T) {
 // on a machine whose file records a generation the node has moved past is
 // re-seeded from the node, not refused. The member had no case in the re-seed,
 // so the run ended in "cannot be re-seeded ... by one edit" and wrote nothing;
-// now the node's prices win and the file takes them.
+// now the price the node carries for a model it prices is the file's own, and
+// the generation the file is from is recorded.
 func TestUpdatePolicyReseedSplicesAModelPriceEdit(t *testing.T) {
 	f := newProjectFixture(t, "")
 	setConfig(t, f, func(s string) string {
@@ -3923,11 +3924,12 @@ func TestReseedPolicyKeysFollowup(t *testing.T) {
 }
 
 // TestReseedPolicyKeysModelPrices: a machine whose file is behind adopts the
-// node's model_prices whole — every rate the node states is written, the
-// spellings of the rates it dropped are taken out, and a model the node does
-// not price leaves the file (#6950, D854). The member had no case before, so a
-// price edit on such a machine ended in "cannot be re-seeded ... by one edit"
-// and wrote nothing.
+// node's model_prices — every model the node prices is written whole, its entry
+// replaced so no spelling of a rate it dropped survives beside the ones it
+// carries, and a model only this machine prices stays where it is, because the
+// node states nothing of its own to write over it (#6950, D854). The member had
+// no case before, so a price edit on such a machine ended in "cannot be
+// re-seeded ... by one edit" and wrote nothing.
 func TestReseedPolicyKeysModelPrices(t *testing.T) {
 	old := []byte(`version: 1
 name: aurora
@@ -3981,11 +3983,11 @@ model_prices:
 	if err := yaml.Unmarshal(out, &doc); err != nil {
 		t.Fatalf("the re-seeded file does not read: %v", err)
 	}
-	if len(doc.ModelPrices) != 2 {
-		t.Fatalf("the file prices %d models, want the node's 2:\n%s", len(doc.ModelPrices), out)
+	if len(doc.ModelPrices) != 3 {
+		t.Fatalf("the file prices %d models, want the node's 2 beside the file's own:\n%s", len(doc.ModelPrices), out)
 	}
-	if _, gone := doc.ModelPrices["vendor/gone"]; gone {
-		t.Errorf("a model the node does not price stayed in the file:\n%s", out)
+	if e, ok := doc.ModelPrices["vendor/gone"]; !ok || e.InputPerM == nil || *e.InputPerM != 9 {
+		t.Errorf("vendor/gone = %+v, want the file's own price left where it is", e)
 	}
 	if e, ok := doc.ModelPrices["vendor/new"]; !ok || e.InputPerM == nil || *e.InputPerM != 4 || e.OutputPerM == nil || *e.OutputPerM != 8 {
 		t.Errorf("vendor/new = %+v, want the node's 4/8", e)
@@ -4003,8 +4005,8 @@ model_prices:
 	if lc.ModelPrices["claude-sonnet-5-5"].InputPerM == nil || *lc.ModelPrices["claude-sonnet-5-5"].InputPerM != 3 {
 		t.Errorf("the config learned %+v, want the node's prices", lc.ModelPrices)
 	}
-	if _, gone := lc.ModelPrices["vendor/gone"]; gone {
-		t.Errorf("the config kept a model the node does not price: %v", lc.ModelPrices)
+	if e, ok := lc.ModelPrices["vendor/gone"]; !ok || e.InputPerM == nil || *e.InputPerM != 9 {
+		t.Errorf("the config lost the model only this machine prices: %v", lc.ModelPrices)
 	}
 	if _, ok := lc.ModelPrices["vendor/new"]; !ok {
 		t.Errorf("the config did not learn the node's new model: %v", lc.ModelPrices)
