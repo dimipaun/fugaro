@@ -504,6 +504,36 @@ func TestSettingsUnsetsAModelKeyTheModelsFamilyOwns(t *testing.T) {
 	}
 }
 
+// A block the removal emptied goes with the key: the loader refuses a `models:`
+// left with no member.
+func TestSettingsUnsetsTheOnlyModelKeyAndItsEmptiedBlocks(t *testing.T) {
+	settingsWriteHome(t)
+	path := settingsWriteLayerFile(t, "defaults:\n  agent:\n    models:\n      vision: claude-opus-5\n")
+	noTerminal(t)
+	if out, _, err := execute(t, "settings", "unset", "agent.models.vision", "--layer", "project"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := readFileString(t, path); strings.Contains(got, "defaults") || strings.Contains(got, "models") {
+		t.Errorf("unset left an emptied block behind:\n%s", got)
+	}
+}
+
+func TestSettingsUnsetOfTheABPairCapIsRefusedInAnAgentSession(t *testing.T) {
+	settingsWriteHome(t)
+	path := settingsWriteLayerFile(t, "ab:\n  rate: 0.05\n  max_pairs_per_day: 3\n")
+	before := readFileString(t, path)
+	noTerminal(t)
+	t.Setenv("CLAUDECODE", "1")
+	out, _, err := execute(t, "settings", "unset", "layer.ab.max_pairs_per_day", "--layer", "project")
+	if err == nil || !strings.Contains(err.Error(), "max_pairs_per_day") {
+		t.Fatalf("not refused: %v\n%s", err, out)
+	}
+	t.Log(err)
+	if readFileString(t, path) != before {
+		t.Error("the file changed in a coding agent's session")
+	}
+}
+
 // TestSettingsUnsetsAModelKeyAtItsLayerSpelling: the same key at the spelling
 // `fugaro models use` writes and the read prints,
 // `layer.defaults.agent.models.*` — a removal has to reach it too, or the key a
