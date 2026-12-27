@@ -7045,7 +7045,8 @@ func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []stri
 			models = append(models, model)
 		}
 	}
-	levels, roles := launchLevelModels(ctx, env, spec, cfg)
+	rcp, _ := launchRecipeForLevels(ctx, spec)
+	levels, roles := launchLevelModels(ctx, env, spec, cfg, rcp)
 	for _, model := range levels {
 		add(model)
 	}
@@ -7067,7 +7068,34 @@ func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []stri
 			add(model)
 		}
 	}
+	// The diagnose model is a model this run calls only where its recipe holds
+	// the diagnose step (recipe.UsesDiagnose, T-TC3): `fugaro troubleshoot`'s
+	// cloud tier reads the evidence it collected with it, and the routing gate
+	// and the grant must cover the entry its source is in exactly as they do for
+	// every rung above. A recipe that holds no diagnose step calls it never, so
+	// a project's table need not route it.
+	if rcp != nil && recipe.UsesDiagnose(rcp) {
+		add(launchDiagnoseModel(cfg))
+	}
 	return models
+}
+
+// launchDiagnoseModel is the model a run's diagnose step calls, read the way the
+// runner reads it (internal/runner's diagnoseModel, D2403's reading of D1607):
+// the configuration's own agent.models.diagnose, else the project layer's
+// default for it, else Fugaro's own choice. It never falls back on a role slot:
+// a diagnosis is a few calls of a model that reads code and logs, and it must
+// not follow a setting that moves every run.
+func launchDiagnoseModel(cfg *config.Config) string {
+	if m := cfg.Agent.Models.Diagnose; m != "" {
+		return m
+	}
+	if l := cfg.Layer; l != nil {
+		if m := l.Defaults.Agent.Models.Diagnose; m != "" {
+			return m
+		}
+	}
+	return config.DefaultDiagnoseModel
 }
 
 // launchSelectorModel is the model of a test selector the run calls, "" for
@@ -7097,9 +7125,12 @@ func launchSelectorModel(ctx context.Context, env *cloudEnv, spec *task.Spec) st
 // and this read asks about no model the refusal did not already cover.
 //
 // roles is that resolution's models of the crafts no level runs.
-func launchLevelModels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config) (models, roles []string) {
-	recipe, _ := launchRecipeForLevels(ctx, spec)
-	r := launchResolve(ctx, env, spec, cfg, recipe, io.Discard, false)
+//
+// rcp is the run's own recipe, which the caller reads once (launchRunModels) and
+// judges beside these models: it is passed rather than read here so that one
+// launch reads one recipe.
+func launchLevelModels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, rcp *recipe.Recipe) (models, roles []string) {
+	r := launchResolve(ctx, env, spec, cfg, rcp, io.Discard, false)
 	// The engine's write overwrites a running level's model and its coder fills a role, so its models are called whatever the resolution returns.
 	models = r.listed
 	for _, cn := range config.CraftNames {
