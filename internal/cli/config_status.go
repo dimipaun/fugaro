@@ -188,11 +188,12 @@ func (s *cfgSession) check(d *cfgDoc, data []byte) error {
 		}
 		return nil
 	}
-	err := publishedLayerRefusal(data, s.lc)
-	if err != nil && s.pulled != nil {
-		err = publishedLayerRefusal(data, s.pulled)
+	lc := s.lc
+	if s.pulled != nil {
+		// What the next command reads; an entry only the old config has is gone.
+		lc = s.pulled
 	}
-	return err
+	return publishedLayerRefusal(data, lc)
 }
 
 func newConfigStatusCmd() *cobra.Command {
