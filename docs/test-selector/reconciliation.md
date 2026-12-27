@@ -92,7 +92,7 @@ None.
 
 ## UNVERIFIED
 
-- U1. That `actions: read` alone lists workflow runs and downloads artifacts with an installation token. Settled by Check 1700.
-- U2. That a run's downscoped token may delete and overwrite under `cache2/<repo>/`. Settled by a `gcpfake` test and Check 1701.
+- U1. That `actions: read` alone lists workflow runs and downloads artifacts with an installation token. Settled by Check 1700, passed 2026-12-26.
+- U2. That a run's downscoped token may delete and overwrite under `cache2/<repo>/`. Settled by a `gcpfake` test and Check 1701, passed 2026-12-26.
 - U3. That `fugaro update` redeploys the credentials service whenever its binary changes (F14). Settled before the key is added here.
 - U4. Whether the agent's process can reach the run's storage token. If it can, an agent can also write the registry directly, including summaries that later reach a selector prompt, PR text and reports. Selector output is matched against the checkout.
