@@ -45,6 +45,47 @@ agent:
   # in a scratch tree, and to report only what must change before this is merged.
   review: .fugaro/review.md
 
+# The rows of Fugaro's built-in floor that are about this repository's own folders: a merge
+# needs a person there (D5461). The other floor rows every project shares.
+security:
+  patterns:
+    - { name: own-credentials, match: "internal/creds/**", category: credentials }
+    - { name: own-credentials-service, match: "internal/credsvc/**", category: credentials }
+    - { name: own-git-proxy, match: "internal/gitproxy/**", category: credentials }
+    - { name: own-model-gateway, match: "internal/gateway/**", category: credentials }
+    - { name: own-secrets-client, match: "internal/rtdb/**", category: credentials }
+    - { name: own-published-security-policy, match: "website/content/security.md", category: credentials }
+    - { name: own-mobile, match: "mobile/**", category: credentials }
+    - { name: own-subscription-boundary, match: "ee/**", category: credentials }
+    - { name: own-settings-writes, match: "internal/cli/settings_*.go", category: guards }
+    - { name: own-managed-gate, match: "internal/managed/**", category: guards }
+    - { name: own-managed-cli, match: "internal/cli/managed_*.go", category: guards }
+    - { name: own-policy-merge, match: "internal/policy/**", category: guards }
+    - { name: own-init-flow, match: "internal/initflow/**", category: guards }
+    - { name: own-classifier, match: "internal/orchestrator/**", category: guards }
+    - { name: own-console-main, match: "console/src/main/**", category: guards }
+    - { name: own-terraform, match: "deploy/terraform/**", category: targets }
+    - { name: own-infra-runner, match: "internal/infra/**", category: targets }
+    - { name: own-images, match: "images/**", category: infrastructure }
+    - { name: own-agent-environment, match: "internal/agentenv/**", category: infrastructure }
+    - { name: own-agent-environment-runner, match: "internal/runner/agentenv.go", category: infrastructure }
+    - { name: own-agent-prompts, match: "internal/agent/**", category: prompts }
+    - { name: own-followup-prompts, match: "internal/followup/**", category: prompts }
+    - { name: own-shared-prompts, match: "shared/prompts/**", category: prompts }
+    - { name: own-recipes, match: "internal/recipe/**", category: prompts }
+    - { name: own-plugin-skills, match: "plugin/skills/**", category: prompts }
+    - { name: own-pending-workflows, match: "docs/pending-workflows/**", category: CI }
+    - { name: own-release-streams, match: "docs/release-streams.yaml", category: CI }
+    - { name: own-release-script, match: "scripts/release.sh", category: CI }
+    - { name: own-plan-graphs, match: "docs/**/*.graph.json", category: artifacts }
+    - { name: own-redesign-screenshot-script, match: "docs/website/redesign/capture-screenshots.mjs", category: artifacts }
+    - { name: own-redesign-logo-script, match: "docs/website/redesign/sample-logo-hue.py", category: artifacts }
+    - { name: own-website-manifest, match: "website/package.json", category: artifacts }
+    - { name: own-website-lock, match: "website/package-lock.json", category: artifacts }
+    - { name: own-published-downloads, match: "website/content/downloads.json", category: artifacts }
+    - { name: own-published-checksums, match: "website/data/console-sha256sums.txt", category: artifacts }
+    - { name: own-install-commands, match: "website/data/install.yaml", category: artifacts }
+
 # Follow-ups (fugaro run --pr N) act on PR comments, which on a public repository anyone can
 # write: only the listed GitHub accounts (numeric IDs) are obeyed, and allow_public is the
 # owner's explicit decision (2026-10-04: the maintainer only, dimipaun = 625256).
