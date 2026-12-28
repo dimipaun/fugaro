@@ -120,7 +120,7 @@ As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `6584d4
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| environment-faults | 2/4 | T3 waits on owner-run Check 1810, T4 on T3 (#6700); review follow-ups in #7243; docs/environment-faults |
+| environment-faults | 2/4 | T3 in a local agent's build, T4 waits on T3 (#6700); review follow-ups in #7243; docs/environment-faults |
 | orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after `fugaro update` on 0.49.0, which carries slices 1 to 3; not passed. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
 
 ## To do or parked
