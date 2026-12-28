@@ -184,7 +184,7 @@ func (s BeyondSeams) beyond(ctx context.Context, item WorkItem, step escalation.
 //
 // A reading that could not be made is Read false, which the gate refuses on
 // (G5); an error is a read that did not happen, and it ends the item's turn for
-// the next cycle to retry.
+// the next cycle to retry, until boundRetry makes it a person's.
 type BeyondReader interface {
 	MergeAt(ctx context.Context, item WorkItem, head string) (MergeReading, error)
 }
@@ -990,8 +990,15 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 		return LadderIdle, err
 	}
 	mr, err := s.Read.MergeAt(ctx, item, read.HeadSHA)
-	if err != nil {
-		return LadderIdle, err
+	readErr := err
+	if readErr != nil {
+		// Retried like any wait, and bounded like one: a read that never comes
+		// back is a person's, not a line repeated for ever.
+		out, err := s.boundRetry(ctx, item, read.HeadSHA, retry(waitFact(GateUnreadable)), now)
+		if err != nil || out.Retry {
+			return LadderIdle, errors.Join(readErr, err)
+		}
+		mr = MergeReading{}
 	}
 	landed, err := s.landed(ctx, item.ID, read.HeadSHA)
 	if err != nil {
@@ -1161,8 +1168,14 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 	if told != nil && checksErr != nil && slices.Contains(out.Reasons, ReasonCIUnknown) {
 		s.warn(checksErr)
 	}
+	if told != nil {
+		s.warn(readErr)
+	}
 	line := "escalation: " + ladderMove(step, reason, runID) + " " + mergeLine(out)
 	entry := Entry{Subject: item.ID, Transition: mergeTransition(step.Rung, out.Kind, in.Head), Text: line}
+	if launched {
+		entry.RunID = runID // how the reading finds this head's review and judge
+	}
 	if err := s.Log.Append(ctx, entry); err != nil {
 		return LadderIdle, err
 	}
@@ -1578,6 +1591,12 @@ func mergeTransition(rung escalation.Rung, kind MergeKind, head string) string {
 		name += "-" + h[:min(len(h), questionHashHex)]
 	}
 	return name
+}
+
+// MergeEntryID is the audit id of rung 3's line for one outcome at one head. A
+// launch's line carries the run it started (Entry.RunID).
+func MergeEntryID(itemID string, kind MergeKind, head string) string {
+	return EntryID(itemID, mergeTransition(escalation.R3, kind, head))
 }
 
 // mergePhase is the word one outcome is recorded under, prefixed by the rung it

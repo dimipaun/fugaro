@@ -609,17 +609,6 @@ func reviewFindings(ctx context.Context, env *cloudEnv, repo, reviewRun string, 
 		}
 		return "", remote(err)
 	}
-	// The account the verify call names has ONE source: the account of the
-	// review job this launcher resolved, which the review run's own task
-	// carries (the axis's empty account is spelled as no field, so the mapping
-	// is the launch's own rule). The artifact has no account field by design —
-	// an artifact that could name the key that verifies it would choose its own
-	// verifier — and the run's record is deliberately not a source (its
-	// oauth_account is informational and written by the job itself).
-	reviewSpec, err := store.ReadTask(ctx)
-	if err != nil {
-		return "", userErr("%s's own task cannot be read (%s), and the account a verdict is verified under is the review run's own: without it there is no key to ask about, so the brief is refused rather than built on a guess. See fugaro diagnose %s", oneLineCLI(ref), safetext.FieldErr(err), oneLineCLI(ref))
-	}
 	// The head the call demands, from the forge rather than from the artifact:
 	// a validly signed verdict for an earlier head of the same pull request is
 	// a replay, and the artifact's own head_sha is the claim being checked.
@@ -627,15 +616,7 @@ func reviewFindings(ctx context.Context, env *cloudEnv, repo, reviewRun string, 
 	if err != nil {
 		return "", err
 	}
-	// "default" is the sign route's to resolve through the published policy, and
-	// the verify route takes the name as asked: resolve it the same way here.
-	account := reviewAccount(reviewSpec)
-	if account == config.DefaultClaudeAccount {
-		if account, err = reviewKeyAccount(ctx, env.lc); err != nil {
-			return "", remote(err)
-		}
-	}
-	verifier, err := reviewVerifier(ctx, env, account, id, slug)
+	verifier, err := signedRunVerifier(ctx, env, store, slug, id)
 	if err != nil {
 		return "", err
 	}
@@ -652,6 +633,31 @@ func reviewFindings(ctx context.Context, env *cloudEnv, repo, reviewRun string, 
 		return "", userErr("--review-run %s holds a review whose verdict is %q, and only a review that asks for a fix becomes a fix round's brief: read its findings with fugaro review show %s", oneLineCLI(ref), safetext.Field(art.Verdict), oneLineCLI(ref))
 	}
 	return runner.FixFindings(ref, art.Issues), nil
+}
+
+// signedRunVerifier is the verifier for what run id signed: a review's verdict,
+// or the merge judge's.
+func signedRunVerifier(ctx context.Context, env *cloudEnv, store *runstore.Store, slug, id string) (runner.SignatureVerifier, error) {
+	// The account the verify call names has ONE source: the account of the
+	// review job this launcher resolved, which the review run's own task
+	// carries (the axis's empty account is spelled as no field, so the mapping
+	// is the launch's own rule). The artifact has no account field by design —
+	// an artifact that could name the key that verifies it would choose its own
+	// verifier — and the run's record is deliberately not a source (its
+	// oauth_account is informational and written by the job itself).
+	spec, err := store.ReadTask(ctx)
+	if err != nil {
+		return nil, userErr("%s's own task cannot be read (%s), and the account a verdict is verified under is the review run's own: without it there is no key to ask about, so the brief is refused rather than built on a guess. See fugaro diagnose %s", oneLineCLI(slug+"/"+task.ShortRun(id)), safetext.FieldErr(err), oneLineCLI(slug+"/"+task.ShortRun(id)))
+	}
+	// "default" is the sign route's to resolve through the published policy, and
+	// the verify route takes the name as asked: resolve it the same way here.
+	account := reviewAccount(spec)
+	if account == config.DefaultClaudeAccount {
+		if account, err = reviewKeyAccount(ctx, env.lc); err != nil {
+			return nil, remote(err)
+		}
+	}
+	return reviewVerifier(ctx, env, account, id, slug)
 }
 
 // reviewFixFirst is the one verdict word that asks for a fix round: the

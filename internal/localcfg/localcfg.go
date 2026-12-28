@@ -1087,6 +1087,8 @@ type Config struct {
 	// notes are warnings added after parsing (AddWarning), such as a
 	// published shared config's dropped legacy base_images entries.
 	notes []string
+	// path is the file Load read (Path).
+	path string
 	// retiredEscalation: the file wrote escalation.r2_coder, merge_judge or a
 	// mode's r2_coder, folded away before the decode (foldRetiredEscalation).
 	retiredEscalation bool
@@ -2705,8 +2707,17 @@ func load(getenv func(string) string, path string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ParseAt(getenv, path, data)
+	c, err := ParseAt(getenv, path, data)
+	if err != nil {
+		return nil, err
+	}
+	c.path = path
+	return c, nil
 }
+
+// Path is the file this config was loaded from, "" for one no file here holds
+// (the published shared config).
+func (c *Config) Path() string { return c.path }
 
 // ParseAt is Load over data instead of what path holds now.
 func ParseAt(getenv func(string) string, path string, data []byte) (*Config, error) {
