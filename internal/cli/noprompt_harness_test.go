@@ -16,6 +16,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -875,7 +876,7 @@ func TestEveryCommandRunsWithClosedStdin(t *testing.T) {
 				t.Fatalf("%s never reached its own body with its stdin closed (%v), so this run says nothing about what the command does: give it the arguments it needs in closedStdinFixtures", path, err)
 			}
 			if fixture, ok := closedStdinFixtures[path]; ok && fixture.reaches != "" && !strings.Contains(out, fixture.reaches) {
-				t.Fatalf("the fixture for %s no longer reaches %q, so it refuses before the work it is here to reach: the run printed %q", path, fixture.reaches, out)
+				t.Fatalf("the fixture for %s no longer reaches %q, so it refuses before the work it is here to reach: the run printed %q and answered %v", path, fixture.reaches, out, err)
 			}
 			closedStdinAsked(t, path, out)
 		})
@@ -1045,9 +1046,11 @@ func closedStdinPoolSeed(t *testing.T, f *budgetFixture) {
 }
 
 // closedStdinPoolMoveSeed leaves the pool moved from non-empty: an empty one
-// waits for an update.
+// waits for an update. The rules marker is there because a move with no terminal
+// plans its publish before it writes, and refuses where none can be planned.
 func closedStdinPoolMoveSeed(t *testing.T, f *budgetFixture) {
 	t.Helper()
+	f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
 	f.appendConfig(t, "credentials:\n  - name: team-a\n    type: claude-oauth\n  - name: team-b\n    type: claude-oauth\npools:\n  - name: claude-pool\n    members:\n      - team-a\n      - team-b\n  - name: spare\n    members:\n      - team-b\n")
 }
 
