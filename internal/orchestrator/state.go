@@ -1413,7 +1413,7 @@ func shrink(s *State, now time.Time) bool {
 // the retention a standing approval or the ladder's ledger would otherwise get.
 // The list is oldest-first (a new item is appended), so the first one the rule
 // lets go is the oldest one there is.
-func shrinkOne(s *State, now time.Time) (string, bool) {
+func shrinkOne(s *State, now time.Time, unreferenced ...string) (string, bool) {
 	if len(s.Archived) > 0 {
 		s.Archived = s.Archived[1:]
 		return "archived", true
@@ -1433,7 +1433,7 @@ func shrinkOne(s *State, now time.Time) (string, bool) {
 	}
 	// After every terminal item: a review item still has a pull request open.
 	for i, w := range s.WorkItems {
-		if idleInReview(*s, w, now) {
+		if slices.Contains(unreferenced, w.ID) && idleInReview(*s, w, now) {
 			s.WorkItems = append(s.WorkItems[:i], s.WorkItems[i+1:]...)
 			return "items", true
 		}
@@ -1458,9 +1458,11 @@ func shrinkOne(s *State, now time.Time) (string, bool) {
 }
 
 // idleInReview reports whether a review item has sat for ReviewIdle with no run
-// open, no question, no hold, no dependent and no bump still to do.
+// open, no question, no hold, no dependent and no bump still to do. One from an
+// issue or a plan stays: the next sync or import would write it again as new
+// work.
 func idleInReview(s State, w WorkItem, now time.Time) bool {
-	if w.Phase != PhaseReview || s.Holds(w.ID) || len(w.PublicationsFrom) > 0 && (w.Bump == nil || !w.Bump.Done) {
+	if w.Phase != PhaseReview || w.External != "" || w.PlanTask != "" || s.Holds(w.ID) || len(w.PublicationsFrom) > 0 && (w.Bump == nil || !w.Bump.Done) {
 		return false
 	}
 	age, hasAge := itemAge(s.Intents, w.ID)

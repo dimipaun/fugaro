@@ -103,7 +103,10 @@ type AgedItem struct {
 // (agedOutForRoom). A node that carries nothing but the list above stays over
 // target, and Report.Reached says so rather than the loop dropping work a run
 // needs.
-func Compact(s State, now time.Time) (State, CompactReport) {
+//
+// unreferenced is the review items nothing outside s depends on (Actor); s
+// alone cannot say, so with none given every review item stays.
+func Compact(s State, now time.Time, unreferenced ...string) (State, CompactReport) {
 	rep := CompactReport{Before: stateBytes(s)}
 	if rep.Before <= CompactTarget {
 		rep.After = rep.Before
@@ -157,7 +160,7 @@ func Compact(s State, now time.Time) (State, CompactReport) {
 	}
 
 	for stateBytes(s) > CompactTarget {
-		kind, ok := shrinkOne(&s, now)
+		kind, ok := shrinkOne(&s, now, unreferenced...)
 		if !ok {
 			break
 		}

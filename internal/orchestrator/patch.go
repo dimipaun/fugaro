@@ -237,6 +237,9 @@ type Actor struct {
 	// LostRuns is the ended ones nothing will ever report on, so the cancel
 	// closes their attempt itself.
 	LostRuns []string
+	// Unreferenced is the review items the caller read every orchestrator to
+	// find no dependency on; a compaction drops no other review item.
+	Unreferenced []string
 }
 
 // Apply returns the state a patch makes of another one, or the refusal that
@@ -429,7 +432,7 @@ func applyCompact(s *State, a Actor) error {
 	if !mayCompact(a.Class) {
 		return fmt.Errorf("%w: a %s may not compact the state", ErrActorNotAllowed, a.Class)
 	}
-	next, _ := Compact(*s, a.Now)
+	next, _ := Compact(*s, a.Now, a.Unreferenced...)
 	*s = next
 	return nil
 }
