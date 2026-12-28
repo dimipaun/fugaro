@@ -456,10 +456,6 @@ func TestOnlyAFullRefundRevokesTheLicence(t *testing.T) {
 			{refund("r1", "txn-"+sub), "9000", false},
 			{refund("r2", "txn-seat"), "2000", true},
 		},
-		"a refund, then a credit of the rest": {
-			{refund("r1", "txn-"+sub), "12000", false},
-			{Event{ID: "a1", Type: "credit", Subscription: sub, Transaction: "txn-seat"}, "2000", true},
-		},
 		"credits alone": {
 			{Event{ID: "a1", Type: "credit", Subscription: sub, Transaction: "txn-" + sub}, "12000", false},
 			{Event{ID: "a2", Type: "credit", Subscription: sub, Transaction: "txn-seat"}, "2000", false},
@@ -489,6 +485,32 @@ func TestOnlyAFullRefundRevokesTheLicence(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Paddle's own proration credit for a seat change is not a withdrawal: the
+// charge for the new seats follows it.
+func TestAProrationCreditAfterAPartialRefundKeepsTheLicence(t *testing.T) {
+	const sub = "sub-acme.example"
+	f := newFixture(t)
+	f.purchase("evt-1", "acme.example", 5, 30)
+	ends := f.now.Add(30 * 24 * time.Hour)
+	charge := Event{ID: "evt-seats", Type: EventPurchase, Subscription: sub, Transaction: "txn-seats", Organisation: "acme.example", WorkspaceID: workspaceID, Seats: 2}
+	for _, step := range []struct {
+		event  Event
+		amount string
+	}{
+		{Event{ID: "r1", Type: EventRefund, Subscription: sub, Transaction: "txn-" + sub}, "3000"},
+		{Event{ID: "a1", Type: "credit", Subscription: sub, Transaction: "txn-" + sub}, "9000"},
+		{charge, "5000"},
+	} {
+		f.advance(time.Hour)
+		if rec := f.money(t, step.event, step.amount, f.now, ends); rec.Code != http.StatusOK {
+			t.Fatalf("%s was answered %d: %s", step.event.ID, rec.Code, rec.Body)
+		}
+		if got := f.onlyEntitlement(t).Status; got != entitlementActive {
+			t.Errorf("after %s the licence is %s, want %s", step.event.ID, got, entitlementActive)
+		}
 	}
 }
 

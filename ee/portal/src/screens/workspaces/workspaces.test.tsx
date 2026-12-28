@@ -424,6 +424,17 @@ describe('the workspace screen', () => {
     expect(within(pending).getByLabelText('Firebase project id')).toBeDefined()
   })
 
+  it('offers no binding for a cancelled licence', async () => {
+    const { client } = portal({
+      workspaces: [unbound()],
+      entitlements: [{ ...paid(), subscription_cancelled: true }],
+    })
+    show(client)
+
+    await screen.findByRole('region', { name: 'Example portal' })
+    expect(screen.queryByRole('region', { name: 'Licences not bound yet' })).toBeNull()
+  })
+
   it('binds the entitlement to the project id a person types', async () => {
     const { client, calls } = portal({ workspaces: [unbound()], entitlements: [paid()] })
     show(client)

@@ -79,7 +79,7 @@ const (
 const (
 	paddleActionRefund     = "refund"
 	paddleActionChargeback = "chargeback"
-	// A credit withdraws nothing by itself, but it is money the customer did not keep paying.
+	// A credit withdraws nothing, but it is money the customer did not keep paying.
 	paddleActionCredit = "credit"
 )
 
@@ -354,8 +354,6 @@ func canonicalEvent(n paddleNotification, mode Mode) (Event, bool) {
 			e.Type = EventRefund
 		case paddleActionChargeback:
 			e.Type = EventChargeback
-		case paddleActionCredit:
-			e.Type = EventCredit
 		default:
 			return Event{}, false
 		}
