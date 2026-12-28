@@ -50,12 +50,13 @@ type CheckRun struct {
 	Conclusion string
 }
 
-// The two words ChecksState reads: a check that has finished, and the one
-// conclusion that counts as passing. Every other status and conclusion is
-// somebody else's vocabulary, and neither passes.
+// The words ChecksState and ChecksPassed read: a check that has finished, the
+// one conclusion that counts as passing, and the two ChecksPassed lets by.
 const (
 	checkCompleted = "completed"
 	checkSuccess   = "success"
+	checkSkipped   = "skipped"
+	checkNeutral   = "neutral"
 )
 
 // The four statuses a check carries while it has not concluded, which are the
@@ -99,6 +100,26 @@ func ChecksState(runs []CheckRun) CIState {
 		}
 	}
 	return state
+}
+
+// ChecksPassed reports whether a commit's checks allow a merge the way GitHub's
+// required checks do: skipped and neutral ones do not block, but at least one
+// check must have succeeded and none may be unfinished or unreadable (D5469).
+func ChecksPassed(runs []CheckRun) bool {
+	passed := false
+	for _, r := range runs {
+		if r.Status != checkCompleted {
+			return false
+		}
+		switch r.Conclusion {
+		case checkSuccess:
+			passed = true
+		case checkSkipped, checkNeutral:
+		default:
+			return false
+		}
+	}
+	return passed
 }
 
 // ChecksPending reports whether a commit's checks are still moving: a check that
