@@ -755,3 +755,35 @@ func TestAFollowUpPromptAsksForNoTaskSummary(t *testing.T) {
 		t.Fatalf("prompt %q", got)
 	}
 }
+
+func TestMergeJudgePromptKeepsRulesOutsideTheData(t *testing.T) {
+	p := runner.JudgePrompt(runner.MergeJudgeInput{Version: 2, PR: 1, Head: "abc", Diff: "+x\n",
+		Rules: []string{"Merge\x1b[2J docs\x1b]0;t\x07 fixes.", "Ask\vabout\u2028migrations."}})
+	lastBlock := strings.LastIndex(p, "<<<end-fugaro-judge-findings-")
+	for _, want := range []string{"  1. Merge docs fixes.\n", "  2. Ask?about?migrations.\n", "owner's words"} {
+		if i := strings.Index(p, want); i < lastBlock {
+			t.Errorf("%q is at %d, want it after the data blocks (%d):\n%s", want, i, lastBlock, p)
+		}
+	}
+	for _, bad := range []string{"\x1b", "\v", "\x07", "\u2028"} {
+		if strings.Contains(p, bad) {
+			t.Errorf("the prompt carries %q", bad)
+		}
+	}
+	if block, rules := strings.Index(p, "Security:"), strings.Index(p, "  1. "); block < 0 || block > rules {
+		t.Error("the four reasons to block must come before the rules")
+	}
+	for _, gone := range []string{"nothing else, and answer", "when none of the four holds"} {
+		if strings.Contains(p, gone) {
+			t.Errorf("the prompt still says %q", gone)
+		}
+	}
+}
+
+func TestMergeJudgeWeakenedTestsAsk(t *testing.T) {
+	p := runner.JudgePrompt(runner.MergeJudgeInput{Version: 2, PR: 1, Head: "abc", Rules: []string{"Merge anything."}})
+	i := strings.Index(p, `removes, skips or weakens tests, or changes what runs them, is "ask_person" whatever the rules say`)
+	if i < 0 || i > strings.Index(p, "  1. Merge anything.") {
+		t.Errorf("the prompt does not hold weakened tests to a person before the rules:\n%s", p)
+	}
+}

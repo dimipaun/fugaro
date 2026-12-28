@@ -2,19 +2,24 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/dimipaun/fugaro/main/schemas/merge-judge.schema.json",
   "title": "Fugaro merge judge verdict",
-  "description": "The verdict rung 3 of the escalation ladder answers with (docs/outer-loop-escalation spec §\"Merge judge\", D2031, D2044). The judge is a mode: evaluate run whose whole work is one read-only stage: it checks out no branch, runs no repository command, pushes nothing and opens no pull request, and its input is the brief its launcher left at merge-judge/input.json — the diff at the head, the findings the ladder left open there and the fundamentals checklist, and never the reviewers' fix-request framing. This document is the shape of the answer to that brief, and internal/runner's readJudgeVerdict is the reader: the structured answer alone, with no fallback to the stage's text, because the brief carries a diff anybody who opened the pull request wrote and a reader that also read prose would let the diff decide. An answer this shape does not permit is refused as a whole, and a refused answer is a veto (D2044): the verdict beside an unreadable one is blocked, and the run records that it was blocked without an answer rather than a judgment it never made. The word `blocked` stops the ladder's merge for this head and names rung 4's scope in `blocker`; `merge_with_follow_ups` is an opinion about a merge and never a merge — what merges is the deterministic gate (D2047). Members may be added within a version — the reader decodes strictly, so a member it does not know is an error rather than a value it ignores — and removing or retyping one bumps version, which a reader that does not know the number refuses.",
+  "description": "The verdict rung 3 of the escalation ladder answers with (docs/outer-loop-escalation spec §\"Merge judge\", D2031, D2044). The judge is a mode: evaluate run whose whole work is one read-only stage: it checks out no branch, runs no repository command, pushes nothing and opens no pull request, and its input is the brief its launcher left at merge-judge/input.json — the project's merge rules, the diff at the head and the findings the ladder left open there, and never the reviewers' fix-request framing. This document is the shape of the answer to that brief, and internal/runner's readJudgeVerdict is the reader: the structured answer alone, with no fallback to the stage's text, because the brief carries a diff anybody who opened the pull request wrote and a reader that also read prose would let the diff decide. An answer this shape does not permit is refused as a whole, and a refused answer is a veto (D2044): the verdict beside an unreadable one is blocked, and the run records that it was blocked without an answer rather than a judgment it never made. The word `blocked` stops the ladder's merge for this head and names rung 4's scope in `blocker`; `merge_with_follow_ups` is an opinion about a merge and never a merge — what merges is the deterministic gate (D2047). Members may be added within a version — the reader decodes strictly, so a member it does not know is an error rather than a value it ignores — and removing or retyping one bumps version, which a reader that does not know the number refuses.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "verdict", "reason", "follow_ups"],
   "properties": {
     "version": {
-      "const": 1,
+      "const": 2,
       "$comment": "internal/runner's mergeJudgeInputVersion, in internal/runner/mergejudge.go. The brief the judge reads carries the same number, because the launcher that writes the brief is the reader of this verdict.",
       "description": "The verdict format's version. A field never changes meaning (CLAUDE.md), so a member that is removed or retyped bumps this number and a reader that does not know it refuses the document."
     },
     "verdict": {
-      "enum": ["merge_with_follow_ups", "blocked"],
-      "description": "The two words, and the whole vocabulary (internal/runstore's MergeJudgeVerdict). `merge_with_follow_ups` says the change may merge as it stands with what it leaves open filed; `blocked` says something in it is fundamental enough that it must not merge, and it is the only word that does anything. A third word is refused rather than read as one of the two."
+      "enum": ["merge_with_follow_ups", "blocked", "ask_person"],
+      "description": "The three words, and the whole vocabulary (internal/runstore's MergeJudgeVerdict). `merge_with_follow_ups` says the change may merge as it stands with what it leaves open filed; `blocked` says something in it is fundamental enough that it must not merge, and `ask_person` leaves the merge to a person: a rule says to ask, none fits, or the judge is in doubt. A fourth word is refused."
+    },
+    "rule": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The number, from 1, of the brief's merge rule the verdict relied on. A merge must name one and an `ask_person` may; a number the brief does not carry makes the answer unreadable, which blocks (D2044). The reader checks that, not this document."
     },
     "reason": {
       "type": "string",

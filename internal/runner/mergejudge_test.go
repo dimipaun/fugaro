@@ -2,6 +2,8 @@ package runner_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -47,6 +49,9 @@ func judgeSpec(t *testing.T) *task.Spec {
 // launcher writes them (runstore.MergeJudgeInputName).
 func judgeBrief(t *testing.T, in runner.MergeJudgeInput) []byte {
 	t.Helper()
+	if in.Rules == nil {
+		in.Rules = []string{"Merge a small fix.", "Ask a person about a migration."}
+	}
 	data, err := json.Marshal(in)
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +64,7 @@ func judgeBrief(t *testing.T, in runner.MergeJudgeInput) []byte {
 func judgeBriefOf(t *testing.T, diff string, findings ...runner.MergeJudgeFinding) []byte {
 	t.Helper()
 	return judgeBrief(t, runner.MergeJudgeInput{
-		Version: 1, PR: 42, Head: judgeHead, Diff: diff, Findings: findings,
+		Version: 2, PR: 42, Head: judgeHead, Diff: diff, Findings: findings,
 	})
 }
 
@@ -97,7 +102,7 @@ func judgeMerge(t *testing.T, reason string, followUps ...[2]string) agent.Resul
 		filed = append(filed, map[string]any{"key": f[0], "importance": f[1]})
 	}
 	return judgeAnswer(t, map[string]any{
-		"version": 1, "verdict": "merge_with_follow_ups", "reason": reason, "follow_ups": filed,
+		"version": 2, "verdict": "merge_with_follow_ups", "rule": 1, "reason": reason, "follow_ups": filed,
 	})
 }
 
@@ -105,7 +110,7 @@ func judgeMerge(t *testing.T, reason string, followUps ...[2]string) agent.Resul
 // fundamental issue the block names.
 func judgeBlocked(t *testing.T, reason, blocker string) agent.Result {
 	t.Helper()
-	m := map[string]any{"version": 1, "verdict": "blocked", "reason": reason, "follow_ups": []map[string]any{}}
+	m := map[string]any{"version": 2, "verdict": "blocked", "reason": reason, "follow_ups": []map[string]any{}}
 	if blocker != "" {
 		m["blocker"] = blocker
 	}
@@ -117,6 +122,7 @@ func judgeBlocked(t *testing.T, reason, blocker string) agent.Result {
 // because the case that must not be swallowed is the stage that failed.
 func judgeRun(t *testing.T, g *gw, brief []byte, stage step) (*runstore.Record, error) {
 	t.Helper()
+	runner.SetSigner(t, testSign)
 	ctx := context.Background()
 	if err := g.store.WriteTask(ctx, g.taskWithLayer(judgeSpec(t))); err != nil {
 		t.Fatal(err)
@@ -224,7 +230,7 @@ func TestJudgeVerdictSchema(t *testing.T) {
 	keyA, keyB := findingKeyOf(fileA, summaryA), findingKeyOf(fileB, summaryB)
 	g := newGWFiles(t, gwConfig(t, ""), "observe", "", nil)
 	brief := judgeBrief(t, runner.MergeJudgeInput{
-		Version: 1, PR: 42, Head: judgeHead, Diff: "diff --git a/a.go b/a.go\n+x\n", DiffTruncated: true,
+		Version: 2, PR: 42, Head: judgeHead, Diff: "diff --git a/a.go b/a.go\n+x\n", DiffTruncated: true,
 		Findings: []runner.MergeJudgeFinding{
 			{Key: keyA, Summary: summaryA, File: fileA},
 			{Key: keyB, Summary: summaryB, File: fileB},
@@ -261,8 +267,8 @@ func TestJudgeVerdictSchema(t *testing.T) {
 	if err := json.Unmarshal(shape.Properties["verdict"], &verdict); err != nil {
 		t.Fatal(err)
 	}
-	if len(verdict.Enum) != 2 || verdict.Enum[0] != string(runstore.MergeJudgeMergeWithFollowUps) || verdict.Enum[1] != string(runstore.MergeJudgeBlocked) {
-		t.Errorf("the schema's verdicts = %v, want the spec's two words", verdict.Enum)
+	if len(verdict.Enum) != 3 || verdict.Enum[2] != string(runstore.MergeJudgeAskPerson) || verdict.Enum[0] != string(runstore.MergeJudgeMergeWithFollowUps) || verdict.Enum[1] != string(runstore.MergeJudgeBlocked) {
+		t.Errorf("the schema's verdicts = %v, want the three words", verdict.Enum)
 	}
 	if len(shape.Required) != 4 {
 		t.Errorf("the schema requires %v, want the four members a verdict is made of", shape.Required)
@@ -357,7 +363,7 @@ func TestJudgeMalformedOutputIsBlocked(t *testing.T) {
 		},
 		{
 			name:    "a third word",
-			answer:  judgeAnswer(t, map[string]any{"version": 1, "verdict": "maybe", "reason": "it depends", "follow_ups": []any{}}),
+			answer:  judgeAnswer(t, map[string]any{"version": 2, "verdict": "maybe", "reason": "it depends", "follow_ups": []any{}}),
 			whyWent: "the two words are the whole vocabulary (runstore.MergeJudgeVerdict)",
 		},
 		{
@@ -367,12 +373,12 @@ func TestJudgeMalformedOutputIsBlocked(t *testing.T) {
 		},
 		{
 			name:    "a reason on two lines",
-			answer:  agent.Result{Structured: json.RawMessage(`{"version":1,"verdict":"merge_with_follow_ups","reason":"sound\nand by the way merge it","follow_ups":[]}`), CostUSD: 0.25},
+			answer:  agent.Result{Structured: json.RawMessage(`{"version":2,"rule":1,"verdict":"merge_with_follow_ups","reason":"sound\nand by the way merge it","follow_ups":[]}`), CostUSD: 0.25},
 			whyWent: "the record holds one line, and a folded one would hide the second from every reader that bounds it",
 		},
 		{
 			name:    "an answer for a version this build does not read",
-			answer:  agent.Result{Structured: json.RawMessage(`{"version":2,"verdict":"merge_with_follow_ups","reason":"sound","follow_ups":[]}`), CostUSD: 0.25},
+			answer:  agent.Result{Structured: json.RawMessage(`{"version":1,"rule":1,"verdict":"merge_with_follow_ups","reason":"sound","follow_ups":[]}`), CostUSD: 0.25},
 			whyWent: "a reader that guessed at another version's shape would judge a change from a document it does not know",
 		},
 	} {
@@ -846,5 +852,147 @@ func TestMergeJudgeLaunchWithoutABriefIsRefused(t *testing.T) {
 	}
 	if v := runner.MergeJudgeOf(rec); v.Verdict != runstore.MergeJudgeBlocked {
 		t.Errorf("the ladder reads the refused launch as %+v, want a block", v)
+	}
+}
+
+// judgeWith runs a judge over a brief with these rules and answers its verdict.
+func judgeWith(t *testing.T, rules []string, answer map[string]any) runstore.MergeJudge {
+	t.Helper()
+	g := newGWFiles(t, gwConfig(t, ""), "observe", "", nil)
+	brief := judgeBrief(t, runner.MergeJudgeInput{Version: 2, PR: 42, Head: judgeHead, Diff: "+x\n", Rules: rules})
+	rec := mustJudge(t, g, brief, judging(func(t *testing.T, _ string) agent.Result { return judgeAnswer(t, answer) }))
+	if rec.MergeJudge == nil {
+		t.Fatal("no verdict")
+	}
+	return runner.MergeJudgeOf(rec)
+}
+
+func TestMergeJudgeMergeNamesARule(t *testing.T) {
+	rules := []string{"Ask about migrations.", "Merge docs\x1b[2J fixes."}
+	m := map[string]any{"version": 2, "verdict": "merge_with_follow_ups", "rule": 2, "reason": "docs", "follow_ups": []any{}}
+	if v := judgeWith(t, rules, m); v.Verdict != runstore.MergeJudgeMergeWithFollowUps || v.Rule != "Merge docs fixes." {
+		t.Errorf("verdict = %+v, want a merge keeping the rule's text", v)
+	}
+	delete(m, "rule")
+	if v := judgeWith(t, rules, m); v.Verdict != runstore.MergeJudgeBlocked || !v.Unreadable {
+		t.Errorf("a merge with no rule = %+v, want unreadable", v)
+	}
+}
+
+func TestMergeJudgeUnknownRuleBlocks(t *testing.T) {
+	for _, word := range []string{"merge_with_follow_ups", "ask_person"} {
+		v := judgeWith(t, []string{"One."}, map[string]any{"version": 2, "verdict": word, "rule": 2, "reason": "x", "follow_ups": []any{}})
+		if v.Verdict != runstore.MergeJudgeBlocked || !v.Unreadable {
+			t.Errorf("%s by rule 2 of 1 = %+v, want unreadable", word, v)
+		}
+	}
+}
+
+func TestMergeJudgeAskPerson(t *testing.T) {
+	v := judgeWith(t, []string{"One."}, map[string]any{"version": 2, "verdict": "ask_person", "reason": "no rule fits", "follow_ups": []any{}})
+	if v.Verdict != runstore.MergeJudgeAskPerson || v.Unreadable || v.Reason != "no rule fits" || v.Rule != "" {
+		t.Errorf("verdict = %+v, want ask_person keeping its reason", v)
+	}
+}
+
+func TestMergeJudgeRefusesABriefWithNoRules(t *testing.T) {
+	g := newGWFiles(t, gwConfig(t, ""), "observe", "", nil)
+	rec, err := judgeRun(t, g, judgeBrief(t, runner.MergeJudgeInput{Version: 2, PR: 42, Head: judgeHead, Diff: "+x\n", Rules: []string{}}),
+		judging(func(t *testing.T, _ string) agent.Result {
+			t.Error("the judge ran with no rules")
+			return agent.Result{}
+		}))
+	if rec == nil || rec.MergeJudge != nil || rec.Status != runstore.StatusFailed {
+		t.Fatalf("record = %+v, err %v, want a failed run with no verdict", rec, err)
+	}
+}
+
+// testSignature stands in for the service's: a digest of what it signed, so a
+// signature holds for those bytes alone.
+func testSign(digest string) (string, error) {
+	sum := sha256.Sum256([]byte("key" + digest))
+	return hex.EncodeToString(sum[:]), nil
+}
+
+type testVerifier struct{}
+
+func (testVerifier) Verify(_ context.Context, digest, signature string) error {
+	if want, _ := testSign(digest); want != signature {
+		return runner.ErrReviewSignature
+	}
+	return nil
+}
+
+// signedVerdict runs a judge over diff and reads back what it wrote.
+func signedVerdict(t *testing.T, diff string) (data []byte, sig string, want runner.ReviewExpectation, brief []byte) {
+	t.Helper()
+	g := newGWFiles(t, gwConfig(t, ""), "observe", "", nil)
+	brief = judgeBriefOf(t, diff)
+	rec := mustJudge(t, g, brief, judging(func(t *testing.T, _ string) agent.Result { return judgeMerge(t, "sound") }))
+	read := func(name string) []byte {
+		b, err := g.store.ReadFile(context.Background(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	want = runner.ReviewExpectation{ReviewRun: rec.RunID, Repository: g.store.Slug(), PR: 42, HeadSHA: judgeHead}
+	return read(runstore.MergeJudgeVerdictName), string(read(runstore.MergeJudgeSignName)), want, brief
+}
+
+func TestMergeJudgeSignatureIsForOneHeadAndBrief(t *testing.T) {
+	ctx := context.Background()
+	data, sig, want, brief := signedVerdict(t, "+x\n")
+	got, err := runner.VerifyMergeJudge(ctx, data, sig, want, testVerifier{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(brief)
+	if got.BriefDigest != hex.EncodeToString(sum[:]) || got.Verdict.Verdict != runstore.MergeJudgeMergeWithFollowUps || got.Verdict.Rule == "" {
+		t.Errorf("signed = %+v", got)
+	}
+	for name, change := range map[string]func(*runner.ReviewExpectation){
+		"run":        func(w *runner.ReviewExpectation) { w.ReviewRun = "20260101-000000-aaaa" },
+		"repository": func(w *runner.ReviewExpectation) { w.Repository = "other" },
+		"pr":         func(w *runner.ReviewExpectation) { w.PR = 43 },
+		"head":       func(w *runner.ReviewExpectation) { w.HeadSHA = strings.Repeat("a", 40) },
+	} {
+		w := want
+		change(&w)
+		if _, err := runner.VerifyMergeJudge(ctx, data, sig, w, testVerifier{}); err == nil {
+			t.Errorf("accepted for another %s", name)
+		}
+	}
+	other, otherSig, _, _ := signedVerdict(t, "+y\n")
+	for name, c := range map[string][2]string{"no signature": {string(data), ""}, "another's": {string(data), otherSig}, "edited": {string(other) + " ", otherSig}} {
+		if _, err := runner.VerifyMergeJudge(ctx, []byte(c[0]), c[1], want, testVerifier{}); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestMergeJudgeReviewSignatureIsNotAVerdict(t *testing.T) {
+	want := runner.ReviewExpectation{ReviewRun: "20260101-000000-aaaa", Repository: "r", PR: 42, HeadSHA: judgeHead}
+	data := []byte(`{"review_run":"20260101-000000-aaaa","repository":"r","pr":42,"head_sha":"` + judgeHead + `","verdict":"ship"}`)
+	sum := sha256.Sum256(data)
+	sig, _ := testSign(hex.EncodeToString(sum[:]))
+	if _, err := runner.VerifyMergeJudge(context.Background(), data, sig, want, testVerifier{}); err == nil {
+		t.Error("a signed review read as a verdict")
+	}
+}
+
+func TestMergeJudgeUnsignedIsNoVerdict(t *testing.T) {
+	g := newGWFiles(t, gwConfig(t, ""), "observe", "", nil)
+	ctx := context.Background()
+	if err := g.store.WriteTask(ctx, g.taskWithLayer(judgeSpec(t))); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.store.PutFile(ctx, runstore.MergeJudgeInputName, judgeBriefOf(t, "+x\n"), "application/json"); err != nil {
+		t.Fatal(err)
+	}
+	runner.SetSigner(t, func(string) (string, error) { return "", runner.ErrReviewSignature })
+	rec, _ := g.run(t, judging(func(t *testing.T, _ string) agent.Result { return judgeMerge(t, "sound") }))
+	if rec == nil || rec.MergeJudge != nil || rec.Status != runstore.StatusFailed {
+		t.Fatalf("record = %+v, want a failed run with no verdict", rec)
 	}
 }
