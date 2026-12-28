@@ -202,6 +202,13 @@ func (p *Provider) Comments(ctx context.Context, number int) ([]gitprov.Comment,
 	return all, nil
 }
 
+// GeneralComments is the pull request's general (issue) comments alone, without
+// the review-thread and review reads Comments also makes.
+func (p *Provider) GeneralComments(ctx context.Context, number int) ([]gitprov.Comment, error) {
+	slug, known := p.appSlug(ctx)
+	return p.issueComments(ctx, number, slug, known)
+}
+
 type threadsPage struct {
 	Repository *struct {
 		PullRequest *struct {

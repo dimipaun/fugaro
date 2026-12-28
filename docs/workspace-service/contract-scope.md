@@ -135,7 +135,7 @@ any of that: it calls the constructor and gets the workspace's resolver, never a
    slips (`/v1/slip`, `/v1/slip/claim`), the workflow secrets (`/v1/workflow-secrets`), the build
    tokens (`/v1/build/token`, `/v1/build/credentials`), the read mints (`/v1/bitbucket/read-token`,
    `/v1/github/read-token`), the merge mint (`/v1/github/merge-token`), the label route
-   (`/v1/github/labels`) and the issue route (`/v1/github/issues`). A member's run keeps calling its
+   (`/v1/github/labels`), the ladder's comment (`/v1/github/ladder-comments`) and the issue route (`/v1/github/issues`). A member's run keeps calling its
    **own project's** service for those, and an installation serves all of them as it does today.
 
 6. **The keep-warm route carries no secret (R14, D2985, F33).** `WorkspaceKeepWarmPath` is where a run
