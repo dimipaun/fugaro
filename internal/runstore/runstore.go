@@ -1622,6 +1622,11 @@ type StageTiming struct {
 	// stage the service never answered a call of, and every record written
 	// before the member existed.
 	Fallback bool `json:"fallback,omitempty"`
+	// PeakMemoryBytes is the kernel's high-water mark of the job's memory as
+	// read when the stage and its verifies ended. The mark never falls, so it
+	// is the job's peak so far: the stage that raised it is the first to show
+	// the new figure. Absent when it could not be read.
+	PeakMemoryBytes *int64 `json:"peak_memory_bytes,omitempty"`
 }
 
 // CredentialOAuth is the word for a Claude OAuth credential in this record:
@@ -1858,6 +1863,9 @@ type Record struct {
 	CostUSD       float64         `json:"cost_usd"` // the model spend (design §4.6)
 	Cost          *Cost           `json:"cost,omitempty"`
 	Stages        []StageTiming   `json:"stages,omitempty"`
+	// MemoryLimitBytes is the memory of the run's job profile, absent for a run
+	// on no profile job or whose policy could not say.
+	MemoryLimitBytes *int64 `json:"memory_limit_bytes,omitempty"`
 	// Switches is the run's switch log (D140, C1.16): every credential
 	// switch the credentials service reported on one of this run's calls,
 	// in the order the gateway settled the answers that carried them, each

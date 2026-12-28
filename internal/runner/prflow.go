@@ -1465,7 +1465,7 @@ func (r *run) runningSection(stage string, during bool) string {
 			what = p
 		}
 	}
-	return r.sectionLines(head, what, r.checkpointReportPart(), r.testsPart(records), r.buildPart(), r.pushedPart(records), r.costPart(), r.updated("updated"))
+	return r.sectionLines(head, what, r.checkpointReportPart(), r.testsPart(records), r.buildPart(), r.pushedPart(records), r.costPart(), PeakMemoryText(r.rec.Stages, r.rec.MemoryLimitBytes), r.updated("updated"))
 }
 
 // pushedVerified reports whether sha has a passing test on a clean tree.
@@ -1510,7 +1510,7 @@ func (r *run) finalSection(ready bool, reason string, records []verify.Record) s
 	case r.rec.Status == runstore.StatusCancelled:
 		head = "**Cancelled**"
 	}
-	return r.sectionLines(head, why, r.checkpointReportPart(), r.rigorPart(), r.enginePart(), r.testsPart(records), r.buildPart(), reviewsPart(r.rec.Reviews, r.findingsPolicy()), r.levelsPart(), r.narrowText, r.binariesPart(), r.promotePart(), r.costPart(), r.handBackPart(), r.titlePart(), r.updated("finished"))
+	return r.sectionLines(head, why, r.checkpointReportPart(), r.rigorPart(), r.enginePart(), r.testsPart(records), r.buildPart(), reviewsPart(r.rec.Reviews, r.findingsPolicy()), r.levelsPart(), r.narrowText, r.binariesPart(), r.promotePart(), r.costPart(), PeakMemoryText(r.rec.Stages, r.rec.MemoryLimitBytes), r.handBackPart(), r.titlePart(), r.updated("finished"))
 }
 
 // ---- finalize ----

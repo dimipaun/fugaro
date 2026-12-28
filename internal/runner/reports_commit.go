@@ -155,7 +155,7 @@ func (r *run) reportsCommitStep(ctx context.Context) error {
 		}
 	}
 	r.rec.Stages = append(r.rec.Stages, runstore.StageTiming{
-		Name: reportsCommitStage, StartedAt: started.UTC(), DurationS: r.d.Now().Sub(started).Seconds(),
+		Name: reportsCommitStage, StartedAt: started.UTC(), DurationS: r.d.Now().Sub(started).Seconds(), PeakMemoryBytes: peakMemory(),
 	})
 	r.save(ctx)
 	if err != nil {

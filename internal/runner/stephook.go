@@ -226,6 +226,7 @@ func (r *run) stepTiming(name string, started time.Time) runstore.StageTiming {
 		Agents:           &zero,
 		Repeats:          &zero,
 		ServedBy:         runstore.CredentialForAuth(),
+		PeakMemoryBytes:  peakMemory(),
 	}
 }
 

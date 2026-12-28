@@ -606,6 +606,40 @@ func TestDiagnosePrintsStagesAndTolerated(t *testing.T) {
 	}
 }
 
+func TestDiagnosePrintsPeakMemory(t *testing.T) {
+	f := newCloudFixture(t)
+	const id = "20260927-100000-abce"
+	exec := seedRun(t, f, id, "", "someone@example.com", true)
+	ctx := context.Background()
+	b, _ := blob.OpenBucket(ctx, f.bucket)
+	defer b.Close()
+	peak, limit := int64(3<<29), int64(8<<30)
+	rec := &runstore.Record{Version: 1, RunID: id, Repo: "acme/app", Workflow: "web", Execution: exec,
+		Status: runstore.StatusSucceeded, Stage: "writeback", Outcome: runstore.OutcomeReady, MemoryLimitBytes: &limit,
+		Stages: []runstore.StageTiming{{Name: "implement", PeakMemoryBytes: &peak}, {Name: "review"}}}
+	if err := runstore.Open(b, appSlug, id).WriteRecord(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := execute(t, "diagnose", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "Memory:   peak 1.5 GiB of 8.0 GiB\n") {
+		t.Fatalf("no peak:\n%s", out)
+	}
+	out, _, err = execute(t, "diagnose", "--json", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d Diagnosis
+	if err := json.Unmarshal([]byte(out), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.MemoryLimitBytes == nil || *d.MemoryLimitBytes != limit || d.Stages[0].PeakMemoryBytes == nil || d.Stages[1].PeakMemoryBytes != nil {
+		t.Fatalf("document = %s", out)
+	}
+}
+
 // TestDiagnosePrintsTheSwitchLog: the run's switch log (C1.16, D140) and the
 // source that served each stage (C1, CS8) are on the record and neither reached
 // a JSON the console reads, so the console could not draw the fallback a step

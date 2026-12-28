@@ -277,6 +277,10 @@ func TestMemoryReasonNamesALargerProfile(t *testing.T) {
 			if got := r.memoryReason(context.Background()); got != "The tests ran out of memory"+tc.want || utf8.RuneCountInString(got) > 140 {
 				t.Errorf("reason = %q (%d)", got, utf8.RuneCountInString(got))
 			}
+			limit := r.memoryLimit(context.Background())
+			if (tc.job == "") != (limit == nil) || limit != nil && *limit != 8<<30 {
+				t.Errorf("limit = %v", limit)
+			}
 		})
 	}
 }

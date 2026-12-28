@@ -268,6 +268,7 @@ func (r *run) runGate(ctx context.Context, steps []recipe.Step) (gateResult, err
 		kind := gateVerifyKind(s.Command)
 		memory := r.watchMemory()
 		rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: kind, Settings: r.verifySettings, AllShards: kind != verify.KindLint, Fence: r.childFence(), Env: r.stageVars(r.env, "", verifyIntermediate), Runner: true, Held: r.runnerVerifyRecords(), BeforeShards: r.lazyRestore})
+		r.notePeakMemory()
 		if err != nil {
 			return gateResult{}, err
 		}
@@ -508,6 +509,7 @@ func (r *run) verifyRecord(ctx context.Context, o verify.Options, what string) (
 	o.BeforeShards = r.lazyRestore
 	memory := r.watchMemory()
 	rec, err := verify.Run(ctx, o)
+	r.notePeakMemory()
 	if err != nil {
 		r.d.Log.Warn("verifying "+what+" failed", "err", r.redact(err.Error()))
 		return verify.Record{}, false

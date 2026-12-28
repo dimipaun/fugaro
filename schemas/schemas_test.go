@@ -1120,6 +1120,7 @@ func TestTaskSchemaAcceptsFollowUp(t *testing.T) {
 }
 
 func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
+	peak := int64(8 << 30)
 	sch := compile(t, "result.schema.json")
 	at := time.Date(2026, 9, 27, 10, 0, 0, 0, time.UTC)
 	deadline, finished := at.Add(time.Hour), at.Add(10*time.Minute)
@@ -1228,7 +1229,8 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 		// do: a member the runner writes and the schema does not name is a
 		// record the schema rejects (C1, CS8).
 		Stages: []runstore.StageTiming{{Name: "implement", StartedAt: at, DurationS: 61, ModelUSD: 0.42, ModelNotionalUSD: 0.12, Model: "claude-sonnet-5-5", Calls: &calls, Agents: &agents,
-			Source: &routing.SourceName{Kind: routing.KindProvider, Name: "openrouter"}, Fallback: true}},
+			Source: &routing.SourceName{Kind: routing.KindProvider, Name: "openrouter"}, Fallback: true, PeakMemoryBytes: &peak}},
+		MemoryLimitBytes: &peak,
 		// The switch log (C1.16, D140): the service's record of a credential
 		// change beside the cache-miss estimate only the gateway can compute,
 		// including the one a tier's unmeasured cache behaviour leaves
