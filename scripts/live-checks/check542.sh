@@ -1392,6 +1392,13 @@ step_audit() {
     fact audit PASS "none of this run's ${MINT_ANSWERED} mint call(s) was admitted (each was refused with the class's own answer), so the rule this row checks holds in the direction that applies: a refusal taken before the caller is verified writes NO line, and the log carries ${rows:-0} merge_mint line(s) in the last ${LOG_FRESHNESS} — none of them with the pre-verification status${unchecked_clause}. The 'one line per mint' half is unmeasured here because no caller was admitted on this installation (the daemon-identity row names why)"
     return 0
   fi
+  # Cloud Logging lags a request by seconds: read again before calling a line missing.
+  if [ -n "$missing" ] && [ "${AUDIT_READS:=1}" -lt 12 ]; then
+    AUDIT_READS=$((AUDIT_READS + 1))
+    sleep "${CHECK542_AUDIT_WAIT_SECONDS:-10}"
+    step_audit
+    return 0
+  fi
   if [ -n "$missing" ]; then
     fact audit FAIL "the service wrote no merge_mint line of this run's with status ${missing}, at or after the instant the call went out (up to ${LOG_SKEW_SECONDS}s of clock slack), for the call(s) this run made as an ADMITTED caller (${want}): every mint and every refusal after the caller is verified writes exactly one line, and a call with no line is the one thing that rule forbids (C1.13, D143). A line of another caller's with the same status does not stand in for it: this row matches the line's own instant against the instant of the call. If the calls were made in the last minute or two, Cloud Logging's own lag is the other reading — wait and run this check again. The log carries ${rows:-0} merge_mint line(s) in the last ${LOG_FRESHNESS}, and what they say is in $SCRATCH/audit.txt"
     return 0
