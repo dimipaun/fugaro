@@ -15,7 +15,7 @@
 // ee/identitysvc/rootkey/terraform). Run it from the repository root:
 //
 //	go run ./ee/identitysvc/cmd/keyset-sign \
-//	  -key-version projects/P/locations/L/keyRings/R/cryptoKeys/K/cryptoVersions/1 \
+//	  -key-version projects/P/locations/L/keyRings/R/cryptoKeys/K/cryptoKeyVersions/1 \
 //	  -root-kid root-2026-11 -jwks jwks.json -seq 1 -out gs://P-keyset/keyset.json
 //
 // The command has no way to sign but Cloud KMS and no way to wait for anything:
@@ -113,7 +113,7 @@ func run(args []string, out io.Writer, env environment, open ringOpener) error {
 	}
 	flags := flag.NewFlagSet("keyset-sign", flag.ContinueOnError)
 	flags.SetOutput(out)
-	keyVersion := flags.String("key-version", "", "the root key version to sign with, as Cloud KMS names it (projects/P/locations/L/keyRings/R/cryptoKeys/K/cryptoVersions/N): an asymmetric key has no primary version, so there is no default")
+	keyVersion := flags.String("key-version", "", "the root key version to sign with, as Cloud KMS names it (projects/P/locations/L/keyRings/R/cryptoKeys/K/cryptoKeyVersions/N): an asymmetric key has no primary version, so there is no default")
 	rootKID := flags.String("root-kid", "", "the root key's own id, which the envelope's header carries and P8 pins")
 	jwksPath := flags.String("jwks", "", "the JWKS to publish, as the identity service serves it at /.well-known/jwks.json")
 	seq := flags.Int64("seq", 0, "the sequence number that orders this set against the ones before it, above the last signed set's: a verifier refuses a set below the highest one it has stored (O7)")

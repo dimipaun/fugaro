@@ -46,7 +46,7 @@ import (
 
 const (
 	commandRootKID     = "root-2026-11"
-	commandRootVersion = "projects/fugaro-root/locations/europe-west1/keyRings/root/cryptoKeys/keyset/cryptoVersions/1"
+	commandRootVersion = "projects/fugaro-root/locations/europe-west1/keyRings/root/cryptoKeys/keyset/cryptoKeyVersions/1"
 	commandJWKSKID     = "identity-2026-11"
 )
 

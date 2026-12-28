@@ -451,7 +451,7 @@ func rkMemberPattern(t *testing.T, condition string) string {
 func TestRootKeyInfraTheCommandSignsWithTheVersionTheRootNames(t *testing.T) {
 	version := rkBlock(t, `output "key_version"`)
 	value, ok := tfAttr(version, "value")
-	if !ok || tfCompact(value) != `"${google_kms_crypto_key.root.id}/cryptoVersions/1"` {
+	if !ok || tfCompact(value) != `"${google_kms_crypto_key.root.id}/cryptoKeyVersions/1"` {
 		t.Errorf("the root key project's key_version output writes %q: the signing command signs with the version this names, and a value assembled anywhere else is one the owner has to keep in step with the key by hand (A4, O7)", value)
 	}
 	key := rkBlock(t, `output "root_key"`)

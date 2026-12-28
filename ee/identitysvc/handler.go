@@ -108,8 +108,8 @@ func NewHandler(signer *Signer, opts ...HandlerOption) *Handler {
 	return h
 }
 
-// Mux is the service's routes. The assertion route is the whole of it in A1;
-// the JWKS publication A2 adds mounts here beside it.
+// Mux is the assertion route. The program mounts the key documents (KeySet) and
+// the paired list (PairedListHandler) beside it.
 func (h *Handler) Mux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle(RouteAssertion, h)
