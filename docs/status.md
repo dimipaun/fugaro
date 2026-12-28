@@ -125,7 +125,7 @@ As of 2026-12-27 (US Eastern), after release 0.50.0: read from `main` at `4998f4
 
 | Spec | State |
 | --- | --- |
-| environment-faults | 0/4: planned 2026-12-27, no task approved (#6700); D5480–D5483 answered; owner-run Check 1810 comes before T3; docs/environment-faults |
+| environment-faults | 0/4: all tasks approved 2026-12-27, not to start until the owner says (#6700); D5480–D5483 answered; owner-run Check 1810 comes before T3; docs/environment-faults |
 | escalation-ladder-switch-on | 0/22: all tasks approved by the owner 2026-12-27, not to start until the owner says so (#6993); D5440–D5443, D5455, D5458–D5461, D5467 and D5473 answered; docs/escalation-ladder-switch-on |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
