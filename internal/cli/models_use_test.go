@@ -336,11 +336,14 @@ func TestModelsUseEditsTheMinimalLayerFileOnlyUntilALayerIsPublished(t *testing.
 	})
 }
 
-// TestModelsUseEditsARecordedShell: a shell that records a layer generation is
-// not the placeholder `fugaro update` seeds over — a file the config records a
-// generation for is the owner's own, which the next update publishes or
-// re-seeds (#7146) — so a project-layer write lands in it, unlike the same
-// three anchors with no record at all, which the subtest above refuses.
+// TestModelsUseEditsARecordedShell: a shell that records the generation
+// published now is not the placeholder `fugaro update` seeds over — it is the
+// owner's document cut to the anchors, which the next update publishes (#7146)
+// — so a project-layer write lands in it, unlike the same three anchors with no
+// record at all, which the subtest above refuses. A record of any other
+// generation is the placeholder: the runs bucket keeps every generation, so a
+// record that reads says nothing about the layer being the one it was written
+// from.
 func TestModelsUseEditsARecordedShell(t *testing.T) {
 	modelsWriteHomeWith(t, modelsUseLayerProject)
 	rigorPublishedLayer(t, true, nil)
