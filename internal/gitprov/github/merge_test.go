@@ -355,3 +355,103 @@ func TestGithubIsNotExemptFromTheMergeMint(t *testing.T) {
 		t.Fatal("the GitHub provider does not take a merge mint at all")
 	}
 }
+
+// mergeAnswers is a pull request open at mergeHead whose merge endpoint
+// answers status and body, recording what it was sent.
+func mergeAnswers(t *testing.T, status int, body, retryAfter string, sent *map[string]any) *Provider {
+	t.Helper()
+	p := fakeAPI(t, func(w http.ResponseWriter, r *http.Request) bool {
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/repos/acme/web/pulls/12":
+			io.WriteString(w, pullJSON(12, "Add search", mergeHead, false))
+			return true
+		case r.Method == "PUT" && r.URL.Path == "/repos/acme/web/pulls/12/merge":
+			if sent != nil {
+				if err := json.NewDecoder(r.Body).Decode(sent); err != nil {
+					t.Error(err)
+				}
+			}
+			if retryAfter != "" {
+				w.Header().Set("Retry-After", retryAfter)
+			}
+			w.WriteHeader(status)
+			io.WriteString(w, body)
+			return true
+		}
+		return false
+	})
+	p.UseMergeMint(&testMint{})
+	return p
+}
+
+func TestMergeRefusedIsNotAnOutage(t *testing.T) {
+	for _, c := range []struct {
+		name               string
+		status             int
+		body, retryAfter   string
+		refused, headMoved bool
+		reason             string
+	}{
+		{"not permitted", 403, `{"message":"Resource not accessible by integration"}`, "", true, false, "Resource not accessible"},
+		{"method not allowed", 405, `{"message":"Merge commits are not allowed on this repository."}`, "", true, false, "Merge commits are not allowed"},
+		{"conflict", 409, `{"message":"Merge conflict"}`, "", true, false, "Merge conflict"},
+		{"unprocessable", 422, `{"message":"Validation Failed"}`, "", true, false, "Validation Failed"},
+		{"no message", 405, ``, "", true, false, "without a reason"},
+		{"not merged", 200, `{"merged":false,"message":"Pull Request is not mergeable"}`, "", true, false, "not mergeable"},
+		{"head changed", 409, `{"message":"Head branch was modified. Review and try the merge again."}`, "", false, true, "Head branch was modified"},
+		{"primary rate limit", 403, `{"message":"API rate limit exceeded for installation ID 1."}`, "", false, false, ""},
+		{"secondary rate limit", 403, `{"message":"You have exceeded a secondary rate limit."}`, "", false, false, ""},
+		{"retry after", 403, `{"message":"slow down"}`, "60", false, false, ""},
+		{"too many requests", 429, `{"message":"slow down"}`, "", false, false, ""},
+		{"server error", 502, `{"message":"Server Error"}`, "", false, false, ""},
+	} {
+		err := mergeAnswers(t, c.status, c.body, c.retryAfter, nil).Merge(ctx, 12, mergeHead)
+		if err == nil {
+			t.Errorf("%s: Merge succeeded", c.name)
+			continue
+		}
+		if got := errors.Is(err, gitprov.ErrMergeRefused); got != c.refused {
+			t.Errorf("%s: refused = %t, want %t: %v", c.name, got, c.refused, err)
+		}
+		if got := errors.Is(err, gitprov.ErrHeadMoved); got != c.headMoved {
+			t.Errorf("%s: head moved = %t, want %t: %v", c.name, got, c.headMoved, err)
+		}
+		if !strings.Contains(err.Error(), c.reason) {
+			t.Errorf("%s: %v does not say %q", c.name, err, c.reason)
+		}
+	}
+
+	p := mergeAnswers(t, 200, `{"merged":true}`, "", nil)
+	p.api.HTTP = &http.Client{Transport: lostOnPut{}}
+	if err := p.Merge(ctx, 12, mergeHead); err == nil || errors.Is(err, gitprov.ErrMergeRefused) {
+		t.Errorf("lost connection: Merge = %v, want a plain error", err)
+	}
+}
+
+// lostOnPut drops the connection on the merge call only.
+type lostOnPut struct{}
+
+func (lostOnPut) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method == "PUT" {
+		return nil, errors.New("connection reset")
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func TestMergeBySendsTheMethod(t *testing.T) {
+	var _ gitprov.MethodMerger = (*Provider)(nil)
+	for _, method := range []string{"merge", "squash", "rebase", ""} {
+		var sent map[string]any
+		p := mergeAnswers(t, 200, `{"merged":true}`, "", &sent)
+		if err := p.MergeBy(ctx, 12, mergeHead, method); err != nil {
+			t.Fatal(err)
+		}
+		want, keys := any(method), 2
+		if method == "" {
+			want, keys = nil, 1
+		}
+		if len(sent) != keys || sent["sha"] != mergeHead || sent["merge_method"] != want {
+			t.Errorf("MergeBy(%q) sent %v", method, sent)
+		}
+	}
+}

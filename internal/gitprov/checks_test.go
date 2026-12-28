@@ -105,3 +105,34 @@ func TestChecksGreenOnlyWhenAllReportedPass(t *testing.T) {
 		t.Errorf("CIRed.String() = %q", got)
 	}
 }
+
+func TestChecksPassedIgnoresSkipped(t *testing.T) {
+	pass := CheckRun{Status: "completed", Conclusion: "success"}
+	runs := []CheckRun{pass, {Status: "completed", Conclusion: "skipped"}, {Status: "completed", Conclusion: "neutral"}}
+	if !ChecksPassed(runs) {
+		t.Errorf("ChecksPassed(%+v) = false", runs)
+	}
+	for _, other := range []CheckRun{
+		{Status: "completed", Conclusion: "failure"},
+		{Status: "completed", Conclusion: "cancelled"},
+		{Status: "completed"},
+		{Status: "queued"},
+		{Status: "in_progress", Conclusion: "success"},
+	} {
+		if ChecksPassed([]CheckRun{pass, other}) {
+			t.Errorf("ChecksPassed(passing and %+v) = true", other)
+		}
+	}
+}
+
+func TestChecksPassedNeedsOneSuccess(t *testing.T) {
+	for _, runs := range [][]CheckRun{
+		nil,
+		{{Status: "completed", Conclusion: "skipped"}},
+		{{Status: "completed", Conclusion: "neutral"}, {Status: "completed", Conclusion: "skipped"}},
+	} {
+		if ChecksPassed(runs) {
+			t.Errorf("ChecksPassed(%+v) = true", runs)
+		}
+	}
+}
