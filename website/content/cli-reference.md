@@ -12836,7 +12836,12 @@ re-read and re-judged rather than overwritten. It refuses:
     a subset of the grantor's scope (a repository admin holding github/acme/api
     cannot grant github/acme/*);
   - a grant that would take the installation's last project admin away, your own
-    demotion included.
+    demotion included;
+  - lowering your own project admin role: another admin has to.
+
+A grant that lowers a project role also takes the person's IAM roles from Fugaro
+on the installation's project at once, which needs a project Owner. A role
+granted by hand stays.
 
 Writing the node needs roles/firebasedatabase.admin, held by the GCP project's
 owners and editors and by terraform.budget_admins — an admin stored in the node
@@ -12931,9 +12936,10 @@ Take one member off the installation, named by their email address.
 Two things happen, and nothing else does:
 
   - The roster (the installation's grants node) drops every grant that names
-    the address. The IAM grants are not touched here: an operator's next
-    `fugaro update` removes the invoker grants the roster no longer carries, and
-    writes this machine's own operator and admin lists from it.
+    the address. Their IAM roles on the installation's project are revoked at
+    once, which needs a project Owner. An operator's next `fugaro update`
+    removes the grants elsewhere that the roster no longer carries, and writes
+    this machine's own operator and admin lists from it.
   - The installation's intake deletes the secrets stored under the member's own
     prefix, found by the owner annotation it wrote (R10). No value is read or
     printed anywhere: the intake has no route that answers one.
@@ -13055,6 +13061,9 @@ that differs and the command that settles it (fugaro update).
 
 With a Firebase budget, updates read the roster instead of these lists: use
 fugaro user grant and fugaro user revoke there.
+
+It also takes the member's IAM roles from Fugaro on the installation's project at
+once, which needs a project Owner. A role granted by hand stays.
 
 Run it in your own terminal, with your own credentials. A coding agent's
 session is refused.

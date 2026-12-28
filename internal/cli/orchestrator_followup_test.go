@@ -118,9 +118,9 @@ func TestOrchestratorFollowUpWaitsOutADoubt(t *testing.T) {
 	wantFollowUpBusy(t, f, l, req, "may be newer")
 }
 
-// A task the release behind stored says nothing of the newest run: its re-issue
-// is the same task, and the stored one stands.
-func TestOrchestratorFollowUpKeepsAStoredTaskThatClaimsNothing(t *testing.T) {
+// A stored task that claims nothing of the newest run, and never started, is
+// the same task: its re-issue writes this launch's own reading (#7152).
+func TestOrchestratorFollowUpReissuesAStoredTaskThatClaimsNothing(t *testing.T) {
 	ctx := context.Background()
 	f, l, req := followUpFixture(t)
 	if err := l.LaunchFollowUp(ctx, req); err != nil {
@@ -133,7 +133,7 @@ func TestOrchestratorFollowUpKeepsAStoredTaskThatClaimsNothing(t *testing.T) {
 	if err := l.LaunchFollowUp(ctx, req); err != nil {
 		t.Fatal(err)
 	}
-	if got := readSpec(t, f.cloudFixture, fuID); got.PreviousRunNewest || len(f.run.Executions()) != 1 {
+	if got := readSpec(t, f.cloudFixture, fuID); !got.PreviousRunNewest || len(f.run.Executions()) != 1 {
 		t.Fatalf("task = %+v, %d executions", got, len(f.run.Executions()))
 	}
 }

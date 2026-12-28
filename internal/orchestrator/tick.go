@@ -123,6 +123,8 @@ type Tick struct {
 	// the direction a daemon that was given no run store, no provider and no
 	// log fails in.
 	Ladder LadderSeams
+	// ladderBusy is since when each item's ladder launch has answered busy.
+	ladderBusy map[string]time.Time
 	// Stalled is what this cycle does about an item whose pull request is
 	// stalled (SF4 of docs/stalled-pr-follow-up): the reading its runs and paths
 	// are gathered through, the launcher its follow-up is started by, and the
@@ -632,6 +634,8 @@ type cycle struct {
 	swept   bool
 	// nodeCross is cross as each node's own upstream step left it, by node index.
 	nodeCross map[int]crossPhases
+	// ladderSince is the busy clock of the item the ladder is on.
+	ladderSince time.Time
 }
 
 // skipUnreadableRepo records one repository whose own configuration a launch
@@ -1729,11 +1733,12 @@ func (c *cycle) compactAt(ctx context.Context, i int) error {
 // op that writes it is admitted over target only when it strictly shrinks
 // (patch.go), and a write that lands no drop should not be a write at all.
 func (c *cycle) compactNode(ctx context.Context, i int) (CompactReport, bool, error) {
-	_, rep := Compact(c.state, c.now)
+	free := c.unreferenced(ctx)
+	_, rep := Compact(c.state, c.now, free...)
 	if len(rep.Dropped) == 0 {
 		return rep, false, nil
 	}
-	next, err := Apply(c.state, Patch{BaseRev: c.state.Rev, Ops: []Op{{Op: OpCompact}}}, Actor{Class: Daemon, Now: c.now})
+	next, err := Apply(c.state, Patch{BaseRev: c.state.Rev, Ops: []Op{{Op: OpCompact}}}, Actor{Class: Daemon, Now: c.now, Unreferenced: free})
 	if err != nil {
 		if errors.Is(err, ErrTooLarge) {
 			// The compaction dropped something and still did not make the node
@@ -1759,6 +1764,54 @@ func (c *cycle) compactNode(ctx context.Context, i int) (CompactReport, bool, er
 		}
 	}
 	return rep, true, nil
+}
+
+// orchestratorLister is a CrossReader that can also name every orchestrator,
+// which is what it takes to know who depends on an item of this one.
+type orchestratorLister interface {
+	Orchestrators(ctx context.Context) ([]string, error)
+}
+
+// unreferenced is the bound node's long-idle review items that no item of any
+// orchestrator depends on. Any read that cannot be made answers none.
+func (c *cycle) unreferenced(ctx context.Context) []string {
+	// shortcut: read again every cycle while a candidate stays referenced;
+	// cache it if those reads ever cost something.
+	lister, ok := c.tick.Cross.(orchestratorLister)
+	if !ok || !slices.ContainsFunc(c.state.WorkItems, func(w WorkItem) bool { return idleInReview(c.state, w, c.now) }) {
+		return nil
+	}
+	ids, err := lister.Orchestrators(ctx)
+	if err != nil {
+		return nil
+	}
+	self := c.agentID()
+	if !slices.Contains(ids, self) {
+		ids = append(ids, self)
+	}
+	var names []string
+	for _, id := range ids {
+		shards, err := c.tick.Cross.Shards(ctx, id)
+		if err != nil {
+			return nil
+		}
+		for _, s := range shards {
+			for _, w := range s.WorkItems {
+				for _, dep := range w.DependsOn {
+					if ref, cross, err := depRef(dep); err == nil && cross && ref.Orchestrator == self {
+						names = append(names, ref.Item)
+					}
+				}
+			}
+		}
+	}
+	var free []string
+	for _, w := range c.state.WorkItems {
+		if !slices.ContainsFunc(names, func(n string) bool { return itemNamed(w, n) }) {
+			free = append(free, w.ID)
+		}
+	}
+	return free
 }
 
 // capped records one node this cycle could not bring under its size target,

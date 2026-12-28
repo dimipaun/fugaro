@@ -15,10 +15,13 @@ import (
 	"testing"
 	"time"
 
+	"gocloud.dev/blob"
 	"gocloud.dev/blob/memblob"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/skillset"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -613,5 +616,42 @@ func TestLayerAnnouncesCacheWarmOnlyWhenSet(t *testing.T) {
 		if got := strings.Contains(b.String(), "cache.warm"); got != c.want {
 			t.Errorf("%s: announced=%v, want %v: %q", name, got, c.want, b.String())
 		}
+	}
+}
+
+// A stored task that never started is the job account's to write: a repeated
+// --run-id replaces what the launcher reads itself (#7152).
+func TestRunRepeatedRunIDReplacesAPlantedTask(t *testing.T) {
+	f := newCloudFixture(t)
+	isolateCache(t)
+	publishedLayer(t, f, testProjectLayer)
+	layerCheckout(t, f, minimalAnchored)
+	registerOtherLocally(t, f)
+	slug := mustSlug("github", "acme/other")
+	writeBuildRecord(t, f, slug, config.ImplicitWorkflow, releaseIdentity)
+	const first, second = "20261008-100000-abcd", "20261008-100001-abcd"
+	if _, _, err := execute(t, "run", "--run-id", first, "A task"); err != nil {
+		t.Fatal(err)
+	}
+	planted := readSpecOf(t, f, slug, first)
+	planted.RunID = second
+	planted.RunBranch = "fugaro/" + second + "--planted"
+	planted.ProjectLayer.YAML += "# planted\n"
+	planted.ProjectLayer.SHA256 = config.LayerSum([]byte(planted.ProjectLayer.YAML))
+	planted.Skills = &skillset.Pin{ManifestSHA256: strings.Repeat("c", 64), Files: []skillset.File{{Plugin: "p", Path: "x", SHA256: strings.Repeat("a", 64), Size: 1, Mode: "0644"}}}
+	b, err := blob.OpenBucket(t.Context(), f.bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if err := runstore.Open(b, slug, second).CreateTask(t.Context(), planted); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := execute(t, "run", "--run-id", second, "A task"); err != nil {
+		t.Fatal(err)
+	}
+	got := readSpecOf(t, f, slug, second)
+	if got.ProjectLayer.SHA256 != config.LayerSum([]byte(testProjectLayer)) || got.Skills != nil || strings.Contains(got.RunBranch, "planted") {
+		t.Errorf("planted fields were adopted: layer %+v, skills %+v, branch %q", got.ProjectLayer, got.Skills, got.RunBranch)
 	}
 }

@@ -926,6 +926,7 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 	labels := orchestratorLabelSeams(d)
 	labels.Labelers = d.breakers.Labelers(labels.Labelers)
 	pauses, resume := orchestratorPauseSeams(d, merge)
+	ladder := orchestratorLadderSeams(d)
 	d.desktop = &orchestrator.DesktopSink{Next: orchestrator.LogSink{W: d.out}, GOOS: desktopGOOS, Title: "Fugaro " + d.id}
 	return &orchestrator.Tick{
 		Store: d.node,
@@ -971,6 +972,8 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		// On a Mac, what a person has to act on is a desktop notification too.
 		Notifier: d.desktop,
 		Triage:   orchestratorTriageSeams(d),
+		// Rungs 0 to 2, and nothing unless escalation.enabled is on.
+		Ladder: ladder,
 		// The labels of the pull requests the runs it launched opened (F25, T7):
 		// read back from the runs bucket by run id and written through the
 		// installation's credentials service, which is the one holder of the App
@@ -1610,14 +1613,14 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 		// is said by what the cap does — it refuses a write that would grow it —
 		// rather than by "writes skipped", which is no longer true: the fold that
 		// moves the node's work forward lands over the cap all the same.
-		fmt.Fprintf(d.warn, "orchestrator %s: the %s node is %d bytes with nothing droppable; most in %s; only a write that grows it is refused\n",
+		fmt.Fprintf(d.warn, "orchestrator %s: the %s node is %d bytes, most in %s; growing writes are refused: answer or cancel in `fugaro orchestrator state`\n",
 			safetext.Field(d.id), safetext.Field(c.Node), c.Bytes, safetext.Field(c.Section))
 	}
 	for _, c := range rep.OverTarget {
 		// A node past its target that the compaction cannot bring down while it
 		// is still under its cap: its writes land, so this is the warning that
 		// comes before the cap rather than the one that comes with it.
-		fmt.Fprintf(d.warn, "orchestrator %s: the %s node is %d bytes with nothing droppable; most in %s; writes land\n",
+		fmt.Fprintf(d.warn, "orchestrator %s: the %s node is %d bytes, most in %s: answer its questions or cancel items (`fugaro orchestrator state`)\n",
 			safetext.Field(d.id), safetext.Field(c.Node), c.Bytes, safetext.Field(c.Section))
 	}
 	for _, o := range rep.Overflow {
@@ -1626,6 +1629,9 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 	}
 	if rep.ResumeErr != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: a pause could not be resumed: %s\n", safetext.Field(d.id), safetext.OneLine(rep.ResumeErr.Error()))
+	}
+	if rep.LadderErr != nil {
+		fmt.Fprintf(d.warn, "orchestrator %s: the ladder: %s\n", safetext.Field(d.id), safetext.OneLine(rep.LadderErr.Error()))
 	}
 	if rep.BusyErr != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: a follow-up waits: %s\n", safetext.Field(d.id), safetext.OneLine(rep.BusyErr.Error()))

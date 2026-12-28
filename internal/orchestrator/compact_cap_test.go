@@ -2,6 +2,7 @@ package orchestrator_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -228,6 +229,7 @@ func TestCompactKeepsLiveWorkQuestionsAndProtectedIntents(t *testing.T) {
 		w.Brief = strings.Repeat("abandoned tail ", 60)
 		w.RunID = fmt.Sprintf("20261106-%06d-abcd", i)
 		w.Attempts = 1
+		w.RunID = fmt.Sprintf("20261101-%06d-abcd", len(s.WorkItems))
 		s.WorkItems = append(s.WorkItems, w)
 		s.Intents = append(s.Intents, reportedIntentFor(t, id, 1, now.Add(-48*time.Hour), now.Add(-48*time.Hour)))
 	}
@@ -347,8 +349,7 @@ func liveOnlyState(t *testing.T, now time.Time, items int) orchestrator.State {
 }
 
 // reviewOnlyState is a node at its size cap whose bulk is items waiting on a
-// merge: live work, which no compaction may drop — nothing about `review` is
-// terminal — so the node cannot shrink until the read that finishes the items
+// merge: live work, which no compaction may drop inside ReviewIdle — so the node cannot shrink until the read that finishes the items
 // runs. It is the shape the merge read has to reach even at the cap, and the
 // reports the runs of those items left are handed back with it.
 func reviewOnlyState(t *testing.T, now time.Time, n int) (orchestrator.State, []orchestrator.RunReport) {
@@ -356,7 +357,7 @@ func reviewOnlyState(t *testing.T, now time.Time, n int) (orchestrator.State, []
 	s := stateWithAQueuedItem(t, now)
 	s.WorkItems = nil
 	s.Intents = nil
-	approvedAt := now.Add(-30 * 24 * time.Hour)
+	approvedAt := now.Add(-2 * 24 * time.Hour)
 	reports := make([]orchestrator.RunReport, 0, n)
 	for i := range n {
 		id := intentItemID(i)
@@ -524,4 +525,104 @@ func TestAFullNodeOfLiveWorkSaysSoAndStillFolds(t *testing.T) {
 			})
 		}
 	})
+}
+
+// idleReviewState is a node over its target of long-idle review items beside
+// the ones that must stay (#7213).
+func idleReviewState(t *testing.T, now time.Time) orchestrator.State {
+	t.Helper()
+	s := o6Node(t, now)
+	s.WorkItems = nil
+	add := func(id string, age time.Duration, edit func(*orchestrator.WorkItem)) {
+		w := workItemOf(id)
+		w.Phase = orchestrator.PhaseReview
+		w.Brief = strings.Repeat("x", 1900)
+		w.Attempts = 1
+		w.RunID = fmt.Sprintf("20261101-%06d-abcd", len(s.WorkItems))
+		if edit != nil {
+			edit(&w)
+		}
+		s.WorkItems = append(s.WorkItems, w)
+		s.Intents = append(s.Intents, orchestrator.Intent{ID: orchestrator.IntentID(id, 1), RunID: w.RunID, At: now.Add(-age), ApprovalAt: now.Add(-age), SpecDigest: orchestrator.SpecDigest(w), Outcome: orchestrator.OutcomeSucceeded})
+	}
+	idle := orchestrator.ReviewIdle + time.Hour
+	add("young", orchestrator.ReviewIdle-time.Hour, nil)
+	add("asked", idle, nil)
+	add("asked-later", idle, nil)
+	add("held", idle, nil)
+	add("from-issue", idle, func(w *orchestrator.WorkItem) { w.External = "github:owner/repo#7" })
+	add("from-plan", idle, func(w *orchestrator.WorkItem) { w.PlanTask = "some-plan/from-plan" })
+	add("open-run", idle, nil)
+	s.Intents[len(s.Intents)-1].Outcome = ""
+	for i := range 6 {
+		add(fmt.Sprintf("idle-%d", i), idle, nil)
+	}
+	s.Decisions = []orchestrator.Decision{
+		{ID: orchestrator.StalledQuestionID("asked"), Question: "?", WaitingOn: orchestrator.OnPerson, At: now},
+		{ID: orchestrator.StalledQuestionID("asked-later-2"), Question: "?", WaitingOn: orchestrator.OnPerson, At: now},
+	}
+	s.Facts = map[string]orchestrator.Fact{orchestrator.HoldFactKey("held"): {Value: "wait", By: orchestrator.Person}}
+	return s
+}
+
+var keptInReview = []string{"young", "asked", "asked-later", "held", "from-issue", "from-plan", "open-run"}
+
+func TestCompactTakesOnlyLongIdleReviewItems(t *testing.T) {
+	now := o6Now()
+	s := idleReviewState(t, now)
+	// With nobody's word that nothing references them, review items stay.
+	if _, rep := orchestrator.Compact(s, now); len(rep.Aged) != 0 {
+		t.Errorf("aged %+v with the references unread", rep.Aged)
+	}
+	var all []string
+	for _, w := range s.WorkItems {
+		all = append(all, w.ID)
+	}
+	got, rep := orchestrator.Compact(s, now, all...)
+	for _, id := range keptInReview {
+		if _, ok := got.Item(id); !ok {
+			t.Errorf("the compaction dropped %s", id)
+		}
+	}
+	if len(rep.Aged) == 0 || rep.Aged[0].ID != "idle-0" || rep.Aged[0].Outcome != string(orchestrator.PhaseReview) {
+		t.Errorf("aged %+v, want the idle review items, oldest first", rep.Aged)
+	}
+}
+
+type otherOrchestrators struct {
+	states []orchestrator.State
+	err    error
+}
+
+func (o otherOrchestrators) Orchestrators(context.Context) ([]string, error) {
+	return []string{"orchestrator-b"}, nil
+}
+
+func (o otherOrchestrators) Shards(_ context.Context, id string) ([]orchestrator.State, error) {
+	if id != "orchestrator-b" {
+		return nil, o.err
+	}
+	return o.states, o.err
+}
+
+func TestDaemonKeepsAReviewItemAnotherOrchestratorDependsOn(t *testing.T) {
+	now := o6Now()
+	far := o6Node(t, now)
+	w := workItemOf("waits")
+	w.DependsOn = []string{"orchestrator-a/idle-0"}
+	far.WorkItems = []orchestrator.WorkItem{w}
+	for _, readErr := range []error{nil, errors.New("unreadable")} {
+		store := &compactStore{state: idleReviewState(t, now), etag: "etag-0"}
+		tick := capTick(t, store, now)
+		tick.Cross = otherOrchestrators{states: []orchestrator.State{far}, err: readErr}
+		if _, err := tick.Step(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := store.state.Item("idle-0"); !ok {
+			t.Errorf("read error %v: dropped the item another orchestrator depends on", readErr)
+		}
+		if _, ok := store.state.Item("idle-1"); ok != (readErr != nil) {
+			t.Errorf("read error %v: idle-1 kept=%v", readErr, ok)
+		}
+	}
 }

@@ -230,31 +230,31 @@ func unpublishedDestination(ctx context.Context, lc *localcfg.Config, next []byt
 // as the command names its change — and the pools are read off the node it
 // writes. A cut the publish would not take (a widening the file states, where
 // the node keeps the node's own pools) empties nothing.
-func cutEmptiedPools(ctx context.Context, cmd *cobra.Command, path string, old, next []byte, named []*namedPool) []string {
+func cutEmptiedPools(ctx context.Context, cmd *cobra.Command, path string, old, next []byte, named []*namedPool) ([]string, error) {
 	terminal := stdinIsTerminal(cmd.InOrStdin())
 	if terminal || agentMarker(os.Getenv, terminal) != "" {
-		return nil
+		return nil, nil
 	}
 	stage, m, err := publishPlan(ctx, cmd, path, next)
 	if err != nil || m == nil {
-		return nil
+		return nil, err
 	}
 	stage.e.r.o.wroteOver, stage.e.r.o.wrote, stage.e.r.o.named = old, next, named
 	stage.nameOwnEdit(ctx, m)
-	if len(m.loosening()) == 0 || !m.cutToNamed(io.Discard, "", "", false) {
-		return nil
+	if len(m.loosening()) == 0 || !m.cutToNamed(io.Discard, "", "", false) || m.raw == nil {
+		return nil, nil
 	}
 	released, err := m.releaseNode()
 	if err != nil {
-		return nil
+		return nil, unwrittenErr(err)
 	}
 	before, err := decodedNode(released)
-	if err != nil || before == nil {
-		return nil
+	if err != nil {
+		return nil, unwrittenErr(err)
 	}
 	cut, err := decodedNode(m.payload())
-	if err != nil || cut == nil {
-		return nil
+	if err != nil {
+		return nil, unwrittenErr(err)
 	}
 	var emptied []string
 	for _, p := range craftPoolsOf(before) {
@@ -262,7 +262,7 @@ func cutEmptiedPools(ctx context.Context, cmd *cobra.Command, path string, old, 
 			emptied = append(emptied, p.Name)
 		}
 	}
-	return emptied
+	return emptied, nil
 }
 
 // writePoolMembers writes an edit that takes members out of pools. A pool left
@@ -301,7 +301,11 @@ func writePoolMembers(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Sele
 	}
 	var node *projectpolicy.Policy
 	if emptied == "" {
-		if cut := cutEmptiedPools(cmd.Context(), cmd, target.path, old, next, named); len(cut) > 0 {
+		cut, err := cutEmptiedPools(cmd.Context(), cmd, target.path, old, next, named)
+		if err != nil {
+			return err
+		}
+		if len(cut) > 0 {
 			emptied = cut[0]
 		}
 	}

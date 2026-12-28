@@ -23,7 +23,7 @@ func TestActionsTokenSetAndTheOthers(t *testing.T) {
 // The permission is optional: absent it is not missing, held it is not extra,
 // and a write is extra.
 func TestActionsTokenPermissionIsOptional(t *testing.T) {
-	for level, want := range map[string]struct{ optional, extra int }{"": {1, 0}, "read": {0, 0}, "write": {0, 1}, "triage": {1, 1}} {
+	for level, want := range map[string]struct{ optional, extra int }{"": {4, 0}, "read": {3, 0}, "write": {3, 1}, "triage": {4, 1}} {
 		perms := map[string]string{"contents": "write", "pull_requests": "write", "issues": "write", "metadata": "read"}
 		if level != "" {
 			perms["actions"] = level
@@ -36,7 +36,7 @@ func TestActionsTokenPermissionIsOptional(t *testing.T) {
 		if len(rep.Missing) != 0 || len(rep.Optional) != want.optional || len(rep.Extra) != want.extra {
 			t.Errorf("actions %q: %+v", level, rep)
 		}
-		if want.optional == 1 && rep.Optional[0].Display() != "Actions: Read" {
+		if want.optional == 4 && rep.Optional[0].Display() != "Actions: Read" {
 			t.Errorf("optional gap is %q", rep.Optional[0].Display())
 		}
 	}

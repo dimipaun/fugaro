@@ -215,6 +215,15 @@ func (r CrossShards) Shards(ctx context.Context, agentID string) ([]State, error
 	return ReadShards(ctx, r.DB, agentID, r.Role)
 }
 
+// Orchestrators names every orchestrator with a node (NodeIDs).
+func (r CrossShards) Orchestrators(ctx context.Context) ([]string, error) {
+	keys, ok := r.DB.(Keys)
+	if !ok {
+		return nil, errors.New("orchestrator: this store cannot list the orchestrators")
+	}
+	return NodeIDs(ctx, keys)
+}
+
 // FindItem finds the item a reference names among one orchestrator's items: by
 // the work item's own id, or by the plan task it stands for (D3208, validItem).
 // A name that is both one item's id and another's plan task is the first of them

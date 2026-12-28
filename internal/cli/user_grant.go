@@ -190,7 +190,8 @@ func pairRefuses(grant bool) string {
 			"    a subset of the grantor's scope (a repository admin holding github/acme/api\n" +
 			"    cannot grant github/acme/*);\n" +
 			"  - a grant that would take the installation's last project admin away, your own\n" +
-			"    demotion included.\n"
+			"    demotion included;\n" +
+			"  - lowering your own project admin role: another admin has to.\n"
 	}
 	return "  - a pair outside the scope your own admin covers (a repository admin cannot\n" +
 		"    revoke a project-scope pair);\n" +
@@ -204,7 +205,11 @@ func pairRefuses(grant bool) string {
 // mobile access in the same act.
 func pairMobile(grant bool) string {
 	if grant {
-		return ""
+		return `
+A grant that lowers a project role also takes the person's IAM roles from Fugaro
+on the installation's project at once, which needs a project Owner. A role
+granted by hand stays.
+`
 	}
 	return `
 Revoking operator or admin at project scope, or a person's last pair, also takes
@@ -442,10 +447,12 @@ func userPairWrite(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config,
 				safetext.Field(member), role, safetext.Field(scope.String()), safetext.Field(lc.Name), did)
 			return nil
 		}
-		if !grant && userPairSelfRemoval(node.Grants, caller, member, role, scope) {
+		next, err := userPairJudge(lc, node.Grants, caller, member, role, scope, grant)
+		// A grant the judge refuses keeps its refusal: the only admin is told the
+		// node would hold none.
+		if (err == nil || !grant) && userPairSelfRemoval(node.Grants, caller, member, role, scope, grant) {
 			return fail(userErr("nothing was written: you cannot take away your own project admin role or last role; another admin has to"))
 		}
-		next, err := userPairJudge(lc, node.Grants, caller, member, role, scope, grant)
 		if err != nil {
 			return fail(err)
 		}
@@ -510,11 +517,18 @@ func userPairTakesIAM(held, next []accesslib.Grant, member string, role accessli
 	return replacing && scope.Kind == accesslib.ScopeProject && !role.AtLeast(old.Role)
 }
 
-// userPairSelfRemoval reports whether this revoke is the caller taking away their
-// own project admin role, which `user rm` refuses, or their own last grant, which
-// `user offboard` does.
-func userPairSelfRemoval(grants []accesslib.Grant, caller, member string, role accesslib.Role, scope accesslib.Scope) bool {
-	if !sameUserMemberFold(caller, member) || !userHoldsPair(grants, member, role, scope) {
+// userPairSelfRemoval reports whether this change is the caller taking away their
+// own project admin role, by a revoke or a demoting grant, which `user rm`
+// refuses, or revoking their own last grant, which `user offboard` does.
+func userPairSelfRemoval(grants []accesslib.Grant, caller, member string, role accesslib.Role, scope accesslib.Scope, grant bool) bool {
+	if !sameUserMemberFold(caller, member) {
+		return false
+	}
+	if grant {
+		old, ok := userGrantAt(grants, member, scope)
+		return ok && old.Role == accesslib.RoleAdmin && role != accesslib.RoleAdmin && scope.Kind == accesslib.ScopeProject
+	}
+	if !userHoldsPair(grants, member, role, scope) {
 		return false
 	}
 	return role == accesslib.RoleAdmin && scope.Kind == accesslib.ScopeProject || len(userGrantsOf(grants, member)) == 1

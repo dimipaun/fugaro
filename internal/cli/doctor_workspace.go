@@ -265,6 +265,11 @@ func doctorWorkspacePoolChecks(ctx context.Context, lc *localcfg.Config, node *p
 		return unreadable("the bundle (" + oneLineCLI(err.Error()) + ")")
 	}
 	if err := store.check(ctx); err != nil {
+		// Only a 404 is an absent container: see doctorRoutingBundleChecks.
+		var missing bundleContainerMissing
+		if !errors.As(err, &missing) {
+			return unreadable("the bundle (" + oneLineCLI(err.Error()) + ")")
+		}
 		return []doctorCheck{{ID: id, Severity: "warning",
 			Problem: fmt.Sprintf("the workspace %s declares %d shared credential(s) and has no bundle container (%s): nothing of the pool has a value to attach, so every entry it declares shared is offered to a member and served to nobody", safetext.Field(node.Name), len(node.Shared), pluginwire.Printable(store.id)),
 			Fix:     selfCommand() + " update (the workspace's own installation creates the container), then " + selfCommand() + " creds set NAME"}}

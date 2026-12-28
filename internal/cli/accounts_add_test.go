@@ -589,3 +589,17 @@ func TestAccountsAddUntypedOnARoutingProjectIsServed(t *testing.T) {
 		}
 	}
 }
+
+// Before update has retired the block, adding an old alias name would move
+// every key that means its target (#7194).
+func TestAccountsAddRefusesARetiredAlias(t *testing.T) {
+	_, localPath := settingsWriteHomeWith(t, "\nclaude_accounts:\n  team-b: {}\nclaude_account_aliases:\n  chk: team-b\n")
+	before := readFileString(t, localPath)
+	_, _, err := execute(t, "accounts", "add", "--shared", "chk")
+	if err == nil || !strings.Contains(err.Error(), "fugaro update") {
+		t.Fatalf("err = %v, want the refusal naming fugaro update", err)
+	}
+	if readFileString(t, localPath) != before {
+		t.Error("the refusal wrote the config")
+	}
+}

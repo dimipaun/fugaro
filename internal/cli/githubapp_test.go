@@ -4,12 +4,14 @@ package cli
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
@@ -98,6 +100,30 @@ func TestGitHubAppPreCheck(t *testing.T) {
 			t.Fatalf("%+v", c)
 		}
 	})
+}
+
+// The ladder's permissions are named only where the ladder is on; Actions keeps
+// its test_selection line either way.
+func TestDoctorNamesLadderPermissionsOnlyWhenOn(t *testing.T) {
+	newAppCheckerRig(t, &creds.PersonCheckInstallation{Installed: true, Optional: []string{"Actions: Read", "Administration: Read", "Checks: Read", "Commit statuses: Read"}})
+	for _, on := range []bool{false, true} {
+		lc := &localcfg.Config{Name: "aurora", GCPProject: initProject, Escalation: &localcfg.Escalation{Enabled: &on},
+			Repos: map[string]localcfg.Repo{"acme/app": {Provider: gitprov.KindGitHub, GitHubAppID: "12345"}}}
+		t.Chdir(t.TempDir())
+		lines := map[string]string{}
+		for _, c := range doctorGitHubApps(t.Context(), lc) {
+			if c.Severity == "info" {
+				lines[c.ID] = c.Problem
+			}
+		}
+		want := map[string]string{"github-app-optional:acme/app": "the GitHub App 12345 lacks Actions: Read on acme/app, which only test_selection needs"}
+		if on {
+			want["github-app-ladder:acme/app"] = "the GitHub App 12345 lacks Administration: Read, Checks: Read, Commit statuses: Read on acme/app, which the escalation ladder needs"
+		}
+		if !maps.Equal(lines, want) {
+			t.Errorf("on=%v: %q", on, lines)
+		}
+	}
 }
 
 // A repository name that is not owner/name never reaches the service.

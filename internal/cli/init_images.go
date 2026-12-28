@@ -965,6 +965,11 @@ func (s *imagesStage) prepare(ctx context.Context) (*mirror.Mirror, []imageItem,
 	if releaseVersion() == "" || len(items) == 0 {
 		return nil, nil, nil
 	}
+	// With no published document image_source is the agent's own to edit, and
+	// its owner's unsigned history image would be copied.
+	if r := s.e.r; r.agentPub == nil && agentMarker(os.Getenv, r.stdinTerminal()) != "" && !slices.Contains(mirror.DefaultSources, s.allow()[0]) {
+		return nil, nil, userErr("an agent session takes only the default image_source until a project config is published: run it in your own terminal")
+	}
 	m, err := newMirror(ctx, s.e.lc, s.allow())
 	if err != nil {
 		return nil, nil, err
