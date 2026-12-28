@@ -12,6 +12,8 @@ It is `fugaro/config.yaml` in `gs://fugaro-runs-<gcp-project>`. It holds the pro
 
 The checkout's `fugaro.yaml` carries `gcp_project: <id>` next to `project:`. It is the trust anchor: the GCP project is never guessed. Without it a command refuses and says which line to add, and `fugaro project repos add <owner/name>`, run in the checkout, writes it.
 
+The first project your machine sends your Google login to needs nothing more. For another one, name it once, in its checkout: `fugaro runs ls --gcp-project <gcp-project>`. Until then, commands that send your login there refuse and print that line.
+
 ## A local config on another machine (**per installation**)
 
 An owner or operator who wants the whole local config on a second machine — for `fugaro update`, `fugaro budget` and the other owner commands — runs it there, in their own terminal:

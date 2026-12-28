@@ -174,6 +174,9 @@ type personMint struct {
 // word for word, its argv is chosen from the account gcloud would mint as, and
 // nothing that worked before stops working.
 func personIdentity(ctx context.Context, url, what string) (personMint, error) {
+	if err := checkTokenProjects(); err != nil {
+		return personMint{}, err
+	}
 	cctx, cancel := context.WithTimeout(ctx, reviewIdentityTimeout)
 	defer cancel()
 	if doc := personADCDocument(); len(doc) != 0 {
