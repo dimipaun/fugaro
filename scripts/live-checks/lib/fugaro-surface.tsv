@@ -4,9 +4,6 @@ cmd	ab
 cmd	account
 cmd	accounts
 cmd	accounts add
-cmd	accounts alias
-cmd	accounts alias rm
-cmd	accounts alias set
 cmd	accounts cascade
 cmd	accounts cascade set
 cmd	accounts clear
@@ -343,10 +340,6 @@ flag	accounts add	bool		--shared
 flag	accounts add	bool	-h	--help
 flag	accounts add	value		--pool
 flag	accounts add	value		--type
-flag	accounts alias	bool	-h	--help
-flag	accounts alias	bool	-v	--verbose
-flag	accounts alias rm	bool	-h	--help
-flag	accounts alias set	bool	-h	--help
 flag	accounts cascade	bool	-h	--help
 flag	accounts cascade	bool	-v	--verbose
 flag	accounts cascade set	bool		--stop-after-exhaustion-per-window
