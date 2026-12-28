@@ -440,6 +440,13 @@ func (c *cycle) ladderAct(ctx context.Context, w WorkItem, step escalation.Step,
 		// spent on a run that never happened. The other direction is the
 		// reading's Running: a run that started with the write recording it not
 		// landed.
+		// A rung the node cannot take counts toward no bound, so its run would
+		// be launched again every cycle: the write is tried first, under an id
+		// of a run id's length, and not kept.
+		patch := c.ladderPatch(w, step, reason, head, "00000000-000000-0000", true)
+		if _, fits, err := c.applyOrCompact(ctx, c.state, patch, Actor{Class: Daemon, Now: c.now}); err != nil || !fits {
+			return err
+		}
 		runID, err := c.ladderStart(ctx, req)
 		if err != nil {
 			return c.ladderFailed(ctx, w, err)
@@ -702,6 +709,21 @@ func (c *cycle) ladderStart(ctx context.Context, req LadderRequest) (string, err
 // said for one that is not — and one write that cannot land must not end the
 // cycle (requirement 3).
 func (c *cycle) ladderRecord(ctx context.Context, w WorkItem, step escalation.Step, reason escalation.Reason, head, runID string, launched bool) (bool, error) {
+	st, ok, err := c.applyOrCompact(ctx, c.state, c.ladderPatch(w, step, reason, head, runID, launched), Actor{Class: Daemon, Now: c.now})
+	if err != nil {
+		return false, err
+	}
+	if !ok {
+		return false, nil
+	}
+	if err := c.commit(ctx, st); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// ladderPatch is the write ladderRecord makes.
+func (c *cycle) ladderPatch(w WorkItem, step escalation.Step, reason escalation.Reason, head, runID string, launched bool) Patch {
 	held := Escalation{}
 	if w.Escalation != nil {
 		held = *w.Escalation
@@ -719,17 +741,7 @@ func (c *cycle) ladderRecord(ctx context.Context, w WorkItem, step escalation.St
 		next.OuterAttempts++
 	}
 	op := Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: w.ID, Escalation: &next}}
-	st, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: []Op{op}}, Actor{Class: Daemon, Now: c.now})
-	if err != nil {
-		return false, err
-	}
-	if !ok {
-		return false, nil
-	}
-	if err := c.commit(ctx, st); err != nil {
-		return false, err
-	}
-	return true, nil
+	return Patch{BaseRev: c.state.Rev, Ops: []Op{op}}
 }
 
 // ladderSay writes the line the log keeps and posts the comment the pull

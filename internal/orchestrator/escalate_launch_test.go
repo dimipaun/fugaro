@@ -1365,3 +1365,36 @@ func TestLadderSeamsFeedTheBreakers(t *testing.T) {
 		t.Fatalf("a held call reports %+v", rep)
 	}
 }
+
+// TestLadderStartsNothingItCannotRecord: a rung the node has no room for would
+// never count toward its bound, so every cycle would launch it again.
+func TestLadderStartsNothingItCannotRecord(t *testing.T) {
+	now := o6Now()
+	w, its := spentOn(t, "wi-1", now, nil)
+	s := stack(t, now, []orchestrator.WorkItem{w}, its)
+	const room = 40
+	for i := 0; ; i++ {
+		filler := workItemOf(fmt.Sprintf("wi-q-%03d", i))
+		filler.Brief = strings.Repeat("work in flight ", 30)
+		s.WorkItems = append(s.WorkItems, filler)
+		if stateBytes(t, s) > orchestrator.MaxStateBytes-room {
+			s.WorkItems = s.WorkItems[:len(s.WorkItems)-1]
+			break
+		}
+	}
+	s = s.Clone()
+	s.WorkItems[1].Brief += strings.Repeat("x", orchestrator.MaxStateBytes-room-stateBytes(t, s))
+	h, l := ladderTick(t, s, now,
+		"20261107-120000-c0de", "20261107-130000-c0de", "20261107-140000-c0de", "20261107-150000-c0de")
+	l.reads["wi-1"] = reading(rigor.Pro, time.Hour, headA)
+
+	for range 4 {
+		if rep := h.step(); len(rep.Overflow) == 0 {
+			t.Fatalf("the node that could not take the rung is not named: %+v", rep)
+		}
+	}
+
+	if len(l.launched) != 0 {
+		t.Fatalf("launched %d runs the ledger cannot count", len(l.launched))
+	}
+}
