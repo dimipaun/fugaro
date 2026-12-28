@@ -5,19 +5,31 @@
 
 You are reading what a project's orchestrator has done, or is doing, to a pull request that stopped converging, and reporting it without promising a merge.
 
-A run's own recipe loop is not the last word. A pull request that stalls in a project whose orchestrator runs is picked up by that project's **orchestrator daemon** — one machine per project — which walks it up a ladder of rungs. Each rung is one step:
+A run's own recipe loop is not the last word. The ladder is **off unless `escalation.enabled` is on** in the local config of the machine that runs the **orchestrator daemon**, and the daemon reads it when it starts (`fugaro orchestrator install` restarts it). With it on, the daemon walks stalled pull requests up a ladder of rungs. It walks the main list only, never an imported plan or the backlog, and it leaves alone a halted run and a pull request a person's run made ready. Each rung is one step:
 
 - **R0 — the cheap first step.** The branch is put back on its base, the conflicts resolved and the tests re-run. It is spent once per head and at most twice per pull request, because a rebase run pushes a new head and without the cap an item could rebase forever.
 - **R1 — the floor, and today's behaviour rather than a step.** The item goes back to its own recipe loop. The ladder starts no run of its own for it.
 - **R2 — one stronger single pass.** The `escalate` recipe runs once for the item, on an engine stronger than the item's own: the next `strength` up, or the highest for a mode whose threshold row asks for it. Strengths are the project's (`fugaro engines set NAME --strength N`), so no repository can set them.
 - **R3 — the pull request itself.** The ladder stops spending runs of the item's recipe and reads the pull request instead: the head it will judge is reviewed by a run whose own work is reading it, then an advisory merge judge reads the same head and may only veto, and then the ladder may merge and file the findings it left open as follow-ups.
-- **R4 — the last resort.** A change that will not converge is split into sub-tasks scoped to the blocker the judge named. The same task is never relaunched.
+- **R4 — the last resort.** The item is stopped (`cancelled`). One sub-task scoped to the blocker the judge named is filed, unapproved; with no named blocker the user is asked. The same task is never relaunched.
 
-## The merge, and why it is rare
+## The merge
 
-The gate is a property of the code and not of anyone's judgement. The run behind the pull request is over, its commits are pushed with a changed-path set that is neither empty nor truncated, the host's own CI read is green, every changed path is `Routine` and no finding blocks — no critical one, and none high in a security path. Every reading is made at **one** head SHA and the merge names that same SHA, so a push in between refuses the merge; anything the gate cannot read at all refuses it too, the same way.
+The gate is code, and the judge can only block. The run behind the head is over and pushed, the head was reviewed and judged, the tests are proven (the host's checks, at least one succeeded; with `merge.tests: run` the run's own final test too), no finding is blocker or major, and the repository has merge rules (`merge.rules` at the base branch, or the shared `escalation.merge_rules`). **A repository with no merge rules merges nothing.** These always ask a person: agent instructions, `fugaro.yaml`, `.fugaro/`, CI files, `SECURITY.md`, the paths `security.patterns` names, a binary file, a cut diff, another base branch, and anything the gate cannot read. Every reading is made at one head SHA and the merge names it.
 
-The mode the project runs decides only **who is told**, never whether the gate applies. A mode whose ceiling is not a merge, every item in the Critical mode, and everything the gate refused all end by asking the user instead. A pull request that is still a **draft** is readied and then merged at the head it readied unless the machine has turned `escalation.ready_drafts` off, and that key ships **on**. So the outcome of a stall on a machine that wrote `false` is a question for the user, not a merge, and no merge is ever a run's or yours.
+Limits to tell the user when they apply:
+
+- Merging is GitHub only.
+- The Critical mode asks instead of merging.
+- A repository whose CI skips drafts gets a question for every stalled draft.
+- A draft is readied first, unless `escalation.ready_drafts` is off, and merged in a later cycle. A merged item is left `cancelled`.
+- A daemon with no local config file never merges.
+- With `merge.tests: run`, a follow-up or rebase whose last test was a selection asks.
+- An item with `publish` is never reviewed at rung 3, so it never merges.
+- A run going or paused on the pull request is waited for with no time bound.
+- The ladder ignores the running-run cap: switching it on can start a run for every stalled item at once.
+
+No merge is ever a run's or yours.
 
 Two bounds stop the ladder itself: a ceiling on how many of its own runs one item may spend, and the item's own cost ceiling, past which the decision stops spending and goes to rung 3 whatever rung the item is at. Every run the ladder starts is covered by the item's own standing approval, and an item nobody approved is one the ladder leaves exactly where it is.
 
@@ -32,4 +44,4 @@ Every move it makes posts one comment on the pull request and one line in the pr
 
 ## What to say
 
-Read the list before you say anything about a stalled pull request, and never tell the user a pull request is being climbed unless it is in that list: a project whose daemon does not walk the ladder has no items there, and its pull requests move only when a person moves them. Then say which rung the item is at, what its last transition was and why, what it has cost, and what is waiting on the user — never that Fugaro will merge it.
+Read the list before you say anything about a stalled pull request, and never tell the user a pull request is being climbed unless it is in that list: a daemon with the ladder off adds no items there, and its pull requests move only when a person moves them. Then say which rung the item is at, what its last transition was and why, what it has cost, and what is waiting on the user — never that Fugaro will merge it.
