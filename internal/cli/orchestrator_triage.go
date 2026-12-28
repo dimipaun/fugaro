@@ -171,7 +171,11 @@ func (t *orchestratorTriage) TriageInput(ctx context.Context, target orchestrato
 	if err != nil {
 		return GatherTriageInput(ctx, store, nil, rec)
 	}
-	return GatherTriageInput(ctx, store, prov, rec)
+	in, err := GatherTriageInput(ctx, store, prov, rec)
+	// The daemon's token can read CI now; letting triage act on it (cancel,
+	// restart) is a change the owner has not asked for (D5453).
+	in.CI = gitprov.CIUnknown
+	return in, err
 }
 
 // repoFor is the repository the run was for, derived once and from the side
@@ -335,8 +339,8 @@ func (t *orchestratorTriage) storeOf(ctx context.Context, runID string) (*runsto
 // GatherTriageInput is the one reading of the rule's input: the run's record as
 // it is stored, the pull request and the checks at its head as the host answers
 // them, and the run's own findings artifact. It has no side effect at all,
-// which is what lets `fugaro runs watch` print exactly what the daemon decides
-// (O14c) from the same function rather than from a second implementation of it.
+// which is what lets `fugaro runs watch` print from the same function the
+// daemon reads with (O14c); the daemon alone then drops CI (D5453).
 //
 // Every reading that cannot be made is left as the rule's own unreadable input:
 // a host that will not answer leaves no pull request and no CI answer, and a

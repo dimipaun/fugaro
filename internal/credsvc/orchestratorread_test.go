@@ -40,7 +40,7 @@ func TestOrchestratorGitHubReadIsNarrowAndAudited(t *testing.T) {
 	if err := json.Unmarshal([]byte(mint.body), &sent); err != nil {
 		t.Fatal(err)
 	}
-	if want := github.CoordinatorTokenPermissions(); !maps.Equal(sent.Permissions, want) {
+	if want := github.OrchestratorReadTokenPermissions(); !maps.Equal(sent.Permissions, want) {
 		t.Errorf("the orchestrator's mint asked for %v, want %v", sent.Permissions, want)
 	}
 	lines := auditLines(t, s.audit)
@@ -117,5 +117,101 @@ func TestOrchestratorProxyRefusesEverythingElse(t *testing.T) {
 				t.Errorf("the line's caller = %q, want the orchestrator", got)
 			}
 		})
+	}
+}
+
+// allMintedPermissions is the permission set of each mint GitHub was asked for.
+func allMintedPermissions(t *testing.T, gh *ghFake) []map[string]string {
+	t.Helper()
+	var out []map[string]string
+	for _, r := range gh.requests() {
+		if r.method != http.MethodPost {
+			continue
+		}
+		var sent struct {
+			Permissions map[string]string `json:"permissions"`
+		}
+		if err := json.Unmarshal([]byte(r.body), &sent); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, sent.Permissions)
+	}
+	return out
+}
+
+var (
+	wideRead   = map[string]string{"pull_requests": "read", "metadata": "read", "checks": "read", "statuses": "read"}
+	narrowRead = map[string]string{"pull_requests": "read", "metadata": "read"}
+)
+
+func TestOrchestratorReadAsksForChecks(t *testing.T) {
+	s, gh := githubReadSvcWith(t, orchestratorAdmitted(t), testPersonAccount)
+	resp, body := s.readGitHub(t, testRepoPath, testAppID, testOrchestratorSA)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the orchestrator was refused: HTTP %d %s", resp.StatusCode, body)
+	}
+	if got := allMintedPermissions(t, gh); len(got) != 1 || !maps.Equal(got[0], wideRead) {
+		t.Errorf("the mints asked for %v, want one of %v", got, wideRead)
+	}
+}
+
+func TestOrchestratorReadFallsBackOnARefusal(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		refuses int // mints refused before one is granted
+		status  int
+	}{
+		{"422", 1, http.StatusUnprocessableEntity},
+		{"403", 1, http.StatusForbidden},
+		{"both refused", 2, http.StatusUnprocessableEntity},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, gh := githubReadSvcWith(t, orchestratorAdmitted(t), testPersonAccount)
+			gh.status, gh.failBody, gh.refuses = tc.status, `{"message":"not granted"}`, tc.refuses
+			resp, body := s.readGitHub(t, testRepoPath, testAppID, testOrchestratorSA)
+			status, audit := http.StatusOK, StatusOK
+			if tc.refuses > 1 {
+				status, audit = StatusUnavailable, ErrorStateUnavailable
+			}
+			if resp.StatusCode != status {
+				t.Fatalf("HTTP %d %s, want %d", resp.StatusCode, body, status)
+			}
+			if got := allMintedPermissions(t, gh); len(got) != 2 || !maps.Equal(got[0], wideRead) || !maps.Equal(got[1], narrowRead) {
+				t.Errorf("the mints asked for %v, want the wide set then the narrow one", got)
+			}
+			if lines := auditLines(t, s.audit); len(lines) != 1 || lines[0]["status"] != audit {
+				t.Errorf("the audit lines = %v, want one %s", lines, audit)
+			}
+		})
+	}
+}
+
+func TestOrchestratorReadDoesNotFallBackOnAnOutage(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		body   string
+	}{
+		"500":          {http.StatusInternalServerError, `{}`},
+		"401":          {http.StatusUnauthorized, `{}`},
+		"429":          {http.StatusTooManyRequests, `{}`},
+		"rate limited": {http.StatusForbidden, `{"message":"You have exceeded a secondary rate limit"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, gh := githubReadSvcWith(t, orchestratorAdmitted(t), testPersonAccount)
+			gh.status, gh.failBody, gh.refuses = tc.status, tc.body, 1
+			resp, body := s.readGitHub(t, testRepoPath, testAppID, testOrchestratorSA)
+			if resp.StatusCode != StatusUnavailable {
+				t.Fatalf("HTTP %d %s, want %d", resp.StatusCode, body, StatusUnavailable)
+			}
+			if got := allMintedPermissions(t, gh); len(got) != 1 {
+				t.Errorf("GitHub was asked for %d mints, want 1", len(got))
+			}
+		})
+	}
+}
+
+func TestCoordinatorReadIsUnchanged(t *testing.T) {
+	if got := github.CoordinatorTokenPermissions(); !maps.Equal(got, narrowRead) {
+		t.Errorf("the coordinator's set is %v, want %v", got, narrowRead)
 	}
 }

@@ -9,7 +9,7 @@
 //
 // What makes the print worth reading is that it is not a second opinion. The
 // rule is orchestrator.Triage and the reading is GatherTriageInput, the same
-// two functions the daemon's tick calls, and the threshold is TriageAfter's own
+// two functions the daemon's tick calls (the daemon then drops CI, D5453), and the threshold is TriageAfter's own
 // ceiling for the run's mode — the same expression the cycle builds its targets
 // with. Nothing here re-implements a gate, and no number here is this file's
 // own.
@@ -151,7 +151,8 @@ func newRunsWatchCmd() *cobra.Command {
 			"reads one — its record from its own storage, its pull request and its checks\n" +
 			"from the host the run's repository is on, and the findings artifact it\n" +
 			"finalized with — and the outcome is the rule's own, so the print is what the\n" +
-			"daemon would decide and not a second opinion about it.\n\n" +
+			"daemon would decide and not a second opinion about it, with one exception:\n" +
+			"the daemon's triage reads CI as unknown, whatever the host answers here.\n\n" +
 			"This command changes nothing at all. It writes no record, no audit line, no\n" +
 			"cancel marker and no work item, it merges nothing, it cancels nothing, and it\n" +
 			"has no flag that acts on a run: everything the triage does is the daemon's,\n" +
