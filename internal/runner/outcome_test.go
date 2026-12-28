@@ -1913,3 +1913,16 @@ func TestAWholePassIsInheritedOverSelections(t *testing.T) {
 		t.Fatalf("inherited %+v (%+v), want the whole pass alone", got, c.r.rec.InheritedVerify)
 	}
 }
+
+// TestDecideNamesAnUnfinishedSuite: the reason and class of a suite that did
+// not finish are not those of failing tests.
+func TestDecideNamesAnUnfinishedSuite(t *testing.T) {
+	rec := verify.Record{Kind: verify.KindTest, HeadSHA: "abc", CleanTree: true, ExitCode: 1, Unfinished: true}
+	dec := decide([]verify.Record{rec}, "abc", &runstore.ReviewSummary{Round: 1, Verdict: "ship"}, FindingsPolicy{}, nil)
+	if dec.Ready || dec.Reason != ReasonUnfinishedSuite || dec.Class != failure.UnverifiedFinalCommit {
+		t.Fatalf("Decide = %+v", dec)
+	}
+	if len(ReasonUnfinishedSuite) > 140 {
+		t.Fatalf("the reason is %d characters", len(ReasonUnfinishedSuite))
+	}
+}

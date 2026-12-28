@@ -424,6 +424,8 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 	}
 	results := make([]ShardResult, 0, len(plans))
 	anyRan, timedOut, casesTotal := false, false, 0
+	// A shard is judged by its own reports, never another's.
+	anyUnfinished, otherFailure := false, false
 	for _, p := range plans {
 		sr := ShardResult{Name: p.shard.Name, Why: p.why}
 		if p.ran && runCtx.Err() != nil {
@@ -491,7 +493,11 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 		if rec.Incomplete == "" {
 			rec.Incomplete = incomplete(p.command, code, cases)
 		}
-		if rec.Incomplete == "" && !o.Rerun && len(sr.Failed) > 0 && !finished(p.command, code, cases) {
+		shUnfinished := unfinished(code, shTimedOut, cases)
+		anyUnfinished = anyUnfinished || shUnfinished
+		otherFailure = otherFailure || namesFailure(cases) || code != 0 && !shUnfinished
+		rec.OwnFailure = rec.OwnFailure || ownFailure(cases)
+		if rec.Incomplete == "" && (shUnfinished || !o.Rerun && len(sr.Failed) > 0 && !finished(p.command, code, cases)) {
 			rec.Incomplete = unnamedFailure
 		}
 		sr.Failures = len(sr.Failed)
@@ -520,6 +526,7 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 	}
 	rec.Failures = len(rec.Failed)
 	rec.TimedOut = timedOut
+	rec.Unfinished = !timedOut && anyUnfinished && !otherFailure
 	rec.Passed = !timedOut
 	// Excused: every shard that did not pass is excused, and no timeout.
 	rec.Excused = !timedOut

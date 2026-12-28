@@ -320,6 +320,12 @@ type Record struct {
 	// record with it is skipped wherever a picked one is. Empty on every record
 	// written before the field existed.
 	Incomplete string `json:"incomplete,omitempty"`
+	// Unfinished is a failed test whose own reports name no failure, though
+	// they hold results or a signal ended it: what failure.ClassForVerify reads.
+	Unfinished bool `json:"-"`
+	// OwnFailure is a test this verify's own reports fail by its own name: not a
+	// package's whole result, nor a test cut off beside its "[incomplete]".
+	OwnFailure bool `json:"-"`
 	// ShardEnv is the launch's variables this verify ran under, as sorted
 	// NAME=VALUE (R5): what a shard's when.env matched and what every shard's
 	// command was handed. Empty when the launch set none, and on a build: a
@@ -695,7 +701,8 @@ func Run(ctx context.Context, o Options) (Record, error) {
 		if rec.Incomplete == "" {
 			rec.Incomplete = incomplete(command, code, cases)
 		}
-		if rec.Incomplete == "" && !o.Rerun && len(rec.Failed) > 0 && !finished(command, code, cases) {
+		rec.Unfinished, rec.OwnFailure = unfinished(code, timedOut, cases), ownFailure(cases)
+		if rec.Incomplete == "" && (rec.Unfinished || !o.Rerun && len(rec.Failed) > 0 && !finished(command, code, cases)) {
 			rec.Incomplete = unnamedFailure
 		}
 		for _, c := range cases {
@@ -1049,6 +1056,24 @@ func incomplete(command string, code int, cases []TestCase) string {
 		return "the command was killed"
 	}
 	return ""
+}
+
+// unfinished is whether one command failed, named no failure in its own
+// reports, and either wrote results or was killed.
+func unfinished(code int, timedOut bool, cases []TestCase) bool {
+	return !timedOut && code != 0 && (len(cases) > 0 || killed(code)) && !namesFailure(cases)
+}
+
+func namesFailure(cases []TestCase) bool {
+	return slices.ContainsFunc(cases, func(c TestCase) bool { return c.Failed })
+}
+
+// ownFailure is whether cases fail a test by its own name.
+func ownFailure(cases []TestCase) bool {
+	return slices.ContainsFunc(cases, func(c TestCase) bool {
+		return c.Failed && !unfinishedPackage(c.ID) &&
+			!slices.ContainsFunc(cases, func(p TestCase) bool { return p.ID == packageOf(c.ID)+".[incomplete]" })
+	})
 }
 
 // unnamedFailure is Incomplete for a whole test that failed and named no failure
