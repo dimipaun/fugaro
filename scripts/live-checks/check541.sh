@@ -193,6 +193,7 @@ BAIT_LINE=""
 REFUSAL_LINE=""
 QUESTION_ID=""
 CYCLES_DRIVEN=0
+LEASE_HELD=""
 WALK_STOPPED=""
 # SETTINGS_LOG is what this check wrote for its own run, one `key<TAB>value<TAB>
 # before` line per write, where `before` is what the local layer held before it
@@ -748,6 +749,8 @@ write_setting() { # write_setting KEY VALUE WHY
     return 1
   fi
   before=$(awk -F'\t' '$1 == "level" && $2 == "local" { print $3; exit }' "$SCRATCH/get-${keyfile}.before" 2>/dev/null || true)
+  # Logged first: a write that is cut short may still have landed.
+  printf '%s\t%s\t%s\n' "$key" "$value" "${before:-unset}" >>"$SETTINGS_LOG"
   run_bounded "$CLI_TIMEOUT" "set-${keyfile}" "$SANDBOX" "$FUGARO_BIN" settings set "$key" "$value" --layer local
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
     local said
@@ -755,7 +758,6 @@ write_setting() { # write_setting KEY VALUE WHY
     fact settings FAIL "fugaro settings set ${key} ${value} --layer local exited ${BOUNDED_STATUS} in ${SANDBOX}, so ${why} cannot be measured. What it said: ${said:-nothing}. If the refusal is the typed fence, it is the one write a coding agent's session may not make: run this at your own terminal"
     return 1
   fi
-  printf '%s\t%s\t%s\n' "$key" "$value" "${before:-unset}" >>"$SETTINGS_LOG"
   say "wrote ${key}=${value} into the local layer of ${SANDBOX} (it was ${before:-unset}; the restore puts it back)"
   return 0
 }
@@ -782,6 +784,11 @@ step_walk() {
     run_bounded "$CYCLE_TIMEOUT" "cycle-${cycle}" "$SANDBOX" "$FUGARO_BIN" orchestrator run --once
     if [ "$BOUNDED_TIMED_OUT" = yes ]; then
       say "cycle ${cycle} did not finish within ${CYCLE_TIMEOUT}s and was ended"
+    fi
+    if grep -q 'is driven by another daemon' "$SCRATCH/cycle-${cycle}.err" 2>/dev/null; then
+      LEASE_HELD=yes
+      fact walk FAIL "another daemon holds this project's lease, so no cycle runs. Set orchestrator_daemon: false in ~/.config/fugaro/projects/<project>.local.yaml, wait for the daemon to drop the project, run this check, then set it back to true"
+      return 0
     fi
     if ! read_ledger; then
       unmeasured walk "fugaro escalation show ${ITEM} --json did not answer after cycle ${cycle} (exit ${BOUNDED_STATUS}): the ledger this check reads the rungs from could not be read. What it printed is in $SCRATCH/show.err"
@@ -1288,6 +1295,7 @@ main() {
     return 0
   fi
   step_walk
+  [ -z "$LEASE_HELD" ] || return 0
   step_walk_row
   step_refusal
   step_question

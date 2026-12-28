@@ -180,6 +180,10 @@ settings)
 orchestrator)
   case "${2:-}" in
   run)
+    if [ "$mode" = lease-held ]; then
+      printf 'fugaro: orchestrator chk is driven by another daemon right now (holder h, last beat now): stop it\n' >&2
+      exit 1
+    fi
     cycles=$(cat "$FAKE_LOG_DIR/cycles" 2>/dev/null || echo 0)
     cycles=$((cycles + 1))
     printf '%s\n' "$cycles" >"$FAKE_LOG_DIR/cycles"
@@ -806,7 +810,7 @@ test_a_typed_write_the_fence_refuses_is_a_finding() {
   expect_contains "$out" "exited 2" "a write the fence refuses: what it saw"
   expect_contains "$out" "run this at your own terminal" "a write the fence refuses: what to do"
   expect_absent "$(cat "$dir/logs/fugaro.calls")" $'\t'orchestrator "a write the fence refuses: no cycle is driven"
-  expect_absent "$(cat "$dir/logs/fugaro.calls")" "settings unset" "a write the fence refuses: nothing is put back, because nothing was written"
+  expect_contains "$(cat "$dir/logs/fugaro.calls")" "settings unset" "a write the fence refuses: a write cut short may have landed, so it is put back"
 }
 
 test_a_restore_that_did_not_happen_is_a_finding() {
@@ -830,6 +834,18 @@ test_kept_scratch_is_reported() {
   expect_contains "$err" "CHECK540_KEEP_SCRATCH is set" "a kept scratch directory: the reason"
   [ -d "$scratch" ] || fail "a kept scratch directory: $scratch was removed anyway"
   rm -rf "$scratch" 2>/dev/null || true
+}
+
+test_a_lease_held_by_the_daemon_stops_the_walk() {
+  local dir=$work/lease
+  prepare "$dir"
+  run_check "$dir" FAKE_MODE=lease-held
+  expect_status "$status" 1 "a held lease"
+  expect_contains "$out" "FACT walk: FAIL" "a held lease: the row"
+  expect_contains "$out" "orchestrator_daemon: false" "a held lease: the fix"
+  [ "$(grep -c 'orchestrator run --once' "$dir/logs/fugaro.calls")" -eq 1 ] ||
+    fail "a held lease: the walk went on past the first cycle"
+  expect_contains "$out" "FACT restore: PASS" "a held lease: the settings are put back"
 }
 
 test_an_unknown_argument_is_refused() {
@@ -929,6 +945,7 @@ t test_the_settings_can_be_left_alone
 t test_a_typed_write_the_fence_refuses_is_a_finding
 t test_a_restore_that_did_not_happen_is_a_finding
 t test_kept_scratch_is_reported
+t test_a_lease_held_by_the_daemon_stops_the_walk
 t test_an_unknown_argument_is_refused
 t test_a_missing_item_is_die_not_a_prompt
 t test_mutation_without_the_agent_guard_the_fence_still_refuses

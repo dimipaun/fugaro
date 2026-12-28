@@ -21664,6 +21664,11 @@ driven behind it; the block then says what to fix and the check exits 2 with the
 base branch, or the project's `escalation.merge_rules`): once with CI on pull requests, and once with
 `merge.tests: run`, prefixing the command with `CHECK540_MERGE_TESTS=run`.
 
+**Before you run it.** `escalation.enabled` covers the whole sandbox project, so other stalled items there may be
+walked or merged. A daemon already driving the project holds its lease and never re-reads the switch: set
+`orchestrator_daemon: false` in `~/.config/fugaro/projects/<project>.local.yaml`, wait for the daemon to drop the
+project, run the check, then set it back to `true`.
+
 **Prerequisites.** A checkout of a repository of the **sandbox project**, carrying its `fugaro.yaml`; the
 **item id** whose pull request is the stalled draft (`fugaro backlog list` prints the ids) and that pull
 request's **number**; the item already approved, because the ladder's runs are covered by that approval
@@ -21769,6 +21774,11 @@ a FAIL row above and says which reading the walk would otherwise have measured.
 base branch, or the project's `escalation.merge_rules`): once with CI on pull requests, and once with
 `merge.tests: run`, prefixing the command with `CHECK541_MERGE_TESTS=run`; there the pull request must not be
 a draft and no check is needed.
+
+**Before you run it.** `escalation.enabled` covers the whole sandbox project, so other stalled items there may be
+walked or merged. A daemon already driving the project holds its lease and never re-reads the switch: set
+`orchestrator_daemon: false` in `~/.config/fugaro/projects/<project>.local.yaml`, wait for the daemon to drop the
+project, run the check, then set it back to `true`.
 
 **Prerequisites.** A checkout of a repository of the **sandbox project**; the **item id** whose pull request
 carries the diff and a path that asks a person, and that pull request's **number**; and pull request checks that
