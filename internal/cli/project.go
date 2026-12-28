@@ -501,7 +501,11 @@ func selectWith(ctx context.Context, o cloudOptions, co *localcfg.Checkout, crea
 			if o.gcpProject == "" && fromCheckout == "" && gcpProject != "" {
 				ctx = withJobBootstrap(ctx)
 			}
-			return sharedFetch(ctx, os.Getenv, time.Now(), name, gcpProject)
+			lc, note, err := sharedFetch(ctx, os.Getenv, time.Now(), name, gcpProject)
+			if err != nil {
+				return nil, "", err
+			}
+			return lc, note, noteSharedProject(o.gcpProject, fromCheckout)
 		}
 	}
 	sel, lc, err := localcfg.Select(in)
