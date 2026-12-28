@@ -21,6 +21,8 @@
      "internal/runner/outcome.go",
      "internal/runner/outcome_test.go",
      "internal/runner/finalverify_flake_test.go",
+     "internal/runner/rebase.go",
+     "internal/runner/rebase_test.go",
      "docs/failure-classes/design.md"
     ]
    }
@@ -62,6 +64,8 @@
      "internal/runner/verifyserve.go",
      "internal/runner/gate.go",
      "internal/runner/yield.go",
+     "internal/runner/rebase.go",
+     "internal/runner/export_test.go",
      "internal/runner/runner.go",
      "internal/failure/failure.go",
      "docs/failure-classes/design.md"
@@ -99,7 +103,7 @@
   {
    "task": "T3",
    "needs": "T1",
-   "reason": "a second attempt that did not finish is classed by it, and one file: docs/failure-classes/design.md"
+   "reason": "it reads T1's OwnFailure, and two files: rebase.go and docs/failure-classes/design.md"
   },
   {
    "task": "T4",
