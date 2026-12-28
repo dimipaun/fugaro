@@ -2818,9 +2818,10 @@ func settingsTypedWrite(row settings.Row, oldValue, newValue, mode string) (bool
 // moves either spends or discloses on the owner's behalf. The third is a
 // follow-up trust widening at the local or repo layer (D4031), which needs the
 // document and the published node and so is settingsFollowupAgentRefusal's,
-// asked at the same two call sites. Every other write in the registry is the
-// session's: a tightening of any of them, a review round turned down, a mode's
-// rigor lowered.
+// asked at the same two call sites. Turning the escalation ladder on, any write
+// of its merge rules and a continue step are the owner's too. Every other write
+// in the registry is the session's: a tightening of any of them, a review round
+// turned down, a mode's rigor lowered.
 //
 // The budget half is the ceiling's own direction (settingsCeilingKey, and the
 // ladder's cost ceiling beside it, settingsEscalationCostKey), read against the

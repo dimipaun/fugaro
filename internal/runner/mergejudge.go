@@ -60,14 +60,14 @@ const stageMergeJudge = "merge_judge"
 // recorded as such (readJudgeVerdict, MergeJudgeOf).
 const MergeJudgeSchema = `{"type":"object","additionalProperties":false,"required":["version","verdict","reason","follow_ups"],"properties":{"version":{"const":2},"verdict":{"enum":["merge_with_follow_ups","blocked","ask_person"]},"rule":{"type":"integer","minimum":1},"reason":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[^\\r\\n]+$"},"blocker":{"type":"string","minLength":1,"maxLength":500,"pattern":"^[^\\r\\n]*$"},"follow_ups":{"type":"array","maxItems":32,"items":{"type":"object","additionalProperties":false,"required":["key","importance"],"properties":{"key":{"type":"string","pattern":"^[0-9a-f]{16,64}$"},"importance":{"enum":["important","minor"]}}}}}}`
 
-// mergeJudgeInputVersion is the version of the brief this build reads. It is
+// MergeJudgeInputVersion is the version of the brief this build reads. It is
 // the verdict's version too, and one number serves both because the two are one
 // conversation: the launcher that writes the brief is the one that reads the
 // verdict, and a brief at another version is refused rather than read for the
 // members that happen to be there. The two sides of this document are a
 // launcher and a job image, so a reader that guessed would judge a change from
 // a shape it does not know.
-const mergeJudgeInputVersion = 2
+const MergeJudgeInputVersion = 2
 
 // mergeJudgeKind marks the signed verdict, so that no other document the
 // service signed for a run reads as one.
@@ -222,9 +222,9 @@ func (r *run) readMergeJudgeInput(ctx context.Context) (MergeJudgeInput, string,
 	if err := dec.Decode(&in); err != nil {
 		return MergeJudgeInput{}, "", errors.New("the brief at " + runstore.MergeJudgeInputName + " is not one this build reads: " + err.Error())
 	}
-	if in.Version != mergeJudgeInputVersion {
+	if in.Version != MergeJudgeInputVersion {
 		return MergeJudgeInput{}, "", errors.New("the brief at " + runstore.MergeJudgeInputName + " is version " + strconv.Itoa(in.Version) +
-			", and this build reads version " + strconv.Itoa(mergeJudgeInputVersion))
+			", and this build reads version " + strconv.Itoa(MergeJudgeInputVersion))
 	}
 	if len(in.Rules) == 0 {
 		return MergeJudgeInput{}, "", errors.New("the brief at " + runstore.MergeJudgeInputName + " carries no merge rules, and nothing merges without one")
@@ -351,9 +351,9 @@ func DecodeMergeJudgeVerdict(data []byte, rules []string) (runstore.MergeJudge, 
 	if err := dec.Decode(&d); err != nil {
 		return runstore.MergeJudge{}, err
 	}
-	if d.Version != mergeJudgeInputVersion {
+	if d.Version != MergeJudgeInputVersion {
 		return runstore.MergeJudge{}, errors.New("the verdict is version " + strconv.Itoa(d.Version) +
-			", and this build reads version " + strconv.Itoa(mergeJudgeInputVersion))
+			", and this build reads version " + strconv.Itoa(MergeJudgeInputVersion))
 	}
 	v := runstore.MergeJudge{
 		Verdict: runstore.MergeJudgeVerdict(d.Verdict),
@@ -457,7 +457,7 @@ type mergeJudgeDocument struct {
 // it with its signature under the run's own prefix.
 func (r *run) signMergeJudge(ctx context.Context, v runstore.MergeJudge, in MergeJudgeInput, briefDigest string) error {
 	data, err := json.Marshal(mergeJudgeDocument{
-		Kind: mergeJudgeKind, Version: mergeJudgeInputVersion,
+		Kind: mergeJudgeKind, Version: MergeJudgeInputVersion,
 		Run: r.rec.RunID, Repository: r.d.Store.Slug(), PR: in.PR, Head: in.Head,
 		BriefDigest: briefDigest, Verdict: v,
 	})
@@ -511,8 +511,8 @@ func VerifyMergeJudge(ctx context.Context, data []byte, signature string, want R
 	if err := json.Unmarshal(data, &d); err != nil {
 		return refuse("%w", err)
 	}
-	if d.Kind != mergeJudgeKind || d.Version != mergeJudgeInputVersion {
-		return refuse("it is %q version %d, not %q version %d", d.Kind, d.Version, mergeJudgeKind, mergeJudgeInputVersion)
+	if d.Kind != mergeJudgeKind || d.Version != MergeJudgeInputVersion {
+		return refuse("it is %q version %d, not %q version %d", d.Kind, d.Version, mergeJudgeKind, MergeJudgeInputVersion)
 	}
 	if d.Run != want.ReviewRun || d.Repository != want.Repository || d.PR != want.PR || d.Head != want.HeadSHA {
 		return refuse("it is for another run, repository, pull request or head")

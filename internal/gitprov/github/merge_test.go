@@ -396,6 +396,8 @@ func TestMergeRefusedIsNotAnOutage(t *testing.T) {
 		{"method not allowed", 405, `{"message":"Merge commits are not allowed on this repository."}`, "", true, false, "Merge commits are not allowed"},
 		{"conflict", 409, `{"message":"Merge conflict"}`, "", true, false, "Merge conflict"},
 		{"unprocessable", 422, `{"message":"Validation Failed"}`, "", true, false, "Validation Failed"},
+		{"base moved", 405, `{"message":"Base branch was modified. Review and try the merge again."}`, "", false, false, ""},
+		{"merge under way", 405, `{"message":"Merge already in progress"}`, "", false, false, ""},
 		{"no message", 405, ``, "", true, false, "without a reason"},
 		{"not merged", 200, `{"merged":false,"message":"Pull Request is not mergeable"}`, "", true, false, "not mergeable"},
 		{"head changed", 409, `{"message":"Head branch was modified. Review and try the merge again."}`, "", false, true, "Head branch was modified"},

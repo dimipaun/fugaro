@@ -1068,6 +1068,14 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 	if (out.Kind == MergeLand || out.Kind == MergeReady) && ladderAsked(st, item.ID) {
 		return LadderIdle, nil
 	}
+	// The ready call starts checks of its own, which take a moment to appear:
+	// until then the green ones are the draft's. It ends by itself, so it is not
+	// a wait boundRetry counts.
+	if out.Kind == MergeLand && in.Readied {
+		if ok, err := s.settled(ctx, item, step, in.Head, now); err != nil || !ok {
+			return LadderWaiting, err
+		}
+	}
 	// Refused before the landing marker, so a later merge by a person is never
 	// read as this ladder's. A wait, since the bump moves it on by itself.
 	if out.Kind == MergeLand || out.Kind == MergeReady {

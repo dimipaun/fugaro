@@ -1122,9 +1122,16 @@ func TestR3DraftReadiedThenMergedWhenOn(t *testing.T) {
 	}
 	m.stub.line("ladder-r3-ready-" + headA[:8])
 	m.host.draft = false
-	m.act("wi-1", r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA))
+	// The checks the ready call starts take a moment to appear, so the green
+	// ones here are the draft's.
+	m.again()
+	if len(m.host.merged) != 0 {
+		t.Fatalf("merged %v before the ready call's own checks could report", m.host.merged)
+	}
+	m.setClock(now.Add(10 * time.Minute))
+	m.again()
 
-	want := []string{"pull", "checks " + headA, "ready " + headA, "pull", "checks " + headA, "merge " + headA}
+	want := []string{"pull", "checks " + headA, "ready " + headA, "pull", "checks " + headA, "pull", "checks " + headA, "merge " + headA}
 	if !slices.Equal(m.host.calls, want) {
 		t.Fatalf("the host was asked %v, and a draft is readied before it is merged", m.host.calls)
 	}
@@ -2762,6 +2769,8 @@ func TestR3RulesAndPathsRefuse(t *testing.T) {
 		{"backslash", "path_needs_person", paths(`a\CLAUDE.md`)},
 		{"dot-dot", "path_needs_person", paths("docs/../CLAUDE.md")},
 		{"newline", "path_needs_person", paths("docs/a\nb.md")},
+		{"escape character", "path_needs_person", paths("docs/a\x1bb.md")},
+		{"no host paths", "paths_missing", func(_ *beyondHarness, r *orchestrator.MergeReading) { r.Paths = runstore.NewChangedFiles([]string{}) }},
 		{"cut patch", "paths_truncated", func(_ *beyondHarness, r *orchestrator.MergeReading) { r.PatchTruncated = true }},
 		{"other base", "base_differs", func(_ *beyondHarness, r *orchestrator.MergeReading) { r.Base = "release" }},
 		{"no base", "base_differs", func(_ *beyondHarness, r *orchestrator.MergeReading) { r.Base = "" }},
@@ -2927,6 +2936,21 @@ func TestR3NoChecksAndNoRunTestDoesNotMerge(t *testing.T) {
 	m.setClock(now.Add(time.Hour))
 	m.again()
 	refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.GateTestsUnproven))
+}
+
+// The run's own test never stands in for checks on a draft.
+func TestR3DraftWithNoChecksAsks(t *testing.T) {
+	now := o6Now()
+	m := gateCase(t, now, func(m *beyondHarness, r *orchestrator.MergeReading) {
+		m.seams.ReadyDrafts, m.host.draft, m.host.checks = true, true, nil
+		r.RunTestsChosen, r.RunTests = true, true
+	})
+	m.setClock(now.Add(time.Hour))
+	m.again()
+	refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.ReasonCIUnknown))
+	if got := m.host.beyond(); len(got) != 0 {
+		t.Fatalf("the host was asked %v", got)
+	}
 }
 
 // A start that landed and answered an error, or a launch line the log lost, is

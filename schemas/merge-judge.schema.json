@@ -9,7 +9,7 @@
   "properties": {
     "version": {
       "const": 2,
-      "$comment": "internal/runner's mergeJudgeInputVersion, in internal/runner/mergejudge.go. The brief the judge reads carries the same number, because the launcher that writes the brief is the reader of this verdict.",
+      "$comment": "internal/runner's MergeJudgeInputVersion, in internal/runner/mergejudge.go. The brief the judge reads carries the same number, because the launcher that writes the brief is the reader of this verdict.",
       "description": "The verdict format's version. A field never changes meaning (CLAUDE.md), so a member that is removed or retyped bumps this number and a reader that does not know it refuses the document."
     },
     "verdict": {
