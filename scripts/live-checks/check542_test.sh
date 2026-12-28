@@ -124,6 +124,10 @@ api)
   case "$endpoint" in
   "/user/installations?per_page=100")
     case "$mode" in
+    installations-forbidden)
+      echo 'gh: You must authenticate with an access token authorized to a GitHub App in order to list installations (HTTP 403)' >&2
+      exit 1
+      ;;
     installations-full)
       printf '{"installations":['
       i=1
@@ -863,6 +867,20 @@ test_a_permission_the_app_does_not_hold_is_a_finding() {
   # asked (and refused on the service's own terms) so the owner reads both.
   expect_contains "$out" "FACT bypass: PASS" "a permission the App does not hold: the bypass lists are read anyway"
   expect_contains "$(cat "$dir/logs/curl.calls")" "/v1/github/merge-token" "a permission the App does not hold: the mint is still measured"
+}
+
+test_a_gh_token_that_cannot_list_installations_leaves_it_to_the_mint() {
+  local dir=$work/forbidden
+  prepare "$dir"
+  run_check "$dir" FAKE_MODE=installations-forbidden -- --app-id "$app_id"
+  expect_status "$status" 0 "gh cannot list installations, app id given"
+  expect_contains "$out" "FACT app-installation: INFO" "gh cannot list: the row"
+  expect_contains "$out" "FACT mint: PASS" "gh cannot list: the mint measures the grant"
+  dir=$work/forbidden-noid
+  prepare "$dir"
+  run_check "$dir" FAKE_MODE=installations-forbidden
+  expect_status "$status" 2 "gh cannot list installations, no app id"
+  expect_contains "$out" "--app-id" "gh cannot list: what to do"
 }
 
 test_the_app_not_installed_on_the_repository_is_a_finding() {
