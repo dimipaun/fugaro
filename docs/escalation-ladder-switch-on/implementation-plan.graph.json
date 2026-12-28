@@ -108,8 +108,8 @@
       "title": "the gate takes the project's rules instead of a path allowlist",
       "run": null,
       "version": null,
-      "tier": "medium",
-      "size": 2,
+      "tier": "large",
+      "size": 3,
       "footprint": {
         "prediction": true,
         "paths": [
@@ -200,7 +200,8 @@
         "prediction": true,
         "paths": [
           "internal/cli/orchestrator_ladder_launch.go",
-          "internal/cli/orchestrator_ladder_judge_test.go"
+          "internal/cli/orchestrator_ladder_judge_test.go",
+          "internal/cli/orchestrator_launcher.go"
         ]
       }
     },
@@ -357,6 +358,9 @@
           "internal/runner/mergejudge_test.go",
           "internal/runner/prompts.go",
           "internal/runner/prompts_test.go",
+          "internal/runner/runner.go",
+          "internal/runner/mergejudge_launch_test.go",
+          "internal/task/task.go",
           "internal/runstore/runstore.go",
           "schemas/merge-judge.schema.json",
           "schemas/result.schema.json",
@@ -394,6 +398,23 @@
           "internal/gitprov/merge_refused.go",
           "internal/gitprov/github/merge.go",
           "internal/gitprov/github/merge_test.go"
+        ]
+      }
+    },
+    {
+      "id": "L22",
+      "title": "a merge mint that was refused is not an outage",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/mergemint.go",
+          "internal/credsvc/mergemint_test.go",
+          "internal/creds/mergemint.go",
+          "internal/creds/mergemint_test.go"
         ]
       }
     }
@@ -563,6 +584,11 @@
       "task": "L10",
       "needs": "L19",
       "reason": "calls runner.VerifyMergeJudge"
+    },
+    {
+      "task": "L6",
+      "needs": "L22",
+      "reason": "reads creds.ErrMergeMintRefused"
     }
   ],
   "decoupling": [],
