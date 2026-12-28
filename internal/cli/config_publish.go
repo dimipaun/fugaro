@@ -582,7 +582,9 @@ func withoutLocalCraftKeys(l *config.ProjectRepos) (*config.ProjectRepos, []stri
 // layer file was written from, the key-level merge of l and the object against
 // that generation (D4091, D4092). A backend with no generations (R17), a first
 // publish that records none, and an object that is absent all write l as they
-// always did. A conflict, or a base the bucket no longer holds, writes nothing.
+// always did. A conflict writes nothing, and so does a base the bucket no
+// longer holds, unless l and the object hold the same settings: then there is
+// nothing of anyone's to lose, and the published one stands (#7224).
 func layerToWrite(ctx context.Context, w io.Writer, b *blobx.Bucket, key string, l *config.ProjectRepos, old []byte, gen int64, rerr error, rec layerRecord) (*config.ProjectRepos, bool, error) {
 	if rerr != nil || rec.lc == nil || gen == 0 || bytes.Equal(old, l.Raw) {
 		return l, false, nil
@@ -595,6 +597,8 @@ func layerToWrite(ctx context.Context, w io.Writer, b *blobx.Bucket, key string,
 	switch {
 	case errors.Is(err, blobx.ErrNoGenerations):
 		return l, false, nil
+	case errors.Is(err, blobx.ErrNotExist) && unrecordedLayerDiffers(rec.lc, l.Raw, old) == nil:
+		base = l.Raw
 	case errors.Is(err, blobx.ErrNotExist):
 		return nil, false, userErr("nothing was published: generation %d of %s is gone from the bucket; run fugaro config pull", baseGen, key)
 	case err != nil:

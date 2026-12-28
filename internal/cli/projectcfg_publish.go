@@ -181,7 +181,7 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 	// key that differs on both sides is settled when no flag did it.
 	var base []byte
 	var baseGen int64
-	baseBad := false
+	baseBad, lost := false, false
 	resolve := o.Resolve
 	switch {
 	case !exists:
@@ -206,7 +206,8 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		base, err = b.ReadGeneration(ctx, infra.ProjectConfigObject, baseGen)
 		switch {
 		case errors.Is(err, blobx.ErrNotExist):
-			return res, gen, false, userErr("nothing was published: the bucket no longer holds generation %d, the base of this change; run fugaro config pull", baseGen)
+			// Judged below, once this machine's side is read (#7224).
+			base, lost = theirs, true
 		case err != nil:
 			return res, gen, false, bucketErr("gs://"+a.Bucket, "reading "+infra.ProjectConfigObject+" at generation "+lc.ProjectConfigGeneration, err)
 		}
@@ -233,8 +234,15 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		res.Skipped = true
 		return res, gen, false, nil
 	}
+	// A lost base is harmless only where this machine has nothing of its own to
+	// send; otherwise nothing says whose value is newer.
+	if lost {
+		if changes, derr := configmerge.Diff(theirs, ours); derr != nil || len(changes) > 0 {
+			return res, gen, false, userErr("nothing was published: the bucket no longer holds generation %d, the base of this change; run fugaro config pull", baseGen)
+		}
+	}
 	published := theirs
-	if baseGen > 0 {
+	if baseGen > 0 && !lost {
 		theirs = guardMovedKeys(ctx, b, baseGen, base, ours, theirs, warn)
 	}
 	var merged []byte
