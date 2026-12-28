@@ -289,6 +289,11 @@ func (c *cycle) ladderItem(ctx context.Context, id string, blocked map[string]bo
 	if ladderReached(w).Rank() < escalation.R3.Rank() && ladderAsked(c.state, w.ID) {
 		return nil
 	}
+	// Only turns in a row count toward followUpBusyLimit, so any other turn
+	// forgets the clock.
+	key := claimKey(c.state.AgentID, w)
+	c.ladderSince = c.tick.ladderBusy[key]
+	delete(c.tick.ladderBusy, key)
 	read, err := c.tick.Ladder.Read.LadderFacts(ctx, w)
 	if err != nil {
 		return c.ladderFailed(ctx, w, err)
@@ -435,6 +440,13 @@ func (c *cycle) ladderAct(ctx context.Context, w WorkItem, step escalation.Step,
 		// spent on a run that never happened. The other direction is the
 		// reading's Running: a run that started with the write recording it not
 		// landed.
+		// A rung the node cannot take counts toward no bound, so its run would
+		// be launched again every cycle: the write is tried first, under an id
+		// of a run id's length, and not kept.
+		patch := c.ladderPatch(w, step, reason, head, "00000000-000000-0000", true)
+		if _, fits, err := c.applyOrCompact(ctx, c.state, patch, Actor{Class: Daemon, Now: c.now}); err != nil || !fits {
+			return err
+		}
 		runID, err := c.ladderStart(ctx, req)
 		if err != nil {
 			return c.ladderFailed(ctx, w, err)
@@ -619,14 +631,45 @@ func (c *cycle) ladderFailed(ctx context.Context, w WorkItem, err error) error {
 	switch {
 	case !c.fresh || ctx.Err() != nil || errors.Is(err, ErrLeaseLost) || errors.Is(err, ErrStateMoved) || errors.Is(err, ErrNoServerTime):
 		return err
+	case errors.Is(err, ErrHeld):
+		// The breaker says its own line, and an outage is not the item's wait.
+		c.ladderWait(w, c.ladderSince)
 	case errors.Is(err, ErrFollowUpBusy):
-		c.rep.Waited++
+		c.rep.LadderErr = errors.Join(c.rep.LadderErr, fmt.Errorf("%s: %w", w.ID, err))
+		since := c.ladderSince
+		if since.IsZero() {
+			since = c.now
+		}
+		if c.now.Sub(since) >= followUpBusyLimit {
+			return c.askLadder(ctx, w, ladderBusyQuestion(w, err))
+		}
+		c.ladderWait(w, since)
 	case errors.Is(err, ErrFollowUpRefused):
+		// askLadder says nothing over a resolved question, so the refusal is
+		// printed or the item would retry in silence.
+		if d, ok := c.state.Decision(ladderQuestionID(w.ID)); ok && d.Resolved() {
+			c.rep.LadderErr = errors.Join(c.rep.LadderErr, fmt.Errorf("%s: %w", w.ID, err))
+		}
 		return c.askLadder(ctx, w, ladderLaunchRefusedQuestion(w, err))
 	default:
 		c.rep.LadderErr = errors.Join(c.rep.LadderErr, fmt.Errorf("%s: %w", w.ID, err))
 	}
 	return nil
+}
+
+// ladderWait counts a wait and keeps the clock of a busy one.
+//
+// shortcut: the clock is this process's, so a restart starts it again; keep it
+// in the sweep's store if daemons restart more often than daily.
+func (c *cycle) ladderWait(w WorkItem, since time.Time) {
+	c.rep.Waited++
+	if since.IsZero() {
+		return
+	}
+	if c.tick.ladderBusy == nil {
+		c.tick.ladderBusy = map[string]time.Time{}
+	}
+	c.tick.ladderBusy[claimKey(c.state.AgentID, w)] = since
 }
 
 // ladderStart asks the daemon for one run, under the id this cycle mints. The
@@ -666,6 +709,21 @@ func (c *cycle) ladderStart(ctx context.Context, req LadderRequest) (string, err
 // said for one that is not — and one write that cannot land must not end the
 // cycle (requirement 3).
 func (c *cycle) ladderRecord(ctx context.Context, w WorkItem, step escalation.Step, reason escalation.Reason, head, runID string, launched bool) (bool, error) {
+	st, ok, err := c.applyOrCompact(ctx, c.state, c.ladderPatch(w, step, reason, head, runID, launched), Actor{Class: Daemon, Now: c.now})
+	if err != nil {
+		return false, err
+	}
+	if !ok {
+		return false, nil
+	}
+	if err := c.commit(ctx, st); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// ladderPatch is the write ladderRecord makes.
+func (c *cycle) ladderPatch(w WorkItem, step escalation.Step, reason escalation.Reason, head, runID string, launched bool) Patch {
 	held := Escalation{}
 	if w.Escalation != nil {
 		held = *w.Escalation
@@ -683,17 +741,7 @@ func (c *cycle) ladderRecord(ctx context.Context, w WorkItem, step escalation.St
 		next.OuterAttempts++
 	}
 	op := Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: w.ID, Escalation: &next}}
-	st, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: []Op{op}}, Actor{Class: Daemon, Now: c.now})
-	if err != nil {
-		return false, err
-	}
-	if !ok {
-		return false, nil
-	}
-	if err := c.commit(ctx, st); err != nil {
-		return false, err
-	}
-	return true, nil
+	return Patch{BaseRev: c.state.Rev, Ops: []Op{op}}
 }
 
 // ladderSay writes the line the log keeps and posts the comment the pull
@@ -937,6 +985,12 @@ func ladderRefusedQuestion(w WorkItem) string {
 // refused; the state clips it, so the reason comes last.
 func ladderLaunchRefusedQuestion(w WorkItem, err error) string {
 	return "The escalation ladder's run for " + w.ID + " was refused. Fix it, or decide the item yourself: " + err.Error()
+}
+
+// ladderBusyQuestion is what a person is asked about a launch that has waited
+// too long; the reason comes last, as above.
+func ladderBusyQuestion(w WorkItem, err error) string {
+	return "The escalation ladder could not start a run for " + w.ID + " for 24h. Fix it, or decide the item yourself: " + err.Error()
 }
 
 // ladderPickQuestion is what a person is asked when rung 2 finds no engine

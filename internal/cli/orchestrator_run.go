@@ -926,6 +926,7 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 	labels := orchestratorLabelSeams(d)
 	labels.Labelers = d.breakers.Labelers(labels.Labelers)
 	pauses, resume := orchestratorPauseSeams(d, merge)
+	ladder := orchestratorLadderSeams(d)
 	d.desktop = &orchestrator.DesktopSink{Next: orchestrator.LogSink{W: d.out}, GOOS: desktopGOOS, Title: "Fugaro " + d.id}
 	return &orchestrator.Tick{
 		Store: d.node,
@@ -971,6 +972,8 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		// On a Mac, what a person has to act on is a desktop notification too.
 		Notifier: d.desktop,
 		Triage:   orchestratorTriageSeams(d),
+		// Rungs 0 to 2, and nothing unless escalation.enabled is on.
+		Ladder: ladder,
 		// The labels of the pull requests the runs it launched opened (F25, T7):
 		// read back from the runs bucket by run id and written through the
 		// installation's credentials service, which is the one holder of the App
@@ -1626,6 +1629,9 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 	}
 	if rep.ResumeErr != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: a pause could not be resumed: %s\n", safetext.Field(d.id), safetext.OneLine(rep.ResumeErr.Error()))
+	}
+	if rep.LadderErr != nil {
+		fmt.Fprintf(d.warn, "orchestrator %s: the ladder: %s\n", safetext.Field(d.id), safetext.OneLine(rep.LadderErr.Error()))
 	}
 	if rep.BusyErr != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: a follow-up waits: %s\n", safetext.Field(d.id), safetext.OneLine(rep.BusyErr.Error()))

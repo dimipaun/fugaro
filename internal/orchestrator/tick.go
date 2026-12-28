@@ -123,6 +123,8 @@ type Tick struct {
 	// the direction a daemon that was given no run store, no provider and no
 	// log fails in.
 	Ladder LadderSeams
+	// ladderBusy is since when each item's ladder launch has answered busy.
+	ladderBusy map[string]time.Time
 	// Stalled is what this cycle does about an item whose pull request is
 	// stalled (SF4 of docs/stalled-pr-follow-up): the reading its runs and paths
 	// are gathered through, the launcher its follow-up is started by, and the
@@ -632,6 +634,8 @@ type cycle struct {
 	swept   bool
 	// nodeCross is cross as each node's own upstream step left it, by node index.
 	nodeCross map[int]crossPhases
+	// ladderSince is the busy clock of the item the ladder is on.
+	ladderSince time.Time
 }
 
 // skipUnreadableRepo records one repository whose own configuration a launch
