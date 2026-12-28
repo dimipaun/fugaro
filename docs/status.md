@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-27 (US Eastern), after release 0.50.0: read from `main` at `4998f4e6f6`.
+As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `2b52ba6ba3`.
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -43,6 +43,7 @@ As of 2026-12-27 (US Eastern), after release 0.50.0: read from `main` at `4998f4
 | cross-repo-context | 15/15 | owner Check 1250; D4250–D4258 answered; docs/cross-repo-context |
 | doctor-by-role | 5/5 | owner-run Check 1290, after `fugaro update` on 0.50.0 (#6660); decisions D5300–D5309; docs/doctor-by-role |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
+| escalation-ladder-switch-on | 22/22 | owner-run Checks 540, 541 and 1450, and 231 reopened, after the release (542 passed 2026-12-27); review follow-ups in #7237 (#6993); docs/escalation-ladder-switch-on |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
 | fixes-after-0-41-0 | 10/10 | owner-run Checks 1210 to 1212; D4180–D4185 answered; docs/fixes-after-0-41-0 |
 | fixes-after-0-42-2 | 22/22 | owner-run Checks 1351 and 1352, after `fugaro update` (1350 waived 2026-12-27); D4380–D4393 answered 2026-12-17; docs/fixes-after-0-42-2 |
@@ -73,7 +74,7 @@ As of 2026-12-27 (US Eastern), after release 0.50.0: read from `main` at `4998f4
 | more-fixes-after-0-41-0 | 9/9 | owner Checks 1240 to 1242, after `fugaro update`; D4240–D4243 and D4247 answered 2026-12-15; docs/more-fixes-after-0-41-0 |
 | more-fixes-after-0-45-1 | 20/20 | owner-run Checks 1550, 1551 and 1552; in the 0.46.0 list, not its gate; D4820–D4832 answered; docs/more-fixes-after-0-45-1 |
 | orchestrator-graph-estimates | 39/39 | the owner's confirmation of the decisions amended after review (O4) |
-| outer-loop-escalation | not counted | owner Checks 540 and 541, which cannot pass until the daemon runs the escalation ladder (#6993; nothing wires it); 542 passed 2026-12-27 |
+| outer-loop-escalation | not counted | owner Checks 540 and 541, after the release that carries escalation-ladder-switch-on; 542 passed 2026-12-27 |
 | periodic-reviews | 16/17 | owner-run R5; owner Check 343 (failed 2026-12-26, fixed by #7123, rerun after the next release; 136, 341 and 342 passed) |
 | pool-management | 12/12 | owner-run Check 1740, after `fugaro update` on 0.50.0; D5120–D5136 answered; docs/pool-management |
 | portal | 36/42 | owner P0.1 to P0.6, in the order P0.1 and P0.4, then P0.2, then P0.5 and P0.6 (the services half of P0.4, the signing keys, is not applied); owner Checks 570 to 575 |
@@ -119,14 +120,13 @@ As of 2026-12-27 (US Eastern), after release 0.50.0: read from `main` at `4998f4
 
 | Spec | Merged | Left |
 | --- | --- | --- |
+| environment-faults | 2/4 | T3 waits on owner-run Check 1810, T4 on T3 (#6700); review follow-ups in #7243; docs/environment-faults |
 | orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after `fugaro update` on 0.49.0, which carries slices 1 to 3; not passed. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
 
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
-| environment-faults | 0/4: all tasks approved 2026-12-27, not to start until the owner says (#6700); D5480–D5483 answered; owner-run Check 1810 comes before T3; docs/environment-faults |
-| escalation-ladder-switch-on | 0/22: all tasks approved by the owner 2026-12-27, not to start until the owner says so (#6993); D5440–D5443, D5455, D5458–D5461, D5467 and D5473 answered; docs/escalation-ladder-switch-on |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 

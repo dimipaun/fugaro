@@ -1,6 +1,6 @@
 # Environment faults (#6700, suites that die)
 
-Status: plan only; nothing is implemented; all four tasks approved by the owner on 2026-12-27, none launched: work starts on the owner's word.
+Status: T1 and T2 merged 2026-12-28; T3 and T4 wait on owner-run Check 1810.
 
 Owner: Dimi Paun. Reconciled and planned on 2026-12-27.
 
