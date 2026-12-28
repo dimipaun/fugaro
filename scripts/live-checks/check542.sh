@@ -712,6 +712,16 @@ step_app_installation() {
   say "reading the App's installations: gh api /user/installations?per_page=100"
   run_bounded "$CLI_TIMEOUT" installations "$SANDBOX" gh api "/user/installations?per_page=100"
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
+    # GitHub answers this list only to an App's own user token, never to a plain
+    # `gh auth login`. The mint needs all three permissions, so it measures them.
+    if grep -q 'authorized to a GitHub App' "$SCRATCH/installations.err"; then
+      if [ -n "$APP_ID" ]; then
+        fact app-installation INFO "your gh token cannot list App installations (HTTP 403): the mint row measures the grant instead, since it succeeds only with all three permissions"
+      else
+        unmeasured app-installation "your gh token cannot list App installations (HTTP 403): run again with --app-id <the App's numeric id>"
+      fi
+      return 0
+    fi
     unmeasured app-installation "gh api /user/installations did not answer (exit ${BOUNDED_STATUS}): the App's granted permissions are read from its own installation, and that read is what this row is about. What gh printed is in $SCRATCH/installations.err"
     return 0
   fi

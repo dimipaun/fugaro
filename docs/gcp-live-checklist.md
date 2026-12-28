@@ -21787,6 +21787,8 @@ is a fact about a Terraform grant and a variable that either exist on your proje
   **pull requests write** are the set the mint hands out (`internal/credsvc`'s `mergeTokenPermissions`), and
   **administration read** is what the mint's gate reads the base's rulesets and its branch protection under
   (`mergeGateReadPermissions`) — an App without it fails the gate **closed** and mints nothing at all.
+  GitHub answers that list only to an App's own user token; with a plain `gh` login the row reads **INFO** under
+  `--app-id`, and the **mint** row is what measures the three permissions.
 - **`bypass`** — the App is on **neither** bypass list (**G14**): every ruleset covering the pull request's
   base, each listed ruleset read **again by id** because the bypass list is only in the per-id answer, and the
   base's **classic branch protection**, whose own list is the second place GitHub lets an App merge past a
