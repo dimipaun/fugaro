@@ -76,6 +76,7 @@
         "paths": [
           "internal/gitprov/github/installcheck.go",
           "internal/gitprov/github/installcheck_test.go",
+          "internal/gitprov/github/actions_token_test.go",
           "internal/cli/githubapp.go",
           "internal/cli/githubapp_test.go",
           "docs/git-providers.md"
@@ -88,32 +89,32 @@
       "run": null,
       "version": null,
       "tier": "medium",
-      "size": 1.5,
+      "size": 2,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/orchestrator/escalate_launch.go",
           "internal/orchestrator/tick.go",
           "internal/orchestrator/escalate_launch_test.go",
-          "internal/orchestrator/escalate_merge_test.go"
+          "internal/orchestrator/escalate_merge_test.go",
+          "internal/orchestrator/audit.go",
+          "internal/orchestrator/audit_test.go",
+          "schemas/orchestrator-output.schema.json"
         ]
       }
     },
     {
       "id": "L6",
-      "title": "a missing CI permission is a question; rung 3 records its runs",
+      "title": "a missing CI permission is a question",
       "run": null,
       "version": null,
       "tier": "small",
-      "size": 1,
+      "size": 0.5,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/orchestrator/escalate_merge.go",
-          "internal/orchestrator/audit.go",
-          "internal/orchestrator/escalate_merge_gate_test.go",
-          "internal/orchestrator/audit_test.go",
-          "schemas/orchestrator-output.schema.json"
+          "internal/orchestrator/escalate_merge_gate_test.go"
         ]
       }
     },
@@ -174,16 +175,15 @@
       "run": null,
       "version": null,
       "tier": "medium",
-      "size": 2.5,
+      "size": 2,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/cli/orchestrator_ladder_merge.go",
           "internal/cli/orchestrator_ladder_merge_test.go",
           "internal/cli/review.go",
-          "internal/runner/finding_key.go",
-          "internal/runner/reviewartifact.go",
-          "internal/runner/reviewartifact_test.go"
+          "internal/orchestrator/escalate_merge.go",
+          "internal/orchestrator/escalate_merge_gate_test.go"
         ]
       }
     },
@@ -256,6 +256,48 @@
           "internal/gitprov/github/checks_live_test.go"
         ]
       }
+    },
+    {
+      "id": "L15",
+      "title": "the ladder's comment, posted by the credentials service",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/laddercomment.go",
+          "internal/credsvc/laddercomment_test.go",
+          "internal/credsvc/server.go",
+          "internal/credsvc/audit.go",
+          "internal/credsvc/scope_installation.go",
+          "internal/credsvc/scope_installation_test.go",
+          "internal/credsvc/callerclass_test.go",
+          "internal/creds/laddercomment.go",
+          "internal/creds/laddercomment_test.go",
+          "docs/workspace-service/contract-scope.md",
+          "SECURITY.md",
+          "website/content/security.md"
+        ]
+      }
+    },
+    {
+      "id": "L16",
+      "title": "two names the merge reading needs from the runner",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/finding_key.go",
+          "internal/runner/finding_key_test.go",
+          "internal/runner/reviewartifact.go",
+          "internal/runner/reviewartifact_test.go"
+        ]
+      }
     }
   ],
   "edges": [
@@ -267,7 +309,7 @@
     {
       "task": "L7",
       "needs": "L5",
-      "reason": "LadderReading.PROpen and Stalled, fields in the file L5 rewrites"
+      "reason": "LadderReading's and Entry's new fields, in files L5 rewrites"
     },
     {
       "task": "L9",
@@ -292,7 +334,7 @@
     {
       "task": "L10",
       "needs": "L6",
-      "reason": "Entry.RunID, a field in the file L6 edits"
+      "reason": "both edit escalate_merge.go"
     },
     {
       "task": "L11",
@@ -353,6 +395,26 @@
       "task": "L14",
       "needs": "L12",
       "reason": "the checks measure what L12 made true"
+    },
+    {
+      "task": "L3",
+      "needs": "L15",
+      "reason": "both edit the two security pages"
+    },
+    {
+      "task": "L7",
+      "needs": "L15",
+      "reason": "calls its client"
+    },
+    {
+      "task": "L10",
+      "needs": "L5",
+      "reason": "Entry.RunID, a field in a file L5 edits"
+    },
+    {
+      "task": "L10",
+      "needs": "L16",
+      "reason": "calls the two names it adds"
     }
   ],
   "decoupling": [],

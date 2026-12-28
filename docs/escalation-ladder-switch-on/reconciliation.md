@@ -16,7 +16,7 @@ The design being switched on is [docs/outer-loop-escalation](../outer-loop-escal
 | Spec | Already on `main` |
 | --- | --- |
 | Rung decision and executor | `internal/escalation`'s `Decide`, `Churn`, `PickEngine`; `internal/orchestrator/escalate_launch.go`, `escalate_merge.go`, `escalate_split.go` |
-| Host reads, comment and merge per repository | `orchestratorTriage.provider` in `internal/cli/orchestrator_triage.go`: opens and caches one provider per repository, merge mint installed |
+| Host reads and merge per repository (no comment, F32) | `orchestratorTriage.provider` in `internal/cli/orchestrator_triage.go`: opens and caches one provider per repository, merge mint installed |
 | Follow-up run on an existing pull request | `orchestratorFollowUpLauncher` in `internal/cli/orchestrator_followup.go` |
 | Age and cost of an item | `escalationView.spend` and `itemRunIDs` in `internal/cli/escalation.go` |
 | Merge mint, its account and its grant | `internal/credsvc/mergemint.go`, `internal/creds/mergemint.go`, `orchestratorUseMergeMint`; `deploy/terraform/gcp/modules/installation/orchestrator.tf` and `credentials.tf` |
@@ -66,6 +66,8 @@ The design being switched on is [docs/outer-loop-escalation](../outer-loop-escal
 - **F29 (Gap).** A rebase run records no findings and no changed files (`internal/runner/rebase.go`), so the gate would refuse every rebased head after paying for its review, against D2043.
 - **F30 (Gap).** The run's own `findings.json` says blocker, high, medium, low, nit (`inRunSeverity`); the gate does not know blocker or nit.
 - **F31 (Gap).** `ErrReviewSignature` covers both a bad signature and a service that could not be reached.
+- **F32 (Gap).** The daemon cannot comment. Its read token cannot write, and the merge mint serves only the ready and merge calls, so every ladder comment would be refused while tests on the fake pass.
+- **F33 (Gap).** `escalate` is a catalog recipe a person can launch too, and rung 3 overwrites the ledger's run ID, so nothing records which run was the ladder's rung 2.
 
 ## Decisions
 
@@ -79,16 +81,17 @@ Answered by the owner on 2026-12-27.
 | **D5443** | What happens where the installation has not granted them (F12)? | **Fall back**: when GitHub refuses the wider set, the service mints today's set. As recommended. It keeps "off is exactly as today" and the one-command upgrade. |
 | **D5455** | What does a signed `fix first` do at the merge gate (F22)? | **Any blocker or major finding blocks and asks.** As recommended. With only minor findings it can merge, and they become follow-ups. `reject` always blocks. |
 | **D5458** | When the ladder's own rung 2 run leaves the pull request ready, does it go on to the merge gate (F28)? | **Yes.** As recommended. It qualifies D5440: a pull request any other run made ready still waits for a person. |
+| **D5459** | How does the ladder comment on a pull request (F32)? | **A comment route in the credentials service.** Not the recommendation (no comments, audit log only). The service writes the text and posts it; the daemon names a rung and a run, and never holds a write token. |
 
 ## Resolutions
 
 One defensible answer each; no question asked.
 
 - **D5444.** The opt-in is `escalation.enabled`, local layer only, default off. Turning it on is refused in a marked agent session, as `ready_drafts` is; turning it off is not. It records the owner's ruling of 2026-12-26 on #6993 and qualifies D2032 and D2046, which assumed the ladder on.
-- **D5445.** The wider set is the orchestrator's own. The coordinator's set, the person's and every run's stay as they are. Any 4xx from GitHub falls back, so the plan does not rest on which status it uses (U1); an outage is reported as today.
+- **D5445.** The wider set is the orchestrator's own. The coordinator's set, the person's and every run's stay as they are. A 4xx refusal falls back whatever its number, so the plan does not rest on which one GitHub uses (U1); a 401, a rate limit and an outage are reported as today.
 - **D5446.** A missing CI permission reads as "CI unknown": the gate refuses and asks a person once, before any judge run is paid for. The daemon also prints one line naming the permissions, in the cycle that asks.
 - **D5447.** A failed read or launch for one item is reported and the cycle goes on. A lost lease, a moved state or a missing server clock still ends it.
-- **D5448.** The audit `Entry` gains an optional `run_id`, written on rung 3's two launches. Additive: older readers ignore it.
+- **D5448.** The audit `Entry` gains an optional `run_id`, written on every launch the ladder makes, and it is how the ladder's own runs are told from a person's (F33). Additive: older readers ignore it.
 - **D5449.** The brief's findings come from the review-only run's `review.json`, used only when the credentials service verifies its signature at that head. An unverified review is unscored, so nothing merges.
 - **D5450.** The changed-files read returns paths, previous paths and patches at a named head, and refuses when the head moved. Triage's own merge stays refused: this work does not switch it on.
 - **D5451.** `doctor` names Checks, Commit statuses and Administration read as optional, and only where `escalation.enabled` is on.
@@ -100,14 +103,17 @@ One defensible answer each; no question asked.
 
 ## What existing installations see
 
-Nothing changes on `fugaro update`: the ladder is off, and a token GitHub refuses falls back. An owner who turns the ladder on and edits the App gets GitHub's usual "accept the new permissions" request for each installation; until accepted, the ladder merges nothing there.
+Nothing the daemon does changes on `fugaro update`: the ladder is off, nothing calls the new comment route, and a token GitHub refuses falls back. An owner who turns the ladder on and edits the App gets GitHub's usual "accept the new permissions" request for each installation; until accepted, the ladder merges nothing there.
 
 ## Open tensions and open items
 
-None. The tension between D5442 and the spec's "off = daemon exactly as today" was settled by D5443.
+No open tension: the one between D5442 and the spec's "off = daemon exactly as today" was settled by D5443.
+
+- **Not reviewed.** Round three was the last. Its fixes, and the comment route the owner chose after it (D5459, L15), had no independent review. L15 needs one before it is approved.
 
 ## UNVERIFIED
 
-- **U1.** That GitHub answers 422, and not another status, when a token request names an ungranted permission. Settled by the owner in Check 231, before the App change is accepted. The fallback takes any 4xx, so another 4xx changes nothing.
+- **U1.** That GitHub answers 422, and not another status, when a token request names an ungranted permission. Settled by the owner in Check 231, before the App change is accepted. The fallback takes any 4xx but 401, 429 and a rate-limited 403, so another number changes nothing.
 - **U2.** That `checks: read` and `statuses: read` are enough to read a private repository's results. Check 231.
 - **U3.** That the App holds `administration: read` on the owner's repositories. Check 542.
+- **U4.** That `pull_requests: write` alone lets the App comment on a pull request; `issues: write`, also already required, is the fallback. Settled by the owner in Check 540.
