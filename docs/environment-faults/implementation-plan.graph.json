@@ -1,0 +1,116 @@
+{
+ "schema_version": 3,
+ "plan": "docs/environment-faults/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "T1",
+   "title": "a suite that did not finish says so",
+   "run": null,
+   "version": null,
+   "size": 2,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/verify/verify.go",
+     "internal/verify/shards.go",
+     "internal/verify/incomplete_test.go",
+     "internal/failure/verify.go",
+     "internal/failure/failure_test.go",
+     "internal/runner/outcome.go",
+     "internal/runner/outcome_test.go",
+     "internal/runner/finalverify_flake_test.go",
+     "internal/runner/rebase.go",
+     "internal/runner/rebase_test.go",
+     "docs/failure-classes/design.md"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "the live check that a job can see a memory kill",
+   "run": null,
+   "version": null,
+   "size": 2,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "scripts/live-checks/check1810.sh",
+     "scripts/live-checks/check1810_test.sh",
+     "scripts/live-checks/lib/allow/check1810.gcloud",
+     "scripts/live_checks_test.go",
+     "docs/gcp-live-checklist.md",
+     "docs/coordinator/README.md",
+     "docs/periodic-reviews/README.md"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "name a memory kill, stop at the second",
+   "run": null,
+   "version": null,
+   "size": 3,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/memory.go",
+     "internal/runner/memory_test.go",
+     "internal/runner/nodocker.go",
+     "internal/runner/nodocker_stop_internal_test.go",
+     "internal/runner/verifyserve.go",
+     "internal/runner/gate.go",
+     "internal/runner/yield.go",
+     "internal/runner/rebase.go",
+     "internal/runner/export_test.go",
+     "internal/runner/runner.go",
+     "internal/failure/failure.go",
+     "docs/failure-classes/design.md"
+    ]
+   }
+  },
+  {
+   "id": "T4",
+   "title": "show peak memory",
+   "run": null,
+   "version": null,
+   "size": 2,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runstore/runstore.go",
+     "schemas/result.schema.json",
+     "internal/runner/memory.go",
+     "internal/runner/memory_test.go",
+     "internal/runner/runner.go",
+     "internal/runner/prflow.go",
+     "internal/cli/diagnose.go",
+     "internal/cli/diagnose_test.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T3",
+   "needs": "T2",
+   "reason": "the owner's Check 1810 names the source, or drops the slice"
+  },
+  {
+   "task": "T3",
+   "needs": "T1",
+   "reason": "it reads T1's OwnFailure, and two files: rebase.go and docs/failure-classes/design.md"
+  },
+  {
+   "task": "T4",
+   "needs": "T3",
+   "reason": "it prints what T3 reads"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
