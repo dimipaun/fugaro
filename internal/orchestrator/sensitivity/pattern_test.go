@@ -12,6 +12,7 @@ package sensitivity_test
 // above the two machine-readable statements of that rule the tree can be asked.
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -350,12 +351,17 @@ func TestPatternAlternationIsRefused(t *testing.T) {
 		t.Errorf("the row %q did not match the literal path it names: %v", literal.Match, names(got))
 	}
 
+	// The best of five: a busy machine only ever adds time.
 	measure := func(groups int) time.Duration {
-		start := time.Now()
-		if got := sensitivity.Match([]string{unmatched}, []sensitivity.Pattern{row(groups)}); len(got) != 0 {
-			t.Fatalf("the row of %d groups matched %q, which it does not name", groups, unmatched)
+		best := time.Duration(math.MaxInt64)
+		for range 5 {
+			start := time.Now()
+			if got := sensitivity.Match([]string{unmatched}, []sensitivity.Pattern{row(groups)}); len(got) != 0 {
+				t.Fatalf("the row of %d groups matched %q, which it does not name", groups, unmatched)
+			}
+			best = min(best, time.Since(start))
 		}
-		return time.Since(start)
+		return best
 	}
 	small, large := measure(14), measure(18)
 	if large < 4*small {
