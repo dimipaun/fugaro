@@ -32,7 +32,7 @@ const (
 	check90RunLine  = "**Run it:** `bash scripts/live-checks/check90.sh`"
 	check91RunLine  = "**Run it:** `bash scripts/live-checks/check91.sh`"
 	check90Heading  = "## Check 90: the OAuth header swap — one script you run"
-	check91Heading  = "## Check 91: Cloud Run streaming — one script you run"
+	check91Heading  = "## Check 91: WAIVED by the owner (2026-12-27) — Cloud Run streaming — one script you run"
 	check90Appendix = "[credentials-service/check90-steps.md](credentials-service/check90-steps.md)"
 	check91Appendix = "[credentials-service/check91-steps.md](credentials-service/check91-steps.md)"
 )

@@ -794,7 +794,7 @@ func TestWebsiteWorkflowChecksFindEveryMutation(t *testing.T) {
 		{"a schedule trigger added", promote, promoteData, "on:\n  # The one and only trigger", "on:\n  schedule:\n    - cron: \"0 0 * * *\"\n  # The one and only trigger", "manual-only"},
 		{"a pull_request_target trigger elsewhere in the file", preview, previewData, "name: website-preview", "name: website-preview\npull_request_target: {}", "no-pull-request-target"},
 		{"an action pinned to a version tag", preview, previewData, "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "actions/checkout@v7.0.1", "pins"},
-		{"an action pinned to a branch", promote, promoteData, "google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093", "google-github-actions/auth@main", "pins"},
+		{"an action pinned to a branch", promote, promoteData, "google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77", "google-github-actions/auth@main", "pins"},
 		{"a pin with no version comment", preview, previewData, "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0", "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce", "pins"},
 		{"a job that drops its permissions block", promote, promoteData, "    permissions:\n      # Nothing is checked out", "    x-permissions:\n      # Nothing is checked out", "permissions"},
 		{"a job that drops id-token: write", preview, previewData, "      id-token: write\n    env:", "    env:", "permissions"},
