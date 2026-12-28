@@ -520,3 +520,12 @@ func TestAliasRefused(t *testing.T) {
 		})
 	}
 }
+
+// scripts/release.sh refuses a minor with no name left after it, which is found
+// at the cut; this finds it while there is still time to add names.
+func TestCLIHasSpareNames(t *testing.T) {
+	cli, _ := shipped(t).Lookup(CLI)
+	if spare := len(cli.Names) - slices.Index(cli.Names, cli.Next); spare < 5 {
+		t.Errorf("the CLI stream has %d names left from %q: add more to docs/release-streams.yaml", spare, cli.Next)
+	}
+}

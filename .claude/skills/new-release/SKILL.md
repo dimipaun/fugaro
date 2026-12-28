@@ -38,6 +38,8 @@ Procedure for one Fugaro release. Detail lives in `docs/release.md` (read it fir
 
 ## 3. Dry run
 
+**Run it before any release CI**, once the Highlights are on `main`: it fails on what a CI run does not show, and a fix for it moves `main` past the run.
+
 `scripts/release.sh X.Y.Z --dry-run`: it must pass every precondition (including "docs/releases/vX.Y.Z.md exists and is not empty on main" and "website/data/release-summaries.yaml has a non-empty entry for vX.Y.Z"; both are its own messages, naming the file). It needs `FUGARO_LIVE_GCP_PROJECT` exported like the real run — it checks every precondition, and the sandbox project is one of them — but it builds nothing: the plan's line for the rehearsal is a line only, and no Cloud Build is submitted. It also applies the bump to a scratch worktree and runs `go test ./plugin/` there, then removes that worktree however it ends; it needs `go` on `PATH` and refuses without it (the check cannot run, so the plan would vouch for nothing). Read the plan line it prints: it says what the check did, and says so when the check did not run. Fix what it reports: when the plugin tests fail, a skill file is over its byte budget (`plugin/skills_lint_test.go`'s `maxSkillBytes`), so shorten it in a PR to `main` and re-run.
 
 ## 4. Release (needs the user's go-ahead)
