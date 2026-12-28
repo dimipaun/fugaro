@@ -112,11 +112,16 @@ func (r orchestratorLadderReader) LadderFacts(ctx context.Context, item orchestr
 	}
 	// A review going is left out of the rows, and shows only in their state.
 	if s := rows[0].PRState; s == prStateLive || s == prStatePaused {
-		out.Running = rows[0].RunID
+		out.Running = rows[0].RunID // no RunningSince: this one may have ended
 		if i := slices.IndexFunc(rows, func(x runview.Row) bool {
 			return prGoing(x.Status) || x.Status == string(runstore.StatusPaused)
 		}); i >= 0 {
 			out.Running = rows[i].RunID
+			if at := rows[i].StartedAt; at != nil {
+				out.RunningSince = *at
+			} else if out.RunningSince, err = runstore.RunTime(out.Running); err != nil {
+				return unread, err
+			}
 		}
 	}
 	newest, reviewed := false, false
@@ -150,12 +155,13 @@ func (r orchestratorLadderReader) LadderFacts(ctx context.Context, item orchestr
 		if newest {
 			continue
 		}
-		halted := row.Status == string(runstore.StatusHalted)
-		if row.Recipe == orchestrator.RecipeRebase && !halted {
+		// A run a budget or a person stopped leaves the pull request to a person.
+		stopped := row.Status == string(runstore.StatusHalted) || row.Status == string(runstore.StatusCancelled)
+		if row.Recipe == orchestrator.RecipeRebase && !stopped {
 			continue
 		}
 		newest = true
-		out.Stalled = out.PROpen && !halted && (row.Outcome != string(runstore.OutcomeReady) || id == ladders.RunID)
+		out.Stalled = out.PROpen && !stopped && (row.Outcome != string(runstore.OutcomeReady) || id == ladders.RunID)
 	}
 	if out.Mode == "" {
 		return unread, nil
@@ -254,7 +260,7 @@ func (r orchestratorLadderReader) Logged(ctx context.Context, id string) (bool, 
 	return found, err
 }
 
-// LoggedRun is the run a line names (orchestrator.BeyondLog).
+// LoggedRun is the run a line names (orchestrator.LadderLog).
 func (r orchestratorLadderReader) LoggedRun(ctx context.Context, id string) (string, error) {
 	e, _, err := r.entry(ctx, id)
 	return e.RunID, err

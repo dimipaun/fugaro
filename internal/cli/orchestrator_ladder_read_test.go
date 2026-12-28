@@ -160,6 +160,24 @@ func TestLadderFactsHaltedReviewDoesNotCount(t *testing.T) {
 	}
 }
 
+// A run a person cancelled is their decision: the ladder starts nothing after it.
+func TestLadderFactsCancelledRunIsNotStalled(t *testing.T) {
+	for name, spec := range map[string]func(*task.Spec){
+		"follow-up": nil,
+		"rebase": func(s *task.Spec) {
+			s.Recipe = &task.Recipe{Name: orchestrator.RecipeRebase, Source: "catalog", YAML: "x", SHA256: "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLadderReadFixture(t)
+			f.run(t, ladderNewerRun, spec, func(r *runstore.Record) { r.Status = runstore.StatusCancelled })
+			if got := f.facts(t); !got.Read || got.Stalled {
+				t.Errorf("facts = %+v, want read and not stalled", got)
+			}
+		})
+	}
+}
+
 func TestLadderFactsReviewNeverSetsTheMode(t *testing.T) {
 	f := newLadderReadFixture(t)
 	f.run(t, triageRunID, nil, func(r *runstore.Record) { r.Rigor.Level = rigor.Critical })
@@ -183,14 +201,20 @@ func TestLadderFactsPersonsRunIsRunning(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newLadderReadFixture(t)
-			f.run(t, ladderNewerRun, spec, func(r *runstore.Record) { r.Status = runstore.StatusRunning })
+			f.run(t, ladderNewerRun, spec, func(r *runstore.Record) {
+				r.Status = runstore.StatusRunning
+				if name == "review" {
+					r.PR = nil // a review names its pull request when it ends
+				}
+			})
 			exec := startRunExecution(f.cloudFixture, testutil.JobNamed(appSlug, "web"), appSlug, ladderNewerRun)
 			if err := runstore.Open(f.d.env.bucket.Bucket, appSlug, ladderNewerRun).WriteLaunch(context.Background(),
 				&runstore.Launch{Version: 1, RunID: ladderNewerRun, Execution: exec, LaunchedAt: orchestratorTestNow}); err != nil {
 				t.Fatal(err)
 			}
-			if got := f.facts(t); got.Running == "" {
-				t.Errorf("facts = %+v, want a run going", got)
+			// The ended run's start must not pass for the review's.
+			if got := f.facts(t); got.Running == "" || got.RunningSince.IsZero() != (name == "review") {
+				t.Errorf("facts = %+v, want a run going, and since when only where it is known", got)
 			}
 		})
 	}

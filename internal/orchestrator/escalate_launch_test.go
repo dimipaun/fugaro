@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -101,8 +102,24 @@ func (l *ladderStub) LadderComment(_ context.Context, _ orchestrator.WorkItem, b
 }
 
 func (l *ladderStub) Append(_ context.Context, entry orchestrator.Entry) error {
+	if i := l.line(orchestrator.EntryID(entry.Subject, entry.Transition)); i >= 0 {
+		l.lines[i] = entry
+		return nil
+	}
 	l.lines = append(l.lines, entry)
 	return nil
+}
+
+// line is where the line under id is, as a log that writes by key holds it.
+func (l *ladderStub) line(id string) int {
+	return slices.IndexFunc(l.lines, func(e orchestrator.Entry) bool { return orchestrator.EntryID(e.Subject, e.Transition) == id })
+}
+
+func (l *ladderStub) LoggedRun(_ context.Context, id string) (string, error) {
+	if i := l.line(id); i >= 0 {
+		return l.lines[i].RunID, nil
+	}
+	return "", nil
 }
 
 // ladderTick is a tick wired to the ladder stub over one state node.
@@ -842,8 +859,15 @@ func TestTickFailedLaunchSpendsNothing(t *testing.T) {
 			if len(got) != len(tc.want) {
 				t.Fatalf("the ledger reads %v, and a refused launch leaves it exactly as this cycle found it", got)
 			}
-			if len(l.comments) != 0 || len(l.lines) != 0 {
-				t.Fatalf("the ladder posted %v and logged %+v for a run that never started", l.comments, l.lines)
+			if len(l.comments) != 0 {
+				t.Fatalf("the ladder posted %v for a run that never started", l.comments)
+			}
+			// The id is on the log before the launcher is asked, so a start whose
+			// answer was lost is asked again under it.
+			l.launchErr = nil
+			h.step()
+			if len(l.launched) != 1 || l.launched[0].RunID != "20261107-120000-c0de" || h.mint.calls != 1 {
+				t.Fatalf("launched %+v after %d mints, want the logged id again", l.launched, h.mint.calls)
 			}
 		})
 	}
@@ -1396,5 +1420,142 @@ func TestLadderStartsNothingItCannotRecord(t *testing.T) {
 
 	if len(l.launched) != 0 {
 		t.Fatalf("launched %d runs the ledger cannot count", len(l.launched))
+	}
+}
+
+func TestLadderWaitsForAFreeSlot(t *testing.T) {
+	now := o6Now()
+	one, its := spentOn(t, "wi-1", now, nil)
+	two, it2 := spentOn(t, "wi-2", now, nil)
+	h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{one, two}, append(its, it2...)), now,
+		"20261107-120000-c0de", "20261107-130000-c0de")
+	h.tick.Caps.MaxRunning = 1
+	l.reads["wi-1"], l.reads["wi-2"] = reading(rigor.Pro, time.Hour, headA), reading(rigor.Pro, time.Hour, headA)
+
+	// The later item's run holds the slot before the earlier one is walked.
+	going := l.reads["wi-2"]
+	going.Running = "20261107-110000-c0de"
+	l.reads["wi-2"] = going
+	if rep := h.step(); len(l.launched) != 0 || rep.Waited != 2 || len(l.lines) != 0 {
+		t.Fatalf("launched %+v, logged %+v, waited %d over a full cap", l.launched, l.lines, rep.Waited)
+	}
+
+	// The freed slot is offered to the plan before the ladder takes it.
+	l.reads["wi-2"] = reading(rigor.Pro, time.Hour, headA)
+	if h.step(); len(l.launched) != 0 {
+		t.Fatalf("launched %+v in the cycle that saw the run end", l.launched)
+	}
+	h.step()
+	if len(l.launched) != 1 {
+		t.Fatalf("launched %+v, want one for the one free slot", l.launched)
+	}
+}
+
+// staleOnce refuses the first run id it is given as holding another task.
+type staleOnce struct {
+	*ladderStub
+	stale string
+}
+
+func (s *staleOnce) LaunchLadder(ctx context.Context, req orchestrator.LadderRequest) error {
+	if s.stale == "" || s.stale == req.RunID {
+		s.stale = req.RunID
+		return fmt.Errorf("%w: %w", orchestrator.ErrFollowUpRefused, orchestrator.ErrStaleRunID)
+	}
+	return s.ladderStub.LaunchLadder(ctx, req)
+}
+
+func TestLadderReplacesAStaleRunID(t *testing.T) {
+	h, l, _ := refusedItem(t)
+	h.tick.Ladder.Launch = &staleOnce{ladderStub: l}
+	h.step()
+	if len(l.launched) != 1 || l.launched[0].RunID != "20261107-130000-c0de" || l.lines[0].RunID != l.launched[0].RunID || len(h.state().Decisions) != 0 {
+		t.Fatalf("launched %+v, logged %+v, asked %+v", l.launched, l.lines, h.state().Decisions)
+	}
+}
+
+func TestLadderRunHoldsAPlannedLaunch(t *testing.T) {
+	now := o6Now()
+	w, its := spentOn(t, "wi-1", now, nil)
+	h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{w, o6Item("wi-2", orchestrator.PhaseQueued, now)}, its), now, "20261107-120000-c0de")
+	h.tick.Caps.MaxRunning = 0
+	read := reading(rigor.Pro, time.Hour, headA)
+	read.Running = "20261107-110000-c0de"
+	l.reads["wi-1"] = read
+	h.step() // the ladder's run is counted
+
+	h.tick.Caps.MaxRunning = 1
+	held := func(when string) {
+		t.Helper()
+		if h.step(); len(h.launcher.started) != 0 {
+			t.Fatalf("%s: the plan started %v beside the ladder's run", when, h.launcher.started)
+		}
+	}
+	held("going")
+	read.RunningSince = now.Add(-25 * time.Hour)
+	l.reads["wi-1"] = read
+	held("asked about")
+	held("the question open")
+	l.readErr = errors.New("the host did not answer")
+	held("unread")
+	h.tick.Now = clockAt(now.Add(25 * time.Hour))
+	h.step()
+	if h.step(); len(h.launcher.started) != 1 {
+		t.Fatalf("started %v, want the slot back after a day unread", h.launcher.started)
+	}
+}
+
+func TestLadderAsksAboutARunThatHoldsThePullRequest(t *testing.T) {
+	now := o6Now()
+	w, its := spentOn(t, "wi-1", now, nil)
+	h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{w}, its), now)
+	read := reading(rigor.Pro, time.Hour, headA)
+	read.Running, read.RunningSince = "20261107-110000-c0de", now.Add(-23*time.Hour)
+	l.reads["wi-1"] = read
+	if rep := h.step(); rep.Waited != 1 || len(h.state().Decisions) != 0 {
+		t.Fatalf("waited %d, asked %+v inside the bound", rep.Waited, h.state().Decisions)
+	}
+	read.RunningSince = now.Add(-25 * time.Hour)
+	l.reads["wi-1"] = read
+	h.step()
+	h.step()
+	if d, ok := h.state().Decision("wi-1-escalation"); !ok || !strings.Contains(d.Question, read.Running) || len(h.sink.got) != 1 {
+		t.Fatalf("decision %+v, told %+v, want one question naming the run", d, h.sink.got)
+	}
+}
+
+func TestLadderSwitchedOffStartsNothing(t *testing.T) {
+	for name, on := range map[string]func() (bool, error){
+		"off":        func() (bool, error) { return false, nil },
+		"unreadable": func() (bool, error) { return false, errors.New("the config cannot be read") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, l, _ := refusedItem(t)
+			h.tick.Ladder.Enabled = on
+			rep := h.step()
+			if len(l.launched) != 0 || len(l.lines) != 0 || (rep.LadderErr != nil) != (name == "unreadable") {
+				t.Fatalf("launched %+v, logged %+v, LadderErr %v", l.launched, l.lines, rep.LadderErr)
+			}
+		})
+	}
+}
+
+// Rung 3's hook is told when no run may start.
+func TestLadderTellsTheHookThereIsNoRoom(t *testing.T) {
+	now := o6Now()
+	e := ledger(escalation.R3, 2, step("", escalation.R3, escalation.ReasonAge, now.Add(-time.Hour), headA))
+	w, its := spentOn(t, "wi-1", now, &e)
+	h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{w}, its), now)
+	l.reads["wi-1"] = reading(rigor.Pro, time.Hour, headA)
+	var got []bool
+	h.tick.Ladder.Beyond = func(_ context.Context, _ orchestrator.WorkItem, _ escalation.Step, _ escalation.Reason, read orchestrator.LadderReading) (orchestrator.LadderAct, error) {
+		got = append(got, read.NoRoom)
+		return orchestrator.LadderIdle, nil
+	}
+	h.step()
+	h.tick.Caps.MaxRunning = 0
+	h.step()
+	if !slices.Equal(got, []bool{false, true}) {
+		t.Fatalf("NoRoom = %v, want false then true", got)
 	}
 }

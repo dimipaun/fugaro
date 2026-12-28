@@ -62,18 +62,22 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 	// createTask keeps the stored task, so one whose chain has moved would be
 	// refused as "a different task" on every re-issue.
 	if stored != nil && (stored.Branch != l.chain.Branch || stored.PR != req.Spec.PR || stored.PreviousRun != l.chain.Previous.RunID) {
-		return followUpRefused(userErr("PR #%d was updated since run %s was stored", req.Spec.PR, task.ShortRun(req.RunID)))
+		return followUpRefused(staleRunID{userErr("PR #%d was updated since run %s was stored", req.Spec.PR, task.ShortRun(req.RunID))})
 	}
 	if stored != nil && stored.PreviousRunNewest && !l.chain.PreviousNewest {
 		// A newer run stays newer, while a doubt of the listing passes by itself.
 		if newest := l.chain.Runs[0]; newest.RunID != l.chain.Previous.RunID {
-			return followUpRefused(userErr("run %s on PR #%d is newer than the one run %s follows", task.ShortRun(newest.RunID), req.Spec.PR, task.ShortRun(req.RunID)))
+			return followUpRefused(staleRunID{userErr("run %s on PR #%d is newer than the one run %s follows", task.ShortRun(newest.RunID), req.Spec.PR, task.ShortRun(req.RunID))})
 		}
 		return followUpBusy(userErr("a run on PR #%d may be newer than the one run %s follows", req.Spec.PR, task.ShortRun(req.RunID)))
 	}
 	// A failed launch is asked again, and blocked after 24h, rather than
 	// failing every cycle for ever.
-	if _, err = l.Launch(ctx, req.Spec, req.RunID); err != nil && !errors.Is(err, orchestrator.ErrFollowUpRefused) {
+	_, err = l.Launch(ctx, req.Spec, req.RunID)
+	if errors.Is(err, errDifferentTask) {
+		err = staleRunID{err}
+	}
+	if err != nil && !errors.Is(err, orchestrator.ErrFollowUpRefused) {
 		return followUpBusy(err)
 	}
 	return err
@@ -101,6 +105,13 @@ func followUpStarted(ctx context.Context, env *cloudEnv, s *runstore.Store, slug
 func followUpRefused(err error) error {
 	return fmt.Errorf("%w: %w", orchestrator.ErrFollowUpRefused, err)
 }
+
+// staleRunID marks a refusal over the task a run ID already holds, for a run
+// that never started. It reads and exits as the error it wraps.
+type staleRunID struct{ error }
+
+func (s staleRunID) Unwrap() error        { return s.error }
+func (s staleRunID) Is(target error) bool { return target == orchestrator.ErrStaleRunID }
 
 // busyFollowUp marks a refusal of resolvePR's that passes by itself, or that a
 // read could not settle. It reads and exits as the error it wraps.

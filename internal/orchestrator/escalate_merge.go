@@ -306,8 +306,6 @@ type MergeNode interface {
 type BeyondLog interface {
 	LadderLog
 	Logged(ctx context.Context, id string) (bool, error)
-	// LoggedRun is the run id a line carries, "" where there is no line.
-	LoggedRun(ctx context.Context, id string) (string, error)
 	LoggedAt(ctx context.Context, id string) (time.Time, bool, error)
 }
 
@@ -1091,6 +1089,9 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 		// it is answered.
 		if ladderAsked(st, item.ID) {
 			return LadderIdle, nil
+		}
+		if read.NoRoom {
+			return LadderWaiting, nil
 		}
 		// A rung the node cannot record counts toward no bound, so the write is
 		// tried first, under an id of a run id's length, and not kept (#7258).

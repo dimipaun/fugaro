@@ -1945,6 +1945,12 @@ func TestR3RebasedHeadNeedsScoredReview(t *testing.T) {
 	read.Scored, read.ReviewRun = false, ""
 	m.reader.reads["wi-1"] = read
 
+	full := r3Read(headA)
+	full.NoRoom = true
+	m.act("wi-1", r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, full)
+	if len(m.stub.launched) != 0 || len(m.stub.lines) != 0 {
+		t.Fatalf("launched %+v, logged %+v with no slot free", m.stub.launched, m.stub.lines)
+	}
 	m.act("wi-1", r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA))
 
 	if len(m.host.merged) != 0 {
@@ -2373,7 +2379,7 @@ func TestR4CycleWritesAfterTheHooksWrite(t *testing.T) {
 	// raising the same finding again, which is the churn D2036 answers with the
 	// split rather than with a rung 3 the item never reaches.
 	churned := reading(rigor.POC, 4*time.Hour, headA)
-	churned.Churn = escalation.KindSame
+	churned.Churn, churned.LastReviewBlocking = escalation.KindSame, true
 	l := &ladderStub{t: t, reads: map[string]orchestrator.LadderReading{
 		"wi-1": churned,
 		// The second item's runs are the ones the daemon could not read.
