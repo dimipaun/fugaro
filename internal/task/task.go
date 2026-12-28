@@ -259,7 +259,8 @@ type Spec struct {
 	// continues a pull request of its own); the runner refuses a mismatch
 	// against the resolved recipe's mode either way (defense in depth: a
 	// CLI older than this one, or a hand-built task, could set either
-	// alone).
+	// alone). The one exception: a merge judge (mode: evaluate) names exactly
+	// one, so that its identity may sign its verdict; it checks out no head.
 	ReviewPRs []int `json:"review_prs,omitempty"`
 	// ContextRepos are the repositories this run READS and never writes,
 	// from fugaro run --context: one to MaxContextRepos owner/name paths,

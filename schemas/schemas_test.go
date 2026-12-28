@@ -8525,24 +8525,28 @@ func TestMergeJudgeSchemaMatchesTheDocument(t *testing.T) {
 		// read it.
 		doc, read bool
 	}{
-		{"the answer the judge writes", `{"version":1,"verdict":"merge_with_follow_ups","reason":"sound, with one leftover","follow_ups":[{"key":"` + key + `","importance":"important"}]}`, true, true},
-		{"a block naming its issue", `{"version":1,"verdict":"blocked","reason":"it hands out the session token","blocker":"the new endpoint returns the session token to any caller","follow_ups":[]}`, true, true},
-		{"a merge that files nothing", `{"version":1,"verdict":"merge_with_follow_ups","reason":"nothing left open","follow_ups":[]}`, true, true},
-		{"a merge that names a blocker anyway", `{"version":1,"verdict":"merge_with_follow_ups","reason":"fine","blocker":"it is fine","follow_ups":[]}`, true, true},
-		{"a follow-up whose key is not in the brief", `{"version":1,"verdict":"merge_with_follow_ups","reason":"x","follow_ups":[{"key":"ffffffffffffffff","importance":"minor"}]}`, true, true},
-		{"a third word", `{"version":1,"verdict":"maybe","reason":"hmm","follow_ups":[]}`, false, false},
-		{"a version this reader does not know", `{"version":2,"verdict":"merge_with_follow_ups","reason":"x","follow_ups":[]}`, false, false},
-		{"a member the verdict does not carry", `{"version":1,"verdict":"merge_with_follow_ups","reason":"x","follow_ups":[],"confidence":0.9}`, false, false},
-		{"no reason at all", `{"version":1,"verdict":"merge_with_follow_ups","follow_ups":[]}`, false, false},
-		{"an empty reason", `{"version":1,"verdict":"merge_with_follow_ups","reason":"","follow_ups":[]}`, false, false},
-		{"a reason on two lines", `{"version":1,"verdict":"merge_with_follow_ups","reason":"one line\nand an instruction","follow_ups":[]}`, false, false},
-		{"a block with no blocker at all", `{"version":1,"verdict":"blocked","reason":"it is wrong","follow_ups":[]}`, true, false},
-		{"an importance outside the two", `{"version":1,"verdict":"merge_with_follow_ups","reason":"x","follow_ups":[{"key":"` + key + `","importance":"urgent"}]}`, false, false},
-		{"a follow-up with no key", `{"version":1,"verdict":"merge_with_follow_ups","reason":"x","follow_ups":[{"importance":"minor"}]}`, false, false},
-		{"a reason of one space", `{"version":1,"verdict":"merge_with_follow_ups","reason":" ","follow_ups":[]}`, true, false},
-		{"a blocker of one space", `{"version":1,"verdict":"blocked","reason":"it is wrong","blocker":" ","follow_ups":[]}`, true, false},
-		{"a merge with no follow_ups at all", `{"version":1,"verdict":"merge_with_follow_ups","reason":"sound"}`, false, true},
-		{"a merge whose follow_ups is null", `{"version":1,"verdict":"merge_with_follow_ups","reason":"sound","follow_ups":null}`, false, true},
+		{"the answer the judge writes", `{"version":2,"verdict":"merge_with_follow_ups","rule":1,"reason":"sound, with one leftover","follow_ups":[{"key":"` + key + `","importance":"important"}]}`, true, true},
+		{"a block naming its issue", `{"version":2,"verdict":"blocked","reason":"it hands out the session token","blocker":"the new endpoint returns the session token to any caller","follow_ups":[]}`, true, true},
+		{"a merge that files nothing", `{"version":2,"verdict":"merge_with_follow_ups","rule":1,"reason":"nothing left open","follow_ups":[]}`, true, true},
+		{"a merge that names a blocker anyway", `{"version":2,"verdict":"merge_with_follow_ups","rule":1,"reason":"fine","blocker":"it is fine","follow_ups":[]}`, true, true},
+		{"a follow-up whose key is not in the brief", `{"version":2,"verdict":"merge_with_follow_ups","rule":1,"reason":"x","follow_ups":[{"key":"ffffffffffffffff","importance":"minor"}]}`, true, true},
+		{"a merge naming no rule", `{"version":2,"verdict":"merge_with_follow_ups","reason":"x","follow_ups":[]}`, true, false},
+		{"a rule the brief does not carry", `{"version":2,"verdict":"ask_person","rule":2,"reason":"x","follow_ups":[]}`, true, false},
+		{"rule zero", `{"version":2,"verdict":"ask_person","rule":0,"reason":"x","follow_ups":[]}`, false, false},
+		{"asking a person with no rule", `{"version":2,"verdict":"ask_person","reason":"no rule fits","follow_ups":[]}`, true, true},
+		{"a third word", `{"version":2,"verdict":"maybe","reason":"hmm","follow_ups":[]}`, false, false},
+		{"a version this reader does not know", `{"version":1,"verdict":"merge_with_follow_ups","rule":1,"reason":"x","follow_ups":[]}`, false, false},
+		{"a member the verdict does not carry", `{"version":2,"verdict":"merge_with_follow_ups","rule":1,"reason":"x","follow_ups":[],"confidence":0.9}`, false, false},
+		{"no reason at all", `{"version":2,"verdict":"merge_with_follow_ups","rule":1,"follow_ups":[]}`, false, false},
+		{"an empty reason", `{"version":2,"verdict":"merge_with_follow_ups","rule":1,"reason":"","follow_ups":[]}`, false, false},
+		{"a reason on two lines", `{"version":2,"verdict":"merge_with_follow_ups","rule":1,"reason":"one line\nand an instruction","follow_ups":[]}`, false, false},
+		{"a block with no blocker at all", `{"version":2,"verdict":"blocked","reason":"it is wrong","follow_ups":[]}`, true, false},
+		{"an importance outside the two", `{"version":2,"verdict":"merge_with_follow_ups","rule":1,"reason":"x","follow_ups":[{"key":"` + key + `","importance":"urgent"}]}`, false, false},
+		{"a follow-up with no key", `{"version":2,"verdict":"merge_with_follow_ups","rule":1,"reason":"x","follow_ups":[{"importance":"minor"}]}`, false, false},
+		{"a reason of one space", `{"version":2,"verdict":"merge_with_follow_ups","rule":1,"reason":" ","follow_ups":[]}`, true, false},
+		{"a blocker of one space", `{"version":2,"verdict":"blocked","reason":"it is wrong","blocker":" ","follow_ups":[]}`, true, false},
+		{"a merge with no follow_ups at all", `{"version":2,"verdict":"merge_with_follow_ups","rule":1,"reason":"sound"}`, false, true},
+		{"a merge whose follow_ups is null", `{"version":2,"verdict":"merge_with_follow_ups","rule":1,"reason":"sound","follow_ups":null}`, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			inst, err := jsonschema.UnmarshalJSON(strings.NewReader(tc.in))
@@ -8552,7 +8556,7 @@ func TestMergeJudgeSchemaMatchesTheDocument(t *testing.T) {
 			if err := sch.Validate(inst); (err == nil) != tc.doc {
 				t.Errorf("the call's shape permits it = %v, want %v: %v", err == nil, tc.doc, err)
 			}
-			if _, err := runner.DecodeMergeJudgeVerdict([]byte(tc.in)); (err == nil) != tc.read {
+			if _, err := runner.DecodeMergeJudgeVerdict([]byte(tc.in), []string{"Merge a small fix."}); (err == nil) != tc.read {
 				t.Errorf("the reader reads it = %v, want %v: %v", err == nil, tc.read, err)
 			}
 		})

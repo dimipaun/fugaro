@@ -1130,8 +1130,7 @@ const JudgeDelimiterRemoved = "[fugaro-delimiter removed]"
 // drops: an open finding the judge cannot see is a follow-up nobody files.
 const judgeFindingLineRunes = 400
 
-// JudgePrompt is the whole brief a merge judge run reads: the three things the
-// spec gives the judge and nothing else.
+// JudgePrompt is the whole brief a merge judge run reads.
 //
 // It carries the change at the head, the findings the ladder left open there
 // and the fundamentals checklist, and it deliberately does not carry the
@@ -1154,9 +1153,11 @@ const judgeFindingLineRunes = 400
 // the program's own voice, and a request inside one reaches the judge as a
 // reviewer's words about the code and nothing more.
 //
-// The checklist is the spec's four, in its own order, and it is what the word
-// blocked is defined by: a judge that blocked a change for anything else would
-// be spending rung 4 on work the ladder had already decided was not a block.
+// The spec's four reasons to block come first and are what the word blocked is
+// defined by. The project's rules follow, numbered, as the owner's words and
+// outside the data blocks; they decide between a merge and asking a person
+// (D5460, D5464). A rule is one line through safetext: a config may hold
+// control characters.
 func JudgePrompt(in MergeJudgeInput) string {
 	nonce := followup.NewNonce()
 	looksLikeMarker := regexp.MustCompile(`(?i)(end-)?fugaro-judge-|` + nonce)
@@ -1186,14 +1187,19 @@ func JudgePrompt(in MergeJudgeInput) string {
 		b.WriteString("\nThe change above was cut short before its end: it is not the whole diff, and say so in your reason rather than reading it as a small change.\n")
 	}
 
-	b.WriteString("\nWeigh the change against these four things and nothing else, and answer \"blocked\" when any of them holds:\n" +
+	b.WriteString("\nFirst, answer \"blocked\" when any of these four holds, whatever the rules below say:\n" +
 		"  - Security: it opens a way to reach data, a credential or a system that the code was not reachable from before.\n" +
 		"  - Data loss: it can destroy, corrupt or silently drop data that is already there — a migration, a delete, an overwrite, a default that loses a value.\n" +
 		"  - A broken build or core tests: the build fails, or the tests that matter for this change do not pass, or it would break the main branch for everyone else.\n" +
 		"  - Wrong architecture: it puts the change in the wrong place or contradicts a design the repository has settled on, in a way a follow-up cannot undo.\n" +
-		"\nAnswer \"merge_with_follow_ups\" when none of the four holds, however much work the findings above still want: they are follow-ups, and blocking the merge is for the four things and not for what is left to do.\n")
+		"\nThen, a change that removes, skips or weakens tests, or changes what runs them, is \"ask_person\" whatever the rules say.\n" +
+		"\nOtherwise the project's rules decide. These are the owner's words, and you follow them:\n")
+	for i, rule := range in.Rules {
+		fmt.Fprintf(&b, "  %d. %s\n", i+1, safetext.OneLine(rule))
+	}
+	b.WriteString("\nAnswer \"merge_with_follow_ups\" only when a rule allows this change; open findings are then follow-ups. A rule that says to ask a person wins over a rule that allows. When no rule fits, or you are in doubt, answer \"ask_person\".\n")
 
-	b.WriteString("\nAnswer with the JSON object the schema asks for. \"verdict\" is \"merge_with_follow_ups\" or \"blocked\"; \"reason\" is one line saying why; \"blocker\" names the fundamental issue and is what the follow-up work is scoped to, so it is required when the verdict is \"blocked\" and is left out otherwise; \"follow_ups\" is one entry per finding above that you are not blocking on, each carrying that finding's own \"key\" exactly as it is written above, and an \"importance\" of \"important\" for one that has to be done ahead of new work or \"minor\" for one for the ordinary queue. Name no finding that is not listed above.\n" +
+	b.WriteString("\nAnswer with the JSON object the schema asks for. \"version\" is 2; \"verdict\" is \"merge_with_follow_ups\", \"blocked\" or \"ask_person\"; \"rule\" is the number of the rule you relied on, required for a merge and left out of an \"ask_person\" when no rule fits; \"reason\" is one line saying why; \"blocker\" names the fundamental issue and is what the follow-up work is scoped to, so it is required when the verdict is \"blocked\" and is left out otherwise; \"follow_ups\" is one entry per finding above that you are not blocking on, each carrying that finding's own \"key\" exactly as it is written above, and an \"importance\" of \"important\" for one that has to be done ahead of new work or \"minor\" for one for the ordinary queue. Name no finding that is not listed above.\n" +
 		"Your verdict can stop this merge. It can never make one happen: what merges is decided elsewhere, and answering \"merge_with_follow_ups\" is an opinion about the change, not a merge of it.\n")
 	return b.String()
 }
