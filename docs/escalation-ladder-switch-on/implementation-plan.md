@@ -1,6 +1,6 @@
 # Switch on the escalation ladder: implementation plan
 
-Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Status: plan only. Nothing is implemented and no task is approved**; each needs the owner's explicit go.
+Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Status: all 22 tasks approved by the owner on 2026-12-27. Work has not started and waits for the owner's word.**
 
 Shaped by the owner's answers: D5440 (stalled pull requests only), D5441 (main list only), D5442 (widen the read token), D5443 (fall back when GitHub refuses), D5455 (a major finding blocks the merge), D5458 (the ladder's own rung 2 may go on to the merge), D5459 (a comment route), D5460 (the project's own rules and the judge decide what may merge), D5461 (which built-in paths always need a person), D5467 (a run's own tests may stand in for CI, opt-in) and D5473 (a draft with no passing check asks a person). D5441, D5442 and D5459 are not the recommendations.
 
