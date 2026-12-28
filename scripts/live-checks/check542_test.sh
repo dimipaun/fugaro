@@ -33,6 +33,7 @@
 #
 # Usage: bash scripts/live-checks/check542_test.sh
 set -Eeuo pipefail
+export CHECK542_AUDIT_WAIT_SECONDS=0
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 script=$here/check542.sh
@@ -300,6 +301,11 @@ logging)
     echo "gcloud: unexpected logging ${2:-}" >&2
     exit 1
   }
+  # Cloud Logging's lag: the first read of audit-late finds nothing yet.
+  if [ "$mode" = audit-late ] && [ ! -e "$FAKE_LOG_DIR/audit-read" ]; then
+    : >"$FAKE_LOG_DIR/audit-read"
+    mode=audit-drop
+  fi
   case "$mode" in
   audit-unverified) cat "$json/audit-before-verification.json" ;;
   audit-drop) printf '[]\n' ;;
@@ -1111,6 +1117,14 @@ test_an_audit_line_before_verification_is_a_finding() {
   expect_contains "$out" "FACT audit: FAIL" "an audit line before verification: the row"
   expect_contains "$out" "status unverified_job_identity" "an audit line before verification: the status"
   expect_contains "$out" "there is no identity for a line to name" "an audit line before verification: why it may not be written"
+}
+
+test_a_line_the_log_has_not_caught_up_with_is_read_again() {
+  local dir=$work/auditlate
+  prepare "$dir"
+  run_check "$dir" FAKE_MODE=audit-late
+  expect_status "$status" 0 "a late audit line"
+  expect_contains "$out" "FACT audit: PASS" "a late audit line: the row"
 }
 
 test_an_admitted_call_with_no_audit_line_is_a_finding() {
