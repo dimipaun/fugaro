@@ -1077,6 +1077,7 @@ var settingsHintListKeys = map[string]bool{
 	"git.pr.reviewers":             true, // config.PRSettings.Reviewers
 	"readonly_paths":               true, // config.Config.ReadonlyPaths
 	"merge.rules":                  true, // config.Merge.Rules
+	"escalation.merge_rules":       true, // localcfg.Escalation.MergeRules
 	"layer.defaults.git.pr.labels": true, // config.LayerPR.Labels
 	// The pause block's step list (C1 of docs/credsrv-on-exhausted/): the steps
 	// a run takes when a credential is exhausted past the in-job floor, each
@@ -2848,6 +2849,12 @@ func settingsAgentKeepRefusal(key string, oldValue, newValue, mode string) strin
 	if settingsContinueAdded(key, oldValue, newValue, mode) {
 		return fmt.Sprintf("refusing %s: a continue step spends extra usage, and that is the owner's to decide", safetext.Field(key))
 	}
+	if key == "escalation.enabled" && mode == "set" && settingsTrue(newValue) {
+		return fmt.Sprintf("refusing %s: turning the escalation ladder on is the owner's to decide", key)
+	}
+	if key == "escalation.merge_rules" {
+		return fmt.Sprintf("refusing %s: what may be merged is the owner's to decide", key)
+	}
 	if !settingsCeilingKey(key) && !settingsEscalationCostKey(key) {
 		return ""
 	}
@@ -3199,7 +3206,7 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 			// The console sends its text field as one argument, so a list
 			// typed there would land as one item that matches nothing.
 			// A merge rule is a sentence, commas and all.
-			if key != "merge.rules" && settingsJoinedItems(item) || spaceless && strings.ContainsAny(item, "; \t\r\n") {
+			if key != "merge.rules" && key != "escalation.merge_rules" && settingsJoinedItems(item) || spaceless && strings.ContainsAny(item, "; \t\r\n") {
 				return userErr("%s takes one argument per item, not one joined list; nothing was written", key)
 			}
 		}

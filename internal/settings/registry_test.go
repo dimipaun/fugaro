@@ -487,6 +487,8 @@ func TestEscalationRegistryKeysAreLocalOnly(t *testing.T) {
 		"escalation.critical_path_factor",
 		"escalation.cost_ceiling",
 		"escalation.ready_drafts",
+		"escalation.enabled",
+		"escalation.merge_rules",
 		"escalation.modes.*.r2_after_hours",
 		"escalation.modes.*.r2_after_attempts",
 		"escalation.modes.*.r3_after_hours",
@@ -504,6 +506,11 @@ func TestEscalationRegistryKeysAreLocalOnly(t *testing.T) {
 		}
 		if r.Doc != docEscalation {
 			t.Errorf("%s: Doc = %q, want %q", key, r.Doc, docEscalation)
+		}
+	}
+	for _, key := range []string{"escalation.enabled", "escalation.merge_rules"} {
+		if r, ok := Lookup(key); !ok || r.TypedWhy == "" {
+			t.Errorf("%s carries no TypedWhy (D5444, D5463)", key)
 		}
 	}
 	if r, ok := Lookup("escalation.ready_drafts"); !ok || r.TypedWhy == "" {

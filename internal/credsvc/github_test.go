@@ -145,6 +145,7 @@ type ghFake struct {
 	// appReads is the JWT of each GET /app. It is kept apart from seen: the
 	// read names the App and is no part of what a mint is scoped by.
 	appReads []string
+	refuses  int
 }
 
 const ghAppSlug = "fugaro-test-app"
@@ -172,6 +173,15 @@ func (f *ghFake) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.seen = append(f.seen, ghSeen{method: r.Method, path: r.URL.Path, body: string(body), auth: r.Header.Get("Authorization")})
 	status, failBody, installation, token, expires := f.status, f.failBody, f.installation, f.token, f.expires
+	// refuses, when set, is how many mints status is answered to before one is
+	// granted.
+	if f.refuses != 0 && r.Method == http.MethodPost {
+		if f.refuses < 0 {
+			status = 0
+		} else if f.refuses--; f.refuses == 0 {
+			f.refuses = -1
+		}
+	}
 	byOwner := make(map[string]int64, len(f.installations))
 	maps.Copy(byOwner, f.installations)
 	f.mu.Unlock()

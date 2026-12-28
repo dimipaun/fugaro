@@ -281,7 +281,7 @@ The CLI, the coordinator, the orchestrator and a run's own git traffic ask the c
 - **A Bitbucket repository the published block admits goes through the proxy.** The block is derived, the same way everywhere. `allow_repos` absent or `["*"]` admits every Bitbucket repository, and an empty list admits none. A repository outside `allow_repos` is not proxied: its job keeps the token mount and uses the token.
 - **The setting `project_secrets.bitbucket-token.proxy` is gone.** `fugaro update` removes it from an older config file with one line and a backup, and `fugaro secrets set --proxy` is gone. The published node's `bitbucket_token.proxy` field remains, and is `true` wherever the block is published.
 - **The coordinator reads through the service.** It no longer reads the App key, but its job still mounts the key until release 2. Where `fugaro update` skipped the credentials service, its GitHub reads fail with one line naming `FUGARO_COORDINATOR_CREDENTIALS_SERVICE_URL`.
-- **The orchestrator reads git through the service.** On GitHub it uses the coordinator's read set (pull requests and metadata read); on Bitbucket the person proxy's `pr_read` call and nothing else.
+- **The orchestrator reads git through the service.** On GitHub its token is pull requests, metadata, checks and commit statuses, all read, and only the first two where the App is not granted the other two; on Bitbucket the person proxy's `pr_read` call and nothing else.
 - **`fugaro update` mints the operator's identity through the service** for its job-image step, never from an exported key, and the forge API root is fenced against the environment. The git copy step below is skipped in an agent session.
 - **`fugaro doctor` asks the service.** The service's check route gives the Bitbucket token verdict, and doctor shows the service's own reason. The service cannot tell Bitbucket being down from a refused token: both are one fail-closed message.
 - **The check route also lists a Bitbucket workspace.** With one workspace token, or with each project token that covers it, it returns the key and UUID of each project holding a listed repository, the repositories `allow_repos` admits, and a count of the rest, never a value. It refuses a workspace no `allow_repos` entry names, and answers six listings an hour.
@@ -290,7 +290,7 @@ The CLI, the coordinator, the orchestrator and a run's own git traffic ask the c
 **Known limits.**
 - On a Bitbucket repository outside `allow_repos`, the agent gets the long-lived token's own value as `FUGARO_GIT_TOKEN` through the credential helper, and it is in the job's environment: a **known limit** until that repository is admitted.
 - `fugaro doctor` checks a repository of another Bitbucket project under the first token.
-- GitHub checks and commit statuses are not readable: the service's read set (pull requests and metadata read) lacks `checks:read` and `statuses:read`, and the orchestrator's triage and merge escalation fail closed on them.
+- GitHub checks and commit statuses are readable to the orchestrator alone, where the App is granted `checks:read` and `statuses:read`; its merge escalation fails closed without them, and its long-run triage reads CI as unknown either way.
 - Followups, catalog builds, the guard and lift still take the forge API root from the environment, and the repository opener mints per repository.
 
 ### The Bitbucket git proxy

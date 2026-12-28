@@ -336,6 +336,19 @@ var metaAgent = []struct {
 		Type:        TypeFloat,
 		Max:         "1",
 	}},
+	{"escalation.enabled", Meta{
+		Label:       "Escalation ladder",
+		Description: "Whether the orchestrator walks the escalation ladder over stalled pull requests.",
+		Group:       GroupRuns,
+		Type:        TypeBool,
+	}},
+	{"escalation.merge_rules", Meta{
+		Label:       "Shared merge rules",
+		Description: "One-line rules every repository shares on which pull requests the orchestrator may merge.",
+		Group:       GroupRuns,
+		// A string list, for git.pr.labels' reason.
+		Type: TypeString,
+	}},
 	{"escalation.modes.*.r2_after_attempts", Meta{
 		Label:       "Mode rung 2 attempts",
 		Description: "How many runs of an item's normal recipe one mode spends before rung 2.",

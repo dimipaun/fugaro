@@ -147,6 +147,18 @@ var coordinatorTokenPermissions = map[string]string{
 	"pull_requests": "read", "metadata": "read",
 }
 
+// orchestratorReadTokenPermissions is the orchestrator daemon's read set: the
+// coordinator's, plus the two that answer for CI. A set of its own, so the
+// coordinator's cannot gain them (D5445).
+var orchestratorReadTokenPermissions = map[string]string{
+	"pull_requests": "read", "metadata": "read", "checks": "read", "statuses": "read",
+}
+
+// OrchestratorReadTokenPermissions is a copy of orchestratorReadTokenPermissions.
+func OrchestratorReadTokenPermissions() map[string]string {
+	return maps.Clone(orchestratorReadTokenPermissions)
+}
+
 // BuildTokenPermissions are the permissions of an image build's token, a
 // copy the caller may keep.
 func BuildTokenPermissions() map[string]string { return maps.Clone(buildTokenPermissions) }

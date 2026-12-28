@@ -730,3 +730,15 @@ func TestContextTokenOnePerInstallation(t *testing.T) {
 		})
 	}
 }
+
+func TestOrchestratorReadTokenPermissionsAreReadOnly(t *testing.T) {
+	want := map[string]string{"pull_requests": "read", "metadata": "read", "checks": "read", "statuses": "read"}
+	got := OrchestratorReadTokenPermissions()
+	if !maps.Equal(got, want) {
+		t.Fatalf("OrchestratorReadTokenPermissions() = %v, want %v", got, want)
+	}
+	got["contents"] = "write"
+	if again := OrchestratorReadTokenPermissions(); !maps.Equal(again, want) {
+		t.Errorf("after a caller mutated its copy = %v, want %v", again, want)
+	}
+}

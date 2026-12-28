@@ -1948,6 +1948,23 @@ var localRows = []Row{
 	locLocal("escalation.modes.*.r2_after_attempts", "the block's own, or the shipped table's when it states none", "settings set", docEscalation),
 	locLocal("escalation.modes.*.r3_after_hours", "the block's own, or the shipped table's when it states none", "settings set", docEscalation),
 	{
+		Key:      "escalation.enabled",
+		Layers:   []string{LayerLocal},
+		Merge:    Replace,
+		Owner:    "settings set",
+		Doc:      docEscalation,
+		TypedWhy: "this lets the orchestrator act on stalled pull requests on its own, up to merging them, which is the owner's own decision",
+	},
+	{
+		Key:      "escalation.merge_rules",
+		Layers:   []string{LayerLocal},
+		Merge:    Replace,
+		Default:  unset("none: only a repository's own merge.rules"),
+		Owner:    "settings set",
+		Doc:      docEscalation,
+		TypedWhy: "these rules say which pull requests the orchestrator may merge, which is the owner's own decision",
+	},
+	{
 		Key:      "escalation.ready_drafts",
 		Layers:   []string{LayerLocal},
 		Merge:    Replace,
@@ -2224,6 +2241,7 @@ var defaultValues = map[string]Default{
 	// multiplied by, and the switch that decides whether the orchestrator may
 	// ready a stalled draft itself (on, D2046).
 	"escalation.critical_path_factor": value("0.5", "localcfg.DefaultEscalationCriticalPathFactor"),
+	"escalation.enabled":              value("false", "localcfg.DefaultEscalationEnabled"),
 	"escalation.ready_drafts":         value("true", "localcfg.DefaultEscalationReadyDrafts"),
 	// The shared images' retention (C8c): the local loader answers 30 for a
 	// file that sets it nowhere (localcfg.ImageRetentionDays), so the reader

@@ -731,3 +731,35 @@ func TestAMalformedNamedPoolIsNotReadFromTheStore(t *testing.T) {
 	resp, answer := personalGrant(t, s, s.launcherBearer(), "Not A/Valid Name")
 	wantRefusedWith(t, s, resp, answer, errGrantNoPool.Error())
 }
+
+// One pool that does not serve the launcher leaves the grant its other sources
+// (#7054); alone, or named with --pool, it is still refused.
+func TestAnUnservedPoolSourceIsDroppedFromTheGrant(t *testing.T) {
+	theirs := config.Pool{Name: "theirs", Owner: testSecondLauncherAccount, Members: []string{testPoolCredential}}
+	unserved := creds.GrantSource{Kind: string(routing.KindPool), Pool: "theirs"}
+
+	s := personalGrantSvc(t, nil, theirs)
+	resp, answer := s.grantWith(t, s.launcherBearer(), chainBody(t, s.slug, s.run, testJobSA, 3600, "",
+		[]creds.GrantSource{unserved, launcherPoolSource()}))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the grant is answered %d, want 200: %s", resp.StatusCode, answer)
+	}
+	var got SlipGrantResponse
+	if err := json.Unmarshal(answer, &got); err != nil {
+		t.Fatal(err)
+	}
+	if sl := s.slip(t, got.Slip); !slices.Equal(sl.Sources, []creds.GrantSource{launcherPoolSource()}) {
+		t.Errorf("the slip covers %v, want the launcher's pool alone", sl.Sources)
+	}
+
+	s = personalGrantSvc(t, nil, theirs)
+	resp, answer = s.grantWith(t, s.launcherBearer(), chainBody(t, s.slug, s.run, testJobSA, 3600, "",
+		[]creds.GrantSource{unserved}))
+	wantRefusedWith(t, s, resp, answer, errGrantNotInPool.Error())
+
+	// --pool naming it is refused though another source would remain.
+	s = personalGrantSvc(t, nil, theirs)
+	resp, answer = s.grantWith(t, s.launcherBearer(), chainBody(t, s.slug, s.run, testJobSA, 3600, "theirs",
+		[]creds.GrantSource{launcherPoolSource()}))
+	wantRefusedWith(t, s, resp, answer, errGrantNotInPool.Error())
+}

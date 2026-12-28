@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -12,13 +13,14 @@ import (
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // The merge judge: rung 3 of the escalation ladder, and the one rung that is a
 // model's answer about a pull request the ladder has already finished with
-// (E6, D2031). It reads the head the ladder reached — the diff, the open
-// findings and the fundamentals checklist, and nothing else — and answers
-// merge with follow-ups or blocked. It is advisory in one direction only: the
+// (E6, D2031). It reads the head the ladder reached — the project's merge rules,
+// the diff and the open findings, and nothing else — and answers merge with
+// follow-ups, blocked or ask a person. It is advisory in one direction only: the
 // verdict can veto a merge, and it can never cause one. The deterministic gate
 // is what merges (D2047), and an answer nobody can read is a veto rather than
 // a permission (D2044).
@@ -41,8 +43,8 @@ import (
 const stageMergeJudge = "merge_judge"
 
 // MergeJudgeSchema is passed to claude --json-schema for the judge stage, and
-// it is schemas/merge-judge.schema.json's shape: the two words, the one-line
-// why, the fundamental issue a block names, and the leftovers a merge files,
+// it is schemas/merge-judge.schema.json's shape: the three words, the one-line
+// why, the rule relied on, the fundamental issue a block names, and the leftovers a merge files,
 // each with D2040's word for how urgent it is. It is a Go constant rather than
 // the published file because the flag takes the schema inline and the job image
 // carries no schemas/ directory; schemas_test.go's
@@ -56,7 +58,7 @@ const stageMergeJudge = "merge_judge"
 // names its fundamental issue. The brief asks for it in as many words, and a
 // block that arrives without one is read as an answer nobody can act on and
 // recorded as such (readJudgeVerdict, MergeJudgeOf).
-const MergeJudgeSchema = `{"type":"object","additionalProperties":false,"required":["version","verdict","reason","follow_ups"],"properties":{"version":{"const":1},"verdict":{"enum":["merge_with_follow_ups","blocked"]},"reason":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[^\\r\\n]+$"},"blocker":{"type":"string","minLength":1,"maxLength":500,"pattern":"^[^\\r\\n]*$"},"follow_ups":{"type":"array","maxItems":32,"items":{"type":"object","additionalProperties":false,"required":["key","importance"],"properties":{"key":{"type":"string","pattern":"^[0-9a-f]{16,64}$"},"importance":{"enum":["important","minor"]}}}}}}`
+const MergeJudgeSchema = `{"type":"object","additionalProperties":false,"required":["version","verdict","reason","follow_ups"],"properties":{"version":{"const":2},"verdict":{"enum":["merge_with_follow_ups","blocked","ask_person"]},"rule":{"type":"integer","minimum":1},"reason":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[^\\r\\n]+$"},"blocker":{"type":"string","minLength":1,"maxLength":500,"pattern":"^[^\\r\\n]*$"},"follow_ups":{"type":"array","maxItems":32,"items":{"type":"object","additionalProperties":false,"required":["key","importance"],"properties":{"key":{"type":"string","pattern":"^[0-9a-f]{16,64}$"},"importance":{"enum":["important","minor"]}}}}}}`
 
 // mergeJudgeInputVersion is the version of the brief this build reads. It is
 // the verdict's version too, and one number serves both because the two are one
@@ -65,13 +67,17 @@ const MergeJudgeSchema = `{"type":"object","additionalProperties":false,"require
 // members that happen to be there. The two sides of this document are a
 // launcher and a job image, so a reader that guessed would judge a change from
 // a shape it does not know.
-const mergeJudgeInputVersion = 1
+const mergeJudgeInputVersion = 2
+
+// mergeJudgeKind marks the signed verdict, so that no other document the
+// service signed for a run reads as one.
+const mergeJudgeKind = "merge_judge_verdict"
 
 // MergeJudgeInput is the brief a merge judge run reads: what its launcher left
 // at runstore.MergeJudgeInputName under the run's own prefix.
 //
-// It is the three things the spec gives the judge and no more — the diff at the
-// head, the findings the ladder left open there, and the head they belong to —
+// It is the project's merge rules, the diff at the head, the findings the ladder
+// left open there, and the head they belong to, and no more —
 // because what the judge is not shown is the point of it: it is a second
 // opinion about the change itself, and the reviewers' own fix framing would
 // make it a third pass over their requests instead (docs/outer-loop-escalation
@@ -95,6 +101,9 @@ type MergeJudgeInput struct {
 	DiffTruncated bool   `json:"diff_truncated,omitempty"`
 	// Findings are the findings still open at this head, in the ladder's order.
 	Findings []MergeJudgeFinding `json:"findings"`
+	// Rules are the project's merge rules, shared ones first. The verdict
+	// names one by its number, from 1. A brief with none is refused.
+	Rules []string `json:"rules"`
 }
 
 // MergeJudgeFinding is one finding the ladder left open: the key it is known
@@ -125,9 +134,14 @@ type MergeJudgeFinding struct {
 // ladder reads this run's record, and a record with no judge block on it is a
 // head rung 3 did not clear.
 func (r *run) mergeJudge(ctx context.Context) (error, failure.Class) {
-	in, err := r.readMergeJudgeInput(ctx)
+	in, briefDigest, err := r.readMergeJudgeInput(ctx)
 	if err != nil {
 		return err, failure.ConfigInvalid
+	}
+	// The signature is for the pull request the task names, so a brief about
+	// another one is not this launch's.
+	if prs := r.spec.ReviewPRs; len(prs) == 1 && prs[0] != in.PR {
+		return fmt.Errorf("the brief is for pull request #%d and the task names #%d", in.PR, prs[0]), failure.ConfigInvalid
 	}
 	// The stage's own working directory holds nothing of the run, as the triage
 	// judge's does (F25): the brief is text, and a stage whose cwd were the
@@ -185,6 +199,9 @@ func (r *run) mergeJudge(ctx context.Context) (error, failure.Class) {
 		return errors.New("the merge judge stage did not run"), failure.StageErrorUnexplained
 	}
 	rec, decodeErr := readJudgeVerdict(res, in, r.stageModel(stageMergeJudge), r.redact)
+	if err := r.signMergeJudge(ctx, *rec, in, briefDigest); err != nil {
+		return fmt.Errorf("the merge judge's verdict could not be signed, so there is none: %w", err), failure.InfraError
+	}
 	r.rec.MergeJudge = rec
 	if decodeErr != nil {
 		r.d.Log.Warn("the merge judge's answer could not be read as a verdict; the head is blocked",
@@ -194,22 +211,25 @@ func (r *run) mergeJudge(ctx context.Context) (error, failure.Class) {
 }
 
 // readMergeJudgeInput reads the brief from the run's own prefix.
-func (r *run) readMergeJudgeInput(ctx context.Context) (MergeJudgeInput, error) {
+func (r *run) readMergeJudgeInput(ctx context.Context) (MergeJudgeInput, string, error) {
 	data, err := r.d.Store.ReadFile(ctx, runstore.MergeJudgeInputName)
 	if err != nil {
-		return MergeJudgeInput{}, errors.New("reading the brief this judge run's launch left at " + runstore.MergeJudgeInputName + ": " + err.Error())
+		return MergeJudgeInput{}, "", errors.New("reading the brief this judge run's launch left at " + runstore.MergeJudgeInputName + ": " + err.Error())
 	}
 	var in MergeJudgeInput
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&in); err != nil {
-		return MergeJudgeInput{}, errors.New("the brief at " + runstore.MergeJudgeInputName + " is not one this build reads: " + err.Error())
+		return MergeJudgeInput{}, "", errors.New("the brief at " + runstore.MergeJudgeInputName + " is not one this build reads: " + err.Error())
 	}
 	if in.Version != mergeJudgeInputVersion {
-		return MergeJudgeInput{}, errors.New("the brief at " + runstore.MergeJudgeInputName + " is version " + strconv.Itoa(in.Version) +
+		return MergeJudgeInput{}, "", errors.New("the brief at " + runstore.MergeJudgeInputName + " is version " + strconv.Itoa(in.Version) +
 			", and this build reads version " + strconv.Itoa(mergeJudgeInputVersion))
 	}
-	return in, nil
+	if len(in.Rules) == 0 {
+		return MergeJudgeInput{}, "", errors.New("the brief at " + runstore.MergeJudgeInputName + " carries no merge rules, and nothing merges without one")
+	}
+	return in, sha256Hex(string(data)), nil
 }
 
 // readJudgeVerdict is the whole of the run's reading of one answer: the verdict
@@ -249,7 +269,7 @@ func (r *run) readMergeJudgeInput(ctx context.Context) (MergeJudgeInput, error) 
 // The keys are not: a follow-up key is one this tree writes and a redacted one
 // would no longer be (runstore.ValidFindingKey).
 func readJudgeVerdict(res agent.Result, in MergeJudgeInput, model string, redact func(string) string) (*runstore.MergeJudge, error) {
-	v, err := DecodeMergeJudgeVerdict(res.Structured)
+	v, err := DecodeMergeJudgeVerdict(res.Structured, in.Rules)
 	if err != nil {
 		return runstore.NewMergeJudge(runstore.MergeJudge{
 			Verdict:    runstore.MergeJudgeBlocked,
@@ -267,6 +287,7 @@ func readJudgeVerdict(res agent.Result, in MergeJudgeInput, model string, redact
 		Verdict:   v.Verdict,
 		Reason:    redact(v.Reason),
 		Blocker:   redact(v.Blocker),
+		Rule:      redact(safetext.OneLine(v.Rule)),
 		FollowUps: judgeFollowUpsOfBrief(v.FollowUps, in.Findings),
 		Model:     model,
 	}), nil
@@ -297,7 +318,7 @@ func judgeFollowUpsOfBrief(followUps []runstore.MergeJudgeFollowUp, findings []M
 // DecodeMergeJudgeVerdict reads one merge judge verdict: the answer the judge
 // stage was asked for, as the model returned it. Every refusal here is the
 // answer's as a whole — a member it does not know, a version it does not read,
-// a word that is neither of the two, a reason that is not one non-empty line, a
+// a word that is none of the three, a merge naming no rule of the brief, a reason that is not one non-empty line, a
 // block that names no fundamental issue, a follow-up whose key is not one this
 // tree writes or whose importance is outside D2040's two — because a verdict
 // half-read is a verdict nobody can act on, and the run records the refusal as
@@ -308,7 +329,9 @@ func judgeFollowUpsOfBrief(followUps []runstore.MergeJudgeFollowUp, findings []M
 // reader in schemas_test.go, so a rule the document states and this function
 // does not is a failing test rather than a judge answering a document its own
 // run refuses.
-func DecodeMergeJudgeVerdict(data []byte) (runstore.MergeJudge, error) {
+// rules are the brief's: the answer names one by number and the verdict keeps
+// its text.
+func DecodeMergeJudgeVerdict(data []byte, rules []string) (runstore.MergeJudge, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return runstore.MergeJudge{}, errors.New("the judge's answer is empty")
 	}
@@ -317,6 +340,7 @@ func DecodeMergeJudgeVerdict(data []byte) (runstore.MergeJudge, error) {
 		Verdict   string `json:"verdict"`
 		Reason    string `json:"reason"`
 		Blocker   string `json:"blocker"`
+		Rule      *int   `json:"rule"`
 		FollowUps []struct {
 			Key        string `json:"key"`
 			Importance string `json:"importance"`
@@ -335,8 +359,20 @@ func DecodeMergeJudgeVerdict(data []byte) (runstore.MergeJudge, error) {
 		Verdict: runstore.MergeJudgeVerdict(d.Verdict),
 		Reason:  d.Reason,
 	}
-	if v.Verdict != runstore.MergeJudgeMergeWithFollowUps && v.Verdict != runstore.MergeJudgeBlocked {
-		return runstore.MergeJudge{}, errors.New("the verdict word is " + strconv.Quote(d.Verdict) + ", and this build reads the two the spec names")
+	switch v.Verdict {
+	case runstore.MergeJudgeMergeWithFollowUps, runstore.MergeJudgeAskPerson:
+		switch {
+		case d.Rule != nil:
+			if *d.Rule < 1 || *d.Rule > len(rules) {
+				return runstore.MergeJudge{}, errors.New("the verdict names rule " + strconv.Itoa(*d.Rule) + ", which the brief does not carry")
+			}
+			v.Rule = rules[*d.Rule-1]
+		case v.Verdict == runstore.MergeJudgeMergeWithFollowUps:
+			return runstore.MergeJudge{}, errors.New("the verdict merges and names no rule that allows it")
+		}
+	case runstore.MergeJudgeBlocked:
+	default:
+		return runstore.MergeJudge{}, errors.New("the verdict word is " + strconv.Quote(d.Verdict) + ", and this build reads merge_with_follow_ups, blocked and ask_person")
 	}
 	if strings.TrimSpace(d.Reason) == "" || strings.ContainsAny(d.Reason, "\r\n") {
 		return runstore.MergeJudge{}, errors.New("the verdict's reason is not one non-empty line")
@@ -395,11 +431,91 @@ func MergeJudgeOf(rec *runstore.Record) runstore.MergeJudge {
 	if v.Unreadable {
 		return blocked("the merge judge answered nothing this run could read, and an answer nobody can read is a veto (D2044)")
 	}
-	if v.Verdict != runstore.MergeJudgeMergeWithFollowUps && v.Verdict != runstore.MergeJudgeBlocked {
+	if v.Verdict != runstore.MergeJudgeMergeWithFollowUps && v.Verdict != runstore.MergeJudgeBlocked && v.Verdict != runstore.MergeJudgeAskPerson {
 		return blocked("the merge judge recorded no verdict this reader knows, and that is a veto (D2044)")
 	}
 	if v.Verdict == runstore.MergeJudgeBlocked && v.Blocker == "" {
 		return blocked("the merge judge blocked this head and named no fundamental issue, so there is nothing for rung 4's split to be scoped to (D2031)")
 	}
 	return v
+}
+
+// mergeJudgeDocument is merge-judge/verdict.json: the verdict and what it is
+// about. The service's signature covers its exact bytes (D5468).
+type mergeJudgeDocument struct {
+	Kind        string              `json:"kind"`
+	Version     int                 `json:"version"`
+	Run         string              `json:"run"`
+	Repository  string              `json:"repository"`
+	PR          int                 `json:"pr"`
+	Head        string              `json:"head"`
+	BriefDigest string              `json:"brief_sha256"`
+	Verdict     runstore.MergeJudge `json:"verdict"`
+}
+
+// signMergeJudge signs the verdict through the service's sign route and writes
+// it with its signature under the run's own prefix.
+func (r *run) signMergeJudge(ctx context.Context, v runstore.MergeJudge, in MergeJudgeInput, briefDigest string) error {
+	data, err := json.Marshal(mergeJudgeDocument{
+		Kind: mergeJudgeKind, Version: mergeJudgeInputVersion,
+		Run: r.rec.RunID, Repository: r.d.Store.Slug(), PR: in.PR, Head: in.Head,
+		BriefDigest: briefDigest, Verdict: v,
+	})
+	if err != nil {
+		return err
+	}
+	signer, err := r.reviewSigner()
+	if err != nil {
+		return err
+	}
+	sig, err := signer.Sign(ctx, sha256Hex(string(data)))
+	if err != nil {
+		return err
+	}
+	if !reviewSignatureRE.MatchString(sig) {
+		return fmt.Errorf("%w: the service's answer carries no signature of the shape this code stores", ErrReviewSignature)
+	}
+	if err := r.d.Store.PutFile(ctx, runstore.MergeJudgeVerdictName, data, "application/json"); err != nil {
+		return err
+	}
+	return r.d.Store.PutFile(ctx, runstore.MergeJudgeSignName, []byte(sig+"\n"), "text/plain")
+}
+
+// SignedMergeJudge is a verdict whose signature held, and the digest of the
+// brief it answered.
+type SignedMergeJudge struct {
+	Verdict     runstore.MergeJudge
+	BriefDigest string
+}
+
+// VerifyMergeJudge reads a judge run's signed verdict. want.ReviewRun is the
+// judge run. The signature is checked first; then the kind, run, repository,
+// pull request and head must be the ones asked about. The verdict is read
+// through MergeJudgeOf, so one nobody could read is a veto.
+func VerifyMergeJudge(ctx context.Context, data []byte, signature string, want ReviewExpectation, v SignatureVerifier) (SignedMergeJudge, error) {
+	refuse := func(format string, args ...any) (SignedMergeJudge, error) {
+		return SignedMergeJudge{}, fmt.Errorf("the merge judge's verdict: "+format, args...)
+	}
+	signature = strings.TrimSpace(signature)
+	if signature == "" || v == nil {
+		return refuse("%w: there is no signature, or nothing to verify it with", ErrReviewSignature)
+	}
+	if err := checkReviewArtifactSize(data); err != nil {
+		return refuse("%w", err)
+	}
+	if err := v.Verify(ctx, sha256Hex(string(data)), signature); err != nil {
+		return refuse("%w", err)
+	}
+	// Lenient on unknown keys: a newer job image writes this for an older reader.
+	var d mergeJudgeDocument
+	if err := json.Unmarshal(data, &d); err != nil {
+		return refuse("%w", err)
+	}
+	if d.Kind != mergeJudgeKind || d.Version != mergeJudgeInputVersion {
+		return refuse("it is %q version %d, not %q version %d", d.Kind, d.Version, mergeJudgeKind, mergeJudgeInputVersion)
+	}
+	if d.Run != want.ReviewRun || d.Repository != want.Repository || d.PR != want.PR || d.Head != want.HeadSHA {
+		return refuse("it is for another run, repository, pull request or head")
+	}
+	return SignedMergeJudge{Verdict: MergeJudgeOf(&runstore.Record{MergeJudge: &d.Verdict}), BriefDigest: d.BriefDigest}, nil
 }
