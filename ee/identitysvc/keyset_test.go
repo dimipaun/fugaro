@@ -51,7 +51,7 @@ const testRootKID = "root-2026-11"
 
 // testRootVersion is a root key version's resource name, shaped like the one the
 // root key project's apply creates.
-const testRootVersion = "projects/fugaro-root/locations/europe-west1/keyRings/root/cryptoKeys/keyset/cryptoVersions/1"
+const testRootVersion = "projects/fugaro-root/locations/europe-west1/keyRings/root/cryptoKeys/keyset/cryptoKeyVersions/1"
 
 // fakeRootRing is Cloud KMS as the root key signer sees it: one key version, its
 // public half it answers as a PEM document, and the integrity fields the service
@@ -95,7 +95,7 @@ func (f *fakeRootRing) AsymmetricSign(_ context.Context, req *kmspb.AsymmetricSi
 		VerifiedDataCrc32C: !f.skipVerified,
 	}
 	if f.signOther {
-		answer.Name = strings.TrimSuffix(f.name, "/cryptoVersions/1") + "/cryptoVersions/2"
+		answer.Name = strings.TrimSuffix(f.name, "/cryptoKeyVersions/1") + "/cryptoKeyVersions/2"
 	}
 	if f.skipSign {
 		return answer, nil

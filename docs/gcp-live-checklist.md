@@ -22195,12 +22195,13 @@ really serves.
 named in the plan's after-deploy order ahead of everything else), the provider configuration the plan's A3
 task defines, an account that may read KMS metadata and the service in the project, and — for the ceremony's
 half — task **A4**'s root key project, whose first signed key set is Check 737's. Run it after the apply and
-again after 737's first set, because the second reading is the one P8 pins.
+again after 737's first set, because the second reading is the one P8 pins. The steps, with their commands:
+[key-ceremony.md](mobile-identity-pairing/key-ceremony.md).
 
 **The command.** It is **one command**, and it only reads:
 
 ```sh
-gcloud kms keys describe <the signer key> --keyring=<the identity key ring> --location=<the ring location> --project=<the identity project> --format='value(purpose,versionTemplate.algorithm,versionTemplate.protectionLevel)' && curl -fsS <the pinned JWKS URL> | jq -c '.keys[] | {kid, crv, private: has("d")}'
+gcloud kms keys describe fugaro-identity-assertion --keyring=fugaro-identity --location=us-east5 --project=fugaro-identity --format='value(purpose,versionTemplate.algorithm,versionTemplate.protectionLevel)' && curl -fsS "$(gcloud run services describe fugaro-identity --region=us-east5 --project=fugaro-identity --format='value(status.url)')/.well-known/jwks.json" | jq -c '.keys[] | {kid, crv, private: has("d")}'
 ```
 
 **What it reads, and what a run costs.** The first half prints three values — purpose, algorithm, protection
@@ -22594,19 +22595,22 @@ holds the key**, and **no agent runs any step of it**.
 
 **What has to exist before it runs.** `ee/identitysvc/rootkey/` merged and **applied by you**, the owner
 identity (O15) in place with its one signing grant, the signing command built, and the bucket A3's root
-defines for the signed document — which only the owner writes and the signer service reads.
+defines for the signed document — which only the owner writes and the signer service reads. The root key
+project is **created by the separate owner identity**: its creator is its Owner, and an Owner can sign. The
+steps, with their commands: [key-ceremony.md](mobile-identity-pairing/key-ceremony.md).
 
 **The command.** It is **one command**, and it is the refusal that matters. Two things about the flags,
 because on either one `gcloud` would exit before it calls KMS and the branch below would print **refused** for
 every login — including the one that can sign, which is the whole finding this check exists to catch:
 `--signature-file` is the flag `gcloud` writes the signature into and it is **required**, and there is **no
 `--digest-algorithm`**, because the root key is the **Ed25519** one A4's root defines (D2792, O7): gcloud
-passes the file's bytes to KMS as the message and KMS refuses a digest for an Ed25519 version. The tree's own
-signer (`ee/licence/mint/kms.go`) runs `asymmetric-sign` the same way, and its test refuses a
+passes the file's bytes to KMS as the message and KMS refuses a digest for an Ed25519 version.
+`--billing-project` names a project your login owns: without it, a login that can sign may be refused over the
+quota project instead, which reads as a pass. The tree's own signer (`ee/licence/mint/kms.go`) runs `asymmetric-sign` the same way, and its test refuses a
 `--digest-algorithm` in the argv — "a digest algorithm is not what a raw Ed25519 signature takes":
 
 ```sh
-gcloud kms asymmetric-sign --project=<the root key project> --location=<the root key location> --keyring=<the root key ring> --key=<the root key> --version=1 --input-file=<a small file of your own> --signature-file=<a scratch path of your own> && echo 'SIGNED: your own login signed with the root key, which O7 forbids' || echo 'refused, as O7 asks'
+gcloud kms asymmetric-sign --project=fugaro-root-key --billing-project=fugaro-identity --location=us-east5 --keyring=fugaro-root --key=fugaro-identity-root --version=1 --input-file=LICENSE --signature-file="$HOME/.fugaro-ceremony/refusal.sig" && echo 'SIGNED: your own login signed with the root key, which O7 forbids' || echo 'refused, as O7 asks'
 ```
 
 **What it reads.** Whether your own login can sign with the root key — and the reading is KMS's answer: a

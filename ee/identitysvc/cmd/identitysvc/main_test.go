@@ -20,16 +20,30 @@ package main
 // holds the same checks on the minter's own signer.
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"hash/crc32"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/kms/apiv1/kmspb"
 	"github.com/googleapis/gax-go/v2"
 	"google.golang.org/protobuf/types/known/wrapperspb"
+
+	"github.com/dimipaun/fugaro/ee/coordinator/mcpauth"
+	"github.com/dimipaun/fugaro/ee/identitysvc"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
 // fakeKeyRing is Cloud KMS as the signer sees it: one key version, its own
@@ -64,7 +78,7 @@ func (f *fakeKeyRing) AsymmetricSign(_ context.Context, req *kmspb.AsymmetricSig
 		VerifiedDataCrc32C: !f.skipVerified,
 	}
 	if f.signWithOther {
-		answer.Name = strings.TrimSuffix(f.name, "/cryptoVersions/1") + "/cryptoVersions/2"
+		answer.Name = strings.TrimSuffix(f.name, "/cryptoKeyVersions/1") + "/cryptoKeyVersions/2"
 	}
 	if f.skipSignature {
 		return answer, nil
@@ -92,7 +106,7 @@ func fakeKeyRingFor(t *testing.T) (*fakeKeyRing, ed25519.PublicKey) {
 	// The name is a key version's resource name, which is what the deployment's
 	// FUGARO_IDENTITY_KEY_VERSION carries.
 	return &fakeKeyRing{
-		name: "projects/fugaro-ident/locations/europe-west1/keyRings/identity/cryptoKeys/assertion/cryptoVersions/1",
+		name: "projects/fugaro-ident/locations/europe-west1/keyRings/identity/cryptoKeys/assertion/cryptoKeyVersions/1",
 		key:  priv,
 	}, pub
 }
@@ -209,16 +223,20 @@ func TestKMSSignerNeedsAKeyVersion(t *testing.T) {
 	}
 }
 
+const testKeyVersion = "projects/fugaro-ident/locations/europe-west1/keyRings/identity/cryptoKeys/assertion/cryptoKeyVersions/1"
+
 // configEnv is one deployment's environment, and the value of one variable in
 // it replaced or removed: every case below is this program starting, or
 // refusing to.
 func configEnv(t *testing.T, mutate func(env map[string]string)) []string {
 	t.Helper()
 	env := map[string]string{
-		varProject:    "fugaro-ident",
-		varKeyID:      "identity-2026-11",
-		varKeyVersion: "projects/fugaro-ident/locations/europe-west1/keyRings/identity/cryptoKeys/assertion/cryptoVersions/1",
-		varKeySet:     "gs://fugaro-ident-keys/keyset.jws",
+		varProject:   "fugaro-ident",
+		varKeys:      `[{"kid":"identity-2026-11","not_before":"2026-11-01T00:00:00Z","version":"` + testKeyVersion + `"}]`,
+		varKeySet:    "gs://fugaro-ident-keys/keyset.jws",
+		varAlertDays: "30",
+		varDatabase:  "https://fugaro-ident-default-rtdb.firebaseio.com",
+		varListKey:   "projects/fugaro-ident/locations/europe-west1/keyRings/lists/cryptoKeys/list",
 		// A variable outside this program's namespace is not its business.
 		"PATH": "/usr/bin",
 	}
@@ -232,7 +250,7 @@ func configEnv(t *testing.T, mutate func(env map[string]string)) []string {
 	return out
 }
 
-// TestLoadConfigReadsThisProgramsOwnEnvironment: the four variables this service
+// TestLoadConfigReadsThisProgramsOwnEnvironment: the variables this service
 // needs are read into the configuration a deployment runs as.
 func TestLoadConfigReadsThisProgramsOwnEnvironment(t *testing.T) {
 	cfg, err := loadConfig(configEnv(t, nil))
@@ -242,11 +260,12 @@ func TestLoadConfigReadsThisProgramsOwnEnvironment(t *testing.T) {
 	if cfg.Project != "fugaro-ident" {
 		t.Fatalf("the project is %q, and the environment named fugaro-ident", cfg.Project)
 	}
-	if cfg.KeyID != "identity-2026-11" {
-		t.Fatalf("the key id is %q, and the environment named identity-2026-11", cfg.KeyID)
+	want := keyVersion{KID: "identity-2026-11", Version: testKeyVersion, NotBefore: time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)}
+	if len(cfg.Keys) != 1 || cfg.Keys[0] != want {
+		t.Fatalf("the signing keys are %+v, and the environment named %+v", cfg.Keys, want)
 	}
-	if !strings.HasSuffix(cfg.KeyVersion, "/cryptoVersions/1") {
-		t.Fatalf("the key version is %q, and the environment named a key version's resource name", cfg.KeyVersion)
+	if cfg.AlertDays != 30 {
+		t.Fatalf("the alert window is %d days, and the environment named 30", cfg.AlertDays)
 	}
 	if cfg.KeySetURL != "gs://fugaro-ident-keys/keyset.jws" {
 		t.Fatalf("the key set's location is %q, and the environment named the bucket object", cfg.KeySetURL)
@@ -265,8 +284,12 @@ func TestLoadConfigRefusesAnEnvironmentItCannotRun(t *testing.T) {
 		wants  string
 	}{
 		{"no project", func(env map[string]string) { delete(env, varProject) }, varProject},
-		{"no key id", func(env map[string]string) { delete(env, varKeyID) }, varKeyID},
-		{"no key version", func(env map[string]string) { delete(env, varKeyVersion) }, varKeyVersion},
+		{"no signing keys", func(env map[string]string) { delete(env, varKeys) }, varKeys},
+		{"signing keys that are not a list", func(env map[string]string) { env[varKeys] = "identity-2026-11" }, varKeys},
+		{"no alert window", func(env map[string]string) { delete(env, varAlertDays) }, varAlertDays},
+		{"an alert window of no days", func(env map[string]string) { env[varAlertDays] = "0" }, varAlertDays},
+		{"no database", func(env map[string]string) { delete(env, varDatabase) }, varDatabase},
+		{"no paired-list key", func(env map[string]string) { delete(env, varListKey) }, varListKey},
 		{"no key set", func(env map[string]string) { delete(env, varKeySet) }, varKeySet},
 		{"an empty project", func(env map[string]string) { env[varProject] = "  " }, varProject},
 		{"an empty key set", func(env map[string]string) { env[varKeySet] = "" }, varKeySet},
@@ -292,5 +315,196 @@ func TestLoadConfigRefusesAnEnvironmentItCannotRun(t *testing.T) {
 	// malformed entry would otherwise be skipped as though it were absent.
 	if _, err := loadConfig([]string{"not a pair"}); err == nil {
 		t.Fatal("an environment holding a line that is not NAME=value was read")
+	}
+}
+
+// TestTheRootSetsExactlyWhatThisProgramReads: the program refuses a missing
+// variable and an unknown FUGARO_ one alike, so a Terraform root that sets any
+// other list deploys a container that never starts.
+func TestTheRootSetsExactlyWhatThisProgramReads(t *testing.T) {
+	root, err := os.ReadFile("../../terraform/main.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var set []string
+	for _, m := range regexp.MustCompile(`name\s*=\s*"(FUGARO_[A-Z_]+)"`).FindAllSubmatch(root, -1) {
+		set = append(set, string(m[1]))
+	}
+	read := []string{varProject, varKeys, varKeySet, varAlertDays, varDatabase, varListKey}
+	slices.Sort(set)
+	slices.Sort(read)
+	if !slices.Equal(set, read) {
+		t.Fatalf("terraform/main.tf sets %v, and this program reads %v", set, read)
+	}
+	for _, route := range []string{identitysvc.RouteKeySet, identitysvc.RouteJWKS} {
+		if !bytes.Contains(root, []byte(`.uri}`+route+`"`)) {
+			t.Errorf("terraform/main.tf outputs no URL ending in %s, which is where this program answers", route)
+		}
+	}
+}
+
+// fakePublicKeys answers one public half per key version.
+type fakePublicKeys map[string]ed25519.PublicKey
+
+func (f fakePublicKeys) GetPublicKey(_ context.Context, req *kmspb.GetPublicKeyRequest, _ ...gax.CallOption) (*kmspb.PublicKey, error) {
+	public, ok := f[req.GetName()]
+	if !ok {
+		return nil, errors.New("no such key version")
+	}
+	der, err := x509.MarshalPKIXPublicKey(public)
+	if err != nil {
+		return nil, err
+	}
+	return &kmspb.PublicKey{
+		Algorithm: kmspb.CryptoKeyVersion_EC_SIGN_ED25519,
+		Pem:       string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})),
+	}, nil
+}
+
+func testPublicKey(t *testing.T) ed25519.PublicKey {
+	t.Helper()
+	public, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return public
+}
+
+// TestOpenRotationSignsWithTheNewestStartedKey: a key added ahead of its start
+// does not sign, and one the key ring does not hold is a refusal to start.
+func TestOpenRotationSignsWithTheNewestStartedKey(t *testing.T) {
+	now := time.Date(2027, time.March, 1, 0, 0, 0, 0, time.UTC)
+	ring := fakePublicKeys{"v1": testPublicKey(t), "v2": testPublicKey(t), "v3": testPublicKey(t)}
+	versions := []keyVersion{
+		{KID: "k1", Version: "v1", NotBefore: now.AddDate(0, -3, 0)},
+		{KID: "k2", Version: "v2", NotBefore: now.Add(-time.Hour)},
+		{KID: "k3", Version: "v3", NotBefore: now.Add(time.Hour)},
+	}
+	rotation, current, err := openRotation(context.Background(), ring, versions, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current != versions[1] {
+		t.Errorf("the service signs with %+v, want %+v", current, versions[1])
+	}
+	if got := rotation.Published(now); len(got) != 2 || !got[0].Public.Equal(ring["v2"]) || !got[1].Public.Equal(ring["v1"]) {
+		t.Errorf("the published keys are %+v, want k2 then k1 with the halves the key ring holds", got)
+	}
+	if _, _, err := openRotation(context.Background(), ring, versions[2:], now); err == nil {
+		t.Error("a deployment whose only key has not started was opened")
+	}
+	if _, _, err := openRotation(context.Background(), ring, []keyVersion{{KID: "k4", Version: "v4", NotBefore: now}}, now); err == nil {
+		t.Error("a key version the ring does not hold was opened")
+	}
+}
+
+type fixedDocument string
+
+func (d fixedDocument) Document(context.Context) ([]byte, error) { return []byte(d), nil }
+
+// TestRoutesAnswerEveryDocument: the key documents and the paired list are
+// mounted beside the assertion route.
+func TestRoutesAnswerEveryDocument(t *testing.T) {
+	rotation, err := identitysvc.NewRotation([]identitysvc.SigningKey{{KID: "k1", Public: testPublicKey(t), NotBefore: time.Unix(1, 0)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	published, err := identitysvc.NewKeySet(rotation, fixedDocument("a.b.c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier, err := identitysvc.NewIDTokenVerifier("fugaro-ident", firebaseKeys{mcpauth.NewSecureTokenKeys()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealer, err := identitysvc.NewKMSListSealer(noListKey{}, "k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := rtdb.New("https://fugaro-ident-default-rtdb.firebaseio.com", rtdb.Auth{IDToken: func() string { return "" }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := identitysvc.NewRTDBPairedStore(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := identitysvc.NewPairedList(sealer, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lists, err := identitysvc.NewPairedListHandler(verifier, list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := routes(identitysvc.NewHandler(nil), published, lists)
+	for _, tc := range []struct {
+		method, path string
+		status       int
+	}{
+		{http.MethodGet, identitysvc.RouteKeySet, http.StatusOK},
+		{http.MethodGet, identitysvc.RouteJWKS, http.StatusOK},
+		{http.MethodGet, identitysvc.RoutePairedList, http.StatusUnauthorized},
+		{http.MethodPost, identitysvc.RouteAssertion, http.StatusServiceUnavailable},
+	} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
+		if rec.Code != tc.status {
+			t.Errorf("%s %s answered %d, want %d", tc.method, tc.path, rec.Code, tc.status)
+		}
+	}
+}
+
+type noListKey struct{ identitysvc.SymmetricKMS }
+
+// TestWarnExpiringSurvivesACallerThatHangsUp: a dropped request must not use up
+// the hour's one warning.
+func TestWarnExpiringSurvivesACallerThatHangsUp(t *testing.T) {
+	var out bytes.Buffer
+	h := warnExpiring(http.NotFoundHandler(), func(ctx context.Context) (int, error) { return 3, ctx.Err() }, 30, &out)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx))
+	if !strings.Contains(out.String(), "keyset_expiring") {
+		t.Fatalf("a cancelled request wrote %q, and the warning is not the caller's to cancel", out.String())
+	}
+}
+
+// TestWarnExpiringWritesTheAlertsLine: the line carries what the alert's filter
+// matches, once an hour, and only inside the window.
+func TestWarnExpiringWritesTheAlertsLine(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		left  int
+		err   error
+		lines int
+	}{
+		{"outside the window", 31, nil, 0},
+		{"inside it", 30, nil, 1},
+		{"already expired", -2, nil, 1},
+		{"no set yet", 0, errors.New("absent"), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			served := 0
+			h := warnExpiring(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { served++ }),
+				func(context.Context) (int, error) { return tc.left, tc.err }, 30, &out)
+			for range 2 {
+				h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+			}
+			if served != 2 {
+				t.Errorf("%d of 2 requests were served", served)
+			}
+			if got := strings.Count(out.String(), "\n"); got != tc.lines {
+				t.Fatalf("%d line(s) were written, want %d: %s", got, tc.lines, out.String())
+			}
+			if tc.lines == 0 {
+				return
+			}
+			var line struct{ Severity, Event string }
+			if err := json.Unmarshal(out.Bytes(), &line); err != nil || line.Severity != "WARNING" || line.Event != "keyset_expiring" {
+				t.Errorf("the line is %s, and the alert matches severity WARNING and event keyset_expiring (%v)", out.String(), err)
+			}
+		})
 	}
 }

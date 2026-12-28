@@ -1413,8 +1413,8 @@ func TestInfraTheKeysetExpiryIsAlerted(t *testing.T) {
 }
 
 // TestInfraTheServiceSignsWithThisKeyAndServesTheJWKS: the service's whole
-// configuration is the key it signs with, the bucket and object the signed set is
-// read from, the path it serves the JWKS on and the alert window — and it is
+// configuration is its project, the keys it signs with, where the signed set is
+// read from, the alert window and the paired list's database and key — and it is
 // reachable from a phone, because the app is what asks for an assertion (spec
 // step 3; the code verifies the Firebase ID token, A1).
 func TestInfraTheServiceSignsWithThisKeyAndServesTheJWKS(t *testing.T) {
@@ -1425,7 +1425,7 @@ func TestInfraTheServiceSignsWithThisKeyAndServesTheJWKS(t *testing.T) {
 		{"image", "var.image"},
 	}, "the image is the one the release builds and the owner deploys, so it is an input rather than a value written here")
 
-	// The program the signer runs is the image's own entrypoint and the five
+	// The program the signer runs is the image's own entrypoint and the
 	// values below, and the container is the whole of it. A second container, an
 	// init container, a command or an argument beside the image, another working
 	// directory, a mounted volume or a probe is each another program, or another
@@ -1450,11 +1450,12 @@ func TestInfraTheServiceSignsWithThisKeyAndServesTheJWKS(t *testing.T) {
 	}
 
 	want := map[string]string{
-		"FUGARO_SIGNING_KEY":       `"${google_kms_crypto_key.signing.id}/cryptoKeyVersions/1"`,
-		"FUGARO_KEYSET_BUCKET":     "google_storage_bucket.keyset.name",
-		"FUGARO_KEYSET_OBJECT":     "var.keyset_object",
-		"FUGARO_JWKS_PATH":         "var.jwks_path",
-		"FUGARO_KEYSET_ALERT_DAYS": "var.keyset_alert_days",
+		"FUGARO_IDENTITY_PROJECT":           "var.project",
+		"FUGARO_IDENTITY_KEYS":              `jsonencode([for k in var.signing_keys:{kid=k.kid,version="${google_kms_crypto_key.signing.id}/cryptoKeyVersions/${k.version}",not_before=k.not_before}])`,
+		"FUGARO_IDENTITY_KEYSET":            `"gs://${google_storage_bucket.keyset.name}/${var.keyset_object}"`,
+		"FUGARO_IDENTITY_KEYSET_ALERT_DAYS": "var.keyset_alert_days",
+		"FUGARO_IDENTITY_DATABASE_URL":      "google_firebase_database_instance.pairedlist.database_url",
+		"FUGARO_IDENTITY_PAIREDLIST_KEY":    "google_kms_crypto_key.pairedlist.id",
 	}
 	env := tfEnv(t, container)
 	for name, value := range want {
@@ -1469,7 +1470,7 @@ func TestInfraTheServiceSignsWithThisKeyAndServesTheJWKS(t *testing.T) {
 	}
 	for name := range env {
 		if _, ok := want[name]; !ok {
-			t.Errorf("the signer's container sets %s, which no check here holds: the service's whole configuration is the five values above, and a sixth is a value A1 reads that nothing in this suite pins", name)
+			t.Errorf("the signer's container sets %s, which no check here holds: the service's whole configuration is the values above, and the program refuses to start on another", name)
 		}
 	}
 
@@ -1499,7 +1500,8 @@ func TestInfraTheServiceSignsWithThisKeyAndServesTheJWKS(t *testing.T) {
 	// which whoever mounts the paired-list route hands to the program
 	// (pairedlist.tf). A further output is a value no task here reads.
 	outputs := map[string]string{
-		`output "jwks_url"`:                "the JWKS URL P8 pins and P1 fetches",
+		`output "jwks_url"`:                "the signed set's URL P8 pins and P1 fetches",
+		`output "plain_jwks_url"`:          "the unsigned keys Check 730 reads",
 		`output "pairedlist_database_url"`: "the database K1's store reads and writes",
 		`output "pairedlist_key"`:          "the symmetric key K1's list is sealed under",
 	}
@@ -1509,7 +1511,7 @@ func TestInfraTheServiceSignsWithThisKeyAndServesTheJWKS(t *testing.T) {
 			header := tfHeader(block)
 			seen[header] = true
 			if _, ok := outputs[header]; !ok {
-				t.Errorf("%s declares the output %s: this root's outputs are the JWKS URL and K1's two paired-list values, and a further output is a value no task here reads", rel, header)
+				t.Errorf("%s declares the output %s: this root's outputs are the two key URLs and K1's two paired-list values, and a further output is a value no task here reads", rel, header)
 			}
 		}
 	}
@@ -1518,8 +1520,8 @@ func TestInfraTheServiceSignsWithThisKeyAndServesTheJWKS(t *testing.T) {
 	}
 	url := tfBlock(t, `output "jwks_url"`)
 	value, _ := tfAttr(url, "value")
-	if !strings.Contains(tfCompact(value), "google_cloud_run_v2_service.signer.uri") || !strings.Contains(value, "var.jwks_path") {
-		t.Errorf("jwks_url is %s, want the service's own URI with the path the service serves on: a URL written here by hand is one nobody applied (A2, P8)", value)
+	if !strings.Contains(tfCompact(value), "google_cloud_run_v2_service.signer.uri") || !strings.HasSuffix(strings.Trim(value, `"`), RouteKeySet) {
+		t.Errorf("jwks_url is %s, want the service's own URI with the path it serves the signed set on: a URL written here by hand is one nobody applied (A2, P8)", value)
 	}
 }
 
