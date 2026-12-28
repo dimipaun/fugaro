@@ -234,6 +234,7 @@ var consoleBoundaryAllowList = []string{
 	"schemas/schemas_test.go",
 	"internal/cli/settings_console_fixture_test.go",
 	"internal/orchestrator/sensitivity/floor.go",
+	"internal/orchestrator/sensitivity/merge_floor_test.go",
 	"internal/cli/security_test.go",
 	"internal/watch/console_parity_test.go",
 	"ee/orchestrator/cli/map_test.go",
@@ -951,10 +952,10 @@ func TestConsoleIsOutsideTheGoModule(t *testing.T) {
 		// parity with watch, which reads the console's own fixtures -- the frame
 		// recorded from watch and the copy of SR1's case table); the ninth is the
 		// console-fixes-dec plan's I-MAP (the Coordinator tab's fixture, recorded
-		// from the map builder's own output); the tenth and eleventh are the CI selector and its test, which name the console/ tree to pick a job; this number is what makes a twelfth
+		// from the map builder's own output); the tenth and eleventh are the CI selector and its test, which name the console/ tree to pick a job; the twelfth is the merge floor's test, which pins that the floor holds no folder of Fugaro's own; this number is what makes a thirteenth
 		// one impossible to add quietly.
-		if len(consoleBoundaryAllowList) != 11 {
-			t.Errorf("consoleBoundaryAllowList carries %d entries, %v: it holds the console contract's own docs tests, the moved halves of the coordinator's and the report's commands, the two halves of the settings fixture's check, the sensitivity floor's row naming the console's main process, the security paths read's §6.23 check, the live tab's watch-parity check the map builder's console fixture and the CI selector and its test, and a further entry is a widening of the boundary that must be argued for in the commit that adds it (plan Task 0.3 a3)", len(consoleBoundaryAllowList), consoleBoundaryAllowList)
+		if len(consoleBoundaryAllowList) != 12 {
+			t.Errorf("consoleBoundaryAllowList carries %d entries, %v: it holds the console contract's own docs tests, the moved halves of the coordinator's and the report's commands, the two halves of the settings fixture's check, the sensitivity floor's row naming the console's main process, the security paths read's §6.23 check, the live tab's watch-parity check the map builder's console fixture the CI selector and its test and the merge floor's test, and a further entry is a widening of the boundary that must be argued for in the commit that adds it (plan Task 0.3 a3)", len(consoleBoundaryAllowList), consoleBoundaryAllowList)
 		}
 	})
 
