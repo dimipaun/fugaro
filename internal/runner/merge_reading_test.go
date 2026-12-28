@@ -89,6 +89,18 @@ func TestVerifiedAtRefusesAScopedRun(t *testing.T) {
 	}
 }
 
+func TestVerifiedAtRefusesUnclearedFailuresAndAnEmptySelection(t *testing.T) {
+	for _, reason := range []string{ReasonUnreadFailures, ReasonUnplacedFailures} {
+		rec := &runstore.Record{HeadSHA: testedSHA, Reason: reason, Verify: []verify.Record{runnerTest(1, nil)}}
+		if VerifiedAt(rec, testedSHA) {
+			t.Errorf("verified a run whose reason is %q", reason)
+		}
+	}
+	if verified(runnerTest(1, func(v *verify.Record) { v.TestSelection = &verify.RecordSelection{End: true} })) {
+		t.Error("a selection that ran no test verified the commit")
+	}
+}
+
 func TestVerifiedAtCountsAReusedVerify(t *testing.T) {
 	// A `since` pass with no chain here: only the run's own reuse names it.
 	base := "4444444444444444444444444444444444444444"
@@ -100,7 +112,7 @@ func TestVerifiedAtCountsAReusedVerify(t *testing.T) {
 	if !VerifiedAt(rec, testedSHA) {
 		t.Error("the verify the run reused does not count")
 	}
-	if !verified(runnerTest(1, func(v *verify.Record) { v.TestSelection = &verify.RecordSelection{End: true} })) {
+	if !verified(runnerTest(1, func(v *verify.Record) { v.TestSelection = &verify.RecordSelection{End: true, Selected: 1} })) {
 		t.Error("an end-of-run selection does not count")
 	}
 }

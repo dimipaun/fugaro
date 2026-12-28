@@ -24,6 +24,13 @@ func VerifiedAt(rec *runstore.Record, sha string) bool {
 	if last == nil || !last.CleanTree || !last.Passed {
 		return false
 	}
+	// The run itself says its suite is still broken, or the pass ran nothing.
+	if rec.Reason == ReasonUnreadFailures || rec.Reason == ReasonUnplacedFailures {
+		return false
+	}
+	if s := last.TestSelection; s != nil && s.Selected+s.PassedBefore == 0 {
+		return false
+	}
 	// A selection leaves out what an earlier record of the commit ran.
 	if last.TestSelection != nil {
 		for _, v := range rec.Verify {
