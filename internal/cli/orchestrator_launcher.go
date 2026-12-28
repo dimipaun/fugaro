@@ -661,6 +661,8 @@ type orchestratorLauncher struct {
 	// chain is set on the copy a follow-up launches with
 	// (orchestratorFollowUpLauncher), and nil for an item's own launch.
 	chain *prChain
+	// engine is set on the copy the ladder's escalate launches with.
+	engine string
 	// ciReads and ciLeft are one cycle's (newCycle), shared by its follow-ups.
 	ciReads map[string]ciRead
 	ciLeft  *time.Duration
@@ -1090,7 +1092,7 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 func (l *orchestratorLauncher) attemptTask(ctx context.Context, spec orchestrator.Spec, brief, runID string) (*runOptions, string, *task.Spec, error) {
 	// The item's rigor_tier is the expectation tier (trivial to large) and not
 	// the rigor mode: a daemon declares no paths and asks for no mode.
-	o := &runOptions{repo: spec.Repo, recipe: spec.Recipe, tier: spec.RigorTier, runID: runID, title: launchTitle(spec.Title), planTask: spec.PlanTask}
+	o := &runOptions{repo: spec.Repo, recipe: spec.Recipe, tier: spec.RigorTier, runID: runID, title: launchTitle(spec.Title), planTask: spec.PlanTask, engine: l.engine}
 	// A follow-up keeps its chain's base branch and workflow.
 	if l.chain != nil {
 		o.ref, o.workflow = l.chain.Ref, l.chain.Workflow
@@ -1104,5 +1106,6 @@ func (l *orchestratorLauncher) attemptTask(ctx context.Context, spec orchestrato
 	if err != nil {
 		return nil, "", nil, &orchestrator.ItemRefused{Err: err}
 	}
+	ts.Engine = l.engine
 	return o, slug, ts, nil
 }
