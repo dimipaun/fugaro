@@ -79,6 +79,9 @@ repo)
 pr)
   case "$mode" in
   ready-pr) cat "$json/pr-ready.json" ;;
+  ready-then-merge)
+    if [ "$cycles" -ge 3 ]; then cat "$json/pr-merged.json"; else cat "$json/pr-ready.json"; fi
+    ;;
   merged-pr) cat "$json/pr-merged.json" ;;
   r3-no-merge) cat "$json/pr-draft.json" ;;
   r3-then-merge)
@@ -150,12 +153,6 @@ settings)
   case "${2:-}" in
   get)
     case "${3:-}" in
-    escalation.merge_judge)
-      case "$mode" in
-      no-judge) cat "$json/judge-unset.json" ;;
-      *) cat "$json/judge.json" ;;
-      esac
-      ;;
     escalation.ready_drafts)
       case "$mode" in
       settings-before-set) cat "$json/ready-drafts-set.json" ;;
@@ -263,12 +260,6 @@ JSON
   # this check turns on: unset at the local layer (so the restore answers
   # `settings unset`) and set to false there (so the restore answers `settings
   # set … false`).
-  cat >"$1/json/judge.json" <<JSON
-{"version":1,"kind":"settings","settings":[{"key":"escalation.merge_judge","value":"strong","wins":"local","levels":[{"layer":"local","value":"strong","outcome":"wins"}]}]}
-JSON
-  cat >"$1/json/judge-unset.json" <<JSON
-{"version":1,"kind":"settings","settings":[{"key":"escalation.merge_judge","value":null,"wins":"default","levels":[]}]}
-JSON
   cat >"$1/json/ready-drafts-unset.json" <<JSON
 {"version":1,"kind":"settings","settings":[{"key":"escalation.ready_drafts","value":"false","wins":"default","levels":[]}]}
 JSON
@@ -329,7 +320,7 @@ JSON
   cat >"$1/json/events-wait.json" <<JSON
 {"version":1,"kind":"events","id":"chk540","events":[
   {"id":"e1","at":"2026-11-18T00:03:00Z","subject":"${item}","transition":"R2->R3","text":"escalation: rung R3 (r2_clean), run run-1 wait: draft_held"},
-  {"id":"e2","at":"2026-11-18T00:03:00Z","subject":"${item}","transition":"R3","text":"escalation: rung R3 (r2_clean), run run-1 wait: paths_not_routine"}]}
+  {"id":"e2","at":"2026-11-18T00:03:00Z","subject":"${item}","transition":"R3","text":"escalation: rung R3 (r2_clean), run run-1 wait: path_needs_person"}]}
 JSON
   # The same log for a wait the ladder RETRIES: the gate reads the review run it
   # launched at rung 3 as movement, so the cycles behind the launch carry
@@ -485,7 +476,7 @@ test_help() {
   expect_status "$status" 0 "--help"
   expect_contains "$out" "Usage:" "--help: the usage line"
   expect_contains "$out" "bash scripts/live-checks/check540.sh --sandbox" "--help: the form you type"
-  expect_contains "$out" "escalation.ready_drafts" "--help: the switch it turns on is named"
+  expect_contains "$out" "escalation.enabled" "--help: the switch it turns on is named"
   expect_absent "$out" "FACT " "--help: no block is printed"
   expect_absent "$(cat "$dir/logs/fugaro.calls")" "doctor" "--help: nothing is read"
 }
@@ -520,7 +511,7 @@ test_happy_path() {
   expect_contains "$out" "FACT pull-request: PASS" "happy path: the premise"
   expect_contains "$out" "OPEN and a DRAFT at head ${head_one:0:8}" "happy path: the draft, at the head it is at"
   expect_contains "$out" "FACT settings: PASS" "happy path: the switches"
-  expect_contains "$out" "escalation.merge_judge is 'strong'" "happy path: the judge it found named"
+  expect_absent "$(cat "$dir/logs/fugaro.calls")" "merge_judge" "happy path: the retired key is not read"
   expect_contains "$out" "FACT cycles: PASS" "happy path: the cycles"
   expect_contains "$out" "FACT walk: PASS" "happy path: the walk"
   expect_contains "$out" "R0->R2(attempts)" "happy path: the transitions it read"
@@ -559,6 +550,8 @@ test_the_settings_are_written_and_put_back() {
   expect_status "$status" 0 "the settings: the verdict"
   local calls
   calls=$(cat "$dir/logs/fugaro.calls")
+  expect_contains "$calls" $'\t'"settings set escalation.enabled true --layer local" "the settings: the ladder is turned on"
+  expect_contains "$calls" $'\t'"settings unset escalation.enabled --layer local" "the settings: the ladder is off again"
   expect_contains "$calls" $'\t'"settings set escalation.ready_drafts true --layer local" "the settings: the switch is turned on"
   expect_contains "$calls" $'\t'"settings set escalation.r2_after_attempts 1 --layer local" "the settings: the clock is shortened for the check"
   expect_contains "$calls" $'\t'"settings unset escalation.ready_drafts --layer local" "the settings: the switch is unset again"
@@ -568,7 +561,7 @@ test_the_settings_are_written_and_put_back() {
   # The write is the check's own and it is ordered before the walk: a cycle
   # driven before the switch was on would measure the shipped default.
   local wrote cycle
-  wrote=$(grep -n 'settings set escalation.ready_drafts true' "$dir/logs/fugaro.calls" | head -n 1 | cut -d: -f1)
+  wrote=$(grep -n 'settings set escalation.enabled true' "$dir/logs/fugaro.calls" | head -n 1 | cut -d: -f1)
   cycle=$(grep -n 'orchestrator run --once' "$dir/logs/fugaro.calls" | head -n 1 | cut -d: -f1)
   [ -n "$wrote" ] && [ -n "$cycle" ] && [ "$wrote" -lt "$cycle" ] ||
     fail "the settings: the switch was written after the first cycle, so the walk did not run under it"
@@ -587,7 +580,7 @@ test_a_setting_already_set_is_put_back_to_its_value() {
   calls=$(cat "$dir/logs/fugaro.calls")
   expect_contains "$calls" $'\t'"settings set escalation.ready_drafts false --layer local" "a switch already set: put back to false"
   expect_absent "$calls" "settings unset escalation.ready_drafts" "a switch already set: not unset"
-  expect_contains "$out" "it held escalation.ready_drafts=false escalation.r2_after_attempts=unset" "a switch already set: the row says what it found"
+  expect_contains "$out" "it held escalation.enabled=unset escalation.ready_drafts=false escalation.r2_after_attempts=unset" "a switch already set: the row says what it found"
 }
 
 test_xtrace_refused() {
@@ -638,6 +631,27 @@ test_a_ready_pull_request_is_a_finding() {
   expect_contains "$out" "FACT walk: FAIL — not reached" "a pull request that is not a draft: the walk row says it was not reached"
 }
 
+test_run_tests_repository_takes_a_ready_pull_request() {
+  # merge.tests: run with no CI: a draft asks a person (D5473), so the walk is
+  # over a stalled pull request that is not a draft, and nothing is readied.
+  local dir=$work/runtests
+  prepare "$dir"
+  run_check "$dir" CHECK540_MERGE_TESTS=run FAKE_MODE=ready-then-merge
+  expect_status "$status" 0 "merge.tests: run"
+  expect_contains "$out" "FACT pull-request: PASS" "merge.tests: run: a ready pull request is the premise"
+  expect_absent "$(cat "$dir/logs/fugaro.calls")" "settings set escalation.ready_drafts" "merge.tests: run: ready_drafts is not touched"
+  expect_contains "$(cat "$dir/logs/fugaro.calls")" "settings set escalation.enabled true" "merge.tests: run: the ladder is on"
+}
+
+test_run_tests_repository_refuses_a_draft() {
+  local dir=$work/runtestsdraft
+  prepare "$dir"
+  run_check "$dir" CHECK540_MERGE_TESTS=run
+  expect_status "$status" 1 "merge.tests: run over a draft"
+  expect_contains "$out" "FACT pull-request: FAIL" "merge.tests: run over a draft: the row"
+  expect_absent "$(cat "$dir/logs/fugaro.calls")" "settings set" "merge.tests: run over a draft: nothing is written"
+}
+
 test_a_merged_pull_request_is_a_finding() {
   local dir=$work/merged
   prepare "$dir"
@@ -648,20 +662,6 @@ test_a_merged_pull_request_is_a_finding() {
   expect_absent "$(cat "$dir/logs/fugaro.calls")" $'\t'orchestrator "a pull request already merged: no cycle is driven"
 }
 
-test_an_unset_judge_is_a_finding() {
-  # A merge at rung 3 needs a judge named: with none the ladder raises a question
-  # for the owner instead of landing, so the walk this check measures cannot
-  # reach a merge and it stops before driving one.
-  local dir=$work/nojudge
-  prepare "$dir"
-  run_check "$dir" FAKE_MODE=no-judge
-  expect_status "$status" 1 "no judge named"
-  expect_contains "$out" "FACT settings: FAIL" "no judge named: the row"
-  expect_contains "$out" "escalation.merge_judge is unset" "no judge named: what is missing"
-  expect_contains "$out" "strong or strongest" "no judge named: the closed list it may name"
-  expect_absent "$(cat "$dir/logs/fugaro.calls")" "settings set" "no judge named: nothing is written"
-  expect_absent "$(cat "$dir/logs/fugaro.calls")" $'\t'orchestrator "no judge named: no cycle is driven"
-}
 
 test_a_walk_that_never_enters_the_ladder_is_a_finding() {
   # The reading the released daemon gives: the cycle carries no ladder seam, no
@@ -676,8 +676,8 @@ test_a_walk_that_never_enters_the_ladder_is_a_finding() {
   expect_contains "$out" "3 cycle(s) of \`fugaro orchestrator run --once\`" "a ladder that never enters the item: how many"
   expect_contains "$out" "FACT walk: FAIL" "a ladder that never enters the item: the row"
   expect_contains "$out" "never entered the escalation ladder" "a ladder that never enters the item: what the ledger said"
-  expect_contains "$out" "internal/cli/orchestrator_run.go" "a ladder that never enters the item: the first reading names the seam"
-  expect_contains "$out" "Fugaro merges nothing today" "a ladder that never enters the item: and the release's own limit"
+  expect_contains "$out" "escalation.enabled" "a ladder that never enters the item: the first reading names the switch"
+  expect_contains "$out" "fugaro update" "a ladder that never enters the item: and the one fix"
   expect_contains "$out" "the item is APPROVED" "a ladder that never enters the item: the second reading says what to check"
   expect_contains "$out" "FACT merge: FAIL" "a ladder that never enters the item: nothing merged"
 }
@@ -735,7 +735,7 @@ test_a_rung_3_that_does_not_merge_is_a_finding() {
   expect_contains "$out" "FACT walk: PASS" "rung 3 without a merge: the walk reached the merge rung"
   expect_contains "$out" "FACT merge: FAIL" "rung 3 without a merge: the merge row"
   expect_contains "$out" "is the ladder asking YOU something" "rung 3 without a merge: what it means"
-  expect_contains "$out" "wait: paths_not_routine" "rung 3 without a merge: the ladder's own line is what stopped the walk"
+  expect_contains "$out" "wait: path_needs_person" "rung 3 without a merge: the ladder's own line is what stopped the walk"
   expect_contains "$out" "FACT cycles: PASS" "rung 3 without a merge: the cycles row"
   # Three cycles is where the fake's ledger reaches rung 3: the check stops there
   # and does not drive the other seventeen.
@@ -818,7 +818,7 @@ test_a_restore_that_did_not_happen_is_a_finding() {
   expect_contains "$out" "FACT walk: PASS" "a restore that did not happen: the walk row"
   expect_contains "$out" "FACT restore: FAIL" "a restore that did not happen: the row"
   expect_contains "$out" "could NOT be put back" "a restore that did not happen: what it found"
-  expect_contains "$out" "put escalation.ready_drafts" "a restore that did not happen: which key, by name"
+  expect_contains "$out" "put escalation.enabled" "a restore that did not happen: which key, by name"
 }
 
 test_kept_scratch_is_reported() {
@@ -871,7 +871,7 @@ test_mutation_without_the_agent_guard_the_fence_still_refuses() {
   FAKE_MODE=write-refused run_copy "$dir" "$dir/copy/check540.sh" CLAUDECODE=1
   expect_status "$status" 1 "mutation: the fence behind the guard"
   expect_contains "$out" "FACT settings: FAIL" "mutation: the row the fence produces"
-  expect_contains "$(cat "$dir/logs/fugaro.calls")" "settings set escalation.ready_drafts true" "mutation: the write was attempted"
+  expect_contains "$(cat "$dir/logs/fugaro.calls")" "settings set escalation.enabled true" "mutation: the write was attempted"
   expect_absent "$(cat "$dir/logs/fugaro.calls")" $'\t'orchestrator "mutation: and no cycle was driven behind a refused write"
 }
 
@@ -915,8 +915,9 @@ t test_xtrace_refused
 t test_an_agent_session_is_refused
 t test_a_project_naming_belong_is_refused
 t test_a_ready_pull_request_is_a_finding
+t test_run_tests_repository_takes_a_ready_pull_request
+t test_run_tests_repository_refuses_a_draft
 t test_a_merged_pull_request_is_a_finding
-t test_an_unset_judge_is_a_finding
 t test_a_walk_that_never_enters_the_ladder_is_a_finding
 t test_a_merge_that_comes_after_rung_3_is_not_a_false_finding
 t test_a_retried_wait_is_not_the_end_of_the_walk
