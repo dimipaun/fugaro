@@ -1044,6 +1044,10 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 		}
 	}
 	out := mergeGate(in)
+	// A question that stands is a person's: nothing is readied or merged over it.
+	if (out.Kind == MergeLand || out.Kind == MergeReady) && ladderAsked(st, item.ID) {
+		return LadderIdle, nil
+	}
 	// Refused before the landing marker, so a later merge by a person is never
 	// read as this ladder's. A wait, since the bump moves it on by itself.
 	if out.Kind == MergeLand || out.Kind == MergeReady {

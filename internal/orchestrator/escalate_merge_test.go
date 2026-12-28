@@ -2860,3 +2860,41 @@ func TestR3MergeMethodIsSent(t *testing.T) {
 		t.Fatalf("method %q, merged %v", h.method, m.host.merged)
 	}
 }
+
+// A question to a person that stands holds the merge and the ready call, however
+// the gate reads afterwards (F46).
+func TestR3StandingQuestionHoldsTheMerge(t *testing.T) {
+	t.Run("a redrafted pull request marked ready again", func(t *testing.T) {
+		m := gateCase(t, o6Now(), func(m *beyondHarness, _ *orchestrator.MergeReading) {
+			m.seams.ReadyDrafts, m.host.draft = true, true
+		})
+		m.again() // still a draft: turned back by a person, so it asks
+		refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.GateDraftHeld))
+		m.host.draft = false
+		m.again()
+		if len(m.host.merged) != 0 {
+			t.Fatalf("merged %v over a standing question", m.host.merged)
+		}
+	})
+	t.Run("red CI turned green", func(t *testing.T) {
+		m := gateCase(t, o6Now(), func(m *beyondHarness, _ *orchestrator.MergeReading) {
+			m.host.checks = []gitprov.CheckRun{{Status: "completed", Conclusion: "failure"}}
+		})
+		refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.GateCIRed))
+		m.host.checks = mergeGreen()
+		m.again()
+		if len(m.host.merged) != 0 {
+			t.Fatalf("merged %v over a standing question", m.host.merged)
+		}
+	})
+}
+
+func TestR3NoChecksAndNoRunTestDoesNotMerge(t *testing.T) {
+	now := o6Now()
+	m := gateCase(t, now, func(m *beyondHarness, r *orchestrator.MergeReading) {
+		r.RunTestsChosen, m.host.checks = true, nil
+	})
+	m.setClock(now.Add(time.Hour))
+	m.again()
+	refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.GateTestsUnproven))
+}
