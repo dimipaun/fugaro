@@ -295,22 +295,32 @@ func (r orchestratorLadderMerge) judgeAt(ctx context.Context, item orchestrator.
 	return out, nil
 }
 
+// freshLocal is the local config file as it stands now: what a daemon read at
+// its start may since have been taken back.
+func (r orchestratorLadderMerge) freshLocal() (*localcfg.Config, error) {
+	path := r.env.lc.Path()
+	if path == "" {
+		return nil, errors.New("the local config cannot be re-read: this daemon was started without a file")
+	}
+	lc, err := localcfg.Load(path)
+	if err != nil {
+		return nil, err
+	}
+	if lc.Name != r.env.lc.Name || lc.GCPProject != r.env.lc.GCPProject {
+		return nil, fmt.Errorf("%s now names another project: restart the orchestrator", path)
+	}
+	return lc, nil
+}
+
 // rulesOf reads the merge rules and the paths that need a person from the
 // repository's fugaro.yaml at its base branch, never from the pull request.
 func (r orchestratorLadderMerge) rulesOf(ctx context.Context, repo string) (ladderRules, error) {
 	var none ladderRules
 	// A daemon runs for weeks, and a rule its owner has since removed or
 	// tightened must not merge (D5463).
-	path := r.env.lc.Path()
-	if path == "" {
-		return none, errors.New("the merge rules cannot be re-read: this daemon was started without a local config file")
-	}
-	lc, err := localcfg.Load(path)
+	lc, err := r.freshLocal()
 	if err != nil {
 		return none, err
-	}
-	if lc.Name != r.env.lc.Name || lc.GCPProject != r.env.lc.GCPProject {
-		return none, fmt.Errorf("%s now names another project: restart the orchestrator", path)
 	}
 	env := &cloudEnv{lc: lc}
 	base, err := env.layersBaseBranchErr(ctx, repo)

@@ -926,8 +926,8 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 	labels := orchestratorLabelSeams(d)
 	labels.Labelers = d.breakers.Labelers(labels.Labelers)
 	pauses, resume := orchestratorPauseSeams(d, merge)
-	ladder := orchestratorLadderSeams(d)
 	d.desktop = &orchestrator.DesktopSink{Next: orchestrator.LogSink{W: d.out}, GOOS: desktopGOOS, Title: "Fugaro " + d.id}
+	ladder := orchestratorLadderSeams(d)
 	return &orchestrator.Tick{
 		Store: d.node,
 		// The nodes beside the state node: the standing backlog's and one per

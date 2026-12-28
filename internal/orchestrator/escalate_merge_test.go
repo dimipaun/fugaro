@@ -83,6 +83,7 @@ type mergeStub struct {
 	// retried wait is read from it (boundRetry). Nil leaves the stamps zero.
 	now      func() time.Time
 	launched []orchestrator.LadderRequest
+	asked    []orchestrator.LadderRequest
 	comments []string
 	lines    []orchestrator.Entry
 	written  map[string]bool
@@ -94,6 +95,7 @@ func newMergeStub(t *testing.T) *mergeStub {
 }
 
 func (m *mergeStub) LaunchLadder(_ context.Context, req orchestrator.LadderRequest) error {
+	m.asked = append(m.asked, req)
 	if m.launchErr != nil {
 		return m.launchErr
 	}
@@ -129,6 +131,15 @@ func (m *mergeStub) Logged(_ context.Context, id string) (bool, error) {
 		return false, m.loggedErr
 	}
 	return m.written[id], nil
+}
+
+func (m *mergeStub) LoggedRun(_ context.Context, id string) (string, error) {
+	for i := len(m.lines) - 1; i >= 0; i-- {
+		if orchestrator.EntryID(m.lines[i].Subject, m.lines[i].Transition) == id {
+			return m.lines[i].RunID, m.loggedErr
+		}
+	}
+	return "", m.loggedErr
 }
 
 // LoggedAt is when a line was written, read off the latest entry under the id —
@@ -2897,4 +2908,59 @@ func TestR3NoChecksAndNoRunTestDoesNotMerge(t *testing.T) {
 	m.setClock(now.Add(time.Hour))
 	m.again()
 	refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.GateTestsUnproven))
+}
+
+// A start that landed and answered an error, or a launch line the log lost, is
+// asked again under the same run id, so no second review or judge starts.
+func TestR3ALaunchIsAskedAgainUnderOneID(t *testing.T) {
+	now := o6Now()
+	for name, lose := range map[string]func(*mergeStub){
+		"a start that answered an error": func(s *mergeStub) { s.launchErr = errors.New("503") },
+		"a lost launch line":             func(s *mergeStub) { s.appendErrOn = "ladder-r3-review-" + headA[:8] },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newBeyondHarness(t, now, []string{runA}, beyondItem("wi-1", r2Ledger(now, headA, 2)))
+			m.reader.reads["wi-1"] = func() orchestrator.MergeReading {
+				r := mergePass(headA)
+				r.Scored, r.ReviewRun = false, ""
+				return r
+			}()
+			m.host.head, m.host.checks = headA, mergeGreen()
+			lose(m.stub)
+			hook := m.seams.Beyond()
+			try := func() {
+				_, _ = hook(context.Background(), m.item("wi-1"), r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA))
+			}
+			try()
+			m.stub.launchErr, m.stub.appendErrOn = nil, ""
+			try()
+			if a := m.stub.asked; len(a) != 2 || a[0].RunID != runA || a[1].RunID != runA {
+				t.Fatalf("asked %+v, want two asks under %s", a, runA)
+			}
+		})
+	}
+}
+
+// A rung 3 the node cannot record would be launched again every cycle.
+func TestR3NoLaunchOnANodeThatCannotTakeIt(t *testing.T) {
+	now := o6Now()
+	m := newBeyondHarness(t, now, nil, beyondItem("wi-1", r2Ledger(now, headA, 2)))
+	m.edit(func(s *orchestrator.State) {
+		bloated := bloatedState(t, now)
+		s.WorkItems = append(s.WorkItems, bloated.WorkItems...)
+		s.Intents = append(s.Intents, bloated.Intents...)
+	})
+	if !orchestrator.OverCap(m.state()) {
+		t.Fatal("the node is under its cap")
+	}
+	m.reader.reads["wi-1"] = func() orchestrator.MergeReading {
+		r := mergePass(headA)
+		r.Scored, r.ReviewRun = false, ""
+		return r
+	}()
+	m.host.head, m.host.checks = headA, mergeGreen()
+	_, err := m.seams.Beyond()(context.Background(), m.item("wi-1"), r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA))
+	if !errors.Is(err, orchestrator.ErrTooLarge) || len(m.stub.asked) != 0 {
+		t.Fatalf("err %v, asked %+v; want nothing launched", err, m.stub.asked)
+	}
 }

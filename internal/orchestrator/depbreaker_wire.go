@@ -456,6 +456,83 @@ func (g gatedLadder) LadderComment(ctx context.Context, w WorkItem, body string)
 	}, DepCredentialsService, g.b.forge(w.Repo))
 }
 
+// Beyond is s, rung 3's seams for one item of repo, with the reading, the host,
+// the launches and the comments behind the breakers.
+func (b *Breakers) Beyond(s BeyondSeams, repo string) BeyondSeams {
+	if b == nil || !s.Set() {
+		return s
+	}
+	g := gatedLadder{b: b, launch: s.Launch, comment: s.Comment}
+	s.Launch, s.Comment = g, g
+	s.Read = gatedBeyondReader{b, repo, s.Read}
+	h := gatedMergeHost{b, b.forge(repo), s.Host}
+	// The gate asks the host whether it takes a merge method.
+	if m, ok := s.Host.(gitprov.MethodMerger); ok {
+		s.Host = gatedMethodHost{h, m}
+	} else {
+		s.Host = h
+	}
+	return s
+}
+
+type gatedBeyondReader struct {
+	b    *Breakers
+	repo string
+	r    BeyondReader
+}
+
+func (g gatedBeyondReader) MergeAt(ctx context.Context, w WorkItem, head string) (read MergeReading, err error) {
+	forge := g.b.forge(g.repo)
+	err = g.b.Call(func() (err error) {
+		read, err = g.r.MergeAt(ctx, w, head)
+		return tagHost(forge, err)
+	}, DepCredentialsService, forge)
+	return read, err
+}
+
+type gatedMergeHost struct {
+	b     *Breakers
+	forge Dependency
+	h     MergeHost
+}
+
+func (g gatedMergeHost) call(f func() error) error {
+	return g.b.Call(func() error { return tagHost(g.forge, f()) }, DepCredentialsService, g.forge)
+}
+
+func (g gatedMergeHost) PullRequest(ctx context.Context, number int) (info gitprov.PRInfo, err error) {
+	err = g.call(func() (err error) {
+		info, err = g.h.PullRequest(ctx, number)
+		return err
+	})
+	return info, err
+}
+
+func (g gatedMergeHost) Checks(ctx context.Context, number int, sha string) (checks []gitprov.CheckRun, err error) {
+	err = g.call(func() (err error) {
+		checks, err = g.h.Checks(ctx, number, sha)
+		return err
+	})
+	return checks, err
+}
+
+func (g gatedMergeHost) MarkReady(ctx context.Context, number int, head string) error {
+	return g.call(func() error { return g.h.MarkReady(ctx, number, head) })
+}
+
+func (g gatedMergeHost) Merge(ctx context.Context, number int, head string) error {
+	return g.call(func() error { return g.h.Merge(ctx, number, head) })
+}
+
+type gatedMethodHost struct {
+	gatedMergeHost
+	m gitprov.MethodMerger
+}
+
+func (g gatedMethodHost) MergeBy(ctx context.Context, number int, head, method string) error {
+	return g.call(func() error { return g.m.MergeBy(ctx, number, head, method) })
+}
+
 // tagHost names the dependency of an untagged HTTP failure, so its breaker
 // counts it. Anything else stays as it is.
 func tagHost(forge Dependency, err error) error {

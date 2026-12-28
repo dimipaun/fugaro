@@ -307,6 +307,8 @@ type MergeNode interface {
 type BeyondLog interface {
 	LadderLog
 	Logged(ctx context.Context, id string) (bool, error)
+	// LoggedRun is the run id a line carries, "" where there is no line.
+	LoggedRun(ctx context.Context, id string) (string, error)
 	LoggedAt(ctx context.Context, id string) (time.Time, bool, error)
 }
 
@@ -991,6 +993,9 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 	}
 	mr, err := s.Read.MergeAt(ctx, item, read.HeadSHA)
 	readErr := err
+	if errors.Is(readErr, ErrHeld) {
+		return LadderIdle, readErr // a breaker's hold is not the item's wait
+	}
 	if readErr != nil {
 		// Retried like any wait, and bounded like one: a read that never comes
 		// back is a person's, not a line repeated for ever.
@@ -1083,6 +1088,13 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 		// it is answered.
 		if ladderAsked(st, item.ID) {
 			return LadderIdle, nil
+		}
+		// A rung the node cannot record counts toward no bound, so the write is
+		// tried first, under an id of a run id's length, and not kept (#7258).
+		if op, ok := mergeLedgerOp(item, step, reason, in.Head, "00000000-000000-0000", true, ladderReached(item) != step.Rung, now); ok {
+			if _, err := Apply(st, Patch{BaseRev: st.Rev, Ops: []Op{op}}, Actor{Class: Daemon, Now: now}); err != nil {
+				return LadderIdle, err
+			}
 		}
 		id, err := s.launch(ctx, now, item, step, out, in.Head)
 		if err != nil {
@@ -1255,21 +1267,34 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 	return LadderIdle, nil
 }
 
-// launch starts one rung 3 run and answers the id it was minted under. The id is
-// minted here and committed nowhere before the launch, exactly as the rungs
-// below do it: what records the launch is the transition this cycle writes once
-// the start has come back, and the window in between is the log's line, which
-// the launch writes through the seam it was started through.
+// launch starts one rung 3 run and answers its id. There is one id per head and
+// recipe, written before the launcher is asked: a start that landed and answered
+// an error, or whose line was lost, is asked again under it, which the launcher
+// answers without a second run.
 func (s BeyondSeams) launch(ctx context.Context, now time.Time, item WorkItem, step escalation.Step, out MergeOutcome, head string) (string, error) {
-	runID, err := s.Mint(now)
+	name := mergeRunTransition(out.Kind, head)
+	runID, err := s.Log.LoggedRun(ctx, EntryID(item.ID, name))
 	if err != nil {
 		return "", err
+	}
+	if runID == "" {
+		if runID, err = s.Mint(now); err != nil {
+			return "", err
+		}
+		if err := s.Log.Append(ctx, Entry{Subject: item.ID, Transition: name, Text: "escalation: run: " + out.Launch, RunID: runID}); err != nil {
+			return "", err
+		}
 	}
 	req := LadderRequest{Item: item, RunID: runID, Recipe: out.Launch, Rung: step.Rung, HeadSHA: head}
 	if err := s.Launch.LaunchLadder(ctx, req); err != nil {
 		return "", err
 	}
 	return runID, nil
+}
+
+// mergeRunTransition is the audit id's transition half for that line.
+func mergeRunTransition(kind MergeKind, head string) string {
+	return mergeTransition(escalation.R3, kind, head) + "-run"
 }
 
 // land is the merge, at the head the gate judged and no other, by the
