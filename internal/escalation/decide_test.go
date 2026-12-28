@@ -257,9 +257,16 @@ func TestDecideSameFindingR2ThenR4(t *testing.T) {
 		t.Fatalf("first = %+v, %q; want rung 2, %q", got, reason, ReasonChurnSame)
 	}
 	again := first
-	again.R2Runs = 1
+	again.R2Runs, again.LastReviewBlocking = 1, true
 	if got, reason := Decide(again, th); got != (Step{Rung: R4}) || reason != ReasonChurnSame {
 		t.Fatalf("again = %+v, %q; want rung 4, %q", got, reason, ReasonChurnSame)
+	}
+	// A pass that converged goes to the merge gate, whatever the rounds before
+	// it repeated (D5458).
+	clean := again
+	clean.LastReviewBlocking = false
+	if got, reason := Decide(clean, th); got.Rung != R3 || reason != ReasonR2Clean {
+		t.Fatalf("clean = %+v, %q; want rung 3, %q", got, reason, ReasonR2Clean)
 	}
 	// A critical-path item runs its one rung 2 on the highest engine.
 	path := first

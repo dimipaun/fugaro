@@ -125,6 +125,9 @@ type Tick struct {
 	Ladder LadderSeams
 	// ladderBusy is since when each item's ladder launch has answered busy.
 	ladderBusy map[string]time.Time
+	// ladderGoing is the items a run with no intent was going on when the ladder
+	// last read them: they count against max_running (ladderCount).
+	ladderGoing map[string]bool
 	// Stalled is what this cycle does about an item whose pull request is
 	// stalled (SF4 of docs/stalled-pr-follow-up): the reading its runs and paths
 	// are gathered through, the launcher its follow-up is started by, and the
@@ -1536,7 +1539,7 @@ func (c *cycle) run(ctx context.Context) error {
 	// twice (D2743). Every fold has landed by now, so a run that ended in this
 	// cycle is what this reading leaves out.
 	c.counts = CountsOfAll(c.states(), c.now)
-	c.counts.Running -= waitingBumps(view, c.states()...)
+	c.counts.Running += len(c.tick.ladderGoing) - waitingBumps(view, c.states()...)
 	// And the pause is read with them, over the same nodes: the question that
 	// stops the daemon is on the state node whatever node the run behind it
 	// belonged to, so a plan node or the backlog that read the pause off its own

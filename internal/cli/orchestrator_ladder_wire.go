@@ -29,14 +29,19 @@ func orchestratorLadderSeams(d *orchestratorDaemon) orchestrator.LadderSeams {
 // orchestratorLadderOver is the ladder over one bucket, database and host.
 func orchestratorLadderOver(d *orchestratorDaemon, t *orchestratorTriage) orchestrator.LadderSeams {
 	reader := orchestratorLadderReader{t}
-	launcher := &orchestratorLadderLauncher{base: d.launcher, merge: orchestratorLadderMerge{reader}}
+	merge := orchestratorLadderMerge{reader}
+	launcher := &orchestratorLadderLauncher{base: d.launcher, merge: merge}
 	return d.breakers.Ladder(orchestrator.LadderSeams{
+		Enabled: func() (bool, error) {
+			lc, err := merge.freshLocal()
+			return err == nil && lc.EscalationEnabled(), err
+		},
 		Thresholds: d.lc.EscalationThresholds(),
 		Read:       reader,
 		Launch:     launcher,
 		Comment:    reader,
 		Engines:    reader,
-		Log:        &orchestratorDecideLog{db: d.db, id: d.id},
+		Log:        reader,
 		Beyond:     orchestratorLadderBeyond(d, reader, launcher, reader),
 	})
 }

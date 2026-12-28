@@ -125,10 +125,15 @@ func (f *ladderE2E) LadderComment(context.Context, orchestrator.WorkItem, string
 // config is the local file as a person leaves it while the daemon runs.
 func (f *ladderE2E) config(on bool, rules ...string) {
 	f.t.Helper()
+	writeLadderSwitch(f.t, on, rules...)
+}
+
+func writeLadderSwitch(t *testing.T, on bool, rules ...string) {
+	t.Helper()
 	path := os.Getenv("FUGARO_CONFIG")
 	data, err := os.ReadFile(path)
 	if err != nil {
-		f.t.Fatal(err)
+		t.Fatal(err)
 	}
 	text, _, _ := strings.Cut(string(data), "\nescalation:")
 	block := map[string]any{"enabled": on}
@@ -137,11 +142,11 @@ func (f *ladderE2E) config(on bool, rules ...string) {
 	}
 	list, err := json.Marshal(block)
 	if err != nil {
-		f.t.Fatal(err)
+		t.Fatal(err)
 	}
 	text = strings.TrimSuffix(text, "\n") + "\nescalation: " + string(list) + "\n"
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-		f.t.Fatal(err)
+		t.Fatal(err)
 	}
 }
 
@@ -408,6 +413,7 @@ func TestLadderRungFourStopsAndAsks(t *testing.T) {
 	f.stalled(func(r *runstore.Record) {
 		round := runstore.TriageRound{Entries: []runstore.TriageEntry{{Key: "0123456789abcdef"}}}
 		r.Triage = &runstore.TriageRecord{Rounds: []runstore.TriageRound{round, round}}
+		r.Reviews = []runstore.ReviewSummary{{Round: 1, Verdict: "fix first"}}
 	})
 	f.cycles(3)
 	if f.merged() || len(f.launched) != 0 || len(f.state(t).Decisions) != 1 {

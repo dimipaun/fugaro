@@ -183,16 +183,17 @@ type Facts struct {
 //     daemon recomputes each tick changes under the item — the critical-path
 //     flag G7 re-derives, a head that moved — because a rung passed is a rung
 //     the item has spent (G4).
+//   - A rung 2 run that left nothing blocking goes to the merge gate before the
+//     rounds are read (D5458): what they repeated is what that run resolved.
 //   - Churn comes before the clock, "whatever the clock says": new minor
 //     findings every round go straight to rung 3, and the same unresolved
 //     finding is one rung 2 and then the split (D2036). It comes before the
 //     cheap step too, because a rebase does not answer a finding the reviewer
 //     keeps raising.
-//   - What the one rung 2 run left behind is read next, before the clock, the
-//     mode and the cheap step. A review that still blocks is the spec's
-//     "straight after a Tier 2 run that still has findings"; a review that
-//     left nothing blocking is the spec's merge, and it comes at once (F17)
-//     because the item has nothing left to escalate — a rebase instead would
+//   - What the one rung 2 run left behind is read before the clock, the mode
+//     and the cheap step. A review that still blocks is the spec's
+//     "straight after a Tier 2 run that still has findings"; the clean one
+//     above is the spec's merge, and it comes at once (F17) because the item has nothing left to escalate — a rebase instead would
 //     push a head the verdict no longer covers (G2, G13) and un-converge an
 //     item the ladder is done with.
 //   - The cost ceiling is the person's own stop on spend (D2038, G9), so it
@@ -221,6 +222,10 @@ func Decide(f Facts, th Thresholds) (Step, Reason) {
 		return Step{Rung: R3, AtCeiling: row.AtCeiling}, ""
 	}
 
+	if f.R2Runs > 0 && !f.LastReviewBlocking {
+		return Step{Rung: R3, AtCeiling: row.AtCeiling}, ReasonR2Clean
+	}
+
 	switch f.Churn {
 	case KindNewMinor:
 		return Step{Rung: R3, AtCeiling: row.AtCeiling}, ReasonChurnNew
@@ -232,10 +237,7 @@ func Decide(f Facts, th Thresholds) (Step, Reason) {
 	}
 
 	if f.R2Runs > 0 {
-		if f.LastReviewBlocking {
-			return Step{Rung: R3, AtCeiling: row.AtCeiling}, ReasonR2Findings
-		}
-		return Step{Rung: R3, AtCeiling: row.AtCeiling}, ReasonR2Clean
+		return Step{Rung: R3, AtCeiling: row.AtCeiling}, ReasonR2Findings
 	}
 
 	if th.CostCeiling > 0 && f.CostUSD >= th.CostCeiling {

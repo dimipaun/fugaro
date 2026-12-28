@@ -55,6 +55,9 @@ const (
 // Beyond is not part of that: it is where rungs 3 and 4 attach (E10b), and a
 // ladder with no hook still walks the two rungs it can.
 type LadderSeams struct {
+	// Enabled re-reads the switch each cycle, so turning it off stops a running
+	// daemon; an error starts nothing and is printed. Nil is on.
+	Enabled func() (bool, error)
 	// Thresholds is the ladder's own table, already merged by the layers that
 	// may set one (E3, E2): the executor reads it and never a config of its
 	// own.
@@ -113,6 +116,11 @@ type LadderReading struct {
 	// the same way, and is read back the same way (G4). A reader that reports
 	// this only for the second case will not report a healthy ladder run.
 	Running string
+	// RunningSince is when that run started.
+	RunningSince time.Time
+	// NoRoom is the executor's: the project runs as many as it may, so a hook
+	// starts nothing.
+	NoRoom bool
 }
 
 // LadderReader gathers the ladder's input for one item, each reading from where
@@ -180,6 +188,8 @@ type LadderCommenter interface {
 // idempotence (G4).
 type LadderLog interface {
 	Append(ctx context.Context, entry Entry) error
+	// LoggedRun is the run id a line carries, "" where there is no line.
+	LoggedRun(ctx context.Context, id string) (string, error)
 }
 
 // LadderBeyond is the extension point rungs 3 and 4 attach through (E10b). The
@@ -253,41 +263,92 @@ func (c *cycle) escalate(ctx context.Context) error {
 	if c.tick.Caps.KillSwitch || OverCap(c.state) || BreakerOpen(c.state, c.now) {
 		return nil
 	}
-	blocked := blocksOthers(c.state)
-	// A move replaces the node, so the items are the ones this turn began with.
+	if on := c.tick.Ladder.Enabled; on != nil {
+		if ok, err := on(); err != nil || !ok {
+			c.rep.LadderErr = errors.Join(c.rep.LadderErr, err)
+			c.ladderCount(nil)
+			return nil
+		}
+	}
+	// Every item is read before any is walked, so a run going on a later one
+	// holds its slot against an earlier one's launch.
+	going := map[string]bool{}
+	var turns []ladderTurn
 	for _, w := range c.state.WorkItems {
-		if err := c.ladderItem(ctx, w.ID, blocked); err != nil {
+		turn, ok, err := c.ladderRead(ctx, w.ID, going)
+		if err != nil {
+			return err
+		}
+		if ok {
+			turns = append(turns, turn)
+		}
+	}
+	c.ladderCount(going)
+	blocked := blocksOthers(c.state)
+	for _, turn := range turns {
+		if err := c.ladderItem(ctx, turn, blocked); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// ladderItem walks one item one step. The item is looked up again rather than
-// carried in from the caller, because every move this cycle makes is a write
-// and a write replaces the node the item came from.
-func (c *cycle) ladderItem(ctx context.Context, id string, blocked map[string]bool) error {
+// ladderTurn is one item's reading, and since when its launch has been busy.
+type ladderTurn struct {
+	id    string
+	read  LadderReading
+	since time.Time
+}
+
+// ladderCount makes going the ladder's runs under way in the cycle's count.
+// They have no intent, so nothing else counts them, and the tick keeps them for
+// the next cycle's plan.
+//
+// shortcut: a restarted daemon plans its first cycle without them; keep them in
+// the state if that is ever seen to matter.
+func (c *cycle) ladderCount(going map[string]bool) {
+	c.counts.Running += len(going) - len(c.tick.ladderGoing)
+	c.tick.ladderGoing = going
+}
+
+// ladderRoom reports whether one more run fits under max_running.
+func (c *cycle) ladderRoom() bool {
+	return c.counts.Running+c.planned+1 <= c.tick.Caps.MaxRunning
+}
+
+// ladderStarted counts a run the ladder has just started.
+func (c *cycle) ladderStarted(w WorkItem) {
+	if key := claimKey(c.state.AgentID, w); !c.tick.ladderGoing[key] {
+		c.tick.ladderGoing[key] = true
+		c.counts.Running++
+	}
+}
+
+// ladderRead reads one item, and false where the ladder has nothing to walk it
+// by. A run going on it is put in going.
+func (c *cycle) ladderRead(ctx context.Context, id string, going map[string]bool) (ladderTurn, bool, error) {
+	var none ladderTurn
 	w, ok := c.state.Item(id)
 	// Only a failed item that has a run can have a stalled pull request (D5440).
 	if !ok || w.Phase != PhaseFailed || w.RunID == "" || c.waiting[claimKey(c.state.AgentID, w)] {
-		return nil
+		return none, false, nil
 	}
 	if _, open := openIntentOf(c.state, w.ID); open {
 		// An attempt of the item's has not reported. What the loop does with it
 		// is the loop's — its recovery, its retry, its abandonment — and the
 		// ladder starts nothing beside it: a rebase under a run that is going
 		// moves the head that run is working on.
-		return nil
+		return none, false, nil
 	}
 	if ladderTransitions(w) >= MaxEscalationTransitions {
 		// The bound the validator puts on a ledger, which the ladder itself
 		// cannot reach (it spends at most six). A ledger this long was written
 		// by something else, and a cycle that kept deciding rungs for it would
 		// fail on the write every time.
-		return c.askLadder(ctx, w, ladderFullQuestion(w))
+		return none, false, c.askLadder(ctx, w, ladderFullQuestion(w))
 	}
 	if ladderReached(w).Rank() < escalation.R3.Rank() && ladderAsked(c.state, w.ID) {
-		return nil
+		return none, false, nil
 	}
 	// Only turns in a row count toward followUpBusyLimit, so any other turn
 	// forgets the clock.
@@ -296,10 +357,13 @@ func (c *cycle) ladderItem(ctx context.Context, id string, blocked map[string]bo
 	delete(c.tick.ladderBusy, key)
 	read, err := c.tick.Ladder.Read.LadderFacts(ctx, w)
 	if err != nil {
-		return c.ladderFailed(ctx, w, err)
+		if c.tick.ladderGoing[key] {
+			going[key] = true // unread is not ended
+		}
+		return none, false, c.ladderFailed(ctx, w, err)
 	}
 	if !read.Read {
-		return c.askLadder(ctx, w, ladderUnreadableQuestion(w))
+		return none, false, c.askLadder(ctx, w, ladderUnreadableQuestion(w))
 	}
 	if read.Running != "" {
 		// A ladder run of the item's has started and not reported: the rung it
@@ -311,8 +375,25 @@ func (c *cycle) ladderItem(ctx context.Context, id string, blocked map[string]bo
 		// It is counted as a wait, or a long run would read as a cycle that did
 		// nothing.
 		c.rep.Waited++
+		going[key] = true
+		if !read.RunningSince.IsZero() && c.now.Sub(read.RunningSince) >= followUpBusyLimit {
+			return none, false, c.askLadder(ctx, w, ladderHeldQuestion(w, read.Running))
+		}
+		return none, false, nil
+	}
+	return ladderTurn{id: id, read: read, since: c.ladderSince}, true, nil
+}
+
+// ladderItem walks one item one step. The item is looked up again rather than
+// carried in from the caller, because every move this cycle makes is a write
+// and a write replaces the node the item came from.
+func (c *cycle) ladderItem(ctx context.Context, turn ladderTurn, blocked map[string]bool) error {
+	w, ok := c.state.Item(turn.id)
+	if !ok || w.Phase != PhaseFailed {
 		return nil
 	}
+	read := turn.read
+	c.ladderSince = turn.since
 	// Rung 3 goes on past a pull request that is no longer open, so a merged one
 	// finishes its landing or is closed off.
 	if read.PROpen && !read.Stalled || !read.PROpen && ladderReached(w) != escalation.R3 {
@@ -416,6 +497,10 @@ func (c *cycle) ladderAct(ctx context.Context, w WorkItem, step escalation.Step,
 			// nobody approved is the standing approval D2042 refuses.
 			return nil
 		}
+		if !c.ladderRoom() {
+			c.rep.Waited++
+			return nil
+		}
 		if step.Rung == escalation.R2 {
 			engine, picked, err := c.ladderPick(ctx, w, step.Pick)
 			if err != nil {
@@ -447,10 +532,11 @@ func (c *cycle) ladderAct(ctx context.Context, w WorkItem, step escalation.Step,
 		if _, fits, err := c.applyOrCompact(ctx, c.state, patch, Actor{Class: Daemon, Now: c.now}); err != nil || !fits {
 			return err
 		}
-		runID, err := c.ladderStart(ctx, req)
+		runID, err := c.ladderStart(ctx, req, ladderTransition(w, step))
 		if err != nil {
 			return c.ladderFailed(ctx, w, err)
 		}
+		c.ladderStarted(w)
 		landed, err := c.ladderRecord(ctx, w, step, reason, head, runID, true)
 		if err != nil {
 			return err
@@ -609,6 +695,7 @@ func (c *cycle) ladderBeyond(ctx context.Context, w WorkItem, step escalation.St
 		}
 		return c.ladderSay(ctx, w, step, reason, runID, "")
 	}
+	read.NoRoom = !c.ladderRoom()
 	act, err := c.tick.Ladder.Beyond(ctx, w, step, reason, read)
 	if err != nil {
 		if rerr := c.reread(ctx); rerr != nil {
@@ -619,6 +706,7 @@ func (c *cycle) ladderBeyond(ctx context.Context, w WorkItem, step escalation.St
 	switch act {
 	case LadderMoved:
 		c.rep.Escalated++
+		c.ladderStarted(w)
 	case LadderWaiting:
 		c.rep.Waited++
 	}
@@ -672,14 +760,24 @@ func (c *cycle) ladderWait(w WorkItem, since time.Time) {
 	c.tick.ladderBusy[claimKey(c.state.AgentID, w)] = since
 }
 
-// ladderStart asks the daemon for one run, under the id this cycle mints. The
-// id is minted here and committed nowhere before the launch: a ladder run of
-// another recipe is the ledger's and not an attempt's, so what records it is
-// the transition the caller writes once the start has come back.
-func (c *cycle) ladderStart(ctx context.Context, req LadderRequest) (string, error) {
-	runID, err := c.tick.Mint(c.now)
+// ladderStart asks the daemon for one run, under the id the rung's own line
+// carries. The line is written before the launcher is asked, as rung 3's is
+// (BeyondSeams.launch): a start that landed and answered an error, or whose
+// ledger write was lost, is asked again under the same id, which the launcher
+// answers without a second run.
+func (c *cycle) ladderStart(ctx context.Context, req LadderRequest, transition string) (string, error) {
+	log := c.tick.Ladder.Log
+	runID, err := log.LoggedRun(ctx, EntryID(req.Item.ID, transition))
 	if err != nil {
 		return "", err
+	}
+	if runID == "" {
+		if runID, err = c.tick.Mint(c.now); err != nil {
+			return "", err
+		}
+		if err := log.Append(ctx, Entry{Subject: req.Item.ID, Transition: transition, Text: "escalation: run: " + req.Recipe, RunID: runID}); err != nil {
+			return "", err
+		}
 	}
 	req.RunID = runID
 	if err := c.tick.Ladder.Launch.LaunchLadder(ctx, req); err != nil {
@@ -991,6 +1089,12 @@ func ladderLaunchRefusedQuestion(w WorkItem, err error) string {
 // too long; the reason comes last, as above.
 func ladderBusyQuestion(w WorkItem, err error) string {
 	return "The escalation ladder could not start a run for " + w.ID + " for 24h. Fix it, or decide the item yourself: " + err.Error()
+}
+
+// ladderHeldQuestion is what a person is asked about a run that has held the
+// pull request too long.
+func ladderHeldQuestion(w WorkItem, runID string) string {
+	return "Run " + runID + " has held the pull request of " + w.ID + " for 24h, so the escalation ladder waits. Cancel it, or decide the item yourself."
 }
 
 // ladderPickQuestion is what a person is asked when rung 2 finds no engine

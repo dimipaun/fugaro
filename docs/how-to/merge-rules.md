@@ -11,7 +11,7 @@ fugaro settings set escalation.enabled true
 fugaro orchestrator install   # restarts the daemon, which reads the switch at start
 ```
 
-To turn it off, set `false` and restart the same way. Rules every repository shares go in `escalation.merge_rules` (`fugaro settings set`).
+To turn it off, set `false`: the daemon stops on its next cycle. Rules every repository shares go in `escalation.merge_rules` (`fugaro settings set`).
 
 Grant the GitHub App **Checks**, **Commit statuses** and **Administration** (all read), then accept the change on each installation ([git providers](../git-providers.md)). `fugaro doctor --check-github-app` names what is missing.
 

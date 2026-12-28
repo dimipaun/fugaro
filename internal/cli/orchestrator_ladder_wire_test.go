@@ -93,7 +93,9 @@ func ladderWireFixture(t *testing.T) (*triageFixture, []orchestrator.WorkItem) {
 	return f, items
 }
 
-func ladderOn(f *triageFixture, on bool) {
+func ladderOn(t *testing.T, f *triageFixture, on bool) {
+	t.Helper()
+	writeLadderSwitch(t, on)
 	f.d.lc.Escalation = &localcfg.Escalation{Enabled: &on}
 }
 
@@ -143,7 +145,7 @@ func TestLadderOffIsTodaysTick(t *testing.T) {
 
 func TestLadderOnClimbsToRungTwo(t *testing.T) {
 	f, items := ladderWireFixture(t)
-	ladderOn(f, true)
+	ladderOn(t, f, true)
 	f.rebuild(t)
 	if f.d.tick.Ladder.Beyond == nil {
 		t.Fatal("rung 3 is not wired")
@@ -181,9 +183,27 @@ func TestLadderOnClimbsToRungTwo(t *testing.T) {
 	}
 }
 
+// Turning the switch off in the file stops a running daemon's rebases too.
+func TestLadderSwitchedOffStartsNoRebase(t *testing.T) {
+	f, _ := ladderWireFixture(t)
+	ladderOn(t, f, true)
+	f.rebuild(t)
+	rec := f.stubLadder(t)
+	writeLadderSwitch(t, false)
+	f.step(t)
+	if len(rec.launched) != 0 {
+		t.Fatalf("launched %+v with the switch off", rec.launched)
+	}
+	writeLadderSwitch(t, true)
+	f.step(t)
+	if len(rec.launched) != 2 {
+		t.Fatalf("launched %+v, want one rebase each once it is back on", rec.launched)
+	}
+}
+
 func TestLadderLeavesImportedPlansAlone(t *testing.T) {
 	f, items := ladderWireFixture(t)
-	ladderOn(f, true)
+	ladderOn(t, f, true)
 	main := f.state(t)
 	main.WorkItems, main.Intents = items[:1], spent(items[:1])
 	f.putState(t, main)
@@ -218,7 +238,7 @@ func TestLadderLeavesImportedPlansAlone(t *testing.T) {
 
 func TestLadderOnWithoutAnIdentityIsNotWired(t *testing.T) {
 	f, _ := ladderWireFixture(t)
-	ladderOn(f, true)
+	ladderOn(t, f, true)
 	f.d.lc.CredentialsService = nil
 	f.out.Reset()
 	f.rebuild(t)
