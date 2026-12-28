@@ -699,6 +699,7 @@ func TestMergeMintRefusesBypassActor(t *testing.T) {
 		apps          []map[string]any
 		status        int
 		rulesetStatus int
+		unread        bool // the bypass list was not read, so it is not a lasting refusal
 	}{
 		{
 			name:  "a ruleset naming the App as a bypass actor",
@@ -706,6 +707,7 @@ func TestMergeMintRefusesBypassActor(t *testing.T) {
 		},
 		{
 			name:   "a bypass list that cannot be read",
+			unread: true,
 			status: http.StatusInternalServerError,
 		},
 		{
@@ -734,7 +736,8 @@ func TestMergeMintRefusesBypassActor(t *testing.T) {
 			// ruleset: this answer carries no bypass list at all, which is what
 			// a ruleset the token may not read into answers with, and it is not
 			// the empty list it looks like.
-			name: "a ruleset that hides its bypass list",
+			name:   "a ruleset that hides its bypass list",
+			unread: true,
 			rules: []map[string]any{func() map[string]any {
 				rs := mergeRuleset([]string{"refs/heads/main"})
 				delete(rs, "bypass_actors")
@@ -754,7 +757,8 @@ func TestMergeMintRefusesBypassActor(t *testing.T) {
 		{
 			// An answer that says nothing about whether the App may bypass the
 			// ruleset is not an answer of "never".
-			name: "a ruleset whose answer does not say whether the App may bypass it",
+			name:   "a ruleset whose answer does not say whether the App may bypass it",
+			unread: true,
 			rules: []map[string]any{func() map[string]any {
 				rs := mergeRuleset([]string{"refs/heads/main"})
 				rs["current_user_can_bypass"] = ""
@@ -765,6 +769,7 @@ func TestMergeMintRefusesBypassActor(t *testing.T) {
 			// A listed ruleset the per-id read cannot reach: the list said it is
 			// there, so what it says about the App is unread and not absent.
 			name:          "a listed ruleset whose own answer cannot be read",
+			unread:        true,
 			rules:         []map[string]any{mergeRuleset([]string{"refs/heads/main"}, mergeAppActor("9999"))},
 			rulesetStatus: http.StatusInternalServerError,
 		},
@@ -774,6 +779,7 @@ func TestMergeMintRefusesBypassActor(t *testing.T) {
 		},
 		{
 			name:   "a classic branch protection that cannot be read",
+			unread: true,
 			status: http.StatusForbidden,
 			apps:   []map[string]any{{"id": json.Number("9999")}},
 		},
@@ -799,8 +805,12 @@ func TestMergeMintRefusesBypassActor(t *testing.T) {
 				t.Fatalf("the merge mint served a base the App may bypass: HTTP %d %s", resp.StatusCode, body)
 			}
 			e := refusal(t, resp.StatusCode, body)
-			if e.Error != ErrorStateUnavailable {
-				t.Errorf("the refusal is %q, want %q: %s", e.Error, ErrorStateUnavailable, e.Message)
+			want := ErrorMergeRefused
+			if tc.unread {
+				want = ErrorStateUnavailable
+			}
+			if e.Error != want {
+				t.Errorf("the refusal is %q, want %q: %s", e.Error, want, e.Message)
 			}
 			if !strings.Contains(e.Message, ErrMergeMintBypassActor.Error()) {
 				t.Errorf("the refusal is %q, want it to name the bypass class (%s)", e.Message, ErrMergeMintBypassActor.Error())
@@ -1520,4 +1530,80 @@ func TestMergeMintAdmitsByThePublishedPolicy(t *testing.T) {
 			t.Fatalf("with no published policy a repository the table does not hold was answered: HTTP %d %s", resp.StatusCode, body)
 		}
 	})
+}
+
+// TestMergeMintNamesALastingRefusal: what only a change to the repository's
+// setup will lift is answered with a code of its own, so the daemon can ask a
+// person instead of retrying it as an outage.
+func TestMergeMintNamesALastingRefusal(t *testing.T) {
+	ruleset := func(mutate func(map[string]any)) []map[string]any {
+		rs := mergeRuleset([]string{"refs/heads/main"}, mergeAppActor("9999"))
+		mutate(rs)
+		return []map[string]any{rs}
+	}
+	for _, tc := range []struct {
+		name string
+		set  func(*mergeFake)
+	}{
+		{"a ruleset naming the App", func(f *mergeFake) {
+			f.rulesets = []map[string]any{mergeRuleset([]string{"refs/heads/main"}, mergeAppActor(testAppID))}
+		}},
+		{"a ruleset GitHub says the App may bypass", func(f *mergeFake) {
+			f.rulesets = ruleset(func(rs map[string]any) { rs["current_user_can_bypass"] = "always" })
+		}},
+		{"a branch protection naming the App", func(f *mergeFake) {
+			f.protection = []map[string]any{{"id": json.Number(testAppID)}}
+		}},
+		{"a permission GitHub says is not granted", func(f *mergeFake) { f.mintStatus = http.StatusUnprocessableEntity }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, gh := mergeMintSvc(t)
+			tc.set(gh)
+			resp, body := s.mintMerge(t, 7, mergeHead(1))
+			if e := refusal(t, resp.StatusCode, body); e.Error != ErrorMergeRefused {
+				t.Errorf("the refusal is %q, want %q: %s", e.Error, ErrorMergeRefused, e.Message)
+			}
+			lines := auditLines(t, s.audit)
+			if len(lines) != 1 || lines[0]["status"] != ErrorMergeRefused || lines[0]["purpose"] != PurposeMergeMint {
+				t.Errorf("the refusal's audit lines = %v, want one with status %q and purpose %q", lines, ErrorMergeRefused, PurposeMergeMint)
+			}
+			if strings.Contains(string(body), gh.token) {
+				t.Errorf("the refusal carries the token GitHub minted: %s", body)
+			}
+		})
+	}
+}
+
+// TestMergeMintOutageIsNotARefusal: what may pass on its own, and every answer
+// the service could not read, keep the codes they had.
+func TestMergeMintOutageIsNotARefusal(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(*mergeFake)
+		want string
+	}{
+		{"the mint fails", func(f *mergeFake) { f.mintStatus = http.StatusInternalServerError }, ErrorStateUnavailable},
+		{"the mint is rate limited", func(f *mergeFake) { f.mintStatus = http.StatusTooManyRequests }, ErrorStateUnavailable},
+		{"the rulesets cannot be read", func(f *mergeFake) { f.rulesStatus = http.StatusInternalServerError }, ErrorStateUnavailable},
+		{"a ruleset hides its bypass list", func(f *mergeFake) {
+			rs := mergeRuleset([]string{"refs/heads/main"})
+			delete(rs, "bypass_actors")
+			f.rulesets = []map[string]any{rs}
+		}, ErrorStateUnavailable},
+		{"a ruleset does not say whether the App may bypass it", func(f *mergeFake) {
+			rs := mergeRuleset([]string{"refs/heads/main"})
+			rs["current_user_can_bypass"] = ""
+			f.rulesets = []map[string]any{rs}
+		}, ErrorStateUnavailable},
+		{"the head moved", func(f *mergeFake) { f.head = mergeHead(2) }, ErrorRequestRefused},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, gh := mergeMintSvc(t)
+			tc.set(gh)
+			resp, body := s.mintMerge(t, 7, mergeHead(1))
+			if e := refusal(t, resp.StatusCode, body); e.Error != tc.want {
+				t.Errorf("the refusal is %q, want %q: %s", e.Error, tc.want, e.Message)
+			}
+		})
+	}
 }
