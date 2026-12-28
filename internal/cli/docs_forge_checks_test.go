@@ -139,13 +139,18 @@ func TestDocsForgeChecksWritten(t *testing.T) {
 
 	for _, c := range forgeCheckEntries {
 		row := checkRow(register, c.number)
+		// 231 was never run: the owner waived it.
+		rowMarker, sectionMarker := "OWNER-RUN, NOT RUN.", "**not run.**"
+		if c.number == "231" {
+			rowMarker, sectionMarker = "OWNER-RUN, WAIVED by the owner 2026-12-27.", "**waived by the owner"
+		}
 		if row == "" {
 			t.Fatalf("%s's register has no `| %s |` row: Check %s is written below it, and the table is where a reader finds it", liveChecksDoc, c.number, c.number)
 		}
 		for _, want := range []string{
 			"forge-authorship-images/implementation-plan.md",
 			c.runBy,
-			"OWNER-RUN, NOT RUN.",
+			rowMarker,
 			"no agent runs any step of it",
 			"sandbox",
 		} {
@@ -157,7 +162,7 @@ func TestDocsForgeChecksWritten(t *testing.T) {
 		section := checkSection(t, register, c.number)
 		flat := strings.ToLower(flattenDoc(section))
 		for _, want := range []string{
-			"**not run.**",
+			sectionMarker,
 			"no agent runs any step of it",
 			"x1",
 			"forge-authorship-images/implementation-plan.md",
@@ -335,6 +340,9 @@ func TestDocsForgeChecksNotRun(t *testing.T) {
 	dateRE := regexp.MustCompile(`20[0-9]{2}-[0-9]{2}-[0-9]{2}`)
 
 	for _, c := range forgeCheckEntries {
+		if c.number == "231" { // waived, so dated
+			continue
+		}
 		row := checkRow(register, c.number)
 		section := checkSection(t, register, c.number)
 		if !strings.Contains(row, "OWNER-RUN, NOT RUN.") {
