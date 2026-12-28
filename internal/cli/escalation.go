@@ -362,6 +362,8 @@ type escalationSpend struct {
 	read    bool
 	cost    float64
 	started time.Time
+	// records are the ones read, in run id order.
+	records []*runstore.Record
 }
 
 // spend reads the item's own run records: the runs the state's intents name for
@@ -374,9 +376,14 @@ type escalationSpend struct {
 // whether the ladder is working, and a figure short by one run is the one wrong
 // answer this command could give (D1049, D1051 at this surface).
 func (v *escalationView) spend(ctx context.Context, w orchestrator.WorkItem) (escalationSpend, error) {
+	return itemSpend(ctx, v.bucket, v.state, w)
+}
+
+// itemSpend is that reading, shared with the daemon's ladder.
+func itemSpend(ctx context.Context, bucket *blob.Bucket, s orchestrator.State, w orchestrator.WorkItem) (escalationSpend, error) {
 	out := escalationSpend{read: true}
-	for _, runID := range itemRunIDs(v.state, w) {
-		slug, run, err := runstore.Locate(ctx, v.bucket, runID)
+	for _, runID := range itemRunIDs(s, w) {
+		slug, run, err := runstore.Locate(ctx, bucket, runID)
 		if err != nil {
 			if errors.Is(err, runstore.ErrNotFound) {
 				out.read = false
@@ -384,7 +391,7 @@ func (v *escalationView) spend(ctx context.Context, w orchestrator.WorkItem) (es
 			}
 			return escalationSpend{}, remote(err)
 		}
-		rec, err := runstore.Open(v.bucket, slug, run).ReadRecord(ctx)
+		rec, err := runstore.Open(bucket, slug, run).ReadRecord(ctx)
 		if err != nil {
 			if errors.Is(err, runstore.ErrNotFound) {
 				out.read = false
@@ -396,6 +403,7 @@ func (v *escalationView) spend(ctx context.Context, w orchestrator.WorkItem) (es
 			out.read = false
 			continue
 		}
+		out.records = append(out.records, rec)
 		out.cost += escalationBilled(rec)
 		if !rec.StartedAt.IsZero() && (out.started.IsZero() || rec.StartedAt.Before(out.started)) {
 			out.started = rec.StartedAt.UTC()
