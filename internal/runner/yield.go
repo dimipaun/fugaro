@@ -599,7 +599,7 @@ func (r *run) pauseStopped(stage string) bool {
 // ending: a pause would replace a failure's reason and class. A stage the run
 // skips or retries records no failure, so its pause is still taken.
 func (r *run) pauseAtStageBoundary(ctx context.Context) error {
-	if ctx.Err() != nil || r.haltValue() != nil || r.failure() != "" || r.stoppedForDocker() {
+	if ctx.Err() != nil || r.haltValue() != nil || r.failure() != "" || r.stoppedForEnvironment() {
 		return nil
 	}
 	// The read first: the ask was written while the stage before this one ran,

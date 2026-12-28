@@ -64,9 +64,9 @@ const (
 	// PreflightFailed is a preflight command failing before the first agent
 	// stage: the environment is broken, and no model call was made.
 	PreflightFailed Class = "preflight_failed"
-	// Environment is a verify that failed on something the job does not have,
-	// which only a change to the repository can mend: the same task run again
-	// meets the same job.
+	// Environment is the job unable to run the tests: a verify needed a Docker
+	// daemon it does not have, or memory killed its tests twice. Only a change
+	// to the repository can mend it: the same task run again meets the same job.
 	Environment      Class = "environment"
 	GitProviderError Class = "git_provider_error"
 	BranchMoved      Class = "branch_moved"

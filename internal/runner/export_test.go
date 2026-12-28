@@ -623,3 +623,10 @@ func SetSigner(t *testing.T, sign func(digest string) (string, error)) {
 		return reviewSignerFunc(func(_ context.Context, d string) (string, error) { return sign(d) }), nil
 	})
 }
+
+// SetMemoryRoot points the runner's memory readings at dir for the rest of t.
+func SetMemoryRoot(t *testing.T, dir string) {
+	prev := memoryRoot
+	memoryRoot = dir
+	t.Cleanup(func() { memoryRoot = prev })
+}

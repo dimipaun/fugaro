@@ -463,7 +463,7 @@ type run struct {
 	pools poolChoice
 	// recipeCap is the recipe's own output cap by role (recipeOutputCap).
 	recipeCap config.RoleTokens
-	// mu guards halt, cancelled, needsDocker, failReason, failClass, tokens,
+	// mu guards halt, cancelled, environment, memoryKills, failReason, failClass, tokens,
 	// gatewayTokens and haltStage: the cancel watcher and, with the gateway, its halt
 	// callback record into them from other goroutines. Whichever of a halt
 	// and a cancel is recorded first wins (see haltNow and markCancelled).
@@ -475,8 +475,10 @@ type run struct {
 	failReason string
 	cancelled  bool
 	halt       *runstore.Halt
-	// needsDocker is a verify's match that stopped the run (stopForDocker).
-	needsDocker bool
+	// environment is that stopForEnvironment stopped the run; memoryKills counts
+	// the verifies memory killed under (watchMemory).
+	environment bool
+	memoryKills int
 	// haltDone is closed by the first halt recorded (recordHaltLocked), so a
 	// caller waiting outside a stage stops at once: the credential wait
 	// (C1.17) sleeps for a reset that may be hours away, and nothing else
@@ -1484,9 +1486,9 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	// back to (verifyOnce, digest.go); a reviewer replay runs no test of its own
 	// (abreplay.go, D728), so it gets none here either; a run that halted,
 	// opens no pull request, or has only the reserve left, spends nothing on it,
-	// nor does one stopped for want of Docker: this verify would fail the same way.
+	// nor does one its environment stopped: this verify would fail the same way.
 	_, reportRun := r.deterministicStepOf()
-	if !reportRun && r.replay == "" && !r.skipPR && r.haltValue() == nil && !r.stoppedForDocker() && !r.budget.Exhausted() {
+	if !reportRun && r.replay == "" && !r.skipPR && r.haltValue() == nil && !r.stoppedForEnvironment() && !r.budget.Exhausted() {
 		r.finalVerify(runCtx)
 	}
 	// The stop's own last call, before anything that cannot make one: a
@@ -5513,7 +5515,7 @@ func (r *run) agentLoop(ctx context.Context) {
 		r.rec.Stage = "check"
 		r.save(ctx)
 		g, err := r.runGate(ctx, r.gateSteps)
-		if r.stoppedForDocker() {
+		if r.stoppedForEnvironment() {
 			return // finalize ends the run, as it does for a failed stage
 		}
 		switch {
@@ -5566,7 +5568,7 @@ func (r *run) agentLoop(ctx context.Context) {
 		case g.Fixed:
 			r.rec.Gate = "fixed"
 			r.verifyOnce(ctx, verify.KindTest, "the check gate's autofix commit", false)
-			if r.stoppedForDocker() {
+			if r.stoppedForEnvironment() {
 				return
 			}
 			// A follow-up still runs implement with its own instructions,
@@ -5593,7 +5595,7 @@ func (r *run) agentLoop(ctx context.Context) {
 	// loop below, which is the recipe's one senior round.
 	if r.digest {
 		err := r.digestStep(ctx)
-		if r.stoppedForDocker() {
+		if r.stoppedForEnvironment() {
 			return
 		}
 		if err != nil {
@@ -5633,7 +5635,7 @@ func (r *run) agentLoop(ctx context.Context) {
 	// one senior round.
 	if r.commitReports {
 		err := r.reportsCommitStep(ctx)
-		if r.stoppedForDocker() {
+		if r.stoppedForEnvironment() {
 			return
 		}
 		if err != nil {
@@ -7151,8 +7153,8 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 		r.save(ctx)
 		return agent.Result{}, false, &HaltError{*h}
 	}
-	if r.stoppedForDocker() {
-		return agent.Result{}, false, errNoDocker
+	if r.stoppedForEnvironment() {
+		return agent.Result{}, false, errEnvironment
 	}
 	// A run that upgraded itself re-checks the install before every stage:
 	// the binary it re-exec'd is read-only, but the job runs as one non-root
@@ -7513,9 +7515,9 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 	}
 	// Ahead of the stage's own timeout, a pause and a skip: none of them may
 	// keep a run going whose tests cannot pass here.
-	if r.stoppedForDocker() {
+	if r.stoppedForEnvironment() {
 		r.save(ctx)
-		return res, false, errNoDocker
+		return res, false, errEnvironment
 	}
 	// A stage that reached its own governance.stage_timeout is a governance
 	// stop, not a failed stage: the run halts with the checkpoint report the

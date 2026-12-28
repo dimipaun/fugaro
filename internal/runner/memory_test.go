@@ -1,0 +1,77 @@
+package runner_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/dimipaun/fugaro/internal/failure"
+	"github.com/dimipaun/fugaro/internal/runner"
+	"github.com/dimipaun/fugaro/internal/runstore"
+)
+
+const memoryReason = "The tests ran out of memory: give the workflow a larger job_profile."
+
+// memoryFixture points the runner at a kill count of 0 and returns the shell
+// line that has the kernel count one more.
+func memoryFixture(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "proc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	vmstat := filepath.Join(root, "proc", "vmstat")
+	if err := os.WriteFile(vmstat, []byte("oom_kill 0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runner.SetMemoryRoot(t, root)
+	return "read -r _ n < '" + vmstat + "'; echo \"oom_kill $((n+1))\" > '" + vmstat + "'"
+}
+
+func TestMemoryKillGoesOnThenStops(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		lines    func(kill string) string // what the last verify runs before the passing suite
+		attempts int
+		stops    bool
+	}{
+		{"once", func(kill string) string {
+			return `if [ ! -f "$HOME/killed" ]; then : > "$HOME/killed"; ` + kill + "; exit 1; fi"
+		}, 2, false},
+		{"twice, with no report", func(kill string) string { return kill + "; exit 1" }, 2, true},
+		{"a killed rerun", func(kill string) string {
+			return `if [ ! -f "$HOME/first" ]; then : > "$HOME/first"; mkdir -p build/test-results
+echo '<testsuite name="s"><testcase classname="pkg.Suite" name="alpha"><failure/></testcase></testsuite>' > build/test-results/TEST-s.xml; exit 1; fi
+if [ ! -f "$HOME/killed" ]; then : > "$HOME/killed"; ` + kill + "; exit 1; fi"
+		}, 3, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			script := "#!/bin/sh\nfails=\"\"\ncase \"$FUGARO_VERIFY_SCOPE\" in run|retry)\n" + tc.lines(memoryFixture(t)) + "\n;; esac\n" + flakeSuite
+			h := flakeHarness(t, flakeCfg(t, "", true), script)
+			rec, err := h.run(t, implement("feature"), review("ship", 0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := len(flakeTestRecords(t, h)); n != tc.attempts+1 {
+				t.Errorf("%d test records, want the agent's and %d of the last verify", n, tc.attempts)
+			}
+			if !tc.stops {
+				if rec.Outcome != runstore.OutcomeReady {
+					t.Fatalf("outcome %s (%s), want ready", rec.Outcome, rec.Reason)
+				}
+				return
+			}
+			if rec.FailureClass != failure.Environment || rec.Reason != memoryReason {
+				t.Fatalf("class %s, reason %q", rec.FailureClass, rec.Reason)
+			}
+		})
+	}
+}
+
+func TestMemoryKillInARebase(t *testing.T) {
+	kill := memoryFixture(t)
+	_, rec, _ := rebasedRecord(t, map[string]string{"test.sh": kill + "\nexit 1\n"}, resolveTheConflict)
+	if rec.FailureClass != failure.Environment || rec.Reason != memoryReason || rec.PushedHead != "" {
+		t.Fatalf("rec = %+v, want the memory stop and nothing pushed", rec)
+	}
+}

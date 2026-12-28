@@ -266,6 +266,7 @@ func (r *run) runGate(ctx context.Context, steps []recipe.Step) (gateResult, err
 		// from the settings bootstrap resolved, not a file the agent could write. It reads
 		// this run's own records: an inherited base could leave its command nothing to run.
 		kind := gateVerifyKind(s.Command)
+		memory := r.watchMemory()
 		rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: kind, Settings: r.verifySettings, AllShards: kind != verify.KindLint, Fence: r.childFence(), Env: r.stageVars(r.env, "", verifyIntermediate), Runner: true, Held: r.runnerVerifyRecords(), BeforeShards: r.lazyRestore})
 		if err != nil {
 			return gateResult{}, err
@@ -278,7 +279,10 @@ func (r *run) runGate(ctx context.Context, steps []recipe.Step) (gateResult, err
 			r.dropInherited()
 		}
 		if r.stopForDocker(rec) {
-			return gateResult{}, errNoDocker
+			return gateResult{}, errEnvironment
+		}
+		if _, stopped := memory(ctx, rec, false); stopped {
+			return gateResult{}, errEnvironment
 		}
 		g.Failures = append(g.Failures, r.redactRecords([]verify.Record{rec})[0])
 		tail, err := verify.LogTail(r.d.StateDir, rec.N)
@@ -502,6 +506,7 @@ func (r *run) verifyRecord(ctx context.Context, o verify.Options, what string) (
 	o.Runner = true
 	o.Held = r.heldVerifyRecords()
 	o.BeforeShards = r.lazyRestore
+	memory := r.watchMemory()
 	rec, err := verify.Run(ctx, o)
 	if err != nil {
 		r.d.Log.Warn("verifying "+what+" failed", "err", r.redact(err.Error()))
@@ -509,6 +514,9 @@ func (r *run) verifyRecord(ctx context.Context, o verify.Options, what string) (
 	}
 	r.noteRunnerVerify(rec, o.Final)
 	r.stopForDocker(rec)
+	// A report run's last verify is its only attempt.
+	_, reportRun := r.deterministicStepOf()
+	memory(ctx, rec, reportRun && o.Final)
 	return rec, true
 }
 
@@ -534,7 +542,8 @@ func (r *run) verifyAttempt(ctx context.Context, o verify.Options, what string) 
 // reads (latestVerifiedTest, outcome.go), and what a repository whose test
 // command has never heard of the two scopes runs exactly as it always did.
 //
-// It makes at most two attempts (owner ruling 2026-12-04: flakes are a reality
+// A counted memory kill runs the whole again (watchMemory). Otherwise it makes
+// at most two attempts (owner ruling 2026-12-04: flakes are a reality
 // and the final verify must tolerate them), each bounded by timeouts.verify and
 // the finalize reserve from when it starts (verifyAttempt), so an attempt that
 // ends at its own wall leaves the retry its share of the run's budget:
@@ -598,25 +607,33 @@ func (r *run) finalVerify(ctx context.Context) {
 		tests = left
 	}
 	settings := r.verifySettings
+	whole := func(prev verify.Record) {
+		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings, Prev: &prev, Tests: tests}, what+" (run again whole)")
+	}
+	kills := r.countedKills()
 	rec, ok := r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings, Tests: tests}, what)
-	if !ok || rec.Good() || r.stoppedForDocker() || r.haltValue() != nil {
+	if !ok || rec.Good() || r.stoppedForEnvironment() || r.haltValue() != nil {
 		return
 	}
 	// Known tests alone would only fail again.
 	onlyKnown := len(rec.Failed) > 0 && len(verify.Unknown(r.verifySettings.Known, rec.Failed)) == 0
 	switch {
-	case rec.TimedOut || rec.Incomplete != "" && !onlyKnown:
+	case rec.TimedOut || r.countedKills() > kills || rec.Incomplete != "" && !onlyKnown:
 		if ctx.Err() != nil {
 			return
 		}
 		r.d.Log.Info("the final verify did not finish; running it once more", "timed_out", rec.TimedOut, "incomplete", rec.Incomplete)
-		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings, Prev: &rec, Tests: tests}, what+" (run again whole)")
+		whole(rec)
 	case len(rec.Failed) > 0:
 		if onlyKnown || !r.canRerunFailed() || ctx.Err() != nil {
 			return
 		}
 		r.d.Log.Info("the final verify failed; rerunning the failed tests once", "failed", len(rec.Failed))
-		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Rerun: true, Settings: settings, Prev: &rec}, what+" (rerun of the failed tests)")
+		rerun, ok := r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Rerun: true, Settings: settings, Prev: &rec}, what+" (rerun of the failed tests)")
+		// Memory killed the rerun: nothing was measured, so the whole runs again.
+		if ok && r.countedKills() > kills && !r.stoppedForEnvironment() && r.haltValue() == nil && ctx.Err() == nil {
+			whole(rerun)
+		}
 	}
 }
 

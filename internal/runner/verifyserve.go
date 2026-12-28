@@ -214,6 +214,7 @@ func (s *verifyServer) serve(q verify.Request) verify.Response {
 	defer doResume()
 
 	before, okBefore := s.state()
+	memory := r.watchMemory()
 	rec, err := verify.Run(vctx, o)
 	after, okAfter := s.state()
 	doResume()
@@ -239,7 +240,11 @@ func (s *verifyServer) serve(q verify.Request) verify.Response {
 		r.dropInherited()
 	}
 	r.stopForDocker(rec)
-	return verify.Response{Output: r.redact(out.String()), Summary: r.redact(rec.Summary()), Passed: rec.Good()}
+	summary := rec.Summary()
+	if counted, _ := memory(s.ctx, rec, false); counted {
+		summary += "\nthe tests ran out of memory"
+	}
+	return verify.Response{Output: r.redact(out.String()), Summary: r.redact(summary), Passed: rec.Good()}
 }
 
 // passedAlready is the answer to a repeated test of a commit chain verifies.
