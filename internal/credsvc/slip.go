@@ -478,7 +478,7 @@ func (s *Server) slipGrant(ctx context.Context, w http.ResponseWriter, r *http.R
 		s.refuseGrant(ctx, w, caller.Account, StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
 		return
 	}
-	pool, err := s.grantPool(ctx, req, caller)
+	pool, err := s.grantPool(ctx, &req, caller)
 	switch {
 	case errors.Is(err, errPersonalPoolUnread):
 		s.refuseGrant(ctx, w, caller.Account, StatusUnavailable, ErrorStateUnavailable, personalPoolStoreUnread)
@@ -1035,13 +1035,15 @@ var errGrantNoPool = errors.New("no published pool or pool of yours has that nam
 //     (errGrantNoPool), because a pool named by a grant is a pool the run's
 //     chain will resolve, and one nothing resolves is a source the run cannot be
 //     served from. Naming a pool therefore still never widens what a run may be
-//     served from: the name is either a pool that serves this launcher or a
-//     refusal.
+//     served from: a `pool` source whose pool does not serve this launcher is
+//     taken out of req.Sources, so the walk never serves it and the run keeps
+//     its other sources. `--pool` naming one, or a grant left with no source,
+//     is refused.
 //
 // The one exception to "published" is the `--pool` name alone: a name neither
 // block holds may be the caller's own personal pool, which the walk serves
 // (grantPersonalPool). A `pool` source never resolves to one.
-func (s *Server) grantPool(ctx context.Context, req SlipGrantRequest, caller grantCaller) (string, error) {
+func (s *Server) grantPool(ctx context.Context, req *SlipGrantRequest, caller grantCaller) (string, error) {
 	account := caller.Account
 	shared, found, err := s.cfg.Policy.Shared(ctx)
 	if err != nil {
@@ -1083,7 +1085,8 @@ func (s *Server) grantPool(ctx context.Context, req SlipGrantRequest, caller gra
 			return "", errGrantNotInPool
 		}
 	}
-	for i, name := range grantNamedPools(req) {
+	var unserved []string
+	for i, name := range grantNamedPools(*req) {
 		pool, ok := publishedPool(pools, name)
 		if !ok {
 			if i == 0 && req.NamedPool != "" {
@@ -1095,6 +1098,18 @@ func (s *Server) grantPool(ctx context.Context, req SlipGrantRequest, caller gra
 			return "", errGrantNoPool
 		}
 		if !foldedPool(pool).Serves(launcher) {
+			if i == 0 && req.NamedPool != "" {
+				return "", errGrantNotInPool
+			}
+			unserved = append(unserved, name)
+		}
+	}
+	if len(unserved) > 0 {
+		req.Sources = slices.DeleteFunc(slices.Clone(req.Sources), func(g creds.GrantSource) bool {
+			return routing.Kind(g.Kind) == routing.KindPool && slices.Contains(unserved, g.Pool)
+		})
+		// A slip that covers no source is refused at every call.
+		if len(req.Sources) == 0 {
 			return "", errGrantNotInPool
 		}
 	}
