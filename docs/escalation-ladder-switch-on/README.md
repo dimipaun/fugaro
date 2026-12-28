@@ -1,6 +1,6 @@
 # Switch on the escalation ladder
 
-**Status: all 22 tasks approved by the owner on 2026-12-27; not started, on the owner's word.** See [docs/status.md](../status.md).
+**Status: all 22 tasks merged 2026-12-28; the owner's live checks are left.** See [docs/status.md](../status.md).
 
 Wires the escalation ladder and its merge judge into the orchestrator daemon, behind `escalation.enabled`, off by default (#6993).
 
