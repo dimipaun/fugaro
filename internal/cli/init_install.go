@@ -568,7 +568,8 @@ func installOptions(o *initOptions, lc *localcfg.Config) (infra.InstallationSpec
 		// set this spec declares is the one the launcher places runs on (F13).
 		PublishedPolicy: o.publishedPolicy,
 		// A route the node keeps may be the last one that reaches Vertex.
-		EnableVertex: o.keepVertex || infra.ChainsNameVertex(withKeptRoutes(lc, o.publishedPolicy)),
+		EnableVertex: o.vertexUnknown || infra.ChainsNameVertex(withKeptRoutes(lc, o.publishedPolicy)) ||
+			len(lc.ModelRouting) == 0 && publishedPolicyNamesVertex(o.publishedPolicy),
 	}
 	if o.operatorsChanged {
 		opts.Launchers = append([]string{}, o.operators...)

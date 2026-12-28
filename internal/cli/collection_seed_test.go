@@ -90,6 +90,27 @@ func TestCollectionWriteKeepsThePublishedEntries(t *testing.T) {
 	}
 }
 
+// `image add` with no local catalog keeps the published leak-scan allowances
+// (#7007).
+func TestImageAddKeepsThePublishedAllowances(t *testing.T) {
+	df := filepath.Join(t.TempDir(), "Dockerfile")
+	if err := os.WriteFile(df, []byte("FROM scratch\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := collectionFixture(t)
+	n := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+	n["image_scan_allow"] = []any{map[string]any{"rule": "private-key", "path": "usr/share/sample", "entry": "oldimg"}}
+	f.db.Set(projectpolicy.PathShared(), n)
+	publishCollections(t)
+	if out, errOut, err := execute(t, "image", "add", "newimg", "--tags", "redis", "--inline", df, "--no-apply"); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	publishCollections(t)
+	if got := f.member(t, "image_scan_allow"); !strings.Contains(got, "usr/share/sample") {
+		t.Errorf("published image_scan_allow = %s", got)
+	}
+}
+
 // A removal from a file that states no block reaches the published entry.
 func TestCollectionRemovalReachesThePublishedEntry(t *testing.T) {
 	for _, tc := range []struct {

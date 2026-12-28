@@ -1326,7 +1326,7 @@ func (p *Policy) ModelRoutingProblems() (problems, warnings []routing.Problem) {
 // published on.
 //
 // It is exported because the installation's own reader asks the same question
-// (internal/cli's keepVertex): a chain that goes through a pool reaches Vertex
+// (internal/cli's publishedPolicyNamesVertex): a chain that goes through a pool reaches Vertex
 // wherever the pool is declared, and a reader that missed the craft_pools half
 // would leave the credentials service's role off an installation whose runs
 // still reach it (#7138).

@@ -279,7 +279,14 @@ func policyValues(p *projectpolicy.Policy) map[string]string {
 // operator reads.
 func policyDriftSet(lc *localcfg.Config, p *projectpolicy.Policy) map[string]bool {
 	out := map[string]bool{}
-	for _, d := range policyConfigDrift(lc, p, nil) {
+	// Another machine's entries are not this config's unpublished ones (#6764).
+	theirs := publishedKeys{RepoImages: p.RepoImages, ImageMap: p.ImageMap}
+	if p.ImageCatalog != nil {
+		cat := nodeCatalog(p)
+		theirs.ImageCatalog = &cat
+	}
+	merged, _ := mergeImageKeys(lc, p, publishedKeys{}, theirs, false, false)
+	for _, d := range policyConfigDrift(merged, p, nil) {
 		out[d.Member] = true
 	}
 	if out["local_runs"] && lc.LocalRuns.Mode != "" && (p.LocalRuns == nil || p.LocalRuns.Mode != lc.LocalRuns.Mode) {

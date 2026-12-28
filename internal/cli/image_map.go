@@ -57,11 +57,10 @@ func newImageMapSetCmd() *cobra.Command {
 			"owner/name for one the project's local config lists (fugaro update\n" +
 			"onboards one), or as a path inside its checkout; the entry is one this\n" +
 			"machine's catalog names (fugaro image add writes one). Setting a repository\n" +
-			"that is already mapped replaces its entry. The file's map is the project's\n" +
-			"whole map, and it is what fugaro update publishes: a file that holds none\n" +
-			"of its own takes the map the project publishes into it first — a name the\n" +
-			"migration cannot place is dropped with its line — so a mapping written\n" +
-			"here adds to the project's map rather than replacing it.\n\n" +
+			"that is already mapped replaces its entry. fugaro update merges the\n" +
+			"file's map into the project's, so another machine's entries stay. A file\n" +
+			"that holds no map of its own takes the map the project publishes into it first\n" +
+			"— a name the migration cannot place is dropped with its line.\n\n" +
 			"This write is fugaro update's to publish: it lands in this machine's project\n" +
 			"config, and a coding agent's session may make it like any other (D3425).",
 		Args: cobra.ExactArgs(2),

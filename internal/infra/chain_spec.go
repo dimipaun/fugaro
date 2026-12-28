@@ -179,9 +179,7 @@ func VertexGrantForJob(mode string) bool {
 // Where the project publishes a table the answer is the table's alone
 // (ChainPlan.Vertex): a repository the table routes nowhere near Vertex reaches
 // it nowhere. Without a table it is the local config's own record and no
-// default: a project that never chose Vertex records none (#6672), and one
-// whose installation already holds it was recorded by `fugaro update`
-// (internal/cli's keepVertex).
+// default: a project that never chose Vertex records none (#6672, #6967).
 //
 // It is RepoSpec.ReachesVertex and RepoSpec.UsesVertex, and it is read where
 // the INSTALLATION is planned — the API and the credentials service's own

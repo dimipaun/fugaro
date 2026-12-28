@@ -184,7 +184,11 @@ func dropRemovedWorkflowImages(ctx context.Context, path string, lc *localcfg.Co
 // keptWorkflowImagesLine says how many published entries where does not name, and
 // how to remove one: only a person's update can, so an agent's session is told no way.
 func keptWorkflowImagesLine(n int, where string) string {
-	line := fmt.Sprintf("workflow_images: kept %d not in %s", n, where)
+	return keptLine("workflow_images", n, where)
+}
+
+func keptLine(member string, n int, where string) string {
+	line := fmt.Sprintf("%s: kept %d not in %s", member, n, where)
 	if agentMarker(os.Getenv, stdinIsTerminal(os.Stdin)) != "" {
 		return line
 	}
@@ -192,40 +196,48 @@ func keptWorkflowImagesLine(n int, where string) string {
 }
 
 // workflowImageDocuments is workflow_images in the file at path, in the project
-// config that file was last written from, and in the published one now. The
-// generation is the file's own: a publish earlier in the run moves the one of a
-// config in memory and not its map. ok is false unless all three were read.
+// config that file was last written from, and in the published one now.
 func workflowImageDocuments(ctx context.Context, path string) (own, base, now map[string]string, ok bool) {
+	type doc struct {
+		WorkflowImages map[string]string `yaml:"workflow_images"`
+	}
+	var b, n doc
+	file, ok := projectDocuments(ctx, path, &b, &n)
+	if !ok {
+		return nil, nil, nil, false
+	}
+	return file.WorkflowImages, b.WorkflowImages, n.WorkflowImages, true
+}
+
+// projectDocuments decodes into base the project config the file at path was
+// last written from, and into now the published one. The generation is the
+// file's own: a publish earlier in the run moves the one of a config in memory
+// and not its map. ok is false unless all three were read.
+func projectDocuments(ctx context.Context, path string, base, now any) (file *localcfg.Config, ok bool) {
 	file, err := localcfg.Load(path)
 	if err != nil || file.ProjectConfigGeneration == "" {
-		return nil, nil, nil, false
+		return nil, false
 	}
 	s, err := cfgSessionFor(ctx, file)
 	if err != nil {
-		return nil, nil, nil, false
+		return nil, false
 	}
 	defer s.b.Close()
 	s.warn = io.Discard
 	if s.project == nil {
-		return nil, nil, nil, false
+		return nil, false
 	}
 	data, known, err := s.base(ctx, s.project)
 	if err != nil || !known || s.read(ctx, s.project) != nil || !s.project.exists || s.check(s.project, s.project.theirs) != nil {
-		return nil, nil, nil, false
+		return nil, false
 	}
-	images := func(data []byte) (map[string]string, bool) {
-		var doc struct {
-			WorkflowImages map[string]string `yaml:"workflow_images"`
-		}
-		err := yamledit.SafeDecode(func() error { return yaml.Unmarshal(data, &doc) })
-		return doc.WorkflowImages, err == nil
+	decode := func(data []byte, into any) bool {
+		return yamledit.SafeDecode(func() error { return yaml.Unmarshal(data, into) }) == nil
 	}
-	base, okBase := images(data)
-	now, okNow := images(s.project.theirs)
-	if !okBase || !okNow {
-		return nil, nil, nil, false
+	if !decode(data, base) || !decode(s.project.theirs, now) {
+		return nil, false
 	}
-	return file.WorkflowImages, base, now, true
+	return file, true
 }
 
 // workflowImagesBehind is the map a file behind the node may publish: the node

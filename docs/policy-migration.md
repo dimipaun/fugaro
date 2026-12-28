@@ -192,6 +192,15 @@ And the generation recorded is checked against the node before it is written: a
 writer that published between this run's write and its read-back is **not**
 adopted, so the file never names a generation this machine did not write.
 
+`repo_images`, `image_map` and `image_catalog` (its entries by name, and its
+scan allowances) are merged the same way (#6764): a publish sets this file's
+entries over the node's and keeps the others that the published project config
+holds; under `fugaro update` from a file older than the node the node wins. An
+entry leaves the node when it is deleted from the file, or is not in the
+published project config. Where that config cannot be read nothing is merged. This replaces "a written map
+is the whole map" (D1906, D3371, D1140). A file that states none of the block
+keeps the node's whole.
+
 `workflow_images` is merged and never waits for a re-seed: every publish sets
 this file's entries over the node's map and keeps the entries other machines
 published. A line still as it was in the project config the file was last written

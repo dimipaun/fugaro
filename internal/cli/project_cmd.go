@@ -335,7 +335,9 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		if o.removeAllowedModels && old != nil {
 			published, old.Budget.AllowedModels = old.Budget.AllowedModels, nil
 		}
-		body, pol, sources, warns, err := policyNodeForPublish(ctx, lc, old, raw, exists, o.seedRepos, o.removeRouting, identities)
+		behindNode := lc.PolicyGeneration != "" && lc.PolicyGeneration != etag
+		merged, imageLines, _ := mergePublishedImages(ctx, configPath, lc, old, behindNode, false)
+		body, pol, sources, warns, err := policyNodeForPublish(ctx, merged, old, raw, exists, o.seedRepos, o.removeRouting, identities)
 		if published != nil {
 			old.Budget.AllowedModels = published
 		}
@@ -454,7 +456,7 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 			// allow_repos entry qualifies is left out of the block this publish
 			// just wrote, and the operator reads why rather than finding a
 			// credential silently narrower.
-			for _, line := range slices.Concat(warns, unenrolled, workflowImagesLines(stated.WorkflowImages, old, pol)) {
+			for _, line := range slices.Concat(warns, unenrolled, imageLines, workflowImagesLines(stated.WorkflowImages, old, pol)) {
 				fmt.Fprintln(out, line)
 			}
 			fmt.Fprintf(out, "set %s\n", projectpolicy.PathShared())

@@ -91,9 +91,15 @@ func ProfileJobs(lc *localcfg.Config, published *projectpolicy.Policy, bucket st
 	// workflow_images entry is beside it (F12, F13). A name the deployer
 	// computed and the runner did not (or the other way round) would be a job
 	// nobody places, or a placement onto a job that was never deployed.
+	// A publish merges this map with the node's, so another machine's entry
+	// keeps its job.
 	repoImages := projectpolicy.RepoImages(lc.RepoImages)
-	if lc.RepoImages == nil && published != nil {
-		repoImages = published.RepoImages
+	if published != nil && (lc.RepoImages == nil || len(lc.RepoImages) > 0) {
+		repoImages = maps.Clone(published.RepoImages)
+		if repoImages == nil {
+			repoImages = projectpolicy.RepoImages{}
+		}
+		maps.Copy(repoImages, lc.RepoImages)
 	}
 	var workflowImages projectpolicy.WorkflowImages
 	if published != nil {
@@ -194,6 +200,10 @@ func profileJobImages(lc *localcfg.Config, published *projectpolicy.Policy, entr
 	out := make(map[string]profileJobImage, len(entries))
 	for _, entry := range entries {
 		e, ok := catalogEntryNamed(cat, entry)
+		if !ok {
+			// Another machine's entry, mapped on the node.
+			e, ok = catalogEntryNamed(publishedCatalog(published), entry)
+		}
 		if !ok || e.Source.Kind != config.SourceImage {
 			image, chosen, err := projectJobSelection(&eff)
 			if err != nil {
