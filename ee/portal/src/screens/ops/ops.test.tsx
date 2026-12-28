@@ -89,6 +89,7 @@ const ENTITLEMENT: Entitlement = {
   created_at: '2026-02-10T11:00:00Z',
   bound_at: '2026-02-11T08:00:00Z',
   rebindable_at: null,
+  subscription_cancelled: false,
 }
 
 const KEY: KeyMetadata = {

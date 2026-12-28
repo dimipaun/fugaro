@@ -134,7 +134,10 @@ async function read(client: ApiClient): Promise<PortalData> {
  */
 function unbound(entitlements: readonly Entitlement[]): Entitlement[] {
   return entitlements.filter(
-    (entitlement) => entitlement.bound_at === null && entitlement.status === 'active',
+    (entitlement) =>
+      entitlement.bound_at === null &&
+      entitlement.status === 'active' &&
+      !entitlement.subscription_cancelled,
   )
 }
 

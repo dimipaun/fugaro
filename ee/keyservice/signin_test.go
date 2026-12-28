@@ -27,9 +27,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -2172,5 +2174,33 @@ func TestSignInKeyIsBoundToTheCustomersProject(t *testing.T) {
 	}
 	if listed := f.revocations(); len(listed) != 1 || listed[0].KeyID != left.KeyID {
 		t.Errorf("the binding to another project revoked %+v, want only the sign-in key %s", listed, left.KeyID)
+	}
+}
+
+// A licence record that is gone is the store's fault: logged, and never "link it".
+func TestSignInWithAMissingLicenceRecordIsNotUnbound(t *testing.T) {
+	f, spy := signingIn(t)
+	bought := purchaseEvent("evt-signin", signInOrg, 5, 365)
+	bought.Email = signInAddress
+	f.boughtEvent(t, bought)
+	licence := f.onlyEntitlement(t).ID
+	if err := f.svc.docs.Update(context.Background(), func(ctx context.Context, tx Tx) error {
+		return tx.Delete(ctx, entitlementsCollection, licence)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	rec := f.signedIn(t, f.acceptedToken(t), freshVerifier(t))
+	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), refuseUnbound) {
+		t.Errorf("the sign-in was answered %d %q, want a 500 that does not say to link", rec.Code, rec.Body)
+	}
+	if !strings.Contains(logged.String(), licence) {
+		t.Errorf("the log does not name the missing licence %s: %q", licence, logged.String())
+	}
+	if spy.minted() != 0 {
+		t.Errorf("minted %d key(s), want none", spy.minted())
 	}
 }

@@ -1119,8 +1119,9 @@ func (s *Service) seatChanged(ctx context.Context, e Event, sub Subscription) er
 }
 
 // refundedInFull answers whether the approved refunds and credits cover everything
-// charged for the period one refund is against, and false for a period that is over: a refund
-// of less leaves the licence as it is (the owner's ruling of 2026-12-26).
+// charged for the running period, asked of one refund, and false for a period
+// that is over: a refund of less leaves the licence as it is (the owner's ruling
+// of 2026-12-26).
 //
 // The money decides and not Paddle's `type`, whose `full` is one transaction's: a
 // seat added part-way through a period is a transaction of its own.
@@ -1157,17 +1158,19 @@ func (s *Service) refundedInFull(ctx context.Context, e Event) (bool, error) {
 	if !end.After(e.OccurredAt) {
 		return false, nil
 	}
-	samePeriod := func(n paddleNotification) bool {
-		return n.subscriptionID() == charge.subscriptionID() && n.period().EndsAt.Equal(end)
+	// A billing date moved by hand leaves two period ends running, and both count:
+	// a withdrawal is not undone, so money kept under either keeps the licence.
+	running := func(n paddleNotification) bool {
+		return n.subscriptionID() == charge.subscriptionID() && n.period().EndsAt.After(e.OccurredAt)
 	}
 	kept := int64(0)
 	for _, n := range charges {
-		if samePeriod(n) {
+		if running(n) {
 			kept += n.grandTotalMicros()
 		}
 	}
 	for _, n := range returned {
-		if of, known := charges[n.transactionID()]; known && samePeriod(of) {
+		if of, known := charges[n.transactionID()]; known && running(of) {
 			// The ledger signs a refund and not a credit; both went back.
 			amount := n.grandTotalMicros()
 			kept -= max(amount, -amount)

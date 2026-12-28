@@ -147,6 +147,7 @@ export function pending(): Entitlement {
     created_at: '2026-02-01T09:00:00Z',
     bound_at: null,
     rebindable_at: null,
+    subscription_cancelled: false,
   }
 }
 
@@ -163,6 +164,11 @@ export function alreadyBound(): Entitlement {
     workspace_id: 'ws_example',
     bound_at: '2026-02-02T09:00:00Z',
   }
+}
+
+/** A licence whose subscription is cancelled, which neither page offers. */
+export function cancelled(): Entitlement {
+  return { ...pending(), id: 'ent_cancelled', subscription_cancelled: true }
 }
 
 /** A licence that is over, which neither page offers either. */

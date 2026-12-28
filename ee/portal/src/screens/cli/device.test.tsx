@@ -179,7 +179,7 @@ describe('the device-approve page', () => {
     continueOn()
 
     expect(
-      await screen.findByText(/Every licence this organisation holds is bound/, { exact: false }),
+      await screen.findByText(/This organisation has no licence free to link/, { exact: false }),
     ).not.toBeNull()
     expect(screen.queryAllByRole('radio')).toHaveLength(0)
 
