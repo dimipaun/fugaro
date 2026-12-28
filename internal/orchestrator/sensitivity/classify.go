@@ -195,6 +195,10 @@ func (e rule) covers(p string) bool {
 	return p == prefix
 }
 
+// CleanRelative is cleanRelative for a caller that must not let an unplaceable
+// path through: Match skips one, so a gate has to refuse it first.
+func CleanRelative(p string) bool { return cleanRelative(p) }
+
 // cleanRelative reports whether p is a repository-relative path that means
 // itself, which is the only kind of path a run records and the only kind the
 // tables are written against. What it refuses is every spelling that could mean
