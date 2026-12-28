@@ -4807,14 +4807,17 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 	}
 	// task.json is the run's job account's to write, so what the launcher
 	// read itself (layer, skills, branch, known failures) is never taken from
-	// a task that has not started: this launch's replaces it. One that has
-	// started is left alone, and reported as stored.
-	started, _, err := recordedLaunch(ctx, s)
+	// a task that has not started: this launch's replaces it, under the stored
+	// stamp (D3441). One that has started, or is starting, is left alone and
+	// reported as stored.
+	started, err := startedOrStarting(ctx, env, s)
 	if err != nil {
 		return err
 	}
-	if started == nil {
-		if err := s.WriteTask(ctx, spec); err != nil {
+	if !started {
+		next := *spec
+		next.CLIVersion = have.CLIVersion
+		if err := s.WriteTask(ctx, &next); err != nil {
 			return remote(err)
 		}
 		return nil
@@ -4822,6 +4825,25 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 	spec.ProjectLayer, spec.Skills, spec.RunBranch, spec.PreviousRunNewest = have.ProjectLayer, have.Skills, have.RunBranch, have.PreviousRunNewest
 	spec.KnownFailures = have.KnownFailures
 	return nil
+}
+
+// startedOrStarting says the run has a launch record, or a launch claim another
+// launcher still holds: an execution may be going before launch.json is written.
+func startedOrStarting(ctx context.Context, env *cloudEnv, s *runstore.Store) (bool, error) {
+	l, _, err := recordedLaunch(ctx, s)
+	if err != nil || l != nil {
+		return l != nil, err
+	}
+	data, _, err := env.bucket.Read(ctx, s.ClaimKey())
+	if errors.Is(err, blobx.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, claimError(s, s.ClaimKey(), err)
+	}
+	// Stale or unreadable is what takeClaim takes over.
+	var c runstore.Claim
+	return json.Unmarshal(data, &c) == nil && time.Since(c.At) < claimTTL, nil
 }
 
 // repeatTaskBytes is spec.Marshal with the launcher's own fields left out
@@ -4835,7 +4857,8 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 // to run the repeat, which is no part of the request — a repeated --run-id
 // launched from a later release is the same run, and the stored task keeps
 // the stamp its first launch wrote (D3441); without this, either would make a
-// repeated --run-id spuriously look like "a different task".
+// repeated --run-id spuriously look like "a different task". createTask's
+// rewrite of a run that never started keeps the stored stamp too.
 func repeatTaskBytes(spec *task.Spec) ([]byte, error) {
 	clone := *spec
 	clone.ProjectLayer, clone.Skills = nil, nil

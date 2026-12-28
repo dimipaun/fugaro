@@ -214,3 +214,41 @@ func TestRepeatIgnoresStamp(t *testing.T) {
 		t.Fatalf("a repeated --run-id carrying another task: err = %v, want the different-task refusal", err)
 	}
 }
+
+// A launch holding the claim may already have an execution going: a repeat
+// leaves its task alone until the claim is stale (#7152).
+func TestRepeatLeavesAClaimedTask(t *testing.T) {
+	ctx := t.Context()
+	b := memblob.OpenBucket(nil)
+	defer b.Close()
+	s := runstore.Open(b, appSlug, wallRunID(t, -time.Hour, "d44e"))
+	env := &cloudEnv{lc: &localcfg.Config{}, bucket: blobx.Wrap(b)}
+	spec := func(layer string) *task.Spec {
+		return &task.Spec{Version: 1, RunID: s.RunID(), Repo: "acme/app", Ref: "main", Workflow: "web", Title: "A task", Task: "A task",
+			ProjectLayer: &task.ProjectLayer{SHA256: config.LayerSum([]byte(layer)), YAML: layer}}
+	}
+	if err := createTask(ctx, env, s, spec("first"), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	repeat := func(want string) {
+		t.Helper()
+		if err := createTask(ctx, env, s, spec("second"), io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		have, err := s.ReadTask(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if have.ProjectLayer.YAML != want {
+			t.Fatalf("stored layer = %q, want %q", have.ProjectLayer.YAML, want)
+		}
+	}
+	if ok, _, err := s.Claim(ctx, "other", time.Now()); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	repeat("first")
+	if err := b.Delete(ctx, s.ClaimKey()); err != nil {
+		t.Fatal(err)
+	}
+	repeat("second")
+}
