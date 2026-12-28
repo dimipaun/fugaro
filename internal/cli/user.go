@@ -293,6 +293,12 @@ repository's fugaro.yaml names the project, to paste wherever the person will
 read it: no email is sent.
 `
 	}
+	if !add {
+		long += `
+It also takes the member's IAM roles from Fugaro on the installation's project at
+once, which needs a project Owner. A role granted by hand stays.
+`
+	}
 	long += `
 Run it in your own terminal, with your own credentials. A coding agent's
 session is refused.`

@@ -16,12 +16,10 @@
 //     removed and the node is written back, conditionally on the ETag the read
 //     carried, so two admins changing the roster at once do not each land the
 //     other's picture (F23; update_access.go's foldFlagLists makes the same
-//     write the same way). The IAM half is NOT touched here: the invoker grants
-//     are Terraform's, and the converge that follows this roster change takes
-//     them off (F20) — `fugaro update` on an operator's machine, which is also
-//     what writes this machine's own terraform.operators/admins out of the node.
-//     The command says that rather than implying the person lost their cloud
-//     access now.
+//     write the same way). Their IAM roles on the installation's project are
+//     revoked at once (DG5); the grants this command cannot reach come off at the
+//     next `fugaro update` on an operator's machine (F20), which also writes its
+//     terraform.operators/admins out of the node.
 //  2. The intake sweeps their prefix: every container whose owner annotation is
 //     their address (R10) is deleted by the intake's own account, which is the
 //     only writer holding a delete under the two prefixes (DS2.1, DS2.3). A
@@ -113,9 +111,10 @@ func newUserOffboardCmd() *cobra.Command {
 Two things happen, and nothing else does:
 
   - The roster (the installation's grants node) drops every grant that names
-    the address. The IAM grants are not touched here: an operator's next
-    ` + "`fugaro update`" + ` removes the invoker grants the roster no longer carries, and
-    writes this machine's own operator and admin lists from it.
+    the address. Their IAM roles on the installation's project are revoked at
+    once, which needs a project Owner. An operator's next ` + "`fugaro update`" + `
+    removes the grants elsewhere that the roster no longer carries, and writes
+    this machine's own operator and admin lists from it.
   - The installation's intake deletes the secrets stored under the member's own
     prefix, found by the owner annotation it wrote (R10). No value is read or
     printed anywhere: the intake has no route that answers one.
@@ -252,7 +251,7 @@ func userOffboard(cmd *cobra.Command, o cloudOptions, email string) error {
 	}
 	if dropped > 0 {
 		fmt.Fprintf(w, "%s is off the roster of %s: %d grants removed\n", safetext.Field(address), safetext.Field(lc.Name), dropped)
-		fmt.Fprintf(w, "the invoker grants come off on the installation's next `%s update`, which also writes this machine's operator and admin lists from the roster: nothing was applied to IAM here\n", selfCommand())
+		fmt.Fprintf(w, "any grants elsewhere come off at the next `%s update`, which also writes this machine's lists from the roster\n", selfCommand())
 	} else {
 		fmt.Fprintf(w, "%s is not on the roster of %s: no grant of theirs was there to remove\n", safetext.Field(address), safetext.Field(lc.Name))
 	}
