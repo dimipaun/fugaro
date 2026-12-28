@@ -2152,10 +2152,10 @@ func TestEnginesMoveWaitsWhenTheMergeProbeCannotRunOverAChangedFile(t *testing.T
 	r.publishProjectWith(t, func(lc *localcfg.Config) {
 		lc.Engines = config.Engines{"deep": {Description: "the deep one"}}
 	}, "")
-	open, hit := sharedBucketOpener, false
+	open, fails := sharedBucketOpener, 0
 	sharedBucketOpener = func(ctx context.Context, url string) (*blobx.Bucket, error) {
-		if !hit && strings.Contains(string(debug.Stack()), "(*enginesMoveStage).mergeRefusal") {
-			hit = true
+		if fails < 2 && strings.Contains(string(debug.Stack()), "(*enginesMoveStage).mergeRefusal") {
+			fails++
 			return nil, errors.New("the bucket did not open")
 		}
 		return open(ctx, url)
@@ -2163,7 +2163,7 @@ func TestEnginesMoveWaitsWhenTheMergeProbeCannotRunOverAChangedFile(t *testing.T
 	t.Cleanup(func() { sharedBucketOpener = open })
 
 	r.waitsThenMoves(t, "the bucket did not open")
-	if !hit {
+	if fails == 0 {
 		t.Fatal("the merge's dry run never opened the bucket")
 	}
 	if got := r.local(t).Engines["deep"]; got.Crafts["coder"].Model != "claude-opus-5" || got.Description != "the deep one" || len(got.Crafts) != 1 {
@@ -2201,10 +2201,10 @@ func TestEnginesMoveWaitsWhenTheMergeProbeCannotRunOverANewerFile(t *testing.T) 
 	}
 	current := strconv.Itoa(projectDocVersionOf(t, r))
 	version(current, "99")
-	open, hit := sharedBucketOpener, false
+	open, fails := sharedBucketOpener, 0
 	sharedBucketOpener = func(ctx context.Context, url string) (*blobx.Bucket, error) {
-		if !hit && strings.Contains(string(debug.Stack()), "(*enginesMoveStage).mergeRefusal") {
-			hit = true
+		if fails < 2 && strings.Contains(string(debug.Stack()), "(*enginesMoveStage).mergeRefusal") {
+			fails++
 			return nil, errors.New("the bucket did not open")
 		}
 		return open(ctx, url)
@@ -2214,8 +2214,8 @@ func TestEnginesMoveWaitsWhenTheMergeProbeCannotRunOverANewerFile(t *testing.T) 
 	file := string(readFile(t, localLayerPath(t)))
 	all := r.update(t)
 	wantLines(t, all, "is a newer version (99)", "the engines wait in the repos file: the bucket did not open")
-	if now := string(readFile(t, localLayerPath(t))); !hit || now != file || r.local(t).Engines["deep"].Crafts["coder"].Model != "" {
-		t.Fatalf("the engines moved over a file this machine cannot read (probe failed: %v):\n%s", hit, all)
+	if now := string(readFile(t, localLayerPath(t))); fails == 0 || now != file || r.local(t).Engines["deep"].Crafts["coder"].Model != "" {
+		t.Fatalf("the engines moved over a file this machine cannot read (probe failures: %d):\n%s", fails, all)
 	}
 
 	// The upgrade, as far as a test can run one: the file reads again.
@@ -2846,20 +2846,7 @@ func TestUpdateEngineMoveOverAGoneProjectBase(t *testing.T) {
 		"a teammate's edit": "engines:\n  other:\n    crafts:\n      coder: {model: claude-opus-5}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newEnginesMovePlainRig(t)
-			r.update(t) // the keys an update adds are in the file and published
-			r.update(t)
-			if theirs != "" {
-				r.publishProject(t, theirs)
-			}
-			data := regexp.MustCompile(`(?m)^project_config_generation: .*$`).ReplaceAll(readJoined(t, r.cfg), []byte(`project_config_generation: "999999999"`))
-			if !strings.Contains(string(data), "999999999") {
-				t.Fatalf("no recorded generation to lose:\n%s", data)
-			}
-			if err := localcfg.WriteConfigFile(r.cfg, data); err != nil {
-				t.Fatal(err)
-			}
-			r.reposFile(t, enginesMoveBlock)
+			r := lostProjectBaseRig(t, theirs)
 			read := func() string {
 				data, _, err := r.bucket.ReadMaxStrict(context.Background(), infra.ProjectConfigObject, projectConfigMaxBytes)
 				if err != nil {
@@ -2898,5 +2885,50 @@ func TestUpdateEngineMoveOverAGoneLayerBaseWithTheSameSettings(t *testing.T) {
 	all := r.update(t)
 	if f, pub := r.repos(t); f.found || pub.found || len(r.local(t).Engines) == 0 {
 		t.Errorf("one update did not move the engines:\n%s", all)
+	}
+}
+
+// lostProjectBaseRig is a settled installation with engines in the repos file
+// and a recorded project config generation the bucket does not hold; theirs,
+// when set, is what a teammate published meanwhile.
+func lostProjectBaseRig(t *testing.T, theirs string) *enginesMoveRig {
+	t.Helper()
+	r := newEnginesMovePlainRig(t)
+	r.update(t) // the keys an update adds are in the file and published
+	r.update(t)
+	if theirs != "" {
+		r.publishProject(t, theirs)
+	}
+	data := regexp.MustCompile(`(?m)^project_config_generation: .*$`).ReplaceAll(readJoined(t, r.cfg), []byte(`project_config_generation: "999999999"`))
+	if !strings.Contains(string(data), "999999999") {
+		t.Fatalf("no recorded generation to lose:\n%s", data)
+	}
+	if err := localcfg.WriteConfigFile(r.cfg, data); err != nil {
+		t.Fatal(err)
+	}
+	r.reposFile(t, enginesMoveBlock)
+	return r
+}
+
+// The config the run's later stages hold takes the recorded generation with the
+// engines, or their publish meets the lost base again.
+func TestUpdateEngineMoveRecordsTheGenerationInTheRunsConfig(t *testing.T) {
+	r := lostProjectBaseRig(t, "")
+	_, gen, err := r.bucket.ReadMaxStrict(context.Background(), infra.ProjectConfigObject, projectConfigMaxBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lc, err := localcfg.Load(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := enginesMoveBareStage()
+	s.e.lc, s.e.path = lc, r.cfg
+
+	if _, err := s.Apply(context.Background(), initflow.Env{}); err != nil {
+		t.Fatal(err)
+	}
+	if want := strconv.FormatInt(gen, 10); s.e.lc.ProjectConfigGeneration != want {
+		t.Errorf("the run's config records generation %q, want %s", s.e.lc.ProjectConfigGeneration, want)
 	}
 }
