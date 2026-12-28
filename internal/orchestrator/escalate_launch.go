@@ -25,6 +25,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -88,7 +89,12 @@ func (s LadderSeams) Set() bool {
 // reading of an item with nothing to say: the decision refuses on facts it
 // cannot read (G5), so an unread item is a person's and never rung 1's.
 type LadderReading struct {
-	Read               bool
+	Read bool
+	// PROpen is whether the host has the pull request open, and Stalled
+	// whether it waits on nobody's work: an open pull request that is not
+	// stalled is left alone (D5440).
+	PROpen             bool
+	Stalled            bool
 	Mode               rigor.Rigor
 	Elapsed            time.Duration
 	CostUSD            float64
@@ -110,7 +116,7 @@ type LadderReading struct {
 }
 
 // LadderReader gathers the ladder's input for one item, each reading from where
-// it lives. An error is a read that did not happen and ends the cycle; an item
+// it lives. An error is a read that did not happen and ends the item's turn; an item
 // whose runs cannot be read at all is a reading with Read false, which the
 // executor turns into a person's question rather than a rung.
 type LadderReader interface {
@@ -143,7 +149,7 @@ type LadderRequest struct {
 }
 
 // LadderLauncher starts one ladder run under the run id the request carries and
-// no other. An error ends the cycle with the item exactly where it was: the
+// no other. An error ends the item's turn with the item exactly where it was: the
 // launcher is asked before the transition is written, so a run that did not
 // start spends nothing and the cycle after this one decides the same rung from
 // the same facts.
@@ -248,6 +254,7 @@ func (c *cycle) escalate(ctx context.Context) error {
 		return nil
 	}
 	blocked := blocksOthers(c.state)
+	// A move replaces the node, so the items are the ones this turn began with.
 	for _, w := range c.state.WorkItems {
 		if err := c.ladderItem(ctx, w.ID, blocked); err != nil {
 			return err
@@ -261,7 +268,8 @@ func (c *cycle) escalate(ctx context.Context) error {
 // and a write replaces the node the item came from.
 func (c *cycle) ladderItem(ctx context.Context, id string, blocked map[string]bool) error {
 	w, ok := c.state.Item(id)
-	if !ok || w.Phase.Done() || c.waiting[claimKey(c.state.AgentID, w)] {
+	// Only a failed item that has a run can have a stalled pull request (D5440).
+	if !ok || w.Phase != PhaseFailed || w.RunID == "" || c.waiting[claimKey(c.state.AgentID, w)] {
 		return nil
 	}
 	if _, open := openIntentOf(c.state, w.ID); open {
@@ -278,9 +286,12 @@ func (c *cycle) ladderItem(ctx context.Context, id string, blocked map[string]bo
 		// fail on the write every time.
 		return c.askLadder(ctx, w, ladderFullQuestion(w))
 	}
+	if ladderReached(w).Rank() < escalation.R3.Rank() && ladderAsked(c.state, w.ID) {
+		return nil
+	}
 	read, err := c.tick.Ladder.Read.LadderFacts(ctx, w)
 	if err != nil {
-		return err
+		return c.ladderFailed(ctx, w, err)
 	}
 	if !read.Read {
 		return c.askLadder(ctx, w, ladderUnreadableQuestion(w))
@@ -295,6 +306,11 @@ func (c *cycle) ladderItem(ctx context.Context, id string, blocked map[string]bo
 		// It is counted as a wait, or a long run would read as a cycle that did
 		// nothing.
 		c.rep.Waited++
+		return nil
+	}
+	// Rung 3 goes on past a pull request that is no longer open, so a merged one
+	// finishes its landing or is closed off.
+	if read.PROpen && !read.Stalled || !read.PROpen && ladderReached(w) != escalation.R3 {
 		return nil
 	}
 	step, reason := escalation.Decide(ladderFacts(c.state, w, read, blocked[w.ID]), c.tick.Ladder.Thresholds)
@@ -398,7 +414,7 @@ func (c *cycle) ladderAct(ctx context.Context, w WorkItem, step escalation.Step,
 		if step.Rung == escalation.R2 {
 			engine, picked, err := c.ladderPick(ctx, w, step.Pick)
 			if err != nil {
-				return err
+				return c.ladderFailed(ctx, w, err)
 			}
 			if !picked {
 				return c.askLadder(ctx, w, ladderPickQuestion(w))
@@ -421,7 +437,7 @@ func (c *cycle) ladderAct(ctx context.Context, w WorkItem, step escalation.Step,
 		// landed.
 		runID, err := c.ladderStart(ctx, req)
 		if err != nil {
-			return err
+			return c.ladderFailed(ctx, w, err)
 		}
 		landed, err := c.ladderRecord(ctx, w, step, reason, head, runID, true)
 		if err != nil {
@@ -586,7 +602,7 @@ func (c *cycle) ladderBeyond(ctx context.Context, w WorkItem, step escalation.St
 		if rerr := c.reread(ctx); rerr != nil {
 			return errors.Join(err, rerr)
 		}
-		return err
+		return c.ladderFailed(ctx, w, err)
 	}
 	switch act {
 	case LadderMoved:
@@ -595,6 +611,22 @@ func (c *cycle) ladderBeyond(ctx context.Context, w WorkItem, step escalation.St
 		c.rep.Waited++
 	}
 	return c.reread(ctx)
+}
+
+// ladderFailed ends one item's turn over a failed read, launch or hook. What it
+// returns ends the cycle: the daemon no longer holds the node, or has no clock.
+func (c *cycle) ladderFailed(ctx context.Context, w WorkItem, err error) error {
+	switch {
+	case !c.fresh || ctx.Err() != nil || errors.Is(err, ErrLeaseLost) || errors.Is(err, ErrStateMoved) || errors.Is(err, ErrNoServerTime):
+		return err
+	case errors.Is(err, ErrFollowUpBusy):
+		c.rep.Waited++
+	case errors.Is(err, ErrFollowUpRefused):
+		return c.askLadder(ctx, w, ladderLaunchRefusedQuestion(w, err))
+	default:
+		c.rep.LadderErr = errors.Join(c.rep.LadderErr, fmt.Errorf("%s: %w", w.ID, err))
+	}
+	return nil
 }
 
 // ladderStart asks the daemon for one run, under the id this cycle mints. The
@@ -674,6 +706,10 @@ func (c *cycle) ladderSay(ctx context.Context, w WorkItem, step escalation.Step,
 		move += " at engine " + engine
 	}
 	entry := Entry{Subject: w.ID, Transition: ladderTransition(w, step), Text: "escalation: " + move}
+	if step.Rung == escalation.R0 || step.Rung == escalation.R2 {
+		// The line that says which run is the ladder's own.
+		entry.RunID = runID
+	}
 	if err := c.tick.Ladder.Log.Append(ctx, entry); err != nil {
 		return err
 	}
@@ -895,6 +931,12 @@ func ladderUnreadableQuestion(w WorkItem) string {
 // are each a clock nobody chose.
 func ladderRefusedQuestion(w WorkItem) string {
 	return "The escalation ladder will not decide a rung for " + w.ID + ": the thresholds that decide it are not readable. Set them, or decide the item yourself."
+}
+
+// ladderLaunchRefusedQuestion is what a person is asked about a launch that was
+// refused; the state clips it, so the reason comes last.
+func ladderLaunchRefusedQuestion(w WorkItem, err error) string {
+	return "The escalation ladder's run for " + w.ID + " was refused. Fix it, or decide the item yourself: " + err.Error()
 }
 
 // ladderPickQuestion is what a person is asked when rung 2 finds no engine

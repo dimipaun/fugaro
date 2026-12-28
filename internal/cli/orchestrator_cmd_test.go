@@ -561,7 +561,7 @@ func TestEventsJSONMatchesTheSchema(t *testing.T) {
 	}
 	for _, e := range []orchestrator.Entry{
 		{Subject: "web-fix", Transition: "approved", Text: "the person said yes"},
-		{Subject: "web-fix", Transition: "launched", Text: "run 20261108-120000-aaaa"},
+		{Subject: "web-fix", Transition: "launched", Text: "run 20261108-120000-aaaa", RunID: "20261108-120000-aaaa"},
 	} {
 		if _, err := audit.Append(t.Context(), e); err != nil {
 			t.Fatal(err)
@@ -588,6 +588,9 @@ func TestEventsJSONMatchesTheSchema(t *testing.T) {
 	}
 	if doc.Events[0].Transition != "approved" || doc.Events[1].Transition != "launched" {
 		t.Errorf("the events are not in the server's order: %v", doc.Events)
+	}
+	if !strings.Contains(out, `"run_id": "20261108-120000-aaaa"`) {
+		t.Errorf("the document lost the line's run:\n%s", out)
 	}
 	if !strings.Contains(out, "the person said yes") {
 		t.Errorf("the document lost the line's text:\n%s", out)

@@ -3,6 +3,7 @@ package orchestrator_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -116,7 +117,7 @@ func ladderTick(t *testing.T, s orchestrator.State, now time.Time, runs ...strin
 // churn. Read true, because a reading that was not made is a person's question
 // and not rung 1.
 func reading(mode rigor.Rigor, elapsed time.Duration, head string) orchestrator.LadderReading {
-	return orchestrator.LadderReading{Read: true, Mode: mode, Elapsed: elapsed, Churn: escalation.KindNone, HeadSHA: head}
+	return orchestrator.LadderReading{Read: true, PROpen: true, Stalled: true, Mode: mode, Elapsed: elapsed, Churn: escalation.KindNone, HeadSHA: head}
 }
 
 // spentOn is one item of these tests' shape: an item whose approval a retry
@@ -828,8 +829,8 @@ func TestTickFailedLaunchSpendsNothing(t *testing.T) {
 			l.launchErr = errors.New("the launcher refused")
 			before := h.rev()
 
-			if _, err := h.tick.Step(context.Background()); err == nil {
-				t.Fatalf("the cycle ended as if the run had started, and a launcher that refuses ends it")
+			if rep := h.step(); rep.LadderErr == nil {
+				t.Fatalf("the cycle reports %+v, and a launcher that fails is named", rep)
 			}
 
 			if got := h.rev(); got != before {
@@ -1108,6 +1109,122 @@ func itemAt(t *testing.T, s orchestrator.State, id string) orchestrator.WorkItem
 		t.Fatalf("the node carries no work item %q", id)
 	}
 	return w
+}
+
+// leftAlone is a cycle over one item the ladder must not move or ask about.
+func leftAlone(t *testing.T, w orchestrator.WorkItem, its []orchestrator.Intent, read orchestrator.LadderReading) {
+	t.Helper()
+	now := o6Now()
+	h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{w}, its), now, "20261107-120000-c0de")
+	l.reads[w.ID] = read
+	h.step()
+	if len(l.launched) != 0 || len(l.lines) != 0 || len(h.state().Decisions) != 0 {
+		t.Fatalf("the ladder launched %+v, logged %+v and asked %+v", l.launched, l.lines, h.state().Decisions)
+	}
+}
+
+// TestLadderLeavesAQueuedItemAlone: only a failed item with a run is read. The
+// reading is one a cycle that made it would ask a person about.
+func TestLadderLeavesAQueuedItemAlone(t *testing.T) {
+	leftAlone(t, workItemOf("wi-1"), nil, orchestrator.LadderReading{})
+}
+
+func TestLadderLeavesAReadyPullRequestAlone(t *testing.T) {
+	w, its := spentOn(t, "wi-1", o6Now(), nil)
+	read := reading(rigor.POC, 40*time.Hour, headA)
+	read.Stalled = false
+	leftAlone(t, w, its, read)
+}
+
+func TestLadderLeavesAClosedPullRequestAlone(t *testing.T) {
+	for _, stalled := range []bool{false, true} {
+		w, its := spentOn(t, "wi-1", o6Now(), rebased(o6Now(), headA, 1))
+		read := reading(rigor.POC, 40*time.Hour, headA)
+		read.PROpen, read.Stalled = false, stalled
+		leftAlone(t, w, its, read)
+	}
+}
+
+// TestLadderLeavesAHaltedRunAlone: a halted run's pull request reads as open and
+// not stalled (D5454).
+func TestLadderLeavesAHaltedRunAlone(t *testing.T) {
+	w, its := spentOn(t, "wi-1", o6Now(), rebased(o6Now(), headA, 1))
+	read := reading(rigor.POC, 4*time.Hour, headA)
+	read.Stalled = false
+	leftAlone(t, w, its, read)
+}
+
+func TestLadderRefusedLaunchAsksOnce(t *testing.T) {
+	now := o6Now()
+	w, its := spentOn(t, "wi-1", now, nil)
+	h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{w}, its), now,
+		"20261107-120000-c0de", "20261107-130000-c0de")
+	l.reads["wi-1"] = reading(rigor.Pro, time.Hour, headA)
+
+	l.launchErr = orchestrator.ErrFollowUpBusy
+	if rep := h.step(); rep.Waited != 1 || rep.LadderErr != nil || len(h.state().Decisions) != 0 {
+		t.Fatalf("a busy launch reports %+v and asks %+v", rep, h.state().Decisions)
+	}
+
+	l.launchErr = fmt.Errorf("%w: the branch is gone", orchestrator.ErrFollowUpRefused)
+	h.step()
+	d, ok := h.state().Decision("wi-1-escalation")
+	if !ok || !strings.Contains(d.Question, "the branch is gone") {
+		t.Fatalf("decision = %+v (found %v), want the refusal's reason", d, ok)
+	}
+	mints := h.mint.calls
+	l.launchErr = nil
+	h.step()
+	if h.mint.calls != mints || len(l.launched) != 0 || len(h.sink.got) != 1 {
+		t.Fatalf("launched %+v, told %+v over a question that stands", l.launched, h.sink.got)
+	}
+}
+
+func TestLadderLinesCarryTheRun(t *testing.T) {
+	for name, led := range map[string]*orchestrator.Escalation{"rung 0": nil, "rung 2": rebased(o6Now(), headA, 1)} {
+		t.Run(name, func(t *testing.T) {
+			now := o6Now()
+			w, its := spentOn(t, "wi-1", now, led)
+			h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{w}, its), now, "20261107-120000-c0de")
+			l.reads["wi-1"] = reading(rigor.POC, 4*time.Hour, headA)
+			h.step()
+			if len(l.lines) != 1 || l.lines[0].RunID != "20261107-120000-c0de" {
+				t.Fatalf("the lines are %+v, want the launched run on one", l.lines)
+			}
+		})
+	}
+}
+
+// failingFacts fails the reading of one item and reads the rest.
+type failingFacts struct {
+	*ladderStub
+	item string
+}
+
+func (f failingFacts) LadderFacts(ctx context.Context, w orchestrator.WorkItem) (orchestrator.LadderReading, error) {
+	if w.ID == f.item {
+		return orchestrator.LadderReading{}, errors.New("the host did not answer")
+	}
+	return f.ladderStub.LadderFacts(ctx, w)
+}
+
+func TestLadderReadErrorIsTheItemsOnly(t *testing.T) {
+	now := o6Now()
+	one, its := spentOn(t, "wi-1", now, nil)
+	two, it2 := spentOn(t, "wi-2", now, nil)
+	h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{one, two}, append(its, it2...)), now,
+		"20261107-120000-c0de")
+	h.tick.Ladder.Read = failingFacts{l, "wi-1"}
+	l.reads["wi-2"] = reading(rigor.Pro, time.Hour, headA)
+
+	rep := h.step()
+
+	if rep.LadderErr == nil || !strings.Contains(rep.LadderErr.Error(), "wi-1") {
+		t.Fatalf("LadderErr = %v, want the failed item named", rep.LadderErr)
+	}
+	if len(l.launched) != 1 || l.launched[0].Item.ID != "wi-2" {
+		t.Fatalf("the ladder launched %+v, and the next item is still walked", l.launched)
+	}
 }
 
 const (

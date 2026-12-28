@@ -75,6 +75,8 @@ type Entry struct {
 	Text       string    `json:"text,omitempty"`
 	// Actor is empty on a line an earlier release wrote.
 	Actor string `json:"actor,omitempty"`
+	// RunID is the run a ladder rung 0 or rung 2 line started.
+	RunID string `json:"run_id,omitempty"`
 }
 
 // EntryID is the derived id of one event: the subject and what happened to it,
