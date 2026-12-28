@@ -88,11 +88,13 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
@@ -107,6 +109,10 @@ import (
 // and TestMergeMintRouteNamesTheClientPath holds the two to each other, so a
 // rename of either cannot quietly move the route.
 const MergeMintPath = "/v1/github/merge-token"
+
+// ErrorMergeRefused is the merge mint's refusal that lasts until the
+// repository's setup changes; every other one keeps the wire's usual codes.
+const ErrorMergeRefused = creds.MergeRefusedCode
 
 // MergeMintRequest is a merge mint's body: the one repository and the one pull
 // request the token is asked for, the head that pull request must still be at,
@@ -176,6 +182,9 @@ var (
 	// because they are the same answer to G14: a merge this service cannot show
 	// to be subject to branch protection is a merge it does not mint for.
 	ErrMergeMintBypassActor = errors.New("credsvc: the base's branch rules do not bind the App, or could not be read")
+	// errMergeMintMayBypass is the ErrMergeMintBypassActor GitHub answered
+	// outright, rather than one left unread.
+	errMergeMintMayBypass = fmt.Errorf("%w", ErrMergeMintBypassActor)
 	// ErrMergeMintRateLimited is a repository that has been minted for as many
 	// times as this service mints for one repository in an hour.
 	ErrMergeMintRateLimited = errors.New("credsvc: this repository has been minted for as often as this service allows")
@@ -448,6 +457,10 @@ func (s *Server) mergeMint(ctx context.Context, w http.ResponseWriter, r *http.R
 		switch {
 		case errors.Is(err, ErrMergeMintHeadMoved):
 			s.refuseMergeMint(ctx, w, caller, slug, StatusRequestRefused, ErrorRequestRefused, ErrMergeMintHeadMoved.Error())
+		case errors.Is(err, errMergeMintMayBypass):
+			s.refuseMergeMint(ctx, w, caller, slug, StatusUnavailable, ErrorMergeRefused, ErrMergeMintBypassActor.Error())
+		case errors.Is(err, ErrMergeMintGitHub) && notGranted(err):
+			s.refuseMergeMint(ctx, w, caller, slug, StatusUnavailable, ErrorMergeRefused, errMergeMintNotGranted)
 		case errors.Is(err, ErrMergeMintBypassActor):
 			s.refuseMergeMint(ctx, w, caller, slug, StatusUnavailable, ErrorStateUnavailable, ErrMergeMintBypassActor.Error())
 		default:
@@ -466,6 +479,10 @@ func (s *Server) mergeMint(ctx context.Context, w http.ResponseWriter, r *http.R
 			attrs = append(attrs, "status", se.Status)
 		}
 		s.log.Warn("credsvc: the merge token could not be minted", attrs...)
+		if notGranted(err) {
+			s.refuseMergeMint(ctx, w, caller, slug, StatusUnavailable, ErrorMergeRefused, errMergeMintNotGranted)
+			return
+		}
 		s.refuseMergeMint(ctx, w, caller, slug, StatusUnavailable, ErrorStateUnavailable, ErrMergeMintGitHub.Error())
 		return
 	}
@@ -565,7 +582,11 @@ func (s *Server) mergeGate(ctx context.Context, call mergeGateCall) (mergeBindin
 			return mergeBinding{}, fmt.Errorf("%w: a ruleset of %s could not be read: %w", ErrMergeMintBypassActor, pr.Base.Ref, err)
 		}
 		if rulesetNamesTheApp(rs, pr.Base.Ref, call.appID) {
-			return mergeBinding{}, fmt.Errorf("%w: a ruleset covering %s is one the App may bypass", ErrMergeMintBypassActor, pr.Base.Ref)
+			class := ErrMergeMintBypassActor
+			if rulesetSaysTheAppMayBypass(rs, call.appID) {
+				class = errMergeMintMayBypass
+			}
+			return mergeBinding{}, fmt.Errorf("%w: a ruleset covering %s is one the App may bypass", class, pr.Base.Ref)
 		}
 	}
 	var protection githubBranchProtection
@@ -581,7 +602,7 @@ func (s *Server) mergeGate(ctx context.Context, call mergeGateCall) (mergeBindin
 		}
 	}
 	if protection.namesTheApp(call.appID) {
-		return mergeBinding{}, fmt.Errorf("%w: the branch protection of %s names the App among its bypass actors", ErrMergeMintBypassActor, pr.Base.Ref)
+		return mergeBinding{}, fmt.Errorf("%w: the branch protection of %s names the App among its bypass actors", errMergeMintMayBypass, pr.Base.Ref)
 	}
 	return mergeBinding{head: pr.Head.SHA, base: pr.Base.Ref}, nil
 }
@@ -681,6 +702,26 @@ func rulesetNamesTheApp(rs githubRuleset, branch, appID string) bool {
 	}
 	return false
 }
+
+// rulesetSaysTheAppMayBypass tells a ruleset that answered that the App may
+// bypass it from one rulesetNamesTheApp refuses only because it did not say.
+func rulesetSaysTheAppMayBypass(rs githubRuleset, appID string) bool {
+	if rs.CurrentUserCanBypass != "" && rs.CurrentUserCanBypass != "never" {
+		return true
+	}
+	return rs.BypassActors != nil && slices.ContainsFunc(*rs.BypassActors, func(a githubBypassActor) bool {
+		return a.ActorType == "Integration" && strconv.Itoa(a.ActorID) == appID
+	})
+}
+
+// notGranted is GitHub's 422 to a mint: a permission the installation does not
+// grant.
+func notGranted(err error) bool {
+	var se *httpjson.StatusError
+	return errors.As(err, &se) && se.Status == http.StatusUnprocessableEntity
+}
+
+const errMergeMintNotGranted = "credsvc: GitHub did not grant the App a permission the merge mint needs"
 
 // githubBranchProtection is the part of a classic branch protection object this
 // gate reads: its own bypass list, which is the second place GitHub lets an App
