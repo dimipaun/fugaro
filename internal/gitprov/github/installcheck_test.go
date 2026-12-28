@@ -174,6 +174,37 @@ func TestCheckInstallationNamesEachGap(t *testing.T) {
 	}
 }
 
+// The ladder's three reads are optional: absent they are not missing, held at
+// read they are not extra, and a write is still extra.
+func TestInstallationNamesTheLaddersOptionalPermissions(t *testing.T) {
+	perms := maps.Clone(fullPermsForTest)
+	perms["actions"] = "read"
+	srv, _ := installServer(t, 200, perms)
+	rep, err := CheckInstallation(context.Background(), checkOpts(t, srv.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, g := range rep.Optional {
+		got = append(got, g.Display())
+		if !IsLadderPermission(g.Display()) {
+			t.Errorf("%s is not the ladder's", g.Display())
+		}
+	}
+	if want := []string{"Administration: Read", "Checks: Read", "Commit statuses: Read"}; !slices.Equal(got, want) || len(rep.Missing) != 0 || len(rep.Extra) != 0 {
+		t.Errorf("optional %v, want %v (report %+v)", got, want, rep)
+	}
+	if IsLadderPermission("Actions: Read") {
+		t.Error("Actions: Read is not the ladder's")
+	}
+	perms["checks"], perms["statuses"], perms["administration"] = "read", "read", "write"
+	srv, _ = installServer(t, 200, perms)
+	rep, err = CheckInstallation(context.Background(), checkOpts(t, srv.URL))
+	if err != nil || len(rep.Optional) != 0 || !slices.Equal(rep.Extra, []string{"Administration: Write"}) {
+		t.Errorf("held: %+v, %v", rep, err)
+	}
+}
+
 // Anything but a clean answer is an error that says nothing about the App
 // being fine, and no message holds the JWT or the key.
 func TestCheckInstallationFailuresAndNoSecrets(t *testing.T) {
