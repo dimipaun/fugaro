@@ -13,11 +13,12 @@ import (
 
 // mergeEntries is what a publish writes for a map several machines share
 // (#6764): this file's entries over the node's. base and now are the project
-// config the file was written from and the published one: a node entry the file
-// lacks but base holds unchanged was removed here. A file behind the node lets
-// the node win the entries it did not change (all of them with nodeWins).
-// unnamed counts the kept entries the published project config does not name.
-func mergeEntries[V any](own, node, base, now map[string]V, behind, nodeWins bool) (out map[string]V, unnamed int) {
+// config the file was written from and the published one. A node entry the file
+// lacks stays only if now holds it and base does not hold it unchanged, so a
+// removal holds whether or not the project config was published first. A file
+// behind the node lets the node win the entries it did not change (all of them
+// with nodeWins). kept counts the node's entries the file lacks and keeps.
+func mergeEntries[V any](own, node, base, now map[string]V, behind, nodeWins bool) (out map[string]V, kept int) {
 	eq := func(a, b V) bool { return jsonText(a) == jsonText(b) }
 	out = map[string]V{}
 	for key, theirs := range node {
@@ -25,32 +26,25 @@ func mergeEntries[V any](own, node, base, now map[string]V, behind, nodeWins boo
 			continue
 		}
 		was, inBase := base[key]
-		cur, inNow := now[key]
-		gone := inBase && eq(was, theirs)
-		// A written empty map takes every entry but one added since.
-		if len(own) == 0 && !behind {
-			gone = !inNow || (inBase && eq(cur, was))
-		}
-		if !gone {
+		if _, inNow := now[key]; inNow && !(inBase && eq(was, theirs)) {
 			out[key] = theirs
-			if !inNow {
-				unnamed++
-			}
+			kept++
 		}
 	}
 	for key, mine := range own {
 		was, inBase := base[key]
 		theirs, inNode := node[key]
+		_, inNow := now[key]
 		untouched := inBase && eq(was, mine)
 		switch {
 		case behind && inNode && (nodeWins || untouched):
 			out[key] = theirs
-		case behind && untouched && !inNode: // removed on another machine
+		case behind && untouched && !inNode && !inNow: // removed on another machine
 		default:
 			out[key] = mine
 		}
 	}
-	return out, unnamed
+	return out, kept
 }
 
 // publishedKeys are the project config's maps a publish merges.
@@ -60,17 +54,25 @@ type publishedKeys struct {
 	ImageCatalog *config.Catalog   `yaml:"image_catalog"`
 }
 
-// mergePublishedImages is lc, copied, with repo_images, image_map and
-// image_catalog merged into the node's, and one line per member that kept
-// entries. A member the config does not state stays the node's whole, as before.
-func mergePublishedImages(ctx context.Context, path string, lc *localcfg.Config, node *projectpolicy.Policy, behind, nodeWins bool) (*localcfg.Config, []string) {
-	if node == nil || (lc.RepoImages == nil && lc.ImageMap == nil && lc.ImageCatalog == nil) {
-		return lc, nil
+// mergePublishedImages is mergeImageKeys judged against the project configs of
+// the file at path. ok is false, and lc is returned as is, where they cannot be
+// read: nothing then tells another machine's entry from a removed one.
+func mergePublishedImages(ctx context.Context, path string, lc *localcfg.Config, node *projectpolicy.Policy, behind, nodeWins bool) (*localcfg.Config, []string, bool) {
+	if node == nil || path == "" || (lc.RepoImages == nil && lc.ImageMap == nil && lc.ImageCatalog == nil) {
+		return lc, nil, false
 	}
 	var base, now publishedKeys
-	if path != "" {
-		base, now = publishedKeyDocuments(ctx, path)
+	if _, ok := projectDocuments(ctx, path, &base, &now); !ok {
+		return lc, nil, false
 	}
+	out, lines := mergeImageKeys(lc, node, base, now, behind, nodeWins)
+	return out, lines, true
+}
+
+// mergeImageKeys is lc, copied, with repo_images, image_map and image_catalog
+// merged into the node's, and one line per member that kept entries. A member
+// the config does not state stays the node's whole.
+func mergeImageKeys(lc *localcfg.Config, node *projectpolicy.Policy, base, now publishedKeys, behind, nodeWins bool) (*localcfg.Config, []string) {
 	out := *lc
 	var lines []string
 	kept := func(member string, n int) {
@@ -109,8 +111,9 @@ func mergePublishedImages(ctx context.Context, path string, lc *localcfg.Config,
 			return m
 		}
 		entries, n := mergeEntries(byName(lc.ImageCatalog), byName(&theirs), byName(base.ImageCatalog), byName(now.ImageCatalog), behind, nodeWins)
-		allow, _ := mergeEntries(byRule(lc.ImageCatalog), byRule(&theirs), byRule(base.ImageCatalog), byRule(now.ImageCatalog), behind, nodeWins)
+		allow, allowKept := mergeEntries(byRule(lc.ImageCatalog), byRule(&theirs), byRule(base.ImageCatalog), byRule(now.ImageCatalog), behind, nodeWins)
 		kept("image_catalog", n)
+		kept("image_scan_allow", allowKept)
 		cat := *lc.ImageCatalog
 		cat.Entries, cat.ScanAllow = nil, nil
 		ownDefault := slices.ContainsFunc(lc.ImageCatalog.Entries, func(e config.Entry) bool { return e.Default })

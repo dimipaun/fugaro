@@ -209,16 +209,6 @@ func workflowImageDocuments(ctx context.Context, path string) (own, base, now ma
 	return file.WorkflowImages, b.WorkflowImages, n.WorkflowImages, true
 }
 
-// publishedKeyDocuments is the maps a publish merges, in the project config the
-// file at path was written from and in the published one; both empty when either
-// cannot be read, so nothing is taken for removed.
-func publishedKeyDocuments(ctx context.Context, path string) (base, now publishedKeys) {
-	if _, ok := projectDocuments(ctx, path, &base, &now); !ok {
-		return publishedKeys{}, publishedKeys{}
-	}
-	return base, now
-}
-
 // projectDocuments decodes into base the project config the file at path was
 // last written from, and into now the published one. The generation is the
 // file's own: a publish earlier in the run moves the one of a config in memory

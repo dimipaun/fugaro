@@ -20,20 +20,21 @@ func TestMergeEntriesKeepsOtherMachinesAndRemovesOwn(t *testing.T) {
 		own, node, base, now map[string]string
 		behind, nodeWins     bool
 		want                 map[string]string
-		unnamed              int
+		kept                 int
 	}{
-		{"another machine's entry stays", m("a", "1"), m("b", "2"), nil, nil, false, false, m("a", "1", "b", "2"), 1},
+		{"another machine's entry stays", m("a", "1"), m("b", "2"), nil, m("b", "2"), false, false, m("a", "1", "b", "2"), 1},
+		{"not in the project config", m("a", "1"), m("b", "2"), nil, nil, false, false, m("a", "1"), 0},
 		{"removed here", m("a", "1"), m("a", "1", "b", "2"), m("a", "1", "b", "2"), m("a", "1", "b", "2"), false, false, m("a", "1"), 0},
+		{"removed here, config published", m("a", "1"), m("a", "1", "b", "2"), m("a", "1"), m("a", "1"), false, false, m("a", "1"), 0},
 		{"changed here", m("a", "3"), m("a", "1"), m("a", "1"), m("a", "1"), false, false, m("a", "3"), 0},
 		{"behind, untouched", m("a", "1"), m("a", "2"), m("a", "1"), m("a", "2"), true, false, m("a", "2"), 0},
 		{"behind, node wins", m("a", "3"), m("a", "2"), m("a", "1"), m("a", "2"), true, true, m("a", "2"), 0},
 		{"behind, removed elsewhere", m("a", "1", "c", "1"), nil, m("a", "1"), nil, true, true, m("c", "1"), 0},
-		{"written empty", m(), m("a", "1", "b", "2"), m("a", "1"), m("a", "1", "b", "2"), false, false, m("b", "2"), 0},
-		{"written empty, nothing read", m(), m("a", "1"), nil, nil, false, false, m(), 0},
+		{"written empty", m(), m("a", "1", "b", "2"), m("a", "1"), m("a", "1", "b", "2"), false, false, m("b", "2"), 1},
 	} {
 		got, n := mergeEntries(c.own, c.node, c.base, c.now, c.behind, c.nodeWins)
-		if !maps.Equal(got, c.want) || n != c.unnamed {
-			t.Errorf("%s: got %v (%d unnamed), want %v (%d)", c.name, got, n, c.want, c.unnamed)
+		if !maps.Equal(got, c.want) || n != c.kept {
+			t.Errorf("%s: got %v (%d unnamed), want %v (%d)", c.name, got, n, c.want, c.kept)
 		}
 	}
 }

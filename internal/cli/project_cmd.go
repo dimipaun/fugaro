@@ -336,7 +336,7 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 			published, old.Budget.AllowedModels = old.Budget.AllowedModels, nil
 		}
 		behindNode := lc.PolicyGeneration != "" && lc.PolicyGeneration != etag
-		merged, imageLines := mergePublishedImages(ctx, configPath, lc, old, behindNode, false)
+		merged, imageLines, _ := mergePublishedImages(ctx, configPath, lc, old, behindNode, false)
 		body, pol, sources, warns, err := policyNodeForPublish(ctx, merged, old, raw, exists, o.seedRepos, o.removeRouting, identities)
 		if published != nil {
 			old.Budget.AllowedModels = published

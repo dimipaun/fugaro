@@ -432,13 +432,16 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 				Changed: "workflow_images merged with this machine's entries"})
 		}
 		// The image maps and catalog land the same way (#6764).
-		merged, _ := mergePublishedImages(ctx, configPath, lc, old, true, true)
-		patched, changed, err := patchPublishedImages(merged, old, base)
-		if err != nil {
-			return nil, true, userErr("editing %s: %v; nothing was written", projectpolicy.PathShared(), err)
+		var changed []string
+		if merged, _, ok := mergePublishedImages(ctx, configPath, lc, old, true, true); ok {
+			patched, keys, err := patchPublishedImages(merged, old, base)
+			if err != nil {
+				return nil, true, userErr("editing %s: %v; nothing was written", projectpolicy.PathShared(), err)
+			}
+			changed, base = keys, patched
 		}
 		if len(changed) > 0 {
-			moved, base, m.moved = patched, patched, patched
+			moved, m.moved = base, base
 			m.changes = append(m.changes, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version,
 				Changed: strings.Join(changed, ", ") + " merged with this machine's entries"})
 		}
@@ -592,7 +595,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	// is built from and never on m.next, which is this machine's own file.
 	lc = carryHeldRepoImages(lc, old, held)
 	lc, m.poolsGiven = givePoolsOfOneTheProject(lc, old)
-	lc, keptLines := mergePublishedImages(ctx, configPath, lc, old, behind, behind)
+	lc, keptLines, _ := mergePublishedImages(ctx, configPath, lc, old, behind, behind)
 	m.dropped = append(m.dropped, keptLines...)
 	m.lc = lc
 	m.importCloneURLs = cloneURLsToImport(lc, old, configPath)

@@ -194,9 +194,10 @@ adopted, so the file never names a generation this machine did not write.
 
 `repo_images`, `image_map` and `image_catalog` (its entries by name, and its
 scan allowances) are merged the same way (#6764): a publish sets this file's
-entries over the node's and keeps the others, under `fugaro update` from a file
-older than the node the node wins, and an entry leaves the node when it is
-deleted from a file whose project config held it. This replaces "a written map
+entries over the node's and keeps the others that the published project config
+holds; under `fugaro update` from a file older than the node the node wins. An
+entry leaves the node when it is deleted from the file, or is not in the
+published project config. Where that config cannot be read nothing is merged. This replaces "a written map
 is the whole map" (D1906, D3371, D1140). A file that states none of the block
 keeps the node's whole.
 
