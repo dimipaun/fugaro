@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 
 	"github.com/spf13/cobra"
@@ -85,6 +86,9 @@ An item this machine's config adds or leaves out is marked: the next publish mak
 }
 
 func runProjectListLs(cmd *cobra.Command, key string, list projectList, asJSON bool) error {
+	if err := refuseHTTP2Debug(os.Getenv); err != nil {
+		return err
+	}
 	_, lc, err := settingsReadSelection(settingsWriteOptions{})
 	if err != nil {
 		return err

@@ -607,23 +607,6 @@ func TestRunLauncherRestampsAStoredKnownFailureList(t *testing.T) {
 	}
 }
 
-// TestRunLauncherGatesAReIssueOnTheStoredProjectLayer: a daemon that dies
-// between storing the task and starting the run leaves a task the next tick
-// finishes, and the runner reads that stored task — its project layer included,
-// which createTask keeps however the layer was re-resolved since (repeatTaskBytes
-// excludes the layer from "is this the same task"). So the gates of the
-// re-issue must judge the layer the stored task carries and not a project layer
-// republished in between, the way `fugaro run` does for the same case. Judging
-// the republished one is a document the runner never reads deciding the launch:
-// here it is a spurious refusal — the published layer switches a review level
-// off with `model: none`, which the stored task's layer does not say — and the
-// attempt would sit there failing a cycle every tick, with the image the job
-// actually runs never in question.
-//
-// Mutation (run, restored): drop the adoptStoredProjectLayer call from the
-// launcher's prepare — the re-issue below is refused by the none-model gate and
-// fails.
-
 // TestLauncherPassesPlanTask: the item's plan task is what joins a daemon's run
 // to its node. `fugaro run --plan-task` records it in two places — the stored
 // task, which the runner reads and `--retry` replays, and launch.json, which

@@ -271,3 +271,13 @@ func TestImageMapVerbs(t *testing.T) {
 		t.Error("the last mapping's removal reads as done, and the published map would stand")
 	}
 }
+
+func TestListingsRefuseHTTP2Debug(t *testing.T) {
+	collectionFixture(t)
+	t.Setenv("GODEBUG", "http2debug=2")
+	for _, args := range [][]string{{"project", "trusted", "ls"}, {"project", "verifiers", "ls"}, {"project", "binaries", "ls"}, {"image", "map", "ls"}} {
+		if _, _, err := execute(t, args...); err == nil || !strings.Contains(err.Error(), "http2debug") {
+			t.Errorf("%v: err = %v, want the GODEBUG refusal", args, err)
+		}
+	}
+}

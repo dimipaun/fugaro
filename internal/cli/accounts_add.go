@@ -185,6 +185,11 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	if err != nil {
 		return err
 	}
+	// Declaring the old name would silently move every key that still means
+	// the alias's target.
+	if lc.AliasTarget(name) != name {
+		return userErr("%s is a retired account alias: run fugaro update first, then add it; nothing was written", pluginwire.Printable(name))
+	}
 	// An account is the project's — what it may be mounted for is a
 	// project-wide list (F19) — so it is declared by a project admin and by
 	// nobody else, an admin of every enrolled repository included.

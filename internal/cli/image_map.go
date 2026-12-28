@@ -410,6 +410,9 @@ func newImageMapLsCmd() *cobra.Command {
 
 func runImageMapLs(cmd *cobra.Command, o cloudOptions, asJSON bool) error {
 	ctx := cmd.Context()
+	if err := refuseHTTP2Debug(os.Getenv); err != nil {
+		return err
+	}
 	_, lc, _, err := catalogConfig(ctx, o)
 	if err != nil {
 		return err

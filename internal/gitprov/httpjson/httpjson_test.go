@@ -161,3 +161,18 @@ func TestStatusErrorKeepsRetryAfter(t *testing.T) {
 		t.Fatalf("err = %#v", err)
 	}
 }
+
+// The cut must not leave the head of an echoed token behind (#7204).
+func TestErrorBodyIsRedactedBeforeTheCut(t *testing.T) {
+	token := strings.Repeat("s3cr3t", 8)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, strings.Repeat("x ", 245)+token)
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, Auth: func(context.Context) (string, error) { return "Bearer " + token, nil }}
+	var se *StatusError
+	if err := c.Do(context.Background(), "GET", "/", nil, nil); !errors.As(err, &se) || strings.Contains(se.Body, "s3cr3t") {
+		t.Fatalf("err = %v", err)
+	}
+}
