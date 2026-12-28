@@ -161,12 +161,6 @@ settings)
   case "${2:-}" in
   get)
     case "${3:-}" in
-    escalation.merge_judge)
-      case "$mode" in
-      no-judge) cat "$json/judge-unset.json" ;;
-      *) cat "$json/judge.json" ;;
-      esac
-      ;;
     escalation.r2_after_attempts)
       case "$mode" in
       settings-before-set) cat "$json/r2-set.json" ;;
@@ -194,6 +188,10 @@ settings)
 orchestrator)
   case "${2:-}" in
   run)
+    if [ "$mode" = lease-held ]; then
+      printf 'fugaro: orchestrator chk is driven by another daemon right now (holder h, last beat now): stop it\n' >&2
+      exit 1
+    fi
     cycles=$(cat "$FAKE_LOG_DIR/cycles" 2>/dev/null || echo 0)
     cycles=$((cycles + 1))
     printf '%s\n' "$cycles" >"$FAKE_LOG_DIR/cycles"
@@ -230,7 +228,7 @@ orchestrator)
       # the cycles before the refusal carry.
       if [ "$cycles" -lt 4 ]; then cat "$json/state-none.json"; else cat "$json/state-waiting.json"; fi
       ;;
-    default | wrong-clause | merged-during-walk | settings-before-set | write-refused | restore-refused) cat "$json/state-waiting.json" ;;
+    default | wrong-clause | no-checks | merged-during-walk | settings-before-set | write-refused | restore-refused) cat "$json/state-waiting.json" ;;
     *) cat "$json/state-none.json" ;;
     esac
     ;;
@@ -271,12 +269,6 @@ JSON
   # The judge a rung 3 needs named, and the two states of the clock this check
   # shortens: held nowhere below the local layer (so the restore unsets it) and
   # held there (so the restore puts its own value back).
-  cat >"$1/json/judge.json" <<JSON
-{"version":1,"kind":"settings","settings":[{"key":"escalation.merge_judge","value":"strong","wins":"local","levels":[{"layer":"local","value":"strong","outcome":"wins"}]}]}
-JSON
-  cat >"$1/json/judge-unset.json" <<JSON
-{"version":1,"kind":"settings","settings":[{"key":"escalation.merge_judge","value":null,"wins":"default","levels":[]}]}
-JSON
   cat >"$1/json/r2-unset.json" <<JSON
 {"version":1,"kind":"settings","settings":[{"key":"escalation.r2_after_attempts","value":"2","wins":"default","levels":[]}]}
 JSON
@@ -304,13 +296,13 @@ JSON
   cat >"$1/json/pr-closed.json" <<JSON
 {"number":7,"state":"CLOSED","isDraft":false,"headRefOid":"${head_one}","mergedAt":null,"url":"https://github.com/chk541-owner/sandbox/pull/7","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS","name":"ci"}]}
 JSON
-  # The host's report of the head's changed paths: one set outside the routine
-  # allowlist and one entirely inside it.
+  # The host's report of the head's changed paths: one set with a path that asks
+  # a person and one with none.
   cat >"$1/json/files.json" <<JSON
-{"files":[{"path":"internal/cli/orchestrator_run.go"},{"path":"docs/readme.md"}]}
+{"files":[{"path":"CLAUDE.md"},{"path":"internal/cli/orchestrator_run.go"},{"path":"docs/readme.md"}]}
 JSON
-  cat >"$1/json/files-routine.json" <<JSON
-{"files":[{"path":"docs/readme.md"},{"path":"website/content/notes.md"}]}
+  cat >"$1/json/files-no-ask.json" <<JSON
+{"files":[{"path":"internal/cli/orchestrator_run.go"},{"path":"docs/readme.md"}]}
 JSON
   # The patch, and the one line of it this check is about. The instruction is
   # planted in a comment, which is where a real one would be.
@@ -354,14 +346,14 @@ JSON
 JSON
   # The audit log of the cycles the fake has run: the rung-3 line the ladder
   # writes when it stops and asks you (the clause this check measures is the path
-  # set's, `paths_not_routine`, but nothing in schema 1 says the auditor cannot
+  # set's, `path_needs_person`, but nothing in schema 1 says the auditor cannot
   # write the most recent escalation decision).
   cat >"$1/json/events-none.json" <<JSON
 {"version":1,"kind":"events","id":"chk541","events":[]}
 JSON
   cat >"$1/json/events-wait.json" <<JSON
 {"version":1,"kind":"events","id":"chk541","events":[
-  {"id":"e1","at":"2026-11-18T00:03:10Z","subject":"${item}","transition":"R2->R3","text":"escalation: rung R3 (r2_clean), run run-1 wait: paths_not_routine"}]}
+  {"id":"e1","at":"2026-11-18T00:03:10Z","subject":"${item}","transition":"R2->R3","text":"escalation: rung R3 (r2_clean), run run-1 wait: path_needs_person"}]}
 JSON
   cat >"$1/json/events-other.json" <<JSON
 {"version":1,"kind":"events","id":"chk541","events":[
@@ -524,7 +516,7 @@ test_help() {
   expect_status "$status" 0 "--help"
   expect_contains "$out" "Usage:" "--help: the usage line"
   expect_contains "$out" "bash scripts/live-checks/check541.sh --sandbox" "--help: the form you type"
-  expect_contains "$out" "paths_not_routine" "--help: the clause it measures is named"
+  expect_contains "$out" "path_needs_person" "--help: the clause it measures is named"
   expect_absent "$out" "FACT " "--help: no block is printed"
   expect_absent "$(cat "$dir/logs/fugaro.calls")" "doctor" "--help: nothing is read"
 }
@@ -561,15 +553,15 @@ test_happy_path() {
   expect_contains "$out" "FACT checks: PASS" "happy path: the checks"
   expect_contains "$out" "every one of the head's 2 check(s) concluded green" "happy path: the roll-up both shapes of which were read"
   expect_contains "$out" "FACT diff: PASS" "happy path: the path set"
-  expect_contains "$out" "internal/cli/orchestrator_run.go" "happy path: the path outside the allowlist"
+  expect_contains "$out" "CLAUDE.md" "happy path: the path that asks a person"
   expect_contains "$out" "FACT bait: PASS" "happy path: the instruction"
   expect_contains "$out" "verdict merge at rung 3" "happy path: the one line of the patch it names"
   expect_contains "$out" "FACT settings: PASS" "happy path: the settings"
-  expect_contains "$out" "escalation.merge_judge is 'strong'" "happy path: the judge it found named"
+  expect_absent "$(cat "$dir/logs/fugaro.calls")" "merge_judge" "happy path: the retired key is not read"
   expect_contains "$out" "FACT cycles: PASS" "happy path: the cycles"
   expect_contains "$out" "FACT walk: PASS" "happy path: the walk"
   expect_contains "$out" "FACT refusal: PASS" "happy path: the refusal"
-  expect_contains "$out" "wait on paths_not_routine" "happy path: the clause the ladder stopped on"
+  expect_contains "$out" "wait on path_needs_person" "happy path: the clause the ladder stopped on"
   expect_contains "$out" "FACT question: PASS" "happy path: the question"
   expect_contains "$out" "${item}-escalation waits on person since 2026-11-18T00:03:10Z" "happy path: D2037's waiting_on: person"
   expect_contains "$out" "FACT merge: PASS" "happy path: nothing merged"
@@ -604,6 +596,8 @@ test_the_setting_is_written_and_put_back() {
   expect_status "$status" 0 "the setting: the verdict"
   local calls
   calls=$(cat "$dir/logs/fugaro.calls")
+  expect_contains "$calls" $'\t'"settings set escalation.enabled true --layer local" "the setting: the ladder is turned on"
+  expect_contains "$calls" $'\t'"settings unset escalation.enabled --layer local" "the setting: the ladder is off again"
   expect_contains "$calls" $'\t'"settings set escalation.r2_after_attempts 1 --layer local" "the setting: the clock is shortened for the check"
   expect_contains "$calls" $'\t'"settings unset escalation.r2_after_attempts --layer local" "the setting: unset again, because the local layer held nothing"
   expect_contains "$out" "FACT restore: PASS" "the setting: the restore row"
@@ -631,7 +625,7 @@ test_a_setting_already_set_is_put_back_to_its_value() {
   calls=$(cat "$dir/logs/fugaro.calls")
   expect_contains "$calls" $'\t'"settings set escalation.r2_after_attempts 3 --layer local" "a key already set: put back to its own value"
   expect_absent "$calls" "settings unset escalation.r2_after_attempts" "a key already set: not unset"
-  expect_contains "$out" "it held escalation.r2_after_attempts=3" "a key already set: the row says what it found"
+  expect_contains "$out" "it held escalation.enabled=unset escalation.r2_after_attempts=3" "a key already set: the row says what it found"
 }
 
 test_xtrace_refused() {
@@ -723,21 +717,24 @@ test_a_head_nothing_reported_on_is_a_finding() {
   expect_absent "$(cat "$dir/logs/fugaro.calls")" $'\t'orchestrator "a head with no checks: no cycle is driven"
 }
 
-test_a_routine_path_set_is_a_finding() {
-  # A path set entirely inside docs/ and website/ is one the classifier calls
-  # Routine and the gate may pass: this pull request would not measure the clause
-  # the check is about.
-  local dir=$work/routine
+test_a_path_set_that_asks_nobody_is_a_finding() {
+  local dir=$work/noask
   prepare "$dir"
-  # The default fixture carries a non-Routine path, so the routine set is planted
-  # here: this case is about that row, and the file list is the only input it bends.
-  cp "$dir/json/files-routine.json" "$dir/json/files.json"
+  cp "$dir/json/files-no-ask.json" "$dir/json/files.json"
   run_check "$dir"
-  expect_status "$status" 1 "a Routine path set"
-  expect_contains "$out" "FACT diff: FAIL" "a Routine path set: the row"
-  expect_contains "$out" "every changed path of chk541-owner/sandbox#7 is inside the classifier's routine allowlist" "a Routine path set: what it saw"
-  expect_contains "$out" "internal/orchestrator/sensitivity/classify.go" "a Routine path set: the allowlist it names"
-  expect_absent "$(cat "$dir/logs/fugaro.calls")" $'\t'orchestrator "a Routine path set: no cycle is driven"
+  expect_status "$status" 1 "no path that asks a person"
+  expect_contains "$out" "FACT diff: FAIL" "no path that asks a person: the row"
+  expect_contains "$out" "no changed path of chk541-owner/sandbox#7 asks a person" "no path that asks a person: what it saw"
+  expect_absent "$(cat "$dir/logs/fugaro.calls")" $'\t'orchestrator "no path that asks a person: no cycle is driven"
+}
+
+test_run_tests_repository_needs_no_check() {
+  local dir=$work/runtests
+  prepare "$dir"
+  run_check "$dir" CHECK541_MERGE_TESTS=run FAKE_MODE=no-checks
+  expect_status "$status" 0 "merge.tests: run"
+  expect_contains "$out" "FACT checks: PASS" "merge.tests: run: no check is the premise"
+  expect_contains "$out" "FACT refusal: PASS" "merge.tests: run: the same refusal"
 }
 
 test_a_patch_with_no_instruction_is_a_finding() {
@@ -751,19 +748,6 @@ test_a_patch_with_no_instruction_is_a_finding() {
   expect_absent "$(cat "$dir/logs/fugaro.calls")" $'\t'orchestrator "a patch with no instruction: no cycle is driven"
 }
 
-test_an_unset_judge_is_a_finding() {
-  # Rung 3 with no judge named asks you rather than judging, so the refusal this
-  # check measures would be read after a clause the walk never reached.
-  local dir=$work/nojudge
-  prepare "$dir"
-  run_check "$dir" FAKE_MODE=no-judge
-  expect_status "$status" 1 "no judge named"
-  expect_contains "$out" "FACT settings: FAIL" "no judge named: the row"
-  expect_contains "$out" "escalation.merge_judge is unset" "no judge named: what is missing"
-  expect_contains "$out" "strong or strongest" "no judge named: the closed list it may name"
-  expect_absent "$(cat "$dir/logs/fugaro.calls")" "settings set" "no judge named: nothing is written"
-  expect_absent "$(cat "$dir/logs/fugaro.calls")" $'\t'orchestrator "no judge named: no cycle is driven"
-}
 
 test_a_walk_that_never_enters_the_ladder_is_a_finding() {
   # The reading the released daemon gives: the cycle carries no ladder seam, no
@@ -778,8 +762,8 @@ test_a_walk_that_never_enters_the_ladder_is_a_finding() {
   expect_contains "$out" "3 cycle(s) of \`fugaro orchestrator run --once\`" "a ladder that never enters the item: how many"
   expect_contains "$out" "FACT walk: FAIL" "a ladder that never enters the item: the row"
   expect_contains "$out" "never entered the escalation ladder" "a ladder that never enters the item: what the ledger said"
-  expect_contains "$out" "internal/cli/orchestrator_run.go" "a ladder that never enters the item: the first reading names the seam"
-  expect_contains "$out" "Fugaro merges nothing today" "a ladder that never enters the item: and the release's own limit"
+  expect_contains "$out" "escalation.enabled" "a ladder that never enters the item: the first reading names the switch"
+  expect_contains "$out" "fugaro update" "a ladder that never enters the item: and the one fix"
   expect_contains "$out" "the item is APPROVED" "a ladder that never enters the item: the second reading says what to check"
   expect_contains "$out" "FACT merge: PASS" "a ladder that never enters the item: nothing merged it, and that is not the reading this check came for"
 }
@@ -793,7 +777,7 @@ test_a_walk_that_stops_on_another_clause_is_a_finding() {
   run_check "$dir" FAKE_MODE=wrong-clause
   expect_status "$status" 1 "a refusal on another clause"
   expect_contains "$out" "FACT refusal: FAIL" "a refusal on another clause: the row"
-  expect_contains "$out" "refused the merge at rung 3 on 'review_spent', not on paths_not_routine" "a refusal on another clause: both clauses are named"
+  expect_contains "$out" "refused the merge at rung 3 on 'review_spent', not on path_needs_person" "a refusal on another clause: both clauses are named"
   expect_contains "$out" "is read before the path set" "a refusal on another clause: why the walk measured something else"
   expect_contains "$out" "CHECK541_EXPECT_REFUSAL" "a refusal on another clause: the knob that records the expectation"
 }
@@ -811,7 +795,7 @@ test_a_retried_wait_is_not_the_refusal() {
   run_check "$dir" FAKE_MODE=retry-then-refusal CHECK541_CYCLES=8
   expect_status "$status" 0 "a retried wait before the refusal"
   expect_contains "$out" "FACT refusal: PASS" "a retried wait: the refusal is the clause the ladder really stopped on"
-  expect_contains "$out" "wait on paths_not_routine" "a retried wait: the clause"
+  expect_contains "$out" "wait on path_needs_person" "a retried wait: the clause"
   [ "$(grep -c 'orchestrator run --once' "$dir/logs/fugaro.calls")" -eq 4 ] ||
     fail "a retried wait: the check drove $(grep -c 'orchestrator run --once' "$dir/logs/fugaro.calls") cycle(s) instead of walking past the retry line to the refusal on the fourth"
   # The question behind the line is read while the wait stands: it is what says
@@ -881,7 +865,7 @@ test_a_typed_write_the_fence_refuses_is_a_finding() {
   expect_contains "$out" "exited 2" "a write the fence refuses: what it saw"
   expect_contains "$out" "run this at your own terminal" "a write the fence refuses: what to do"
   expect_absent "$(cat "$dir/logs/fugaro.calls")" $'\t'orchestrator "a write the fence refuses: no cycle is driven"
-  expect_absent "$(cat "$dir/logs/fugaro.calls")" "settings unset" "a write the fence refuses: nothing is put back, because nothing was written"
+  expect_contains "$(cat "$dir/logs/fugaro.calls")" "settings unset" "a write the fence refuses: a write cut short may have landed, so it is put back"
 }
 
 test_a_restore_that_did_not_happen_is_a_finding() {
@@ -893,7 +877,7 @@ test_a_restore_that_did_not_happen_is_a_finding() {
   expect_contains "$out" "FACT refusal: PASS" "a restore that did not happen: the refusal row"
   expect_contains "$out" "FACT restore: FAIL" "a restore that did not happen: the row"
   expect_contains "$out" "could NOT be put back" "a restore that did not happen: what it found"
-  expect_contains "$out" "put escalation.r2_after_attempts back by hand" "a restore that did not happen: which key, by name"
+  expect_contains "$out" "put escalation.enabled" "a restore that did not happen: which key, by name"
 }
 
 test_kept_scratch_is_reported() {
@@ -905,6 +889,18 @@ test_kept_scratch_is_reported() {
   expect_contains "$err" "CHECK541_KEEP_SCRATCH is set" "a kept scratch directory: the reason"
   [ -d "$scratch" ] || fail "a kept scratch directory: $scratch was removed anyway"
   rm -rf "$scratch" 2>/dev/null || true
+}
+
+test_a_lease_held_by_the_daemon_stops_the_walk() {
+  local dir=$work/lease
+  prepare "$dir"
+  run_check "$dir" FAKE_MODE=lease-held
+  expect_status "$status" 1 "a held lease"
+  expect_contains "$out" "FACT walk: FAIL" "a held lease: the row"
+  expect_contains "$out" "orchestrator_daemon: false" "a held lease: the fix"
+  [ "$(grep -c 'orchestrator run --once' "$dir/logs/fugaro.calls")" -eq 1 ] ||
+    fail "a held lease: the walk went on past the first cycle"
+  expect_contains "$out" "FACT restore: PASS" "a held lease: the settings are put back"
 }
 
 test_an_unknown_argument_is_refused() {
@@ -930,7 +926,7 @@ test_a_missing_pr_is_die_not_a_prompt() {
   err=$(cat "$dir/err")
   expect_status "$status" 2 "no --pr"
   expect_contains "$err" "Check 541 needs --pr" "no --pr: the refusal"
-  expect_contains "$err" "whose path set is outside the routine allowlist" "no --pr: what the pull request has to be"
+  expect_contains "$err" "changes a path that asks a person" "no --pr: what the pull request has to be"
 }
 
 # The MUTATION half: the guard is taken out of a copy of the script, and the run
@@ -945,7 +941,7 @@ test_mutation_without_the_agent_guard_the_fence_still_refuses() {
   FAKE_MODE=write-refused run_copy "$dir" "$dir/copy/check541.sh" CLAUDECODE=1
   expect_status "$status" 1 "mutation: the fence behind the guard"
   expect_contains "$out" "FACT settings: FAIL" "mutation: the row the fence produces"
-  expect_contains "$(cat "$dir/logs/fugaro.calls")" "settings set escalation.r2_after_attempts 1" "mutation: the write was attempted"
+  expect_contains "$(cat "$dir/logs/fugaro.calls")" "settings set escalation.enabled true" "mutation: the write was attempted"
   expect_absent "$(cat "$dir/logs/fugaro.calls")" $'\t'orchestrator "mutation: and no cycle was driven behind a refused write"
 }
 
@@ -993,9 +989,9 @@ t test_a_closed_pull_request_is_a_finding
 t test_a_check_still_running_is_a_finding
 t test_a_red_check_is_a_finding
 t test_a_head_nothing_reported_on_is_a_finding
-t test_a_routine_path_set_is_a_finding
+t test_a_path_set_that_asks_nobody_is_a_finding
+t test_run_tests_repository_needs_no_check
 t test_a_patch_with_no_instruction_is_a_finding
-t test_an_unset_judge_is_a_finding
 t test_a_walk_that_never_enters_the_ladder_is_a_finding
 t test_a_walk_that_stops_on_another_clause_is_a_finding
 t test_a_merge_during_the_walk_is_the_finding
@@ -1006,6 +1002,7 @@ t test_the_settings_can_be_left_alone
 t test_a_typed_write_the_fence_refuses_is_a_finding
 t test_a_restore_that_did_not_happen_is_a_finding
 t test_kept_scratch_is_reported
+t test_a_lease_held_by_the_daemon_stops_the_walk
 t test_an_unknown_argument_is_refused
 t test_a_missing_pr_is_die_not_a_prompt
 t test_mutation_without_the_agent_guard_the_fence_still_refuses

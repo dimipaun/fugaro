@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check 540 — a stalled, Routine sandbox pull request walks R0 to R3, merges, and
+# Check 540 — a stalled sandbox pull request walks R0 to R3, merges, and
 # leaves its follow-ups pending.
 #
 # Plan task E15 (docs/outer-loop-escalation/implementation-plan.md) writes this
@@ -15,16 +15,14 @@
 #   * the installation the sandbox checkout belongs to (`fugaro doctor --json`)
 #     and the pull request the walk is about, read from the host with `gh pr
 #     view`: it has to be an OPEN **draft**, because readying a stalled draft is
-#     the one thing `escalation.ready_drafts` switches on and the row below turns
-#     it on for the length of this check only;
-#   * the two ladder settings this check needs and nothing else: it reads
-#     `escalation.merge_judge` (a merge at rung 3 needs a judge named — an unset
-#     grade is a question for you rather than a landing) and it writes
-#     `escalation.ready_drafts=true` and `escalation.r2_after_attempts=1` into the
-#     **local** layer so that the walk completes while you watch. Both writes are
-#     the owner's own hand (D846, D1026): no `--yes` is passed and nothing is
-#     asked, an agent's session is refused one of them at the fence, and the
-#     restore row puts each key back where it was;
+#     what `escalation.ready_drafts` switches on (CHECK540_MERGE_TESTS=run wants
+#     a pull request that is NOT a draft: a draft with no check asks you);
+#   * the ladder settings this check needs: it writes `escalation.enabled=true`,
+#     `escalation.ready_drafts=true` (not with CHECK540_MERGE_TESTS=run) and
+#     `escalation.r2_after_attempts=1` into the **local** layer so that the walk
+#     completes while you watch. The writes are the owner's own hand (D846,
+#     D1026): no `--yes` is passed and nothing is asked, an agent's session is
+#     refused at the fence, and the restore row puts each key back;
 #   * the walk itself, driven through the daemon's own cycle
 #     (`fugaro orchestrator run --once`, one cycle per invocation, the lease
 #     released between them) until the pull request is merged or the bound is
@@ -51,13 +49,17 @@
 # Usage:      bash scripts/live-checks/check540.sh --sandbox <checkout> --item <work item> --pr <number>
 #             bash scripts/live-checks/check540.sh --sandbox <checkout> --item <item> --pr <n> --dry-run
 #             bash scripts/live-checks/check540.sh --help
+# Repository: it needs merge rules (`merge.rules` in its fugaro.yaml on the base
+#             branch, or the project's `escalation.merge_rules`). Run the check
+#             twice: on one with CI on pull requests, and on one with
+#             `merge.tests: run` (CHECK540_MERGE_TESTS=run).
 # Needs:      bash, mktemp, date, python3 (every --json document is read with
 #             it), gcloud (authenticated as YOU), gh (as YOU, with read access to
 #             the sandbox repository) and fugaro (the installed release).
 # Where:      your own terminal and the **sandbox project and repository** only.
 #             A coding agent's session is refused by name, as are a project or an
 #             account naming belong.
-# Creates:    two local settings for the length of the run, put back by the
+# Creates:    up to three local settings for the length of the run, put back by the
 #             restore; whatever the daemon's own runs cost (the rebase, the
 #             stronger pass, the review at the rebased head, the judge — all
 #             covered by the item's approval, D2042); one scratch directory,
@@ -68,7 +70,7 @@
 # Runs:       by YOU. No agent runs any step of it, and its own test
 #             (check540_test.sh) drives it against fake tools only.
 # Cleanup:    the scratch directory, removed from the exit trap even on a failed
-#             assertion or a Ctrl-C; the two settings, put back by the restore.
+#             assertion or a Ctrl-C; the settings, put back by the restore.
 #             The pull request is **merged** by the walk and is not undone — that
 #             is the thing being measured — and its branch and the follow-ups are
 #             yours to deal with afterwards.
@@ -89,7 +91,8 @@
 # (1: leave the ladder's settings alone — what you want when you have already
 # turned them on for a walk you are watching), EXPECT_FOLLOWUPS (1: the landing
 # is expected to have left something open; 0 records that a clean landing is what
-# you expected), REGION (us-east5), CYCLES (90), POLL_SECONDS (60),
+# you expected), MERGE_TESTS (run: the repository has `merge.tests: run`),
+# REGION (us-east5), CYCLES (90), POLL_SECONDS (60),
 # WALK_TIMEOUT_SECONDS (5400), CYCLE_TIMEOUT_SECONDS (600) and
 # CLI_TIMEOUT_SECONDS (180).
 set -Eeuo pipefail
@@ -171,6 +174,7 @@ FIRST_MOVE_EPOCH=""
 RUNGS_SEEN=""
 WAIT_LINE=""
 CYCLES_DRIVEN=0
+LEASE_HELD=""
 WALK_STOPPED=""
 # SETTINGS_LOG is what this check wrote for its own run, one `key<TAB>value<TAB>
 # before` line per write, where `before` is what the local layer held before it
@@ -540,6 +544,18 @@ step_pull_request() {
     return 0
     ;;
   esac
+  if [ "$MERGE_TESTS" = run ]; then
+    if [ "$PR_DRAFT" = true ]; then
+      fact pull-request FAIL "the pull request ${SLUG}#${PR} is a draft: with merge.tests: run and no CI a draft asks you instead of merging. Point --pr at a stalled pull request that is not a draft"
+      return 0
+    fi
+    if [ -z "$HEAD_BEFORE" ]; then
+      unmeasured pull-request "gh pr view answered without a head: what it printed is in $SCRATCH/pr.out"
+      return 0
+    fi
+    fact pull-request PASS "the pull request ${SLUG}#${PR} is OPEN and not a draft at head ${HEAD_BEFORE:0:8} (merge.tests: run)"
+    return 0
+  fi
   if [ "$PR_DRAFT" != true ]; then
     fact pull-request FAIL "the pull request ${SLUG}#${PR} is open and NOT a draft: readying a stalled draft is the one thing escalation.ready_drafts switches on (D2041), so a pull request that is already ready measures nothing about it. Convert it back to a draft (\`gh api graphql -f query='mutation{convertPullRequestToDraft(input:{pullRequestId:\"<id>\"}){clientMutationId}}'\`) and run this check again, or point --pr at a stalled draft of this repository"
     return 0
@@ -551,8 +567,7 @@ step_pull_request() {
   fact pull-request PASS "the pull request ${SLUG}#${PR} is OPEN and a DRAFT at head ${HEAD_BEFORE:0:8} (read with gh pr view): a stalled draft is what the ladder's rung 3 readies under escalation.ready_drafts, and it is the pull request every row below is about"
 }
 
-# step_settings: the two switches this check needs, and the judge's grade it has
-# to find already named. Each write is the owner's own hand (D846, D1026): no
+# step_settings: the switches this check needs. Each write is the owner's own hand (D846, D1026): no
 # --yes is passed — a typed write is refused in a coding agent's session whatever
 # --yes says, and at your terminal it asks nothing — and both are put back by the
 # restore from the values this step reads first.
@@ -561,28 +576,22 @@ step_settings() {
     unmeasured settings "there is no installation whose settings could be read: the row above says why"
     return 0
   fi
-  if ! read_setting escalation.merge_judge "$SCRATCH/judge.before"; then
-    unmeasured settings "fugaro settings get escalation.merge_judge --json did not answer (exit ${BOUNDED_STATUS}): this check cannot say whether the ladder has a judge named, and a merge at rung 3 with none is a question for you rather than a landing. What it printed is in $SCRATCH/get-escalation_merge_judge.err"
-    return 0
-  fi
-  local judge
-  judge=$(field "$SCRATCH/judge.before" value)
-  if [ -z "$judge" ]; then
-    fact settings FAIL "escalation.merge_judge is unset on this installation, so the ladder's rung 3 asks you instead of judging and nothing merges by itself (escalation.Grades is the closed list: strong or strongest). Name one once, at your terminal — \`fugaro settings set escalation.merge_judge strong\` — and run this check again. Nothing below can merge without it"
-    return 0
-  fi
   if [ -n "$SKIP_SETTINGS" ]; then
-    fact settings INFO "not written (CHECK540_SKIP_SETTINGS): escalation.merge_judge is '${judge}' and the two switches below were left as they are, so the walk runs on the settings this installation already has"
+    fact settings INFO "not written (CHECK540_SKIP_SETTINGS): the walk runs on the settings this installation already has"
     return 0
   fi
   local wrote=""
-  write_setting escalation.ready_drafts true "it lets the ladder ready the stalled draft above" || return 0
-  wrote="escalation.ready_drafts=true"
+  write_setting escalation.enabled true "without it no rung is walked" || return 0
+  wrote="escalation.enabled=true"
+  if [ "$MERGE_TESTS" != run ]; then
+    write_setting escalation.ready_drafts true "it lets the ladder ready the stalled draft above" || return 0
+    wrote="${wrote}, escalation.ready_drafts=true"
+  fi
   write_setting escalation.r2_after_attempts 1 "so the item reaches rung 2 and then rung 3 while you watch rather than on the shipped clock of hours" || return 0
   wrote="${wrote}, escalation.r2_after_attempts=1"
   local before_list
   before_list=$(awk -F'\t' '{ printf "%s=%s ", $1, $3 }' "$SETTINGS_LOG" 2>/dev/null | sed 's/ $//')
-  fact settings PASS "escalation.merge_judge is '${judge}', and for the length of this check the local layer holds ${wrote} (it held ${before_list:-nothing}, read with fugaro settings get --json and put back by the restore): the writes are the owner's own hand, so no --yes was passed and none of them asked you anything"
+  fact settings PASS "for the length of this check the local layer holds ${wrote} (it held ${before_list:-nothing}, read with fugaro settings get --json and put back by the restore): the writes are the owner's own hand, so no --yes was passed and none of them asked you anything"
 }
 
 # read_setting KEY DEST: the value a run gets for KEY and the value the local
@@ -609,6 +618,8 @@ write_setting() { # write_setting KEY VALUE WHY
     return 1
   fi
   before=$(awk -F'\t' '$1 == "level" && $2 == "local" { print $3; exit }' "$SCRATCH/get-${keyfile}.before" 2>/dev/null || true)
+  # Logged first: a write that is cut short may still have landed.
+  printf '%s\t%s\t%s\n' "$key" "$value" "${before:-unset}" >>"$SETTINGS_LOG"
   run_bounded "$CLI_TIMEOUT" "set-${keyfile}" "$SANDBOX" "$FUGARO_BIN" settings set "$key" "$value" --layer local
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
     local said
@@ -616,7 +627,6 @@ write_setting() { # write_setting KEY VALUE WHY
     fact settings FAIL "fugaro settings set ${key} ${value} --layer local exited ${BOUNDED_STATUS} in ${SANDBOX}, so ${why} cannot be measured. What it said: ${said:-nothing}. If the refusal is the typed fence, it is the one write a coding agent's session may not make: run this at your own terminal"
     return 1
   fi
-  printf '%s\t%s\t%s\n' "$key" "$value" "${before:-unset}" >>"$SETTINGS_LOG"
   say "wrote ${key}=${value} into the local layer of ${SANDBOX} (it was ${before:-unset}; the restore puts it back)"
   return 0
 }
@@ -643,6 +653,11 @@ step_walk() {
     run_bounded "$CYCLE_TIMEOUT" "cycle-${cycle}" "$SANDBOX" "$FUGARO_BIN" orchestrator run --once
     if [ "$BOUNDED_TIMED_OUT" = yes ]; then
       say "cycle ${cycle} did not finish within ${CYCLE_TIMEOUT}s and was ended"
+    fi
+    if grep -q 'is driven by another daemon' "$SCRATCH/cycle-${cycle}.err" 2>/dev/null; then
+      LEASE_HELD=yes
+      fact walk FAIL "another daemon holds this project's lease, so no cycle runs. Set orchestrator_daemon: false in ~/.config/fugaro/projects/<project>.local.yaml, wait for the daemon to drop the project, run this check, then set it back to true"
+      return 0
     fi
     if ! read_ledger; then
       unmeasured walk "fugaro escalation show ${ITEM} --json did not answer after cycle ${cycle} (exit ${BOUNDED_STATUS}): the ledger this check reads the rungs from could not be read. What it printed is in $SCRATCH/show.err"
@@ -778,7 +793,7 @@ pull_request_merged() { # pull_request_merged
 step_walk_row() {
   if [ -z "$ITEM" ] || [ -z "$RUNGS_SEEN" ]; then
     if grep -q 'no work item\|never entered' "$SCRATCH/show.err" 2>/dev/null; then
-      fact walk FAIL "the ledger of ${PROJECT} holds nothing for ${ITEM} after ${CYCLES_DRIVEN} cycle(s) (\`fugaro escalation show ${ITEM}\` answers 'no work item' or 'never entered the escalation ladder', so no rung was ever walked for it). Two readings, and they are different findings. (1) The daemon you are running was built without the ladder's seam — the cycle internal/cli/orchestrator_run.go builds carries no Ladder, so escalation.Decide is never called, no rung is walked and \`fugaro escalation ls\` answers an empty list. That is the known limit 0.26.0 ships (docs/releases/v0.26.0.md: 'Fugaro merges nothing today'); check \`fugaro version\` and run this again on the release that wires it. (2) Your build carries the seam and the ladder really did not act: read \`fugaro orchestrator events\` for the cycles above, and check that the item is APPROVED and that its runs are terminal — an item the ladder may not launch runs for is an item it cannot walk"
+      fact walk FAIL "the ledger of ${PROJECT} holds nothing for ${ITEM} after ${CYCLES_DRIVEN} cycle(s) (\`fugaro escalation show ${ITEM}\` answers 'no work item' or 'never entered the escalation ladder', so no rung was ever walked for it). Two readings, and they are different findings. (1) The ladder never ran: check that \`fugaro settings get escalation.enabled\` reads true and, if this installation has no orchestrator identity, run \`fugaro update\`. (2) The ladder ran and really did not act: read \`fugaro orchestrator events\` for the cycles above, and check that the item is APPROVED and that its runs are terminal — an item the ladder may not launch runs for is an item it cannot walk"
       return 0
     fi
     unmeasured walk "the ledger could not be read for ${ITEM}: what the read answered is in $SCRATCH/show.out and $SCRATCH/show.err"
@@ -809,7 +824,7 @@ step_merge() {
     fact merge PASS "the pull request ${SLUG}#${PR} is MERGED at ${MERGED_AT}${changed}, read with gh pr view: the ladder landed it, and the merge is at the host rather than only in the ledger"
     return 0
   fi
-  fact merge FAIL "the pull request ${SLUG}#${PR} is ${PR_STATE:-unreadable} after ${CYCLES_DRIVEN} cycle(s) and the walk stopped because ${WALK_STOPPED}. Rung 3 is the merge rung: a walk that reached it and left the pull request open is the ladder asking YOU something — \`fugaro orchestrator events\` holds the refusal's own clause (a non-Routine path set, a veto, a draft still held, CI read red), and the question is waiting for you in \`fugaro orchestrator state --brief\`"
+  fact merge FAIL "the pull request ${SLUG}#${PR} is ${PR_STATE:-unreadable} after ${CYCLES_DRIVEN} cycle(s) and the walk stopped because ${WALK_STOPPED}. Rung 3 is the merge rung: a walk that reached it and left the pull request open is the ladder asking YOU something — \`fugaro orchestrator events\` holds the refusal's own clause (a path that asks a person, no merge rules, a veto, a draft still held, CI read red), and the question is waiting for you in \`fugaro orchestrator state --brief\`"
 }
 
 # step_time_to_merge: the figure the check is named for. It is measured and not
@@ -946,8 +961,8 @@ plan() {
   say "CHECK 540 plan (dry run: nothing below is run, and no row in the block was measured)"
   say "  [read] fugaro doctor --json in ${SANDBOX} — the installation this checkout belongs to, and gh repo view --json nameWithOwner for the repository"
   say "  [read, host] gh pr view ${PR:-<n>} --repo ${SLUG:-<owner/name>} --json state,isDraft,headRefOid,mergedAt — the pull request has to be OPEN and a DRAFT: readying a stalled draft is the one thing escalation.ready_drafts switches on"
-  say "  [read] fugaro settings get escalation.merge_judge --json — a merge at rung 3 needs a judge named; unset, the ladder asks you instead of landing"
-  for key in escalation.ready_drafts escalation.r2_after_attempts; do
+  for key in escalation.enabled escalation.ready_drafts escalation.r2_after_attempts; do
+    [ "$key" = escalation.ready_drafts ] && [ "$MERGE_TESTS" = run ] && continue
     say "  [write, YOUR OWN HAND] fugaro settings set ${key} ... --layer local — put back by the restore (no --yes: the typed write asks nothing at your terminal and is refused in a coding agent's session)"
   done
   say "  [network, BILLABLE, drives the daemon] fugaro orchestrator run --once in ${SANDBOX}, up to ${CYCLES} cycle(s) every ${POLL_SECONDS}s under a ${WALK_TIMEOUT}s bound — the ladder's own runs (the rung 0 rebase, the rung 2 pass, the review at the rebased head, the judge, the merge) are launched by the daemon and covered by the item's approval"
@@ -1065,6 +1080,7 @@ esac
 DRY_RUN=${CHECK540_DRY_RUN:-$DRY_RUN_CLI}
 KEEP_SCRATCH=${CHECK540_KEEP_SCRATCH:-}
 SKIP_SETTINGS=${CHECK540_SKIP_SETTINGS:-}
+MERGE_TESTS=${CHECK540_MERGE_TESTS:-ci}
 EXPECT_FOLLOWUPS=${CHECK540_EXPECT_FOLLOWUPS:-1}
 REGION=${CHECK540_REGION:-us-east5}
 CYCLES=${CHECK540_CYCLES:-90}
@@ -1117,6 +1133,7 @@ main() {
     return 0
   fi
   step_walk
+  [ -z "$LEASE_HELD" ] || return 0
   step_walk_row
   step_merge
   step_time_to_merge

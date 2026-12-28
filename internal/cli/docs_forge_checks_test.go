@@ -73,7 +73,7 @@ var forgeCheckEntries = []forgeCheckEntry{
 		settles: []string{"d614", "d615", "checks: read", "commit statuses: read"},
 		prereqs: []string{"a release", "sandbox", "settings", "installation"},
 		commands: []string{
-			"go test -tags live ./internal/gitprov/github/ -run Checks -count=1",
+			"go test -tags live -run TestLiveGitHubChecks -count=1 -v ./internal/gitprov/github/",
 		},
 	},
 	{

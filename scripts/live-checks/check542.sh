@@ -980,16 +980,16 @@ step_daemon_identity() {
     missing="${missing}the account ${DAEMON} could not be read (gcloud iam service-accounts describe exited ${DAEMON_STATUS}: ${DAEMON_READ:-nothing}) — internal/infra's OrchestratorAccountID is 'fugaro-orch' and the installation module creates that account for an installation that opted into an orchestrator, so a NOT_FOUND here is that half missing and any other error is your own account's permission to read it; "
   fi
   if [ -z "$DAEMON_CLASS_ENV" ]; then
-    missing="${missing}no environment entry of the service's revision names an orchestrator class at all (internal/credsvc's AuthConfig.OrchestratorAccounts is the list the merge mint's caller is matched against, and the environment set internal/cli/credentials_serve.go reads — FUGARO_PROJECT, FUGARO_JOB_ACCOUNTS and the rest — carries no name for it, nor does deploy/terraform/gcp/modules/installation/credentials.tf publish one); "
+    missing="${missing}no environment entry of the service's revision names an orchestrator class at all (internal/credsvc's AuthConfig.OrchestratorAccounts is the list the merge mint's caller is matched against, and the environment set internal/cli/credentials_serve.go reads — FUGARO_PROJECT, FUGARO_JOB_ACCOUNTS and the rest — carries no name for it, which the installation module's credentials.tf publishes as FUGARO_ORCHESTRATOR_ACCOUNTS); "
   fi
   if [ -z "$DAEMON_INVOKER" ]; then
     if [ -n "$IAM_READ" ]; then
       missing="${missing}the invoker policy of ${SERVICE_NAME} could not be read (gcloud run services get-iam-policy exited ${IAM_STATUS}: ${IAM_READ}), so whether ${DAEMON} may invoke the service is not settled either way; "
     else
-      missing="${missing}${DAEMON} holds no roles/run.invoker on ${SERVICE_NAME} in ${PROJECT} (the caller's grant is Terraform, and it is not carried yet); "
+      missing="${missing}${DAEMON} holds no roles/run.invoker on ${SERVICE_NAME} in ${PROJECT} (the caller's grant is Terraform's); "
     fi
   fi
-  fact daemon-identity FAIL "the merge mint has no caller on this installation: ${missing}this is not a defect in the route — SECURITY.md says it in one line ('the route ships inert on this tree'): the grant that would let a daemon's account invoke the service, and the variable that names it, are Terraform and are not carried yet, and the daemon builds no label seams either while internal/cli/orchestrator_labels.go's orchestratorLabelIdentity is nil (F19, O2). The route exists in the binary and refuses every caller with the class's own refusal until the installation names its daemon. An installation converges by becoming that one; until it does, the mint rows below can only report that refusal, and the permission rows above are the half of D2048 you can settle today"
+  fact daemon-identity FAIL "the merge mint has no caller on this installation: ${missing}run \`fugaro update\`, which wires all three. Until then the mint rows below can only report that refusal, and the permission rows above are the half of D2048 you can settle today"
 }
 
 # mint_token ACCOUNT KEY: put an ID token for ACCOUNT, minted by impersonation,
@@ -1189,7 +1189,7 @@ step_mint() {
     ;;
   refusal)
     if [ "$MINT_ERROR" = unverified_job_identity ]; then
-      fact mint FAIL "the service refused the daemon's own token with ${MINT_ERROR} (HTTP ${MINT_STATUS}): the route admits one class and this installation names none of it, so the caller is refused before anything is read (no audit line is written for a refusal taken before an identity exists — correctly). This is the state SECURITY.md calls 'the route ships inert on this tree' and the daemon-identity row above names its three missing halves; the refusal is the route behaving as documented, and the row is a finding about this installation rather than about the code"
+      fact mint FAIL "the service refused the daemon's own token with ${MINT_ERROR} (HTTP ${MINT_STATUS}): the route admits one class and this installation names none of it, so the caller is refused before anything is read (no audit line is written for a refusal taken before an identity exists — correctly). The daemon-identity row above names what is missing (run \`fugaro update\`); the refusal is the route behaving as documented, and the row is a finding about this installation rather than about the code"
       return 0
     fi
     fact mint FAIL "the service refused the mint of ${SLUG}#${PR} at head ${HEAD:0:8}: $(mint_answer_text mint). The caller WAS admitted (${MINT_ERROR} is answered after the class check), so this is a refusal of the call or of the state behind it: a request_refused names the body or the repository it resolved, state_unavailable names the rate (ten mints per repository per hour, per instance), the bundle, the App key, the operator's stop switch, or the gate's own refusal — a gate refusal is where a moved head or a bypass list shows up as this same status, and it is logged (credsvc: the merge mint's gate refused) with the class of the failure"
