@@ -32,12 +32,13 @@
 #     D785, so step 2 stops and says the line when it is missing) and its `allow_data_to` names this repository
 #     (D1b's written safeguard), the operator's config carries
 #     `routing.claude: {via: openrouter, models: [claude-sonnet-5-5]}` and the
-#     node is published — the job's environment names `FUGARO_MODEL_PRICES` and
-#     `fugaro budget prices` prices the routed ID. One half without the other
-#     routes nothing. The repository config still refuses a `routing:` key of
+#     node is published, and `fugaro budget prices` prices the routed ID. A
+#     shared job carries no price table: a run reads prices from the policy.
+#     One half without the other routes nothing. The repository config still refuses a `routing:` key of
 #     its own (D1a, KnownFields);
 #   * the two compared runs (steps 3 and 4), one direct and one routed, the same
-#     committing task each: the reviewer stage's own `model call` lines from
+#     committing task each, both in the cloud (a local run writes no Cloud
+#     Logging line, so `local_runs.max_jobs` is 0 until the check ends): the reviewer stage's own `model call` lines from
 #     Cloud Logging — `route` (absent on a direct call, and its absence is the
 #     evidence), `serving_model`, `priced_as` and the token counts — and each
 #     run's record for `cost.model_usd`. THE NUMBER is the routed run's
@@ -165,6 +166,7 @@ REGION_USED=""
 REPO=""
 SANDBOX_REAL=""
 CONFIG_PATH=""
+LOCAL_CONFIG=""
 STATE_WORD=""
 ROUTE_FOUND=""
 CLAIM_PRICED=""
@@ -943,24 +945,27 @@ step_switch() {
     fact switch FAIL "with routing.claude.via written into ${SANDBOX}/fugaro.yaml, fugaro validate exited 0: a repository config decodes with KnownFields(true) (internal/config/config.go), so a key the repository's file has no shape for must be REFUSED and not ignored — that refusal is the half of D1a a reader is most likely to assume. What it printed is in $SCRATCH/validate-repo.out"
     return 0
   fi
-  say "reading the price half: fugaro budget prices, and the job's environment through fugaro update"
+  say "reading the price half: fugaro update, then fugaro budget prices"
   run_tee update-switch "$SANDBOX" "$FUGARO_BIN" update --project "$PROJECT" || true
   ENV_WRITTEN=yes
   run_bounded "$CLI_TIMEOUT" prices "$SANDBOX" "$FUGARO_BIN" budget prices --project "$PROJECT"
   local prices="unread"
   prices=$(tr '\n' ' ' <"$SCRATCH/prices.out" 2>/dev/null | head -c 300)
-  local job_envs
-  read_jobs jobs-after-update
-  job_envs=${JOB_ENVS:-}
-  if ! grep -Fq 'FUGARO_MODEL_PRICES' <<<"$job_envs"; then
-    fact switch FAIL "the repository's job environment does not name FUGARO_MODEL_PRICES after 'fugaro update' (it names: ${job_envs:-unread}): the price of the ID the switch sends travels through the job's environment (internal/pricing/overrides.go, written at internal/infra/spec.go), so a routed run whose job carries no price table is charged from a fallback. Read $SCRATCH/update-switch.out for what the update said"
-    return 0
-  fi
   if ! grep -Fq -- "$CLAIM_ID" <<<"$prices"; then
     fact switch FAIL "fugaro budget prices does not print ${CLAIM_ID} (it printed: ${prices:-nothing}): the row a routed call is charged from is the one this step prices, and a routed run charged from a fallback is the thing this row exists to catch"
     return 0
   fi
-  fact switch PASS "the route entry ${route} claims ${CLAIM_ID} with allow_data_to naming ${REPO}, the operator config carries the switch via: ${route} --models ${PIN_ID} and the published node reads .policy.routing=${node_routing}, the checkout refuses a routing: key of its own (fugaro validate exited ${repo_status}: ${repo_out}), the job's environment names FUGARO_MODEL_PRICES and fugaro budget prices prints the ID"
+  fact switch PASS "the route entry ${route} claims ${CLAIM_ID} with allow_data_to naming ${REPO}, the operator config carries the switch via: ${route} --models ${PIN_ID} and the published node reads .policy.routing=${node_routing}, the checkout refuses a routing: key of its own (fugaro validate exited ${repo_status}: ${repo_out}), and fugaro budget prices prints the ID"
+}
+
+# runs_in_the_cloud: a machine that opted into local runs would run the task here,
+# where no `model call` line reaches Cloud Logging. cleanup puts the file back.
+runs_in_the_cloud() {
+  LOCAL_CONFIG=${CONFIG_PATH%.yaml}.local.yaml
+  grep -qE '^[[:space:]]+max_jobs:[[:space:]]*[1-9]' "$LOCAL_CONFIG" 2>/dev/null || return 0
+  cp "$LOCAL_CONFIG" "$SCRATCH/local-config.before" || return 1
+  run_bounded "$CLI_TIMEOUT" local-runs "$SANDBOX" "$FUGARO_BIN" settings set local_runs.max_jobs 0 --project "$PROJECT"
+  [ "$BOUNDED_STATUS" = 0 ]
 }
 
 # step_direct_routed: steps 3 and 4 — the same committing task twice, once with
@@ -973,6 +978,11 @@ step_direct_routed() {
     unmeasured routed-run "there is no claimed route and published switch to run against: the rows above say why, and no run was launched"
     return 0
   fi
+  runs_in_the_cloud || {
+    unmeasured direct-run "'fugaro settings set local_runs.max_jobs 0 --project ${PROJECT}' failed, so the run would be local and write no Cloud Logging line: $SCRATCH/local-runs.err"
+    unmeasured routed-run "no baseline: the direct run was not launched"
+    return 0
+  }
   say "the direct run: the switch written via: direct and published"
   run_bounded "$CLI_TIMEOUT" routing-direct "$SANDBOX" "$FUGARO_BIN" project routing set claude \
     --via direct
@@ -1262,6 +1272,10 @@ cleanup() {
   if [ "$RESTORED" != yes ]; then
     restore_after_abort
   fi
+  if [ -f "$SCRATCH/local-config.before" ] && ! cp "$SCRATCH/local-config.before" "$LOCAL_CONFIG"; then
+    RESTORE_VERDICT=FAIL
+    RESTORE_NOTE="$RESTORE_NOTE ${LOCAL_CONFIG} was NOT put back: run 'fugaro settings set local_runs.max_jobs <your number> --project ${PROJECT}'."
+  fi
   FACTS_CAPTURED=$(cat "$FACTS_FILE" 2>/dev/null || true)
   remove_scratch
 }
@@ -1357,8 +1371,7 @@ on_signal() {
 # read_jobs KEY: the repository's job and the NAMES of its container's
 # environment, out of the job list the installation writes — the job is matched
 # by the repository's own FUGARO_REMOTE and by the fugaro_repo label, and only
-# the environment's NAMES are ever read (FUGARO_FIREBASE_API_KEY is a credential;
-# FUGARO_MODEL_PRICES is the price table the switch's ID is charged from). Sets
+# the environment's NAMES are ever read (FUGARO_FIREBASE_API_KEY is a credential). Sets
 # JOB_NAME and JOB_ENVS; both are empty when the list did not answer or holds no
 # job.
 read_jobs() { # read_jobs KEY
