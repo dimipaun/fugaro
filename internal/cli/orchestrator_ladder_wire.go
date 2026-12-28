@@ -22,7 +22,7 @@ func orchestratorLadderSeams(d *orchestratorDaemon) orchestrator.LadderSeams {
 	return d.breakers.Ladder(orchestrator.LadderSeams{
 		Thresholds: d.lc.EscalationThresholds(),
 		Read:       reader,
-		Launch:     &orchestratorLadderLauncher{base: d.launcher},
+		Launch:     &orchestratorLadderLauncher{base: d.launcher, merge: orchestratorLadderMerge{reader}},
 		Comment:    reader,
 		Engines:    reader,
 		Log:        &orchestratorDecideLog{db: d.db, id: d.id},
