@@ -431,6 +431,10 @@ func TestRunsWatchPrintsTheSameOutcomeAsTheDaemon(t *testing.T) {
 			// the figures the cycle itself sets on it.
 			target := f.target(t)
 			in := f.input(t)
+			if !tc.stepped {
+				// The print reads CI; the daemon's own reader drops it (D5453).
+				in = f.readCI(t)
+			}
 			in.Elapsed, in.Threshold = target.Age, target.Threshold
 			want := orchestrator.Triage(in)
 

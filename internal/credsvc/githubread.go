@@ -356,7 +356,7 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 	}
 	path := r.URL.Path
 	actions := path == PersonActionsTokenPath
-	coordinator := false
+	coordinator, orchestrator := false, false
 	perms := github.PersonReadTokenPermissions()
 	caller, err := s.cfg.Auth.VerifyPersonCaller(ctx, tok)
 	if errors.Is(err, ErrUnverifiedJob) {
@@ -372,13 +372,12 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 			// In a class and failing its checks: say that, not "not a person".
 			err = cerr
 		default:
-			// The orchestrator daemon reads what its triage reads (G6a): the
-			// coordinator's pull_requests and metadata read set, never the
+			// The orchestrator daemon reads pull requests and CI, never the
 			// person's contents read.
 			o, oerr := s.cfg.Auth.VerifyOrchestrator(ctx, tok)
 			switch {
 			case oerr == nil:
-				caller, err, perms = o, nil, github.CoordinatorTokenPermissions()
+				caller, err, orchestrator, perms = o, nil, true, github.OrchestratorReadTokenPermissions()
 			case !errors.Is(oerr, ErrUnverifiedJob):
 				err = oerr
 			}
@@ -481,10 +480,17 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		s.refuseGitHubRead(ctx, w, path, caller, br.slug, ClassAppID, StatusUnavailable, ErrorStateUnavailable, ErrGitHubReadNoAppID.Error())
 		return
 	}
-	token, expires, err := github.MintInstallationToken(ctx, github.Options{
+	opts := github.Options{
 		Owner: br.owner, Repo: br.name, AppID: appID, PrivateKey: key,
 		HTTP: s.cfg.Client, Now: s.now,
-	}, perms)
+	}
+	token, expires, err := github.MintInstallationToken(ctx, opts, perms)
+	// An installation that has not granted the CI reads keeps the narrow token,
+	// so the daemon's triage goes on reading pull requests (D5443).
+	if orchestrator && !actions && grantRefused(err) {
+		s.log.Warn("credsvc: GitHub refused the CI reads; minting without them", "repository", br.slug)
+		token, expires, err = github.MintInstallationToken(ctx, opts, github.CoordinatorTokenPermissions())
+	}
 	if err != nil {
 		// The refusal carries the class and, when GitHub answered, the status
 		// it answered with — both as FIELDS of the body and not in its
@@ -510,6 +516,22 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		return
 	}
 	s.answerGitHubRead(ctx, w, path, caller, br.slug, GitHubReadResponse{Token: token, ExpiresAt: expires, Repository: req.Repository})
+}
+
+// grantRefused reports a 4xx that asking for less may cure: not a rejected
+// JWT and not a rate limit.
+func grantRefused(err error) bool {
+	var se *httpjson.StatusError
+	if !errors.As(err, &se) || se.Status < 400 || se.Status > 499 {
+		return false
+	}
+	switch se.Status {
+	case http.StatusUnauthorized, http.StatusTooManyRequests:
+		return false
+	case http.StatusForbidden:
+		return se.RetryAfter == "" && !strings.Contains(strings.ToLower(se.Body), "rate limit")
+	}
+	return true
 }
 
 // serviceAppID is the GitHub App a read mint for one repository is signed as:

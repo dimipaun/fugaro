@@ -311,6 +311,53 @@ func (f *triageFixture) target(t *testing.T) orchestrator.TriageTarget {
 	}
 }
 
+// ciReader is the reader seam with the host's CI answer left in, as `runs
+// watch` reads it: the daemon's own reader drops it (D5453), and what the tick
+// does with a green commit is still pinned here.
+type ciReader struct{ f *triageFixture }
+
+func (r ciReader) TriageInput(ctx context.Context, _ orchestrator.TriageTarget) (orchestrator.TriageInput, error) {
+	store := runstore.Open(r.f.d.env.bucket.Bucket, appSlug, triageRunID)
+	rec, err := store.ReadRecord(ctx)
+	if err != nil {
+		return orchestrator.TriageInput{}, err
+	}
+	prov, err := r.f.triage.provider(ctx, "acme/app")
+	if err != nil {
+		return orchestrator.TriageInput{}, err
+	}
+	return GatherTriageInput(ctx, store, prov, rec)
+}
+
+// readCI puts ciReader on the tick and answers its reading.
+func (f *triageFixture) readCI(t *testing.T) orchestrator.TriageInput {
+	t.Helper()
+	f.d.tick.Triage.Read = ciReader{f}
+	in, err := ciReader{f}.TriageInput(context.Background(), f.target(t))
+	if err != nil {
+		t.Fatalf("the reading failed: %v", err)
+	}
+	return in
+}
+
+// TestDaemonTriageKeepsCIUnread: a commit the host reports green reads as
+// unknown to the daemon's triage, so a token that can read CI changes nothing
+// it decides (D5453).
+func TestDaemonTriageKeepsCIUnread(t *testing.T) {
+	f := newTriageFixture(t, green())
+	f.findings(t)
+	if in := f.input(t); in.CI != gitprov.CIUnknown || in.PR == nil {
+		t.Fatalf("the daemon reads CI %s with pull request %+v, want unknown beside the pull request", in.CI, in.PR)
+	}
+	f.step(t)
+	if f.cancelRequested(t) {
+		t.Error("the run was stopped")
+	}
+	if got := f.line(t).Text; !strings.Contains(got, string(orchestrator.ReasonCIUnknown)) {
+		t.Errorf("the line is %q, want %s", got, orchestrator.ReasonCIUnknown)
+	}
+}
+
 // TestTriageReadsCIThroughTheProvider: the CI the rule judges is the host's
 // answer about the commit the pull request is at, read through the provider,
 // and the rule never invents one. A commit the host says passed is green, a
@@ -321,7 +368,7 @@ func TestTriageReadsCIThroughTheProvider(t *testing.T) {
 	f := newTriageFixture(t, checks)
 	f.findings(t)
 
-	in := f.input(t)
+	in := f.readCI(t)
 	if in.CI != gitprov.CIGreen {
 		t.Fatalf("the read reports CI %s for a commit the host reports green", in.CI)
 	}
@@ -356,7 +403,7 @@ func TestTriageReadsCIThroughTheProvider(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			g := newTriageFixture(t, tc.checks)
 			g.findings(t)
-			if in := g.input(t); in.CI == gitprov.CIGreen {
+			if in := g.readCI(t); in.CI == gitprov.CIGreen {
 				t.Fatalf("the read reports CI green for %s", tc.name)
 			}
 			g.step(t)
@@ -397,7 +444,7 @@ func TestTriageFailsClosedWithoutACIAnswer(t *testing.T) {
 			f.findings(t)
 			f.triage.open = gitprov.Static(refusingChecks{Provider: f.prov, err: tc.err})
 
-			if in := f.input(t); in.CI != gitprov.CIUnknown {
+			if in := f.readCI(t); in.CI != gitprov.CIUnknown {
 				t.Fatalf("a refused checks read reports CI %s, want unknown", in.CI)
 			}
 			rep := f.step(t)
@@ -460,6 +507,7 @@ func TestTriageCancelsThroughTheCancelPath(t *testing.T) {
 func TestTriageRefusesToMergeUncorroborated(t *testing.T) {
 	f := newTriageFixture(t, green())
 	f.findings(t)
+	f.readCI(t)
 
 	f.step(t)
 	if got := f.merges(t); len(got) != 0 {
@@ -567,7 +615,7 @@ func TestTriageAsksTheHostAboutTheRunsOwnRepository(t *testing.T) {
 			if len(asked) != 1 || asked[0] != "acme/app" {
 				t.Fatalf("the seam asked a host about %v, want the run's own repository", asked)
 			}
-			if in.PR == nil || in.PR.Number != triagePRNumber || in.CI != gitprov.CIGreen {
+			if in.PR == nil || in.PR.Number != triagePRNumber || in.CI != gitprov.CIUnknown {
 				t.Errorf("the read is %+v with CI %s, want the pull request the run's own host answers about", in.PR, in.CI)
 			}
 		})
@@ -587,6 +635,7 @@ func TestTriageRestartFilesSmallerItemsWaitingForApproval(t *testing.T) {
 	rec.PushedHead = ""
 	rec.ChangedFiles = &runstore.ChangedFiles{Paths: []string{}, Total: 0}
 	f.putRecord(t, rec)
+	f.readCI(t)
 
 	f.step(t)
 	if !f.cancelRequested(t) {
@@ -834,7 +883,7 @@ func TestTriageReadsTheArtifactTheRunnerWrites(t *testing.T) {
 	// The rule reads it end to end: this run is over, routine and green, so an
 	// artifact it can read with no critical finding on it is the merge gate's
 	// evidence — the outcome that was unreachable while nothing wrote the file.
-	if out := triageOf(t, in); out.Kind != orchestrator.MergeAsIs {
+	if out := triageOf(t, f.readCI(t)); out.Kind != orchestrator.MergeAsIs {
 		t.Fatalf("the rule reads the runner's artifact as %s, want %s", out.Kind, orchestrator.MergeAsIs)
 	}
 
