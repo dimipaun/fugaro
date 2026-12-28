@@ -28,6 +28,10 @@ func VerifiedAt(rec *runstore.Record, sha string) bool {
 	if rec.Reason == ReasonUnreadFailures || rec.Reason == ReasonUnplacedFailures {
 		return false
 	}
+	// Reason may name another cause, so only a whole pass clears an earlier run's failures.
+	if _, whole, _ := lastTestVerify(rec.Verify); rec.FollowUp != nil && !whole {
+		return false
+	}
 	if s := last.TestSelection; s != nil && s.Selected+s.PassedBefore == 0 {
 		return false
 	}
