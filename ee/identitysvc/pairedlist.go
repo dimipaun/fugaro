@@ -514,6 +514,11 @@ func (h *PairedListHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	person, err := h.tokens.Verify(r.Context(), token)
+	if err != nil && !errors.Is(err, ErrUnverifiedIDToken) {
+		// Google's keys could not be read: this service's fault, not the token's.
+		h.refuse(w, err, http.StatusServiceUnavailable, pairedListUnavailable, "the paired list cannot be served at the moment")
+		return
+	}
 	if err != nil {
 		h.refuse(w, err, http.StatusUnauthorized, codeUnverifiedIDToken, "the identity project did not mint the ID token this request carries")
 		return

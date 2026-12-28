@@ -12,7 +12,9 @@ Register the sign-in clients (the console half of Check 731). Redirect URI for a
 `https://fugaro-identity.firebaseapp.com/__/auth/handler`. Apple's client secret is a signed token that lasts
 six months at most: note its end date.
 
-Create the root identity's Google account, with a hardware key or passkey.
+Create the root identity's Google account, with a hardware key or passkey. Create it **outside your Workspace
+organization**: an administrator there could reset its password and sign. Sign in to
+`https://console.cloud.google.com` with it once and accept the terms.
 
 ## 2. Terminal A: the identity project
 
@@ -67,8 +69,8 @@ terraform -chdir=ee/identitysvc/terraform init -backend-config="bucket=$IDP-tfst
 terraform -chdir=ee/identitysvc/terraform apply -var-file="$HOME/.fugaro-ceremony/identity.tfvars"
 ```
 
-The access token lasts an hour: export it again before a later apply. An apply that fails because an API was
-only just enabled is run again.
+The access token lasts an hour: export it again before any later `terraform` command, in either terminal. An
+apply that fails because an API was only just enabled, or a grant had not taken effect yet, is run again.
 
 **Now run Check 730's command.** One key, `identity-1`, and `private: false`.
 

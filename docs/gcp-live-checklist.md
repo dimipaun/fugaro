@@ -22604,12 +22604,13 @@ because on either one `gcloud` would exit before it calls KMS and the branch bel
 every login — including the one that can sign, which is the whole finding this check exists to catch:
 `--signature-file` is the flag `gcloud` writes the signature into and it is **required**, and there is **no
 `--digest-algorithm`**, because the root key is the **Ed25519** one A4's root defines (D2792, O7): gcloud
-passes the file's bytes to KMS as the message and KMS refuses a digest for an Ed25519 version. The tree's own
-signer (`ee/licence/mint/kms.go`) runs `asymmetric-sign` the same way, and its test refuses a
+passes the file's bytes to KMS as the message and KMS refuses a digest for an Ed25519 version.
+`--billing-project` names a project your login owns: without it, a login that can sign may be refused over the
+quota project instead, which reads as a pass. The tree's own signer (`ee/licence/mint/kms.go`) runs `asymmetric-sign` the same way, and its test refuses a
 `--digest-algorithm` in the argv — "a digest algorithm is not what a raw Ed25519 signature takes":
 
 ```sh
-gcloud kms asymmetric-sign --project=fugaro-root-key --location=us-east5 --keyring=fugaro-root --key=fugaro-identity-root --version=1 --input-file=LICENSE --signature-file="$HOME/.fugaro-ceremony/refusal.sig" && echo 'SIGNED: your own login signed with the root key, which O7 forbids' || echo 'refused, as O7 asks'
+gcloud kms asymmetric-sign --project=fugaro-root-key --billing-project=fugaro-identity --location=us-east5 --keyring=fugaro-root --key=fugaro-identity-root --version=1 --input-file=LICENSE --signature-file="$HOME/.fugaro-ceremony/refusal.sig" && echo 'SIGNED: your own login signed with the root key, which O7 forbids' || echo 'refused, as O7 asks'
 ```
 
 **What it reads.** Whether your own login can sign with the root key — and the reading is KMS's answer: a

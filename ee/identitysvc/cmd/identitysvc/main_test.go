@@ -457,6 +457,19 @@ func TestRoutesAnswerEveryDocument(t *testing.T) {
 
 type noListKey struct{ identitysvc.SymmetricKMS }
 
+// TestWarnExpiringSurvivesACallerThatHangsUp: a dropped request must not use up
+// the hour's one warning.
+func TestWarnExpiringSurvivesACallerThatHangsUp(t *testing.T) {
+	var out bytes.Buffer
+	h := warnExpiring(http.NotFoundHandler(), func(ctx context.Context) (int, error) { return 3, ctx.Err() }, 30, &out)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx))
+	if !strings.Contains(out.String(), "keyset_expiring") {
+		t.Fatalf("a cancelled request wrote %q, and the warning is not the caller's to cancel", out.String())
+	}
+}
+
 // TestWarnExpiringWritesTheAlertsLine: the line carries what the alert's filter
 // matches, once an hour, and only inside the window.
 func TestWarnExpiringWritesTheAlertsLine(t *testing.T) {

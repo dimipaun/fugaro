@@ -73,6 +73,13 @@ const maxKeySetBytes = 64 << 10
 // alert it feeds has the same rate limit (terraform/main.tf).
 const expiryWarnEvery = time.Hour
 
+// expiryRetry is how soon a failed expiry read is tried again, and
+// expiryReadTimeout bounds one read.
+const (
+	expiryRetry       = time.Minute
+	expiryReadTimeout = 10 * time.Second
+)
+
 // databaseScopes are what a Realtime Database token has to carry.
 var databaseScopes = []string{"https://www.googleapis.com/auth/firebase.database", "https://www.googleapis.com/auth/userinfo.email"}
 
@@ -257,9 +264,13 @@ func warnExpiring(next http.Handler, daysLeft func(context.Context) (int, error)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		now := time.Now()
 		if at := due.Load(); now.UnixNano() >= at && due.CompareAndSwap(at, now.Add(expiryWarnEvery).UnixNano()) {
-			left, err := daysLeft(r.Context())
+			// The caller hanging up must not cost the hour's one read.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), expiryReadTimeout)
+			left, err := daysLeft(ctx)
+			cancel()
 			switch {
 			case err != nil:
+				due.Store(now.Add(expiryRetry).UnixNano())
 				log.Printf("the signed key set's expiry could not be read: %v", err)
 			case left <= days:
 				line, _ := json.Marshal(map[string]any{
