@@ -782,17 +782,21 @@ func findingsReadable(r MergeReading) bool {
 // One entry per key stands in it, and the review's: a key is the finding's
 // identity across rounds and the name its follow-up is derived from
 // (mergeFollowUpID), so two readings of one finding are one finding, and the
-// severity an independent reader put on it is the one kept.
+// severity an independent reader put on it is the one kept — unless the other
+// reading blocks, which the review's lower word never hides.
 func headFindings(r MergeReading) []Finding {
 	out := make([]Finding, 0, len(r.ReviewFindings.List)+len(r.Findings.List))
-	seen := make(map[string]bool, cap(out))
+	at := make(map[string]int, cap(out))
 	for _, list := range [][]Finding{r.ReviewFindings.List, r.Findings.List} {
 		for _, f := range list {
 			if f.Key != "" {
-				if seen[f.Key] {
+				if i, ok := at[f.Key]; ok {
+					if f.Severity == SeverityCritical || (f.Severity == SeverityHigh && out[i].Severity != SeverityCritical) {
+						out[i].Severity = f.Severity
+					}
 					continue
 				}
-				seen[f.Key] = true
+				at[f.Key] = len(out)
 			}
 			out = append(out, f)
 		}

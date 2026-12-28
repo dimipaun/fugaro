@@ -1221,6 +1221,22 @@ func TestR3TheReviewAtTheHeadIsRead(t *testing.T) {
 		refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.ReasonCriticalFinding))
 	})
 
+	for _, worst := range []orchestrator.Severity{orchestrator.SeverityCritical, orchestrator.SeverityHigh} {
+		t.Run("a lower second reading hides no "+string(worst)+" finding", func(t *testing.T) {
+			m := landable(t, now)
+			read := mergePass(headA)
+			read.Findings.List = []orchestrator.Finding{{Severity: worst, Path: mergeRoutinePath, Key: mergeFinding}}
+			read.ReviewFindings.List = []orchestrator.Finding{{Severity: orchestrator.SeverityLow, Path: mergeRoutinePath, Key: mergeFinding}}
+			m.reader.reads["wi-1"] = read
+
+			m.act("wi-1", r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA))
+
+			if len(m.host.merged) != 0 {
+				t.Fatalf("the host merged %v over the run's %s finding", m.host.merged, worst)
+			}
+		})
+	}
+
 	t.Run("a finding the review left open is what the landing files", func(t *testing.T) {
 		m := landable(t, now)
 		read := mergePass(headA)
