@@ -321,6 +321,21 @@ func TestPoolMoveIsRefusedWhenThePolicyCannotBeRead(t *testing.T) {
 	}
 }
 
+// A config the publish already refuses is repaired with no terminal too, as at
+// one (#7283).
+func TestNoTerminalPoolEditSavesOverARefusedConfig(t *testing.T) {
+	for _, args := range []string{"accounts pool rm x a --shared", "accounts pool move a --from x --to y --shared"} {
+		w := noTerminalPoolWorld(t, "dev", "pools:\n"+filePool("x", "o@example.com", "a", "b")+filePool("y", "o@example.com", "b")+
+			"model_routing:\n  - match: \"claude-*\"\n    chain:\n      - {kind: pool, pool: nope}\n      - {kind: anthropic}\n",
+			publishedPoolNode("x", "a"), publishedPoolNode("y", "b"))
+		before := w.file(t)
+		errOut, err := w.run(t, args)
+		if w.file(t) == before {
+			t.Errorf("%s: nothing was saved: %v\n%s", args, err, errOut)
+		}
+	}
+}
+
 // An unreadable policy is not "nothing emptied" (#6949).
 func TestCutEmptiedPoolsReturnsAReadError(t *testing.T) {
 	w := noTerminalPoolWorld(t, "dev", "pools:\n"+filePool("x", "o@example.com", "a"), publishedPoolNode("x", "a"))
