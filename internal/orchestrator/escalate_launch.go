@@ -539,7 +539,7 @@ func (c *cycle) ladderAct(ctx context.Context, w WorkItem, step escalation.Step,
 		if _, fits, err := c.applyOrCompact(ctx, c.state, patch, Actor{Class: Daemon, Now: c.now}); err != nil || !fits {
 			return err
 		}
-		runID, err := c.ladderStart(ctx, req, ladderTransition(w, step))
+		runID, err := launchLogged(ctx, c.tick.Ladder.Log, c.tick.Ladder.Launch, func() (string, error) { return c.tick.Mint(c.now) }, ladderTransition(w, step), req)
 		if err != nil {
 			return c.ladderFailed(ctx, w, err)
 		}
@@ -708,6 +708,15 @@ func (c *cycle) ladderBeyond(ctx context.Context, w WorkItem, step escalation.St
 		if rerr := c.reread(ctx); rerr != nil {
 			return errors.Join(err, rerr)
 		}
+		if errors.Is(err, ErrTooLarge) {
+			// The hook's write did not fit: make room for the next cycle's, or
+			// name the node, as a rung below does.
+			_, moved, err := c.compactNode(ctx, c.at)
+			if err == nil && !moved {
+				c.overflow()
+			}
+			return err
+		}
 		return c.ladderFailed(ctx, w, err)
 	}
 	switch act {
@@ -767,20 +776,18 @@ func (c *cycle) ladderWait(w WorkItem, since time.Time) {
 	c.tick.ladderBusy[claimKey(c.state.AgentID, w)] = since
 }
 
-// ladderStart asks the daemon for one run, under the id the rung's own line
-// carries. The line is written before the launcher is asked, as rung 3's is
-// (BeyondSeams.launch): a start that landed and answered an error, or whose
-// ledger write was lost, is asked again under the same id, which the launcher
-// answers without a second run.
-func (c *cycle) ladderStart(ctx context.Context, req LadderRequest, transition string) (string, error) {
-	log := c.tick.Ladder.Log
+// launchLogged asks for one ladder run, under the id the line at transition
+// carries. The line is written before the launcher is asked: a start that landed
+// and answered an error, or whose ledger write was lost, is asked again under the
+// same id, which the launcher answers without a second run.
+func launchLogged(ctx context.Context, log LadderLog, launcher LadderLauncher, mint func() (string, error), transition string, req LadderRequest) (string, error) {
 	runID, err := log.LoggedRun(ctx, EntryID(req.Item.ID, transition))
 	if err != nil {
 		return "", err
 	}
-	launch := func(mint bool) error {
-		if mint {
-			if runID, err = c.tick.Mint(c.now); err != nil {
+	launch := func(fresh bool) error {
+		if fresh {
+			if runID, err = mint(); err != nil {
 				return err
 			}
 			if err := log.Append(ctx, Entry{Subject: req.Item.ID, Transition: transition, Text: "escalation: run: " + req.Recipe, RunID: runID}); err != nil {
@@ -788,7 +795,7 @@ func (c *cycle) ladderStart(ctx context.Context, req LadderRequest, transition s
 			}
 		}
 		req.RunID = runID
-		return c.tick.Ladder.Launch.LaunchLadder(ctx, req)
+		return launcher.LaunchLadder(ctx, req)
 	}
 	err = launch(runID == "")
 	if errors.Is(err, ErrStaleRunID) {

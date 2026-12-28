@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	crand "crypto/rand"
-	"errors"
 	"fmt"
 	"time"
 
@@ -32,10 +31,7 @@ func orchestratorLadderOver(d *orchestratorDaemon, t *orchestratorTriage) orches
 	merge := orchestratorLadderMerge{reader}
 	launcher := &orchestratorLadderLauncher{base: d.launcher, merge: merge}
 	return d.breakers.Ladder(orchestrator.LadderSeams{
-		Enabled: func() (bool, error) {
-			lc, err := merge.freshLocal()
-			return err == nil && lc.EscalationEnabled(), err
-		},
+		Enabled:    merge.enabled,
 		Thresholds: d.lc.EscalationThresholds(),
 		Read:       reader,
 		Launch:     launcher,
@@ -67,7 +63,8 @@ func orchestratorLadderBeyond(d *orchestratorDaemon, reader orchestratorLadderRe
 			return orchestrator.LadderIdle, err
 		}
 		seams := d.breakers.Beyond(orchestrator.BeyondSeams{
-			Read:        switchedMergeReader{merge},
+			Read:        merge,
+			Enabled:     merge.enabled,
 			Host:        host,
 			Node:        ladderNode{d},
 			Launch:      launch,
@@ -83,25 +80,6 @@ func orchestratorLadderBeyond(d *orchestratorDaemon, reader orchestratorLadderRe
 		}, repo)
 		return seams.Beyond()(ctx, item, step, reason, read)
 	}
-}
-
-// switchedMergeReader reads the switch once more after everything the gate
-// judges, so a merge follows the reading only where it is still on.
-type switchedMergeReader struct{ orchestratorLadderMerge }
-
-func (r switchedMergeReader) MergeAt(ctx context.Context, item orchestrator.WorkItem, head string) (orchestrator.MergeReading, error) {
-	read, err := r.orchestratorLadderMerge.MergeAt(ctx, item, head)
-	if err != nil {
-		return read, err
-	}
-	lc, err := r.freshLocal()
-	if err != nil {
-		return orchestrator.MergeReading{}, err
-	}
-	if !lc.EscalationEnabled() {
-		return orchestrator.MergeReading{}, errors.New("escalation.enabled is off")
-	}
-	return read, nil
 }
 
 // ladderNode is the state node as rung 3 writes it: the daemon's own store,

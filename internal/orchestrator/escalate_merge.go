@@ -129,6 +129,9 @@ type BeyondSeams struct {
 	// draft whose gate passes waits for a person; it ships on, and the owner's
 	// written false is what turns it off.
 	ReadyDrafts bool
+	// Enabled re-reads the switch once the gate has answered, just before a
+	// launch, a ready call or a merge. Nil is on.
+	Enabled func() (bool, error)
 	// Warn is where a failure that must not end the cycle goes: a comment a
 	// host would not take, a notification no sink carried. Nil drops it.
 	Warn func(error)
@@ -752,8 +755,12 @@ func mergeGate(in MergeInput) MergeOutcome {
 }
 
 // needsPerson reports whether any changed path is one the judge may not rule
-// on: a path that is not clean and relative is in no row, so it asks too.
+// on: a path that is not clean and relative is in no row, so it asks too, and so
+// does every path where no rows were given.
 func needsPerson(paths []string, ask []sensitivity.Pattern) bool {
+	if len(ask) == 0 {
+		return true
+	}
 	for _, p := range paths {
 		if !sensitivity.CleanRelative(p) || strings.ContainsFunc(p, unicode.IsControl) {
 			return true
@@ -1084,6 +1091,14 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 	runID, launched := item.RunID, false
 	var told *Notification
 	switch out.Kind {
+	case MergeLaunchReview, MergeLaunchJudge, MergeReady, MergeLand:
+		if s.Enabled != nil {
+			if on, err := s.Enabled(); err != nil || !on {
+				return LadderIdle, err
+			}
+		}
+	}
+	switch out.Kind {
 	case MergeLaunchReview, MergeLaunchJudge:
 		// A question that stands may be a refused launch: ask for no run until
 		// it is answered.
@@ -1276,24 +1291,8 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 // an error, or whose line was lost, is asked again under it, which the launcher
 // answers without a second run.
 func (s BeyondSeams) launch(ctx context.Context, now time.Time, item WorkItem, step escalation.Step, out MergeOutcome, head string) (string, error) {
-	name := mergeRunTransition(out.Kind, head)
-	runID, err := s.Log.LoggedRun(ctx, EntryID(item.ID, name))
-	if err != nil {
-		return "", err
-	}
-	if runID == "" {
-		if runID, err = s.Mint(now); err != nil {
-			return "", err
-		}
-		if err := s.Log.Append(ctx, Entry{Subject: item.ID, Transition: name, Text: "escalation: run: " + out.Launch, RunID: runID}); err != nil {
-			return "", err
-		}
-	}
-	req := LadderRequest{Item: item, RunID: runID, Recipe: out.Launch, Rung: step.Rung, HeadSHA: head}
-	if err := s.Launch.LaunchLadder(ctx, req); err != nil {
-		return "", err
-	}
-	return runID, nil
+	req := LadderRequest{Item: item, Recipe: out.Launch, Rung: step.Rung, HeadSHA: head}
+	return launchLogged(ctx, s.Log, s.Launch, func() (string, error) { return s.Mint(now) }, mergeRunTransition(out.Kind, head), req)
 }
 
 // mergeRunTransition is the audit id's transition half for that line.
