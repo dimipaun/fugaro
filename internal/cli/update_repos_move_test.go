@@ -102,6 +102,25 @@ func TestUpdateConvergesWhenTheRecordedGenerationIsGone(t *testing.T) {
 	r.converges(t)
 }
 
+// The previous release left this state: the settings under their old name and a
+// record of a generation the bucket no longer holds. With nothing of its own in
+// the file, one update converges (#7224).
+func TestUpdateAloneConvergesOverAGoneGenerationWithTheSameSettings(t *testing.T) {
+	r := newLocalRetiredRig(t)
+	fakeTerminal(t)
+	ctx := t.Context()
+	if err := r.b.b.Delete(ctx, config.ReposKey); err != nil {
+		t.Fatal(err)
+	}
+	published := layerAfterUpdate(t, retiredLayer())
+	gen, err := r.b.b.Create(ctx, legacyReposKey, []byte(published), "application/yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordLayer(t, "# mine\n"+published, strconv.FormatInt(gen+7, 10))
+	r.converges(t)
+}
+
 func TestUpdateKeepsReposFileWhenBothExist(t *testing.T) {
 	newLayerRig(t, "")
 	fakeTerminal(t)

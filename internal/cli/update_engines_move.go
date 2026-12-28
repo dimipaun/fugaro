@@ -223,7 +223,12 @@ func (s *enginesMoveStage) plan(ctx context.Context) *enginesMovePlan {
 	case hasRecord && recorded != gen && gen != 0:
 		switch base := s.layerAt(ctx, recorded); {
 		case base == nil:
-			if theirs.found {
+			switch {
+			case !theirs.found:
+			case unrecordedLayerDiffers(lc, local, pub) == nil:
+				// Same settings: the layer stage takes the published file (#7224).
+				p.record = strconv.FormatInt(gen, 10)
+			default:
 				p.stale = enginesMoveNoBase
 			}
 		case bytes.Equal(base, local):
