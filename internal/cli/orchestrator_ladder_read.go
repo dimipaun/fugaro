@@ -122,29 +122,32 @@ func (r orchestratorLadderReader) LadderFacts(ctx context.Context, item orchestr
 	newest, reviewed := false, false
 	for _, row := range rows {
 		id := row.RunID
+		var rec *runstore.Record
 		if out.Mode == "" || !reviewed {
-			rec, err := runstore.Open(r.bucket, slug, id).ReadRecord(ctx)
+			rec, err = runstore.Open(r.bucket, slug, id).ReadRecord(ctx)
 			if err != nil && !errors.Is(err, runstore.ErrNotFound) {
 				return unread, err
 			}
-			if rec != nil {
-				if out.Mode == "" {
-					out.Mode = rec.Rigor.LevelOf()
-				}
-				if !reviewed && len(rec.Reviews) > 0 {
-					reviewed = true
-					out.LastReviewBlocking = rec.Outcome != runstore.OutcomeReady && rec.Reviews[len(rec.Reviews)-1].Verdict != "ship"
-				}
+			if rec != nil && !reviewed && len(rec.Reviews) > 0 {
+				reviewed = true
+				out.LastReviewBlocking = rec.Outcome != runstore.OutcomeReady && rec.Reviews[len(rec.Reviews)-1].Verdict != "ship"
 			}
 		}
-		if newest || row.Status == runview.StatusUnlaunched {
+		if (newest && out.Mode != "") || row.Status == runview.StatusUnlaunched {
 			continue
 		}
 		spec, err := readTask(ctx, r.env, slug, id)
 		if err != nil && !errors.Is(err, runstore.ErrNotFound) {
 			return unread, err
 		}
-		if spec != nil && spec.Mode == recipe.ModeReview {
+		if spec != nil && (spec.Mode == recipe.ModeReview || spec.Mode == recipe.ModeEvaluate) {
+			continue
+		}
+		// A review or judge run resolves its own level, never the work's.
+		if out.Mode == "" && rec != nil {
+			out.Mode = rec.Rigor.LevelOf()
+		}
+		if newest {
 			continue
 		}
 		halted := row.Status == string(runstore.StatusHalted)

@@ -26,25 +26,25 @@ import (
 
 const ladderNewerRun = "20261108-100000-beef"
 
-type ladderFixture struct {
+type ladderReadFixture struct {
 	*triageFixture
 	r    orchestratorLadderReader
 	item orchestrator.WorkItem
 }
 
-// newLadderFixture is one failed item whose run opened pull request 7 and left
+// newLadderReadFixture is one failed item whose run opened pull request 7 and left
 // it a draft. Nothing here writes a pull-request index.
-func newLadderFixture(t *testing.T) *ladderFixture {
+func newLadderReadFixture(t *testing.T) *ladderReadFixture {
 	t.Helper()
 	tf := newTriageFixture(t, nil)
-	f := &ladderFixture{triageFixture: tf, r: orchestratorLadderReader{tf.triage}}
+	f := &ladderReadFixture{triageFixture: tf, r: orchestratorLadderReader{tf.triage}}
 	f.item = orchestrator.WorkItem{ID: "wi-1", Repo: "acme/app", RunID: triageRunID}
 	f.run(t, triageRunID, nil, func(r *runstore.Record) { r.Outcome = runstore.OutcomeDraft })
 	return f
 }
 
 // run writes one run on the pull request.
-func (f *ladderFixture) run(t *testing.T, id string, spec func(*task.Spec), rec func(*runstore.Record)) {
+func (f *ladderReadFixture) run(t *testing.T, id string, spec func(*task.Spec), rec func(*runstore.Record)) {
 	t.Helper()
 	s := &task.Spec{Version: 1, RunID: id, Repo: "acme/app", Ref: "main", Workflow: "web", Task: "x", RequestedBy: "someone@example.com"}
 	if spec != nil {
@@ -72,7 +72,7 @@ func (f *ladderFixture) run(t *testing.T, id string, spec func(*task.Spec), rec 
 	}
 }
 
-func (f *ladderFixture) facts(t *testing.T) orchestrator.LadderReading {
+func (f *ladderReadFixture) facts(t *testing.T) orchestrator.LadderReading {
 	t.Helper()
 	got, err := f.r.LadderFacts(context.Background(), f.item)
 	if err != nil {
@@ -86,7 +86,7 @@ func (f *ladderFixture) facts(t *testing.T) orchestrator.LadderReading {
 func ready(r *runstore.Record) { r.Outcome = runstore.OutcomeReady }
 
 func TestLadderFactsOfAStalledPullRequest(t *testing.T) {
-	f := newLadderFixture(t)
+	f := newLadderReadFixture(t)
 	f.run(t, triageRunID, nil, func(r *runstore.Record) {
 		r.Outcome = runstore.OutcomeDraft
 		r.Reviews = []runstore.ReviewSummary{{Round: 1, Verdict: "fix first"}}
@@ -103,7 +103,7 @@ func TestLadderFactsOfAStalledPullRequest(t *testing.T) {
 }
 
 func TestLadderFactsMissingRecordIsUnread(t *testing.T) {
-	f := newLadderFixture(t)
+	f := newLadderReadFixture(t)
 	f.item.RunID = "20261108-080000-dead"
 	if got := f.facts(t); got.Read {
 		t.Errorf("facts = %+v, want unread", got)
@@ -111,7 +111,7 @@ func TestLadderFactsMissingRecordIsUnread(t *testing.T) {
 }
 
 func TestLadderFactsNewerReadyRunIsNotStalled(t *testing.T) {
-	f := newLadderFixture(t)
+	f := newLadderReadFixture(t)
 	f.run(t, ladderNewerRun, nil, ready)
 	if got := f.facts(t); !got.Read || !got.PROpen || got.Stalled {
 		t.Errorf("facts = %+v, want open and not stalled", got)
@@ -126,7 +126,7 @@ func TestLadderFactsNewerReadyRunIsNotStalled(t *testing.T) {
 }
 
 func TestLadderFactsRungTwoReadyIsStalled(t *testing.T) {
-	f := newLadderFixture(t)
+	f := newLadderReadFixture(t)
 	f.run(t, ladderNewerRun, nil, ready)
 	log := f.r.orchestratorTriage
 	if err := log.Append(context.Background(), orchestrator.Entry{Subject: "wi-1", Transition: "ladder-r2", RunID: ladderNewerRun}); err != nil {
@@ -138,7 +138,7 @@ func TestLadderFactsRungTwoReadyIsStalled(t *testing.T) {
 }
 
 func TestLadderFactsPersonsEscalateReadyIsNotStalled(t *testing.T) {
-	f := newLadderFixture(t)
+	f := newLadderReadFixture(t)
 	f.run(t, ladderNewerRun, func(s *task.Spec) {
 		s.Recipe = &task.Recipe{Name: orchestrator.RecipeEscalate, Source: "catalog", YAML: "x", SHA256: "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"}
 	}, ready)
@@ -148,7 +148,7 @@ func TestLadderFactsPersonsEscalateReadyIsNotStalled(t *testing.T) {
 }
 
 func TestLadderFactsHaltedReviewDoesNotCount(t *testing.T) {
-	f := newLadderFixture(t)
+	f := newLadderReadFixture(t)
 	f.run(t, ladderNewerRun, func(s *task.Spec) { s.Mode, s.ReviewPRs = recipe.ModeReview, []int{triagePRNumber} },
 		func(r *runstore.Record) { r.Status = runstore.StatusHalted })
 	if got := f.facts(t); !got.Stalled {
@@ -160,13 +160,29 @@ func TestLadderFactsHaltedReviewDoesNotCount(t *testing.T) {
 	}
 }
 
+func TestLadderFactsReviewNeverSetsTheMode(t *testing.T) {
+	f := newLadderReadFixture(t)
+	f.run(t, triageRunID, nil, func(r *runstore.Record) { r.Rigor.Level = rigor.Critical })
+	f.run(t, ladderNewerRun, func(s *task.Spec) { s.Mode, s.ReviewPRs = recipe.ModeReview, []int{triagePRNumber} },
+		func(r *runstore.Record) { r.Outcome, r.Rigor.Level = runstore.OutcomeReviewed, rigor.Startup })
+	if got := f.facts(t); got.Mode != rigor.Critical {
+		t.Errorf("mode = %q, want critical", got.Mode)
+	}
+	// The judge's run is no review by mode, and counts no more than one.
+	f.run(t, "20261108-103000-cafe", func(s *task.Spec) { s.Mode = recipe.ModeEvaluate },
+		func(r *runstore.Record) { r.Outcome, r.Rigor.Level = runstore.OutcomeNone, rigor.Startup })
+	if got := f.facts(t); got.Mode != rigor.Critical {
+		t.Errorf("after a judge: mode = %q, want critical", got.Mode)
+	}
+}
+
 func TestLadderFactsPersonsRunIsRunning(t *testing.T) {
 	for name, spec := range map[string]func(*task.Spec){
 		"run":    nil,
 		"review": func(s *task.Spec) { s.Mode, s.ReviewPRs = recipe.ModeReview, []int{triagePRNumber} },
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := newLadderFixture(t)
+			f := newLadderReadFixture(t)
 			f.run(t, ladderNewerRun, spec, func(r *runstore.Record) { r.Status = runstore.StatusRunning })
 			exec := startRunExecution(f.cloudFixture, testutil.JobNamed(appSlug, "web"), appSlug, ladderNewerRun)
 			if err := runstore.Open(f.d.env.bucket.Bucket, appSlug, ladderNewerRun).WriteLaunch(context.Background(),
@@ -181,7 +197,7 @@ func TestLadderFactsPersonsRunIsRunning(t *testing.T) {
 }
 
 func TestLadderEnginesReadThePolicy(t *testing.T) {
-	f := newLadderFixture(t)
+	f := newLadderReadFixture(t)
 	publishPolicy(t, f.launchBudgetFixture, fmt.Sprintf(`{"version":%d,`, projectpolicy.Version)+
 		`"engines":{"small":{"strength":1},"big":{"strength":3},"plain":{"description":"no strength"}},"engine":{"default":"small"}}`)
 	strengths, current, err := f.r.LadderEngines(context.Background(), f.item)
@@ -194,7 +210,7 @@ func TestLadderEnginesReadThePolicy(t *testing.T) {
 }
 
 // ladderService records the comment requests the daemon sends.
-func ladderService(t *testing.T, f *ladderFixture) *[]creds.LadderCommentRequest {
+func ladderService(t *testing.T, f *ladderReadFixture) *[]creds.LadderCommentRequest {
 	t.Helper()
 	var got []creds.LadderCommentRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -219,7 +235,7 @@ func ladderBody(run string) string {
 }
 
 func TestLadderCommentGoesToTheItemsRepository(t *testing.T) {
-	f := newLadderFixture(t)
+	f := newLadderReadFixture(t)
 	got := ladderService(t, f)
 	if err := f.r.LadderComment(context.Background(), f.item, ladderBody(ladderNewerRun)); err != nil {
 		t.Fatal(err)
@@ -231,7 +247,7 @@ func TestLadderCommentGoesToTheItemsRepository(t *testing.T) {
 }
 
 func TestLadderCommentOnARetriedItemNamesTheOpener(t *testing.T) {
-	f := newLadderFixture(t)
+	f := newLadderReadFixture(t)
 	got := ladderService(t, f)
 	f.run(t, ladderNewerRun, nil, nil)
 	f.item.RunID = ladderNewerRun
@@ -244,7 +260,7 @@ func TestLadderCommentOnARetriedItemNamesTheOpener(t *testing.T) {
 }
 
 func TestLadderCommentLogKeyedReads(t *testing.T) {
-	f := newLadderFixture(t)
+	f := newLadderReadFixture(t)
 	ctx := context.Background()
 	id := orchestrator.EntryID("wi-1", "ladder-r2")
 	if ok, err := f.r.Logged(ctx, id); ok || err != nil {
