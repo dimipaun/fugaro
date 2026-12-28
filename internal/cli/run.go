@@ -139,13 +139,6 @@ type launchResult struct {
 	// nothing, and the document carries the refusal the command exits with,
 	// under one stable code (retryAlreadyStarted), beside the run it names.
 	Error *launchRefusal `json:"error,omitempty"`
-	// account is the account this launch resolved and the alias it read it
-	// through, which the launch's own line prints as ALIAS -> ACCOUNT
-	// (docs/account-aliases/spec.md §7, D2099). It is unexported on purpose:
-	// it is the launcher's own display fact, the document above is the
-	// contract a consumer reads, and the task — the record — carries the
-	// resolved account alone and no alias at all (F4).
-	account launchAccount
 }
 
 // launchRefusal is a refusal a launch is answered with, in the text reply and
@@ -160,15 +153,6 @@ type launchRefusal struct {
 // that already started, so the launch started nothing. It is stable, and a
 // consumer reads it in place of the message's wording.
 const retryAlreadyStarted = "retry_already_started"
-
-// launchAccount is the Claude account a launch resolved and the alias it read
-// it through. Alias is "" when the flag or the key named the account itself, or
-// when the name came from a place no alias lives, which is what makes the
-// launch's own line print the pair only where an alias really decided it.
-type launchAccount struct {
-	Name  string
-	Alias string
-}
 
 // launchPair is launchResult's --json view of the A/B decision this launch
 // made: the pair's id and the one batch label both arms carry, the challenger's
@@ -324,7 +308,7 @@ type runOptions struct {
 	// its own, is refused (newFollowUpSpec).
 	title string
 	// token is the retired --token: a run's credential is the routing table's
-	// (D4383), so any value is refused naming --pool (claudeAccountChoice).
+	// (D4383), so any value is refused naming --pool (claudeAccountFor).
 	token string
 	// pool is --pool: the pool "the launcher's pool" resolves to for this run,
 	// which the launcher carries on the run's grant as C2's `named_pool` and
@@ -335,15 +319,6 @@ type runOptions struct {
 	// names its own pool or none — the pool the paused run's launch named is
 	// kept by a resume, and by nothing else (D3191).
 	pool string
-	// account is what the launch resolved its own Claude account to and the
-	// alias it read it through, set by the spec builder at the one place the
-	// resolution happens (claudeAccountChoice): the pair the launch's own
-	// line prints as ALIAS -> ACCOUNT (docs/account-aliases/spec.md §7,
-	// D2099). Alias is "" when a flag or a key named the account itself, so a
-	// launch that read no alias prints nothing new. It is the launcher's own
-	// display fact and reaches no other reader: the task is the record, and
-	// it carries the resolved account alone (F4).
-	account launchAccount
 	// reviewSpecReason is why this launch's review spec was dropped, read
 	// where the launch begins (finishLaunch) into the reply (launchResult.
 	// ReviewSpecReason). Nothing sets it now that a job image no longer gates
@@ -1835,22 +1810,6 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 	// gone: the read is a report about a launch that has already happened, so
 	// no run waits on it and a launch that cannot read it is still a launch.
 	res.ChainLimits = launchChainLimits(ctx, env, o, slug, spec)
-	// The account this launch resolved and the alias it read it through, which
-	// its own line names (spec §7, D2099): the spec builders above record the
-	// pair where they resolve it, and every launch shape reaches its line
-	// through this one reply.
-	//
-	// A reused task is the one shape the pair must not come from: reuseStored
-	// substituted the stored task *after* the builder above resolved a name out
-	// of this machine's file, so what starts is the account the stored task
-	// mounts — a repeat after a repoint would otherwise print the pair this call
-	// read while the job mounts the account the task written before it names
-	// (the run's log line shows that job's own variant). The stored task carries
-	// its account and no alias at all (F4), so a reused launch names no pair,
-	// exactly as a launch that read no alias does.
-	if !reused {
-		res.account = o.account
-	}
 	return res, nil
 }
 
@@ -3059,16 +3018,10 @@ func resolveAttemptPlan(ctx context.Context, env *cloudEnv, o *runOptions, total
 	// network call a disallowed --token should never trigger — the account
 	// is checked against config.AllowedClaudeAccounts first, using only the
 	// local config and the checkout already in hand, no network of its own.
-	account, alias, err := claudeAccountChoice(ctx, env, repo, o.token, "", ref, checkout(), nameWritten)
+	account, err := claudeAccountFor(ctx, env, repo, o.token, "", ref, checkout(), nameWritten)
 	if err != nil {
 		return nil, err
 	}
-	// The pair the launch's own line names (spec §7, D2099), recorded where the
-	// account is resolved: this is the one place a first run's account is read,
-	// and the alias is the launcher's display fact — it enters no task, and the
-	// reply is built from it in finishLaunch. Every attempt of a batch carries
-	// the plan's own pair, which is one account for all of them.
-	o.account = launchAccount{Name: account, Alias: alias}
 	rcp, mode, err := chooseRecipe(ctx, env, repo, ref, o.recipe, checkout, warn, forAttempts)
 	if err != nil {
 		return nil, err
@@ -3594,14 +3547,10 @@ func reviewSpec(ctx context.Context, env *cloudEnv, o *runOptions, rr *resolvedR
 			return "", nil, err
 		}
 	}
-	account, alias, err := claudeAccountChoice(ctx, env, repo, o.token, "", ref, checkout(), nameWritten)
+	account, err := claudeAccountFor(ctx, env, repo, o.token, "", ref, checkout(), nameWritten)
 	if err != nil {
 		return "", nil, err
 	}
-	// This launch's own pair, as resolveAttemptPlan records a first run's: a
-	// review-mode launch resolves its account from the flag like any fresh
-	// launch, and its line names what it read (spec §7, D2099).
-	o.account = launchAccount{Name: account, Alias: alias}
 	printRecipeNote(warn, rr, true)
 	title := o.title
 	if title == "" && strings.TrimSpace(text) == "" {
@@ -3647,28 +3596,6 @@ func reviewSpec(ctx context.Context, env *cloudEnv, o *runOptions, rr *resolvedR
 // tree's own value standing; a shared job whose documents cannot be resolved is
 // refused outright (projectJobAgentAuth).
 func claudeAccountFor(ctx context.Context, env *cloudEnv, repo, flag, stage, ref string, co *config.Config, origin nameOrigin) (string, error) {
-	account, _, err := claudeAccountChoice(ctx, env, repo, flag, stage, ref, co, origin)
-	return account, err
-}
-
-// nameOrigin is where the name a launch hands the account walk came from: a
-// name written in this invocation (--token), which is refused naming --pool, or
-// a name a record carries (a stored task's OAuthToken, the account a follow-up
-// inherits), which chooses nothing and launches as written with one note.
-type nameOrigin int
-
-const (
-	// nameWritten is a name a person wrote in this invocation (--token).
-	nameWritten nameOrigin = iota
-	// nameRecorded is a name a task or a chain record holds.
-	nameRecorded
-)
-
-// claudeAccountChoice is claudeAccountFor with the alias the account was read
-// through, which is always "" now: no written name is accepted, and a recorded
-// name is the account's own. The second answer stays for its callers' launch
-// line (docs/account-aliases/spec.md §7).
-func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, ref string, co *config.Config, origin nameOrigin) (string, string, error) {
 	_, read := agentAtRef(ctx, repo, ref)
 	// The stage accounts are retired (config.RetiredStageAccounts): a key
 	// `fugaro update` has not stripped yet is skipped with one note per launch.
@@ -3687,7 +3614,7 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 	// this launch cannot use must not be the thing that skips the allow-list.
 	for _, at := range slices.Sorted(maps.Keys(declared)) {
 		if err := claudeAccountMembership(env, repo, declared[at]); err != nil {
-			return "", "", err
+			return "", err
 		}
 	}
 	// The project default is a name too, and it is held to this repository's
@@ -3703,32 +3630,27 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 	// walk below hands it to no run any more. Rung 4 of the accounts design's
 	// chain read it for an oauth run, and that arm goes with the key the launch
 	// no longer reads (R1, D3762) — a launch that read a document takes the
-	// vertex arm, where the key can never apply (F6). A key may name an alias
-	// (D2091, D2092), and the check asks about the account the run holds — an
-	// alias handed to it would be judged as a name no account answers to, which
-	// is the state F6 exists to keep out of the launch (the allow-list is asked
-	// about the account, never the alias).
-	def, _ := env.lc.ResolveAccount(env.lc.DefaultClaudeAccount)
+	// vertex arm, where the key can never apply (F6).
+	def := env.lc.DefaultClaudeAccount
 	if def != "" && def != config.DefaultClaudeAccount && !read {
 		if err := claudeAccountMembership(env, repo, def); err != nil {
-			return "", "", err
+			return "", err
 		}
 	}
 	// A run's credential is the routing table's (D4383), so a run selects no
 	// account of its own. A name written now (--token) is refused naming what
 	// replaced it. A name a record carries (a follow-up, a retry, a repeated
 	// --run-id) launches as written, on the table, with one note (D4391): a
-	// follow-up never fails on its history, and its task keeps the name. The
-	// alias answer is therefore always "": no name of this config decides one.
+	// follow-up never fails on its history, and its task keeps the name.
 	switch {
 	case flag == "":
 	case origin == nameWritten && config.AxisNonAccountValue(flag):
-		return "", "", userErr("--token %s: the routing table serves that key, so drop --token", pluginwire.Printable(flag))
+		return "", userErr("--token %s: the routing table serves that key, so drop --token", pluginwire.Printable(flag))
 	case origin == nameWritten:
-		return "", "", tokenRetiredErr()
+		return "", tokenRetiredErr()
 	case flag != config.DefaultClaudeAccount:
 		fmt.Fprint(launchWarn, noteLine("the account "+flag+" this run recorded is not used: the routing table picks its credential"))
-		return flag, "", nil
+		return flag, nil
 	}
 	// agent.oauth_token is retired (D4383): a file that still writes it picks
 	// the account a file without it picks.
@@ -3736,8 +3658,21 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 	if name == "" {
 		name = config.DefaultClaudeAccount
 	}
-	return name, "", claudeAccountAllowed(env, repo, name, read)
+	return name, claudeAccountAllowed(env, repo, name, read)
 }
+
+// nameOrigin is where the name a launch hands the account walk came from: a
+// name written in this invocation (--token), which is refused naming --pool, or
+// a name a record carries (a stored task's OAuthToken, the account a follow-up
+// inherits), which chooses nothing and launches as written with one note.
+type nameOrigin int
+
+const (
+	// nameWritten is a name a person wrote in this invocation (--token).
+	nameWritten nameOrigin = iota
+	// nameRecorded is a name a task or a chain record holds.
+	nameRecorded
+)
 
 // tokenRetiredErr is the refusal of a written --token, wherever a launch
 // path meets one first.
@@ -3746,18 +3681,14 @@ func tokenRetiredErr() error {
 }
 
 // stageAccountsOf is the local config's stage accounts as the rules read them:
-// the stage name to the account it names, empty values dropped, each name
-// resolved through the file's aliases (D2091, D2092).
-//
-// Resolution belongs here so that the note the launch and `fugaro validate`
-// print (config.RetiredStageAccounts) names a stage whose key holds an alias.
+// the stage name to the account it names, empty values dropped.
 func stageAccountsOf(lc *localcfg.Config) map[string]string {
 	if lc == nil || len(lc.ClaudeAccountStages) == 0 {
 		return nil
 	}
 	out := make(map[string]string, len(lc.ClaudeAccountStages))
 	for stage, choice := range lc.ClaudeAccountStages {
-		if account, _ := lc.ResolveAccount(choice.ClaudeAccount); account != "" {
+		if account := choice.ClaudeAccount; account != "" {
 			out[stage] = account
 		}
 	}
@@ -3904,7 +3835,7 @@ func defaultBranchPolicyLayer(ctx context.Context, repo string) policy.Layer {
 
 // claudeAccountAllowed judges the name a launch resolved, which is the default
 // now that agent.oauth_token is retired; a written --token and a recorded name
-// never reach it (claudeAccountChoice). read is whether the launch could read
+// never reach it (claudeAccountFor). read is whether the launch could read
 // the document (agentAtRef's second answer): a launch that read one refuses a
 // named account, because the routing table picks the credential and the name
 // would be silently unused; a launch that read none is judged on membership
@@ -3945,7 +3876,7 @@ func claudeAccountAllowed(env *cloudEnv, repo, name string, read bool) error {
 // The auth clause is deliberately not here. It keeps a named *run* account out
 // of a launch that read a document (claudeAccountAllowed's `read` arm) and it
 // judges the run's own account, not a stage's: the stage accounts are retired
-// and are checked here alone (the pre-check loop in claudeAccountChoice).
+// and are checked here alone (the pre-check loop in claudeAccountFor).
 func claudeAccountMembership(env *cloudEnv, repo, name string) error {
 	allowed := config.AllowedClaudeAccounts(env.lc.ClaudeAccounts, repo)
 	if !slices.Contains(allowed, name) {
@@ -4982,19 +4913,10 @@ func printLaunch(w io.Writer, res launchResult, asJSON bool) error {
 // The runs are named in their short form: the line a person reads is where a
 // short run ID belongs, and the full one is one command away (D1705). The
 // JSON above keeps them whole.
-//
-// A launch whose account came through an alias names the pair the operator's
-// own config holds, `ALIAS -> ACCOUNT` (docs/account-aliases/spec.md §7,
-// D2099): the account alone would hide which alias decided the launch, and the
-// alias alone would hide the account the job it started on mounts. A launch
-// that read no alias prints what it always printed.
 func launchWhat(res launchResult) string {
 	what := task.ShortRun(oneLine(res.Run))
 	if res.PR > 0 {
 		what += fmt.Sprintf(" (follow-up of PR #%d, after %s)", res.PR, task.ShortRun(oneLine(res.PreviousRun)))
-	}
-	if res.account.Alias != "" {
-		what += fmt.Sprintf(" (account %s -> %s)", pluginwire.Printable(res.account.Alias), pluginwire.Printable(res.account.Name))
 	}
 	return what
 }
@@ -6845,7 +6767,9 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 		Resumes:      spec.Resumes,
 		PoolRequired: required,
 	}
-	// needed is req.Sources without what only the test selector uses.
+	// needed is the sources the run's own models reach (below): the grant the
+	// launch falls back to when the service refuses the whole one, which is the
+	// slip the run had before a model no gate judges joined the list.
 	var needed []creds.GrantSource
 	// The sources the run's models can reach by the project's table (R4, D3171):
 	// what the walk serves this run from, and a positive list — a grant that
@@ -6855,6 +6779,10 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	// installation's grant is byte for byte the one it always was.
 	if env.lc != nil && len(env.lc.ModelRouting) > 0 {
 		models := launchRunModels(ctx, env, spec)
+		// Read before the two lists below join the set: neither the diagnose
+		// model's sources nor the selector's may cost the launch the slip the
+		// run's own models have (#7147).
+		needed = chainGrantSources(env.routes(ctx), models, spec.Repo)
 		// The model the run's diagnose step calls, where its recipe holds that
 		// step: the table may route it to a source no other model of the run
 		// reaches, and a grant that left that source out is the diagnosis
@@ -6864,7 +6792,6 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 		if d := launchDiagnoseModel(ctx, env, spec); d != "" {
 			models = append(models, d)
 		}
-		needed = chainGrantSources(env.routes(ctx), models, spec.Repo)
 		// A "*" entry matches the empty name too, and would add its sources.
 		if selector := launchSelectorModel(ctx, env, spec); selector != "" {
 			models = append(models, selector)
@@ -6884,8 +6811,9 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	}
 	ans, err := slipGrant(sctx, serviceURL, req)
 	// The service refuses a whole grant over one source, and the run goes on
-	// without its selector. A resume's sources are not judged. A spent context
-	// would fail the second ask for a reason that hides the first.
+	// without the diagnose model's source and its selector. A resume's sources
+	// are not judged. A spent context would fail the second ask for a reason
+	// that hides the first.
 	if err != nil && sctx.Err() == nil && spec.Resumes == "" && len(needed) < len(req.Sources) {
 		req.Sources = needed
 		ans, err = slipGrant(sctx, serviceURL, req)
@@ -7252,7 +7180,7 @@ func (e *cloudEnv) requiresPool(ctx context.Context, spec *task.Spec) bool {
 // resolves to nothing, so the launch is refused with the fix rather than
 // started on a pool no chain holds. The entitlement to the name is the
 // service's, and never a question this launcher answers. `--token` is refused
-// earlier, wherever it is written (claudeAccountChoice).
+// earlier, wherever it is written (claudeAccountFor).
 //
 // It runs after chainRoutingGate, which refuses a model no entry of the table
 // matches: the two read one table and one set of models (launchRunModels).

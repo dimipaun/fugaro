@@ -86,6 +86,22 @@ func (e *cloudEnv) checkedBackend(ctx context.Context, execution, slug, runID st
 	return be, gcp.CheckRunExecution(x, slug, runID)
 }
 
+// logBackend is checkedBackend for reading a run's logs: a local run whose
+// container is gone is read from this machine's kept copy.
+func (e *cloudEnv) logBackend(ctx context.Context, execution, slug, runID string) (backend.Backend, error) {
+	be, err := e.checkedBackend(ctx, execution, slug, runID)
+	if !errors.Is(err, backend.ErrNotFound) {
+		return be, err
+	}
+	// The copy is named by the container, which the run's own objects name:
+	// only this run's is read.
+	local := e.dockerBackend(docker.Options{})
+	if strings.HasSuffix(execution, "/containers/fugaro-"+runID) && local.HasKeptLog(execution) {
+		return local, nil
+	}
+	return be, err
+}
+
 // ensureRelay starts, or finds, this person's relay: its port and whose it is.
 func ensureRelay(ctx context.Context, e *cloudEnv) (addr, person string, err error) {
 	o, err := relayOptions(ctx, e.serviceConfig())

@@ -668,6 +668,7 @@ func TestTheInstallationTakesTheJobsSettingFromThePublishedLayer(t *testing.T) {
 		{"no local file, a published layer this CLI does not read", "", "version: 1\njobz: {}\n", false, "", false, true},
 		{"the local file says nothing, the published one starts the check", silent, started, false, "", false, true},
 		{"the local file starts the check, the published one stops it", started, stopped, false, "7", false, true},
+		{"the local file differs from the published one with no generation recorded", started, stopped, false, "", true, true},
 		{"the local file is one this CLI does not read", "unreadable", started, false, "", false, false},
 		{"the local file is stale and says nothing, the published one starts the check", silent, started, false, "3", false, true},
 		{"the local file is stale and starts the check, the published one stops it", started, stopped, false, "3", true, true},

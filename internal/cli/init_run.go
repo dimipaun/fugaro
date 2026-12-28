@@ -1391,6 +1391,12 @@ func runInit(r *initRun) error {
 		return err
 	}
 	if o.printVars {
+		// --print-vars reads no cloud, so the local file is the only answer for
+		// the schedules: a file this run cannot read is refused rather than
+		// printed over with the defaults (schedulesReadable).
+		if err := schedulesReadable(spec, lc); err != nil {
+			return err
+		}
 		// The run's own lines go through the reporter like every other shape's
 		// (D3438), so what it says beside the document is in its log too. It is
 		// the log alone that is asked for here and not the reporter's stream: a

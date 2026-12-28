@@ -41,8 +41,12 @@ type ServiceUsage struct {
 
 	mu       sync.Mutex
 	services map[string]*usageService
-	ops      map[string]int // operations/<id> → polls left before done
-	nextOp   int
+	// refusedGet are the services whose own get answers PERMISSION_DENIED
+	// (RefuseGet), which is a read the caller may not make and not the
+	// same answer as a service that is DISABLED.
+	refusedGet map[string]bool
+	ops        map[string]int // operations/<id> → polls left before done
+	nextOp     int
 }
 
 type usageService struct {
@@ -60,9 +64,19 @@ var (
 // ends.
 func NewServiceUsage(t *testing.T) *ServiceUsage {
 	t.Helper()
-	f := &ServiceUsage{Consumer: "projects/123456789012", services: map[string]*usageService{}, ops: map[string]int{}}
+	f := &ServiceUsage{Consumer: "projects/123456789012", services: map[string]*usageService{}, refusedGet: map[string]bool{}, ops: map[string]int{}}
 	f.Server = newServer(t, f.handle)
 	return f
+}
+
+// RefuseGet makes the service's own get answer 403 PERMISSION_DENIED: a read
+// this credential may not make, which is not the same finding as a service
+// that is DISABLED (the state a project's apply changes and this credential
+// does not) and is what doctor's unreadable arm exists for.
+func (f *ServiceUsage) RefuseGet(service string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refusedGet[service] = true
 }
 
 // Disable turns service off, and has each of servers (the fakes serving
@@ -128,6 +142,10 @@ func (f *ServiceUsage) handle(w http.ResponseWriter, r *http.Request, _ []byte) 
 		// defaulting to ENABLED catches. The get deliberately does not count
 		// down Propagation -- that counts calls to the service's own API
 		// (refuses), not to Service Usage.
+		if f.refusedGet[m[2]] {
+			writeError(w, http.StatusForbidden, "PERMISSION_DENIED", "Permission 'serviceusage.services.get' denied on "+m[2])
+			return
+		}
 		s := f.services[m[2]]
 		state := "ENABLED"
 		if s != nil && s.disabled {

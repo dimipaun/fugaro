@@ -906,7 +906,7 @@ func Join(in Input, prices PriceBook, now time.Time) Row {
 		row.Status = StatusPending
 	case e == nil && r != nil && r.Deadline != nil && now.After(*r.Deadline):
 		row.Status, row.Reason = string(runstore.StatusInfraError), "no execution found and past the run's deadline"
-	case e == nil && r != nil && r.Deadline == nil:
+	case e == nil && r != nil && r.Deadline == nil && !justStarted(r, now):
 		// Nothing bounds it and nothing runs it: it will never finish on
 		// its own.
 		row.Status, row.Reason = string(runstore.StatusInfraError), "no execution found and the run has no deadline"
@@ -1042,6 +1042,17 @@ func executionEndedAt(e *backend.Execution) time.Time {
 		return e.Completed
 	}
 	return e.Created
+}
+
+// justStarted reports whether r, a running record the runner wrote, is inside
+// runstore.ClaimTTL of now. The record the runner writes as it starts carries
+// no deadline -- that is written once bootstrap reads the workflow -- so a
+// record this fresh with no execution the backend knows is a lookup that
+// missed a run that is starting, not one the platform has lost. A record that
+// names no start is not fresh: its age is unknown, so nothing about it is
+// assumed (#7174).
+func justStarted(r *runstore.Record, now time.Time) bool {
+	return !r.StartedAt.IsZero() && now.Sub(r.StartedAt) <= runstore.ClaimTTL
 }
 
 // cost is the row's cost: the model spend from the record, and compute

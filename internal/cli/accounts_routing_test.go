@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/settings"
 )
 
@@ -64,7 +62,7 @@ const accountsRetiredCraftsBlock = `crafts:
 `
 
 // TestAccountsCommandsWriteNoAccess is MG4's acceptance, one sub-test per
-// command: none of the five writes a craft's access, a grade's access or a
+// command: none of the four writes a craft's access, a grade's access or a
 // cascade member the table owns, and every refusal names the command that owns
 // the write now.
 func TestAccountsCommandsWriteNoAccess(t *testing.T) {
@@ -103,29 +101,6 @@ func TestAccountsCommandsWriteNoAccess(t *testing.T) {
 		}
 		accountsFixNamed(t, "accounts switch", out)
 		accountsUnchanged(t, "accounts switch --dry-run", path, before)
-	})
-
-	t.Run("alias", func(t *testing.T) {
-		// The alias is the indirection the choice keys name, and this command writes
-		// the block's one entry: no retired key is its business, and the leftover
-		// craft's access beside it is left exactly as it was.
-		r := newAddRigWith(t, aliasRigLocal+accountsRetiredCraftsBlock)
-		node := addPolicyNode()
-		node["default_claude_account"] = "team-b"
-		node["claude_account_stages"] = map[string]any{"review": "team-b"}
-		r.db.Set(projectpolicy.PathShared(), node)
-
-		out, _, err := execute(t, "accounts", "alias", "set", "reviewer", "team-b")
-		if err != nil {
-			t.Fatalf("accounts alias set: %v\n%s", err, out)
-		}
-		lc := r.addLocal(t)
-		if got := lc.ClaudeAccountAliases["reviewer"]; got != "team-b" {
-			t.Errorf("claude_account_aliases.reviewer = %q, want team-b: the alias is what this command writes", got)
-		}
-		if got := lc.Crafts.Of(config.CraftCoder).Access; got != "team-a" {
-			t.Errorf("crafts.coder.access = %q, want team-a left alone: the alias write is not a craft's access", got)
-		}
 	})
 
 	t.Run("craft", func(t *testing.T) {

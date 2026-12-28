@@ -632,7 +632,7 @@ describe('what the client is told', () => {
     expect(uncaught).not.toContain('process.exit')
     expect(uncaught).not.toContain('exitEvenIfOtherHandlersAreRegistered')
 
-    const rejection = installed('node_modules/@sentry/node/build/cjs/index.js')
+    const rejection = installed('node_modules/@sentry/node/build/cjs/runtime/index.js')
     expect(rejection).toContain('mode === "warn"')
     expect(rejection).toContain('mode === "strict"')
     expect(rejection).toContain('logAndExitProcess(reason)')
@@ -726,7 +726,7 @@ describe('what the client is told', () => {
     const nodeTypes = types('node_modules/@sentry/node/build/types/types.d.ts')
     expect(nodeTypes).toMatch(/enableRuntimeChannelInjection\?: boolean/)
     expect(types('node_modules/@sentry/electron/main/sdk.d.ts')).toMatch(/NodeOptions/)
-    expect(types('node_modules/@sentry/node/build/cjs/index.js')).toContain(
+    expect(types('node_modules/@sentry/node/build/cjs/runtime/index.js')).toContain(
       'options.enableRuntimeChannelInjection !== false',
     )
     // A name existing is not a name working, and the round that asked for

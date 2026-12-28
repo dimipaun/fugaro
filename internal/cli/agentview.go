@@ -45,7 +45,9 @@ func (r *initRun) agentViewOf(lc *localcfg.Config) *localcfg.Config {
 // them, or keep when they do not parse or the view cannot be had (the stage's
 // own write reports that).
 func (r *initRun) reloadWritten(b []byte, keep *localcfg.Config) *localcfg.Config {
-	cur, err := localcfg.Parse(b)
+	// ParseJoined, loadView's own read: a top-level key this release does not
+	// know is set aside, never a reason to keep the stale config (#6968).
+	cur, err := localcfg.ParseJoined(b)
 	if err != nil {
 		return keep
 	}

@@ -264,9 +264,6 @@ var managedFencedCommands = map[string]string{
 var managedExemptCommands = map[string]string{
 	"ab":                         "a paid name: the stub this build shows refuses in one line and runs nothing, and the Subscription Edition's own command is not this table's to classify",
 	"accounts":                   "a parent command: it prints its own help, and the reading is accounts ls beside it",
-	"accounts alias":             "a parent command: it prints its own help, and the work is in set and rm beside it",
-	"accounts alias rm":          "it writes this machine's project config, and nothing in the project",
-	"accounts alias set":         "it writes this machine's project config, and nothing in the project",
 	"accounts cascade":           "a parent command: it prints its own help, and the work is in set beside it",
 	"accounts cascade set":       "it writes this installation's own config, and nothing in the project",
 	"accounts craft":             "a parent command: it prints its own help, and the work is in set and rm beside it",

@@ -591,7 +591,9 @@ func backendsUseGate(ctx context.Context, lc *localcfg.Config, optIn bool) error
 		block.OptIn = localcfg.BatchOptInOn
 		selected.Batch = &block
 	}
-	fails := backendsUseRefusals(doctorBatchChecks(ctx, &selected, c))
+	// No selection: this is the command that writes a machine's own config, and
+	// the checks answer for the installation that write leaves behind.
+	fails := backendsUseRefusals(doctorBatchChecks(ctx, localcfg.Selection{}, &selected, c))
 	if len(fails) == 0 {
 		return nil
 	}

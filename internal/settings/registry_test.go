@@ -225,6 +225,8 @@ type retiredKeyPin struct {
 // and `credentials.wait_threshold` left it with their rows (T3c of
 // docs/credsrv-on-exhausted/): the surface no longer carries either.
 var installationRetired = []retiredKeyPin{
+	{"claude_account_aliases", []string{"removes the block"}, "docs/project-claude-accounts.md"},
+	{"claude_account_aliases.*", []string{"removes the block"}, "docs/project-claude-accounts.md"},
 	{"routing.claude.via", []string{"routing table"}, "docs/model-credentials-routing"},
 	{"subscription_spread", []string{"pool"}, "docs/model-credentials-routing"},
 	{"claude_accounts.*.allow_data_to", []string{"every admitted repository"}, "docs/retire-allow-data-to"},

@@ -20,7 +20,7 @@ import (
 )
 
 // launch_no_auth_test.go is plan task RA4 of docs/retire-agent-auth: the four
-// launch gates — claudeAccountChoice and claudeAccountAllowed (run.go),
+// launch gates — claudeAccountFor and claudeAccountAllowed (run.go),
 // claudeGatePins (claude_gate.go) and projectJobAgentAuth (project_job.go) —
 // read no auth beyond the `""` arm the owner kept (R1, D3762, F21). The
 // credentials-service switch (`credentialsServiceLaunchEnv`) is the sibling
@@ -38,7 +38,7 @@ import (
 // names the function rather than the file so a reader added beside one of them
 // is caught by that function's own task and not mistaken for this one's.
 var ra4GateFuncs = map[string][]string{
-	"run.go":         {"claudeAccountChoice", "claudeAccountAllowed", "contextReposRefusal"},
+	"run.go":         {"claudeAccountFor", "claudeAccountAllowed", "contextReposRefusal"},
 	"claude_gate.go": {"claudeGatePins"},
 	"project_job.go": {"projectJobAgentAuth"},
 }
@@ -177,7 +177,7 @@ func TestLaunchIgnoresARetiredOAuthTokenKey(t *testing.T) {
 	co := &config.Config{}
 	co.Agent.OAuthToken = "team-a"
 	t.Run("working tree", func(t *testing.T) {
-		name, _, err := claudeAccountChoice(context.Background(), env, "acme/app", "", "", "", co, nameWritten)
+		name, err := claudeAccountFor(context.Background(), env, "acme/app", "", "", "", co, nameWritten)
 		if err != nil || name != config.DefaultClaudeAccount {
 			t.Errorf("account = %q, %v; want %q: the retired key picked a name", name, err, config.DefaultClaudeAccount)
 		}
@@ -197,7 +197,7 @@ func TestLaunchIgnoresARetiredOAuthTokenKey(t *testing.T) {
 		if _, read := agentAtRef(context.Background(), "acme/app", "main"); !read {
 			t.Fatal("the committed file was not read: the arm under test is not reached")
 		}
-		name, _, err := claudeAccountChoice(context.Background(), env, "acme/app", "", "", "main", nil, nameWritten)
+		name, err := claudeAccountFor(context.Background(), env, "acme/app", "", "", "main", nil, nameWritten)
 		if err != nil || name != config.DefaultClaudeAccount {
 			t.Errorf("account = %q, %v; want %q: the retired key picked a name", name, err, config.DefaultClaudeAccount)
 		}

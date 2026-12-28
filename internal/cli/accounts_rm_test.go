@@ -461,7 +461,7 @@ func TestAccountsRmRefusesAPublishedCraftThatNamesIt(t *testing.T) {
 	accountsRmPublishPolicyNode(t, r, poolCheckNode(t, r, func(node map[string]any) {
 		node["crafts"] = map[string]any{"coder": map[string]any{"access": "team-a"}}
 	}))
-	accountsRmRefusedWhole(t, r, id, "run `fugaro accounts craft set coder --access NAME` first")
+	accountsRmRefusedWhole(t, r, id, "run `fugaro accounts craft rm coder` first")
 }
 
 // TestAccountsRmRefusesACraftNamingAPoolThePendingRemovalTakesAway: a pool the
@@ -1754,7 +1754,7 @@ func TestAccountsRmRefusesAStatedCraftWithAModel(t *testing.T) {
 	r.add(t, "team-a")
 	id := accountsRmSeedBundle(t, r, config.CredentialSecret("team-a"), config.ClaudeAccountSecret("team-b"))
 
-	accountsRmRefusedWhole(t, r, id, "run `fugaro accounts craft set coder --access NAME` first")
+	accountsRmRefusedWhole(t, r, id, "run `fugaro accounts craft rm coder` first")
 }
 
 // TestAccountsRmAsksTheHoldForAPoolAlreadyEmpty: a pool the file already holds
@@ -1909,5 +1909,88 @@ func TestAProjectDryRunSaysAConflict(t *testing.T) {
 
 	if err != nil || !res.Pending || res.Conflict == nil {
 		t.Errorf("the dry run answers %+v, %v, want a pending write and its conflict", res, err)
+	}
+}
+
+// accountsRmWaitingMemberLocal is three accounts in two pools, with no route
+// naming the pools, so a publish that drops the removal is no widening.
+const accountsRmWaitingMemberLocal = addRigLocal + `claude_accounts:
+  team-a: { allow_data_to: [owner/repo-a] }
+  team-b: { allow_data_to: [owner/repo-a] }
+  team-c: { allow_data_to: [owner/repo-a] }
+credentials:
+  - name: team-a
+    type: claude-oauth
+  - name: team-b
+    type: claude-oauth
+  - name: team-c
+    type: claude-oauth
+pools:
+  - name: rest
+    owner: test@example.com
+    members:
+      - team-c
+  - name: paid
+    owner: test@example.com
+    members:
+      - team-a
+      - team-b
+`
+
+// TestAccountsRmHoldsAPoolThePublishWouldEmpty: a removal with no terminal
+// publishes its own change alone (D5129), so a member waiting in the file is
+// left out of the node and a pool the removal empties there is empty to an
+// older release, which refuses the whole policy: the removal waits for the
+// update (D5131, #6949).
+func TestAccountsRmHoldsAPoolThePublishWouldEmpty(t *testing.T) {
+	typed(t)
+	r, id := accountsRmLateRig(t, accountsRmWaitingMemberLocal)
+	withVersion(t, "dev")
+	// The add rig opens the hold; this is a test of the hold itself.
+	askTheRealPoolHold(t)
+	accountsRmPublishPolicyNode(t, r, poolCheckNode(t, r, func(node map[string]any) {
+		node["craft_pools"] = []any{
+			map[string]any{"name": "rest", "owner": "test@example.com", "members": []any{"team-c"}},
+			map[string]any{"name": "paid", "owner": "test@example.com", "members": []any{"team-a"}},
+		}
+	}))
+	noTerminal(t)
+
+	accountsRmRefusedWhole(t, r, id, "an older release cannot read an empty pool")
+
+	if p, ok := accountsPoolOf(&localcfg.Config{Pools: r.policy(t).CraftPools}, "paid"); !ok || !slices.Equal(p.Members, []string{"team-a"}) {
+		t.Errorf("the published pool is %+v (held %v), want team-a alone", p, ok)
+	}
+}
+
+// TestAccountsRmLeavesAPoolThePublishEmptiesToTheReleaseThatReadsIt: the wait
+// is for the update, so a release that reads an empty pool takes the removal
+// and the cut leaves the node's pool with no member while the file keeps the
+// one that was waiting (D5129).
+func TestAccountsRmLeavesAPoolThePublishEmptiesToTheReleaseThatReadsIt(t *testing.T) {
+	typed(t)
+	r, _ := accountsRmLateRig(t, accountsRmWaitingMemberLocal)
+	withVersion(t, "0.50.0")
+	// The add rig opens the hold, and this test is about a release that reads
+	// an empty pool, so the real one has to say so.
+	askTheRealPoolHold(t)
+	accountsRmPublishPolicyNode(t, r, poolCheckNode(t, r, func(node map[string]any) {
+		node["craft_pools"] = []any{
+			map[string]any{"name": "rest", "owner": "test@example.com", "members": []any{"team-c"}},
+			map[string]any{"name": "paid", "owner": "test@example.com", "members": []any{"team-a"}},
+		}
+	}))
+	noTerminal(t)
+
+	out, errOut, err := executeStdin(t, "", "accounts", "rm", "team-a")
+
+	if err != nil {
+		t.Fatalf("the removal was refused: %v\n%s%s", err, out, errOut)
+	}
+	if p, ok := accountsPoolOf(&localcfg.Config{Pools: r.policy(t).CraftPools}, "paid"); !ok || len(p.Members) != 0 {
+		t.Errorf("the published pool is %+v (held %v), want it left with no member", p, ok)
+	}
+	if p, ok := accountsPoolOf(r.addLocal(t), "paid"); !ok || !slices.Equal(p.Members, []string{"team-b"}) {
+		t.Errorf("pools.paid = %+v (held %v), want the waiting team-b left", p, ok)
 	}
 }

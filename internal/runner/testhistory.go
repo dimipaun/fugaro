@@ -55,7 +55,7 @@ func (r *run) recordTestHistory(ctx context.Context) {
 		h.res.Failing = append(h.res.Failing, h.redact(f))
 	}
 	h.res.Unplaced = unplaced
-	h.res.FullCIError = r.tests.fullCIErr
+	h.res.FullCIError = h.redact(r.tests.fullCIErr)
 	for _, m := range r.tests.misses {
 		h.res.Misses = append(h.res.Misses, testreg.Miss{Test: h.redact(m.Test), File: h.redact(m.File), From: m.From, To: m.To})
 	}
@@ -133,7 +133,7 @@ func (h *testHistory) save(ctx context.Context) error {
 			h.split(rec, cases)
 		}
 	}
-	if len(runs) == 0 && h.res.Selection == nil && len(h.res.Misses) == 0 && len(h.res.Failing) == 0 && !h.res.Unplaced {
+	if len(runs) == 0 && h.res.Selection == nil && len(h.res.Misses) == 0 && len(h.res.Failing) == 0 && !h.res.Unplaced && h.res.FullCIError == "" {
 		return nil
 	}
 	files, unmapped := fileResults(h.root, runs)

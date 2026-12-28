@@ -186,13 +186,14 @@ function shippedOn(target: readonly [string, string]): readonly string[] {
       enqueue(resolveWithin(path, dependency))
     }
   }
-  return [...reached]
+  // One section per `name version`: npm nests several copies of the same release.
+  const named = [...reached]
     .filter((path) => {
       const entry = lock.packages[path] ?? {}
       return entry.dev !== true && !isExcluded(path) && runsOn(entry, target)
     })
     .map((path) => `${nameAt(path)} ${lock.packages[path]?.version ?? '?'}`)
-    .sort()
+  return [...new Set(named)].sort()
 }
 
 /** headings are the notices file's section headings that name a licence, in the

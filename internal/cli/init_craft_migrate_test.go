@@ -163,12 +163,8 @@ func TestCraftMigrationResolvesAnAlias(t *testing.T) {
 	got := resolveCrafts(t, lc)
 	for craftName, stage := range craftStage {
 		want := installationAccount(before, stage)
-		account, alias := lc.ResolveAccount(want)
-		if alias == "" {
-			t.Fatalf("the fixture's stage %s names %q, which is not one of its aliases", stage, want)
-		}
-		if got[craftName].Access != account {
-			t.Errorf("craft %s resolves access %q, but its stage %s runs on the account %q the alias %s stands for", craftName, got[craftName].Access, stage, account, alias)
+		if got[craftName].Access != want {
+			t.Errorf("craft %s resolves access %q, but its stage %s runs on the account %q", craftName, got[craftName].Access, stage, want)
 		}
 	}
 }

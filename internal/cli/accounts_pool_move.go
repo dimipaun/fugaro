@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
+	"os"
 	"slices"
 	"strings"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
@@ -219,6 +222,49 @@ func unpublishedDestination(ctx context.Context, lc *localcfg.Config, next []byt
 	return userErr("%s; nothing was written", strings.TrimSpace(strings.Join(lines, "; ")))
 }
 
+// cutEmptiedPools is the pools a publish with no terminal would write with no
+// members where the published node holds some: such a publish carries only the
+// command's own change (D5129), so a member still waiting in the file is left
+// out and the node receives a pool the file does not state as empty. The file
+// alone cannot tell, so the cut is run here as the publish would run it — named
+// as the command names its change — and the pools are read off the node it
+// writes. A cut the publish would not take (a widening the file states, where
+// the node keeps the node's own pools) empties nothing.
+func cutEmptiedPools(ctx context.Context, cmd *cobra.Command, path string, old, next []byte, named []*namedPool) []string {
+	terminal := stdinIsTerminal(cmd.InOrStdin())
+	if terminal || agentMarker(os.Getenv, terminal) != "" {
+		return nil
+	}
+	stage, m, err := publishPlan(ctx, cmd, path, next)
+	if err != nil || m == nil {
+		return nil
+	}
+	stage.e.r.o.wroteOver, stage.e.r.o.wrote, stage.e.r.o.named = old, next, named
+	stage.nameOwnEdit(ctx, m)
+	if len(m.loosening()) == 0 || !m.cutToNamed(io.Discard, "", "", false) {
+		return nil
+	}
+	released, err := m.releaseNode()
+	if err != nil {
+		return nil
+	}
+	before, err := decodedNode(released)
+	if err != nil || before == nil {
+		return nil
+	}
+	cut, err := decodedNode(m.payload())
+	if err != nil || cut == nil {
+		return nil
+	}
+	var emptied []string
+	for _, p := range craftPoolsOf(before) {
+		if now, held := craftPoolNamed(cut, p.Name); len(p.Members) > 0 && held && len(now.Members) == 0 {
+			emptied = append(emptied, p.Name)
+		}
+	}
+	return emptied
+}
+
 // writePoolMembers writes an edit that takes members out of pools. A pool left
 // empty waits for the update, and the routes it served are named once written.
 func writePoolMembers(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Selection, layer, pool string,
@@ -253,14 +299,22 @@ func writePoolMembers(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Sele
 			emptied = p.Name
 		}
 	}
+	var node *projectpolicy.Policy
+	if emptied == "" {
+		if cut := cutEmptiedPools(cmd.Context(), cmd, target.path, old, next, named); len(cut) > 0 {
+			emptied = cut[0]
+		}
+	}
 	var warnings []string
 	if emptied != "" {
 		if why := emptyPoolHold(cmd.Context(), lc); why != "" {
 			return userErr("pools.%s would be empty: %s: run `fugaro update` first; nothing was written", pluginwire.Printable(emptied), why)
 		}
-		node, err := ownPublishedPolicy(cmd.Context(), lc)
-		if err != nil {
-			warnings = append(warnings, "the published policy was not read: routes only it holds are not listed")
+		if node == nil {
+			node, err = ownPublishedPolicy(cmd.Context(), lc)
+			if err != nil {
+				warnings = append(warnings, "the published policy was not read: routes only it holds are not listed")
+			}
 		}
 		warnings = append(warnings, emptyPoolWarnings(lc, after, node)...)
 	}

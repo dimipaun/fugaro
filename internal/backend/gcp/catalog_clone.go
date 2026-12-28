@@ -118,7 +118,8 @@ const (
 // image's own git, reading no system config of the worker's — which is also
 // what keeps the base image's system-wide git-lfs filter out of the clone, so
 // the checkout writes pointer files and the objects are fetched by the script
-// itself, after the `.lfsconfig` that could point them at another host has been
+// itself, naming the filter on that one call since the system one is hidden
+// here, after the `.lfsconfig` that could point them at another host has been
 // read (rule 6).
 //
 // The export is the checkouts and nothing else: the clone writes under /out, the
@@ -350,7 +351,16 @@ fetch_tree() {
   if [ -f "$1/.lfsconfig" ]; then
     check_lfs_url "$1/.lfsconfig"
   fi
-  gitx -C "$1" lfs pull
+  # GIT_CONFIG_NOSYSTEM=1 hides the base image's system-wide LFS filter, so
+  # git-lfs would answer "Git LFS is not installed for this repository" and
+  # leave the pointer files in the checkout: the filter is named on this one
+  # call, after the .lfsconfig guard above has read the endpoint it fetches
+  # from. Naming it earlier — on the clone or the reset — would smudge objects
+  # before that guard ran.
+  gitx -c "filter.lfs.clean=git-lfs clean -- %f" \
+    -c "filter.lfs.smudge=git-lfs smudge -- %f" \
+    -c "filter.lfs.process=git-lfs filter-process" \
+    -C "$1" lfs pull
   [ -f "$1/.gitmodules" ] || return 0
   check_urls "$1/.gitmodules"
   # git's own flags are written quiet-first: this tree's census of the retired

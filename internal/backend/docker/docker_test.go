@@ -376,6 +376,9 @@ func TestKeptLog(t *testing.T) {
 	if _, err := os.Stat(old); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("the expired log is still there: %v", err)
 	}
+	if slices.Contains(f.calls[len(f.calls)-1], "--rm") {
+		t.Error("the container is removed before its log is read")
+	}
 	f.running = nil
 	var got []string
 	err = b.Logs(context.Background(), backend.LogQuery{Execution: ref.Name, Follow: true}, func(e backend.LogEntry) error {
@@ -396,5 +399,57 @@ func TestKeptLogWithNoEntryIsNone(t *testing.T) {
 	}
 	if b.HasKeptLog("projects/acme/locations/europe-west1/machines/dimis-mac/containers/fugaro-x") {
 		t.Fatal("docker's complaint counts as a log")
+	}
+}
+
+// A container whose follower is gone is saved and removed at the next launch.
+func TestSweepSavesAnAbandonedContainer(t *testing.T) {
+	f := &fakeDocker{logs: [2]string{"2026-09-27T10:00:01Z left behind\n", ""}}
+	o := newBackend(f).o
+	o.LogDir, o.Follow = t.TempDir(), func(string, string) error { return nil }
+	b := New(o)
+	ref, err := b.Launch(context.Background(), launchSpec())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rm := func() int {
+		n := 0
+		for _, a := range f.calls {
+			if a[0] == "rm" {
+				n++
+			}
+		}
+		return n
+	}
+	// A running container, and one its follower still has, are left alone.
+	soon := launchSpec()
+	soon.RunID = "20260927-100002-abcd"
+	f.running[0].State.Status, f.running[0].State.FinishedAt = "exited", time.Now().Format(time.RFC3339Nano)
+	if _, err := b.Launch(context.Background(), soon); err != nil || rm() != 0 {
+		t.Fatalf("a container that just ended was removed: %v %v", err, f.calls)
+	}
+	f.running[0].State.FinishedAt = "2026-09-27T10:00:02Z"
+	next := launchSpec()
+	next.RunID = "20260927-100001-abcd"
+	if _, err := b.Launch(context.Background(), next); err != nil {
+		t.Fatal(err)
+	}
+	if !b.HasKeptLog(ref.Name) || rm() != 1 {
+		t.Errorf("not saved and removed: %v", f.calls)
+	}
+}
+
+// A container made and never started is removed, so a retry can take its name.
+func TestFailedStartLeavesNoContainer(t *testing.T) {
+	f := &fakeDocker{runErr: exit(125)}
+	o := newBackend(f).o
+	o.LogDir, o.Follow = t.TempDir(), func(string, string) error { return nil }
+	f.running = []*inspected{{Name: "/fugaro-" + launchSpec().RunID}}
+	f.running[0].State.Status = "created"
+	if _, err := New(o).Launch(context.Background(), launchSpec()); err == nil {
+		t.Fatal("no error")
+	}
+	if !slices.ContainsFunc(f.calls, func(a []string) bool { return a[0] == "rm" }) {
+		t.Errorf("left behind: %v", f.calls)
 	}
 }

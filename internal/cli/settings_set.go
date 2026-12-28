@@ -998,9 +998,9 @@ func settingsStageAccountRule(key, value string, lc *localcfg.Config) error {
 	if config.AxisNonAccountValue(value) {
 		return userErr("%s: %s", key, config.NonAccountChoiceMessage(value))
 	}
-	// An alias is resolved first, as every reader does: the allow-list below is
-	// the target's, never the alias's.
-	target, _ := lc.ResolveAccount(value)
+	// A file that still holds claude_account_aliases admits its names until
+	// `fugaro update` removes the block.
+	target := lc.AliasTarget(value)
 	if target == config.DefaultClaudeAccount {
 		return nil
 	}

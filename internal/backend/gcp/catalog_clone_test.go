@@ -799,6 +799,49 @@ func TestCloneStepFetchesSubmodulesAndLfsObjects(t *testing.T) {
 	}
 }
 
+// TestCloneStepFetchesLfsWithTheFilterTheBaseImageInstalls: the generated
+// Dockerfile sets GIT_CONFIG_NOSYSTEM=1, which hides the base image's
+// system-wide git-lfs filter — so `git lfs pull` under a hidden filter answers
+// "Git LFS is not installed for this repository" and leaves the pointer files
+// in the checkout, and a Dockerfile that reads an LFS file at build time bakes
+// the pointer. The filter is named on that one call, and on no other: the pull
+// runs after fetch_tree has read and refused the .lfsconfig it fetches from,
+// while naming it on the clone or the reset would smudge objects before that
+// guard ran.
+func TestCloneStepFetchesLfsWithTheFilterTheBaseImageInstalls(t *testing.T) {
+	s := catalogBuildSpec(t)
+	st := catalogCloneStepOf(t, s)
+	tree := "mkdir -p \"$CHECKOUT/lib\"\n" +
+		"printf '[submodule \"lib\"]\\n\\tpath = lib\\n\\turl = https://bitbucket.org/other/lib.git\\n' > \"$CHECKOUT/.gitmodules\"\n"
+	r := runCatalogClone(t, st, tree, "lib\n", map[string]string{"REPO_URL": s.RepoURL}, map[string]string{"bitbucket.org": "fixture-token-1"})
+	if r.err != nil {
+		t.Fatalf("the clone failed: %v\n%s", r.err, r.out0)
+	}
+	filters := []string{
+		"filter.lfs.clean=git-lfs clean -- %f",
+		"filter.lfs.smudge=git-lfs smudge -- %f",
+		"filter.lfs.process=git-lfs filter-process",
+	}
+	pulls := 0
+	for _, call := range r.calls(t, "git") {
+		pull := slices.Contains(call, "lfs") && slices.Contains(call, "pull")
+		if pull {
+			pulls++
+		}
+		for _, f := range filters {
+			switch {
+			case pull && !slices.Contains(call, f):
+				t.Errorf("the lfs pull is not handed %q, so git-lfs leaves pointer files in the checkout: %v", f, call)
+			case !pull && slices.Contains(call, f):
+				t.Errorf("a git call that is not the lfs pull is handed %q, so a smudge could fetch before the .lfsconfig guard: %v", f, call)
+			}
+		}
+	}
+	if pulls != 2 {
+		t.Errorf("the clone fetched LFS objects for %d levels, want the checkout and its one submodule", pulls)
+	}
+}
+
 // TestCloneStepSetsProtocolExtAndFileToNever: `protocol.ext` runs a program a
 // URL names and `protocol.file` reads a path, so either of the two would let a
 // .gitmodules name a transport that is not the credential's host at all. Both

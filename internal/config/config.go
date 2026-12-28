@@ -1,4 +1,5 @@
 // Package config loads and validates a repository's fugaro.yaml (design §5.1).
+// It is the only place repo-specific behaviour is configured; Fugaro stays generic.
 package config
 
 import (
@@ -22,7 +23,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
-// Config is a parsed fugaro.yaml.
+// Config is a parsed fugaro.yaml. Validate checks it and the policy merge tightens it.
 type Config struct {
 	Version int `yaml:"version"`
 	// Project is the Fugaro project this repository belongs to

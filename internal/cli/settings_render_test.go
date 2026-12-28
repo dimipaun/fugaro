@@ -286,10 +286,7 @@ func TestSettingsJSONNamesTheFamilyThatOwnsTheOthers(t *testing.T) {
 		{"job_profiles.*.cpu", "fugaro project"},
 		{"batch.secrets", "fugaro secrets"},
 		{"budget.firebase_project", settingsOwnerCommands["budget"]},
-		// The account aliases' rows name the family that writes them:
-		// `fugaro accounts alias set/rm` is what converges the node and the job
-		// set on a repoint (D2096), and the block's own row is the map the file
-		// holds while the wildcard is one entry of it — one command writes both.
+		// The retired alias rows keep the family that wrote them.
 		{"claude_account_aliases", settingsOwnerCommands["accounts"]},
 		{"claude_account_aliases.*", settingsOwnerCommands["accounts"]},
 	} {

@@ -3,6 +3,9 @@ package cli
 //fugaro:labels update,project,init
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -102,5 +105,38 @@ func TestAgentMinimalWriteKeepsAnUnpublishedRepo(t *testing.T) {
 	}
 	if _, err := localcfg.ParseJoined(out); err != nil {
 		t.Errorf("the result does not load: %v\n%s", err, out)
+	}
+}
+
+// The pins stage's rewrite parses the file it is about to overwrite with the
+// same lenient read every other reader takes: a top-level key this release does
+// not know must not refuse the rewrite (#6968).
+func TestRewriteAtKeysKeepsAnUnknownLocalKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "p.yaml")
+	body := projectConfigText(t.TempDir(), "https://x.firebaseio.com", projectProvidersYAML,
+		"future_key: true\nexclude_repos:\n  - \"bitbucket/acme/@CORE/*\"\nexclude_project_uuids:\n  \"bitbucket/acme/@CORE/*\": \"{11111111-1111-1111-1111-111111111111}\"\n")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	next, err := rewriteAtKeys(&out, path)
+	if err != nil || next == nil {
+		t.Fatalf("a key this release does not know refused the rewrite: %v, %s", err, out.String())
+	}
+	if got := readFileString(t, path); !strings.Contains(got, "future_key") {
+		t.Errorf("the rewrite dropped a key this release does not know:\n%s", got)
+	}
+}
+
+// A stage's own write of a document holding a key this release does not know is
+// read back the way the loader reads the file, so the view is the written
+// document and not the config the stage held (#6968).
+func TestReloadWrittenKeepsAnUnknownLocalKey(t *testing.T) {
+	t.Setenv("CLAUDECODE", "")
+	r := &initRun{}
+	keep := &localcfg.Config{User: "stale@example.com"}
+	got := r.reloadWritten([]byte(projProjectKeys+"future_key: true\nuser: me@example.com\n"), keep)
+	if got.User != "me@example.com" {
+		t.Errorf("a key this release does not know left the config reloaded as %q, want the written one", got.User)
 	}
 }

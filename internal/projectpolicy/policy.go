@@ -1306,14 +1306,14 @@ func (p *Policy) ModelRoutingProblems() (problems, warnings []routing.Problem) {
 		Table:           p.ModelRouting.Entries,
 		Models:          p.publishedModels(),
 		Credentials:     p.CraftCredentials,
-		Pools:           p.routingPools(),
+		Pools:           p.RoutingPools(),
 		Providers:       providerCarrier(p.Providers),
 		BudgetMode:      p.Budget.Mode,
 		BudgetPerRunUSD: p.Budget.PerRunUSD,
 	})
 }
 
-// routingPools is the pools a source of the table is checked against: the key's
+// RoutingPools is the pools a source of the table is read against: the key's
 // own list, plus every pool `craft_pools` declares and the key does not name.
 //
 // The node's pools are in the two blocks at once — `craft_pools` in the shape
@@ -1321,9 +1321,19 @@ func (p *Policy) ModelRoutingProblems() (problems, warnings []routing.Problem) {
 // a source of kind pool against the old one: `internal/credsvc`'s own lookup
 // walks `craft_pools`, and so does the layer it hands craft.Resolve. A source
 // naming a pool that is there and not in the key is therefore a source that
-// reaches a credential, and a check that read the key alone would refuse the
-// node such a source is published on.
-func (p *Policy) routingPools() []config.Pool {
+// reaches a credential, and a reader that saw the key alone would refuse — or,
+// where it asks what a chain reaches, miss — the node such a source is
+// published on.
+//
+// It is exported because the installation's own reader asks the same question
+// (internal/cli's keepVertex): a chain that goes through a pool reaches Vertex
+// wherever the pool is declared, and a reader that missed the craft_pools half
+// would leave the credentials service's role off an installation whose runs
+// still reach it (#7138).
+func (p *Policy) RoutingPools() []config.Pool {
+	if p == nil || p.ModelRouting == nil {
+		return nil
+	}
 	if len(p.CraftPools) == 0 {
 		return p.ModelRouting.Pools
 	}
