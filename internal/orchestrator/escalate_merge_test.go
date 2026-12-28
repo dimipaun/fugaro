@@ -10,10 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/orchestrator/sensitivity"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -55,10 +57,10 @@ const (
 	// mergeFinding is a finding key of the shape the tree writes (runstore's
 	// ValidFindingKey): lower hex, sixteen characters.
 	mergeFinding = "0123456789abcdef"
-	// mergeRoutinePath is a path sensitivity.Classify calls Routine, and
-	// mergeSecurityPath one it does not: the two the Routine clause is read on.
-	mergeRoutinePath  = "docs/status.md"
-	mergeSecurityPath = "internal/gateway/proxy.go"
+	// mergeRoutinePath is an ordinary path, and mergeAskPath one the merge floor
+	// keeps for a person.
+	mergeRoutinePath = "docs/status.md"
+	mergeAskPath     = ".github/workflows/ci.yml"
 )
 
 // mergeStub is the launcher, the commenter and the log as one seam: what the
@@ -211,7 +213,7 @@ func (h *mergeHostStub) PullRequest(context.Context, int) (gitprov.PRInfo, error
 		return gitprov.PRInfo{}, h.prErr
 	}
 	h.calls = append(h.calls, "pull")
-	return gitprov.PRInfo{Number: mergePR, URL: "https://example.invalid/pr/7", State: h.state, Draft: h.draft, HeadSHA: h.head}, nil
+	return gitprov.PRInfo{Number: mergePR, URL: "https://example.invalid/pr/7", State: h.state, Draft: h.draft, HeadSHA: h.head, Base: "main"}, nil
 }
 
 func (h *mergeHostStub) Checks(_ context.Context, _ int, sha string) ([]gitprov.CheckRun, error) {
@@ -533,6 +535,7 @@ func mergeYes() runstore.MergeJudge {
 	return runstore.MergeJudge{
 		Verdict: runstore.MergeJudgeMergeWithFollowUps,
 		Reason:  "nothing fundamental",
+		Rule:    "merge small changes",
 		Model:   "test-judge",
 	}
 }
@@ -556,6 +559,9 @@ func mergePass(head string) orchestrator.MergeReading {
 		JudgeRun:       mergeJudgeRun,
 		JudgeScored:    true,
 		Verdict:        mergeYes(),
+		Rules:          []string{"merge small changes"},
+		AskPaths:       sensitivity.MergeFloor(),
+		Base:           "main",
 	}
 }
 
@@ -631,7 +637,7 @@ func TestR3MergesOnlyUnderGate(t *testing.T) {
 			t.Fatalf("the ledger counts %d ladder runs, and a landing spends none of them", e.OuterAttempts)
 		}
 		if got := m.stub.line("ladder-r3-land-" + headA[:8]); !strings.Contains(got.Text, "rung R3 (r2_clean)") ||
-			!strings.Contains(got.Text, string(orchestrator.ReasonPathsRoutine)) || !strings.Contains(got.Text, string(orchestrator.ReasonCIGreen)) {
+			!strings.Contains(got.Text, string(orchestrator.ReasonFindingsClear)) || !strings.Contains(got.Text, string(orchestrator.ReasonCIGreen)) {
 			t.Fatalf("the line reads %q, and a landing carries the whole of its evidence (D1245)", got.Text)
 		}
 		if len(m.stub.comments) != 1 {
@@ -697,11 +703,11 @@ func TestR3MergesOnlyUnderGate(t *testing.T) {
 			},
 		},
 		{
-			"a path outside the routine allowlist",
-			string(orchestrator.GatePathsNotRoutine),
+			"a path that needs a person",
+			string(orchestrator.GatePathNeedsPerson),
 			false,
 			func(r *orchestrator.MergeReading, _ *mergeHostStub) {
-				r.Paths = runstore.NewChangedFiles([]string{mergeSecurityPath})
+				r.Paths = runstore.NewChangedFiles([]string{mergeAskPath})
 			},
 		},
 		{
@@ -776,8 +782,8 @@ func TestR3MergesOnlyUnderGate(t *testing.T) {
 			},
 		},
 		{
-			"a high finding in a security path",
-			string(orchestrator.ReasonSecurityHighFinding),
+			"a high finding",
+			string(orchestrator.GateHighFinding),
 			false,
 			func(r *orchestrator.MergeReading, _ *mergeHostStub) {
 				r.Findings.List = []orchestrator.Finding{{Severity: orchestrator.SeverityHigh, Path: "internal/gateway/proxy.go", Key: mergeFinding}}
@@ -798,11 +804,11 @@ func TestR3MergesOnlyUnderGate(t *testing.T) {
 			},
 		},
 		{
-			"a high finding in a security path, in the review at this head",
-			string(orchestrator.ReasonSecurityHighFinding),
+			"a high finding in the review at this head",
+			string(orchestrator.GateHighFinding),
 			false,
 			func(r *orchestrator.MergeReading, _ *mergeHostStub) {
-				r.ReviewFindings.List = []orchestrator.Finding{{Severity: orchestrator.SeverityHigh, Path: mergeSecurityPath, Key: mergeFinding}}
+				r.ReviewFindings.List = []orchestrator.Finding{{Severity: orchestrator.SeverityHigh, Path: "internal/gateway/proxy.go", Key: mergeFinding}}
 			},
 		},
 		{
@@ -972,27 +978,23 @@ func TestR3VetoRaisesDecision(t *testing.T) {
 	}
 }
 
-// TestR3NonRoutineWaitsInEveryMode is G10 and D2047: a path set outside the
-// allowlist never auto-merges, in any mode. The mode is not what decides — the
-// step's ceiling is read, and the gate's own clause refuses whatever it says.
-//
-// Mutation: read the mode instead of the ceiling and the Hotfix case below
-// merges a change to the gateway.
-func TestR3NonRoutineWaitsInEveryMode(t *testing.T) {
+// TestR3AskPathAsksBeforeTheJudge is D5461: a path that needs a person, either
+// side of a rename, merges in no mode and launches no judge.
+func TestR3AskPathAsksBeforeTheJudge(t *testing.T) {
 	now := o6Now()
 	for _, mode := range []rigor.Rigor{rigor.POC, rigor.Pro, rigor.Hotfix} {
 		t.Run(string(mode), func(t *testing.T) {
 			m := landable(t, now)
 			read := m.reader.reads["wi-1"]
-			read.Record.ChangedFiles = runstore.NewChangedFiles([]string{mergeSecurityPath})
-			read.Paths = runstore.NewChangedFiles([]string{mergeSecurityPath})
+			read.Paths = runstore.NewChangedFiles([]string{"docs/status.md", mergeAskPath})
+			read.JudgeRun, read.JudgeScored, read.Verdict = "", false, runstore.MergeJudge{}
 			m.reader.reads["wi-1"] = read
 
 			ladder := r3Read(headA)
 			ladder.Mode = mode
 			m.act("wi-1", r3Step(escalation.CeilingAutoMergeNotify), escalation.ReasonR2Clean, ladder)
 
-			refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.GatePathsNotRoutine))
+			refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.GatePathNeedsPerson))
 			if len(m.stub.launched) != 0 {
 				t.Fatalf("the ladder launched %+v, and a head the gate refuses spends no run", m.stub.launched)
 			}
@@ -1000,7 +1002,7 @@ func TestR3NonRoutineWaitsInEveryMode(t *testing.T) {
 	}
 }
 
-// TestR3PathsComeFromTheHostNotTheRecord is D1245's Routine clause read on the
+// TestR3PathsComeFromTheHostNotTheRecord is the path clause read on the
 // document that can carry it: the host's changed files at the judged head.
 //
 // The record's changed-path set is the run's own account of its diff — the job
@@ -1009,7 +1011,7 @@ func TestR3NonRoutineWaitsInEveryMode(t *testing.T) {
 // corroboration. The triage reads the same rule into ErrTriageUncorroborated,
 // and the read that lifts it is a host's own report of the head. What the two
 // documents say here is deliberately at odds, and the host's answer is the one
-// the clause follows: a routine record over a host that reports a security path
+// the clause follows: a clean record over a host that reports a path that needs a person
 // refuses, because what the pull request would carry is the host's to know and
 // not the run's to claim.
 //
@@ -1018,16 +1020,16 @@ func TestR3NonRoutineWaitsInEveryMode(t *testing.T) {
 func TestR3PathsComeFromTheHostNotTheRecord(t *testing.T) {
 	now := o6Now()
 
-	t.Run("a routine record over a host that reports otherwise refuses", func(t *testing.T) {
+	t.Run("a clean record over a host that reports otherwise refuses", func(t *testing.T) {
 		m := landable(t, now)
 		read := m.reader.reads["wi-1"]
 		read.Record.ChangedFiles = runstore.NewChangedFiles([]string{mergeRoutinePath})
-		read.Paths = runstore.NewChangedFiles([]string{mergeSecurityPath})
+		read.Paths = runstore.NewChangedFiles([]string{mergeAskPath})
 		m.reader.reads["wi-1"] = read
 
 		m.act("wi-1", r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA))
 
-		refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.GatePathsNotRoutine))
+		refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.GatePathNeedsPerson))
 		if got := m.host.beyond(); len(got) != 0 {
 			t.Fatalf("the host was asked %v, and a head the clause refuses merges nothing", got)
 		}
@@ -1036,7 +1038,7 @@ func TestR3PathsComeFromTheHostNotTheRecord(t *testing.T) {
 	t.Run("a record that claims more than the host reports still lands", func(t *testing.T) {
 		m := landable(t, now)
 		read := m.reader.reads["wi-1"]
-		read.Record.ChangedFiles = runstore.NewChangedFiles([]string{mergeSecurityPath})
+		read.Record.ChangedFiles = runstore.NewChangedFiles([]string{mergeAskPath})
 		m.reader.reads["wi-1"] = read
 
 		m.act("wi-1", r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA))
@@ -1105,7 +1107,14 @@ func TestR3DraftReadiedThenMergedWhenOn(t *testing.T) {
 	m.seams.ReadyDrafts = true
 	m.act("wi-1", r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA))
 
-	want := []string{"pull", "checks " + headA, "ready " + headA, "merge " + headA}
+	if len(m.host.merged) != 0 {
+		t.Fatalf("the cycle that readied the draft merged %v", m.host.merged)
+	}
+	m.stub.line("ladder-r3-ready-" + headA[:8])
+	m.host.draft = false
+	m.act("wi-1", r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA))
+
+	want := []string{"pull", "checks " + headA, "ready " + headA, "pull", "checks " + headA, "merge " + headA}
 	if !slices.Equal(m.host.calls, want) {
 		t.Fatalf("the host was asked %v, and a draft is readied before it is merged", m.host.calls)
 	}
@@ -1130,7 +1139,7 @@ func TestR3FollowUpsFiledWithImportance(t *testing.T) {
 	m := landable(t, now)
 	read := mergePass(headA)
 	read.Findings.List = []orchestrator.Finding{
-		{Severity: orchestrator.SeverityHigh, Path: "docs/status.md", Key: mergeFinding},
+		{Severity: orchestrator.SeverityLow, Path: "docs/status.md", Key: mergeFinding},
 		{Severity: orchestrator.SeverityMedium, Path: "docs/status.md", Key: "fedcba9876543210"},
 	}
 	read.Verdict.FollowUps = []runstore.MergeJudgeFollowUp{{Key: mergeFinding, Importance: runstore.MergeJudgeMinor}}
@@ -1139,7 +1148,7 @@ func TestR3FollowUpsFiledWithImportance(t *testing.T) {
 	m.act("wi-1", r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA))
 
 	if !slices.Equal(m.host.merged, []string{headA}) {
-		t.Fatalf("the host merged %v, and a high finding on a routine path does not block a landing", m.host.merged)
+		t.Fatalf("the host merged %v, and a low or medium finding does not block a landing", m.host.merged)
 	}
 	s := m.state()
 	for _, tc := range []struct {
@@ -1147,7 +1156,7 @@ func TestR3FollowUpsFiledWithImportance(t *testing.T) {
 		importance runstore.MergeJudgeImportance
 		severity   orchestrator.Severity
 	}{
-		{"-fu-" + mergeFinding, runstore.MergeJudgeMinor, orchestrator.SeverityHigh},
+		{"-fu-" + mergeFinding, runstore.MergeJudgeMinor, orchestrator.SeverityLow},
 		{"-fu-fedcba9876543210", runstore.MergeJudgeMinor, orchestrator.SeverityMedium},
 	} {
 		w, ok := s.Item("wi-1" + tc.suffix)
@@ -1273,7 +1282,7 @@ func TestR3ReplayFinishesALostLanding(t *testing.T) {
 		m.mergeMarker("wi-1", headA)
 		read := mergePass(headA)
 		read.Findings.List = []orchestrator.Finding{
-			{Severity: orchestrator.SeverityHigh, Path: mergeRoutinePath, Key: mergeFinding},
+			{Severity: orchestrator.SeverityLow, Path: mergeRoutinePath, Key: mergeFinding},
 			{Severity: orchestrator.SeverityMedium, Path: mergeRoutinePath, Key: second},
 		}
 		read.Verdict.FollowUps = []runstore.MergeJudgeFollowUp{{Key: mergeFinding, Importance: runstore.MergeJudgeMinor}}
@@ -1295,7 +1304,7 @@ func TestR3ReplayFinishesALostLanding(t *testing.T) {
 			importance runstore.MergeJudgeImportance
 			severity   orchestrator.Severity
 		}{
-			{"-fu-" + mergeFinding, runstore.MergeJudgeMinor, orchestrator.SeverityHigh},
+			{"-fu-" + mergeFinding, runstore.MergeJudgeMinor, orchestrator.SeverityLow},
 			{"-fu-" + second, runstore.MergeJudgeMinor, orchestrator.SeverityMedium},
 		} {
 			w, ok := s.Item("wi-1" + tc.suffix)
@@ -1335,7 +1344,7 @@ func TestR3ReplayFinishesALostLanding(t *testing.T) {
 		m := newBeyondHarness(t, now, nil, beyondItem("wi-1", r3Ledger(now, headB, 2)))
 		m.mergeMarker("wi-1", headB)
 		read := mergePass(headA)
-		read.Findings.List = []orchestrator.Finding{{Severity: orchestrator.SeverityHigh, Path: mergeRoutinePath, Key: mergeFinding}}
+		read.Findings.List = []orchestrator.Finding{{Severity: orchestrator.SeverityLow, Path: mergeRoutinePath, Key: mergeFinding}}
 		m.reader.reads["wi-1"] = read
 		m.host.head, m.host.checks, m.host.state = headA, mergeGreen(), gitprov.PRMerged
 		m.act("wi-1", r3Step(escalation.CeilingAutoMergeNotify), escalation.ReasonR2Clean, r3Read(headA))
@@ -1380,7 +1389,7 @@ func TestR3ALostLandingLineLeavesTheItemWalkable(t *testing.T) {
 	now := o6Now()
 	m := newBeyondHarness(t, now, nil, beyondItem("wi-1", r3Ledger(now, headA, 2)))
 	read := mergePass(headA)
-	read.Findings.List = []orchestrator.Finding{{Severity: orchestrator.SeverityHigh, Path: mergeRoutinePath, Key: mergeFinding}}
+	read.Findings.List = []orchestrator.Finding{{Severity: orchestrator.SeverityLow, Path: mergeRoutinePath, Key: mergeFinding}}
 	read.Verdict.FollowUps = []runstore.MergeJudgeFollowUp{{Key: mergeFinding, Importance: runstore.MergeJudgeMinor}}
 	m.reader.reads["wi-1"] = read
 	m.host.head, m.host.checks = headA, mergeGreen()
@@ -2686,4 +2695,206 @@ func TestBeyondLandRefusesOpenUpstream(t *testing.T) {
 			}
 		})
 	}
+}
+
+// gateCase is one act over a landable head with one thing changed.
+func gateCase(t *testing.T, now time.Time, change func(*beyondHarness, *orchestrator.MergeReading)) *beyondHarness {
+	t.Helper()
+	m := landable(t, now)
+	read := m.reader.reads["wi-1"]
+	change(m, &read)
+	m.reader.reads["wi-1"] = read
+	m.act("wi-1", r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA))
+	return m
+}
+
+func (m *beyondHarness) again() {
+	m.t.Helper()
+	m.act("wi-1", r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA))
+}
+
+func TestR3RulesAndPathsRefuse(t *testing.T) {
+	now := o6Now()
+	paths := func(p string) func(*beyondHarness, *orchestrator.MergeReading) {
+		return func(_ *beyondHarness, r *orchestrator.MergeReading) {
+			r.Paths = runstore.NewChangedFiles([]string{p})
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		code   string
+		change func(*beyondHarness, *orchestrator.MergeReading)
+	}{
+		{"no rules", "no_merge_rules", func(_ *beyondHarness, r *orchestrator.MergeReading) { r.Rules = nil }},
+		{"non-ascii", "path_needs_person", paths("café/CLAUDE.md")},
+		{"backslash", "path_needs_person", paths(`a\CLAUDE.md`)},
+		{"dot-dot", "path_needs_person", paths("docs/../CLAUDE.md")},
+		{"newline", "path_needs_person", paths("docs/a\nb.md")},
+		{"cut patch", "paths_truncated", func(_ *beyondHarness, r *orchestrator.MergeReading) { r.PatchTruncated = true }},
+		{"other base", "base_differs", func(_ *beyondHarness, r *orchestrator.MergeReading) { r.Base = "release" }},
+		{"no base", "base_differs", func(_ *beyondHarness, r *orchestrator.MergeReading) { r.Base = "" }},
+		{"brief changed", "brief_changed", func(_ *beyondHarness, r *orchestrator.MergeReading) { r.BriefChanged = true }},
+		{"no rule named", "judge_veto", func(_ *beyondHarness, r *orchestrator.MergeReading) { r.Verdict.Rule = "" }},
+		{"asks a person", "judge_veto", func(_ *beyondHarness, r *orchestrator.MergeReading) { r.Verdict.Verdict = "ask_person" }},
+		{"run tests unproven beside green", "tests_unproven", func(_ *beyondHarness, r *orchestrator.MergeReading) { r.RunTestsChosen = true }},
+		{"method the host lacks", "host_refused", func(_ *beyondHarness, r *orchestrator.MergeReading) { r.Method = "squash" }},
+		{"only skipped checks on a draft", "ci_unknown", func(m *beyondHarness, _ *orchestrator.MergeReading) {
+			m.seams.ReadyDrafts, m.host.draft = true, true
+			m.host.checks = []gitprov.CheckRun{{Status: "completed", Conclusion: "skipped"}}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := gateCase(t, now, tc.change)
+			refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], tc.code)
+			if got := m.host.beyond(); len(got) != 0 {
+				t.Fatalf("the host was asked %v", got)
+			}
+		})
+	}
+}
+
+func TestR3SkippedChecksDoNotBlock(t *testing.T) {
+	m := gateCase(t, o6Now(), func(m *beyondHarness, _ *orchestrator.MergeReading) {
+		m.host.checks = append(mergeGreen(), gitprov.CheckRun{Status: "completed", Conclusion: "skipped"},
+			gitprov.CheckRun{Status: "completed", Conclusion: "neutral"})
+	})
+	if len(m.host.merged) != 1 {
+		t.Fatalf("merged %v, and skipped checks do not block", m.host.merged)
+	}
+}
+
+func TestR3MissingOrUnsupportedChecksAskOnce(t *testing.T) {
+	for _, cause := range []error{gitprov.ErrChecksPermission, gitprov.ErrChecksUnsupported} {
+		m := landable(t, o6Now())
+		var warned []error
+		m.seams.Warn = func(err error) { warned = append(warned, err) }
+		read := m.reader.reads["wi-1"]
+		read.RunTestsChosen, read.RunTests = true, true
+		m.reader.reads["wi-1"] = read
+		m.host.checksErr = fmt.Errorf("reading: %w", cause)
+		m.again()
+		m.again()
+		refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.ReasonCIUnknown))
+		if len(warned) != 1 || !errors.Is(warned[0], cause) || len(m.sink.got) != 1 {
+			t.Fatalf("warned %v, told %v, want one of each", warned, m.sink.got)
+		}
+	}
+}
+
+func TestR3NoCheckYetWaits(t *testing.T) {
+	now := o6Now()
+	m := newBeyondHarness(t, now, nil, beyondItem("wi-1", r3Ledger(now, headA, 2)))
+	read := mergePass(headA)
+	read.RunTestsChosen, read.RunTests = true, true
+	m.reader.reads["wi-1"], m.host.head = read, headA
+	// r3Ledger entered the rung an hour ago; a review launched now restarts the wait.
+	if err := m.stub.Append(context.Background(), orchestrator.Entry{Subject: "wi-1", Transition: "ladder-r3-review-" + headA[:8]}); err != nil {
+		t.Fatal(err)
+	}
+	m.again()
+	waitedOut(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.ReasonCIUnknown))
+	m.setClock(now.Add(10 * time.Minute))
+	m.again()
+	if !slices.Equal(m.host.merged, []string{headA}) {
+		t.Fatalf("merged %v after the wait", m.host.merged)
+	}
+}
+
+func TestR3HostRefusalAsksOnce(t *testing.T) {
+	for _, refusal := range []error{gitprov.ErrMergeRefused, creds.ErrMergeMintRefused} {
+		m := landable(t, o6Now())
+		m.host.mergeErr = fmt.Errorf("%w: GitHub's own words", refusal)
+		m.again()
+		m.host.mergeErr = nil
+		m.again()
+		m.again()
+		if got := m.host.beyond(); !slices.Equal(got, []string{"merge " + headA}) {
+			t.Fatalf("the host was asked %v, want one merge", got)
+		}
+		refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.GateHostRefused))
+		if q := m.question("wi-1").Question; strings.Contains(q, "GitHub's own words") || len(m.sink.got) != 1 {
+			t.Fatalf("question %q, told %v", q, m.sink.got)
+		}
+	}
+}
+
+func TestR3PersonsRedraftAsks(t *testing.T) {
+	m := gateCase(t, o6Now(), func(m *beyondHarness, _ *orchestrator.MergeReading) {
+		m.seams.ReadyDrafts, m.host.draft = true, true
+	})
+	m.again()
+	if got := m.host.beyond(); !slices.Equal(got, []string{"ready " + headA}) {
+		t.Fatalf("the host was asked %v, want one ready and no merge", got)
+	}
+	refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.GateDraftHeld))
+}
+
+func TestR3PersonsMergeInTheGapIsNotTheLadders(t *testing.T) {
+	m := gateCase(t, o6Now(), func(m *beyondHarness, _ *orchestrator.MergeReading) {
+		m.seams.ReadyDrafts, m.host.draft = true, true
+	})
+	m.host.draft, m.host.state = false, gitprov.PRMerged
+	m.again()
+	if len(m.host.merged) != 0 || len(m.sink.got) != 0 || len(m.state().WorkItems) != 1 {
+		t.Fatalf("merged %v, told %v, items %d: the merge was a person's", m.host.merged, m.sink.got, len(m.state().WorkItems))
+	}
+}
+
+type methodHost struct {
+	*mergeHostStub
+	method string
+}
+
+func (h *methodHost) MergeBy(ctx context.Context, n int, head, method string) error {
+	h.method = method
+	return h.Merge(ctx, n, head)
+}
+
+func TestR3MergeMethodIsSent(t *testing.T) {
+	var h *methodHost
+	m := gateCase(t, o6Now(), func(m *beyondHarness, r *orchestrator.MergeReading) {
+		h = &methodHost{mergeHostStub: m.host}
+		m.seams.Host, r.Method = h, "squash"
+	})
+	if h.method != "squash" || len(m.host.merged) != 1 {
+		t.Fatalf("method %q, merged %v", h.method, m.host.merged)
+	}
+}
+
+// A question to a person that stands holds the merge and the ready call, however
+// the gate reads afterwards (F46).
+func TestR3StandingQuestionHoldsTheMerge(t *testing.T) {
+	t.Run("a redrafted pull request marked ready again", func(t *testing.T) {
+		m := gateCase(t, o6Now(), func(m *beyondHarness, _ *orchestrator.MergeReading) {
+			m.seams.ReadyDrafts, m.host.draft = true, true
+		})
+		m.again() // still a draft: turned back by a person, so it asks
+		refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.GateDraftHeld))
+		m.host.draft = false
+		m.again()
+		if len(m.host.merged) != 0 {
+			t.Fatalf("merged %v over a standing question", m.host.merged)
+		}
+	})
+	t.Run("red CI turned green", func(t *testing.T) {
+		m := gateCase(t, o6Now(), func(m *beyondHarness, _ *orchestrator.MergeReading) {
+			m.host.checks = []gitprov.CheckRun{{Status: "completed", Conclusion: "failure"}}
+		})
+		refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.GateCIRed))
+		m.host.checks = mergeGreen()
+		m.again()
+		if len(m.host.merged) != 0 {
+			t.Fatalf("merged %v over a standing question", m.host.merged)
+		}
+	})
+}
+
+func TestR3NoChecksAndNoRunTestDoesNotMerge(t *testing.T) {
+	now := o6Now()
+	m := gateCase(t, now, func(m *beyondHarness, r *orchestrator.MergeReading) {
+		r.RunTestsChosen, m.host.checks = true, nil
+	})
+	m.setClock(now.Add(time.Hour))
+	m.again()
+	refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.GateTestsUnproven))
 }

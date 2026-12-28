@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	mrand "math/rand/v2"
+	"net"
 	"net/http"
 	"net/http/httptrace"
 	"slices"
@@ -374,13 +375,19 @@ func (s *Server) sendRequest(ctx context.Context, cl *call, req sentRequest) (*a
 		// but it also carries a request id and a host, and the rule here is
 		// that the service's refusals are its own sentences.
 		//
-		// The reservation stands and is settled at what the call was charged
-		// for it, which is the fail-closed direction: whether the request
-		// reached the upstream is exactly what a transport error does not say.
+		// The reservation is settled at what the call was charged for it, which
+		// is the fail-closed direction: whether the request reached the upstream
+		// is in general what a transport error does not say. A failed dial with
+		// no headers written is the one proof that it did not, and releases it.
 		// A settle that cannot be written refuses the call: the agent retries
 		// an unreachable provider, and each retry would spend past a cap that
 		// never heard of this attempt.
-		if fail := s.settleCall(ctx, cl, nil); fail != nil {
+		var op *net.OpError
+		var use *callUsage
+		if !sent.Load() && errors.As(err, &op) && op.Op == "dial" {
+			use = unchargedUsage()
+		}
+		if fail := s.settleCall(ctx, cl, use); fail != nil {
 			cl.fail = fail
 			return nil, errMeterRefused
 		}

@@ -7,8 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"strings"
 	"testing"
 
@@ -78,6 +80,39 @@ func TestAnUnreachableProviderSettlesAtTheReservation(t *testing.T) {
 	assertRetryable(t, resp.StatusCode, body)
 	if room, want := f.wsRoom(t), f.watch.reservedAt(t, 0).Reserved; room.Settled != want || want == 0 || room.Reserved != 0 {
 		t.Errorf("the month holds %v settled and %v reserved, want the whole reservation %v settled", room.Settled.USD(), room.Reserved.USD(), want.USD())
+	}
+}
+
+func TestARefusedDialReleasesTheReservation(t *testing.T) {
+	f := newWSMeterSvc(t, wsCapUSD, nil, wsPaidOnly(t))
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = l.Close()
+	// The real transport and a real refused connection, so the error is Go's own.
+	f.server.cfg.Client = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, l.Addr().String())
+	}}}
+	resp, body := f.call(t, callBody("ws-refused-dial"))
+	assertRetryable(t, resp.StatusCode, body)
+	if room := f.wsRoom(t); room.Settled != 0 || room.Reserved != 0 {
+		t.Errorf("the month holds %v settled and %v reserved, want the reservation released", room.Settled.USD(), room.Reserved.USD())
+	}
+}
+
+// The transport's retry of a dropped reused connection can end in a refused
+// dial after the provider already has the first attempt.
+func TestARefusedRetryDialAfterTheHeadersWentOutSettles(t *testing.T) {
+	f := newWSMeterSvc(t, wsCapUSD, nil, wsPaidOnly(t))
+	f.server.cfg.Client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		httptrace.ContextClientTrace(r.Context()).WroteHeaders()
+		return nil, &net.OpError{Op: "dial", Err: errors.New("connection refused")}
+	})}
+	resp, body := f.call(t, callBody("ws-retry-dial"))
+	assertRetryable(t, resp.StatusCode, body)
+	if room := f.wsRoom(t); room.Settled == 0 || room.Reserved != 0 {
+		t.Errorf("the month holds %v settled and %v reserved, want the reservation settled", room.Settled.USD(), room.Reserved.USD())
 	}
 }
 
