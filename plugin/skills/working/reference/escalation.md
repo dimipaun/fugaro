@@ -15,7 +15,7 @@ A run's own recipe loop is not the last word. The ladder is **off unless `escala
 
 ## The merge
 
-The gate is code, and the judge can only block. The run behind the head is over and pushed, the head was reviewed and judged, the tests are proven (the host's checks, at least one succeeded; with `merge.tests: run` the run's own final test too), no finding is blocker or major, and the repository has merge rules (`merge.rules` at the base branch, or the shared `escalation.merge_rules`). **A repository with no merge rules merges nothing.** These always ask a person: agent instructions, `fugaro.yaml`, `.fugaro/`, CI files and `SECURITY.md` (`.git*` files at any depth, the others at the root only), the paths `security.patterns` names, a binary file (a renamed one goes to the judge), a cut diff, another base branch, and anything the gate cannot read. Every reading is made at one head SHA and the merge names it.
+The gate is code, and the judge can only block. The run behind the head is over and pushed, the head was reviewed and judged, the tests are proven (the host's checks, at least one succeeded; with `merge.tests: run` the run's own final test too), no finding is blocker or major, and the repository has merge rules (`merge.rules` at the base branch, or the shared `escalation.merge_rules`). **A repository with no merge rules merges nothing.** These always ask a person: agent instructions, `fugaro.yaml`, `.fugaro/`, `.github/` and other `.git*` files (all at any depth), `SECURITY.md` and the other CI files (at the root only), the paths `security.patterns` names, a binary file (a renamed one goes to the judge), a cut diff, another base branch, and anything the gate cannot read. Every reading is made at one head SHA and the merge names it.
 
 Limits to tell the user when they apply:
 
@@ -26,7 +26,7 @@ Limits to tell the user when they apply:
 - A daemon with no local config file never merges.
 - With `merge.tests: run`, a follow-up or rebase whose last test was a selection asks.
 - With a runs bucket that is not the default one, the merge judge cannot start, so the ladder asks after 24 hours.
-- A run going or paused on the pull request is waited for; after 24 hours the ladder asks.
+- A run going or paused on the pull request is waited for; after 24 hours the ladder asks, except over a review seen only on the pull request.
 - The ladder's runs count toward the running-run cap: with no free slot an item waits.
 
 No merge is ever a run's or yours.

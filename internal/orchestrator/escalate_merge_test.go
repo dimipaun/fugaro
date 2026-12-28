@@ -3038,3 +3038,26 @@ func (s staleRun) LaunchLadder(ctx context.Context, req orchestrator.LadderReque
 	}
 	return s.mergeStub.LaunchLadder(ctx, req)
 }
+
+// A ready call GitHub made and answered with an error leaves no ready line, and
+// the checks it started are waited for all the same.
+func TestR3ALostReadyAnswerStillWaitsForItsChecks(t *testing.T) {
+	now := o6Now()
+	m := landable(t, now)
+	m.seams.ReadyDrafts, m.host.draft = true, true
+	m.host.readyErr = errors.New("timeout")
+	if _, err := m.seams.Beyond()(context.Background(), m.item("wi-1"), r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA)); err == nil {
+		t.Fatal("the lost answer was no error")
+	}
+	m.host.readyErr, m.host.draft = nil, false
+	m.setClock(now.Add(30 * time.Second))
+	m.again()
+	if len(m.host.merged) != 0 {
+		t.Fatalf("merged %v on the draft's checks", m.host.merged)
+	}
+	m.setClock(now.Add(11 * time.Minute))
+	m.again()
+	if !slices.Equal(m.host.merged, []string{headA}) {
+		t.Fatalf("merged %v after the wait", m.host.merged)
+	}
+}
