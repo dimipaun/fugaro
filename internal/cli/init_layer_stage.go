@@ -484,10 +484,13 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 	// what would catch a layer that moved in the meantime, so the answer is not
 	// gated on it twice.
 	if mode != "" {
+		// A shell is what a setup cut short leaves, not a file of the owner's —
+		// unless it records the published generation, which this run must not
+		// seed over: the answer is spliced into the owner's own document.
+		placeholder := p.pubExists && isLayerShell(lc, p.local) && !layerShellFromPublished(lc, p.local, p.pubExists, p.gen)
 		base, writeBase := p.local, false
 		switch {
-		// A shell is what a setup cut short leaves, not a file of the owner's.
-		case p.exists && !(p.pubExists && isLayerShell(lc, p.local)):
+		case p.exists && !placeholder:
 		case p.pubExists:
 			base, writeBase = p.published, true
 		default:
@@ -512,12 +515,14 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 	// that publishes a layer later seeds over the shell rather than publishing
 	// the shell over the layer.
 	//
-	// The shell `writeShell` leaves records no generation, so a shell a config
-	// records one for is not that placeholder: it descends from a published
-	// layer and is the owner's document cut to the anchors — by hand, or by the
-	// engine move's cut of `defaults`. A published layer is there to merge the
-	// cut against, so its removals publish rather than being seeded over.
-	if p.exists && isLayerShell(p.lc, p.local) && !(p.pubExists && hasRecord) {
+	// The shell `writeShell` leaves records no generation, and one an earlier
+	// release left beside a layer it then lost records a generation that is not
+	// the published one — neither is the owner's. A shell that records the
+	// published generation is the owner's document cut to the anchors — by hand,
+	// or by the engine move's cut of `defaults`, which takes that generation with
+	// it. A published layer is there to merge the cut against, so its removals
+	// publish rather than being seeded over.
+	if p.exists && isLayerShell(p.lc, p.local) && !layerShellFromPublished(p.lc, p.local, p.pubExists, p.gen) {
 		p.shellHere = true
 		p.exists, p.local, p.l = false, nil, nil
 	}
@@ -959,9 +964,36 @@ func (s *layerStage) writeShell(p *layerPlan) (initflow.Outcome, error) {
 // writeShell leaves: the layer format's three anchor keys and nothing else
 // (layerRigorShell). Such a file is not the owner's document — its whole
 // purpose is that a project-layer write has a file to land in — so a reader
-// that finds one treats it as no file of the owner's.
+// that finds one treats it as no file of the owner's, unless it records the
+// generation published now (layerShellFromPublished).
 func isLayerShell(lc *localcfg.Config, data []byte) bool {
 	return bytes.Equal(data, layerRigorShell(lc))
+}
+
+// layerShellFromPublished reports whether data is the owner's document cut to
+// the anchors rather than the placeholder writeShell leaves. Both are the same
+// three keys, so the record tells them apart — and only by the generation
+// published now: a record that reads is not the answer, because the runs bucket
+// is versioned and `fugaro/` is never emptied, so a deleted layer's generation
+// answers for ever (bucket.tf).
+//
+// The file these bytes came from is the object published now when the record is
+// its generation: the owner cut the file to the anchors by hand, or the engine
+// move cut `defaults` out of it and took that generation with the cut. Its
+// removals are published, merged against the published layer, never seeded over.
+//
+// The placeholder writeShell leaves records no generation — a project that
+// published no layer is the only one it is written for — and the one an earlier
+// release left beside a layer it then lost records a generation that is not the
+// published one (#7146). Both are the placeholder: the published layer seeds
+// over them, and publishing what they hold would replace the layer's every key
+// with three.
+func layerShellFromPublished(lc *localcfg.Config, data []byte, pubExists bool, gen int64) bool {
+	if lc == nil || !pubExists || lc.LayerGeneration == "" || !isLayerShell(lc, data) {
+		return false
+	}
+	recorded, err := strconv.ParseInt(lc.LayerGeneration, 10, 64)
+	return err == nil && recorded == gen
 }
 
 // seed writes the published object's bytes to the local layer file, which is

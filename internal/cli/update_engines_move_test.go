@@ -1131,6 +1131,36 @@ func TestUpdateEngineMoveCutsDefaultsThePublishedLayerDropped(t *testing.T) {
 	}
 }
 
+// The same cut, and a teammate published a key of its own since the record: the
+// record stays the one the file was written from — the cut's keys are not the
+// whole difference between the two layers — so the publish merges against it.
+// Recording the published generation instead writes the file over the layer
+// whole, silently reverting the teammate (#7146).
+func TestUpdateEngineMoveKeepsATeammateProfileBesideTheCut(t *testing.T) {
+	r := newEnginesMoveRig(t, "")
+	pub := r.lostDefaults(t, enginesMoveBlock, "  svc:\n", "  svc:\n    description: the service\n")
+	r.replaceLayer(t, strings.Replace(pub, "profiles:\n", "profiles:\n  web:\n    description: teammate web\n", 1))
+
+	all := r.update(t)
+	for _, bad := range []string{"another publisher changed", "changed here and in the bucket"} {
+		if strings.Contains(all, bad) {
+			t.Errorf("the update says %q:\n%s", bad, all)
+		}
+	}
+	now, _, err := r.bucket.Read(context.Background(), config.ReposKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"description: teammate web", "description: the service"} {
+		if !strings.Contains(string(now), want) {
+			t.Errorf("the published layer does not hold %q:\n%s\n%s", want, now, all)
+		}
+	}
+	if got := r.local(t).Engines["deep"].Crafts["coder"].Model; got != "claude-opus-5" {
+		t.Errorf("the local deep runs coder on %q, want claude-opus-5", got)
+	}
+}
+
 // The teammate's layer replaces a file equal to its base, so an engine that
 // is not moved is said to be in the backup, not in the repos file.
 func TestUpdateEngineMoveNamesTheBackupForAnEngineThatIsNotMoved(t *testing.T) {
@@ -2736,6 +2766,14 @@ func TestUpdateEngineMoveCutsTheFileToTheShell(t *testing.T) {
 	if err == nil || !strings.Contains(all+ErrorText(err), "config publish --executable-changes") {
 		t.Fatalf("the update did not refuse the executable removal, or named no fix: %v\n%s", err, all)
 	}
+	// The cut is the published layer's own shape, so the record it takes with the
+	// move is the published generation: the layer stage reads the shell the cut
+	// left as this machine's own by it, and not as the file to seed over.
+	if _, pubGen, rerr := r.bucket.Read(context.Background(), config.ReposKey); rerr != nil {
+		t.Fatal(rerr)
+	} else if got := r.local(t).LayerGeneration; got != strconv.FormatInt(pubGen, 10) {
+		t.Errorf("the cut file records generation %q, want the published %d:\n%s", got, pubGen, all)
+	}
 
 	// The door the refusal names merges both removals: this machine's of the
 	// profiles and default_profile, the teammate's of the defaults. The repos
@@ -2754,4 +2792,45 @@ func TestUpdateEngineMoveCutsTheFileToTheShell(t *testing.T) {
 		}
 	}
 	r.secondUpdateWritesNothing(t)
+}
+
+// enginesMoveOwnerLayer is a published layer whose only non-anchor keys are git,
+// the agent roles and the two engine blocks: cutting this machine's file to the
+// shell removes the engines and nothing executable, so `fugaro update`
+// publishes the cut without the executable gate.
+const enginesMoveOwnerLayer = `version: 1
+project: aurora
+gcp_project: proj-1234
+defaults:
+  git: { provider: github }
+` + testProjectLayerAgent + enginesMoveBlock
+
+// #7146: a file cut to the anchors by hand while the published layer holds
+// engines. The engine move seeds the published layer over such a file, undoing
+// the cut; a shell that records the published generation is the owner's own
+// document, so nothing is seeded and the cut publishes.
+func TestUpdateEngineMoveKeepsAFileCutToTheShell(t *testing.T) {
+	r := newEnginesMoveRig(t, "")
+	doc := layerAfterUpdate(t, enginesMoveOwnerLayer)
+	gen, err := r.bucket.Create(context.Background(), config.ReposKey, []byte(doc), "application/yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := localLayerPath(t)
+	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.appendLocal(t, "layer_generation: \""+strconv.FormatInt(gen, 10)+"\"\n")
+	shell := layerRigorShell(r.local(t))
+	if err := os.WriteFile(path, shell, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	all := r.update(t)
+	if got := readFileString(t, path); got != string(shell) {
+		t.Errorf("the shell was seeded over, undoing the cut:\n%s\nwant:\n%s\n%s", got, shell, all)
+	}
+	if got, _, err := r.bucket.Read(context.Background(), config.ReposKey); err != nil || string(got) != string(shell) {
+		t.Errorf("the published layer is %q, err %v, want the shell the cut left:\n%s", got, err, all)
+	}
 }

@@ -504,6 +504,30 @@ func TestDoctorReadsTheMinimalLayerFileAsAbsentWhenOneIsPublished(t *testing.T) 
 	}
 }
 
+// TestDoctorReportsARecordedShell: the same shell once it records the published
+// generation. It is not the placeholder `fugaro update` seeds over but the
+// owner's document cut to the anchors (#7146) — update publishes it, so doctor
+// reports it as the owner's own unpublished file rather than as no file at all.
+func TestDoctorReportsARecordedShell(t *testing.T) {
+	isolateProjects(t, t.TempDir())
+	lc := &localcfg.Config{Name: "aurora", GCPProject: "proj-1234", LayerGeneration: "7"}
+	path, err := localcfg.ReposFile(os.Getenv, lc.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, layerRigorShell(lc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	published := resolvedFile{Layer: foundLayer{Layer: &config.ProjectRepos{Version: 1, Project: lc.Name, GCPProject: lc.GCPProject, SHA256: "cafe"}, Generation: 7}}
+	cs := localLayerFileCheck(lc, published)
+	if len(cs) != 1 || !strings.Contains(cs[0].Problem, "unpublished") || !strings.Contains(cs[0].Problem, "a local edit") {
+		t.Fatalf("the recorded shell is not reported as the owner's unpublished file: %+v", cs)
+	}
+}
+
 // TestDoctorReportsALocalLayerFileThatIsUnpublished: doctor's own door on the
 // one local layer file (D830) — §1's path, the shared word `unpublished` and
 // the cause the record tells apart (D854) — and the checks that were already

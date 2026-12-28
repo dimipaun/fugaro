@@ -1313,8 +1313,13 @@ func settingsResolveTarget(ctx context.Context, row settings.Row, o settingsWrit
 		// nothing published it IS the file to edit — that is what it was
 		// written for — and a published side that could not be read is not a
 		// published one, so an unreachable bucket refuses nothing here.
+		//
+		// A shell that records the generation published now is not that
+		// placeholder but the owner's document cut to the anchors: update
+		// publishes it rather than seeding over it, so the edit lands in the
+		// file that publishes.
 		if data, rerr := os.ReadFile(path); rerr == nil && isLayerShell(lc, data) {
-			if published, known := layerPublished(ctx, lc); known && published {
+			if gen, published, known := layerPublished(ctx, lc); known && published && !layerShellFromPublished(lc, data, true, gen) {
 				return settingsTarget{}, projectLayerWriteRefusal(ctx, lc, path)
 			}
 		}
@@ -1345,20 +1350,21 @@ func settingsResolveTarget(ctx context.Context, row settings.Row, o settingsWrit
 // effort: a bucket that cannot be read leaves the seed sentence, which is the
 // one true of the common state.
 func projectLayerWriteRefusal(ctx context.Context, lc *localcfg.Config, path string) error {
-	if published, known := layerPublished(ctx, lc); known && !published {
+	if _, published, known := layerPublished(ctx, lc); known && !published {
 		return userErr("no local project layer file at %s and this project has published no layer: fugaro update seeds a minimal one; nothing was written", path)
 	}
 	return userErr("no local project layer file at %s: fugaro update seeds it from the published layer; nothing was written", path)
 }
 
-// layerPublished reports whether the project has a published layer, and whether
-// that could be read at all. The two are told apart because the callers ask
-// different questions of the answer: the refusal above keeps the seed sentence
-// for a read that failed, which is the one true of the common state, while the
-// shell check carries on (unknown is not published).
-func layerPublished(ctx context.Context, lc *localcfg.Config) (published, known bool) {
-	_, _, exists, err := layerPublishedRead(ctx, lc, recordReadURL(lc))
-	return exists, err == nil
+// layerPublished reports whether the project has a published layer and the
+// generation published now, and whether that could be read at all. The two are
+// told apart because the callers ask different questions of the answer: the
+// refusal above keeps the seed sentence for a read that failed, which is the
+// one true of the common state, while the shell check carries on (unknown is
+// not published).
+func layerPublished(ctx context.Context, lc *localcfg.Config) (gen int64, published, known bool) {
+	_, gen, exists, err := layerPublishedRead(ctx, lc, recordReadURL(lc))
+	return gen, exists, err == nil
 }
 
 // settingsRepoFile is the fugaro.yaml a `--layer repo` write lands in: the
