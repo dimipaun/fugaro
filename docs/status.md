@@ -73,7 +73,7 @@ As of 2026-12-27 (US Eastern), after release 0.50.0: read from `main` at `4998f4
 | more-fixes-after-0-41-0 | 9/9 | owner Checks 1240 to 1242, after `fugaro update`; D4240–D4243 and D4247 answered 2026-12-15; docs/more-fixes-after-0-41-0 |
 | more-fixes-after-0-45-1 | 20/20 | owner-run Checks 1550, 1551 and 1552; in the 0.46.0 list, not its gate; D4820–D4832 answered; docs/more-fixes-after-0-45-1 |
 | orchestrator-graph-estimates | 39/39 | owner-run Check 703, on 0.50.0, which carries `fugaro project issue-sync` (701 passed 2026-12-26, #7109 open; 700 and 702 waived); the owner's confirmation of the decisions amended after review (O4) |
-| outer-loop-escalation | not counted | owner Checks 540 to 542, not run; 542 needs the App's merge permission on a sandbox repository |
+| outer-loop-escalation | not counted | owner Checks 540 and 541, which cannot pass until the daemon runs the escalation ladder (#6993; nothing wires it); 542 passed 2026-12-27 |
 | periodic-reviews | 16/17 | owner-run R5; owner Check 343 (failed 2026-12-26, fixed by #7123, rerun after the next release; 136, 341 and 342 passed) |
 | pool-management | 12/12 | owner-run Check 1740, after `fugaro update` on 0.50.0; D5120–D5136 answered; docs/pool-management |
 | portal | 36/42 | owner P0.1 to P0.6, in the order P0.1 and P0.4, then P0.2, then P0.5 and P0.6 (the services half of P0.4, the signing keys, is not applied); owner Checks 570 to 575 |
