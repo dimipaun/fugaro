@@ -144,10 +144,14 @@ func TestDocsModelCraftsChecks(t *testing.T) {
 			t.Fatalf("%s's register has no `| %s |` row: Check %s is written below it, and the table is where a reader finds it", liveChecksDoc, c.number, c.number)
 		}
 		flatRow := strings.ToLower(flattenDoc(row))
+		rowMarker := "**owner-run, waived by the owner 2026-12-27.**"
+		if c.number == "631" {
+			rowMarker = "**owner-run, not run.**"
+		}
 		for _, want := range []string{
 			// The register's own marker for an owner-run check that has not been
 			// run: a row that lost either half reads as something an agent did.
-			"**owner-run, not run.**",
+			rowMarker,
 			"no agent runs any step of it",
 			// The installation this check must never touch.
 			"never `belong`",

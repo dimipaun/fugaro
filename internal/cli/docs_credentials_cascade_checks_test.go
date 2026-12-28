@@ -48,9 +48,9 @@ import (
 // three is asserted against the code here -- two of them by calling it or
 // reflecting over it, so a rename moves this test rather than the check.
 const (
-	check94Heading = "## Check 94: the credentials service deployed"
-	check95Heading = "## Check 95: a run through the service"
-	check99Heading = "## Check 99: the cascade end to end through the service"
+	check94Heading = "## Check 94: WAIVED by the owner (2026-12-27) — the credentials service deployed"
+	check95Heading = "## Check 95: WAIVED by the owner (2026-12-27) — a run through the service"
+	check99Heading = "## Check 99: WAIVED by the owner (2026-12-27) — the cascade end to end through the service"
 )
 
 // TestDocsChecklistHasChecks94And95And99: the three numbers are written, each
@@ -81,11 +81,11 @@ func TestDocsChecklistHasChecks94And95And99(t *testing.T) {
 		for _, want := range []string{
 			"C1.23", // which task wrote it
 			"credentials-service/implementation-plan.md", // the plan that assigns the number
-			"never `belong`",    // the installation the check may not touch
-			"USER-RUN, NOT RUN", // the owner runs it, and it has not been run
+			"never `belong`", // the installation the check may not touch
+			"USER-RUN, WAIVED by the owner 2026-12-27", // the owner's check, waived and never run
 		} {
 			if !strings.Contains(row, want) {
-				t.Errorf("%s's %q row does not carry %q: the row states the task, the plan, the installation and that the check is the owner's and unrun", path, strings.Trim(n, "| "), want)
+				t.Errorf("%s's %q row does not carry %q: the row states the task, the plan, the installation and that the check is the owner's and waived", path, strings.Trim(n, "| "), want)
 			}
 		}
 	}

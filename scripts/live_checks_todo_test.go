@@ -274,7 +274,7 @@ func TestLiveChecksTodoRealChecklist(t *testing.T) {
 		}
 	}
 	for _, want := range []struct{ num, class, why string }{
-		{"310", "PARTIAL", "its pass still leaves a row NOT MEASURED"},
+		{"472", "PARTIAL", "it passed on an empty store, with the size NOT measured"},
 	} {
 		if byNum[want.num].Class != want.class {
 			t.Errorf("Check %s is %q, want %s: %s", want.num, byNum[want.num].Class, want.class, want.why)
