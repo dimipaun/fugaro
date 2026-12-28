@@ -93,6 +93,7 @@ function paid(): Entitlement {
     created_at: '2026-02-10T11:00:00Z',
     bound_at: null,
     rebindable_at: null,
+    subscription_cancelled: false,
   }
 }
 
@@ -421,6 +422,17 @@ describe('the workspace screen', () => {
     expect(within(pending).getByText(/is not bound yet/)).toBeDefined()
     expect(within(pending).getByText(/fugaro setup/)).toBeDefined()
     expect(within(pending).getByLabelText('Firebase project id')).toBeDefined()
+  })
+
+  it('offers no binding for a cancelled licence', async () => {
+    const { client } = portal({
+      workspaces: [unbound()],
+      entitlements: [{ ...paid(), subscription_cancelled: true }],
+    })
+    show(client)
+
+    await screen.findByRole('region', { name: 'Example portal' })
+    expect(screen.queryByRole('region', { name: 'Licences not bound yet' })).toBeNull()
   })
 
   it('binds the entitlement to the project id a person types', async () => {

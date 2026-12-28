@@ -344,14 +344,12 @@ func (s *Service) bindEntitlement(ctx context.Context, actor Caller, entitlement
 	if err != nil {
 		return WireWorkspace{}, err
 	}
-	if subscription != "" {
-		sub, _, err := s.store.Subscription(ctx, subscription)
-		if err != nil {
-			return WireWorkspace{}, err
-		}
-		if sub.Cancelled {
-			return WireWorkspace{}, errSubscriptionCancelled
-		}
+	cancelled, err := s.subscriptionCancelled(ctx, subscription)
+	if err != nil {
+		return WireWorkspace{}, err
+	}
+	if cancelled {
+		return WireWorkspace{}, errSubscriptionCancelled
 	}
 	rebinding := entitlement.BoundAt != nil
 	if rebinding {
@@ -754,4 +752,13 @@ func oldestFirst[T any](held []T, created func(T) time.Time, id func(T) string) 
 		}
 		return left.Before(right)
 	})
+}
+
+// subscriptionCancelled is false for the empty id of a licence no merchant sold.
+func (s *Service) subscriptionCancelled(ctx context.Context, id string) (bool, error) {
+	if id == "" {
+		return false, nil
+	}
+	sub, _, err := s.store.Subscription(ctx, id)
+	return sub.Cancelled, err
 }

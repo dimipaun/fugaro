@@ -47,6 +47,8 @@ export interface Entitlement {
   bound_at: string | null
   /** When a rebind is allowed again, or null while nothing holds one back. */
   rebindable_at: string | null
+  /** Its subscription is cancelled, so it cannot be linked. */
+  subscription_cancelled: boolean
 }
 
 /**

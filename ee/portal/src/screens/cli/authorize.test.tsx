@@ -38,6 +38,7 @@ import {
   ID_TOKEN,
   INSTALLATION,
   alreadyBound,
+  cancelled,
   authPort,
   expired,
   handedOver,
@@ -224,12 +225,12 @@ describe('the authorize page', () => {
   })
 
   it('still hands a licence over when nothing is unbound', async () => {
-    const api = portalApi([alreadyBound()])
+    const api = portalApi([alreadyBound(), cancelled()])
     const went = watched()
     show(api.client, address(), went.go)
 
     expect(
-      await screen.findByText(/Every licence this organisation holds is bound/, { exact: false }),
+      await screen.findByText(/This organisation has no licence free to link/, { exact: false }),
     ).not.toBeNull()
     expect(screen.queryAllByRole('radio')).toHaveLength(0)
 

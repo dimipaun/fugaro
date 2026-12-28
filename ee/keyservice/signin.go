@@ -1230,7 +1230,11 @@ func (s *Service) boughtLicence(ctx context.Context, subscriptionID string) (Wir
 	if err != nil || !held {
 		return WireEntitlement{}, false, err
 	}
-	licence, _, err := getRecord[WireEntitlement](ctx, s.docs, entitlementsCollection, origin.EntitlementID)
+	licence, present, err := getRecord[WireEntitlement](ctx, s.docs, entitlementsCollection, origin.EntitlementID)
+	if err == nil && !present && origin.EntitlementID != "" {
+		// Not "not linked": nothing the person does on the licence site repairs this.
+		err = fmt.Errorf("keyservice: the subscription %s names the licence %s, which the store does not hold", subscriptionID, origin.EntitlementID)
+	}
 	licence.ID = origin.EntitlementID
 	return licence, true, err
 }

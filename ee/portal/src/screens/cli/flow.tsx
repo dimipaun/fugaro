@@ -63,8 +63,8 @@ export function licenceLine(entitlement: Entitlement): string {
 }
 
 /**
- * The licences the person may hand to the installation: granted, running, and
- * not bound to one yet (D2196, D2199, K3.3).
+ * The licences the person may hand to the installation: granted, running, not
+ * cancelled and not bound to one yet (D2196, D2199, K3.3).
  *
  * It reads the entitlement and never a workspace, which is P3.4's own reading
  * of the same rule and is repeated rather than shared because the two screens
@@ -74,7 +74,10 @@ export function licenceLine(entitlement: Entitlement): string {
  */
 export function unbound(entitlements: readonly Entitlement[]): Entitlement[] {
   return entitlements.filter(
-    (entitlement) => entitlement.bound_at === null && entitlement.status === 'active',
+    (entitlement) =>
+      entitlement.bound_at === null &&
+      entitlement.status === 'active' &&
+      !entitlement.subscription_cancelled,
   )
 }
 
@@ -169,8 +172,8 @@ export function LicenceChoice({
   if (licences.length === 0) {
     return (
       <p className="cli__none">
-        Every licence this organisation holds is bound to an installation already, so this login
-        hands over the one your account runs on.
+        This organisation has no licence free to link, so this login hands over the one your
+        account runs on.
       </p>
     )
   }

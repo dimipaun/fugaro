@@ -34,7 +34,8 @@
         "air_gapped",
         "created_at",
         "bound_at",
-        "rebindable_at"
+        "rebindable_at",
+        "subscription_cancelled"
       ],
       "properties": {
         "id": {
@@ -141,6 +142,10 @@
           ],
           "format": "date-time",
           "description": "The instant an owner or admin may bind this entitlement to another project, or null while nothing has been bound. Rebinding is once per 30 days (D2198), and the first one after a binding is immediate rather than held by the clock."
+        },
+        "subscription_cancelled": {
+          "type": "boolean",
+          "description": "Whether the entitlement's subscription is cancelled, as the list route reads it: it cannot be linked and no new key is minted for it."
         }
       }
     },

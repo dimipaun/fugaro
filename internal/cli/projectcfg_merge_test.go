@@ -846,6 +846,33 @@ func TestProjectPublishConvergesFromAPerMillionNode(t *testing.T) {
 	}
 }
 
+// A recorded base the bucket lost is passed over only where this machine has
+// nothing of its own to send (#7224).
+func TestProjectPublishOverAGoneBase(t *testing.T) {
+	for name, c := range map[string]struct {
+		theirs  string
+		refused bool
+	}{
+		"same settings": {projProjectKeys + kimiPrices, false},
+		"another value": {projProjectKeys + strings.Replace(kimiPrices, "cache_read_per_m: 0.5", "cache_read_per_m: 0.9", 1), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := bytesRig(t, projProjectKeys+kimiPrices)
+			r.put(c.theirs)
+			_, gen := r.object()
+			r.setLocal("project_config_generation", "999999999")
+			_, err := r.publish(projectPublishOptions{})
+			if (err != nil) != c.refused {
+				t.Fatalf("err = %v, refused %v", err, c.refused)
+			}
+			got, after := r.object()
+			if after != gen || string(got) != c.theirs {
+				t.Errorf("the published document changed (generation %d to %d):\n%s", gen, after, got)
+			}
+		})
+	}
+}
+
 // The recorded generation, the merge's base, is a per-million document; a
 // teammate then changes the row, in either spelling.
 func TestProjectPublishMergesFromAPerMillionBase(t *testing.T) {

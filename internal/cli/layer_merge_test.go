@@ -365,6 +365,33 @@ func TestUpdateLayerStageRefusesWhenTheRecordedGenerationIsGone(t *testing.T) {
 	}
 }
 
+// A gone base with nothing but spelling between the file and the object loses
+// nothing either way, so update goes on (#7224).
+func TestUpdateLayerStageConvergesOverAGoneBaseWithTheSameSettings(t *testing.T) {
+	newLayerRig(t, testProjectLayer)
+	fakeTerminal(t)
+	path := localLayerPath(t)
+	rig, gen := layerOnGCS(t)
+	theirs := rig.bucketText(t)
+	mine := "# mine\n" + theirs
+	recordLayer(t, mine, "999999999")
+
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("fugaro update: %v\n%s%s", err, out, errOut)
+	}
+	if got := rig.bucketText(t); got != theirs {
+		t.Errorf("the published layer was rewritten:\n%s", got)
+	}
+	if data, _ := os.ReadFile(path); string(data) != theirs {
+		t.Errorf("the local layer file is not the published one:\n%s", data)
+	}
+	lc, err := localcfg.Load(os.Getenv("FUGARO_CONFIG"))
+	if err != nil || lc.LayerGeneration != strconv.FormatInt(gen, 10) {
+		t.Errorf("recorded generation = %q (%v), want %d", lc.LayerGeneration, err, gen)
+	}
+}
+
 // Without generations there is no base to merge against, so D854's re-seed
 // stays.
 func TestUpdateLayerStageReseedsWhenTheBackendKeepsNoGenerations(t *testing.T) {

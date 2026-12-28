@@ -53,6 +53,17 @@ func (s *Service) apiListEntitlements(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		oldestFirst(held, func(one WireEntitlement) time.Time { return one.CreatedAt }, func(one WireEntitlement) string { return one.ID })
+		for i := range held {
+			subscription, err := s.licenceSubscription(r.Context(), held[i].ID)
+			if err != nil {
+				failAPI(w, err)
+				return
+			}
+			if held[i].SubscriptionCancelled, err = s.subscriptionCancelled(r.Context(), subscription); err != nil {
+				failAPI(w, err)
+				return
+			}
+		}
 		answer.Entitlements = held
 	}
 	answerAPI(w, http.StatusOK, answer)

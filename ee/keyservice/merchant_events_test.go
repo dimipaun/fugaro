@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -455,6 +456,10 @@ func TestOnlyAFullRefundRevokesTheLicence(t *testing.T) {
 			{refund("r1", "txn-"+sub), "9000", false},
 			{refund("r2", "txn-seat"), "2000", true},
 		},
+		"credits alone": {
+			{Event{ID: "a1", Type: "credit", Subscription: sub, Transaction: "txn-" + sub}, "12000", false},
+			{Event{ID: "a2", Type: "credit", Subscription: sub, Transaction: "txn-seat"}, "2000", false},
+		},
 		"a chargeback of one seat": {
 			{Event{ID: "c1", Type: EventChargeback, Subscription: sub, Transaction: "txn-seat"}, "2000", true},
 		},
@@ -477,6 +482,61 @@ func TestOnlyAFullRefundRevokesTheLicence(t *testing.T) {
 				licence := f.onlyEntitlement(t)
 				if revoked := licence.Status == entitlementRevoked; revoked != step.revoked || (len(f.revocations()) > 0) != step.revoked {
 					t.Errorf("after %s the licence is %s with %d key(s) withdrawn, want revoked=%v", step.event.ID, licence.Status, len(f.revocations()), step.revoked)
+				}
+			}
+		})
+	}
+}
+
+// Paddle's own proration credit for a seat change is not a withdrawal: the
+// charge for the new seats follows it.
+func TestAProrationCreditAfterAPartialRefundKeepsTheLicence(t *testing.T) {
+	const sub = "sub-acme.example"
+	f := newFixture(t)
+	f.purchase("evt-1", "acme.example", 5, 30)
+	ends := f.now.Add(30 * 24 * time.Hour)
+	charge := Event{ID: "evt-seats", Type: EventPurchase, Subscription: sub, Transaction: "txn-seats", Organisation: "acme.example", WorkspaceID: workspaceID, Seats: 2}
+	for _, step := range []struct {
+		event  Event
+		amount string
+	}{
+		{Event{ID: "r1", Type: EventRefund, Subscription: sub, Transaction: "txn-" + sub}, "3000"},
+		{Event{ID: "a1", Type: "credit", Subscription: sub, Transaction: "txn-" + sub}, "9000"},
+		{charge, "5000"},
+	} {
+		f.advance(time.Hour)
+		if rec := f.money(t, step.event, step.amount, f.now, ends); rec.Code != http.StatusOK {
+			t.Fatalf("%s was answered %d: %s", step.event.ID, rec.Code, rec.Body)
+		}
+		if got := f.onlyEntitlement(t).Status; got != entitlementActive {
+			t.Errorf("after %s the licence is %s, want %s", step.event.ID, got, entitlementActive)
+		}
+	}
+}
+
+// A billing date moved by hand leaves two period ends, and money kept under
+// either one keeps the licence.
+func TestARefundAfterAMovedBillingDateNeedsBothPeriodEnds(t *testing.T) {
+	const sub = "sub-acme.example"
+	first, moved := "txn-"+sub, "txn-moved"
+	for name, order := range map[string][]string{"the replaced one first": {first, moved}, "the new one first": {moved, first}} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.purchase("evt-1", "acme.example", 5, 30)
+			f.advance(24 * time.Hour)
+			charge := Event{ID: "evt-moved", Type: EventPurchase, Subscription: sub, Transaction: moved, Organisation: "acme.example", WorkspaceID: workspaceID, Seats: 5}
+			if rec := f.money(t, charge, "6000", f.now, f.now.Add(45*24*time.Hour)); rec.Code != http.StatusOK {
+				t.Fatalf("the moved date's charge was answered %d: %s", rec.Code, rec.Body)
+			}
+			amounts := map[string]string{first: "12000", moved: "6000"}
+			for i, transaction := range order {
+				f.advance(time.Hour)
+				refund := Event{ID: fmt.Sprintf("r%d", i), Type: EventRefund, Subscription: sub, Transaction: transaction}
+				if rec := f.money(t, refund, amounts[transaction], time.Time{}, time.Time{}); rec.Code != http.StatusOK {
+					t.Fatalf("the refund was answered %d: %s", rec.Code, rec.Body)
+				}
+				if revoked := f.onlyEntitlement(t).Status == entitlementRevoked; revoked != (i == 1) {
+					t.Errorf("after the refund of %s revoked=%v, want %v", transaction, revoked, i == 1)
 				}
 			}
 		})
@@ -559,6 +619,10 @@ func TestACancelledSubscriptionLinksNoProject(t *testing.T) {
 			}
 			if err := f.bindingAttempt("acme.example", paidSubscription); !errors.Is(err, errSubscriptionCancelled) {
 				t.Errorf("the link was answered %v, want %v", err, errSubscriptionCancelled)
+			}
+			listed := readAnswer[WireEntitlementList](f, f.apiAsCaller(http.MethodGet, apiEntitlementsPath, "")).Entitlements
+			if len(listed) != 1 || !listed[0].SubscriptionCancelled {
+				t.Errorf("the list answers %+v, want the licence marked cancelled", listed)
 			}
 			if got := len(f.records()); got != keys || len(f.revocations()) != 0 {
 				t.Errorf("the refused link left %d key(s) and %d withdrawn, want %d and none: the installed key stays", got, len(f.revocations()), keys)

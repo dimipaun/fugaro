@@ -2414,7 +2414,8 @@ func TestEnginesMoveLines(t *testing.T) {
 				r := newEnginesMovePlainRig(t)
 				r.reposFile(t, "  engines:\n    deep:\n      crafts:\n        coder: {model: claude-opus-5}\n")
 				r.publishProject(t, "")
-				r.appendLocal(t, "project_config_generation: 424242\n")
+				// A value of this machine's own, so the lost base cannot be passed over.
+				r.appendLocal(t, "project_config_generation: 424242\nbase_branch: mine\n")
 				// The project file's own stage refuses the same base afterwards.
 				out, errOut, _ := executeStdin(t, "aurora\n", "update")
 				return out + errOut
