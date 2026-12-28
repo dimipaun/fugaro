@@ -278,6 +278,9 @@ const (
 	// identity and is not a job of this installation (callerWithoutJobPurpose,
 	// repositoryOnlyPurpose).
 	PurposeLabel = "label"
+	// PurposeLadderComment is one ladder comment posted on a pull request for the
+	// orchestrator daemon: the label call's shape, a repository and no run.
+	PurposeLadderComment = "ladder-comment"
 	// PurposeIssue is one issue read or one issue creation this service
 	// performs on the repository of the installation's orchestrator daemon (the
 	// issue route, D2718, B3): the service performs the act itself and no token
@@ -498,7 +501,7 @@ const (
 func ValidPurpose(purpose string) bool {
 	switch purpose {
 	case PurposeForward, PurposeProbe, PurposeMint, PurposeReviewSign, PurposeReviewVerify, PurposeBitbucketRead, PurposeBitbucketFetch, PurposeGitHubRead,
-		PurposeGit, PurposeBitbucketAPI, PurposeSlipGrant, PurposeSlipClaim, PurposePoolDesignate, PurposeMergeMint, PurposeWorkflowSecret, PurposeLabel, PurposeIssue, PurposePersonAct, PurposePersonCheck, PurposeRunProjects, PurposePersonProjects, PurposeSettleMint, PurposePause, PurposePauseCancel, PurposePauseResume, PurposePauseRequest,
+		PurposeGit, PurposeBitbucketAPI, PurposeSlipGrant, PurposeSlipClaim, PurposePoolDesignate, PurposeMergeMint, PurposeWorkflowSecret, PurposeLabel, PurposeLadderComment, PurposeIssue, PurposePersonAct, PurposePersonCheck, PurposeRunProjects, PurposePersonProjects, PurposeSettleMint, PurposePause, PurposePauseCancel, PurposePauseResume, PurposePauseRequest,
 		PurposeBuildToken, PurposeBuildGrant, PurposeBuildGit,
 		PurposeBuildBitbucket, PurposeBuildProxy, PurposeContextToken, PurposeActionsToken, PurposePersonActions,
 		PurposeStorageToken,
@@ -534,7 +537,7 @@ func credentialWithoutTier(purpose string) bool {
 		purpose == PurposeReviewVerify || purpose == PurposeBitbucketRead || purpose == PurposeBitbucketFetch ||
 		purpose == PurposeGitHubRead || purpose == PurposeGit ||
 		purpose == PurposeBitbucketAPI || purpose == PurposeMergeMint ||
-		purpose == PurposeWorkflowSecret || purpose == PurposeLabel ||
+		purpose == PurposeWorkflowSecret || purpose == PurposeLabel || purpose == PurposeLadderComment ||
 		purpose == PurposeIssue || purpose == PurposePersonAct || purpose == PurposePersonCheck || purpose == PurposeSettleMint ||
 		purpose == PurposeBuildToken || purpose == PurposeBuildGit ||
 		purpose == PurposeBuildBitbucket || purpose == PurposeBuildProxy ||
@@ -572,7 +575,7 @@ func callerWithoutJobPurpose(purpose string) bool {
 		purpose == PurposePoolDesignate || purpose == PurposePauseCancel ||
 		purpose == PurposePauseRequest ||
 		purpose == PurposePauseResume ||
-		purpose == PurposeMergeMint || purpose == PurposeLabel ||
+		purpose == PurposeMergeMint || purpose == PurposeLabel || purpose == PurposeLadderComment ||
 		purpose == PurposeIssue || purpose == PurposePersonAct || purpose == PurposePersonCheck || purpose == PurposeSettleMint ||
 		purpose == PurposeBuildToken || purpose == PurposeBuildGrant ||
 		purpose == PurposeBuildGit || purpose == PurposeBuildBitbucket ||
@@ -632,7 +635,7 @@ func credentiallessPurpose(purpose string) bool {
 // over several repositories, or no credential at all.
 func repositoryOnlyPurpose(purpose string) bool {
 	return purpose == PurposeBitbucketRead || purpose == PurposeBitbucketFetch || purpose == PurposeGitHubRead || purpose == PurposePersonActions ||
-		purpose == PurposeMergeMint || purpose == PurposeLabel ||
+		purpose == PurposeMergeMint || purpose == PurposeLabel || purpose == PurposeLadderComment ||
 		purpose == PurposeIssue || purpose == PurposePersonAct || purpose == PurposePersonCheck || purpose == PurposeSettleMint ||
 		purpose == PurposeBuildGit || purpose == PurposeBuildBitbucket ||
 		purpose == PurposeBuildProxy || purpose == PurposePersonProjects

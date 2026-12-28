@@ -204,3 +204,19 @@ func TestFakeChecksReadsTheState(t *testing.T) {
 		t.Fatal("Checks on a pull request that does not exist did not fail")
 	}
 }
+
+func TestFakePRChangesAnswersAtTheNamedHead(t *testing.T) {
+	ctx := context.Background()
+	p := withPR(t, false)
+	if _, err := p.PRChanges(ctx, 1, headOne); err == nil {
+		t.Fatal("PRChanges with nothing recorded read as a pull request that changes nothing")
+	}
+	p.State.Changes = map[string]gitprov.PRChanges{headOne: {Files: []gitprov.PRChange{{Path: "docs/a.go", PreviousPath: "auth/a.go"}}}}
+	got, err := p.PRChanges(ctx, 1, headOne)
+	if err != nil || len(got.Files) != 1 || got.Files[0].PreviousPath != "auth/a.go" {
+		t.Fatalf("PRChanges = %+v, %v", got, err)
+	}
+	if _, err := p.PRChanges(ctx, 1, headTwo); !errors.Is(err, gitprov.ErrHeadMoved) {
+		t.Fatalf("PRChanges at a moved head = %v, want ErrHeadMoved", err)
+	}
+}

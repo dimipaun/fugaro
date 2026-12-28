@@ -132,9 +132,18 @@ func (r *run) rebaseStep(ctx context.Context) {
 		// base it was just put on is exactly what rung 0 was launched to
 		// fix, and pushing it would move the pull request's head onto a red
 		// commit for nothing. The branch on origin is untouched.
-		r.endRebase(ctx, runstore.StatusFailed, failure.TestsFailed, fmt.Sprintf(
-			"%s is on origin/%s at %s but the workflow's tests fail after the rebase (%s): nothing was pushed",
-			branch, base, head, rec.Summary()), []verify.Record{rec})
+		reason := fmt.Sprintf("%s is on origin/%s at %s but the workflow's tests fail after the rebase (%s): nothing was pushed",
+			branch, base, head, rec.Summary())
+		switch {
+		case rec.TimedOut:
+			reason = ReasonVerifyTimeout + " after the rebase: nothing was pushed"
+		case rec.Unfinished:
+			reason = ReasonUnfinishedSuite + "; nothing was pushed"
+		}
+		// Tracked files were checked above; an untracked one is not the commit's.
+		judged := rec
+		judged.CleanTree = true
+		r.endRebase(ctx, runstore.StatusFailed, failure.ClassForVerify(judged, rec.HeadSHA), reason, []verify.Record{rec})
 		return
 	}
 	// The tests run code the agent could edit while resolving, after the guard:

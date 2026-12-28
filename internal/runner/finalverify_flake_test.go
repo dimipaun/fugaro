@@ -406,3 +406,31 @@ func TestVerifyRerunNeedsCommandsRerunFailed(t *testing.T) {
 		t.Fatalf("the run made %d whole-run attempts, want the one it always made", n)
 	}
 }
+
+// TestFinalVerifyRunsAnUnfinishedSuiteAgain: a command that failed with every
+// reported test passed gets the second whole attempt.
+func TestFinalVerifyRunsAnUnfinishedSuiteAgain(t *testing.T) {
+	for _, always := range []bool{false, true} {
+		t.Run(fmt.Sprintf("again %v", always), func(t *testing.T) {
+			script := strings.Replace(flakeUnfinishedScript(always), `<testsuite name="suite">`,
+				`<testsuite name="suite"><testcase classname="pkg.Suite" name="alpha"></testcase>`, 1)
+			h := flakeHarness(t, flakeCfg(t, "", true), script)
+			rec, err := h.run(t, implement("feature"), review("ship", 0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tests := flakeTestRecords(t, h); len(runScopeTestRecords(tests)) != 2 || tests[len(tests)-1].Rerun {
+				t.Fatalf("test records = %+v, want two whole attempts", tests)
+			}
+			if !always {
+				if rec.Outcome != runstore.OutcomeReady {
+					t.Fatalf("outcome %s (%s), want ready", rec.Outcome, rec.Reason)
+				}
+				return
+			}
+			if rec.Outcome != runstore.OutcomeDraft || rec.Reason != runner.ReasonUnfinishedSuite || rec.FailureClass != failure.UnverifiedFinalCommit {
+				t.Fatalf("rec = %+v, want the unfinished suite's draft", rec)
+			}
+		})
+	}
+}

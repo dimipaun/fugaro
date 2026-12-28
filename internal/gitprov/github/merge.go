@@ -2,7 +2,10 @@ package github
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -107,13 +110,17 @@ func (p *Provider) MarkReady(ctx context.Context, number int, expectedHeadSHA st
 // merged at exactly expectedHeadSHA or not at all.
 //
 // The body carries the expected head and nothing else. GitHub's merge endpoint
-// also takes a merge_method and a commit message, and this call sends neither:
-// the method is the repository's own default (a repository that allows one
-// method gets that one), and a message Fugaro wrote would be a message about a
+// also takes a merge_method, which only MergeBy sends, and a commit message,
+// which is never sent: a message Fugaro wrote would be a message about a
 // merge it is not making on anybody's behalf. What it must never carry is a
 // bypass: there is no admin flag, no `force`, no protection override, and no
 // `sha` other than the head the gate admitted.
 func (p *Provider) Merge(ctx context.Context, number int, expectedHeadSHA string) error {
+	return p.MergeBy(ctx, number, expectedHeadSHA, "")
+}
+
+// MergeBy implements gitprov.MethodMerger: Merge by the named method.
+func (p *Provider) MergeBy(ctx context.Context, number int, expectedHeadSHA, method string) error {
 	c, err := p.mergeToken(ctx, number, expectedHeadSHA)
 	if err != nil {
 		return err
@@ -139,16 +146,50 @@ func (p *Provider) Merge(ctx context.Context, number int, expectedHeadSHA string
 		Message string `json:"message"`
 	}
 	body := map[string]any{"sha": expectedHeadSHA}
+	if method != "" {
+		body["merge_method"] = method
+	}
 	if err := c.Do(ctx, "PUT", p.repoPath(fmt.Sprintf("/pulls/%d/merge", number)), body, &out); err != nil {
-		return fmt.Errorf("merging pull request #%d: %w", number, err)
+		return fmt.Errorf("merging pull request #%d: %w", number, mergeError(err))
 	}
 	if !out.Merged {
 		// A 200 with merged false is GitHub answering "not merged" (a merge
 		// commit it could not create, a base that requires something the pull
 		// request does not have): the caller must not read it as done.
-		return fmt.Errorf("merging pull request #%d: GitHub did not merge it: %s", number, orGitHubMessage(out.Message))
+		return fmt.Errorf("merging pull request #%d: %w: %s", number, gitprov.ErrMergeRefused, orGitHubMessage(out.Message))
 	}
 	return nil
+}
+
+// mergeError tells the merge endpoint's definite refusals from an outage, which
+// is returned as it came.
+func mergeError(err error) error {
+	var se *httpjson.StatusError
+	if !errors.As(err, &se) {
+		return err
+	}
+	switch se.Status {
+	case http.StatusForbidden:
+		// A rate limit is a 403 too, and it passes.
+		if se.RetryAfter != "" || strings.Contains(strings.ToLower(se.Body), "rate limit") {
+			return err
+		}
+	case http.StatusMethodNotAllowed, http.StatusConflict, http.StatusUnprocessableEntity:
+	default:
+		return err
+	}
+	var b struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal([]byte(se.Body), &b) != nil {
+		b.Message = se.Body // cut short, or not JSON
+	}
+	sentinel := gitprov.ErrMergeRefused
+	// GitHub words a stale `sha` this way; any other 409 is a refusal.
+	if se.Status == http.StatusConflict && strings.Contains(strings.ToLower(b.Message), "head branch was modified") {
+		sentinel = gitprov.ErrHeadMoved
+	}
+	return fmt.Errorf("%w: %s", sentinel, orGitHubMessage(b.Message))
 }
 
 // orGitHubMessage keeps a refusal readable when GitHub sends no message with

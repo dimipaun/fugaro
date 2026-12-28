@@ -11,7 +11,9 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -274,6 +276,16 @@ func TestRebaseStoresAFailedVerify(t *testing.T) {
 	}
 	if got := wantRebaseVerify(t, h, stored); got.Passed {
 		t.Fatalf("verify = %+v, want the failure", got)
+	}
+}
+
+// TestRebaseNamesAnUnfinishedSuite: results written, none failed, exit 1.
+func TestRebaseNamesAnUnfinishedSuite(t *testing.T) {
+	script := "mkdir -p build/test-results\n" +
+		"echo '<testsuite><testcase classname=\"p\" name=\"A\"></testcase></testsuite>' > build/test-results/TEST-a.xml\nexit 1\n"
+	_, rec, _ := rebasedRecord(t, map[string]string{"test.sh": script}, resolveTheConflict)
+	if rec.FailureClass != failure.UnverifiedFinalCommit || !strings.HasPrefix(rec.Reason, runner.ReasonUnfinishedSuite) || rec.PushedHead != "" {
+		t.Fatalf("rec = %+v, want the unfinished suite and nothing pushed", rec)
 	}
 }
 
