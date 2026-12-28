@@ -21,6 +21,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/gitprov"
 )
 
 // mergeHead is a commit-shaped head: forty hex digits derived from a number
@@ -365,7 +367,7 @@ func TestMergeMintClientReadsTheRefusal(t *testing.T) {
 		f.status = http.StatusServiceUnavailable
 		f.answer = `{"error":"` + code + `"}`
 		_, err := mintClient(t, f, now).MintMerge(t.Context(), testRepo, 7, mergeHead(1))
-		if !errors.Is(err, ErrMergeMint) || errors.Is(err, ErrMergeMintRefused) != lasting {
+		if !errors.Is(err, ErrMergeMint) || errors.Is(err, ErrMergeMintRefused) != lasting || errors.Is(err, gitprov.ErrMergeRefused) != lasting {
 			t.Errorf("%s answered %v, want ErrMergeMint and ErrMergeMintRefused %t", code, err, lasting)
 		}
 	}

@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -2828,20 +2827,18 @@ func TestR3NoCheckYetWaits(t *testing.T) {
 }
 
 func TestR3HostRefusalAsksOnce(t *testing.T) {
-	for _, refusal := range []error{gitprov.ErrMergeRefused, creds.ErrMergeMintRefused} {
-		m := landable(t, o6Now())
-		m.host.mergeErr = fmt.Errorf("%w: GitHub's own words", refusal)
-		m.again()
-		m.host.mergeErr = nil
-		m.again()
-		m.again()
-		if got := m.host.beyond(); !slices.Equal(got, []string{"merge " + headA}) {
-			t.Fatalf("the host was asked %v, want one merge", got)
-		}
-		refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.GateHostRefused))
-		if q := m.question("wi-1").Question; strings.Contains(q, "GitHub's own words") || len(m.sink.got) != 1 {
-			t.Fatalf("question %q, told %v", q, m.sink.got)
-		}
+	m := landable(t, o6Now())
+	m.host.mergeErr = fmt.Errorf("%w: GitHub's own words", gitprov.ErrMergeRefused)
+	m.again()
+	m.host.mergeErr = nil
+	m.again()
+	m.again()
+	if got := m.host.beyond(); !slices.Equal(got, []string{"merge " + headA}) {
+		t.Fatalf("the host was asked %v, want one merge", got)
+	}
+	refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.GateHostRefused))
+	if q := m.question("wi-1").Question; strings.Contains(q, "GitHub's own words") || len(m.sink.got) != 1 {
+		t.Fatalf("question %q, told %v", q, m.sink.got)
 	}
 }
 
