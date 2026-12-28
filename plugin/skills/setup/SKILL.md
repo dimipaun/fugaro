@@ -92,7 +92,7 @@ When the build or tests need a service or a secret, offer `commands.preflight`: 
 
 ## 5. Decisions, one topic at a time
 
-Ask, with your evidence and a recommendation for each, **one topic at a time**: wait, apply the answer, then ask the next. Never default silently. `reference/decisions.md` has each topic, its options and what to recommend:
+Ask, with your evidence and a recommendation for each, **one topic at a time**: wait, apply the answer, then ask the next. Never default silently. `reference/decisions.md` has each topic's options and advice:
 1. On a GitHub repository only, the GitHub App: its ID (a number, not a secret) and whether it is named `<yourname>-fugaro`, has the four permissions and is installed on this repository. Asked first, the plan needs the ID; skipped, with a one-line confirmation, when `fugaro doctor --json` or an earlier plan already shows one.
 2. **Where each model is reached**: the project's routing table, not this file. `fugaro routing ls` prints it; `fugaro routing set <pattern> <source>...` and `fugaro routing rm <pattern>` write it, the owner's own step. An entry is an ordered chain of sources — `launcher-pool`, `pool:<name>` (`fugaro accounts pool`), `anthropic`, `provider:<name>`, `vertex` — first that may serve wins; a model no entry matches is refused. Recommend from the evidence, `vertex` only once verified.
 3. `agent.models`: coder, reviewer and background model IDs — the project's, not `fugaro.yaml`'s (D3237), set with `fugaro models use <role> <id> --layer project` in the user's own terminal. Ask open-ended first which model each role should run; recommend only after the user answers or asks, and never the biggest by default.
@@ -102,6 +102,7 @@ Ask, with your evidence and a recommendation for each, **one topic at a time**: 
 7. `agent.review_rounds`: its own question, from how risky or critical the repository is.
 8. `agent.recipe`: its own question, after review rounds. Open with the 0.5.0 requirement: every CLI, CI pin and job image older than 0.5.0 refuses the key: tell the user before it goes into the file. Then recommend `default` (no key). Offer `standard` or `solo` only if asked; never write `agent.recipe` without their explicit decision, and never guess a recipe from the repository's domain or language.
 9. Workflow names, when there are several, and anything the user wants kept off Fugaro.
+10. Merge rules, and the paths that need a person.
 
 ## 6. Show what will execute, then get the go-ahead
 
