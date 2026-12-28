@@ -668,7 +668,10 @@ func TestRevokeKeepsLastAdmin(t *testing.T) {
 		ops := wu8Rig(t, []workspace.MirrorEntry{wu8Person(wu8Alice), wu8Person(wu8Bob)},
 			wu8Stored(t, wu8Alice, accesslib.RoleAdmin, "project"),
 			wu8Stored(t, wu8Bob, accesslib.RoleAdmin, "project"))
-		if _, err := wu8Run(t, ops, wu8As(t, wu8Alice), "revoke", wu8Alice, wu8Member, "admin"); err != nil {
+		if all, err := wu8Run(t, ops, wu8As(t, wu8Alice), "revoke", wu8Alice, wu8Member, "admin"); err == nil {
+			t.Fatalf("an admin revoked their own project admin role:\n%s", all)
+		}
+		if _, err := wu8Run(t, ops, wu8As(t, wu8Bob), "revoke", wu8Alice, wu8Member, "admin"); err != nil {
 			t.Fatalf("a revoke with another project admin left was refused: %v", err)
 		}
 		if got := wu8Pairs(t, ops.grants.Raw); !slices.Equal(got, []string{wu8As(t, wu8Bob) + " (admin) at project"}) {
@@ -769,7 +772,7 @@ func TestGrantNamesTheUpdateThatAppliesIt(t *testing.T) {
 		held := wu8Rig(t, []workspace.MirrorEntry{wu8Person(wu8Alice)},
 			wu8Stored(t, wu8Alice, accesslib.RoleAdmin, "project"),
 			wu8Stored(t, wu8Bob, accesslib.RoleAdmin, "project"))
-		out, err := wu8Run(t, held, wu8As(t, wu8Alice), "revoke", wu8Alice, wu8Member, "admin")
+		out, err := wu8Run(t, held, wu8As(t, wu8Bob), "revoke", wu8Alice, wu8Member, "admin")
 		if err != nil {
 			t.Fatalf("the revoke failed: %v\n%s", err, out)
 		}

@@ -405,11 +405,25 @@ func TestSelfDemotionObeysLastAdminRule(t *testing.T) {
 			t.Errorf("the refused demotion wrote the node: %v\n%s", got, all)
 		}
 	})
-	t.Run("a second project admin", func(t *testing.T) {
+	t.Run("self, beside another project admin", func(t *testing.T) {
 		_, db := userPairRig(t, userPairLists{},
 			userStored(t, me, accesslib.RoleAdmin, "project"),
 			userStored(t, second, accesslib.RoleAdmin, "project"))
 		userPairAs(t, me)
+		all, err := userPairRun(t, "grant", me, "viewer", "project")
+		if err == nil || !strings.Contains(all, "you cannot take away your own project admin role") {
+			t.Fatalf("a self-demotion was not refused: %v\n%s", err, all)
+		}
+		want := []string{me + " (admin) at project", second + " (admin) at project"}
+		if got := userNodeLines(t, db); !slices.Equal(got, want) {
+			t.Errorf("the refused demotion wrote the node: %v\n%s", got, all)
+		}
+	})
+	t.Run("by a second project admin", func(t *testing.T) {
+		_, db := userPairRig(t, userPairLists{},
+			userStored(t, me, accesslib.RoleAdmin, "project"),
+			userStored(t, second, accesslib.RoleAdmin, "project"))
+		userPairAs(t, second)
 		all, err := userPairRun(t, "grant", me, "operator", "project")
 		if err != nil {
 			t.Fatalf("a demotion beside another project admin was refused: %v\n%s", err, all)

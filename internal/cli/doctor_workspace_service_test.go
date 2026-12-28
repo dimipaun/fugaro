@@ -287,6 +287,19 @@ func TestDoctorReportsTheWorkspaceService(t *testing.T) {
 			}
 		})
 
+		t.Run("the container's read is refused", func(t *testing.T) {
+			r, db, _ := wsDoctorServiceRig(t, wsDoctorSharedYAML)
+			wsDoctorSeedNode(t, db, "aurora", wsDoctorNode("aurora", wsDoctorShared()...))
+			bundleFixtureFor(t, r.sm, "aurora", nil)
+			r.sm.FailGetWith = http.StatusForbidden
+
+			o, out := wsDoctorRun(t)
+			c, ok := doctorCheckByID(o.Checks, workspacePoolCheckID)
+			if !ok || c.Severity != "info" || !strings.Contains(c.Problem, "could not be checked") {
+				t.Fatalf("%s = %+v, want one unread line:\n%s", workspacePoolCheckID, c, out)
+			}
+		})
+
 		t.Run("the container holds no version", func(t *testing.T) {
 			r, db, _ := wsDoctorServiceRig(t, wsDoctorSharedYAML)
 			wsDoctorSeedNode(t, db, "aurora", wsDoctorNode("aurora", wsDoctorShared()...))

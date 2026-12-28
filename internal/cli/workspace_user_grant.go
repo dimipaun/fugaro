@@ -383,6 +383,10 @@ func workspaceGrantWrite(ctx context.Context, cmd *cobra.Command, ops workspace.
 		if err != nil {
 			return err
 		}
+		// After the judge, so the only admin is told the node would hold none.
+		if userPairSelfRemoval(held, caller, member, role, scope, grant) {
+			return userErr("nothing was written: you cannot take away your own project admin role or last role; another admin has to")
+		}
 		raw, err := accesslib.Encode(next)
 		if err != nil {
 			return userErr("nothing was %s: the grants node this change would write is one the member's own reader refuses: %v", pairPast(grant), err)
