@@ -1049,6 +1049,90 @@ func TestUpdatePolicyReseedLetsTheDerivedAccountsBlockMoveOn(t *testing.T) {
 	}
 }
 
+// TestUpdatePolicyReseedSplicesAModelPriceEdit is #6950's own case: a price edit
+// on a machine whose file records a generation the node has moved past is
+// re-seeded from the node, not refused. The member had no case in the re-seed,
+// so the run ended in "cannot be re-seeded ... by one edit" and wrote nothing;
+// now the node's prices are written into the file whole, and the generation the
+// file is from is recorded over a file that is the node's own on the member.
+func TestUpdatePolicyReseedSplicesAModelPriceEdit(t *testing.T) {
+	f := newProjectFixture(t, "")
+	setConfig(t, f, func(s string) string {
+		return s + "model_prices:\n  claude-sonnet-5-5:\n    input_per_m: 1\n    output_per_m: 2\npolicy_generation: etag-from-an-earlier-publish\n"
+	})
+	node := staleBudgetNodeAt(5)
+	node["model_prices"] = map[string]any{"claude-sonnet-5-5": map[string]any{"input_per_m": 3, "output_per_m": 15}}
+	f.db.Set(projectpolicy.PathShared(), node)
+	h := newMigrationRig(t, f, &initOptions{})
+
+	lc, err := localcfg.Load(f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var members []string
+	for _, d := range policyConfigDrift(lc, publishedPolicy(t, f), nil) {
+		members = append(members, d.Member)
+	}
+	if !slices.Equal(members, []string{"model_prices"}) {
+		t.Fatalf("the fixture's drift is %v, want the price edit alone: this test is about the member #6950 named", members)
+	}
+
+	out, err := h.apply(t, true)
+	if err != nil {
+		t.Fatalf("the re-seed of a price edit was refused: %v\n%s", err, out)
+	}
+	if gen, want := recordedGeneration(t, f), nodeETag(t, f); gen != want {
+		t.Errorf("policy_generation = %q, want the generation of the node this run re-seeded from (%q)", gen, want)
+	}
+	got, err := localcfg.Load(f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := got.ModelPrices["claude-sonnet-5-5"]; e.InputPerM == nil || *e.InputPerM != 3 || e.OutputPerM == nil || *e.OutputPerM != 15 {
+		t.Errorf("the file's price is %+v, want the node's 3/15", e)
+	}
+}
+
+// TestAModelPriceEditOnABehindFileIsKeptAndNotLive is #6950's case as the
+// command that makes the edit reaches it: `models price set` on a file the
+// published node has moved past is re-seeded from the node, the entry the
+// command wrote stays in the file, and the command ends on the sentence that
+// says the change is not live — not on the claim that the node carries it. The
+// node does not carry the entry until a publish does, so the step stays owed
+// (D1575) and the re-seed writes the node's own prices around the entry rather
+// than over it.
+func TestAModelPriceEditOnABehindFileIsKeptAndNotLive(t *testing.T) {
+	f := collectionFixture(t)
+	n := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+	n["model_prices"] = map[string]any{"vendor%2Fold": map[string]any{"input_per_m": 1.5, "output_per_m": 2.0}}
+	f.db.Set(projectpolicy.PathShared(), n)
+
+	out, errOut, err := execute(t, "models", "price", "set", "vendor/new", "--input-per-m", "1", "--output-per-m", "2")
+	if err == nil || !strings.Contains(err.Error(), "is saved and is not live yet") {
+		t.Fatalf("err = %v, want the sentence that says the price is not live\n%s\n%s", err, out, errOut)
+	}
+	if strings.Contains(out, "no further command is needed") {
+		t.Errorf("the command says the node carries a price it did not publish:\n%s", out)
+	}
+	got := readFileString(t, f.cfg)
+	if !strings.Contains(got, "vendor/new") {
+		t.Errorf("the re-seed lost the entry the command wrote:\n%s", got)
+	}
+	if !strings.Contains(got, "vendor/old") || !strings.Contains(got, "1.5") {
+		t.Errorf("the re-seed did not write the node's own price:\n%s", got)
+	}
+	// The generation the file is now from is recorded all the same: the file's
+	// other keys are the node's own, and without the record the next run's
+	// re-seed would write the node's block over the entry this one kept.
+	cfg, err := localcfg.Load(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PolicyGeneration == "" {
+		t.Errorf("the re-seed recorded no generation, so the entry it kept stands only until the next run:\n%s", got)
+	}
+}
+
 // TestUpdatePolicyStageAdoptsTheGenerationWhenNothingIsRecorded: the other half
 // of D854, and the state of every installation before its first publish of this
 // release — a file that records no generation has no baseline to compare
@@ -3858,7 +3942,7 @@ func TestReseedPolicyKeysFollowup(t *testing.T) {
 	old := []byte("followup:\n  trusted:\n    - \"100000002\"\n  allow_public: false\n")
 	lc := &localcfg.Config{Followup: &config.Followup{Trusted: []string{"100000002"}}}
 	p := &projectpolicy.Policy{Followup: &config.Followup{Trusted: []string{followupLocalTrusted}, AllowPublic: true}}
-	out, written, hand := reseedPolicyKeys(old, lc, p, []string{"followup"})
+	out, written, hand := reseedPolicyKeys(old, lc, p, []string{"followup"}, reseedOwnEdit{})
 	if len(hand) != 0 {
 		t.Fatalf("the re-seed could not write followup: %v", hand)
 	}
@@ -3876,6 +3960,265 @@ func TestReseedPolicyKeysFollowup(t *testing.T) {
 	}
 	if !slices.Equal(lc.Followup.Trusted, []string{followupLocalTrusted}) || !lc.Followup.AllowPublic {
 		t.Errorf("the config learned %+v, want the node's block", lc.Followup)
+	}
+}
+
+// TestReseedPolicyKeysModelPrices: a machine whose file is behind adopts the
+// node's model_prices whole — every rate the node states is written, the
+// spellings of the rates it dropped are taken out, and a model the node does
+// not price leaves the file, so the generation the caller records after this is
+// the truth about the file (#6950, D854). The member had no case before, so a
+// price edit on such a machine ended in "cannot be re-seeded ... by one edit"
+// and wrote nothing.
+func TestReseedPolicyKeysModelPrices(t *testing.T) {
+	old := []byte(`version: 1
+name: aurora
+gcp_project: aurora-gcp
+region: us-central1
+runs_bucket: my-runs
+model_prices:
+  claude-sonnet-5-5:
+    input_per_m: 1
+    output_per_m: 2
+    cache_read_mult: 0.5
+  vendor/gone:
+    input_per_m: 9
+    output_per_m: 9
+`)
+	f := reseedF64
+	lc := &localcfg.Config{ModelPrices: map[string]localcfg.ModelPrice{
+		"claude-sonnet-5-5": {InputPerM: f(1), OutputPerM: f(2), CacheReadMult: f(0.5)},
+		"vendor/gone":       {InputPerM: f(9), OutputPerM: f(9)},
+	}}
+	p := &projectpolicy.Policy{Prices: projectpolicy.Prices{
+		"claude-sonnet-5-5": {
+			InputPerM: f(3), OutputPerM: f(15),
+			LongContext: &projectpolicy.PriceTier{AboveInputTokens: 200000, InputPerM: f(6), OutputPerM: f(22)},
+		},
+		"vendor/new": {InputPerM: f(4), OutputPerM: f(8)},
+	}}
+	out, written, hand := reseedPolicyKeys(old, lc, p, []string{"model_prices"}, reseedOwnEdit{})
+	if len(hand) != 0 {
+		t.Fatalf("the re-seed could not write model_prices: %v", hand)
+	}
+	if !slices.Equal(written, []string{"model_prices"}) {
+		t.Errorf("written = %v, want the one model_prices row", written)
+	}
+	if _, err := localcfg.Parse(out); err != nil {
+		t.Fatalf("the re-seeded file does not parse: %v\n%s", err, out)
+	}
+	var doc struct {
+		ModelPrices map[string]struct {
+			InputPerM   *float64 `yaml:"input_per_m"`
+			OutputPerM  *float64 `yaml:"output_per_m"`
+			CacheRead   *float64 `yaml:"cache_read"`
+			CacheReadMu *float64 `yaml:"cache_read_mult"`
+			LongContext *struct {
+				AboveInputTokens int64    `yaml:"above_input_tokens"`
+				InputPerM        *float64 `yaml:"input_per_m"`
+				OutputPerM       *float64 `yaml:"output_per_m"`
+			} `yaml:"long_context"`
+		} `yaml:"model_prices"`
+	}
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("the re-seeded file does not read: %v", err)
+	}
+	if len(doc.ModelPrices) != 2 {
+		t.Fatalf("the file prices %d models, want the node's 2:\n%s", len(doc.ModelPrices), out)
+	}
+	if _, gone := doc.ModelPrices["vendor/gone"]; gone {
+		t.Errorf("a model the node does not price stayed in the file:\n%s", out)
+	}
+	if e, ok := doc.ModelPrices["vendor/new"]; !ok || e.InputPerM == nil || *e.InputPerM != 4 || e.OutputPerM == nil || *e.OutputPerM != 8 {
+		t.Errorf("vendor/new = %+v, want the node's 4/8", e)
+	}
+	e, ok := doc.ModelPrices["claude-sonnet-5-5"]
+	if !ok || e.InputPerM == nil || *e.InputPerM != 3 || e.OutputPerM == nil || *e.OutputPerM != 15 {
+		t.Fatalf("claude-sonnet-5-5 = %+v, want the node's 3/15", e)
+	}
+	if e.CacheRead != nil || e.CacheReadMu != nil {
+		t.Errorf("a rate the node dropped survived as %v/%v", e.CacheRead, e.CacheReadMu)
+	}
+	if e.LongContext == nil || e.LongContext.AboveInputTokens != 200000 || e.LongContext.InputPerM == nil || *e.LongContext.InputPerM != 6 || e.LongContext.OutputPerM == nil || *e.LongContext.OutputPerM != 22 {
+		t.Errorf("the long-context tier = %+v, want the node's 200000/6/22", e.LongContext)
+	}
+	if lc.ModelPrices["claude-sonnet-5-5"].InputPerM == nil || *lc.ModelPrices["claude-sonnet-5-5"].InputPerM != 3 {
+		t.Errorf("the config learned %+v, want the node's prices", lc.ModelPrices)
+	}
+	if _, gone := lc.ModelPrices["vendor/gone"]; gone {
+		t.Errorf("the config kept a model the node does not price: %v", lc.ModelPrices)
+	}
+	if _, ok := lc.ModelPrices["vendor/new"]; !ok {
+		t.Errorf("the config did not learn the node's new model: %v", lc.ModelPrices)
+	}
+}
+
+// reseedF64 is a float64 for the pointer fields a price states.
+func reseedF64(v float64) *float64 { return &v }
+
+// TestReseedPolicyKeysKeepsTheWritesOwnPriceEdit: a re-seed reached from a price
+// write keeps the entry that write made and leaves out the one it removed,
+// while the node's own value stands for every other entry. The write's change is
+// the reason the command ran, and the re-seed would otherwise write the node's
+// block over it and lose the edit the command had just saved (#6950).
+func TestReseedPolicyKeysKeepsTheWritesOwnPriceEdit(t *testing.T) {
+	// The document the re-seed reads is the one the write left: the entry it
+	// added is there and the one it removed is not.
+	old := []byte(`version: 1
+name: aurora
+gcp_project: aurora-gcp
+region: us-central1
+runs_bucket: my-runs
+model_prices:
+  claude-sonnet-5-5:
+    input_per_m: 1
+    output_per_m: 2
+  vendor/new:
+    input_per_m: 4
+    output_per_m: 8
+`)
+	f := reseedF64
+	lc := &localcfg.Config{ModelPrices: map[string]localcfg.ModelPrice{
+		"claude-sonnet-5-5": {InputPerM: f(1), OutputPerM: f(2)},
+		"vendor/new":        {InputPerM: f(4), OutputPerM: f(8)},
+	}}
+	p := &projectpolicy.Policy{Prices: projectpolicy.Prices{
+		"claude-sonnet-5-5": {InputPerM: f(3), OutputPerM: f(15)},
+		"vendor/old":        {InputPerM: f(9), OutputPerM: f(9)},
+	}}
+	own := reseedOwnEdit{
+		prices:     map[string]localcfg.ModelPrice{"vendor/new": {InputPerM: f(4), OutputPerM: f(8)}},
+		dropPrices: map[string]bool{"vendor/old": true},
+	}
+
+	out, written, hand := reseedPolicyKeys(old, lc, p, []string{"model_prices"}, own)
+	if len(hand) != 0 {
+		t.Fatalf("the re-seed could not write model_prices: %v", hand)
+	}
+	if !slices.Equal(written, []string{"model_prices"}) {
+		t.Errorf("written = %v, want the one model_prices row", written)
+	}
+	var doc struct {
+		ModelPrices map[string]struct {
+			InputPerM  *float64 `yaml:"input_per_m"`
+			OutputPerM *float64 `yaml:"output_per_m"`
+		} `yaml:"model_prices"`
+	}
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("the re-seeded file does not read: %v\n%s", err, out)
+	}
+	if e, ok := doc.ModelPrices["vendor/new"]; !ok || e.InputPerM == nil || *e.InputPerM != 4 || e.OutputPerM == nil || *e.OutputPerM != 8 {
+		t.Errorf("the entry the write made is %+v, want its own 4/8:\n%s", e, out)
+	}
+	if _, gone := doc.ModelPrices["vendor/old"]; gone {
+		t.Errorf("the node priced a model the write removed, and the file took it back:\n%s", out)
+	}
+	if e, ok := doc.ModelPrices["claude-sonnet-5-5"]; !ok || e.InputPerM == nil || *e.InputPerM != 3 {
+		t.Errorf("claude-sonnet-5-5 = %+v, want the node's own 3", e)
+	}
+	if len(doc.ModelPrices) != 2 {
+		t.Errorf("the file prices %d models, want the write's own and the node's one:\n%s", len(doc.ModelPrices), out)
+	}
+	if e := lc.ModelPrices["vendor/new"]; e.InputPerM == nil || *e.InputPerM != 4 {
+		t.Errorf("the config learned %+v, want the entry the write made", lc.ModelPrices)
+	}
+	if _, gone := lc.ModelPrices["vendor/old"]; gone {
+		t.Errorf("the config took back a price the write removed: %v", lc.ModelPrices)
+	}
+	if e := lc.ModelPrices["claude-sonnet-5-5"]; e.InputPerM == nil || *e.InputPerM != 3 {
+		t.Errorf("the config's claude-sonnet-5-5 is %+v, want the node's 3", e)
+	}
+}
+
+// TestReseedPolicyKeysKeepsTheWritesOwnRouteEdit: the same for the routing
+// table — the entry a routing write made stays, the one it removed stays out,
+// and the node's own entries are the rest of the table.
+func TestReseedPolicyKeysKeepsTheWritesOwnRouteEdit(t *testing.T) {
+	old := []byte(`version: 1
+name: aurora
+gcp_project: aurora-gcp
+base_branch: main
+model_routing:
+  - match: claude-*
+    chain:
+      - {kind: anthropic}
+  - match: "` + routingSetPending + `"
+    chain:
+      - {kind: provider, provider: openrouter-main}
+`)
+	lc := &localcfg.Config{ModelRouting: routing.Table{
+		{Match: "claude-*", Chain: []routing.Source{{Kind: routing.KindAnthropic}}},
+		{Match: "vendor/new", Chain: []routing.Source{{Kind: routing.KindProvider, Provider: "openrouter-main"}}},
+	}}
+	p := &projectpolicy.Policy{ModelRouting: &projectpolicy.ModelRouting{Entries: routing.Table{
+		{Match: "claude-*", Chain: []routing.Source{{Kind: routing.KindAnthropic}}},
+		{Match: routingSetPending, Chain: []routing.Source{{Kind: routing.KindProvider, Provider: "openrouter-main"}}},
+	}}}
+	own := reseedOwnEdit{
+		routes:     routing.Table{{Match: "vendor/new", Chain: []routing.Source{{Kind: routing.KindProvider, Provider: "openrouter-main"}}}},
+		dropRoutes: map[string]bool{routingSetPending: true},
+	}
+
+	out, written, hand := reseedPolicyKeys(old, lc, p, []string{"model_routing"}, own)
+	if len(hand) != 0 {
+		t.Fatalf("the re-seed could not write model_routing: %v", hand)
+	}
+	if !slices.Equal(written, []string{"model_routing"}) {
+		t.Errorf("written = %v, want the one model_routing row", written)
+	}
+	var doc struct {
+		ModelRouting routing.Table `yaml:"model_routing"`
+	}
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("the re-seeded file does not read: %v\n%s", err, out)
+	}
+	if len(doc.ModelRouting) != 2 {
+		t.Fatalf("the table holds %d entries, want the node's own and the write's:\n%s", len(doc.ModelRouting), out)
+	}
+	if _, ok := routeEntry(doc.ModelRouting, "vendor/new"); !ok {
+		t.Errorf("the entry the write made left the file:\n%s", out)
+	}
+	if _, ok := routeEntry(doc.ModelRouting, routingSetPending); ok {
+		t.Errorf("a route the write removed came back:\n%s", out)
+	}
+	if _, ok := routeEntry(doc.ModelRouting, "claude-*"); !ok {
+		t.Errorf("the node's own entry left the file:\n%s", out)
+	}
+	if len(lc.ModelRouting) != 2 {
+		t.Errorf("the config learned %+v, want the two entries the file now holds", lc.ModelRouting)
+	}
+}
+
+// TestReseedPolicyKeysRefusesAPriceOrRouteTheNodeStatesNothing: a node that
+// prices nothing, or routes nothing, is a member it leaves out whole — the
+// file's block would have to be dropped, which one splice cannot state — so the
+// member is refused by name instead of claimed as written, and the file is left
+// as it was. Without the two guards the member would be reported written with
+// nothing in the file, and the caller would record the node's generation over a
+// file that still holds its own block: the next publish would then carry it
+// back over the node the re-seed was for.
+func TestReseedPolicyKeysRefusesAPriceOrRouteTheNodeStatesNothing(t *testing.T) {
+	const priced = "model_prices:\n  vendor/old:\n    input_per_m: 9\n    output_per_m: 9\n"
+	const routed = "model_routing:\n  - match: \"" + routingSetPending + "\"\n    chain:\n      - {kind: provider, provider: openrouter-main}\n"
+	for name, tc := range map[string]struct {
+		doc  string
+		node *projectpolicy.Policy
+	}{
+		"model_prices, no prices at all":    {priced, &projectpolicy.Policy{}},
+		"model_prices, an empty map":        {priced, &projectpolicy.Policy{Prices: projectpolicy.Prices{}}},
+		"model_routing, no table at all":    {routed, &projectpolicy.Policy{}},
+		"model_routing, an empty entry set": {routed, &projectpolicy.Policy{ModelRouting: &projectpolicy.ModelRouting{}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			member := strings.SplitN(name, ",", 2)[0]
+			out, written, hand := reseedPolicyKeys([]byte(tc.doc), &localcfg.Config{}, tc.node, []string{member}, reseedOwnEdit{})
+			if !slices.Equal(hand, []string{member}) || len(written) != 0 {
+				t.Errorf("hand=%v written=%v, want the member refused by name and nothing written", hand, written)
+			}
+			if string(out) != tc.doc {
+				t.Errorf("a refused member wrote the file anyway:\n%s", out)
+			}
+		})
 	}
 }
 
@@ -4032,7 +4375,7 @@ func TestReseedMovesAFilledEntryToTheNodesBaseBranch(t *testing.T) {
 	}
 	lc.FillRepoDefaults("")
 	old, _ := lc.Marshal()
-	reseedPolicyKeys(old, lc, &projectpolicy.Policy{BaseBranch: "trunk"}, []string{"base_branch"})
+	reseedPolicyKeys(old, lc, &projectpolicy.Policy{BaseBranch: "trunk"}, []string{"base_branch"}, reseedOwnEdit{})
 	if got := lc.Repos["acme/web"].BaseBranch; got != "trunk" {
 		t.Errorf("filled entry base_branch = %q, want trunk", got)
 	}
@@ -4801,5 +5144,49 @@ func TestUpdatesPolicyStageLeavesAStaleFileStale(t *testing.T) {
 				t.Errorf("the other admin's change is gone: %+v %+v", p.CraftPools, p.ModelRouting)
 			}
 		})
+	}
+}
+
+// A node that routes nothing is the common one, and a re-seed reached from a
+// local write reads it.
+func TestOwnReseedEditOnANodeWithoutRouting(t *testing.T) {
+	own := ownReseedEdit([]byte("version: 1\nname: aurora\ngcp_project: aurora-gcp\nregion: us-central1\nruns_bucket: my-runs\n"), &localcfg.Config{}, &projectpolicy.Policy{})
+	if own.pending() {
+		t.Errorf("own = %+v, want no edit", own)
+	}
+}
+
+// A behind machine edits one rate after another machine published others: the
+// entry it holds is stale, and keeping it would publish the old rates back.
+func TestAPriceEditOnAStaleEntryLeavesTheNodesRates(t *testing.T) {
+	f := collectionFixture(t)
+	if out, errOut, err := execute(t, "models", "price", "set", "vendor/x", "--input-per-m", "1", "--output-per-m", "15"); err != nil {
+		t.Fatalf("price set: %v\n%s\n%s", err, out, errOut)
+	}
+	n := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+	n["model_prices"] = map[string]any{"vendor%2Fx": map[string]any{"input_per_m": 1, "output_per_m": 2, "cache_read": 0.1}}
+	f.db.Set(projectpolicy.PathShared(), n)
+	want := f.member(t, "model_prices")
+
+	out, errOut, err := execute(t, "models", "price", "set", "vendor/x", "--input-per-m", "3")
+	if err == nil || !strings.Contains(out+errOut, "model_prices cannot be re-seeded") {
+		t.Fatalf("err = %v, want model_prices refused\n%s\n%s", err, out, errOut)
+	}
+	if got := f.member(t, "model_prices"); got != want {
+		t.Errorf("node model_prices = %s, want %s", got, want)
+	}
+}
+
+func TestReseedRefusesARouteEditOnAStaleEntry(t *testing.T) {
+	old := []byte("version: 1\nname: aurora\ngcp_project: aurora-gcp\nregion: us-central1\nruns_bucket: my-runs\nmodel_routing:\n  - match: claude-*\n    chain:\n      - {kind: anthropic}\n")
+	now := &localcfg.Config{ModelRouting: routing.Table{
+		{Match: "claude-*", Chain: []routing.Source{{Kind: routing.KindProvider, Provider: "mine"}}},
+	}}
+	p := &projectpolicy.Policy{ModelRouting: &projectpolicy.ModelRouting{Entries: routing.Table{
+		{Match: "claude-*", Chain: []routing.Source{{Kind: routing.KindProvider, Provider: "theirs"}}},
+	}}}
+	_, written, hand := reseedPolicyKeys(old, now, p, []string{"model_routing"}, ownReseedEdit(old, now, p))
+	if !slices.Equal(hand, []string{"model_routing"}) || len(written) != 0 {
+		t.Errorf("written = %v, hand = %v, want model_routing to the hand", written, hand)
 	}
 }

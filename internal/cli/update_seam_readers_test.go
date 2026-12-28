@@ -128,7 +128,7 @@ func TestPolicyNodeWritesKeepTheLocalHalf(t *testing.T) {
 		putLocalHalf(t, path)
 		lc := &localcfg.Config{}
 		p := &projectpolicy.Policy{Followup: &config.Followup{Trusted: []string{followupLocalTrusted}, AllowPublic: true}}
-		if _, err := applyPolicyReseed(NewRootCmd(), path, lc, p, []policyDrift{{Member: "followup"}}); err != nil {
+		if _, _, err := applyPolicyReseed(NewRootCmd(), path, lc, p, []policyDrift{{Member: "followup"}}, nil); err != nil {
 			t.Fatal(err)
 		}
 		if got := rawFile(t, path); !strings.Contains(got, followupLocalTrusted) {

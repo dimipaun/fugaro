@@ -6,7 +6,11 @@ import (
 	"strings"
 	"testing"
 
+	yaml "gopkg.in/yaml.v3"
+
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/routing"
 )
 
 // These are the standing guards for the owner's report of 2026-12-06: a routing
@@ -15,7 +19,7 @@ import (
 // (RT4). The three facts a person needs are pinned here: the write survives the
 // next command's config load, the command says the table is not live yet, and
 // the one sync that writes the published node's values back into the file
-// (D854's re-seed) hands the table back rather than discarding it.
+// (D854's re-seed) splices the table (#6950).
 
 // routingSetPending writes the entry the next-command cases start from: a
 // pattern the fixture's own provider can reach, so the table's checks admit it,
@@ -116,33 +120,51 @@ func TestRoutingSetSaysTheChangeIsNotLive(t *testing.T) {
 	}
 }
 
-// TestPolicyReseedLeavesTheRoutingTableAlone is the third fact: the one sync
-// that writes the published node's own values back into the local file — the
-// re-seed D854 offers when the recorded generation and the node disagree —
-// splices only the members it has a shape for and hands every other member back
-// to the caller. The table is not one of them, and this pins that: the re-seed
-// cannot silently drop an entry the node does not carry.
-func TestPolicyReseedLeavesTheRoutingTableAlone(t *testing.T) {
+// TestReseedPolicyKeysModelRouting is the third fact, with the fix of #6950:
+// the one sync that writes the published node's own values back into the local
+// file — the re-seed D854 offers when the recorded generation and the node
+// disagree — now splices the table, as it does model_prices. Before the member
+// had no case, so a machine whose file was behind ended in "cannot be re-seeded
+// ... by one edit"; now the node wins and the file takes its table whole, which
+// is what the generation the caller records afterwards claims.
+func TestReseedPolicyKeysModelRouting(t *testing.T) {
 	old := []byte(`version: 1
 name: aurora
 gcp_project: aurora-gcp
 base_branch: main
 model_routing:
-  - match: "deepseek/kimi-k3"
+  - match: "` + routingSetPending + `"
     chain:
       - {kind: provider, provider: openrouter-main}
 `)
-	out, written, hand := reseedPolicyKeys(old, nil, &projectpolicy.Policy{}, []string{"model_routing"})
-	if len(written) != 0 {
-		t.Errorf("the re-seed wrote %v, and the table is not a member it has a shape for", written)
+	lc := &localcfg.Config{ModelRouting: routing.Table{{
+		Match: routingSetPending,
+		Chain: []routing.Source{{Kind: routing.KindProvider, Provider: "openrouter-main"}},
+	}}}
+	p := &projectpolicy.Policy{ModelRouting: &projectpolicy.ModelRouting{Entries: routing.Table{{
+		Match: "claude-*",
+		Chain: []routing.Source{{Kind: routing.KindAnthropic}},
+	}}}}
+	out, written, hand := reseedPolicyKeys(old, lc, p, []string{"model_routing"}, reseedOwnEdit{})
+	if len(hand) != 0 {
+		t.Fatalf("the re-seed could not write model_routing: %v", hand)
 	}
-	if len(hand) != 1 || hand[0] != "model_routing" {
-		t.Errorf("the re-seed hands back %v, and the table is the member it must not touch", hand)
+	if len(written) != 1 || written[0] != "model_routing" {
+		t.Errorf("written = %v, want the one model_routing row", written)
 	}
-	if string(out) != string(old) {
-		t.Errorf("the re-seed rewrote the file it cannot splice the table into:\n%s", out)
+	var doc struct {
+		ModelRouting routing.Table `yaml:"model_routing"`
 	}
-	if !strings.Contains(string(out), routingSetPending) {
-		t.Errorf("the entry is gone from the re-seed's result:\n%s", out)
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("the re-seeded file does not read: %v\n%s", err, out)
+	}
+	if len(doc.ModelRouting) != 1 || doc.ModelRouting[0].Match != "claude-*" {
+		t.Errorf("the file's table = %+v, want the node's claude-* entry:\n%s", doc.ModelRouting, out)
+	}
+	if strings.Contains(string(out), routingSetPending) {
+		t.Errorf("an entry the node does not carry stayed in the re-seeded file:\n%s", out)
+	}
+	if len(lc.ModelRouting) != 1 || lc.ModelRouting[0].Match != "claude-*" {
+		t.Errorf("the config learned %+v, want the node's table", lc.ModelRouting)
 	}
 }
