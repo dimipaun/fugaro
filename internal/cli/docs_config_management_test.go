@@ -520,8 +520,8 @@ const (
 // C1 of docs/craft-model-lists/ adds seven rows and none of the named half: a
 // craft's `models`, in `crafts` and in an engine.
 const (
-	cfmRegistryRows   = 619
-	cfmAllowlistNamed = 148
+	cfmRegistryRows   = 622
+	cfmAllowlistNamed = 151
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {
@@ -826,6 +826,9 @@ func TestDocsConfigManagementRelativeCitationsResolve(t *testing.T) {
 //
 // #6674 is the last mover, by one row and by none: the local config's
 // `budget_pending.currency_chosen`, written by setup alone.
+//
+// The merge rules add three rows, all named: `merge.rules`, `merge.tests` and
+// `merge.method`.
 //
 // It counts through the same predicate the write path uses, so the test and the
 // command cannot disagree about what "the allowlist carries" means: the three

@@ -384,6 +384,23 @@ preflight:
 - **Changing a list.** These commands run as shell, so a `fugaro` command that changes either list needs `--executable-changes` (§8). Edit the project's in the layer file, then run `fugaro config publish --executable-changes` in your own terminal.
 - **Before adding one.** Upgrade every CLI, run `fugaro update` and let every job image rebuild: an older CLI or image refuses the key.
 
+### Merge rules
+
+`merge:` says what the orchestrator may merge. Put it in the repository's `fugaro.yaml`; it is read at the base branch, never from the pull request.
+
+```yaml
+merge:
+  rules:
+    - A change to docs/ only may merge.
+    - Ask a person about any change to authentication.
+  tests: ci       # or run
+  method: merge   # or squash, rebase
+```
+
+- **`rules`.** 1 to 50 one-line sentences of at most 300 characters. The project's shared rules go before them; with no rules in either, nothing merges.
+- **`tests`.** `ci` (default): the host's checks prove the tests. `run`: the run's own final tests on that commit are needed as well.
+- **Before adding it.** Upgrade every CLI, run `fugaro update` and let every job image rebuild: an older CLI or image refuses the key.
+
 ## 5. Where each key may be set
 
 `fugaro settings` is the table below as a command: it prints one row per key with the value a run gets, the layer that decided it, the built-in default and the state of the read, and `fugaro settings set KEY --layer project` writes one into the repo settings' own file rather than by hand. A repository key the layer holds under `defaults:` takes either spelling at that layer, and the two are one write: `fugaro settings set agent.max_budget_usd 20 --layer project` and `fugaro settings set layer.defaults.agent.max_budget_usd 20 --layer project` write the same document, because the short spelling — the one the table below names — is mapped to `layer.defaults.<key>` in the one resolver the read and the write both use. A `--layer` the command line omits follows the key's merge rule: a ceiling lands in the repo settings where the key has one and in this machine's own config where it does not, since a ceiling written into the repository it bounds is one that repository can lower, while every other merge rule keeps the narrowest layer the key may be set in, which is usually the repository's own file. `--layer` names a layer outright, and a layer the key does not have is refused, naming the layers it does. A key may be set only in the layers listed; the repo settings refuses the rest, naming the key. The Why column says why a key sits where it does; a row whose Why says the owner kept it settable in a repository is one the repo-override ruling kept there, while the keys that ruling moved to the project — every role's, craft's and level's model, a retired grade's, the two `rigor:` keys, and `ab.rate` — no longer list it: a file that still writes one is refused on the default branch and dropped and named on any other ref, and `ab.rate`'s home is the layer file's own `ab:` block, which this table does not govern ([repo-override-rulings](repo-override-rulings/README.md)):
@@ -405,6 +422,9 @@ preflight:
 | `git.pr.title_pattern` | project, repo |  |
 | `git.pr.title_fallback_prefix` | project, repo |  |
 | `readonly_paths` | repo | the run reads it from the start commit of the repository's own file, so an agent's edit does not switch it off for the run that makes it |
+| `merge.rules` | repo | it is read from the repository's file at its base branch, never from the pull request it judges |
+| `merge.tests` | repo | it is read from the repository's file at its base branch, never from the pull request it judges |
+| `merge.method` | repo | it is read from the repository's file at its base branch, never from the pull request it judges |
 | `agent.auth` | project, repo |  |
 | `agent.model` | project, override |  |
 | `agent.models.coder` | project |  |

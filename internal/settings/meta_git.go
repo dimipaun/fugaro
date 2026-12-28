@@ -154,6 +154,36 @@ var metaGit = []struct {
 		},
 	},
 	{
+		key: "merge.rules",
+		m: Meta{
+			Label:       "Merge rules",
+			Description: "One-line rules saying which pull requests the orchestrator may merge; with none, it merges nothing.",
+			Group:       GroupRepositories,
+			// A string list, for git.pr.labels' reason.
+			Type: TypeString,
+		},
+	},
+	{
+		key: "merge.tests",
+		m: Meta{
+			Label:       "Merge test proof",
+			Description: "What proves the tests before a merge: the host's CI, or the run's own tests on that commit as well.",
+			Group:       GroupRepositories,
+			Type:        TypeEnum,
+			Enum:        config.MergeTests,
+		},
+	},
+	{
+		key: "merge.method",
+		m: Meta{
+			Label:       "Merge method",
+			Description: "How the orchestrator merges a pull request.",
+			Group:       GroupRepositories,
+			Type:        TypeEnum,
+			Enum:        config.MergeMethods,
+		},
+	},
+	{
 		key: "followup.trusted",
 		m: Meta{
 			Label:       "Trusted comment authors",

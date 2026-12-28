@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -130,6 +131,20 @@ func TestAReplacementRefusesJoinedItems(t *testing.T) {
 	}
 	if out, _, err := execute(t, "settings", "set", "readonly_paths", "--layer", "repo", "--repo", "acme/app", "--", "gen/*.{ts,go}"); err != nil {
 		t.Errorf("a brace glob was refused: %v\n%s", err, out)
+	}
+}
+
+// A merge rule is a sentence: commas and colons are not a joined list.
+func TestSettingsMergeRulesKeepASentenceWhole(t *testing.T) {
+	f := settingsCloudFixture(t)
+	repoFile := settingsCheckout(t, f.dir, "acme/app", settingsRepoYAML("")) + "/fugaro.yaml"
+	const a, b = "Docs, and only docs, may merge.", "Ask: anything else."
+	if out, _, err := execute(t, "settings", "set", "merge.rules", "--layer", "repo", "--repo", "acme/app", "--", a, b); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	c, ps := config.Parse([]byte(readFileString(t, repoFile)))
+	if len(ps) > 0 || c.Merge == nil || !slices.Equal(c.Merge.Rules, []string{a, b}) {
+		t.Fatalf("%v:\n%s", ps, readFileString(t, repoFile))
 	}
 }
 
