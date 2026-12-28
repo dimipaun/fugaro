@@ -1268,13 +1268,20 @@ restore_after_abort() {
   RESTORE_NOTE="this check stopped before step 5, so the restore ran from the exit trap:${notes} Nothing was asked of you, and the runs it had already launched left branches and draft pull requests to decline — NEVER merge one."
 }
 
+# The local file goes back first: it is quick, and the rest of the restore is slow
+# enough for a second Ctrl-C to end it.
 cleanup() {
+  local local_note=""
+  if [ -f "$SCRATCH/local-config.before" ] && ! cp "$SCRATCH/local-config.before" "$LOCAL_CONFIG"; then
+    KEEP_SCRATCH=yes
+    local_note=" ${LOCAL_CONFIG} was NOT put back: run 'cp $SCRATCH/local-config.before ${LOCAL_CONFIG}'."
+  fi
   if [ "$RESTORED" != yes ]; then
     restore_after_abort
   fi
-  if [ -f "$SCRATCH/local-config.before" ] && ! cp "$SCRATCH/local-config.before" "$LOCAL_CONFIG"; then
+  if [ -n "$local_note" ]; then
     RESTORE_VERDICT=FAIL
-    RESTORE_NOTE="$RESTORE_NOTE ${LOCAL_CONFIG} was NOT put back: run 'fugaro settings set local_runs.max_jobs <your number> --project ${PROJECT}'."
+    RESTORE_NOTE="$RESTORE_NOTE$local_note"
   fi
   FACTS_CAPTURED=$(cat "$FACTS_FILE" 2>/dev/null || true)
   remove_scratch
@@ -1297,7 +1304,7 @@ finish() {
   elif [ "$SCRATCH_REMOVED" = yes ]; then
     facts="${facts}"$'\n'"scratch-removed|PASS|the scratch directory is gone, with every record this attempt made"
   elif [ -n "$KEEP_SCRATCH" ]; then
-    facts="${facts}"$'\n'"scratch-removed|INFO|CHECK50_KEEP_SCRATCH is set, so the scratch directory is kept on purpose, at $SCRATCH: its facts, the policy node step 1 read, the config copy and the runs' records are in it"
+    facts="${facts}"$'\n'"scratch-removed|INFO|the scratch directory is kept on purpose (CHECK50_KEEP_SCRATCH, or a file not put back), at $SCRATCH: its facts, the policy node step 1 read, the config copy and the runs' records are in it"
   else
     facts="${facts}"$'\n'"scratch-removed|FAIL|the scratch directory is still there, at $SCRATCH"
   fi
