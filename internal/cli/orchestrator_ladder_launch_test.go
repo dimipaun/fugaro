@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 func ladderItemOf() orchestrator.WorkItem {
@@ -82,6 +85,27 @@ func TestLaunchLadderRefuses(t *testing.T) {
 		if !errors.Is(err, orchestrator.ErrFollowUpRefused) || !strings.Contains(err.Error(), want) {
 			t.Errorf("err = %v, want a refusal with %q", err, want)
 		}
+	}
+	if n := len(f.run.Executions()); n != 0 {
+		t.Fatalf("%d executions", n)
+	}
+}
+
+// A run ID whose stored task no longer fits, and that never started, asks for a
+// new one.
+func TestLaunchLadderStaleRunID(t *testing.T) {
+	f, l, req := ladderFixture(t)
+	stored := task.Spec{Version: 1, RunID: fuID, Repo: "acme/app", Ref: "main", Workflow: "web", Task: "x", RequestedBy: "someone@example.com",
+		PR: 7, Branch: "fugaro/" + rootID, PreviousRun: "20260101-000000-beef", PlanTask: "wait/F1"}
+	raw, err := json.Marshal(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runstore.Open(l.base.env.bucket.Bucket, appSlug, fuID).PutFile(context.Background(), "task.json", raw, "application/json"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.LaunchLadder(context.Background(), req); !errors.Is(err, orchestrator.ErrStaleRunID) {
+		t.Fatalf("err = %v, want a stale run ID", err)
 	}
 	if n := len(f.run.Executions()); n != 0 {
 		t.Fatalf("%d executions", n)

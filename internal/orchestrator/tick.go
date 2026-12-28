@@ -126,8 +126,9 @@ type Tick struct {
 	// ladderBusy is since when each item's ladder launch has answered busy.
 	ladderBusy map[string]time.Time
 	// ladderGoing is the items a run with no intent was going on when the ladder
-	// last read them: they count against max_running (ladderCount).
-	ladderGoing map[string]bool
+	// last read them, and when that was: they count against max_running
+	// (ladderCount).
+	ladderGoing map[string]time.Time
 	// Stalled is what this cycle does about an item whose pull request is
 	// stalled (SF4 of docs/stalled-pr-follow-up): the reading its runs and paths
 	// are gathered through, the launcher its follow-up is started by, and the

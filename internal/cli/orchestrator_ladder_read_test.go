@@ -201,14 +201,20 @@ func TestLadderFactsPersonsRunIsRunning(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newLadderReadFixture(t)
-			f.run(t, ladderNewerRun, spec, func(r *runstore.Record) { r.Status = runstore.StatusRunning })
+			f.run(t, ladderNewerRun, spec, func(r *runstore.Record) {
+				r.Status = runstore.StatusRunning
+				if name == "review" {
+					r.PR = nil // a review names its pull request when it ends
+				}
+			})
 			exec := startRunExecution(f.cloudFixture, testutil.JobNamed(appSlug, "web"), appSlug, ladderNewerRun)
 			if err := runstore.Open(f.d.env.bucket.Bucket, appSlug, ladderNewerRun).WriteLaunch(context.Background(),
 				&runstore.Launch{Version: 1, RunID: ladderNewerRun, Execution: exec, LaunchedAt: orchestratorTestNow}); err != nil {
 				t.Fatal(err)
 			}
-			if got := f.facts(t); got.Running == "" || got.RunningSince.IsZero() {
-				t.Errorf("facts = %+v, want a run going and since when", got)
+			// The ended run's start must not pass for the review's.
+			if got := f.facts(t); got.Running == "" || got.RunningSince.IsZero() != (name == "review") {
+				t.Errorf("facts = %+v, want a run going, and since when only where it is known", got)
 			}
 		})
 	}

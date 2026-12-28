@@ -264,15 +264,19 @@ func (c *cycle) escalate(ctx context.Context) error {
 		return nil
 	}
 	if on := c.tick.Ladder.Enabled; on != nil {
-		if ok, err := on(); err != nil || !ok {
+		ok, err := on()
+		if err != nil {
 			c.rep.LadderErr = errors.Join(c.rep.LadderErr, err)
-			c.ladderCount(nil)
+			return nil
+		}
+		if !ok {
+			c.tick.ladderGoing = nil
 			return nil
 		}
 	}
 	// Every item is read before any is walked, so a run going on a later one
 	// holds its slot against an earlier one's launch.
-	going := map[string]bool{}
+	going := map[string]time.Time{}
 	var turns []ladderTurn
 	for _, w := range c.state.WorkItems {
 		turn, ok, err := c.ladderRead(ctx, w.ID, going)
@@ -302,12 +306,13 @@ type ladderTurn struct {
 
 // ladderCount makes going the ladder's runs under way in the cycle's count.
 // They have no intent, so nothing else counts them, and the tick keeps them for
-// the next cycle's plan.
+// the next cycle's plan. A slot freed here is that plan's to take first, so the
+// count never falls within a cycle.
 //
 // shortcut: a restarted daemon plans its first cycle without them; keep them in
 // the state if that is ever seen to matter.
-func (c *cycle) ladderCount(going map[string]bool) {
-	c.counts.Running += len(going) - len(c.tick.ladderGoing)
+func (c *cycle) ladderCount(going map[string]time.Time) {
+	c.counts.Running += max(0, len(going)-len(c.tick.ladderGoing))
 	c.tick.ladderGoing = going
 }
 
@@ -318,15 +323,13 @@ func (c *cycle) ladderRoom() bool {
 
 // ladderStarted counts a run the ladder has just started.
 func (c *cycle) ladderStarted(w WorkItem) {
-	if key := claimKey(c.state.AgentID, w); !c.tick.ladderGoing[key] {
-		c.tick.ladderGoing[key] = true
-		c.counts.Running++
-	}
+	c.tick.ladderGoing[claimKey(c.state.AgentID, w)] = c.now
+	c.counts.Running++
 }
 
 // ladderRead reads one item, and false where the ladder has nothing to walk it
 // by. A run going on it is put in going.
-func (c *cycle) ladderRead(ctx context.Context, id string, going map[string]bool) (ladderTurn, bool, error) {
+func (c *cycle) ladderRead(ctx context.Context, id string, going map[string]time.Time) (ladderTurn, bool, error) {
 	var none ladderTurn
 	w, ok := c.state.Item(id)
 	// Only a failed item that has a run can have a stalled pull request (D5440).
@@ -347,18 +350,22 @@ func (c *cycle) ladderRead(ctx context.Context, id string, going map[string]bool
 		// fail on the write every time.
 		return none, false, c.askLadder(ctx, w, ladderFullQuestion(w))
 	}
-	if ladderReached(w).Rank() < escalation.R3.Rank() && ladderAsked(c.state, w.ID) {
+	key := claimKey(c.state.AgentID, w)
+	asked := ladderReached(w).Rank() < escalation.R3.Rank() && ladderAsked(c.state, w.ID)
+	since, counted := c.tick.ladderGoing[key]
+	// A run that was going is read on over the question, or its slot would go.
+	if asked && !counted {
 		return none, false, nil
 	}
 	// Only turns in a row count toward followUpBusyLimit, so any other turn
 	// forgets the clock.
-	key := claimKey(c.state.AgentID, w)
 	c.ladderSince = c.tick.ladderBusy[key]
 	delete(c.tick.ladderBusy, key)
 	read, err := c.tick.Ladder.Read.LadderFacts(ctx, w)
 	if err != nil {
-		if c.tick.ladderGoing[key] {
-			going[key] = true // unread is not ended
+		// Unread is not ended, for a day.
+		if counted && c.now.Sub(since) < followUpBusyLimit {
+			going[key] = since
 		}
 		return none, false, c.ladderFailed(ctx, w, err)
 	}
@@ -375,13 +382,13 @@ func (c *cycle) ladderRead(ctx context.Context, id string, going map[string]bool
 		// It is counted as a wait, or a long run would read as a cycle that did
 		// nothing.
 		c.rep.Waited++
-		going[key] = true
+		going[key] = c.now
 		if !read.RunningSince.IsZero() && c.now.Sub(read.RunningSince) >= followUpBusyLimit {
 			return none, false, c.askLadder(ctx, w, ladderHeldQuestion(w, read.Running))
 		}
 		return none, false, nil
 	}
-	return ladderTurn{id: id, read: read, since: c.ladderSince}, true, nil
+	return ladderTurn{id: id, read: read, since: c.ladderSince}, !asked, nil
 }
 
 // ladderItem walks one item one step. The item is looked up again rather than
@@ -771,20 +778,31 @@ func (c *cycle) ladderStart(ctx context.Context, req LadderRequest, transition s
 	if err != nil {
 		return "", err
 	}
-	if runID == "" {
-		if runID, err = c.tick.Mint(c.now); err != nil {
-			return "", err
+	launch := func(mint bool) error {
+		if mint {
+			if runID, err = c.tick.Mint(c.now); err != nil {
+				return err
+			}
+			if err := log.Append(ctx, Entry{Subject: req.Item.ID, Transition: transition, Text: "escalation: run: " + req.Recipe, RunID: runID}); err != nil {
+				return err
+			}
 		}
-		if err := log.Append(ctx, Entry{Subject: req.Item.ID, Transition: transition, Text: "escalation: run: " + req.Recipe, RunID: runID}); err != nil {
-			return "", err
-		}
+		req.RunID = runID
+		return c.tick.Ladder.Launch.LaunchLadder(ctx, req)
 	}
-	req.RunID = runID
-	if err := c.tick.Ladder.Launch.LaunchLadder(ctx, req); err != nil {
+	err = launch(runID == "")
+	if errors.Is(err, ErrStaleRunID) {
+		err = launch(true)
+	}
+	if err != nil {
 		return "", err
 	}
 	return runID, nil
 }
+
+// ErrStaleRunID is a launch refused because its run id holds another task, for a
+// run that never started: a new id is the way on.
+var ErrStaleRunID = errors.New("the run id holds another task")
 
 // ladderRecord moves the item's ledger to the rung, appending the transition
 // that says why. It is a daemon write of a daemon-only field (G12) and the

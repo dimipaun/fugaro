@@ -112,17 +112,16 @@ func (r orchestratorLadderReader) LadderFacts(ctx context.Context, item orchestr
 	}
 	// A review going is left out of the rows, and shows only in their state.
 	if s := rows[0].PRState; s == prStateLive || s == prStatePaused {
-		going := rows[0]
+		out.Running = rows[0].RunID // no RunningSince: this one may have ended
 		if i := slices.IndexFunc(rows, func(x runview.Row) bool {
 			return prGoing(x.Status) || x.Status == string(runstore.StatusPaused)
 		}); i >= 0 {
-			going = rows[i]
-		}
-		out.Running = going.RunID
-		if going.StartedAt != nil {
-			out.RunningSince = *going.StartedAt
-		} else if out.RunningSince, err = runstore.RunTime(going.RunID); err != nil {
-			return unread, err
+			out.Running = rows[i].RunID
+			if at := rows[i].StartedAt; at != nil {
+				out.RunningSince = *at
+			} else if out.RunningSince, err = runstore.RunTime(out.Running); err != nil {
+				return unread, err
+			}
 		}
 	}
 	newest, reviewed := false, false
