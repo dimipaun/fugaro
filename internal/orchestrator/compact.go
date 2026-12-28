@@ -96,7 +96,7 @@ type AgedItem struct {
 // Nothing here drops what neither rule ever drops: an open decision a person
 // still owes an answer to, an item something still waits on — a running or
 // blocked one, one a dependent names, one whose own last move is inside
-// TerminalGrace — a protected intent, a resolved decision inside the call-count
+// TerminalGrace (a review item: inside ReviewIdle) — a protected intent, a resolved decision inside the call-count
 // day, and the goal. An item a standing approval or the ladder's ledger holds
 // past its grace is dropped by the shrink step when the node needs the room,
 // rather than keeping the node over target for the rest of the retention

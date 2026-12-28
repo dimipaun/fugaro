@@ -28,6 +28,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -89,6 +90,11 @@ const TerminalGrace = 24 * time.Hour
 // the aging rule's to take at all. The outcome is not lost with the item: the
 // compaction records it, one audit line per aged item (CompactReport.Aged).
 const TerminalRetention = 72 * time.Hour
+
+// ReviewIdle is how long a review item sits with nothing moving it before a
+// node over its target may drop it. It is far past the window adoption lists
+// runs in, so a dropped item's run cannot come back as new work.
+const ReviewIdle = 7 * 24 * time.Hour
 
 // RoleOrchestrator and RoleCoordinator are the two loops that keep a state
 // node: the orchestrator drives work items to merged pull requests, the
@@ -1349,6 +1355,10 @@ func protectedIntent(s State, it Intent, now time.Time) bool {
 		return true
 	}
 	w, ok := s.Item(IntentItem(it.ID))
+	if ok && w.Phase == PhaseReview {
+		// The only clock ReviewIdle has: without it a fresh item reads as ageless.
+		return true
+	}
 	if !ok {
 		// The item is gone, so nothing here is in flight: no result of it can
 		// land (an outcome is an upsert against the item) and nothing can be
@@ -1421,6 +1431,13 @@ func shrinkOne(s *State, now time.Time) (string, bool) {
 			return "items", true
 		}
 	}
+	// After every terminal item: a review item still has a pull request open.
+	for i, w := range s.WorkItems {
+		if idleInReview(*s, w, now) {
+			s.WorkItems = append(s.WorkItems[:i], s.WorkItems[i+1:]...)
+			return "items", true
+		}
+	}
 	for i, it := range s.Intents {
 		if !protectedIntent(*s, it, now) {
 			s.Intents = append(s.Intents[:i], s.Intents[i+1:]...)
@@ -1438,6 +1455,19 @@ func shrinkOne(s *State, now time.Time) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// idleInReview reports whether a review item has sat for ReviewIdle with no run
+// open, no question, no hold, no dependent and no bump still to do.
+func idleInReview(s State, w WorkItem, now time.Time) bool {
+	if w.Phase != PhaseReview || s.Holds(w.ID) || len(w.PublicationsFrom) > 0 && (w.Bump == nil || !w.Bump.Done) {
+		return false
+	}
+	age, hasAge := itemAge(s.Intents, w.ID)
+	if at, ok := lastMove(w, age, hasAge); ok && now.Sub(at) < ReviewIdle {
+		return false
+	}
+	return heldByAQuestion(s.Decisions, w) == nil && heldByOthers(s.WorkItems, s.Intents, w) == nil
 }
 
 // archivable reports whether an item may leave the list it is in, and the
@@ -1601,7 +1631,12 @@ func lastMove(w WorkItem, age time.Time, hasAge bool) (time.Time, bool) {
 // age (agedOut's retentionElapsed), and one it walked days ago is the abandoned
 // tail the retention exists to clear.
 func heldByAQuestion(decisions []Decision, w WorkItem) error {
-	for _, id := range []string{stalledQuestionID(w.ID), ladderQuestionID(w.ID)} {
+	ids := []string{stalledQuestionID(w.ID), ladderQuestionID(w.ID)}
+	// A later attempt's question carries the attempt in its name (foldOps).
+	for n := 1; n <= MaxIntents; n++ {
+		ids = append(ids, stalledQuestionID(w.ID+"-"+strconv.Itoa(n)))
+	}
+	for _, id := range ids {
 		for _, d := range decisions {
 			if d.ID == id && !d.Resolved() {
 				return fmt.Errorf("%w: %q waits on the open question %q, and an item a person still owes an answer to does not leave the list", ErrInvalid, safetext.OneLine(w.ID), safetext.OneLine(d.ID))

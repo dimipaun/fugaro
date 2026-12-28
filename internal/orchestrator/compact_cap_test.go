@@ -347,8 +347,7 @@ func liveOnlyState(t *testing.T, now time.Time, items int) orchestrator.State {
 }
 
 // reviewOnlyState is a node at its size cap whose bulk is items waiting on a
-// merge: live work, which no compaction may drop — nothing about `review` is
-// terminal — so the node cannot shrink until the read that finishes the items
+// merge: live work, which no compaction may drop inside ReviewIdle — so the node cannot shrink until the read that finishes the items
 // runs. It is the shape the merge read has to reach even at the cap, and the
 // reports the runs of those items left are handed back with it.
 func reviewOnlyState(t *testing.T, now time.Time, n int) (orchestrator.State, []orchestrator.RunReport) {
@@ -356,7 +355,7 @@ func reviewOnlyState(t *testing.T, now time.Time, n int) (orchestrator.State, []
 	s := stateWithAQueuedItem(t, now)
 	s.WorkItems = nil
 	s.Intents = nil
-	approvedAt := now.Add(-30 * 24 * time.Hour)
+	approvedAt := now.Add(-2 * 24 * time.Hour)
 	reports := make([]orchestrator.RunReport, 0, n)
 	for i := range n {
 		id := intentItemID(i)
@@ -524,4 +523,44 @@ func TestAFullNodeOfLiveWorkSaysSoAndStillFolds(t *testing.T) {
 			})
 		}
 	})
+}
+
+// A node over its target takes a long-idle review item, and keeps one that is
+// young, asked about, held or named (#7213).
+func TestCompactTakesOnlyLongIdleReviewItems(t *testing.T) {
+	now := o6Now()
+	s := o6Node(t, now)
+	s.WorkItems = nil
+	add := func(id string, age time.Duration) {
+		w := workItemOf(id)
+		w.Phase = orchestrator.PhaseReview
+		w.Brief = strings.Repeat("x", 4000)
+		s.WorkItems = append(s.WorkItems, w)
+		s.Intents = append(s.Intents, orchestrator.Intent{ID: orchestrator.IntentID(id, 1), RunID: id, At: now.Add(-age), Outcome: orchestrator.OutcomeSucceeded})
+	}
+	idle := orchestrator.ReviewIdle + time.Hour
+	add("young", orchestrator.ReviewIdle-time.Hour)
+	add("asked", idle)
+	add("asked-later", idle)
+	add("held", idle)
+	add("open-run", idle)
+	s.Intents[len(s.Intents)-1].Outcome = ""
+	for i := range 8 {
+		add(fmt.Sprintf("idle-%d", i), idle)
+	}
+	s.Decisions = []orchestrator.Decision{
+		{ID: orchestrator.StalledQuestionID("asked"), Question: "?", WaitingOn: orchestrator.OnPerson, At: now},
+		{ID: orchestrator.StalledQuestionID("asked-later-2"), Question: "?", WaitingOn: orchestrator.OnPerson, At: now},
+	}
+	s.Facts = map[string]orchestrator.Fact{orchestrator.HoldFactKey("held"): {Value: "wait", By: orchestrator.Person}}
+
+	got, rep := orchestrator.Compact(s, now)
+	for _, id := range []string{"young", "asked", "asked-later", "held", "open-run"} {
+		if _, ok := got.Item(id); !ok {
+			t.Errorf("the compaction dropped %s", id)
+		}
+	}
+	if len(rep.Aged) == 0 || rep.Aged[0].ID != "idle-0" || rep.Aged[0].Outcome != string(orchestrator.PhaseReview) {
+		t.Errorf("aged %+v, want the idle review items, oldest first", rep.Aged)
+	}
 }
