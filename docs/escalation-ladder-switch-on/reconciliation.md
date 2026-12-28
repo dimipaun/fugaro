@@ -2,7 +2,7 @@
 
 Checked against `main` at `f48d383432` on 2026-12-27. Where this file and [spec.md](spec.md) disagree, this file wins. The spec is one capability, so there is no capability map.
 
-The design being switched on is [docs/outer-loop-escalation](../outer-loop-escalation/reconciliation.md) (D2030 to D2049) and [docs/merge-judge-slot](../merge-judge-slot/reconciliation.md) (D4591 to D4596). Nothing here reopens those rulings.
+The design being switched on is [docs/outer-loop-escalation](../outer-loop-escalation/reconciliation.md) (D2030 to D2049) and [docs/merge-judge-slot](../merge-judge-slot/reconciliation.md) (D4591 to D4596). D5460 changes what D1245, D2030 and D2047 let the ladder merge; the other rulings stand.
 
 ## Assumptions
 
@@ -48,7 +48,7 @@ The design being switched on is [docs/outer-loop-escalation](../outer-loop-escal
 - **F14 (Gap).** The judge's brief needs each finding's summary. `findings.json` has none, but the review-only run rung 3 already requires (D2043) writes a signed `review.json` with file, summary, fix and scores.
 - **F15 (Gap).** The merge gate reads rulesets under `administration: read` (`mergeGateReadPermissions`). `doctor` and `docs/git-providers.md` name that permission nowhere, so an owner learns of it only from a refused merge.
 - **F16 (Gap).** `checkGitHubApp` says an optional gap is one "only test_selection needs". That is untrue for the ladder's permissions. An App that already holds them is told to remove them, as `Extra`. The list is built in the credentials service (`internal/gitprov/github/installcheck.go`) and reaches the CLI as display names.
-- **F17 (Rule).** The judge launches only after every other gate input passes, and only docs and website paths are Routine (D2047). Checks 540 and 1450 therefore need a stalled, docs-only pull request in a repository that runs CI on pull requests. Fugaro's own repository runs none, so the ladder never merges here.
+- **F17 (Rule).** The judge launches only after every other gate input passes, and only docs and website paths are Routine (D2047). Checks 540 and 1450 therefore need a stalled, docs-only pull request in a repository that runs CI on pull requests. Fugaro's own repository runs none, so the ladder never merges here. D5460 removes this limit.
 - **F18 (Rule).** A merged item ends `cancelled`, not `done`, because the phase table allows no `failed` to `done` move. That is the existing design; the docs task says it.
 - **F19 (Rule).** The local config is read strictly (`KnownFields` in `internal/localcfg/localcfg.go`), so a CLI older than this one refuses a file holding `escalation.enabled`. Every local key behaves so, and one machine's file has one owner, so no change.
 
@@ -68,6 +68,11 @@ The design being switched on is [docs/outer-loop-escalation](../outer-loop-escal
 - **F31 (Gap).** `ErrReviewSignature` covers both a bad signature and a service that could not be reached.
 - **F32 (Gap).** The daemon cannot comment. Its read token cannot write, and the merge mint serves only the ready and merge calls, so every ladder comment would be refused while tests on the fake pass.
 - **F33 (Gap).** `escalate` is a catalog recipe a person can launch too, and rung 3 overwrites the ledger's run ID, so nothing records which run was the ladder's rung 2.
+- **F34 (Gap).** What may merge is hardcoded to Fugaro's own layout. `sensitivity.Classify` calls only `docs/` and `website/` Routine, so in most projects almost nothing could merge. `sensitivity.Floor` is the same: most of its rows are Fugaro's folders, yet it applies to every project.
+- **F35 (Gap).** The judge sees no project rule. `JudgePrompt` gives it four reasons to block and nothing about what this project wants a person to see.
+- **F36 (Gap).** A repository with no CI on pull requests reads as "CI unknown" and never merges. A run's record does prove a tested commit: `verify.Record` carries `head_sha`, `clean_tree`, `passed`, and `runner` for a test the runner itself ran.
+- **F37 (Gap).** `sensitivity.Match` skips a path that is not clean and relative. That is right for a review, but in a merge gate it would let such a path through.
+- **F38 (Gap).** The daemon can read `fugaro.yaml` at the base branch with no new permission: every launch already does (`serviceReadAtTheForge`).
 
 ## Decisions
 
@@ -82,6 +87,8 @@ Answered by the owner on 2026-12-27.
 | **D5455** | What does a signed `fix first` do at the merge gate (F22)? | **Any blocker or major finding blocks and asks.** As recommended. With only minor findings it can merge, and they become follow-ups. `reject` always blocks. |
 | **D5458** | When the ladder's own rung 2 run leaves the pull request ready, does it go on to the merge gate (F28)? | **Yes.** As recommended. It qualifies D5440: a pull request any other run made ready still waits for a person. |
 | **D5459** | How does the ladder comment on a pull request (F32)? | **A comment route in the credentials service.** Not the recommendation (no comments, audit log only). The service writes the text and posts it; the daemon names a rung and a run, and never holds a write token. |
+| **D5460** | What may the ladder merge, in any project (F34)? | **What the project's own rules allow, as the merge judge reads them**, behind checks in code the judge cannot override. The owner's direction after the plan's review, and as recommended. It replaces the docs-and-website allowlist, and with it the spec's "the merge gate is unchanged" and the path half of D1245, D2030 and D2047. The judge still only blocks, but on ordinary code it is now the main safeguard. |
+| **D5461** | Which built-in paths always need a person before a merge (F34)? | **Only the generic ones**: agent instructions, `fugaro.yaml`, `.fugaro/`, CI files, `SECURITY.md`. As recommended. Fugaro's own folders move into its own `fugaro.yaml`. Reviews keep the whole list. |
 
 ## Resolutions
 
@@ -100,16 +107,21 @@ One defensible answer each; no question asked.
 - **D5454.** An item whose last run was halted is not stalled, so the ladder leaves it alone.
 - **D5456.** Rung 4 is switched on with rung 3, as the ruling's "full ladder" says. It merges and launches nothing: it stops the item and asks (F27).
 - **D5457.** For a rebased head, the signed review and the host's changed files stand in for the run's own, as D2043 intends.
+- **D5462.** Tests are proven by the host's CI, every reported check green. A repository whose pull requests have no checks may set `merge.tests: run`, and then the run's own final test on that exact commit counts. It is off by default because a run's record is weaker evidence than separate CI. Any reported check still has to be green.
+- **D5463.** The rules are `merge.rules` in `fugaro.yaml`, and `defaults.merge.rules` in the project layer, whose rules come first. No rules in either means nothing merges. They are read at the base branch, never from the pull request.
+- **D5464.** The judge names the rule it relied on by number, and code checks the number. Its verdict gains `ask_person`, for a rule that asks, no rule that fits, or doubt. Brief and verdict move to version 2, because an older reader would skip the rules.
+- **D5465.** Some things never reach the judge and go to a person: a cut diff, a path that is not clean (F37), a pull request onto another branch than the base. Rules that changed after the judge answered ask too.
+- **D5466.** The daemon's long-run triage keeps the old allowlist. Its merge is refused today and stays refused (D5450).
 
 ## What existing installations see
 
-Nothing the daemon does changes on `fugaro update`: the ladder is off, nothing calls the new comment route, and a token GitHub refuses falls back. An owner who turns the ladder on and edits the App gets GitHub's usual "accept the new permissions" request for each installation; until accepted, the ladder merges nothing there.
+Nothing the daemon does changes on `fugaro update`: the ladder is off, nothing calls the new comment route, and a token GitHub refuses falls back. An owner who turns the ladder on and edits the App gets GitHub's usual "accept the new permissions" request for each installation; until accepted, the ladder merges nothing there. It also merges nothing in a repository with no merge rules.
 
 ## Open tensions and open items
 
 No open tension: the one between D5442 and the spec's "off = daemon exactly as today" was settled by D5443.
 
-- **Not reviewed.** Round three was the last. Its fixes, and the comment route the owner chose after it (D5459, L15), had no independent review. L15 needs one before it is approved.
+- **Review of the merge rules and the comment route:** pending.
 
 ## UNVERIFIED
 

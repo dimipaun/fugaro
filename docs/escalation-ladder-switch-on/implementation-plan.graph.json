@@ -105,16 +105,17 @@
     },
     {
       "id": "L6",
-      "title": "a missing CI permission is a question",
+      "title": "the gate takes the project's rules instead of a path allowlist",
       "run": null,
       "version": null,
-      "tier": "small",
-      "size": 0.5,
+      "tier": "medium",
+      "size": 1.5,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/orchestrator/escalate_merge.go",
-          "internal/orchestrator/escalate_merge_gate_test.go"
+          "internal/orchestrator/escalate_merge_gate_test.go",
+          "internal/orchestrator/escalate_merge_test.go"
         ]
       }
     },
@@ -232,7 +233,8 @@
           "docs/outer-loop-escalation/reconciliation.md",
           "docs/merge-judge-slot/README.md",
           "plugin/skills/working/reference/escalation.md",
-          "docs/releases/*.md"
+          "docs/releases/*.md",
+          "docs/how-to/merge-rules.md"
         ]
       }
     },
@@ -284,7 +286,7 @@
     },
     {
       "id": "L16",
-      "title": "two names the merge reading needs from the runner",
+      "title": "three names the merge reading needs from the runner",
       "run": null,
       "version": null,
       "tier": "small",
@@ -292,10 +294,88 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/runner/finding_key.go",
-          "internal/runner/finding_key_test.go",
+          "internal/runner/merge_reading.go",
+          "internal/runner/merge_reading_test.go",
           "internal/runner/reviewartifact.go",
           "internal/runner/reviewartifact_test.go"
+        ]
+      }
+    },
+    {
+      "id": "L17",
+      "title": "a project's merge rules",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/merge_rules.go",
+          "internal/config/merge_rules_test.go",
+          "internal/config/config.go",
+          "internal/config/layer.go",
+          "internal/config/scope.go",
+          "internal/config/validate.go",
+          "internal/config/craft_max_output_strip.go",
+          "internal/settings/meta_git.go",
+          "internal/settings/registry.go",
+          "schemas/fugaro.schema.json",
+          "schemas/project-repos.schema.json",
+          "schemas/settings.schema.json",
+          "docs/repo-settings.md"
+        ]
+      }
+    },
+    {
+      "id": "L18",
+      "title": "the built-in paths that always need a person",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/orchestrator/sensitivity/merge_floor.go",
+          "internal/orchestrator/sensitivity/merge_floor_test.go",
+          "fugaro.yaml"
+        ]
+      }
+    },
+    {
+      "id": "L19",
+      "title": "the judge reads the project's rules",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/mergejudge.go",
+          "internal/runner/mergejudge_test.go",
+          "internal/runner/prompts.go",
+          "internal/runner/prompts_test.go",
+          "internal/runstore/runstore.go",
+          "schemas/merge-judge.schema.json",
+          "schemas/result.schema.json",
+          "schemas/schemas_test.go"
+        ]
+      }
+    },
+    {
+      "id": "L20",
+      "title": "setup proposes the rules and the paths",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "plugin/skills/setup/SKILL.md",
+          "plugin/skills/setup/reference/decisions.md"
         ]
       }
     }
@@ -334,7 +414,7 @@
     {
       "task": "L10",
       "needs": "L6",
-      "reason": "both edit escalate_merge.go"
+      "reason": "fills its MergeReading fields; both edit escalate_merge.go"
     },
     {
       "task": "L11",
@@ -415,6 +495,41 @@
       "task": "L10",
       "needs": "L16",
       "reason": "calls the two names it adds"
+    },
+    {
+      "task": "L10",
+      "needs": "L17",
+      "reason": "calls config.MergeRulesOf"
+    },
+    {
+      "task": "L10",
+      "needs": "L18",
+      "reason": "calls sensitivity.MergeFloor"
+    },
+    {
+      "task": "L11",
+      "needs": "L19",
+      "reason": "writes the version 2 brief"
+    },
+    {
+      "task": "L20",
+      "needs": "L17",
+      "reason": "describes its key"
+    },
+    {
+      "task": "L20",
+      "needs": "L18",
+      "reason": "describes what is already covered"
+    },
+    {
+      "task": "L1",
+      "needs": "L17",
+      "reason": "both edit the settings registry and its schema"
+    },
+    {
+      "task": "L6",
+      "needs": "L5",
+      "reason": "both edit escalate_merge_test.go"
     }
   ],
   "decoupling": [],

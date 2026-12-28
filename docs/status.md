@@ -135,7 +135,7 @@ As of 2026-12-27 (US Eastern), after release 0.50.0: read from `main` at `4998f4
 
 | Spec | State |
 | --- | --- |
-| escalation-ladder-switch-on | 0/16: plan only, no task approved (#6993); D5440–D5443, D5455, D5458 and D5459 answered; docs/escalation-ladder-switch-on |
+| escalation-ladder-switch-on | 0/20: plan only, no task approved (#6993); D5440–D5443, D5455, D5458–D5461 answered; docs/escalation-ladder-switch-on |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
