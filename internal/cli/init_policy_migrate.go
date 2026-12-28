@@ -1929,7 +1929,7 @@ func (m *policyMigration) withoutEdit() *policyMigration {
 		return nil
 	}
 	out := &policyMigration{lc: m.lc, db: m.db, etag: m.etag, from: m.from, moved: moved, changes: changes,
-		identities: m.identities, raw: m.raw, path: m.path, recorded: m.recorded, importCloneURLs: m.importCloneURLs, detail: m.detail}
+		identities: m.identities, raw: m.raw, path: m.path, recorded: m.recorded, importCloneURLs: m.importCloneURLs, detail: m.detail, behind: m.behind}
 	if m.generations != nil || len(m.tookEngines) > 0 {
 		out.path, out.importCloneURLs = "", nil
 	}
