@@ -37,6 +37,7 @@ Two parts: `unfinished-suite` ships alone; `out-of-memory` builds on it and wait
 | D5480 | Recognise a fault with no built-in rule, by rerunning failed tests on the base commit? | **No.** First answered yes, as recommended, then dropped in review: too fuzzy. The reviews had found several ways it could excuse a test the change broke. |
 | D5481 | When does a memory kill stop the run? | **The second time.** As recommended; the first can be a one-off. |
 | D5482 | A new class for a suite that did not finish? | **No, `unverified_final_commit`.** As recommended. |
+| D5483 | Does a test cut off by a kill count as failing by its own name (F7)? | **No.** As recommended, amended after review; otherwise Go memory kills are never named. |
 
 ## Resolutions
 
@@ -53,7 +54,6 @@ Two parts: `unfinished-suite` ships alone; `out-of-memory` builds on it and wait
 
 ## Open tensions and items
 
-- **Amended after review, to confirm:** a test cut off by a kill does not count as failing by its own name (F7). Without this, Go memory kills are never named.
 - The rest of #6700 (asks 2, 3, 4 and 6) is not built by this. Whether the issue closes is the owner's call.
 
 ## UNVERIFIED
