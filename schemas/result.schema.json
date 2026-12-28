@@ -839,6 +839,7 @@
         "verdict": { "enum": ["merge_with_follow_ups", "blocked"], "description": "The judge's word: `merge_with_follow_ups` or `blocked` (runstore.MergeJudgeVerdict). A reader that does not know a value reads it as the veto it is, like every other refusal here." },
         "reason": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The judge's one-line why, clipped to 200 runes (runstore.MaxTriageLine) and redacted by the runner. It is the line a listing and the report show beside the verdict." },
         "blocker": { "type": "string", "minLength": 1, "maxLength": 500, "description": "The fundamental issue a blocked verdict named, clipped to 500 runes (runstore.MaxMergeJudgeBlocker), and the scope rung 4's split is written to (D2031). Absent on a merge, which blocks nothing; a blocked block that carries none is one the reader recorded as blocked without an answer, which is the same veto." },
+        "rule": { "type": "string", "maxLength": 300, "description": "The text of the project's merge rule the verdict relied on (runstore.MergeJudge.Rule), clipped to 300 runes. Absent on a block and on an ask_person no rule fitted." },
         "follow_ups": {
           "type": "array",
           "maxItems": 32,

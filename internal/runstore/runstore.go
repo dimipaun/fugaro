@@ -1225,6 +1225,9 @@ type MergeJudge struct {
 	// MaxMergeJudgeBlocker runes, and the scope rung 4 splits to. Absent on a
 	// merge, which blocks nothing.
 	Blocker string `json:"blocker,omitempty"`
+	// Rule is the text of the project's rule the verdict relied on. Empty on a
+	// block, and on an ask_person no rule fitted.
+	Rule string `json:"rule,omitempty"`
 	// FollowUps are the leftovers a merge leaves behind, one per finding the
 	// judge classified. Never null, so a reader can range over it.
 	FollowUps []MergeJudgeFollowUp `json:"follow_ups"`

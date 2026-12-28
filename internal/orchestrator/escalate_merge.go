@@ -21,10 +21,11 @@
 // spent by.
 //
 // Every way of not knowing is a refusal (G5, D2044). A reading that could not be
-// made, a record that is not terminal, a changed-path set that is missing,
-// truncated or not Routine (D2047), CI that is not green, a finding that blocks
-// a landing, and a judge that answered nothing or answered anything but
-// merge_with_follow_ups: each of them raises D1247's waiting_on: person with the
+// made, a record that is not terminal, a changed-path set that is missing or
+// truncated, no merge rules, a path that needs a person, another base branch, CI
+// with no passing check, a critical or high finding, and a judge that answered
+// nothing, answered anything but merge_with_follow_ups or named no rule
+// (D5460, D5464): each of them raises D1247's waiting_on: person with the
 // judge's own words fenced into the question, and none of them merges. A rung 3
 // that acted on an input it could not read would be the merge the gate exists to
 // refuse.
@@ -37,7 +38,7 @@
 //
 // Nothing here can ask for a bypass (D2045, G14). The host is four calls — the
 // pull request, its checks, a ready call and a merge — and the merge names an
-// expected head and no other argument, so an admin merge or a forced one is not
+// expected head and at most a merge method, so an admin merge or a forced one is not
 // a discipline a caller keeps but a call this interface does not have.
 //
 // The hook is level-triggered and re-entrant: it is entered once per cycle for
@@ -60,10 +61,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator/sensitivity"
@@ -195,8 +200,9 @@ type MergeReading struct {
 	// Record is the run whose head this is: its status, the commit it pushed
 	// and what it says it changed.
 	Record *runstore.Record
-	// Paths is the changed-path set the host reports for this head, and nil
-	// where that read was not made. D1245's Routine clause is read on this set
+	// Paths is the changed-path set the host reports for this head, both sides of
+	// a rename, and nil where that read was not made. The path clause is read on
+	// this set
 	// and never on the record's (see mergeGate): a record is the run's own
 	// account of its diff, and the clause is a rule about what may be merged
 	// unread.
@@ -234,6 +240,23 @@ type MergeReading struct {
 	// for itself — both arrive as a run id with no verdict beside it — and only
 	// the reader that read the run knows whether it has ended.
 	JudgeScored bool
+	// Rules are the project's merge rules, shared and the repository's. None
+	// means nothing merges (D5463).
+	Rules []string
+	// AskPaths are the paths that always need a person (D5461).
+	AskPaths []sensitivity.Pattern
+	// Base is the branch the ladder may merge into.
+	Base string
+	// Method is the repository's merge method, "" for the host's default.
+	Method string
+	// RunTestsChosen is `merge.tests: run`, and RunTests whether the run's own
+	// final test passed at this head (D5467).
+	RunTestsChosen bool
+	RunTests       bool
+	// PatchTruncated is a patch the host cut: the judge did not see the change.
+	PatchTruncated bool
+	// BriefChanged is a brief that no longer matches the one the judge answered.
+	BriefChanged bool
 	// Verdict is the judge's answer, as the caller read it out of that run. The
 	// zero value is a judge that answered nothing, which is a veto (D2044);
 	// where the judge has not answered at all, JudgeScored is false and the gate
@@ -310,6 +333,9 @@ const (
 	// MergeLaunchJudge is the merge judge's run (E6): the head is covered by a
 	// scored review, so the judge may read it, and it may only veto.
 	MergeLaunchJudge MergeKind = "launch-judge"
+	// MergeReady is the gate passed on a draft: it is marked ready, and a later
+	// cycle reads its checks again before it merges (F42).
+	MergeReady MergeKind = "ready"
 	// MergeLand is the gate passed and the merge is the ladder's.
 	MergeLand MergeKind = "land"
 	// MergeWait is the gate refused, or the mode's ceiling is a person's: the
@@ -384,13 +410,28 @@ const (
 	GateHeadUnpushed GateReason = "head_unpushed"
 	// GateCIRed is CI that concluded something other than green.
 	GateCIRed GateReason = "ci_red"
-	// GatePathsNotRoutine is a changed-path set the classifier does not call
-	// Routine: D1245's clause, and the one D2047 keeps narrow.
-	GatePathsNotRoutine GateReason = "paths_not_routine"
+	// GateNoMergeRules is a repository with no merge rules (D5463).
+	GateNoMergeRules GateReason = "no_merge_rules"
+	// GatePathNeedsPerson is a changed path in AskPaths, or one that is not a
+	// clean relative path (D5465).
+	GatePathNeedsPerson GateReason = "path_needs_person"
+	// GateBaseDiffers is a pull request onto another branch than the base.
+	GateBaseDiffers GateReason = "base_differs"
+	// GateHighFinding is an open high finding, on any path.
+	GateHighFinding GateReason = "high_finding"
+	// GateBriefChanged is rules, diff or findings that changed after the judge
+	// answered.
+	GateBriefChanged GateReason = "brief_changed"
+	// GateTestsUnproven is `merge.tests: run` with no passing run test at this
+	// head.
+	GateTestsUnproven GateReason = "tests_unproven"
+	// GateHostRefused is a merge the host or the mint definitely refused, or a
+	// merge method the host cannot take: not tried again at that head.
+	GateHostRefused GateReason = "host_refused"
 	// GatePathsUncorroborated is a head whose changed-path set nobody read from
 	// the host. The record's own list is the run's account of its diff, and a
 	// clause that decides whether a merge may land unread does not rest on the
-	// diff's own opinion of itself (D1245, D2047).
+	// diff's own opinion of itself.
 	GatePathsUncorroborated GateReason = "paths_uncorroborated"
 	// GateMergeRefused is a merge the host would not take. The refusal's own
 	// closed code sits beside it (MergeOutcome.Refusal).
@@ -422,9 +463,6 @@ type MergeOutcome struct {
 	Facts []GateReason
 	// Launch is the recipe a launch outcome asks for.
 	Launch string
-	// Ready is whether the pull request has to be marked ready before it is
-	// merged (D2041).
-	Ready bool
 	// Replay is an already-merged outcome that is this cycle's to finish: the
 	// ladder's own landing is behind this head's merge and the cycle that made
 	// it did not get as far as filing what the landing left behind, so the
@@ -484,14 +522,20 @@ type MergeInput struct {
 	// checks at Head. Both are nil and unknown when there is nothing to read
 	// them for.
 	PR *gitprov.PRInfo
-	// CI is the state of those checks, and CIPending whether any of them is
-	// still moving. ChecksState answers CIUnknown for three different readings —
-	// nothing reported at all, a check that has not concluded, and a finished
-	// check whose conclusion this code cannot read — and the gate waits on one
-	// of them (see mergeGate), so the reading beside the state is what tells
-	// them apart.
-	CI          gitprov.CIState
-	CIPending   bool
+	// CI is red for a failed check, green where gitprov.ChecksPassed holds and
+	// unknown otherwise, so a commit with only skipped checks is not red.
+	// CIPending is whether any check is still moving, NoChecks a read that
+	// reported none, and Settled whether the ladder's latest move on the head is
+	// old enough for "none" to count (noCheckWait). A read the credential or the
+	// provider cannot make leaves all four zero.
+	CI        gitprov.CIState
+	CIPending bool
+	NoChecks  bool
+	Settled   bool
+	// Readied is whether the ladder already marked this head ready, and Refused
+	// whether the host's refusal at it stands (GateHostRefused).
+	Readied     bool
+	Refused     bool
 	ReadyDrafts bool
 	// Launchable is whether the ladder may start a run of this item at all:
 	// the same four questions every launch is held to (ladderLaunchable), read
@@ -523,18 +567,17 @@ type MergeInput struct {
 // The deterministic clauses read two documents and are careful about which says
 // what. The record is the run's: whether it ended, that it pushed this head, and
 // that it changed something are facts about the run, and the run is the only
-// thing that can answer them. What it changed is not: D1245's Routine clause is
-// read on the host's own report of the head's changed paths (MergeReading.Paths)
-// and refuses when that read was not made, because a merge that lands unread
-// rests on it, and the diff's own account of itself is not corroboration (D2047;
-// triage reads the same rule as a reading nothing corroborated).
+// thing that can answer them. What it changed is not: the path clauses are read
+// on the host's own report of the head's changed paths (MergeReading.Paths) and
+// refuse when that read was not made, because a merge that lands unread rests on
+// them, and the diff's own account of itself is not corroboration.
 //
 // The findings clauses are read on two readings of the one commit and never on
 // one: the run behind the record's, which is what the triage escalates on, and
 // the review-only run's, because D2043 lands a rebased head under a scored
-// review's severities — a head whose review reported a critical finding, or a
-// high one on a security path, is one a person has to read first, whatever the
-// run said about itself (headFindings).
+// review's severities — a head whose review reported a critical or high finding
+// is one a person has to read first, whatever the run said about itself
+// (headFindings).
 func mergeGate(in MergeInput) MergeOutcome {
 	switch {
 	case !in.Read.Read:
@@ -607,41 +650,55 @@ func mergeGate(in MergeInput) MergeOutcome {
 	case !gitprov.SameCommit(rec.PushedHead, in.Head):
 		return waitFact(GateHeadUnpushed)
 	}
-	if !knownCI(in.CI) {
-		if in.CIPending {
-			// Checks that have not concluded: the commit's checks have no
-			// answer yet, and the next cycle reads what they said.
-			return retry(waitReason(ReasonCIUnknown))
-		}
-		// Nothing was reported at all, or a check that finished concluded
-		// something this code cannot read (F25): no cycle reads anything else
-		// here, so a person has to look at a head nothing will ever pass.
-		return waitReason(ReasonCIUnknown)
-	}
-	if in.CI != gitprov.CIGreen {
+	switch {
+	case in.CIPending:
+		// Checks that have not concluded: the next cycle reads what they said.
+		return retry(waitReason(ReasonCIUnknown))
+	case in.CI == gitprov.CIRed:
 		return waitFact(GateCIRed)
+	case in.NoChecks && in.Read.RunTestsChosen:
+		// The run's own test stands in for CI that reported nothing (D5467),
+		// never for a draft, which wants a passing check (D5473).
+		switch {
+		case !in.Read.RunTests:
+			return waitFact(GateTestsUnproven)
+		case !in.Settled:
+			return retry(waitReason(ReasonCIUnknown))
+		case in.PR.Draft:
+			return waitReason(ReasonCIUnknown)
+		}
+	case in.CI != gitprov.CIGreen:
+		// Nothing reported, only skipped, or unreadable: no later cycle reads
+		// anything else, so a person has to look.
+		return waitReason(ReasonCIUnknown)
+	case in.Read.RunTestsChosen && !in.Read.RunTests:
+		return waitFact(GateTestsUnproven)
 	}
-	// The paths D1245 classifies are the host's at this head and not the
-	// record's: the record says the run changed something and pushed this
-	// commit, which is the run's own business, and the host says what the commit
-	// really touched, which is what a merge rests on. A set nobody read is a
-	// refusal and not a reading (G5), and one the host could not show whole is
-	// the same refusal the triage has a code for.
+	// The paths judged are the host's at this head and not the record's: the
+	// host says what the commit really touched, which is what a merge rests on.
 	host := in.Read.Paths.Bounded()
 	switch {
 	case host == nil:
 		return waitFact(GatePathsUncorroborated)
-	case host.Truncated:
+	case host.Truncated || in.Read.PatchTruncated:
 		return waitReason(ReasonPathsTruncated)
 	case len(host.Paths) == 0:
 		return waitReason(ReasonPathsMissing)
-	}
-	if sensitivity.Classify(host.Paths) != sensitivity.Routine {
-		return waitFact(GatePathsNotRoutine)
+	case len(in.Read.Rules) == 0:
+		return waitFact(GateNoMergeRules)
+	case in.Read.Base == "" || in.PR.Base != in.Read.Base:
+		return waitFact(GateBaseDiffers)
+	case needsPerson(host.Paths, in.Read.AskPaths):
+		return waitFact(GatePathNeedsPerson)
 	}
 	findings := headFindings(in.Read)
-	if blocksALanding(findings) {
-		return waitReason(blockingCode(findings))
+	for _, f := range findings {
+		switch f.Severity {
+		case SeverityCritical:
+			return waitReason(ReasonCriticalFinding)
+		case SeverityHigh:
+			return waitFact(GateHighFinding)
+		}
 	}
 	if in.Read.JudgeRun == "" && !in.Launches.Judge {
 		if !in.Launchable {
@@ -661,7 +718,10 @@ func mergeGate(in MergeInput) MergeOutcome {
 		return retry(waitFact(GateJudgeSpent))
 	}
 	if judgeVetoes(in.Read.Verdict) {
-		return MergeOutcome{Kind: MergeWait, Facts: []GateReason{GateJudgeVeto}, Verdict: in.Read.Verdict}
+		return vetoed(in, GateJudgeVeto)
+	}
+	if in.Read.BriefChanged {
+		return vetoed(in, GateBriefChanged)
 	}
 	if !escalation.KnownCeilingAction(in.Step.AtCeiling) {
 		return vetoed(in, GateCeilingUnset)
@@ -669,16 +729,38 @@ func mergeGate(in MergeInput) MergeOutcome {
 	if in.Step.AtCeiling == escalation.CeilingWaitPerson {
 		return vetoed(in, GateModeWaits)
 	}
-	if in.PR.Draft && !in.ReadyDrafts {
+	// A draft the ladder already readied was turned back by a person.
+	if in.PR.Draft && (!in.ReadyDrafts || in.Readied) {
 		return vetoed(in, GateDraftHeld)
+	}
+	if in.Refused {
+		return vetoed(in, GateHostRefused)
+	}
+	ci := []TriageReason{ReasonCIGreen}
+	if in.NoChecks {
+		ci = nil // the run's own test stood in
+	}
+	reasons := append(append([]TriageReason{ReasonRunOver, ReasonPullRequestReady, ReasonCommitsPushed}, ci...), ReasonFindingsClear)
+	if in.PR.Draft {
+		return MergeOutcome{Kind: MergeReady, Reasons: reasons, Verdict: in.Read.Verdict}
 	}
 	return MergeOutcome{
 		Kind:      MergeLand,
-		Ready:     in.PR.Draft,
-		Reasons:   []TriageReason{ReasonRunOver, ReasonPullRequestReady, ReasonCommitsPushed, ReasonCIGreen, ReasonPathsRoutine, ReasonFindingsClear},
+		Reasons:   reasons,
 		Verdict:   in.Read.Verdict,
 		FollowUps: mergeFollowUps(findings, in.Read.Verdict),
 	}
+}
+
+// needsPerson reports whether any changed path is one the judge may not rule
+// on: a path that is not clean and relative is in no row, so it asks too.
+func needsPerson(paths []string, ask []sensitivity.Pattern) bool {
+	for _, p := range paths {
+		if !sensitivity.CleanRelative(p) || strings.ContainsFunc(p, unicode.IsControl) {
+			return true
+		}
+	}
+	return len(sensitivity.Match(paths, ask)) > 0
 }
 
 // findingsReadable is the findings clause as the boolean a replay needs: the
@@ -734,28 +816,7 @@ func headFindingsUnreadable(r MergeReading) (TriageReason, bool) {
 // a block. D2031 makes the judge advisory in the other direction only: its yes
 // adds nothing the gate did not already have.
 func judgeVetoes(v runstore.MergeJudge) bool {
-	return v.Unreadable || v.Verdict != runstore.MergeJudgeMergeWithFollowUps
-}
-
-// blockingCode names the clause a blocked landing is blocked by, in the codes
-// the triage escalates the same two findings on. Whether a landing is blocked is
-// blocksALanding's decision and not this function's; this only says which word
-// the refusal is recorded under.
-func blockingCode(findings []Finding) TriageReason {
-	for _, f := range findings {
-		switch f.Severity {
-		case SeverityCritical:
-			return ReasonCriticalFinding
-		case SeverityHigh:
-			if !routinePath(f.Path) {
-				return ReasonSecurityHighFinding
-			}
-		case SeverityMedium, SeverityLow:
-		default:
-			return ReasonUnknownSeverity
-		}
-	}
-	return ReasonUnknownSeverity
+	return v.Unreadable || v.Verdict != runstore.MergeJudgeMergeWithFollowUps || v.Rule == ""
 }
 
 // waitFact and waitReason are the two ways a clause refuses: a refusal the
@@ -946,6 +1007,7 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 		// own node can resolve it.
 		Launchable: ladderLaunchable(st, nil, item),
 	}
+	var checksErr error
 	if mr.Read && mr.Number != 0 {
 		// The pull request and its checks are read at the head under
 		// judgement, not at whatever the pull request is at now: the two calls
@@ -956,16 +1018,35 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 		if err != nil {
 			return LadderIdle, err
 		}
+		in.PR = &pr
 		checks, err := s.Host.Checks(ctx, mr.Number, in.Head)
-		if err != nil {
+		switch {
+		case errors.Is(err, gitprov.ErrChecksPermission), errors.Is(err, gitprov.ErrChecksUnsupported):
+			checksErr = err
+		case err != nil:
+			return LadderIdle, err
+		default:
+			in.CI, in.CIPending, in.NoChecks = mergeCI(checks), gitprov.ChecksPending(checks), len(checks) == 0
+		}
+		if in.NoChecks && mr.RunTestsChosen {
+			if in.Settled, err = s.settled(ctx, item, step, in.Head, now); err != nil {
+				return LadderIdle, err
+			}
+		}
+		if in.Readied, err = s.wrote(ctx, item.ID, in.Head, mergeTransition(escalation.R3, MergeReady, in.Head)); err != nil {
 			return LadderIdle, err
 		}
-		in.PR, in.CI, in.CIPending = &pr, gitprov.ChecksState(checks), gitprov.ChecksPending(checks)
+		if in.Refused, err = s.wrote(ctx, item.ID, in.Head, mergeRefusedTransition(in.Head)); err != nil {
+			return LadderIdle, err
+		}
+		if _, ok := s.Host.(gitprov.MethodMerger); mr.Method != "" && !ok {
+			in.Refused = true
+		}
 	}
 	out := mergeGate(in)
 	// Refused before the landing marker, so a later merge by a person is never
 	// read as this ladder's. A wait, since the bump moves it on by itself.
-	if out.Kind == MergeLand {
+	if out.Kind == MergeLand || out.Kind == MergeReady {
 		switch open, unbumped := upstreamHolds(st, item); {
 		case len(open) > 0:
 			out = retry(vetoed(in, GateUpstreamOpen))
@@ -997,6 +1078,16 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 			return LadderIdle, err
 		}
 		runID, launched = id, true
+	case MergeReady:
+		code, err := hostCode(s.Host.MarkReady(ctx, in.PR.Number, in.Head))
+		if err != nil {
+			return LadderIdle, err
+		}
+		if code != "" {
+			if out, err = s.refused(ctx, item.ID, in.Head, out, code); err != nil {
+				return LadderIdle, err
+			}
+		}
 	case MergeLand:
 		// The marker goes down before the host is asked for anything, which is
 		// what makes it the record of a landing whose outcome line never
@@ -1010,12 +1101,14 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 		}); err != nil {
 			return LadderIdle, err
 		}
-		code, err := s.land(ctx, in)
+		code, err := hostCode(s.land(ctx, in))
 		if err != nil {
 			return LadderIdle, err
 		}
 		if code != "" {
-			out = merged(out, code)
+			if out, err = s.refused(ctx, item.ID, in.Head, out, code); err != nil {
+				return LadderIdle, err
+			}
 		}
 	}
 
@@ -1058,6 +1151,11 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 		if err := s.Node.Apply(ctx, ops); err != nil {
 			return LadderIdle, err
 		}
+	}
+	// Said once, in the cycle that asks: which permission or provider is why CI
+	// is unknown.
+	if told != nil && checksErr != nil && slices.Contains(out.Reasons, ReasonCIUnknown) {
+		s.warn(checksErr)
 	}
 	line := "escalation: " + ladderMove(step, reason, runID) + " " + mergeLine(out)
 	entry := Entry{Subject: item.ID, Transition: mergeTransition(step.Rung, out.Kind, in.Head), Text: line}
@@ -1128,7 +1226,7 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 	// cycle's, and a merge this ladder did not make with nothing left to file
 	// moved nothing at all.
 	switch {
-	case launched || out.Kind == MergeLand || out.Replay:
+	case launched || out.Kind == MergeReady || out.Kind == MergeLand || out.Replay:
 		return LadderMoved, nil
 	case out.Kind == MergeWait && out.Retry:
 		// The wait the gate retried, read off the outcome the bound left: a
@@ -1157,32 +1255,97 @@ func (s BeyondSeams) launch(ctx context.Context, now time.Time, item WorkItem, s
 	return runID, nil
 }
 
-// land is the landing itself, at the head the gate judged and no other: the
-// ready call D2041 asks for first — a draft the ladder merged is one no person's
-// review ever saw — and then the merge, both bound to the head as the provider
-// demands.
-//
-// What comes back is the closed code of a refusal, and an error only for an
-// outage. A refusal is a person's to act on: the head moved under the call, the
-// provider's merge cannot be bound to an expected head at all, it holds no merge
-// credential, or the pull request is no longer open (mergeRefusalCode). A host
-// that did not answer is the next cycle's to retry.
-func (s BeyondSeams) land(ctx context.Context, in MergeInput) (string, error) {
-	if in.PR.Draft {
-		if err := s.Host.MarkReady(ctx, in.PR.Number, in.Head); err != nil {
-			if code := mergeRefusalCode(err); code != "" {
-				return code, nil
-			}
-			return "", err
+// land is the merge, at the head the gate judged and no other, by the
+// repository's method where it names one (the gate refuses a host that cannot).
+func (s BeyondSeams) land(ctx context.Context, in MergeInput) error {
+	if in.Read.Method != "" {
+		return s.Host.(gitprov.MethodMerger).MergeBy(ctx, in.PR.Number, in.Head, in.Read.Method)
+	}
+	return s.Host.Merge(ctx, in.PR.Number, in.Head)
+}
+
+// hostCode splits a ready or merge call's error: the closed code of a refusal,
+// which is a person's, or the error of an outage, which the next cycle retries.
+func hostCode(err error) (string, error) {
+	if err == nil {
+		return "", nil
+	}
+	if errors.Is(err, gitprov.ErrMergeRefused) || errors.Is(err, creds.ErrMergeMintRefused) {
+		return string(GateHostRefused), nil
+	}
+	if code := mergeRefusalCode(err); code != "" {
+		return code, nil
+	}
+	return "", err
+}
+
+// refused turns an outcome into the refusal it met, and writes the line that
+// stops a definite one from being tried again at this head.
+func (s BeyondSeams) refused(ctx context.Context, itemID, head string, out MergeOutcome, code string) (MergeOutcome, error) {
+	out = merged(out, code)
+	if code != string(GateHostRefused) {
+		return out, nil
+	}
+	return out, s.Log.Append(ctx, Entry{
+		Subject:    itemID,
+		Transition: mergeRefusedTransition(head),
+		Text:       "escalation: refused: " + code,
+	})
+}
+
+func mergeRefusedTransition(head string) string {
+	name := "ladder-r3-refused"
+	if h := recordableHead(head); h != "" {
+		name += "-" + h[:min(len(h), questionHashHex)]
+	}
+	return name
+}
+
+// wrote is whether the log carries this head's line under transition.
+func (s BeyondSeams) wrote(ctx context.Context, itemID, head, transition string) (bool, error) {
+	if recordableHead(head) == "" {
+		return false, nil
+	}
+	return s.Log.Logged(ctx, EntryID(itemID, transition))
+}
+
+// mergeCI is the gate's reading of a commit's checks: skipped and neutral ones
+// neither pass nor fail it (D5469).
+func mergeCI(checks []gitprov.CheckRun) gitprov.CIState {
+	if gitprov.ChecksPassed(checks) {
+		return gitprov.CIGreen
+	}
+	for _, c := range checks {
+		switch c.Conclusion {
+		case "", "success", "skipped", "neutral":
+		default:
+			return gitprov.CIRed
 		}
 	}
-	if err := s.Host.Merge(ctx, in.PR.Number, in.Head); err != nil {
-		if code := mergeRefusalCode(err); code != "" {
-			return code, nil
-		}
-		return "", err
+	return gitprov.CIUnknown
+}
+
+// noCheckWait is how long after the ladder's latest move on a head "no check
+// reported" counts (D5462): checks take a moment to appear.
+const noCheckWait = 10 * time.Minute
+
+// settled reports whether that long has passed since the latest of the rung's
+// entry, the review's launch and the ready call at this head.
+func (s BeyondSeams) settled(ctx context.Context, item WorkItem, step escalation.Step, head string, now time.Time) (bool, error) {
+	if ladderReached(item) != step.Rung || item.Escalation == nil {
+		return false, nil
 	}
-	return "", nil
+	latest := item.Escalation.EnteredAt
+	for _, kind := range []MergeKind{MergeLaunchReview, MergeReady} {
+		at, ok, err := s.Log.LoggedAt(ctx, EntryID(item.ID, mergeTransition(escalation.R3, kind, head)))
+		if err != nil {
+			return false, err
+		}
+		if ok && at.After(latest) {
+			latest = at
+		}
+	}
+	return now.Sub(latest) >= noCheckWait, nil
 }
 
 // launches is whether a rung 3 run has already been asked for at this head, read
@@ -1414,9 +1577,9 @@ func mergeTransition(rung escalation.Rung, kind MergeKind, head string) string {
 }
 
 // mergePhase is the word one outcome is recorded under, prefixed by the rung it
-// belongs to: rung 3 has four steps a person reads apart — the review it
-// launched, the judge it launched, the merge it made and the wait it took — and
-// rung 4 has its one.
+// belongs to: rung 3 has five steps a person reads apart — the review it
+// launched, the judge it launched, the draft it readied, the merge it made and
+// the wait it took — and rung 4 has its one.
 func mergePhase(rung escalation.Rung, kind MergeKind) string {
 	prefix := "r3"
 	if rung == escalation.R4 {
@@ -1427,6 +1590,8 @@ func mergePhase(rung escalation.Rung, kind MergeKind) string {
 		return prefix + "-review"
 	case MergeLaunchJudge:
 		return prefix + "-judge"
+	case MergeReady:
+		return prefix + "-ready"
 	case MergeLand:
 		return prefix + "-land"
 	case MergeWait:
