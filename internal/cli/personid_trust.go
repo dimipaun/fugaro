@@ -27,8 +27,9 @@ func noteSharedProject(flag, checkout string) error {
 	return nil
 }
 
-// checkTokenProjects refuses a mint while the process acts on a project that
-// only a checkout names and this machine has not used (#6691).
+// checkTokenProjects refuses to send a token or a secret, or to write a local
+// config, while the process acts on a project that only a checkout names and
+// this machine has not used (#6691).
 func checkTokenProjects() error {
 	var refusal error
 	checkoutNamedProjects.Range(func(k, _ any) bool {
@@ -37,7 +38,7 @@ func checkTokenProjects() error {
 		case err != nil:
 			refusal = userErr("checking whether this machine has used GCP project %s: %v", gcp, err)
 		case !ok:
-			refusal = userErr("only this checkout names GCP project %s: to send it your Google login, run `fugaro runs ls --gcp-project %s`", gcp, gcp)
+			refusal = userErr("only this checkout names GCP project %s: to trust it, run `fugaro runs ls --gcp-project %s`", gcp, gcp)
 		}
 		return refusal == nil
 	})
