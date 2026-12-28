@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
@@ -209,6 +210,15 @@ func renamedConfig(old []byte, lc *localcfg.Config, from, to string) ([]byte, er
 	return next, nil
 }
 
+// documentHoldsPool is whether a project document defines the pool.
+func documentHoldsPool(doc []byte, name string) bool {
+	var d struct {
+		Pools []config.Pool `yaml:"pools"`
+	}
+	_ = yaml.Unmarshal(doc, &d) // merged bytes the dry run already judged
+	return slices.ContainsFunc(d.Pools, func(p config.Pool) bool { return p.Name == name })
+}
+
 // poolRunsRefusal refuses while a run may still use the pool (D5122).
 func poolRunsRefusal(ctx context.Context, db *rtdb.Client, pool string) error {
 	live, paused, err := creds.PoolUsers(ctx, db, pool, nil, time.Now())
@@ -343,11 +353,22 @@ func runAccountsPoolRename(cmd *cobra.Command, from, to string) error {
 		return unwrittenErr(err)
 	case doc.Conflict != nil:
 		return userErr("nothing was written: %v, with fugaro update", doc.Conflict)
+	case lc.ProjectConfigGeneration == "" && documentHoldsPool(doc.Merged, from):
+		// With no base the published keys win, so the old pool would come back.
+		return userErr("nothing was written: the published project config would bring pool %s back: run `fugaro config pull` first", pluginwire.Printable(from))
 	}
 
 	out := cmd.OutOrStdout()
 	current := lc.PolicyGeneration == "" || lc.PolicyGeneration == pub.etag
 	generation := ""
+	// A rerun after a stop between the policy write and the file write (#6970):
+	// the node still as that run wrote it means nobody changed it since.
+	pending := target.path + ".rename-pending"
+	if !onNode {
+		if written, err := os.ReadFile(pending); err == nil && sameNode(written, pub.raw) {
+			generation = pub.etag
+		}
+	}
 	if onNode {
 		// A file that records no generation would not stop another publish
 		// from adding the old name back, so it records the one it was read at.
@@ -360,6 +381,11 @@ func runAccountsPoolRename(cmd *cobra.Command, from, to string) error {
 			}
 			if next, err = edit(old); err != nil {
 				return err
+			}
+		}
+		if current {
+			if err := os.WriteFile(pending, body, 0o600); err != nil {
+				return userErr("nothing was renamed: %v", err)
 			}
 		}
 		err := pub.db.PutIfMatch(ctx, projectpolicy.PathShared(), pub.etag, json.RawMessage(body))
@@ -396,6 +422,7 @@ func runAccountsPoolRename(cmd *cobra.Command, from, to string) error {
 			return err
 		}
 	}
+	_ = os.Remove(pending) // a leftover only matches the node it was written for
 	if err := poolRenameStopped(2); err != nil {
 		return err
 	}

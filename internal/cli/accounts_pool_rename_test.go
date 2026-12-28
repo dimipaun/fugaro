@@ -422,7 +422,41 @@ func TestPoolRenameStoppedAfterThePolicyIsNotReversed(t *testing.T) {
 			if out, err := renamePool(t); err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
+			// The rerun records what the stopped run published (#6970).
+			if got := readFileString(t, r.cfg); !strings.Contains(got, renameETag(t, db)) {
+				t.Errorf("generation not recorded:\n%s", got)
+			}
 		})
+	}
+}
+
+// With no base the published project document wins the merge, and would bring
+// the old name back.
+func TestPoolRenameRefusesWithNoProjectDocumentBase(t *testing.T) {
+	r, db := renameFull(t)
+	if out, err := renamePool(t, "spare", "other"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	_, lc, err := settingsSelection()
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, local, err := localcfg.ReadConfigHalves(policyConfigPath(lc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	local = regexp.MustCompile(`(?m)^project_config_generation:.*\n`).ReplaceAll(local, nil)
+	if err := localcfg.WriteConfigHalves(policyConfigPath(lc), project, local); err != nil {
+		t.Fatal(err)
+	}
+	cfg := readFileString(t, r.cfg)
+	before := renamePublished(t, db)
+	_, err = renamePool(t)
+	if err == nil || !strings.Contains(ErrorText(err), "fugaro config pull") {
+		t.Fatalf("got %v", err)
+	}
+	if readFileString(t, r.cfg) != cfg || renamePublished(t, db) != before {
+		t.Error("the refused rename wrote")
 	}
 }
 

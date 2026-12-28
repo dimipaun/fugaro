@@ -543,7 +543,9 @@ func accountsRmPublishable(ctx context.Context, cmd *cobra.Command, lc, after *l
 	// older release though the file keeps a member (#6949).
 	emptied := plan.emptied
 	if len(emptied) == 0 && slices.ContainsFunc(craftPoolsOf(node), func(p config.Pool) bool { return slices.Contains(p.Members, plan.name) }) {
-		emptied = cutEmptiedPools(ctx, cmd, path, old, next, nil)
+		if emptied, err = cutEmptiedPools(ctx, cmd, path, old, next, nil); err != nil {
+			return nil, err
+		}
 	}
 	if len(emptied) > 0 || slices.ContainsFunc(craftPoolsOf(node), stillListed) {
 		if held := emptyPoolHold(ctx, lc); held != "" {
