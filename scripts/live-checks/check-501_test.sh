@@ -136,7 +136,7 @@ update)
     # window a comparison against the update's END reads as a declined rebuild,
     # and the case below is what pins which moment the row uses.
     stamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    sed -i "s|\"built_at\":\"[^\"]*\"|\"built_at\":\"${stamp}\"|" "$FAKE_JSON_DIR/record.json"
+    perl -pi -e "s|\"built_at\":\"[^\"]*\"|\"built_at\":\"${stamp}\"|" "$FAKE_JSON_DIR/record.json"
     sleep 3
     ;;
   *)
