@@ -40,13 +40,10 @@ As of 2026-12-27 (US Eastern), after release 0.50.0: read from `main` at `4998f4
 | console-fixes-dec | 40/40 | all tasks approved by the owner 2026-12-04 (docs/console-fixes-dec); feeds console 0.131.0 "Zwetschge" (owner 2026-12-08; no tag go; 0.130.0 "Zucchini" is released); FL8 merged (#4950); owner-run Checks 1010 to 1012 |
 | console-improvements | 46/46 | owner-run Checks 710 (re-record the Live and Graph goldens), 711 (read timings) and 712 (the wizard on a scratch project) |
 | console-windows | not counted | owner Check 119 |
-| craft-model-lists | 10/10 | owner-run Check 1760 on `sandbox`, after `fugaro update` on 0.50.0; decisions D5330–D5345; docs/craft-model-lists |
 | credentials-service | not counted | owner-run Checks 91, 92, 94, 95 and 99 |
 | cross-repo-context | 15/15 | owner Check 1250; D4250–D4258 answered; docs/cross-repo-context |
 | doctor-by-role | 5/5 | owner-run Check 1290, after `fugaro update` on 0.50.0 (#6660); decisions D5300–D5309; docs/doctor-by-role |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
-| engines-default | 19/20 | owner-run CK1 (Check 1750), after `fugaro update` on 0.50.0; decisions D5150–D5179 and D5420–D5423; docs/engines-default |
-| engines-one-home | 8/8 | owner Check 1730 after `fugaro update` on 0.50.0 (docs/engines-one-home); decisions D5090–D5103 |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
 | fixes-after-0-41-0 | 10/10 | owner-run Checks 1210 to 1212; D4180–D4185 answered; docs/fixes-after-0-41-0 |
 | fixes-after-0-42-2 | 22/22 | owner-run Checks 1350 to 1352, after `fugaro update`; D4380–D4393 answered 2026-12-17; docs/fixes-after-0-42-2 |
@@ -179,6 +176,7 @@ As of 2026-12-27 (US Eastern), after release 0.50.0: read from `main` at `4998f4
 | coordinator | P7 and P8 re-planned under mcp-server |
 | coupling-rigidity-audit | none (5/5; CR10 and CR11 ruled public on 2026-12-05); the second pass only on request |
 | craft-effort | none (17/17; Check 1460 passed 2026-12-26); docs/craft-effort |
+| craft-model-lists | none (10/10; Check 1760 passed 2026-12-27); docs/craft-model-lists |
 | credentials-belong-to-models | superseded by model-credentials-routing (2026-11-21): 5/38 merged; every not-merged task is withdrawn and carried by the new plan, and the owner halted any launch from this one |
 | credentials-identity-repo | none (13/13; T9 the phase-2 gate and table drop #5115, T10 #5212, T11 #5211) |
 | credsrv-on-exhausted | none (12/12; Check 1040 passed 2026-12-21); docs/credsrv-on-exhausted |
@@ -187,6 +185,8 @@ As of 2026-12-27 (US Eastern), after release 0.50.0: read from `main` at `4998f4
 | diagnose-agent | none (Checks 410 and 411 passed 2026-12-06, 412 on 2026-12-01) |
 | doctor-output | none (Checks 1400 and 1401 waived 2026-12-24) |
 | ee-reorg | owner E3.4 (Checks 200 and 201, scripts on main, not yet run); E4.1 deferred |
+| engines-default | none (20/20; Check 1750 passed 2026-12-27); docs/engines-default |
+| engines-one-home | none (8/8; Check 1730 passed 2026-12-27); docs/engines-one-home |
 | enrolment-after-0-41-0 | none (7/7; Check 1220 waived 2026-12-25); docs/enrolment-after-0-41-0 |
 | failure-classes | none (not counted; Check 350 steps 1 to 4 passed 2026-12-23, steps 5 and 6 waived) |
 | fatal-environment | none (5/5); docs/fatal-environment |

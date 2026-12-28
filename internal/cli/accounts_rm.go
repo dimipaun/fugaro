@@ -537,7 +537,15 @@ func accountsRmPublishable(ctx context.Context, cmd *cobra.Command, lc, after *l
 		q, ok := accountsPoolOf(after, p.Name)
 		return ok && len(q.Members) == 0 && slices.Contains(p.Members, plan.name)
 	}
-	if len(plan.emptied) > 0 || slices.ContainsFunc(craftPoolsOf(node), stillListed) {
+	// The file's pools are not the whole of it: with no terminal the publish
+	// carries the removal alone (D5129), so a member waiting in the file is
+	// left out of the node and a pool the removal empties there is empty to an
+	// older release though the file keeps a member (#6949).
+	emptied := plan.emptied
+	if len(emptied) == 0 && slices.ContainsFunc(craftPoolsOf(node), func(p config.Pool) bool { return slices.Contains(p.Members, plan.name) }) {
+		emptied = cutEmptiedPools(ctx, cmd, path, old, next, nil)
+	}
+	if len(emptied) > 0 || slices.ContainsFunc(craftPoolsOf(node), stillListed) {
 		if held := emptyPoolHold(ctx, lc); held != "" {
 			return nil, userErr("nothing was written: an older release cannot read an empty pool (%s): run `fugaro update` first", held)
 		}

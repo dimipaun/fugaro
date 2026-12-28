@@ -26,13 +26,21 @@ func TestUpdateEffortOnlyEngineSaysModelsKept(t *testing.T) {
 	rg.node(t, map[string]any{
 		"version":     projectpolicy.Version,
 		"allow_repos": []any{"github/acme/app"},
-		"engines":     map[string]any{"deep": held, long: held, "whole": held},
+		"engines": map[string]any{"deep": held, long: held, "whole": held, "capped": held,
+			"child": map[string]any{"extends": "whole"},
+			// No model to keep: efforts and a strength only.
+			"ranked": map[string]any{"strength": 5, "crafts": map[string]any{"coder": map[string]any{"effort": "high"}}},
+		},
 	})
 	rg.e.lc.Engines = config.Engines{
-		"deep":  effortOnly("high"),
-		long:    effortOnly("high"),
-		"solo":  effortOnly("high"),
-		"whole": {Crafts: map[string]config.Craft{config.CraftCoder: {Model: "claude-opus-5", Effort: "high"}}},
+		"deep": effortOnly("high"),
+		long:   effortOnly("high"),
+		"solo": effortOnly("high"),
+		// The publish leaves the engine's output limit out, so it is effort-only.
+		"capped": {Crafts: map[string]config.Craft{config.CraftCoder: {Effort: "high", MaxOutputTokens: 1000}}},
+		"child":  effortOnly("high"),
+		"ranked": effortOnly("high"),
+		"whole":  {Crafts: map[string]config.Craft{config.CraftCoder: {Model: "claude-opus-5", Effort: "high"}}},
 	}
 
 	out := atTerminal(t, rg.e, "")
@@ -43,14 +51,14 @@ func TestUpdateEffortOnlyEngineSaysModelsKept(t *testing.T) {
 	// The stage reads the node in the preview's Check, then Check, then Apply:
 	// the line is drawn once, with no counted repeat after it.
 	rg.e.flushWarnRepeats()
-	for _, name := range []string{"deep", long} {
+	for _, name := range []string{"deep", long, "capped", "child"} {
 		line := "engine " + name + " keeps its published models; replace them with `fugaro engines set`"
 		if n := strings.Count(out.String(), line); n != 1 || len(line) > 140 {
 			t.Errorf("%d lines of %d characters for %s, want one of at most 140:\n%s", n, len(line), name, out.String())
 		}
 	}
-	if n := strings.Count(out.String(), "keeps its published models"); n != 2 {
-		t.Errorf("%d engines named, want deep and the long one only:\n%s", n, out.String())
+	if n := strings.Count(out.String(), "keeps its published models"); n != 4 {
+		t.Errorf("%d engines named, want those with models only:\n%s", n, out.String())
 	}
 	if strings.Contains(out.String(), "(×") {
 		t.Errorf("a repeat was counted:\n%s", out.String())

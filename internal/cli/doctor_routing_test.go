@@ -4,6 +4,7 @@ package cli
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -373,6 +374,32 @@ func TestDoctorRouting(t *testing.T) {
 			}
 		})
 
+		// A read the caller may not make is not the container's absence: a
+		// non-admin's doctor meets this one, and the absent-container finding
+		// its fix names (`fugaro update`, an apply) would be false for them --
+		// and a warning, so --strict would refuse an installation whose only
+		// fault is that this identity may not read the bundle.
+		t.Run("the container's read is refused", func(t *testing.T) {
+			r := doctorRoutingRig(t, doctorRoutingSources)
+			bundleFixtureFor(t, r.sm, "aurora", []byte(config.BitbucketSecret+": "+credsValue(t, "token")+"\n"))
+			r.sm.FailGetWith = http.StatusForbidden
+
+			o, out := doctorRoutingOutput(t, checkBitbucketTokenFlag)
+			cs := checksByID(o, doctorRoutingBundleID)
+			if len(cs) != 1 || cs[0].OK || cs[0].Severity != "info" || cs[0].Class != doctorClassAudit {
+				t.Fatalf("routing-bundle-source = %+v, want one unread audit line:\n%s", cs, out)
+			}
+			if strings.Contains(cs[0].Problem, "has no bundle container") {
+				t.Errorf("a refused read is reported as an absent container: %q", cs[0].Problem)
+			}
+			if !strings.Contains(cs[0].Problem, "could not be checked") {
+				t.Errorf("the line does not say the question was not answered: %q", cs[0].Problem)
+			}
+			if checksFail(cs, true) {
+				t.Errorf("a bundle this identity may not read fails doctor under --strict: %+v", cs)
+			}
+		})
+
 		t.Run("the container holds no version", func(t *testing.T) {
 			r := doctorRoutingRig(t, doctorRoutingSources)
 			bundleFixtureFor(t, r.sm, "aurora", nil)
@@ -488,6 +515,68 @@ func TestDoctorRouting(t *testing.T) {
 		}
 		if doctorShownSecurityIDs["model-key-in-agent"] {
 			t.Error("the sweep still holds the auth mode's check as an item it prints")
+		}
+	})
+}
+
+// TestDoctorAnEngineModelsRouting: an engine's model is judged by the rule the
+// publish judges it by (D4131's EngineRoutingProblems reads routing.Resolve
+// alone), so a model no entry answers fails doctor — the publish would refuse
+// it — while an entry that answers a model its source does not claim is a
+// warning: it is a table a run falls through, and the publish writes it as it
+// stands.
+func TestDoctorAnEngineModelsRouting(t *testing.T) {
+	t.Run("no entry fails", func(t *testing.T) {
+		doctorRoutingRig(t, doctorRoutingRepo+`engines:
+  fast:
+    crafts:
+      coder: {model: gemini/gemini-3-pro}
+model_routing:
+  - match: claude-*
+    chain:
+      - kind: anthropic
+        admit: [acme/app]
+`)
+		o, out := doctorRoutingOutput(t)
+		cs := checksByID(o, doctorRoutingTableID)
+		if len(cs) != 1 || cs[0].Severity != "" || !strings.Contains(cs[0].Problem, "gemini/gemini-3-pro") {
+			t.Fatalf("routing-table = %+v, want one failure naming the engine's model:\n%s", cs, out)
+		}
+		if !checksFail(cs, false) {
+			t.Error("a model no entry answers does not fail doctor, and the publish refuses it")
+		}
+	})
+
+	t.Run("an entry its source does not claim warns", func(t *testing.T) {
+		doctorRoutingRig(t, doctorRoutingRepo+`engines:
+  fast:
+    crafts:
+      coder: {model: deepseek/deepseek-v4-flash}
+providers:
+  openrouter:
+    kind: anthropic-compat
+    base_url: https://openrouter.ai/api
+    auth: bearer
+    secret: openrouter-api-key
+    models: ["vendor/*"]
+model_routing:
+  - match: deepseek/deepseek-v4-flash
+    chain:
+      - kind: provider
+        provider: openrouter
+        admit: [acme/app]
+  - match: claude-*
+    chain:
+      - kind: anthropic
+        admit: [acme/app]
+`)
+		o, out := doctorRoutingOutput(t)
+		cs := checksByID(o, doctorRoutingTableID)
+		if len(cs) != 1 || cs[0].Severity != "warning" || !strings.Contains(cs[0].Problem, "deepseek/deepseek-v4-flash") {
+			t.Fatalf("routing-table = %+v, want one warning naming the engine's model:\n%s", cs, out)
+		}
+		if checksFail(cs, false) {
+			t.Error("the warning fails doctor, and the publish accepts the entry")
 		}
 	})
 }

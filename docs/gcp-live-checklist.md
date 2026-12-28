@@ -1302,9 +1302,9 @@ probe account carries predefined grants only).
 | 1702 | **A run on this repository stays within its test budgets on a change to a core package** ([`docs/test-selector/`](test-selector/implementation-plan.md), its **Check 1702**, D5000): after `test_selection` is on `main` and a full CI run is in the registry, at most 10m of test time a loop verify and 30m at the end | See "Check 1702" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | One paid run. **PASSED 2026-12-27** (owner). |
 | 1703 | **`fugaro update` reads many Bitbucket repositories faster, with a line on screen at once** ([`docs/update-progress/`](update-progress/implementation-plan.md), its **Check 1703**, U1 and U2): after the release carrying it, the step list comes sooner and no read is throttled | See "Check 1703" below; **you** run it, at your own terminal, on an installation with many Bitbucket repositories; **no script**, and **no agent runs any step of it** | No run. Two `fugaro update`. **OWNER-RUN, NOT RUN.** |
 | 1710 | **A teammate with no local config stores and lists their own token** ([`docs/issue-6668/`](issue-6668/implementation-plan.md), its **Check 1710**, U1): after the release carrying it, `accounts add` and `accounts pool ls` work from a checkout alone | See "Check 1710" below; **you** or a teammate run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | No run. One Claude token. **OWNER-RUN, NOT RUN.** |
-| 1730 | **An engine set on 0.44.0 to 0.48.0 reaches the node with its models** ([`docs/engines-one-home/`](engines-one-home/implementation-plan.md), its **Check 1730** and task **CK1**, U1; #6790): after the release carrying it, `fugaro update` on project `fugaro` ends with no policy error and names each engine it moved, `fugaro engines list` shows every moved engine that had a model or `extends`, and a second `fugaro update` moves nothing and publishes no policy beyond a held craft effort | See "Check 1730" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: two updates and one read. **OWNER-RUN, NOT RUN.** |
-| 1750 | **`engines use --none` clears the default, and a removed engine leaves the published policy** ([`docs/engines-default/`](engines-default/implementation-plan.md), its **Check 1750** and task **CK1**): after 0.50.0 and `fugaro update` on project `fugaro`, `fugaro engines rm` is refused while the default names the engine, `fugaro engines use --none` clears it, the next `fugaro update` names the removal, and a second one publishes no policy | See "Check 1750" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: four updates on one engine made for the check. **OWNER-RUN, NOT RUN.** |
-| 1760 | **A run picks the cheaper model of a coder's list, and its follow-up keeps it** ([`docs/craft-model-lists/`](craft-model-lists/implementation-plan.md), its **Check 1760**, U1): after `brew upgrade` to the release carrying it, the record's `model_choices.coder` names the cheaper model with both estimates, then `kept` | See "Check 1760" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two small paid runs, $5 each at most. **OWNER-RUN, NOT RUN.** |
+| 1730 | **An engine set on 0.44.0 to 0.48.0 reaches the node with its models** ([`docs/engines-one-home/`](engines-one-home/implementation-plan.md), its **Check 1730** and task **CK1**, U1; #6790): after the release carrying it, `fugaro update` on project `fugaro` ends with no policy error and names each engine it moved, `fugaro engines list` shows every moved engine that had a model or `extends`, and a second `fugaro update` moves nothing and publishes no policy beyond a held craft effort | See "Check 1730" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: two updates and one read. **OWNER-RUN, PASSED 2026-12-27.** |
+| 1750 | **`engines use --none` clears the default, and a removed engine leaves the published policy** ([`docs/engines-default/`](engines-default/implementation-plan.md), its **Check 1750** and task **CK1**): after 0.50.0 and `fugaro update` on project `fugaro`, `fugaro engines rm` is refused while the default names the engine, `fugaro engines use --none` clears it, the next `fugaro update` names the removal, and a second one publishes no policy | See "Check 1750" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: four updates on one engine made for the check. **OWNER-RUN, PASSED 2026-12-27.** |
+| 1760 | **A run picks the cheaper model of a coder's list, and its follow-up keeps it** ([`docs/craft-model-lists/`](craft-model-lists/implementation-plan.md), its **Check 1760**, U1): after `brew upgrade` to the release carrying it, the record's `model_choices.coder` names the cheaper model with both estimates, then `kept` | See "Check 1760" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two small paid runs, $5 each at most. **OWNER-RUN, PASSED 2026-12-27.** |
 | 1800 | **A run leaves the tests already failing in CI alone, and its pull request names them** ([`docs/known-failing-tests/`](known-failing-tests/implementation-plan.md), its **Check 1800** and task **T8**, U1): after the release carrying it and `fugaro update`, with a red CI run on the sandbox repository | See "Check 1800" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small paid run. **OWNER-RUN, NOT RUN.** |
 | 1770 | **A paused run that reads another repository resumes and still reads it** ([`docs/issue-6687/`](issue-6687/implementation-plan.md), its **Check 1770**): after the release carrying it and `fugaro update`, a run with `--context` is paused, the orchestrator resumes it, and the resumed run reads the context repository and ends on the same pull request | See "Check 1770" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One small paid run in two halves. **OWNER-RUN, NOT RUN.** |
 | 1200 | **The 0.41.x update reads every repository of a Bitbucket-served project** ([`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md), its **Check 1200** and task **T6**; #5495, #5496, #5497, #5499): after 0.41.2 and `fugaro update`, the checkout and secrets stages read every enrolled repository with no `unread`, the update from a `master` checkout warns nothing about `origin/main`, and a context listing past one page is not refused | See "Check 1200" below; **you** run it at your own terminal, from a checkout of the project whose base branch is `master`, **never `belong`**; **no agent runs any step of it** | `fugaro update` (idempotent, the update you run anyway), `fugaro update --check` and one `fugaro image build`, a paid Cloud Build only if the entry's image is stale. **OWNER-RUN, NOT RUN. WAIVED 2026-12-24.** |
@@ -21787,6 +21787,8 @@ is a fact about a Terraform grant and a variable that either exist on your proje
   **pull requests write** are the set the mint hands out (`internal/credsvc`'s `mergeTokenPermissions`), and
   **administration read** is what the mint's gate reads the base's rulesets and its branch protection under
   (`mergeGateReadPermissions`) — an App without it fails the gate **closed** and mints nothing at all.
+  GitHub answers that list only to an App's own user token; with a plain `gh` login the row reads **INFO** under
+  `--app-id`, and the **mint** row is what measures the three permissions.
 - **`bypass`** — the App is on **neither** bypass list (**G14**): every ruleset covering the pull request's
   base, each listed ruleset read **again by id** because the bypass list is only in the per-id answer, and the
   base's **classic branch protection**, whose own list is the second place GitHub lets an App merge past a
@@ -31165,9 +31167,9 @@ rm -r "$HOME/check1710"
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
-## Check 1730: `fugaro update` moves the repos file's engines and the node carries their models (project `fugaro`, never `belong`; run by you; NOT RUN)
+## Check 1730: `fugaro update` moves the repos file's engines and the node carries their models (project `fugaro`, never `belong`; run by you; PASSED 2026-12-27)
 
-**NOT RUN.** [`docs/engines-one-home/`](engines-one-home/implementation-plan.md) task **CK1**, U1. **Owner-run**, after `brew upgrade` to the release carrying engines-one-home, on the machine where #6790 was seen: its `fugaro.repos.yaml` still holds `defaults.engines`. It starts no run.
+[`docs/engines-one-home/`](engines-one-home/implementation-plan.md) task **CK1**, U1. **Owner-run**, after `brew upgrade` to the release carrying engines-one-home, on the machine where #6790 was seen: its `fugaro.repos.yaml` still holds `defaults.engines`. It starts no run.
 
 ```bash
 # === Check 1730: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -31201,7 +31203,9 @@ fugaro update --project fugaro 2>&1 | tee ~/check1730-2.txt
 
 **Restore.** `rm ~/check1730-1.txt ~/check1730-2.txt`. The move stays, and a moved pick now applies to the next runs.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+**Result 2026-12-27: PASSED** (project `fugaro`, CLI 0.50.0, the owner's own updates). The update to 0.50.0 moved `v4`, `v6`, `v8` and `engine.default (v4)` into the local config with no policy error; `v12` stayed (`no routing entry matches claude-fable-5-1`); `engines list` shows the three moved engines with their models and the repos file holds only `v12`. The second update moved nothing and left the shared config unchanged. It warned of the orchestrator state node at 94% of its cap, unrelated to this check.
 
 ## Check 1740: move, empty, refill and rename pools (project `sandbox`, never `belong`; run by you; NOT RUN)
 
@@ -31305,9 +31309,9 @@ The container of `check-own-token` stays.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
-## Check 1750: `engines use --none` clears the default and `update` removes an engine from the published policy (project `fugaro`, never `belong`; run by you; NOT RUN)
+## Check 1750: `engines use --none` clears the default and `update` removes an engine from the published policy (project `fugaro`, never `belong`; run by you; PASSED 2026-12-27)
 
-**NOT RUN.** [`docs/engines-default/`](engines-default/implementation-plan.md) task **CK1**. **Owner-run**, after `brew upgrade` to 0.50.0 and `fugaro update`, on every machine of the project: an earlier release cannot load a project config whose default is `none`. Project `fugaro` holds no engine and routes `claude-opus-5-5`. It starts no run.
+[`docs/engines-default/`](engines-default/implementation-plan.md) task **CK1**. **Owner-run**, after `brew upgrade` to 0.50.0 and `fugaro update`, on every machine of the project: an earlier release cannot load a project config whose default is `none`. Project `fugaro` holds no engine and routes `claude-opus-5-5`. It starts no run.
 
 ```bash
 # === Check 1750: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -31355,7 +31359,9 @@ echo "Check 1750 ready"
 
 **Restore.** `rm ~/check1750-1.txt ~/check1750-3.txt ~/check1750-4.txt ~/check1750-5.txt`. The project config keeps `engine.default: none` and `engines_removed.check-1750`; `fugaro engines set check-1750 --craft coder=claude-opus-5-5 --project fugaro` takes the name back and defines the engine again. If you stop early, run the commands of steps 3 and 4.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+**Result 2026-12-27: PASSED** (owner-run, project `fugaro`, CLI 0.50.0). All five steps: default `check-1750`; the removal refused while it was the default; `default: none`; `engine check-1750 removed from the published policy` and no `check-1750` listed; the next update removed and published nothing. The project then held `v4`, `v6` and `v8` with default `v4`, so the run ended with `fugaro engines use v4` and an update, which the steps above do not say.
 
 ## Check 1190: WAIVED by the owner (2026-12-24) — an account token outside the bundle is copied by `update` (`docs/account-token-bundle`)
 
@@ -31405,9 +31411,9 @@ fugaro doctor
 Pass: the report has the line naming their role (not `admin`). If it does not, run `fugaro doctor --json` there
 and paste it here; `role` missing means the role or the probe could not be read.
 
-## Check 1760: a run picks the cheaper model of a coder's list, and its follow-up keeps it (project `sandbox`, never `belong`; run by you; NOT RUN)
+## Check 1760: a run picks the cheaper model of a coder's list, and its follow-up keeps it (project `sandbox`, never `belong`; run by you; PASSED 2026-12-27)
 
-**NOT RUN.** [`docs/craft-model-lists/`](craft-model-lists/implementation-plan.md) task **T9**, U1 (a job can read OpenRouter's public prices). **Owner-run**, after `brew upgrade` to the release carrying model lists, on every machine that uses `sandbox` (D5344). On 2026-12-26 `sandbox` had no stored OpenRouter key and ran in `observe`, which refuses a provider's model, so the setup does both.
+[`docs/craft-model-lists/`](craft-model-lists/implementation-plan.md) task **T9**, U1 (a job can read OpenRouter's public prices). **Owner-run**, after `brew upgrade` to the release carrying model lists, on every machine that uses `sandbox` (D5344). On 2026-12-26 `sandbox` had no stored OpenRouter key and ran in `observe`, which refuses a provider's model, so the setup does both.
 
 ```bash
 # === Check 1760: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -31431,6 +31437,7 @@ Then:
 fugaro settings set budget.per_run_usd 5 --project sandbox
 fugaro settings set budget.mode enforce --project sandbox
 fugaro budget set --global --mode enforce --daily 20 --per-run 5 --project sandbox
+fugaro budget set --defaults --daily 20 --per-run 5 --project sandbox
 fugaro models add deepseek/deepseek-v4.1-flash --project sandbox
 fugaro models add mistralai/mistral-5-flash --project sandbox
 fugaro engines set check1760 --craft coder=deepseek/deepseek-v4.1-flash,mistralai/mistral-5-flash --craft senior-review=claude-opus-5-5 --project sandbox
@@ -31478,6 +31485,8 @@ rm ~/check1760-r1.txt ~/check1760-r2.txt
 ```
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+**Result 2026-12-27: PASSED** (owner-run, project `sandbox`, CLI 0.50.0). Run `1760`: coder `cheapest`, `usd` on both (`deepseek/deepseek-v4.1-flash` 0.131, `mistralai/mistral-5-flash` 0.175), `implement` ran the cheaper; follow-up `1761`: the same model, reason `kept`. Two things the steps did not say: the launch was refused until `budget set --defaults` was added (now in the setup), and under the $5 per-run cap the first run halted at the senior review (`stage_budget`, $2.50 against $2.95 needed), which neither step reads. The owner kept the caps.
 
 ## Check 1770: a paused run that reads another repository resumes and still reads it (project `sandbox`, never `belong`; run by you; NOT RUN)
 

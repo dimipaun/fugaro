@@ -173,7 +173,7 @@ func (s *effortPublishStage) read(ctx context.Context) (*effortPublishPlan, erro
 		// An edit down to efforts reads the same as another machine's model,
 		// so the models stay and the person is told (D5160). An engine this
 		// stage itself added has none to keep.
-		if ne, onNode := node.Engines[name]; onNode && effortOnlyEngine(lc.Engines[name]) && !effortOnlyEngine(ne) && !s.said[name] {
+		if ne, onNode := node.Engines[name]; onNode && effortOnlyEngine(withoutEngineMaxOutput(lc.Engines[name])) && namesModels(ne) && !s.said[name] {
 			if s.said == nil {
 				s.said = map[string]bool{}
 			}
@@ -222,6 +222,11 @@ func (s *effortPublishStage) read(ctx context.Context) (*effortPublishPlan, erro
 		}
 	}
 	return p, nil
+}
+
+// namesModels is whether e gives a run any model, its own or an extended one.
+func namesModels(e config.Engine) bool {
+	return e.Extends != "" || slices.ContainsFunc(slices.Collect(maps.Values(e.Crafts)), func(c config.Craft) bool { return c.Model != "" })
 }
 
 func publishedEnginesCatalog(lc *localcfg.Config, node *projectpolicy.Policy) config.Engines {
@@ -532,7 +537,7 @@ func (s *effortPublishStage) checkEfforts(ctx context.Context) (initflow.Status,
 	}
 	switch {
 	case p.why != "":
-		return initflow.Status{State: initflow.Skipped, Detail: "craft efforts, limits, model lists and the test selector stay local: " + p.why + "; they publish once it clears"}, nil
+		return initflow.Status{State: initflow.Skipped, Detail: "craft efforts, limits, model lists, the test selector and effort-only engines stay local: " + p.why + "; they publish once it clears"}, nil
 	case p.owed():
 		return initflow.Status{State: initflow.Todo, Detail: "the local config's craft efforts, limits, model lists, test selector or an effort-only engine are not on the published policy"}, nil
 	}
@@ -566,7 +571,7 @@ func (s *effortPublishStage) planEfforts(ctx context.Context) (initflow.Plan, er
 	if !p.owed() {
 		return initflow.Plan{NothingToDo: true}, nil
 	}
-	return initflow.Plan{Detail: "publish the local config's craft efforts, limits, model lists and test selector"}, nil
+	return initflow.Plan{Detail: "publish the local config's craft efforts, limits, model lists, test selector and effort-only engines"}, nil
 }
 
 // Apply publishes the held pools first, then patches the efforts onto the node
@@ -624,7 +629,7 @@ func (s *effortPublishStage) applyEfforts(ctx context.Context, env initflow.Env)
 	if err := recordPatchedGeneration(ctx, cmd.OutOrStdout(), p.db, p.lc, s.e.path, p.etag, p.body); err != nil {
 		return initflow.Outcome{}, err
 	}
-	return initflow.Outcome{Changed: true, Detail: "published the craft efforts, limits, model lists and test selector"}, nil
+	return initflow.Outcome{Changed: true, Detail: "published the craft efforts, limits, model lists, test selector and effort-only engines"}, nil
 }
 
 func (s *effortPublishStage) Verify(ctx context.Context) error {

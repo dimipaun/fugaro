@@ -474,6 +474,31 @@ func TestPullNamesTheEntryNobodyPublished(t *testing.T) {
 	}
 }
 
+// TestPullRefusesSettingsOnlyTheOldConfigSatisfies: an entry the pull takes
+// away does not count, or the next command refuses what was written (#6963).
+func TestPullRefusesSettingsOnlyTheOldConfigSatisfies(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.edit("max_parallel: 20\n", "max_parallel: 20\n"+nexusEntry)
+	a.mustPublish()
+	a.writeLayer(layerNeeding(t))
+	if err := a.publishReposFile(); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := b.run("config", "pull"); err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	a.edit("workflow_secrets:\n    nexus-username: {allow_data_to: [acme/app]}\n", "")
+	a.mustPublish()
+	cfg, layer := b.fileText(), b.layerText()
+	out, err := b.run("config", "pull")
+	if err == nil || !strings.Contains(err.Error(), "workflow_secrets.nexus-username") {
+		t.Fatalf("pull = %v, want a refusal naming the entry\n%s", err, out)
+	}
+	if b.fileText() != cfg || b.layerText() != layer {
+		t.Error("a refused pull wrote a document")
+	}
+}
+
 func TestPullWithAnUnreadableBaseWritesNothing(t *testing.T) {
 	a, b := newCfgMachines(t)
 	a.edit("max_parallel: 20", "max_parallel: 40")
