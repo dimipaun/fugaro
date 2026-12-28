@@ -150,7 +150,9 @@ func (r *run) checkpointStage(ctx context.Context) {
 	// cost.model_by with no stage of its own would leave the record's own
 	// reconciliation short by exactly its cost (runstore.StageTiming).
 	r.recordGatewayStageCost(ctx, name, res.CostUSD, true)
-	r.rec.Stages = append(r.rec.Stages, r.stageTiming(name, started, res.CostUSD, res.SubAgents, res.Repeats))
+	st := r.stageTiming(name, started, res.CostUSD, res.SubAgents, res.Repeats)
+	st.PeakMemoryBytes = peakMemory()
+	r.rec.Stages = append(r.rec.Stages, st)
 	if err != nil {
 		log.Warn("the checkpoint call failed; the run's checkpoint report keeps the runner's own fields", "err", r.redactErr(err))
 		return

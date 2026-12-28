@@ -108,7 +108,7 @@ func (r *run) digestStep(ctx context.Context) error {
 		}
 	}
 	r.rec.Stages = append(r.rec.Stages, runstore.StageTiming{
-		Name: digestStageName, StartedAt: started.UTC(), DurationS: r.d.Now().Sub(started).Seconds(),
+		Name: digestStageName, StartedAt: started.UTC(), DurationS: r.d.Now().Sub(started).Seconds(), PeakMemoryBytes: peakMemory(),
 	})
 	r.save(ctx)
 	if err != nil {

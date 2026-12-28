@@ -320,7 +320,7 @@ func (r *run) runRender(ctx context.Context) (runstore.RenderRecord, error) {
 	rec.DurationS = r.d.Now().Sub(started).Seconds()
 	rec.ExitCode = code
 	rec.TimedOut = errors.Is(stageCtx.Err(), context.DeadlineExceeded)
-	r.rec.Stages = append(r.rec.Stages, runstore.StageTiming{Name: "render", StartedAt: started, DurationS: rec.DurationS})
+	r.rec.Stages = append(r.rec.Stages, runstore.StageTiming{Name: "render", StartedAt: started, DurationS: rec.DurationS, PeakMemoryBytes: peakMemory()})
 	log := r.d.Log.With("stage", "render")
 	switch {
 	case rec.TimedOut && cutByReserve:

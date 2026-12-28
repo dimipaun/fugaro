@@ -3,6 +3,7 @@ package runner_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/failure"
@@ -73,5 +74,74 @@ func TestMemoryKillInARebase(t *testing.T) {
 	_, rec, _ := rebasedRecord(t, map[string]string{"test.sh": kill + "\nexit 1\n"}, resolveTheConflict)
 	if rec.FailureClass != failure.Environment || rec.Reason != memoryReason || rec.PushedHead != "" {
 		t.Fatalf("rec = %+v, want the memory stop and nothing pushed", rec)
+	}
+}
+
+// memoryPeakFixture points the runner at a peak of 1 GiB (none when unread) and
+// returns the shell line that raises it to 2 GiB.
+func memoryPeakFixture(t *testing.T, unread bool) string {
+	t.Helper()
+	root := t.TempDir()
+	dir := filepath.Join(root, "sys", "fs", "cgroup", "memory")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	peak := filepath.Join(dir, "memory.max_usage_in_bytes")
+	if !unread {
+		if err := os.WriteFile(peak, []byte("1073741824\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runner.SetMemoryRoot(t, root)
+	if unread {
+		return ":"
+	}
+	return "echo 2147483648 > '" + peak + "'"
+}
+
+// peakRun is a whole run whose last verify raises the peak.
+func peakRun(t *testing.T, unread bool) (*harness, *runstore.Record) {
+	t.Helper()
+	script := "#!/bin/sh\nfails=\"\"\ncase \"$FUGARO_VERIFY_SCOPE\" in run) " + memoryPeakFixture(t, unread) + ";; esac\n" + flakeSuite
+	h := flakeHarness(t, flakeCfg(t, "", true), script)
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h, rec
+}
+
+func TestStagePeakMemory(t *testing.T) {
+	_, rec := peakRun(t, false)
+	if len(rec.Stages) < 2 {
+		t.Fatalf("stages = %+v", rec.Stages)
+	}
+	for i, s := range rec.Stages {
+		want := int64(1 << 30)
+		if i == len(rec.Stages)-1 {
+			want = 2 << 30 // the last verify's own peak
+		}
+		if s.PeakMemoryBytes == nil || *s.PeakMemoryBytes != want {
+			t.Errorf("%s peak = %v, want %d", s.Name, s.PeakMemoryBytes, want)
+		}
+	}
+	_, rec = peakRun(t, true)
+	for _, s := range rec.Stages {
+		if s.PeakMemoryBytes != nil {
+			t.Errorf("%s peak = %d with nothing to read", s.Name, *s.PeakMemoryBytes)
+		}
+	}
+}
+
+func TestStatusSectionPrintsPeakMemory(t *testing.T) {
+	h, _ := peakRun(t, false)
+	prs := h.provider.Snapshot().PRs
+	if len(prs) != 1 || !strings.Contains(prs[0].Body, "peak memory 2.0 GiB") {
+		t.Fatalf("PRs = %+v", prs)
+	}
+	limit, peak := int64(8<<30), int64(3<<29)
+	got := runner.PeakMemoryText([]runstore.StageTiming{{PeakMemoryBytes: &peak}, {}}, &limit)
+	if got != "peak memory 1.5 GiB of 8.0 GiB" {
+		t.Errorf("text = %q", got)
 	}
 }

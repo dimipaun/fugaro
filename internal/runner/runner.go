@@ -4537,6 +4537,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 		return err
 	}
 	r.rec.FinalizeReserveS = wf.Timeouts.FinalizeReserve.Seconds()
+	r.rec.MemoryLimitBytes = r.memoryLimit(ctx)
 	dl := r.lockDeadline()
 	r.rec.Deadline = &dl
 	if r.follow == nil && !r.review {
@@ -7499,6 +7500,7 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 	st.Ordinal = opts.Ordinal
 	st.Round = opts.Round
 	st.Level = opts.Level
+	st.PeakMemoryBytes = peakMemory()
 	r.rec.Stages = append(r.rec.Stages, st)
 	var errText any // the agent's error may carry a key an upstream echoed
 	if err != nil {

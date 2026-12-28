@@ -189,7 +189,7 @@ func (r *run) provision(ctx context.Context) error {
 	started := r.d.Now()
 	err = r.miseInstall(ctx, configs)
 	r.rec.Stages = append(r.rec.Stages, runstore.StageTiming{
-		Name: provisionStage, StartedAt: started.UTC(), DurationS: r.d.Now().Sub(started).Seconds(),
+		Name: provisionStage, StartedAt: started.UTC(), DurationS: r.d.Now().Sub(started).Seconds(), PeakMemoryBytes: peakMemory(),
 	})
 	r.save(ctx)
 	return err

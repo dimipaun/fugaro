@@ -9,6 +9,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
 
@@ -37,6 +38,69 @@ func readMemory() (kills int64, peak uint64, ok bool) {
 		peak, _ = strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
 	}
 	return kills, peak, ok
+}
+
+// peakMemory is the job's peak use so far, nil when unread.
+func peakMemory() *int64 {
+	_, peak, _ := readMemory()
+	if peak == 0 {
+		return nil
+	}
+	n := int64(peak)
+	return &n
+}
+
+// notePeakMemory raises the last stage's peak after a verify of the runner's
+// own, which has no row. Only the run's own goroutine may call it.
+func (r *run) notePeakMemory() {
+	if r.rec == nil || len(r.rec.Stages) == 0 {
+		return
+	}
+	if p := peakMemory(); p != nil {
+		r.rec.Stages[len(r.rec.Stages)-1].PeakMemoryBytes = p
+	}
+}
+
+// memoryLimit is the memory of the run's job profile, nil when the run has
+// none or the policy cannot say.
+func (r *run) memoryLimit(ctx context.Context) *int64 {
+	if r.job.Profile == "" {
+		return nil
+	}
+	p, _, err := r.projectPolicy(ctx)
+	if err != nil || p == nil {
+		return nil
+	}
+	cur, err := p.ProfileFor(r.job.Profile)
+	if err != nil {
+		return nil
+	}
+	gib, err := backend.MemoryGiB(cur.Memory)
+	if err != nil {
+		return nil
+	}
+	n := int64(gib * (1 << 30))
+	return &n
+}
+
+// PeakMemoryText is the line the status section and diagnose print: the highest
+// peak of the stages, beside the limit when there is one. "" with no peak.
+func PeakMemoryText(stages []runstore.StageTiming, limit *int64) string {
+	peak := int64(0)
+	for _, s := range stages {
+		if s.PeakMemoryBytes != nil {
+			peak = max(peak, *s.PeakMemoryBytes)
+		}
+	}
+	if peak <= 0 {
+		return ""
+	}
+	gib := func(n int64) string { return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30)) }
+	s := "peak memory " + gib(peak)
+	if limit != nil {
+		s += " of " + gib(*limit)
+	}
+	return s
 }
 
 // watchMemory is called before a verify; what it returns judges the record.
