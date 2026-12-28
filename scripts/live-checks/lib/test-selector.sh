@@ -106,7 +106,7 @@ begin() {
   esac
   local config
   config=$(git -C "$CHECKOUT" show "origin/$BASE_REF:fugaro.yaml" 2>/dev/null) || config=""
-  grep -q '^ *test_selection:' <<<"$config" ||
+  [ -n "${ANY_REPO:-}" ] || grep -q '^ *test_selection:' <<<"$config" ||
     stop "origin/$BASE_REF's fugaro.yaml has no test_selection: turn it on there first"
   fact target PASS "project $project ($GCP), $origin"
 }
