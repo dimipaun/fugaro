@@ -16,7 +16,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
-	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/orchestrator/sensitivity"
 	"github.com/dimipaun/fugaro/internal/runner"
@@ -47,8 +46,7 @@ func newLadderMergeFixture(t *testing.T) *ladderMergeFixture {
 	isolateCache(t)
 	f := &ladderMergeFixture{ladderReadFixture: rf, m: orchestratorLadderMerge{rf.r}, file: map[string]string{}}
 	publishedLayer(t, f.cloudFixture, "")
-	f.r.env.lc.RunsBucket = "fugaro-runs-proj-1234"
-	f.r.env.lc.Escalation = &localcfg.Escalation{MergeRules: []string{"Docs may merge."}}
+	f.shared(t, "Docs may merge.")
 	prev := readRepoConfigAtRef
 	readRepoConfigAtRef = func(_ context.Context, _ *cloudEnv, _, ref string) ([]byte, error) {
 		if text, ok := f.file[ref]; ok {
@@ -66,6 +64,29 @@ func newLadderMergeFixture(t *testing.T) *ladderMergeFixture {
 	f.review(t, "ship")
 	f.judge(t, "")
 	return f
+}
+
+// shared rewrites escalation.merge_rules in the config file, as a person does
+// while the daemon runs.
+func (f *ladderMergeFixture) shared(t *testing.T, rules ...string) {
+	t.Helper()
+	path := os.Getenv("FUGARO_CONFIG")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, _, _ := strings.Cut(string(data), "\nescalation:")
+	text = strings.TrimSuffix(text, "\n") + "\n"
+	if len(rules) > 0 {
+		list, err := json.Marshal(rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text += "escalation: { merge_rules: " + string(list) + " }\n"
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // launched is rung 3's line for a run, and the run itself, ended.
@@ -313,14 +334,48 @@ func TestMergeAtReadsTheRulesFromTheBaseBranch(t *testing.T) {
 
 func TestMergeAtNoFileUsesTheSharedRules(t *testing.T) {
 	f := newLadderMergeFixture(t)
-	f.m.env.lc.Escalation.MergeRules = []string{"", "Docs may merge.", "  "}
 	if got := f.read(t); !slices.Equal(got.Rules, []string{"Docs may merge."}) || got.Base != "main" {
 		t.Errorf("rules %q, base %q", got.Rules, got.Base)
 	}
-	f.m.env.lc.Escalation = nil
+	f.shared(t)
 	if got := f.read(t); len(got.Rules) != 0 {
 		t.Errorf("rules %q, want none", got.Rules)
 	}
+}
+
+// A daemon runs for weeks: what it loaded at its start decides no merge.
+func TestMergeAtRereadsTheLocalConfig(t *testing.T) {
+	f := newLadderMergeFixture(t)
+	path := os.Getenv("FUGARO_CONFIG")
+	t.Setenv("FUGARO_CONFIG", "") // the path is the one the daemon loaded
+	edit := func(old, with string) {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := strings.Replace(string(data), old, with, 1)
+		if text == string(data) {
+			t.Fatalf("the config holds no %q", old)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edit("Docs may merge.", "Docs never merge.")
+	edit("base_branch: main", "base_branch: develop")
+	if got := f.read(t); !slices.Equal(got.Rules, []string{"Docs never merge."}) || got.Base != "develop" {
+		t.Errorf("rules %q, base %q; want the file's as it stands", got.Rules, got.Base)
+	}
+	edit("Docs never merge.", " ")
+	f.refuses(t, "a blank rule")
+	edit(`[" "]`, `["Docs may merge."]`)
+	edit("gcp_project: proj-1234", "gcp_project: proj-9999")
+	f.refuses(t, "a file that names another project")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	f.refuses(t, "a config that is gone")
 }
 
 func TestMergeAtUnreadRulesAreAnError(t *testing.T) {
@@ -395,7 +450,7 @@ func TestMergeAtNoticesAChangedBrief(t *testing.T) {
 	if got := f.read(t); got.BriefChanged {
 		t.Error("the brief the judge answered reads as changed")
 	}
-	f.m.env.lc.Escalation.MergeRules = []string{"Docs never merge."}
+	f.shared(t, "Docs never merge.")
 	if got := f.read(t); !got.BriefChanged {
 		t.Error("a changed rule is not noticed")
 	}
@@ -403,7 +458,7 @@ func TestMergeAtNoticesAChangedBrief(t *testing.T) {
 
 func TestMergeAtSharedRulesReachTheGate(t *testing.T) {
 	f := newLadderMergeFixture(t)
-	f.m.env.lc.Escalation.MergeRules = []string{"Docs may merge.", "Ask: auth."}
+	f.shared(t, "Docs may merge.", "Ask: auth.")
 	got := f.read(t)
 	brief, err := mergeBrief(got.Rules, triagePRNumber, triageHeadSHA, f.prov.State.Changes[triageHeadSHA], nil)
 	if err != nil {

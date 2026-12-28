@@ -647,7 +647,7 @@ func signedRunVerifier(ctx context.Context, env *cloudEnv, store *runstore.Store
 	// oauth_account is informational and written by the job itself).
 	spec, err := store.ReadTask(ctx)
 	if err != nil {
-		return nil, userErr("%s's own task cannot be read (%s), and the account a verdict is verified under is the review run's own: without it there is no key to ask about, so the brief is refused rather than built on a guess. See fugaro diagnose %s", oneLineCLI(slug+"/"+id), safetext.FieldErr(err), oneLineCLI(slug+"/"+id))
+		return nil, userErr("%s's own task cannot be read (%s), and the account a verdict is verified under is the review run's own: without it there is no key to ask about, so the brief is refused rather than built on a guess. See fugaro diagnose %s", oneLineCLI(slug+"/"+task.ShortRun(id)), safetext.FieldErr(err), oneLineCLI(slug+"/"+task.ShortRun(id)))
 	}
 	// "default" is the sign route's to resolve through the published policy, and
 	// the verify route takes the name as asked: resolve it the same way here.

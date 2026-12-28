@@ -19,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/orchestrator/sensitivity"
 	"github.com/dimipaun/fugaro/internal/runner"
@@ -218,13 +219,10 @@ func (r orchestratorLadderMerge) signed(ctx context.Context, slug, id, name, sig
 	if err != nil {
 		return nil, "", nil, false, err
 	}
-	v, err = signedRunVerifier(ctx, r.freshEnv(), store, slug, id)
+	// Its own env: a daemon outlives the one policy read an env keeps.
+	v, err = signedRunVerifier(ctx, &cloudEnv{lc: r.env.lc}, store, slug, id)
 	return data, sig, v, err == nil, err
 }
-
-// freshEnv is the daemon's config with no memo of the published policy: a
-// daemon outlives the one read a command keeps.
-func (r orchestratorLadderMerge) freshEnv() *cloudEnv { return &cloudEnv{lc: r.env.lc} }
 
 // reviewAt reads the review-only run at head. Only a signature the service
 // verifies at that head scores it; a verify call it could not answer is an error.
@@ -301,7 +299,20 @@ func (r orchestratorLadderMerge) judgeAt(ctx context.Context, item orchestrator.
 // repository's fugaro.yaml at its base branch, never from the pull request.
 func (r orchestratorLadderMerge) rulesOf(ctx context.Context, repo string) (ladderRules, error) {
 	var none ladderRules
-	env := r.freshEnv()
+	// A daemon runs for weeks, and a rule its owner has since removed or
+	// tightened must not merge (D5463).
+	path := r.env.lc.Path()
+	if path == "" {
+		return none, errors.New("the merge rules cannot be re-read: this daemon was started without a local config file")
+	}
+	lc, err := localcfg.Load(path)
+	if err != nil {
+		return none, err
+	}
+	if lc.Name != r.env.lc.Name || lc.GCPProject != r.env.lc.GCPProject {
+		return none, fmt.Errorf("%s now names another project: restart the orchestrator", path)
+	}
+	env := &cloudEnv{lc: lc}
 	base, err := env.layersBaseBranchErr(ctx, repo)
 	if err != nil {
 		return none, fmt.Errorf("the base branch of %s: %w", repo, err)
