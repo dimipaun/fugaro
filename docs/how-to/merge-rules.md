@@ -49,13 +49,13 @@ merge:
 
 ## Tests
 
-`tests: ci` (default) needs the host's checks, at least one of them succeeded. `tests: run` is for a repository with no CI on pull requests: the run's own final test must have passed on that exact commit. Where the host has checks, they must pass too. A draft with no checks asks. That record is written by the run's job, so a hostile run could forge it; the signed review and verdict must still pass. A follow-up or rebase that ran only selected tests asks.
+`tests: ci` (default) needs the host's checks, at least one of them succeeded. `tests: run` is for a repository with no CI on pull requests: the run's own final test must have passed on that exact commit. Where the host has checks, they must pass too. A draft with no checks asks. The run's test record is written by its job, so a hostile run could forge it; the signed review and verdict must still pass. A follow-up or rebase that ran only selected tests asks.
 
 ## What always asks a person
 
-- A binary file, a cut diff, another base branch. A file only renamed goes to the judge, binary or not.
+- A binary file, a cut diff, another base branch. A renamed file with no text diff goes to the judge, even a binary whose content changed.
 - Agent instructions, `fugaro.yaml`, `.fugaro/`, `.github/` and other `.git*` files, at any depth.
-- `SECURITY.md` and the other CI files (`Jenkinsfile`, `.gitlab-ci.yml`, `.circleci/` and the like), at the repository root only. Name deeper ones in `security.patterns`, whose paths always ask.
+- `SECURITY.md` and the other CI files (`Jenkinsfile`, `.travis.yml`, `.circleci/` and the like), at the repository root only. Name deeper ones in `security.patterns`, whose paths always ask.
 - A blocker or major finding, and the Critical mode.
 - Every stalled draft, in a repository whose CI skips drafts.
 
