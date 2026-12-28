@@ -226,7 +226,8 @@ func (s *enginesMoveStage) plan(ctx context.Context) *enginesMovePlan {
 			switch {
 			case !theirs.found:
 			case unrecordedLayerDiffers(lc, local, pub) == nil:
-				// Same settings: the layer stage takes the published file (#7224).
+				// Same settings: the move goes on over the published generation,
+				// and the layer stage publishes the cut file where it differs (#7224).
 				p.record = strconv.FormatInt(gen, 10)
 			default:
 				p.stale = enginesMoveNoBase
@@ -505,6 +506,7 @@ func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.
 		}
 	}
 	s.e.lc.Engines, s.e.lc.Engine = next.Engines, next.Engine
+	s.e.lc.ProjectConfigGeneration = next.ProjectConfigGeneration
 	if p.record != "" {
 		s.e.lc.LayerGeneration = p.record
 	}
@@ -680,9 +682,19 @@ func (s *enginesMoveStage) anchor() SharedAnchor {
 // none or it does not read.
 func (s *enginesMoveStage) mergeRefusal(ctx context.Context, next *localcfg.Config) (why, fix, untried string, merged *localcfg.Config) {
 	probe := *s.e.lc
+	dry := func() (projectPublishResult, error) {
+		return publishProjectConfig(withConfigPin(ctx, s.e.r.pin), &probe, projectPublishOptions{
+			DryRun: true, Out: io.Discard, Resolve: s.e.r.o.layerMerge, ConvergeRead: s.e.r.convergeRead})
+	}
+	// A lost base is judged without the moved engines: where the settings are
+	// otherwise equal, next records the published generation, or the engines
+	// read as a difference here and at this run's publish (#7224).
+	if was, err := dry(); err == nil && was.LostBase != 0 {
+		next.ProjectConfigGeneration = strconv.FormatInt(was.LostBase, 10)
+		probe.ProjectConfigGeneration = next.ProjectConfigGeneration
+	}
 	probe.Engines, probe.Engine = next.Engines, next.Engine
-	res, err := publishProjectConfig(withConfigPin(ctx, s.e.r.pin), &probe, projectPublishOptions{
-		DryRun: true, Out: io.Discard, Resolve: s.e.r.o.layerMerge, ConvergeRead: s.e.r.convergeRead})
+	res, err := dry()
 	switch {
 	case err != nil:
 		why, refused := strings.CutPrefix(oneLineCLI(err.Error()), "nothing was published: ")
