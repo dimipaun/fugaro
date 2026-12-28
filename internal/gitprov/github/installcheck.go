@@ -42,10 +42,29 @@ func RequiredPermissions() map[string]string {
 	return need
 }
 
+// ladderPermissions are what the escalation ladder's reads ask for: CI results,
+// and the rulesets the merge gate reads.
+var ladderPermissions = map[string]string{"checks": "read", "statuses": "read", "administration": "read"}
+
 // optionalPermissions are what a feature that is off by default asks for (the
-// Actions token, D5001): an installation without one is not failing, and one
-// that holds it holds nothing extra.
-var optionalPermissions = actionsTokenPermissions
+// Actions token, D5001, and the ladder): an installation without one is not
+// failing, and one that holds it holds nothing extra.
+var optionalPermissions = func() map[string]string {
+	all := maps.Clone(actionsTokenPermissions)
+	maps.Copy(all, ladderPermissions)
+	return all
+}()
+
+// IsLadderPermission reports whether display (PermissionGap.Display's spelling,
+// which is what the credentials service sends) is one the ladder needs.
+func IsLadderPermission(display string) bool {
+	for name, level := range ladderPermissions {
+		if (PermissionGap{Name: name, Want: level}).Display() == display {
+			return true
+		}
+	}
+	return false
+}
 
 // forbiddenPermissions are permissions Fugaro must never be granted at the
 // level named or above: a run could rewrite the workflows of its own
