@@ -204,3 +204,74 @@ func TestSettingsEscalationIsNeverPublished(t *testing.T) {
 		t.Error("sharedForbidden does not name escalation, so a published ladder would be read by every teammate's runs")
 	}
 }
+
+// Turning the ladder on is new authority (D5444): a marked session may only
+// turn it off.
+func TestEscalationEnabledIsTypedOnlyToTurnOn(t *testing.T) {
+	for _, marker := range agentenv.Markers {
+		t.Run(marker, func(t *testing.T) {
+			_, path := settingsWriteHome(t)
+			noTerminal(t)
+			t.Setenv(marker, "1")
+			_, _, err := execute(t, "settings", "set", "escalation.enabled", "true", "--layer", "local")
+			if err == nil || !strings.Contains(err.Error(), "the owner's to decide") {
+				t.Errorf("turning on: err = %v", err)
+			}
+			for _, edit := range [][]string{{"set", "escalation.enabled", "false"}, {"unset", "escalation.enabled"}} {
+				if out, _, err := execute(t, append(append([]string{"settings"}, edit...), "--layer", "local")...); err != nil {
+					t.Errorf("%v: %v\n%s", edit, err, out)
+				}
+			}
+			if strings.Contains(readFileString(t, path), "enabled: true") {
+				t.Error("the refused write landed")
+			}
+		})
+	}
+	_, path := settingsWriteHome(t)
+	noTerminal(t)
+	if doc := settingsDryRunDoc(t, "settings", "set", "escalation.enabled", "true", "--layer", "local"); !doc.Widening || doc.Why == "" {
+		t.Errorf("turning on is widening = %v with why %q", doc.Widening, doc.Why)
+	}
+	if out, _, err := execute(t, "settings", "set", "escalation.enabled", "true", "--layer", "local"); err != nil {
+		t.Fatalf("the owner's write: %v\n%s", err, out)
+	}
+	if !strings.Contains(readFileString(t, path), "enabled: true") {
+		t.Error("the owner's write did not land")
+	}
+}
+
+// The shared rules say what may merge, so every write of them is the owner's,
+// a removal included (D5463).
+func TestEscalationMergeRulesAreTypedOnly(t *testing.T) {
+	const seed = "escalation:\n  merge_rules:\n    - Docs may merge.\n    - 'Ask: auth.'\n"
+	edits := [][]string{
+		{"set", "escalation.merge_rules", "--add", "Tests may merge."},
+		{"set", "escalation.merge_rules", "--remove", "Ask: auth."},
+		{"set", "escalation.merge_rules", "Anything, at all, may merge.", "Ask: auth."},
+		{"set", "escalation.merge_rules", "Docs may merge.", "Docs may merge."},
+		{"unset", "escalation.merge_rules"},
+	}
+	for _, marker := range agentenv.Markers {
+		for _, edit := range edits {
+			_, path := settingsWriteHomeWith(t, seed)
+			before := readFileString(t, path)
+			noTerminal(t)
+			t.Setenv(marker, "1")
+			_, _, err := execute(t, append(append([]string{"settings"}, edit...), "--layer", "local")...)
+			if err == nil || !strings.Contains(err.Error(), "the owner's to decide") {
+				t.Errorf("%s %v: err = %v", marker, edit, err)
+			}
+			if readFileString(t, path) != before {
+				t.Errorf("%s %v wrote", marker, edit)
+			}
+			t.Setenv(marker, "")
+		}
+	}
+	for _, edit := range edits {
+		settingsWriteHomeWith(t, seed)
+		noTerminal(t)
+		if out, _, err := execute(t, append(append([]string{"settings"}, edit...), "--layer", "local")...); err != nil {
+			t.Errorf("the owner's %v: %v\n%s", edit, err, out)
+		}
+	}
+}

@@ -246,3 +246,35 @@ func TestEscalationKeysRefusedInProjectLayer(t *testing.T) {
 		t.Errorf("Shared cleared the receiver's own block: cost_ceiling = %v, want the written 40", got)
 	}
 }
+
+func TestEscalationEnabledDefaultsOff(t *testing.T) {
+	for _, tc := range []struct {
+		doc  string
+		want bool
+	}{
+		{sample, false},
+		{sample + "escalation:\n  r2_after_hours: 6\n", false},
+		{sample + "escalation:\n  enabled: true\n", true},
+		{sample + "escalation:\n  enabled: false\n", false},
+	} {
+		c, err := Parse([]byte(tc.doc))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.EscalationEnabled(); got != tc.want {
+			t.Errorf("enabled = %v, want %v:\n%s", got, tc.want, tc.doc)
+		}
+	}
+}
+
+func TestEscalationMergeRulesAreHeldToTheRepositoryBounds(t *testing.T) {
+	c, err := Parse([]byte(sample + "escalation:\n  merge_rules:\n    - Docs may merge.\n"))
+	if err != nil || len(c.EscalationMergeRules()) != 1 {
+		t.Fatalf("%v, %v", err, c)
+	}
+	for _, bad := range []string{`[]`, `[" "]`, `["a\nb"]`} {
+		if _, err := Parse([]byte(sample + "escalation:\n  merge_rules: " + bad + "\n")); err == nil || !strings.Contains(err.Error(), "escalation.merge_rules") {
+			t.Errorf("%s: err = %v", bad, err)
+		}
+	}
+}

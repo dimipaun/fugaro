@@ -99,6 +99,9 @@ func TestRegistryDefaultsMatchApplyDefaults(t *testing.T) {
 		"escalation.critical_path_factor": func() string {
 			return strconv.FormatFloat((&localcfg.Config{}).EscalationThresholds().CriticalPathFactor, 'f', -1, 64)
 		},
+		"escalation.enabled": func() string {
+			return strconv.FormatBool((&localcfg.Config{}).EscalationEnabled())
+		},
 		"escalation.ready_drafts": func() string {
 			return strconv.FormatBool((&localcfg.Config{}).EscalationReadyDrafts())
 		},
