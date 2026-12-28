@@ -68,7 +68,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator/sensitivity"
@@ -1316,7 +1315,7 @@ func hostCode(err error) (string, error) {
 	if err == nil {
 		return "", nil
 	}
-	if errors.Is(err, gitprov.ErrMergeRefused) || errors.Is(err, creds.ErrMergeMintRefused) {
+	if errors.Is(err, gitprov.ErrMergeRefused) {
 		return string(GateHostRefused), nil
 	}
 	if code := mergeRefusalCode(err); code != "" {

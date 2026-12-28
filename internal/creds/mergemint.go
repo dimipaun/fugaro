@@ -42,6 +42,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 )
 
 // MergeMintPath is the path the merge token is asked for on, spelled as the
@@ -59,8 +60,9 @@ var (
 	// service's own error code is carried beside it and its sentence is not.
 	ErrMergeMint = errors.New("creds: the credentials service did not mint a merge token")
 	// ErrMergeMintRefused is the ErrMergeMint that asking again will not lift:
-	// the App may bypass the base's rules, or lacks a permission.
-	ErrMergeMintRefused = fmt.Errorf("%w: the repository's setup refuses it", ErrMergeMint)
+	// the App may bypass the base's rules, or lacks a permission. It is a
+	// gitprov.ErrMergeRefused too, so the orchestrator never imports this package.
+	ErrMergeMintRefused = fmt.Errorf("%w: the repository's setup refuses it: %w", ErrMergeMint, gitprov.ErrMergeRefused)
 	// ErrMergeMintIdentity is a client that cannot present the daemon's own
 	// identity, or a call this code will not make: a missing URL or App ID, no
 	// ID token, a repository that is not one, a pull request number that is not

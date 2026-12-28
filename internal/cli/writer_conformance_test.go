@@ -213,6 +213,8 @@ var writerProbeLadder = []string{
 	// had none of: a stage's budget is a share of the run's cap, and the loader
 	// refuses every whole number beside it (config.StageBudget).
 	"0.5",
+	// merge.tests and merge.method take only their own words.
+	"run", "squash",
 }
 
 // writerProbeListItems are the members a list key is tried with, after the
