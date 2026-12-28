@@ -230,6 +230,8 @@ were raised here and answered the same day.
 | D3376 | The old `image_map` member when `Policy` writes `repo_images` | First answer: removed in the same write. **Amended after review, by the owner on 2026-11-25** (F17): `Policy` writes `repo_images` and keeps `image_map`. A step after `CredentialsService` removes `image_map`, so the old service never reads a node without a map it knows. While both members are on the node, `repo_images` wins (R2). An `update` that stops between the two steps leaves both members, which is harmless, and the next `update` removes `image_map` |
 | D3377 | A catalog entry's `Source.Repo` (F9) | **A follow-up, not L11.** As recommended |
 
+**Amended 2026-12-28 (#6764):** a written `repo_images` is no longer the whole map: a publish merges it with the node's ([policy-migration.md](../policy-migration.md)).
+
 ## Resolutions
 
 - **R1.** **Provider resolution.** Amended after review rounds 1, 2 and 3 (F13, F27, F33). The

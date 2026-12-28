@@ -431,6 +431,17 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 			m.changes = append(m.changes, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version,
 				Changed: "workflow_images merged with this machine's entries"})
 		}
+		// The image maps and catalog land the same way (#6764).
+		merged, _ := mergePublishedImages(ctx, configPath, lc, old, true, true)
+		patched, changed, err := patchPublishedImages(merged, old, base)
+		if err != nil {
+			return nil, true, userErr("editing %s: %v; nothing was written", projectpolicy.PathShared(), err)
+		}
+		if len(changed) > 0 {
+			moved, base, m.moved = patched, patched, patched
+			m.changes = append(m.changes, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version,
+				Changed: strings.Join(changed, ", ") + " merged with this machine's entries"})
+		}
 		// The engines land the same way (D5103 as amended): the file's merged
 		// over the node's, and no other member of the node is touched. It asks
 		// the file and the node alone, so an update that stopped before this
@@ -581,6 +592,8 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	// is built from and never on m.next, which is this machine's own file.
 	lc = carryHeldRepoImages(lc, old, held)
 	lc, m.poolsGiven = givePoolsOfOneTheProject(lc, old)
+	lc, keptLines := mergePublishedImages(ctx, configPath, lc, old, behind, behind)
+	m.dropped = append(m.dropped, keptLines...)
 	m.lc = lc
 	m.importCloneURLs = cloneURLsToImport(lc, old, configPath)
 	m.drift = policyConfigDrift(lc, old, identities)
@@ -3063,9 +3076,9 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 	// m.write having landed — so this run reached every repository that is not
 	// held, which is what RepoLines reports. A confirmation whose whole work was
 	// the generation record writes no node (writesNode) and sets nothing.
-	// The take planned on a copy, which alone got the generation: a later
-	// policy apply of this run would read the run's own config as stale.
-	if len(m.tookEngines) > 0 && m.lc != nil {
+	// A plan made on a copy (a take, a merged map) put the generation there
+	// alone: a later policy apply of this run would read its config as stale.
+	if m.lc != nil && m.lc.PolicyGeneration != "" {
 		s.e.lc.PolicyGeneration = m.lc.PolicyGeneration
 	}
 	s.wrote = m.writesNode()

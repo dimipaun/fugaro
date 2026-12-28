@@ -761,6 +761,7 @@ func TestCatalogBuildNamesTheFindingsAFailedScanRefused(t *testing.T) {
 	for _, want := range []string{
 		"[CRITICAL] /src/.git/config: fugaro-git-config-credential",
 		"[HIGH] /app/config.json: aws-access-key-id",
+		"fugaro image allow add <rule> '<path-regex>' --entry tools",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the failure does not print %q:\n%s", want, out)

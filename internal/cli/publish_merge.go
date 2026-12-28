@@ -1,0 +1,199 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+)
+
+// mergeEntries is what a publish writes for a map several machines share
+// (#6764): this file's entries over the node's. base and now are the project
+// config the file was written from and the published one: a node entry the file
+// lacks but base holds unchanged was removed here. A file behind the node lets
+// the node win the entries it did not change (all of them with nodeWins).
+// unnamed counts the kept entries the published project config does not name.
+func mergeEntries[V any](own, node, base, now map[string]V, behind, nodeWins bool) (out map[string]V, unnamed int) {
+	eq := func(a, b V) bool { return jsonText(a) == jsonText(b) }
+	out = map[string]V{}
+	for key, theirs := range node {
+		if _, mine := own[key]; mine {
+			continue
+		}
+		was, inBase := base[key]
+		cur, inNow := now[key]
+		gone := inBase && eq(was, theirs)
+		// A written empty map takes every entry but one added since.
+		if len(own) == 0 && !behind {
+			gone = !inNow || (inBase && eq(cur, was))
+		}
+		if !gone {
+			out[key] = theirs
+			if !inNow {
+				unnamed++
+			}
+		}
+	}
+	for key, mine := range own {
+		was, inBase := base[key]
+		theirs, inNode := node[key]
+		untouched := inBase && eq(was, mine)
+		switch {
+		case behind && inNode && (nodeWins || untouched):
+			out[key] = theirs
+		case behind && untouched && !inNode: // removed on another machine
+		default:
+			out[key] = mine
+		}
+	}
+	return out, unnamed
+}
+
+// publishedKeys are the project config's maps a publish merges.
+type publishedKeys struct {
+	RepoImages   map[string]string `yaml:"repo_images"`
+	ImageMap     map[string]string `yaml:"image_map"`
+	ImageCatalog *config.Catalog   `yaml:"image_catalog"`
+}
+
+// mergePublishedImages is lc, copied, with repo_images, image_map and
+// image_catalog merged into the node's, and one line per member that kept
+// entries. A member the config does not state stays the node's whole, as before.
+func mergePublishedImages(ctx context.Context, path string, lc *localcfg.Config, node *projectpolicy.Policy, behind, nodeWins bool) (*localcfg.Config, []string) {
+	if node == nil || (lc.RepoImages == nil && lc.ImageMap == nil && lc.ImageCatalog == nil) {
+		return lc, nil
+	}
+	var base, now publishedKeys
+	if path != "" {
+		base, now = publishedKeyDocuments(ctx, path)
+	}
+	out := *lc
+	var lines []string
+	kept := func(member string, n int) {
+		if n > 0 {
+			lines = append(lines, keptLine(member, n, "this config"))
+		}
+	}
+	if lc.RepoImages != nil {
+		m, n := mergeEntries(lc.RepoImages, node.RepoImages, base.RepoImages, now.RepoImages, behind, nodeWins)
+		out.RepoImages = m
+		kept("repo_images", n)
+	}
+	if lc.ImageMap != nil {
+		m, n := mergeEntries(lc.ImageMap, node.ImageMap, base.ImageMap, now.ImageMap, behind, nodeWins)
+		out.ImageMap = m
+		kept("image_map", n)
+	}
+	if lc.ImageCatalog != nil && node.ImageCatalog != nil {
+		theirs := nodeCatalog(node)
+		byName := func(c *config.Catalog) map[string]config.Entry {
+			m := map[string]config.Entry{}
+			if c != nil {
+				for _, e := range c.Entries {
+					m[e.Name] = e
+				}
+			}
+			return m
+		}
+		byRule := func(c *config.Catalog) map[string]config.ScanAllowance {
+			m := map[string]config.ScanAllowance{}
+			if c != nil {
+				for _, a := range c.ScanAllow {
+					m[jsonText([]string{a.Rule, a.Path, a.Entry})] = a
+				}
+			}
+			return m
+		}
+		entries, n := mergeEntries(byName(lc.ImageCatalog), byName(&theirs), byName(base.ImageCatalog), byName(now.ImageCatalog), behind, nodeWins)
+		allow, _ := mergeEntries(byRule(lc.ImageCatalog), byRule(&theirs), byRule(base.ImageCatalog), byRule(now.ImageCatalog), behind, nodeWins)
+		kept("image_catalog", n)
+		cat := *lc.ImageCatalog
+		cat.Entries, cat.ScanAllow = nil, nil
+		ownDefault := slices.ContainsFunc(lc.ImageCatalog.Entries, func(e config.Entry) bool { return e.Default })
+		mine := byName(lc.ImageCatalog)
+		// The node's order first, so two machines do not reorder each other.
+		for _, c := range []config.Catalog{theirs, *lc.ImageCatalog} {
+			for _, e := range c.Entries {
+				if v, ok := entries[e.Name]; ok {
+					if _, stated := mine[e.Name]; !stated && ownDefault {
+						v.Default = false
+					}
+					cat.Entries = append(cat.Entries, v)
+					delete(entries, e.Name)
+				}
+			}
+			for _, a := range c.ScanAllow {
+				key := jsonText([]string{a.Rule, a.Path, a.Entry})
+				if v, ok := allow[key]; ok {
+					cat.ScanAllow = append(cat.ScanAllow, v)
+					delete(allow, key)
+				}
+			}
+		}
+		out.ImageCatalog = &cat
+	}
+	return &out, lines
+}
+
+// nodeCatalog is the published catalog with each entry's services, egress and
+// downloads read back from the node's own keys (F6, F20, R1).
+func nodeCatalog(node *projectpolicy.Policy) config.Catalog {
+	cat := *node.ImageCatalog
+	cat.Entries = slices.Clone(cat.Entries)
+	for i, e := range cat.Entries {
+		cat.Entries[i].Services = node.ServicesFor(e.Name)
+		cat.Entries[i].Egress = node.EgressFor(e.Name)
+		cat.Entries[i].Downloads = node.DownloadsFor(e.Name)
+	}
+	cat.ScanAllow = slices.Clone(node.ImageScanAllow)
+	return cat
+}
+
+// patchPublishedImages lands a file behind the node: patched onto the node as
+// read, and never by the publish the generation check refuses.
+func patchPublishedImages(lc *localcfg.Config, node *projectpolicy.Policy, raw []byte) ([]byte, []string, error) {
+	next := *node
+	set := map[string]any{}
+	if lc.RepoImages != nil {
+		next.RepoImages = repoImagesForPublish(lc, nil)
+		set["repo_images"] = next.RepoImages
+	}
+	if lc.ImageMap != nil {
+		next.ImageMap = projectpolicy.ImageMap(lc.ImageMapEffective(nil))
+		set["image_map"] = next.ImageMap
+	}
+	if lc.ImageCatalog != nil && node.ImageCatalog != nil {
+		cat := lc.ImageCatalogEffective(nil)
+		next.ImageCatalog = cat
+		next.ImageServices = projectpolicy.ImageServicesFromCatalog(cat)
+		next.ImageEgress = projectpolicy.ImageEgressFromCatalog(cat)
+		next.ImageScanAllow = projectpolicy.ScanAllowFromCatalog(cat)
+		next.ImageDownloads = projectpolicy.ImageDownloadsFromCatalog(cat)
+		set["image_catalog"], set["image_services"], set["image_egress"] = next.ImageCatalog, next.ImageServices, next.ImageEgress
+		set["image_scan_allow"], set["image_downloads"] = next.ImageScanAllow, next.ImageDownloads
+	}
+	was := map[string]any{
+		"repo_images": node.RepoImages, "image_map": node.ImageMap, "image_catalog": node.ImageCatalog,
+		"image_services": node.ImageServices, "image_egress": node.ImageEgress,
+		"image_scan_allow": node.ImageScanAllow, "image_downloads": node.ImageDownloads,
+	}
+	var changed []string
+	for _, key := range slices.Sorted(maps.Keys(set)) {
+		if jsonText(set[key]) == jsonText(was[key]) {
+			continue
+		}
+		var err error
+		if raw, err = patchPolicyJSON(raw, key, set[key]); err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", key, err)
+		}
+		changed = append(changed, key)
+	}
+	if len(changed) > 0 {
+		*node = next
+	}
+	return raw, changed, nil
+}

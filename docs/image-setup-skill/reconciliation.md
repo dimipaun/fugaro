@@ -57,6 +57,8 @@ A citation names a file and a symbol, never a line.
 | **D1905** | Where does the skill live? | New `fugaro:images` skill | Extend `fugaro:setup` | **2026-11-09: new skill (the recommendation).** `setup` is per repo |
 | **D1906** | Where is the repo-to-image map? | Policy node `image_map` | Each repo's `fugaro.yaml`: 50 PRs | **2026-11-09: policy node map (the recommendation).** One change |
 
+**Amended 2026-12-28 (#6764):** a written map is no longer the whole map: a publish merges it with the node's ([policy-migration.md](../policy-migration.md)).
+
 Resolutions that are not questions: harness removal (F8), the word "recipe" (F9), cloud-only builds (F11), build secrets (F14), the HARD RULE tests (F15).
 
 ## 4. Open tensions and open items for the owner

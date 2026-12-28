@@ -71,9 +71,9 @@ type initOptions struct {
 	// built without it would deploy a job set the launcher does not resolve a
 	// launch against (F13). nil: the node was not read or its read failed.
 	publishedPolicy *projectpolicy.Policy
-	// keepVertex is set by initEngine.keepVertex, never by a flag: the
-	// installation's state holds Vertex, so every spec of this run plans it.
-	keepVertex                     bool
+	// vertexUnknown is set by initEngine.settleVertex, never by a flag: the
+	// published routes could not be read, so no spec of this run drops Vertex.
+	vertexUnknown                  bool
 	cloud                          cloudOptions
 	schedulerRegion                string
 	runsBucket, stateBucket        string

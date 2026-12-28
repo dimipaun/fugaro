@@ -802,7 +802,7 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 				// decision image.go makes for its own wait). A build that
 				// stopped at its leak scan prints the findings it refused,
 				// under the failure line (scanReportContext).
-				return failStep(rep.rep, step, withLease(remote(waitErr), lease.settle(ctx, gcp.TerminalStatus(done.Status))), scanReportContext(res)...)
+				return failStep(rep.rep, step, withLease(remote(waitErr), lease.settle(ctx, gcp.TerminalStatus(done.Status))), scanReportContext(res, e.Name)...)
 			}
 		}
 		// The lease closes before the step is reported done: a settle that
@@ -857,7 +857,7 @@ const commitCheckRemoteTimeout = 20 * time.Second
 // The path comes from the image's own filesystem, which the repository's
 // Dockerfile controls, so each line goes through oneLine: a control sequence a
 // crafted filename carries must not reach the terminal or the run log.
-func scanReportContext(res gcp.BuildResult) []string {
+func scanReportContext(res gcp.BuildResult, entry string) []string {
 	if !res.ScanFailed {
 		return nil
 	}
@@ -866,7 +866,7 @@ func scanReportContext(res gcp.BuildResult) []string {
 		for i, line := range lines {
 			safe[i] = oneLine(line)
 		}
-		return safe
+		return append(safe, "not a secret? fugaro image allow add <rule> '<path-regex>' --entry "+oneLine(entry))
 	}
 	return []string{"the scan's findings could not be read back; its log is at " + oneLine(res.LogURL)}
 }

@@ -281,13 +281,6 @@ func scanAllowCatalog(ctx context.Context, lc *localcfg.Config) (config.Catalog,
 	if len(node.Warnings) > 0 {
 		return config.Catalog{}, userErr("the published downloads of the image catalog cannot be read: nothing was written")
 	}
-	cat := *node.ImageCatalog
-	cat.Entries = slices.Clone(cat.Entries)
-	for i, e := range cat.Entries {
-		cat.Entries[i].Services = node.ServicesFor(e.Name)
-		cat.Entries[i].Egress = node.EgressFor(e.Name)
-		cat.Entries[i].Downloads = node.DownloadsFor(e.Name)
-	}
-	cat.ScanAllow = slices.Clone(node.ImageScanAllow)
+	cat := nodeCatalog(node)
 	return cat, nil
 }

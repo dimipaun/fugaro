@@ -321,9 +321,7 @@ func (e *initEngine) setup(ctx context.Context) error {
 	if err := e.setupCloud(ctx); err != nil {
 		return err
 	}
-	if err := e.keepVertex(ctx); err != nil {
-		return err
-	}
+	e.settleVertex(ctx)
 	e.ready = true
 	return nil
 }

@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,7 +89,11 @@ func TestAgentMinimalWriteKeepsAnUnpublishedRepo(t *testing.T) {
 	}
 	r := &initRun{agentPub: pub}
 	view := r.agentViewOf(file)
-	view.Repos = withVertex(view.Repos)
+	view.Repos = maps.Clone(view.Repos)
+	for name, repo := range view.Repos {
+		repo.Vertex = true
+		view.Repos[name] = repo
+	}
 	next, err := view.Marshal()
 	if err != nil {
 		t.Fatal(err)
