@@ -3582,6 +3582,13 @@ fugaro run "$TASK" --workflow <the sandbox's workflow> --ref master --json --pro
 
 ## Check 50: a Claude senior through a provider route, and whether its cache markers survive (installation fugaro only, never belong; run by you; NOT RUN)
 
+### Run of 2026-12-28: FAIL (script defects), NOT PASSED (`fugaro` 0.51.0; owner-run)
+
+**RUN 2026-12-28: FAIL.** `switch`, `direct-run`, `routed-run` and `the-number` failed; `restore` passed. No number was recorded.
+
+- `switch` wants `FUGARO_MODEL_PRICES` in the job's environment. A shared job carries none by design: prices come from the published policy (`projectJobEnv`, `internal/infra/jobsurvivors.go`).
+- `direct-run` (`20261228-213136-f447`) ran on the owner's machine (`local_runs.max_jobs: 2`), so Cloud Logging holds no model call for it, and the routed run was never launched.
+
 ### Run of 2026-12-01: FAIL (script defects), NOT PASSED (`fugaro-dev`, `fugaro` 0.32.0; owner-run, no agent ran any step of it)
 
 **FAILED on three rows, all in the script, and the number was not recorded.** `switch`: after `fugaro project routing set claude --via openrouter --models claude-sonnet-5-5`, `fugaro budget prices` printed only its catalog header where the row looks for `anthropic/claude-sonnet-5.5`. `direct-run`: the direct arm publishes `via: direct`, and the launch is refused (`the cascade cannot run here: this project's published policy does not turn the cascade on`) because the repository's own config asks for the cascade; there is no direct arm on this release. After the restore the last step polled `fugaro runs ls` for its run while the update's reindex hid the new run, so it waited the hour and the owner ended it with Ctrl-C (exit 130); that run (`6636`) had halted at bootstrap, its identity claim refused. The restore itself passed (config put back byte for byte, scratch removed). The repair of the three rows is filed; rerun after it merges.
