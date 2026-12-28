@@ -3,9 +3,11 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -13,15 +15,19 @@ import (
 )
 
 // orchestratorLadderLauncher is the escalation ladder's launcher: a rebase or
-// an escalate is the daemon's own follow-up, a review is `fugaro review`'s path.
-type orchestratorLadderLauncher struct{ base *orchestratorLauncher }
+// an escalate is the daemon's own follow-up, a review is `fugaro review`'s path,
+// and the merge judge is a fresh launch read through merge.
+type orchestratorLadderLauncher struct {
+	base  *orchestratorLauncher
+	merge orchestratorLadderMerge
+}
 
 var _ orchestrator.LadderLauncher = (*orchestratorLadderLauncher)(nil)
 
 func (l *orchestratorLadderLauncher) LaunchLadder(ctx context.Context, req orchestrator.LadderRequest) error {
 	w := req.Item
 	switch req.Recipe {
-	case orchestrator.RecipeRebase, orchestrator.RecipeEscalate, reviewOnlyRecipe:
+	case orchestrator.RecipeRebase, orchestrator.RecipeEscalate, reviewOnlyRecipe, orchestrator.RecipeMergeJudge:
 	default:
 		return followUpRefused(userErr("the ladder cannot launch recipe %s for item %s", oneLine(req.Recipe), oneLine(w.ID)))
 	}
@@ -33,10 +39,17 @@ func (l *orchestratorLadderLauncher) LaunchLadder(ctx context.Context, req orche
 	}
 	// Asked before anything that could refuse a run that already went.
 	s := runstore.Open(env.bucket.Bucket, slug, req.RunID)
-	if prior, err := existingLaunch(ctx, env, s, &task.Spec{RunID: req.RunID, PlanTask: w.PlanTask}); err != nil {
+	planTask := w.PlanTask
+	if req.Recipe == orchestrator.RecipeMergeJudge {
+		planTask = ""
+	}
+	if prior, err := existingLaunch(ctx, env, s, &task.Spec{RunID: req.RunID, PlanTask: planTask}); err != nil {
 		return followUpBusy(err)
 	} else if prior != nil {
 		return nil
+	}
+	if req.Recipe == orchestrator.RecipeMergeJudge {
+		return l.judge(ctx, req, slug)
 	}
 	pr, err := ladderPR(ctx, env, slug, w)
 	if err != nil {
@@ -130,6 +143,97 @@ func (l *orchestratorLadderLauncher) review(ctx context.Context, req orchestrato
 		return followUpBusy(err)
 	}
 	return nil
+}
+
+// judge launches rung 3's judge: a fresh mode: evaluate run whose verdict is
+// signed for the pull request, with the head's brief under its prefix before it
+// starts. The item's context, publications and plan task are left out, because
+// the judge reads its brief alone.
+func (l *orchestratorLadderLauncher) judge(ctx context.Context, req orchestrator.LadderRequest, slug string) (err error) {
+	base, w := *l.base, req.Item
+	// Holds off the daemon's binary handover, as Launch does.
+	base.started.begin()
+	defer base.started.done()
+	repo, _, pr, err := l.merge.ladderPR(ctx, w)
+	switch {
+	case err != nil && !errors.Is(err, runstore.ErrNotFound):
+		return followUpBusy(remote(err))
+	case pr == 0:
+		return followUpRefused(userErr("no run of item %s names a pull request", oneLine(w.ID)))
+	}
+	brief, err := l.brief(ctx, w, repo, pr, req.HeadSHA)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if held := base.refusedOverCutLaunch(ctx, w.Repo, req.RunID, err); held != nil {
+			err = followUpBusy(held)
+		}
+	}()
+	base.judgePR = pr
+	spec := orchestrator.Spec{ItemID: w.ID, Repo: w.Repo, Recipe: req.Recipe, Title: w.Title}
+	_, ts, err := base.prepare(ctx, spec, fmt.Sprintf("Judge pull request #%d at %s.", pr, req.HeadSHA), req.RunID)
+	if err != nil {
+		var item *orchestrator.ItemRefused
+		if errors.As(err, &item) {
+			return followUpRefused(item)
+		}
+		return followUpBusy(tagLaunchError(err))
+	}
+	store := runstore.Open(base.env.bucket.Bucket, slug, req.RunID)
+	if err := store.PutFile(ctx, runstore.MergeJudgeInputName, brief, "application/json"); err != nil {
+		return followUpBusy(remote(err))
+	}
+	if _, err := launchRun(ctx, base.env, slug, ts, time.Now()); err != nil {
+		return followUpBusy(holdForPool(tagLaunchError(err)))
+	}
+	return nil
+}
+
+// brief is the judge's brief at head, from the same reads and builder MergeAt
+// compares the signed digest with.
+func (l *orchestratorLadderLauncher) brief(ctx context.Context, w orchestrator.WorkItem, repo string, pr int, head string) ([]byte, error) {
+	prov, err := l.merge.provider(ctx, repo)
+	if err != nil {
+		return nil, followUpBusy(err)
+	}
+	info, err := prov.PullRequest(ctx, pr)
+	if err != nil {
+		return nil, followUpBusy(err)
+	}
+	if info.State != gitprov.PROpen {
+		return nil, followUpRefused(userErr("PR #%d is not open", pr))
+	}
+	if err := gitprov.CheckExpectedHead(info.HeadSHA, head); err != nil {
+		return nil, followUpBusy(err)
+	}
+	reader, ok := prov.(gitprov.PRChangesReader)
+	if !ok {
+		return nil, followUpRefused(userErr("the host of %s lists no changed files, so there is nothing to judge", oneLine(repo)))
+	}
+	changes, err := reader.PRChanges(ctx, pr, head)
+	if err != nil {
+		return nil, followUpBusy(err)
+	}
+	review, err := l.merge.reviewAt(ctx, w, pr, head)
+	if err != nil {
+		return nil, followUpBusy(err)
+	}
+	if !review.Scored {
+		return nil, followUpRefused(userErr("PR #%d has no verified review at %s", pr, head))
+	}
+	rules, err := l.merge.rulesOf(ctx, repo)
+	if err != nil {
+		return nil, followUpBusy(err)
+	}
+	if len(rules.Rules) == 0 {
+		return nil, followUpRefused(userErr("%s has no merge rules: add merge.rules to its fugaro.yaml", oneLine(repo)))
+	}
+	data, err := mergeBrief(rules.Rules, pr, head, changes, review.Brief)
+	if err != nil {
+		return nil, followUpRefused(err)
+	}
+	return data, nil
 }
 
 // ladderPR is the pull request of the item's newest run that names one, or 0.

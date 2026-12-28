@@ -644,6 +644,8 @@ type orchestratorLauncher struct {
 	// the one moment the binary check is skipped: a daemon that handed over
 	// mid-launch would abandon a start whose intent is already on the node.
 	started *launchInFlight
+	// judgePR is set on the ladder judge's own copy: the pull request its task names.
+	judgePR int
 	// issues is the route an item's ticket is read back through, or nil where
 	// this installation can reach no such route (issueReadSeam): an item whose
 	// ticket cannot be read is started on its own brief, which is the launch
@@ -1001,6 +1003,14 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 	// records `plan status` joins a daemon's run to its node by, and the ones
 	// the --plan-task duplicate refusal reads (F38, B7).
 	ts.External = spec.External
+	// The judge's identity signs for this pull request (credsvc.ReviewOf). A
+	// recipe of that name in another mode would be a run that pushes.
+	if l.judgePR != 0 {
+		if ts.Mode != recipe.ModeEvaluate {
+			return "", nil, &orchestrator.ItemRefused{Err: userErr("the recipe %s is shadowed by one that is not mode: evaluate; rename that one", spec.Recipe)}
+		}
+		ts.ReviewPRs = []int{l.judgePR}
+	}
 	// Set before the gates, which judge a task's context repositories.
 	ts.ContextRepos, ts.Publish = spec.Context, spec.Publish
 	for _, in := range spec.PublicationInputs {

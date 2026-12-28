@@ -71,11 +71,10 @@ func TestLaunchLadderPinsContext(t *testing.T) {
 func TestLaunchLadderRefuses(t *testing.T) {
 	f, l, req := ladderFixture(t)
 	for want, edit := range map[string]func(*orchestrator.LadderRequest){
-		"recipe merge-judge": func(r *orchestrator.LadderRequest) { r.Recipe = "merge-judge" },
-		"recipe standard":    func(r *orchestrator.LadderRequest) { r.Recipe = "standard" },
-		"another item":       func(r *orchestrator.LadderRequest) { r.Item.Context = []string{"acme/lib@item:wi-0"} },
-		"publications_from":  func(r *orchestrator.LadderRequest) { r.Item.PublicationsFrom = []string{"wi-0:sdk"} },
-		"names a pull":       func(r *orchestrator.LadderRequest) { r.Item.RunID = "" },
+		"recipe standard":   func(r *orchestrator.LadderRequest) { r.Recipe = "standard" },
+		"another item":      func(r *orchestrator.LadderRequest) { r.Item.Context = []string{"acme/lib@item:wi-0"} },
+		"publications_from": func(r *orchestrator.LadderRequest) { r.Item.PublicationsFrom = []string{"wi-0:sdk"} },
+		"names a pull":      func(r *orchestrator.LadderRequest) { r.Item.RunID = "" },
 	} {
 		r := req
 		edit(&r)
