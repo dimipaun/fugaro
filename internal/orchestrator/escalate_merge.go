@@ -987,6 +987,11 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 	var told *Notification
 	switch out.Kind {
 	case MergeLaunchReview, MergeLaunchJudge:
+		// A question that stands may be a refused launch: ask for no run until
+		// it is answered.
+		if ladderAsked(st, item.ID) {
+			return LadderIdle, nil
+		}
 		id, err := s.launch(ctx, now, item, step, out, in.Head)
 		if err != nil {
 			return LadderIdle, err

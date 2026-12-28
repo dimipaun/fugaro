@@ -255,3 +255,17 @@ func logKeys(log map[string]any) []string {
 	}
 	return keys
 }
+
+func TestAuditKeepsTheRunID(t *testing.T) {
+	ctx := context.Background()
+	f := gcpfake.NewRTDB(t)
+	audit := mustAudit(t, rtdbClient(t, f), func() (time.Time, bool) { return leaseAt, true })
+	got, err := audit.Append(ctx, orchestrator.Entry{Subject: winnerHolder, Transition: "ladder-r2", RunID: "20261107-120000-c0de"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := nodeObject(t, f.Value(mustPath(t, orchestrator.PathAudit)), "the audit log")
+	if stored, _ := log[got.ID].(map[string]any); stored["run_id"] != "20261107-120000-c0de" {
+		t.Fatalf("the log holds %v, want the run id", log[got.ID])
+	}
+}

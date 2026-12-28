@@ -254,6 +254,10 @@
                 "type": "string",
                 "description": "Who made the change: the daemon, a person (a session acting for one included) or the decision agent. Absent on an entry an earlier release wrote.",
                 "enum": ["daemon", "person", "judge"]
+              },
+              "run_id": {
+                "type": "string",
+                "description": "The run the escalation ladder's rung 0 or rung 2 started. Absent on every other entry."
               }
             }
           }
