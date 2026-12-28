@@ -188,7 +188,7 @@ knows what to do without reading a sentence:
 | `crash` | the run's own machinery died under it: the stage's process was killed, or the runner's goroutine panicked (D3623) | infra | yes | no |
 | `config_invalid` | the resolved configuration was refused before the work could run: a `max_tokens` above the model's maximum, a recipe the runner cannot read | config | no | yes |
 | `preflight_failed` | a preflight command failed before the first agent stage, so no model call was made ([preflight](../preflight/spec.md)) | infra | yes, once the environment is repaired | yes |
-| `environment` | a verify failed because the job has no Docker daemon, which only a change to the repository can mend ([fatal environment](../fatal-environment/spec.md)) | infra | no | yes |
+| `environment` | the job cannot run the tests: a verify needed a Docker daemon it does not have ([fatal environment](../fatal-environment/spec.md)), or memory killed the tests twice, or once where one attempt is made ([environment faults](../environment-faults/spec.md)); only a change to the repository can mend it | infra | no | yes |
 | `git_provider_error` | the forge refused or failed a call the run needed — the GraphQL error marking the pull request ready, a comment that would not post | external | yes | no |
 | `branch_moved` | the branch or the pull request changed under the run: a push race, a pull request merged during the run, a push the host will never accept (`endRefused`, `refused.go:327`) | external | yes | yes |
 | `infra_error` | the run never got far enough to name anything else: bootstrap failed, the process died, the record was never settled (`internal/runner/runner.go:585`, `runview.ReasonNoFinalRecord`) | infra | yes | yes |

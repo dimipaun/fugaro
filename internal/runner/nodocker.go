@@ -14,43 +14,44 @@ import (
 // the checkout's files and the agent cannot.
 func (r *run) noDockerDaemon() bool { return r.jobEnv("DOCKER_HOST") == "" }
 
-// errNoDocker ends the stage or the gate a match stopped. It is no
+// errEnvironment ends the stage or the gate a stop cut. It is no
 // skippedError, so a stage the run may do without ends the run too.
-var errNoDocker = errors.New("a verify needed Docker, which this job does not have")
+var errEnvironment = errors.New("the job's environment cannot run the tests")
 
 // stopForDocker stops the run at rec when rec failed for want of a Docker
 // daemon, and reports whether it did: no later stage or verify could pass, and
-// only a person can change what the tests need. A halt or a cancel recorded
-// first keeps its own ending. A stage timeout does not: the unfenced agent
-// spent the stage on the same missing daemon.
+// only a person can change what the tests need.
 func (r *run) stopForDocker(rec verify.Record) bool {
-	if rec.NoDocker == nil || !r.noDockerDaemon() {
-		return false
-	}
-	reason := r.noDockerReason(rec)
+	return rec.NoDocker != nil && r.noDockerDaemon() && r.stopForEnvironment(r.noDockerReason(rec))
+}
+
+// stopForEnvironment stops the run on reason and reports whether it did. A
+// halt or a cancel recorded first keeps its own ending. A stage timeout does
+// not: the unfenced agent spent the stage on the same fault.
+func (r *run) stopForEnvironment(reason string) bool {
 	r.mu.Lock()
 	if r.halt != nil || r.cancelled {
 		r.mu.Unlock()
 		return false
 	}
-	r.needsDocker = true
+	r.environment = true
 	if r.failReason == "" || r.failClass == failure.StageTimeout {
 		r.failReason, r.failClass = reason, failure.Environment
 	}
 	stop := r.haltStage
 	r.mu.Unlock()
-	r.d.Log.Warn("the run stops: a verify needed Docker", "reason", reason)
+	r.d.Log.Warn("the run stops: the job's environment cannot run the tests", "reason", reason)
 	if stop != nil {
-		stop(errNoDocker)
+		stop(errEnvironment)
 	}
 	return true
 }
 
-// stoppedForDocker reports whether stopForDocker stopped the run.
-func (r *run) stoppedForDocker() bool {
+// stoppedForEnvironment reports whether stopForEnvironment stopped the run.
+func (r *run) stoppedForEnvironment() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.needsDocker
+	return r.environment
 }
 
 // noDockerReasonRunes bounds the reason, which a person reads as one line.

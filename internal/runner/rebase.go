@@ -108,6 +108,7 @@ func (r *run) rebaseStep(ctx context.Context) {
 			"%s differs from its commit after the rebase (%s): nothing was pushed", clipRunes(branch, 32), files), nil)
 		return
 	}
+	memory := r.watchMemory()
 	rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: verify.KindTest, Final: true, Settings: &settings, Fence: r.childFence(), Env: r.stageVars(r.env, "", verifyFinal), Runner: true, Held: r.runnerVerifyRecords(), BeforeShards: r.lazyRestore, Tests: tests})
 	if err != nil {
 		r.endRebase(ctx, runstore.StatusInfraError, failure.InfraError, fmt.Errorf("running the workflow's tests after the rebase: %w", err).Error(), nil)
@@ -123,7 +124,9 @@ func (r *run) rebaseStep(ctx context.Context) {
 		r.rec.Verify = records
 		r.uploadVerifyRecords(ctx, records)
 	}
-	if r.stopForDocker(rec) {
+	docker := r.stopForDocker(rec)
+	// The step makes one attempt, so a counted memory kill ends it.
+	if _, stopped := memory(ctx, rec, true); docker || stopped {
 		r.endRebase(ctx, runstore.StatusFailed, r.failureClass(), r.failure(), []verify.Record{rec})
 		return
 	}
