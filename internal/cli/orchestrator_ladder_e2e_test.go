@@ -102,7 +102,7 @@ func (f *ladderE2E) LaunchLadder(ctx context.Context, req orchestrator.LadderReq
 		}
 		sum := sha256.Sum256(brief)
 		data, err := json.Marshal(map[string]any{
-			"kind": "merge_judge_verdict", "version": mergeBriefVersion, "run": id, "repository": appSlug,
+			"kind": "merge_judge_verdict", "version": runner.MergeJudgeInputVersion, "run": id, "repository": appSlug,
 			"pr": triagePRNumber, "head": req.HeadSHA, "brief_sha256": hex.EncodeToString(sum[:]), "verdict": f.judge,
 		})
 		if err != nil {
@@ -228,6 +228,16 @@ func (f *ladderE2E) recipes() (out []string) {
 
 func (f *ladderE2E) merged() bool { return f.prov.Snapshot().PRs[0].State == gitprov.PRMerged }
 
+// later walks the ladder again once its wait for checks to appear is over.
+func (f *ladderE2E) later(t *testing.T) {
+	t.Helper()
+	f.db.SetClock(func() time.Time { return orchestratorTestNow.Add(noCheckWaitTest) })
+	if _, err := f.d.lease.Acquire(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	f.cycles(2)
+}
+
 func TestLadderMergesOnlyWhenEveryInputPasses(t *testing.T) {
 	want := []string{reviewOnlyRecipe, orchestrator.RecipeMergeJudge}
 	for name, set := range map[string]func(*ladderE2E){
@@ -253,13 +263,7 @@ func TestLadderMergesOnlyWhenEveryInputPasses(t *testing.T) {
 			f := newLadderE2E(t)
 			set(f)
 			f.cycles(4)
-			if name == "no CI, the run's own tests" {
-				f.db.SetClock(func() time.Time { return orchestratorTestNow.Add(noCheckWaitTest) })
-				if _, err := f.d.lease.Acquire(context.Background()); err != nil {
-					t.Fatal(err)
-				}
-				f.cycles(2)
-			}
+			f.later(t)
 			if !slices.Equal(f.recipes(), want) || !f.merged() {
 				t.Fatalf("launched %v, merged %v, decisions %+v", f.recipes(), f.merged(), f.state(t).Decisions)
 			}
@@ -397,22 +401,24 @@ func TestLadderSwitchedOffNoLongerMerges(t *testing.T) {
 		})
 	}
 	// Switched off at the gate's last read, with everything green.
-	for name, draft := range map[string]bool{"merge": false, "ready": true} {
+	for name, after := range map[string]int{"review": 0, "judge": 1, "merge": 2, "ready": 2} {
 		t.Run("while the gate reads, "+name, func(t *testing.T) {
+			draft := name == "ready"
 			f := newLadderE2E(t)
 			f.prov.State.PRs[0].Draft = draft
-			f.cycles(2)
+			f.cycles(after)
 			f.host.checksErr = func() error {
 				f.config(false, "Docs may merge.")
 				return nil
 			}
 			f.cycles(1)
-			if f.merged() || f.prov.Snapshot().PRs[0].Draft != draft {
-				t.Fatalf("merged %v, draft %v", f.merged(), f.prov.Snapshot().PRs[0].Draft)
+			if f.merged() || f.prov.Snapshot().PRs[0].Draft != draft || len(f.launched) != after {
+				t.Fatalf("launched %v, merged %v, draft %v", f.recipes(), f.merged(), f.prov.Snapshot().PRs[0].Draft)
 			}
 			f.host.checksErr = nil
 			f.config(true, "Docs may merge.")
-			f.cycles(2)
+			f.cycles(4)
+			f.later(t)
 			if !f.merged() {
 				t.Fatal("not merged once the switch is back on: the case proves nothing")
 			}

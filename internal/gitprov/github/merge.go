@@ -174,7 +174,13 @@ func mergeError(err error) error {
 		if se.RetryAfter != "" || strings.Contains(strings.ToLower(se.Body), "rate limit") {
 			return err
 		}
-	case http.StatusMethodNotAllowed, http.StatusConflict, http.StatusUnprocessableEntity:
+	case http.StatusMethodNotAllowed:
+		// Another merge landed on the base meanwhile, or is landing: it passes.
+		body := strings.ToLower(se.Body)
+		if strings.Contains(body, "base branch was modified") || strings.Contains(body, "merge already in progress") {
+			return err
+		}
+	case http.StatusConflict, http.StatusUnprocessableEntity:
 	default:
 		return err
 	}

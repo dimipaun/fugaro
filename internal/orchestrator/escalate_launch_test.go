@@ -1560,17 +1560,29 @@ func TestLadderTellsTheHookThereIsNoRoom(t *testing.T) {
 	}
 }
 
-// A node too full for the hook's write is named once, not an error every cycle.
-func TestLadderHookOnAFullNodeIsNamed(t *testing.T) {
+// A node too full for the hook's write is named, not an error every cycle. On a
+// node with room the write itself is too big, and its error is what says so.
+func TestLadderHookWriteThatDoesNotFit(t *testing.T) {
 	now := o6Now()
-	e := ledger(escalation.R3, 2, step("", escalation.R3, escalation.ReasonAge, now.Add(-time.Hour), headA))
-	w, its := spentOn(t, "wi-1", now, &e)
-	h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{w}, its), now)
-	l.reads["wi-1"] = reading(rigor.Pro, time.Hour, headA)
-	h.tick.Ladder.Beyond = func(context.Context, orchestrator.WorkItem, escalation.Step, escalation.Reason, orchestrator.LadderReading) (orchestrator.LadderAct, error) {
-		return orchestrator.LadderIdle, fmt.Errorf("the hook: %w", orchestrator.ErrTooLarge)
-	}
-	if rep := h.step(); len(rep.Overflow) != 1 || rep.LadderErr != nil {
-		t.Fatalf("overflow %+v, LadderErr %v", rep.Overflow, rep.LadderErr)
+	for name, full := range map[string]bool{"full node": true, "node with room": false} {
+		t.Run(name, func(t *testing.T) {
+			e := ledger(escalation.R3, 2, step("", escalation.R3, escalation.ReasonAge, now.Add(-time.Hour), headA))
+			w, its := spentOn(t, "wi-1", now, &e)
+			s := stack(t, now, []orchestrator.WorkItem{w}, its)
+			for i := 0; full && stateBytes(t, s) <= orchestrator.CompactTarget; i++ {
+				filler := workItemOf(fmt.Sprintf("wi-q-%03d", i))
+				filler.Brief = strings.Repeat("queued work ", 80)
+				s.WorkItems = append(s.WorkItems, filler)
+			}
+			h, l := ladderTick(t, s, now)
+			l.reads["wi-1"] = reading(rigor.Pro, time.Hour, headA)
+			h.tick.Ladder.Beyond = func(context.Context, orchestrator.WorkItem, escalation.Step, escalation.Reason, orchestrator.LadderReading) (orchestrator.LadderAct, error) {
+				return orchestrator.LadderIdle, fmt.Errorf("the hook: %w", orchestrator.ErrTooLarge)
+			}
+			rep := h.step()
+			if (len(rep.Overflow) == 1) != full || errors.Is(rep.LadderErr, orchestrator.ErrTooLarge) == full {
+				t.Fatalf("overflow %+v, LadderErr %v", rep.Overflow, rep.LadderErr)
+			}
+		})
 	}
 }

@@ -1068,6 +1068,18 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 	if (out.Kind == MergeLand || out.Kind == MergeReady) && ladderAsked(st, item.ID) {
 		return LadderIdle, nil
 	}
+	// The ready call starts checks of its own, which take a moment to appear:
+	// until then the green ones are the draft's. It ends by itself, so it is not
+	// a wait boundRetry counts.
+	if out.Kind == MergeLand {
+		at, ok, err := s.Log.LoggedAt(ctx, EntryID(item.ID, mergeReadyingTransition(in.Head)))
+		if err != nil {
+			return LadderIdle, err
+		}
+		if ok && now.Sub(at) < noCheckWait {
+			return LadderWaiting, nil
+		}
+	}
 	// Refused before the landing marker, so a later merge by a person is never
 	// read as this ladder's. A wait, since the bump moves it on by itself.
 	if out.Kind == MergeLand || out.Kind == MergeReady {
@@ -1121,6 +1133,10 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 		}
 		runID, launched = id, true
 	case MergeReady:
+		// Before the call, since one that landed may still answer an error.
+		if err := s.Log.Append(ctx, Entry{Subject: item.ID, Transition: mergeReadyingTransition(in.Head), Text: "escalation: readying"}); err != nil {
+			return LadderIdle, err
+		}
 		code, err := hostCode(s.Host.MarkReady(ctx, in.PR.Number, in.Head))
 		if err != nil {
 			return LadderIdle, err
@@ -1466,6 +1482,16 @@ const mergeLandingPhase = "landing"
 // took it for an outcome would read a landing that may never have happened.
 func mergeLandingTransition(head string) string {
 	name := "ladder-r3-" + mergeLandingPhase
+	if h := recordableHead(head); h != "" {
+		name += "-" + h[:min(len(h), questionHashHex)]
+	}
+	return name
+}
+
+// mergeReadyingTransition is the audit id's transition half for the line written
+// before a ready call, whose stamp the wait for that call's checks starts at.
+func mergeReadyingTransition(head string) string {
+	name := "ladder-r3-readying"
 	if h := recordableHead(head); h != "" {
 		name += "-" + h[:min(len(h), questionHashHex)]
 	}

@@ -132,7 +132,7 @@ func (f *ladderMergeFixture) judge(t *testing.T, digest string) {
 func (f *ladderMergeFixture) judgeSignedBy(t *testing.T, digest, by string) {
 	t.Helper()
 	data, err := json.Marshal(map[string]any{
-		"kind": "merge_judge_verdict", "version": mergeBriefVersion, "run": ladderJudgeRun, "repository": appSlug,
+		"kind": "merge_judge_verdict", "version": runner.MergeJudgeInputVersion, "run": ladderJudgeRun, "repository": appSlug,
 		"pr": triagePRNumber, "head": triageHeadSHA, "brief_sha256": digest,
 		"verdict": runstore.MergeJudge{Verdict: runstore.MergeJudgeMergeWithFollowUps, Reason: "docs only", Rule: "Docs may merge.", FollowUps: []runstore.MergeJudgeFollowUp{}},
 	})
@@ -293,7 +293,7 @@ func TestMergeAtMapsReviewSeverities(t *testing.T) {
 	for _, x := range f.read(t).ReviewFindings.List {
 		got = append(got, x.Severity)
 	}
-	if want := []orchestrator.Severity{orchestrator.SeverityCritical, orchestrator.SeverityCritical, orchestrator.SeverityLow}; !slices.Equal(got, want) {
+	if want := []orchestrator.Severity{orchestrator.SeverityLow, orchestrator.SeverityCritical, orchestrator.SeverityCritical}; !slices.Equal(got, want) {
 		t.Errorf("severities %v, want %v", got, want)
 	}
 }

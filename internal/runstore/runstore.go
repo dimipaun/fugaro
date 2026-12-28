@@ -1299,7 +1299,7 @@ func NewMergeJudge(v MergeJudge) *MergeJudge {
 	return &v
 }
 
-// knownMergeJudgeVerdict reports whether v is one of the two words, as
+// knownMergeJudgeVerdict reports whether v is one of the three words, as
 // knownVerdict is for triage's.
 func knownMergeJudgeVerdict(v MergeJudgeVerdict) bool {
 	return v == MergeJudgeMergeWithFollowUps || v == MergeJudgeBlocked || v == MergeJudgeAskPerson
