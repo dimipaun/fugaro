@@ -1613,14 +1613,14 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 		// is said by what the cap does — it refuses a write that would grow it —
 		// rather than by "writes skipped", which is no longer true: the fold that
 		// moves the node's work forward lands over the cap all the same.
-		fmt.Fprintf(d.warn, "orchestrator %s: the %s node is %d bytes with nothing droppable; most in %s; only a write that grows it is refused\n",
+		fmt.Fprintf(d.warn, "orchestrator %s: the %s node is %d bytes, most in %s; growing writes are refused: answer or cancel in `fugaro orchestrator state`\n",
 			safetext.Field(d.id), safetext.Field(c.Node), c.Bytes, safetext.Field(c.Section))
 	}
 	for _, c := range rep.OverTarget {
 		// A node past its target that the compaction cannot bring down while it
 		// is still under its cap: its writes land, so this is the warning that
 		// comes before the cap rather than the one that comes with it.
-		fmt.Fprintf(d.warn, "orchestrator %s: the %s node is %d bytes with nothing droppable; most in %s; writes land\n",
+		fmt.Fprintf(d.warn, "orchestrator %s: the %s node is %d bytes, most in %s: answer its questions or cancel items (`fugaro orchestrator state`)\n",
 			safetext.Field(d.id), safetext.Field(c.Node), c.Bytes, safetext.Field(c.Section))
 	}
 	for _, o := range rep.Overflow {
