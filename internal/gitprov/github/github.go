@@ -491,6 +491,7 @@ type pullDetail struct {
 	pull
 	State             string    `json:"state"` // open or closed
 	Merged            bool      `json:"merged"`
+	ChangedFiles      int       `json:"changed_files"`
 	User              *restUser `json:"user"`
 	AuthorAssociation string    `json:"author_association"`
 	Labels            []struct {
