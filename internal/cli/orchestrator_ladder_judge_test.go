@@ -12,6 +12,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runner"
@@ -66,8 +67,8 @@ func TestLaunchLadderJudgeWritesTheBriefFirst(t *testing.T) {
 func TestLaunchLadderJudgeRefusesAMovedHead(t *testing.T) {
 	f, l, req := judgeFixture(t)
 	f.prov.State.PRs[0].Head = "3333333333333333333333333333333333333333"
-	if err := l.LaunchLadder(context.Background(), req); !errors.Is(err, orchestrator.ErrFollowUpBusy) {
-		t.Fatalf("err = %v, want busy", err)
+	if err := l.LaunchLadder(context.Background(), req); !errors.Is(err, orchestrator.ErrFollowUpBusy) || !errors.Is(err, gitprov.ErrHeadMoved) {
+		t.Fatalf("err = %v, want busy over a moved head", err)
 	}
 	if n := len(f.daemonFixture.run.Executions()); n != 0 {
 		t.Fatalf("%d executions", n)
@@ -82,6 +83,25 @@ func TestLaunchLadderJudgeRefusesAnUnscoredReview(t *testing.T) {
 	}
 	if n := len(f.daemonFixture.run.Executions()); n != 0 {
 		t.Fatalf("%d executions", n)
+	}
+}
+
+func TestLaunchLadderJudgeRefusals(t *testing.T) {
+	for want, set := range map[string]func(*ladderMergeFixture){
+		"no merge rules": func(f *ladderMergeFixture) { f.d.lc.Escalation = nil; writeLadderSwitch(t, true) },
+		"is not open":    func(f *ladderMergeFixture) { f.prov.State.PRs[0].State = gitprov.PRClosed },
+	} {
+		t.Run(want, func(t *testing.T) {
+			f, l, req := judgeFixture(t)
+			set(f)
+			err := l.LaunchLadder(context.Background(), req)
+			if !errors.Is(err, orchestrator.ErrFollowUpRefused) || !strings.Contains(err.Error(), want) {
+				t.Fatalf("err = %v, want a refusal with %q", err, want)
+			}
+			if n := len(f.daemonFixture.run.Executions()); n != 0 {
+				t.Fatalf("%d executions", n)
+			}
+		})
 	}
 }
 

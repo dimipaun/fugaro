@@ -35,7 +35,9 @@ type ladderHost struct {
 
 func (h *ladderHost) Checks(ctx context.Context, n int, sha string) ([]gitprov.CheckRun, error) {
 	if h.checksErr != nil {
-		return nil, h.checksErr()
+		if err := h.checksErr(); err != nil {
+			return nil, err
+		}
 	}
 	return h.Provider.Checks(ctx, n, sha)
 }
@@ -394,17 +396,27 @@ func TestLadderSwitchedOffNoLongerMerges(t *testing.T) {
 			}
 		})
 	}
-	// Switched off while the gate is reading.
-	f := newLadderE2E(t)
-	f.cycles(2)
-	f.host.checksErr = func() error {
-		f.config(false, "Docs may merge.")
-		f.host.checksErr = nil
-		return gitprov.ErrChecksUnsupported
-	}
-	f.cycles(1)
-	if f.merged() {
-		t.Fatal("merged")
+	// Switched off at the gate's last read, with everything green.
+	for name, draft := range map[string]bool{"merge": false, "ready": true} {
+		t.Run("while the gate reads, "+name, func(t *testing.T) {
+			f := newLadderE2E(t)
+			f.prov.State.PRs[0].Draft = draft
+			f.cycles(2)
+			f.host.checksErr = func() error {
+				f.config(false, "Docs may merge.")
+				return nil
+			}
+			f.cycles(1)
+			if f.merged() || f.prov.Snapshot().PRs[0].Draft != draft {
+				t.Fatalf("merged %v, draft %v", f.merged(), f.prov.Snapshot().PRs[0].Draft)
+			}
+			f.host.checksErr = nil
+			f.config(true, "Docs may merge.")
+			f.cycles(2)
+			if !f.merged() {
+				t.Fatal("not merged once the switch is back on: the case proves nothing")
+			}
+		})
 	}
 }
 

@@ -111,18 +111,44 @@ func (l *orchestratorLadderLauncher) pins(ctx context.Context, w orchestrator.Wo
 	return out, nil
 }
 
-// review launches one review of the pull request, in the review job.
+// ladderPlanErr sorts an error met while a run is planned: what the setup or the
+// item says is refused at once, a hold or an outage is busy.
+func ladderPlanErr(err error) error {
+	var held *orchestrator.LaunchHeld
+	err = holdForPool(err)
+	if ExitCode(err) == ExitUserError && !errors.As(err, &held) && !errors.Is(err, errDifferentTask) {
+		return followUpRefused(err)
+	}
+	return ladderStartErr(err)
+}
+
+// ladderStartErr sorts an error met while a run is started. Only what is known
+// to last is refused: a start's user errors include a spent budget and a pull
+// request a run is going on.
+func ladderStartErr(err error) error {
+	var item *orchestrator.ItemRefused
+	switch {
+	case errors.Is(err, errDifferentTask):
+		return followUpRefused(staleRunID{err})
+	case errors.As(err, &item):
+		return followUpRefused(item)
+	}
+	return followUpBusy(holdForPool(tagLaunchError(err)))
+}
+
+// review launches one review of the pull request, in the review job. It carries
+// none of the item's publications, so it publishes nothing.
 func (l *orchestratorLadderLauncher) review(ctx context.Context, req orchestrator.LadderRequest, slug string, pr int, pins []string) error {
 	env, warn, w := l.base.env, l.base.stderr, req.Item
-	if len(w.Publish) > 0 {
-		return followUpRefused(userErr("item %s declares publications, which a review run cannot carry", oneLine(w.ID)))
-	}
+	// Holds off the daemon's binary handover, as Launch does.
+	l.base.started.begin()
+	defer l.base.started.done()
 	if err := errors.Join(checkReviewService(env), checkReviewJobAdmitted()); err != nil {
 		return followUpRefused(err)
 	}
 	rr, err := resolveLaunchRecipe(ctx, env, env.repoProvider(w.Repo, checkoutOf(ctx, w.Repo)()), w.Repo, reviewOnlyRecipe, time.Now())
 	if err != nil {
-		return followUpBusy(err)
+		return ladderPlanErr(err)
 	}
 	if rr.Recipe.Mode != recipe.ModeReview {
 		return followUpRefused(userErr("the recipe %s is shadowed by one that is not a review; rename that one", reviewOnlyRecipe))
@@ -130,7 +156,7 @@ func (l *orchestratorLadderLauncher) review(ctx context.Context, req orchestrato
 	o := &runOptions{repo: w.Repo, pr: []int{pr}, runID: req.RunID, title: launchTitle(w.Title), planTask: w.PlanTask, contextRepos: pins}
 	_, spec, err := reviewSpec(ctx, env, o, rr, "", 0, warn)
 	if err != nil {
-		return followUpBusy(err)
+		return ladderPlanErr(err)
 	}
 	spec.Mode = recipe.ModeReview
 	if err := spec.Validate(); err != nil {
@@ -140,7 +166,7 @@ func (l *orchestratorLadderLauncher) review(ctx context.Context, req orchestrato
 		return followUpBusy(err)
 	}
 	if _, err := finishLaunch(ctx, env, o, slug, spec, false, false, warn, false); err != nil {
-		return followUpBusy(err)
+		return ladderStartErr(err)
 	}
 	return nil
 }
@@ -174,18 +200,14 @@ func (l *orchestratorLadderLauncher) judge(ctx context.Context, req orchestrator
 	spec := orchestrator.Spec{ItemID: w.ID, Repo: w.Repo, Recipe: req.Recipe, Title: w.Title}
 	_, ts, err := base.prepare(ctx, spec, fmt.Sprintf("Judge pull request #%d at %s.", pr, req.HeadSHA), req.RunID)
 	if err != nil {
-		var item *orchestrator.ItemRefused
-		if errors.As(err, &item) {
-			return followUpRefused(item)
-		}
-		return followUpBusy(tagLaunchError(err))
+		return ladderStartErr(err)
 	}
 	store := runstore.Open(base.env.bucket.Bucket, slug, req.RunID)
 	if err := store.PutFile(ctx, runstore.MergeJudgeInputName, brief, "application/json"); err != nil {
 		return followUpBusy(remote(err))
 	}
 	if _, err := launchRun(ctx, base.env, slug, ts, time.Now()); err != nil {
-		return followUpBusy(holdForPool(tagLaunchError(err)))
+		return ladderStartErr(err)
 	}
 	return nil
 }

@@ -256,8 +256,7 @@ func (r orchestratorLadderMerge) reviewAt(ctx context.Context, item orchestrator
 		if is.Severity == "minor" {
 			out.Findings.List = append(out.Findings.List, orchestrator.Finding{Severity: orchestrator.SeverityLow, Path: is.File, Key: key})
 		} else {
-			// First, because the gate keeps the first of two findings with one key.
-			out.Findings.List = slices.Insert(out.Findings.List, 0, orchestrator.Finding{Severity: orchestrator.SeverityCritical, Path: is.File, Key: key})
+			out.Findings.List = append(out.Findings.List, orchestrator.Finding{Severity: orchestrator.SeverityCritical, Path: is.File, Key: key})
 		}
 		out.Brief = append(out.Brief, runner.MergeJudgeFinding{Key: key, Summary: is.Summary, File: is.File, Fix: is.Fix})
 	}
@@ -310,6 +309,12 @@ func (r orchestratorLadderMerge) freshLocal() (*localcfg.Config, error) {
 		return nil, fmt.Errorf("%s now names another project: restart the orchestrator", path)
 	}
 	return lc, nil
+}
+
+// enabled is the switch as the file has it now.
+func (r orchestratorLadderMerge) enabled() (bool, error) {
+	lc, err := r.freshLocal()
+	return err == nil && lc.EscalationEnabled(), err
 }
 
 // rulesOf reads the merge rules and the paths that need a person from the

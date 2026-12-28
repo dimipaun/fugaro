@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -136,17 +137,52 @@ func TestLaunchLadderReviewRunsInTheReviewJob(t *testing.T) {
 	var warn strings.Builder
 	l := &orchestratorLadderLauncher{base: &orchestratorLauncher{env: env, stderr: &warn, started: &launchInFlight{}}}
 	req := orchestrator.LadderRequest{Item: ladderItemOf(), RunID: fuID, Recipe: reviewOnlyRecipe}
+	req.Item.Publish = []string{"sdk"}
+	held := false
+	f.run.SetOnRun(func(gcpfake.RunCall) { held = l.base.started.busy() })
 	for range 2 {
 		if err := l.LaunchLadder(context.Background(), req); err != nil {
 			t.Fatalf("%v\n%s", err, warn.String())
 		}
 	}
 	calls := f.run.RunRequests()
-	if len(calls) != 1 || calls[0].Env["FUGARO_REVIEW_JOB"] != "1" {
-		t.Fatalf("calls = %+v", calls)
+	if len(calls) != 1 || calls[0].Env["FUGARO_REVIEW_JOB"] != "1" || !held {
+		t.Fatalf("calls = %+v, binary handover held off %v", calls, held)
 	}
 	got := readSpec(t, f.cloudFixture, fuID)
-	if got.Mode != recipe.ModeReview || len(got.ReviewPRs) != 1 || got.ReviewPRs[0] != 7 || got.Title != "land the daemon" {
+	if got.Mode != recipe.ModeReview || len(got.ReviewPRs) != 1 || got.ReviewPRs[0] != 7 || len(got.Publish) != 0 || got.Title != "land the daemon" {
 		t.Fatalf("task = %+v", got)
+	}
+}
+
+// An error the review would meet on every try is refused at once.
+func TestLaunchLadderReviewRefusesAPermanentError(t *testing.T) {
+	f, l, req := ladderFixture(t)
+	req.Recipe = reviewOnlyRecipe
+	l.base.env.lc.CredentialsService = nil
+	service := l.LaunchLadder(context.Background(), req)
+	if !errors.Is(service, orchestrator.ErrFollowUpRefused) {
+		t.Errorf("no service: %v, want a refusal", service)
+	}
+	if n := len(f.run.Executions()); n != 0 {
+		t.Fatalf("%d executions", n)
+	}
+	for name, tc := range map[string]struct {
+		err  error
+		want error
+	}{
+		"user error":     {userErr("no such workflow"), orchestrator.ErrFollowUpRefused},
+		"different task": {userErr("run ID x %w", errDifferentTask), orchestrator.ErrStaleRunID},
+		"full project":   {userErr("%w", &orchestrator.LaunchHeld{By: "a full project", Err: errors.New("full")}), orchestrator.ErrFollowUpBusy},
+		"no pool":        {userErr("%w", &noPoolError{}), orchestrator.ErrFollowUpBusy},
+		"an outage":      {remote(errors.New("timeout")), orchestrator.ErrFollowUpBusy},
+	} {
+		if got := ladderPlanErr(tc.err); !errors.Is(got, tc.want) {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+	// A start's user errors include a spent budget, which passes by itself.
+	if got := ladderStartErr(userErr("the budget is spent")); !errors.Is(got, orchestrator.ErrFollowUpBusy) {
+		t.Errorf("start: %v, want busy", got)
 	}
 }

@@ -1559,3 +1559,18 @@ func TestLadderTellsTheHookThereIsNoRoom(t *testing.T) {
 		t.Fatalf("NoRoom = %v, want false then true", got)
 	}
 }
+
+// A node too full for the hook's write is named once, not an error every cycle.
+func TestLadderHookOnAFullNodeIsNamed(t *testing.T) {
+	now := o6Now()
+	e := ledger(escalation.R3, 2, step("", escalation.R3, escalation.ReasonAge, now.Add(-time.Hour), headA))
+	w, its := spentOn(t, "wi-1", now, &e)
+	h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{w}, its), now)
+	l.reads["wi-1"] = reading(rigor.Pro, time.Hour, headA)
+	h.tick.Ladder.Beyond = func(context.Context, orchestrator.WorkItem, escalation.Step, escalation.Reason, orchestrator.LadderReading) (orchestrator.LadderAct, error) {
+		return orchestrator.LadderIdle, fmt.Errorf("the hook: %w", orchestrator.ErrTooLarge)
+	}
+	if rep := h.step(); len(rep.Overflow) != 1 || rep.LadderErr != nil {
+		t.Fatalf("overflow %+v, LadderErr %v", rep.Overflow, rep.LadderErr)
+	}
+}

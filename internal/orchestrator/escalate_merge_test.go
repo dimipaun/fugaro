@@ -2983,3 +2983,34 @@ func TestR3NoLaunchOnANodeThatCannotTakeIt(t *testing.T) {
 		t.Fatalf("err %v, asked %+v; want nothing launched", err, m.stub.asked)
 	}
 }
+
+// Paths nobody listed are paths nobody cleared.
+func TestR3NoAskPathsNeedsAPerson(t *testing.T) {
+	m := gateCase(t, o6Now(), func(_ *beyondHarness, r *orchestrator.MergeReading) { r.AskPaths = nil })
+	refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.GatePathNeedsPerson))
+}
+
+func TestR3ReplacesAStaleRunID(t *testing.T) {
+	m := landable(t, o6Now(), mergeReviewRun, mergeJudgeRun)
+	read := mergePass(headA)
+	read.Scored, read.ReviewRun = false, ""
+	m.reader.reads["wi-1"] = read
+	m.seams.Launch = staleRun{m.stub, mergeReviewRun}
+	m.act("wi-1", r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA))
+	if len(m.stub.launched) != 1 || m.stub.launched[0].RunID != mergeJudgeRun {
+		t.Fatalf("launched %+v, want the second id", m.stub.launched)
+	}
+}
+
+// staleRun refuses one run id as holding another task.
+type staleRun struct {
+	*mergeStub
+	id string
+}
+
+func (s staleRun) LaunchLadder(ctx context.Context, req orchestrator.LadderRequest) error {
+	if req.RunID == s.id {
+		return fmt.Errorf("%w: %w", orchestrator.ErrFollowUpRefused, orchestrator.ErrStaleRunID)
+	}
+	return s.mergeStub.LaunchLadder(ctx, req)
+}
