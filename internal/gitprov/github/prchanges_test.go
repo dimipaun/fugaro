@@ -1,0 +1,101 @@
+package github
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/dimipaun/fugaro/internal/gitprov"
+)
+
+// changesHandler answers pull request 12 at each of heads in turn (the last one
+// for good) and its files listing through files.
+func changesHandler(heads []string, files func(w http.ResponseWriter, r *http.Request)) func(http.ResponseWriter, *http.Request) bool {
+	return func(w http.ResponseWriter, r *http.Request) bool {
+		switch r.URL.Path {
+		case "/repos/acme/web/pulls/12":
+			io.WriteString(w, pullJSON(12, "T", heads[0], false))
+			if len(heads) > 1 {
+				heads = heads[1:]
+			}
+		case "/repos/acme/web/pulls/12/files":
+			files(w, r)
+		default:
+			return false
+		}
+		return true
+	}
+}
+
+func TestPRChangesReportsBothSidesOfARename(t *testing.T) {
+	p := fakeAPI(t, changesHandler([]string{mergeHead}, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "" {
+			w.Header().Set("Link", fmt.Sprintf(`<http://%s/repos/acme/web/pulls/12/files?per_page=100&page=2>; rel="next"`, r.Host))
+			io.WriteString(w, `[{"filename": "docs/a.go", "previous_filename": "auth/a.go", "status": "renamed", "changes": 0},
+				{"filename": "b.go", "status": "modified", "changes": 2, "patch": "@@ -1 +1 @@"}]`)
+			return
+		}
+		io.WriteString(w, `[{"filename": "c.go", "status": "added", "changes": 1, "patch": "@@ +1 @@"}]`)
+	}))
+	got, err := p.PRChanges(ctx, 12, mergeHead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []gitprov.PRChange{
+		{Path: "docs/a.go", PreviousPath: "auth/a.go"},
+		{Path: "b.go", Patch: "@@ -1 +1 @@"},
+		{Path: "c.go", Patch: "@@ +1 @@"},
+	}
+	if !slices.Equal(got.Files, want) || got.Truncated || got.PatchTruncated {
+		t.Fatalf("PRChanges = %+v", got)
+	}
+}
+
+func TestPRChangesWithNoPatchIsPatchTruncated(t *testing.T) {
+	for _, file := range []string{
+		`{"filename": "big.go", "status": "modified", "changes": 9000}`,
+		`{"filename": "logo.png", "status": "added", "changes": 0}`,
+		`{"filename": "b.go", "previous_filename": "a.go", "status": "renamed", "changes": 3}`,
+	} {
+		p := fakeAPI(t, changesHandler([]string{mergeHead}, func(w http.ResponseWriter, _ *http.Request) {
+			io.WriteString(w, "["+file+"]")
+		}))
+		got, err := p.PRChanges(ctx, 12, mergeHead)
+		if err != nil || !got.PatchTruncated {
+			t.Errorf("PRChanges of %s = %+v, %v; want PatchTruncated", file, got, err)
+		}
+	}
+}
+
+func TestPRChangesRefusesAMovedHead(t *testing.T) {
+	for name, heads := range map[string][]string{
+		"before the paging": {mergeOther},
+		"after the paging":  {mergeHead, mergeOther},
+	} {
+		p := fakeAPI(t, changesHandler(heads, func(w http.ResponseWriter, _ *http.Request) {
+			io.WriteString(w, `[]`)
+		}))
+		if _, err := p.PRChanges(ctx, 12, mergeHead); !errors.Is(err, gitprov.ErrHeadMoved) {
+			t.Errorf("%s: PRChanges = %v, want ErrHeadMoved", name, err)
+		}
+	}
+}
+
+func TestPRChangesAtTheLimitIsTruncated(t *testing.T) {
+	page := "[" + strings.TrimSuffix(strings.Repeat(`{"filename": "a.go", "patch": "@@"},`, 100), ",") + "]"
+	pages := 0
+	p := fakeAPI(t, changesHandler([]string{mergeHead}, func(w http.ResponseWriter, r *http.Request) {
+		if pages++; pages < changesMaxPages {
+			w.Header().Set("Link", fmt.Sprintf(`<http://%s/repos/acme/web/pulls/12/files?page=%d>; rel="next"`, r.Host, pages+1))
+		}
+		io.WriteString(w, page)
+	}))
+	got, err := p.PRChanges(ctx, 12, mergeHead)
+	if err != nil || !got.Truncated || len(got.Files) != changesLimit {
+		t.Fatalf("PRChanges = %d files, truncated %v, %v", len(got.Files), got.Truncated, err)
+	}
+}

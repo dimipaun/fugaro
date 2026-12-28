@@ -3,6 +3,7 @@ package orchestrator_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -583,7 +584,7 @@ func r4Step() escalation.Step { return escalation.Step{Rung: escalation.R4} }
 // r3Read is the ladder's reading of the item at the head under judgement.
 // Nothing in it but the head and a run under way reaches the gate.
 func r3Read(head string) orchestrator.LadderReading {
-	return orchestrator.LadderReading{Read: true, Mode: rigor.POC, Elapsed: 4 * time.Hour, Churn: escalation.KindNone, HeadSHA: head}
+	return orchestrator.LadderReading{Read: true, PROpen: true, Stalled: true, Mode: rigor.POC, Elapsed: 4 * time.Hour, Churn: escalation.KindNone, HeadSHA: head}
 }
 
 // landable is a harness whose gate passes on the whole of D1245's evidence.
@@ -2599,6 +2600,52 @@ func TestR3MergedPullRequestLeavesTheItemStopped(t *testing.T) {
 	// left standing, and one of them here, from the cycle that stops it.
 	if len(m.host.calls) != 2 {
 		t.Fatalf("the host was asked %v, and a stopped item is no reason to ask it anything", m.host.calls)
+	}
+}
+
+// TestR3RefusedLaunchAsksOnce: a failed hook does not end the cycle, and a
+// refused rung 3 launch is not tried again while its question stands.
+func TestR3RefusedLaunchAsksOnce(t *testing.T) {
+	now := o6Now()
+	m := newBeyondHarness(t, now, []string{mergeReviewRun, mergeJudgeRun},
+		beyondItem("wi-1", r3Ledger(now, headA, 2)))
+	m.host.head, m.host.checks = headA, mergeGreen()
+	uncovered := mergePass(headA)
+	uncovered.Scored, uncovered.ReviewRun = false, ""
+	m.reader.reads["wi-1"] = uncovered
+
+	l := &ladderStub{t: t, reads: map[string]orchestrator.LadderReading{
+		"wi-1": reading(rigor.POC, 4*time.Hour, headA),
+	}}
+	seams := l.seams(escalation.DefaultThresholds())
+	refusing := m.seams
+	launcher := &ladderStub{t: t, launchErr: fmt.Errorf("%w: no review job", orchestrator.ErrFollowUpRefused)}
+	refusing.Launch = launcher
+	seams.Beyond = refusing.Beyond()
+	tick := &orchestrator.Tick{
+		Store:    m.node,
+		Runs:     ladderNoRuns{},
+		Launcher: &o6Launcher{},
+		Mint:     func(time.Time) (string, error) { return mergeRun, nil },
+		Caps:     o6Caps(),
+		Now:      clockAt(now),
+		Ladder:   seams,
+		Notifier: m.sink,
+	}
+	step := func() {
+		t.Helper()
+		if rep, err := tick.Step(context.Background()); err != nil || rep.LadderErr != nil {
+			t.Fatalf("the cycle ended as %v, %v", err, rep.LadderErr)
+		}
+	}
+	step()
+	if q := m.question("wi-1").Question; !strings.Contains(q, "no review job") {
+		t.Fatalf("the question reads %q, want the refusal's reason", q)
+	}
+	launcher.launchErr = nil
+	step()
+	if len(launcher.launched) != 0 {
+		t.Fatalf("launched %+v over a question that stands", launcher.launched)
 	}
 }
 

@@ -92,6 +92,9 @@ type Config struct {
 	// conflict guard, not a fence. The json tag keeps an absent key out of
 	// the resolved config's hash.
 	ReadonlyPaths []string `yaml:"readonly_paths,omitempty" json:"readonly_paths,omitempty"`
+	// Merge is the repository's merge rules, read at the base branch and never
+	// from a pull request. The pointer keeps an absent block out of the hash.
+	Merge *Merge `yaml:"merge,omitempty" json:"merge,omitempty"`
 
 	// Layer is the project layer Resolve resolved this config over, nil
 	// for none. It is never part of the file or of SHA256: a consumer that

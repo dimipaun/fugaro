@@ -125,6 +125,10 @@ type State struct {
 	// passed: the caller's ChecksState reads an empty set as CIUnknown, and
 	// a test that wants a green commit must say which checks said so.
 	Checks map[string][]gitprov.CheckRun `json:"checks,omitempty"`
+	// Changes is a pull request's changed files at a head commit
+	// (gitprov.PRChangesReader). A commit this map does not name is a read
+	// that fails, never a pull request that changes nothing.
+	Changes map[string]gitprov.PRChanges `json:"changes,omitempty"`
 }
 
 // Provider is a fake git host.
@@ -256,6 +260,13 @@ func (p *Provider) Snapshot() State {
 		st.Checks = make(map[string][]gitprov.CheckRun, len(p.State.Checks))
 		for sha, runs := range p.State.Checks {
 			st.Checks[sha] = slices.Clone(runs)
+		}
+	}
+	if p.State.Changes != nil {
+		st.Changes = make(map[string]gitprov.PRChanges, len(p.State.Changes))
+		for sha, c := range p.State.Changes {
+			c.Files = slices.Clone(c.Files)
+			st.Changes[sha] = c
 		}
 	}
 	return st
@@ -894,6 +905,30 @@ func (p *Provider) Checks(_ context.Context, number int, sha string) ([]gitprov.
 		return nil, err
 	}
 	return slices.Clone(p.State.Checks[sha]), nil
+}
+
+// PRChanges implements gitprov.PRChangesReader: what State.Changes holds for
+// the head the pull request is at, which must be expectedHeadSHA.
+func (p *Provider) PRChanges(ctx context.Context, number int, expectedHeadSHA string) (gitprov.PRChanges, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var none gitprov.PRChanges
+	if err := p.load(); err != nil {
+		return none, err
+	}
+	st, err := p.findLocked(number)
+	if err != nil {
+		return none, err
+	}
+	if err := p.checkHeadLocked(ctx, st, expectedHeadSHA); err != nil {
+		return none, err
+	}
+	c, ok := p.State.Changes[expectedHeadSHA]
+	if !ok {
+		return none, fmt.Errorf("fake provider: PR #%d records no changed files at %s", number, expectedHeadSHA)
+	}
+	c.Files = slices.Clone(c.Files)
+	return c, nil
 }
 
 // checkHeadLocked refuses a head-bound call that the state cannot bind: no

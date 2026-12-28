@@ -349,9 +349,8 @@ type Report struct {
 	// NotifyErr is a notification a sink would not take. It never fails the
 	// cycle: what a cycle must not lose is the write behind the notification.
 	NotifyErr error
-	// LadderErr is a ladder comment a host would not take, which never fails
-	// the cycle for the same reason: the comment is a channel and the ledger
-	// is the record.
+	// LadderErr is what the ladder could not do for some items: a read, a
+	// launch, a hook or a comment. None fails the cycle.
 	LadderErr error
 	// ResumeErr is the pauses the cycle would not resume and why: a node this
 	// release cannot read, and a pause a launcher would not start. It never
