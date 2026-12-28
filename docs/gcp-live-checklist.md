@@ -29520,8 +29520,8 @@ It refuses a repository with no `shards`, a project naming `belong` and a coding
 - **nobuild.** No build record, and no build line in the status section.
 
 ```sh
-bash scripts/live-checks/check-1300-build-shards.sh --checkout <the checkout> --file <a file only app-a selects> --shard-a app-a --shard-b app-b --gate-workflow <name> --agent-workflow <name> --nobuild-workflow <name> --base-ref main --dry-run   # calls NOTHING
-bash scripts/live-checks/check-1300-build-shards.sh --checkout <the checkout> --file <a file only app-a selects> --shard-a app-a --shard-b app-b --gate-workflow <name> --agent-workflow <name> --nobuild-workflow <name> --base-ref main
+bash scripts/live-checks/check-1300-build-shards.sh --checkout <the checkout> --file <a file only app-a selects> --shard-a app-a --shard-b app-b --gate-workflow <name> --agent-workflow <name> --nobuild-workflow <name> [--gate-recipe <name>] --base-ref main --dry-run   # calls NOTHING
+bash scripts/live-checks/check-1300-build-shards.sh --checkout <the checkout> --file <a file only app-a selects> --shard-a app-a --shard-b app-b --gate-workflow <name> --agent-workflow <name> --nobuild-workflow <name> [--gate-recipe <name>] --base-ref main
 ```
 
 It refuses a repository that is not version 2, names it does not find in `fugaro.yaml`, a project naming `belong` and a coding agent's session. A run still going after `CHECK1300_WAIT_SECONDS` (default 7200) reads UNVERIFIED, as does a status section it cannot read (no `gh`, no pull request). The block ends `CHECK 1300 RESULT: <verdict> (exit N)`: 0 PASS, 1 FAIL, 2 stopped, 3 UNVERIFIED.

@@ -21,7 +21,7 @@
 # Usage:      bash scripts/live-checks/check-1300-build-shards.sh \
 #               --checkout <a checkout> --file <path under A, outside B> \
 #               --shard-a <name> --shard-b <name> --gate-workflow <name> \
-#               --agent-workflow <name> --nobuild-workflow <name> [--base-ref main] [--dry-run]
+#               --agent-workflow <name> --nobuild-workflow <name> [--gate-recipe <name>] [--base-ref main] [--dry-run]
 #             --dry-run prints the plan and calls NOTHING.
 # Needs:      bash, mktemp, python3, fugaro; gh for the status-section rows (a
 #             row it cannot read is UNVERIFIED). Knobs: CHECK1300_WAIT_SECONDS
