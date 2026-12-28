@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/craft"
+	"github.com/dimipaun/fugaro/internal/engine"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/yamledit"
@@ -60,10 +62,10 @@ credential is around.
 The table is this project's: it lives in this machine's own config, under the
 ` + "`model_routing:`" + ` key, and a repository's ` + "`fugaro.yaml`" + ` has no such key.
 
-` + "`fugaro routing ls`" + ` prints the table and, for every model a craft of this
-project runs, the entry that wins and why. ` + "`fugaro routing set`" + ` writes one
-entry — replacing the entry with the same pattern, where it stands — and
-` + "`fugaro routing rm`" + ` takes one out. Both write nothing while the table they
+` + "`fugaro routing ls`" + ` prints the table and, for every model a craft or an
+engine of this project runs, the entry that wins and why. ` + "`fugaro routing set`" + `
+writes one entry — replacing the entry with the same pattern, where it stands —
+and ` + "`fugaro routing rm`" + ` takes one out. Both write nothing while the table they
 would leave is one the checks refuse, and every refusal names the fix.
 
 ` + "`ls`" + ` is offline: it reads this machine's files and reaches no bucket, no
@@ -94,12 +96,13 @@ The table is printed entry by entry, in the order the project wrote it, with eac
 entry's chain spelled the way ` + "`fugaro routing set`" + ` takes it.
 
 Below it is one row per model a run of this project can be served on — the five
-crafts' resolved models, the four models ` + "`agent.models`" + ` pins and each review
-level's ` + "`agent.levels.<level>.model`" + `, out of the agent the run resolves (this
-checkout's file over the project layer's defaults) — with the entry that answers
-it and why that entry won: the only entry that matches, the longest of several
-patterns, or an exact ID over the patterns that also match. A model no entry
-matches is a run that cannot start, and the row says so.
+crafts' resolved models, the four models ` + "`agent.models`" + ` pins, each review
+level's ` + "`agent.levels.<level>.model`" + ` out of the agent the run resolves (this
+checkout's file over the project layer's defaults), and the models the project's
+` + "`engines`" + ` catalog's crafts name — with the entry that answers it and why that
+entry won: the only entry that matches, the longest of several patterns, or an
+exact ID over the patterns that also match. A model no entry matches is a run
+that cannot start, and the row says so.
 
 The read is offline: it reaches no bucket, no database and no host.`,
 		Args: cobra.NoArgs,
@@ -232,7 +235,7 @@ func writeRoutingLs(cmd *cobra.Command, doc routingLsDoc) error {
 	}
 	fmt.Fprintln(w)
 	if len(doc.Models) == 0 {
-		fmt.Fprintln(w, "no craft, pin or review level of this project names a model, so nothing here is routed")
+		fmt.Fprintln(w, "no craft, pin, review level or engine of this project names a model, so nothing here is routed")
 		return nil
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
@@ -253,6 +256,11 @@ func writeRoutingLs(cmd *cobra.Command, doc routingLsDoc) error {
 type routingModel struct {
 	model  string
 	crafts []string
+	// engineOnly is a model no craft, no pin and no review level of the
+	// project names, which only an entry of the engines catalog reaches. Such a
+	// model is judged by its own rule (routingJudged): a write is refused over
+	// it only where the edit leaves unrouted a model the table routed.
+	engineOnly bool
 }
 
 // routingModels is every model a run of this project can be served on, as this
@@ -268,6 +276,17 @@ type routingModel struct {
 // block alone: a project layer pinning a model, a role or a review level names
 // a model every repository of the project runs on, and the table a write is
 // refused over has to carry it.
+//
+// The engines catalog is the fourth, and it is the local config's own: an entry
+// of it names its crafts' models the way the project's crafts do, and a run that
+// picks the engine cannot start without an entry for them either (D4122, D4131,
+// R1, R22). Each engine is read on the lineup a run would really resolve
+// (engine.Resolve with the engine named as the pick), so `extends` and craft
+// inheritance are applied and a model two engines name is one row. Only a model
+// neither the crafts nor the agent names is marked engineOnly, and the mark is
+// what keeps the two rules apart: a model a craft runs is judged against every
+// write, an engine's own model only against the write that leaves it unrouted
+// (routingJudged).
 //
 // Where that resolution is not available — this directory is no checkout, or
 // the file is one the rules refuse — both documents are read as they stand
@@ -312,7 +331,7 @@ func routingModels(cmd *cobra.Command, lc *localcfg.Config) ([]routingModel, err
 	}
 
 	var out []routingModel
-	add := func(model, craftName string) {
+	add := func(model, craftName string, engineOnly bool) {
 		if model == "" {
 			return
 		}
@@ -320,9 +339,12 @@ func routingModels(cmd *cobra.Command, lc *localcfg.Config) ([]routingModel, err
 			if craftName != "" && !slices.Contains(out[i].crafts, craftName) {
 				out[i].crafts = append(out[i].crafts, craftName)
 			}
+			// A model the project names is never engineOnly, whatever order the
+			// two lists are read in.
+			out[i].engineOnly = out[i].engineOnly && engineOnly
 			return
 		}
-		m := routingModel{model: model}
+		m := routingModel{model: model, engineOnly: engineOnly}
 		if craftName != "" {
 			m.crafts = []string{craftName}
 		}
@@ -330,20 +352,68 @@ func routingModels(cmd *cobra.Command, lc *localcfg.Config) ([]routingModel, err
 	}
 	for _, name := range config.CraftNames {
 		for _, model := range eff[name].Models.Or(eff[name].Model) {
-			add(model, name)
+			add(model, name, false)
 		}
 	}
 	for _, agent := range agents {
 		for _, model := range agent.PinnedModels() {
-			add(model, "")
+			add(model, "", false)
 		}
 		for _, l := range []*config.LevelSetting{agent.Levels.L1, agent.Levels.L2, agent.Levels.L3} {
 			if l != nil {
-				add(l.Model, "")
+				add(l.Model, "", false)
 			}
 		}
 	}
+	for _, name := range slices.Sorted(maps.Keys(lc.Engines)) {
+		_, lineup := engine.Resolve(engine.Config{Catalog: lc.Engines, Project: name}, engine.Request{})
+		for _, craft := range config.CraftNames {
+			c := lineup.Of(craft)
+			for _, model := range c.Models.Or(c.Model) {
+				add(model, craft, true)
+			}
+		}
+	}
+	// A row's crafts are in config.CraftNames' order, the order the schema
+	// states (schemas/routing-ls.schema.json). The engines are read after the
+	// project's own crafts, so a model both of them name would otherwise list
+	// the project's later craft first.
+	for i := range out {
+		slices.SortFunc(out[i].crafts, func(a, b string) int {
+			return slices.Index(config.CraftNames, a) - slices.Index(config.CraftNames, b)
+		})
+	}
 	return out, nil
+}
+
+// routingJudged is the models of routingModels a write is judged over.
+//
+// Every model a craft, a pin or a review level names is judged, because the
+// table is what a run of any of them needs. A model only an engine names is
+// judged only where the edit leaves unrouted a model the old table routed: the
+// publish refuses such a state (EngineRoutingProblems reads the resolver alone,
+// D4131), and the write that makes it is this one. Every other engine-only model
+// is left out, because a table that does not route it already is a state this
+// edit did not make and cannot mend — judging it would refuse every write of a
+// table carrying one such model, the write that routes it included, so two
+// unrouted engine models would keep each other unrouted and no edit could be
+// made at all.
+func routingJudged(old, next routing.Table, models []routingModel) []string {
+	out := make([]string, 0, len(models))
+	for _, m := range models {
+		if m.engineOnly && !(routingRoutes(old, m.model) && !routingRoutes(next, m.model)) {
+			continue
+		}
+		out = append(out, m.model)
+	}
+	return out
+}
+
+// routingRoutes reports whether a table answers a model at all: the resolver's
+// own question, which is the one the publish's engine check asks (D4131).
+func routingRoutes(table routing.Table, model string) bool {
+	_, err := routing.Resolve(table, model)
+	return err == nil
 }
 
 // routingWinner is the entry a model goes out on and why it won.
@@ -633,11 +703,7 @@ func routingWrite(cmd *cobra.Command, command, what string, edit func(routing.Ta
 	if err != nil {
 		return err
 	}
-	names := make([]string, 0, len(models))
-	for _, m := range models {
-		names = append(names, m.model)
-	}
-	if err := routingRefuse(cmd, seeded, next, names); err != nil {
+	if err := routingRefuse(cmd, seeded, seeded.ModelRouting, next, models); err != nil {
 		return err
 	}
 	old, err := settingsReadDocument(settingsTarget{kind: settingsDocLocal, path: sel.Path})
@@ -676,21 +742,20 @@ const routingNotLive = "the routing table is saved and is not live yet: run `%s 
 
 // routingChecks is the table judged against the project it belongs to: the
 // project's own credentials and pools, its provider entries, its budget and the
-// models a run of it can be served on.
+// models a run of it can be served on (routingJudged, which leaves out the
+// engine-only models this edit does not leave unrouted).
 //
 // Every member is the project's and not a repository's, because the table is the
 // project's (contract-table.md). Check50Passed is left false: nothing in this
 // release records Check 50 as run (reconciliation O3), and the fail-closed
 // answer is the one a table carrying a routed Claude must meet.
-func routingChecks(cmd *cobra.Command, lc *localcfg.Config, table routing.Table) (routing.Checks, error) {
-	in := routingCheckInput(lc, table)
+func routingChecks(cmd *cobra.Command, lc *localcfg.Config, old, next routing.Table) (routing.Checks, error) {
+	in := routingCheckInput(lc, next)
 	models, err := routingModels(cmd, lc)
 	if err != nil {
 		return routing.Checks{}, err
 	}
-	for _, m := range models {
-		in.Models = append(in.Models, m.model)
-	}
+	in.Models = routingJudged(old, next, models)
 	return in, nil
 }
 
@@ -714,9 +779,12 @@ func routingCheckInput(lc *localcfg.Config, table routing.Table) routing.Checks 
 // sentence, every rule it breaks, and nothing written. It is the one place the
 // refusal is spelled, so `routing set`, `routing rm` and `models add` refuse a
 // table in the same words.
-func routingRefuse(cmd *cobra.Command, lc *localcfg.Config, table routing.Table, models []string) error {
-	in := routingCheckInput(lc, table)
-	in.Models = models
+//
+// old is the table the edit starts from, which is what tells an engine-only
+// model the edit broke from one the table never routed (routingJudged).
+func routingRefuse(cmd *cobra.Command, lc *localcfg.Config, old, next routing.Table, models []routingModel) error {
+	in := routingCheckInput(lc, next)
+	in.Models = routingJudged(old, next, models)
 	problems, warnings := routing.Problems(in)
 	for _, w := range warnings {
 		fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: %s\n", oneLine(w.Message))

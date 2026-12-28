@@ -87,13 +87,45 @@ func doctorRoutingTableChecks(ctx context.Context, cmd *cobra.Command, lc *local
 	// on, and the table has to carry it. A resolution that failed is no model
 	// list rather than a wrong one — the pins and levels this machine cannot
 	// read are the file checks' subject, not this one's.
-	var models []string
+	//
+	// The models only an engine names are read apart, because RT7 reports them
+	// as the publish judges them (D4131) rather than as the crafts are judged:
+	// a model no entry answers — or one two patterns claim — is a failure, and
+	// the publish refuses it; every other problem such a model has, a source
+	// that cannot reach it among them, is a table the publish writes as it
+	// stands, and the warning says so without failing doctor.
+	var models, engineModels []string
 	if ms, err := routingModels(cmd, lc); err == nil {
 		for _, m := range ms {
+			if m.engineOnly {
+				engineModels = append(engineModels, m.model)
+				continue
+			}
 			models = append(models, m.model)
 		}
 	}
-	problems, warnings := modelRoutingProblems(publishedPoolsOr(ctx, lc), repos, models)
+	pools := publishedPoolsOr(ctx, lc)
+	problems, warnings := modelRoutingProblems(pools, repos, models)
+	if len(engineModels) > 0 {
+		// The engine models are asked of the same helper, with the whole model
+		// list beside them: the table's own problems (a chain that reaches
+		// nothing, a source naming an undeclared pool) are the same problems
+		// either way, and only what the second read adds is the engine models'
+		// own.
+		all := append(slices.Clone(models), engineModels...)
+		allProblems, allWarnings := modelRoutingProblems(pools, repos, all)
+		warnings = allWarnings
+		for _, p := range allProblems {
+			if slices.ContainsFunc(problems, func(q routing.Problem) bool { return sameRoutingProblem(p, q) }) {
+				continue
+			}
+			if p.Code == routing.CodeNoEntry || p.Code == routing.CodeTwinPattern {
+				problems = append(problems, p)
+				continue
+			}
+			warnings = append(warnings, p)
+		}
+	}
 	out := make([]doctorCheck, 0, len(problems)+len(warnings)+2)
 	for _, p := range problems {
 		out = append(out, doctorCheck{ID: doctorRoutingTableID,
@@ -115,6 +147,14 @@ func doctorRoutingTableChecks(ctx context.Context, cmd *cobra.Command, lc *local
 	out = append(out, doctorRoutingPauseChecks(lc)...)
 	out = append(out, doctorContinueChecks(lc)...)
 	return out
+}
+
+// sameRoutingProblem is whether two of RT3's problems are one problem: the
+// table's own are the same problem whichever models the checks were handed, so
+// the read that adds the engine models reports them again and they are read
+// once.
+func sameRoutingProblem(a, b routing.Problem) bool {
+	return a.Path == b.Path && a.Code == b.Code && a.Message == b.Message
 }
 
 // doctorRoutingFix is the command that writes what one of RT3's problems asks
