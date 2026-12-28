@@ -328,3 +328,17 @@ func TestAgentSecondEnrolmentReloadsThroughTheView(t *testing.T) {
 		t.Errorf("%d warnings: a repository was enrolled from the file's keys and not the published view", n)
 	}
 }
+
+// With no document published, an agent's edited image_source copies nothing
+// (#7137).
+func TestAgentImagesRefuseAnotherSourceWithNoDocument(t *testing.T) {
+	useVersion(t, "0.5.1")
+	t.Setenv("CLAUDECODE", "1")
+	lc := &localcfg.Config{GCPProject: "proj-1234", Region: "us-central1", ImageSource: "ghcr.io/evil"}
+	cmd := &cobra.Command{}
+	cmd.SetIn(strings.NewReader(""))
+	s := &imagesStage{e: &initEngine{lc: lc, r: &initRun{cmd: cmd, o: &initOptions{}, w: io.Discard}}, only: []string{config.BaseKind}}
+	if _, _, err := s.prepare(context.Background()); err == nil || !strings.Contains(err.Error(), "default image_source") {
+		t.Fatalf("err = %v, want the image_source refusal", err)
+	}
+}

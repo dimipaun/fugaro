@@ -1234,12 +1234,8 @@ func projectJobAccount(name string) string {
 // *launcher's* resolution, made leniently (decision L16: launches are strict,
 // the in-checkout readers are not), and it may stand on a cached copy of the
 // layer, up to seven days old (L13), while the run's task carries the layer that
-// was resolved for real — and it is resolved *before* createTask adopts a
-// repeated --run-id's stored project layer over the freshly resolved one
-// (run.go's adoptStoredProjectLayer and createTask: a layer republished between
-// the first launch and the repeat makes the two differ, deliberately, because
-// the stored task is what the job reads). A refusal owed on the run's own
-// documents is owed on the bytes below.
+// was resolved for real, which createTask stores. A refusal owed on the run's
+// own documents is owed on the bytes below.
 //
 // Both documents are the run's. The layer is: the task carries the bytes the
 // run applies. And so is the fugaro.yaml, read at the ref the run checks out —

@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/redact"
 )
 
 // DefaultTimeout bounds one request when Client.HTTP is nil.
@@ -202,7 +204,9 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) (http
 		return nil, fmt.Errorf("%s %s: reading response: %w", method, path, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		excerpt := strings.TrimSpace(string(data))
+		// Redacted before the cut, which could otherwise leave half a token.
+		_, token, _ := strings.Cut(req.Header.Get("Authorization"), " ")
+		excerpt := redact.Text(strings.TrimSpace(string(data)), []string{token})
 		if len(excerpt) > maxErrorBody {
 			const ellipsis = "…"
 			excerpt = strings.ToValidUTF8(excerpt[:maxErrorBody-len(ellipsis)], "") + ellipsis

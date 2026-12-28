@@ -1032,18 +1032,6 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 	// no execution behind.
 	compression, _ := compressionRequested(ctx, l.env, ts)
 	s := runstore.Open(l.env.bucket.Bucket, slug, ts.RunID)
-	// A re-issued intent whose earlier attempt stored a task but died before
-	// the start: the runner reads the stored task and its layer, whatever this
-	// tick just re-resolved (createTask keeps it), so the gates below must
-	// judge that layer rather than a project layer republished in between. The
-	// alternative is a document the run never reads deciding the launch: a
-	// spurious refusal that leaves the attempt stuck with a failing cycle
-	// every tick, or a gate that passes for a task carrying fields the
-	// deployed image cannot parse. `fugaro run` adopts the stored layer in
-	// this same place and for this same case (finishLaunch).
-	if err := adoptStoredProjectLayer(ctx, s, ts); err != nil {
-		return "", nil, err
-	}
 	// The launch that already went, asked before the gates rather than only
 	// where launchRun asks it, because a gate judging a re-issue judges it as
 	// a first launch. The parallel cap is the one that bites: a crash between
@@ -1070,20 +1058,8 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 			return "", nil, holdForCI(err)
 		}
 	}
-	// The list the gate just read, kept across createTask: createTask keeps a
-	// stored task, and its list may be the job's own writing, so it is rewritten
-	// from the fresh read (as a resume does). The guard is not gatesKnownFailures:
-	// the runner reads the field whatever the recipe, so a launch that gates none
-	// still clears a stored list.
-	gated := ts.KnownFailures
 	if err := createTask(ctx, l.env, s, ts, l.stderr); err != nil {
 		return "", nil, err
-	}
-	if prior == nil {
-		ts.KnownFailures = gated
-		if err := restampKnownFailures(ctx, l.env, s, ts, l.stderr); err != nil {
-			return "", nil, err
-		}
 	}
 	return slug, ts, nil
 }
