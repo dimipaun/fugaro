@@ -3,7 +3,8 @@ package failure
 import "github.com/dimipaun/fugaro/internal/verify"
 
 // ClassForVerify is which class a verify record gives the commit it is about:
-// the record that does not leave sha verified is unverified_final_commit, one
+// the record that does not leave sha verified, or whose suite did not finish
+// (verify.Record.Unfinished), is unverified_final_commit, one
 // that ran the repository's tests and failed on it is tests_failed, and one
 // its own clock stopped before the suite finished is verify_timeout. A record
 // that does leave sha verified — a passing test on that commit, with a clean
@@ -31,6 +32,11 @@ func ClassForVerify(rec verify.Record, sha string) Class {
 		return VerifyTimeout
 	}
 	if !rec.Good() {
+		// Nothing failed by name: the suite did not finish, so the work was
+		// never refused.
+		if rec.Unfinished {
+			return UnverifiedFinalCommit
+		}
 		return TestsFailed
 	}
 	return ""

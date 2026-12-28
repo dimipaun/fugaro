@@ -254,3 +254,53 @@ func TestATimeoutIsNotComparedWith(t *testing.T) {
 		}
 	})
 }
+
+// TestUnfinishedSuite: a command is judged by its own reports, never by a
+// carried failure or another shard's results.
+func TestUnfinishedSuite(t *testing.T) {
+	for name, tc := range map[string]struct {
+		line            string
+		unfinished, own bool
+	}{
+		"results, none failed":      {line: reportLine("p.A") + "; exit 1", unfinished: true},
+		"killed without results":    {line: "kill -9 $$", unfinished: true},
+		"exit 1 without results":    {line: "exit 1"},
+		"passed":                    {line: reportLine("p.A")},
+		"a failed test":             {line: reportLine("p.A", "-p.B") + "; exit 1", own: true},
+		"a failed build":            {line: reportLine("p.A", "-q.[build failed]") + "; exit 1"},
+		"cut off beside incomplete": {line: reportLine("-p.B", "-p.[incomplete]") + "; exit 1"},
+		"another package cut short": {line: reportLine("-p.B", "-q.[incomplete]") + "; exit 1", own: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachForm(t, func(t *testing.T, shard bool) {
+				f := setup(t)
+				testLines(t, f, shard, "true", tc.line)
+				rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest})
+				if rec.Unfinished != tc.unfinished || rec.OwnFailure != tc.own || tc.unfinished && rec.Incomplete == "" {
+					t.Fatalf("unfinished, own = %v, %v, want %v, %v (%+v)", rec.Unfinished, rec.OwnFailure, tc.unfinished, tc.own, rec)
+				}
+			})
+		})
+	}
+	t.Run("a carried failure", func(t *testing.T) {
+		eachForm(t, func(t *testing.T, shard bool) {
+			f := setup(t)
+			testLines(t, f, shard, "true", reportLine("p.A")+"; exit 1")
+			prev := Record{Kind: KindTest, HeadSHA: testutil.Git(t, f.repoDir, "rev-parse", "HEAD"), CleanTree: true,
+				Failed: []string{"p.B"}, Shards: []ShardResult{{Name: "s", Ran: true, Failed: []string{"p.B"}}}}
+			rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Final: true, Prev: &prev})
+			if !rec.Unfinished || rec.OwnFailure || !slices.Equal(rec.Failed, []string{"p.B"}) {
+				t.Fatalf("record = %+v, want it unfinished and p.B carried", rec)
+			}
+		})
+	})
+	t.Run("a shard with no report beside one that passed", func(t *testing.T) {
+		f := setup(t)
+		s := shardedSettings(f, nil, testutil.Git(t, f.repoDir, "rev-parse", "HEAD"), nil)
+		s.Shards = []Shard{{Name: "a", Run: []string{reportLine("p.A")}}, {Name: "b", Run: []string{"exit 1"}}}
+		writeShards(t, f, s)
+		if rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest}); rec.Unfinished {
+			t.Fatalf("record = %+v, want it not unfinished", rec)
+		}
+	})
+}
