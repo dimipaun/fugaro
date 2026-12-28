@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -2833,5 +2834,69 @@ func TestUpdateEngineMoveKeepsAFileCutToTheShell(t *testing.T) {
 	}
 	if got, _, err := r.bucket.Read(context.Background(), config.ReposKey); err != nil || string(got) != string(shell) {
 		t.Errorf("the published layer is %q, err %v, want the shell the cut left:\n%s", got, err, all)
+	}
+}
+
+// The recorded project config generation is gone and this machine otherwise
+// holds what is published: one update moves the engines and publishes them
+// (#7224). A teammate's change still waits, and nothing of it is written over.
+func TestUpdateEngineMoveOverAGoneProjectBase(t *testing.T) {
+	for name, theirs := range map[string]string{
+		"same settings":     "",
+		"a teammate's edit": "engines:\n  other:\n    crafts:\n      coder: {model: claude-opus-5}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newEnginesMovePlainRig(t)
+			r.update(t) // the keys an update adds are in the file and published
+			r.update(t)
+			if theirs != "" {
+				r.publishProject(t, theirs)
+			}
+			data := regexp.MustCompile(`(?m)^project_config_generation: .*$`).ReplaceAll(readJoined(t, r.cfg), []byte(`project_config_generation: "999999999"`))
+			if !strings.Contains(string(data), "999999999") {
+				t.Fatalf("no recorded generation to lose:\n%s", data)
+			}
+			if err := localcfg.WriteConfigFile(r.cfg, data); err != nil {
+				t.Fatal(err)
+			}
+			r.reposFile(t, enginesMoveBlock)
+			read := func() string {
+				data, _, err := r.bucket.ReadMaxStrict(context.Background(), infra.ProjectConfigObject, projectConfigMaxBytes)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(data)
+			}
+			was, file := read(), string(readFile(t, localLayerPath(t)))
+
+			all := r.update(t)
+			if theirs != "" {
+				wantLines(t, all, "the engines wait in the repos file: the bucket no longer holds generation 999999999")
+				if read() != was || string(readFile(t, localLayerPath(t))) != file || len(r.local(t).Engines) != 0 {
+					t.Errorf("a refused move wrote something:\n%s", all)
+				}
+				return
+			}
+			if f, _ := r.repos(t); f.found {
+				t.Errorf("one update left engine keys in the repos file:\n%s", all)
+			}
+			if got := parseLocalConfigBytes(t, []byte(read())).Engines; len(got) == 0 {
+				t.Errorf("the moved engines were not published:\n%s", all)
+			}
+		})
+	}
+}
+
+// The recorded layer generation is gone and the repos file differs from the
+// published layer only in spelling: its engines move in one update (#7224).
+func TestUpdateEngineMoveOverAGoneLayerBaseWithTheSameSettings(t *testing.T) {
+	r := newEnginesMovePlainRig(t)
+	text, _ := r.publishLayer(t, enginesMoveBlock)
+	layerRigFile(t, localLayerPath(t), "# mine\n"+text)
+	r.appendLocal(t, "layer_generation: \"999999999\"\n")
+
+	all := r.update(t)
+	if f, pub := r.repos(t); f.found || pub.found || len(r.local(t).Engines) == 0 {
+		t.Errorf("one update did not move the engines:\n%s", all)
 	}
 }

@@ -88,6 +88,9 @@ type projectPublishResult struct {
 	Merged []byte
 	// Published is the document the bucket held when it was read, nil with none.
 	Published []byte
+	// LostBase is the published generation where the recorded base is gone and
+	// this machine's settings equal the published ones, else 0.
+	LostBase int64
 }
 
 // projectAgentLine is the one line an agent session's publish prints.
@@ -240,6 +243,7 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		if changes, derr := configmerge.Diff(theirs, ours); derr != nil || len(changes) > 0 {
 			return res, gen, false, userErr("nothing was published: the bucket no longer holds generation %d, the base of this change; run fugaro config pull", baseGen)
 		}
+		res.LostBase = gen
 	}
 	published := theirs
 	if baseGen > 0 && !lost {
