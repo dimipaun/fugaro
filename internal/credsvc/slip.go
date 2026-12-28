@@ -1105,6 +1105,7 @@ func (s *Server) grantPool(ctx context.Context, req *SlipGrantRequest, caller gr
 		}
 	}
 	if len(unserved) > 0 {
+		s.log.Info("credsvc: the grant drops pools that do not serve the launcher", "pools", unserved, "run", req.Run)
 		req.Sources = slices.DeleteFunc(slices.Clone(req.Sources), func(g creds.GrantSource) bool {
 			return routing.Kind(g.Kind) == routing.KindPool && slices.Contains(unserved, g.Pool)
 		})

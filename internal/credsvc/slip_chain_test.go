@@ -756,4 +756,10 @@ func TestAnUnservedPoolSourceIsDroppedFromTheGrant(t *testing.T) {
 	resp, answer = s.grantWith(t, s.launcherBearer(), chainBody(t, s.slug, s.run, testJobSA, 3600, "",
 		[]creds.GrantSource{unserved}))
 	wantRefusedWith(t, s, resp, answer, errGrantNotInPool.Error())
+
+	// --pool naming it is refused though another source would remain.
+	s = personalGrantSvc(t, nil, theirs)
+	resp, answer = s.grantWith(t, s.launcherBearer(), chainBody(t, s.slug, s.run, testJobSA, 3600, "theirs",
+		[]creds.GrantSource{launcherPoolSource()}))
+	wantRefusedWith(t, s, resp, answer, errGrantNotInPool.Error())
 }
