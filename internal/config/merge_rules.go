@@ -46,19 +46,18 @@ func MergeRulesOf(repo *Config, shared []string) MergeRules {
 	return out
 }
 
-func validateMerge(m *Merge) []Problem {
-	if m == nil {
-		return nil
-	}
+// CheckMergeRules holds the list at key to the bounds every merge rule has; nil
+// is no list.
+func CheckMergeRules(key string, rules []string) []Problem {
 	var ps []Problem
 	add := func(path, format string, args ...any) {
 		ps = append(ps, Problem{Path: path, Message: fmt.Sprintf(format, args...)})
 	}
-	if m.Rules != nil && (len(m.Rules) == 0 || len(m.Rules) > maxMergeRules) {
-		add("merge.rules", "must hold 1 to %d rules; delete the key for none", maxMergeRules)
+	if rules != nil && (len(rules) == 0 || len(rules) > maxMergeRules) {
+		add(key, "must hold 1 to %d rules; delete the key for none", maxMergeRules)
 	}
-	for i, r := range m.Rules {
-		path := fmt.Sprintf("merge.rules[%d]", i)
+	for i, r := range rules {
+		path := fmt.Sprintf("%s[%d]", key, i)
 		switch {
 		case strings.TrimSpace(r) == "":
 			add(path, "must not be empty")
@@ -68,6 +67,18 @@ func validateMerge(m *Merge) []Problem {
 			add(path, "must be at most %d characters", maxMergeRuleLen)
 		}
 	}
+	return ps
+}
+
+func validateMerge(m *Merge) []Problem {
+	if m == nil {
+		return nil
+	}
+	var ps []Problem
+	add := func(path, format string, args ...any) {
+		ps = append(ps, Problem{Path: path, Message: fmt.Sprintf(format, args...)})
+	}
+	ps = CheckMergeRules("merge.rules", m.Rules)
 	if m.Tests != "" && !slices.Contains(MergeTests, m.Tests) {
 		add("merge.tests", "must be %s", strings.Join(MergeTests, " or "))
 	}

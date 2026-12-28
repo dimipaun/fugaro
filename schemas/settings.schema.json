@@ -891,6 +891,13 @@
           "$comment": "localcfg.DefaultEscalationCriticalPathFactor",
           "default": "0.5"
         },
+        "escalation.enabled": {
+          "$comment": "localcfg.DefaultEscalationEnabled",
+          "default": "false"
+        },
+        "escalation.merge_rules": {
+          "default": "unset = none: only a repository's own merge.rules"
+        },
         "escalation.modes.*.r2_after_attempts": {
           "default": "unset = the block's own, or the shipped table's when it states none"
         },

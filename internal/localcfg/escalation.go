@@ -10,6 +10,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/yamledit"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/rigor"
 )
@@ -61,6 +62,9 @@ const DefaultEscalationCriticalPathFactor = 0.5
 // a written false in the owner's own file is the way to turn it off.
 const DefaultEscalationReadyDrafts = true
 
+// DefaultEscalationEnabled is whether the ladder is on: off (D5444).
+const DefaultEscalationEnabled = false
+
 // Escalation is the `escalation:` block. Every field is a pointer for the
 // Issues block's reason: a file that writes one key leaves the rest of the
 // table the shipped one, and the loader can tell "wrote nothing" from "wrote
@@ -71,6 +75,12 @@ const DefaultEscalationReadyDrafts = true
 // compare, a scale of zero and a grade outside the vocabulary are refused
 // where the file is loaded, not defaulted at.
 type Escalation struct {
+	// Enabled is escalation.enabled: whether the orchestrator walks the ladder
+	// at all. Off unless written (D5444).
+	Enabled *bool `yaml:"enabled,omitempty"`
+	// MergeRules is escalation.merge_rules: the merge rules every repository
+	// shares (D5463).
+	MergeRules []string `yaml:"merge_rules,omitempty"`
 	// R2AfterHours is escalation.r2_after_hours: how long an item may wait
 	// before rung 2 runs, in every mode. 0 is legal because Hotfix's shipped
 	// row is 0 — "straight to Tier 2" — and a person may deliberately put a
@@ -133,6 +143,9 @@ func (c *Config) validateEscalation(bad func(string, ...any)) {
 	e := c.Escalation
 	if e == nil {
 		return
+	}
+	for _, p := range config.CheckMergeRules("escalation.merge_rules", e.MergeRules) {
+		bad("%s", p.String())
 	}
 	if v := e.R2AfterHours; v != nil && *v < 0 {
 		bad("escalation.r2_after_hours %v must be zero or more hours", *v)
@@ -222,6 +235,23 @@ func (c *Config) EscalationReadyDrafts() bool {
 		return DefaultEscalationReadyDrafts
 	}
 	return *c.Escalation.ReadyDrafts
+}
+
+// EscalationEnabled is escalation.enabled, DefaultEscalationEnabled when the
+// file does not say.
+func (c *Config) EscalationEnabled() bool {
+	if c.Escalation == nil || c.Escalation.Enabled == nil {
+		return DefaultEscalationEnabled
+	}
+	return *c.Escalation.Enabled
+}
+
+// EscalationMergeRules is escalation.merge_rules, nil when the file states none.
+func (c *Config) EscalationMergeRules() []string {
+	if c.Escalation == nil {
+		return nil
+	}
+	return c.Escalation.MergeRules
 }
 
 // foldRetiredEscalation drops escalation.r2_coder, escalation.merge_judge and
