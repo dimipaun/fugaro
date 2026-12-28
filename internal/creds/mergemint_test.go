@@ -355,3 +355,18 @@ func TestMergeMintClientSatisfiesTheInterfaceTheDaemonHolds(t *testing.T) {
 		t.Errorf("the client's merge path = %q, want the path the service serves", MergeMintPath)
 	}
 }
+
+// TestMergeMintClientReadsTheRefusal: the service's lasting refusal is told
+// from every other failure, and is still a mint that did not happen.
+func TestMergeMintClientReadsTheRefusal(t *testing.T) {
+	now := time.Date(2026, 10, 20, 9, 0, 0, 0, time.UTC)
+	for code, lasting := range map[string]bool{MergeRefusedCode: true, "state_unavailable": false, "request_refused": false} {
+		f := newServiceFake(t)
+		f.status = http.StatusServiceUnavailable
+		f.answer = `{"error":"` + code + `"}`
+		_, err := mintClient(t, f, now).MintMerge(t.Context(), testRepo, 7, mergeHead(1))
+		if !errors.Is(err, ErrMergeMint) || errors.Is(err, ErrMergeMintRefused) != lasting {
+			t.Errorf("%s answered %v, want ErrMergeMint and ErrMergeMintRefused %t", code, err, lasting)
+		}
+	}
+}

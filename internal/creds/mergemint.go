@@ -48,12 +48,19 @@ import (
 // service spells it (credsvc.MergeMintPath).
 const MergeMintPath = "/v1/github/merge-token"
 
+// MergeRefusedCode is the service's code for a refusal that lasts until the
+// repository's setup changes (credsvc.ErrorMergeRefused).
+const MergeRefusedCode = "merge_refused"
+
 // The client's own refusals. They are sentinels so a daemon can tell a refusal
 // it must report from an outage it must retry.
 var (
 	// ErrMergeMint is the service refusing, or the call to it failing. The
 	// service's own error code is carried beside it and its sentence is not.
 	ErrMergeMint = errors.New("creds: the credentials service did not mint a merge token")
+	// ErrMergeMintRefused is the ErrMergeMint that asking again will not lift:
+	// the App may bypass the base's rules, or lacks a permission.
+	ErrMergeMintRefused = fmt.Errorf("%w: the repository's setup refuses it", ErrMergeMint)
 	// ErrMergeMintIdentity is a client that cannot present the daemon's own
 	// identity, or a call this code will not make: a missing URL or App ID, no
 	// ID token, a repository that is not one, a pull request number that is not
@@ -212,7 +219,11 @@ func (m *ServiceMergeMint) MintMerge(ctx context.Context, repo string, pr int, h
 		return MergeToken{}, fmt.Errorf("%w: the service's answer is larger than a mint's", ErrMergeMint)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return MergeToken{}, fmt.Errorf("%w: the service answered %d%s", ErrMergeMint, resp.StatusCode, refusalCode(data))
+		refused := ErrMergeMint
+		if refusalError(data) == MergeRefusedCode {
+			refused = ErrMergeMintRefused
+		}
+		return MergeToken{}, fmt.Errorf("%w: the service answered %d%s", refused, resp.StatusCode, refusalCode(data))
 	}
 	var ans mergeMintAnswer
 	if err := json.Unmarshal(data, &ans); err != nil {

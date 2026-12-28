@@ -10778,7 +10778,8 @@ and the same listing behind them. Each run of it is read the way the daemon
 reads one — its record from its own storage, its pull request and its checks
 from the host the run's repository is on, and the findings artifact it
 finalized with — and the outcome is the rule's own, so the print is what the
-daemon would decide and not a second opinion about it.
+daemon would decide and not a second opinion about it, with one exception:
+the daemon's triage reads CI as unknown, whatever the host answers here.
 
 This command changes nothing at all. It writes no record, no audit line, no
 cancel marker and no work item, it merges nothing, it cancels nothing, and it

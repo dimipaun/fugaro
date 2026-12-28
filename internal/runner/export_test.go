@@ -616,3 +616,10 @@ func SetSummaryGrace(t *testing.T, d time.Duration) {
 	summaryGrace = d
 	t.Cleanup(func() { summaryGrace = prev })
 }
+
+// SetSigner makes sign the service's sign route for the rest of t.
+func SetSigner(t *testing.T, sign func(digest string) (string, error)) {
+	setReviewSigner(t, func(*run) (ReviewSigner, error) {
+		return reviewSignerFunc(func(_ context.Context, d string) (string, error) { return sign(d) }), nil
+	})
+}

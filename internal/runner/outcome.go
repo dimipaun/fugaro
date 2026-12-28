@@ -225,6 +225,10 @@ const ReasonUnplacedFailures = "an earlier run's test failure names no test file
 // "tests failing" with zero failures).
 const ReasonVerifyTimeout = "the final commit's test verify ran out of time"
 
+// ReasonUnfinishedSuite is the reason when the final commit's test command
+// failed and its reports named no failed test (verify.Record.Unfinished).
+const ReasonUnfinishedSuite = "the test suite did not finish: the command failed and named no failed test"
+
 // ReasonNoHandBack is Decide's reason when the level the run resolved owes the
 // agent's own hand-back file and the agent wrote none (LV5.1). The file is
 // pr.md on a first run and followup.md on a follow-up, which is handBack's own
@@ -414,7 +418,11 @@ func Decide(records []verify.Record, finalSHA string, last *runstore.ReviewSumma
 			// (failure.ClassForVerify asks the timeout first).
 			return blockedDecision(ReasonVerifyTimeout, failure.ClassForVerify(*latest, finalSHA))
 		}
-		return blockedDecision("tests failing on the final commit", failure.ClassForVerify(*latest, finalSHA))
+		reason := "tests failing on the final commit"
+		if latest.Unfinished {
+			reason = ReasonUnfinishedSuite
+		}
+		return blockedDecision(reason, failure.ClassForVerify(*latest, finalSHA))
 	case pendingOwner(owner) > 0:
 		// Above the verdicts, and above the tolerance below: the round that
 		// left these did not fail, it asked a question the run cannot answer,

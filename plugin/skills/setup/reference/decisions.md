@@ -83,6 +83,16 @@ Then recommend `default`: leave `agent.recipe` out and say so. Never write `agen
 
 With several workflows, confirm the names (`fugaro run --workflow` selects one). Ask whether any task type must stay off Fugaro (money, security, production data): if so, write it in the file `agent.instructions` points to (a repository-relative path to a text file that must exist; it is appended to the agent's prompt, so it is shown to the user like any executed text and goes in the PR) or in the team's routing notes, never in a secret.
 
+## 10. Merge rules and the paths a person keeps
+
+This switches no merging on. Propose from the repository:
+
+- **`merge.rules`**: plain one-line sentences on what may merge or needs a person. With no rules, the repository's or the project's shared ones, nothing merges.
+- **`security.patterns`** rows for its login, payment, secret, migration and deployment folders, such as `{ name: own-billing, match: "billing/**", category: credentials }`. Agent instructions, `fugaro.yaml`, `.fugaro/`, CI files and `SECURITY.md` are already covered.
+- **`merge.tests: run`**, only where the host runs no checks on pull requests. Risk: that test record can be forged.
+
+Write only what the user agrees to. An older CLI or job image refuses `merge:`: upgrade first ([docs](https://github.com/dimipaun/fugaro/blob/main/docs/repo-settings.md#merge-rules)).
+
 ## What scope a secret's value goes to
 
 Init's prompts (skill step 9) have no `--repo` to pass: a project-wide name goes to the project's Secret Manager; a git credential does not: the credentials service's bundle holds it (one workspace or project token may serve many repositories). A model credential (account, provider or key) has no list: it serves every repository `allow_repos` admits. Any other project-scope name's reach is its entry's `allow_data_to` — `*` inside a segment (`myworkspace/*`, never across `/`) reaches what it matches, now and later, and on Bitbucket `myworkspace/<KEY>/*` reaches one project (`bitbucket/myworkspace/<KEY>/*` in `allow_repos`, the plain form in `exclude_repos` too (key in lower case); `fugaro doctor` names an entry not pinned to the project's UUID, or repointed) — say which repositories it reaches. A covered name is not asked for.

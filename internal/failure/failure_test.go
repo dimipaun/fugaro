@@ -202,3 +202,31 @@ func TestEnvironmentProperties(t *testing.T) {
 		t.Errorf("PropertiesOf(%q) = %+v, %v, want %+v", Environment, p, ok, want)
 	}
 }
+
+// TestClassifiesAnUnfinishedSuite: a suite that named no failed test is not
+// failing tests; anything else that failed still is.
+func TestClassifiesAnUnfinishedSuite(t *testing.T) {
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	for name, tc := range map[string]struct {
+		unfinished bool
+		exit       int
+		failed     []string
+		want       Class
+	}{
+		"with results":           {unfinished: true, exit: 1, want: UnverifiedFinalCommit},
+		"killed without results": {unfinished: true, exit: 137, want: UnverifiedFinalCommit},
+		"with a carried failure": {unfinished: true, exit: 1, failed: []string{"p.B"}, want: UnverifiedFinalCommit},
+		"exit 1 without results": {exit: 1, want: TestsFailed},
+		"a failed build":         {exit: 1, failed: []string{"q.[build failed]"}, want: TestsFailed},
+		"no test results":        {exit: 1, failed: []string{"q.[no test results]"}, want: TestsFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := verifyRecord(func(r *verify.Record) {
+				r.Passed, r.Unfinished, r.ExitCode, r.Failed = false, tc.unfinished, tc.exit, tc.failed
+			})
+			if got := ClassForVerify(rec, sha); got != tc.want {
+				t.Errorf("ClassForVerify = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

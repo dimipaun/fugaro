@@ -257,6 +257,18 @@ var ErrReviewArtifact = errors.New("the review artifact")
 // the service's reason and never a ship with an unsigned artifact (O4).
 var ErrReviewSignature = errors.New("the review artifact's signature")
 
+// ErrReviewVerifyUnavailable marks a verify call that could not be made or
+// answered, beside ErrReviewSignature: unlike a rejected signature, it may
+// hold on a later try.
+var ErrReviewVerifyUnavailable = errors.New("the signature could not be verified")
+
+// verifyOutage marks an error as ErrReviewVerifyUnavailable and leaves its
+// words alone.
+type verifyOutage struct{ error }
+
+func (e verifyOutage) Unwrap() error        { return e.error }
+func (e verifyOutage) Is(target error) bool { return target == ErrReviewVerifyUnavailable }
+
 // reviewSignTimeout bounds one sign call, the mint's own figure for the same
 // reason: the service is one small call away and a run must not hang on it.
 const reviewSignTimeout = 15 * time.Second
@@ -446,7 +458,14 @@ var _ SignatureVerifier = ServiceVerifier{}
 // into one, and the service's message beside an error code is its own text --
 // written for an operator's log and not for a run -- so it is dropped rather
 // than relayed, exactly as the sign route's is.
-func (v ServiceVerifier) Verify(ctx context.Context, digest, signature string) error {
+func (v ServiceVerifier) Verify(ctx context.Context, digest, signature string) (err error) {
+	// Every failure is an outage but the three that are about the signature.
+	rejected := false
+	defer func() {
+		if err != nil && !rejected {
+			err = verifyOutage{err}
+		}
+	}()
 	if v.URL == "" || v.IDToken == nil {
 		return fmt.Errorf("%w: no credentials service is available to verify with, and a signature nothing checks is no signature", ErrReviewSignature)
 	}
@@ -466,9 +485,11 @@ func (v ServiceVerifier) Verify(ctx context.Context, digest, signature string) e
 		return fmt.Errorf("%w: an identity token is not one header value", ErrReviewSignature)
 	}
 	if !reviewDigestRE.MatchString(digest) {
+		rejected = true
 		return fmt.Errorf("%w: the digest is not the 64 lowercase hex characters of a SHA-256", ErrReviewSignature)
 	}
 	if !reviewSignatureRE.MatchString(signature) {
+		rejected = true
 		return fmt.Errorf("%w: the signature is not the 64 lowercase hex characters the route takes", ErrReviewSignature)
 	}
 	// The three named fields are held to being there before the call: the
@@ -530,6 +551,7 @@ func (v ServiceVerifier) Verify(ctx context.Context, digest, signature string) e
 		return fmt.Errorf("%w: the service's answer is not a verify call's", ErrReviewSignature)
 	}
 	if !*ans.Valid {
+		rejected = true
 		return fmt.Errorf("%w: the service recomputed the signature under that account's key and it is not this artifact's", ErrReviewSignature)
 	}
 	return nil
@@ -689,7 +711,7 @@ func VerifyReviewArtifact(ctx context.Context, data []byte, signature string, wa
 		return art, fmt.Errorf("%w: the artifact has no signature beside it (%s is absent), and an unsigned verdict is not one to act on", ErrReviewSignature, ReviewSignName)
 	}
 	if v == nil {
-		return art, fmt.Errorf("%w: no credentials service is available to verify with, and a signature nothing checks is no signature", ErrReviewSignature)
+		return art, verifyOutage{fmt.Errorf("%w: no credentials service is available to verify with, and a signature nothing checks is no signature", ErrReviewSignature)}
 	}
 	// The bound is the readers' shared one, applied here too rather than left to
 	// the call below: both of the entries that take an artifact refuse past it,

@@ -1384,3 +1384,40 @@ func TestServiceVerifierReadsOnlyTheRefusalBits(t *testing.T) {
 		t.Error("an unreachable verify service passed the artifact")
 	}
 }
+
+// TestReviewArtifactVerifyOutageIsNamed: a verify call that got no answer is
+// told apart from a signature the service rejects, so a reader can retry one.
+func TestReviewArtifactVerifyOutageIsNamed(t *testing.T) {
+	ctx := context.Background()
+	id := func(context.Context) (string, error) { return "verifier-id-token", nil }
+	digest, sig := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	verifier := func(status int, body string) ServiceVerifier {
+		return ServiceVerifier{URL: newVerifyService(t, status, body).srv.URL, IDToken: id, Account: "acme-personal", Run: svcRunID, Repository: svcSlug}
+	}
+	dead := verifier(http.StatusOK, `{"valid":true}`)
+	dead.URL = "http://127.0.0.1:1"
+	for name, v := range map[string]ServiceVerifier{
+		"no service":       {},
+		"unreachable":      dead,
+		"a refusal status": verifier(http.StatusServiceUnavailable, `{"error":"unavailable"}`),
+		"not an answer":    verifier(http.StatusOK, `<html>`),
+	} {
+		err := v.Verify(ctx, digest, sig)
+		if !errors.Is(err, ErrReviewVerifyUnavailable) || !errors.Is(err, ErrReviewSignature) {
+			t.Errorf("%s: %v is not a named verify outage", name, err)
+		}
+	}
+	data, _ := signedReviewArtifact(t, newReviewService(t), reviewArtifactFixture(t))
+	if _, err := VerifyReviewArtifact(ctx, data, sig, reviewWant(), nil); !errors.Is(err, ErrReviewVerifyUnavailable) {
+		t.Errorf("no verifier: %v is not a named verify outage", err)
+	}
+	rejected := verifier(http.StatusOK, `{"valid":false}`)
+	for name, got := range map[string]error{
+		"a false bit":           rejected.Verify(ctx, digest, sig),
+		"a malformed signature": rejected.Verify(ctx, digest, "nonsense"),
+	} {
+		if !errors.Is(got, ErrReviewSignature) || errors.Is(got, ErrReviewVerifyUnavailable) {
+			t.Errorf("%s: %v is not a plain rejection", name, got)
+		}
+	}
+}

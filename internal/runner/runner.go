@@ -3945,7 +3945,9 @@ func (r *run) bootstrap(ctx context.Context) error {
 	if spec.IsFollowUp() {
 		r.follow = &followState{}
 	}
-	if len(spec.ReviewPRs) > 0 {
+	// An evaluate run's review_prs is who its verdict is signed for, not a
+	// pull request it checks out (the merge judge, checked below).
+	if len(spec.ReviewPRs) > 0 && spec.Mode != recipe.ModeEvaluate {
 		r.review = true
 	}
 	// What this run's reviews are checked against, read here rather than at the
@@ -4431,6 +4433,9 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// hand-written task.json naming a mode: evaluate recipe would run the
 	// agent loop over a recipe whose one step is not an agent step.
 	r.evaluate = r.evaluate || rcp.Mode == recipe.ModeEvaluate
+	if r.evaluate && spec.ReviewPRs != nil && (len(spec.ReviewPRs) != 1 || !recipe.UsesMergeJudge(rcp)) {
+		return fmt.Errorf("recipe %s is mode: evaluate, and only a merge judge names a pull request, exactly one", rrec.Name)
+	}
 	// The artifact boundary on the Batch backend (plan
 	// 2026-10-19-compute-backend.md Task 10 step 5, Global Constraint 13, design
 	// artifact-runs.md §8.5 and D11): an artifact-producing run is never run on

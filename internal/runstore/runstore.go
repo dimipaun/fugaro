@@ -1179,6 +1179,9 @@ const (
 	// MergeJudgeBlocked is the judge's no, and the only word that does
 	// anything: it stops the ladder's merge for this head.
 	MergeJudgeBlocked MergeJudgeVerdict = "blocked"
+	// MergeJudgeAskPerson leaves the merge to a person: a rule says to ask,
+	// none fits, or the judge is in doubt (D5464).
+	MergeJudgeAskPerson MergeJudgeVerdict = "ask_person"
 )
 
 // MergeJudgeImportance is how a leftover finding the judge named is filed: one
@@ -1205,6 +1208,10 @@ const MaxMergeJudgeFollowUps = 32
 // refused, because the merge is blocked either way.
 const MaxMergeJudgeBlocker = 500
 
+// MaxMergeJudgeRule bounds the rule kept beside a verdict, in runes: a
+// fugaro.yaml rule's own limit.
+const MaxMergeJudgeRule = 300
+
 // MergeJudge is the merge judge's answer, as the judge run recorded it (E6,
 // D2031, D2044): the verdict, the short reason beside it, the fundamental issue
 // a blocked verdict names, and the follow-ups a merge leaves behind, each with
@@ -1225,6 +1232,9 @@ type MergeJudge struct {
 	// MaxMergeJudgeBlocker runes, and the scope rung 4 splits to. Absent on a
 	// merge, which blocks nothing.
 	Blocker string `json:"blocker,omitempty"`
+	// Rule is the text of the project's rule the verdict relied on. Empty on a
+	// block, and on an ask_person no rule fitted.
+	Rule string `json:"rule,omitempty"`
 	// FollowUps are the leftovers a merge leaves behind, one per finding the
 	// judge classified. Never null, so a reader can range over it.
 	FollowUps []MergeJudgeFollowUp `json:"follow_ups"`
@@ -1266,6 +1276,7 @@ func NewMergeJudge(v MergeJudge) *MergeJudge {
 	}
 	v.Reason = clipRunes(v.Reason, MaxTriageLine)
 	v.Blocker = clipRunes(v.Blocker, MaxMergeJudgeBlocker)
+	v.Rule = clipRunes(v.Rule, MaxMergeJudgeRule)
 	if v.Verdict == MergeJudgeBlocked && v.Blocker == "" && !v.Unreadable {
 		// A blocked verdict names the fundamental issue, and that issue is
 		// rung 4's scope (D2031, spec §"Merge judge"): a block with nothing to
@@ -1291,7 +1302,7 @@ func NewMergeJudge(v MergeJudge) *MergeJudge {
 // knownMergeJudgeVerdict reports whether v is one of the two words, as
 // knownVerdict is for triage's.
 func knownMergeJudgeVerdict(v MergeJudgeVerdict) bool {
-	return v == MergeJudgeMergeWithFollowUps || v == MergeJudgeBlocked
+	return v == MergeJudgeMergeWithFollowUps || v == MergeJudgeBlocked || v == MergeJudgeAskPerson
 }
 
 // knownMergeJudgeImportance reports whether i is one of D2040's two words.
@@ -2246,6 +2257,13 @@ const ManifestName = "ab/manifest.json"
 // two are different documents read by different steps, and one name for both
 // would be a reader that found the other's manifest.
 const MergeJudgeInputName = "merge-judge/input.json"
+
+// MergeJudgeVerdictName is the judge run's signed verdict under its own prefix,
+// and MergeJudgeSignName the signature over its exact bytes.
+const (
+	MergeJudgeVerdictName = "merge-judge/verdict.json"
+	MergeJudgeSignName    = "merge-judge/verdict.json.sig"
+)
 
 // VerdictsName is where a judge run writes what it decided, under its own
 // prefix and nowhere else: runs/<repo-slug>/<judge-run-id>/ab/verdicts.json.
