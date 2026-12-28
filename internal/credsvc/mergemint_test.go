@@ -1563,6 +1563,10 @@ func TestMergeMintNamesALastingRefusal(t *testing.T) {
 			if e := refusal(t, resp.StatusCode, body); e.Error != ErrorMergeRefused {
 				t.Errorf("the refusal is %q, want %q: %s", e.Error, ErrorMergeRefused, e.Message)
 			}
+			lines := auditLines(t, s.audit)
+			if len(lines) != 1 || lines[0]["status"] != ErrorMergeRefused || lines[0]["purpose"] != PurposeMergeMint {
+				t.Errorf("the refusal's audit lines = %v, want one with status %q and purpose %q", lines, ErrorMergeRefused, PurposeMergeMint)
+			}
 			if strings.Contains(string(body), gh.token) {
 				t.Errorf("the refusal carries the token GitHub minted: %s", body)
 			}
