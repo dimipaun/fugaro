@@ -3,11 +3,14 @@ package cli
 //fugaro:labels accounts
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -315,6 +318,19 @@ func TestPoolMoveIsRefusedWhenThePolicyCannotBeRead(t *testing.T) {
 	}
 	if w.file(t) != before {
 		t.Error("the refused move wrote the file")
+	}
+}
+
+// An unreadable policy is not "nothing emptied" (#6949).
+func TestCutEmptiedPoolsReturnsAReadError(t *testing.T) {
+	w := noTerminalPoolWorld(t, "dev", "pools:\n"+filePool("x", "o@example.com", "a"), publishedPoolNode("x", "a"))
+	w.db.DenyRead(projectpolicy.PathShared())
+	cmd := &cobra.Command{}
+	cmd.SetIn(strings.NewReader(""))
+	cmd.SetContext(context.Background())
+	old := []byte(w.file(t))
+	if _, err := cutEmptiedPools(context.Background(), cmd, w.config, old, old, nil); err == nil {
+		t.Error("an unreadable policy was judged to empty nothing")
 	}
 }
 
