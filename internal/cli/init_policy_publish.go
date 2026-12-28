@@ -3508,7 +3508,10 @@ func ownReseedEdit(before []byte, now *localcfg.Config, p *projectpolicy.Policy)
 		}
 		out.dropPrices[id] = true
 	}
-	routed := routing.Table(admitChainSources(p.ModelRouting.Entries, nil))
+	var routed routing.Table
+	if p.ModelRouting != nil {
+		routed = admitChainSources(p.ModelRouting.Entries, nil)
+	}
 	for _, entry := range now.ModelRouting {
 		if held, ok := routeEntry(was.ModelRouting, entry.Match); ok && jsonText(held) == jsonText(entry) {
 			continue

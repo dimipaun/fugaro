@@ -5146,3 +5146,12 @@ func TestUpdatesPolicyStageLeavesAStaleFileStale(t *testing.T) {
 		})
 	}
 }
+
+// A node that routes nothing is the common one, and a re-seed reached from a
+// local write reads it.
+func TestOwnReseedEditOnANodeWithoutRouting(t *testing.T) {
+	own := ownReseedEdit([]byte("version: 1\nname: aurora\ngcp_project: aurora-gcp\nregion: us-central1\nruns_bucket: my-runs\n"), &localcfg.Config{}, &projectpolicy.Policy{})
+	if own.pending() {
+		t.Errorf("own = %+v, want no edit", own)
+	}
+}
