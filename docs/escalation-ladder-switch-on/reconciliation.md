@@ -60,6 +60,12 @@ The design being switched on is [docs/outer-loop-escalation](../outer-loop-escal
 - **F23 (Gap).** `BeyondSeams` serves rung 4 too, so wiring rung 3 makes the split live.
 - **F24 (Gap).** Bitbucket's `Checks` answers `ErrChecksUnsupported`, which would fail every cycle like F11.
 - **F25 (Gap).** Check 540's script reads the retired `escalation.merge_judge`, and Checks 540 and 541 never turn the ladder on. Check 231 never makes the ungranted token request D5443 rests on.
+- **F26 (Gap).** The bucket's pull-request index no longer holds a run that opened a pull request (D3204), so the ladder must read runs the way follow-ups do, with `loadRows`.
+- **F27 (Gap).** Rung 4 can only ask today. Its scope comes from the judge, the judge runs only at rung 3, and `Decide` never leaves rung 3 for rung 4.
+- **F28 (Gap).** An item's phase stays `failed` after a ladder run or a person's follow-up ends `ready`, because neither declares an intent. The phase alone cannot say "stalled".
+- **F29 (Gap).** A rebase run records no findings and no changed files (`internal/runner/rebase.go`), so the gate would refuse every rebased head after paying for its review, against D2043.
+- **F30 (Gap).** The run's own `findings.json` says blocker, high, medium, low, nit (`inRunSeverity`); the gate does not know blocker or nit.
+- **F31 (Gap).** `ErrReviewSignature` covers both a bad signature and a service that could not be reached.
 
 ## Decisions
 
@@ -71,14 +77,16 @@ Answered by the owner on 2026-12-27.
 | **D5441** | Which lists does it walk (F9)? | **The main list only.** Not the recommendation (all three). A stalled pull request from an imported plan or the backlog never climbs; the docs say so. |
 | **D5442** | How does the daemon get CI results (F7)? | **Widen the daemon's read token** with `checks: read` and `statuses: read`. Not the recommendation (a separate token). |
 | **D5443** | What happens where the installation has not granted them (F12)? | **Fall back**: when GitHub refuses the wider set, the service mints today's set. As recommended. It keeps "off is exactly as today" and the one-command upgrade. |
+| **D5455** | What does a signed `fix first` do at the merge gate (F22)? | **Any blocker or major finding blocks and asks.** As recommended. With only minor findings it can merge, and they become follow-ups. `reject` always blocks. |
+| **D5458** | When the ladder's own rung 2 run leaves the pull request ready, does it go on to the merge gate (F28)? | **Yes.** As recommended. It qualifies D5440: a pull request any other run made ready still waits for a person. |
 
 ## Resolutions
 
 One defensible answer each; no question asked.
 
 - **D5444.** The opt-in is `escalation.enabled`, local layer only, default off. Turning it on is refused in a marked agent session, as `ready_drafts` is; turning it off is not. It records the owner's ruling of 2026-12-26 on #6993 and qualifies D2032 and D2046, which assumed the ladder on.
-- **D5445.** The wider set is the orchestrator's own. The coordinator's set, the person's and every run's stay as they are. Only GitHub's 422 falls back; any other failure is reported as today.
-- **D5446.** A missing CI permission reads as "CI unknown": the gate refuses and asks a person once, before any judge run is paid for. The daemon also prints one line naming the permissions.
+- **D5445.** The wider set is the orchestrator's own. The coordinator's set, the person's and every run's stay as they are. Any 4xx from GitHub falls back, so the plan does not rest on which status it uses (U1); an outage is reported as today.
+- **D5446.** A missing CI permission reads as "CI unknown": the gate refuses and asks a person once, before any judge run is paid for. The daemon also prints one line naming the permissions, in the cycle that asks.
 - **D5447.** A failed read or launch for one item is reported and the cycle goes on. A lost lease, a moved state or a missing server clock still ends it.
 - **D5448.** The audit `Entry` gains an optional `run_id`, written on rung 3's two launches. Additive: older readers ignore it.
 - **D5449.** The brief's findings come from the review-only run's `review.json`, used only when the credentials service verifies its signature at that head. An unverified review is unscored, so nothing merges.
@@ -87,8 +95,8 @@ One defensible answer each; no question asked.
 - **D5452.** With the ladder on, the daemon has one outer loop. The stalled-pull-request step stays unwired, as today.
 - **D5453.** The daemon's triage keeps reading CI as unknown, ladder on or off. Letting it act on CI is a separate change for the owner to ask for.
 - **D5454.** An item whose last run was halted is not stalled, so the ladder leaves it alone.
-- **D5455.** Blocker reads as critical, major as high, minor as low. A `reject` refuses the merge whatever its findings; `fix first` is judged by its findings, which is what "merge with follow-ups" means (D2043).
-- **D5456.** Rung 4 is switched on with rung 3, as the ruling's "full ladder" says. It merges and launches nothing: it stops the item and files a scope to approve, or asks.
+- **D5456.** Rung 4 is switched on with rung 3, as the ruling's "full ladder" says. It merges and launches nothing: it stops the item and asks (F27).
+- **D5457.** For a rebased head, the signed review and the host's changed files stand in for the run's own, as D2043 intends.
 
 ## What existing installations see
 
@@ -100,6 +108,6 @@ None. The tension between D5442 and the spec's "off = daemon exactly as today" w
 
 ## UNVERIFIED
 
-- **U1.** That GitHub answers 422, and not another status, when a token request names an ungranted permission. Settled by the owner in Check 231, before the App change is accepted. If it is another status, L3's fallback matches that one instead.
+- **U1.** That GitHub answers 422, and not another status, when a token request names an ungranted permission. Settled by the owner in Check 231, before the App change is accepted. The fallback takes any 4xx, so another 4xx changes nothing.
 - **U2.** That `checks: read` and `statuses: read` are enough to read a private repository's results. Check 231.
 - **U3.** That the App holds `administration: read` on the owner's repositories. Check 542.

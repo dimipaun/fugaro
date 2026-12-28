@@ -174,14 +174,16 @@
       "run": null,
       "version": null,
       "tier": "medium",
-      "size": 2,
+      "size": 2.5,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/cli/orchestrator_ladder_merge.go",
           "internal/cli/orchestrator_ladder_merge_test.go",
           "internal/cli/review.go",
-          "internal/runner/finding_key.go"
+          "internal/runner/finding_key.go",
+          "internal/runner/reviewartifact.go",
+          "internal/runner/reviewartifact_test.go"
         ]
       }
     },
@@ -265,7 +267,7 @@
     {
       "task": "L7",
       "needs": "L5",
-      "reason": "LadderReading.PROpen and Halted, fields in the file L5 rewrites"
+      "reason": "LadderReading.PROpen and Stalled, fields in the file L5 rewrites"
     },
     {
       "task": "L9",

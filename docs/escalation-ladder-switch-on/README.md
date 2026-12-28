@@ -9,4 +9,4 @@ Wires the escalation ladder and its merge judge into the orchestrator daemon, be
 - [reconciliation.md](reconciliation.md): checked against `main` at `f48d383432`, with the owner's answers. Where it disagrees with the spec, it wins.
 - [implementation-plan.md](implementation-plan.md) and [its graph](implementation-plan.graph.json): 14 tasks in 5 levels. Nothing in it is approved.
 
-Numbers taken: decisions **D5440 to D5459** (D5440 to D5456 written, the rest reserved). No new check: the plan uses Checks 231, 540, 541, 542 and 1450.
+Numbers taken: decisions **D5440 to D5459** (D5440 to D5458 written, the rest reserved). No new check: the plan uses Checks 231, 540, 541, 542 and 1450.

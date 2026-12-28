@@ -2,7 +2,7 @@
 
 Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Status: plan only. Nothing is implemented and no task is approved**; each needs the owner's explicit go.
 
-Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (widen the read token) and D5443 (fall back when GitHub refuses). D5441 and D5442 are not the recommendations.
+Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (widen the read token), D5443 (fall back when GitHub refuses), D5455 (a major finding blocks the merge) and D5458 (the ladder's own rung 2 may go on to the merge). D5441 and D5442 are not the recommendations.
 
 ## Conventions
 
@@ -49,13 +49,13 @@ Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (wid
 - Reviewer tier: opus.
 
 ### L3: the daemon's read token, widened with a fallback
-- Acceptance: an orchestrator caller's mint asks for pull requests, metadata, checks and statuses, all read; on GitHub's 422 it asks once more for `CoordinatorTokenPermissions()` and answers that token; any other failure is refused as today; one audit line per answer. The coordinator's, the person's and the Actions mints send exactly what they send today. The daemon's long-run triage still reads CI as unknown, whatever the token can read (D5453): `orchestratorTriage.TriageInput` clears `CI`, and `GatherTriageInput`, which `runs watch` shares, is unchanged.
+- Acceptance: an orchestrator caller's mint asks for pull requests, metadata, checks and statuses, all read; when GitHub answers that with any 4xx it asks once more for `CoordinatorTokenPermissions()` and answers that token, or refuses as today when that fails too; any other failure is refused as today; one audit line per answer. The coordinator's, the person's and the Actions mints send exactly what they send today. The daemon's long-run triage still reads CI as unknown, whatever the token can read (D5453): `orchestratorTriage.TriageInput` clears `CI`, and `GatherTriageInput`, which `runs watch` shares, is unchanged.
 - Files: `internal/gitprov/github/apptoken.go`, `internal/gitprov/github/apptoken_test.go`, `internal/credsvc/githubread.go`, `internal/credsvc/orchestratorread_test.go`, `internal/cli/orchestrator_triage.go`, `internal/cli/orchestrator_triage_test.go`, `SECURITY.md`, `website/content/security.md`. Over five because triage's guard and the two security pages cannot land after the wider token.
 - Reuses: `github.MintInstallationToken`, `httpjson.StatusError`.
 - Interfaces, produces: `github.OrchestratorReadTokenPermissions() map[string]string`. No route, request or answer field changes.
-- Tests: `TestOrchestratorReadAsksForChecks`, `TestOrchestratorReadFallsBackOnlyOn422`, `TestCoordinatorReadIsUnchanged`, `TestDaemonTriageKeepsCIUnread`.
-- Command: `go test ./internal/gitprov/github/ ./internal/credsvc/ -run 'OrchestratorRead|CoordinatorRead|TokenPermissions' -count=1 && go test ./internal/cli/ -run 'Docs|DaemonTriage' -count=1`
-- Red step: the first test sees today's two permissions.
+- Tests: `TestOrchestratorReadAsksForChecks`, `TestOrchestratorReadFallsBackOnARefusal`, `TestOrchestratorReadDoesNotFallBackOnAnOutage`, `TestCoordinatorReadIsUnchanged`, `TestDaemonTriageKeepsCIUnread`.
+- Command: `go test ./internal/gitprov/github/ ./internal/credsvc/ -run 'Orchestrator|CoordinatorRead|TokenPermissions' -count=1 && go test ./internal/cli/ -run 'Docs|DaemonTriage' -count=1`
+- Red step: the first test sees today's two permissions. `TestOrchestratorGitHubReadIsNarrowAndAudited` pins them and changes here.
 - Depends on: none.
 - Commit: `feat(credsvc): the daemon's read token also reads CI, where granted`
 - Reviewer tier: opus, independent review (credentials).
@@ -75,19 +75,19 @@ Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (wid
 ## Slice 2: rungs 0 to 2 under the opt-in
 
 ### L5: the ladder walks stalled pull requests only, and one item cannot stop the cycle
-- Acceptance: an item is read only when its phase is `failed` and it has a run; a last run that was halted (`OutcomeRefused` on its intent, or a halted record in the reading) moves nothing (D5454); a pull request that is not open moves nothing and asks nothing below rung 3; at rung 3 the hook still runs, so a merged pull request finishes its landing or is closed off as today; a failed read, launch or hook is joined to `Report.LadderErr` and the next item is still walked, with the node re-read after a failed hook; `ErrLeaseLost`, `ErrStateMoved` and `ErrNoServerTime` still end the cycle.
+- Acceptance: an item is read only when its phase is `failed` and it has a run; an open pull request whose reading is not `Stalled` moves nothing and asks nothing (D5440, D5454, D5458); a pull request that is not open moves nothing and asks nothing below rung 3; at rung 3 the hook still runs for a pull request that is no longer open, whatever `Stalled` says, so a merged one finishes its landing or is closed off as today; a failed read, launch or hook is joined to `Report.LadderErr` and the next item is still walked, with the node re-read after a failed hook; a launch refused with `ErrFollowUpRefused` asks the item's question once, naming the reason, and is not tried again while that question stands, while `ErrFollowUpBusy` waits; `ErrLeaseLost`, `ErrStateMoved` and `ErrNoServerTime` still end the cycle.
 - Files: `internal/orchestrator/escalate_launch.go`, `internal/orchestrator/tick.go`, `internal/orchestrator/escalate_launch_test.go`, `internal/orchestrator/escalate_merge_test.go`.
 - Reuses: `stalledItem`'s error handling in `internal/orchestrator/stalled_tick.go`.
-- Interfaces, produces: `LadderReading.PROpen bool`, `LadderReading.Halted bool`.
-- Tests: `TestLadderLeavesAQueuedItemAlone`, `TestLadderLeavesAReadyPullRequestAlone`, `TestLadderLeavesAClosedPullRequestAlone`, `TestLadderLeavesAHaltedRunAlone`, `TestLadderReadErrorIsTheItemsOnly`. Existing cases below rung 3 are moved to a `failed` item with an open pull request. `TestR3MergedPullRequestLeavesTheItemStopped` keeps its merged pull request, with `PROpen` false.
-- Command: `go test ./internal/orchestrator/ -run 'Ladder|TestR[0-4]' -count=1`
+- Interfaces, produces: `LadderReading.PROpen bool`, `LadderReading.Stalled bool` (L7 says when it is true).
+- Tests: `TestLadderLeavesAQueuedItemAlone`, `TestLadderLeavesAReadyPullRequestAlone` (the item `failed`, its newest run `ready`), `TestLadderLeavesAClosedPullRequestAlone`, `TestLadderLeavesAHaltedRunAlone`, `TestLadderRefusedLaunchAsksOnce`, `TestLadderReadErrorIsTheItemsOnly`. Existing cases below rung 3 are moved to a `failed` item with an open pull request. `TestR3MergedPullRequestLeavesTheItemStopped` keeps its merged pull request, with `PROpen` and `Stalled` false.
+- Command: `go test ./internal/orchestrator/ -run 'Ladder|TestTick|TestR[0-4]' -count=1`
 - Red step: the queued item raises a decision.
 - Depends on: none.
 - Commit: `fix(orchestrator): the ladder acts on stalled pull requests only`
 - Reviewer tier: opus.
 
 ### L6: the gate reads a missing CI permission as unknown, and rung 3 records its runs
-- Acceptance: `Checks` answering `gitprov.ErrChecksPermission` or `gitprov.ErrChecksUnsupported` (Bitbucket) makes the gate answer `ReasonCIUnknown`, asks a person once, launches no judge and passes the error to `Warn`. The review comes earlier in the gate and may already have run. Any other `Checks` error still ends the item's turn. The audit lines of the review launch and the judge launch carry `run_id`, and `fugaro orchestrator events --json` prints it. `ee/coordinator` copies whole entries and needs no edit.
+- Acceptance: `Checks` answering `gitprov.ErrChecksPermission` or `gitprov.ErrChecksUnsupported` (Bitbucket) makes the gate answer `ReasonCIUnknown`, asks a person once, launches no judge and passes the error to `Warn` in the cycle that asks, not in later ones. The review comes earlier in the gate and may already have run. Any other `Checks` error still ends the item's turn. The audit lines of the review launch and the judge launch carry `run_id`, and `fugaro orchestrator events --json` prints it. `ee/coordinator` copies whole entries and needs no edit.
 - Files: `internal/orchestrator/escalate_merge.go`, `internal/orchestrator/audit.go`, `internal/orchestrator/escalate_merge_gate_test.go` (new), `internal/orchestrator/audit_test.go`, `schemas/orchestrator-output.schema.json`.
 - Reuses: `waitReason`, `MergeInput.CI`'s zero value, `BeyondSeams.warn`.
 - Interfaces, produces: `orchestrator.Entry.RunID string` (`json:"run_id,omitempty"`).
@@ -99,19 +99,19 @@ Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (wid
 - Reviewer tier: opus.
 
 ### L7: the production reading, comment, engines and log
-- Acceptance: for a stalled item the reading carries its mode, age, cost, churn, head, whether the last review blocks, any ladder run still going, `PROpen` from the host and `Halted` from the item's newest run. The runs of the pull request come from `runstore.ListPRIndex`, not the ledger alone, so a launch whose ledger write was lost is still seen as going. A record that is missing gives `Read: false`; a host or bucket error is an error. The comment is posted on the item's own repository. Strengths and the item's current engine come from the published policy.
+- Acceptance: for a stalled item the reading carries its mode, age, cost, churn, head, whether the last review blocks, `PROpen` from the host, and `Running` for any run on the pull request that is going or paused, a person's included. `Stalled` is read from the newest run, leaving aside review, judge and rebase runs: false when it was halted, false when it ended `ready` unless it is the ladder's own `escalate` run, true otherwise. The runs come from `loadRows` over the pull request, not from the ledger or the bucket's index (F26), so a launch whose ledger write was lost is still seen. A record that is missing gives `Read: false`; a host or bucket error is an error. The comment is posted on the item's own repository. Strengths and the item's current engine come from the published policy.
 - Files: `internal/cli/orchestrator_ladder_read.go` (new), `internal/cli/orchestrator_ladder_read_test.go` (new), `internal/cli/escalation.go`.
-- Reuses: `escalationView.spend` (moved to a function both call), `orchestratorTriage.provider`, `escalation.Churn` over the item's own run records, `runstore.ListPRIndex`, `orchestratorRunView.Runs` for a run still going, `orchestratorDecideLog.Judged`'s keyed read for `Logged` and `LoggedAt`, `config`'s engine `Strength`.
-- Interfaces: consumes L5's `PROpen` and `Halted`. Produces `orchestratorLadderReader`, which implements `orchestrator.LadderReader`, `LadderCommenter`, `LadderEngines`, `BeyondLog`.
-- Tests: `TestLadderFactsOfAStalledPullRequest`, `TestLadderFactsMissingRecordIsUnread`, `TestLadderEnginesReadThePolicy`, `TestLadderCommentGoesToTheItemsRepository`.
+- Reuses: `escalationView.spend` (moved to a function both call), `orchestratorTriage.provider`, `escalation.Churn` over the item's own run records, `loadRows` with `lsFilter{pr, noCache: true}` as `checkReviewHeadIsStill` calls it, `orchestratorDecideLog.Judged`'s keyed read for `Logged` and `LoggedAt`, `config`'s engine `Strength`.
+- Interfaces: consumes L5's `PROpen` and `Stalled`. Produces `orchestratorLadderReader`, which implements `orchestrator.LadderReader`, `LadderCommenter`, `LadderEngines`, `BeyondLog`.
+- Tests: `TestLadderFactsOfAStalledPullRequest`, `TestLadderFactsMissingRecordIsUnread`, `TestLadderFactsNewerReadyRunIsNotStalled`, `TestLadderFactsRungTwoReadyIsStalled`, `TestLadderFactsHaltedReviewDoesNotCount`, `TestLadderFactsPersonsRunIsRunning` (all with no pull-request index in the bucket), `TestLadderEnginesReadThePolicy`, `TestLadderCommentGoesToTheItemsRepository`.
 - Command: `go test ./internal/cli/ -run 'TestLadderFacts|TestLadderEngines|TestLadderComment|Escalation' -count=1`
 - Red step: `LadderFacts` is undefined.
-- Depends on: L5 (`PROpen` and `Halted`, fields in the file L5 rewrites).
+- Depends on: L5 (`PROpen` and `Stalled`, fields in the file L5 rewrites).
 - Commit: `feat(orchestrator): the ladder's production reading`
 - Reviewer tier: opus.
 
 ### L8: the production launcher
-- Acceptance: `rebase` and `escalate` start one follow-up on the item's pull request under the request's run ID, `escalate` on the request's engine; `review-only` starts one review of that pull request in the review job (`runner.EnvReviewJob` set), so its artifact is signed; an item that declares context or publications is launched with them pinned, or refused; the same request twice starts one run; every launch passes the gates `fugaro run` passes and stores a title; a recipe outside the four is refused; `merge-judge` is refused until L11.
+- Acceptance: `rebase` and `escalate` start one follow-up on the item's pull request under the request's run ID, `escalate` on the request's engine; `review-only` starts one review of that pull request in the review job (`runner.EnvReviewJob` set), so its artifact is signed; an item that declares context or publications is launched with them pinned, or refused; a launch that can never succeed answers `ErrFollowUpRefused` and one that must wait `ErrFollowUpBusy`; the same request twice starts one run; every launch passes the gates `fugaro run` passes and stores a title; a recipe outside the four is refused; `merge-judge` is refused until L11.
 - Files: `internal/cli/orchestrator_ladder_launch.go` (new), `internal/cli/orchestrator_ladder_launch_test.go` (new), `internal/cli/orchestrator_followup.go`, `internal/cli/orchestrator_launcher.go`.
 - Reuses: `orchestratorFollowUpLauncher.LaunchFollowUp`, `orchestratorLauncher.prepare`, `followUpStarted`; for the review, `runReviewLaunch`'s steps in `internal/cli/review.go`: `reviewSpec`, then `Mode = recipe.ModeReview`, then `checkReviewLaunch`, then `finishLaunch`.
 - Interfaces, produces: `orchestratorLadderLauncher`, which implements `orchestrator.LadderLauncher`.
@@ -137,12 +137,12 @@ Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (wid
 ## Slice 3: rung 3
 
 ### L10: the reading at one head
-- Acceptance: `MergeAt` answers the record whose pushed head is the head named, found through `runstore.ListPRIndex`, the host's changed paths at that head (both sides of a rename), the run's findings, the review's findings and whether it is scored, and the judge's run and verdict. `Paths.Truncated` follows `PRChanges.Truncated`. Review severities map blocker to critical, major to high, minor to low; anything else is unreadable. A signed `reject` refuses as a critical finding does; `ship` and `fix first` are judged by their findings (D5455). A review whose signature does not verify at that head is unscored; a verify call that could not be made is an error, retried next cycle. A judge run that ended without a verdict is `JudgeScored` with the zero verdict; one still going is not scored. A provider without `PRChangesReader` leaves `Paths` nil.
-- Files: `internal/cli/orchestrator_ladder_merge.go` (new), `internal/cli/orchestrator_ladder_merge_test.go` (new), `internal/cli/review.go`, `internal/runner/finding_key.go` (new).
-- Reuses: `reviewFindings`' verification in `internal/cli/review.go` (split so both callers share it), `triageFindingsRead`, `runstore.NewChangedFiles`, `findingKey` behind an exported wrapper, `runner.FindingKey`, `runstore.ListPRIndex`.
+- Acceptance: `MergeAt` answers the record whose pushed head is the head named, found with `loadRows` over the pull request, the host's changed paths at that head (both sides of a rename), the run's findings, the review's findings and whether it is scored, and the judge's run and verdict. `Paths.Truncated` follows `PRChanges.Truncated`. Review severities map blocker and major to critical, minor to low; a signed `reject` refuses as a critical finding does (D5455). The run's own findings map blocker to critical and nit to low, in this reader only. Any other word is unreadable. For a head a rebase run pushed, the run's findings read as none and its changed files are the host's, so the signed review decides (D5457). A review whose signature does not verify at that head is unscored; a verify call that could not be made (`runner.ErrReviewVerifyUnavailable`, new, still an `ErrReviewSignature`) is an error, retried next cycle. A judge run that ended without a verdict is `JudgeScored` with the zero verdict; one still going is not scored. A provider without `PRChangesReader` leaves `Paths` nil.
+- Files: `internal/cli/orchestrator_ladder_merge.go` (new), `internal/cli/orchestrator_ladder_merge_test.go` (new), `internal/cli/review.go`, `internal/runner/finding_key.go` (new), `internal/runner/reviewartifact.go`, `internal/runner/reviewartifact_test.go`. Over five because the outage and the bad signature are told apart where they arise.
+- Reuses: `reviewFindings`' verification in `internal/cli/review.go` (split so both callers share it), `triageFindingsRead`, `runstore.NewChangedFiles`, `findingKey` behind an exported wrapper, `runner.FindingKey`, `loadRows`, L6's `run_id` for the review and judge runs.
 - Interfaces: consumes L2's `PRChangesReader` and L6's `Entry.RunID`. Produces `orchestratorLadderMerge`, which implements `orchestrator.BeyondReader`, and its method `reviewAt(ctx context.Context, item orchestrator.WorkItem, pr int, head string) (ladderReview, error)` with `ladderReview{Run string; Scored bool; Findings orchestrator.Findings; Brief []runner.MergeJudgeFinding}`.
-- Tests: `TestMergeAtReadsOneHead`, `TestMergeAtUnverifiedReviewIsUnscored`, `TestMergeAtEndedJudgeWithoutVerdict`, `TestMergeAtReportsARenamesOldPath`, `TestMergeAtMapsReviewSeverities`, `TestMergeAtRejectRefuses`.
-- Command: `go test ./internal/cli/ -run 'TestMergeAt|ReviewRun' -count=1`
+- Tests: `TestMergeAtReadsOneHead`, `TestMergeAtUnverifiedReviewIsUnscored`, `TestMergeAtEndedJudgeWithoutVerdict`, `TestMergeAtReportsARenamesOldPath`, `TestMergeAtMapsReviewSeverities`, `TestMergeAtRejectRefuses`, `TestMergeAtRebasedHead`, `TestMergeAtVerifyOutageIsAnError` (all with no pull-request index in the bucket).
+- Command: `go test ./internal/cli/ -run 'TestMergeAt|ReviewRun' -count=1 && go test ./internal/runner/ -run ReviewArtifact -count=1`
 - Red step: `MergeAt` is undefined.
 - Depends on: L2 (the read it calls); L6 (`Entry.RunID`, a field in the file L6 edits).
 - Commit: `feat(orchestrator): read what the merge gate judges, at one head`
@@ -161,7 +161,7 @@ Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (wid
 - Reviewer tier: opus.
 
 ### L12: wire rung 3
-- Acceptance: with the opt-in on, against fakes, a stalled docs-only pull request with green CI gets its review, then its judge, then merges at the judged head through the merge mint. Each missing input alone refuses and asks a person once: no CI permission, red CI, no changed files, a non-Routine path, a blocking finding, an unverified review, a judge veto. A head that moves before the merge refuses. A Bitbucket item asks a person. Rung 4 also becomes live: a second round of the same finding after rung 2 stops the item and files the smaller scope for approval, or asks when the judge named none. With the opt-in off nothing is wired. The security pages say what is now reachable, and under which switch.
+- Acceptance: with the opt-in on, against fakes, a stalled docs-only pull request with green CI, rebased by rung 0 or left ready by rung 2, gets its review, then its judge, then merges at the judged head through the merge mint. Each missing input alone refuses and asks a person once: no CI permission, red CI, no changed files, a non-Routine path, a blocker or major finding, a `reject`, an unverified review, a run going on the pull request, a judge veto. A head that moves before the merge refuses. A Bitbucket item asks a person. Rung 4 also becomes live: a second round of the same finding after rung 2 stops the item and asks (F27). With the opt-in off nothing is wired. The security pages say what is now reachable, and under which switch.
 - Files: `internal/cli/orchestrator_ladder_wire.go`, `internal/cli/orchestrator_ladder_e2e_test.go` (new), `SECURITY.md`, `website/content/security.md`.
 - Reuses: `BeyondSeams`, `EscalationReadyDrafts()`, `d.node` behind a small `State`/`Apply` adapter as the `MergeNode` (D5441 keeps it one node).
 - Interfaces: consumes everything above; `MergeHost` is resolved from `orchestratorTriage.provider` for the item's repository.
@@ -175,7 +175,7 @@ Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (wid
 ## Slice 4: documents and checks
 
 ### L13: docs and operator notes
-- Acceptance: the outer-loop reconciliation records D5444 beside D2032 and D2046; the skill page says the ladder is off unless `escalation.enabled` is on (read when the daemon starts), walks the main list only, can split at rung 4, and leaves a merged item `cancelled`. The next release's `### For operators` says "run `fugaro update`", then how to turn the ladder on, that rung 3 needs the installation's `orchestrator` block, which permissions to grant and accept, and what GitHub shows each installation when the App changes.
+- Acceptance: the outer-loop reconciliation records D5444 beside D2032 and D2046; the skill page says the ladder is off unless `escalation.enabled` is on (read when the daemon starts), walks the main list only, can stop an item at rung 4 and ask, and leaves a merged item `cancelled`. The next release's `### For operators` says "run `fugaro update`", then how to turn the ladder on, that rung 3 needs the installation's `orchestrator` block, which permissions to grant and accept, and what GitHub shows each installation when the App changes.
 - Files: `docs/outer-loop-escalation/reconciliation.md`, `docs/merge-judge-slot/README.md`, `plugin/skills/working/reference/escalation.md`, the next release's notes file (`docs/releases/README.md` says which).
 - Reuses: none; a documents task.
 - Tests: the Docs tests and the plugin's command tests.
