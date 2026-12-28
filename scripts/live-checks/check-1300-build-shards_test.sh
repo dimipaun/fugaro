@@ -59,6 +59,10 @@ run)
       ref=$2
       shift 2
       ;;
+    --recipe)
+      printf '%s\n' "$2" >"$dir/recipe-$key"
+      shift 2
+      ;;
     *) shift ;;
     esac
   done
@@ -127,6 +131,15 @@ test_pass() {
   [ "$(cat "$dir/launch-gate")" = "gated main" ] || fail "pass: gate run not on its workflow and --base-ref"
   [ "$(cat "$dir/launch-agent")" = "agented main" ] || fail "pass: agent run not on its workflow"
   [ "$(cat "$dir/launch-nobuild")" = "nobuild main" ] || fail "pass: nobuild run not on its workflow"
+}
+
+test_gate_recipe_is_the_gate_runs_alone() {
+  run_case gate-recipe
+  good
+  exec_case "${args[@]}" --gate-recipe build-gate
+  expect_status "$rc" 0 gate-recipe
+  [ "$(cat "$dir/recipe-gate" 2>/dev/null)" = build-gate ] || fail "gate-recipe: the gate run did not get it"
+  [ ! -e "$dir/recipe-agent" ] && [ ! -e "$dir/recipe-nobuild" ] || fail "gate-recipe: another run got it"
 }
 
 test_gate_one_shard() {
@@ -328,6 +341,7 @@ t() {
 t_i=0
 
 t test_pass
+t test_gate_recipe_is_the_gate_runs_alone
 t test_gate_one_shard
 t test_gate_why_changed
 t test_gate_no_build_record
