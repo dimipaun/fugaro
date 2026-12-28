@@ -2,7 +2,7 @@
 
 Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Status: plan only. Nothing is implemented and no task is approved**; each needs the owner's explicit go.
 
-Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (widen the read token), D5443 (fall back when GitHub refuses), D5455 (a major finding blocks the merge), D5458 (the ladder's own rung 2 may go on to the merge) D5459 (a comment route), D5460 (the project's own rules and the judge decide what may merge) and D5461 (which built-in paths always need a person). D5441, D5442 and D5459 are not the recommendations.
+Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (widen the read token), D5443 (fall back when GitHub refuses), D5455 (a major finding blocks the merge), D5458 (the ladder's own rung 2 may go on to the merge) D5459 (a comment route), D5460 (the project's own rules and the judge decide what may merge) D5461 (which built-in paths always need a person) and D5467 (a run's own tests may stand in for CI, opt-in). D5441, D5442 and D5459 are not the recommendations.
 
 ## Conventions
 
@@ -24,20 +24,20 @@ Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (wid
 
 ## Slice 1: the opt-in and the reads (inert)
 
-### L1: `escalation.enabled`
-- Acceptance: unset reads false; `fugaro settings set escalation.enabled true` works at the owner's terminal and is refused with its reason in a marked agent session; `false` is accepted in both.
+### L1: `escalation.enabled` and the shared merge rules
+- Acceptance: unset reads false; `fugaro settings set escalation.enabled true` works at the owner's terminal and is refused with its reason in a marked agent session; `false` is accepted in both. `escalation.merge_rules`, a list in the same local config, holds the rules every repository shares; any write of it, a removal included, is refused in a marked agent session.
 - Files: `internal/localcfg/escalation.go`, `internal/settings/registry.go`, `internal/settings/meta_agent.go`, `internal/cli/settings_set.go`, `schemas/settings.schema.json`, and their tests `internal/localcfg/escalation_test.go`, `internal/settings/registry_test.go`, `internal/settings/defaults_test.go`, `internal/cli/escalation_keys_test.go`. Over five because the registry's tests pin every row.
 - Reuses: `ReadyDrafts` and `EscalationReadyDrafts` in `internal/localcfg/escalation.go`; the `escalation.ready_drafts` row and its `TypedWhy`.
-- Interfaces, produces: `(*localcfg.Config).EscalationEnabled() bool`.
-- Tests: `TestEscalationEnabledDefaultsOff`, `TestEscalationEnabledIsTypedOnlyToTurnOn`.
-- Command: `go test ./internal/localcfg/ ./internal/settings/ ./internal/cli/ -run 'Escalation|Registry|Defaults' -count=1 && go test ./schemas/ -run TestSettingsSchema -count=1`
+- Interfaces, produces: `(*localcfg.Config).EscalationEnabled() bool`, `(*localcfg.Config).EscalationMergeRules() []string`.
+- Tests: `TestEscalationEnabledDefaultsOff`, `TestEscalationEnabledIsTypedOnlyToTurnOn`, `TestEscalationMergeRulesAreTypedOnly` (add, set and remove).
+- Command: `go test ./internal/localcfg/ ./internal/settings/ ./internal/cli/ -run 'Escalation|Registry|Defaults|AddHint' -count=1 && go test ./schemas/ -run TestSettingsSchema -count=1`
 - Red step: `EscalationEnabled` is undefined.
 - Depends on: L17 (both edit the settings registry and its schema).
 - Commit: `feat(settings): escalation.enabled, off by default`
-- Reviewer tier: opus (it is the switch on new authority).
+- Reviewer tier: opus, independent review (it is the switch on new authority).
 
 ### L2: read a pull request's changed files
-- Acceptance: GitHub and the fake answer every changed file at the named head, with a rename's previous path and each patch; a head that moved before or after the paging answers `ErrHeadMoved`; a listing at GitHub's file limit is `Truncated`; a file with no patch sets `PatchTruncated`.
+- Acceptance: GitHub and the fake answer every changed file at the named head, with a rename's previous path and each patch; a head that moved before or after the paging answers `ErrHeadMoved`; a listing at GitHub's file limit is `Truncated`; a file with no patch sets `PatchTruncated`, unless it is a rename with no changed line.
 - Files: `internal/gitprov/prchanges.go` (new), `internal/gitprov/github/prchanges.go` (new), `internal/gitprov/github/prchanges_test.go` (new), `internal/gitprov/fake/fake.go`, `internal/gitprov/fake/merge_test.go`.
 - Reuses: `gitprov.CheckExpectedHead`; the paging in `internal/gitprov/github/checks.go`. Patches come from the same files listing, so no second call.
 - Interfaces, produces: `gitprov.PRChange{Path, PreviousPath, Patch string}`; `gitprov.PRChanges{Files []PRChange; Truncated, PatchTruncated bool}`; `gitprov.PRChangesReader{PRChanges(ctx context.Context, number int, expectedHeadSHA string) (PRChanges, error)}`, an optional interface like `gitprov.ContentsReader`. Bitbucket does not implement it (A4).
@@ -46,7 +46,7 @@ Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (wid
 - Red step: the rename test fails with the previous path missing.
 - Depends on: none.
 - Commit: `feat(gitprov): read a pull request's changed files at one head`
-- Reviewer tier: opus.
+- Reviewer tier: opus, independent review.
 
 ### L3: the daemon's read token, widened with a fallback
 - Acceptance: an orchestrator caller's mint asks for pull requests, metadata, checks and statuses, all read; when GitHub refuses that with a 4xx other than 401, 429 or a rate-limited 403 it asks once more for `CoordinatorTokenPermissions()` and answers that token, or refuses as today when that fails too; any other failure is refused as today; one audit line per answer. The coordinator's, the person's and the Actions mints send exactly what they send today. The daemon's long-run triage still reads CI as unknown, whatever the token can read (D5453): `orchestratorTriage.TriageInput` clears `CI`, and `GatherTriageInput`, which `runs watch` shares, is unchanged.
@@ -73,11 +73,11 @@ Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (wid
 - Reviewer tier: opus.
 
 ### L15: the ladder's comment, posted by the credentials service
-- Acceptance: `POST /v1/github/ladder-comments` admits the orchestrator class only, on this service's own URL. The request names the repository, App ID, pull request, `run_id` (corroborated against the pull request exactly as a label write is), `rung` and `ladder_run`; it carries no text. The service writes the sentence and `gitprov.TransitionMarker` itself, posts it with its own token, and never hands the token out. An unknown rung, a malformed run ID, an uncorroborated or closed pull request, a Bitbucket repository, a kill switch and a call past the per-repository write rate are refused by name. Each call writes one audit line, with no comment text. No new App permission: pull requests write is already required.
+- Acceptance: `POST /v1/github/ladder-comments` admits the orchestrator class only, on this service's own URL. The request names the repository, App ID, pull request, `run_id` (corroborated against the pull request exactly as a label write is), `rung` and `ladder_run`; it carries no text. The service writes the sentence and `gitprov.TransitionMarker` itself, posts it with its own token, and never hands the token out. An unknown rung, a malformed run ID, an uncorroborated or closed pull request, a Bitbucket repository, a kill switch and a call past the per-repository write rate are refused by name. A comment with the same marker already on the pull request is answered as done, so a retry posts nothing twice. Each call writes one audit line, with no comment text. No new App permission: pull requests write is already required.
 - Files: `internal/credsvc/laddercomment.go` (new), `internal/credsvc/laddercomment_test.go` (new), `internal/credsvc/server.go`, `internal/credsvc/audit.go`, `internal/credsvc/scope_installation.go`, `internal/credsvc/scope_installation_test.go`, `internal/credsvc/callerclass_test.go`, `internal/creds/laddercomment.go` (new), `internal/creds/laddercomment_test.go` (new), `docs/workspace-service/contract-scope.md`, `SECURITY.md`, `website/content/security.md`. Over five because a route, its client, its audit purpose and its two security pages cannot land apart.
 - Reuses: `internal/credsvc/labelroute.go` whole: caller check, corroboration, rate, audit, `labelTokenPermissions`; `internal/creds/labelclient.go`.
 - Interfaces, produces: `creds.ServiceLadderComment`, with `Comment(ctx context.Context, repo string, pr int, runID, rung, ladderRun string) error`.
-- Tests: `TestLadderCommentRouteWritesItsOwnWords`, `TestLadderCommentRouteAdmitsTheDaemonOnly`, `TestLadderCommentRouteRefusesAnUncorroboratedPullRequest`, `TestLadderCommentRouteIsAuditedOnce`, `TestLadderCommentRoutePathMatchesClient`.
+- Tests: `TestLadderCommentRouteWritesItsOwnWords`, `TestLadderCommentRouteAdmitsTheDaemonOnly`, `TestLadderCommentRouteRefusesAnUncorroboratedPullRequest`, `TestLadderCommentRouteIsAuditedOnce`, `TestLadderCommentRoutePostsOnce`, `TestLadderCommentRoutePathMatchesClient`.
 - Command: `go test ./internal/credsvc/ ./internal/creds/ -run 'LadderComment|CallerClass|Scope|Audit' -count=1 && go test ./internal/cli/ -run Docs -count=1`
 - Red step: the path answers "unknown route".
 - Depends on: none.
@@ -85,47 +85,47 @@ Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (wid
 - Reviewer tier: opus, independent review (a new write on the App key).
 
 ### L16: three names the merge reading needs from the runner
-- Acceptance: `runner.FindingKey(file, summary string) string` answers what the triage stage writes for the same finding; `runner.VerifiedAt(rec *runstore.Record, sha string) bool` is true only when a record the runner itself made (`Runner`) verifies exactly that commit, on a clean tree, with `Passed` true and not `Excused`; a verify call that could not be made or answered is `runner.ErrReviewVerifyUnavailable` and still an `ErrReviewSignature`, while a signature the service rejects is only the latter.
+- Acceptance: `runner.FindingKey(file, summary string) string` answers what the triage stage writes for the same finding; `runner.VerifiedAt(rec *runstore.Record, sha string) bool` is true only when a record the runner itself made (`Runner`) verifies exactly that commit, on a clean tree, with `Passed` true, not `Excused` and no `ScopeFilter`; it counts the verify a run reused for its last commit and an end-of-run test selection, as the run's own readiness does; a verify call that could not be made or answered is `runner.ErrReviewVerifyUnavailable` and still an `ErrReviewSignature`, while a signature the service rejects is only the latter.
 - Files: `internal/runner/merge_reading.go` (new), `internal/runner/merge_reading_test.go` (new), `internal/runner/reviewartifact.go`, `internal/runner/reviewartifact_test.go`.
-- Reuses: `findingKey` in `internal/runner/triage_stage.go`; `runnerVerifiedTest` in `internal/runner/report.go`, with no base, so a verify that measured only part of the change never counts; `ServiceVerifier.Verify`.
-- Tests: `TestFindingKeyMatchesTriage`, `TestVerifiedAtNeedsTheRunnersOwnPassOnThatCommit`, `TestVerifiedAtRefusesAnExcusedRun`, `TestReviewArtifactVerifyOutageIsNamed`.
+- Reuses: `findingKey` in `internal/runner/triage_stage.go`; `finalTest` in `internal/runner/report.go`; `ServiceVerifier.Verify`.
+- Tests: `TestFindingKeyMatchesTriage`, `TestVerifiedAtNeedsTheRunnersOwnPassOnThatCommit`, `TestVerifiedAtRefusesAnExcusedRun`, `TestVerifiedAtRefusesAScopedRun`, `TestVerifiedAtCountsAReusedVerify`, `TestReviewArtifactVerifyOutageIsNamed`.
 - Command: `go test ./internal/runner/ -run 'TestFindingKey|TestVerifiedAt|TestReviewArtifact' -count=1`
 - Red step: none of the three names exists.
 - Depends on: none.
 - Commit: `feat(runner): name a finding's key, a tested commit and a verify outage`
-- Reviewer tier: opus.
+- Reviewer tier: opus, independent review.
 
-### L17: a project's merge rules
-- Acceptance: `fugaro.yaml` takes `merge:` with `rules`, a list of 1 to 50 one-line sentences of at most 300 characters, and `tests`, `ci` (default) or `run`. The project layer takes `defaults.merge.rules` alone, and its rules come before the repository's. `config.MergeRulesOf` answers both, and empty when neither layer writes any. An unknown `tests` word, an empty rule or a rule over the limits is refused with the fix. The layer's key is cut from the published copy, because no run reads it and an older job image would refuse the whole layer. A job image older than `fugaro.yaml`'s key refuses the file, as it does `readonly_paths`; the schema's description says so.
-- Files: `internal/config/merge_rules.go` (new), `internal/config/merge_rules_test.go` (new), `internal/config/config.go`, `internal/config/layer.go`, `internal/config/scope.go`, `internal/config/validate.go`, `internal/config/craft_max_output_strip.go`, `internal/settings/meta_git.go`, `internal/settings/registry.go`, `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`, `schemas/settings.schema.json`, `docs/repo-settings.md`. Over five because a key, its schemas and its registry rows are held to each other by tests.
-- Reuses: `readonly_paths`, key by key; `StripCraftMaxOutput`.
-- Interfaces, produces: `config.MergeRules{Rules []string; RunTests bool}`; `config.MergeRulesOf(repo *Config, layer *ProjectRepos) MergeRules`.
-- Tests: `TestMergeRulesAddTheProjectsFirst`, `TestMergeRulesNoneIsEmpty`, `TestMergeRulesRefusals`, `TestMergeRulesAreNotPublished`.
-- Command: `go test ./internal/config/ -run 'MergeRules|Scope|Strip' -count=1 && go test ./internal/settings/ ./schemas/ -run 'Registry|Settings|Fugaro|ProjectRepos' -count=1 && go test ./internal/cli/ -run Docs -count=1`
+### L17: a repository's merge rules
+- Acceptance: `fugaro.yaml` takes `merge:` with `rules`, a list of 1 to 50 one-line sentences of at most 300 characters, and `tests`, `ci` (default) or `run`. It also takes `method`: `merge` (default), `squash` or `rebase`. `config.MergeRulesOf` puts the shared rules it is given before the repository's, and answers no rules when there are none. An unknown `tests` word, an empty rule or a rule over the limits is refused with the fix. A job image older than `fugaro.yaml`'s key refuses the file, as it does `readonly_paths`; the schema's description says so.
+- Files: `internal/config/merge_rules.go` (new), `internal/config/merge_rules_test.go` (new), `internal/config/config.go`, `internal/config/scope.go`, `internal/config/validate.go`, `internal/cli/settings_set.go`, `internal/settings/meta_git.go`, `internal/settings/registry.go`, `schemas/fugaro.schema.json`, `schemas/settings.schema.json`, `docs/repo-settings.md`. Over five because a key, its schemas, its registry rows and the write table are held to each other by tests.
+- Reuses: `readonly_paths`, key by key.
+- Interfaces, produces: `config.MergeRules{Rules []string; RunTests bool; Method string}`; `config.MergeRulesOf(repo *Config, shared []string) MergeRules`.
+- Tests: `TestMergeRulesPutTheSharedFirst`, `TestMergeRulesNoneIsEmpty`, `TestMergeRulesRefusals`.
+- Command: `go test ./internal/config/ -run 'MergeRules|Scope' -count=1 && go test ./internal/settings/ ./schemas/ -run 'Registry|Settings|Fugaro' -count=1 && go test ./internal/cli/ -run 'Docs|AddHint' -count=1`
 - Red step: `merge` is refused as an unknown key.
 - Depends on: none.
-- Commit: `feat(config): a project's merge rules`
+- Commit: `feat(config): a repository's merge rules`
 - Reviewer tier: opus, independent review.
 
 ### L18: the built-in paths that always need a person
-- Acceptance: `sensitivity.MergeFloor()` answers the rows every project shares: `fugaro.yaml`, `.fugaro/**`, `.claude/**`, `CLAUDE.md` and `AGENTS.md` at any depth, `.github/**`, `SECURITY.md`. `Floor()` and the reviews that read it do not change. Fugaro's own `fugaro.yaml` gains `security:` rows, under names of their own, for every other row of `Floor()`, so a path the floor covers still needs a person in this repository.
-- Files: `internal/orchestrator/sensitivity/merge_floor.go` (new), `internal/orchestrator/sensitivity/merge_floor_test.go` (new), `fugaro.yaml`.
+- Acceptance: `sensitivity.MergeFloor()` answers the rows every project shares: at any depth, the names `replayRefusedNames` holds, `AGENTS.md` and any `.git*` file; `SECURITY.md`; and the CI files of the common services: `.circleci/**`, `.buildkite/**`, `Jenkinsfile`, `.travis.yml`, `azure-pipelines.yml`, `.gitlab-ci.yml`, `bitbucket-pipelines.yml`. `Floor()` and the reviews that read it do not change. Fugaro's own `fugaro.yaml` gains `security:` rows, under names of their own, for every other row of `Floor()`, so a path the floor covers still needs a person in this repository.
+- Files: `internal/orchestrator/sensitivity/merge_floor.go` (new), `internal/orchestrator/sensitivity/merge_floor_test.go` (new), `internal/runner/merge_floor_test.go` (new, because the replay list is the runner's own), `fugaro.yaml`.
 - Reuses: `sensitivity.Pattern`, `Match`.
 - Interfaces, produces: `sensitivity.MergeFloor() []Pattern`.
-- Tests: `TestMergeFloorHoldsNoFolderOfFugaros`, `TestMergeFloorCoversNestedAgentInstructions`, `TestThisRepositoryCoversTheWholeFloor`.
-- Command: `go test ./internal/orchestrator/sensitivity/ -count=1 && go run ./cmd/fugaro validate`
+- Tests: `TestMergeFloorHoldsNoFolderOfFugaros`, `TestMergeFloorCoversNestedAgentInstructions`, `TestMergeFloorCoversEveryReplayRefusedName`, `TestThisRepositoryCoversTheWholeFloor`.
+- Command: `go test ./internal/orchestrator/sensitivity/ -count=1 && go test ./internal/runner/ -run TestMergeFloor -count=1 && go run ./cmd/fugaro validate`
 - Red step: `MergeFloor` is undefined.
 - Depends on: none.
 - Commit: `feat(sensitivity): the paths every project keeps for a person`
 - Reviewer tier: opus, independent review.
 
 ### L19: the judge reads the project's rules
-- Acceptance: the brief and the verdict are version 2. The brief carries the rules; the prompt lists them, numbered, as the owner's words, outside the blocks it calls data. The four existing reasons to block stay and come first. Then: merge only when a rule allows this change; a rule that says to ask wins over one that allows; no rule that fits, or doubt, is `ask_person`. The verdict gains the word `ask_person` and `rule`, a rule's number. A merge or an `ask_person` with a number not in the brief is unreadable, which blocks (D2044); an `ask_person` may leave it out when no rule fits. A brief with no rules is refused. The run record keeps the rule's text beside the verdict. A job image that reads only version 1 refuses the brief, which blocks and asks.
+- Acceptance: the brief and the verdict are version 2. The brief carries the rules; the prompt lists them, numbered, as the owner's words, outside the blocks it calls data. The four existing reasons to block stay and come first; the prompt's "these four and nothing else" and "merge when none holds" go. A change that removes, skips or weakens tests, or changes what runs them, is `ask_person` whatever the rules say. Then: merge only when a rule allows this change; a rule that says to ask wins over one that allows; no rule that fits, or doubt, is `ask_person`. The verdict gains the word `ask_person` and `rule`, a rule's number. A merge or an `ask_person` with a number not in the brief is unreadable, which blocks (D2044); an `ask_person` may leave it out when no rule fits. A brief with no rules is refused. The run record keeps the rule's text beside the verdict. The run also writes its verdict as `merge-judge/verdict.json`, naming its kind, run, repository, pull request, head and the brief's digest, with a signature from the service's existing sign route; without a signature there is no verdict. `runner.VerifyMergeJudge` refuses one for another run, repository, pull request, head or kind. A job image that reads only version 1 refuses the brief, which blocks and asks.
 - Files: `internal/runner/mergejudge.go`, `internal/runner/mergejudge_test.go`, `internal/runner/prompts.go`, `internal/runner/prompts_test.go`, `internal/runstore/runstore.go`, `schemas/merge-judge.schema.json`, `schemas/result.schema.json`, `schemas/schemas_test.go`. Over five because the schema, its Go constant and the record are held to one shape by tests.
-- Reuses: `JudgePrompt`'s fences and `safetext`; `DecodeMergeJudgeVerdict`; `MergeJudgeOf`, which already reads an unknown word as a block.
-- Interfaces, produces: `runner.MergeJudgeInput.Rules []string`; `runstore.MergeJudgeAskPerson`; `runstore.MergeJudge.Rule string` (`json:"rule,omitempty"`).
-- Tests: `TestMergeJudgeMergeNamesARule`, `TestMergeJudgeUnknownRuleBlocks`, `TestMergeJudgeAskPerson`, `TestMergeJudgeRefusesABriefWithNoRules`, `TestMergeJudgePromptKeepsRulesOutsideTheData`.
-- Command: `go test ./internal/runner/ -run 'MergeJudge|JudgePrompt' -count=1 && go test ./schemas/ -run 'MergeJudge|Result' -count=1`
+- Reuses: `JudgePrompt`'s fences and `safetext`; `DecodeMergeJudgeVerdict`; `MergeJudgeOf`, which learns `ask_person` and keeps its reason; `ServiceSigner`, `ServiceVerifier`.
+- Interfaces, produces: `runner.MergeJudgeInput.Rules []string`; `runstore.MergeJudgeAskPerson`; `runstore.MergeJudge.Rule string` (`json:"rule,omitempty"`); `runner.VerifyMergeJudge(ctx context.Context, data []byte, signature string, want ReviewExpectation, v SignatureVerifier) (SignedMergeJudge, error)` with `SignedMergeJudge{Verdict runstore.MergeJudge; BriefDigest string}`.
+- Tests: `TestMergeJudgeMergeNamesARule`, `TestMergeJudgeUnknownRuleBlocks`, `TestMergeJudgeAskPerson`, `TestMergeJudgeRefusesABriefWithNoRules`, `TestMergeJudgePromptKeepsRulesOutsideTheData`, `TestMergeJudgeWeakenedTestsAsk`, `TestMergeJudgeSignatureIsForOneHeadAndBrief`, `TestMergeJudgeReviewSignatureIsNotAVerdict`.
+- Command: `go test ./internal/runner/ -run 'Judge' -count=1 && go test ./schemas/ -run 'MergeJudge|Result' -count=1`
 - Red step: `ask_person` is refused as an unknown word.
 - Depends on: none.
 - Commit: `feat(runner): the merge judge applies the project's rules`
@@ -142,6 +142,18 @@ Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (wid
 - Commit: `docs(plugin): setup proposes merge rules`
 - Reviewer tier: opus (a plugin skill).
 
+### L21: what the merge gate needs from the host
+- Acceptance: `gitprov.ChecksPassed` is true when at least one check succeeded and every other one succeeded, was skipped or was neutral; a pending or unreadable one is not passed. `ChecksState` does not change, so no other reader does. GitHub's merge takes a method, and `Merge` with none sends what it sends today. A merge GitHub answers with 403, 405, 409 or 422, or answers "not merged", is `gitprov.ErrMergeRefused` with GitHub's reason; a moved head stays `ErrHeadMoved`; a 5xx, a 429 and a lost connection stay plain errors.
+- Files: `internal/gitprov/checks.go`, `internal/gitprov/checks_test.go`, `internal/gitprov/merge_refused.go` (new), `internal/gitprov/github/merge.go`, `internal/gitprov/github/merge_test.go`.
+- Reuses: `ChecksState`'s constants; `orGitHubMessage`.
+- Interfaces, produces: `gitprov.ChecksPassed(runs []CheckRun) bool`; `gitprov.ErrMergeRefused`; `gitprov.MethodMerger{MergeBy(ctx context.Context, number int, expectedHeadSHA, method string) error}`, an optional interface.
+- Tests: `TestChecksPassedIgnoresSkipped`, `TestChecksPassedNeedsOneSuccess`, `TestMergeRefusedIsNotAnOutage`, `TestMergeBySendsTheMethod`.
+- Command: `go test ./internal/gitprov/... -run 'Checks|Merge' -count=1`
+- Red step: `ChecksPassed` is undefined.
+- Depends on: none.
+- Commit: `feat(gitprov): a refused merge and the checks a merge rests on`
+- Reviewer tier: opus, independent review.
+
 ## Slice 2: rungs 0 to 2 under the opt-in
 
 ### L5: the ladder walks stalled pull requests only, and one item cannot stop the cycle
@@ -157,28 +169,28 @@ Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (wid
 - Reviewer tier: opus.
 
 ### L6: the gate takes the project's rules instead of a path allowlist
-- Acceptance: the gate no longer asks `sensitivity.Classify`. It refuses, asks a person once and launches no judge when: the reading has no merge rules; a changed path, either side of a rename, matches `AskPaths` or is not a clean relative path; the file list or a patch was cut; the pull request's base is not `Base`; a critical or high finding is open on any path. CI: any reported check must be green. No reported check, none pending, passes only when `RunTests` is true. `Checks` answering `gitprov.ErrChecksPermission` or `gitprov.ErrChecksUnsupported` is `ReasonCIUnknown` whatever `RunTests` says, with the error passed to `Warn` in the cycle that asks, not in later ones; any other `Checks` error still ends the item's turn. A judge verdict other than merge refuses (D5464); so does one given under rules that differ from the reading's (`RulesChanged`). The review comes earlier in the gate and may already have run. Triage keeps `sensitivity.Classify` (D5466).
-- Files: `internal/orchestrator/escalate_merge.go`, `internal/orchestrator/escalate_merge_gate_test.go` (new), `internal/orchestrator/escalate_merge_test.go`.
+- Acceptance: the gate no longer asks `sensitivity.Classify`. It refuses, asks a person once and launches no judge when: the reading has no merge rules; a changed path, either side of a rename, matches `AskPaths` or is not a clean relative path; the file list or a patch was cut; the pull request's base is not `Base`; a critical or high finding is open on any path. CI: any reported check must be green. At least one must have succeeded, and skipped or neutral ones do not count (`gitprov.ChecksPassed`). Where the project chose `tests: run`, `RunTests` must be true too, whatever the checks say, and "no check reported" counts only 10 minutes after the ladder's latest move on that head. `Checks` answering `gitprov.ErrChecksPermission` or `gitprov.ErrChecksUnsupported` is `ReasonCIUnknown` whatever `RunTests` says, with the error passed to `Warn` in the cycle that asks, not in later ones; any other `Checks` error still ends the item's turn. A judge verdict other than merge refuses (D5464); so do a merge verdict that names no rule and one whose brief is not the one today's reading builds (`BriefChanged`). A draft is marked ready in one cycle and merged in a later one, after its checks are read again. A merge or mint the host definitely refused (`gitprov.ErrMergeRefused`, `creds.ErrMergeMint`) asks once with its reason; only an outage is retried. The review comes earlier in the gate and may already have run. Triage keeps `sensitivity.Classify` (D5466).
+- Files: `internal/orchestrator/escalate_merge.go`, `internal/orchestrator/tick.go` (`mergeRefusalCode`), `internal/orchestrator/escalate_merge_gate_test.go` (new), `internal/orchestrator/escalate_merge_test.go`.
 - Reuses: `sensitivity.Match`, `waitReason`, `MergeInput.CI`'s zero value, `MergeInput.CIPending`, `BeyondSeams.warn`.
-- Interfaces: produces `MergeReading.Rules []string`, `AskPaths []sensitivity.Pattern`, `Base string`, `RunTests bool`, `PatchTruncated bool`, `RulesChanged bool`; `GateReason`s `no_merge_rules`, `path_needs_person`, `base_differs`, `rules_changed`. `GatePathsNotRoutine` goes, and the merge's reasons no longer say `paths_routine`.
-- Tests: `TestR3MissingChecksPermissionAsksOnce`, `TestR3UnsupportedChecksAsksOnce`, `TestR3NoRulesAsks`, `TestR3AskPathAsksBeforeTheJudge`, `TestR3UncleanPathAsks`, `TestR3CutPatchAsks`, `TestR3OtherBaseAsks`, `TestR3HighFindingBlocksOnAnyPath`, `TestR3RunTestsStandInOnlyWhereNoCheckReports`, `TestR3RulesChangedAsks`. Existing Routine cases move to rules.
-- Command: `go test ./internal/orchestrator/ -run TestR3 -count=1`
+- Interfaces: produces `MergeReading.Rules []string`, `AskPaths []sensitivity.Pattern`, `Base`, `Method string`, `RunTestsChosen`, `RunTests`, `PatchTruncated`, `BriefChanged bool`; `GateReason`s `no_merge_rules`, `path_needs_person`, `base_differs`, `brief_changed`, `tests_unproven`, `host_refused`. `GatePathsNotRoutine` goes, and the merge's reasons no longer say `paths_routine`. Consumes L21's `gitprov.ChecksPassed`, `MethodMerger` and `ErrMergeRefused`.
+- Tests: `TestR3MissingChecksPermissionAsksOnce`, `TestR3UnsupportedChecksAsksOnce`, `TestR3NoRulesAsks`, `TestR3AskPathAsksBeforeTheJudge`, `TestR3UncleanPathAsks`, `TestR3CutPatchAsks`, `TestR3OtherBaseAsks`, `TestR3HighFindingBlocksOnAnyPath`, `TestR3ChosenRunTestsAreNeededBesideAGreenCheck`, `TestR3NoCheckYetWaits`, `TestR3SkippedChecksDoNotBlock`, `TestR3ReadyThenChecksThenMerge`, `TestR3HostRefusalAsksOnce`, `TestR3BriefChangedAsks`, `TestR3VerdictWithoutARuleAsks`. Existing Routine cases move to rules.
+- Command: `go test ./internal/orchestrator/ -run 'TestR3|TestTick' -count=1`
 - Red step: a source-only change with rules is refused `paths_not_routine`.
-- Depends on: L5 (both edit `escalate_merge_test.go`).
+- Depends on: L5 (both edit `tick.go` and `escalate_merge_test.go`), L21 (the three names it calls).
 - Commit: `feat(orchestrator): the project's rules decide what the ladder may merge`
 - Reviewer tier: opus, independent review (it widens what can merge).
 
 ### L7: the production reading, comment, engines and log
-- Acceptance: for a stalled item the reading carries its mode, age, cost, churn, head, whether the last review blocks, `PROpen` from the host, and `Running` for any run on the pull request that is going or paused, a person's included. `Stalled` is read from the newest run, leaving aside review runs, judge runs and rebase runs that were not halted: false when it was halted, false when it ended `ready` unless it is the ladder's own rung 2 run, true otherwise. The ladder's own is the run ID on its rung 2 audit line (`Entry.RunID`), never the recipe's name; a missing line means it is not the ladder's (F33). The runs come from `loadRows` over the pull request, not from the ledger or the bucket's index (F26), so a launch whose ledger write was lost is still seen. A record that is missing gives `Read: false`; a host or bucket error is an error. The comment goes through L15's route: the commenter reads the rung and run from the marker in the body it is given. Strengths and the item's current engine come from the published policy.
+- Acceptance: for a stalled item the reading carries its mode, age, cost, churn, head, whether the last review blocks, `PROpen` from the host, and `Running` for any run on the pull request that is going or paused, a person's included. `Stalled` is read from the newest run, leaving aside review runs, judge runs and rebase runs that were not halted: false when it was halted, false when it ended `ready` unless it is the ladder's own rung 2 run, true otherwise. The ladder's own is the run ID on its rung 2 audit line (`Entry.RunID`), never the recipe's name; a missing line means it is not the ladder's (F33). The runs come from `loadRows` over the pull request, not from the ledger or the bucket's index (F26), so a launch whose ledger write was lost is still seen. A record that is missing gives `Read: false`; a host or bucket error is an error. The comment goes through L15's route: the commenter reads the rung and run from the marker in the body it is given, and names the run that opened the pull request, `task.BranchRunID` of its source branch, because the service corroborates that one. Strengths and the item's current engine come from the published policy.
 - Files: `internal/cli/orchestrator_ladder_read.go` (new), `internal/cli/orchestrator_ladder_read_test.go` (new), `internal/cli/escalation.go`.
 - Reuses: `escalationView.spend` (moved to a function both call), `orchestratorTriage.provider`, `escalation.Churn` over the item's own run records, `loadRows` with `lsFilter{pr, noCache: true}` as `checkReviewHeadIsStill` calls it, `orchestratorDecideLog.Judged`'s keyed read for `Logged` and `LoggedAt`, `config`'s engine `Strength`.
 - Interfaces: consumes L5's `PROpen`, `Stalled` and `Entry.RunID`, and L15's client. Produces `orchestratorLadderReader`, which implements `orchestrator.LadderReader`, `LadderCommenter`, `LadderEngines`, `BeyondLog`.
-- Tests: `TestLadderFactsOfAStalledPullRequest`, `TestLadderFactsMissingRecordIsUnread`, `TestLadderFactsNewerReadyRunIsNotStalled`, `TestLadderFactsRungTwoReadyIsStalled`, `TestLadderFactsPersonsEscalateReadyIsNotStalled`, `TestLadderFactsHaltedReviewDoesNotCount`, `TestLadderFactsPersonsRunIsRunning` (all with no pull-request index in the bucket), `TestLadderEnginesReadThePolicy`, `TestLadderCommentGoesToTheItemsRepository`.
+- Tests: `TestLadderFactsOfAStalledPullRequest`, `TestLadderFactsMissingRecordIsUnread`, `TestLadderFactsNewerReadyRunIsNotStalled`, `TestLadderFactsRungTwoReadyIsStalled`, `TestLadderFactsPersonsEscalateReadyIsNotStalled`, `TestLadderFactsHaltedReviewDoesNotCount`, `TestLadderFactsPersonsRunIsRunning` (all with no pull-request index in the bucket), `TestLadderEnginesReadThePolicy`, `TestLadderCommentGoesToTheItemsRepository`, `TestLadderCommentOnARetriedItemNamesTheOpener`.
 - Command: `go test ./internal/cli/ -run 'TestLadderFacts|TestLadderEngines|TestLadderComment|Escalation' -count=1`
 - Red step: `LadderFacts` is undefined.
 - Depends on: L5 (its new fields, in files L5 rewrites); L15 (the client it calls).
 - Commit: `feat(orchestrator): the ladder's production reading`
-- Reviewer tier: opus.
+- Reviewer tier: opus, independent review.
 
 ### L8: the production launcher
 - Acceptance: `rebase` and `escalate` start one follow-up on the item's pull request under the request's run ID, `escalate` on the request's engine; `review-only` starts one review of that pull request in the review job (`runner.EnvReviewJob` set), so its artifact is signed; an item that declares context or publications is launched with them pinned, or refused; a launch that can never succeed answers `ErrFollowUpRefused` and one that must wait `ErrFollowUpBusy`; the same request twice starts one run; every launch passes the gates `fugaro run` passes and stores a title; a recipe outside the four is refused; `merge-judge` is refused until L11.
@@ -207,31 +219,31 @@ Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (wid
 ## Slice 3: rung 3
 
 ### L10: the reading at one head
-- Acceptance: `MergeAt` answers the record whose pushed head is the head named, found with `loadRows` over the pull request, the host's changed paths at that head (both sides of a rename), the run's findings, the review's findings and whether it is scored, and the judge's run and verdict. `Paths.Truncated` follows `PRChanges.Truncated`. Review severities map blocker and major to critical, minor to low; a signed `reject` refuses as a critical finding does (D5455). The run's own findings map blocker to critical and nit to low, in this reader only. Any other word is unreadable. For a head a rebase run pushed, the run's findings read as none and its changed files are the host's, so the signed review decides (D5457). A review whose signature does not verify at that head is unscored; a verify call that could not be made (`runner.ErrReviewVerifyUnavailable`) is an error, retried next cycle. A judge run that ended without a verdict is `JudgeScored` with the zero verdict; one still going is not scored. `ReviewRun` stays empty until the review has ended. Rung 3's two launch lines carry `run_id`, which is how both runs are found. The merge rules and the `security:` rows are read from the repository's `fugaro.yaml` at its base branch, never from the pull request, plus the project layer's; `AskPaths` is `sensitivity.MergeFloor()` with both layers' rows. A file with no rules leaves `Rules` empty; a read that failed is an error. `RunTests` is `merge.tests: run` and `runner.VerifiedAt` at that head. `RulesChanged` compares the rules in the judge's stored brief with today's. A provider without `PRChangesReader` leaves `Paths` nil.
+- Acceptance: `MergeAt` answers the record whose pushed head is the head named, found with `loadRows` over the pull request, the host's changed paths at that head (both sides of a rename), the run's findings, the review's findings and whether it is scored, and the judge's run and verdict. `Paths.Truncated` follows `PRChanges.Truncated`. Review severities map blocker and major to critical, minor to low; a signed `reject` refuses as a critical finding does (D5455). The run's own findings map blocker to critical and nit to low, in this reader only. Any other word is unreadable. For a head a rebase run pushed, the run's findings read as none and its changed files are the host's, so the signed review decides (D5457). A review whose signature does not verify at that head is unscored; a verify call that could not be made (`runner.ErrReviewVerifyUnavailable`) is an error, retried next cycle. A judge run that ended without a verdict is `JudgeScored` with the zero verdict; one still going is not scored. `ReviewRun` stays empty until the review has ended. Rung 3's two launch lines carry `run_id`, which is how both runs are found. The merge rules and the `security:` rows are read from the repository's `fugaro.yaml` at the branch a launch with no checkout resolves (`launchBaseBranch`), never from the pull request; a file there that names another `git.base_branch` answers that name as `Base`, so the gate asks. The shared rules come from L1's local list. `AskPaths` is `sensitivity.MergeFloor()`, the project layer's rows and the repository's, joined and never merged by name; a layer that could only be read from the machine's cache is an error. A file with no rules leaves `Rules` empty; a read that failed is an error. `RunTests` is `runner.VerifiedAt` at that head. The judge's verdict counts only when `runner.VerifyMergeJudge` accepts its signature for this run, repository, pull request and head; an unsigned one is no verdict. `BriefChanged` is true when the signed brief digest is not the digest of the brief built now, which covers the rules, the diff and the findings. A provider without `PRChangesReader` leaves `Paths` nil.
 - Files: `internal/cli/orchestrator_ladder_merge.go` (new), `internal/cli/orchestrator_ladder_merge_test.go` (new), `internal/cli/review.go`, `internal/orchestrator/escalate_merge.go`, `internal/orchestrator/escalate_merge_gate_test.go`.
-- Reuses: `reviewFindings`' verification in `internal/cli/review.go` (split so both callers share it), `triageFindingsRead`, `runstore.NewChangedFiles`, `loadRows`, the launch's own read of `fugaro.yaml` at the base branch (`serviceReadAtTheForge`), `runstore.MergeJudgeInputName`.
-- Interfaces: consumes L2's `PRChangesReader`, L5's `Entry.RunID`, L6's new `MergeReading` fields, L17's `config.MergeRulesOf`, L18's `sensitivity.MergeFloor`, L16's `runner.FindingKey`, `runner.VerifiedAt` and `runner.ErrReviewVerifyUnavailable`. Produces `orchestratorLadderMerge`, which implements `orchestrator.BeyondReader`, and its method `reviewAt(ctx context.Context, item orchestrator.WorkItem, pr int, head string) (ladderReview, error)` with `ladderReview{Run string; Scored bool; Findings orchestrator.Findings; Brief []runner.MergeJudgeFinding}`.
-- Tests: `TestMergeAtReadsOneHead`, `TestMergeAtUnverifiedReviewIsUnscored`, `TestMergeAtEndedJudgeWithoutVerdict`, `TestMergeAtReportsARenamesOldPath`, `TestMergeAtMapsReviewSeverities`, `TestMergeAtRejectRefuses`, `TestMergeAtRebasedHead`, `TestMergeAtVerifyOutageIsAnError`, `TestMergeAtRunningReviewIsNotNamed` (all with no pull-request index in the bucket); `TestMergeAtReadsTheRulesFromTheBaseBranch`, `TestMergeAtRunTestsNeedTheSameHead`, `TestMergeAtNoticesChangedRules`; `TestR3LaunchLinesCarryTheRun`.
+- Reuses: `reviewFindings`' verification in `internal/cli/review.go` (split so both callers share it), `triageFindingsRead`, `runstore.NewChangedFiles`, `loadRows`, `launchBaseBranch`, `serviceReadAtTheForge`.
+- Interfaces: consumes L2's `PRChangesReader`, L5's `Entry.RunID`, L6's new `MergeReading` fields, L17's `config.MergeRulesOf`, L18's `sensitivity.MergeFloor`, L16's `runner.FindingKey`, `runner.VerifiedAt` and `runner.ErrReviewVerifyUnavailable`, L19's `runner.VerifyMergeJudge`, L1's `EscalationMergeRules`. Produces `orchestratorLadderMerge`, which implements `orchestrator.BeyondReader`, and its method `reviewAt(ctx context.Context, item orchestrator.WorkItem, pr int, head string) (ladderReview, error)` with `ladderReview{Run string; Scored bool; Findings orchestrator.Findings; Brief []runner.MergeJudgeFinding}`, and `mergeBrief`, the one builder of the judge's brief.
+- Tests: `TestMergeAtReadsOneHead`, `TestMergeAtUnverifiedReviewIsUnscored`, `TestMergeAtEndedJudgeWithoutVerdict`, `TestMergeAtReportsARenamesOldPath`, `TestMergeAtMapsReviewSeverities`, `TestMergeAtRejectRefuses`, `TestMergeAtRebasedHead`, `TestMergeAtVerifyOutageIsAnError`, `TestMergeAtRunningReviewIsNotNamed` (all with no pull-request index in the bucket); `TestMergeAtReadsTheRulesFromTheBaseBranch`, `TestMergeAtRunTestsNeedTheSameHead`, `TestMergeAtNoticesAChangedBrief`, `TestMergeAtForgedVerdictIsNoVerdict`, `TestMergeAtBaseBranchIsNotMain`, `TestMergeAtKeepsRowsThatShareAName`, `TestMergeAtSharedRulesReachTheGate`; `TestR3LaunchLinesCarryTheRun`.
 - Command: `go test ./internal/cli/ -run 'TestMergeAt|ReviewRun' -count=1 && go test ./internal/orchestrator/ -run TestR3 -count=1`
 - Red step: `MergeAt` is undefined.
-- Depends on: L2 (the read it calls), L5 (`Entry.RunID`), L6 (the fields it fills; both edit `escalate_merge.go`), L16, L17 and L18 (the names it calls).
+- Depends on: L1 (the shared rules), L2 (the read it calls), L5 (`Entry.RunID`), L6 (the fields it fills; both edit `escalate_merge.go`), L16, L17, L18 and L19 (the names it calls).
 - Commit: `feat(orchestrator): read what the merge gate judges, at one head`
 - Reviewer tier: opus, independent review.
 
 ### L11: launch the judge with its brief
-- Acceptance: a `merge-judge` request writes `runstore.MergeJudgeInputName` under the run's own prefix before the run starts: version 2, the project's merge rules, the pull request, the head, the diff built from the patches, and the review's findings. The judge is a fresh `mode: evaluate` launch with no pull request in its task, never a follow-up: `orchestratorLauncher.prepare`, then the brief, then `launchRun`. The item's context, publications and plan task are left out, because the judge reads its brief alone. A moved head starts nothing and answers `ErrFollowUpBusy`; an unscored review answers `ErrFollowUpRefused`. The brief decodes with the runner's own reader.
+- Acceptance: a `merge-judge` request writes `runstore.MergeJudgeInputName` under the run's own prefix before the run starts: version 2, the project's merge rules, the pull request, the head, the diff built from the patches, and the review's findings. The judge is a fresh `mode: evaluate` launch, never a follow-up. Its run identity carries the review purpose and the pull request and no branch, which is what the sign route asks of a review (`ReviewOf`): `orchestratorLauncher.prepare`, then the brief, then `launchRun`. The item's context, publications and plan task are left out, because the judge reads its brief alone. A moved head starts nothing and answers `ErrFollowUpBusy`; an unscored review answers `ErrFollowUpRefused`. The brief decodes with the runner's own reader.
 - Files: `internal/cli/orchestrator_ladder_launch.go`, `internal/cli/orchestrator_ladder_judge_test.go` (new).
 - Reuses: `runner.MergeJudgeInput`; L8's launch path.
-- Interfaces: consumes L2's `PRChangesReader` L10's `reviewAt` and rules, and L19's brief.
-- Tests: `TestLaunchLadderJudgeWritesTheBriefFirst`, `TestLaunchLadderJudgeRefusesAMovedHead`, `TestLaunchLadderJudgeIsNoFollowUp`.
+- Interfaces: consumes L2's `PRChangesReader`, L10's `reviewAt` and `mergeBrief`, and L19's brief.
+- Tests: `TestLaunchLadderJudgeWritesTheBriefFirst`, `TestLaunchLadderJudgeRefusesAMovedHead`, `TestLaunchLadderJudgeIsNoFollowUp`, `TestLaunchLadderJudgeMaySign`.
 - Command: `go test ./internal/cli/ -run TestLaunchLadder -count=1`
 - Red step: `merge-judge` is refused.
 - Depends on: L2 (the patches), L8 (the launch path and file it extends), L10 (the verified review and the rules), L19 (the brief it writes).
 - Commit: `feat(orchestrator): launch the merge judge with its brief`
-- Reviewer tier: opus.
+- Reviewer tier: opus, independent review.
 
 ### L12: wire rung 3
-- Acceptance: with the opt-in on, against fakes, a stalled source-code pull request in a repository with merge rules and green CI, rebased by rung 0 or left ready by rung 2, gets its review, then its judge, then merges at the judged head through the merge mint. Each missing input alone refuses and asks a person once: no CI permission, red CI, no changed files, no merge rules, a path that needs a person, a cut diff, another base branch, no tests proven, a blocker or major finding, a `reject`, an unverified review, a run going on the pull request, a judge that blocks or asks, a judge that cites no rule. A head that moves before the merge refuses. A repository with no CI and `merge.tests: run` merges on the run's own tests at that head. A Bitbucket item asks a person. Rung 4 also becomes live: a second round of the same finding after rung 2 stops the item and asks (F27). With the opt-in off nothing is wired. The security pages say what is now reachable, under which switch, and that on ordinary code the judge's reading of the project's rules is the main safeguard.
+- Acceptance: with the opt-in on, against fakes, a stalled source-code pull request in a repository with merge rules and green CI, rebased by rung 0 or left ready by rung 2, gets its review, then its judge, then merges at the judged head through the merge mint. Each missing input alone refuses and asks a person once: no CI permission, red CI, no changed files, no merge rules, a path that needs a person, a cut diff, another base branch, no tests proven, a blocker or major finding, a `reject`, an unverified review, a run going on the pull request, a judge that blocks or asks, a judge that cites no rule, a forged verdict, a merge the host refuses. A head that moves before the merge refuses. A repository with no CI and `merge.tests: run` merges on the run's own tests at that head. A Bitbucket item asks a person. Rung 4 also becomes live: a second round of the same finding after rung 2 stops the item and asks (F27). With the opt-in off nothing is wired. The security pages say what is now reachable, under which switch, and that on ordinary code the judge's reading of the project's rules is the main safeguard, and that `merge.tests: run` trusts a test record another run or launcher could forge.
 - Files: `internal/cli/orchestrator_ladder_wire.go`, `internal/cli/orchestrator_ladder_e2e_test.go` (new), `SECURITY.md`, `website/content/security.md`.
 - Reuses: `BeyondSeams`, `EscalationReadyDrafts()`, `d.node` behind a small `State`/`Apply` adapter as the `MergeNode` (D5441 keeps it one node).
 - Interfaces: consumes everything above; `MergeHost` is resolved from `orchestratorTriage.provider` for the item's repository.
@@ -245,7 +257,7 @@ Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (wid
 ## Slice 4: documents and checks
 
 ### L13: docs and operator notes
-- Acceptance: the outer-loop reconciliation records D5444 beside D2032 and D2046, and D5460 beside D2030, D2047 and D1245; the skill page says the ladder is off unless `escalation.enabled` is on (read when the daemon starts), walks the main list only, can stop an item at rung 4 and ask, leaves a merged item `cancelled`, and merges nothing in a repository with no merge rules. A how-to shows the `merge:` block with examples for a library, a web app and a service with migrations, and says when to use `tests: run`. The next release's `### For operators` says "run `fugaro update`", then how to turn the ladder on and write the merge rules, that the ladder needs the installation's `orchestrator` block, which permissions to grant and accept, and what GitHub shows each installation when the App changes.
+- Acceptance: the outer-loop reconciliation records D5444 beside D2032 and D2046, and D5460 beside D2030, D2047 and D1245; the skill page says the ladder is off unless `escalation.enabled` is on (read when the daemon starts), walks the main list only, can stop an item at rung 4 and ask, leaves a merged item `cancelled`, and merges nothing in a repository with no merge rules. A how-to shows the `merge:` block with examples for a library, a web app and a service with migrations, says when to use `tests: run` and what it trusts, and that a binary file always asks. It says to add `merge:` once the repository's job image is on this release, because an older one refuses the file. The next release's `### For operators` says "run `fugaro update`", then how to turn the ladder on and write the merge rules, that the ladder needs the installation's `orchestrator` block, which permissions to grant and accept, and what GitHub shows each installation when the App changes.
 - Files: `docs/outer-loop-escalation/reconciliation.md`, `docs/merge-judge-slot/README.md`, `plugin/skills/working/reference/escalation.md`, `docs/how-to/merge-rules.md` (new), the next release's notes file (`docs/releases/README.md` says which).
 - Reuses: none; a documents task.
 - Tests: the Docs tests and the plugin's command tests.
@@ -270,7 +282,7 @@ Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (wid
 
 | Level | Tasks |
 | --- | --- |
-| 1 | L2, L5, L8, L15, L16, L17, L18, L19 |
+| 1 | L2, L5, L8, L15, L16, L17, L18, L19, L21 |
 | 2 | L1, L3, L6, L7, L20 |
 | 3 | L4, L9, L10 |
 | 4 | L11 |
@@ -283,20 +295,20 @@ Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (wid
 | --- | --- |
 | `SECURITY.md`, `website/content/security.md` | L15 (1), L3 (2), L9 (3), L12 (5) |
 | `internal/orchestrator/escalate_merge.go`, `escalate_merge_gate_test.go` | L6 (2), L10 (3) |
-| `internal/orchestrator/escalate_merge_test.go` | L5 (1), L6 (2) |
-| `internal/settings/registry.go`, `schemas/settings.schema.json` | L17 (1), L1 (2) |
+| `internal/orchestrator/escalate_merge_test.go`, `tick.go` | L5 (1), L6 (2) |
+| `internal/settings/registry.go`, `internal/cli/settings_set.go`, `schemas/settings.schema.json` | L17 (1), L1 (2) |
 | `internal/cli/orchestrator_ladder_launch.go` | L8 (1), L11 (4) |
 | `internal/cli/orchestrator_ladder_wire.go` | L9 (3), L12 (5) |
 
-**Contract-first pass** (`planning.decoupling` is on). No edge is broken. The interfaces between the core and the CLI already exist (`LadderReader`, `LadderLauncher`, `BeyondReader`), so the reading, the launcher and the gate already run side by side. The remaining interface-only edges (L10 and L11 on L2, L11 on L10, L7 on L15, L10 on L16, L17 and L18, L11 on L19) each buy too little: a contract would add tasks and shorten nothing.
+**Contract-first pass** (`planning.decoupling` is on). No edge is broken. The interfaces between the core and the CLI already exist (`LadderReader`, `LadderLauncher`, `BeyondReader`), so the reading, the launcher and the gate already run side by side. The remaining interface-only edges (L10 and L11 on L2, L11 on L10, L7 on L15, L6 on L21, L10 on L1, L16, L17, L18 and L19, L11 on L19) each buy too little: a contract would add tasks and shorten nothing.
 
 **Edges kept:**
 
 - L4 and L9 on L1: one getter from a small task.
 - L7 on L5, L10 on L5: fields in files L5 edits.
 - L7 on L15: a small signature; a contract would add a task and shorten nothing.
-- L1 on L17, L3 on L15, L6 on L5, L10 on L6: the same files. L6 on L5 is on the critical path; splitting the shared test file would only move the clash.
-- L10 on L16, L17 and L18, L11 on L19: names from small tasks; L20 on L17 and L18: it describes them.
+- L1 on L17, L3 on L15, L6 on L5, L10 on L6: the same files. L1 on L17 and L6 on L5 are on a longest path; splitting the shared test file would only move the clash.
+- L6 on L21, L10 on L1, L16, L17, L18 and L19, L11 on L19: names from small tasks; L20 on L17 and L18: it describes them.
 - L10 on L2, L11 on L2 and L10: interface only, no gain from a break.
 - L9 on L5, L7 and L8; L12 on L3, L6, L9, L10 and L11: behaviour, run together.
 - L11 on L8, L12 on L9: the same file.
@@ -304,9 +316,9 @@ Shaped by D5440 (stalled pull requests only), D5441 (main list only), D5442 (wid
 
 **Contract changes anticipated:** none; there is no contract.
 
-**The graph read:** 20 tasks, 6 levels, critical path of 6 (L5, L6, L10, L11, L12, L13; ending in L14 is as long), no edge broken. Its estimate, informational and no budget reserved:
+**The graph read:** 21 tasks, 6 levels, critical path of 6 (L17, L1, L10, L11, L12, L13; the one through L5 and L6 is as long), no edge broken. Its estimate, informational and no budget reserved:
 
-`ready in 210–840 min, no history yet for 20 tasks (20 tasks; seeds for 20; from the seeds: no history is cached on this machine yet)`
+`ready in 210–840 min, no history yet for 21 tasks (21 tasks; seeds for 21; from the seeds: no history is cached on this machine yet)`
 
 ## Checks the plan takes
 

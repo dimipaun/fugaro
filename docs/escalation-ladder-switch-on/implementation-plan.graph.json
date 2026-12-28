@@ -5,7 +5,7 @@
   "nodes": [
     {
       "id": "L1",
-      "title": "escalation.enabled",
+      "title": "escalation.enabled and the shared merge rules",
       "run": null,
       "version": null,
       "tier": "small",
@@ -109,11 +109,12 @@
       "run": null,
       "version": null,
       "tier": "medium",
-      "size": 1.5,
+      "size": 2,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/orchestrator/escalate_merge.go",
+          "internal/orchestrator/tick.go",
           "internal/orchestrator/escalate_merge_gate_test.go",
           "internal/orchestrator/escalate_merge_test.go"
         ]
@@ -176,7 +177,7 @@
       "run": null,
       "version": null,
       "tier": "medium",
-      "size": 2,
+      "size": 2.5,
       "footprint": {
         "prediction": true,
         "paths": [
@@ -303,7 +304,7 @@
     },
     {
       "id": "L17",
-      "title": "a project's merge rules",
+      "title": "a repository's merge rules",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -314,14 +315,12 @@
           "internal/config/merge_rules.go",
           "internal/config/merge_rules_test.go",
           "internal/config/config.go",
-          "internal/config/layer.go",
           "internal/config/scope.go",
           "internal/config/validate.go",
-          "internal/config/craft_max_output_strip.go",
+          "internal/cli/settings_set.go",
           "internal/settings/meta_git.go",
           "internal/settings/registry.go",
           "schemas/fugaro.schema.json",
-          "schemas/project-repos.schema.json",
           "schemas/settings.schema.json",
           "docs/repo-settings.md"
         ]
@@ -339,6 +338,7 @@
         "paths": [
           "internal/orchestrator/sensitivity/merge_floor.go",
           "internal/orchestrator/sensitivity/merge_floor_test.go",
+          "internal/runner/merge_floor_test.go",
           "fugaro.yaml"
         ]
       }
@@ -349,7 +349,7 @@
       "run": null,
       "version": null,
       "tier": "medium",
-      "size": 1.5,
+      "size": 2,
       "footprint": {
         "prediction": true,
         "paths": [
@@ -376,6 +376,24 @@
         "paths": [
           "plugin/skills/setup/SKILL.md",
           "plugin/skills/setup/reference/decisions.md"
+        ]
+      }
+    },
+    {
+      "id": "L21",
+      "title": "what the merge gate needs from the host",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/gitprov/checks.go",
+          "internal/gitprov/checks_test.go",
+          "internal/gitprov/merge_refused.go",
+          "internal/gitprov/github/merge.go",
+          "internal/gitprov/github/merge_test.go"
         ]
       }
     }
@@ -529,7 +547,22 @@
     {
       "task": "L6",
       "needs": "L5",
-      "reason": "both edit escalate_merge_test.go"
+      "reason": "both edit tick.go and escalate_merge_test.go"
+    },
+    {
+      "task": "L6",
+      "needs": "L21",
+      "reason": "calls the three names it adds"
+    },
+    {
+      "task": "L10",
+      "needs": "L1",
+      "reason": "reads the shared rules"
+    },
+    {
+      "task": "L10",
+      "needs": "L19",
+      "reason": "calls runner.VerifyMergeJudge"
     }
   ],
   "decoupling": [],

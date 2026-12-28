@@ -73,6 +73,11 @@ The design being switched on is [docs/outer-loop-escalation](../outer-loop-escal
 - **F36 (Gap).** A repository with no CI on pull requests reads as "CI unknown" and never merges. A run's record does prove a tested commit: `verify.Record` carries `head_sha`, `clean_tree`, `passed`, and `runner` for a test the runner itself ran.
 - **F37 (Gap).** `sensitivity.Match` skips a path that is not clean and relative. That is right for a review, but in a merge gate it would let such a path through.
 - **F38 (Gap).** The daemon can read `fugaro.yaml` at the base branch with no new permission: every launch already does (`serviceReadAtTheForge`).
+- **F39 (Gap).** The judge's verdict and brief are plain objects in the runs bucket. `SECURITY.md` says every launcher, and a hostile run in the same repository, can write there. That was tolerable while only docs could merge.
+- **F40 (Gap).** `ChecksState` calls a skipped or neutral check red, so a repository with path-conditional or draft-skipping jobs would almost never merge.
+- **F41 (Gap).** `mergeRefusalCode` knows five refusals. Anything else the host or the mint refuses reads as an outage and is retried for ever, with nobody asked. `Merge` sends no method, which a squash-only repository may refuse (U5).
+- **F42 (Gap).** `land` merges in the same call that marks a draft ready, so checks that start on "ready" are never read.
+- **F43 (Gap).** A comment is accepted only for the run that opened the pull request (`labelCorroborate`), and a retried item carries another run's ID.
 
 ## Decisions
 
@@ -89,6 +94,7 @@ Answered by the owner on 2026-12-27.
 | **D5459** | How does the ladder comment on a pull request (F32)? | **A comment route in the credentials service.** Not the recommendation (no comments, audit log only). The service writes the text and posts it; the daemon names a rung and a run, and never holds a write token. |
 | **D5460** | What may the ladder merge, in any project (F34)? | **What the project's own rules allow, as the merge judge reads them**, behind checks in code the judge cannot override. The owner's direction after the plan's review, and as recommended. It replaces the docs-and-website allowlist, and with it the spec's "the merge gate is unchanged" and the path half of D1245, D2030 and D2047. The judge still only blocks, but on ordinary code it is now the main safeguard. |
 | **D5461** | Which built-in paths always need a person before a merge (F34)? | **Only the generic ones**: agent instructions, `fugaro.yaml`, `.fugaro/`, CI files, `SECURITY.md`. As recommended. Fugaro's own folders move into its own `fugaro.yaml`. Reviews keep the whole list. |
+| **D5467** | May a repository with no CI on pull requests use the run's own tests as proof, though that record can be forged (F36, F39)? | **Yes, opt-in, with the risk documented.** As recommended. `merge.tests: run`, off by default. The signed review and the signed verdict must still pass. |
 
 ## Resolutions
 
@@ -107,11 +113,16 @@ One defensible answer each; no question asked.
 - **D5454.** An item whose last run was halted is not stalled, so the ladder leaves it alone.
 - **D5456.** Rung 4 is switched on with rung 3, as the ruling's "full ladder" says. It merges and launches nothing: it stops the item and asks (F27).
 - **D5457.** For a rebased head, the signed review and the host's changed files stand in for the run's own, as D2043 intends.
-- **D5462.** Tests are proven by the host's CI, every reported check green. A repository whose pull requests have no checks may set `merge.tests: run`, and then the run's own final test on that exact commit counts. It is off by default because a run's record is weaker evidence than separate CI. Any reported check still has to be green.
-- **D5463.** The rules are `merge.rules` in `fugaro.yaml`, and `defaults.merge.rules` in the project layer, whose rules come first. No rules in either means nothing merges. They are read at the base branch, never from the pull request.
+- **D5462.** By default tests are proven by the host's CI. With `merge.tests: run` (D5467) the run's own final test on that exact commit is needed as well as whatever checks the host reports, never instead of them, and "no check reported" counts only after a wait of 10 minutes.
+- **D5463.** A repository's rules are `merge.rules` in its `fugaro.yaml`, read at the base branch and never from the pull request. Rules shared by every repository are `escalation.merge_rules` in the daemon's own config, because only the daemon reads them and the published project layer would refuse the key on an older job image. No rules in either means nothing merges. An agent's session cannot write the shared rules.
 - **D5464.** The judge names the rule it relied on by number, and code checks the number. Its verdict gains `ask_person`, for a rule that asks, no rule that fits, or doubt. Brief and verdict move to version 2, because an older reader would skip the rules.
-- **D5465.** Some things never reach the judge and go to a person: a cut diff, a path that is not clean (F37), a pull request onto another branch than the base. Rules that changed after the judge answered ask too.
+- **D5465.** Some things never reach the judge and go to a person: a cut diff, a file with no readable diff, a path that is not clean (F37), a pull request onto another branch than the base. So does a brief that no longer matches after the judge answered: its rules, diff or findings changed.
 - **D5466.** The daemon's long-run triage keeps the old allowlist. Its merge is refused today and stays refused (D5450).
+- **D5468.** The judge signs its verdict, with the brief's digest and the head, through the service's existing sign route, and the daemon verifies it as it does the review (F39). No new route or grant.
+- **D5469.** For the ladder, skipped and neutral checks do not block, as GitHub treats them for required checks, but at least one check must have succeeded (F40). Other readers keep `ChecksState`.
+- **D5470.** A definite refusal by the host asks once, with its reason. `merge.method` names the merge method; the default is a merge commit (F41).
+- **D5471.** A draft is marked ready in one cycle and merged in a later one, after its checks are read again (F42).
+- **D5472.** `security.always_level_3` sets how hard a review is, not who merges. A project that wants to be asked about everything writes no rules.
 
 ## What existing installations see
 
@@ -121,7 +132,7 @@ Nothing the daemon does changes on `fugaro update`: the ladder is off, nothing c
 
 No open tension: the one between D5442 and the spec's "off = daemon exactly as today" was settled by D5443.
 
-- **Review of the merge rules and the comment route:** pending.
+- **Fixes not reviewed again.** The merge rules and the comment route had their own independent review, three critical and ten important findings. Its fixes, D5467 to D5472 and L21 among them, were not reviewed again. Each task that carries them (L1, L2, L6, L7, L10, L11, L12, L15 to L19, L21) names an independent review of its own pull request.
 
 ## UNVERIFIED
 
@@ -129,3 +140,4 @@ No open tension: the one between D5442 and the spec's "off = daemon exactly as t
 - **U2.** That `checks: read` and `statuses: read` are enough to read a private repository's results. Check 231.
 - **U3.** That the App holds `administration: read` on the owner's repositories. Check 542.
 - **U4.** That `pull_requests: write` alone lets the App comment on a pull request; `issues: write`, also already required, is the fallback. Settled by the owner in Check 540.
+- **U5.** That GitHub's merge call with no method means a merge commit, and that a squash-only repository refuses it. Settled by the owner in Check 540; `merge.method` covers either answer.
