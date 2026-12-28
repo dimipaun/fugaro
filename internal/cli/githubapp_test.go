@@ -116,9 +116,9 @@ func TestDoctorNamesLadderPermissionsOnlyWhenOn(t *testing.T) {
 				lines[c.ID] = c.Problem
 			}
 		}
-		want := map[string]string{"github-app-optional:acme/app": "the GitHub App 12345 lacks Actions: Read on acme/app, which only test_selection needs"}
+		want := map[string]string{"github-app-optional:acme/app": "GitHub App 12345 on acme/app lacks Actions: Read, for test_selection only"}
 		if on {
-			want["github-app-ladder:acme/app"] = "the GitHub App 12345 lacks Administration: Read, Checks: Read, Commit statuses: Read on acme/app, which the escalation ladder needs"
+			want["github-app-ladder:acme/app"] = "GitHub App 12345 on acme/app lacks Administration: Read, Checks: Read, Commit statuses: Read, for the ladder"
 		}
 		if !maps.Equal(lines, want) {
 			t.Errorf("on=%v: %q", on, lines)

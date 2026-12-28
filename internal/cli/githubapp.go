@@ -170,14 +170,14 @@ func checkGitHubApp(ctx context.Context, lc *localcfg.Config, repo, appID string
 	}
 	lacks := func(gaps []string, who string) (string, string) {
 		g := strings.Join(gaps, ", ")
-		return fmt.Sprintf("the GitHub App %s lacks %s on %s, which %s", appID, g, repo, who),
+		return fmt.Sprintf("GitHub App %s on %s lacks %s, for %s", appID, repo, g, who),
 			"to use it, add " + g + " to the App's permissions, then accept it on the installation"
 	}
 	if len(other) > 0 {
-		res.Optional, res.OptionalFix = lacks(other, "only test_selection needs")
+		res.Optional, res.OptionalFix = lacks(other, "test_selection only")
 	}
 	if len(ladder) > 0 && lc.EscalationEnabled() {
-		res.Ladder, res.LadderFix = lacks(ladder, "the escalation ladder needs")
+		res.Ladder, res.LadderFix = lacks(ladder, "the ladder")
 	}
 	if len(in.Missing) > 0 {
 		res.Verdict = appFailed
