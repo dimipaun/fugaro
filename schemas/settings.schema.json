@@ -1599,6 +1599,15 @@
           "$comment": "localcfg.DefaultMaxParallel",
           "default": "20"
         },
+        "merge.method": {
+          "default": "unset = merge"
+        },
+        "merge.rules": {
+          "default": "unset = none: nothing merges"
+        },
+        "merge.tests": {
+          "default": "unset = ci"
+        },
         "mobile_allow.*.uid": {
           "default": "unset = no uid: an entry that names one seeds no device node, and the node is what admits a phone (D231)"
         },

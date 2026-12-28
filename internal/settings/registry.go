@@ -203,6 +203,9 @@ var yamlMeta = map[string]Row{
 	"git.pr.early_draft": {Default: value("true", "")},
 	"git.pr.checkpoints": {Default: unset("inherit")},
 	"readonly_paths":     {Default: unset("none")},
+	"merge.rules":        {Default: unset("none: nothing merges")},
+	"merge.tests":        {Default: unset("ci")},
+	"merge.method":       {Default: unset("merge")},
 
 	"git.pr.title_pattern":         {Default: unset("none")},
 	"git.pr.title_fallback_prefix": {Default: unset("none")},
