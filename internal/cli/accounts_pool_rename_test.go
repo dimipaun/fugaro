@@ -430,6 +430,32 @@ func TestPoolRenameStoppedAfterThePolicyIsNotReversed(t *testing.T) {
 	}
 }
 
+// The pending file of a stopped rename records nothing for another rename, nor
+// once someone else has changed the node.
+func TestPoolRenameRecordsOnlyItsOwnUnchangedWrite(t *testing.T) {
+	for name, c := range map[string]struct {
+		args   []string
+		change bool
+	}{"another rename": {args: []string{"typo", "spare"}}, "a changed node": {args: []string{"old", "new"}, change: true}} {
+		t.Run(name, func(t *testing.T) {
+			r, db := renameFull(t)
+			stopRenameAfter(t, 1)
+			if out, err := renamePool(t); err == nil {
+				t.Fatalf("not stopped:\n%s", out)
+			}
+			if c.change {
+				node, _ := db.Value(projectpolicy.PathShared()).(map[string]any)
+				node["allow_repos"] = []any{"github/acme/app", "github/acme/other"}
+				db.Set(projectpolicy.PathShared(), node)
+			}
+			out, _ := renamePool(t, c.args...)
+			if got := readFileString(t, r.cfg); strings.Contains(got, renameETag(t, db)) {
+				t.Errorf("generation recorded:\n%s\n%s", out, got)
+			}
+		})
+	}
+}
+
 // With no base the published project document wins the merge, and would bring
 // the old name back.
 func TestPoolRenameRefusesWithNoProjectDocumentBase(t *testing.T) {

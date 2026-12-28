@@ -362,10 +362,12 @@ func runAccountsPoolRename(cmd *cobra.Command, from, to string) error {
 	current := lc.PolicyGeneration == "" || lc.PolicyGeneration == pub.etag
 	generation := ""
 	// A rerun after a stop between the policy write and the file write (#6970):
-	// the node still as that run wrote it means nobody changed it since.
+	// the node still as this rename wrote it means nobody changed it since.
 	pending := target.path + ".rename-pending"
+	mark := fmt.Sprintf("%q %q\n", from, to)
 	if !onNode {
-		if written, err := os.ReadFile(pending); err == nil && sameNode(written, pub.raw) {
+		saved, _ := os.ReadFile(pending)
+		if written, mine := bytes.CutPrefix(saved, []byte(mark)); mine && sameNode(written, pub.raw) {
 			generation = pub.etag
 		}
 	}
@@ -384,7 +386,7 @@ func runAccountsPoolRename(cmd *cobra.Command, from, to string) error {
 			}
 		}
 		if current {
-			if err := os.WriteFile(pending, body, 0o600); err != nil {
+			if err := os.WriteFile(pending, append([]byte(mark), body...), 0o600); err != nil {
 				return userErr("nothing was renamed: %v", err)
 			}
 		}
@@ -422,7 +424,9 @@ func runAccountsPoolRename(cmd *cobra.Command, from, to string) error {
 			return err
 		}
 	}
-	_ = os.Remove(pending) // a leftover only matches the node it was written for
+	if generation != "" {
+		_ = os.Remove(pending) // only its own rename's: another's is still owed
+	}
 	if err := poolRenameStopped(2); err != nil {
 		return err
 	}
