@@ -138,11 +138,16 @@ func ladderStartErr(err error) error {
 
 // review launches one review of the pull request, in the review job. It carries
 // none of the item's publications, so it publishes nothing.
-func (l *orchestratorLadderLauncher) review(ctx context.Context, req orchestrator.LadderRequest, slug string, pr int, pins []string) error {
+func (l *orchestratorLadderLauncher) review(ctx context.Context, req orchestrator.LadderRequest, slug string, pr int, pins []string) (err error) {
 	env, warn, w := l.base.env, l.base.stderr, req.Item
 	// Holds off the daemon's binary handover, as Launch does.
 	l.base.started.begin()
 	defer l.base.started.done()
+	defer func() {
+		if held := l.base.refusedOverCutLaunch(ctx, w.Repo, req.RunID, err); held != nil {
+			err = followUpBusy(held)
+		}
+	}()
 	if err := errors.Join(checkReviewService(env), checkReviewJobAdmitted()); err != nil {
 		return followUpRefused(err)
 	}

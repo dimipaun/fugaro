@@ -153,6 +153,15 @@ func TestLaunchLadderReviewRunsInTheReviewJob(t *testing.T) {
 	if got.Mode != recipe.ModeReview || len(got.ReviewPRs) != 1 || got.ReviewPRs[0] != 7 || len(got.Publish) != 0 || got.Title != "land the daemon" {
 		t.Fatalf("task = %+v", got)
 	}
+
+	// A start whose launch.json was lost keeps its id, whatever the item says now.
+	if err := runstore.Open(env.bucket.Bucket, appSlug, fuID).DeleteFile(context.Background(), "launch.json"); err != nil {
+		t.Fatal(err)
+	}
+	req.Item.Title = "land it differently"
+	if err := l.LaunchLadder(context.Background(), req); !errors.Is(err, orchestrator.ErrFollowUpBusy) || errors.Is(err, orchestrator.ErrStaleRunID) {
+		t.Fatalf("a cut launch: %v, want busy under its own id", err)
+	}
 }
 
 // An error the review would meet on every try is refused at once.
