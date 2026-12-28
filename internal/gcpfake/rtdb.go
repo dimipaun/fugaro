@@ -31,6 +31,7 @@ type RTDB struct {
 	denyRules int
 	deny      []string
 	denyRead  []string
+	denyGet   int
 	denyKeys  []string
 	clock     func() time.Time
 	creds     []string
@@ -135,6 +136,14 @@ func (f *RTDB) DenyRead(path string) {
 		return
 	}
 	f.denyRead = append(f.denyRead, strings.Join(split(path), "/"))
+}
+
+// DenyNthRead makes the nth read from now answer 401, once: a read that fails
+// and then works.
+func (f *RTDB) DenyNthRead(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.denyGet = n
 }
 
 // DenyKeys makes any write whose value is an object carrying one of keys (at
@@ -303,7 +312,10 @@ func (f *RTDB) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 	switch r.Method {
 	case http.MethodGet:
 		f.mu.Lock()
-		denied := false
+		denied := f.denyGet == 1
+		if f.denyGet > 0 {
+			f.denyGet--
+		}
 		for _, d := range f.denyRead {
 			if touches(strings.Join(path, "/"), d) {
 				denied = true

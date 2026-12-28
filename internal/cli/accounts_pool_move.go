@@ -303,9 +303,13 @@ func writePoolMembers(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Sele
 	if emptied == "" {
 		cut, err := cutEmptiedPools(cmd.Context(), cmd, target.path, old, next, named)
 		if err != nil {
-			// Only an unread policy stops the edit: the publish's other refusals
-			// are settingsLayerGate's, which lets an already refused config be
-			// repaired (D5112).
+			// Tolerated as poolEditRefusal tolerates it (D5112): the config before
+			// the edit is refused too, so an already refused one can be repaired.
+			// shortcut: separate reads judge this, so several failed reads in a row
+			// could pass; move the empty-pool hold into the publish if they do.
+			if _, before := publishRefusal(cmd.Context(), cmd, target.path, old); before == nil {
+				return err
+			}
 			if _, unread := ownPublishedPolicy(cmd.Context(), lc); unread != nil {
 				return err
 			}

@@ -328,11 +328,41 @@ func TestNoTerminalPoolEditSavesOverARefusedConfig(t *testing.T) {
 		w := noTerminalPoolWorld(t, "dev", "pools:\n"+filePool("x", "o@example.com", "a", "b")+filePool("y", "o@example.com", "b")+
 			"model_routing:\n  - match: \"claude-*\"\n    chain:\n      - {kind: pool, pool: nope}\n      - {kind: anthropic}\n",
 			publishedPoolNode("x", "a"), publishedPoolNode("y", "b"))
-		before := w.file(t)
+		before, published := w.file(t), w.published()
 		errOut, err := w.run(t, args)
-		if w.file(t) == before {
-			t.Errorf("%s: nothing was saved: %v\n%s", args, err, errOut)
+		if w.file(t) == before || err == nil || !strings.Contains(ErrorText(err), "is saved and is not live yet") {
+			t.Errorf("%s: got %v\n%s", args, err, errOut)
 		}
+		if w.published() != published {
+			t.Errorf("%s: craft_pools %s", args, w.published())
+		}
+	}
+}
+
+// One read that fails and then works never publishes a pool emptied while the
+// hold stands.
+func TestNoTerminalPoolEditSurvivesOneFailedRead(t *testing.T) {
+	for _, args := range []string{"accounts pool rm x a --shared", "accounts pool move a --from x --to y --shared"} {
+		for n := 1; n <= 40; n++ {
+			w := noTerminalPoolWorld(t, "dev", "pools:\n"+filePool("x", "o@example.com", "a", "b")+filePool("y", "o@example.com", "b"),
+				publishedPoolNode("x", "a"), publishedPoolNode("y", "b"))
+			w.db.DenyNthRead(n)
+			errOut, err := w.run(t, args)
+			x, _ := w.node()["craft_pools"].([]any)[0].(map[string]any)
+			if x["members"] == nil {
+				t.Errorf("%s, read %d failed: published %s: %v\n%s", args, n, w.published(), err, errOut)
+			}
+		}
+	}
+}
+
+func TestPoolRmIsRefusedWhenThePolicyCannotBeRead(t *testing.T) {
+	w := noTerminalPoolWorld(t, "dev", "pools:\n"+filePool("x", "o@example.com", "a", "b"), publishedPoolNode("x", "a"))
+	w.db.DenyRead(projectpolicy.PathShared())
+	before := w.file(t)
+	errOut, err := w.run(t, "accounts pool rm x a --shared")
+	if err == nil || w.file(t) != before {
+		t.Fatalf("got %v\n%s", err, errOut)
 	}
 }
 
