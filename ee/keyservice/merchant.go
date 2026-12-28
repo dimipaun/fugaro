@@ -71,6 +71,8 @@ const (
 	// list that is written (D2131).
 	EventRefund     = "refund"
 	EventChargeback = "chargeback"
+	// EventCredit withdraws nothing by itself: it can be what completes a refund.
+	EventCredit = "credit"
 )
 
 // The reasons §8's list holds that this path writes. Reason is the licensor's
@@ -391,7 +393,7 @@ func (s *Service) apply(ctx context.Context, e Event) error {
 	// the purchase it belongs to has to land as much as one that arrives after it
 	// — the key it names is the key it names either way, and the store refuses an
 	// entry that names none (K2.2).
-	if e.Type == EventRefund || e.Type == EventChargeback {
+	if e.Type == EventRefund || e.Type == EventChargeback || e.Type == EventCredit {
 		return s.withdrawn(ctx, e)
 	}
 	sub, held, err := s.store.Subscription(ctx, e.Subscription)
@@ -1119,8 +1121,9 @@ func (s *Service) seatChanged(ctx context.Context, e Event, sub Subscription) er
 }
 
 // refundedInFull answers whether the approved refunds and credits cover everything
-// charged for the period one refund is against, and false for a period that is over: a refund
-// of less leaves the licence as it is (the owner's ruling of 2026-12-26).
+// charged for the running period, asked of one refund or credit, and false for a
+// period that is over: a refund of less leaves the licence as it is (the owner's
+// ruling of 2026-12-26). Credits with no refund never do.
 //
 // The money decides and not Paddle's `type`, whose `full` is one transaction's: a
 // seat added part-way through a period is a transaction of its own.
@@ -1150,6 +1153,10 @@ func (s *Service) refundedInFull(ctx context.Context, e Event) (bool, error) {
 	}
 	charge, held := charges[e.Transaction]
 	if !held {
+		if e.Type == EventCredit {
+			// A refund waits for this charge and counts the stored credit then.
+			return false, nil
+		}
 		// The merchant sends it again, and by then the charge is here.
 		return false, fmt.Errorf("%w: the refund %s is of %s, whose charge the store does not hold yet", ErrNoTransaction, e.ID, e.Transaction)
 	}
@@ -1157,23 +1164,27 @@ func (s *Service) refundedInFull(ctx context.Context, e Event) (bool, error) {
 	if !end.After(e.OccurredAt) {
 		return false, nil
 	}
-	samePeriod := func(n paddleNotification) bool {
-		return n.subscriptionID() == charge.subscriptionID() && n.period().EndsAt.Equal(end)
+	// A billing date moved by hand leaves two period ends running, and both count:
+	// a withdrawal is not undone, so money kept under either keeps the licence.
+	running := func(n paddleNotification) bool {
+		return n.subscriptionID() == charge.subscriptionID() && n.period().EndsAt.After(e.OccurredAt)
 	}
 	kept := int64(0)
 	for _, n := range charges {
-		if samePeriod(n) {
+		if running(n) {
 			kept += n.grandTotalMicros()
 		}
 	}
+	refunded := false
 	for _, n := range returned {
-		if of, known := charges[n.transactionID()]; known && samePeriod(of) {
+		if of, known := charges[n.transactionID()]; known && running(of) {
+			refunded = refunded || n.Data.Action == paddleActionRefund
 			// The ledger signs a refund and not a credit; both went back.
 			amount := n.grandTotalMicros()
 			kept -= max(amount, -amount)
 		}
 	}
-	return kept <= 0, nil
+	return refunded && kept <= 0, nil
 }
 
 // withdrawn writes §8's entries for the keys of a licence the merchant has given
@@ -1256,6 +1267,10 @@ func (s *Service) withdrawn(ctx context.Context, e Event) error {
 		return err
 	}
 	if !licensed {
+		// A refund's own redelivery counts this credit, which is stored already.
+		if e.Type == EventCredit {
+			return nil
+		}
 		// An admitted withdrawal that resolves to no licence is the refund that
 		// arrived before the purchase it belongs to: the money's own record — the
 		// checkout's, or the subscription's origin — is here, because that is what
@@ -1269,7 +1284,7 @@ func (s *Service) withdrawn(ctx context.Context, e Event) error {
 		// licence is there to withdraw.
 		return fmt.Errorf("%w: the %s %s resolves to no licence the store holds yet", ErrNoTransaction, e.Type, e.ID)
 	}
-	if e.Type == EventRefund {
+	if e.Type != EventChargeback {
 		if full, err := s.refundedInFull(ctx, e); err != nil || !full {
 			return err
 		}

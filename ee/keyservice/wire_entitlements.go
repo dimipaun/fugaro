@@ -70,6 +70,9 @@ type WireEntitlement struct {
 	// not held by the 30-day clock, so an owner can undo a binding somebody
 	// else made (D2198, P3.1).
 	RebindableAt *time.Time `json:"rebindable_at"`
+	// SubscriptionCancelled says no new key is minted for it (§5.3). The list
+	// route works it out; no record stores it.
+	SubscriptionCancelled bool `json:"subscription_cancelled"`
 }
 
 // WireEntitlementMint is operations' and a reseller's request to grant a term

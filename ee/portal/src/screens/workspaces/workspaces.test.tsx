@@ -93,6 +93,7 @@ function paid(): Entitlement {
     created_at: '2026-02-10T11:00:00Z',
     bound_at: null,
     rebindable_at: null,
+    subscription_cancelled: false,
   }
 }
 
