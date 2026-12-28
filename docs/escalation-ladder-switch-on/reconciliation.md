@@ -52,6 +52,15 @@ The design being switched on is [docs/outer-loop-escalation](../outer-loop-escal
 - **F18 (Rule).** A merged item ends `cancelled`, not `done`, because the phase table allows no `failed` to `done` move. That is the existing design; the docs task says it.
 - **F19 (Rule).** The local config is read strictly (`KnownFields` in `internal/localcfg/localcfg.go`), so a CLI older than this one refuses a file holding `escalation.enabled`. Every local key behaves so, and one machine's file has one owner, so no change.
 
+### Found by review
+
+- **F20 (Gap).** The daemon's long-run triage reads CI through the same token. Today that read fails and triage only recommends; with a token that can read CI it could cancel a run, ladder off (`GatherTriageInput`, `triageRecommendOnly`).
+- **F21 (Gap).** A halted run also ends `failed` (`orchestratorOutcome`, `foldPhase`). A halt is a cap, a stop switch or a question for the owner, never a stall.
+- **F22 (Gap).** The review's words are not the gate's: `review.json` says blocker, major, minor and `ship`, `fix first`, `reject`; the gate knows critical, high, medium, low and no verdict word.
+- **F23 (Gap).** `BeyondSeams` serves rung 4 too, so wiring rung 3 makes the split live.
+- **F24 (Gap).** Bitbucket's `Checks` answers `ErrChecksUnsupported`, which would fail every cycle like F11.
+- **F25 (Gap).** Check 540's script reads the retired `escalation.merge_judge`, and Checks 540 and 541 never turn the ladder on. Check 231 never makes the ungranted token request D5443 rests on.
+
 ## Decisions
 
 Answered by the owner on 2026-12-27.
@@ -76,6 +85,10 @@ One defensible answer each; no question asked.
 - **D5450.** The changed-files read returns paths, previous paths and patches at a named head, and refuses when the head moved. Triage's own merge stays refused: this work does not switch it on.
 - **D5451.** `doctor` names Checks, Commit statuses and Administration read as optional, and only where `escalation.enabled` is on.
 - **D5452.** With the ladder on, the daemon has one outer loop. The stalled-pull-request step stays unwired, as today.
+- **D5453.** The daemon's triage keeps reading CI as unknown, ladder on or off. Letting it act on CI is a separate change for the owner to ask for.
+- **D5454.** An item whose last run was halted is not stalled, so the ladder leaves it alone.
+- **D5455.** Blocker reads as critical, major as high, minor as low. A `reject` refuses the merge whatever its findings; `fix first` is judged by its findings, which is what "merge with follow-ups" means (D2043).
+- **D5456.** Rung 4 is switched on with rung 3, as the ruling's "full ladder" says. It merges and launches nothing: it stops the item and files a scope to approve, or asks.
 
 ## What existing installations see
 
@@ -87,6 +100,6 @@ None. The tension between D5442 and the spec's "off = daemon exactly as today" w
 
 ## UNVERIFIED
 
-- **U1.** That GitHub answers 422, and not another status, when a token request names an ungranted permission. Settled by the owner in Check 231, before the App change is accepted.
+- **U1.** That GitHub answers 422, and not another status, when a token request names an ungranted permission. Settled by the owner in Check 231, before the App change is accepted. If it is another status, L3's fallback matches that one instead.
 - **U2.** That `checks: read` and `statuses: read` are enough to read a private repository's results. Check 231.
 - **U3.** That the App holds `administration: read` on the owner's repositories. Check 542.

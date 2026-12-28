@@ -57,6 +57,8 @@
           "internal/gitprov/github/apptoken_test.go",
           "internal/credsvc/githubread.go",
           "internal/credsvc/orchestratorread_test.go",
+          "internal/cli/orchestrator_triage.go",
+          "internal/cli/orchestrator_triage_test.go",
           "SECURITY.md",
           "website/content/security.md"
         ]
@@ -179,8 +181,7 @@
           "internal/cli/orchestrator_ladder_merge.go",
           "internal/cli/orchestrator_ladder_merge_test.go",
           "internal/cli/review.go",
-          "internal/runner/triage_stage.go",
-          "internal/runner/triage_stage_test.go"
+          "internal/runner/finding_key.go"
         ]
       }
     },
@@ -218,7 +219,7 @@
     },
     {
       "id": "L13",
-      "title": "docs, checks and operator notes",
+      "title": "docs and operator notes",
       "run": null,
       "version": null,
       "tier": "small",
@@ -228,9 +229,29 @@
         "paths": [
           "docs/outer-loop-escalation/reconciliation.md",
           "docs/merge-judge-slot/README.md",
-          "docs/gcp-live-checklist.md",
           "plugin/skills/working/reference/escalation.md",
           "docs/releases/*.md"
+        ]
+      }
+    },
+    {
+      "id": "L14",
+      "title": "the owner's checks can run",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/gcp-live-checklist.md",
+          "scripts/live-checks/check540.sh",
+          "scripts/live-checks/check540_test.sh",
+          "scripts/live-checks/check541.sh",
+          "scripts/live-checks/check541_test.sh",
+          "scripts/live-checks/check542.sh",
+          "scripts/live-checks/check542_test.sh",
+          "internal/gitprov/github/checks_live_test.go"
         ]
       }
     }
@@ -244,7 +265,7 @@
     {
       "task": "L7",
       "needs": "L5",
-      "reason": "LadderReading.PROpen, a field in the file L5 rewrites"
+      "reason": "LadderReading.PROpen and Halted, fields in the file L5 rewrites"
     },
     {
       "task": "L9",
@@ -320,6 +341,16 @@
       "task": "L11",
       "needs": "L10",
       "reason": "quotes the verified review it reads"
+    },
+    {
+      "task": "L13",
+      "needs": "L4",
+      "reason": "quotes its doctor line"
+    },
+    {
+      "task": "L14",
+      "needs": "L12",
+      "reason": "the checks measure what L12 made true"
     }
   ],
   "decoupling": [],
