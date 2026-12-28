@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/redact"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -407,6 +408,65 @@ func (g gatedLabeler) PRLabels(ctx context.Context, number int) (state gitprov.P
 		return err
 	}, g.deps...)
 	return state, names, err
+}
+
+// Ladder is s with its reads, launches and comments behind the breakers. The
+// log and the engines are the database, which the cycle was admitted for.
+func (b *Breakers) Ladder(s LadderSeams) LadderSeams {
+	if b == nil || !s.Set() {
+		return s
+	}
+	g := gatedLadder{b: b, read: s.Read, launch: s.Launch, comment: s.Comment}
+	s.Read, s.Launch, s.Comment = g, g, g
+	return s
+}
+
+type gatedLadder struct {
+	b       *Breakers
+	read    LadderReader
+	launch  LadderLauncher
+	comment LadderCommenter
+}
+
+func (g gatedLadder) LadderFacts(ctx context.Context, w WorkItem) (LadderReading, error) {
+	t, ok := g.b.Admit(DepCredentialsService, g.b.forge(w.Repo))
+	if !ok {
+		return LadderReading{}, ErrHeld
+	}
+	read, err := g.read.LadderFacts(ctx, w)
+	err = tagHost(g.b.forge(w.Repo), err)
+	// A reading with no head never reached the host.
+	if err == nil && read.HeadSHA == "" {
+		t.Release()
+	} else {
+		t.Done(err)
+	}
+	return read, err
+}
+
+func (g gatedLadder) LaunchLadder(ctx context.Context, r LadderRequest) error {
+	return g.b.Call(func() error {
+		return tagHost(g.b.forge(r.Item.Repo), g.launch.LaunchLadder(ctx, r))
+	}, g.b.launchDeps(r.Item.Repo)...)
+}
+
+func (g gatedLadder) LadderComment(ctx context.Context, w WorkItem, body string) error {
+	return g.b.Call(func() error {
+		return tagHost(g.b.forge(w.Repo), g.comment.LadderComment(ctx, w, body))
+	}, DepCredentialsService, g.b.forge(w.Repo))
+}
+
+// tagHost names the dependency of an untagged HTTP failure, so its breaker
+// counts it. Anything else stays as it is.
+func tagHost(forge Dependency, err error) error {
+	var (
+		a *httpjson.ServiceAnswer
+		s *httpjson.StatusError
+	)
+	if errors.As(err, &a) || errors.As(err, &s) || errors.Is(err, httpjson.ErrServiceUnreachable) {
+		return TagCall(forge, err, err)
+	}
+	return err
 }
 
 func (b *Breakers) resumeLauncher(l ResumeLauncher) ResumeLauncher {

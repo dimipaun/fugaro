@@ -289,6 +289,11 @@ func (c *cycle) ladderItem(ctx context.Context, id string, blocked map[string]bo
 	if ladderReached(w).Rank() < escalation.R3.Rank() && ladderAsked(c.state, w.ID) {
 		return nil
 	}
+	// Only turns in a row count toward followUpBusyLimit, so any other turn
+	// forgets the clock.
+	key := claimKey(c.state.AgentID, w)
+	c.ladderSince = c.tick.ladderBusy[key]
+	delete(c.tick.ladderBusy, key)
 	read, err := c.tick.Ladder.Read.LadderFacts(ctx, w)
 	if err != nil {
 		return c.ladderFailed(ctx, w, err)
@@ -619,14 +624,45 @@ func (c *cycle) ladderFailed(ctx context.Context, w WorkItem, err error) error {
 	switch {
 	case !c.fresh || ctx.Err() != nil || errors.Is(err, ErrLeaseLost) || errors.Is(err, ErrStateMoved) || errors.Is(err, ErrNoServerTime):
 		return err
+	case errors.Is(err, ErrHeld):
+		// The breaker says its own line, and an outage is not the item's wait.
+		c.ladderWait(w, c.ladderSince)
 	case errors.Is(err, ErrFollowUpBusy):
-		c.rep.Waited++
+		c.rep.LadderErr = errors.Join(c.rep.LadderErr, fmt.Errorf("%s: %w", w.ID, err))
+		since := c.ladderSince
+		if since.IsZero() {
+			since = c.now
+		}
+		if c.now.Sub(since) >= followUpBusyLimit {
+			return c.askLadder(ctx, w, ladderBusyQuestion(w, err))
+		}
+		c.ladderWait(w, since)
 	case errors.Is(err, ErrFollowUpRefused):
+		// askLadder says nothing over a resolved question, so the refusal is
+		// printed or the item would retry in silence.
+		if d, ok := c.state.Decision(ladderQuestionID(w.ID)); ok && d.Resolved() {
+			c.rep.LadderErr = errors.Join(c.rep.LadderErr, fmt.Errorf("%s: %w", w.ID, err))
+		}
 		return c.askLadder(ctx, w, ladderLaunchRefusedQuestion(w, err))
 	default:
 		c.rep.LadderErr = errors.Join(c.rep.LadderErr, fmt.Errorf("%s: %w", w.ID, err))
 	}
 	return nil
+}
+
+// ladderWait counts a wait and keeps the clock of a busy one.
+//
+// shortcut: the clock is this process's, so a restart starts it again; keep it
+// in the sweep's store if daemons restart more often than daily.
+func (c *cycle) ladderWait(w WorkItem, since time.Time) {
+	c.rep.Waited++
+	if since.IsZero() {
+		return
+	}
+	if c.tick.ladderBusy == nil {
+		c.tick.ladderBusy = map[string]time.Time{}
+	}
+	c.tick.ladderBusy[claimKey(c.state.AgentID, w)] = since
 }
 
 // ladderStart asks the daemon for one run, under the id this cycle mints. The
@@ -937,6 +973,12 @@ func ladderRefusedQuestion(w WorkItem) string {
 // refused; the state clips it, so the reason comes last.
 func ladderLaunchRefusedQuestion(w WorkItem, err error) string {
 	return "The escalation ladder's run for " + w.ID + " was refused. Fix it, or decide the item yourself: " + err.Error()
+}
+
+// ladderBusyQuestion is what a person is asked about a launch that has waited
+// too long; the reason comes last, as above.
+func ladderBusyQuestion(w WorkItem, err error) string {
+	return "The escalation ladder could not start a run for " + w.ID + " for 24h. Fix it, or decide the item yourself: " + err.Error()
 }
 
 // ladderPickQuestion is what a person is asked when rung 2 finds no engine

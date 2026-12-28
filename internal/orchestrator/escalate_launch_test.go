@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/rigor"
 )
@@ -1126,7 +1128,10 @@ func leftAlone(t *testing.T, w orchestrator.WorkItem, its []orchestrator.Intent,
 // TestLadderLeavesAQueuedItemAlone: only a failed item with a run is read. The
 // reading is one a cycle that made it would ask a person about.
 func TestLadderLeavesAQueuedItemAlone(t *testing.T) {
-	leftAlone(t, workItemOf("wi-1"), nil, orchestrator.LadderReading{})
+	w := workItemOf("wi-1")
+	// A run alone must not bring it in: the phase has to be failed.
+	w.RunID = "20261106-120000-c0de"
+	leftAlone(t, w, nil, orchestrator.LadderReading{})
 }
 
 func TestLadderLeavesAReadyPullRequestAlone(t *testing.T) {
@@ -1162,7 +1167,7 @@ func TestLadderRefusedLaunchAsksOnce(t *testing.T) {
 	l.reads["wi-1"] = reading(rigor.Pro, time.Hour, headA)
 
 	l.launchErr = orchestrator.ErrFollowUpBusy
-	if rep := h.step(); rep.Waited != 1 || rep.LadderErr != nil || len(h.state().Decisions) != 0 {
+	if rep := h.step(); rep.Waited != 1 || rep.LadderErr == nil || len(h.state().Decisions) != 0 {
 		t.Fatalf("a busy launch reports %+v and asks %+v", rep, h.state().Decisions)
 	}
 
@@ -1288,5 +1293,75 @@ func TestLadderPickWithNoEnginesSeamAsks(t *testing.T) {
 	}
 	if d, ok := h.state().Decision("wi-1-escalation"); !ok || !strings.Contains(d.Question, "--strength") {
 		t.Fatalf("decision = %+v (found %v), want a question naming --strength", d, ok)
+	}
+}
+
+// refusedItem is one stalled item whose rung 0 launch a test can make fail.
+func refusedItem(t *testing.T) (*harness, *ladderStub, time.Time) {
+	t.Helper()
+	now := o6Now()
+	w, its := spentOn(t, "wi-1", now, nil)
+	h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{w}, its), now,
+		"20261107-120000-c0de", "20261107-130000-c0de", "20261107-140000-c0de", "20261107-150000-c0de")
+	l.reads["wi-1"] = reading(rigor.Pro, time.Hour, headA)
+	return h, l, now
+}
+
+func TestLadderRefusalOverAResolvedQuestionIsPrinted(t *testing.T) {
+	h, l, now := refusedItem(t)
+	l.launchErr = fmt.Errorf("%w: the branch is gone", orchestrator.ErrFollowUpRefused)
+	h.step()
+
+	s, etag, err := h.node.Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Decisions[0].ResolvedAt, s.Decisions[0].Answer, s.Decisions[0].By = &now, "fixed", orchestrator.Person
+	if err := h.node.Save(context.Background(), s, etag); err != nil {
+		t.Fatal(err)
+	}
+
+	rep := h.step()
+	if rep.LadderErr == nil || !strings.Contains(rep.LadderErr.Error(), "the branch is gone") {
+		t.Fatalf("LadderErr = %v, want the refusal a resolved question cannot carry", rep.LadderErr)
+	}
+}
+
+func TestLadderBusyLaunchIsPrintedAndAsksAfterADay(t *testing.T) {
+	h, l, now := refusedItem(t)
+	l.launchErr = fmt.Errorf("%w: the image is too old", orchestrator.ErrFollowUpBusy)
+	at := func(d time.Duration) orchestrator.Report {
+		h.tick.Now = clockAt(now.Add(d))
+		return h.step()
+	}
+	for _, d := range []time.Duration{0, 23 * time.Hour} {
+		rep := at(d)
+		if rep.Waited != 1 || rep.LadderErr == nil || !strings.Contains(rep.LadderErr.Error(), "the image is too old") {
+			t.Fatalf("after %s: %+v, want a wait with its cause", d, rep)
+		}
+	}
+	if n := len(h.state().Decisions); n != 0 {
+		t.Fatalf("asked %d times inside the bound", n)
+	}
+	at(25 * time.Hour)
+	d, ok := h.state().Decision("wi-1-escalation")
+	if !ok || !strings.Contains(d.Question, "the image is too old") {
+		t.Fatalf("decision = %+v (found %v), want one asked with the cause", d, ok)
+	}
+}
+
+// TestLadderSeamsFeedTheBreakers: a host that fails holds the next call, and a
+// held call is a wait rather than the item's error.
+func TestLadderSeamsFeedTheBreakers(t *testing.T) {
+	h, l, now := refusedItem(t)
+	b := &orchestrator.Breakers{Now: func() time.Time { return now }}
+	l.launchErr = &httpjson.StatusError{Status: http.StatusBadGateway}
+	h.tick.Ladder = b.Ladder(h.tick.Ladder)
+	h.step()
+	if _, ok := b.Snapshot()[string(orchestrator.DepGitHub)]; !ok {
+		t.Fatalf("breakers = %+v, want the forge's open", b.Snapshot())
+	}
+	if rep := h.step(); rep.LadderErr != nil || rep.Waited != 1 {
+		t.Fatalf("a held call reports %+v", rep)
 	}
 }
