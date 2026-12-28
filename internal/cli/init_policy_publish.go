@@ -3165,7 +3165,7 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 			// written (#6950). A node that prices nothing is a member it leaves
 			// out whole, which one splice cannot state (the block would have to
 			// go), so the member is named rather than skipped, the rule above.
-			if len(p.Prices) == 0 {
+			if len(p.Prices) == 0 || slices.Contains(own.clash, member) {
 				hand = append(hand, member)
 				continue
 			}
@@ -3198,7 +3198,7 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 			// them and the ones it removed stay out, as the price block's are
 			// (own, #6950). A node that routes nothing is a member it leaves
 			// out whole, named rather than skipped as the price block is.
-			if p.ModelRouting == nil || len(p.ModelRouting.Entries) == 0 {
+			if p.ModelRouting == nil || len(p.ModelRouting.Entries) == 0 || slices.Contains(own.clash, member) {
 				hand = append(hand, member)
 				continue
 			}
@@ -3459,6 +3459,10 @@ type reseedOwnEdit struct {
 	// entry for is left out of the file for.
 	dropPrices map[string]bool
 	dropRoutes map[string]bool
+	// The members where the write edited an entry the file held behind the
+	// node's: keeping it whole would publish its stale fields over newer ones,
+	// so the member goes to the hand.
+	clash []string
 }
 
 // pending is whether the write left the file stating something the node does
@@ -3491,6 +3495,9 @@ func ownReseedEdit(before []byte, now *localcfg.Config, p *projectpolicy.Policy)
 		if stated, ok := priced[id]; ok && jsonText(stated) == jsonText(entry) {
 			continue // the node states the same value already
 		}
+		if was.ModelPrices != nil && jsonText(priced[id]) != jsonText(was.ModelPrices[id]) {
+			out.clash = append(out.clash, "model_prices")
+		}
 		if out.prices == nil {
 			out.prices = map[string]localcfg.ModelPrice{}
 		}
@@ -3518,6 +3525,13 @@ func ownReseedEdit(before []byte, now *localcfg.Config, p *projectpolicy.Policy)
 		}
 		if stated, ok := routeEntry(routed, entry.Match); ok && jsonText(stated) == jsonText(entry) {
 			continue
+		}
+		if len(was.ModelRouting) > 0 {
+			held, _ := routeEntry(was.ModelRouting, entry.Match)
+			stated, _ := routeEntry(routed, entry.Match)
+			if jsonText(held) != jsonText(stated) {
+				out.clash = append(out.clash, "model_routing")
+			}
 		}
 		out.routes = append(out.routes, entry)
 	}

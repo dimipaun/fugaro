@@ -5155,3 +5155,38 @@ func TestOwnReseedEditOnANodeWithoutRouting(t *testing.T) {
 		t.Errorf("own = %+v, want no edit", own)
 	}
 }
+
+// A behind machine edits one rate after another machine published others: the
+// entry it holds is stale, and keeping it would publish the old rates back.
+func TestAPriceEditOnAStaleEntryLeavesTheNodesRates(t *testing.T) {
+	f := collectionFixture(t)
+	if out, errOut, err := execute(t, "models", "price", "set", "vendor/x", "--input-per-m", "1", "--output-per-m", "15"); err != nil {
+		t.Fatalf("price set: %v\n%s\n%s", err, out, errOut)
+	}
+	n := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+	n["model_prices"] = map[string]any{"vendor%2Fx": map[string]any{"input_per_m": 1, "output_per_m": 2, "cache_read": 0.1}}
+	f.db.Set(projectpolicy.PathShared(), n)
+	want := f.member(t, "model_prices")
+
+	out, errOut, err := execute(t, "models", "price", "set", "vendor/x", "--input-per-m", "3")
+	if err == nil || !strings.Contains(out+errOut, "model_prices cannot be re-seeded") {
+		t.Fatalf("err = %v, want model_prices refused\n%s\n%s", err, out, errOut)
+	}
+	if got := f.member(t, "model_prices"); got != want {
+		t.Errorf("node model_prices = %s, want %s", got, want)
+	}
+}
+
+func TestReseedRefusesARouteEditOnAStaleEntry(t *testing.T) {
+	old := []byte("version: 1\nname: aurora\ngcp_project: aurora-gcp\nregion: us-central1\nruns_bucket: my-runs\nmodel_routing:\n  - match: claude-*\n    chain:\n      - {kind: anthropic}\n")
+	now := &localcfg.Config{ModelRouting: routing.Table{
+		{Match: "claude-*", Chain: []routing.Source{{Kind: routing.KindProvider, Provider: "mine"}}},
+	}}
+	p := &projectpolicy.Policy{ModelRouting: &projectpolicy.ModelRouting{Entries: routing.Table{
+		{Match: "claude-*", Chain: []routing.Source{{Kind: routing.KindProvider, Provider: "theirs"}}},
+	}}}
+	_, written, hand := reseedPolicyKeys(old, now, p, []string{"model_routing"}, ownReseedEdit(old, now, p))
+	if !slices.Equal(hand, []string{"model_routing"}) || len(written) != 0 {
+		t.Errorf("written = %v, hand = %v, want model_routing to the hand", written, hand)
+	}
+}
