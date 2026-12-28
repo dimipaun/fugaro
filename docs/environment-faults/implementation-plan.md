@@ -2,7 +2,7 @@
 
 Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 
-**Status: T1, T2 and T3 merged 2026-12-28; T4 not implemented.** Check 1810 passed 2026-12-28. Shaped by D5480 (no rerun on the base commit), D5481 (stop at the second memory kill), D5482 (no new class), D5483 (a cut-off test does not block the count).
+**Status: all four tasks merged 2026-12-28.** Check 1810 passed 2026-12-28. Shaped by D5480 (no rerun on the base commit), D5481 (stop at the second memory kill), D5482 (no new class), D5483 (a cut-off test does not block the count).
 
 ## Conventions
 

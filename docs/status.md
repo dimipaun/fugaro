@@ -114,7 +114,6 @@ As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `6584d4
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| environment-faults | 3/4 | T4 in a local agent's build (#6700); review follow-ups in #7243; docs/environment-faults |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 
 ## Work in progress (WIP)
@@ -182,6 +181,7 @@ As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `6584d4
 | engines-default | none (20/20; Check 1750 passed 2026-12-27); docs/engines-default |
 | engines-one-home | none (8/8; Check 1730 passed 2026-12-27); docs/engines-one-home |
 | enrolment-after-0-41-0 | none (7/7; Check 1220 waived 2026-12-25); docs/enrolment-after-0-41-0 |
+| environment-faults | none (4/4; Check 1810 passed 2026-12-28); review follow-ups in #7243; docs/environment-faults |
 | failure-classes | none (not counted; Check 350 steps 1 to 4 passed 2026-12-23, steps 5 and 6 waived) |
 | fatal-environment | none (5/5); docs/fatal-environment |
 | feature-matrix | CR1 is not raised, so it is not counted; D2440–D2449 answered; no check taken; no after-deploy step |
