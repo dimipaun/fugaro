@@ -254,6 +254,12 @@ func (r orchestratorLadderReader) Logged(ctx context.Context, id string) (bool, 
 	return found, err
 }
 
+// LoggedRun is the run a line names (orchestrator.BeyondLog).
+func (r orchestratorLadderReader) LoggedRun(ctx context.Context, id string) (string, error) {
+	e, _, err := r.entry(ctx, id)
+	return e.RunID, err
+}
+
 // LoggedAt is when a line was written (orchestrator.BeyondLog).
 func (r orchestratorLadderReader) LoggedAt(ctx context.Context, id string) (time.Time, bool, error) {
 	e, found, err := r.entry(ctx, id)

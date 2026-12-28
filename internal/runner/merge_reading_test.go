@@ -116,3 +116,14 @@ func TestVerifiedAtCountsAReusedVerify(t *testing.T) {
 		t.Error("an end-of-run selection does not count")
 	}
 }
+
+// Reason may name another cause, or none, while an earlier run's failures stand.
+func TestVerifiedAtRefusesAFollowUpsSelectedPass(t *testing.T) {
+	for name, reason := range map[string]string{"a follow-up with another reason": draftOnRequestReason, "a rung 0 rebase": ""} {
+		rec := &runstore.Record{HeadSHA: testedSHA, Reason: reason, FollowUp: &runstore.FollowUp{PR: 7},
+			Verify: []verify.Record{runnerTest(1, func(v *verify.Record) { v.TestSelection = &verify.RecordSelection{End: true, Selected: 1} })}}
+		if VerifiedAt(rec, testedSHA) {
+			t.Errorf("%s: a selected pass verified the commit", name)
+		}
+	}
+}

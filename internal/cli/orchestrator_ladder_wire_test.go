@@ -145,6 +145,9 @@ func TestLadderOnClimbsToRungTwo(t *testing.T) {
 	f, items := ladderWireFixture(t)
 	ladderOn(f, true)
 	f.rebuild(t)
+	if f.d.tick.Ladder.Beyond == nil {
+		t.Fatal("rung 3 is not wired")
+	}
 	rec := f.stubLadder(t)
 
 	f.step(t)
