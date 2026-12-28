@@ -80,11 +80,15 @@ func TestDocsChecks500501AreRegistered(t *testing.T) {
 			// the register writes the marker in capitals (`**OWNER-RUN, NOT
 			// RUN.**`) and the pins below are the sentence, not its case.
 			flatRow := strings.ToLower(flattenDoc(row))
+			rowMarker := "**owner-run, not run.**"
+			if c.number == "501" {
+				rowMarker = "**owner-run, waived by the owner 2026-12-27.**"
+			}
 			for _, want := range []string{
 				// The register's own marker for an owner-run check that has not
 				// been run: a row that lost either half reads as something an
 				// agent did, on a sandbox.
-				"**owner-run, not run.**",
+				rowMarker,
 				"no agent runs any step of it",
 				// The installation this check must never touch.
 				"never `belong`",

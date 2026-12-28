@@ -72,7 +72,7 @@ func TestDocsMobileChecklistHasCheck81And82And89(t *testing.T) {
 		wants []string
 	}{
 		{"| 81 |", []string{"USER-RUN, NOT RUN", "**you** run it", "never `belong`", "No agent runs any step", `See "Check 81" below`}},
-		{"| 82 |", []string{"USER-RUN, NOT RUN", "**you** run it", "never `belong`", "No agent applies rules", `See "Check 82" below`}},
+		{"| 82 |", []string{"USER-RUN, WAIVED by the owner 2026-12-27", "**you** run it", "never `belong`", "No agent applies rules", `See "Check 82" below`}},
 		{"| 89 |", []string{"USER-RUN, NOT RUN", "**you** run it", "no agent runs any step of it", `See "Check 89" below`}},
 	} {
 		row := rows[c.n]
