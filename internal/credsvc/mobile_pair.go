@@ -63,7 +63,8 @@ import (
 //     person removed meanwhile keeps no phone (R9), a refresh family (P4's store) and a first custom token
 //     (P4's minter, the device-only signer account of O8), and the answer that
 //     carries them with the consumer public key and the project's own two
-//     bootstrap values.
+//     bootstrap values. Last, the mark an admin's disconnect left on the person is
+//     cleared, so they may restore again (pairing-rules.md, R16).
 //
 // # What a refusal leaves
 //
@@ -390,10 +391,10 @@ type MobileDeviceProof struct {
 // project id — which is what auth.go's verifyRun already does for a run's
 // identity, and what I1 wires here.
 type MobileDeviceTokens interface {
-	// VerifyDevice returns the device the token proves, or an error for a token
-	// this project did not issue, one that has expired, and one whose address it
-	// cannot read. The uid is the token's own user id, which is the key its
-	// device node lives under.
+	// VerifyDevice returns the device the token proves. The uid is the token's own
+	// user id, which is the key its device node lives under. ErrUnverified is a token
+	// to refuse, errMobileDeviceGone one whose device is already gone, and any other
+	// error is the service's own failure.
 	VerifyDevice(ctx context.Context, idToken string) (MobileDeviceProof, error)
 }
 
@@ -457,6 +458,9 @@ type MobilePairDeps struct {
 	DeviceTokens MobileDeviceTokens
 	// Nodes is the device node and the consumer key.
 	Nodes MobileDeviceNodes
+	// Closures is the mark an admin's disconnect left on the person, which a
+	// pairing clears.
+	Closures MobileRestoreClosures
 	// Policy is the published policy, read for the values the phone's screens
 	// decide with (C1's SessionPolicy). It is read once more than the policy check
 	// reads it, and deliberately: C1's Policy answers a Verdict and not the node,
@@ -507,6 +511,7 @@ func NewMobilePairDeps(db creds.DB, cfg MobilePairConfig) MobilePairDeps {
 		Invites:      NewMobileInviteStore(db),
 		Members:      members,
 		Nodes:        NewMobileDevices(db),
+		Closures:     NewMobileRestoreClosures(db),
 		Policy:       cfg.Policy,
 		Project:      cfg.Project,
 		GoogleKeys:   cfg.GoogleKeys,
@@ -532,7 +537,6 @@ type mobileInvited struct {
 	// mark finds there.
 	judge       func(mobilesession.Invite, bool) mobilesession.Code
 	verdict     mobilesession.Verdict
-	policy      *projectpolicy.Policy
 	consumerKey string
 }
 
@@ -640,7 +644,7 @@ func (s *Server) mobileInvitation(ctx context.Context, w http.ResponseWriter, de
 	}
 	return mobileInvited{
 		endpoint: endpoint, claims: claims, email: email, invite: invite, judge: judge,
-		verdict: verdict, policy: policy, consumerKey: consumerKey,
+		verdict: verdict, consumerKey: consumerKey,
 	}, true
 }
 
@@ -676,9 +680,9 @@ func (s *Server) mobileReadBody(w http.ResponseWriter, r *http.Request, req any)
 	if !s.mobileCallShape(w, r) {
 		return false
 	}
-	cl, err := readCall(r, nil)
+	body, err := readMobileBody(r)
 	if err == nil {
-		err = identitywire.DecodeStrict(cl.body, req)
+		err = identitywire.DecodeStrict(body, req)
 	}
 	if err != nil {
 		s.mobileRefuseBody(w, mobilesession.CodeNotAMember, nil, requestRefused+"the body is not this route's own: "+err.Error())
@@ -718,14 +722,22 @@ func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.
 		return
 	}
 
+	// Read before anything is written, so a disconnect that lands during this
+	// pairing changes the tag and is not cleared by it.
+	closedTag, closed, err := deps.Closures.Closed(ctx, verdict.Email)
+	if err != nil {
+		s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
+		return
+	}
+
 	// Everything below this line writes, and every failure below it goes through
 	// undo: the device first and the invitation last. The uid is this attempt's
 	// random id, so the mark names the device that used the invitation.
-	family := ""
 	undo := func() {
 		undoCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mobileUndoTimeout)
 		defer cancel()
-		s.mobileUnpair(undoCtx, deps, uid, family)
+		s.mobileUnpair(undoCtx, deps, uid)
+		s.mobileForgetRemoved(undoCtx, deps, verdict.Email)
 		if err := deps.Invites.PutBack(undoCtx, deps.Project.ProjectID, in.invite, uid); err != nil {
 			s.log.Error("credsvc: a failed pairing's invitation could not be put back", "error", err)
 		}
@@ -757,17 +769,6 @@ func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.
 		return
 	}
 
-	if prior != nil {
-		// The phone named the device it replaces, and the node goes before the new
-		// one is written: the two are one device's session, and the answer says so
-		// only once the old one can no longer reach the database (C1's own reading
-		// of PriorDeviceIDToken).
-		if err := deps.Nodes.Retire(ctx, prior.UID); err != nil {
-			undo()
-			s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
-			return
-		}
-	}
 	node := MobileDeviceNode{
 		Email:     verdict.Email,
 		Role:      string(verdict.Role),
@@ -785,19 +786,49 @@ func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.
 		s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
 		return
 	}
-	family = grant.Family
 	// The roster again, now that the device and its family are written (R9): a
 	// removal that already took the grant away is seen here, and one that has not
-	// yet will find both nodes when it lists the person's devices.
-	still, err := deps.Admit.Allow(ctx, deps.Project.ProjectID, claims)
+	// yet will find both nodes when it lists the person's devices. A changed role is
+	// written and asked about once more, because that write could put back a node a
+	// removal has just deleted.
+	for {
+		still, err := deps.Admit.Allow(ctx, deps.Project.ProjectID, claims)
+		if err != nil {
+			undo()
+			s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
+			return
+		}
+		if !still.Allowed {
+			undo()
+			s.mobileRefuseVerdict(ctx, w, email, PurposeMobilePair, still)
+			return
+		}
+		if still.Role == verdict.Role {
+			break
+		}
+		verdict.Role = still.Role
+		node.Role = string(still.Role)
+		if err := deps.Nodes.Write(ctx, uid, node); err != nil {
+			undo()
+			s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
+			return
+		}
+	}
+	// The project's settings again too: strict mode may have been turned on since
+	// the invitation was judged.
+	policy, published, err := deps.Policy.Shared(ctx)
+	if err == nil && !published {
+		err = errors.New("the published policy node is no longer there")
+	}
 	if err != nil {
 		undo()
 		s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
 		return
 	}
-	if !still.Allowed {
+	if in.invite.Slot != mobilesession.InviteSlotAdmin && policy.MobileStrictNewDevice() {
 		undo()
-		s.mobileRefuseVerdict(ctx, w, email, PurposeMobilePair, still)
+		s.mobileRefuse(ctx, w, email, PurposeMobilePair, ReasonNotAdmitted,
+			mobilesession.CodeStrictNeedsAdmin, nil, mobileInviteSentence(mobilesession.CodeStrictNeedsAdmin))
 		return
 	}
 	minted, err := deps.Minter.Mint(ctx, mobilesession.MintRequest{UID: uid, Role: verdict.Role})
@@ -812,7 +843,7 @@ func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.
 		DatabaseURL:       deps.Project.DatabaseURL,
 		APIKey:            deps.Project.APIKey,
 		Role:              verdict.Role,
-		Policy:            mobileSessionPolicy(in.policy),
+		Policy:            mobileSessionPolicy(policy),
 		ConsumerPublicKey: in.consumerKey,
 		RefreshToken:      grant.Token,
 		CustomToken:       minted.Token,
@@ -826,6 +857,19 @@ func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.
 		s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
 		return
 	}
+	if prior != nil {
+		// The phone named the device it replaces. It goes last, because a pairing
+		// refused by any check above must leave the person the phone they had.
+		err := deps.Nodes.Retire(ctx, prior.UID)
+		if err == nil {
+			err = deps.Refresh.Revoke(ctx, deps.Project.ProjectID, prior.UID)
+		}
+		if err != nil {
+			undo()
+			s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
+			return
+		}
+	}
 	// The act's own line, written before the session reaches the phone and not
 	// after: an issuance this service cannot audit is not made (D143), and what
 	// "not made" means here is that the tokens reach nobody — the device node and
@@ -835,6 +879,12 @@ func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.
 		undo()
 		s.mobileRefuseBody(w, mobilesession.CodeNotAMember, nil, mobileUnaudited)
 		return
+	}
+	if closed {
+		if err := deps.Closures.Open(ctx, verdict.Email, closedTag); err != nil {
+			// The phone is paired either way, and staying closed is the safe side.
+			s.log.Error("credsvc: a person who paired again could not be let restore", "error", err)
+		}
 	}
 	s.log.Info("credsvc: a phone was paired", "caller", email, "device", uid, "role", verdict.Role)
 	writeSlipAnswer(w, answer)
@@ -889,6 +939,13 @@ func (s *Server) mobilePriorDevice(ctx context.Context, w http.ResponseWriter, e
 		return nil, false
 	}
 	prior, err := deps.DeviceTokens.VerifyDevice(ctx, token)
+	if errors.Is(err, errMobileDeviceGone) {
+		return nil, true
+	}
+	if err != nil && !errors.Is(err, ErrUnverified) {
+		s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
+		return nil, false
+	}
 	if err != nil {
 		s.mobileRefuse(ctx, w, email, PurposeMobilePair, ReasonNotAdmitted,
 			mobilesession.CodeNotAMember, nil,
@@ -909,8 +966,9 @@ func (s *Server) mobilePriorDevice(ctx context.Context, w http.ResponseWriter, e
 }
 
 // mobileUnpair is the undo of a pairing that was decided and could not be
-// delivered: the device node goes, and the family goes with it when one was
-// issued. It is what keeps a failure between the writes from leaving a phone on
+// delivered: the device node goes, and the family with it whether or not this
+// attempt heard that one was issued, because a write whose answer was lost may have
+// landed. It is what keeps a failure between the writes from leaving a phone on
 // the allowlist with a refresh token nobody holds — the state P4's own rules
 // exist to avoid (F32), reached here from the other side.
 //
@@ -918,15 +976,26 @@ func (s *Server) mobilePriorDevice(ctx context.Context, w http.ResponseWriter, e
 // is best effort in the one case that can fail — a database that stopped
 // answering mid-pairing. A node left behind admits a uid whose tokens were never
 // handed out, which `fugaro pair revoke` removes.
-func (s *Server) mobileUnpair(ctx context.Context, deps MobilePairDeps, uid, family string) {
+func (s *Server) mobileUnpair(ctx context.Context, deps MobilePairDeps, uid string) {
 	if err := deps.Nodes.Retire(ctx, uid); err != nil {
 		s.log.Error("credsvc: a failed pairing's device node could not be removed", "error", err)
 	}
-	if family == "" {
-		return
-	}
-	if err := deps.Refresh.Revoke(ctx, deps.Project.ProjectID, family); err != nil {
+	if err := deps.Refresh.Revoke(ctx, deps.Project.ProjectID, uid); err != nil {
 		s.log.Error("credsvc: a failed pairing's refresh family could not be revoked", "error", err)
+	}
+}
+
+// mobileForgetRemoved deletes the member record of a person who is no longer on the
+// roster. Their removal deleted it, and the failed pairing may have written it again,
+// which would let them restore without pairing if they were ever granted back. A
+// person still on the roster keeps it: another phone of theirs may rely on it.
+func (s *Server) mobileForgetRemoved(ctx context.Context, deps MobilePairDeps, email string) {
+	member, _, err := mobileRosterMember(ctx, deps.Records, deps.ImplicitAdmins, email)
+	if err == nil && member == "" {
+		err = deps.Members.Remove(ctx, deps.Project.ProjectID, email)
+	}
+	if err != nil {
+		s.log.Error("credsvc: a failed pairing's member record could not be settled", "error", err)
 	}
 }
 
@@ -1103,7 +1172,7 @@ func mobileDeviceUIDValid(uid string) error {
 
 // mobileSessionPolicy is the project's policy as the phone's screens decide with
 // it (C1's SessionPolicy): the costly modes, the biometric switch and the
-// compaction threshold P6 and Z2 hold, and no more. Every one of them is a
+// compaction threshold P6 and Z2 hold and the list sync switch, and no more. Every one of them is a
 // display input and never an enforcement — what a mode or a threshold permits is
 // decided at the consumer (D2791) — so this answer carries the project's own
 // values and no judgement about them.
@@ -1121,6 +1190,7 @@ func mobileSessionPolicy(pol *projectpolicy.Policy) mobilesession.SessionPolicy 
 		CostlyModes:             modes,
 		BiometricOnCostly:       pol.MobileBiometricOnCostly(),
 		CompactThresholdPercent: pol.MobileCompactionThresholdPercent(),
+		Sync:                    pol.MobileSync(),
 	}
 }
 

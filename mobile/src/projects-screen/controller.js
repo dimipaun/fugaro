@@ -104,6 +104,9 @@ const STILL_SAVED_SIGN_IN = refusal('This account’s sign-in is over, so it’s
 const isSame = (one, other) => one.project_id === other.project_id && one.endpoint === other.endpoint
   && one.consumer_key_fingerprint === other.consumer_key_fingerprint;
 
+/** The host of an entry's address, or null for one whose address is lost. */
+const hostOf = ({ endpoint }) => endpoint?.slice('https://'.length).split('/')[0] ?? null;
+
 /** A project's refusal is never told as an outage, even one this build does not know. */
 function refusalFor(code) {
   if (Object.hasOwn(REFUSALS, code)) return REFUSALS[code];
@@ -188,10 +191,15 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain, now
         const row = rowOf(id);
         // A row whose address is lost can't be told from the entry, and is removed first.
         const conflict = row?.entry.endpoint !== undefined && !isSame(row.entry, entry);
-        if (row === undefined || conflict) offers.push(Object.freeze({ key, id, host: entry.endpoint.slice('https://'.length).split('/')[0], identity, entry, account: titles.get(identity), busy: restoring.has(key) || leaving.has(key), leaving: leaving.has(key), conflict, refusal: refusals.get(key) ?? null }));
+        if (row === undefined || conflict) offers.push(Object.freeze({ key, id, host: hostOf(entry), identity, entry, account: titles.get(identity), busy: restoring.has(key) || leaving.has(key), leaving: leaving.has(key), conflict, refusal: refusals.get(key) ?? null }));
       }
     }
-    publish({ offers: Object.freeze(offers), unchecked });
+    // A question is about one entry: another under the same id is not what was asked.
+    const named = ({ key }) => key === snapshot.forgetting;
+    const asked = snapshot.offers.find(named);
+    const still = offers.find(named);
+    const forgetting = asked !== undefined && still !== undefined && isSame(asked.entry, still.entry) ? snapshot.forgetting : null;
+    publish({ offers: Object.freeze(offers), unchecked, forgetting });
   }
 
   function setRows(applies, change) {
@@ -226,6 +234,7 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain, now
         id,
         identity,
         entry: { project_id: id, endpoint, consumer_key_fingerprint },
+        host: hostOf({ endpoint }),
         role: session?.role ?? null,
         account: titles.get(identity) ?? null,
         signedOut: !titles.has(identity) || (held?.identity === identity && held.signedOut && held.account !== null),

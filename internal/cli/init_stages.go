@@ -1163,10 +1163,13 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	e.tailStep("Checking the orchestrator state's size", func() { e.reportOrchestratorSize(ctx) })
 	// And D2795's three, once the credentials service this run deployed exists
 	// and has its address (update_mobile.go): none of them fails the upgrade.
-	if e.mobileWanted() {
+	if e.mobileWanted() || e.mobileUnread() {
 		e.tailStep(mobileServiceStep, func() { e.deployMobileService(ctx) })
-		e.tailStep(consumerKeyStep, func() { e.publishConsumerKey(ctx) })
+		if r.mobileChoice.unread == nil {
+			e.tailStep(consumerKeyStep, func() { e.publishConsumerKey(ctx) })
+		}
 	}
+	e.revokeMobileSigner(ctx)
 	e.tailStep(macSweepStep, func() { e.retireOrphanedMACKeys(ctx) })
 	// And D3325's: every workflow secret's project copy moves into the
 	// `fugaro_p_` grammar the intake writes and the credentials service serves,

@@ -501,6 +501,7 @@ func TestHeldMobilePartsAreThePlansOnlyOnes(t *testing.T) {
 		"on, and none created yet": {map[string]any{enableMobileServiceVar: true, mobileServiceHeld: []string{}}, nil},
 		"on, half created":         {map[string]any{enableMobileServiceVar: true, mobileServiceHeld: []string{"account", "ring", "key"}}, []string{"account", "key", "ring"}},
 		"off, with its key kept":   {map[string]any{enableMobileServiceVar: false, mobileServiceHeld: []string{"ring", "key"}}, []string{"key", "ring"}},
+		"off after it ran":         {map[string]any{enableMobileServiceVar: false, mobileServiceHeld: []string{"account", "ring", "key", "role"}}, []string{"account", "key", "ring", "role"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, rows := installationPlanWith(t, spec, tc.vars)
@@ -521,6 +522,36 @@ func TestHeldMobilePartsAreThePlansOnlyOnes(t *testing.T) {
 	_, rows := installationPlanWith(t, spec, map[string]any{mobileServiceConfig: frozen, mobileServiceHeld: slices.Sorted(maps.Keys(mobileParts))})
 	if got := mobileContainerImage(t, rows[mobileParts["service"]]); got != frozen["image"] {
 		t.Errorf("the held service runs %s, want the image it was last given", got)
+	}
+}
+
+// The owners the roster names nowhere reach both services as one value, and a
+// flood of the public one stays bounded.
+func TestCredentialsMobileCarriesThePrivateServicesAdmins(t *testing.T) {
+	spec := credentialsMobileSpecOf(t)
+	envOf := func(row plannedResource) map[string]string {
+		t.Helper()
+		out := map[string]string{}
+		for _, e := range tplContainer(t, row)["env"].([]any) {
+			m := e.(map[string]any)
+			out[m["name"].(string)], _ = m["value"].(string)
+		}
+		return out
+	}
+	for _, admins := range [][]string{{"owner@example.com", "second@example.com"}, nil} {
+		cs := *spec.CredentialsService
+		cs.ImplicitAdmins = admins
+		spec.CredentialsService = &cs
+		_, rows := installationPlanWith(t, spec, map[string]any{enableMobileServiceVar: true})
+		mobile, rendered := envOf(rows[mobileParts["service"]])["FUGARO_IMPLICIT_ADMINS"]
+		private := envOf(rows["module.installation.google_cloud_run_v2_service.credentials[0]"])["FUGARO_IMPLICIT_ADMINS"]
+		if mobile != private || rendered != (len(admins) > 0) {
+			t.Errorf("admins %v: the mobile service gets %q (rendered: %v), the private one %q", admins, mobile, rendered, private)
+		}
+		scaling := rows[mobileParts["service"]].After["template"].([]any)[0].(map[string]any)["scaling"].([]any)[0].(map[string]any)
+		if got := scaling["max_instance_count"]; got != float64(3) {
+			t.Errorf("max_instance_count = %v, want 3: anyone can call this service, so the maximum is what bounds a flood's cost", got)
+		}
 	}
 }
 

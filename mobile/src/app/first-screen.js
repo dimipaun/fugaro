@@ -3,63 +3,21 @@
 // The app's first screen, and the demo's front door (owner ruling of
 // 2026-10-19).
 //
-// **Why this file exists at all.** The owner's ruling is that a reviewer --
-// who cannot create an account and cannot pair a phone -- must be able to
-// reach everything the app shows, and that the way in is a "Try the demo"
-// control on the first screen that works with no setup. The screen that ruling
-// means (P6.8's pairing/overview, where an installation is typed and paired)
-// is **not on `main` yet**, so this is the smallest honest entry screen that
-// can carry the control: it says what the app is waiting for, it says what the
-// demo is, and it holds the place where P6.8's screen goes. This is stated in
-// the pull request as well, because a reader of this file is not necessarily a
-// reader of that.
-//
-// **The seam, and why it is a slot rather than a comment.** P6.8 will bring the
-// pairing control, and it must arrive ABOVE the demo control rather than
-// instead of it: the demo is the path for somebody who cannot pair, so a
-// pairing screen that replaced it would break the ruling it was added beside.
-// `pairingScreen` is that seam -- a function the shell's wiring passes today as
-// nothing, and P6.8 passes its screen to. The slot is rendered either way, so a
-// test can assert the place exists while it is empty.
-//
-// **What the screen is allowed to say.** The same rule the shell lives by: a
-// sentence about who can add this phone, a sentence about what is missing, and
-// the two sentences about the demo. Nothing from an account, because there is
-// no account here yet.
+// **Why it carries the demo.** The owner's ruling is that a reviewer, who has no
+// project to pair with, must be able to reach everything the app shows, through
+// a "Try the demo" control that works with no setup. The pairing's own part
+// (`pairingScreen`) is drawn above that control and never instead of it. A build
+// that cannot pair passes nothing, and the screen then says so.
 //
 // **The "ask your admin" sentence (docs/mobile-auth, Task P4; the spec's step
-// 5).** The spec asks for one more thing, and this is the app's end of it: a
-// person the installation will not have is told so, and told who can change it.
-// It is drawn by the screen that has no installation, which is the state such a
-// person is left in -- a pairing that did not complete stores nothing, so they
-// are looking at this screen either way -- and a second screen saying the same
-// thing in other words would be a second place for the sentence to drift. The
-// plan's own owner-run check reads it that way: *"the first screen with no
-// account ... the demo is reachable with no sign-in, and 'ask your admin'
-// stands beside it"*.
-//
-// **Why it is not drawn from a refusal.** The plan reaches this state "from the
-// pairing flow's refusal path", and **no refusal in this app carries that
-// meaning**. The exchange's refusals are cause-blind -- `session.js` answers
-// `sign-in-refused` for every failed sign-in, an offline phone and a dead or
-// rotated token among them, and its own screen already draws *"The pairing token
-// was not accepted"* for that code -- and v1's allowlist answer is the CLI's,
-// before a QR exists at all (`internal/cli/pair.go` refuses an address the
-// installation does not administer). A screen that read "not on the list" out of
-// `sign-in-refused` would state a cause it cannot know, for causes it is not.
-// So the sentence is the screen's own and it says what to do rather than what
-// happened: why this phone has no installation is not something it can learn,
-// and the person's next move is the same in every case. `createFirstScreen`
-// refuses an option it does not know, so a later task cannot quietly re-wire
-// this state to a code.
-//
-// **What this state is not**: it is not a check. Nothing here reads an
-// allowlist, a token or a database -- an allowlist the phone could read would be
-// a copy of the authority, not the authority.
+// 5).** Whoever has no invitation is told who can give one, in a build that can
+// use one. It is not drawn from a refusal: no code this app answers with
+// means "the project would not have this person", so `createFirstScreen` refuses
+// an option it does not know, and nothing here reads an allowlist.
 //
 // **What the sentence may never do.** It may not stand in front of the demo. The
 // demo is the path for exactly the people this sentence is about -- a reviewer
-// who cannot create an account and cannot pair a phone -- so it is drawn BESIDE
+// with no project to pair with among them -- so it is drawn BESIDE
 // the control and the control is drawn either way
 // (`docs/mobile/play-review-access.md` promises Play's reviewers "no account,
 // sign-in or network", and `src/demo/safety.test.js` holds that promise).
@@ -80,22 +38,11 @@ export const FIRST_SCREEN = Object.freeze({
  * refusal": a pairing flow's refusal is exactly such an option). */
 const OPTIONS = Object.freeze(['React', 'View', 'Text', 'Pressable', 'onTryDemo', 'pairingScreen']);
 
-/**
- * What the spec's step 5 asks a phone to be told: who adds a phone to an
- * installation, and what to do. The words "ask your admin" are the spec's and
- * the owner-run check's, kept verbatim so the screen a person reads and the
- * sentence the check looks for cannot drift. What it deliberately does not say
- * is why this phone has no installation -- no sentence of this app's can know
- * that (the header's reason).
- */
-export const ASK_YOUR_ADMIN = 'Only your admin can add this phone to an installation, so ask your admin to pair it.';
+/** The words "ask your admin" are the spec's and the owner-run check's, kept verbatim. */
+export const ASK_YOUR_ADMIN = 'No invitation? Then ask your admin for one.';
 
-/**
- * What the screen says is missing. Deliberately not "something went wrong":
- * nothing has, and a new install is the normal case (D114's list starts empty).
- * Said only by a build with no pairing screen, which is the one it is true of.
- */
-export const NO_INSTALLATION = 'No installation yet. Pairing a phone to an installation is not part of this build yet, so there is nothing real to show here.';
+/** Said only by a build with no pairing screen, which is the one it is true of. */
+export const NO_INSTALLATION = 'This build can’t pair with a project. You can only try the demo.';
 
 /** What the reviewer is about to enter, in one sentence, before they tap. */
 export const DEMO_HINT = 'Built-in sample data: no account, no sign-in and no network.';
@@ -151,13 +98,12 @@ export function createFirstScreen(options) {
         { type: FIRST_SCREEN.PAIRING_SLOT },
         pairingScreen === null ? null : pairingScreen(),
       ),
-      // The spec's step 5, drawn FIRST and unconditionally: whoever has no
-      // installation is owed the name of the person who can change that, and it
-      // is above the demo's sentences so that it is read before them -- never
+      // Above the demo's sentences so that it is read before them, and never
       // instead of the control below (the header's "What the sentence may never
-      // do").
-      React.createElement(Text, { type: FIRST_SCREEN.ASK_YOUR_ADMIN }, ASK_YOUR_ADMIN),
-      pairingScreen === null ? React.createElement(Text, { type: FIRST_SCREEN.HINT }, NO_INSTALLATION) : null,
+      // do"). An invitation is no use to a build that cannot pair.
+      pairingScreen === null
+        ? React.createElement(Text, { type: FIRST_SCREEN.HINT }, NO_INSTALLATION)
+        : React.createElement(Text, { type: FIRST_SCREEN.ASK_YOUR_ADMIN }, ASK_YOUR_ADMIN),
       React.createElement(Text, { type: FIRST_SCREEN.HINT }, DEMO_HINT),
       React.createElement(
         Pressable,

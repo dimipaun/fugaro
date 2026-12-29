@@ -43,7 +43,7 @@ package credsvc
 // # The order, and why it is this one
 //
 // The request's shape, then the assertion, then the challenge, then the policy,
-// then the strict switch, then the allow path — the device node, the refresh
+// then the member's own standing, then the strict switch, then the allow path — the device node, the refresh
 // family, the custom token, the audit line, the answer.
 //
 //   - The shape first, and the challenge's MAC with it, because both are
@@ -254,12 +254,12 @@ const (
 	mobileNotAMemberRefused = "this address is not a member of this project: ask an administrator for access"
 	// mobileDisabledRefused answers a project whose mobile surface is off.
 	mobileDisabledRefused = "this project has mobile pairing turned off"
-	// mobileUnrecordedIdentity answers an address this project holds no identity
-	// for: the assertion's sub is not — and cannot be — the one this project
-	// first recorded, because it never recorded one. The device has to pair
-	// with a QR, which is the one way a first device comes in (F8), and the
-	// sentence says so where the code alone cannot.
-	mobileUnrecordedIdentity = "this project has no identity recorded for this address: pair this device with fugaro pair before restoring a second one"
+	// mobileUnrecordedIdentity answers a member this project holds no identity for:
+	// no phone of theirs has ever paired, and pairing is the one way a first device
+	// comes in (F8).
+	mobileUnrecordedIdentity = "no phone of yours has paired with this project: get a code or an invitation first"
+	// mobileRestoreClosed answers a person whose phone an admin disconnected.
+	mobileRestoreClosed = "an admin disconnected a phone of yours: get a new code or an invitation to use this project here"
 	// mobileDeviceRevokedRefused answers a device or a family that was revoked.
 	mobileDeviceRevokedRefused = "this device's session was revoked: pair this device again"
 )
@@ -275,6 +275,7 @@ const (
 	mobileChallengeUndrawn    = "this service could not draw a challenge, and a challenge that is not random is one an attacker can predict"
 	mobilePolicyUnreadable    = "the project's mobile policy could not be read, so this service cannot say whether this identity is admitted"
 	mobileMemberUnread        = "the project's member record could not be read, so this service cannot tell whether this address has ever paired"
+	mobileClosureUnread       = "this service could not read whether an admin disconnected a phone of this person, so it cannot admit another"
 	mobilePolicyUnnamed       = "the project's mobile policy answered a refusal this route does not serve, so this service cannot answer it"
 	mobilePolicyNoRole        = "the project's mobile policy admitted this identity with no role, and a device node with no role is a device no consumer can resolve"
 	mobileProjectPolicyUnread = "the project's published policy could not be read, so this service cannot tell whether this project requires a QR for a new device"
@@ -344,6 +345,9 @@ type MobileRestore struct {
 	// admits the device by, and the retirement that takes it back when the
 	// session cannot be answered (F32).
 	Devices MobileDeviceNodes
+	// Closures says whether an admin disconnected a phone of this person, who must
+	// then pair again before any phone of theirs restores (pairing-rules.md, R16).
+	Closures MobileRestoreClosures
 	// Audit writes this route's lines. It is required: a restore this service
 	// cannot record is a restore it must not make (D143).
 	Audit *Auditor
@@ -388,6 +392,8 @@ func NewMobileRestore(cfg MobileRestore) (*MobileRestore, error) {
 		return nil, errors.New("credsvc: the mobile routes cannot mint a custom token")
 	case cfg.Devices == nil:
 		return nil, errors.New("credsvc: the mobile routes cannot write a device node")
+	case cfg.Closures == nil:
+		return nil, errors.New("credsvc: the mobile routes cannot read whether an admin disconnected a person's phone")
 	case cfg.Audit == nil:
 		return nil, errors.New("credsvc: the mobile routes cannot record an act, and an act this service cannot record is not made")
 	}
@@ -402,7 +408,7 @@ func NewMobileRestore(cfg MobileRestore) (*MobileRestore, error) {
 		Policy: cfg.Policy, Verifier: cfg.Verifier,
 		Membership: cfg.Membership, Members: cfg.Members,
 		Claims: cfg.Claims, Refresh: cfg.Refresh,
-		Minter: cfg.Minter, Devices: cfg.Devices, Audit: cfg.Audit,
+		Minter: cfg.Minter, Devices: cfg.Devices, Closures: cfg.Closures, Audit: cfg.Audit,
 		Log: cfg.Log,
 	}, nil
 }
@@ -542,7 +548,10 @@ func (m *MobileRestore) ServeRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !has || (record.Provider == "" && record.Sub == "") {
-		m.refuse(ctx, w, email, mobilesession.Error{Code: mobilesession.CodeNotAMember, Message: mobileUnrecordedIdentity})
+		m.refuse(ctx, w, email, mobilesession.Error{Code: mobilesession.CodeRestoreNeedsCode, Message: mobileUnrecordedIdentity})
+		return
+	}
+	if !m.open(ctx, w, email, verdict.Email) {
 		return
 	}
 	node, found, err := m.Policy.Shared(ctx)
@@ -595,18 +604,56 @@ func (m *MobileRestore) ServeRestore(w http.ResponseWriter, r *http.Request) {
 		At:        time.Now().UTC().Format(time.RFC3339),
 	}
 	if err := m.Devices.Write(ctx, uid, device); err != nil {
+		m.undo(ctx, uid)
 		m.unavailable(ctx, w, email, mobileDeviceUnwritable)
 		return
 	}
 	grant, err := m.Refresh.Issue(ctx, m.Project.ProjectID, uid)
 	if err != nil {
-		m.undo(ctx, uid, "")
+		m.undo(ctx, uid)
 		m.unavailable(ctx, w, email, mobileFamilyUnwritable)
+		return
+	}
+	// The roster again, now that the device is written: a removal that already took
+	// the grant away is seen here, and a later one finds the node. A changed role is
+	// written and asked about once more, because that write could put back a node a
+	// removal has just deleted.
+	for {
+		still, err := m.Membership.Allow(ctx, m.Project.ProjectID, claims)
+		if err != nil {
+			m.undo(ctx, uid)
+			m.unavailable(ctx, w, email, mobilePolicyUnreadable)
+			return
+		}
+		if !still.Allowed || still.Role == access.RoleNone {
+			m.undo(ctx, uid)
+			if e, ok := mobilePolicyRefusal(still); ok && !still.Allowed {
+				m.refuse(ctx, w, email, e)
+			} else {
+				m.unavailable(ctx, w, email, mobilePolicyUnnamed)
+			}
+			return
+		}
+		if still.Role == verdict.Role {
+			break
+		}
+		verdict.Role = still.Role
+		device.Role = string(still.Role)
+		if err := m.Devices.Write(ctx, uid, device); err != nil {
+			m.undo(ctx, uid)
+			m.unavailable(ctx, w, email, mobileDeviceUnwritable)
+			return
+		}
+	}
+	// Asked again last: a disconnect made since the first read would otherwise miss
+	// this phone.
+	if !m.open(ctx, w, email, verdict.Email) {
+		m.undo(ctx, uid)
 		return
 	}
 	token, err := m.Minter.Mint(ctx, mobilesession.MintRequest{UID: uid, Role: verdict.Role})
 	if err != nil {
-		m.undo(ctx, uid, grant.Family)
+		m.undo(ctx, uid)
 		m.unavailable(ctx, w, email, mobileTokenUnminted)
 		return
 	}
@@ -614,7 +661,7 @@ func (m *MobileRestore) ServeRestore(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// Unreachable for the same reason the challenge answer's marshal is:
 		// every field is a string, a role or a number.
-		m.undo(ctx, uid, grant.Family)
+		m.undo(ctx, uid)
 		m.unavailable(ctx, w, email, mobileAnswerUnbuildable)
 		return
 	}
@@ -624,11 +671,26 @@ func (m *MobileRestore) ServeRestore(w http.ResponseWriter, r *http.Request) {
 		// (D143). The caller gets the service's own failure, which is what
 		// happened.
 		m.Log.Error("credsvc: a mobile restore could not be audited, so it was not answered", "error", err)
-		m.undo(ctx, uid, grant.Family)
+		m.undo(ctx, uid)
 		writeMobileError(w, StatusUnavailable, mobileServiceFailure(mobileRestoreUnaudited))
 		return
 	}
 	writeReadAnswer(w, body)
+}
+
+// open reports whether the person may restore, and answers the refusal itself when an
+// admin disconnected one of their phones and they have not paired since.
+func (m *MobileRestore) open(ctx context.Context, w http.ResponseWriter, caller, member string) bool {
+	_, closed, err := m.Closures.Closed(ctx, member)
+	if err != nil {
+		m.unavailable(ctx, w, caller, mobileClosureUnread)
+		return false
+	}
+	if closed {
+		m.refuse(ctx, w, caller, mobilesession.Error{Code: mobilesession.CodeRestoreNeedsCode, Message: mobileRestoreClosed})
+		return false
+	}
+	return true
 }
 
 // session builds the answer a restored device holds (C1's SessionResponse).
@@ -714,11 +776,15 @@ func (m *MobileRestore) line(ctx context.Context, caller, status string) error {
 // logged when they fail, because the caller is already being refused and there
 // is no second answer to give it — an operator reads the line and deletes what
 // is left.
-func (m *MobileRestore) undo(ctx context.Context, uid, family string) {
-	if family != "" {
-		if err := m.Refresh.Revoke(ctx, m.Project.ProjectID, family); err != nil {
-			m.Log.Error("credsvc: a failed restore's refresh family could not be revoked", "family", family, "error", err)
-		}
+//
+// Both are asked for whatever this attempt heard back, because a write whose answer
+// was lost may have landed, and on a context of their own, because a phone that hung
+// up must not keep them from landing.
+func (m *MobileRestore) undo(ctx context.Context, uid string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mobileUndoTimeout)
+	defer cancel()
+	if err := m.Refresh.Revoke(ctx, m.Project.ProjectID, uid); err != nil {
+		m.Log.Error("credsvc: a failed restore's refresh family could not be revoked", "family", uid, "error", err)
 	}
 	if err := m.Devices.Retire(ctx, uid); err != nil {
 		m.Log.Error("credsvc: a failed restore's device node could not be removed", "device", uid, "error", err)

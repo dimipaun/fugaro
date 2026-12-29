@@ -265,11 +265,10 @@ groups:
         edition: core
         note: "The CLI and the console; there is no separate Fugaro login."
         evidence: "docs/desktop-console/spec.md"
-      - name: "Google identity with email or domain allowlists"
-        status: supported
-        edition: core
-        note: "The phone signs in with a Google account, and the installation's email or domain allowlists decide who gets in."
-        evidence: "docs/mobile-auth/spec.md"
+      - name: "Phone sign-in by email"
+        status: coming-soon
+        edition: subscription
+        note: "An email address and a password, for people an admin added to the project. In no released app yet."
       - name: "QR pairing (CLI)"
         status: supported
         edition: core
@@ -278,7 +277,7 @@ groups:
       - name: "QR pairing (app scanner)"
         status: coming-soon
         edition: subscription
-        note: "The app-side scanner is not built. The pairing records a role on the device, not yet enforced by the security rules."
+        note: "The scanner is in no released app yet. The pairing records a role on the device, not yet enforced by the security rules."
       - name: "Roles: Admin, Operator, Viewer"
         status: coming-soon
         edition: core

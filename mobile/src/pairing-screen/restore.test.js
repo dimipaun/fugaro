@@ -427,6 +427,35 @@ test('forgetting a wrong saved project lets the paired one be saved on its next 
   assert.deepEqual(phone.service.entries, [OTHER, ENTRY], 'and the right one stays');
 });
 
+test('a forget and a save at the same time lose neither change', async (t) => {
+  for (const first of ['save', 'forget']) {
+    const phone = await syncing(t, { sync: true, entries: [OTHER] });
+    const real = phone.routes['paired-list'];
+    let read;
+    let release;
+    const reading = new Promise((resolve) => { read = resolve; });
+    const held = new Promise((resolve) => { release = resolve; });
+    phone.routes['paired-list'] = async (init) => {
+      phone.routes['paired-list'] = real;
+      const early = real(init);
+      read();
+      await held;
+      return early;
+    };
+    const save = () => phone.said();
+    const forget = () => phone.projects.forget(ID, OTHER);
+    const [one, two] = first === 'save' ? [save, forget] : [forget, save];
+    const started = one();
+    await reading;
+    const second = two();
+    // Long enough for a change that does not wait its turn to finish.
+    for (let i = 0; i < 50; i += 1) await new Promise((resolve) => setImmediate(resolve));
+    release();
+    await Promise.all([started, second]);
+    assert.deepEqual(phone.service.entries, [ENTRY], `${first} first`);
+  }
+});
+
 test('a forgotten project that is paired again is saved again', async (t) => {
   const phone = await syncing(t, { sync: true, entries: [] });
   await phone.said();

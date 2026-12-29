@@ -15555,6 +15555,7 @@
         "internal/infra/tf/**",
         "internal/infra/tf/faketerraform/**",
         "internal/infra/tf/testdata/golden/**",
+        "internal/infra/tf/testdata/golden/installation-mobile.plan.json",
         "internal/infra/workdirlock_flock.go",
         "internal/infra/workdirlock_other.go",
         "internal/initflow/**",

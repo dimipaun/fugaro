@@ -19,20 +19,19 @@
 # **The split is the owner's, bullet by bullet** (D241, answered 2026-10-21), and it is the
 # tree that decides it:
 #
-#   - **shipped** — status and spend. The job list is built (mobile plan task P3.3) and reads
-#     both straight out of the Realtime Database (`mobile/src/jobs/list.js`,
-#     `mobile/src/feed/nodes.js`), which is the one family the phone's read grant covers for
-#     this (`mobile/src/feed/paths.js`).
+#   - **shipped** — the demo, which the first screen opens (`mobile/src/demo/`).
+#   - **planned** — status and spend. The job list is built (mobile plan task P3.3,
+#     `mobile/src/jobs/list.js`) and no screen of the app shows it yet (`mobile/index.js`), so
+#     D241's "shipped" waits for that (2026-12-29).
 #   - **planned** — the roster, switching by name, the wake word, QR pairing and the three
 #     roles. The roster is refused to the phone outright: `mobile/src/feed/paths.js` denies
 #     `agents/**`, and the heartbeat carries a count rather than a list
-#     (`mobile/src/jobs/heartbeat.js`). Switching, the wake word, pairing and the roles are
-#     mobile plan Phase 6, approved and unbuilt — `fugaro pair` does not exist, and the roles
-#     are a field on a device node nothing mints yet (`docs/mobile-auth/` is plan-only).
+#     (`mobile/src/jobs/heartbeat.js`). Switching and the wake word are not built. Pairing is
+#     built and in no released app, and a project's mobile service is off by default.
 #   - **planned** — identity sign-in and the synced paired list, the two rows the mobile
 #     identity plan adds (D2798, F2 and F15). The identity project is a runtime dependency of
-#     pairing and new-device restore, and the synced list — opaque ids and endpoints — is what
-#     a new phone restores from; both are the plan's, approved and unbuilt.
+#     pairing and new-device restore, and the synced list is what a new phone restores from.
+#     Both are built and in no released app.
 #
 # **The voice rows are on-device only** (D242): the wake word's own row says where the
 # listening and the recognition happen, and it names no speech service — the local/remote
@@ -47,6 +46,8 @@
 version: 1
 claims:
   - state: shipped
+    text: "A demo with sample runs, which needs no account and calls no service."
+  - state: planned
     text: "Status and spend for every run, read straight from your own Firebase project."
   - state: planned
     text: "The agent roster: which agent is on which run, live."
@@ -55,10 +56,10 @@ claims:
   - state: planned
     text: "A wake word: say \"Fugaro\" and the app answers it, and everything else goes to the agent you are talking to. The listening and the recognition happen on the phone."
   - state: planned
-    text: "Pairing with a QR scan instead of a typed project id."
+    text: "Pairing with an invitation link or a scanned code."
   - state: planned
     text: "Three roles — viewer, operator and admin — so a phone can hold less than the whole installation."
   - state: planned
-    text: "Sign in with your own identity: pairing and restore depend on the app's identity project."
+    text: "Sign in with your email address: pairing and restore depend on an identity service the Fugaro project runs."
   - state: planned
-    text: "A synced list of your paired projects — opaque ids and endpoints — so a new phone restores them."
+    text: "A synced list of your paired projects — ids, addresses and key fingerprints — so a new phone can bring them back."

@@ -21,7 +21,7 @@ function walk(node, found = []) {
   return found;
 }
 
-const ROW = { id: 'fugaro-example', role: 'operator', account: 'dana@example.test', signedOut: false, session: P.OK, busy: false };
+const ROW = { id: 'fugaro-example', host: 'fugaro-example.example.test', role: 'operator', account: 'dana@example.test', signedOut: false, session: P.OK, busy: false };
 const STATE = { status: 'ready', rows: [ROW], lost: false, offline: false, open: ROW.id, confirming: false, notice: null, offers: [], forgetting: null, unchecked: null };
 const OFFER = { key: 'k one', id: 'one', host: 'one.example.test', account: 'dana@example.test', busy: false, leaving: false, conflict: false, refusal: null };
 
@@ -150,7 +150,7 @@ test('an offer is forgotten after one question, which says for whom', () => {
   resting.of(S.FORGET)[0].props.onPress();
   assert.deepEqual(resting.calls, [['askForget', 'k one']]);
   const asked = at({ forgetting: 'k one' });
-  assert.match(asked.spoken, /Forget one at one\.example\.test for all your phones\? Phones already paired with it keep working\./);
+  assert.match(asked.spoken, /Forget one at one\.example\.test for all your phones\? A phone that still has it keeps working, and can save it again\./);
   assert.ok(asked.texts.some((text) => /for all your phones/.test(text) && text.length <= 140));
   assert.equal(asked.of(S.FORGET).length + asked.of(S.RESTORE).length, 0);
   assert.match(asked.of(S.FORGET_CONFIRM)[0].props.accessibilityLabel, /one at one\.example\.test/);
@@ -165,6 +165,7 @@ test('a project another saved one keeps from being saved says so, and the wrong 
   const taken = draw('page', { rows: [{ ...ROW, remembered: REMEMBERED.TAKEN }], offers: [wrong, { ...OFFER, key: 'k two' }] });
   assert.match(taken.spoken, /can’t be saved to your account.*forget it/);
   assert.ok(taken.texts.some((text) => /can’t be saved/.test(text) && text.length <= 140));
+  assert.ok(taken.texts.includes(ROW.host) && taken.texts.includes(wrong.host), 'the two are told apart by their address');
   assert.equal(taken.of(S.FORGET).length, 1, 'only the one of this name');
   assert.equal(taken.of(S.RESTORE).length, 0);
   taken.of(S.FORGET)[0].props.onPress();

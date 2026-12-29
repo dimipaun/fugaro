@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `4f9be665ee`.
+As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4ccf5`.
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -27,7 +27,6 @@ As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `4f9be6
 | bitbucket-project-patterns | 21/21 | owner-run Check 1510, after 0.47.0 and `fugaro update`; docs/bitbucket-project-patterns |
 | bitbucket-token-types | not counted | owner Checks 590 and 591 |
 | bitbucket-workspace-token | 11/12 | owner-run T1.4 (Check 180; 181 is retired) |
-| build-shards | 15/15 | owner-run Check 1300, after the release that carries #7296; `build` is optional or a list of shards, outside readiness; D4330, D4332–D4338 answered; docs/build-shards |
 | c39-review-identity | not counted | owner Check 601 (this spec's check, numbered 530 until renumbered); step 8 cannot pass while open item 5 is open |
 | cache-fallback-warm | 11/11 | owner-run Check 1131 (its script merged, #5720); decisions D3970–D3980; docs/cache-fallback-warm |
 | cache-shards | 9/9 | owner-run Check 1270 (its script merged, #5758); decisions D4300–D4305; docs/cache-shards |
@@ -43,7 +42,7 @@ As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `4f9be6
 | cross-repo-context | 15/15 | owner Check 1250; D4250–D4258 answered; docs/cross-repo-context |
 | doctor-by-role | 5/5 | owner-run Check 1290, after `fugaro update` on 0.50.0 (#6660); decisions D5300–D5309; docs/doctor-by-role |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
-| escalation-ladder-switch-on | 22/22 | owner-run Checks 540, 541 and 1450, and 231 reopened, after the release (542 passed 2026-12-27); docs/escalation-ladder-switch-on |
+| escalation-ladder-switch-on | 22/22 | owner-run Checks 540, 541 and 1450, and 231 reopened, after `fugaro update` on 0.52.0 (542 passed 2026-12-27); docs/escalation-ladder-switch-on |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
 | fixes-after-0-41-0 | 10/10 | owner-run Checks 1210 to 1212; D4180–D4185 answered; docs/fixes-after-0-41-0 |
 | fixes-after-0-42-2 | 22/22 | owner-run Checks 1351 and 1352, after `fugaro update` (1350 waived 2026-12-27); D4380–D4393 answered 2026-12-17; docs/fixes-after-0-42-2 |
@@ -64,7 +63,7 @@ As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `4f9be6
 | licensing | 23/24 | owner-run L0.2 (confirm the CLA bot's allow-list); the next Terms version is a redline with counsel |
 | local-runs | 20/20 | owner-run Checks 1420, 1421 and the second half of 1422 (first half passed 2026-12-22), after 0.47.0 and `fugaro update`; docs/local-runs |
 | location-preference | 18/18 | owner-run Check 820 (821 waived 2026-12-27); the owner redeploys the key service with LP15 |
-| merge-judge-slot | 4/4 | owner-run Check 1450, after the release; D4591–D4596 answered; docs/merge-judge-slot |
+| merge-judge-slot | 4/4 | owner-run Check 1450, after `fugaro update` on 0.52.0; D4591–D4596 answered; docs/merge-judge-slot |
 | mobile | 73/75 | owner P2.3 and P4.4 and their owner-run checks 81 and 89 (82 waived 2026-12-27). Not counted in the 75: the voice-session plan (6/26), which has no row here and waits on D207 and the approval of VS2 |
 | mobile-auth | not counted | owner Checks 621 to 627; P5's D231 gap (revoking the last device empties the node, so the next publish re-seeds the revoked entry), a follow-up awaiting the owner's decision |
 | model-ab-testing | not counted | owner Checks 210 to 212 |
@@ -73,7 +72,7 @@ As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `4f9be6
 | more-fixes-after-0-41-0 | 9/9 | owner Checks 1240 to 1242, after `fugaro update`; D4240–D4243 and D4247 answered 2026-12-15; docs/more-fixes-after-0-41-0 |
 | more-fixes-after-0-45-1 | 20/20 | owner-run Checks 1550, 1551 and 1552; in the 0.46.0 list, not its gate; D4820–D4832 answered; docs/more-fixes-after-0-45-1 |
 | orchestrator-graph-estimates | 39/39 | the owner's confirmation of the decisions amended after review (O4) |
-| outer-loop-escalation | not counted | owner Checks 540 and 541, after the release that carries escalation-ladder-switch-on; 542 passed 2026-12-27 |
+| outer-loop-escalation | not counted | owner Checks 540 and 541, after `fugaro update` on 0.52.0; 542 passed 2026-12-27 |
 | periodic-reviews | 16/17 | owner-run R5 (Checks 136, 341, 342 and 343 passed) |
 | pool-management | 12/12 | owner-run Check 1740, after `fugaro update` on 0.50.0; D5120–D5136 answered; docs/pool-management |
 | portal | 36/42 | owner P0.1 to P0.6, in the order P0.1 and P0.4, then P0.2, then P0.5 and P0.6 (the services half of P0.4, the signing keys, is not applied); owner Checks 570 to 575 |
@@ -113,13 +112,13 @@ As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `4f9be6
 | Spec | Merged | Left |
 | --- | --- | --- |
 | keys-through-service | 17/17 | the change that lifts the Claude-through-a-provider refusal (KS3, D3013), waiting on the owner's word (Check 50 passed 2026-12-28; its cache figure is inconclusive); `R-entry-name` is a conditional amendment, not counted |
-| mobile-identity-pairing | about 44/59 | S0 (pairing rules), S1, S3 and S4 in local builds; S0a to S0d and S2 follow them; S5 waits on Check 733, then S6 to S9; owner-run M0 (the two-phone spike) and Checks 731 to 736; items 1 and 2 of #7300 before the mobile service is on by default |
+| mobile-identity-pairing | about 56/59 | S9 (not started); S5 waits on owner-run Check 733; owner-run M0 (the two-phone spike) and Checks 731 to 736; items 1 and 2 of #7300 before the mobile service is on by default |
 
 ## Work in progress (WIP)
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after `fugaro update` on 0.49.0, which carries slices 1 to 3; not passed. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
+| orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after `fugaro update` on 0.49.0, which carries slices 1 to 3; steps 2 to 6 passed 2026-12-29, step 7 is due after 23:55 UTC that day. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
 
 ## To do or parked
 
@@ -208,6 +207,7 @@ As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `4f9be6
 | issues-resolved-on-update | none |
 | job-model | none (68/68; Checks 980 and 981 passed 2026-12-20 and 2026-12-21; R-JOBNAME-default is conditional, not counted); docs/job-model |
 | key-signing-service | superseded by licence-key-v2 and portal (2026-11-21) |
+| build-shards | none (15/15; Check 1300 passed 2026-12-29); `build` is optional or a list of shards, outside readiness; D4330, D4332–D4338 answered; docs/build-shards |
 | known-failing-tests | none (8/8; Check 1800 passed 2026-12-28); docs/known-failing-tests |
 | lapse-read-only | superseded by licence-key-v2 and desktop-console rule 13 (2026-11-21) |
 | launcher-does-not-mint | none (26/26; Checks 840 and 841 waived 2026-12-26); docs/launcher-does-not-mint |

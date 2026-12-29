@@ -3,8 +3,8 @@
 // The demo mode: the app, running on fixed sample data, for a reviewer who
 // cannot pair anything (owner ruling of 2026-10-19).
 //
-// **What the owner ruled.** Google Play's reviewers cannot create an account
-// and cannot pair a phone with an installation, so a build that only works
+// **What the owner ruled.** Google Play's reviewers have no project
+// to pair a phone with, so a build that only works
 // after pairing is a build they cannot review. The alternative to handing out
 // credentials is this: a built-in demo mode, entered from the first screen with
 // no setup -- no account, no pairing, no network, no secret.

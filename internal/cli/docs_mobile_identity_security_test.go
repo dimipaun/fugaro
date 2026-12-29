@@ -94,6 +94,11 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		"a replay is refused",
 		"bound to a device key",
 		"until an admin revokes the device or the person signs out everywhere",
+		"The one just replaced still works until its successor has been used once",
+		"An older one ends the session.",
+		"The signature covers the token alone",
+		"without the key, until the successor has been used once",
+		"that person cannot restore the project on any phone until they pair again",
 		// What revocation does not do: the access token already minted, the
 		// person's other devices, and the lag.
 		"**What revocation does not do.**",
@@ -136,9 +141,10 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		"sealed with a symmetric Cloud KMS key whose material never leaves KMS",
 		"with the uid bound in as additional authenticated data",
 		"**No workspace session token is stored**",
+		"**The identity project also holds each person's sign-in account.**",
 		"which endpoints a person pairs with",
-		"the identity project stores nothing",
-		"an entry stored before is removed when a phone paired with the project next hears the setting; one held with another address stays until the person forgets it in the app",
+		"the identity project stores no entry",
+		"an entry stored before is removed when a phone paired with the project next hears the setting; one held with another address or key stays until the person forgets it in the app, and a phone that still has that project can save it again",
 		"at the platform's this-device-only keychain level, so no backup carries it to another phone",
 		// The O14 last-grant revocation, and the off switch.
 		"**Revoking a person's last roster grant ends their mobile access (O14).**",
@@ -170,8 +176,8 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		"IAM limits which claims the signer signs",
 		"the device key is hardware-backed",
 		"the synced list keeps the endpoints off Fugaro's side",
-		// The four the code is narrower than: a pair request that names the
-		// device it replaces is refused (no verifier is wired), sign-out reaches
+		// The four the code is narrower than: a prior device is retired only for
+		// its own person, sign-out reaches
 		// this phone's own sessions with no live session needed, the strict
 		// switch refuses every restore, and sync off leaves the phone's own list
 		// where the platform's backup can carry it.
@@ -201,7 +207,7 @@ func TestDocsMobileIdentitySecurityAmendsTheCloudCopy(t *testing.T) {
 		"accepts a device signature and refuses a MAC",
 		"no keychain item, no Secret Manager version and no local config item for it",
 		"the old device's Firebase ID token",
-		"**this deployment wires no verifier for that token, so a request naming the prior device is refused**",
+		"deletes that device's node and refresh family only when the device belongs to the same person, and refuses the pairing otherwise",
 		"the old device's node standing",
 		"`fugaro pair revoke`",
 		"the MAC key items of any uid left with no device node",
@@ -215,14 +221,14 @@ func TestDocsMobileIdentitySecurityAmendsTheCloudCopy(t *testing.T) {
 // TestDocsMobileIdentitySecurityClaimsFile is D2798's third file: the website's
 // claims file carries the identity project as a runtime dependency of pairing
 // and restore, and what the synced list holds. Both are `planned`, because
-// neither is built on this tree, and a row marked `shipped` here would be the
+// neither is in a released app, and a row marked `shipped` here would be the
 // false present tense the file exists to prevent.
 func TestDocsMobileIdentitySecurityClaimsFile(t *testing.T) {
 	const path = "website/data/mobile-claims.yaml"
 	doc := readDoc(t, path)
 	for _, row := range []struct{ state, text string }{
-		{"planned", "Sign in with your own identity: pairing and restore depend on the app's identity project."},
-		{"planned", "A synced list of your paired projects — opaque ids and endpoints — so a new phone restores them."},
+		{"planned", "Sign in with your email address: pairing and restore depend on an identity service the Fugaro project runs."},
+		{"planned", "A synced list of your paired projects — ids, addresses and key fingerprints — so a new phone can bring them back."},
 	} {
 		block := "  - state: " + row.state + "\n    text: \"" + row.text + "\""
 		if !strings.Contains(doc, block) {

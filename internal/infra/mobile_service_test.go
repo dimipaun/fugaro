@@ -3,9 +3,13 @@ package infra
 import (
 	"encoding/json"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 )
 
 func TestSettleMobileService(t *testing.T) {
@@ -21,6 +25,7 @@ func TestSettleMobileService(t *testing.T) {
 		vars           string
 		state, tainted []string
 		orchestrator   bool
+		undecided      bool
 		held           any // nil for no key at all
 		drops          []string
 	}{
@@ -31,14 +36,16 @@ func TestSettleMobileService(t *testing.T) {
 		"on, half created": {vars: `{"enable_mobile_service": true}`, state: at("account", "service", "key"), tainted: at("service"),
 			held: []any{"account", "key"}, drops: at("service")},
 		"turned off": {vars: `{"enable_mobile_service": false}`, state: all,
-			held: []any{"account", "database", "key", "ring", "role"}, drops: at("service", "public")},
+			held: []any{"account", "key", "ring", "role"}, drops: at("database", "service", "public")},
+		"off here, the project's record unread": {vars: `{"enable_mobile_service": false}`, state: all, undecided: true,
+			held: []any{"account", "database", "key", "public", "ring", "role", "service"}},
 		"another machine's": {vars: `{}`, state: all,
 			held: []any{"account", "database", "key", "public", "ring", "role", "service"}},
 		"the key of a retiring orchestrator": {vars: `{}`, state: at("ring", "key", "role")},
 		"the key is the orchestrator's":      {vars: `{"enable_mobile_service": false}`, state: at("ring", "key", "role"), orchestrator: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			out, drops, err := SettleMobileService([]byte(tc.vars), tc.state, tc.tainted, InstallationOutputs{}, tc.orchestrator)
+			out, drops, err := SettleMobileService([]byte(tc.vars), MobileFacts{State: tc.state, Tainted: tc.tainted, OrchestratorStays: tc.orchestrator, Undecided: tc.undecided})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -79,8 +86,10 @@ func TestCarriedMobileServiceTakesTheLastDocument(t *testing.T) {
 	}
 }
 
-// An off recorded on one machine holds on every other: its update leaves no
-// public service in the state, and that is what the others go by.
+// The switch decides, whatever the state holds; only a document that records
+// none goes by the state. An off holds on every machine because the update first
+// sets the switch to the project's shared record (settleMobileChoice in
+// internal/cli), not because the state lost its public service.
 func TestMobileServiceWanted(t *testing.T) {
 	for vars, want := range map[string]bool{
 		`{}`: false,
@@ -92,5 +101,109 @@ func TestMobileServiceWanted(t *testing.T) {
 		if got, err := MobileServiceWanted([]byte(vars), false); err != nil || got != want {
 			t.Errorf("%s: %v, %v, want %v", vars, got, err, want)
 		}
+	}
+}
+
+// goldenMobileState is a state holding the service the golden mobile plan
+// creates, its values edited by edit.
+func goldenMobileState(t *testing.T, edit func(container map[string]any)) *tf.State {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("tf", "testdata", "golden", "installation-mobile.plan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan tf.Plan
+	if err := json.Unmarshal(b, &plan); err != nil {
+		t.Fatal(err)
+	}
+	for _, rc := range plan.ResourceChanges {
+		if rc.Address != mobileParts["service"] {
+			continue
+		}
+		after := rc.Change.After
+		edit(after["template"].([]any)[0].(map[string]any)["containers"].([]any)[0].(map[string]any))
+		raw, err := json.Marshal(map[string]any{"format_version": "1.0", "values": map[string]any{"root_module": map[string]any{"child_modules": []any{
+			map[string]any{"resources": []any{map[string]any{"address": rc.Address, "values": after}}}}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var st tf.State
+		if err := json.Unmarshal(raw, &st); err != nil {
+			t.Fatal(err)
+		}
+		return &st
+	}
+	t.Fatal("the golden plan holds no mobile service")
+	return nil
+}
+
+// What the state's service runs is what every other apply keeps, over this
+// machine's older document and over an output a failed apply recorded.
+func TestSettleMobileServiceKeepsWhatRuns(t *testing.T) {
+	const image = "us-east5-docker.pkg.dev/p/g/o/fugaro-credentials:9.0.0@sha256:aa"
+	st := goldenMobileState(t, func(c map[string]any) {
+		c["image"] = image
+		c["env"] = append(c["env"].([]any), map[string]any{"name": "FUGARO_IMPLICIT_ADMINS", "value": `["owner@example.com"]`})
+	})
+	out, _, err := SettleMobileService([]byte(`{"enable_mobile_service": true, "mobile_service_config": {"image": "older"}}`),
+		MobileFacts{State: st.Addresses(), Running: RunningMobileConfig(st), Prior: InstallationOutputs{MobileServiceConfig: json.RawMessage(`{"image": "never ran"}`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := MobileServiceConfigOf(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Image           string           `json:"image"`
+		FirebaseProject string           `json:"firebase_project"`
+		RTDBURL         string           `json:"rtdb_url"`
+		URL             string           `json:"url"`
+		JobAccounts     []map[string]any `json:"job_accounts"`
+		ImplicitAdmins  []string         `json:"implicit_admins"`
+	}
+	if err := json.Unmarshal(config, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Image != image || MobileConfigImage(config) != image || got.FirebaseProject == "" || got.RTDBURL == "" || got.URL == "" ||
+		len(got.JobAccounts) == 0 || !slices.Equal(got.ImplicitAdmins, []string{"owner@example.com"}) {
+		t.Errorf("the settled config is %s", config)
+	}
+}
+
+// A service this release cannot read whole is no config at all, and never half
+// of one.
+func TestRunningMobileConfigIsWholeOrNothing(t *testing.T) {
+	for name, edit := range map[string]func(map[string]any){
+		"no environment": func(c map[string]any) { delete(c, "env") },
+		"no image":       func(c map[string]any) { delete(c, "image") },
+	} {
+		if got := RunningMobileConfig(goldenMobileState(t, edit)); got != nil {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	if got := RunningMobileConfig(&tf.State{}); got != nil {
+		t.Errorf("an empty state: %s", got)
+	}
+}
+
+// Only what the cloud holds and the state does not is adopted, at the module's
+// own addresses.
+func TestMailboxKeyImports(t *testing.T) {
+	for _, i := range MailboxKeyImports(&tf.State{}, "ring", "key") {
+		checkModuleAddress(t, i.To)
+	}
+	if got := MailboxKeyImports(&tf.State{}, "ring", "key"); len(got) != 2 {
+		t.Errorf("imports %v, want the ring and the key", got)
+	}
+	if got := MailboxKeyImports(&tf.State{}, "ring", ""); len(got) != 1 || got[0].ID != "ring" {
+		t.Errorf("imports %v, want the ring alone", got)
+	}
+	var held tf.State
+	if err := json.Unmarshal([]byte(`{"values":{"root_module":{"resources":[{"address":"`+mailboxRingAddress+`"},{"address":"`+mailboxKeyAddress+`"}]}}}`), &held); err != nil {
+		t.Fatal(err)
+	}
+	if got := MailboxKeyImports(&held, "ring", "key"); len(got) != 0 || !MailboxKeyInState(&held) {
+		t.Errorf("a key the state holds was imported again: %v", got)
 	}
 }

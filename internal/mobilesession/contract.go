@@ -64,6 +64,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/mobileauth"
 )
 
 // AssertionLifetime is how long a signed assertion is valid (O4: 2 minutes).
@@ -309,7 +310,8 @@ type RestoreChallengeResponse struct {
 // refresh token and the device key's signature over it. The signature is the
 // proof of possession that makes a stolen token useless without the device's
 // private key, and what it covers is SignatureMessage(PurposeRefresh, the
-// token).
+// token) and nothing of the moment: a recorded request can be sent again, without
+// the key, until the token's successor has been used once (R15).
 type RefreshRequest struct {
 	RefreshToken string `json:"refresh_token"`
 	Signature    string `json:"signature"`
@@ -371,6 +373,12 @@ type SessionPolicy struct {
 	// CrashReports, which is asked by the pairing and refresh routes (P3, P4) and
 	// is the only writer of this member there is.
 	CrashReports bool `json:"crash_reports"`
+
+	// Sync is the project's published `mobile.sync` (D2796): whether the phone may
+	// keep this project in the list the identity project stores. It is always
+	// written. A phone that finds no such member was answered by an older service
+	// and treats the switch as unknown, never as off or on.
+	Sync bool `json:"sync"`
 }
 
 // SessionResponse is what a pairing or a restore answers with (P3, K2): the
@@ -429,9 +437,9 @@ type SessionResponse struct {
 // refresh that re-sent the database URL and the API key would be a second
 // source of a value the phone stores once.
 type RefreshResponse struct {
-	// RefreshToken is the family's successor. The presented token is dead the
-	// moment this one is minted, and a second use of it revokes the whole
-	// family (D2783, F32).
+	// RefreshToken is the family's successor. The presented token still works
+	// until this one has been used once, so an answer that was lost costs nothing;
+	// any older token revokes the whole family (D2783 as amended, F32).
 	RefreshToken string `json:"refresh_token"`
 	// CustomToken and ExpiresIn are the one-hour access token, as in
 	// SessionResponse.
@@ -754,6 +762,10 @@ const (
 	// CodeStrictNeedsAdmin is a self-service code in a strict project, whether
 	// asked for or presented.
 	CodeStrictNeedsAdmin Code = "strict_needs_admin"
+	// CodeRestoreNeedsCode is a member who must pair again before any phone of
+	// theirs can restore: an admin disconnected one, or none has ever paired. The
+	// screen says to get a new code or invitation.
+	CodeRestoreNeedsCode Code = "restore_needs_code"
 )
 
 // Codes is the closed set of refusal codes, in the order they are declared.
@@ -771,6 +783,7 @@ func Codes() []Code {
 		CodeInviteWrongAccount,
 		CodeInviteVoid,
 		CodeStrictNeedsAdmin,
+		CodeRestoreNeedsCode,
 	}
 }
 
@@ -995,9 +1008,10 @@ type RefreshStore interface {
 	// and returns the token the device holds.
 	Issue(ctx context.Context, project, uid string) (RefreshGrant, error)
 	// Rotate exchanges a presented token for its successor in the same family.
-	// The caller has already checked the signature over the token; this is
-	// what makes a presented token dead, a replay of it revoke the family
-	// (F32) and an idle family lapse.
+	// The caller has already checked the signature over the token. The live token
+	// and the one before it are taken, the latter only while the live one is
+	// unused, and it voids that one; an older token revokes the family (F32), and
+	// an idle family lapses.
 	Rotate(ctx context.Context, project, token string) (RefreshGrant, error)
 	// Revoke ends a family. It is idempotent, because the two callers that use
 	// it — a replay rule and an admin — may both reach one family.
@@ -1016,13 +1030,38 @@ type RefreshStore interface {
 // else would make that revoke delete nothing and report no error, leaving a
 // stolen phone refreshing — the hole D2794 closes (F32) — so the one place a
 // family is looked for is fixed here rather than in either caller.
-const RefreshRoot = "config/admin/refresh"
+const RefreshRoot = "config/admin/mobile/refresh"
 
 // RefreshFamilyPath is the node one device's family lives at. The key is the
 // DEVICE's uid, which is the one name both sides already hold: Issue is asked
 // for a family by uid, the device node is keyed by it, and an admin revoke
 // names the family it ends from the uid alone.
 func RefreshFamilyPath(deviceUID string) string { return RefreshRoot + "/" + deviceUID }
+
+// RestoreClosedRoot holds one node per person whose phone an admin disconnected.
+// While it is there no phone of theirs can restore the project, and the next
+// pairing removes it. The CLI writes it and the service reads that it exists.
+const RestoreClosedRoot = "config/admin/mobile/restore_closed"
+
+// RestoreClosedPath is one person's node. The key is their address folded to lower
+// case, because the device node the CLI reads and the roster the service reads may
+// spell it differently.
+func RestoreClosedPath(address string) (string, error) {
+	email, err := mobileauth.NormalizeEmail(address)
+	if err != nil {
+		return "", err
+	}
+	key, err := mobileauth.EncodeNodeKey(strings.ToLower(email))
+	if err != nil {
+		return "", err
+	}
+	return RestoreClosedRoot + "/" + key, nil
+}
+
+// RestoreClosed is what the CLI writes there. A reader asks only whether it exists.
+type RestoreClosed struct {
+	At time.Time `json:"at"`
+}
 
 // MintRequest is what a session asks the minter for: the uid the device's
 // Firebase token is for, and the role the token reports.

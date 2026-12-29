@@ -95,7 +95,7 @@ export const STATEMENT = 'The app versions that carry these reports send crashes
   + 'app an app-instance identifier of its own, and that travels with the report. The reports are '
   + 'read to find and fix crashes, and for nothing else. The switch is the project\'s own '
   + 'published policy and not one inside the app: it is on by default, nothing is sent before the '
-  + 'app has read it, and a project that publishes it as false sends nothing. Never sent: the '
+  + 'app has read it, and a project that publishes it as false sends nothing. Never sent in a report: the '
   + 'contents of any message, anything from your installation or its mailbox, your credentials '
   + 'and your keys. The app carries no advertising identifier.';
 

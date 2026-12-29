@@ -54,6 +54,10 @@
 # left, which stay as they are, and var.mobile_service_config is what the
 # running service was last given, so an image move reaches it in its own apply.
 #
+# OFF TAKES THE ACCESS TOO: the service, its public binding, the account's
+# database role and, in the Firebase root, its signJwt go. The account stays, with
+# no grant and nothing running as it.
+#
 # ITS GRANTS, and the whole of them. The runtime account (below) holds the
 # unchanged database role fugaroCredentialsDatabase, bound in credentials.tf
 # beside the private service's own binding, and iam.serviceAccounts.signJwt on
@@ -96,6 +100,7 @@ locals {
     rtdb_url         = var.credentials_service.rtdb_url
     url              = var.credentials_service.url
     job_accounts     = var.credentials_service.job_accounts
+    implicit_admins  = var.credentials_service.implicit_admins
   }, null)
 }
 
@@ -251,6 +256,15 @@ resource "google_cloud_run_v2_service" "mobile" {
       env {
         name  = "FUGARO_JOB_ACCOUNTS"
         value = jsonencode(local.mobile_config.job_accounts)
+      }
+      # credentials.tf's own row: an owner the roster names nowhere is an admin
+      # on the mobile routes too.
+      dynamic "env" {
+        for_each = length(local.mobile_config.implicit_admins) == 0 ? [] : [jsonencode(local.mobile_config.implicit_admins)]
+        content {
+          name  = "FUGARO_IMPLICIT_ADMINS"
+          value = env.value
+        }
       }
     }
   }

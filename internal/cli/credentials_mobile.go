@@ -147,10 +147,11 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 		return credsvc.Config{}, userErr("the mobile service cannot mint a device session, so it will not start: %v", err)
 	}
 
-	implicit, err := credentialsServiceImplicitAdmins(getenv(envImplicitAdmins))
+	addresses, err := credentialsServiceImplicitAdmins(getenv(envImplicitAdmins))
 	if err != nil {
 		return credsvc.Config{}, userErr("%v", err)
 	}
+	implicit := credentialsImplicitMembers(addresses)
 
 	project := credsvc.MobileProjectConfig{
 		ProjectID:   env[envProject],
@@ -191,6 +192,7 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 		Records:        records,
 		ImplicitAdmins: implicit,
 		Project:        project,
+		DeviceTokens:   credsvc.NewMobileDeviceTokens(credsvc.NewGoogleKeys(), env[envFirebaseFP], devices, nil),
 		GoogleKeys:     credsvc.NewGoogleKeys(credsvc.WithKeysEndpoint(credsvc.GoogleOAuthCertsURL)),
 	})
 	session, err := credsvc.NewMobileSession(credsvc.MobileSessionConfig{
@@ -217,6 +219,7 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 		Refresh:      refresh,
 		Minter:       minter,
 		Devices:      nodes,
+		Closures:     credsvc.NewMobileRestoreClosures(db),
 		Audit:        audit,
 		Log:          log,
 	})

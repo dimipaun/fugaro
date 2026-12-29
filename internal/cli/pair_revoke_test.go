@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget/rules"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -123,6 +124,70 @@ func TestPairRevokeFamilyEndsTheRefreshSession(t *testing.T) {
 	var refusal mobilesession.Error
 	if !errors.As(err, &refusal) || refusal.Code != mobilesession.CodeDeviceRevoked {
 		t.Fatalf("a refresh after the revoke = %v, want a refusal coded %s", err, mobilesession.CodeDeviceRevoked)
+	}
+}
+
+// TestPairRevokeEndsAFamilyTheServiceStored: the CLI deletes the node the service's
+// own store wrote, and not one beside it.
+func TestPairRevokeEndsAFamilyTheServiceStored(t *testing.T) {
+	const uid = "m~AAAAAAAAAAAAAAAAAAAAAA" // the store takes only a uid a token could name
+	f := newPairFixture(t, pairMe)
+	f.pairSeedDevice(uid, "phone-a")
+	f.pairSeedItem(t, uid)
+	_, db := pairRevokeEnv(t, f)
+	store := credsvc.RTDBRefreshStore{DB: db}
+	grant, err := store.Issue(context.Background(), "aurora", uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := pairRun(t, "revoke", "--uid", uid); err != nil {
+		t.Fatalf("revoke: %v", err)
+	}
+	if _, err := store.Rotate(context.Background(), "aurora", grant.Token); err == nil {
+		t.Fatal("the revoked phone refreshed")
+	}
+}
+
+// TestPairRevokeClosesThePersonsRestores: an admin's disconnect closes restore for
+// the person until they pair again, in the same write as the device's deletion, and
+// a member's removal, which deletes the record a restore needs, does not.
+func TestPairRevokeClosesThePersonsRestores(t *testing.T) {
+	path, err := mobilesession.RestoreClosedPath(pairMe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newPairFixture(t, pairMe)
+	f.pairSeedDevice(pairDevA, "phone-a")
+	f.pairSeedDevice(pairDevB, "phone-b")
+	f.pairSeedItem(t, pairDevA)
+
+	f.db.Deny(path)
+	if _, _, err := pairRun(t, "revoke", "--uid", pairDevA); err == nil {
+		t.Fatal("the revoke succeeded without closing restore")
+	}
+	if f.db.Value(rules.PathDevices+"/"+pairDevA) == nil {
+		t.Fatal("the device went without closing restore")
+	}
+	f.db.Deny("")
+
+	out, _, err := pairRun(t, "revoke", "--uid", pairDevA)
+	if err != nil {
+		t.Fatalf("revoke: %v", err)
+	}
+	if f.db.Value(path) == nil || !strings.Contains(out, "needs a new code or invitation") {
+		t.Fatalf("restore closed = %v, said:\n%s", f.db.Value(path), out)
+	}
+	if f.db.Value(rules.PathDevices+"/"+pairDevB) == nil {
+		t.Fatal("the person's other phone went too")
+	}
+
+	f.db.Set(path, nil)
+	lc, db := pairRevokeEnv(t, f)
+	if _, err := pairRemoveMember(context.Background(), lc, db, pairMe); err != nil {
+		t.Fatal(err)
+	}
+	if v := f.db.Value(path); v != nil {
+		t.Fatalf("the removal left %v", v)
 	}
 }
 

@@ -85,7 +85,7 @@ export function createPairingScreen({ React, View, Text, Pressable, ScrollView, 
     switch (step) {
       case STEPS.SCAN:
         return [
-          say('how', 'Point the camera at the code your admin shows you.'),
+          say('how', 'Point the camera at your pairing code.'),
           h(View, { type: S.CAMERA, key: S.CAMERA, style: STYLES.camera }, h(Camera, { onCode: (text) => pairing.scanned(text), onFail: () => pairing.cameraFailed() })),
           cancel,
         ];

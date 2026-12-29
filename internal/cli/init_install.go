@@ -2027,6 +2027,14 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		return outs, false, err
 	}
 
+	// Before the fingerprint, so that a switch another machine moved is a
+	// document that moved.
+	if !r.mobileStep {
+		if err := r.settleMobileChoice(ctx, wd, lc); err != nil {
+			return outs, false, err
+		}
+	}
+
 	// 4b. The fingerprint, after the tfvars prepare has just written and before
 	// any init or plan: a root whose inputs did not move is not planned at all
 	// (D3464). A stored fingerprint under 24 hours old, whose state has not
@@ -2051,6 +2059,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		// A root that is not planned still lands the roles step's writes, as an
 		// empty plan does: a list naming someone just revoked is the list the
 		// last apply carried, so nothing moved here while the node did.
+		r.landMobileChoice(ctx, wd, lc)
 		return outs, false, r.landFlaggedLists(ctx)
 	}
 
@@ -2115,7 +2124,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		return outs, false, userErr("reading the installation's %s: %v", infra.VarsFile, err)
 	}
 	if mobile || havePrior && prior.CredentialsService != nil {
-		if err := r.keepStateHeldBlocks(ctx, wd, t, lc, prior, orchestratorRetiring); err != nil {
+		if err := r.keepStateHeldBlocks(ctx, wd, t, lc, prior, orchestratorRetiring, &im); err != nil {
 			return outs, false, err
 		}
 	}
@@ -2173,6 +2182,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 			// a run whose apply has nothing to do. A pure rename is exactly this run:
 			// the module's variables are unchanged, so the plan is empty, and the
 			// node is the record the migration exists to leave.
+			r.landMobileChoice(ctx, wd, lc)
 			return nil, r.landFlaggedLists(ctx)
 		}
 		plan, err := t.Show(ctx, infra.PlanFile)
@@ -2298,6 +2308,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		if err := r.landFlaggedLists(ctx); err != nil {
 			return plan, err
 		}
+		r.landMobileChoice(ctx, wd, lc)
 		// Set BEFORE the apply, so a run that fails inside it is one that
 		// reached an apply: what it may have created is state, and the
 		// document that names it must stay the one that is planned.
@@ -2489,7 +2500,7 @@ func (r *initRun) keepVoiceHop(wd *infra.Workdir, prior infra.InstallationOutput
 // prevent_destroy then fails as a Terraform stack. The state's resources and not
 // the outputs say what the installation holds: the root forwards neither
 // module output.
-func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t *tf.TF, lc *localcfg.Config, prior infra.InstallationOutputs, retiring bool) error {
+func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t *tf.TF, lc *localcfg.Config, prior infra.InstallationOutputs, retiring bool, im *infra.Imports) error {
 	st, err := t.ShowState(ctx)
 	if err != nil {
 		return nil
@@ -2528,12 +2539,20 @@ func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t 
 	if !ok && infra.MobileServiceInState(st.Addresses()) {
 		return userErr("the state holds the mobile service and this run composed no credentials service block for it, so the plan would delete it")
 	}
-	if !r.mobileStep {
+	if r.mobileStep {
+		if err := r.adoptMailboxKey(ctx, st, wd, lc, im); err != nil {
+			return err
+		}
+		if doc, _, err = keepNewerMobile(doc, infra.RunningMobileConfig(st)); err != nil {
+			return userErr("settling the mobile service in the installation's %s: %v", infra.VarsFile, err)
+		}
+	} else {
 		stays, err := infra.OrchestratorRecorded(doc)
 		if err != nil {
 			return userErr("reading the installation's %s: %v", infra.VarsFile, err)
 		}
-		if doc, r.mobileDrops, err = infra.SettleMobileService(doc, st.Addresses(), st.Tainted(), prior, stays && !retiring); err != nil {
+		if doc, r.mobileDrops, err = infra.SettleMobileService(doc, infra.MobileFacts{State: st.Addresses(), Tainted: st.Tainted(),
+			Running: infra.RunningMobileConfig(st), Prior: prior, OrchestratorStays: stays && !retiring, Undecided: r.mobileChoice.unread != nil}); err != nil {
 			return userErr("settling the mobile service in the installation's %s: %v", infra.VarsFile, err)
 		}
 	}

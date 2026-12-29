@@ -7318,7 +7318,7 @@ its next request on.
 The order is the command (M4): the device node under config/admin/devices
 goes first, because the node's existence is what the rules read and its
 deletion revokes at once, without waiting for an ID token to expire; then
-the device's refresh family under config/admin/refresh, because the node
+the device's refresh family under config/admin/mobile/refresh, because the node
 ends the phone's database reads while the family is the session it holds,
 so a stolen phone loses that session at its next refresh and cannot refresh
 again (D2794); then the account's push node under config/admin/push, the
@@ -7335,6 +7335,9 @@ key. Every deletion this command can make is here, in that order.
 Deleting the cloud copy un-reads nothing: whoever held the key keeps it, a
 project Owner or Editor among them, and what the step ends is the
 installation's own service's ability to verify a message and to forge one.
+
+The person cannot restore the project on any phone until they pair again
+with an invitation or a code. Their other paired phones keep working.
 
 The member record is not deleted here. Revoking a DEVICE must not hand the
 address back to whoever signs in with it next (F34), so the record stays and

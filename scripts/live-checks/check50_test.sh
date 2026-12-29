@@ -766,6 +766,7 @@ config)
   ;;
 run)
   if [ "${2:-}" = "jobs" ] && [ "${3:-}" = "list" ]; then
+    [ -z "${FAKE_JOBS_ERROR:-}" ] || { printf '%s\n' "$FAKE_JOBS_ERROR" >&2; exit 1; }
     statectl jobs
   fi
   ;;
@@ -1348,6 +1349,15 @@ JSON
   expect_contains "$out" "defines no provider route at all" "no route: the one thing to open first"
 }
 
+test_a_failed_job_list_names_gclouds_error() {
+  local dir=$work/jobs-error
+  prepare "$dir"
+  run_check "$dir" FAKE_JOBS_ERROR="ERROR: (gcloud.run.jobs.list) Reauthentication failed."
+  expect_status "$status" 2 "a job list gcloud refused"
+  expect_contains "$out" "failed: ERROR: (gcloud.run.jobs.list) Reauthentication failed." "a refused job list: the row says why"
+  expect_absent "$out" "has none to read" "a refused job list: it is not read as no job"
+}
+
 test_an_unpriced_senior_is_not_measured() {
   local dir=$work/unpriced
   prepare "$dir"
@@ -1546,6 +1556,7 @@ cases=(
   test_a_republish_that_cannot_drop_the_switch_is_a_finding
   test_a_route_that_claims_the_senior_elsewhere_is_not_claimed_again
   test_an_installation_with_no_route_is_not_measured
+  test_a_failed_job_list_names_gclouds_error
   test_an_unpriced_senior_is_not_measured
   test_a_run_that_never_ends_is_not_measured
   test_a_run_the_listing_omits_is_read_by_id
