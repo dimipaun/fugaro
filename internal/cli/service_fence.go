@@ -43,12 +43,12 @@
 // mismatch does: the address the config names was not confirmed, and it is a
 // bucket write that made it unconfirmable.
 //
-// A SOURCE OF TRUTH BESIDE THIS ONE, for whoever comes next: a job of the
-// installation carries the service's address in its environment
-// (envCredentialsServiceURL, written by the installation's own Terraform), and
-// `fugaroLauncher` already holds the `run.jobs.get` that reads it. A fence that
-// read that instead would bite for every launcher; this one bites wherever
-// `run.services.get` is held, which is the project's own owners and editors.
+// NOT A JOB DEFINITION, YET (#7287). A launcher may read jobs (`run.jobs.get`),
+// but no profile job carries the service's address: it is put on each
+// execution at launch, from config. A fence on
+// job definitions first needs `fugaro update` to write the address there, and an
+// answer for an installation with no job and for a config naming an empty
+// region.
 
 package cli
 

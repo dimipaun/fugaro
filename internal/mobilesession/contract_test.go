@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -71,6 +72,7 @@ type identitySection struct {
 type lifetimes struct {
 	Assertion   int `json:"assertion"`
 	Invite      int `json:"invite"`
+	InviteLink  int `json:"invite_link"`
 	Challenge   int `json:"challenge"`
 	CustomToken int `json:"custom_token"`
 	Idle        int `json:"idle"`
@@ -159,6 +161,7 @@ func TestVectorsRoundTrip(t *testing.T) {
 	wantLives := lifetimes{
 		Assertion:   int(AssertionLifetime / time.Second),
 		Invite:      int(InviteLifetime / time.Second),
+		InviteLink:  int(InviteLinkLifetime / time.Second),
 		Challenge:   int(ChallengeLifetime / time.Second),
 		CustomToken: int(CustomTokenLifetime / time.Second),
 		Idle:        int(IdleLifetime / time.Second),
@@ -367,6 +370,11 @@ func roundTripWire(t *testing.T, v contractVectors) {
 		"revoke_self_request":        func() any { return &RevokeSelfRequest{} },
 		"revoke_self_response":       func() any { return &RevokeSelfResponse{} },
 		"invite":                     func() any { return &Invite{} },
+		"invite_link":                func() any { return &InviteLink{} },
+		"invite_lookup_request":      func() any { return &InviteLookupRequest{} },
+		"invite_lookup_response":     func() any { return &InviteLookupResponse{} },
+		"self_code_request":          func() any { return &SelfCodeRequest{} },
+		"self_code_response":         func() any { return &SelfCodeResponse{} },
 		"member":                     func() any { return &Member{} },
 		"paired_entry":               func() any { return &PairedEntry{} },
 		"error":                      func() any { return &Error{} },
@@ -539,4 +547,37 @@ func sortedKeys(m map[string]json.RawMessage) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// TestInviteLinkKeepsItsDocumentOutOfTheRequest: everything a link carries is in
+// the fragment, which a browser never sends, and it decodes back to the document.
+func TestInviteLinkKeepsItsDocumentOutOfTheRequest(t *testing.T) {
+	var want InviteLink
+	if err := json.Unmarshal(loadVectors(t).Wire["invite_link"], &want); err != nil {
+		t.Fatal(err)
+	}
+	link, err := want.URL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fragment := u.Fragment
+	u.Fragment = ""
+	if u.String() != InviteLinkBase {
+		t.Errorf("the link asks a server for %q, want %q and nothing of the invitation", u.String(), InviteLinkBase)
+	}
+	doc, err := base64.RawURLEncoding.DecodeString(fragment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got InviteLink
+	if err := json.Unmarshal(doc, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Errorf("the link carries %+v, want %+v", got, want)
+	}
 }
