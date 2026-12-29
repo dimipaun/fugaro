@@ -70,6 +70,11 @@ type followState struct {
 	// was in, and not the first one. Empty for every ordinary follow-up, which
 	// starts at implement as it always has.
 	resumedStage string
+	// personCommits are the branch's commits no run made, as they were named
+	// at the start, oldest first; personCommitsUnsure says the list may name a
+	// run's own (readPersonCommits).
+	personCommits       []string
+	personCommitsUnsure bool
 }
 
 // followupFile is where a follow-up's agent writes its account.
@@ -351,6 +356,9 @@ func (r *run) prepareFollowUp(ctx context.Context) error {
 	if err := r.checkStale(ctx, all, prevRec); err != nil {
 		return err
 	}
+	if err := r.readPersonCommits(ctx, prevRec); err != nil {
+		return err
+	}
 	since := r.since(ctx, prev, prevTask, prevRec)
 	if r.follow.pr.AuthorID == "" {
 		r.d.Log.Warn("the provider did not name the pull request's author, so no comment can be told apart from Fugaro's own; trusting none")
@@ -485,7 +493,8 @@ func (r *run) promptData() followup.PromptData {
 		// changing what the owner settled. It is the newest one of the chain,
 		// which is the answer this run's work is held to; the rulings behind it
 		// answered questions this run is not asked to touch.
-		OwnerRuled: r.rulingText(),
+		OwnerRuled:    r.rulingText(),
+		PersonCommits: f.personCommits,
 	}
 }
 
