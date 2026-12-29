@@ -324,8 +324,10 @@ type orchestratorDaemon struct {
 	// instead of turning the project's orchestrator back on — and it is what the
 	// once-per-off line is said from (noteOrchestratorSwitch).
 	orchestratorOff bool
-	out             io.Writer
-	warn            io.Writer
+	// login is the address of the Google login, once read (approvers).
+	login string
+	out   io.Writer
+	warn  io.Writer
 	// log is what the two streams write through: see sealOutput.
 	log *daemonLog
 	// endpoint is the local endpoint this daemon serves and the registry file
@@ -1266,7 +1268,28 @@ func (d *orchestratorDaemon) caps(ctx context.Context) (orchestrator.Caps, error
 	d.deadlines = d.lc.OrchestratorDeadlinesEffective(deadlines)
 	on := published.OrchestratorOn()
 	d.noteOrchestratorSwitch(on)
-	return orchestrator.CapsOf(d.orchestratorBlockOf(published), killOn, on), nil
+	caps := orchestrator.CapsOf(d.orchestratorBlockOf(published), killOn, on)
+	caps.Approvers = d.approvers(ctx)
+	return caps, nil
+}
+
+// approvers are the names this daemon's person approves work under: a run
+// launched by hand records the local config's or git's, a patch the Google
+// login's. It is never nil, so a daemon that can read neither starts nothing.
+func (d *orchestratorDaemon) approvers(ctx context.Context) []string {
+	names := []string{}
+	if me, err := d.lc.Me(ctx); err == nil {
+		names = append(names, me)
+	}
+	if d.login == "" {
+		// Asked again each cycle until it answers: one failed read must not
+		// fence off the person's own work for the daemon's life.
+		d.login, _ = authenticatedUser(ctx, d.lc)
+	}
+	if d.login != "" {
+		names = append(names, d.login)
+	}
+	return names
 }
 
 // noteOrchestratorSwitch keeps the project's own switch as this daemon last

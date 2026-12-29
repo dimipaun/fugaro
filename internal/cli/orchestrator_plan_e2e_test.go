@@ -214,6 +214,8 @@ func TestPlanRunsEndToEnd(t *testing.T) {
 	// pull request it left. Everything else — the plan listed each cycle, the
 	// fold, the merge read and the launches — is the daemon's own.
 	d, dout := f.daemon(t)
+	// The login is read, as in production: it is who approved the plan.
+	d.login = ""
 	var (
 		wakes  int
 		merged orchestrator.WorkItem

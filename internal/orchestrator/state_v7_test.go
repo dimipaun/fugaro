@@ -7,7 +7,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 )
 
-// A v6 node's approvals and intents are still its items' own at schema 7.
+// A v6 node's approvals and intents are still its items' own after Migrate.
 func TestMigrateV6KeepsApprovals(t *testing.T) {
 	doc := document(t, readFixture(t))
 	doc["schema_version"] = 6
@@ -15,7 +15,7 @@ func TestMigrateV6KeepsApprovals(t *testing.T) {
 	approval := old.WorkItems[0].Approved.SpecDigest
 
 	got, changed := orchestrator.Migrate(old)
-	if !changed || got.SchemaVersion != 7 {
+	if !changed || got.SchemaVersion != orchestrator.SchemaVersion {
 		t.Fatalf("changed = %v, version = %d", changed, got.SchemaVersion)
 	}
 	w := got.WorkItems[0]

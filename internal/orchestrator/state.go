@@ -50,7 +50,7 @@ import (
 // the version is what tells it to stop instead (F20 of docs/outer-loop-
 // escalation, where the ladder's ledger bought the same bump, and E12 of the
 // same plan, where the block's repo and run id did).
-const SchemaVersion = 7
+const SchemaVersion = 8
 
 // ApprovalAttempts is what one approval covers: the attempt the person
 // approved and at most one automatic retry of that same spec (the owner's
@@ -464,6 +464,9 @@ type WorkItem struct {
 	// that says the item already had its retry: recovery reads it to tell a
 	// crashed retry from an attempt that was never approved.
 	SpentApprovalAt *time.Time `json:"spent_approval_at,omitempty"`
+	// SpentApprovalBy is who gave that approval: what still starts under it is
+	// theirs. Empty on one spent before schema 8.
+	SpentApprovalBy string `json:"spent_approval_by,omitempty"`
 	// Attempts is the number of the last attempt committed for this item,
 	// counting every approval it has had. It is a mirror the daemon writes
 	// with the intent; what a planner decides on is read off the intents
@@ -855,7 +858,7 @@ func DecisionCalls(s State, now time.Time) Counters {
 // brief in front of them, and a digest that covered the mark would make "a
 // run the daemon took over" and "the work that was read" one question
 // (D2702).
-var bookkeepingFields = []string{"phase", "run_id", "spent_approval_at", "attempts", "note", "approved", "escalation", "adopted", "bump"}
+var bookkeepingFields = []string{"phase", "run_id", "spent_approval_at", "spent_approval_by", "attempts", "note", "approved", "escalation", "adopted", "bump"}
 
 // SpecDigest is the digest of everything a person approves when they approve
 // a work item: every field but the bookkeeping list, hashed in declaration
@@ -981,6 +984,8 @@ var digestRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 //   - 6 is the node from before publication inputs named their upstream and
 //     before the bump's fields. All are absent from such a node and none moves
 //     an item's digest, so the stamp is the whole step.
+//   - 7 is the node from before a spent approval kept who gave it. The name is
+//     gone from such a node, so the stamp is the whole step.
 //
 // A state newer than this release is left exactly as it is and reported as
 // unchanged: the caller's validator refuses it, which is the fail-closed
@@ -1007,6 +1012,8 @@ func Migrate(s State) (State, bool) {
 			redigest(&s, digestSkippedV5)
 		case 6:
 			s.SchemaVersion = 7
+		case 7:
+			s.SchemaVersion = 8
 		default:
 			// A version with no step of its own is one this release cannot
 			// place — the chain has a hole in it, which is a bug here rather

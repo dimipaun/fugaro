@@ -23,6 +23,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -91,7 +92,9 @@ func (f *daemonFixture) daemon(t *testing.T, binary string) (*orchestratorDaemon
 		lc: lc, id: id, db: db, env: env, node: node, lease: lease, holder: daemonHolder,
 		interval: time.Minute, beat: orchestrator.LeaseBeat,
 		binary: binary, running: "v1.2.3",
-		out: &out, warn: &out, launched: &launchInFlight{},
+		// The fixture items are approved by "owner".
+		login: "owner",
+		out:   &out, warn: &out, launched: &launchInFlight{},
 	}
 	d.cache = &orchestrator.BriefCacheWriter{Getenv: os.Getenv, GOOS: runtime.GOOS, ID: id, Log: func(err error) {
 		out.WriteString("cache: " + err.Error() + "\n")
@@ -1364,6 +1367,10 @@ func TestRunOnceReportsAFailedCycle(t *testing.T) {
 		SchemaVersion: orchestrator.SchemaVersion, AgentID: "aurora", Role: orchestrator.RoleOrchestrator,
 		Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{item},
 	})
+
+	old := authenticatedUser
+	t.Cleanup(func() { authenticatedUser = old })
+	authenticatedUser = func(context.Context, *localcfg.Config) (string, error) { return item.Approved.By, nil }
 
 	out, _, err := execute(t, "orchestrator", "run", "--once")
 	if err == nil {

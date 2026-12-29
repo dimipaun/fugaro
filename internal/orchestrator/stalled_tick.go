@@ -167,7 +167,7 @@ func (c *cycle) stalled(ctx context.Context) error {
 // reader itself reports as Read false.
 func (c *cycle) stalledItem(ctx context.Context, id string) error {
 	w, ok := c.state.Item(id)
-	if !ok || w.Phase.Done() {
+	if !ok || w.Phase.Done() || c.tick.Caps.notMine(w) != "" {
 		return nil
 	}
 	if _, open := openIntentOf(c.state, w.ID); open {

@@ -2311,7 +2311,7 @@ func (c *cycle) outcome() CycleOutcome {
 // those of the node bound last, and two nodes may use one item id.
 func (c *cycle) anyActionable() bool {
 	for i, s := range c.states() {
-		if hasActionableWork(s, c.nodeCross[i]) {
+		if hasActionableWork(s, c.nodeCross[i], c.tick.Caps) {
 			return true
 		}
 	}
@@ -2323,11 +2323,13 @@ func (c *cycle) anyActionable() bool {
 // carries and has not handed to a person, or one the plan would start
 // (nextAttempt). A held item, a drifted spec, a spent allowance or an open
 // ladder question waits on a person, not on the daemon.
-func hasActionableWork(s State, other crossPhases) bool {
+func hasActionableWork(s State, other crossPhases, caps Caps) bool {
 	for _, w := range s.WorkItems {
 		switch {
 		case w.Phase == PhaseRunning, w.Phase == PhaseReview:
 			return true
+		case caps.notMine(w) != "":
+			continue
 		case w.Escalation != nil && w.Phase != PhaseDone && w.Phase != PhaseCancelled && !s.Holds(w.ID) && !ladderAsked(s, w.ID):
 			return true
 		}
