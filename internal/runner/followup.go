@@ -589,7 +589,11 @@ func (r *run) pushFollowUp(ctx context.Context, records []verify.Record) (done b
 	if rej := r.workflowGuard(ctx); rej != nil {
 		return true, r.endRefused(ctx, rej, n, records)
 	}
-	err = r.repo.PushExisting(ctx, branch, r.follow.startSHA)
+	err = r.push(ctx, r.rec.HeadSHA, func() error { return r.repo.PushExisting(ctx, branch, r.follow.startSHA) })
+	if errors.Is(err, errCancelNow) {
+		r.endCancelNow(ctx, records)
+		return true, nil
+	}
 	switch rejected := r.asRefusal(err); {
 	case rejected != nil:
 		return true, r.endRefused(ctx, rejected, n, records)

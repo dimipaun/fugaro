@@ -153,12 +153,13 @@ type SummaryRecord struct {
 	Outcome Outcome `json:"outcome,omitempty"`
 	// Branch, BaseBranch, HeadSHA and PushedHead are the row's branch, its
 	// base branch, and what says whether the run pushed: a record with
-	// pushed_head has, and otherwise a head commit on a branch of this run's
+	// pushed_head or pushing_head has, and otherwise a head commit on a branch of this run's
 	// own does (runview.Pushed).
 	Branch        string `json:"branch,omitempty"`
 	BaseBranch    string `json:"base_branch,omitempty"`
 	HeadSHA       string `json:"head_sha,omitempty"`
 	PushedHead    string `json:"pushed_head,omitempty"`
+	PushingHead   string `json:"pushing_head,omitempty"`
 	PR            *PRRef `json:"pr,omitempty"`
 	DraftFallback bool   `json:"draft_fallback,omitempty"`
 	// NeedsGuidance is the record's own needs_guidance (LV5.2, LD8): the run's
@@ -237,6 +238,7 @@ func NewSummary(rec *Record, spec *task.Spec, at time.Time) *Summary {
 			BaseBranch:     rec.BaseBranch,
 			HeadSHA:        rec.HeadSHA,
 			PushedHead:     rec.PushedHead,
+			PushingHead:    rec.PushingHead,
 			PR:             rec.PR,
 			DraftFallback:  rec.DraftFallback,
 			NeedsGuidance:  rec.NeedsGuidance,
@@ -336,6 +338,7 @@ func (s *Summary) AsRecord() *Record {
 		BaseBranch:     s.Record.BaseBranch,
 		HeadSHA:        s.Record.HeadSHA,
 		PushedHead:     s.Record.PushedHead,
+		PushingHead:    s.Record.PushingHead,
 		PR:             s.Record.PR,
 		DraftFallback:  s.Record.DraftFallback,
 		NeedsGuidance:  s.Record.NeedsGuidance,

@@ -1138,7 +1138,8 @@ has no write path. It is recorded here because §7's gap list and the design's
 allow-list "never" table both name it, and because its document is the shape a
 future v1.1 button would consume. `cancelResult`:
 `project`, `run`, `status`, `marker` bool, `hard` bool, `pr`°, `no_pr`° bool,
-`lock_held`° bool. Its status constants (`cancelFinalized`, `cancelCancelled`,
+`lock_held`° bool, and with `--now` `pushed_head`° (a commit the run still
+pushed) and `push_unknown`° bool (whether it landed is not known). Its status constants (`cancelFinalized`, `cancelCancelled`,
 `cancelNotLaunched`, `cancelLaunching`, `cancelUnfinalized`,
 `cancelAlreadyFinished`) are the file's own.
 

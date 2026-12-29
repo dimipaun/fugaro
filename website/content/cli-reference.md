@@ -2086,7 +2086,8 @@ minutes for finalize, and counts writeback as finalized. --grace is never
 shorter than the workflow's timeouts.finalize_reserve (5m when neither the run
 nor this checkout tells) plus 40s for the runner to notice the cancel. --now
 stops the execution at once (so it takes no --grace), without waiting for the
-draft PR, but still not mid-finalize.
+draft PR, but still not mid-finalize; the run then pushes nothing more, and
+cancel says so if a push was already under way.
 
 Usage: `fugaro cancel RUN`
 

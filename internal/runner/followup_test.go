@@ -1026,6 +1026,35 @@ func TestFollowUpCancelled(t *testing.T) {
 	}
 }
 
+// TestFollowUpCancelNowLeavesTheBranch is issue 7346: a SIGTERM during a fix
+// stage, after cancel --now, leaves the pull request and its branch alone.
+func TestFollowUpCancelNowLeavesTheBranch(t *testing.T) {
+	h := followUpHarness(t, "", nil, implement("feature"), review("ship", 0))
+	h.followUp(t, followID, runID, "Tidy up.")
+	before := h.remoteTip(t)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	h.agent.steps = []step{implement("tidy"), review("fix", 1), func(t *testing.T, sctx context.Context, req agent.Request) (agent.Result, error) {
+		commitWIP(t, req, "unwanted")
+		if err := h.store.RequestCancelNow(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		stop()
+		return blockUntilDone(t, sctx, req)
+	}}
+	h.agent.calls = nil
+	rec, err := runner.Run(ctx, h.deps)
+	if err != nil || rec.Status != runstore.StatusCancelled || rec.Outcome != runstore.OutcomeNone || rec.PushedHead != "" {
+		t.Fatalf("rec = %+v, err = %v", rec, err)
+	}
+	if got := h.remoteTip(t); got != before {
+		t.Fatalf("the branch moved after cancel --now: %s -> %s", before, got)
+	}
+	if h.state(t).PRs[0].Draft {
+		t.Fatal("the pull request was changed")
+	}
+}
+
 func TestFollowUpCostIsOwnStagesOnly(t *testing.T) {
 	// The oauth credential: the claim is about which stages' own figures add
 	// up into the run's, and a run behind a gateway takes that figure from its
