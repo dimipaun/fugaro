@@ -379,7 +379,7 @@ func TestTeammateListsTheirOwnPools(t *testing.T) {
 						t.Errorf("shared pools listed = %v, want %v:\n%s", !doc, doc, out)
 					}
 				}
-				if strings.Contains(line, publishedNoPools) == doc || strings.Contains(out+errOut, "no pools are defined") {
+				if strings.Contains(line, publishedNoPools) == doc || strings.Contains(out+errOut, "shared pools: none") {
 					t.Errorf("the no-shared-pools line is wrong for the %s:\n%s", file, line)
 				}
 			})

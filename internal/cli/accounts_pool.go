@@ -174,7 +174,7 @@ func accountsPoolLsConfig(cmd *cobra.Command, o cloudOptions) (lc *localcfg.Conf
 	return nil, false, nil
 }
 
-// publishedNoPools stands in for "no pools are defined" on a published config:
+// publishedNoPools stands in for noSharedPools on a published config:
 // the legacy file never carries the shared pools, so none there proves nothing.
 const publishedNoPools = "the published config lists no shared pools"
 
@@ -509,7 +509,7 @@ func writeAccountsPoolLs(w interface {
 		fmt.Fprintln(w, "pools: no project config selected, so no pool is defined")
 		return nil
 	}
-	source, none := " (offline)", "no pools are defined: declare one with fugaro accounts pool add --shared"
+	source, none := " (offline)", noSharedPools(lc.ModelRouting)
 	if published {
 		source, none = "", publishedNoPools
 	}
@@ -532,6 +532,30 @@ func writeAccountsPoolLs(w interface {
 			cellOneLine(strings.Join(p.Members, ", ")), served)
 	}
 	return tw.Flush()
+}
+
+// noSharedPools is the listing's line for a local config with no shared pool. It
+// advises declaring one only where the routing names one.
+func noSharedPools(table routing.Table) string {
+	var missing []string
+	launcher := false
+	for _, e := range table {
+		for _, s := range e.Chain {
+			switch s.Kind {
+			case routing.KindPool:
+				missing = appendName(missing, pluginwire.Printable(s.Pool))
+			case routing.KindLauncherPool:
+				launcher = true
+			}
+		}
+	}
+	switch {
+	case len(missing) > 0:
+		return fmt.Sprintf("shared pools: none, but the routing names %s: declare it with fugaro accounts pool add --shared", strings.Join(missing, ", "))
+	case launcher:
+		return "shared pools: none (each run uses its launcher's own pool)"
+	}
+	return "shared pools: none"
 }
 
 // accountsPoolServingText is the path a pool's members are served by, as a
