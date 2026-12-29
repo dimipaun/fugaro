@@ -75,7 +75,7 @@ export const APP_TITLE = 'Fugaro';
 /** What the shell says when no account is open. The store starts empty (D114:
  * the list is typed by the owner), so this is the first screen a new install
  * shows -- and the first screen the demo is entered from is drawn under it. */
-export const NO_ACCOUNT = 'No account yet. Add an installation to begin.';
+export const NO_ACCOUNT = 'No project on this phone yet.';
 
 /**
  * Build the root component.

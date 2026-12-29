@@ -21,8 +21,8 @@ store build is voiceless (the owner's ruling of 2026-10-19), so what is here is
 the screen's logic over the interfaces, which is what D126 asks CI to hold.
 
 **Demo mode (the owner's ruling of 2026-10-19).** The app carries a built-in
-demo, so that a Google Play reviewer -- who cannot create an account and cannot
-pair a phone -- can reach everything the app shows. It runs the app's own code
+demo, so that a Google Play reviewer -- who has no project to pair a phone
+with -- can reach everything the app shows. It runs the app's own code
 on fixed sample data (`src/demo/`), it can never touch the network, secure
 storage or a credential (`src/demo/safety.test.js`), and every screen it draws
 says "Demo mode: sample data" with an always-visible way out (the shell,
@@ -98,6 +98,12 @@ halves through the real client). The mailbox module keeps its own
 P3.5 does not own `src/mailbox/`. The secure store is **not** stubbed: P3.1's
 `SecretStore` is reused, and it gained one method (`use`) for the reason
 `src/mailbox/README.md` gives.
+
+## What the app sends
+
+The [privacy page](../website/src/pages/privacy.astro) says it, and
+[section 8 of the telemetry plan](../docs/mobile/telemetry-plan.md#8-the-store-labels-and-the-privacy-page-d257)
+holds the answers for both stores' forms. A change to what the app sends changes both.
 
 ## Running the tests
 

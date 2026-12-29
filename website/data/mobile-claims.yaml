@@ -26,13 +26,12 @@
 #   - **planned** — the roster, switching by name, the wake word, QR pairing and the three
 #     roles. The roster is refused to the phone outright: `mobile/src/feed/paths.js` denies
 #     `agents/**`, and the heartbeat carries a count rather than a list
-#     (`mobile/src/jobs/heartbeat.js`). Switching, the wake word, pairing and the roles are
-#     mobile plan Phase 6, approved and unbuilt — `fugaro pair` does not exist, and the roles
-#     are a field on a device node nothing mints yet (`docs/mobile-auth/` is plan-only).
+#     (`mobile/src/jobs/heartbeat.js`). Switching and the wake word are not built. Pairing is
+#     built and in no released app, and a project's mobile service is off by default.
 #   - **planned** — identity sign-in and the synced paired list, the two rows the mobile
 #     identity plan adds (D2798, F2 and F15). The identity project is a runtime dependency of
-#     pairing and new-device restore, and the synced list — opaque ids and endpoints — is what
-#     a new phone restores from; both are the plan's, approved and unbuilt.
+#     pairing and new-device restore, and the synced list is what a new phone restores from.
+#     Both are built and in no released app.
 #
 # **The voice rows are on-device only** (D242): the wake word's own row says where the
 # listening and the recognition happen, and it names no speech service — the local/remote
@@ -55,10 +54,10 @@ claims:
   - state: planned
     text: "A wake word: say \"Fugaro\" and the app answers it, and everything else goes to the agent you are talking to. The listening and the recognition happen on the phone."
   - state: planned
-    text: "Pairing with a QR scan instead of a typed project id."
+    text: "Pairing with an invitation link or a scanned code."
   - state: planned
     text: "Three roles — viewer, operator and admin — so a phone can hold less than the whole installation."
   - state: planned
-    text: "Sign in with your own identity: pairing and restore depend on the app's identity project."
+    text: "Sign in with your email address: pairing and restore depend on an identity service the Fugaro project runs."
   - state: planned
-    text: "A synced list of your paired projects — opaque ids and endpoints — so a new phone restores them."
+    text: "A synced list of your paired projects — ids, addresses and key fingerprints — so a new phone can bring them back."

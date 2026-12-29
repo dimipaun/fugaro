@@ -75,7 +75,7 @@ export const FAILURE_TITLE = 'Fugaro could not start';
  * hung, it is showing them the reason it stopped.
  */
 export const FAILURE_HINT =
-  'This screen is what the app shows instead of closing. Nothing was sent anywhere and no account was touched. Long-press the details below to copy them.';
+  'This screen is what the app shows instead of closing. The app sends these details to no one. Long-press the details below to copy them.';
 
 /** The label of the selectable line: what the reviewer does with it. */
 export const COPY_DETAILS = 'Copy details';

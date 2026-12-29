@@ -150,7 +150,7 @@ the sentence it was written for without anything looking wrong.
 | The app's own config test already holds that rule for `app.json`, **with a planted `AIza…` value as its positive control** | `mobile/src/app-config.test.js` — the planted `expo.extra.firebase.apiKey` in its sample config, the `['$.expo.extra.firebase.apiKey', 'google-api-key']` entry in its walk's list, and the two assertions that `bundleIdentifier` and `package` are absent from `app.json`. **Cited by symbol, not by line**: P7.1 edits this file in this phase, so its line numbers move under anything written against them | The fence exists and is mutation-proven. P7.1 extends it to the two **native** config files and to `app.config.js`; it does not invent a new rule. |
 | The app's source is already scanned for a `firebase` SDK import, and the scan's pattern **does not match `@react-native-firebase/…`** | `mobile/src/mailbox/write-path.test.js` — rule 2, whose `pattern` is `/['"]@?firebase\/[a-z-]+['"]/` with `allow: ['index.js']` | A screen could import `@react-native-firebase/analytics` today and no fence would catch it. P7.3 adds that rule; it is a **real gap**, not a hypothetical one. |
 | The app writes to the database in exactly one file, and the fence is a scan with a positive control | `mobile/src/mailbox/write-path.test.js` (rules 1–3), `mobile/src/boundary.test.js` | The shape P7.3's allow-list scan copies, deliberately. |
-| The app's first screen says **"No account yet. Add an installation to begin."** | `mobile/src/app/root.js` — `NO_ACCOUNT` | The first launch is an empty account list, and **D255's always-on answer leaves it exactly as it is**: there is no first-launch sheet to design in, and **the app has no settings screen for the statement to live in**: the statement goes in the shell, as `SHELL.NOTICE` (§6). |
+| The app's first screen says **"No project on this phone yet."** | `mobile/src/app/root.js` — `NO_ACCOUNT` | The first launch has no paired project, and **D255's always-on answer leaves it exactly as it is**: there is no first-launch sheet to design in, and **the app has no settings screen for the statement to live in**: the statement goes in the shell, as `SHELL.NOTICE` (§6). |
 | A redactor already exists and is shared | `shared/digest/index.js` (P1.3, merged) — `redact`, `REDACTED`, `redactFunc`, `redactForms` | §7's breadcrumb rule **binds** it; it does not write a second one. |
 | **No CI job runs `mobile/`'s tests, and none runs `shared/`'s** | `.github/workflows/ci.yml` has four jobs — `changes`, `test`, `rules`, `terraform` — and none of them runs `npm test` in `mobile/` or `shared/`; `docs/pending-workflows/shared-tests.yml` is the staged job for `shared/` (P4.3, owner-made) | Every mobile-side verification below is a **local** `npm test`, and this plan says so rather than pretending CI holds it. A job for `mobile/` would be a **staged workflow**, and this change stages none (§13). |
 | The store path is owner-run, and check 89 is the check that proves it | `docs/gcp-live-checklist.md` — the register's `| 89 |` row and its `## Check 89` section, cited by those anchors rather than by line: one row per check and one section per check, and both carry the number | Telemetry changes what check 89's installation step can see, and it adds labels the stores ask for **before** a build is uploaded (§8). |
@@ -301,7 +301,7 @@ row, §4.3, P7.1), and no "Depends on" line below names
 and **#705** (*the app's analytics and crash reporting are always on*, the owner's ruling written
 into that page) are merged too, so **the page is in this tree and not a reading of another
 branch**: it already carries the app's paragraph, it already says the reports are always on and
-that there is no switch, and it already says *"Earlier builds of the app send nothing at all."*
+that there is no switch, and it already says *"Earlier builds of the app report nothing at all."*
 **The page is ahead of the SDKs by design and says so**, and §8.3 and P7.4 hold the live page's
 sentences true of the build that ships rather than adding them.
 
@@ -863,21 +863,22 @@ a config file is a rule nobody proves can fail.
 
 ### 8.1 Play — Data safety
 
-The owner has already ticked six categories. Answering them from §7's allow-list, one by one:
+**Both forms are the owner's to fill, from 8.1 and 8.2** (rewritten 2026-12-29 for sign-in and the
+scanner). No build turns Crashlytics on yet; the crash rows are for the build that does.
 
-| Play category (ticked) | What in this plan justifies it | Note |
+| Play's question | Answer | Why |
 |---|---|---|
-| **Crash logs** | Crashlytics, by definition | Required; sent from the app's first launch (D255's always-on answer — there is no consent to wait for). |
-| **Diagnostics** | Crashlytics' device and OS fields | Required. |
-| **Other app performance data** | Crashlytics' performance traces and the `crash_reported` marker | Required. |
-| **Device or other IDs** | The SDKs' own app-instance / installation id, **and nothing of Fugaro's** | Required; `google_analytics_adid_collection_enabled = false` removes the **advertising id**, not the SDK's own installation id, and the plan does not claim otherwise. |
-| **User IDs** | **Nothing in this plan sends a user id** — `setUserId` is refused outright (§7.3) | **Over-declared on purpose.** The tick is kept: it is the safe direction, it costs nothing, and narrowing it is a change the owner may make once the first real traffic has been read (§8.3). |
-| **Other in-app messages** | **Nothing in this plan sends one** — the mailbox is on the ban list (§7.1) | **Over-declared on purpose**, for the same reason. It is also the tick that matters most: if it is ever *justified* by real traffic, §7.1 has been broken. |
+| **Email address** | Collected, optional; app functionality, account management | Sign-in at the identity service, with an email address and a password. The demo needs none. |
+| **User IDs** | Collected, optional; the same purposes | The identity service's account id. A crash report still carries no user id (§7.3). |
+| **Device or other IDs** | Collected, required; analytics, app functionality | Google ML Kit, the Android scanner: an identifier per installation. Firebase's app-instance id. |
+| **Crash logs** | Collected, optional | Crashlytics, off where the project publishes `mobile_crash_reports: false` (D731). |
+| **Diagnostics**, **Other app performance data** | Collected, required | ML Kit: the phone's maker, model, OS version and ML hardware, the app's package name and version, its configuration, performance, input and output size, feature version, event types and error codes. Crashlytics too. |
+| **Other in-app messages** | Ticked | **Over-declared on purpose**: nothing sends one (§7.1). The owner may untick it. |
+| **Photos and videos**, **Audio** | No | The camera scans a pairing code after a tap; images stay on the phone and are not saved. No microphone. |
+| **Encrypted in transit** | Yes | Every address the app calls is `https://`; Google says the same of ML Kit. |
 
-**The honest sentence for the plan to carry:** the ticked set is **wider** than what this plan
-sends, in **two** categories, and that is a deliberate choice — under-declaring is the policy
-risk, over-declaring is not — and no test can hold it, because no test can read the Play
-console.
+ML Kit's rows are Google's own disclosure (developers.google.com/ml-kit/android-data-disclosure).
+Do not answer that it reports only during a scan.
 
 **And one category is narrower, on purpose: Play's Data safety form is answered with no
 Advertising ID type at all.** *Device or other IDs* covers the SDKs' own app-instance id — the
@@ -892,17 +893,24 @@ not is the one failure here that is a false statement to a regulator rather than
 
 ### 8.2 App Store — the privacy label
 
-Answered from the same list, as **Data Not Linked to You** unless stated:
+iPhones carry no ML Kit, so its rows are not here. Nothing is used for tracking.
 
-| Apple category | Type | Justification |
+| Apple's type | Answer | Why |
 |---|---|---|
-| **Crash Data** | Not Linked | Crashlytics |
-| **Performance Data** | Not Linked | Crashlytics' performance data |
-| **Diagnostics** → *Other Diagnostic Data* | Not Linked | the SDK's installation id |
-| **Identifiers** → *Device ID* | Not Linked | the SDK's app-instance id |
-| **Identifiers** → *User ID* | — | **not ticked**: `setUserId` is refused. Apple's form is answered per data type collected, and the app collects no user id. |
-| **Identifiers** → *Advertising Data* | — | **not ticked**, and this one is a promise rather than an answer: the app links no `AdSupport` and reads no advertising id (§4.2), the same fact the website's privacy page states in prose and Play's form carries as **no Advertising ID type** (§8.1). §7.4's ad-ID test is what keeps the two stores' answers true together. |
-| **Usage Data** → *Product Interaction* | Not Linked | the **seven** events of §7.2 — Analytics ships with the second build (**D258**, answered), and the list lost `consent_set` when D255 was answered always-on. If Analytics does not ship, this row is **not ticked**. |
+| **Email Address** | Linked; app functionality | Sign-in |
+| **User ID** | Linked; app functionality | The identity service's account id |
+| **Crash Data**, **Performance Data**, **Other Diagnostic Data** | Not linked; app functionality | Crashlytics |
+| **Device ID** | Not linked; app functionality | Firebase's app-instance id |
+| **Photos or Videos**, **Audio Data**, **Product Interaction**, **Advertising Data** | Not ticked | The camera's images stay on the phone; there is no microphone, no analytics (D731) and no advertising id |
+
+**Decide before submitting:**
+
+- **Account deletion.** Both stores ask an app that creates accounts for a way to delete one, and
+  the app has none. Play's form also asks for a web address for it.
+- **The saved list of paired projects** (ids, addresses, key fingerprints) is linked to the
+  account, and neither form has a type that names it.
+- **Sharing.** The project a person pairs with receives their email address and account id. Whether
+  that is Play's exempt "user-initiated" transfer or sharing.
 
 **The label and Play's form are answered from one document** — this section — so the two
 stores cannot be answered differently, which is the failure a reader would never catch.
@@ -923,7 +931,7 @@ the page, and both are merged into this change's base** (`main` at `4d619273`):
   the build exists.**
 
 **So the sequencing sentence is replaced by the truth, and the truth is in the page's last
-paragraph of that section:** *"Earlier builds of the app send nothing at all."* The page is
+paragraph of that section:** *"Earlier builds of the app report nothing at all."* The page is
 honest about a build a reader may be holding, and it is **ahead** rather than behind — the
 failure mode D257's recommendation was written to avoid was the opposite one (a store build
 carrying an SDK while the page promised none).

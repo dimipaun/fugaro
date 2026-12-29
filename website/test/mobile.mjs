@@ -649,7 +649,7 @@ test('the roster reading refuses a roster marked shipped, and names the phone\'s
         '  - state: shipped',
         '    text: "A live agent roster: which agent is on which run."',
         '  - state: planned',
-        '    text: "Pairing with a QR scan instead of a typed project id."',
+        '    text: "Pairing with an invitation link or a scanned code."',
         '',
       ].join('\n'),
     )

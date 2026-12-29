@@ -18217,8 +18217,8 @@ a sentence is true of the build.
 **First, the two forms.** Play's **Data safety** form and the App Store **privacy label** as you
 answered them, read **category by category** against the plan's §8.1 and §8.2 — and against the
 **traffic 120 and 121 observed**, because a ticked category is a claim about what the app sends and
-the only evidence for it is a report or an event somebody saw. The two categories the plan records
-as **over-declared on purpose** (`User IDs`, `Other in-app messages`) are read as over-declared and
+the only evidence for it is a report or an event somebody saw. The category the plan records
+as **over-declared on purpose** (`Other in-app messages`) is read as over-declared and
 written down in your own words, so that the next reader meets a decision rather than an error.
 **Second, the page.** `https://fugaro.dev/privacy/` — the URL both store listings point at — read
 **sentence by sentence** against the build: every provider and every category it names is one the app
@@ -18249,9 +18249,9 @@ is a category you should be able to say why you ticked.
   from the app and makes crash reports **opt-out**; task **T3.1** is the build that carries it and
   task **T3.2** is the owner's own pass over the two forms in the two consoles
   ([review-levels-ab-jobmax/implementation-plan.md](review-levels-ab-jobmax/implementation-plan.md)) —
-  Play's Data safety loses Analytics and Crash logs become optional. **Neither has landed**, so this
-  check as written holds the forms the plan's §8 answers describe, and the forms T3.2 leaves are read
-  the same way, against the same page and the same two readings. **Say which pair of forms you read.**
+  Play's Data safety loses Analytics and Crash logs become optional. **T3.1 has landed**, and the
+  plan's §8 answers are the ones to submit. They also cover the app's sign-in and the Android
+  scanner, which neither 120 nor 121 observes, so read those rows against the plan.
 
 **Method.** Two consoles and one page, and no command of this work's. Read them in this order, and
 read them **against each other** rather than one after the other.
@@ -18264,8 +18264,8 @@ read them **against each other** rather than one after the other.
    than about the forms.
 2. **Read Play's Data safety form, category by category.** Open the form in the Play console and go
    through the declarations against the plan's §8.1 table and against step 1's list. **FACT:** every
-   ticked category is justified by something on step 1's list, and the two over-declared categories
-   (`User IDs`, `Other in-app messages`) are ticked **and recorded as over-declared**, in your own
+   ticked category is justified by something on step 1's list or by the plan's sign-in and scanner
+   rows, and `Other in-app messages`, if ticked, is **recorded as over-declared**, in your own
    words — the plan's own note is that over-declaring in this direction is the policy risk worth
    taking, and the record is what makes it a decision. **No Advertising ID type is declared in the
    form**, which is a fact about the build that Check 120's step 5 reads from the artifact. **What
@@ -18273,16 +18273,16 @@ read them **against each other** rather than one after the other.
    declaration beside a build whose manifest declares no `AD_ID`.
 3. **Read the App Store privacy label the same way.** Go through App Store Connect's answers against
    the plan's §8.2 table and against step 1's list. **FACT:** the label ticked is the one the plan's
-   table gives — **Crash Data**, **Performance Data**, **Other Diagnostic Data**, **Device ID** and
-   **Product Usage** (as Product Interaction) for the events, with **User ID** and **Advertising
-   Data** **not** ticked — and every ticked type is one step 1 supports. **What failing looks like:**
+   table gives — **Email Address**, **User ID**, **Crash Data**, **Performance Data**, **Other
+   Diagnostic Data** and **Device ID**, with **Product Interaction** and **Advertising Data** **not**
+   ticked — and every ticked type is one step 1 or the plan's sign-in rows support. **What failing looks like:**
    a type ticked that the app does not send, or one the app does send left unticked.
 4. **Read the live page, sentence by sentence.** Open `https://fugaro.dev/privacy/` in a browser and
    read its app paragraph word by word against step 1's list. **FACT:** the page's app paragraph and
    step 1's list agree **in both directions** — every provider and category the paragraph names is
    one the app sends, and every category the app sends is one the paragraph names — including the two
    sentences no ruling moves: the app carries **no advertising identifier**, and the earlier builds
-   that carry no reporters **send nothing at all**. **What failing looks like:** a sentence about a
+   that carry no reporters **report nothing at all**. **What failing looks like:** a sentence about a
    provider the app no longer carries (the one the ruling of 2026-10-30 makes true of the next
    build), a category the app sends that the page does not name, or the reverse. **The build does not
    ship until the two agree** — that is the plan's rule, and this step is where it is read.
@@ -18293,19 +18293,18 @@ read them **against each other** rather than one after the other.
    page that names something the app sends and a form that does not, or the reverse: the page is
    live, the store listing points at it, and the two are what a user reads before installing.
 
-**Passes when:** every ticked category on both forms is justified by traffic seen in 120 and 121;
-the two over-declared categories are recorded as over-declared, in your words, with no Advertising ID
-type or User ID ticked on the App Store label; and the live page's app paragraph and the build agree
-in both directions, sentence by sentence.
+**Passes when:** every ticked category on both forms is justified by traffic seen in 120 and 121 or
+by the plan's sign-in and scanner rows; an over-declared category is recorded as over-declared, in
+your words, with no advertising type ticked on either form; and the live page's app paragraph and the
+build agree in both directions, sentence by sentence.
 
 **Fails when:** a category is ticked that nothing you saw justifies, or one is left unticked that
-something you saw does; an advertising-identifier or user-identifier type is declared over a build
-that carries neither; or the live page and the build disagree in either direction — a page naming a
+something you saw does; an advertising-identifier type is declared over a build that carries none; or the live page and the build disagree in either direction — a page naming a
 provider the app does not send, or an app sending a category the page does not name.
 
 **Paste back** (no secret, no account id, no screenshot of a console page if it would carry one): the
-list you wrote in step 1; the two forms as you read them — the categories ticked, the two you record
-as over-declared and why, and whether either console's own wording forced anything; the page's app
+list you wrote in step 1; the two forms as you read them — the categories ticked, any you record as
+over-declared and why, and whether either console's own wording forced anything; the page's app
 paragraph as you read it, and which of its sentences you checked against which category; and, if the
 three did not agree, which side you decided was wrong and what you did about it. Plus the date, the
 build you were submitting, and which pair of forms you read. Until this check runs, whether either
