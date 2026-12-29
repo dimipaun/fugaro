@@ -1235,6 +1235,13 @@ func validatePublications(p string, pubs []Publication) []Problem {
 				}
 			}
 		}
+		if pub.PublishAt != "" && pub.PublishAt != PublishReady && !pub.OnRequest() {
+			add(at+".publish_at", "must be one of %s, %s", PublishOnRequest, PublishReady)
+		}
+		// The build runs beside a live agent, which could open the secret's file.
+		if j := slices.IndexFunc(pub.Secrets, func(s Secret) bool { return s.File }); j >= 0 && pub.OnRequest() {
+			add(at+".publish_at", "%s cannot go with secrets[%d].file: true, which the agent could read: pass the secret as a variable", PublishOnRequest, j)
+		}
 		ps = append(ps, validateWorkflowSecrets(at, pub.Secrets)...)
 	}
 	return ps

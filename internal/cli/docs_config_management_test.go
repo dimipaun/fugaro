@@ -519,8 +519,11 @@ const (
 //
 // C1 of docs/craft-model-lists/ adds seven rows and none of the named half: a
 // craft's `models`, in `crafts` and in an engine.
+//
+// P1 of docs/early-publish/ adds one row and none of the named half:
+// `profiles.*.publications.*.publish_at`, written by hand.
 const (
-	cfmRegistryRows   = 625
+	cfmRegistryRows   = 626
 	cfmAllowlistNamed = 152
 )
 

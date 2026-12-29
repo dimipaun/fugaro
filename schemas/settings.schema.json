@@ -1504,6 +1504,9 @@
         "layer.profiles.*.publications.*.secrets.*.env": {
           "default": "unset = none"
         },
+        "layer.profiles.*.publications.*.publish_at": {
+          "default": "unset = ready"
+        },
         "layer.profiles.*.publications.*.released": {
           "default": "unset = none"
         },
