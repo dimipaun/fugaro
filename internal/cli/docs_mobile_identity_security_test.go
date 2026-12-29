@@ -96,6 +96,8 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		"until an admin revokes the device or the person signs out everywhere",
 		"The one just replaced still works until its successor has been used once",
 		"An older one ends the session.",
+		"The signature covers the token alone",
+		"without the key, until the successor has been used once",
 		"that person cannot restore the project on any phone until they pair again",
 		// What revocation does not do: the access token already minted, the
 		// person's other devices, and the lag.

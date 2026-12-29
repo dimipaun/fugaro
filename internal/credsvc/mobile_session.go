@@ -78,6 +78,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
 // mobileRequestBytes bounds either route's body. A refresh is a token of a few
@@ -139,7 +140,8 @@ type MobileDeviceStore interface {
 	Device(ctx context.Context, uid string) (MobileSessionDevice, bool, error)
 	// SetRole rewrites the node's role and nothing else, which is what O14
 	// asks for at every refresh: the roster is the one source, and a copy on
-	// the node that no refresh rewrote would be a second one.
+	// the node that no refresh rewrote would be a second one. A node that is
+	// gone stays gone, and is errMobileDeviceGone.
 	SetRole(ctx context.Context, uid string, role access.Role) error
 	// Delete removes the node. It is what ends a device's database access at
 	// once, because the rules admit a phone by this node's existence (F32).
@@ -147,10 +149,12 @@ type MobileDeviceStore interface {
 }
 
 // MobileDeviceDB is the device store's database seam: a read of one node and
-// the child writes that rewrite a role or remove a node. *rtdb.Client is one.
+// the writes that rewrite a role or remove a node. *rtdb.Client is one.
 type MobileDeviceDB interface {
 	Getter
 	Patcher
+	GetETag(ctx context.Context, path string, out any) (etag string, found bool, err error)
+	PutIfMatch(ctx context.Context, path, etag string, value any) error
 }
 
 // RTDBDevices is MobileDeviceStore over the installation's database.
@@ -172,18 +176,34 @@ func (d RTDBDevices) Device(ctx context.Context, uid string) (MobileSessionDevic
 	return node, true, nil
 }
 
-// SetRole rewrites the role child of one device node.
+// SetRole rewrites the role of one device node.
 //
-// It is a child write and not a read-modify-write of the node, because the node
-// is not this route's: the pairing writes it, the CLI's revoke removes it, and
-// a refresh that put back the fields it read a moment ago would be a refresh
-// that undid a change it never saw.
+// The write is conditional on the whole node it read, because the node is not this
+// route's: the pairing writes it and a disconnect deletes it, and a plain write of the
+// role racing that would put back a node holding nothing else.
 func (d RTDBDevices) SetRole(ctx context.Context, uid string, role access.Role) error {
 	if err := checkMobileUID(uid); err != nil {
 		return err
 	}
-	return d.DB.Patch(ctx, rules.PathDevices, map[string]any{uid + "/role": string(role)})
+	for attempt := 1; ; attempt++ {
+		var node map[string]any
+		etag, found, err := d.DB.GetETag(ctx, mobileDevicePath(uid), &node)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return errMobileDeviceGone
+		}
+		node["role"] = string(role)
+		err = d.DB.PutIfMatch(ctx, mobileDevicePath(uid), etag, node)
+		if !errors.Is(err, rtdb.ErrPrecondition) || attempt == mobileRoleAttempts {
+			return err
+		}
+	}
 }
+
+// mobileRoleAttempts bounds SetRole's conditional writes.
+const mobileRoleAttempts = 4
 
 // Delete removes one device node.
 func (d RTDBDevices) Delete(ctx context.Context, uid string) error {
@@ -482,14 +502,19 @@ func (m *MobileSession) device(ctx context.Context, w http.ResponseWriter, uid s
 		return MobileSessionDevice{}, false
 	}
 	if !found {
-		if err := m.cfg.Refresh.Revoke(ctx, m.cfg.Project, uid); err != nil {
-			m.log.Error("credsvc: a refresh family could not be removed after its device node was found gone", "error", err)
-		}
-		m.refuseMobile(w, http.StatusForbidden, mobilesession.CodeDeviceRevoked,
-			"this device is not paired with this project, so the phone signs the project out")
+		m.refuseGone(ctx, w, uid)
 		return MobileSessionDevice{}, false
 	}
 	return dev, true
+}
+
+// refuseGone ends the refresh family of a device whose node is gone, and refuses.
+func (m *MobileSession) refuseGone(ctx context.Context, w http.ResponseWriter, uid string) {
+	if err := m.cfg.Refresh.Revoke(ctx, m.cfg.Project, uid); err != nil {
+		m.log.Error("credsvc: a refresh family could not be removed after its device node was found gone", "error", err)
+	}
+	m.refuseMobile(w, http.StatusForbidden, mobilesession.CodeDeviceRevoked,
+		"this device is not paired with this project, so the phone signs the project out")
 }
 
 // possession checks the device key's signature over the token (C1's
@@ -587,7 +612,15 @@ func (m *MobileSession) rewriteRole(ctx context.Context, w http.ResponseWriter, 
 	if dev.Role == string(role) {
 		return true
 	}
-	if err := m.cfg.Devices.SetRole(ctx, uid, role); err != nil {
+	err := m.cfg.Devices.SetRole(ctx, uid, role)
+	if errors.Is(err, errMobileDeviceGone) {
+		// Disconnected since the node was read.
+		if m.auditOK(ctx, w, dev, PurposeMobileRefresh) {
+			m.refuseGone(ctx, w, uid)
+		}
+		return false
+	}
+	if err != nil {
 		m.unavailable(w, "the device node's role could not be rewritten", err)
 		return false
 	}

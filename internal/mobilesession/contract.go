@@ -310,7 +310,8 @@ type RestoreChallengeResponse struct {
 // refresh token and the device key's signature over it. The signature is the
 // proof of possession that makes a stolen token useless without the device's
 // private key, and what it covers is SignatureMessage(PurposeRefresh, the
-// token).
+// token) and nothing of the moment: a recorded request can be sent again, without
+// the key, until the token's successor has been used once (R15).
 type RefreshRequest struct {
 	RefreshToken string `json:"refresh_token"`
 	Signature    string `json:"signature"`

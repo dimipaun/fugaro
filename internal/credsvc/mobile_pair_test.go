@@ -6,7 +6,10 @@ package credsvc
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"encoding/json"
 	"errors"
 	"io"
@@ -605,6 +608,9 @@ func TestMobilePairLeavesNoFamilyWhenItsAnswerIsLost(t *testing.T) {
 			t.Errorf("%s survived: %v", path, v)
 		}
 	}
+	if f.db.Value(mobileMemberRoot) == nil {
+		t.Error("a person still on the roster lost their member record, which their other phones restore by")
+	}
 }
 
 // TestMobileBodyIsBounded: the two routes anyone can call read no more than a
@@ -675,6 +681,40 @@ func TestMobilePairOpensRestoreAgain(t *testing.T) {
 	}
 }
 
+// TestMobileRestoreWhileTheRosterChanges: a removal that lands while a phone is being
+// restored leaves no phone and no family, and a role changed then is the one written.
+func TestMobileRestoreWhileTheRosterChanges(t *testing.T) {
+	for role, want := range map[string]mobilesession.Code{"": mobilesession.CodeNotAMember, "viewer": ""} {
+		f := newRosterE2E(t, "operator")
+		session, _, priv := f.pair()
+		wantCode(t, f.post(mobilesession.RouteRevokeSelf, mobilesession.RevokeSelfRequest{
+			RefreshToken: session.RefreshToken, Signature: signature(priv, mobilesession.PurposeRevokeSelf, session.RefreshToken),
+		}), "")
+		f.hook.before = func(path string, v any) error {
+			if strings.HasPrefix(path, mobilesession.RefreshRoot+"/") && v != nil {
+				f.grant(role)
+			}
+			return nil
+		}
+		f.audit.Reset()
+		w := f.tryRestore()
+		wantCode(t, w, want)
+		if lines := auditLines(t, f.audit); len(lines) != 1 {
+			t.Errorf("%d audit lines, want one: %v", len(lines), lines)
+		}
+		nodes, _ := json.Marshal(f.db.Value(rules.PathDevices))
+		if want != "" {
+			if f.deviceCount() != 0 || f.db.Value(mobilesession.RefreshRoot) != nil {
+				t.Errorf("a person removed mid-restore kept a phone: %s", nodes)
+			}
+			continue
+		}
+		if got := decodeAnswer[mobilesession.SessionResponse](t, w); got.Role != access.RoleViewer || !strings.Contains(string(nodes), `"role":"viewer"`) {
+			t.Errorf("answered role %q over the nodes %s, want viewer in both", got.Role, nodes)
+		}
+	}
+}
+
 // TestMobileSignOutLeavesRestoreOpen: a person who signs their own phone out may
 // restore it.
 func TestMobileSignOutLeavesRestoreOpen(t *testing.T) {
@@ -703,12 +743,27 @@ func TestMobileOwnerUnderTwoSpellings(t *testing.T) {
 // person.
 func TestMobilePairRetiresThePriorDevice(t *testing.T) {
 	const gone = "m~AAAAAAAAAAAAAAAAAAAAAA"
+	otherKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, c := range map[string]struct {
 		claims  func(map[string]any)
 		set     func(f *mobileE2EFixture, uid string)
+		key     *rsa.PrivateKey
+		slot    mobilesession.InviteSlot
 		status  string
 		retired bool
 	}{
+		"signed with another key": {key: otherKey, status: ReasonNotAdmitted},
+		"strict mode turned on while it pairs": {slot: selfSlot, set: func(f *mobileE2EFixture, _ string) {
+			f.hook.before = func(path string, _ any) error {
+				if strings.HasPrefix(path, mobilesession.RefreshRoot+"/") {
+					f.publishPolicy(true)
+				}
+				return nil
+			}
+		}, status: ReasonNotAdmitted},
 		"its own phone":           {status: StatusOK, retired: true},
 		"a phone already gone":    {claims: func(c map[string]any) { c["sub"], c["user_id"] = gone, gone }, status: StatusOK},
 		"another project's token": {claims: claim("aud", "another-firebase"), status: ReasonNotAdmitted},
@@ -741,11 +796,11 @@ func TestMobilePairRetiresThePriorDevice(t *testing.T) {
 			if c.set != nil {
 				c.set(f, uid)
 			}
-			nonce := f.publishInvite()
+			nonce := f.publishInviteIn(cmp.Or(c.slot, adminSlot), f.now().Add(time.Minute))
 			f.audit.Reset()
 			w := f.post(mobilesession.RoutePair, mobilesession.PairRequest{
 				Assertion: f.assertionFor(mobileE2ESignKID, mobileE2EEndpoint, nonce), Endpoint: mobileE2EEndpoint, Nonce: nonce,
-				DevicePublicKey: e2eDeviceKey(t), PriorDeviceIDToken: signJWT(t, testKey(), testJobKid, claims),
+				DevicePublicKey: e2eDeviceKey(t), PriorDeviceIDToken: signJWT(t, cmp.Or(c.key, testKey()), testJobKid, claims),
 			})
 			if lines := auditLines(t, f.audit); len(lines) != 1 || auditField(lines[0], "status") != c.status {
 				t.Fatalf("the audit lines are %v, want one %s: %s", lines, c.status, w.Body)

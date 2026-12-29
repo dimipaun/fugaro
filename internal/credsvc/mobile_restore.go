@@ -614,8 +614,39 @@ func (m *MobileRestore) ServeRestore(w http.ResponseWriter, r *http.Request) {
 		m.unavailable(ctx, w, email, mobileFamilyUnwritable)
 		return
 	}
-	// Asked again now that the device is written: a disconnect made since the first
-	// read would otherwise miss this phone.
+	// The roster again, now that the device is written: a removal that already took
+	// the grant away is seen here, and a later one finds the node. A changed role is
+	// written and asked about once more, because that write could put back a node a
+	// removal has just deleted.
+	for {
+		still, err := m.Membership.Allow(ctx, m.Project.ProjectID, claims)
+		if err != nil {
+			m.undo(ctx, uid)
+			m.unavailable(ctx, w, email, mobilePolicyUnreadable)
+			return
+		}
+		if !still.Allowed || still.Role == access.RoleNone {
+			m.undo(ctx, uid)
+			if e, ok := mobilePolicyRefusal(still); ok && !still.Allowed {
+				m.refuse(ctx, w, email, e)
+			} else {
+				m.unavailable(ctx, w, email, mobilePolicyUnnamed)
+			}
+			return
+		}
+		if still.Role == verdict.Role {
+			break
+		}
+		verdict.Role = still.Role
+		device.Role = string(still.Role)
+		if err := m.Devices.Write(ctx, uid, device); err != nil {
+			m.undo(ctx, uid)
+			m.unavailable(ctx, w, email, mobileDeviceUnwritable)
+			return
+		}
+	}
+	// Asked again last: a disconnect made since the first read would otherwise miss
+	// this phone.
 	if !m.open(ctx, w, email, verdict.Email) {
 		m.undo(ctx, uid)
 		return

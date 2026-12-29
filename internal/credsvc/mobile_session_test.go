@@ -424,6 +424,7 @@ type fakeMobileDevices struct {
 	deleted []string
 	roles   map[string]access.Role
 	readErr error
+	roleErr error
 }
 
 func newFakeMobileDevices(nodes map[string]MobileSessionDevice) *fakeMobileDevices {
@@ -440,7 +441,7 @@ func (f *fakeMobileDevices) Device(_ context.Context, uid string) (MobileSession
 
 func (f *fakeMobileDevices) SetRole(_ context.Context, uid string, role access.Role) error {
 	f.roles[uid] = role
-	return nil
+	return f.roleErr
 }
 
 func (f *fakeMobileDevices) Delete(_ context.Context, uid string) error {
@@ -698,6 +699,21 @@ func TestMobileSessionRefreshRewritesARoleThatMoved(t *testing.T) {
 	}
 	if got := f.devices.roles[f.uid]; got != access.RoleOperator {
 		t.Fatalf("the node's role was rewritten to %q, want %q", got, access.RoleOperator)
+	}
+}
+
+// TestMobileSessionRefreshRacingADisconnect: a phone disconnected before its new role
+// is written gets no session, and its family goes.
+func TestMobileSessionRefreshRacingADisconnect(t *testing.T) {
+	f := newMobileFixture(t)
+	f.roster.roles[f.person] = access.RoleViewer
+	f.devices.roleErr = errMobileDeviceGone
+	rec := f.post(t, mobilesession.RouteRefresh, f.refreshRequest(t, f.live))
+	if code := refusalCode(t, rec); rec.Code != http.StatusForbidden || code != mobilesession.CodeDeviceRevoked {
+		t.Fatalf("answered %d %q, want 403 device_revoked", rec.Code, code)
+	}
+	if len(f.refresh.revoked) != 1 || f.minter.calls != 0 || len(auditLines(t, f.audit)) != 1 {
+		t.Fatalf("revoked %v, mints %d, audit %s", f.refresh.revoked, f.minter.calls, f.audit)
 	}
 }
 
@@ -1147,6 +1163,29 @@ func TestMobileSessionRTDBDevicesReadsAndWritesTheNode(t *testing.T) {
 	if err := devices.SetRole(ctx, "not-a-uid", access.RoleViewer); err == nil {
 		t.Fatal("SetRole accepted a uid this tree did not mint")
 	}
+
+	// A node deleted before or during the write stays deleted.
+	db.Set("config/admin/devices/"+uid, map[string]any{"email": testPersonAccount, "role": "admin"})
+	racing := RTDBDevices{DB: racingDevices{client, func() { db.Set("config/admin/devices/"+uid, nil) }}}
+	for range 2 {
+		if err := racing.SetRole(ctx, uid, access.RoleViewer); !errors.Is(err, errMobileDeviceGone) {
+			t.Fatalf("SetRole of a deleted node = %v, want errMobileDeviceGone", err)
+		}
+		if got := db.Value("config/admin/devices/" + uid); got != nil {
+			t.Fatalf("SetRole put back a deleted node: %#v", got)
+		}
+	}
+}
+
+// racingDevices is a database a disconnect reaches just before each conditional write.
+type racingDevices struct {
+	*rtdb.Client
+	disconnect func()
+}
+
+func (r racingDevices) PutIfMatch(ctx context.Context, path, etag string, v any) error {
+	r.disconnect()
+	return r.Client.PutIfMatch(ctx, path, etag, v)
 }
 
 // TestMobileSessionPolicyCarriesTheProjectsSwitches: the session policy is the

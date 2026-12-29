@@ -769,22 +769,6 @@ func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.
 		return
 	}
 
-	if prior != nil {
-		// The phone named the device it replaces, and the node goes before the new
-		// one is written: the two are one device's session, and the answer says so
-		// only once the old one can no longer reach the database (C1's own reading
-		// of PriorDeviceIDToken).
-		if err := deps.Nodes.Retire(ctx, prior.UID); err != nil {
-			undo()
-			s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
-			return
-		}
-		if err := deps.Refresh.Revoke(ctx, deps.Project.ProjectID, prior.UID); err != nil {
-			undo()
-			s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
-			return
-		}
-	}
 	node := MobileDeviceNode{
 		Email:     verdict.Email,
 		Role:      string(verdict.Role),
@@ -872,6 +856,19 @@ func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.
 		undo()
 		s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
 		return
+	}
+	if prior != nil {
+		// The phone named the device it replaces. It goes last, because a pairing
+		// refused by any check above must leave the person the phone they had.
+		err := deps.Nodes.Retire(ctx, prior.UID)
+		if err == nil {
+			err = deps.Refresh.Revoke(ctx, deps.Project.ProjectID, prior.UID)
+		}
+		if err != nil {
+			undo()
+			s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
+			return
+		}
 	}
 	// The act's own line, written before the session reaches the phone and not
 	// after: an issuance this service cannot audit is not made (D143), and what
