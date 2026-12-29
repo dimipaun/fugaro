@@ -10,9 +10,9 @@
 
 import { isHttpsEndpoint } from '../continuity/index.js';
 import { IDENTITY_SERVICE } from './config.js';
+import { HTTP_CODES, bounded } from './http.js';
 
 const ROUTE = '/assertion';
-const TIMEOUT_MS = 15_000;
 
 /** A compact JWS, which is all the app checks: the project verifies it. */
 const JWS_RE = /^[\w-]+\.[\w-]+\.[\w-]+$/;
@@ -33,12 +33,8 @@ export const ASSERTION_CODES = Object.freeze({
   BAD_ENDPOINT: 'bad-endpoint',
   /** A request that names no ID token. */
   BAD_TOKEN: 'bad-token',
-  /** A 200 whose body carries no assertion. */
-  BAD_RESPONSE: 'bad-response',
-  /** The request could not be made at all. */
-  NETWORK: 'network',
-  /** The service did not answer in time. */
-  TIMEOUT: 'timeout',
+  /** `BAD_RESPONSE` is also a 200 whose body carries no assertion. */
+  ...HTTP_CODES,
 });
 
 function refuse(code, field) {
@@ -53,51 +49,23 @@ function safeJson(body) {
   }
 }
 
-/** One answer's status and body, or the refusal of a request that failed or ran out of time. */
-async function send(url, init, fetch, timeoutMs) {
-  const controller = new AbortController();
-  let timer;
-  const expired = new Promise((resolve) => {
-    timer = setTimeout(() => {
-      // Resolved before the abort, so the rejection it causes cannot win the race.
-      resolve(refuse(ASSERTION_CODES.TIMEOUT, 'network'));
-      controller.abort();
-    }, timeoutMs);
-  });
-  const answered = (async () => {
-    try {
-      const response = await fetch(url, { ...init, signal: controller.signal });
-      return { ok: true, status: response.status, body: await response.text() };
-    } catch {
-      // What the platform threw is not carried: it may quote the request.
-      return refuse(ASSERTION_CODES.NETWORK, 'network');
-    }
-  })();
-  try {
-    return await Promise.race([answered, expired]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /** Ask the identity service for one assertion: `{ ok, assertion }`, or a refusal. */
-export async function requestAssertion({ serviceUrl, idToken, audience, challenge, fetch, timeoutMs = TIMEOUT_MS }) {
+export async function requestAssertion({ serviceUrl, idToken, audience, challenge, fetch, timeoutMs }) {
   if (!isHttpsEndpoint(serviceUrl)) return refuse(ASSERTION_CODES.BAD_ENDPOINT, 'serviceUrl');
   if (typeof idToken !== 'string' || idToken === '') return refuse(ASSERTION_CODES.BAD_TOKEN, 'idToken');
   if (typeof audience !== 'string' || audience === '') return refuse(ASSERTION_CODES.INVALID_REQUEST, 'audience');
   if (typeof challenge !== 'string' || challenge === '') return refuse(ASSERTION_CODES.INVALID_REQUEST, 'challenge');
-  const answer = await send(
-    `${serviceUrl}${ROUTE}`,
-    {
+  const answer = await bounded(
+    (signal) => fetch(`${serviceUrl}${ROUTE}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ audience, challenge }),
       // Another host's answer is not the identity service's, and no cookie goes with a token.
       redirect: 'error',
       credentials: 'omit',
-    },
-    fetch,
-    timeoutMs,
+      signal,
+    }),
+    { timeoutMs },
   );
   if (!answer.ok) return answer;
   const parsed = safeJson(answer.body);
