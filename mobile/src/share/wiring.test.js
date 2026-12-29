@@ -38,6 +38,10 @@ function wired(text) {
     // unmount -- the door must be `subscribeDraft`, and it must return the
     // composer's `unsubscribe`.
     subscribeDoor: /useSyncExternalStore\(\s*subscribeDraft\s*,\s*composer\.text\s*\)/.test(src),
+    // #7318: the plugin's hook reads a link only when it is the share extension's
+    // own, and the gate has judged the link before the hook sees it. Android's
+    // half ignores links, so it stays on there.
+    gate: /const \{ url \} = useEvent\(linking, 'onURLReceived', [^;]*;\s*const \{[^}]*\} = useShareIntent\(\{\s*resetOnBackground: false,\s*disabled: Platform\.OS === 'ios' && !isShareLink\(url\),?\s*\}\)/.test(src),
     unsubscribe: /subscribed\.ok === true \? subscribed\.unsubscribe/.test(src),
   };
 }
@@ -58,6 +62,7 @@ test('the checker is controlled: a source missing the hook is caught', () => {
   const planted = ENTRY.replace("import { useShareIntent } from 'expo-share-intent';", '');
   assert.equal(wired(planted).hook, false);
   assert.equal(wired(ENTRY).hook, true);
+  assert.equal(wired(ENTRY.replace('!isShareLink(url)', 'false')).gate, false);
   assert.equal(wired(ENTRY.replace('shareReceiver.receive(shareIntent)', 'noop()')).receive, false);
   // The teardown must be the door's, not `composer.subscribe` itself, and the
   // door must return the composer's `unsubscribe` rather than the wrapper.

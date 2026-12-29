@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { ASSERTION_CODES, createAssertionFor, requestAssertion } from './assertion.js';
+import { ASSERTION_CODES, ASSERTION_REFUSALS, createAssertionFor, requestAssertion } from './assertion.js';
 import { IDENTITY_SERVICE } from './config.js';
 
 const ID_TOKEN = 'synthetic-header.synthetic-id-token.synthetic-signature';
@@ -139,20 +139,27 @@ test('the port signs with the named identity’s token, at the pinned service', 
   assert.equal(calls[0].url, `${IDENTITY_SERVICE.url}/assertion`);
 });
 
-test('the port answers null for every refusal, and never throws', async () => {
+test('the port says offline apart from sign in again, and never throws', async () => {
   const held = { idToken: async () => ({ ok: true, idToken: ID_TOKEN }) };
   const good = answering(200, { assertion: ASSERTION });
   const throwing = async () => {
     throw new Error(ID_TOKEN);
   };
-  for (const [identities, fetch] of [
-    [{ idToken: async () => ({ ok: false, code: 'session-absent', field: 'session' }) }, good.fetch],
-    [{ idToken: throwing }, good.fetch],
-    [held, throwing],
-    [held, answering(401, { error: { code: 'unverified_id_token', message: 'x' } }).fetch],
-    [held, answering(200, '<html>').fetch],
+  const { NETWORK, SIGN_IN_AGAIN, ABSENT } = ASSERTION_REFUSALS;
+  const refusing = (refusal) => ({ idToken: async () => ({ ok: false, field: 'x', ...refusal }) });
+  for (const [identities, fetch, code] of [
+    [refusing({ code: 'session-absent' }), good.fetch, SIGN_IN_AGAIN],
+    [refusing({ code: 'sign-in-refused', reason: 'TOKEN_EXPIRED' }), good.fetch, SIGN_IN_AGAIN],
+    [refusing({ code: 'sign-in-refused', reason: 'QUOTA_EXCEEDED' }), good.fetch, ABSENT],
+    [refusing({ code: 'network' }), good.fetch, NETWORK],
+    [refusing({ code: 'timeout' }), good.fetch, NETWORK],
+    [{ idToken: throwing }, good.fetch, ABSENT],
+    [held, throwing, NETWORK],
+    [held, answering(401, { error: { code: 'unverified_id_token', message: 'x' } }).fetch, SIGN_IN_AGAIN],
+    [held, answering(503, { error: { code: 'assertion_unavailable', message: 'x' } }).fetch, ABSENT],
+    [held, answering(200, '<html>').fetch, ABSENT],
   ]) {
-    assert.equal(await createAssertionFor({ identities, fetch })({ ...ASK, identityId: 'i' }), null);
+    refused(await createAssertionFor({ identities, fetch })({ ...ASK, identityId: 'i' }), code);
   }
   assert.equal(good.calls.length, 0, 'no token, no request');
 });

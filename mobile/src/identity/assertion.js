@@ -11,6 +11,7 @@
 import { isHttpsEndpoint } from '../continuity/index.js';
 import { IDENTITY_SERVICE } from './config.js';
 import { HTTP_CODES, bounded } from './http.js';
+import { isLapsed } from './lapsed.js';
 
 const ROUTE = '/assertion';
 
@@ -36,6 +37,17 @@ export const ASSERTION_CODES = Object.freeze({
   /** `BAD_RESPONSE` is also a 200 whose body carries no assertion. */
   ...HTTP_CODES,
 });
+
+/** Why the port gave no assertion, as far as a person can act on it. */
+export const ASSERTION_REFUSALS = Object.freeze({
+  /** The phone is offline, or the service did not answer in time. */
+  NETWORK: 'network',
+  /** The account's session is over: only a new sign-in helps. */
+  SIGN_IN_AGAIN: 'sign-in-again',
+  ABSENT: 'assertion-absent',
+});
+
+const UNREACHED = Object.freeze([HTTP_CODES.NETWORK, HTTP_CODES.TIMEOUT]);
 
 function refuse(code, field) {
   return Object.freeze({ ok: false, code, field });
@@ -78,10 +90,15 @@ export async function requestAssertion({ serviceUrl, idToken, audience, challeng
   return Object.freeze({ ok: true, assertion });
 }
 
+function noAssertion(code, signInAgain) {
+  if (signInAgain) return refuse(ASSERTION_REFUSALS.SIGN_IN_AGAIN, 'assertion');
+  return refuse(UNREACHED.includes(code) ? ASSERTION_REFUSALS.NETWORK : ASSERTION_REFUSALS.ABSENT, 'assertion');
+}
+
 /**
  * The `assertionFor` port over the identities the phone holds (`IdentityStore`):
- * `async ({ audience, challenge, identityId }) => assertion | null`. Null is the
- * port's one refusal, which both callers report as an absent assertion.
+ * `async ({ audience, challenge, identityId }) => assertion | { ok: false, code }`,
+ * the code being one of `ASSERTION_REFUSALS`.
  */
 export function createAssertionFor({ identities, fetch }) {
   if (typeof identities?.idToken !== 'function') throw new TypeError('an identity store is required');
@@ -92,9 +109,9 @@ export function createAssertionFor({ identities, fetch }) {
       held = await identities.idToken(identityId);
     } catch {
       // Not carried: what the store threw may quote a token.
-      return null;
+      return refuse(ASSERTION_REFUSALS.ABSENT, 'assertion');
     }
-    if (!held.ok) return null;
+    if (!held.ok) return noAssertion(held.code, isLapsed(held));
     const signed = await requestAssertion({
       serviceUrl: IDENTITY_SERVICE.url,
       idToken: held.idToken,
@@ -102,6 +119,6 @@ export function createAssertionFor({ identities, fetch }) {
       challenge,
       fetch,
     });
-    return signed.ok ? signed.assertion : null;
+    return signed.ok ? signed.assertion : noAssertion(signed.code, signed.code === ASSERTION_CODES.UNVERIFIED_ID_TOKEN);
   };
 }

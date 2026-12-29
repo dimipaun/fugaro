@@ -26,6 +26,7 @@
 // behind it and nothing a reader would have to interpret.
 
 import { audienceOf } from '../../../shared/mobile-session/index.js';
+import { isPairedProjectId } from '../continuity/index.js';
 
 import { decodeBase64url } from './base64url.js';
 
@@ -84,6 +85,8 @@ export const PAYLOAD_CODES = Object.freeze({
   BAD_ENDPOINT: 'bad-endpoint',
   /** The address is not one this app could match an identity against. */
   BAD_EMAIL: 'bad-email',
+  /** The project id is not one a paired project could be held under. */
+  BAD_PROJECT_ID: 'bad-project-id',
   /** The nonce is not 32 bytes of unpadded base64url. */
   BAD_NONCE: 'bad-nonce',
   /** The fingerprint is not 32 bytes of unpadded base64url. */
@@ -137,6 +140,14 @@ function refuse(code, field) {
  * QR's own text can find.
  */
 export function readPairingPayload(text) {
+  return readInvitation(text, { version: PAYLOAD_VERSION, fields: PAYLOAD_FIELDS });
+}
+
+/**
+ * The same judgement for either spelling of an invitation: the QR's, or the
+ * link's (`link.js`), whose field set and version differ.
+ */
+export function readInvitation(text, { version, fields }) {
   if (typeof text !== 'string') return refuse(PAYLOAD_CODES.NOT_A_STRING);
   if (text.trim().length === 0) return refuse(PAYLOAD_CODES.EMPTY);
   if (text.length > PAYLOAD_MAX_LENGTH) return refuse(PAYLOAD_CODES.TOO_LONG);
@@ -154,7 +165,7 @@ export function readPairingPayload(text) {
   // silently, so the check is on the text where it is exact (see above) and the
   // needle is the **key**, `"field":`. A value is never followed by a colon, and
   // a field's name inside a longer key does not carry the quote.
-  for (const field of PAYLOAD_FIELDS) {
+  for (const field of fields) {
     if (occurrences(text, `"${field}":`) > 1) return refuse(PAYLOAD_CODES.DUPLICATE_FIELD, field);
   }
 
@@ -167,10 +178,10 @@ export function readPairingPayload(text) {
   // build does not know -- the old QR's `token`, `api_key` or `database_url` --
   // is refused whole, and never partially read.
   for (const key of Object.keys(raw)) {
-    if (PAYLOAD_FIELDS.includes(key)) continue;
+    if (fields.includes(key)) continue;
     return refuse(PAYLOAD_CODES.UNKNOWN_FIELD, ECHOABLE_FIELD.test(key) ? key : undefined);
   }
-  for (const field of PAYLOAD_FIELDS) {
+  for (const field of fields) {
     if (!Object.prototype.hasOwnProperty.call(raw, field)) return refuse(PAYLOAD_CODES.MISSING_FIELD, field);
   }
 
@@ -182,9 +193,10 @@ export function readPairingPayload(text) {
   const email = raw.email;
   const nonce = raw.nonce;
   const fingerprint = raw.consumer_key_fingerprint;
+  const projectId = raw.project_id;
 
   if (typeof v !== 'number') return refuse(PAYLOAD_CODES.BAD_TYPE, 'v');
-  if (v !== PAYLOAD_VERSION) return refuse(PAYLOAD_CODES.BAD_VERSION, 'v');
+  if (v !== version) return refuse(PAYLOAD_CODES.BAD_VERSION, 'v');
 
   if (typeof endpoint !== 'string') return refuse(PAYLOAD_CODES.BAD_TYPE, 'endpoint');
   if (endpoint.length === 0 || endpoint.length > ENDPOINT_MAX_LENGTH) return refuse(PAYLOAD_CODES.BAD_ENDPOINT, 'endpoint');
@@ -205,6 +217,11 @@ export function readPairingPayload(text) {
     return refuse(PAYLOAD_CODES.BAD_EMAIL, 'email');
   }
 
+  if (fields.includes('project_id')) {
+    if (typeof projectId !== 'string') return refuse(PAYLOAD_CODES.BAD_TYPE, 'project_id');
+    if (!isPairedProjectId(projectId)) return refuse(PAYLOAD_CODES.BAD_PROJECT_ID, 'project_id');
+  }
+
   if (typeof nonce !== 'string') return refuse(PAYLOAD_CODES.BAD_TYPE, 'nonce');
   if (!decodeBase64url(nonce, NONCE_BYTES).ok) return refuse(PAYLOAD_CODES.BAD_NONCE, 'nonce');
 
@@ -221,6 +238,7 @@ export function readPairingPayload(text) {
       email,
       nonce,
       consumerKeyFingerprint: fingerprint,
+      ...(projectId === undefined ? {} : { projectId }),
     }),
   });
 }

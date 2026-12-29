@@ -25,7 +25,7 @@
 //
 // **The assertion is a port.** The identity project's `/assertion` route is the
 // identity client's, and restore asks it for one too (K3): what arrives here is
-// `async ({ audience, challenge, identityId }) => assertion | null`, and the
+// `async ({ audience, challenge, identityId }) => assertion | { ok: false, code }`, and the
 // `identityId` it is handed is the matched identity's alone. Writing a second
 // client for one route would be a second place an identity's ID token leaves the
 // phone.
@@ -42,11 +42,13 @@
 // service has already deleted.
 
 import { REFUSAL_CODES, ROUTES, audienceOf } from '../../../shared/mobile-session/index.js';
-import { consumerKeyFingerprint, isHttpsEndpoint } from '../continuity/index.js';
+import { consumerKeyFingerprint, isHttpsEndpoint, isPairedProjectId } from '../continuity/index.js';
+import { ASSERTION_REFUSALS, HTTP_CODES, bounded } from '../identity/index.js';
 import { SESSION_CODES, createProjectSession } from '../session/index.js';
 
 import { encodeBase64url } from './base64url.js';
-import { PAYLOAD_CODES, readPairingPayload } from './payload.js';
+import { BAD_LINK, readInvite } from './link.js';
+import { PAYLOAD_CODES } from './payload.js';
 
 /** The bytes a device's Ed25519 public key is: C1's `DevicePublicKeySize`. */
 export const DEVICE_PUBLIC_KEY_BYTES = 32;
@@ -70,6 +72,8 @@ export const PAIR_CODES = Object.freeze({
   ...PAYLOAD_CODES,
   ...SESSION_CODES,
   ...CONTRACT_CODES,
+  /** An opened link that is not an invitation. */
+  BAD_LINK,
   /** No held identity's address matches the invite (see `no_identity`'s screen). */
   NO_IDENTITY: 'no_identity',
   /** The address matches only an Apple private-relay identity (D2785). */
@@ -78,6 +82,10 @@ export const PAIR_CODES = Object.freeze({
   IDENTITY_UNAVAILABLE: 'identity_unavailable',
   /** The identity project answered no assertion for the nonce. */
   ASSERTION_ABSENT: 'assertion_absent',
+  /** The account's session is over, so it can prove nothing until it signs in again. */
+  SIGN_IN_AGAIN: 'sign_in_again',
+  /** This phone holds the project at another address, which an invitation may not replace. */
+  HELD_ELSEWHERE: 'held_elsewhere',
   /** The returned consumer key does not hash to the QR's fingerprint (O16). */
   CONSUMER_KEY_MISMATCH: 'consumer_key_mismatch',
   /** A 200 whose body is not the shape this module reads. */
@@ -226,6 +234,21 @@ function safeJson(body) {
   }
 }
 
+/** C1's refusal, or `unknown_code` for a body that is not one. */
+function serviceRefusal(parsed) {
+  const code = parsed?.code;
+  if (typeof code !== 'string' || !REFUSAL_CODES.includes(code)) return refuse(PAIR_CODES.UNKNOWN_CODE, 'code');
+  const accepted = acceptedProvidersOf(parsed.accepted_providers);
+  return Object.freeze({
+    ok: false,
+    code,
+    field: 'response',
+    // Carried so the screen can name them (`screenFor`'s acceptedProviders);
+    // C1 sends the list only on this one code.
+    ...(accepted === undefined ? {} : { acceptedProviders: accepted }),
+  });
+}
+
 /**
  * One pair answer, read as the bootstrap values a session is built from -- or as
  * a refusal.
@@ -238,19 +261,7 @@ function safeJson(body) {
  */
 export function parsePairResponse({ status, body, consumerKeyFingerprint: pinned } = {}) {
   const parsed = safeJson(body);
-  if (status !== 200) {
-    const code = parsed?.code;
-    if (typeof code !== 'string' || !REFUSAL_CODES.includes(code)) return refuse(PAIR_CODES.UNKNOWN_CODE, 'code');
-    const accepted = acceptedProvidersOf(parsed.accepted_providers);
-    return Object.freeze({
-      ok: false,
-      code,
-      field: 'response',
-      // Carried so the screen can name them (`screenFor`'s acceptedProviders);
-      // C1 sends the list only on this one code.
-      ...(accepted === undefined ? {} : { acceptedProviders: accepted }),
-    });
-  }
+  if (status !== 200) return serviceRefusal(parsed);
   if (!isPlainObject(parsed)) return refuse(PAIR_CODES.BAD_RESPONSE, 'response');
   if (typeof pinned !== 'string' || pinned === '') return refuse(PAIR_CODES.BAD_CONFIG, 'consumerKeyFingerprint');
   const derived = consumerKeyFingerprint(parsed.consumer_public_key);
@@ -289,28 +300,91 @@ export function parsePairResponse({ status, body, consumerKeyFingerprint: pinned
   });
 }
 
-/** One request, one answer's status and body -- or the network's refusal. */
-async function send(request, fetch) {
-  let response;
-  try {
-    response = await fetch(request.url, { method: request.method, headers: request.headers, body: request.body });
-  } catch {
-    return refuse(PAIR_CODES.NETWORK, 'network');
-  }
-  let body;
-  try {
-    body = await response.text();
-  } catch {
-    return refuse(PAIR_CODES.NETWORK, 'network');
-  }
-  return Object.freeze({ ok: true, status: response.status, body });
+/** One request, one answer's status and body -- or a refusal that names the `step` it stopped. */
+async function send(request, fetch, step) {
+  const answer = await bounded((signal) => fetch(request.url, {
+    method: request.method,
+    headers: request.headers,
+    body: request.body,
+    // Another host's answer is not this project's, and no cookie goes with an assertion.
+    redirect: 'error',
+    credentials: 'omit',
+    signal,
+  }));
+  if (answer.ok) return answer;
+  return refuse(answer.code === HTTP_CODES.BAD_RESPONSE ? PAIR_CODES.BAD_RESPONSE : PAIR_CODES.NETWORK, step);
 }
 
 /**
- * Pair one project from a scanned QR, and hand back the session C2's port
+ * The invited identity and one fresh assertion for it. A refusal after the
+ * identity was chosen names it, so the person can sign in to that one again.
+ */
+async function prove({ payload, identities, assertionFor }) {
+  const listed = await identities.list();
+  if (!listed.ok) return refuse(PAIR_CODES.IDENTITY_UNAVAILABLE, 'identities');
+  const picked = pickIdentity({ identities: listed.identities, email: payload.email });
+  if (!picked.ok) return picked;
+  const identityId = picked.identity.id;
+  let assertion;
+  try {
+    assertion = await assertionFor({ audience: audienceOf(payload.endpoint), challenge: payload.nonce, identityId });
+  } catch {
+    // What the identity client threw is not carried: it may quote a token.
+    assertion = null;
+  }
+  if (typeof assertion === 'string' && assertion !== '') return Object.freeze({ ok: true, identityId, assertion });
+  let code = PAIR_CODES.ASSERTION_ABSENT;
+  if (assertion?.code === ASSERTION_REFUSALS.NETWORK) code = PAIR_CODES.NETWORK;
+  if (assertion?.code === ASSERTION_REFUSALS.SIGN_IN_AGAIN) code = PAIR_CODES.SIGN_IN_AGAIN;
+  return Object.freeze({ ...refuse(code, 'assertion'), identityId });
+}
+
+/** The invitation's role, as C1 spells one: a newer project's own word is shown as it is. */
+const ROLE_RE = /^[a-z][a-z_-]{0,31}$/;
+
+/**
+ * Ask the project what an invitation is for, before accepting it: the project,
+ * the role and the expiry. It uses nothing up. `text` and the ports are
+ * `pairProject`'s.
+ */
+export async function lookupInvite({ text, identities, assertionFor, fetch } = {}) {
+  const read = readInvite(text);
+  if (!read.ok) return read;
+  const { payload } = read;
+  if (typeof identities?.list !== 'function') return refuse(PAIR_CODES.BAD_CONFIG, 'identities');
+  if (typeof assertionFor !== 'function') return refuse(PAIR_CODES.BAD_CONFIG, 'assertionFor');
+  if (typeof fetch !== 'function') return refuse(PAIR_CODES.BAD_CONFIG, 'fetch');
+
+  const proved = await prove({ payload, identities, assertionFor });
+  if (!proved.ok) return proved;
+  const { identityId, assertion } = proved;
+  const answer = await send({
+    url: `${payload.endpoint}${ROUTES.INVITE}`,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ assertion, endpoint: payload.endpoint, nonce: payload.nonce }),
+  }, fetch, 'lookup');
+  if (!answer.ok) return answer;
+  if (answer.status !== 200) return Object.freeze({ ...serviceRefusal(safeJson(answer.body)), identityId });
+
+  const found = safeJson(answer.body);
+  if (!isPlainObject(found)) return refuse(PAIR_CODES.BAD_RESPONSE, 'response');
+  if (!isPairedProjectId(found.project_id) || (payload.projectId ?? found.project_id) !== found.project_id) {
+    return refuse(PAIR_CODES.BAD_RESPONSE, 'project_id');
+  }
+  if (typeof found.role !== 'string' || !ROLE_RE.test(found.role)) return refuse(PAIR_CODES.BAD_RESPONSE, 'role');
+  const expiresAt = typeof found.expires_at === 'string' ? Date.parse(found.expires_at) : NaN;
+  if (Number.isNaN(expiresAt)) return refuse(PAIR_CODES.BAD_RESPONSE, 'expires_at');
+  return Object.freeze({ ok: true, projectId: found.project_id, role: found.role, expiresAt });
+}
+
+/**
+ * Pair one project from an invitation, and hand back the session C2's port
  * describes -- or the refusal a screen is chosen by.
  *
- * `text` is the QR's own text, judged first by `payload.js`; `identities` is
+ * `text` is the QR's own text or the link, judged first; `heldEndpoint` answers
+ * where a project's key was last paired, or null, and a key held for the same
+ * place (or for none on record) is replaced; `identities` is
  * M1's store (`list()`), of which only the matching identity is ever used;
  * `assertionFor` is the identity project's client (see the header); `deviceKey`
  * and `projectStore` are M3's stores; `ed25519` is M0's Ed25519 port, which
@@ -332,8 +406,9 @@ export async function pairProject({
   fetch,
   now,
   priorDeviceIdToken,
+  heldEndpoint = async () => null,
 } = {}) {
-  const read = readPairingPayload(text);
+  const read = readInvite(text);
   if (!read.ok) return read;
   const { payload } = read;
 
@@ -347,19 +422,27 @@ export async function pairProject({
   if (typeof fetch !== 'function') return refuse(PAIR_CODES.BAD_CONFIG, 'fetch');
   const audience = audienceOf(payload.endpoint);
   if (audience === null) return refuse(PAIR_CODES.BAD_ENDPOINT, 'endpoint');
-
-  const listed = await identities.list();
-  if (!listed.ok) return refuse(PAIR_CODES.IDENTITY_UNAVAILABLE, 'identities');
-  const picked = pickIdentity({ identities: listed.identities, email: payload.email });
-  if (!picked.ok) return picked;
-  const identityId = picked.identity.id;
+  const heldElsewhere = async (projectId) => {
+    const held = await heldEndpoint(projectId);
+    return held !== null && audienceOf(held) !== audience;
+  };
+  // Asked before anything is sent, so the invitation is not used up for nothing.
+  if (payload.projectId !== undefined && (await heldElsewhere(payload.projectId))) {
+    return refuse(PAIR_CODES.HELD_ELSEWHERE, 'project_id');
+  }
 
   // The device's own key first, because the request carries its public half: the
   // seed is drawn here and adopted under the project's id once the answer names
   // it. Every failure below forgets the seed, and until the adopt no item exists
   // to forget -- a pairing that stopped before the project answered leaves
   // nothing on the phone.
-  const seed = ed25519.utils.randomSecretKey();
+  let seed;
+  try {
+    seed = ed25519.utils.randomSecretKey();
+  } catch {
+    // An engine with no secure random source throws here.
+    return refuse(PAIR_CODES.BAD_CONFIG, 'seed');
+  }
   if (!(seed instanceof Uint8Array) || seed.length !== DEVICE_KEY_SEED_BYTES) {
     return refuse(PAIR_CODES.BAD_CONFIG, 'seed');
   }
@@ -368,14 +451,9 @@ export async function pairProject({
     return refuse(PAIR_CODES.BAD_CONFIG, 'devicePublicKey');
   }
 
-  let assertion;
-  try {
-    assertion = await assertionFor({ audience, challenge: payload.nonce, identityId });
-  } catch {
-    // What the identity client threw is not carried: it may quote a token.
-    return refuse(PAIR_CODES.ASSERTION_ABSENT, 'assertion');
-  }
-  if (typeof assertion !== 'string' || assertion === '') return refuse(PAIR_CODES.ASSERTION_ABSENT, 'assertion');
+  const proved = await prove({ payload, identities, assertionFor });
+  if (!proved.ok) return proved;
+  const { identityId, assertion } = proved;
 
   const built = buildPairRequest({
     endpoint: payload.endpoint,
@@ -385,30 +463,35 @@ export async function pairProject({
     priorDeviceIdToken,
   });
   if (!built.ok) return built;
-  const answer = await send(built.request, fetch);
+  const answer = await send(built.request, fetch, 'pair');
   if (!answer.ok) return answer;
 
   const parsed = parsePairResponse({ ...answer, consumerKeyFingerprint: payload.consumerKeyFingerprint });
-  if (!parsed.ok) return parsed;
+  if (!parsed.ok) return Object.freeze({ ...parsed, identityId });
+  if (payload.projectId !== undefined && parsed.projectId !== payload.projectId) {
+    return refuse(PAIR_CODES.BAD_RESPONSE, 'project_id');
+  }
+  if (await heldElsewhere(parsed.projectId)) return refuse(PAIR_CODES.HELD_ELSEWHERE, 'project_id');
 
   // A re-pair is the one case where a key for this project is already held: the
   // service retires the old device node as it writes the new one, so the local
   // seed has to go with it. Adopting over it would be refused (`already-held`)
   // and the phone would be left holding a key that signs for a node the project
-  // just deleted -- a dead device and a new node whose key was discarded. The
-  // delete is the caller's own signal (`priorDeviceIdToken`), and it is
-  // unconditional: deleting an item that is not there is a no-op.
-  if (priorDeviceIdToken !== undefined) await deviceKey.delete(parsed.projectId);
+  // just deleted -- a dead device and a new node whose key was discarded. After
+  // a restart there is no ID token to name the old node with, and the same holds:
+  // the invitation is used by now, so the only key worth keeping is the new one.
+  await deviceKey.delete(parsed.projectId);
 
   const adopted = await deviceKey.adopt(parsed.projectId, seed);
-  if (!adopted.ok) return adopted;
+  // The invitation is used by now, whatever the store's own code is.
+  if (!adopted.ok) return refuse(PAIR_CODES.STORE_FAILED, 'deviceKey');
   const forget = async () => {
     await deviceKey.delete(parsed.projectId);
   };
   const stored = await projectStore.put(parsed.projectId, parsed.refreshToken);
   if (!stored.ok) {
     await forget();
-    return stored;
+    return refuse(PAIR_CODES.STORE_FAILED, 'refreshToken');
   }
   const created = createProjectSession({
     projectId: parsed.projectId,
@@ -425,7 +508,7 @@ export async function pairProject({
   if (!created.ok) {
     await projectStore.delete(parsed.projectId);
     await forget();
-    return created;
+    return refuse(PAIR_CODES.BAD_RESPONSE, created.field);
   }
   return Object.freeze({
     ok: true,

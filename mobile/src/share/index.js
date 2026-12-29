@@ -17,6 +17,7 @@ export {
   SHARE_KINDS,
   SHARE_PREFIX,
   createShareReceiver,
+  isShareLink,
   readShare,
   shareDraft,
 } from './receive.js';
