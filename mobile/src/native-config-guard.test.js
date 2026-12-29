@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
 
-import { ID_VARIABLES, NATIVE_CONFIG_VARIABLES, resolveConfig } from '../app.config.js';
+import { IDENTITY_API_KEY_VARIABLE, ID_VARIABLES, NATIVE_CONFIG_VARIABLES, resolveConfig } from '../app.config.js';
 import {
   GOOGLE_SERVICES_FIELD,
   NATIVE_CONFIG_README_SECTION,
@@ -43,11 +43,15 @@ writeFileSync(androidFile, '{}\n');
 writeFileSync(iosFile, '<plist/>\n');
 after(() => rmSync(dir, { recursive: true, force: true }));
 
+/** The identity project's API key a build requires, synthetic. */
+const API_KEY = { [IDENTITY_API_KEY_VARIABLE]: `AIza${'x'.repeat(35)}` };
+
 /** An environment as EAS's build servers present it to `app.config.js`. */
 const build = (extra = {}) => ({
   EAS_BUILD: 'true',
   [ID_VARIABLES.ios]: IOS,
   [ID_VARIABLES.android]: ANDROID,
+  ...API_KEY,
   ...extra,
 });
 
@@ -215,6 +219,7 @@ test('nothing is required when neither switch is set', () => {
     FUGARO_REQUIRE_IDS: '1',
     [ID_VARIABLES.ios]: IOS,
     [ID_VARIABLES.android]: ANDROID,
+    ...API_KEY,
     [NATIVE_CONFIG_VARIABLES.android]: androidFile,
     [NATIVE_CONFIG_VARIABLES.ios]: iosFile,
   });
