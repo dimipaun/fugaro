@@ -629,6 +629,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 		go func() {
 			defer wg.Done()
 			sh.projSM, sh.projSecrets, sh.projOK = doctorProjectSecrets(c, lc)
+			sh.workflowSecrets, sh.workflowOK = doctorWorkflowSecrets(c, lc, sh.projSM)
 		}()
 		sh.repoSecrets = doctorSecrets(cmd, lc)
 		wg.Wait()
@@ -1262,6 +1263,28 @@ func doctorProjectSecrets(ctx context.Context, lc *localcfg.Config) (sm *gcp.Sec
 	}
 	slices.SortFunc(list, func(a, b gcp.SecretInfo) int { return strings.Compare(a.ID, b.ID) })
 	return client, list, true
+}
+
+// doctorWorkflowSecrets lists the fugaro_p_<name> containers of the names
+// workflow_secrets holds, each given its logical name as a label because the
+// intake writes none. ok is false when the listing failed.
+func doctorWorkflowSecrets(ctx context.Context, lc *localcfg.Config, sm *gcp.Secrets) (out []gcp.SecretInfo, ok bool) {
+	if len(lc.WorkflowSecrets) == 0 {
+		return nil, true
+	}
+	if sm == nil {
+		return nil, false
+	}
+	stored, err := workflowSecretContainers(ctx, sm)
+	if err != nil {
+		return nil, false
+	}
+	for _, name := range slices.Sorted(maps.Keys(lc.WorkflowSecrets)) {
+		if s, held := stored[name]; held {
+			out = append(out, gcp.SecretInfo{ID: s.ID, Labels: map[string]string{gcp.LabelSecret: name}, Latest: s.Latest})
+		}
+	}
+	return out, true
 }
 
 // doctorManagedSet is every container Fugaro manages in the project — the

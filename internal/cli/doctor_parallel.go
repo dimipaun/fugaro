@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -22,7 +23,11 @@ type doctorShared struct {
 	projSM      *gcp.Secrets
 	projSecrets []gcp.SecretInfo
 	projOK      bool
-	repoSecrets []secretEntry
+	// workflowSecrets are the fugaro_p_<name> containers, each labelled with its
+	// logical name as projSecrets are; workflowOK is whether they were listed.
+	workflowSecrets []gcp.SecretInfo
+	workflowOK      bool
+	repoSecrets     []secretEntry
 }
 
 type doctorStage struct {
@@ -249,11 +254,12 @@ func doctorCheckoutStage(ctx context.Context, in doctorStageInputs) doctorStageO
 		// an invalid one already failed its own check.
 		if rf != nil && rf.Cfg != nil {
 			if facts, ok := doctorRepoSecretsOf(lc, rf, repo); ok {
-				add(doctorProjectSecretStoredChecks(ctx, lc, facts, sh.repoSecrets, sh.projSecrets, sh.projOK)...)
+				stored, storedOK := slices.Concat(sh.projSecrets, sh.workflowSecrets), sh.projOK && sh.workflowOK
+				add(doctorProjectSecretStoredChecks(ctx, lc, facts, sh.repoSecrets, stored, storedOK)...)
 				if c := doctorProjectSecretScopeCheck(ctx, lc, facts, sh.repoSecrets, sh.projSecrets); c != nil {
 					add(*c)
 				}
-				add(doctorSecretScopeChecks(facts, sh.repoSecrets, sh.projSecrets, sh.projOK)...)
+				add(doctorSecretScopeChecks(facts, sh.repoSecrets, stored, storedOK)...)
 				add(doctorBitbucketDirect(ctx, lc, repo, rf.Cfg.Git.Provider)...)
 			}
 		}

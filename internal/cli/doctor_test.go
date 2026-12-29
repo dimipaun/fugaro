@@ -23,9 +23,11 @@ import (
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/pricing/catalog"
+	"github.com/dimipaun/fugaro/internal/secretname"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -1774,6 +1776,41 @@ func TestDoctorProjectSecretStoredPassesWithEitherCopy(t *testing.T) {
 	}
 	if out := string(r.sm.Latest(gcp.SecretID(slug, "github-app-key"))); out != "" {
 		t.Fatalf("a repository copy exists: %q", out)
+	}
+}
+
+// A workflow secret the project stores as fugaro_p_<name> is stored, and one
+// whose container has no version is still missing (#7362).
+func TestDoctorProjectSecretStoredCountsAWorkflowSecret(t *testing.T) {
+	for _, stored := range []bool{true, false} {
+		r := newDoctorRig(t)
+		dir := checkoutWith(t, map[string]string{"fugaro.yaml": checkoutYAML("github", "oauth", "aurora", ", secrets: [{ name: registry-password, env: REGISTRY_PASSWORD }]")})
+		testutil.Git(t, dir, "remote", "set-url", "origin", "https://github.com/acme/app.git")
+		addLocalLines(t, r, projectSecretsConfig+"workflow_secrets:\n  registry-password:\n    allow_data_to: [acme/app]\n")
+		putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
+		id, err := secretname.Project("registry-password")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var value []byte
+		if stored {
+			value = []byte("stored")
+		}
+		r.sm.Seed(id, map[string]string{intake.LabelScope: string(intake.ScopeShared), intake.LabelWorkflowSecret: intake.WorkflowSecretMarker}, value)
+
+		out, _, _ := execute(t, "doctor", "--json")
+		var o doctorOutput
+		if err := json.Unmarshal([]byte(out), &o); err != nil {
+			t.Fatalf("json: %v\n%s", err, out)
+		}
+		c, ok := doctorCheckByID(o.Checks, "project-secret-stored")
+		if !ok || c.OK != stored || (!stored && !strings.Contains(c.Problem, "registry-password")) {
+			t.Errorf("stored=%v: project-secret-stored = %+v", stored, c)
+		}
+		scope, ok := doctorCheckByID(o.Checks, "secret-scope")
+		if !ok || strings.Contains(scope.Problem, "registry-password — project scope") != stored {
+			t.Errorf("stored=%v: secret-scope = %+v", stored, scope)
+		}
 	}
 }
 

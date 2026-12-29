@@ -3773,8 +3773,8 @@ func resolvedRefConfig(env *cloudEnv, spec *task.Spec, data []byte) *config.Conf
 }
 
 // forgeRefConfig is cascadeRefConfig for a launch with no checkout: the same
-// document, read at the forge as the job decision reads it. Only
-// slipCredentialNames asks it.
+// document, read at the forge as the job decision reads it. slipCredentialNames
+// and launchRunModels ask it.
 func forgeRefConfig(ctx context.Context, env *cloudEnv, spec *task.Spec) *config.Config {
 	if spec.Ref == "" || checkoutRoot(ctx, spec.Repo) != "" {
 		return nil
@@ -6903,7 +6903,7 @@ func slipCredentialNames(ctx context.Context, env *cloudEnv, spec *task.Spec) ([
 			len(chainGrantSources(env.routes(ctx), launchRunModels(ctx, env, spec), spec.Repo)) == 0 {
 			// The service refuses every call of a slip that covers no source,
 			// where a run with no slip is served the project's own.
-			return nil, "no source of its models can be named without a checkout"
+			return nil, "no source of its models can be named: no model it is known to call is in model_routing"
 		}
 	}
 	if co == nil {
@@ -6963,13 +6963,12 @@ func launchCraftModelLayers(env *cloudEnv, co *config.Config) []craft.Layer {
 // disagree about what one configuration means.
 func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []string {
 	cfg := launchLevelsConfig(ctx, env, spec)
-	// A resume with no checkout takes its models from the file at the ref, where
-	// the project layer's apply: a resume with no grant leaves its pause unmarked
-	// and is refused at its launch (D5181).
-	if spec.Resumes != "" {
-		if co := forgeRefConfig(ctx, env, spec); co != nil {
-			cfg = co
-		}
+	// A launch with no checkout takes its models from the file at the ref, where
+	// the project layer's apply: one that knows none asks for no slip, and a pool
+	// serves only under a slip (D5181, #7365).
+	co := forgeRefConfig(ctx, env, spec)
+	if co != nil {
+		cfg = co
 	}
 	if cfg == nil {
 		return nil
@@ -6997,7 +6996,7 @@ func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []stri
 	add(spec.Overrides.Model)
 	// Alone and with no file read, these are not the run's models but the few
 	// this launch happens to know: a slip for them would refuse all the others.
-	if len(models) > 0 || launchFileConfig(ctx, env, spec) != nil {
+	if len(models) > 0 || co != nil || launchFileConfig(ctx, env, spec) != nil {
 		for _, model := range roles {
 			add(model)
 		}
@@ -7160,10 +7159,20 @@ func chainRequiresPool(table routing.Table, models []string, repo string) bool {
 }
 
 // requiresPool is chainRequiresPool for one launch. A resume never does: its
-// pool is the paused run's (D3191).
+// pool is the paused run's (D3191). A launch whose models could not be read
+// does where every entry of the table is the launcher's pool alone.
 func (e *cloudEnv) requiresPool(ctx context.Context, spec *task.Spec) bool {
-	return spec.Resumes == "" && e.lc != nil && len(e.lc.ModelRouting) > 0 &&
-		chainRequiresPool(e.routes(ctx), launchRunModels(ctx, e, spec), spec.Repo)
+	if spec.Resumes != "" || e.lc == nil || len(e.lc.ModelRouting) == 0 {
+		return false
+	}
+	table, models := e.routes(ctx), launchRunModels(ctx, e, spec)
+	if len(models) > 0 {
+		return chainRequiresPool(table, models, spec.Repo)
+	}
+	return len(table) > 0 && !slices.ContainsFunc(table, func(entry routing.Entry) bool {
+		// A pattern resolves to its own entry.
+		return !chainRequiresPool(table, []string{entry.Match}, spec.Repo)
+	})
 }
 
 // poolGate refuses a `--pool` no chain can resolve (CS12, D3176 as amended):
