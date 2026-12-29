@@ -57,7 +57,7 @@ As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `6584d4
 | image-env | not counted | owner Check 291 |
 | image-setup-skill | not counted | owner Check 500 (501 waived 2026-12-27) |
 | in-run-targeted-verify | 8/8 | owner-run TV4's measurement of a documents-only change's compile peak (docs/test-time/measurement.md); no release ships TV6 without fixes-after-0-41-0 T4 (D4185) |
-| issue-6687 | 7/7 | owner-run Check 1770; docs/issue-6687 |
+| issue-6687 | 7/7 | Check 1770 failed on 0.51.0: a paused run that reads another repository is not resumed; docs/issue-6687 |
 | issue-mine | not counted | owner re-runs of Checks 470 (its issue-record read and two human steps), 471 (its cache-cleared row) and 472 (at size) |
 | job-launch-grant | 16/16 | owner-run Check 1451 (steps 1 and 2 passed 2026-12-22, run 43e3, owner launcher; step 3 and a non-owner launcher owed; 1452 waived 2026-12-27); CL3, DOC1 and DOC2 are on `main` (0.46.0); the rest is released in 0.45.0; docs/job-launch-grant |
 | keys-through-service | 17/17 | owner-run Check 50 (781 passed, 780 waived 2026-12-26; Check 50 flips the Claude-through-a-provider refusal, release A; its script fixes are on `main`, #4470, #4472); `R-entry-name` is a conditional amendment, not counted; KS6, KS9 and KS10 withdrawn (2026-11-20, replaced by model-credentials-routing); D3000–D3015 answered 2026-11-19 and 2026-11-20; two releases |
