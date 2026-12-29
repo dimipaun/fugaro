@@ -63,10 +63,11 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 	section := flattenDoc(docSection(t, "SECURITY.md", s, miSecurityHeading))
 	for _, want := range []string{
 		// The runtime dependency (F2, D2798), the second public service (F31,
-		// O8) and the five routes it serves.
+		// O8) and the six routes it serves.
 		"**A phone that pairs by identity is served by a second, public Cloud Run service, and the identity project is a runtime dependency of pairing and restore",
 		"`fugaro-mobile`",
 		"`/mobile/v1/pair`",
+		"`/mobile/v1/invite`",
 		"`/mobile/v1/refresh`",
 		"`/mobile/v1/restore/challenge`",
 		"`/mobile/v1/restore`",
@@ -136,6 +137,7 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		// The O14 last-grant revocation, and the off switch.
 		"**Revoking a person's last roster grant ends their mobile access (O14).**",
 		"deletes the member record, every device node of that address and every refresh family",
+		"and any invitation still open for it",
 		"`mobile.enabled: false`",
 		"`mobile_disabled`",
 		// The strict switch, which is the per-project answer to F8.

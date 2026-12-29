@@ -8,11 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
-	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -42,24 +40,26 @@ import (
 //     is refused here. A refusal up to this line names no caller and writes no
 //     audit line — nothing was verified, which is the rule the identity routes
 //     already keep (identity_pair.go).
-//  3. the INVITE's nonce, consumed once (C1's InviteStore over P2's node): a
-//     nonce that is unknown, already spent or past its ten minutes is one
-//     answer, because a distinct one would tell a caller which nonces a project
-//     has seen. It is spent BEFORE the policy is applied, and that is
-//     deliberate: two credsvc instances must not both honour one invitation,
-//     and an invitation a refusal consumed is an invitation the admin sends
-//     again.
+//  3. the INVITATION, read and not spent: the address verified, the invitation on
+//     record, for that address, unused, not expired, and an admin's own where the
+//     project is strict (docs/mobile-identity-pairing/pairing-rules.md, R4). Any
+//     other account learns only that it is not theirs (R7).
 //  4. the POLICY (P6's `mobile.*` through C1's Policy): the surface on, the
 //     provider accepted, the address trusted, the sign-in recent enough, the
 //     roster's role, and the identity this project accepted first for the
-//     address (mobile_policy.go).
+//     address (mobile_policy.go). Then the MARK, just before the first write: a
+//     compare-and-set on the invitation's one node, so exactly one phone wins,
+//     and every later failure puts the invitation back (R5).
+//     mobileInvitation is steps 2 to 4 without the mark, and the lookup route is
+//     that function and an answer.
 //  5. the FIRST-USE RECORD: provider and sub written into the member record the
 //     invitation created, which outlives every device of that address (D2791 as
 //     amended by O14).
 //  6. the DEVICE: a fresh uid, the device's public key on the node the rules
 //     read (O6), the roster's role on it, and the retirement of the device the
 //     request named as its predecessor.
-//  7. the SESSION: a refresh family (P4's store) and a first custom token
+//  7. the SESSION: the policy asked again now that the device is written, so a
+//     person removed meanwhile keeps no phone (R9), a refresh family (P4's store) and a first custom token
 //     (P4's minter, the device-only signer account of O8), and the answer that
 //     carries them with the consumer public key and the project's own two
 //     bootstrap values.
@@ -72,7 +72,7 @@ import (
 // credentiallessPurpose). The status is the wire vocabulary's own word for what
 // happened, because that set is closed and an operator greps one vocabulary:
 // `not_admitted` for a caller the project does not admit (the policy's refusals
-// and a spent nonce), `request_refused` for a call this route cannot read, and
+// and an invitation this caller cannot use), `request_refused` for a call this route cannot read, and
 // `state_unavailable` for the service's own failure — a node nobody could read,
 // a member record that could not be written, a mint that failed.
 //
@@ -94,22 +94,9 @@ import (
 // holds no key source of its own.
 
 const (
-	// mobileInviteRoot is where the invitations live: the node `fugaro pair`
-	// writes (P2, its pairInviteRoot), keyed by the ADDRESS the invitation is
-	// for. It is spelled again here rather than imported for mobileMemberRoot's
-	// reason (mobile_member.go): the two sides share a node and not a library.
-	//
-	// The key is the address and NOT the nonce, which is why Consume reads the
-	// whole root and spends the entry it finds: C1's InviteStore is asked by
-	// nonce, and a node keyed by the nonce would be a second node for one
-	// invitation and a second writer to keep in step.
-	mobileInviteRoot = "config/admin/invites"
-
-	// mobileInviteVersion is the invite node's own version (P2's
-	// pairInviteVersion). A node of another version is refused rather than read
-	// as though it were this one: what an invitation means is a contract between
-	// the CLI that wrote it and this route.
-	mobileInviteVersion = 1
+	// mobileUndoTimeout bounds the undo of a failed pairing, which runs on a
+	// context of its own: a phone that hung up must not keep the undo from landing.
+	mobileUndoTimeout = 10 * time.Second
 
 	// mobileConsumerKeyPath is the node the publish path writes the mailbox
 	// consumer's public key at (P2's pairConsumerKeyPath). The pairing answers
@@ -143,20 +130,6 @@ const (
 	mobileRefusalStatus = http.StatusForbidden
 )
 
-// mobileInviteNode is one invite node as the database holds it: P2's pairInvite
-// shape, member for member. The two times are RFC3339 strings and the role is a
-// name, because the node is written by a CLI for people to read as well as by
-// this route (P2's own note on the shape).
-type mobileInviteNode struct {
-	V                 int      `json:"v"`
-	Email             string   `json:"email"`
-	Role              string   `json:"role"`
-	Nonce             string   `json:"nonce"`
-	ExpiresAt         string   `json:"expires_at"`
-	AcceptedProviders []string `json:"accepted_providers"`
-	At                string   `json:"at"`
-}
-
 // MobileConsumerKeyNode is what the publish path writes at mobileConsumerKeyPath:
 // the mailbox consumer's public half, one unpadded base64url string of the 32
 // bytes an Ed25519 public key is.
@@ -189,143 +162,139 @@ type MobileDeviceNode struct {
 	At        string `json:"at"`
 }
 
-// rtdbInviteStore is C1's InviteStore over the installation's database: the
-// invitations `fugaro pair` wrote, and the one spend a pairing makes.
-//
-// The spend is one compare-and-set on the ROOT, and that is what makes single
-// use real rather than local: two credsvc instances that read the same root both
-// see the invitation, the first write wins and the second's ETag no longer
-// matches, so the loser re-reads, finds no entry with that nonce and answers
-// nonce_expired. A store that remembered spent nonces in process memory would be
-// a store two instances could both pass through (C1's own reason for the
-// interface).
+// rtdbInviteStore is C1's InviteStore over the installation's database. The
+// project is not read: an installation's database is one project's own.
 type rtdbInviteStore struct{ db creds.DB }
 
 // NewMobileInviteStore is the store a deployment wires into MobilePairDeps (I1),
 // over the same database client the service's other nodes are read with.
 func NewMobileInviteStore(db creds.DB) mobilesession.InviteStore { return rtdbInviteStore{db: db} }
 
-// Consume returns the invite the nonce names and spends it, in one write.
-//
-// The project is not read: an installation's database is one project's own, so
-// the root this store reads is already the project's (C1's parameter is the
-// caller's spelling of what the deployment knows).
-//
-// The expiry is deliberately NOT checked here (C1's rule): this store answers
-// what the node says, and the route answers nonce_expired for a value past its
-// time — one refusal, one place, and a store that refused an expired invite
-// would leave it in the node for the next caller to find.
-func (s rtdbInviteStore) Consume(ctx context.Context, _, nonce string) (mobilesession.Invite, bool, error) {
-	if nonce == "" {
-		return mobilesession.Invite{}, false, nil
+// Find reads every invitation, because an invitation must be found whoever
+// presents it: a caller with another address is told so (R7), and only the nonce
+// they hold names the node. A node this release cannot read is skipped unless it
+// is the one the nonce names, so one bad invitation refuses nobody else's.
+func (s rtdbInviteStore) Find(ctx context.Context, _, nonce string) (mobilesession.Invite, bool, error) {
+	var root map[string]json.RawMessage
+	if _, _, err := s.db.GetETag(ctx, mobilesession.InviteRoot, &root); err != nil {
+		return mobilesession.Invite{}, false, &mobileStoreFault{Path: mobilesession.InviteRoot, Err: err}
 	}
-	for range creds.DefaultAttempts {
-		var root map[string]json.RawMessage
-		etag, found, err := s.db.GetETag(ctx, mobileInviteRoot, &root)
-		if err != nil {
-			return mobilesession.Invite{}, false, &mobileStoreFault{Path: mobileInviteRoot, Err: err}
-		}
-		if !found {
-			return mobilesession.Invite{}, false, nil
-		}
-		key, invite, ok, err := mobileInviteByNonce(root, nonce)
-		if err != nil {
-			return mobilesession.Invite{}, false, err
-		}
-		if !ok {
-			return mobilesession.Invite{}, false, nil
-		}
-		remaining := make(map[string]json.RawMessage, len(root)-1)
-		for k, v := range root {
-			if k != key {
-				remaining[k] = v
-			}
-		}
-		// An emptied root is deleted rather than left as an empty object: the
-		// node is a list of invitations, and a project with none is a project
-		// whose node is not there (the state P2's first invitation finds).
-		var write any = remaining
-		if len(remaining) == 0 {
-			write = nil
-		}
-		if err := s.db.PutIfMatch(ctx, mobileInviteRoot, etag, write); err != nil {
-			if errors.Is(err, rtdb.ErrPrecondition) {
-				continue
-			}
-			return mobilesession.Invite{}, false, &mobileStoreFault{Path: mobileInviteRoot, Err: err}
-		}
-		return invite, true, nil
-	}
-	return mobilesession.Invite{}, false, &mobileStoreFault{Path: mobileInviteRoot, Err: creds.ErrContention}
-}
-
-// mobileInviteByNonce finds the entry one nonce names and reads it.
-//
-// The search is lenient and the read is strict, which is the pair that keeps one
-// unreadable invitation from refusing every pairing: the nonce is looked for with
-// a reader that knows one member, and only the entry it finds is decoded as the
-// whole shape — a node this release cannot read is then a fault, and a NEIGHBOUR
-// of it that nobody asked for is not.
-//
-// Two entries naming one nonce cannot be written by `fugaro pair` (the nonce is
-// random, P2's own), and a hand-edited node that holds two is spent in key
-// order: the other stays, and the admin who wrote it reads why in the node.
-func mobileInviteByNonce(root map[string]json.RawMessage, nonce string) (string, mobilesession.Invite, bool, error) {
-	keys := make([]string, 0, len(root))
-	for k := range root {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	for _, key := range keys {
-		var probe struct {
-			Nonce string `json:"nonce"`
-		}
-		if err := json.Unmarshal(root[key], &probe); err != nil || probe.Nonce != nonce {
+	hash := mobilesession.InviteNonceHash(nonce)
+	for key, raw := range root {
+		var slots map[mobilesession.InviteSlot]json.RawMessage
+		if json.Unmarshal(raw, &slots) != nil {
 			continue
 		}
-		path := mobileInviteRoot + "/" + key
-		invite, err := decodeMobileInvite(path, root[key])
-		if err != nil {
-			return "", mobilesession.Invite{}, false, err
+		for _, slot := range mobilesession.InviteSlots() {
+			path := mobilesession.InvitePath(key, slot)
+			invite, found, err := decodeMobileInvite(path, slots[slot], hash)
+			if err != nil {
+				return mobilesession.Invite{}, false, err
+			}
+			if !found {
+				continue
+			}
+			invite.Slot = slot
+			if own, err := mobileInvitePath(invite); err != nil || own != path {
+				return mobilesession.Invite{}, false, &mobileStoreFault{Path: path, Err: errors.New("the invitation names another address than its own key does")}
+			}
+			return invite, true, nil
 		}
-		return key, invite, true, nil
 	}
-	return "", mobilesession.Invite{}, false, nil
+	return mobilesession.Invite{}, false, nil
 }
 
-// decodeMobileInvite reads one invitation out of the bytes the database
-// answered, strictly, and holds it to the vocabulary this service knows: the
-// node's version, an address, a role internal/access parses and an expiry in
-// this tree's own format. Every one of them is a value the route acts on, so a
-// value it cannot resolve is a fault rather than a refusal of the caller — the
-// invitation was written by an admin of this installation, and an invitation
-// nobody can read is the installation's own state.
-func decodeMobileInvite(path string, raw json.RawMessage) (mobilesession.Invite, error) {
-	var node mobileInviteNode
-	if err := identitywire.DecodeStrict(raw, &node); err != nil {
-		return mobilesession.Invite{}, &mobileStoreFault{Path: path, Err: fmt.Errorf("the invitation is not one this release can read: %w", err)}
-	}
-	if node.V != mobileInviteVersion {
-		return mobilesession.Invite{}, &mobileStoreFault{Path: path, Err: fmt.Errorf("the invitation is version %d, and this release reads version %d", node.V, mobileInviteVersion)}
-	}
-	if node.Email == "" || node.Nonce == "" {
-		return mobilesession.Invite{}, &mobileStoreFault{Path: path, Err: errors.New("the invitation names no address or no nonce")}
-	}
-	role, ok := accesslib.ParseRole(node.Role)
-	if !ok {
-		return mobilesession.Invite{}, &mobileStoreFault{Path: path, Err: fmt.Errorf("the invitation names the role %q, which is not one internal/access knows", node.Role)}
-	}
-	expires, err := time.Parse(time.RFC3339, node.ExpiresAt)
+func (s rtdbInviteStore) Mark(ctx context.Context, _ string, invite mobilesession.Invite, attempt string, judge func(mobilesession.Invite, bool) mobilesession.Code) (mobilesession.Code, error) {
+	var code mobilesession.Code
+	err := s.update(ctx, invite, func(cur mobilesession.Invite, found bool) (string, bool) {
+		code = ""
+		if found && cur.UsedBy == attempt {
+			// This attempt's own earlier write landed although its answer was lost.
+			return "", false
+		}
+		code = judge(cur, found)
+		return attempt, code == ""
+	})
+	return code, err
+}
+
+func (s rtdbInviteStore) PutBack(ctx context.Context, _ string, invite mobilesession.Invite, attempt string) error {
+	return s.update(ctx, invite, func(cur mobilesession.Invite, found bool) (string, bool) {
+		return "", found && cur.UsedBy == attempt
+	})
+}
+
+// update is one compare-and-set on one invitation's node. decide is asked about
+// the node at every read and answers the mark to leave and whether to write at
+// all. A write whose answer was lost may have landed, so it is settled by the
+// next read and never assumed. The node's other fields are kept as they are.
+func (s rtdbInviteStore) update(ctx context.Context, invite mobilesession.Invite, decide func(cur mobilesession.Invite, found bool) (usedBy string, write bool)) error {
+	path, err := mobileInvitePath(invite)
 	if err != nil {
-		return mobilesession.Invite{}, &mobileStoreFault{Path: path, Err: fmt.Errorf("the invitation's expiry is not a time this tree writes: %w", err)}
+		return err
 	}
-	return mobilesession.Invite{
-		Nonce:             node.Nonce,
-		Email:             node.Email,
-		Role:              role,
-		AcceptedProviders: node.AcceptedProviders,
-		ExpiresAt:         expires,
-	}, nil
+	last := creds.ErrContention
+	for range creds.DefaultAttempts {
+		var raw json.RawMessage
+		etag, _, err := s.db.GetETag(ctx, path, &raw)
+		if err != nil {
+			return &mobileStoreFault{Path: path, Err: err}
+		}
+		cur, found, err := decodeMobileInvite(path, raw, invite.NonceHash)
+		if err != nil {
+			return err
+		}
+		cur.Slot = invite.Slot
+		usedBy, write := decide(cur, found)
+		if !write {
+			return nil
+		}
+		var node map[string]any
+		if err := json.Unmarshal(raw, &node); err != nil {
+			return &mobileStoreFault{Path: path, Err: err}
+		}
+		delete(node, mobileInviteUsedBy)
+		if usedBy != "" {
+			node[mobileInviteUsedBy] = usedBy
+		}
+		if err := s.db.PutIfMatch(ctx, path, etag, node); err == nil {
+			return nil
+		} else if !errors.Is(err, rtdb.ErrPrecondition) {
+			last = err
+		}
+	}
+	return &mobileStoreFault{Path: path, Err: last}
+}
+
+// mobileInviteUsedBy is the mark's own field, Invite.UsedBy's name on the wire.
+const mobileInviteUsedBy = "used_by"
+
+// mobileInvitePath is the node an invitation lives at.
+func mobileInvitePath(invite mobilesession.Invite) (string, error) {
+	key, err := mobileauth.EncodeNodeKey(invite.Email)
+	if err != nil {
+		return "", fmt.Errorf("credsvc: the invitation's address is not one a node key can hold: %w", err)
+	}
+	return mobilesession.InvitePath(key, invite.Slot), nil
+}
+
+// decodeMobileInvite reads one slot, and reports false for one that does not hold
+// the invitation the hash names: empty, of another version, or somebody else's.
+// Unknown fields are ignored, because the CLI that wrote the node may be newer
+// than this service.
+func decodeMobileInvite(path string, raw json.RawMessage, hash string) (mobilesession.Invite, bool, error) {
+	var probe struct {
+		V         int    `json:"v"`
+		NonceHash string `json:"nonce_hash"`
+	}
+	if json.Unmarshal(raw, &probe) != nil || probe.V != mobilesession.InviteVersion || probe.NonceHash != hash {
+		return mobilesession.Invite{}, false, nil
+	}
+	var invite mobilesession.Invite
+	if err := json.Unmarshal(raw, &invite); err != nil {
+		return mobilesession.Invite{}, false, &mobileStoreFault{Path: path, Err: fmt.Errorf("the invitation is not one this release can read: %w", err)}
+	}
+	return invite, true, nil
 }
 
 // rtdbMobileDevices is the device node and the consumer key as the service reads
@@ -460,8 +429,7 @@ type MobilePairDeps struct {
 	// Admit is C1's Policy: membership, provider, age, `mobile.enabled` and the
 	// recorded identity (mobile_policy.go).
 	Admit mobilesession.Policy
-	// Invites is C1's InviteStore: the invitation one nonce names, spent in the
-	// read.
+	// Invites is C1's InviteStore: the invitation one nonce names, and its mark.
 	Invites mobilesession.InviteStore
 	// Members is C1's MemberStore: the record that outlives the device.
 	Members mobilesession.MemberStore
@@ -532,109 +500,186 @@ func NewMobilePairDeps(db creds.DB, cfg MobilePairConfig) MobilePairDeps {
 	}
 }
 
-// mobilePair answers POST /mobile/v1/pair (C1's RoutePair). It is a method on the
-// Server for the three things every route of this service shares — the refusal
-// writer, the audit log and the clock — and its dependencies arrive as a
-// parameter (MobilePairDeps).
-func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.Request, deps MobilePairDeps) {
+// mobileInvited is a caller who may use the invitation they presented, with what
+// the checks read on the way.
+type mobileInvited struct {
+	endpoint string
+	claims   mobilesession.Claims
+	email    string
+	invite   mobilesession.Invite
+	// judge is the checks on the invitation itself, asked again of whatever the
+	// mark finds there.
+	judge       func(mobilesession.Invite, bool) mobilesession.Code
+	verdict     mobilesession.Verdict
+	policy      *projectpolicy.Policy
+	consumerKey string
+}
+
+// mobileInvitation makes every check a pairing makes before it writes, in the
+// order of R4, and writes nothing to the invitation. The pairing and the lookup
+// both go through it, so the lookup is refused wherever the pairing would be. It
+// answers the refusal itself and reports whether the call may go on.
+func (s *Server) mobileInvitation(ctx context.Context, w http.ResponseWriter, deps MobilePairDeps, purpose, assertion, claimed, nonce string) (mobileInvited, bool) {
+	var in mobileInvited
 	endpoint, audience, ok := mobileOwnEndpoint(deps.Project.Endpoint)
 	if !ok {
 		s.refuse(w, StatusUnavailable, ErrorStateUnavailable,
 			"this service does not know its own mobile endpoint, so it cannot derive the audience an assertion for it must carry: the deployment sets MobileProjectConfig.Endpoint to this service's URL")
-		return
+		return in, false
 	}
-	if !s.mobileCallShape(w, r) {
-		return
-	}
-	cl, err := readCall(r, nil)
-	if err != nil {
-		s.mobileRefuseBody(w, mobilesession.CodeNotAMember, nil, requestRefused+err.Error())
-		return
-	}
-	var req mobilesession.PairRequest
-	if err := identitywire.DecodeStrict(cl.body, &req); err != nil {
-		s.mobileRefuseBody(w, mobilesession.CodeNotAMember, nil,
-			requestRefused+"this route's body is C1's PairRequest (an assertion, an endpoint, a nonce, a device public key and an optional prior device token) and names nothing else: "+err.Error())
-		return
-	}
-	if req.Endpoint != "" {
-		if got, ok := mobilesession.AudienceOf(req.Endpoint); !ok || got != audience {
+	if claimed != "" {
+		if got, ok := mobilesession.AudienceOf(claimed); !ok || got != audience {
 			s.mobileRefuseBody(w, mobilesession.CodeNotAMember, nil,
 				requestRefused+"the endpoint this call names is not this project's: a QR that points a phone at another project's service is refused here, and the audience the assertion must carry is derived from the endpoint this service was deployed at")
-			return
+			return in, false
 		}
 	}
-	if req.Assertion == "" || req.Nonce == "" {
+	if assertion == "" || nonce == "" {
 		s.mobileRefuseBody(w, mobilesession.CodeNotAMember, nil,
-			requestRefused+"a pairing carries the identity project's assertion and the invitation's nonce, and this call is missing one of them")
-		return
+			requestRefused+"this call carries the identity project's assertion and the invitation's nonce, and one of them is missing")
+		return in, false
 	}
 
-	claims, err := deps.Verifier.Verify(ctx, req.Assertion, mobilesession.Binding{Audience: audience, Challenge: req.Nonce})
+	claims, err := deps.Verifier.Verify(ctx, assertion, mobilesession.Binding{Audience: audience, Challenge: nonce})
 	if err != nil {
 		// No audit line: nothing was verified, and a line whose caller is the
 		// request's own text is a line an operator reads as a verified identity
 		// (this file's own rule above).
 		s.mobileRefuseBody(w, mobilesession.CodeNotAMember, nil,
-			"this project could not verify the assertion this call carries: sign in again in the app and scan a fresh code")
-		return
+			"this project could not verify the assertion this call carries: sign in again in the app and try once more")
+		return in, false
 	}
 	email, err := mobileauth.NormalizeEmail(claims.Email)
 	if err != nil {
 		// The address cannot be named, so the line names no caller: a refusal line
 		// may carry none, and a line whose caller is a value this project cannot
 		// name would be refused by the audit rules instead of recorded.
-		s.mobileRefuse(ctx, w, "", PurposeMobilePair, ReasonNotAdmitted,
+		s.mobileRefuse(ctx, w, "", purpose, ReasonNotAdmitted,
 			mobilesession.CodeNotAMember, nil,
 			"the assertion's address is not one this project can name, so no member of it can hold it")
-		return
+		return in, false
+	}
+	refuse := func(code mobilesession.Code) (mobileInvited, bool) {
+		s.mobileRefuse(ctx, w, email, purpose, ReasonNotAdmitted, code, nil, mobileInviteSentence(code))
+		return in, false
+	}
+	fault := func(err error) (mobileInvited, bool) {
+		s.mobileRefuseState(ctx, w, email, purpose, err)
+		return in, false
+	}
+	if !claims.EmailVerified {
+		// Before the address is compared with anything, so an address somebody only
+		// typed learns nothing about an invitation (R7).
+		s.mobileRefuse(ctx, w, email, purpose, ReasonNotAdmitted,
+			mobilesession.CodeNotAMember, nil, "this address is not verified: confirm it, sign in again, and try once more")
+		return in, false
 	}
 
-	invite, ok, err := deps.Invites.Consume(ctx, deps.Project.ProjectID, req.Nonce)
+	judge := func(invite mobilesession.Invite, found bool) mobilesession.Code {
+		switch {
+		case !found:
+			return mobilesession.CodeInviteVoid
+		case invite.Email != email:
+			return mobilesession.CodeInviteWrongAccount
+		case invite.UsedBy != "":
+			return mobilesession.CodeInviteUsed
+		case !s.now().Before(invite.ExpiresAt):
+			return mobilesession.CodeInviteExpired
+		}
+		return ""
+	}
+	invite, found, err := deps.Invites.Find(ctx, deps.Project.ProjectID, nonce)
 	if err != nil {
-		s.mobileRefuseState(ctx, w, email, err)
-		return
+		return fault(err)
 	}
-	if !ok {
-		s.mobileRefuse(ctx, w, email, PurposeMobilePair, ReasonNotAdmitted,
-			mobilesession.CodeNonceExpired, nil,
-			"this invitation is unknown, already used, or past its ten minutes: ask an admin to send another, and scan the code it prints")
-		return
+	if code := judge(invite, found); code != "" {
+		return refuse(code)
 	}
-	if invite.Email != email {
-		// The invitation is for another address, so this is not its pairing — and
-		// the answer says the same thing as every other way the roster can fail to
-		// admit, because which one it is is not something to tell whoever holds
-		// the phone.
-		s.mobileRefuse(ctx, w, email, PurposeMobilePair, ReasonNotAdmitted,
-			mobilesession.CodeNotAMember, nil,
-			"this invitation was sent to another address, and a pairing is the pairing of the person it was sent to")
-		return
+	policy, published, err := deps.Policy.Shared(ctx)
+	if err != nil {
+		return fault(err)
 	}
-	if !s.now().Before(invite.ExpiresAt) {
-		s.mobileRefuse(ctx, w, email, PurposeMobilePair, ReasonNotAdmitted,
-			mobilesession.CodeNonceExpired, nil,
-			"this invitation has expired: an invitation is good for ten minutes, and ask an admin to send another")
-		return
+	if invite.Slot != mobilesession.InviteSlotAdmin && policy.MobileStrictNewDevice() {
+		return refuse(mobilesession.CodeStrictNeedsAdmin)
 	}
-
 	verdict, err := deps.Admit.Allow(ctx, deps.Project.ProjectID, claims)
 	if err != nil {
-		s.mobileRefuseState(ctx, w, email, err)
-		return
+		return fault(err)
 	}
 	if !verdict.Allowed {
-		code := verdict.Code
-		if code == "" {
-			// A policy that refused without a code is a policy this route cannot
-			// map to a screen, and the honest answer is the one the phone treats
-			// as "not you": C1's Codes is closed, so a code nobody wrote is not a
-			// screen.
-			code = mobilesession.CodeNotAMember
-		}
-		s.mobileRefuse(ctx, w, email, PurposeMobilePair, ReasonNotAdmitted, code, verdict.Accepted, mobilePolicySentence(code))
+		s.mobileRefuseVerdict(ctx, w, email, purpose, verdict)
+		return in, false
+	}
+	if !published {
+		return fault(errors.New("the published policy node is not there, so the phone's own screen values cannot be read"))
+	}
+	consumerKey, err := deps.Nodes.ConsumerKey(ctx)
+	if err != nil {
+		return fault(err)
+	}
+	return mobileInvited{
+		endpoint: endpoint, claims: claims, email: email, invite: invite, judge: judge,
+		verdict: verdict, policy: policy, consumerKey: consumerKey,
+	}, true
+}
+
+// mobileInviteLookup answers POST /mobile/v1/invite (C1's RouteInvite): what the
+// invitation offers, to the one account a pairing would admit with it.
+func (s *Server) mobileInviteLookup(ctx context.Context, w http.ResponseWriter, r *http.Request, deps MobilePairDeps) {
+	var req mobilesession.InviteLookupRequest
+	if !s.mobileReadBody(w, r, &req) {
 		return
 	}
+	in, ok := s.mobileInvitation(ctx, w, deps, PurposeMobileInvite, req.Assertion, req.Endpoint, req.Nonce)
+	if !ok {
+		return
+	}
+	answer, err := json.Marshal(mobilesession.InviteLookupResponse{
+		ProjectID: deps.Project.ProjectID, Role: in.verdict.Role, ExpiresAt: in.invite.ExpiresAt,
+	})
+	if err != nil {
+		s.mobileRefuseState(ctx, w, in.email, PurposeMobileInvite, err)
+		return
+	}
+	if err := s.mobileAudit(ctx, in.email, PurposeMobileInvite, StatusOK); err != nil {
+		s.log.Error("credsvc: the invitation lookup's audit line was not written", "error", err)
+		s.mobileRefuseBody(w, mobilesession.CodeNotAMember, nil, "this lookup could not be recorded, so it is not answered: the operator's log names the failure")
+		return
+	}
+	writeSlipAnswer(w, answer)
+}
+
+// mobileReadBody refuses a call of another caller class and reads the body into
+// req, whose shape is the whole of what the route takes.
+func (s *Server) mobileReadBody(w http.ResponseWriter, r *http.Request, req any) bool {
+	if !s.mobileCallShape(w, r) {
+		return false
+	}
+	cl, err := readCall(r, nil)
+	if err == nil {
+		err = identitywire.DecodeStrict(cl.body, req)
+	}
+	if err != nil {
+		s.mobileRefuseBody(w, mobilesession.CodeNotAMember, nil, requestRefused+"the body is not this route's own: "+err.Error())
+		return false
+	}
+	return true
+}
+
+// mobilePair answers POST /mobile/v1/pair (C1's RoutePair). It is a method on the
+// Server for the three things every route of this service shares — the refusal
+// writer, the audit log and the clock — and its dependencies arrive as a
+// parameter (MobilePairDeps).
+func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.Request, deps MobilePairDeps) {
+	var req mobilesession.PairRequest
+	if !s.mobileReadBody(w, r, &req) {
+		return
+	}
+	in, ok := s.mobileInvitation(ctx, w, deps, PurposeMobilePair, req.Assertion, req.Endpoint, req.Nonce)
+	if !ok {
+		return
+	}
+	email, claims, verdict := in.email, in.claims, in.verdict
 	if err := mobileDevicePublicKey(req.DevicePublicKey); err != nil {
 		s.mobileRefuse(ctx, w, email, PurposeMobilePair, ErrorRequestRefused,
 			mobilesession.CodeNotAMember, nil,
@@ -642,26 +687,36 @@ func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.
 		return
 	}
 
-	// Everything below this line writes. Each of the three reads comes first, so
-	// that a project whose consumer key is missing, whose policy cannot be read or
-	// whose prior device cannot be verified is refused before a device node or a
-	// refresh family exists.
-	consumerKey, err := deps.Nodes.ConsumerKey(ctx)
-	if err != nil {
-		s.mobileRefuseState(ctx, w, email, err)
-		return
-	}
-	policy, found, err := deps.Policy.Shared(ctx)
-	if err != nil {
-		s.mobileRefuseState(ctx, w, email, err)
-		return
-	}
-	if !found {
-		s.mobileRefuseState(ctx, w, email, errors.New("the published policy node is not there, so the phone's own screen values cannot be read"))
-		return
-	}
 	prior, ok := s.mobilePriorDevice(ctx, w, email, deps, req.PriorDeviceIDToken)
 	if !ok {
+		return
+	}
+	uid, err := mobileDeviceUID()
+	if err != nil {
+		s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
+		return
+	}
+
+	// Everything below this line writes, and every failure below it goes through
+	// undo: the device first and the invitation last. The uid is this attempt's
+	// random id, so the mark names the device that used the invitation.
+	family := ""
+	undo := func() {
+		undoCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mobileUndoTimeout)
+		defer cancel()
+		s.mobileUnpair(undoCtx, deps, uid, family)
+		if err := deps.Invites.PutBack(undoCtx, deps.Project.ProjectID, in.invite, uid); err != nil {
+			s.log.Error("credsvc: a failed pairing's invitation could not be put back", "error", err)
+		}
+	}
+	code, err := deps.Invites.Mark(ctx, deps.Project.ProjectID, in.invite, uid, in.judge)
+	if err != nil {
+		undo()
+		s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
+		return
+	}
+	if code != "" {
+		s.mobileRefuse(ctx, w, email, PurposeMobilePair, ReasonNotAdmitted, code, nil, mobileInviteSentence(code))
 		return
 	}
 
@@ -671,27 +726,24 @@ func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.
 	if err := deps.Members.Record(ctx, deps.Project.ProjectID, mobilesession.Member{
 		Email: email, Provider: claims.Provider, Sub: claims.Subject,
 	}); err != nil {
+		undo()
 		if errors.Is(err, errMobileReassigned) {
 			s.mobileRefuse(ctx, w, email, PurposeMobilePair, ReasonNotAdmitted,
 				mobilesession.CodeNotAMember, nil, mobilePolicySentence(mobilesession.CodeNotAMember))
 			return
 		}
-		s.mobileRefuseState(ctx, w, email, err)
+		s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
 		return
 	}
 
-	uid, err := mobileDeviceUID()
-	if err != nil {
-		s.mobileRefuseState(ctx, w, email, err)
-		return
-	}
 	if prior != nil {
 		// The phone named the device it replaces, and the node goes before the new
 		// one is written: the two are one device's session, and the answer says so
 		// only once the old one can no longer reach the database (C1's own reading
 		// of PriorDeviceIDToken).
 		if err := deps.Nodes.Retire(ctx, prior.UID); err != nil {
-			s.mobileRefuseState(ctx, w, email, err)
+			undo()
+			s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
 			return
 		}
 	}
@@ -702,29 +754,45 @@ func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.
 		At:        s.now().UTC().Format(time.RFC3339),
 	}
 	if err := deps.Nodes.Write(ctx, uid, node); err != nil {
-		s.mobileRefuseState(ctx, w, email, err)
+		undo()
+		s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
 		return
 	}
 	grant, err := deps.Refresh.Issue(ctx, deps.Project.ProjectID, uid)
 	if err != nil {
-		s.mobileUnpair(ctx, deps, uid, "")
-		s.mobileRefuseState(ctx, w, email, err)
+		undo()
+		s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
+		return
+	}
+	family = grant.Family
+	// The roster again, now that the device and its family are written (R9): a
+	// removal that already took the grant away is seen here, and one that has not
+	// yet will find both nodes when it lists the person's devices.
+	still, err := deps.Admit.Allow(ctx, deps.Project.ProjectID, claims)
+	if err != nil {
+		undo()
+		s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
+		return
+	}
+	if !still.Allowed {
+		undo()
+		s.mobileRefuseVerdict(ctx, w, email, PurposeMobilePair, still)
 		return
 	}
 	minted, err := deps.Minter.Mint(ctx, mobilesession.MintRequest{UID: uid, Role: verdict.Role})
 	if err != nil {
-		s.mobileUnpair(ctx, deps, uid, grant.Family)
-		s.mobileRefuseState(ctx, w, email, err)
+		undo()
+		s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
 		return
 	}
 	answer, err := json.Marshal(mobilesession.SessionResponse{
 		ProjectID:         deps.Project.ProjectID,
-		Endpoint:          endpoint,
+		Endpoint:          in.endpoint,
 		DatabaseURL:       deps.Project.DatabaseURL,
 		APIKey:            deps.Project.APIKey,
 		Role:              verdict.Role,
-		Policy:            mobileSessionPolicy(policy),
-		ConsumerPublicKey: consumerKey,
+		Policy:            mobileSessionPolicy(in.policy),
+		ConsumerPublicKey: in.consumerKey,
 		RefreshToken:      grant.Token,
 		CustomToken:       minted.Token,
 		ExpiresIn:         mobileExpiresIn(s.now(), minted.ExpiresAt),
@@ -733,8 +801,8 @@ func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.
 		// Unreachable: the answer is strings, a role and a time that encoding/json
 		// writes. It is kept rather than dropped because the alternative to
 		// answering is a panic inside the one act that hands out a session.
-		s.mobileUnpair(ctx, deps, uid, grant.Family)
-		s.mobileRefuseState(ctx, w, email, err)
+		undo()
+		s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
 		return
 	}
 	// The act's own line, written before the session reaches the phone and not
@@ -743,7 +811,7 @@ func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.
 	// the family go back with it.
 	if err := s.mobileAudit(ctx, email, PurposeMobilePair, StatusOK); err != nil {
 		s.log.Error("credsvc: the pairing's audit line was not written", "error", err)
-		s.mobileUnpair(ctx, deps, uid, grant.Family)
+		undo()
 		s.mobileRefuseBody(w, mobilesession.CodeNotAMember, nil, mobileUnaudited)
 		return
 	}
@@ -776,7 +844,7 @@ func (s *Server) mobileCallShape(w http.ResponseWriter, r *http.Request) bool {
 	}
 	if r.Method != http.MethodPost {
 		s.refuse(w, StatusRequestRefused, ErrorRequestRefused,
-			requestRefused+"a pairing is a POST, and this call is a "+r.Method)
+			requestRefused+"a mobile call is a POST, and this call is a "+r.Method)
 		return false
 	}
 	return true
@@ -794,7 +862,7 @@ func (s *Server) mobilePriorDevice(ctx context.Context, w http.ResponseWriter, e
 		return nil, true
 	}
 	if deps.DeviceTokens == nil {
-		s.mobileRefuseState(ctx, w, email, errors.New("this deployment verifies no device tokens, so a pairing that names the device it replaces cannot be served"))
+		s.mobileRefuseState(ctx, w, email, PurposeMobilePair, errors.New("this deployment verifies no device tokens, so a pairing that names the device it replaces cannot be served"))
 		return nil, false
 	}
 	prior, err := deps.DeviceTokens.VerifyDevice(ctx, token)
@@ -811,7 +879,7 @@ func (s *Server) mobilePriorDevice(ctx context.Context, w http.ResponseWriter, e
 		return nil, false
 	}
 	if err := mobileDeviceUIDValid(prior.UID); err != nil {
-		s.mobileRefuseState(ctx, w, email, err)
+		s.mobileRefuseState(ctx, w, email, PurposeMobilePair, err)
 		return nil, false
 	}
 	return &prior, true
@@ -878,11 +946,22 @@ func (s *Server) mobileRefuse(ctx context.Context, w http.ResponseWriter, email,
 // shape and nothing else: the code it carries is not_a_member, which is the
 // screen the phone shows for every refusal it cannot act on, and the sentence
 // says the truth.
-func (s *Server) mobileRefuseState(ctx context.Context, w http.ResponseWriter, email string, cause error) {
+func (s *Server) mobileRefuseState(ctx context.Context, w http.ResponseWriter, email, purpose string, cause error) {
 	s.log.Error("credsvc: a mobile call could not be served", "error", cause)
-	s.mobileRefuse(ctx, w, email, PurposeMobilePair, ErrorStateUnavailable,
+	s.mobileRefuse(ctx, w, email, purpose, ErrorStateUnavailable,
 		mobilesession.CodeNotAMember, nil,
-		"this project could not complete the pairing: its own records could not be read or written, and the operator's log names the read that failed")
+		"this project could not complete the call: its own records could not be read or written, and the operator's log names the read that failed")
+}
+
+// mobileRefuseVerdict answers what the policy refused. A policy that refused
+// without a code is one this route cannot map to a screen, so it reads as "not
+// you".
+func (s *Server) mobileRefuseVerdict(ctx context.Context, w http.ResponseWriter, email, purpose string, verdict mobilesession.Verdict) {
+	code := verdict.Code
+	if code == "" {
+		code = mobilesession.CodeNotAMember
+	}
+	s.mobileRefuse(ctx, w, email, purpose, ReasonNotAdmitted, code, verdict.Accepted, mobilePolicySentence(code))
 }
 
 // mobileRefuseBody writes one mobile refusal with no audit line: C1's Error, one
@@ -916,10 +995,24 @@ func mobilePolicySentence(code mobilesession.Code) string {
 		return "your sign-in is older than this project accepts: sign out and sign in again, then scan the code once more"
 	case mobilesession.CodeMobileDisabled:
 		return "this project has not switched mobile pairing on: ask an admin of the project to publish its policy with mobile enabled"
-	case mobilesession.CodeNonceExpired:
-		return "this invitation is no longer good: ask an admin of the project to send another, and scan the code it prints"
 	default:
 		return "this address is not one this project admits: ask an admin of the project to grant it a role, and send a new invitation after"
+	}
+}
+
+// mobileInviteSentence is mobilePolicySentence for the invitation's own codes.
+func mobileInviteSentence(code mobilesession.Code) string {
+	switch code {
+	case mobilesession.CodeInviteWrongAccount:
+		return "this invitation is for another account: sign in with the invited one"
+	case mobilesession.CodeInviteUsed:
+		return "this invitation has already been used: if that was not you, tell your admin"
+	case mobilesession.CodeInviteExpired:
+		return "this invitation has expired: ask your admin for a new one"
+	case mobilesession.CodeStrictNeedsAdmin:
+		return "this project needs an admin to approve each phone: ask your admin for a code"
+	default:
+		return "this invitation no longer works: ask your admin for a new one"
 	}
 }
 

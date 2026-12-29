@@ -29,7 +29,7 @@ several instances (F39); and the consumer public key the phone pins (O12, O16).
 | `/mobile/v1/restore/challenge` | a challenge and its life (no body) | the app, K2 |
 | `/mobile/v1/restore` | the session (assertion + that challenge + device public key) | the app, K3 |
 | `/mobile/v1/revoke-self` | nothing (the phone's own sign-out everywhere) | the app, M3 |
-| `/mobile/v1/invite` | what an invitation offers, without using it (assertion + nonce) | the app, S6; not mounted until S0a |
+| `/mobile/v1/invite` | what an invitation offers, without using it (assertion + nonce) | the app, S6 |
 | `/mobile/v1/self-code` | a code for the caller's own address (no body; a Google ID token) | `fugaro pair`; not mounted until S0c |
 
 The audience of every assertion is derived from the endpoint the call names and never from a project id: a QR carries
@@ -47,7 +47,7 @@ and it is why `aud` is a field of the pair request.
 | `RefreshRequest` / `RefreshResponse` | the presented refresh token and a signature by the device key over it; back come the successor token, a custom token, its life, the role and the policy again | the app (M3) and the refresh route (P4) |
 | `RestoreChallengeRequest` / `RestoreChallengeResponse` | an empty request; back come a challenge and its life | the app (K2) and the restore route (K2) |
 | `RevokeSelfRequest` / `RevokeSelfResponse` | the token and its signature; nothing comes back | the app (M3) and the revoke route (P7) |
-| `Invite` | the nonce, the email, the role, the accepted providers and the expiry | `fugaro pair` writes it (P2); the pair route spends it |
+| `Invite` | an invitation's node: its version, the email, the hash of the nonce, the expiry and, once a phone has paired with it, that attempt's id | `fugaro pair` writes it (P2); the pair route marks it |
 | `InviteLink` | what an invitation link carries after the `#`: the project id, the endpoint, the invited address, the nonce and the consumer key's fingerprint | `fugaro invite` writes it (S0b); the app reads it (S6) |
 | `InviteLookupRequest` / `InviteLookupResponse` | an assertion bound to the nonce; back come the project id, the roster's role now and the expiry | the app (S6) and the lookup route (S0a) |
 | `SelfCodeRequest` / `SelfCodeResponse` | an empty request; back comes what the QR code draws, and its expiry | `fugaro pair` and the self-code route (S0c) |
@@ -78,7 +78,7 @@ which is what an Apple subject id needs.
 | `provider_not_accepted` | the provider the assertion names is not in the project's accepted list; the response carries the list | the policy |
 | `auth_too_old` | the assertion's `auth_time` is older than the accepted sign-in age | the policy |
 | `not_a_member` | the email is not on the roster, or the assertion's `sub` is not the one this project first recorded for it | the policy |
-| `nonce_expired` | the invite's nonce is unknown, already spent, or past its life | the pair route, off the invite store |
+| `nonce_expired` | the restore's challenge is already spent, or past its life | the restore route |
 | `strict_new_device_needs_qr` | the project is in strict mode and the device is not one it knows | the restore route |
 | `device_revoked` | the refresh family or the device was revoked | the refresh and restore routes |
 | `mobile_disabled` | mobile is off for this project | the policy |
@@ -88,9 +88,11 @@ which is what an Apple subject id needs.
 | `invite_void` | the project holds no such invitation: cancelled, replaced or never issued | the pair and lookup routes |
 | `strict_needs_admin` | a self-service code in a strict project, asked for or presented | the self-code, pair and lookup routes |
 
-The `invite_*` and `strict_needs_admin` codes are fixed here and answered from S0a on
-([pairing-rules.md](pairing-rules.md)). S0a also replaces `Invite` and `InviteStore`: the node keeps a hash of the nonce,
-and reading an invitation no longer spends it.
+An invitation lives at `config/admin/invites/<address key>/<slot>` (`InvitePath`), where the key is
+`mobileauth.EncodeNodeKey` of the canonical address and the slot is `admin` for what an admin issued or `self` for the
+member's own code ([pairing-rules.md](pairing-rules.md), R1). A writer replaces its own slot whole and touches nothing
+else. A node whose version is not `InviteVersion` reads as no invitation. A writer may add a field: the service ignores it
+and keeps it when it marks the invitation (`used_by`) or puts it back. Reading an invitation never spends it.
 
 The set is closed: the app renders one sentence per code, and a code the service sends and the phone does not know
 would be a refusal shown as a crash. A refusal is never a partial session — no role, no endpoint, no token — so a

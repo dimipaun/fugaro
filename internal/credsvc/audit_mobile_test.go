@@ -6,7 +6,7 @@ import (
 )
 
 // The mobile routes' purposes are the line's own vocabulary and its set is
-// closed, so the four words are pinned as literals here, like the rest of the
+// closed, so the five words are pinned as literals here, like the rest of the
 // vocabulary (TestAuditVocabulary, TestValidPurposeNamesTheReviewSignPurpose):
 // an operator greps them, and a route that answered under a purpose the set
 // does not carry would be a route whose refusals this service cannot record at
@@ -21,6 +21,7 @@ func TestAuditMobilePurposesAreThePurposesTheMobileRoutesAnswerUnder(t *testing.
 		{PurposeMobileRefresh, "mobile_refresh"},
 		{PurposeMobileRestore, "mobile_restore"},
 		{PurposeMobileRevoke, "mobile_revoke"},
+		{PurposeMobileInvite, "mobile_invite"},
 	} {
 		if c.got != c.want {
 			t.Errorf("the mobile purpose is spelled %q, want %q: it is a word an operator greps", c.got, c.want)
@@ -30,7 +31,7 @@ func TestAuditMobilePurposesAreThePurposesTheMobileRoutesAnswerUnder(t *testing.
 		}
 	}
 
-	// The set is closed, so the near misses are refused too: the four are one
+	// The set is closed, so the near misses are refused too: the five are one
 	// family on one service (as build_* and review_* are), and a spelling that
 	// differs from a member by a separator or a suffix is a word an operator
 	// finds and cannot match to a line.
@@ -250,8 +251,8 @@ func TestAuditMobilePurposesKeptTheRulesTheRestOfTheFileHolds(t *testing.T) {
 	})
 }
 
-// mobilePurposes is the four purposes the mobile routes answer under, in the
-// order the plan names them (pair, refresh, restore, revoke).
+// mobilePurposes is the five purposes the mobile routes answer under, in the
+// order the plan names them (pair, refresh, restore, revoke, invite).
 func mobilePurposes() []string {
-	return []string{PurposeMobilePair, PurposeMobileRefresh, PurposeMobileRestore, PurposeMobileRevoke}
+	return []string{PurposeMobilePair, PurposeMobileRefresh, PurposeMobileRestore, PurposeMobileRevoke, PurposeMobileInvite}
 }
