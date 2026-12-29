@@ -233,6 +233,10 @@ func (m *wu7Members) PendingApply(context.Context, workspace.MemberTarget, works
 	return workspace.Pending{}, nil
 }
 
+func (m *wu7Members) RemoveMobile(context.Context, workspace.MemberTarget, string) error {
+	return nil
+}
+
 func (m *wu7Members) RecordRemoval(_ context.Context, t workspace.MemberTarget, member string) error {
 	m.call("record-removal", t.Project)
 	m.recorded = append(m.recorded, t.Project+" "+member)

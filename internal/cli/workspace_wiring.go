@@ -813,6 +813,14 @@ func (s workspaceSides) RecordRemoval(ctx context.Context, m workspace.MemberTar
 	return ops.RecordRemoval(ctx, m, member)
 }
 
+func (s workspaceSides) RemoveMobile(ctx context.Context, m workspace.MemberTarget, address string) error {
+	ops, err := s.memberOps(ctx)
+	if err != nil {
+		return err
+	}
+	return ops.RemoveMobile(ctx, m, address)
+}
+
 // Sweep is the WORKSPACE's own intake (F21): the containers a person stored at
 // the workspace's project, deleted by that project's intake's own account. It is
 // memberSweeper's pattern at the other installation an offboarding reaches, and

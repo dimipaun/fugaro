@@ -308,7 +308,7 @@ func userPair(cmd *cobra.Command, o *userGrantOptions, arg string, grant bool) e
 	if err := requireOwnBudgetDB(ctx, lc, db, "nothing was "+pairPast(grant)); err != nil {
 		return err
 	}
-	return userPairWrite(ctx, cmd, lc, db, member, role, scope, grant)
+	return userPairWrite(ctx, cmd.OutOrStdout(), lc, db, member, role, scope, grant)
 }
 
 // holderCommand is the command a person has to run instead of the agent: the
@@ -410,12 +410,11 @@ func scopeNames() string {
 
 // userPairWrite reads the node, judges the change against that read, and writes
 // conditionally on its ETag, re-judging from a fresh read on a mismatch (F23).
-func userPairWrite(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, db *rtdb.Client, member string, role accesslib.Role, scope accesslib.Scope, grant bool) error {
+func userPairWrite(ctx context.Context, out io.Writer, lc *localcfg.Config, db *rtdb.Client, member string, role accesslib.Role, scope accesslib.Scope, grant bool) error {
 	caller, err := userCallerLookup(ctx)
 	if err != nil {
 		return userErr("this command decides what you may change from the credential it is using, and it could not read who that credential belongs to: %v. The caller is the credential and never the local config's `user:` key or git config user.email (finding F21): sign in with gcloud auth application-default login and run this again", err)
 	}
-	out := cmd.OutOrStdout()
 	// What an attempt that then lost the race already did: a later refusal must
 	// not say nothing changed.
 	revokedIAM, recorded := false, false
@@ -436,6 +435,10 @@ func userPairWrite(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config,
 			return fail(dbErr(lc, err, false))
 		}
 		if err := userPairDrift(ctx, lc, db, node); err != nil {
+			return fail(err)
+		}
+		caller, member, err := rosterPair(node.Grants, caller, member)
+		if err != nil {
 			return fail(err)
 		}
 		if grant && userHoldsPair(node.Grants, member, role, scope) {
@@ -486,7 +489,7 @@ func userPairWrite(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config,
 			if grant {
 				return nil
 			}
-			return userMobileRemoval(ctx, out, lc, db, member, next)
+			return userMobileRemoval(ctx, out, lc, db, member, next, "user offboard")
 		case errors.Is(err, rtdb.ErrPrecondition):
 			// Another writer landed between the read and this write: the node
 			// has moved, so the picture this change was judged against is not
@@ -581,7 +584,7 @@ func userPairDrift(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, no
 func userPairJudge(lc *localcfg.Config, grants []accesslib.Grant, caller, member string, role accesslib.Role, scope accesslib.Scope, grant bool) ([]accesslib.Grant, error) {
 	implicit := userImplicitAdmins(lc)
 	held := userGrantsOf(grants, caller)
-	isImplicit := slices.Contains(implicit, caller)
+	isImplicit := slices.ContainsFunc(implicit, func(m string) bool { return accesslib.SameAddress(m, caller) })
 	// A caller the node names nowhere and whose own machine does not list them
 	// among its budget admins is not placed by either input this command can
 	// read. It is not refused here: the write is the answer (see the file's
@@ -698,6 +701,34 @@ func userPairNext(grants []accesslib.Grant, member string, role accesslib.Role, 
 		next = append(next, accesslib.Grant{User: member, Role: role, Scope: scope})
 	}
 	return next
+}
+
+// rosterMember is the spelling the roster already holds member under, or member
+// as typed when it holds none: an address is one person whatever its case, and a
+// change written in a second spelling would make them two. The exact spelling
+// wins, so that a roster that already holds two can be repaired.
+func rosterMember(grants []accesslib.Grant, member string) (string, error) {
+	if len(userGrantsOf(grants, member)) > 0 {
+		return member, nil
+	}
+	found, err := accesslib.FindMember(accesslib.Input{Grants: grants}, member)
+	if err != nil {
+		return "", userErr("nothing was written: %w", err)
+	}
+	if found == "" {
+		return member, nil
+	}
+	return found, nil
+}
+
+// rosterPair is rosterMember for the two people a change is about.
+func rosterPair(grants []accesslib.Grant, caller, member string) (string, string, error) {
+	caller, err := rosterMember(grants, caller)
+	if err != nil {
+		return "", "", err
+	}
+	member, err = rosterMember(grants, member)
+	return caller, member, err
 }
 
 // userHoldsPair reports whether the node stores exactly this pair: the member,
@@ -843,7 +874,12 @@ func userPairDone(out io.Writer, lc *localcfg.Config, member string, role access
 	return nil
 }
 
-// userMobileRemoval is P9's own act (O14): when the pair just taken away was
+// userMobileRemoval is what every command that takes a person off a roster runs
+// after the roster write: `user revoke`, `user offboard`, `invite cancel` and
+// the workspace's two doors onto a member. again names the command that finishes
+// a removal that failed part way.
+//
+// It is P9's own act (O14): when the pair just taken away was
 // the member's last one, the roster holds nobody of that address, so their
 // mobile access goes with it. It is P7's pairRemoveMember — the member record,
 // every device node of the address and, with each device, its refresh family,
@@ -862,7 +898,7 @@ func userPairDone(out io.Writer, lc *localcfg.Config, member string, role access
 // gone and the address is off the roster, so what the operator is owed is what
 // was left behind and that it is theirs to delete, which is the sentence P7's
 // error carries.
-func userMobileRemoval(ctx context.Context, out io.Writer, lc *localcfg.Config, db *rtdb.Client, member string, next []accesslib.Grant) error {
+func userMobileRemoval(ctx context.Context, out io.Writer, lc *localcfg.Config, db *rtdb.Client, member string, next []accesslib.Grant, again string) error {
 	canonical, ok := userMobileAddress(member)
 	if !ok {
 		// The mobile side refuses the address, so it can hold no device node and no
@@ -883,14 +919,14 @@ func userMobileRemoval(ctx context.Context, out io.Writer, lc *localcfg.Config, 
 	}
 	removal, err := pairRemoveMember(ctx, lc, db, canonical)
 	if err != nil {
-		address, _ := strings.CutPrefix(member, "user:")
-		return userErr("the pair is revoked and %s is off the roster, but their mobile access could not be removed: %v; delete what is left by hand", safetext.Field(address), err)
+		return userErr("%s is off the roster, but their mobile access could not be removed: %v; run `%s %s %s` to finish",
+			safetext.Field(canonical), err, selfCommand(), again, shellword.Quote(canonical))
 	}
 	if len(removal.Devices) == 0 {
-		fmt.Fprintf(out, "that was the address's last pair, so its mobile access went with it: deleted the member record %s; the address held no paired device\n", safetext.Field(removal.Member))
+		fmt.Fprintf(out, "their mobile access went with their last role: deleted the member record %s; the address held no paired device\n", safetext.Field(removal.Member))
 		return nil
 	}
-	fmt.Fprintf(out, "that was the address's last pair, so its mobile access went with it: deleted the member record %s and %d paired device(s) (%s) with their refresh families\n",
+	fmt.Fprintf(out, "their mobile access went with their last role: deleted the member record %s and %d paired device(s) (%s) with their refresh families\n",
 		safetext.Field(removal.Member), len(removal.Devices), safetext.FieldListLine(removal.Devices))
 	return nil
 }

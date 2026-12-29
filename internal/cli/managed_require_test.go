@@ -244,6 +244,8 @@ func TestFencedCommandRefusesUnmanaged(t *testing.T) {
 			{"orchestrator answer", []string{"q-1234", "resume"}},
 			{"orchestrator patch", []string{"-f", patch}},
 			{"pair", nil},
+			{"invite", []string{"someone@example.com", "--role", "viewer"}},
+			{"invite cancel", []string{"someone@example.com"}},
 			{"pair revoke", []string{"--uid", "m~a"}},
 			{"project sync", nil},
 			{"reaper", nil},

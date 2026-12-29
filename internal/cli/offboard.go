@@ -228,7 +228,7 @@ func userOffboard(cmd *cobra.Command, o cloudOptions, email string) error {
 	// `fugaro user rm` gives the two lists. Nothing has been written and the
 	// sweep has not run, so a refused offboarding of yourself leaves both halves
 	// alone — which is why the message can say so.
-	if me == member {
+	if accesslib.SameAddress(me, member) {
 		return userErr("nothing was offboarded: %s is the identity this invocation is running as, and an admin does not take themselves off the roster of %s — the roster is who can be told to settle the installation (run its update, add a member, offboard one), so another admin has to offboard you, or a project Owner from outside the roster (F17.2): nothing was written, and none of your stored secrets were swept",
 			safetext.Field(address), safetext.Field(lc.Name))
 	}
@@ -257,19 +257,24 @@ func userOffboard(cmd *cobra.Command, o cloudOptions, email string) error {
 	}
 	fmt.Fprintf(w, "the member's open slips are not ended by this command: a slip ends by the max-runtime cap the grant recorded, so a run in flight is not stopped here\n")
 
+	// Run even when no grant was there to drop, so that offboarding again
+	// finishes a removal that failed part way. A failure does not stop the sweep:
+	// the person's secrets are the other half of what they leave behind.
+	mobileErr := userMobileRemoval(ctx, w, lc, db, member, nil, "user offboard")
+
 	deleted, err := offboardSweep(ctx, lc, address)
 	if err != nil {
 		// The roster half has already landed and is printed above: the error is
 		// the intake's own refusal (userErr or remote) and is returned as it
 		// is, so the exit code keeps the class the intake's answer gave it.
-		return err
+		return errors.Join(err, mobileErr)
 	}
 	if len(deleted) == 0 {
 		fmt.Fprintf(w, "%s stored no secrets of their own: the intake's sweep of their prefix removed nothing\n", safetext.Field(address))
-		return nil
+		return mobileErr
 	}
 	fmt.Fprintf(w, "removed %d secrets %s stored: %s\n", len(deleted), safetext.Field(address), strings.Join(printableAll(deleted), ", "))
-	return nil
+	return mobileErr
 }
 
 // offboardMember reads the EMAIL argument: the address the member is named by,
@@ -324,7 +329,7 @@ func offboardNeedsAdmin(node accesslib.Node, lc *localcfg.Config, me string) err
 func offboardDropGrants(grants []accesslib.Grant, member string) ([]accesslib.Grant, int) {
 	next := make([]accesslib.Grant, 0, len(grants))
 	for _, g := range grants {
-		if g.User == member {
+		if accesslib.SameAddress(g.User, member) {
 			continue
 		}
 		next = append(next, g)
@@ -452,5 +457,6 @@ func offboardSweepVia(ctx context.Context, serviceURL, address string) ([]string
 // here, so "an admin" is spelled once in this tree: a grant at another scope,
 // or none at all, is not an admin of the installation (D1935).
 func offboardIsAdmin(grants []accesslib.Grant, member string) bool {
-	return accesslib.EffectiveAtProject(accesslib.Input{Grants: grants}, member) == accesslib.RoleAdmin
+	member, err := rosterMember(grants, member)
+	return err == nil && accesslib.EffectiveAtProject(accesslib.Input{Grants: grants}, member) == accesslib.RoleAdmin
 }

@@ -304,3 +304,24 @@ func containsLine(lines []string, want string) bool {
 	}
 	return false
 }
+
+// An address is one person whatever its case: a change lands on the entry the
+// roster already holds and never makes a second one.
+func TestUserGrantAndRevokeFoldTheAddress(t *testing.T) {
+	f := newPairFixture(t, pairMe)
+	userPairAs(t, "user:"+strings.ToUpper(pairMe[:1])+pairMe[1:])
+	f.pairSeedGrants(t, pairGrant(t, pairMe, accesslib.RoleAdmin, "project"), pairGrant(t, "Alice@example.com", accesslib.RoleViewer, "project"))
+	noAgentSession(t)
+	if out, err := userPairRun(t, "grant", "user:alice@example.com", "operator", "project"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := userNodeLines(t, f.db); len(got) != 2 || !containsLine(got, "user:Alice@example.com (operator) at project") {
+		t.Fatalf("the roster holds %v, want Alice once", got)
+	}
+	if out, err := userPairRun(t, "revoke", "user:ALICE@example.com", "operator", "project"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := userNodeLines(t, f.db); len(got) != 1 {
+		t.Errorf("the roster holds %v, want the admin alone", got)
+	}
+}

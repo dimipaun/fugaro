@@ -117,6 +117,7 @@ type WorkspaceMemberOps struct {
 	cloud        func(ctx context.Context) (*infra.Clients, error)
 	workspaceIAM string
 	loopback     bool
+	endpoints    localcfg.Endpoints
 }
 
 // NewWorkspaceMemberOps returns the member writer `fugaro workspace` uses.
@@ -136,6 +137,7 @@ func NewWorkspaceMemberOps(lc *localcfg.Config, workspaceIAM string) *WorkspaceM
 		},
 		workspaceIAM: workspaceIAM,
 		loopback:     lc.Endpoints.NoAuth,
+		endpoints:    lc.Endpoints,
 	}
 }
 
@@ -215,6 +217,27 @@ func (o *WorkspaceMemberOps) RecordRemoval(ctx context.Context, m workspace.Memb
 		return err
 	}
 	return recordMemberRemoval(ctx, nil, db, member)
+}
+
+// RemoveMobile is `user revoke`'s own removal, run on the member's database
+// under a config that carries what the removal reads: the member's name, its
+// project and this workspace's endpoints.
+func (o *WorkspaceMemberOps) RemoveMobile(ctx context.Context, m workspace.MemberTarget, address string) error {
+	db, err := o.memberDatabase(ctx, m)
+	if err != nil {
+		return err
+	}
+	c, err := o.cloud(ctx)
+	if err != nil {
+		return remote(err)
+	}
+	lc := &localcfg.Config{Name: m.Project, GCPProject: m.Project, Endpoints: o.endpoints}
+	if outs, applied, err := o.memberInstallationOutputs(ctx, c, m); err != nil {
+		return err
+	} else if applied {
+		lc.Name = outs.ProjectName
+	}
+	return userMobileRemoval(ctx, io.Discard, lc, db, "user:"+address, nil, "workspace user rm")
 }
 
 // ReadMirror reads the member's mirror at PathMemberMirror. An absent node is a

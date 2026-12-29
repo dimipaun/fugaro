@@ -906,6 +906,11 @@ func (m *wu6Members) Offboard(context.Context, workspace.MemberTarget, string) e
 	return errors.New("wu6: project rm called MemberOps.Offboard")
 }
 
+func (m *wu6Members) RemoveMobile(context.Context, workspace.MemberTarget, string) error {
+	m.rig.log("members.remove-mobile")
+	return errors.New("wu6: project rm called MemberOps.RemoveMobile")
+}
+
 func (m *wu6Members) RecordRemoval(context.Context, workspace.MemberTarget, string) error {
 	m.rig.log("members.record-removal")
 	return errors.New("wu6: project rm called MemberOps.RecordRemoval")

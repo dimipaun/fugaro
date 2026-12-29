@@ -55,7 +55,9 @@ const (
 // Every call names its target, so a case can say which member was reached and
 // that no other was.
 type wu8FakeMemberOps struct {
-	t *testing.T
+	// mobile is every RemoveMobile call, as "project address".
+	mobile []string
+	t      *testing.T
 
 	mirror workspace.MemberDoc
 	grants workspace.MemberDoc
@@ -145,6 +147,11 @@ func (f *wu8FakeMemberOps) PendingApply(context.Context, workspace.MemberTarget,
 
 func (f *wu8FakeMemberOps) Offboard(context.Context, workspace.MemberTarget, string) error {
 	return f.wu8Unexpected("Offboard")
+}
+
+func (f *wu8FakeMemberOps) RemoveMobile(_ context.Context, m workspace.MemberTarget, address string) error {
+	f.mobile = append(f.mobile, m.Project+" "+address)
+	return nil
 }
 
 func (f *wu8FakeMemberOps) RecordRemoval(context.Context, workspace.MemberTarget, string) error {
@@ -825,5 +832,25 @@ func TestGrantRetriesOnETagMismatch(t *testing.T) {
 	}
 	if len(ops.audits) != 1 {
 		t.Errorf("the run filed %d audit entr(ies), want one for the change that landed", len(ops.audits))
+	}
+}
+
+// A person's mobile access ends with their last grant on the member, not before.
+func TestWorkspaceRevokeOfTheLastGrantEndsMobileAccess(t *testing.T) {
+	ops := wu8Rig(t, []workspace.MirrorEntry{wu8Person(wu8Alice), wu8Person(wu8Bob)},
+		wu8Stored(t, wu8Alice, accesslib.RoleOperator, "project"),
+		wu8Stored(t, wu8Alice, accesslib.RoleViewer, "all-repos"),
+		wu8Stored(t, wu8Bob, accesslib.RoleAdmin, "project"))
+	if all, err := wu8Run(t, ops, wu8As(t, wu8Bob), "revoke", wu8Alice, wu8Member, "operator"); err != nil {
+		t.Fatalf("%v\n%s", err, all)
+	}
+	if len(ops.mobile) != 0 {
+		t.Errorf("a person who keeps a grant lost their phones: %v", ops.mobile)
+	}
+	if all, err := wu8Run(t, ops, wu8As(t, wu8Bob), "revoke", wu8Alice, wu8Member, "viewer", "--scope", "all-repos"); err != nil {
+		t.Fatalf("%v\n%s", err, all)
+	}
+	if want := []string{wu8Member + " " + wu8Alice}; !slices.Equal(ops.mobile, want) {
+		t.Errorf("mobile removals = %v, want %v", ops.mobile, want)
 	}
 }
