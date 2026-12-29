@@ -169,5 +169,9 @@ remove the billing grant:
 gcloud billing accounts remove-iam-policy-binding "$BILLING" --member="user:$ROOT_ID" --role=roles/billing.user
 ```
 
+**Rotate at least every 90 days.** A build refuses its pinned key 120 days after that key started, even while
+it is published. `identity-2` started on 2026-12-29, so sign and switch to `identity-3` before **2027-03-29**
+(step 5). No alert covers this date.
+
 The root identity's grant on the key-set bucket stays: the next rotation needs it. A signed set lasts 180
 days, and the alert address hears 30 days before it ends.

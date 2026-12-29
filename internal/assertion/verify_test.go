@@ -1549,25 +1549,21 @@ func TestNewRefusesAPinOrAStoreItCannotUse(t *testing.T) {
 	}
 }
 
-// The build's own pins, until P8 replaces them with the production ones, have
-// to be usable: a root key of the right size, at least one signing key with an
-// id and a not-after date, an issuer and a keys URL that parse, and a floor of
-// at least one. What P8 changes is the values and not the shape, so this test
-// keeps passing when it lands.
+// The build's own pins have to be usable: a root key of the right size, at least
+// one signing key with an id and a not-after date, an issuer and a keys URL that
+// parse, and a floor of at least one.
 func TestVerifyBuildPinsAreUsable(t *testing.T) {
 	p := DefaultPins()
 	if err := validatePins(p); err != nil {
-		t.Fatalf("the build's pins are not usable: %v -- P1 ships placeholders from a generated test key and P8 replaces their values, and a build whose pins cannot be read refuses every assertion with a message about the assertion", err)
+		t.Fatalf("the build's pins are not usable: %v -- a build whose pins cannot be read refuses every assertion with a message about the assertion", err)
 	}
 	if len(p.Keys) == 0 {
 		t.Fatal("the build pins no signing key")
 	}
-	// The reference instant is the release window these placeholders are
-	// written in, and not time.Now(): the placeholder dates below are past any
-	// release that would still carry them, and a test that read the wall clock
-	// would begin failing on a day nothing changed.
+	// The reference instant is the day the pins were read, and not time.Now(): a
+	// test that read the wall clock would begin failing on a day nothing changed.
 	for _, k := range p.Keys {
-		if !k.NotAfter.After(time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)) {
+		if !k.NotAfter.After(time.Date(2026, time.December, 29, 0, 0, 0, 0, time.UTC)) {
 			t.Errorf("the pinned key %q stops being accepted at %s, which is in the past: the pin's end is the rotation overlap's end, and a build past it refuses every assertion it signs", k.KID, k.NotAfter)
 		}
 	}

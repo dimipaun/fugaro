@@ -63,57 +63,36 @@ type Pins struct {
 	SeqFloor int64
 }
 
-// DefaultPins are the pins this build carries. Until P8 they are placeholders
-// from a key pair drawn for the occasion: the public halves below are real
-// values of the right shape, the private halves were discarded and exist
-// nowhere, and the hosts are `.invalid` -- reserved, and resolvable by nobody --
-// so a misconfigured fetch in a test cannot reach a live endpoint.
+// DefaultPins are the pins this build carries: the identity project's own, read
+// from the owner's Checks 730 and 737 on 2026-12-28 (P8).
 //
-// They therefore verify nothing: no assertion any identity project can sign
-// verifies against a key whose private half nobody holds, so a build taken to
-// production with these pins refuses every pairing rather than admitting one.
-// P8 replaces the values with the identity project's issuer, its keys URL, its
-// root key, a signing key and the sequence of the release's key set, and it
-// changes nothing about the shape -- so the tests that read these keep passing
-// when it lands, and the dates below are past any release that would still
-// carry them.
+// Only the key that signs is pinned. identity-1, which the rehearsal rotated
+// out, is still published for the overlap, and the signed set answers for it.
+//
+// identity-2 ends 120 days after it started: A2's 90-day period and 30-day
+// overlap. A pinned key past its date is refused even while it is published, so
+// the owner rotates before 2027-03-29 (docs/mobile-identity-pairing/key-ceremony.md).
 func DefaultPins() Pins {
 	return Pins{
-		Issuer:    "https://identity.invalid",
-		JWKSURL:   "https://identity.invalid/.well-known/fugaro-key-set.jws",
-		RootKeyID: "root-placeholder-2026-11",
-		RootKey:   placeholderRootKey,
+		Issuer:    "https://securetoken.google.com/fugaro-identity",
+		JWKSURL:   "https://fugaro-identity-nbpo4min6a-ul.a.run.app/.well-known/keyset.jws",
+		RootKeyID: "root-1",
+		RootKey:   mustDecodeKey("uLjTk4HT4FJRWTd5k3X-qqJAW4LkD1j_8mpS6jyczMA"),
 		Keys: []PinnedKey{{
-			KID:      "signing-placeholder-2026-11",
-			Key:      placeholderSigningKey,
-			NotAfter: time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC),
+			KID:      "identity-2",
+			Key:      mustDecodeKey("xqGusxsBOq8dnIxPUnbWvVzCbf81vaz2nYN-QRuKbXM"),
+			NotAfter: time.Date(2027, time.April, 28, 0, 16, 26, 0, time.UTC),
 		}},
-		SeqFloor: 1,
+		SeqFloor: 2,
 	}
 }
 
-// The placeholder public halves, in unpadded base64url as every other key in
-// this contract is spelled. They are written this way rather than as a byte
-// literal so that a reader can decode them and see that they are ordinary
-// Ed25519 keys, and so that no file in this repository has to carry a private
-// key's shape at all.
-const (
-	placeholderRootKeyB64    = "JRmEDlDxNXOS-_yy9L4dPAteha_jviWQ5pyXp2JTR94"
-	placeholderSigningKeyB64 = "T78AEweJf3CjqbtoG0zSABCUuAiLzqwFlyw6x3_0O2A"
-)
-
-// The two decoded above, and they are decoded once at start-up rather than per
-// assertion: a constant that cannot be decoded is a bug in this file and not
-// something an assertion can cause, so it panics where the mistake is.
-var (
-	placeholderRootKey    = mustDecodeKey(placeholderRootKeyB64)
-	placeholderSigningKey = mustDecodeKey(placeholderSigningKeyB64)
-)
-
+// mustDecodeKey reads one public half above. A constant that cannot be decoded
+// is a bug in this file, so it panics.
 func mustDecodeKey(encoded string) ed25519.PublicKey {
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(encoded)
 	if err != nil || len(raw) != ed25519.PublicKeySize {
-		panic("assertion: the placeholder pin is not an Ed25519 public key")
+		panic("assertion: a pinned key is not an Ed25519 public key")
 	}
 	return ed25519.PublicKey(raw)
 }
