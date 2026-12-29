@@ -37,9 +37,12 @@ func (e *initEngine) moveOrchestratorQueue(ctx context.Context) {
 		fail(err)
 		return
 	}
-	items, err := orchestrator.MoveQueue(ctx, db, e.lc.Name, id, orchestrator.RoleOrchestrator, r.o.planOnly)
+	items, kept, err := orchestrator.MoveQueue(ctx, db, e.lc.Name, id, orchestrator.RoleOrchestrator, r.o.planOnly)
 	if err != nil {
 		fail(err)
+	}
+	if len(kept) > 0 {
+		r.warn(fmt.Sprintf("%d item(s) were in both orchestrator queues, and your copy was kept: %s", len(kept), safetext.OneLine(strings.Join(kept, ", "))))
 	}
 	if len(items) == 0 {
 		return

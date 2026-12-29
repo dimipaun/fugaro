@@ -161,7 +161,7 @@ func NamedOrchestratorID(project, name string) (string, error) {
 // PersonalOrchestratorID is one person's own orchestrator of a project, which a
 // command acts on when nobody names one (#7364): `<project>~<name>`, the name
 // made from the address the person works under. An address the name rule cannot
-// carry whole ends in a digest, so two people never share a queue by spelling.
+// carry ends in a digest. Two that differ only in `@` for `.` share a name.
 func PersonalOrchestratorID(project, person string) (string, error) {
 	person = strings.ToLower(strings.TrimSpace(person))
 	if person == "" {

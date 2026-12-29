@@ -549,8 +549,12 @@ func TestOrchestratorTickCarriesAPersonsQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := strings.Replace(residentNodeDoc(t, at), `"agent_id":"aurora"`, `"agent_id":"`+orchestratorTestID+`"`, 1)
+	broken, err := orchestrator.PathState("aurora~broken")
+	if err != nil {
+		t.Fatal(err)
+	}
 	launch := &fakeResidentLauncher{}
-	rec, logged := tickWithNode(t, map[string]string{path: doc}, at, launch)
+	rec, logged := tickWithNode(t, map[string]string{path: doc, broken: `{"schema_version":999}`}, at, launch)
 	var pass orchestratorPass
 	if err := json.Unmarshal(rec.Body.Bytes(), &pass); err != nil || pass.Carried != 1 {
 		t.Errorf("the pass carried %d (%v), want the one attempt in the person's queue: %s", pass.Carried, err, logged)
@@ -575,5 +579,9 @@ func TestIdentityRecordFindsTheQueueOfTheRun(t *testing.T) {
 	}
 	if s, err := r.State(t.Context(), "20261109-101500-ffff"); err != nil || len(s.Intents) != 0 {
 		t.Errorf("a run no queue records read %d attempts (%v)", len(s.Intents), err)
+	}
+	f.db.Set(orchestrator.SubtreeRoot+"/aurora~broken/state", json.RawMessage(`{"schema_version":999}`))
+	if _, err := r.State(t.Context(), "20261109-101500-ffff"); err == nil {
+		t.Error("a queue that could not be read answered as one that holds no such run")
 	}
 }
