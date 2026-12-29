@@ -399,20 +399,21 @@ const repo = site.facts.repository
         <p>
           The phone app pairs with a project through an invitation, and only where the project's
           owner has turned its mobile service on. The project learns your email address, how you
-          signed in, an account identifier and the phone's public key. The app reads only what the
-          project's own Firebase project grants it, and writes only to the project's mailbox. Its
+          signed in, an account identifier and the phone's public key. The project keeps a
+          record of the phone, and the app reads and writes only what the project allows. The app's
           credentials — your sign-in, each project's session with its Firebase ID token, and each
           project's pairing key — live in the device's secure storage, the Keychain or the
           Keystore, and nowhere else.
         </p>
         <p>
-          <strong>The camera</strong> is used only to scan a pairing code, after you tap Scan. The
-          images are processed on the phone, not saved and not sent, and the app does not use the
-          microphone. On Android the scanner is <strong>Google ML Kit</strong>, and it reports to
-          Google: the phone's maker, model, system version and machine-learning hardware, the
-          app's package name and version, an identifier for this installation, and its own
-          settings, performance, usage and errors, with the size of what it processed. Google says
-          this is encrypted and not passed to third parties. The iPhone app does not carry it.
+          <strong>The camera</strong> is used only to scan a pairing code, after you tap Scan. Images
+          stay on the phone, not saved and not sent; the app does not use the microphone. On
+          Android the scanner is <strong>Google ML Kit</strong>, which reports to Google: the
+          phone's maker, model, system version and machine-learning hardware, the app's package name
+          and version, an identifier for this installation, and its own settings, performance,
+          usage and errors, with input and output sizes. Google says this serves diagnostics and
+          usage analytics, is encrypted in transit and goes to no third party. The iPhone app does
+          not carry it.
         </p>
         <p>
           <strong>Crash reports.</strong> The app version that carries these reports sends
@@ -460,8 +461,8 @@ const repo = site.facts.repository
           project whose mobile service is on reads the service's public keys.
         </p>
         <p>
-          An invitation link opens a static page of ours. The invitation is in the part of the
-          link after the <code>#</code>, which a browser does not send.
+          An invitation link opens the app, or without it a static page of ours. The invitation
+          is after the <code>#</code>, which a browser does not send.
         </p>
       </div>
 

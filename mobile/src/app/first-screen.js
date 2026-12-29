@@ -10,8 +10,8 @@
 // that cannot pair passes nothing, and the screen then says so.
 //
 // **The "ask your admin" sentence (docs/mobile-auth, Task P4; the spec's step
-// 5).** Whoever has no invitation is told who can give one, whatever the reason
-// they have none. It is not drawn from a refusal: no code this app answers with
+// 5).** Whoever has no invitation is told who can give one, in a build that can
+// use one. It is not drawn from a refusal: no code this app answers with
 // means "the project would not have this person", so `createFirstScreen` refuses
 // an option it does not know, and nothing here reads an allowlist.
 //
@@ -98,13 +98,12 @@ export function createFirstScreen(options) {
         { type: FIRST_SCREEN.PAIRING_SLOT },
         pairingScreen === null ? null : pairingScreen(),
       ),
-      // The spec's step 5, drawn FIRST and unconditionally: whoever has no
-      // installation is owed the name of the person who can change that, and it
-      // is above the demo's sentences so that it is read before them -- never
+      // Above the demo's sentences so that it is read before them, and never
       // instead of the control below (the header's "What the sentence may never
-      // do").
-      React.createElement(Text, { type: FIRST_SCREEN.ASK_YOUR_ADMIN }, ASK_YOUR_ADMIN),
-      pairingScreen === null ? React.createElement(Text, { type: FIRST_SCREEN.HINT }, NO_INSTALLATION) : null,
+      // do"). An invitation is no use to a build that cannot pair.
+      pairingScreen === null
+        ? React.createElement(Text, { type: FIRST_SCREEN.HINT }, NO_INSTALLATION)
+        : React.createElement(Text, { type: FIRST_SCREEN.ASK_YOUR_ADMIN }, ASK_YOUR_ADMIN),
       React.createElement(Text, { type: FIRST_SCREEN.HINT }, DEMO_HINT),
       React.createElement(
         Pressable,

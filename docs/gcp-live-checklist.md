@@ -19943,7 +19943,7 @@ that the app's first screen is the demo's front door and `mobile/src/app/first-s
 
 **What it settles.** That on a **fresh install** of the artifact the app's own CI job built, the
 first screen is reached with **no sign-in at all**: everything the app shows is reachable without an
-account, the way in is the demo, and the "ask your admin" sentence stands **beside** that control
+account, the way in is the demo, and in a build that can pair the "ask your admin" sentence stands **beside** that control
 rather than in front of it or instead of it. This is a promise made to a store listing's reviewer and
 to a person who cannot pair, and no test in this repository can read it: the app's unit tests read
 the file, not a device.
@@ -19957,7 +19957,8 @@ no previous install; and the network on, so that the demo's own path can be read
 this repository's tests cannot reach. Install the artifact, launch it, read the first screen, tap the
 demo, and record:
 
-- the sentence the first screen carries about the demo and the one about the admin, quoted;
+- the sentence the first screen carries about the demo and the one about the admin (or, in a build that
+  cannot pair, the one that says so), quoted;
 - that the demo is reachable with no sign-in and no pairing;
 - which control is above the other, since the report of 2026-10-19 is explicit that the pairing
   control arrives **above** the demo and never instead of it;
