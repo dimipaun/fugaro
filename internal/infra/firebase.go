@@ -290,6 +290,9 @@ type FirebaseSpec struct {
 	// (O1, O8). Like IssuerAccount it is the installation root's own output,
 	// never a derived name; empty plans neither the signer nor the grant.
 	MobileAccount string `json:"mobile_account,omitempty"`
+	// MobileSignerHeld keeps the device signer an unfinished apply left in the
+	// state, while there is no account to grant.
+	MobileSignerHeld bool `json:"mobile_signer_held,omitempty"`
 	// WorkspaceServiceAccount is the workspace service account the member's
 	// own workspace_pin names, and the ONLY principal this root grants a
 	// read of this project's database to (docs/workspaces/spec.md §5, W7):
@@ -361,9 +364,6 @@ type FirebaseInputs struct {
 	// names its member as a literal plan string (issuerMinterGrant is what
 	// holds it to that account of a run whose plans name it at all).
 	IssuerAccount string
-	// MobileAccount is the mobile service's own account, from the same outputs,
-	// "" while that service is off.
-	MobileAccount string
 }
 
 // Firebase is the Firebase root's spec for the installation spec, which
@@ -440,12 +440,7 @@ func Firebase(inst InstallationSpec, in FirebaseInputs) (FirebaseSpec, error) {
 		}
 		s.IssuerAccount = in.IssuerAccount
 	}
-	if in.MobileAccount != "" {
-		if !saEmailRE.MatchString(in.MobileAccount) {
-			return FirebaseSpec{}, userErr("the mobile service's account %q is not a service account email (<id>@<project>.iam.gserviceaccount.com)", in.MobileAccount)
-		}
-		s.MobileAccount = in.MobileAccount
-	}
+
 	if in.FP == inst.Project {
 		// One project holds the installation and the Firebase backend (design
 		// D3, revised 2026-10-04): the installation root, applied first,

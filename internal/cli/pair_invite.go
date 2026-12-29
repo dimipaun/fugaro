@@ -69,6 +69,11 @@ const (
 	mobileServiceName = "fugaro-mobile"
 )
 
+// pairInvitesOpen is whether an invitation can be sent. No released app has the
+// sign-in screens that read its QR: the release that ships them sets this true.
+// A variable so the tests of the invitation itself still run.
+var pairInvitesOpen = false
+
 // pairInvite is the invite node (C1's InviteStore, P3's read): the address, the
 // role, the one-time nonce, the expiry and the accepted-provider list. The role
 // is what D224 resolved at the write, so the endpoint reads it rather than
@@ -159,7 +164,7 @@ func pairInviteNonce() (string, error) {
 // audience the assertion is checked against.
 func pairMobileEndpoint(lc *localcfg.Config) (string, error) {
 	if lc == nil || lc.CredentialsService == nil || lc.CredentialsService.URL == "" {
-		return "", userErr("the project config records no credentials_service.url, so the pairing address is unknown: run `fugaro update`")
+		return "", userErr("the project config records no credentials_service.url, so the pairing address is unknown: `fugaro update` records it where that service is deployed")
 	}
 	u, err := url.Parse(lc.CredentialsService.URL)
 	if err != nil || u.Host == "" {
@@ -214,7 +219,7 @@ func pairConsumerKey(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) 
 		return nil, dbErr(lc, err, false)
 	}
 	if !found || node.V != pairConsumerKeyVersion {
-		return nil, userErr("no consumer key is published at %s, so an invitation has nothing for the phone to pin: run `fugaro update`", pairConsumerKeyPath)
+		return nil, userErr("no consumer key is published at %s, so a phone has nothing to pin: `fugaro update` publishes it where the mobile service is on", pairConsumerKeyPath)
 	}
 	key, err := base64.RawURLEncoding.Strict().DecodeString(node.PublicKey)
 	if err != nil || len(key) != 32 {
@@ -280,6 +285,10 @@ func pairInviteWrote(key string) []string {
 // It writes nothing until every refusal has been answered, and it waits for
 // nothing and asks nothing: no terminal, no stdin, no clock.
 func pairRunInvite(ctx context.Context, cmd *cobra.Command, o *pairOptions, ev *pairEventWriter, lc *localcfg.Config, db *rtdb.Client, req pairInviteRequest, now time.Time) error {
+	if !pairInvitesOpen {
+		return pairRefuse(ev, o, pairRefusedInviteClosed,
+			fmt.Errorf("the mobile app cannot read an invitation yet, so nobody can be invited: `fugaro pair` pairs your own phone"))
+	}
 	// --name names a device, and an invitation is not one: the phone's device
 	// node is written when it pairs (P3). The flag is kept for the bootstrap
 	// pairing's sake and a value for it is refused rather than dropped.

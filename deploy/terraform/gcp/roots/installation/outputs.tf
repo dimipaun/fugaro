@@ -88,3 +88,7 @@ output "catalog_check_service_account" {
 output "mobile_service_account" {
   value = module.installation.mobile_service_account
 }
+
+output "mobile_service_config" {
+  value = module.installation.mobile_service_config
+}

@@ -56,6 +56,8 @@ module "installation" {
   licence                   = var.licence
   credentials_service       = var.credentials_service
   enable_mobile_service     = var.enable_mobile_service
+  mobile_service_held       = var.mobile_service_held
+  mobile_service_config     = var.mobile_service_config
   intake                    = var.intake
   voice_service             = var.voice_service
   project_secrets           = var.project_secrets

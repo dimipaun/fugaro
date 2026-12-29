@@ -102,6 +102,11 @@ variable "mobile_account" {
   default = ""
 }
 
+variable "mobile_signer_held" {
+  type    = bool
+  default = false
+}
+
 variable "workspace_service_account" {
   type    = string
   default = ""

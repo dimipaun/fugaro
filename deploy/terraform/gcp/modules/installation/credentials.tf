@@ -384,7 +384,7 @@ resource "google_project_iam_member" "credentials_database" {
 # whose body names either account, which is what keeps a third one from being
 # written somewhere else.
 resource "google_project_iam_member" "mobile_database" {
-  count = local.mobile_service_on ? 1 : 0
+  count = local.mobile_on["database"] ? 1 : 0
 
   project = var.credentials_service.firebase_project
   role    = "projects/${var.credentials_service.firebase_project}/roles/fugaroCredentialsDatabase"

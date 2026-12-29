@@ -299,3 +299,54 @@ func readConfigDoc(t *testing.T) []byte {
 	}
 	return doc
 }
+
+// pairMeanwhile is a keychain whose first delete is the moment another phone
+// pairs: its node is written, and then its key's copies.
+type pairMeanwhile struct {
+	keychain.Store
+	pair func()
+}
+
+func (k *pairMeanwhile) Delete(ctx context.Context, item keychain.Item) error {
+	if k.pair != nil {
+		k.pair()
+		k.pair = nil
+	}
+	return k.Store.Delete(ctx, item)
+}
+
+// A phone that pairs after the sweep read the device nodes keeps its key, on
+// this machine and in the cloud.
+func TestPairRetirementKeepsAPhoneThatPairsMeanwhile(t *testing.T) {
+	const gone, back = "aurora-gone", "aurora-back"
+	f := newPairFixture(t, pairMe, func(cfg *string, _ *pairFixture) {
+		*cfg += pairMailboxBlock(map[string]string{pairDevA: gone, pairDevB: back})
+	})
+	pairSeedKeyAt(t, f, gone)
+	key := pairSeedKeyAt(t, f, back)
+	f.pairSeedCloud(t)
+	f.secrets.AllowAccess()
+	store := &pairMeanwhile{Store: f.keys, pair: func() {
+		f.pairSeedDevice(pairDevB, "phone-b")
+		f.secrets.AddVersion(infra.OrchestratorPairingSecretID, pairCloudVersion(t, pairDevB, key))
+	}}
+	pairKeychain = func() keychain.Store { return store }
+	lc, _ := pairConfigNow(t)
+	_, db, err := budgetDBFor(t.Context(), lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ret, err := pairRetireOrphanedMACKeys(t.Context(), lc, db, os.Getenv("FUGARO_CONFIG"))
+	if err != nil || len(ret.Failed) != 0 {
+		t.Fatalf("%v, %v", ret.Failed, err)
+	}
+	if !slices.Equal(ret.UIDs, []string{pairDevA}) {
+		t.Errorf("retired %v, want the unpaired phone alone", ret.UIDs)
+	}
+	if _, ok := f.keys.Keys[back]; !ok {
+		t.Error("the key of a phone that paired meanwhile left this machine")
+	}
+	if left := f.pairCloudUIDs(t); len(left) != 1 || left[pairDevB] == "" {
+		t.Errorf("the container holds %v, want the phone that paired meanwhile", left)
+	}
+}

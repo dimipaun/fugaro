@@ -317,8 +317,7 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 		rootOwed := false
 		if lc.Budget != nil && lc.Budget.RTDBURL != "" {
 			var why string
-			issuer, mobile := r.serviceAccounts(ctx, c, t, wd, lc, spec)
-			rootOwed, why = r.firebaseRootWait(ctx, c, bin, spec.StateBucket, fp, lc, issuer, mobile)
+			rootOwed, why = r.firebaseRootWait(ctx, c, bin, spec.StateBucket, fp, lc, r.issuerAccount(ctx, c, t, wd, lc, spec))
 			if rootOwed && why != "" {
 				fmt.Fprintln(r.w, why)
 			}
@@ -578,6 +577,10 @@ type firebaseRootInputs struct {
 	issuer   string
 	dbExists bool
 	dbKnown  bool
+	// mobile is the mobile service's own step asking for its signer and grant.
+	// Every other apply only keeps what the state holds of the two, so a grant
+	// that cannot be made never stops an update.
+	mobile bool
 }
 
 // applyFirebaseRoot builds the Firebase project's tfvars and applies the
@@ -609,7 +612,7 @@ func (r *initRun) applyFirebaseRoot(ctx context.Context, c *infra.Clients, bin s
 		if err := r.rosterOfNow(ctx, &spec); err != nil {
 			return infra.FirebaseSpec{}, err
 		}
-		fspec, err := infra.Firebase(spec, infra.FirebaseInputs{FP: in.fp, Admins: in.admins, BudgetAdmins: r.budgetAdmins(lc), HistoryAccount: in.outs.HistoryServiceAccount, CoordinatorAccount: in.outs.CoordinatorServiceAccount, WorkspaceServiceAccount: lc.WorkspacePin.ServiceAccount, IssuerAccount: in.issuer, MobileAccount: in.outs.MobileServiceAccount, FirestoreDatabaseExists: in.dbExists})
+		fspec, err := infra.Firebase(spec, infra.FirebaseInputs{FP: in.fp, Admins: in.admins, BudgetAdmins: r.budgetAdmins(lc), HistoryAccount: in.outs.HistoryServiceAccount, CoordinatorAccount: in.outs.CoordinatorServiceAccount, WorkspaceServiceAccount: lc.WorkspacePin.ServiceAccount, IssuerAccount: in.issuer, FirestoreDatabaseExists: in.dbExists})
 		return fspec, initErr(err)
 	}
 	fspec, err := compose(ctx)
@@ -657,6 +660,10 @@ func (r *initRun) applyFirebaseRoot(ctx context.Context, c *infra.Clients, bin s
 		if !in.dbKnown {
 			fspec.FirestoreDatabaseExists = runIndexIndexesManaged(managed)
 		}
+		if in.mobile || managed[mobileGrantAddress] {
+			fspec.MobileAccount = in.outs.MobileServiceAccount
+		}
+		fspec.MobileSignerHeld = fspec.MobileAccount == "" && managed[mobileSignerAddress]
 		vars, err := infra.FirebaseVars(fspec)
 		if err != nil {
 			return err
@@ -846,27 +853,30 @@ func workspaceReadMissing(managed map[string]bool, lc *localcfg.Config) bool {
 // direction is not a preference: the read that failed is also the only thing
 // that could tell the root what it must not plan away, and a root handed a state
 // nobody saw plans the resources that are already there away.
-func (r *initRun) firebaseRootWait(ctx context.Context, c *infra.Clients, bin, stateBucket, fp string, lc *localcfg.Config, issuer, mobile string) (wait bool, why string) {
+func (r *initRun) firebaseRootWait(ctx context.Context, c *infra.Clients, bin, stateBucket, fp string, lc *localcfg.Config, issuer string) (wait bool, why string) {
 	managed, ok := r.firebaseIndexesInState(ctx, c, bin, stateBucket, fp)
 	if !ok {
 		return false, " (the Firebase root's state could not be read, so the run index's composite indexes, the workspace's read and the removal of people's minter rows wait for the update that can)"
 	}
 	indexes := len(runIndexIndexesMissing(managed)) > 0
 	read := workspaceReadMissing(managed, lc)
-	// The two services' grants on their signers are the root's too, and only when
-	// the account is known (outputs); a state that cannot say is not read as
-	// missing.
-	grant, mobileGrant := signerGrantsMissing(managed, issuer, mobile)
+	// The issuer's grant on the signer is the root's too, and only when the
+	// service's account is known (outputs); a state that cannot say is not read
+	// as missing.
+	grant := issuer != ""
 	// A people's minter row the state still holds is one only this root's
 	// apply removes (LM18: the module no longer declares it), so the skip
 	// must not keep it for ever.
 	minters := false
 	for a := range managed {
+		if strings.HasPrefix(a, "module.firebase.google_service_account_iam_member.issuer_minter") {
+			grant = false
+		}
 		if strings.HasPrefix(a, "module.firebase.google_service_account_iam_member.minter[") {
 			minters = true
 		}
 	}
-	if !indexes && !read && !grant && !mobileGrant && !minters {
+	if !indexes && !read && !grant && !minters {
 		return false, " (and the state already carries the run index's composite indexes and the workspace's read)"
 	}
 	var what []string
@@ -879,56 +889,27 @@ func (r *initRun) firebaseRootWait(ctx context.Context, c *infra.Clients, bin, s
 	if grant {
 		what = append(what, "the issuer_minter grant on the token signer")
 	}
-	if mobileGrant {
-		what = append(what, "the mobile service's signer grant")
-	}
 	if minters {
 		what = append(what, "the removal of the people's minter rows on the token signer")
 	}
 	if may, err := infra.CanMakeIAMChanges(ctx, c, fp); err != nil || !may {
 		return false, " (and " + strings.Join(what, " and ") + " wait for an update that may make project " + fp + "'s IAM changes, which an apply of the Firebase root does)"
 	}
-	if grant || mobileGrant {
-		return true, signerGrantLine(grant)
+	if grant {
+		return true, "The token signer lacks the issuer_minter grant for the credentials service: applying the Firebase root"
 	}
 	return true, ""
 }
 
-// signerGrantsMissing reports which service's signJwt grant the Firebase root's
-// state leaves out; a service with no account is owed none.
-func signerGrantsMissing(managed map[string]bool, issuer, mobile string) (issuerOwed, mobileOwed bool) {
-	issuerOwed, mobileOwed = issuer != "", mobile != ""
-	for a := range managed {
-		if strings.HasPrefix(a, "module.firebase.google_service_account_iam_member.issuer_minter") {
-			issuerOwed = false
-		}
-		if strings.HasPrefix(a, "module.firebase.google_service_account_iam_member.mobile_token_minter") {
-			mobileOwed = false
-		}
-	}
-	return issuerOwed, mobileOwed
-}
-
-// signerGrantLine says which missing grant the Firebase root is applied for.
-func signerGrantLine(issuerOwed bool) string {
-	if issuerOwed {
-		return "The token signer lacks the issuer_minter grant for the credentials service: applying the Firebase root"
-	}
-	return "The mobile service lacks the grant on its signer: applying the Firebase root"
-}
-
-// serviceAccounts is the credentials service's and the mobile service's own
-// accounts from the installation root's outputs, "" where they cannot be read
-// or name none: unreadable leaves the skip as it was.
-func (r *initRun) serviceAccounts(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec) (issuer, mobile string) {
+// issuerAccount is the credentials service's own account from the installation
+// root's outputs, "" where they cannot be read or name none: unreadable leaves
+// the skip as it was.
+func (r *initRun) issuerAccount(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec) string {
 	outs, err := r.readOutputs(ctx, c, t, wd, lc, spec)
-	if err != nil {
-		return "", ""
+	if err != nil || outs.CredentialsService == nil {
+		return ""
 	}
-	if outs.CredentialsService != nil {
-		issuer = outs.CredentialsService.Account
-	}
-	return issuer, outs.MobileServiceAccount
+	return outs.CredentialsService.Account
 }
 
 func runIndexIndexesManaged(managed map[string]bool) bool {

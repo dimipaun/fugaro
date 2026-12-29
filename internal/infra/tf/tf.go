@@ -560,6 +560,32 @@ func (s *State) Addresses() []string {
 	return out
 }
 
+// Tainted are the addresses of the instances terraform will replace at its next
+// plan, because the apply that created them did not finish.
+func (s *State) Tainted() []string {
+	if s == nil || s.Values == nil {
+		return nil
+	}
+	var out []string
+	var walk func(m StateModule)
+	walk = func(m StateModule) {
+		for _, raw := range m.Resources {
+			var r struct {
+				Address string `json:"address"`
+				Tainted bool   `json:"tainted"`
+			}
+			if json.Unmarshal(raw, &r) == nil && r.Tainted {
+				out = append(out, r.Address)
+			}
+		}
+		for _, c := range m.ChildModules {
+			walk(c)
+		}
+	}
+	walk(s.Values.RootModule)
+	return out
+}
+
 // ImportKey is one import block's address and ID, as discovery wrote it.
 type ImportKey struct{ Address, ID string }
 

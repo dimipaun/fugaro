@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -20,6 +22,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
+	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox"
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -30,42 +33,158 @@ import (
 // docs/mobile-identity-pairing): the public mobile service and its signer, the
 // consumer's published key, and the MAC keys no phone uses any more.
 //
-// The order is the service's own: it reads its deployment node before it
-// listens, so the node is published first and the switch written after, in the
-// credentials-service stage's one apply. The Firebase root then grants the
-// account that apply created (finishServices). A run in flight calls none of it.
+// All three are tail steps: they run after every stage, each only warns, and
+// the service has an apply of its own. An organisation policy that refuses a
+// public service, or a container that never gets healthy, therefore costs that
+// service and nothing else, in this update and in every later one: the other
+// applies of the root keep what the state holds of it and try no more of it
+// (infra.SettleMobileService). A run in flight calls none of it.
 
-// The two tail steps, by the names the run prints.
+// mobileServiceByDefault is whether an update creates the service on an
+// installation that records no choice (enable_mobile_service in the installation
+// root's tfvars). The release that ships the app's screens sets it true; an off
+// is recorded on one machine only, so that release has to share it first.
+const mobileServiceByDefault = false
+
+// The tail steps, by the names the run prints.
 const (
-	consumerKeyStep = "Publishing the phones' reply key"
-	macSweepStep    = "Retiring unused phone keys"
+	mobileServiceStep = "Deploying the mobile service"
+	consumerKeyStep   = "Publishing the phones' reply key"
+	macSweepStep      = "Retiring unused phone keys"
 )
 
-// mobileVerdict is orchestratorVerdict for the mobile service: whether this run
-// switches it on, and when it does not, why. A recorded switch, off included,
-// is neither.
-func (e *initEngine) mobileVerdict(doc []byte, image string) (write bool, why string) {
-	if doc == nil {
-		return false, ""
+// The Firebase root's two resources of this service, which are its own step's
+// to create.
+const (
+	mobileSignerAddress = "module.firebase.google_service_account.device_signer[0]"
+	mobileGrantAddress  = "module.firebase.google_service_account_iam_member.mobile_token_minter[0]"
+)
+
+// mobileWanted reports whether this installation runs the service. One that does
+// not hears nothing about it.
+func (e *initEngine) mobileWanted() bool {
+	doc, _, err := e.recordedCredentialsImage()
+	if err != nil || doc == nil {
+		return false
 	}
-	if recorded, err := infra.MobileServiceRecorded(doc); err != nil || recorded {
-		return false, ""
-	}
-	if credentialsImageStale(releaseVersion(), image) {
-		return false, "the credentials service still runs an earlier release"
-	}
-	if _, err := e.mobileDeploymentFacts(doc); err != nil {
-		return false, oneLineCLI(err.Error())
-	}
-	return true, ""
+	want, err := infra.MobileServiceWanted(doc, mobileServiceByDefault)
+	return err == nil && want
 }
 
-// mobileLeftOff is what a skipped credentials-service stage adds to its line.
-func (e *initEngine) mobileLeftOff(doc []byte, image string) string {
-	if _, why := e.mobileVerdict(doc, image); why != "" {
-		return "; the mobile service is left off: " + why
+// deployMobileService is the service's own step: the deployment node its
+// process starts from, then the switch and its apply, then the grant on its
+// signer.
+func (e *initEngine) deployMobileService(ctx context.Context) {
+	r := e.r
+	// A fresh setup's own copy never saw the database block a later stage wrote.
+	if lc, err := localcfg.Load(e.path); err == nil && lc.Budget != nil {
+		e.lc.Budget = lc.Budget
 	}
-	return ""
+	if e.mobileTailHeld() || releaseVersion() == "" || r.declined != "" {
+		return
+	}
+	leftOff := func(why string) {
+		r.warn(oneLineCLI("the mobile service was not deployed: " + why))
+	}
+	if err := e.setup(ctx); err != nil {
+		leftOff(err.Error())
+		return
+	}
+	outs, err := r.readOutputs(ctx, e.c, e.t, e.wd, e.lc, e.spec)
+	if err != nil {
+		leftOff("the installation's outputs could not be read: " + err.Error())
+		return
+	}
+	before, image, err := e.recordedCredentialsImage()
+	if err != nil {
+		leftOff(err.Error())
+		return
+	}
+	if credentialsImageStale(releaseVersion(), image) {
+		leftOff("the credentials service still runs an earlier release")
+		return
+	}
+	if err := e.publishMobileDeployment(ctx, before); err != nil {
+		leftOff("its deployment node was not published: " + err.Error())
+		return
+	}
+	after, err := infra.SetMobileServiceOn(before)
+	if err != nil {
+		leftOff(err.Error())
+		return
+	}
+	if !bytes.Equal(before, after) {
+		if outs, err = e.applyMobileService(ctx, before, after); err != nil {
+			r.warn(oneLineCLI("the mobile service was not deployed, and the next update tries again: " + mobileCause(err)))
+			return
+		}
+	}
+	if err := e.grantMobileSigner(ctx, outs); err != nil {
+		r.warn(oneLineCLI("the mobile service cannot sign for phones yet: " + mobileCause(err)))
+	}
+}
+
+// applyMobileService applies the installation root with after for its tfvars,
+// and puts before back when that apply did not finish.
+func (e *initEngine) applyMobileService(ctx context.Context, before, after []byte) (infra.InstallationOutputs, error) {
+	r := e.r
+	if err := e.wd.WriteVars(after); err != nil {
+		return infra.InstallationOutputs{}, err
+	}
+	r.mobileStep, r.installLabel = true, " (the mobile service)"
+	outs, stop, err := r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
+	r.mobileStep = false
+	if err == nil && (stop || !r.rootApplied && !r.rootPlanEmpty) {
+		err = errors.New("its plan was not applied")
+	}
+	if err != nil {
+		return outs, errors.Join(err, e.wd.WriteVars(before))
+	}
+	if r.rootApplied {
+		fmt.Fprintf(r.w, "deployed the mobile service %s, a public address that pairs phones\n", tf.MobileServiceName)
+	}
+	return outs, nil
+}
+
+// mobileCause is the line of an apply's failure that says what went wrong:
+// terraform's own error where there is one.
+func mobileCause(err error) string {
+	for _, l := range strings.Split(err.Error(), "\n") {
+		if _, cause, ok := strings.Cut(l, "Error: "); ok {
+			return cause
+		}
+	}
+	return err.Error()
+}
+
+// grantMobileSigner applies the Firebase root where its state leaves out the
+// service's signer or the one grant on it.
+func (e *initEngine) grantMobileSigner(ctx context.Context, outs infra.InstallationOutputs) error {
+	if outs.MobileServiceAccount == "" {
+		return nil
+	}
+	fp := cmp.Or(e.r.o.firebaseProject(), e.lc.Budget.FirebaseProject, e.lc.GCPProject)
+	managed, ok := e.r.firebaseIndexesInState(ctx, e.c, e.bin, e.spec.StateBucket, fp)
+	if !ok {
+		return errors.New("the Firebase root's state could not be read")
+	}
+	if managed[mobileGrantAddress] {
+		return nil
+	}
+	if may, err := infra.CanMakeIAMChanges(ctx, e.c, fp); err != nil {
+		return err
+	} else if !may {
+		return errors.New("its grant takes an account that may change the IAM of project " + fp)
+	}
+	issuer := ""
+	if outs.CredentialsService != nil {
+		issuer = outs.CredentialsService.Account
+	}
+	if err := e.applyFirebaseAgain(ctx, firebaseRootInputs{fp: fp, outs: outs, issuer: issuer, mobile: true}); err != nil {
+		return err
+	}
+	fmt.Fprintln(e.r.w, "granted the mobile service its signer")
+	return nil
 }
 
 // mobileDeploymentFacts is the deployment node but for its challenge key, from
@@ -99,66 +218,6 @@ func (e *initEngine) mobileDeploymentFacts(doc []byte) (mobileDeployment, error)
 		APIKey:        b.FirebaseAPIKey,
 		SignerAccount: tf.DeviceSignerAccountID + "@" + b.FirebaseProject + ".iam.gserviceaccount.com",
 	}, nil
-}
-
-// ensureMobileService publishes the deployment node and switches the service on
-// in the installation root's tfvars, for the apply that follows. It answers
-// whether it wrote the switch, which mobileApplied settles after that apply.
-func (e *initEngine) ensureMobileService(ctx context.Context) (bool, error) {
-	doc, image, err := e.recordedCredentialsImage()
-	if err != nil || doc == nil {
-		return false, err
-	}
-	write, why := e.mobileVerdict(doc, image)
-	if why != "" {
-		fmt.Fprintf(e.r.w, "the mobile service is left off: %s\n", why)
-	}
-	on, err := infra.MobileServiceOn(doc)
-	if err != nil {
-		return false, userErr("reading the installation's %s: %v", infra.VarsFile, err)
-	}
-	if !write && !on {
-		return false, nil
-	}
-	if !e.r.o.planOnly {
-		if err := e.publishMobileDeployment(ctx, doc); err != nil {
-			e.r.warn(fmt.Sprintf("the mobile service's deployment node was not published: %s", safetext.FieldErr(err)))
-			return false, nil
-		}
-	}
-	if on {
-		return false, nil
-	}
-	if doc, err = infra.SetMobileServiceOn(doc); err != nil {
-		return false, userErr("setting the mobile service in the installation's %s: %v", infra.VarsFile, err)
-	}
-	if err := e.wd.WriteVars(doc); err != nil {
-		return false, userErr("writing the installation's %s: %v", infra.VarsFile, err)
-	}
-	fmt.Fprintf(e.r.w, "adds the mobile service %s: a public address that pairs phones; it signs as %s only\n", tf.MobileServiceName, tf.DeviceSignerAccountID)
-	return true, nil
-}
-
-// mobileApplied is orchestratorApplied for the switch: one no apply carried is
-// taken back out, so the tfvars never claim a service nobody created.
-func (e *initEngine) mobileApplied(wrote bool, runErr error) error {
-	if !wrote || e.r.rootApplied || e.r.rootPlanEmpty {
-		return runErr
-	}
-	undo := func() error {
-		doc, err := e.wd.Vars()
-		if err != nil || len(doc) == 0 {
-			return err
-		}
-		if doc, err = infra.UnsetMobileService(doc); err != nil {
-			return err
-		}
-		return e.wd.WriteVars(doc)
-	}
-	if err := undo(); err != nil {
-		return errors.Join(runErr, userErr("removing the mobile service from the installation's %s: %v", infra.VarsFile, err))
-	}
-	return runErr
 }
 
 // ownMobileDatabase is the installation's database, opened only when it is
@@ -213,12 +272,11 @@ func (e *initEngine) publishMobileDeployment(ctx context.Context, doc []byte) er
 	return db.PutIfMatch(ctx, mobileDeploymentPath, etag, next)
 }
 
-// mobileTailHeld reports whether the two tail steps stay out of this run: a
-// setup, a plan, no database, or an agent's session, which destroys no key and
-// deployed no service.
+// mobileTailHeld reports whether the tail steps stay out of this run: a plan,
+// no database, or an agent's session on a project that is not managed.
 func (e *initEngine) mobileTailHeld() bool {
 	r := e.r
-	return r.o.doorName() != updateDoor.name || r.o.planOnly || rulesUnavailable(e.lc) != "" ||
+	return r.o.planOnly || rulesUnavailable(e.lc) != "" ||
 		(agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway())
 }
 
@@ -270,7 +328,7 @@ func (e *initEngine) publishConsumerKey(ctx context.Context) {
 		fail(err)
 		return
 	}
-	if on, err := infra.MobileServiceOn(doc); err != nil || !on {
+	if on, err := infra.MobileServiceDeployed(doc); err != nil || !on {
 		return
 	}
 	db, err := e.ownMobileDatabase(ctx)
@@ -305,7 +363,9 @@ func (e *initEngine) publishConsumerKey(ctx context.Context) {
 // (J5c). A phone that is still paired keeps its node, so it keeps its key.
 func (e *initEngine) retireOrphanedMACKeys(ctx context.Context) {
 	r := e.r
-	if e.mobileTailHeld() {
+	// A key destroyed is gone for good, so only a person at their own terminal
+	// has it done, on a managed project too (copiedModelSecrets' rule).
+	if e.mobileTailHeld() || r.o.doorName() != updateDoor.name || !initflow.PersonAtTheTerminal(r.conditions()) {
 		return
 	}
 	db, err := e.ownMobileDatabase(ctx)

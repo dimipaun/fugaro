@@ -5580,9 +5580,9 @@ func TestCredentialsServiceGrantsAreTheOneBundle(t *testing.T) {
 	// not the boolean's name, so a resource that mentions the boolean without
 	// counting on it is caught here and not there.
 	//
-	// local.mobile_service_on is the second gate this file carries, and it is
-	// the FIRST boolean's own: mobile_service.tf declares it as
-	// `local.credentials_service_on && var.enable_mobile_service`, so the one
+	// local.mobile_on is the second gate this file carries, and it is the FIRST
+	// boolean's own: mobile_service.tf declares each part as
+	// `local.credentials_service_on` AND the switch or the part held, so the one
 	// resource of this file that is the mobile service's — mobile_database, the
 	// database role bound to the second service's account — is created on a
 	// strictly narrower switch than credentials_service_on and never without it.
@@ -5608,8 +5608,8 @@ func TestCredentialsServiceGrantsAreTheOneBundle(t *testing.T) {
 			t.Fatalf("%s: unbalanced braces in %s.%s", path, code[m[2]:m[3]], code[m[4]:m[5]])
 		}
 		body := squash(code[m[1]:end])
-		if !strings.Contains(body, "count = local.credentials_service_on ? 1 : 0") && !strings.Contains(body, "count = local.mobile_service_on ? 1 : 0") && !strings.Contains(body, "count = local.credentials_vertex_on ? 1 : 0") {
-			t.Errorf("%s: %s.%s is gated on none of local.credentials_service_on, local.mobile_service_on or local.credentials_vertex_on, so it is created in an installation that never opted in:\n%s", path, code[m[2]:m[3]], code[m[4]:m[5]], body)
+		if !strings.Contains(body, "count = local.credentials_service_on ? 1 : 0") && !strings.Contains(body, `count = local.mobile_on["database"] ? 1 : 0`) && !strings.Contains(body, "count = local.credentials_vertex_on ? 1 : 0") {
+			t.Errorf("%s: %s.%s is gated on none of local.credentials_service_on, local.mobile_on or local.credentials_vertex_on, so it is created in an installation that never opted in:\n%s", path, code[m[2]:m[3]], code[m[4]:m[5]], body)
 			continue
 		}
 		gated++
@@ -5997,7 +5997,7 @@ func TestCredentialsServiceResourcesAreCounted(t *testing.T) {
 	// of this file in step" is a statement about all N, and the file's first
 	// promise is that a null var.credentials_service creates nothing. The
 	// mobile service's database binding is counted here too, and its own gate
-	// (local.mobile_service_on, mobile_service.tf) is the first boolean AND the
+	// (local.mobile_on, mobile_service.tf) is the first boolean AND the
 	// mobile switch: strictly narrower, and null var.credentials_service still
 	// leaves it creating nothing. The two Vertex resources (CS11) are the same
 	// shape under local.credentials_vertex_on, which is that first boolean AND
@@ -6009,8 +6009,8 @@ func TestCredentialsServiceResourcesAreCounted(t *testing.T) {
 		if end < 0 {
 			t.Fatalf("%s: unbalanced braces in %s", path, name)
 		}
-		if body := code[open+1 : end]; !strings.Contains(body, "local.credentials_service_on") && !strings.Contains(body, "local.mobile_service_on") && !strings.Contains(body, "local.credentials_vertex_on") {
-			t.Errorf("%s: %s is gated on none of local.credentials_service_on, local.mobile_service_on or local.credentials_vertex_on, so a null var.credentials_service does not leave the file creating nothing (D147):\n%s", path, name, squash(body))
+		if body := code[open+1 : end]; !strings.Contains(body, "local.credentials_service_on") && !strings.Contains(body, "local.mobile_on[") && !strings.Contains(body, "local.credentials_vertex_on") {
+			t.Errorf("%s: %s is gated on none of local.credentials_service_on, local.mobile_on or local.credentials_vertex_on, so a null var.credentials_service does not leave the file creating nothing (D147):\n%s", path, name, squash(body))
 		}
 	}
 }
@@ -6345,7 +6345,7 @@ func TestCredentialsDatabaseRoleIsTheTwoDataPermissions(t *testing.T) {
 		// database reach.
 		gate := "count = local.credentials_service_on ? 1 : 0"
 		if strings.Contains(firstAttr(g.body, "member"), "google_service_account.mobile") {
-			gate = "count = local.mobile_service_on ? 1 : 0"
+			gate = `count = local.mobile_on["database"] ? 1 : 0`
 		}
 		for _, want := range []string{
 			"project = var.credentials_service.firebase_project",
@@ -6607,7 +6607,7 @@ func TestMobileServiceNamesAreTheGoSpellings(t *testing.T) {
 		`member = "allUsers"`,
 		`role = "roles/run.invoker"`,
 		"name = google_cloud_run_v2_service.mobile[0].name",
-		"count = local.mobile_service_on ? 1 : 0",
+		`count = local.mobile_on["public"] ? 1 : 0`,
 	} {
 		if !strings.Contains(binding, want) {
 			t.Errorf("%s: the public binding does not hold %q:\n%s", path, want, binding)
@@ -6627,9 +6627,9 @@ func TestMobileServiceNamesAreTheGoSpellings(t *testing.T) {
 // revision never becomes ready and the apply that created it fails. The
 // service, its account, its public invoker binding and credentials.tf's
 // database binding for it are therefore all created on ONE local
-// (mobile_service_on), which is the credentials service's own switch AND
-// var.enable_mobile_service — off by default, with no key `fugaro update`
-// writes, so nothing this release does starts the service.
+// (mobile_on), which is the credentials service's own switch AND
+// var.enable_mobile_service, off by default, or the parts the state already
+// holds.
 // internal/cli's TestMobileServiceIsOffUntilThisBinaryRunsIt is the other half
 // of this: it runs the argv through the real command tree and fails while the
 // switch and the binary disagree.
@@ -6660,18 +6660,21 @@ func TestMobileServiceIsOffUntilTheImagesModeExists(t *testing.T) {
 	if m == nil {
 		t.Fatalf("%s has no local mobile_service_on: every resource of this file is gated on it, and without it the mobile service is created whenever the credentials service is", path)
 	}
-	if want := "local.credentials_service_on && var.enable_mobile_service"; m[1] != want {
+	if want := "local.credentials_service_on && var.enable_mobile_service && var.mobile_service_held == null"; m[1] != want {
 		t.Errorf("%s: mobile_service_on is %q, want %q. The conjunction is the whole of the rule: this service is the credentials service's own image and can exist only beside it, and var.enable_mobile_service is what keeps it off until the released image runs the mode its container is started in", path, m[1], want)
 	}
 
 	// The file's resource blocks, by address: exactly the three this task's
 	// acceptance names, each gated on the local.
-	const gate = "count = local.mobile_service_on ? 1 : 0"
+	if want := "part => local.mobile_service_on || (local.credentials_service_on && contains(coalesce(var.mobile_service_held, []), part))"; !strings.Contains(squash(body), want) {
+		t.Errorf("%s: mobile_on is not %q, so a part is created neither by the switch nor by the state's own hold", path, want)
+	}
+	gate := regexp.MustCompile(`count = local\.mobile_on\["[a-z]+"\] \? 1 : 0`)
 	seen := map[string]bool{}
 	for _, typ := range []string{"google_service_account", "google_cloud_run_v2_service", "google_cloud_run_v2_service_iam_member", "google_service_account_iam_member"} {
 		for _, blk := range resourceBlocks(t, path, b, typ) {
 			seen[blk.name] = true
-			if squashed := squash(blk.body); !strings.Contains(squashed, gate) {
+			if squashed := squash(blk.body); !gate.MatchString(squashed) {
 				t.Errorf("%s: %s does not hold %q, so it is created outside the switch:", path, blk.name, gate)
 			}
 		}
@@ -6709,7 +6712,7 @@ func TestMobileServiceIsOffUntilTheImagesModeExists(t *testing.T) {
 	if db == "" {
 		t.Fatalf("%s declares no google_project_iam_member.mobile_database: the public service reads the kill switches and writes the device nodes under the rules' floor, and without this binding it answers a refusal to every pairing (O1)", credentialsTF)
 	}
-	if !strings.Contains(db, gate) {
+	if !gate.MatchString(db) {
 		t.Errorf("%s: google_project_iam_member.mobile_database does not hold %q, so a plan could bind a role to an account no switch created — which IAM accepts and the apply fails on", credentialsTF, gate)
 	}
 
@@ -6783,7 +6786,7 @@ func TestDeviceSignerIsOneSpelling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const off = `var.mobile_account == "" ? 0 : 1`
+	const off, grantOff = `var.mobile_account == "" && !var.mobile_signer_held ? 0 : 1`, `var.mobile_account == "" ? 0 : 1`
 	device := ""
 	for _, blk := range resourceBlocks(t, path, b, "google_service_account") {
 		if blk.name != "google_service_account.device_signer" {
@@ -6814,7 +6817,7 @@ func TestDeviceSignerIsOneSpelling(t *testing.T) {
 		t.Fatalf("%s declares no google_service_account_iam_member.mobile_token_minter: without it the public mobile service signs no custom token and no device can ever pair", path)
 	}
 	for _, want := range []string{
-		"count = " + off,
+		"count = " + grantOff,
 		"service_account_id = \"projects/${var.project}/serviceAccounts/" + tf.DeviceSignerAccountID + "@${var.project}.iam.gserviceaccount.com\"",
 		`role = "projects/${var.project}/roles/fugaroTokenMinter"`,
 		"member = \"serviceAccount:${var.mobile_account}\"",

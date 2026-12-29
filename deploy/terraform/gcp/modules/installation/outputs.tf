@@ -159,5 +159,10 @@ output "orchestrator" {
 
 output "mobile_service_account" {
   description = "The public mobile service's own account email, or null while the service is off. The Firebase root takes it as mobile_account, so the grant there names an account this root's apply has already created."
-  value       = local.mobile_service_on ? google_service_account.mobile[0].email : null
+  value       = one(google_service_account.mobile[*].email)
+}
+
+output "mobile_service_config" {
+  description = "What the public mobile service was last given (var.mobile_service_config), or null: the record another machine's update reads, since only one machine wrote it."
+  value       = var.mobile_service_config
 }

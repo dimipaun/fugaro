@@ -139,7 +139,7 @@ func newPairCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&o.name, "name", "", "the device's name, for pair ls and the device node's own field (refused when --email invites somebody else: the phone's node is written when it pairs)")
-	f.StringVar(&o.email, "email", "", "the administered email for the device (default, and normally the value: your own verified address); naming somebody else's address is an invitation for that member, which an admin sends with --role and which pairs no device now")
+	f.StringVar(&o.email, "email", "", "the administered email for the device (default, and normally the value: your own verified address); somebody else's address is an invitation, refused until the mobile app can read one")
 	f.StringVar(&o.role, "role", "", "the device's role: viewer, operator or admin (default for your own address: the role the allowlist resolves, or your own when it names none; required for an invitation, where it must be at or below the role the roster grants that address; --role may only lower it)")
 	f.DurationVar(&o.timeout, "timeout", pairDefaultTimeout, "how long to wait for the phone's key and the typed code (refused above "+pairMaxTimeout.String()+")")
 	f.BoolVar(&o.asJSON, "json", false, "stream the pairing as newline-delimited JSON events on stdout")
@@ -794,6 +794,11 @@ type pairMACRetirement struct {
 // a container version an earlier revoke left — and `fugaro update`, which is
 // the pass that retires what no command named.
 //
+// **A key is destroyed only after a read of its own node, made after the key was
+// found.** A pairing writes the node first and the key's copies after it, so a
+// key this sweep has found belongs to a node that was already there: a phone
+// that pairs while the sweep runs is one the second read finds.
+//
 // **The device set is read first, and a read that fails refuses the sweep.** An
 // empty device tree is a real answer — an installation with no phone is one
 // whose every key is an orphan — but a read that did not happen is not, and
@@ -808,6 +813,14 @@ func pairRetireOrphanedMACKeys(ctx context.Context, lc *localcfg.Config, db *rtd
 	live := make(map[string]bool, len(rows))
 	for _, r := range rows {
 		live[r.UID] = true
+	}
+	stillPaired := func(uid string) (bool, error) {
+		if live[uid] {
+			return true, nil
+		}
+		var raw json.RawMessage
+		found, err := db.Get(ctx, rules.PathDevices+"/"+uid, &raw)
+		return found, err
 	}
 
 	// This laptop's home: the config's own keys are the only index of the items
@@ -830,6 +843,12 @@ func pairRetireOrphanedMACKeys(ctx context.Context, lc *localcfg.Config, db *rtd
 
 	var removed []string
 	for _, uid := range orphans {
+		if paired, err := stillPaired(uid); err != nil {
+			ret.Failed = append(ret.Failed, fmt.Sprintf("the device node of %s could not be read, so its key is kept: %s", uid, oneLine(err.Error())))
+			continue
+		} else if paired {
+			continue
+		}
 		item, err := keychain.ParseItem(configured[uid], lc.Name)
 		if err != nil {
 			ret.Failed = append(ret.Failed, fmt.Sprintf("mailbox.keychain_item.%s names %s, which is not a name a key is stored under: %v", uid, configured[uid], oneLine(err.Error())))
@@ -869,7 +888,13 @@ func pairRetireOrphanedMACKeys(ctx context.Context, lc *localcfg.Config, db *rtd
 	if err != nil {
 		return ret, err
 	}
-	destroyed, err := cloud.Sweep(ctx, func(uid string) bool { return live[uid] })
+	destroyed, err := cloud.Sweep(ctx, func(uid string) bool {
+		paired, err := stillPaired(uid)
+		if err != nil {
+			ret.Failed = append(ret.Failed, fmt.Sprintf("the device node of %s could not be read, so its key is kept: %s", uid, oneLine(err.Error())))
+		}
+		return paired || err != nil
+	})
 	if err != nil {
 		ret.Failed = append(ret.Failed, fmt.Sprintf("the installation's own cloud copy of a retired pairing's key could not be destroyed: %s", oneLine(err.Error())))
 	} else if len(destroyed) > 0 {

@@ -354,6 +354,28 @@ variable "enable_mobile_service" {
   nullable = false
 }
 
+# Two records of the same service, all written by `fugaro update` and
+# described in the module's variables.tf.
+variable "mobile_service_held" {
+  type    = list(string)
+  default = null
+}
+
+variable "mobile_service_config" {
+  type = object({
+    image            = string
+    firebase_project = string
+    rtdb_url         = string
+    url              = optional(string)
+    job_accounts = list(object({
+      provider = string
+      repo     = string
+      workflow = string
+    }))
+  })
+  default = null
+}
+
 variable "credentials_service" {
   type = object({
     account_id       = string

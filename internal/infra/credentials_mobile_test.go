@@ -4,6 +4,7 @@ package infra
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -485,6 +486,41 @@ func TestMobileServiceIsOffUntilTheSwitchIsOn(t *testing.T) {
 		if strings.Contains(addr, "device_signer") || strings.Contains(row.json(), mobileAccountID) {
 			t.Errorf("the Firebase golden of an installation that handed no account over holds %s: the device-only signer and the signJwt on it are created exactly when var.mobile_account is set, so a previous-version installation's Firebase project plans neither", addr)
 		}
+	}
+}
+
+// Every apply but the mobile service's own names the parts the state holds, and
+// plans those and no other, with the switch on, off or absent. A frozen config
+// is what the service runs, whatever the credentials service moved to.
+func TestHeldMobilePartsAreThePlansOnlyOnes(t *testing.T) {
+	spec := credentialsMobileSpecOf(t)
+	for name, tc := range map[string]struct {
+		vars map[string]any
+		want []string
+	}{
+		"on, and none created yet": {map[string]any{enableMobileServiceVar: true, mobileServiceHeld: []string{}}, nil},
+		"on, half created":         {map[string]any{enableMobileServiceVar: true, mobileServiceHeld: []string{"account", "ring", "key"}}, []string{"account", "key", "ring"}},
+		"off, with its key kept":   {map[string]any{enableMobileServiceVar: false, mobileServiceHeld: []string{"ring", "key"}}, []string{"key", "ring"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, rows := installationPlanWith(t, spec, tc.vars)
+			var got []string
+			for part, addr := range mobileParts {
+				if _, ok := rows[addr]; ok {
+					got = append(got, part)
+				}
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("the plan creates %v, want %v", got, tc.want)
+			}
+		})
+	}
+	frozen := map[string]any{"image": "us-east5-docker.pkg.dev/p/r/credentials@sha256:" + strings.Repeat("0", 64),
+		"firebase_project": spec.CredentialsService.FirebaseProject, "rtdb_url": spec.CredentialsService.RTDBURL, "job_accounts": []any{}}
+	_, rows := installationPlanWith(t, spec, map[string]any{mobileServiceConfig: frozen, mobileServiceHeld: slices.Sorted(maps.Keys(mobileParts))})
+	if got := mobileContainerImage(t, rows[mobileParts["service"]]); got != frozen["image"] {
+		t.Errorf("the held service runs %s, want the image it was last given", got)
 	}
 }
 

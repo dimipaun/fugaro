@@ -764,14 +764,41 @@ variable "credentials_service" {
 }
 
 variable "enable_mobile_service" {
-  description = "The public mobile service (mobile plan task P5; D2782 as amended by F31, O8): the second Cloud Run service of the credentials service's own image, which a paired phone reaches — beside the private service, which stays private. The default is off: `fugaro update` publishes the deployment node the process starts from and then writes true (internal/cli/update_mobile.go), and a recorded false is kept. The runtime account reaches the Firebase root as mobile_account from this root's own output, because this root is applied first and the account's one signJwt is written where its signer is created (modules/firebase/iam.tf). A bool rather than a block of its own: the service carries no configuration this block could hold — every name it is configured with is var.credentials_service's own member, and it exists exactly when that block does."
+  description = "The public mobile service (mobile plan task P5; D2782 as amended by F31, O8): the second Cloud Run service of the credentials service's own image, which a paired phone reaches — beside the private service, which stays private. Off by default. The owner records true, and `fugaro update` then publishes the deployment node the process starts from and deploys the service in an apply of its own (internal/cli/update_mobile.go). The runtime account reaches the Firebase root as mobile_account from this root's own output, because this root is applied first and the account's one signJwt is written where its signer is created (modules/firebase/iam.tf). A bool rather than a block of its own: the service carries no configuration this block could hold — every name it is configured with is var.credentials_service's own member, and it exists exactly when that block does."
   type        = bool
   default     = false
 
   validation {
-    condition     = !var.enable_mobile_service || var.credentials_service != null
+    condition     = !var.enable_mobile_service || var.credentials_service != null || var.mobile_service_held != null
     error_message = "enable_mobile_service needs var.credentials_service: the mobile service is that service's image, its account, and the whole of what it is configured with is that block's members — with the block null the switch turns nothing on, and an installation whose tfvars name it is one whose two halves were hand-edited apart."
   }
+}
+
+variable "mobile_service_held" {
+  description = "Set, this apply leaves the mobile service alone whatever enable_mobile_service says: these are the parts of it, and of the mailbox key it needs, that the state holds, and they stay as they are while none of the rest is created. null, the default, lets the switch decide. `fugaro update` writes it from the state before every plan but the mobile service's own."
+  type        = list(string)
+  default     = null
+
+  validation {
+    condition     = alltrue([for part in coalesce(var.mobile_service_held, []) : contains(["account", "database", "service", "public", "ring", "key", "role"], part)])
+    error_message = "mobile_service_held names account, database, service, public, ring, key and role only."
+  }
+}
+
+variable "mobile_service_config" {
+  description = "What the mobile service runs with, frozen at its own last apply, so that no other apply of this root moves its revision. null reads var.credentials_service."
+  type = object({
+    image            = string
+    firebase_project = string
+    rtdb_url         = string
+    url              = optional(string)
+    job_accounts = list(object({
+      provider = string
+      repo     = string
+      workflow = string
+    }))
+  })
+  default = null
 }
 
 variable "intake" {

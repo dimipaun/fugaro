@@ -42,7 +42,7 @@ locals {
     # created in a project whose KMS API is off, so a fresh installation with
     # the budget and neither opt-in failed at the push key ring until this
     # counted push_key_on too.
-    local.mailbox_key_on || local.push_key_on ? ["cloudkms.googleapis.com"] : [],
+    local.mailbox_key_on || local.mobile_on["ring"] || local.push_key_on ? ["cloudkms.googleapis.com"] : [],
   ))
 }
 
