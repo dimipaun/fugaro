@@ -435,13 +435,6 @@ func claudeRouteID(id string) string {
 	return tail
 }
 
-// RouteClaimSpells reports whether claim, a provider entry's "anthropic/<id>",
-// is the route's spelling of the canonical Claude ID model.
-func RouteClaimSpells(claim, model string) bool {
-	tail := claudeRouteID(claim)
-	return tail != "" && sameClaudeID(tail, model)
-}
-
 // sameClaudeID reports whether two spellings name the same Claude model: the
 // canonical ID of the price table (claude-sonnet-5-5) and the route's own
 // (claude-sonnet-5.5) differ only in case and in which separator holds the

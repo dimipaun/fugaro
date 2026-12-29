@@ -542,12 +542,14 @@ func TestASwitchedClaudeModelIsAdmittedUnderTheProvidersSpelling(t *testing.T) {
 	const claim, canonical = "anthropic/claude-sonnet-5.5", "claude-sonnet-5-5"
 	for _, tc := range []struct {
 		what  string
+		via   string
 		names []string
 		want  int
 	}{
-		{"the switch names it", []string{canonical}, http.StatusOK},
-		{"the switch names another", []string{"claude-opus-5-5"}, http.StatusBadRequest},
-		{"no switch", nil, http.StatusBadRequest},
+		{"the switch names it", "openrouter", []string{canonical}, http.StatusOK},
+		{"the switch names another", "openrouter", []string{"claude-opus-5-5"}, http.StatusBadRequest},
+		{"no switch", "", nil, http.StatusBadRequest},
+		{"the switch is direct", "direct", []string{canonical}, http.StatusBadRequest},
 	} {
 		t.Run(tc.what, func(t *testing.T) {
 			s, _ := auditSvc(t, func(s *svc, cfg *Config) {
@@ -557,7 +559,7 @@ func TestASwitchedClaudeModelIsAdmittedUnderTheProvidersSpelling(t *testing.T) {
 				p.Models = []string{claim}
 				shared.Providers[routedProvider] = p
 				if tc.names != nil {
-					shared.Routing = &config.Routing{Claude: &config.RoutingClaude{Via: "openrouter", Models: tc.names}}
+					shared.Routing = &config.Routing{Claude: &config.RoutingClaude{Via: tc.via, Models: tc.names}}
 				}
 				s.policy.shared = shared
 			})

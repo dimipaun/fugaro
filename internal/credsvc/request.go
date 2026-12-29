@@ -167,16 +167,10 @@ func routedPin(p *projectpolicy.Policy) gateway.RequestPin {
 	}
 	allowed := pin.Models
 	pin.Models = slices.Clone(allowed)
+	providers := p.ProviderCarrier()
 	for _, m := range allowed {
-		if !p.Routing.Claude.Names(m) {
-			continue
-		}
-		for _, provider := range p.Providers {
-			for _, claim := range provider.Models {
-				if config.RouteClaimSpells(claim, m) {
-					pin.Models = append(pin.Models, claim)
-				}
-			}
+		if route, sent, ok := config.RoutingClaudeFor(p.Routing.Claude, m, providers); ok && route != config.RouteDirect {
+			pin.Models = append(pin.Models, sent)
 		}
 	}
 	return pin
