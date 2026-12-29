@@ -63,7 +63,7 @@ Facts are free key and value pairs, and four keys are written on purpose for a r
 
 ## The session-start cache
 
-The daemon writes its brief after every tick to one file per orchestrator id, `<id>.json` under `$XDG_CACHE_HOME/fugaro/orchestrator/`, or the platform's cache directory in the same `fugaro/orchestrator/` shape: the name is the id, `<project>~<name>.json`. The file holds the version of its own format, the generated brief, and the server time the tick wrote it; the write is atomic and the mode is private to the person. A reader refuses a file whose version this release does not read, a file with no stamp, and a file that is not the shape it expects, and says what to run instead — it never falls back to the network, which is the whole of what the offline print promises.
+The daemon writes its brief after every tick to one file per orchestrator id, `$XDG_CACHE_HOME/fugaro/orchestrator/<id>.json`, or the platform's cache directory in the same `fugaro/orchestrator/` shape. The file holds the version of its own format, the generated brief, and the server time the tick wrote it; the write is atomic and the mode is private to the person. A reader refuses a file whose version this release does not read, a file with no stamp, and a file that is not the shape it expects, and says what to run instead — it never falls back to the network, which is the whole of what the offline print promises.
 
 That stamp is the only thing in the print that is not the brief: it says how current the copy is, so an old one is visible rather than silent. A daemon that has stopped leaves a cache that ages, which is what the print is telling a session when it shows a stamp from hours ago.
 

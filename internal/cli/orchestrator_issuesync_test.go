@@ -496,7 +496,7 @@ func TestTickMirrorsAnItemThroughTheRoute(t *testing.T) {
 	f.seedBacklog(t, d, orchestrator.State{
 		SchemaVersion: orchestrator.SchemaVersion,
 		Rev:           1,
-		AgentID:       orchestratorTestID,
+		AgentID:       orchestratorTestProject,
 		Role:          orchestrator.RoleOrchestrator,
 		WorkItems: []orchestrator.WorkItem{{
 			ID: "wi-1", Title: "the widget", Repo: issueRepo,

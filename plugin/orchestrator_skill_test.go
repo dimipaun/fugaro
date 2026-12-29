@@ -342,7 +342,7 @@ func TestSkillSaysFirestoreIsNotTheStore(t *testing.T) {
 	if !strings.Contains(orchestratorSkill(t), "copy the daemon wrote for this print") {
 		t.Error("SKILL.md does not say the cached file is the daemon's copy rather than the store")
 	}
-	if !strings.Contains(orchestratorReference(t), "$XDG_CACHE_HOME/fugaro/orchestrator/<project>.json") {
+	if !strings.Contains(orchestratorReference(t), "$XDG_CACHE_HOME/fugaro/orchestrator/<id>.json") {
 		t.Error("reference/state.md does not say where the daemon caches the brief the print reads")
 	}
 }
