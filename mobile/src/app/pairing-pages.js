@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Fugaro-Subscription
 // See mobile/LICENSE.md for the terms.
 // The paired projects, the pairing, the accounts and the sign-in, put together:
-// the first screen's part (`home`) and the page over it (`usePage`). The entry
-// passes in the device, so what is drawn, and what the phone's back control
-// does, is tested here.
+// the home screen, and the pages over it. The entry passes in the device, so what
+// is drawn, and what the phone's back control does, is tested here.
 
 import { IdentitySessionStore } from '../accounts/index.js';
 import { createAccounts, createAccountsScreen } from '../accounts-screen/index.js';
@@ -21,6 +20,8 @@ import { ProjectSessionStore } from '../session/refresh.js';
  * @param {object} options
  * @param {object} options.React `createElement` and the hooks
  * @param {object} options.native react-native's components and modules, and `useColorScheme`
+ * @param {Function} options.first `createFirstScreen`'s answer, drawn while no project is paired
+ * @param {object} options.shell `createPage`'s answer
  * @param {Function} options.guard the startup's `guard(what, run)`
  * @param {object} options.keychain the secure-store port
  * @param {object} options.settings the settings port
@@ -30,9 +31,10 @@ import { ProjectSessionStore } from '../session/refresh.js';
  * @param {Function} options.fetch the platform's `fetch`
  * @param {Function} options.loadCamera answers the `expo-camera` module, or throws
  */
-export function createPairingPages({ React, native, guard, keychain, settings, linking, ed25519, apiKey, fetch, loadCamera }) {
+export function createPairingPages({ React, native, first, shell, guard, keychain, settings, linking, ed25519, apiKey, fetch, loadCamera }) {
   const { createElement, useEffect, useMemo, useSyncExternalStore } = React;
-  const { AccessibilityInfo, AppState, BackHandler, Platform, SafeAreaView, StatusBar, View, useColorScheme } = native;
+  const { AppState, useColorScheme } = native;
+  const { Page, useSpoken } = shell;
 
   /** A controller as everything here calls it: what a press throws, now or later, is drawn. */
   const guarded = (what, controller) => Object.fromEntries(
@@ -80,36 +82,12 @@ export function createPairingPages({ React, native, guard, keychain, settings, l
     useEffect(() => {
       accounts.refresh();
     }, []);
-    return accountsScreen(useSyncExternalStore(accounts.subscribe, accounts.state));
+    return accountsScreen(useSyncExternalStore(accounts.subscribe, accounts.state), useColorScheme());
   }
 
   function SignIn({ visit }) {
     const screen = useMemo(() => createPasswordScreen({ ...primitives, signIn: guarded('signing in', visit) }), [visit]);
-    return screen(useSyncExternalStore(visit.subscribe, visit.state));
-  }
-
-  /** Tell iOS what changed: it reads no live region. */
-  const useSpoken = (spoken) => useEffect(() => {
-    if (Platform.OS === 'ios' && spoken !== '') AccessibilityInfo.announceForAccessibility(spoken);
-  }, [spoken]);
-
-  /** A whole page, and what the phone's back control does on it. */
-  function Page({ onBack, onLeave, spoken, children }) {
-    useEffect(() => {
-      const pressed = BackHandler.addEventListener('hardwareBackPress', () => {
-        onBack();
-        return true;
-      });
-      return () => {
-        pressed.remove();
-        onLeave?.();
-      };
-    }, []);
-    useSpoken(spoken);
-    // shortcut: react-native's own SafeAreaView is deprecated, replace it when a safe-area package is added.
-    return Platform.OS === 'ios'
-      ? createElement(SafeAreaView, { style: { flex: 1 } }, children)
-      : createElement(View, { style: { flex: 1, paddingTop: StatusBar.currentHeight } }, children);
+    return screen(useSyncExternalStore(visit.subscribe, visit.state), useColorScheme());
   }
 
   function PairingPage({ state }) {
@@ -132,7 +110,7 @@ export function createPairingPages({ React, native, guard, keychain, settings, l
 
   // Mounted behind every page, so this is where the projects are read: at a
   // start, and when the app is in front again.
-  function Home() {
+  function Home({ onMenu }) {
     const scheme = useColorScheme();
     const state = usePaired();
     useEffect(() => {
@@ -143,21 +121,29 @@ export function createPairingPages({ React, native, guard, keychain, settings, l
       return () => watched.remove();
     }, []);
     useSpoken(state.open === null ? projectsScreen.spoken(state) : '');
-    return createElement(View, null, projectsScreen.home(state, scheme), pairingScreen.home(scheme));
+    const onScan = pairs.canScan ? () => pairing.scan() : null;
+    if (state.rows.length > 0) return projectsScreen.list(state, scheme, { onMenu, onPair: onScan });
+    return first({
+      scheme,
+      onMenu,
+      onScan,
+      saved: projectsScreen.saved(state, scheme),
+      loading: state.status === 'loading',
+      unreadable: state.status === 'unreadable',
+    });
   }
 
   return Object.freeze({
-    home: () => createElement(Home, { key: 'pairing' }),
+    home: ({ onMenu }) => createElement(Home, { key: 'home', onMenu }),
+    openAccounts: () => pairing.openAccounts(),
+    /** The open pairing step, sign-in or accounts page, or null. */
     usePage() {
       const state = useSyncExternalStore(pairing.subscribe, pairing.state);
-      const projectsState = usePaired();
-      if (isPageOpen(state)) return createElement(PairingPage, { state });
-      return projectsState.open === null ? null : createElement(ProjectPage, { state: projectsState });
+      return isPageOpen(state) ? createElement(PairingPage, { key: 'pairing', state }) : null;
     },
-    /** Whether the phone is known to have no paired project. */
-    useEmpty() {
-      const { status, rows } = usePaired();
-      return status === 'ready' && rows.length === 0;
+    useProjectPage() {
+      const state = usePaired();
+      return state.open === null ? null : createElement(ProjectPage, { key: 'project', state });
     },
   });
 }

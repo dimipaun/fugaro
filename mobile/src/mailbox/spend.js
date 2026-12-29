@@ -40,3 +40,6 @@ export const SPEND_STATEMENT = 'A conversation with the front agent is a second 
   + 'rather than a run: the run caps are not what bounds it, and its spend is billed to your '
   + 'own model account and not to Fugaro\'s caps. No cap of Fugaro\'s bounds it yet. Its turns '
   + 'live in your mailbox and expire with it, and the session\'s own record stays on the host.';
+
+/** The same, as the About page says it in the owner's words of 2026-12-29. The privacy page has the whole of it. */
+export const SPEND_NOTICE = 'It uses your own model account. Fugaro’s spending limits don’t cover it yet.';

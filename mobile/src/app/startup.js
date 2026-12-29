@@ -57,6 +57,8 @@
 // dependency a build would have to link, and needs no permission. A `Pressable`
 // labelled "Copy" that copied nothing would be worse than no button.
 
+import { STYLES, paletteOf } from '../kit/index.js';
+
 /** The element types this file uses, in one place so a test can name them too. */
 export const FAILURE = Object.freeze({
   ROOT: 'fugaro.failure',
@@ -148,13 +150,14 @@ export function failureDetails(thrown, what = UNKNOWN_STAGE) {
  *
  * @param {object} options
  * @param {object} options.React React, with `createElement`
- * @param {Function} options.View react-native's View
+ * @param {Function} options.View a view that keeps clear of the phone's bars
  * @param {Function} options.Text react-native's Text
+ * @param {Function} [options.scheme] answers the phone's scheme, `light` or not
  * @param {unknown} options.error the thrown value
  * @param {string} [options.what] which step failed (see `failureDetails`)
  * @returns {Function} the screen, as a component taking no props
  */
-export function createFailureScreen({ React, View, Text, error, what }) {
+export function createFailureScreen({ React, View, Text, scheme = () => 'dark', error, what }) {
   if (React === null || typeof React !== 'object' || typeof React.createElement !== 'function') {
     throw new TypeError('createFailureScreen needs React (with createElement)');
   }
@@ -169,20 +172,22 @@ export function createFailureScreen({ React, View, Text, error, what }) {
   const details = failureDetails(error, what);
 
   return function FailureScreen() {
+    const C = paletteOf(scheme());
+    const style = [STYLES.text, { color: C.ink }];
     return React.createElement(
       View,
-      { type: FAILURE.ROOT },
-      React.createElement(Text, { type: FAILURE.TITLE }, FAILURE_TITLE),
-      React.createElement(Text, { type: FAILURE.WHAT }, `While ${details.what}: ${details.name}`),
-      React.createElement(Text, { type: FAILURE.MESSAGE, selectable: true }, details.message),
+      { type: FAILURE.ROOT, style: [STYLES.page, STYLES.content, { backgroundColor: C.page }] },
+      React.createElement(Text, { type: FAILURE.TITLE, accessibilityRole: 'header', style: [STYLES.heading, { color: C.ink }] }, FAILURE_TITLE),
+      React.createElement(Text, { type: FAILURE.WHAT, style }, `While ${details.what}: ${details.name}`),
+      React.createElement(Text, { type: FAILURE.MESSAGE, selectable: true, style }, details.message),
       // The copy line. `selectable` is the whole clipboard mechanism (see the
       // header): long-press, Copy, paste into a message.
       React.createElement(
         Text,
-        { type: FAILURE.COPY, selectable: true },
+        { type: FAILURE.COPY, selectable: true, style },
         `${COPY_DETAILS}\n${details.text}`,
       ),
-      React.createElement(Text, { type: FAILURE.HINT }, FAILURE_HINT),
+      React.createElement(Text, { type: FAILURE.HINT, style }, FAILURE_HINT),
     );
   };
 }
@@ -246,12 +251,13 @@ export function createErrorBoundary({ React, fallback }) {
  *
  * @param {object} options
  * @param {object} options.React React, with `createElement` and `Component`
- * @param {Function} options.View react-native's View
+ * @param {Function} options.View a view that keeps clear of the phone's bars
  * @param {Function} options.Text react-native's Text
+ * @param {Function} [options.scheme] answers the phone's scheme, `light` or not
  * @returns {object} the frozen guard: `state()`, `subscribe(listener)`,
  *   `report(error, what)`, `guard(what, run)`, `root(build)`
  */
-export function createGuardedStartup({ React, View, Text }) {
+export function createGuardedStartup({ React, View, Text, scheme }) {
   // The screen's own validation runs here, at build time, so a caller that
   // handed this the wrong primitives hears about it before a phone does.
   createFailureScreen({ React, View, Text, error: null });
@@ -357,7 +363,7 @@ export function createGuardedStartup({ React, View, Text }) {
   /** The screen for a failure, built fresh so the boundary's fallback and the
    * guard's own render show the same thing. */
   function failureScreen(error, what) {
-    const Screen = createFailureScreen({ React, View, Text, error, what });
+    const Screen = createFailureScreen({ React, View, Text, scheme, error, what });
     return React.createElement(Screen, { key: 'failure' });
   }
 

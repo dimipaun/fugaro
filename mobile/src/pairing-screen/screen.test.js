@@ -26,12 +26,12 @@ const STATE = { step: STEPS.HOME, invite: INVITE, held: [], found: null, refusal
 const FOUND = { projectId: 'fugaro-example', role: 'operator', expiresAt: 0 };
 const REFUSAL = { title: 'T', body: 'B', action: ACTIONS.RETRY };
 
-function draw(tree, { canScan = true, scheme = 'dark', ...over } = {}) {
+function draw({ scheme = 'dark', ...over } = {}) {
   const calls = [];
-  const names = ['scan', 'scanned', 'cameraFailed', 'openSettings', 'openAccounts', 'proceed', 'addAccount', 'accept', 'act', 'back'];
-  const pairing = { canScan, ...Object.fromEntries(names.map((name) => [name, (...args) => calls.push([name, ...args])])) };
+  const names = ['scan', 'scanned', 'cameraFailed', 'openSettings', 'proceed', 'addAccount', 'accept', 'act', 'back'];
+  const pairing = Object.fromEntries(names.map((name) => [name, (...args) => calls.push([name, ...args])]));
   const screen = createPairingScreen({ React, View, Text, Pressable, ScrollView, pairing, Camera });
-  const nodes = walk(tree === 'home' ? screen.home(scheme) : screen.page({ ...STATE, ...over }, scheme));
+  const nodes = walk(screen.page({ ...STATE, ...over }, scheme));
   return {
     calls,
     nodes,
@@ -55,14 +55,14 @@ const PAGES = [
 
 test('every page has a title, its own controls and a way back', () => {
   for (const [over, controls] of PAGES) {
-    const { calls, of } = draw('page', over);
+    const { calls, of } = draw(over);
     assert.ok(of(S.TITLE)[0].children[0], over.step);
     for (const [name] of controls) of(name)[0].props.onPress();
     of(S.BACK)[0].props.onPress();
     assert.deepEqual(calls, [...controls.map(([, call]) => [call]), ['back']], over.step);
   }
-  assert.equal(draw('page', { step: STEPS.PAIRING }).of(S.CANCEL).length, 1, 'nothing has left yet');
-  const pairing = draw('page', { step: STEPS.PAIRING, sent: true });
+  assert.equal(draw({ step: STEPS.PAIRING }).of(S.CANCEL).length, 1, 'nothing has left yet');
+  const pairing = draw({ step: STEPS.PAIRING, sent: true });
   assert.equal(pairing.nodes.filter((node) => node.type === Pressable).length, 0, 'nothing to press while it pairs');
 });
 
@@ -74,25 +74,23 @@ test('what iOS is told to speak is the page’s title and status, and nothing of
 });
 
 test('the offer shows the address and the host, and the accept page what is accepted', () => {
-  const offer = draw('page', { step: STEPS.OFFER }).texts;
+  const offer = draw({ step: STEPS.OFFER }).texts;
   assert.ok(offer.includes(INVITE.email) && offer.includes(INVITE.host));
   assert.ok(offer.includes('Continue'));
-  assert.ok(draw('page', { step: STEPS.OFFER, invite: { ...INVITE, pairsAtOnce: true } }).texts.includes('Pair this phone'));
-  const accept = draw('page', { step: STEPS.ACCEPT, found: FOUND }).texts;
+  assert.ok(draw({ step: STEPS.OFFER, invite: { ...INVITE, pairsAtOnce: true } }).texts.includes('Pair this phone'));
+  const accept = draw({ step: STEPS.ACCEPT, found: FOUND }).texts;
   for (const shown of ['fugaro-example', 'operator', INVITE.email, INVITE.host]) assert.ok(accept.includes(shown), shown);
   assert.ok(accept.some((text) => /19(70|69)/.test(text)), 'the expiry');
 });
 
 test('the wrong account’s page names the one needed and the ones held', () => {
-  const { texts } = draw('page', { step: STEPS.ACCOUNT, held: ['lee@example.test'] });
+  const { texts } = draw({ step: STEPS.ACCOUNT, held: ['lee@example.test'] });
   assert.ok(texts.includes('This invitation needs dana@example.test, which isn’t signed in on this phone.'));
   assert.ok(texts.includes('Signed in: lee@example.test.'));
 });
 
-test('a scan is offered only by a build with a camera, whose codes reach the controller', () => {
-  assert.equal(draw('home').of(S.SCAN).length, 1);
-  assert.equal(draw('home', { canScan: false }).of(S.SCAN).length, 0);
-  const { nodes, calls } = draw('page', { step: STEPS.SCAN });
+test('what the camera reads reaches the controller', () => {
+  const { nodes, calls } = draw({ step: STEPS.SCAN });
   const { props } = nodes.find((node) => node.type === Camera);
   props.onCode('text');
   props.onFail();
@@ -102,7 +100,7 @@ test('a scan is offered only by a build with a camera, whose codes reach the con
 test('what changes is announced, every control is a labelled button, in light and dark', () => {
   for (const scheme of ['light', 'dark']) {
     for (const [over] of PAGES) {
-      const { nodes, of } = draw('page', { ...over, scheme });
+      const { nodes, of } = draw({ ...over, scheme });
       for (const node of nodes) {
         if (node.type === Pressable) {
           assert.equal(node.props.accessibilityRole, 'button');
@@ -112,8 +110,8 @@ test('what changes is announced, every control is a labelled button, in light an
       }
       for (const status of of(S.STATUS)) assert.equal(status.props.accessibilityLiveRegion, 'polite');
     }
-    assert.equal(draw('page', { step: STEPS.REFUSED, refusal: REFUSAL, scheme }).of(S.STATUS).length, 1);
+    assert.equal(draw({ step: STEPS.REFUSED, refusal: REFUSAL, scheme }).of(S.STATUS).length, 1);
   }
-  const page = (scheme) => draw('page', { step: STEPS.OFFER, scheme }).of(S.ROOT)[0].props.style[1].backgroundColor;
+  const page = (scheme) => draw({ step: STEPS.OFFER, scheme }).of(S.ROOT)[0].props.style[1].backgroundColor;
   assert.notEqual(page('light'), page('dark'));
 });

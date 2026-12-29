@@ -42,32 +42,18 @@
 // that reason, and `startup.report` is the same door for an async step (the
 // demo's own entry is the app's first one today).
 //
-// **The pairing that matters is the next four lines.** `expoSecureStorePort`
-// wraps the Keychain and is given to `SecretStore` -- D111's two items.
-// `asyncStoragePort` wraps the UNENCRYPTED store and is given to
-// `SettingsStore` -- D114's tuple, and the fences in `settings.js` are what
-// keep a credential from ever being written through that second door. Swapping
-// these two arguments would be the worst bug this file could have, and it is
-// caught by the boundary scan (`src/boundary.test.js`) as well as by review:
-// `SecretStore` refuses anything that is not a `Secret`, and a `Secret` is
-// refused by the settings store, so a swapped pair fails both ways at the
-// first write rather than storing anything in the clear.
+// **Two stores.** `expoSecureStorePort` wraps the Keychain and holds every
+// credential; `asyncStoragePort` wraps the UNENCRYPTED store, which holds only
+// the identity records (`src/identity/store.js`).
 //
-// **The demo's wiring, added 2026-10-19.** This file also builds the demo
-// controller and the two screens, because the shell may import neither React's
-// hooks nor react-native itself (`src/app/root.js` explains why); the four
-// imports below are the whole of the demo's reach into the app, and the demo
-// reaches no further than a reviewer's tap.
+// **The demo's wiring, added 2026-10-19.** The demo controller and its screen
+// are built here and reach no further into the app than a reviewer's tap.
 //
 // **The share target's wiring, added 2026-12-02 (X3, D2788).** A text or a file
 // shared from another app reaches the app's one composer through
-// `expo-share-intent`'s `useShareIntent` hook and `src/share`'s receiver, and
-// the composer view (`src/text/`, X2) is drawn in the body beside the first
-// screen. The receiver loads the prefix and the shared text -- a shared file's
-// text, read from the phone, or its name where it cannot be read -- and calls
-// nothing else: no client, no mailbox and no send, so the owner still presses
-// send. It appends after whatever draft is already there, so a share never
-// throws the owner's typing away.
+// `expo-share-intent`'s `useShareIntent` hook and `src/share`'s receiver, which
+// calls nothing else: no client, no mailbox and no send. Nothing can be sent yet,
+// so the shell opens a page with the text on it (`src/app/pages.js`) and says so.
 //
 // **The pairing's wiring (mobile sign-in plan, S6).** The identity store, the
 // pairing flow and their screens are put together in `src/app/pairing-pages.js`,
@@ -94,12 +80,13 @@ import { useShareIntent } from 'expo-share-intent';
 import React, { createElement, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   AccessibilityInfo,
+  Appearance,
   AppState,
   BackHandler,
+  Image,
   Linking,
   Platform,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StatusBar,
   Text,
@@ -107,16 +94,14 @@ import {
   View,
   useColorScheme,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
+import app from './app.json';
 import { asyncStoragePort } from './src/accounts/expo-async-storage.js';
 import { expoSecureStorePort } from './src/accounts/expo-secure-store.js';
-import {
-  AccountStore,
-  ResourceRegistry,
-  SecretStore,
-  SettingsStore,
-} from './src/accounts/index.js';
 import { createFirstScreen } from './src/app/first-screen.js';
+import { createPage } from './src/app/page.js';
+import { createPages } from './src/app/pages.js';
 import { createPairingPages } from './src/app/pairing-pages.js';
 import { createRoot } from './src/app/root.js';
 import { ensureSecureRandom } from './src/app/secure-random.js';
@@ -125,8 +110,8 @@ import { FakeAudioIn, FakeStt, FakeTts, createVoicePipeline } from './src/audio/
 import { createDemoMode } from './src/demo/index.js';
 import { createDemoScreen } from './src/demo/screen.js';
 import { IDENTITY_SERVICE } from './src/identity/index.js';
-import { createShareReceiver, isShareLink } from './src/share/index.js';
-import { createComposer, createTextScreen } from './src/text/index.js';
+import { SHARE_PREFIX, createShareReceiver, isShareLink } from './src/share/index.js';
+import { createComposer } from './src/text/index.js';
 import { createVoiceScreen } from './src/voice/index.js';
 import { FakeVoiceSessionNative } from './src/voice-session/fake.js';
 import * as machine from './src/voice-session/index.js';
@@ -136,23 +121,15 @@ import * as machine from './src/voice-session/index.js';
 // offers for catching a render throw) and from the two primitives the failure
 // screen draws with, and it holds no device and no store of its own, which is
 // why it can be built first and cannot be the thing that fails.
-const startup = createGuardedStartup({ React, View, Text });
+const startup = createGuardedStartup({ React, View: SafeAreaView, Text, scheme: Appearance.getColorScheme });
 
 // **Everything that can throw is inside this call.** `root(build)` runs `build`
 // in a `try`, and a throw from any line of it becomes the readable screen
 // instead of a process that exits.
 registerRootComponent(startup.root(() => {
-  const registry = new ResourceRegistry();
-
   const keychain = expoSecureStorePort(SecureStore, { platform: Platform.OS });
   const settings = asyncStoragePort(AsyncStorage);
   const linking = requireNativeModule('ExpoLinking');
-
-  const store = new AccountStore({
-    secrets: new SecretStore(keychain),
-    settings: new SettingsStore(settings),
-    registry,
-  });
 
   // The demo (owner ruling of 2026-10-19): built here, entered only by the
   // reviewer tapping "Try the demo" on the first screen. Nothing about it runs at
@@ -162,23 +139,17 @@ registerRootComponent(startup.root(() => {
   // exist to be written. `src/demo/safety.test.js` is the fence around both.
   const demo = createDemoMode();
 
-  // **The share target's wiring (X3, D2788), and the whole of it.** One
-  // composer (X2's store) is built here, the receiver is handed it, and the
-  // plugin's `useShareIntent` hook -- the package M0 names -- hands a share
-  // from another app to `receive`. `receive` loads the prefix and the shared
-  // text into the composer and calls nothing else: no client, no mailbox, no
-  // send (D113), so the shared spec waits for the owner's press of send. The
-  // composer view is the text screen (`src/text/`), drawn by the shell below;
-  // a share that could not be loaded puts one sentence on it rather than
-  // failing unseen, because the app has no logger (`.claude/rules/mobile.md`).
+  // **The share target's wiring (X3, D2788), and the whole of it.** One composer
+  // is built here, the receiver is handed it, and the plugin's `useShareIntent`
+  // hook hands a share from another app to `receive`, which loads the text into
+  // the composer and calls nothing else: no client, no mailbox, no send (D113).
   const composer = createComposer();
   const shareReceiver = createShareReceiver({ composer });
-  const textScreen = createTextScreen({ React: { createElement }, View, Text, TextInput });
 
   // `useSyncExternalStore` wants its subscribe to return the teardown function;
   // the composer's `subscribe` answers C2's `{ok, unsubscribe}` instead, so this
   // door hands back the teardown -- otherwise the listener is never removed and
-  // survives every unmount of the composer view (entering the demo). React
+  // survives every unmount. React
   // always passes a function listener, so the refusal branch is unreachable; it
   // answers with a no-op rather than returning `undefined` to the hook.
   const subscribeDraft = (listener) => {
@@ -186,8 +157,10 @@ registerRootComponent(startup.root(() => {
     return subscribed.ok === true ? subscribed.unsubscribe : () => {};
   };
 
-  /** The composer view: the draft, and the one place a share enters the app. */
-  const composerBody = () => {
+  const NOT_READ = 'Fugaro couldn’t read what you shared.';
+
+  /** What another app shared, for the shell to draw, or null: the one place a share enters the app. */
+  const useShared = () => {
     const draft = useSyncExternalStore(subscribeDraft, composer.text);
     const { url } = useEvent(linking, 'onURLReceived', { url: linking.getLinkingURL() });
     const { hasShareIntent, shareIntent, resetShareIntent, error } = useShareIntent({
@@ -200,7 +173,7 @@ registerRootComponent(startup.root(() => {
     // no-op (`.claude/rules/mobile.md`: a failure the owner started is shown).
     useEffect(() => {
       if (error === undefined || error === null) return;
-      setNotice('The share could not be read. Copy it and paste it into the field below.');
+      setNotice(NOT_READ);
     }, [error]);
     useEffect(() => {
       if (hasShareIntent !== true) return;
@@ -223,30 +196,43 @@ registerRootComponent(startup.root(() => {
           received = null;
         }
         if (cancelled) return;
-        if (received?.ok !== true) {
-          setNotice('The shared content could not be loaded. Copy it and paste it into the field below.');
-        }
+        if (received?.loaded !== true) setNotice(NOT_READ);
         resetShareIntent();
       };
       load();
       return () => {
         cancelled = true;
       };
-    }, [hasShareIntent, shareIntent, resetShareIntent]);
-    return createElement(textScreen, {
-      draft,
-      onChangeText: (value) => composer.change(value),
+      // `resetShareIntent` is a new function on every render: listed here, the draft's
+      // own render cancels the load and starts it again, for ever.
+    }, [hasShareIntent, shareIntent]);
+    if (draft === '' && notice === null) return null;
+    return {
+      // The prefix is the agent's, and not part of what was shared.
+      text: draft.replaceAll(`${SHARE_PREFIX}\n\n`, ''),
       notice,
-    });
+      onClose: () => {
+        composer.change('');
+        setNotice(null);
+      },
+    };
   };
 
   // A device key needs a secure random source, which is set up here, before
   // anything can create a key. Without one, the first screen says that this build cannot pair.
   const canPair = ensureSecureRandom(globalThis, () => require('expo-crypto').getRandomValues);
+  const hooks = { createElement, useEffect, useMemo, useState, useSyncExternalStore };
+  const native = { AccessibilityInfo, AppState, BackHandler, Image, Linking, Platform, Pressable, SafeAreaView, ScrollView, StatusBar, Text, TextInput, View, useColorScheme };
+  const primitives = { ...native, React: hooks };
+  const shell = createPage(primitives);
+  // Its press is guarded: what entering throws, now or later, is drawn.
+  const first = createFirstScreen({ ...primitives, logo: require('./assets/icon.png'), onTryDemo: startup.guard('entering the demo', () => demo.enter()) });
   const pairingPages = canPair
     ? createPairingPages({
-      React: { createElement, useEffect, useMemo, useState, useSyncExternalStore },
-      native: { AccessibilityInfo, AppState, BackHandler, Linking, Platform, Pressable, SafeAreaView, ScrollView, StatusBar, Text, TextInput, View, useColorScheme },
+      React: hooks,
+      native,
+      first,
+      shell,
       guard: startup.guard,
       keychain,
       settings,
@@ -328,52 +314,18 @@ registerRootComponent(startup.root(() => {
   // changes, and never polls it.
   const useDemo = () => useSyncExternalStore(demo.subscribe, demo.state);
 
-  // **The app's first async step, and the reason `startup.guard` exists.** A
-  // `try` around this call cannot catch what `enter()` does after its first
-  // `await`, so a rejection is handed to the guard instead: the reviewer sees
-  // the failure on the screen rather than a control that does nothing. The
-  // handler is a tap on a `Pressable`, which React runs from the platform's
-  // event loop rather than from the wiring's `try`, so the **synchronous** half
-  // has to be caught too -- `startup.guard` does both (its own docstring says
-  // why the sync half is the likelier one), and a later task's SecureStore read,
-  // database listener or fetch joins through the same door, never through a
-  // `console` this tree refuses to have.
-  const screens = {
-    // The screen the demo is entered from, with the pairing's part above the demo
-    // control, never instead of it (`src/app/first-screen.js`).
-    first: createFirstScreen({
-      React: { createElement },
-      View,
-      Text,
-      Pressable,
-      onTryDemo: startup.guard('entering the demo', () => demo.enter()),
-      pairingScreen: pairingPages.home,
-    }),
-    demo: createDemoScreen({
-      React: { createElement },
-      View,
-      Text,
-      Pressable,
-      onConfirm: startup.guard('confirming the demo command', () => demo.confirm()),
-    }),
-    // X3's composer view, in the body beside the first screen: the draft a
-    // share loaded, editable, and nothing that sends it.
-    text: composerBody,
-  };
-
-  // The four modules are passed in rather than imported by `src/`, which is what
-  // lets every assertion about the tree run in CI with no device (see
-  // `src/app/root.js`).
   return createRoot({
-    React: { createElement },
-    store,
-    View,
-    Text,
-    Pressable,
+    React: hooks,
+    native,
     useDemo,
-    screens,
-    usePage: pairingPages.usePage,
-    useEmpty: pairingPages.useEmpty,
+    useShared,
+    usePage: pairingPages.usePage ?? (() => null),
+    useProjectPage: pairingPages.useProjectPage ?? (() => null),
+    home: pairingPages.home ?? (({ scheme, onMenu }) => first({ scheme, onMenu, canPair: false })),
+    Demo: createDemoScreen({ ...primitives, Page: shell.Page, onConfirm: startup.guard('confirming the demo command', () => demo.confirm()), onLeave: () => demo.leave() }),
+    pages: createPages({ ...primitives, openUrl: (url) => Linking.openURL(url), version: app.expo.version }),
+    Page: shell.Page,
+    onAccounts: pairingPages.openAccounts ?? null,
     onLeaveDemo: () => demo.leave(),
   });
 }));

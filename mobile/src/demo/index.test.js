@@ -379,12 +379,9 @@ test('the demo refuses a construction it cannot honour', () => {
 });
 
 test('the words the screens use are the owner\'s, in one place', () => {
-  assert.equal(DEMO_BANNER, 'Demo mode: sample data');
+  assert.equal(DEMO_BANNER, 'Sample data');
   assert.equal(TRY_DEMO, 'Try the demo');
-  assert.equal(LEAVE_DEMO, 'Leave demo mode');
-  // The banner names what the screen is: a reviewer's screenshot has to say it
-  // is sample data without the reviewer having to explain.
-  assert.ok(DEMO_BANNER.includes('sample data'));
+  assert.equal(LEAVE_DEMO, 'Leave');
 });
 
 test('the demo runs on the account the sample data names, and nothing else', async () => {

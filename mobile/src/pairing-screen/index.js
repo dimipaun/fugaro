@@ -5,7 +5,6 @@
 // the controller (`controller.js`) and the tree (`screen.js`).
 
 export { ACTIONS, STEPS, createPairing, isPageOpen } from './controller.js';
-export { STYLES, createKit } from './kit.js';
 export { watchInviteLinks } from './links.js';
 export { REMEMBERED, REMOVALS, createPairedProjects } from './projects.js';
 export { createScanner } from './scanner.js';

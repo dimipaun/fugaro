@@ -61,14 +61,14 @@ import {
 } from './sample.js';
 import { createDemoTransport, demoIds } from './transport.js';
 
-/** The sentence every screen carries while the demo is on (the owner's words). */
-export const DEMO_BANNER = 'Demo mode: sample data';
+/** What every screen carries while the demo is on (the owner's words of 2026-12-29). */
+export const DEMO_BANNER = 'Sample data';
 
 /** The first screen's control: what a reviewer taps, with no setup at all. */
 export const TRY_DEMO = 'Try the demo';
 
 /** The way out, always visible: the banner carries it on every screen. */
-export const LEAVE_DEMO = 'Leave demo mode';
+export const LEAVE_DEMO = 'Leave';
 
 /** What the state is before the demo has been entered, and after it is left. */
 const INACTIVE = Object.freeze({
