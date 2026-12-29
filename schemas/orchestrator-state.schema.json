@@ -20,8 +20,8 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": 7,
-      "$comment": "orchestrator.SchemaVersion. Migrate raises a document written by an earlier release (0 to 6) to this value, one version at a time: 0 is the node from before the schema carried a version, 1 the node from before the ladder kept its ledger on an item, 2 the node from before a work item carried a spec — one of the two steps that also rewrite stored digests, because `spec` is digested and an approval stored under the old walk would never launch again — 3 the node from before the ledger named the item it is on, which the reports job's read needs (repo, run_id), and 4 the node from before a work item carried the ticket it came from, that ticket's body hash and its plan task, which rewrites stored digests for the same reason. 5 and 6 are the nodes from before context and publications (digests rewritten) and before the release bump's fields (stamp only)."
+      "const": 8,
+      "$comment": "orchestrator.SchemaVersion. Migrate raises a document written by an earlier release (0 to 7) to this value, one version at a time: 0 is the node from before the schema carried a version, 1 the node from before the ladder kept its ledger on an item, 2 the node from before a work item carried a spec — one of the two steps that also rewrite stored digests, because `spec` is digested and an approval stored under the old walk would never launch again — 3 the node from before the ledger named the item it is on, which the reports job's read needs (repo, run_id), and 4 the node from before a work item carried the ticket it came from, that ticket's body hash and its plan task, which rewrites stored digests for the same reason. 5 and 6 are the nodes from before context and publications (digests rewritten) and before the release bump's fields (stamp only), and 7 the node from before spent_approval_by (stamp only)."
     },
     "rev": {
       "type": "integer",
@@ -172,6 +172,11 @@
           "type": "string",
           "format": "date-time",
           "description": "The `at` of the approval the item's last covered attempt spent, which is what stops a second failure from starting a third attempt without a person. Kept so that a summary can say why the next attempt needs a new approval."
+        },
+        "spent_approval_by": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Who gave the approval spent_approval_at names. Only their own daemon starts what is left under it. Absent on one spent before schema 8."
         },
         "attempts": {
           "type": "integer",

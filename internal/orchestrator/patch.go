@@ -558,6 +558,7 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 	if op.SpentApprovalAt != nil {
 		at := stamp(*op.SpentApprovalAt)
 		w.SpentApprovalAt = &at
+		w.SpentApprovalBy = ""
 	}
 	if op.Attempts != nil {
 		w.Attempts = *op.Attempts
@@ -689,6 +690,7 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 	if under+1 >= approval.Attempts {
 		spent := approval.At
 		w.SpentApprovalAt = &spent
+		w.SpentApprovalBy = approval.By
 		w.Approved = nil
 	}
 	return nil
@@ -806,6 +808,7 @@ func applyApprove(s *State, op ApproveOp, a Actor) error {
 	// off the intents stamped with its own At (AttemptsUnder) and not off the
 	// item's count, which runs on.
 	s.WorkItems[i].SpentApprovalAt = nil
+	s.WorkItems[i].SpentApprovalBy = ""
 	reopenBump(&s.WorkItems[i])
 	return nil
 }

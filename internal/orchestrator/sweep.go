@@ -526,6 +526,8 @@ func (c *cycle) stopped(x *wait, w WorkItem, why error) {
 		x.HeldBy = "a question that pauses the project"
 	case OverCap(c.state):
 		x.HeldBy = "the size cap of its node"
+	case c.tick.Caps.notMine(w) != "":
+		x.HeldBy = "its approver: only a daemon of " + c.tick.Caps.notMine(w) + " starts it"
 	default:
 		x.HeldBy = c.heldBy(w.Repo, why)
 		var held *LaunchHeld

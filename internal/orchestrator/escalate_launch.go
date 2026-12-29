@@ -396,7 +396,7 @@ func (c *cycle) ladderRead(ctx context.Context, id string, going map[string]time
 // and a write replaces the node the item came from.
 func (c *cycle) ladderItem(ctx context.Context, turn ladderTurn, blocked map[string]bool) error {
 	w, ok := c.state.Item(turn.id)
-	if !ok || w.Phase != PhaseFailed {
+	if !ok || w.Phase != PhaseFailed || c.tick.Caps.notMine(w) != "" {
 		return nil
 	}
 	read := turn.read

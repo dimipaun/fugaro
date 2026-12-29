@@ -74,7 +74,7 @@ func (c *cycle) bumps(ctx context.Context, d Starter, view RunView, planned int)
 	var due []WorkItem
 	var runs []string
 	for _, w := range planOrder(c.state, view) {
-		if bumpDue(c.state, w, c.now) && !c.offered[claimKey(c.state.AgentID, w)] && !c.unreadable[w.Repo] {
+		if bumpDue(c.state, w, c.now) && c.tick.Caps.notMine(w) == "" && !c.offered[claimKey(c.state.AgentID, w)] && !c.unreadable[w.Repo] {
 			due = append(due, w)
 			runs = append(runs, w.RunID)
 		}

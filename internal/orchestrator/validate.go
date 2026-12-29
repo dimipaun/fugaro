@@ -419,6 +419,9 @@ func validateItem(s State, w WorkItem) error {
 	if w.SpentApprovalAt != nil && w.SpentApprovalAt.IsZero() {
 		return fmt.Errorf("%w: %q carries an empty spent approval time", ErrInvalid, w.ID)
 	}
+	if w.SpentApprovalBy != "" && w.SpentApprovalAt == nil {
+		return fmt.Errorf("%w: %q names who gave a spent approval and carries none", ErrInvalid, w.ID)
+	}
 	if a := w.Approved; a != nil {
 		if a.By == "" {
 			return fmt.Errorf("%w: the approval of %q names nobody", ErrInvalid, w.ID)

@@ -322,9 +322,10 @@ func TestSweepHeldWorkIsNotOverdue(t *testing.T) {
 				}
 			}
 		}},
-		"a pause":    {by: "a question", state: func(s *orchestrator.State) { s.Decisions = append(s.Decisions, pause) }},
-		"a claim":    {by: "another orchestrator", set: func(h *sweepHarness) { h.tick.Claims = heldElsewhere{} }},
-		"the switch": {by: "switched off", set: func(h *sweepHarness) { h.tick.Caps.KillSwitch = true }},
+		"a pause":          {by: "a question", state: func(s *orchestrator.State) { s.Decisions = append(s.Decisions, pause) }},
+		"a claim":          {by: "another orchestrator", set: func(h *sweepHarness) { h.tick.Claims = heldElsewhere{} }},
+		"another approver": {by: "a daemon of owner", set: func(h *sweepHarness) { h.tick.Caps.Approvers = []string{"someone@example.com"} }},
+		"the switch":       {by: "switched off", set: func(h *sweepHarness) { h.tick.Caps.KillSwitch = true }},
 		"a person's hold": {by: "a person", state: func(s *orchestrator.State) {
 			s.Facts = map[string]orchestrator.Fact{orchestrator.HoldFactKey("wi-1"): {Value: "wait", By: orchestrator.Person}}
 		}},

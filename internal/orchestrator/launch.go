@@ -359,6 +359,9 @@ func planNode(s State, view RunView, caps Caps, now time.Time, counts Counts, pl
 			// spends nothing a cap is there to bound. A waiting bump is the
 			// exception: it was not counted as running, so it takes a slot.
 			if a, ok := recovery(s, view, w, it, now); ok {
+				if a.Kind == ActionReissue && caps.notMine(w) != "" {
+					continue
+				}
 				if a.Kind == ActionReissue && it.isBump() {
 					if s.Holds(w.ID) || held[claimKey(s.AgentID, w)] || counts.Running+planned+1 > caps.MaxRunning {
 						continue
@@ -370,7 +373,7 @@ func planNode(s State, view RunView, caps Caps, now time.Time, counts Counts, pl
 			continue
 		}
 		a, ok := nextAttempt(s, other, w)
-		if !ok {
+		if !ok || caps.notMine(w) != "" {
 			continue
 		}
 		if held[claimKey(s.AgentID, w)] {
@@ -538,7 +541,7 @@ func LadderLaunch(s State, w WorkItem, view RunView, caps Caps, now time.Time) (
 	if w.Escalation == nil || w.Escalation.Rung != escalation.R1 || (w.Bump != nil && !w.Bump.Bumped) {
 		return Action{}, false
 	}
-	if !startable(w.Phase) || !dependenciesDone(s, w) {
+	if !startable(w.Phase) || !dependenciesDone(s, w) || caps.notMine(w) != "" {
 		return Action{}, false
 	}
 	if _, open := openIntentOf(s, w.ID); open {
