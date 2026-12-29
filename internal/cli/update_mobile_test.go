@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -679,5 +680,19 @@ func TestUpdateMobileServiceWaitsForItsGrant(t *testing.T) {
 	f.DenyRead(mobileDeploymentPath)
 	if _, err := mobileDeploymentRead(context.Background(), db); !errors.Is(err, rtdb.ErrPermission) {
 		t.Errorf("a grant that never comes answered %v", err)
+	}
+}
+
+// A setup that stops before it wrote a config still reports, whatever step it stopped at.
+func TestMobileStepsStayOutOfARunWithNoConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("version: 1\nprovider: gcp\ngcp_project: proj-1234\nregion: us-central1\nbudget:\n  firebase_project: proj-1234\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := &initEngine{r: &initRun{o: &initOptions{}, w: io.Discard}, path: path}
+	e.deployMobileService(t.Context())
+	e.retireOrphanedMACKeys(t.Context())
+	if !e.mobileTailHeld() {
+		t.Error("the steps run with no config")
 	}
 }
