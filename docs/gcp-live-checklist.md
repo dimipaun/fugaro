@@ -31316,9 +31316,11 @@ fugaro update --project fugaro 2>&1 | tee ~/check1730-2.txt
 
 **Result 2026-12-27: PASSED** (project `fugaro`, CLI 0.50.0, the owner's own updates). The update to 0.50.0 moved `v4`, `v6`, `v8` and `engine.default (v4)` into the local config with no policy error; `v12` stayed (`no routing entry matches claude-fable-5-1`); `engines list` shows the three moved engines with their models and the repos file holds only `v12`. The second update moved nothing and left the shared config unchanged. It warned of the orchestrator state node at 94% of its cap, unrelated to this check.
 
-## Check 1740: move, empty, refill and rename pools (project `sandbox`, never `belong`; run by you; NOT RUN)
+## Check 1740: move, empty, refill and rename pools (project `sandbox`, never `belong`; run by you; **RUN 2026-12-28: FAIL at step 2**)
 
-**NOT RUN.** [`docs/pool-management/`](pool-management/implementation-plan.md), its **Check 1740**, U1 of the
+**RUN 2026-12-28: FAIL.** Owner-run on 0.51.0 (`sandbox`, `dimipaun/fugarosandbox2`). Steps 1, 3, 4 and 5 passed (run `20261229-044132-4839` served by `check-a`, no warning; both renames). Step 2 failed: the launch on the empty pool (run `20261229-041703-4fb3`, cancelled) printed no `pool check-a is empty: add an account`.
+
+[`docs/pool-management/`](pool-management/implementation-plan.md), its **Check 1740**, U1 of the
 reconciliation. **Owner-run**, on a release build carrying it (a development build always holds an empty
 pool), after `fugaro update`. Run every step in one shell. First set `A` and `B` to two shared Claude accounts
 that `fugaro accounts ls --project sandbox` lists and no run is using.
@@ -31416,7 +31418,7 @@ rm -f ~/check1740-empty.md ~/check1740-full.md
 
 The container of `check-own-token` stays.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1750: `engines use --none` clears the default and `update` removes an engine from the published policy (project `fugaro`, never `belong`; run by you; PASSED 2026-12-27)
 
