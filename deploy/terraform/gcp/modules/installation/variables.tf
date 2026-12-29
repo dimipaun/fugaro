@@ -797,6 +797,7 @@ variable "mobile_service_config" {
       repo     = string
       workflow = string
     }))
+    implicit_admins = optional(list(string), [])
   })
   default = null
 }

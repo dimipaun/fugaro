@@ -13,7 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 
@@ -42,8 +42,8 @@ import (
 
 // mobileServiceByDefault is whether an update creates the service on an
 // installation that records no choice (enable_mobile_service in the installation
-// root's tfvars). The release that ships the app's screens sets it true; an off
-// is recorded on one machine only, so that release has to share it first.
+// root's tfvars, shared in the project's database: update_mobile_choice.go). The
+// release that ships the app's screens sets it true.
 const mobileServiceByDefault = false
 
 // The tail steps, by the names the run prints.
@@ -71,6 +71,20 @@ func (e *initEngine) mobileWanted() bool {
 	return err == nil && want
 }
 
+// mobileUnread reports a recorded choice this run could not hold against the
+// project's.
+func (e *initEngine) mobileUnread() bool {
+	if e.r.mobileChoice.unread == nil {
+		return false
+	}
+	doc, _, err := e.recordedCredentialsImage()
+	if err != nil || doc == nil {
+		return false
+	}
+	on, err := infra.MobileServiceSwitch(doc)
+	return err == nil && on != nil
+}
+
 // deployMobileService is the service's own step: the deployment node its
 // process starts from, then the switch and its apply, then the grant on its
 // signer.
@@ -95,6 +109,22 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 		leftOff("the installation's outputs could not be read: " + err.Error())
 		return
 	}
+	// Read again: another machine may have turned the service off since this run
+	// began, and this is the one step that creates it.
+	r.mobileChoice = mobileChoice{}
+	if err := r.settleMobileChoice(ctx, e.wd, e.lc); err != nil {
+		leftOff(err.Error())
+		return
+	}
+	if err := r.mobileChoice.unread; err != nil {
+		r.warn(oneLineCLI("the mobile service was left as it is: the project's record of it could not be read: " + err.Error()))
+		return
+	}
+	if r.mobileChoice.off() {
+		fmt.Fprintln(r.w, "the project turned the mobile service off, so it was not deployed")
+		return
+	}
+	r.landMobileChoice(ctx, e.wd, e.lc)
 	before, image, err := e.recordedCredentialsImage()
 	if err != nil {
 		leftOff(err.Error())
@@ -112,6 +142,26 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 	if err != nil {
 		leftOff(err.Error())
 		return
+	}
+	config, err := infra.MobileServiceConfigOf(before)
+	if err != nil {
+		leftOff(err.Error())
+		return
+	}
+	after, ahead, err := keepNewerMobile(after, config)
+	if err != nil {
+		leftOff(err.Error())
+		return
+	}
+	if ahead {
+		fmt.Fprintln(r.w, "the mobile service runs a later release than this fugaro, so it stays there")
+	}
+	if on, err := infra.MobileServiceSwitch(before); err == nil && on == nil {
+		// The true this apply writes is not its owner's word.
+		if err := writeMobileAgreed(filepath.Join(e.wd.Dir, mobileAgreedFile), true); err != nil {
+			leftOff(err.Error())
+			return
+		}
 	}
 	if !bytes.Equal(before, after) {
 		if outs, err = e.applyMobileService(ctx, before, after); err != nil {
@@ -163,28 +213,66 @@ func (e *initEngine) grantMobileSigner(ctx context.Context, outs infra.Installat
 	if outs.MobileServiceAccount == "" {
 		return nil
 	}
+	changed, err := e.moveMobileSigner(ctx, outs, true)
+	if changed {
+		fmt.Fprintln(e.r.w, "granted the mobile service its signer")
+	}
+	return err
+}
+
+// revokeMobileSigner takes the grant back where the project turned the service
+// off. The installation root has already removed the service and its database
+// role; this is the rest of what its account could do.
+func (e *initEngine) revokeMobileSigner(ctx context.Context) {
+	r := e.r
+	if !r.mobileChoice.off() || e.mobileTailHeld() || r.declined != "" || e.wd == nil {
+		return
+	}
+	doc, err := e.wd.Vars()
+	if err != nil {
+		return
+	}
+	// No account, no grant: an installation that never ran the service reads
+	// nothing more.
+	if held, err := infra.MobileAccountHeld(doc); err != nil || !held {
+		return
+	}
+	changed := false
+	outs, err := r.readOutputs(ctx, e.c, e.t, e.wd, e.lc, e.spec)
+	if err == nil {
+		changed, err = e.moveMobileSigner(ctx, outs, false)
+	}
+	if err != nil {
+		r.warn(oneLineCLI("the mobile service is off, but its account can still sign for phones until the next update: " + mobileCause(err)))
+	} else if changed {
+		fmt.Fprintln(r.w, "removed the mobile service's signer grant")
+	}
+}
+
+// moveMobileSigner applies the Firebase root where its state's grant on the
+// signer is not what on says, and reports whether it did.
+func (e *initEngine) moveMobileSigner(ctx context.Context, outs infra.InstallationOutputs, on bool) (bool, error) {
 	fp := cmp.Or(e.r.o.firebaseProject(), e.lc.Budget.FirebaseProject, e.lc.GCPProject)
 	managed, ok := e.r.firebaseIndexesInState(ctx, e.c, e.bin, e.spec.StateBucket, fp)
 	if !ok {
-		return errors.New("the Firebase root's state could not be read")
+		return false, errors.New("the Firebase root's state could not be read")
 	}
-	if managed[mobileGrantAddress] {
-		return nil
+	if managed[mobileGrantAddress] == on {
+		return false, nil
 	}
 	if may, err := infra.CanMakeIAMChanges(ctx, e.c, fp); err != nil {
-		return err
+		return false, err
 	} else if !may {
-		return errors.New("its grant takes an account that may change the IAM of project " + fp)
+		return false, errors.New("its grant takes an account that may change the IAM of project " + fp)
 	}
 	issuer := ""
 	if outs.CredentialsService != nil {
 		issuer = outs.CredentialsService.Account
 	}
-	if err := e.applyFirebaseAgain(ctx, firebaseRootInputs{fp: fp, outs: outs, issuer: issuer, mobile: true}); err != nil {
-		return err
+	if err := e.applyFirebaseAgain(ctx, firebaseRootInputs{fp: fp, outs: outs, issuer: issuer, mobile: on}); err != nil {
+		return false, err
 	}
-	fmt.Fprintln(e.r.w, "granted the mobile service its signer")
-	return nil
+	return true, nil
 }
 
 // mobileDeploymentFacts is the deployment node but for its challenge key, from
@@ -222,12 +310,12 @@ func (e *initEngine) mobileDeploymentFacts(doc []byte) (mobileDeployment, error)
 
 // ownMobileDatabase is the installation's database, opened only when it is
 // provably this installation's.
-func (e *initEngine) ownMobileDatabase(ctx context.Context) (*rtdb.Client, error) {
-	lc, db, err := budgetDBFor(ctx, e.lc)
+func (r *initRun) ownMobileDatabase(ctx context.Context, lc *localcfg.Config) (*rtdb.Client, error) {
+	lc, db, err := budgetDBFor(ctx, lc)
 	if err != nil {
 		return nil, err
 	}
-	if why := budgetDBUnadopted(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "nothing for phones is written there", e.r.o.doorProgram()); why != "" {
+	if why := budgetDBUnadopted(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "nothing for phones is written there", r.o.doorProgram()); why != "" {
 		return nil, errors.New(why)
 	}
 	return db, nil
@@ -241,7 +329,7 @@ func (e *initEngine) publishMobileDeployment(ctx context.Context, doc []byte) er
 	if err != nil {
 		return err
 	}
-	db, err := e.ownMobileDatabase(ctx)
+	db, err := e.r.ownMobileDatabase(ctx, e.lc)
 	if err != nil {
 		return err
 	}
@@ -276,8 +364,7 @@ func (e *initEngine) publishMobileDeployment(ctx context.Context, doc []byte) er
 // a run that stopped before it had a config, no database, or an agent's session on a project that is not managed.
 func (e *initEngine) mobileTailHeld() bool {
 	r := e.r
-	return e.lc == nil || r.o.planOnly || rulesUnavailable(e.lc) != "" ||
-		(agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway())
+	return e.lc == nil || r.o.planOnly || rulesUnavailable(e.lc) != "" || r.ungatedAgent()
 }
 
 // consumerPublicKey reads the public half of the installation's consumer key
@@ -331,7 +418,7 @@ func (e *initEngine) publishConsumerKey(ctx context.Context) {
 	if on, err := infra.MobileServiceDeployed(doc); err != nil || !on {
 		return
 	}
-	db, err := e.ownMobileDatabase(ctx)
+	db, err := e.r.ownMobileDatabase(ctx, e.lc)
 	if err != nil {
 		fail(err)
 		return
@@ -368,7 +455,7 @@ func (e *initEngine) retireOrphanedMACKeys(ctx context.Context) {
 	if e.mobileTailHeld() || r.o.doorName() != updateDoor.name || !initflow.PersonAtTheTerminal(r.conditions()) {
 		return
 	}
-	db, err := e.ownMobileDatabase(ctx)
+	db, err := e.r.ownMobileDatabase(ctx, e.lc)
 	if err != nil {
 		r.warn(fmt.Sprintf("unused phone keys were not retired: %s", safetext.FieldErr(err)))
 		return

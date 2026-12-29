@@ -92,8 +92,12 @@ const (
 // half under (UP1) and the name the key's own IAM grant must carry (the module,
 // `mailboxSignerGrant` in internal/infra/tf/cover.go).
 func ConsumerCryptoKeyPath(project, region string) string {
-	return "projects/" + project + "/locations/" + region +
-		"/keyRings/" + ConsumerKeyRingName + "/cryptoKeys/" + ConsumerCryptoKeyName
+	return ConsumerKeyRingPath(project, region) + "/cryptoKeys/" + ConsumerCryptoKeyName
+}
+
+// ConsumerKeyRingPath is the resource name of the ring the key lives in.
+func ConsumerKeyRingPath(project, region string) string {
+	return "projects/" + project + "/locations/" + region + "/keyRings/" + ConsumerKeyRingName
 }
 
 // ConsumerCryptoKeyVersionPath is the key version's resource name: the signing

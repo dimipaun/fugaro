@@ -2452,7 +2452,8 @@ var (
 // is refused here rather than applied as a public service running whatever
 // code the module did not write.
 //
-// The environment is the SAME SEVEN names the private service carries, and
+// The environment is the SAME SEVEN names the private service carries and its
+// FUGARO_IMPLICIT_ADMINS, and
 // deliberately a second literal list rather than a slice of
 // credentialsServiceEnv: the two services run the same binary and the seven
 // are what it refuses to bind a port without, whatever mode it is in, but a
@@ -2468,6 +2469,9 @@ var (
 		"FUGARO_PROJECT", "FUGARO_GCP_PROJECT", "FUGARO_REGION",
 		"FUGARO_RTDB_URL", "FUGARO_FIREBASE_PROJECT",
 		"FUGARO_CREDENTIALS_SERVICE_URL", "FUGARO_JOB_ACCOUNTS",
+		// The project's owners, whom the roster names nowhere: rendered only
+		// where there are any, as on the private service.
+		"FUGARO_IMPLICIT_ADMINS",
 	}
 )
 
