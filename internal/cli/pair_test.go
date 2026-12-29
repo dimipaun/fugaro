@@ -1944,7 +1944,7 @@ func TestPairEmailNotOperatorsRefused(t *testing.T) {
 			t.Fatalf("a refused email wrote %v", w)
 		}
 	}
-	if v := f.db.Value(pairInviteRoot); v != nil {
+	if v := f.db.Value(mobilesession.InviteRoot); v != nil {
 		t.Fatalf("a refused invitation wrote an invite node: %v", v)
 	}
 	if v := f.db.Value(pairMemberRoot); v != nil {

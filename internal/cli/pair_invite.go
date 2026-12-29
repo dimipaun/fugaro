@@ -18,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mobileauth"
+	"github.com/dimipaun/fugaro/internal/mobilesession"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
@@ -29,13 +30,6 @@ import (
 // scans.
 
 const (
-	// pairInviteRoot is where the invitations live: one node per address, under
-	// config/admin, whose template carries .read: false, .write: false and
-	// cascades to every child — so an invitation is IAM-only, written here with
-	// the operator's own database admin and read by the pairing endpoint (P3)
-	// with the database admin its service account holds.
-	pairInviteRoot = "config/admin/invites"
-
 	// pairMemberRoot is the member records' root (D2791 as amended by O14): one
 	// record per address, created by an invitation and outliving every device of
 	// that address. It carries the address alone — the role is the roster's and
@@ -49,18 +43,12 @@ const (
 	// when it is absent rather than writing a code that pins nothing.
 	pairConsumerKeyPath = "config/admin/mailbox_key"
 
-	// pairInviteVersion and pairMemberVersion are the two nodes' own versions,
-	// separate from the stream's and the QR's for pairQRVersion's reason: a
-	// reader pins the node it reads, and a bump of one shape must not re-version
-	// another.
-	pairInviteVersion = 1
+	// pairMemberVersion is the member record's own version, separate from the
+	// stream's and the QR's for pairQRVersion's reason: a reader pins the node it
+	// reads, and a bump of one shape must not re-version another.
 	pairMemberVersion = 1
 	// pairConsumerKeyVersion is the version of the node J6 publishes.
 	pairConsumerKeyVersion = 1
-
-	// pairInviteLifetime is how long an invitation is good for (O4): ten
-	// minutes, the window in which the invited person signs in and pairs.
-	pairInviteLifetime = 10 * time.Minute
 
 	// mobileServiceName is the leading host label of the mobile service (P5),
 	// the second public service of the credentials image. It is named here
@@ -73,21 +61,6 @@ const (
 // sign-in screens that read its QR: the release that ships them sets this true.
 // A variable so the tests of the invitation itself still run.
 var pairInvitesOpen = false
-
-// pairInvite is the invite node (C1's InviteStore, P3's read): the address, the
-// role, the one-time nonce, the expiry and the accepted-provider list. The role
-// is what D224 resolved at the write, so the endpoint reads it rather than
-// resolving again; the nonce is consumed once by the endpoint, so a QR
-// photographed and replayed is refused.
-type pairInvite struct {
-	V                 int      `json:"v"`
-	Email             string   `json:"email"`
-	Role              string   `json:"role"`
-	Nonce             string   `json:"nonce"`
-	ExpiresAt         string   `json:"expires_at"`
-	AcceptedProviders []string `json:"accepted_providers"`
-	At                string   `json:"at"`
-}
 
 // pairMemberRecord is the member record (D2791 as amended by O14): the address
 // and when the invitation created it, and nothing else. It carries no role copy
@@ -262,17 +235,16 @@ func pairWriteMemberRecord(ctx context.Context, db *rtdb.Client, key, email, at 
 	return nil
 }
 
-// pairWriteInviteNode writes the invite node, replacing any earlier invitation
-// for the same address: the node is keyed by the address, and a person holds
-// one invitation at a time.
-func pairWriteInviteNode(ctx context.Context, db *rtdb.Client, key string, invite pairInvite) error {
-	return db.Patch(ctx, pairInviteRoot, map[string]any{key: invite})
+// pairWriteInviteNode writes the admin's slot, replacing any earlier invitation an
+// admin issued for the same address and leaving the person's own code alone.
+func pairWriteInviteNode(ctx context.Context, db *rtdb.Client, key string, invite mobilesession.Invite) error {
+	return db.Patch(ctx, mobilesession.InviteRoot, map[string]any{key + "/" + string(mobilesession.InviteSlotAdmin): invite})
 }
 
 // pairInviteWrote is the document's wrote list: the member record first, then
 // the invite node, in the order the two writes land.
 func pairInviteWrote(key string) []string {
-	return []string{pairMemberRoot + "/" + key, pairInviteRoot + "/" + key}
+	return []string{pairMemberRoot + "/" + key, mobilesession.InvitePath(key, mobilesession.InviteSlotAdmin)}
 }
 
 // pairRunInvite is the invitation itself, reached when --email names somebody
@@ -369,7 +341,8 @@ func pairRunInvite(ctx context.Context, cmd *cobra.Command, o *pairOptions, ev *
 	}
 
 	at := now.UTC().Format(time.RFC3339)
-	expiresAt := now.Add(pairInviteLifetime).UTC().Format(time.RFC3339)
+	expires := now.Add(mobilesession.InviteLifetime).UTC().Truncate(time.Second)
+	expiresAt := expires.Format(time.RFC3339)
 	// The member record first, then the invite node: the record is the person's
 	// and outlives the invitation, so an invitation whose invite write fails
 	// leaves a member the roster already names rather than an invite for nobody.
@@ -381,19 +354,16 @@ func pairRunInvite(ctx context.Context, cmd *cobra.Command, o *pairOptions, ev *
 		cause := dbErr(lc, err, true)
 		return pairRefuse(ev, o, pairRefusalCode(cause, pairRefusedInviteWrite), cause)
 	}
-	invite := pairInvite{
-		V:                 pairInviteVersion,
-		Email:             req.email,
-		Role:              string(role),
-		Nonce:             nonce,
-		ExpiresAt:         expiresAt,
-		AcceptedProviders: pairInviteProviders(),
-		At:                at,
+	invite := mobilesession.Invite{
+		V:         mobilesession.InviteVersion,
+		Email:     req.email,
+		NonceHash: mobilesession.InviteNonceHash(nonce),
+		ExpiresAt: expires,
 	}
 	if err := pairWriteInviteNode(ctx, db, nodeKey, invite); err != nil {
 		if errors.Is(err, rtdb.ErrPermission) {
 			return pairRefuse(ev, o, pairRefusedDatabaseAdmin,
-				fmt.Errorf("the write to %s was refused: an invitation writes the invite node there with roles/firebasedatabase.admin, which this credential does not hold on project %s's Firebase project (its owners and editors hold it, and terraform.budget_admins): %w", pairInviteRoot, lc.Name, err))
+				fmt.Errorf("the write to %s was refused: an invitation writes the invite node there with roles/firebasedatabase.admin, which this credential does not hold on project %s's Firebase project (its owners and editors hold it, and terraform.budget_admins): %w", mobilesession.InviteRoot, lc.Name, err))
 		}
 		cause := dbErr(lc, err, true)
 		return pairRefuse(ev, o, pairRefusalCode(cause, pairRefusedInviteWrite), cause)
