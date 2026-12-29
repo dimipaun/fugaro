@@ -46,10 +46,11 @@ export function createPairingPages({ React, native, guard, keychain, settings, l
   const identities = new IdentityStore({ settings, sessions: new IdentitySessionStore(keychain), apiKey });
   const deviceKey = new DeviceKeyStore({ port: keychain, ed25519 });
   const projectStore = new ProjectSessionStore(keychain);
-  const projects = createPairedProjects({ identities, list: new PairedListStore({ port: keychain }), projectStore, deviceKey, fetch });
+  const assertionFor = createAssertionFor({ identities, fetch });
+  const projects = createPairedProjects({ identities, list: new PairedListStore({ port: keychain }), projectStore, deviceKey, assertionFor, fetch });
   const scanner = createScanner({ React, AppState, Linking: native.Linking, load: loadCamera });
   const pairs = createPairing({
-    ports: { identities, assertionFor: createAssertionFor({ identities, fetch }), deviceKey, projectStore, ed25519, fetch },
+    ports: { identities, assertionFor, deviceKey, projectStore, ed25519, fetch },
     projects,
     scanner,
     onProjects: (id) => paired.paired(id),

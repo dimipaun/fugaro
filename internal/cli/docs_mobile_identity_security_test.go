@@ -138,7 +138,7 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		"**No workspace session token is stored**",
 		"which endpoints a person pairs with",
 		"the identity project stores nothing",
-		"at the platform's backing-up keychain level, so it may follow the platform's own backup",
+		"at the platform's this-device-only keychain level, so no backup carries it to another phone",
 		// The O14 last-grant revocation, and the off switch.
 		"**Revoking a person's last roster grant ends their mobile access (O14).**",
 		"deletes the member record, every device node of that address and every refresh family",

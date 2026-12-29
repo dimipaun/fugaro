@@ -80,21 +80,12 @@
 // to keep loud because the entry builds this port inside the guarded startup
 // (`src/app/startup.js`), which renders a readable screen instead of closing.
 //
-// **The second level, for the one item that may leave the device (task K3).**
+// **The second level, which no item is written at (task K3).**
 // `setItem(key, value, { synced })` writes with the level the caller names: the
-// device-only one by default, and `WHEN_UNLOCKED` when `synced` is true. That
-// second level is the phone's paired list and only that list (D2796): with the
-// project's sync switch **off** the identity project holds no copy, so the
-// keychain item is the only thing that can carry the list to a new device of
-// the same person, and `THIS_DEVICE_ONLY` is exactly what keeps it from doing
-// so. M0's U10 read the SDK for the rest of it
-// (`mobile/spike/src/secure/store.js`): `WHEN_UNLOCKED` is the closest this
-// stack gets, because iCloud Keychain synchronisation is `kSecAttrSynchronizable`
-// -- a separate attribute `expo-secure-store` does not expose -- so what the
-// item rides is an encrypted backup rather than a sync. On Android there is
-// neither: the Keystore-backed store takes no accessibility level, the option
-// is not sent, and a `synced` item is written exactly as a device-only one is
-// (Google's Auto Backup restores the app's own data, never a second phone).
+// device-only one by default, and `WHEN_UNLOCKED` when `synced` is true, which an
+// encrypted backup carries to another phone. The paired list was meant for it and
+// stays on the device instead (`src/continuity/sync.js` says why). On Android the
+// Keystore-backed store takes no accessibility level, so the option is not sent.
 //
 // A `synced` that is not `true` -- absent, undefined, anything else -- is the
 // device-only level, deliberately: that is the safe direction, and it is the

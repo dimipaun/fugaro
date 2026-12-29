@@ -8,12 +8,18 @@
 // sessions over one would end the phone's access. Every session is built or
 // replaced here, one change at a time.
 //
-// The list is written for this device only. Whether a project's list may sync is
-// that project's switch, which the pair answer does not carry (S8's to read).
+// **An account's synced list says what each project's switch says.** Only the
+// project knows whether it may be named in the identity project (`mobile.sync`,
+// D2796), so its entry is written, or taken out, after an answer that says so, and
+// left alone while none has. Removing a project from this phone changes only the
+// phone: the account still has it, and can bring it back.
 
 import { audienceOf } from '../../../shared/mobile-session/index.js';
+import { RESTORE_CODES, SYNC_CODES, readPairedList, restoreProject, syncEntry } from '../continuity/index.js';
+import { IDENTITY_SERVICE, isLapsed } from '../identity/index.js';
+import { PAIR_CODES } from '../pairing/index.js';
 import { REFRESH_CODES, wirePolicyOf } from '../session/refresh.js';
-import { createProjectSession, renewSession, signOutEverywhere } from '../session/index.js';
+import { SESSION_CODES, createProjectSession, renewSession, signOutEverywhere, syncOf } from '../session/index.js';
 
 /** How old a project's last answer may be when a screen says that it still answers. */
 const RENEW_AFTER_MS = 60_000;
@@ -33,6 +39,17 @@ export const REMOVALS = Object.freeze({
   PAIRING: 'pairing',
 });
 
+/** What an account's synced list came to say of a project. */
+export const REMEMBERED = Object.freeze({
+  /** It names the project, so any phone of the account can bring it back. */
+  KEPT: 'kept',
+  /** The project may be named, and the list has no room. */
+  FULL: 'full',
+});
+
+/** What an open session answers once it is over, so that a new one may take its place. */
+const OVER = Object.freeze([SESSION_CODES.SIGNED_OUT, SESSION_CODES.DEVICE_REVOKED, SESSION_CODES.ABSENT]);
+
 /** What a project the phone cannot name is called, after "didn’t confirm: ". */
 const LOST_NAME = 'any the phone can no longer list';
 
@@ -42,9 +59,10 @@ const LOST_NAME = 'any the phone can no longer list';
  * @param {object} options.list the `PairedListStore`
  * @param {object} options.projectStore the `ProjectSessionStore`
  * @param {object} options.deviceKey the `DeviceKeyStore`
+ * @param {Function} options.assertionFor `createAssertionFor`'s answer
  * @param {Function} options.fetch the platform's `fetch`
  */
-export function createPairedProjects({ identities, list, projectStore, deviceKey, fetch }) {
+export function createPairedProjects({ identities, list, projectStore, deviceKey, assertionFor, fetch }) {
   /** The open sessions, by project id, each with its list entry. */
   const live = new Map();
   /** Projects whose key was found on the phone and whose entry was not. */
@@ -53,7 +71,11 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
   const pairings = new Set();
   /** The newest `check` of each project, by project id. */
   const checks = new Map();
+  /** What the synced list was last made to say of each project, by project id. */
+  const synced = new Map();
   let queue = Promise.resolve();
+  /** The changes of the synced lists, one at a time: each reads a whole list and writes it back. */
+  let syncs = Promise.resolve();
 
   /** Run `change` after every change before it. */
   function serial(change) {
@@ -171,7 +193,6 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
         return live.get(id);
       }
     }
-    // S8 joins here: with no token on the phone, `restoreProject` is what brings the project back.
     const failed = [stored, kept].find(({ code }) => code === REFRESH_CODES.STORE_FAILED);
     return Object.freeze({
       ...entry,
@@ -203,19 +224,97 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
     if (JSON.stringify(now) !== JSON.stringify(kept.details)) await projectStore.putDetails(projectId, now);
   }
 
+  /** Make one account's synced list say `sync` of `held`: a `SYNC_CODES`, or null once it does. */
+  async function syncOne(identityId, held, sync) {
+    const token = await identities.idToken(identityId);
+    if (!token.ok) return token.code;
+    const { project_id, endpoint, identity, consumer_key_fingerprint } = held;
+    const entry = { project_id, endpoint, identity, consumer_key_fingerprint };
+    const answer = await syncEntry({ entry, sync, identityEndpoint: IDENTITY_SERVICE.url, idToken: token.idToken, fetch });
+    return answer.ok ? null : answer.code;
+  }
+
+  /**
+   * Bring the synced lists in line with the project's last answer. Resolves to one
+   * of `REMEMBERED`, or to null. What did not get through is tried again after the
+   * next answer, and so is everything after a restart.
+   */
+  function reflect(held) {
+    const run = syncs.then(async () => {
+      const sync = syncOf(held.session);
+      if (sync === null) return null;
+      const now = JSON.stringify([held.identity, held.endpoint, held.consumer_key_fingerprint, sync]);
+      if (synced.get(held.project_id) !== now) {
+        const code = await syncOne(held.identity, held, sync);
+        if (code === SYNC_CODES.LIST_TOO_BIG) return REMEMBERED.FULL;
+        if (code !== null) return null;
+        if (!sync) {
+          // Another account here may have paired it before, and off is off for the project.
+          const { identities: others = [] } = await identities.list();
+          for (const { id, relay } of others) {
+            if (id !== held.identity && !relay && await syncOne(id, held, false) !== null) return null;
+          }
+        }
+        synced.set(held.project_id, now);
+      }
+      return sync ? REMEMBERED.KEPT : null;
+    }).catch(() => null); // Only an account's store: tried again after the next answer.
+    syncs = run;
+    return run;
+  }
+
   async function ask(projectId) {
     // A session that rotates while its project is paired again would write its
     // successor over the new token.
     for (const { audience, over } of [...pairings]) if (audience === audienceOf(live.get(projectId)?.endpoint)) await over;
-    const session = live.get(projectId)?.session;
-    if (session === undefined) return { ok: false, code: REFRESH_CODES.ABSENT };
+    const held = live.get(projectId);
+    if (held === undefined) return { ok: false, code: REFRESH_CODES.ABSENT };
+    const { session } = held;
     try {
       await renewSession(session, RENEW_AFTER_MS);
     } catch (error) {
       return { ok: false, code: error?.code };
     }
     await serial(() => remember(projectId, session));
-    return { ok: true, role: session.role };
+    return { ok: true, role: session.role, remembered: reflect(held) };
+  }
+
+  /** `keep`'s own work, for a caller whose turn it already is. */
+  async function save({ session, identityId, entry, details }) {
+    const kept = Object.freeze({ ...entry, name: '' });
+    live.set(entry.project_id, Object.freeze({ ...kept, session }));
+    try {
+      const { identities: held } = must(await identities.list());
+      if (!held.some(({ id }) => id === identityId)) {
+        await endOrphan(identityId, kept);
+        return null;
+      }
+      // First, so that a project whose details can't be saved can still be removed.
+      await enlist(identityId, kept);
+      must(await projectStore.putDetails(entry.project_id, details));
+      // One project is one device here, whichever account it was paired with before.
+      await unlist(entry.project_id, identityId);
+      return true;
+    } catch {
+      // Shown: the page says that the phone could not save it.
+      return false;
+    }
+  }
+
+  /** Why the device `held` names may not be replaced yet, or null once it is over. */
+  async function stillHeld(held) {
+    if (held.session !== undefined) {
+      try {
+        await held.session.idToken();
+        return { ok: true, saved: true };
+      } catch (error) {
+        return OVER.includes(error?.code) ? null : { ok: false, code: error?.code };
+      }
+    }
+    if (held.refreshToken === undefined) return null;
+    // A token that opens no session: the project is asked to end that device first.
+    const { failed } = await signOutEverywhere({ projects: [held], fetch });
+    return failed.some(({ code }) => code === REFRESH_CODES.NETWORK) ? { ok: false, code: REFRESH_CODES.NETWORK } : null;
   }
 
   return Object.freeze({
@@ -227,7 +326,10 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
      */
     all: () => serial(read),
 
-    /** Whether the project still answers this phone: `{ ok, role }`, or the session's refusal `code`. */
+    /**
+     * Whether the project still answers this phone: `{ ok, role, remembered }`, or
+     * the session's refusal `code`. `remembered` is a promise of its own, `reflect`'s.
+     */
     check(projectId) {
       const answer = ask(projectId);
       checks.set(projectId, answer);
@@ -290,25 +392,61 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
      * it after a restart, or to null when its account left the phone meanwhile
      * and the pairing was ended.
      */
-    keep: ({ session, identityId, entry, details }) => serial(async () => {
-      const kept = Object.freeze({ ...entry, name: '' });
-      live.set(entry.project_id, Object.freeze({ ...kept, session }));
-      try {
-        const { identities: held } = must(await identities.list());
-        if (!held.some(({ id }) => id === identityId)) {
-          await endOrphan(identityId, kept);
-          return null;
-        }
-        // First, so that a project whose details can't be saved can still be removed.
-        await enlist(identityId, kept);
-        must(await projectStore.putDetails(entry.project_id, details));
-        // One project is one device here, whichever account it was paired with before.
-        await unlist(entry.project_id, identityId);
-        return true;
-      } catch {
-        // Shown: the page says that the phone could not save it.
-        return false;
+    keep: (paired) => serial(() => save(paired)),
+
+    /**
+     * The projects one account's synced list names, `{ ok, entries }`, or the
+     * `code` that says why it could not be read. Nothing is restored by asking, and
+     * asking names no project.
+     */
+    async offered(identityId) {
+      const held = await identities.idToken(identityId);
+      if (!held.ok) return { ok: false, code: isLapsed(held) ? RESTORE_CODES.SIGN_IN_AGAIN : held.code };
+      const answer = await readPairedList({ identityEndpoint: IDENTITY_SERVICE.url, idToken: held.idToken, fetch });
+      if (!answer.ok) return answer;
+      // The account whose list it is, which is the one that can prove itself for it.
+      return { ok: true, entries: answer.entries.map((entry) => Object.freeze({ ...entry, identity: identityId })) };
+    },
+
+    /**
+     * Bring one project back as a new device with a key of its own: one this
+     * phone lists and has no working session for, or one of `offered`'s entries.
+     * Resolves to `{ ok, saved }`, `saved` being `keep`'s, or to `{ ok, code }`.
+     * Throws when a store refuses.
+     *
+     * The whole of it is one turn, so that a pairing or a sign-out that comes
+     * meanwhile waits for it and then finds the project.
+     */
+    restore: (projectId, offered) => serial(async () => {
+      if (pairings.size > 0) return { ok: false, code: REMOVALS.PAIRING };
+      const listed = (await read()).find((one) => one.project_id === projectId);
+      if ((listed ?? offered)?.endpoint === undefined) return { ok: false, code: REFRESH_CODES.UNREADABLE };
+      // Opened, so that a device an interrupted try left is ended first.
+      const held = listed ?? await open({ ...offered, name: '' });
+      const answered = await stillHeld(held);
+      if (answered !== null) return answered;
+      const { endpoint, identity, consumer_key_fingerprint, name } = held;
+      const entry = { project_id: projectId, endpoint, identity, consumer_key_fingerprint, name };
+      // Before anything is sent, or the project would admit a device this phone can't list.
+      if (!(await list.hasRoom(identity, await withEntry(identity, entry)))) return { ok: false, code: PAIR_CODES.LIST_FULL };
+      must(await projectStore.delete(projectId));
+      must(await deviceKey.delete(projectId));
+      const restored = await restoreProject({
+        entry,
+        identityId: identity,
+        assertionFor,
+        deviceKey,
+        projectStore,
+        fetch,
+        onSaving: async () => must(await list.name(identity, [projectId])),
+      });
+      if (!restored.ok) {
+        // It may have been named, and is not on this phone after all.
+        if (listed === undefined) await unlist(projectId);
+        return restored;
       }
+      const saved = await save({ ...restored, identityId: identity });
+      return saved === null ? { ok: false, code: PAIR_CODES.SIGNED_OUT_MEANWHILE } : { ok: true, saved };
     }),
 
     /**

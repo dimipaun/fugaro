@@ -33,8 +33,7 @@
 //
 // **Two list sources, and the switch picks one.** With the project's sync switch
 // on the list comes from the identity project; with it off from the phone's own
-// keychain backup (`PairedListStore`), which is what "with sync off it restores
-// from the platform's synced keychain" comes to. The switch is refused when it
+// keychain item (`PairedListStore`), which only this device ever holds. The switch is refused when it
 // is not a boolean, before either source is read -- and with it off no identity
 // project is called at all, which is `restoreIdentity`'s own half of this
 // task's red step.
@@ -48,9 +47,11 @@
 
 import { REFUSAL_CODES, ROUTES, audienceOf } from '../../../shared/mobile-session/index.js';
 import { SECURE_STORE_CODES } from '../accounts/index.js';
+import { HTTP_CODES, bounded } from '../identity/http.js';
 import { sha256 } from '../mailbox/sha256.js';
 import { decodeBase64url, encodeBase64url } from '../pairing/base64url.js';
 import { SESSION_CODES, createProjectSession } from '../session/index.js';
+import { wirePolicyOf } from '../session/refresh.js';
 
 import { SYNC_CODES, isHttpsEndpoint, isPairedProjectId, mergeHeldNames, readEntries, readPairedList } from './sync.js';
 
@@ -112,6 +113,10 @@ export const RESTORE_CODES = Object.freeze({
   BAD_CHALLENGE: 'bad-challenge',
   /** The identity project answered no assertion for this challenge. */
   ASSERTION_ABSENT: 'assertion-absent',
+  /** The account's session is over, so it can prove nothing until it signs in again. */
+  SIGN_IN_AGAIN: 'sign-in-again',
+  /** The project refused, for a reason this build does not know. */
+  REFUSED: 'refused',
   /** The returned consumer key does not hash to the fingerprint the entry pinned (O16). */
   CONSUMER_KEY_MISMATCH: 'consumer-key-mismatch',
   /** The answer names another project than the entry's. */
@@ -154,6 +159,16 @@ function safeJson(body) {
   }
 }
 
+/**
+ * A project's refusal. Its service answers its own failures, and a request it
+ * could not read, with `not_a_member` too: those say nothing about the person.
+ */
+function refusalOf(status, parsed) {
+  const code = parsed?.code;
+  if (status === 400 || status >= 500 || typeof code !== 'string') return refuse(RESTORE_CODES.UNKNOWN_CODE, 'code');
+  return REFUSAL_CODES.includes(code) ? refuse(code, 'response') : refuse(RESTORE_CODES.REFUSED, 'code');
+}
+
 /** The endpoint a challenge may be asked of: `https` with a host behind it, and nothing else. */
 function isSecureEndpoint(endpoint) {
   if (typeof endpoint !== 'string') return false;
@@ -183,11 +198,7 @@ export function buildChallengeRequest({ endpoint }) {
 /** One challenge answer, read as the challenge and its life -- or as a refusal. */
 export function parseChallengeResponse({ status, body } = {}) {
   const parsed = safeJson(body);
-  if (status !== 200) {
-    const code = parsed?.code;
-    if (typeof code !== 'string' || !REFUSAL_CODES.includes(code)) return refuse(RESTORE_CODES.UNKNOWN_CODE, 'code');
-    return refuse(code, 'response');
-  }
+  if (status !== 200) return refusalOf(status, parsed);
   if (!isPlainObject(parsed)) return refuse(RESTORE_CODES.BAD_RESPONSE, 'response');
   if (typeof parsed.challenge !== 'string' || parsed.challenge === '') {
     return refuse(RESTORE_CODES.BAD_CHALLENGE, 'challenge');
@@ -248,11 +259,7 @@ export function buildRestoreRequest({ endpoint, assertion, challenge, devicePubl
  */
 export function parseRestoreResponse({ status, body, consumerKeyFingerprint: pinned } = {}) {
   const parsed = safeJson(body);
-  if (status !== 200) {
-    const code = parsed?.code;
-    if (typeof code !== 'string' || !REFUSAL_CODES.includes(code)) return refuse(RESTORE_CODES.UNKNOWN_CODE, 'code');
-    return refuse(code, 'response');
-  }
+  if (status !== 200) return refusalOf(status, parsed);
   if (!isPlainObject(parsed)) return refuse(RESTORE_CODES.BAD_RESPONSE, 'response');
   if (typeof pinned !== 'string' || pinned === '') return refuse(RESTORE_CODES.BAD_ENTRY, 'consumer_key_fingerprint');
   const derived = consumerKeyFingerprint(parsed.consumer_public_key);
@@ -291,19 +298,17 @@ export function parseRestoreResponse({ status, body, consumerKeyFingerprint: pin
 
 /** One request, one answer's status and body -- or the network's refusal. */
 async function send(request, fetch) {
-  let response;
-  try {
-    response = await fetch(request.url, { method: request.method, headers: request.headers, body: request.body });
-  } catch {
-    return refuse(RESTORE_CODES.NETWORK, 'network');
-  }
-  let body;
-  try {
-    body = await response.text();
-  } catch {
-    return refuse(RESTORE_CODES.NETWORK, 'network');
-  }
-  return Object.freeze({ ok: true, status: response.status, body });
+  const answer = await bounded((signal) => fetch(request.url, {
+    method: request.method,
+    headers: request.headers,
+    body: request.body,
+    // Another host's answer is not the one asked for, and no cookie goes with a token.
+    redirect: 'error',
+    credentials: 'omit',
+    signal,
+  }));
+  if (answer.ok) return answer;
+  return refuse(answer.code === HTTP_CODES.BAD_RESPONSE ? RESTORE_CODES.BAD_RESPONSE : RESTORE_CODES.NETWORK, 'network');
 }
 
 /**
@@ -313,8 +318,11 @@ async function send(request, fetch) {
  * `assertionFor` is the identity project's client, handed in as
  * `async ({ audience, challenge, identityId }) => assertion | { ok: false, code }`: the
  * audience is C1's `audienceOf(endpoint)`, which is what the project requires
- * the assertion's `aud` to be (F39), and anything but a string is a refusal this module reports
- * as `assertion-absent` rather than retrying.
+ * the assertion's `aud` to be (F39). Without a string, `network` and `sign-in-again` are
+ * reported as themselves and anything else as `assertion-absent`; nothing is retried.
+ *
+ * `onSaving` is awaited just before the project's token is saved, so that nothing is
+ * saved that a sign-out would not find. When it throws, nothing is.
  */
 export async function restoreProject({
   entry,
@@ -324,6 +332,7 @@ export async function restoreProject({
   projectStore,
   fetch,
   now,
+  onSaving = async () => {},
 } = {}) {
   const read = readEntries([entry], 'local');
   if (!read.ok) return read;
@@ -360,7 +369,8 @@ export async function restoreProject({
   }
   if (typeof assertion !== 'string' || assertion === '') {
     await forget();
-    return refuse(RESTORE_CODES.ASSERTION_ABSENT, 'assertion');
+    const known = [RESTORE_CODES.NETWORK, RESTORE_CODES.SIGN_IN_AGAIN].includes(assertion?.code);
+    return refuse(known ? assertion.code : RESTORE_CODES.ASSERTION_ABSENT, 'assertion');
   }
   const built = buildRestoreRequest({
     endpoint: held.endpoint,
@@ -387,6 +397,12 @@ export async function restoreProject({
   if (parsed.projectId !== held.project_id) {
     await forget();
     return refuse(RESTORE_CODES.PROJECT_MISMATCH, 'project_id');
+  }
+  try {
+    await onSaving();
+  } catch {
+    await forget();
+    return refuse(RESTORE_CODES.STORE_FAILED, 'entry');
   }
   const stored = await projectStore.put(parsed.projectId, parsed.refreshToken);
   if (!stored.ok) {
@@ -415,6 +431,8 @@ export async function restoreProject({
     session: created.session,
     entry: held,
     databaseUrl: parsed.databaseUrl,
+    // What `ProjectSessionStore.putDetails` keeps, so that a restart opens it again.
+    details: Object.freeze({ api_key: parsed.apiKey, database_url: parsed.databaseUrl, role: parsed.role, policy: wirePolicyOf(created.session.policy) }),
   });
 }
 
@@ -450,8 +468,7 @@ export async function restoreAll({ identityId, entries, ...rest } = {}) {
  *
  * The phone's own list is written either way afterwards -- with sync on it is
  * what the identity project holds with the names this phone already had beside
- * it, and with sync off it is the same list re-levelled at the level the switch
- * asks for. A list the phone could not write does not undo a session that came
+ * it, and with sync off it is the same list. A list the phone could not write does not undo a session that came
  * back, so it is reported beside the restore rather than instead of it.
  */
 export async function restoreIdentity({
@@ -478,6 +495,6 @@ export async function restoreIdentity({
     entries = mergeHeldNames(remote.entries, held.entries);
   }
   const restored = await restoreAll({ identityId, entries, ...rest });
-  const stored = await store.put(identityId, entries, { synced: sync === false });
+  const stored = await store.put(identityId, entries);
   return Object.freeze({ ...restored, stored: stored.ok, ok: restored.ok && stored.ok });
 }

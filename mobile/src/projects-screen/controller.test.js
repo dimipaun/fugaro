@@ -13,8 +13,8 @@ const ID = 'password.uid-0';
 const EMAIL = 'dana@example.test';
 const project = (id, over = {}) => ({ project_id: id, identity: ID, session: { role: 'operator' }, ...over });
 
-function build({ held = [project('one')], answers = {}, people = [{ id: ID, provider: 'password', email: EMAIL }], token = { ok: true }, ...rest } = {}) {
-  const world = { held, answers, people, token, ending: REMOVALS.ENDED, asked: [] };
+function build({ held = [project('one')], answers = {}, people = [{ id: ID, provider: 'password', email: EMAIL }], token = { ok: true }, lists = {}, ...rest } = {}) {
+  const world = { held, answers, people, token, ending: REMOVALS.ENDED, asked: [], lists, back: {}, restores: [] };
   const projects = {
     all: async () => {
       if (world.held === null) throw new Error('store-failed');
@@ -23,6 +23,13 @@ function build({ held = [project('one')], answers = {}, people = [{ id: ID, prov
     check: async (id) => {
       world.asked.push(id);
       return (await world.answers[id]) ?? { ok: true, role: 'operator' };
+    },
+    offered: async (id) => world.lists[id] ?? { ok: true, entries: [] },
+    restore: async (id, entry) => {
+      world.restores.push([id, entry]);
+      const answer = (await world.back[id]) ?? { ok: true, saved: true };
+      if (answer.ok) world.held = [...world.held.filter((one) => one.project_id !== id), project(id)];
+      return answer;
     },
     remove: async (id) => {
       if (world.ending === null) throw new Error('store-failed');
@@ -183,4 +190,154 @@ test('coming back to the front reads again, once a minute at most', async () => 
   await paired.resume();
   await paired.resume();
   assert.equal(world.asked.length, 2);
+});
+
+const listed = (...ids) => ({ [ID]: { ok: true, entries: ids.map((id) => ({ project_id: id })) } });
+const offers = (paired) => paired.state().offers.map(({ id, busy, refusal }) => [id, busy, refusal?.sentence ?? null]);
+
+test('an account’s projects are offered, and none comes back without a tap', async () => {
+  const { world, paired } = build({ held: [], lists: listed('one', 'two') });
+  await paired.refresh();
+  await paired.refresh();
+  assert.deepEqual(offers(paired), [['one', false, null], ['two', false, null]]);
+  assert.equal(paired.state().offers[0].account, EMAIL);
+  assert.deepEqual(world.restores, []);
+
+  await paired.restore(paired.state().offers[0].key);
+  assert.deepEqual(world.restores, [['one', { project_id: 'one' }]]);
+  assert.deepEqual(offers(paired), [['two', false, null]], 'a project on this phone is not offered');
+  assert.equal(paired.state().notice, NOTICES.restored('one'));
+  assert.deepEqual(paired.state().rows.map(({ id }) => id), ['one']);
+});
+
+test('each project comes back or says why on its own, and can be tried again', async () => {
+  const { world, paired } = build({ held: [], lists: listed('good', 'slow', 'off', 'unsaved') });
+  let answerSlow;
+  world.back = { slow: new Promise((resolve) => { answerSlow = resolve; }), off: { ok: false, code: 'mobile_disabled' }, unsaved: { ok: true, saved: false } };
+  await paired.refresh();
+  const all = paired.restoreAll();
+  const again = paired.restoreAll();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(world.restores.length, 4, 'a second tap starts nothing twice');
+  assert.deepEqual(offers(paired).map(([id, busy]) => [id, busy]), [['slow', true], ['off', false]]);
+  answerSlow({ ok: false, code: 'network' });
+  await Promise.all([all, again]);
+  assert.match(paired.state().notice, /good is back.*unsaved is back, but/);
+  assert.match(offers(paired)[0][2], /connection/);
+  assert.match(offers(paired)[1][2], /turned the mobile app off/);
+
+  world.back = {};
+  await paired.refresh();
+  assert.match(offers(paired)[1][2], /turned the mobile app off/, 'a refresh does not hide it');
+  await paired.restore(paired.state().offers[0].key);
+  assert.deepEqual(offers(paired).map(([id]) => id), ['off']);
+});
+
+test('each refusal has its own true sentence, short enough to read', async () => {
+  const says = {
+    not_a_member: /no longer has access/,
+    strict_new_device_needs_qr: /admin to approve each phone/,
+    mobile_disabled: /turned the mobile app off/,
+    provider_not_accepted: /way this account signs in/,
+    network: /connection/,
+    'unknown-code': /isn’t working right now/,
+    'assertion-absent': /isn’t working right now/,
+    'sign-in-again': /Sign in again/,
+    auth_too_old: /Sign in again/,
+    'store-failed': /Unlock the phone/,
+    'consumer-key-mismatch': /refused it/,
+    device_revoked: /admin disconnected your phone.*`fugaro pair`/,
+    refused: /project refused to bring this phone back/,
+    invite_void: /project refused to bring this phone back/,
+    list_full: /list for this account is full/,
+  };
+  for (const [code, sentence] of Object.entries(says)) {
+    const { world, paired } = build({ held: [], lists: listed('one') });
+    world.back = { one: { ok: false, code } };
+    await paired.refresh();
+    await paired.restoreAll();
+    const [[, , said]] = offers(paired);
+    assert.match(said, sentence, code);
+    assert.ok(said.length <= 140, `${code}: ${said.length}`);
+  }
+  const { world, paired } = build({ held: [], lists: listed('one') });
+  world.back = { one: Promise.reject(new Error('store-failed')) };
+  await paired.refresh();
+  await paired.restoreAll();
+  assert.match(offers(paired)[0][2], /Unlock the phone/);
+});
+
+test('a sign-in that is over is signed in to again, and then the project is tapped once more', async () => {
+  const signed = [];
+  const { world, paired } = build({ held: [], lists: listed('one'), onSignInAgain: async (id) => { signed.push(id); return { id }; } });
+  world.back = { one: { ok: false, code: 'auth_too_old' } };
+  await paired.refresh();
+  await paired.restoreAll();
+  await paired.restoreAll();
+  assert.equal(world.restores.length, 1, 'only a sign-in helps it');
+  world.back = {};
+  await paired.restore(paired.state().offers[0].key);
+  assert.deepEqual(signed, [ID]);
+  assert.deepEqual(offers(paired), [['one', false, null]]);
+  assert.equal(world.restores.length, 1);
+  await paired.restore(paired.state().offers[0].key);
+  assert.deepEqual(offers(paired), []);
+});
+
+test('a list that cannot be read is said so for an account with nothing here, and offline is not a sign-in', async () => {
+  for (const code of ['network', 'sign-in-again']) {
+    const { world, paired } = build({ held: [], lists: { [ID]: { ok: false, code } } });
+    await paired.refresh();
+    assert.equal(paired.state().unchecked, code);
+    world.lists = listed('one');
+    await paired.refresh();
+    assert.equal(paired.state().unchecked, null);
+    world.lists = { [ID]: { ok: false, code } };
+    await paired.refresh();
+    assert.equal(paired.state().unchecked, null, 'what was read stays');
+    assert.equal(paired.state().offers.length, 1);
+    world.people = [];
+    await paired.refresh();
+    assert.equal(paired.state().offers.length, 0, 'an account that left offers nothing');
+  }
+  const { paired } = build({ lists: { [ID]: { ok: false, code: 'network' } } });
+  await paired.refresh();
+  assert.equal(paired.state().unchecked, null);
+});
+
+test('a project whose access ended comes back from its page, or says why it did not', async () => {
+  const gone = project('one', { session: undefined, code: 'absent' });
+  const { world, paired, states } = build({ held: [gone] });
+  await paired.refresh();
+  assert.deepEqual(states(), { one: P.ENDED });
+  assert.deepEqual(world.restores, []);
+  world.back = { one: { ok: false, code: 'not_a_member' } };
+  await paired.act();
+  assert.match(paired.state().notice, /no longer has access/);
+  assert.deepEqual([paired.state().rows[0].busy, paired.state().rows[0].signedOut], [false, false]);
+  world.back = { one: { ok: false, code: 'auth_too_old' } };
+  await paired.act();
+  assert.equal(paired.state().rows[0].signedOut, true);
+  await paired.act();
+  assert.equal(world.restores.length, 2, 'then the tap opens the sign-in');
+  world.back = {};
+  await paired.act();
+  assert.deepEqual(states(), { one: P.OK });
+  assert.equal(paired.state().notice, NOTICES.restored('one'));
+});
+
+test('a row says whether its account keeps it, once the list was told', async () => {
+  const { paired } = build({ answers: { one: { ok: true, role: 'operator', remembered: Promise.resolve('full') } } });
+  await paired.refresh();
+  assert.equal(paired.state().rows[0].remembered, 'full');
+});
+
+test('a project removed here is offered again, and not called missing', async () => {
+  const { paired } = build({ lists: listed('one') });
+  await paired.refresh();
+  assert.deepEqual(offers(paired), []);
+  paired.askRemove();
+  await paired.confirm();
+  assert.deepEqual(offers(paired), [['one', false, null]]);
+  assert.equal(paired.state().unchecked, null);
 });

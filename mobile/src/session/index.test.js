@@ -111,6 +111,7 @@ test('the door exports the port’s factory and the vocabulary, and no transport
     'createProjectSession',
     'renewSession',
     'signOutEverywhere',
+    'syncOf',
   ]);
   // The network is the refresh's to open: a screen cannot reach a builder or a
   // fetch from the door, so it cannot hand a token to a URL of its own.

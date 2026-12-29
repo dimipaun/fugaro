@@ -94,23 +94,18 @@ test('with the sync switch off nothing is sent to the identity project', async (
   });
   assert.equal(recorded.ok, true);
   assert.equal(recorded.sent, false);
-  // The phone keeps its own list, and it is the one a new device may find in
-  // the platform's backup -- which is the whole of what "with sync off it
-  // restores from the synced keychain" means.
   const held = await store.read(IDENTITY);
   assert.deepEqual(held.entries, [ENTRY]);
   assert.equal(reached, 0);
 });
 
-test('the phone’s item is written at the level the switch names', async () => {
+test('the phone’s item is for this device only, whatever the switch says', async () => {
   const keychain = port();
   const store = new PairedListStore({ port: keychain });
   const { fetch } = server({ body: listAnswer([]) });
   await recordPairing({ identityId: IDENTITY, entry: ENTRY, sync: false, store, identityEndpoint: IDENTITY_ENDPOINT, idToken: ID_TOKEN, fetch });
-  assert.deepEqual(keychain.writes.at(-1), { key: `${PAIRED_LIST_PREFIX}${IDENTITY}`, options: { synced: true } });
+  assert.deepEqual(keychain.writes.at(-1), { key: `${PAIRED_LIST_PREFIX}${IDENTITY}`, options: { synced: false } });
   await recordPairing({ identityId: IDENTITY, entry: { ...ENTRY, project_id: 'other' }, sync: true, store, identityEndpoint: IDENTITY_ENDPOINT, idToken: ID_TOKEN, fetch });
-  // With sync on the identity project is the copy that has to outlive the
-  // phone, so the phone's own item does not ride the platform's backup.
   assert.deepEqual(keychain.writes.at(-1), { key: `${PAIRED_LIST_PREFIX}${IDENTITY}`, options: { synced: false } });
 });
 
@@ -318,9 +313,9 @@ test('the names a phone already had survive a list that came back without them',
 test('every list is named on this phone alone, before it is written, with its projects', async () => {
   const keychain = port();
   const store = new PairedListStore({ port: keychain });
-  await store.put(IDENTITY, [ENTRY], { synced: true });
+  await store.put(IDENTITY, [ENTRY]);
   await store.put('google.2', [{ ...ENTRY, project_id: 'fugaro-other', identity: 'google.2' }]);
-  assert.deepEqual(keychain.writes.slice(0, 2).map(({ options }) => options.synced), [false, true]);
+  assert.deepEqual(keychain.writes.slice(0, 2).map(({ options }) => options.synced), [false, false]);
   assert.deepEqual([...(await store.indexed()).lists], [[IDENTITY, ['fugaro-example']], ['google.2', ['fugaro-other']]]);
 
   const [index] = [...keychain.items.keys()].filter((key) => !key.startsWith(PAIRED_LIST_PREFIX));

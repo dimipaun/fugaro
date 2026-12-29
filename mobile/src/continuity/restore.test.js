@@ -237,6 +237,12 @@ test('the project’s own refusals are carried through as themselves', () => {
   // A code C1 does not carry is not a screen, so it is never shown as one.
   assert.equal(parseRestoreResponse({ status: 500, body: '{"code":"who_knows"}', consumerKeyFingerprint: FINGERPRINT }).code, RESTORE_CODES.UNKNOWN_CODE);
   assert.equal(parseRestoreResponse({ status: 500, body: '', consumerKeyFingerprint: FINGERPRINT }).code, RESTORE_CODES.UNKNOWN_CODE);
+  // The service answers its own failure, and a body it could not read, as
+  // `not_a_member`: nobody is told that they were removed over either.
+  for (const status of [400, 503]) {
+    assert.equal(parseRestoreResponse({ status, body: '{"code":"not_a_member"}', consumerKeyFingerprint: FINGERPRINT }).code, RESTORE_CODES.UNKNOWN_CODE);
+    assert.equal(parseChallengeResponse({ status, body: '{"code":"not_a_member"}' }).code, RESTORE_CODES.UNKNOWN_CODE);
+  }
 });
 
 test('a challenge is asked for with the empty body the contract declares', async () => {
@@ -253,7 +259,8 @@ test('a challenge is asked for with the empty body the contract declares', async
   assert.equal(parseChallengeResponse({ status: 200, body: '{"challenge":"x"}' }).field, 'expires_in');
   assert.equal(parseChallengeResponse({ status: 200, body: '{"challenge":"x","expires_in":0}' }).code, RESTORE_CODES.BAD_RESPONSE);
   assert.equal(parseChallengeResponse({ status: 403, body: '{"code":"mobile_disabled"}' }).code, 'mobile_disabled');
-  assert.equal(parseChallengeResponse({ status: 403, body: '{"code":"who_knows"}' }).code, RESTORE_CODES.UNKNOWN_CODE);
+  assert.equal(parseChallengeResponse({ status: 403, body: '{"code":"who_knows"}' }).code, RESTORE_CODES.REFUSED, 'a refusal, whatever its reason');
+  assert.equal(parseChallengeResponse({ status: 403, body: 'not json' }).code, RESTORE_CODES.UNKNOWN_CODE);
   // The challenge is a project's own route, so a cleartext scheme never leaves.
   assert.equal((await requestRestoreChallenge({ endpoint: 'http://x.invalid', fetch })).code, RESTORE_CODES.BAD_ENDPOINT);
   assert.equal((await requestRestoreChallenge({ endpoint: ENDPOINT })).code, RESTORE_CODES.BAD_CONFIG);
@@ -324,6 +331,11 @@ test('an assertion the identity project would not sign restores nothing', async 
     assert.equal(calls.length, 1);
     assert.equal((await deviceKey.publicKey(PROJECT)).code, 'absent');
   }
+  // What the person can act on is not called absent.
+  for (const code of [RESTORE_CODES.NETWORK, RESTORE_CODES.SIGN_IN_AGAIN]) {
+    const { assertionFor } = assertionOf({ ok: false, code });
+    assert.equal((await restoreProject({ entry: ENTRY, identityId: IDENTITY, assertionFor, ...stores(), fetch: project().fetch })).code, code);
+  }
   const thrown = await restoreProject({
     entry: ENTRY,
     identityId: IDENTITY,
@@ -388,7 +400,7 @@ test('one project’s refusal does not hold up another', async () => {
 
 test('with the sync switch off the list comes from the phone and the identity project is not called', async () => {
   const { deviceKey, projectStore, list } = stores();
-  await list.put(IDENTITY, [ENTRY], { synced: true });
+  await list.put(IDENTITY, [ENTRY]);
   const { assertionFor } = assertionOf(ASSERTION);
   let reached = 0;
   const fetch = async (url) => {
@@ -419,8 +431,6 @@ test('with the sync switch off the list comes from the phone and the identity pr
   assert.equal(restored.sessions.length, 1);
   assert.equal(restored.sessions[0].project_id, PROJECT);
   assert.deepEqual(restored.failed, []);
-  // The list is written back at the level the switch names, which is what makes
-  // it the copy a new device of the same person finds in the platform's backup.
   assert.equal((await list.read(IDENTITY)).entries.length, 1);
 });
 

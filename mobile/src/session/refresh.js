@@ -240,6 +240,14 @@ export function sessionPolicyOf(policy) {
   });
 }
 
+/**
+ * The project's `mobile.sync` as an answer carries it, or null for "not told".
+ * It is not a member of the port's policy: no surface acts on it.
+ */
+export function syncSwitchOf(policy) {
+  return typeof policy?.sync === 'boolean' ? policy.sync : null;
+}
+
 /** `sessionPolicyOf` undone, for a policy that is written down and read again. */
 export function wirePolicyOf(policy) {
   return Object.freeze({
@@ -320,6 +328,7 @@ export function parseRefreshResponse({ status, body } = {}) {
     // The session's to judge: refusing the answer over it would lose the successor.
     role: parsed.role,
     policy: read.policy,
+    sync: syncSwitchOf(parsed.policy),
   });
 }
 
@@ -426,6 +435,7 @@ export async function refreshSession({ endpoint, refreshToken, sign, apiKey, fet
     expiresIn: exchanged.expiresIn,
     role: parsed.role,
     policy: parsed.policy,
+    sync: parsed.sync,
   });
 }
 
