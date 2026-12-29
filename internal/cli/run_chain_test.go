@@ -3,7 +3,9 @@ package cli
 //fugaro:labels run
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -297,6 +299,33 @@ func TestALaunchNamingNoModelStillWarnsOfAnEmptyPool(t *testing.T) {
 	got := emptyPoolLaunch(t, yaml, emptyPoolLocal+emptyPoolRoute("{kind: pool, pool: team}"))
 	if !slices.Equal(got, []string{teamIsEmpty}) {
 		t.Errorf("warned %q, want %q", got, teamIsEmpty)
+	}
+}
+
+// TestALaunchRoutedToTheLaunchersPoolFirst is the chain `fugaro update`
+// publishes: the warning is for a launcher known to have no pool of their own.
+func TestALaunchRoutedToTheLaunchersPoolFirst(t *testing.T) {
+	local := emptyPoolLocal + proxiedBlock + emptyPoolRoute("{kind: launcher-pool}, {kind: pool, pool: team}")
+	noModel := strings.Replace(chainLaunchYAML, "  model: claude-sonnet-5-5\n", "", 1)
+	for name, tc := range map[string]struct {
+		yaml string
+		mine []credsvc.PersonalPoolRecord
+		err  error
+		want []string
+	}{
+		"no pool of their own":          {chainLaunchYAML, nil, nil, []string{teamIsEmpty}},
+		"no pool, and no model named":   {noModel, nil, nil, []string{teamIsEmpty}},
+		"their own pool":                {chainLaunchYAML, []credsvc.PersonalPoolRecord{{Pool: "mine", Members: []string{"a"}}}, nil, nil},
+		"their pools could not be read": {chainLaunchYAML, nil, errors.New("unavailable"), nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			prev := accountsPoolPersonalListDo
+			accountsPoolPersonalListDo = func(context.Context, string) ([]credsvc.PersonalPoolRecord, error) { return tc.mine, tc.err }
+			t.Cleanup(func() { accountsPoolPersonalListDo = prev })
+			if got := emptyPoolLaunch(t, tc.yaml, local); !slices.Equal(got, tc.want) {
+				t.Errorf("warned %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
