@@ -434,7 +434,10 @@ func (r *run) keepVerify(ctx context.Context) {
 	}
 	r.rec.Verify = records
 	// A cancel that ended the run must not drop the files too.
-	r.uploadVerifyRecords(context.WithoutCancel(ctx), records)
+	// Bounded, as save is: a stalled bucket must not hold a cancelled run.
+	uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordWriteTimeout)
+	defer cancel()
+	r.uploadVerifyRecords(uctx, records)
 }
 
 // endWithoutPR ends a run whose check gate found nothing to fix: no stage
