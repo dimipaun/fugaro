@@ -1,6 +1,6 @@
 # Early publish
 
-**Status: plan only; nothing is implemented; no task approved.**
+**Status: all 10 tasks approved by the owner 2026-12-29; none merged.**
 
 Owner: paulkore (issue #7370). Reconciled 2026-12-29 against `d6ebbcbf39`.
 
@@ -13,6 +13,6 @@ A run may publish a prerelease while its agent is still working, when the agent 
 | [implementation-plan.md](implementation-plan.md) | The runner, the consumers, the proof; tasks, levels, critical path |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph, as `fugaro plan graph` reads it |
 
-Numbers taken: decisions D5500–D5509 (D5500–D5503 used), Checks 1820–1829 (1820–1821 used).
+Numbers taken: decisions D5500–D5509 (D5500–D5503 used), Checks 1830–1839 (1830–1831 used).
 
 `spec.md` is byte for byte the issue body under a heading; no typo was fixed.
