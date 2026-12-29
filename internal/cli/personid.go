@@ -26,6 +26,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -217,6 +218,9 @@ func personIdentity(ctx context.Context, url, what string) (personMint, error) {
 // login at all. No refusal carries a value: the token is a credential, and
 // gcloud's own words are another writer's.
 func personGcloudIdentity(ctx context.Context, url, what string) (string, error) {
+	if err := mintEnded(ctx, what); err != nil {
+		return "", err
+	}
 	expired, _ := ctx.Value(gcloudReauthKey{}).(*atomic.Bool)
 	if expired != nil && expired.Load() {
 		return "", gcloudReauthRefusal(expired)
@@ -228,6 +232,9 @@ func personGcloudIdentity(ctx context.Context, url, what string) (string, error)
 	if errors.Is(err, gcloudexec.ErrReauth) {
 		return "", gcloudReauthRefusal(expired)
 	}
+	if ended := mintEnded(ctx, what); err != nil && ended != nil {
+		return "", ended
+	}
 	if err == nil && !cfg.loggedIn() {
 		err = errors.New("gcloud names no active account")
 	}
@@ -237,6 +244,9 @@ func personGcloudIdentity(ctx context.Context, url, what string) (string, error)
 	out, err := reviewGcloudRun(ctx, personIdentityArgs(url, cfg)...)
 	if errors.Is(err, gcloudexec.ErrReauth) {
 		return "", gcloudReauthRefusal(expired)
+	}
+	if ended := mintEnded(ctx, what); err != nil && ended != nil {
+		return "", ended
 	}
 	if err != nil {
 		return "", userErr("%s with a Google ID token, and it could not be minted: run `%s auth application-default login`", what, reviewGcloudBin)
@@ -248,12 +258,27 @@ func personGcloudIdentity(ctx context.Context, url, what string) (string, error)
 	return tok, nil
 }
 
+// mintEnded is the answer for a mint whose context was cancelled or ran out:
+// that says nothing about the login, so it names none.
+func mintEnded(ctx context.Context, what string) error {
+	if ctx.Err() == nil {
+		return nil
+	}
+	return remote(fmt.Errorf("%s with a Google ID token, and the request for it ended: %w", what, ctx.Err()))
+}
+
 type gcloudReauthKey struct{}
 
 // withGcloudReauthMemo remembers an expired gcloud login for one `fugaro
 // update`. A long-lived process installs none, so its next mint tries again.
 func withGcloudReauthMemo(ctx context.Context) context.Context {
 	return context.WithValue(ctx, gcloudReauthKey{}, new(atomic.Bool))
+}
+
+// isUpdateRun reports whether ctx is one `fugaro update`'s, which is the one
+// command that installs the memo.
+func isUpdateRun(ctx context.Context) bool {
+	return ctx.Value(gcloudReauthKey{}) != nil
 }
 
 // gcloudReauthRefusal is the refusal for an expired gcloud login, and records
@@ -264,7 +289,7 @@ func gcloudReauthRefusal(memo *atomic.Bool) error {
 		memo.Store(true)
 		again = "fugaro update"
 	}
-	return userErr("gcloud login expired: run %s auth login, then %s again", reviewGcloudBin, again)
+	return userErr("%w: run %s auth login, then %s again", gcloudexec.ErrReauth, reviewGcloudBin, again)
 }
 
 // personMintTokens adapts a person mint to the two identity functions a

@@ -308,6 +308,9 @@ func openCloudFor(ctx context.Context, lc *localcfg.Config) (*cloudEnv, error) {
 	if err := requireManaged(ctx, managedCommandFrom(ctx), lc); err != nil {
 		return nil, err
 	}
+	if err := checkGoogleLogin(ctx, lc); err != nil {
+		return nil, err
+	}
 	opts := gcp.Options{GCPProject: lc.GCPProject, Region: lc.Region, LogView: lc.LogView, Endpoints: gcp.Endpoints{
 		Run: lc.Endpoints.Run, Logging: lc.Endpoints.Logging, SecretManager: lc.Endpoints.SecretManager,
 		CloudBuild: lc.Endpoints.CloudBuild, NoAuth: lc.Endpoints.NoAuth}}
@@ -506,7 +509,9 @@ func newBudgetClient(ctx context.Context, url string, noAuth bool) (*rtdb.Client
 		auth = rtdb.Auth{Source: ts}
 	}
 	var opts []rtdb.Option
-	if budgetTransport != nil {
+	if isUpdateRun(ctx) {
+		opts = append(opts, rtdb.WithHTTPClient(&http.Client{Transport: &gcp.RetryTransport{Base: budgetTransport, NoWait: noAuth}}))
+	} else if budgetTransport != nil {
 		opts = append(opts, rtdb.WithHTTPClient(&http.Client{Transport: budgetTransport}))
 	}
 	db, err := rtdb.New(url, auth, opts...)

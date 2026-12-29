@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/api/googleapi"
+
 	"github.com/dimipaun/fugaro/internal/report"
 )
 
@@ -2118,6 +2120,24 @@ func TestLoopFailureShowsContextAndFix(t *testing.T) {
 	}
 	if res.Failed == nil || strings.Contains(res.Failed.Error, "\n") {
 		t.Errorf("the result's error is not one line: %+v", res.Failed)
+	}
+}
+
+func TestLoopFailureOnAGoogleOutageSaysTheLoginIsFine(t *testing.T) {
+	for code, want := range map[int]bool{503: true, 429: true, 403: false} {
+		var log []string
+		var out bytes.Buffer
+		stages := fakes(&log, Preflight, Installation, Firebase)
+		stages[1].(*fake).applyErr = fmt.Errorf("reading custom role r: %w", &googleapi.Error{Code: code, Message: "backend"})
+		opts := yesOpts()
+		opts.Out = &out
+		opts.Report = reporterTo(&out, report.Options{})
+		if _, err := Run(context.Background(), stages, opts); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(out.String(), "Google's service is unavailable and your login is fine: run "+defaultProgram+" again"); got != want {
+			t.Errorf("HTTP %d: said so = %v, want %v:\n%s", code, got, want, out.String())
+		}
 	}
 }
 

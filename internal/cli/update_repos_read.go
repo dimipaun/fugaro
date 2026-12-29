@@ -11,6 +11,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backlog"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gcloudexec"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
@@ -137,7 +138,7 @@ const (
 	enrolledMintRefusal = "the credentials service would not mint for you: ask the owner to add you to its people"
 	// enrolledIdentityRefusal is the reader's own half: the Google ID token the
 	// read presents could not be minted here.
-	enrolledIdentityRefusal = "your Google ID token could not be minted: run `gcloud auth login`"
+	enrolledIdentityRefusal = "your Google ID token could not be minted: run `gcloud auth application-default login`"
 	// enrolledUnavailable is the service that cannot mint now — a kill switch
 	// that is on, a bundle it cannot read, a key it does not hold, or a mint
 	// GitHub refused. Nothing of this read's is wrong, and the service's own
@@ -512,7 +513,7 @@ func (r enrolledReads) Commit(ctx context.Context, ref string) (string, error) {
 // repository (R1's second fix, the door that enrolls it); a caller it would not
 // verify is the owner's (its people); a service that cannot mint now is its own
 // state (`doctor`, or the one credential a reader can set itself); and a caller
-// whose own identity could not be minted is the reader's gcloud login.
+// whose own identity could not be minted is the reader's Google login.
 //
 // A failure that carries no answer at all — the service could not be reached,
 // or answered something this contract does not read — is that same state read
@@ -553,9 +554,24 @@ func enrolledReadRefusal(err error) error {
 	case status == "503" && enrolledMintClassLine(err) != "":
 		return &enrolledReadError{line: enrolledMintClassLine(err), err: err}
 	case errors.Is(err, github.ErrServiceReadIdentity), errors.Is(err, bitbucket.ErrServiceReadIdentity):
-		return &enrolledReadError{line: enrolledIdentityRefusal, err: err}
+		return &enrolledReadError{line: enrolledIdentityLine(err), err: err}
 	}
 	return &enrolledReadError{line: enrolledUnavailable, err: err}
+}
+
+// enrolledIdentityLine names the login that fixes a failed mint, and none when
+// the request was cancelled or ran out of time.
+func enrolledIdentityLine(err error) string {
+	var ee *ExitError
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "the request for your Google ID token was cancelled: context canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "the request for your Google ID token timed out: run it again"
+	case errors.Is(err, gcloudexec.ErrReauth) && errors.As(err, &ee):
+		return ee.Error()
+	}
+	return enrolledIdentityRefusal
 }
 
 // enrolledAnswered is the two read mints' own sentence for a call the service

@@ -292,7 +292,7 @@ func (s *ServiceReadTokens) mint(ctx context.Context, path string, minValid time
 func (s *ServiceReadTokens) identifyAndAsk(ctx context.Context, path string, body []byte) (string, int, []byte, error) {
 	id, err := s.IDToken(ctx)
 	if err != nil {
-		return "", 0, nil, fmt.Errorf("%w: the caller's identity token could not be minted: %v", ErrServiceReadIdentity, err)
+		return "", 0, nil, fmt.Errorf("%w: the caller's identity token could not be minted: %w", ErrServiceReadIdentity, err)
 	}
 	if !printableValue(id) {
 		return "", 0, nil, fmt.Errorf("%w: the caller's identity token is not one header value", ErrServiceReadIdentity)

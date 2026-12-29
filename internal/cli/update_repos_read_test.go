@@ -376,7 +376,7 @@ func TestEnrolledReposNameTheFix(t *testing.T) {
 		// The caller's own identity is the reader's own fix, and the sentence
 		// carrying it is the reader's short one: the identity mint's own chain
 		// names the login only past the runes a reason is printed in.
-		for _, want := range []string{"Google ID token could not be minted", "gcloud auth login"} {
+		for _, want := range []string{"Google ID token could not be minted", "gcloud auth application-default login"} {
 			if !strings.Contains(reason, want) {
 				t.Errorf("the reason %q does not name %q", reason, want)
 			}

@@ -378,6 +378,9 @@ func reviewReadMintRefusal(err error, what string) error {
 	default:
 		return nil
 	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return remote(fmt.Errorf("%s with a token that was not minted: %w", what, err))
+	}
 	return userErr("the installation's credentials service's read mint did not mint the token %s with: the read presents your own Google ID token, and the service mints only for a person the installation lists (its people are the installation's operators) and only for a caller it admits on the service (roles/run.invoker on it). Ask the owner to add you to the installation's people and run fugaro update, then try again (%s)", what, safetext.FieldErr(err))
 }
 

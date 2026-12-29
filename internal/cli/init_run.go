@@ -1341,6 +1341,12 @@ func runInit(r *initRun) error {
 		return err
 	}
 	r.setProject(lc)
+	if !o.printVars {
+		// A first run's config did not exist at the door's own check.
+		if err := checkGoogleLogin(cmd.Context(), lc); err != nil {
+			return err
+		}
+	}
 	if o.doorName() == updateDoor.name && !o.planOnly && !o.printVars {
 		if dir, err := localcfg.ProjectsDir(os.Getenv); err == nil {
 			for _, w := range pruneBackups(dir, "") {
