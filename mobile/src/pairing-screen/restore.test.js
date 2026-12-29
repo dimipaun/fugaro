@@ -347,7 +347,7 @@ test('sync writes over and takes out only the entry of the same project, whateve
   for (const sync of [true, false]) {
     for (const real of others) {
       const phone = await syncing(t, { sync, entries: [OTHER, real] });
-      assert.equal(await phone.said(), null);
+      assert.equal(await phone.said(), sync ? 'taken' : null);
       assert.deepEqual(phone.service.entries, [OTHER, real]);
       assert.equal(phone.puts(), 0);
     }
@@ -413,4 +413,78 @@ test('a project is named before its token is saved, and not saved when it can’
   full = false;
   assert.equal((await bringBack(phone)).ok, true);
   assert.ok(written.findIndex(([key]) => key === PAIRED_LISTS_ITEM) < written.findIndex(([, token]) => token));
+});
+
+test('forgetting a wrong saved project lets the paired one be saved on its next answer', async (t) => {
+  const wrong = { ...ENTRY, endpoint: 'https://wrong.example.test' };
+  const phone = await syncing(t, { sync: true, entries: [OTHER, wrong] });
+  assert.equal(await phone.said(), 'taken');
+  assert.equal(await phone.projects.forget(ID, wrong), null);
+  assert.deepEqual(phone.service.entries, [OTHER]);
+  assert.equal(await phone.said(), 'kept');
+  assert.deepEqual(phone.service.entries, [OTHER, ENTRY]);
+  assert.equal(await phone.projects.forget(ID, wrong), null, 'already gone');
+  assert.deepEqual(phone.service.entries, [OTHER, ENTRY], 'and the right one stays');
+});
+
+test('a forgotten project that is paired again is saved again', async (t) => {
+  const phone = await syncing(t, { sync: true, entries: [] });
+  await phone.said();
+  await phone.projects.remove(PROJECT);
+  assert.equal(await phone.projects.forget(ID, ENTRY), null);
+  assert.deepEqual(phone.service.entries, []);
+  phone.service.entries = [];
+  await phone.projects.restore(PROJECT, ENTRY);
+  assert.equal(await phone.said(), 'kept');
+  assert.deepEqual(phone.service.entries, [ENTRY]);
+});
+
+test('a forget that did not get through says why', async (t) => {
+  const phone = await build(t);
+  phone.routes['paired-list'] = offline;
+  assert.equal(await phone.projects.forget(ID, ENTRY), 'network');
+  const over = { idToken: async () => ({ ok: false, code: 'sign-in-refused', reason: 'TOKEN_EXPIRED' }) };
+  const lapsed = await build(t, { person: { identities: over } });
+  assert.equal(await lapsed.projects.forget(ID, ENTRY), 'sign-in-again');
+});
+
+test('with sync off, what one account refuses does not stop the clean-up of the next', async (t) => {
+  const word = 'synthetic-word';
+  const emails = [EMAIL, 'lee@example.test', 'kim@example.test'];
+  const wrong = { ...ENTRY, endpoint: 'https://wrong.example.test' };
+  for (const stuck of ['other-project', 'offline']) {
+    const person = passwordProject(t, Object.fromEntries(emails.map((email) => [email, { password: word, confirmed: true }])));
+    for (const email of emails) await person.identities.signInWithPassword({ email, password: word });
+    const phone = await build(t, { person });
+    await bringBack(phone);
+    const { identities: held } = await person.identities.list();
+    const tokens = await Promise.all(held.map(async ({ id }) => `Bearer ${(await person.identities.idToken(id)).idToken}`));
+    const lists = new Map(tokens.map((token) => [token, [ENTRY]]));
+    const own = tokens[held.findIndex(({ id }) => id === ID)];
+    const second = tokens.find((token) => token !== own);
+    if (stuck === 'other-project') for (const token of [own, second]) lists.set(token, [wrong]);
+    phone.routes['paired-list'] = ({ method, body, headers }) => {
+      if (stuck === 'offline' && headers.Authorization === second) return offline();
+      if (method === 'PUT') lists.set(headers.Authorization, JSON.parse(body).entries);
+      return answer(200, { entries: lists.get(headers.Authorization) });
+    };
+    phone.routes.refresh = () => ({ status: 200, text: async () => refreshAnswer({ policy: { ...FAKE_POLICY, sync: false } }) });
+    await (await phone.projects.check(PROJECT)).remembered;
+    const last = tokens.find((token) => token !== own && token !== second);
+    assert.deepEqual(lists.get(last), [], stuck);
+    if (stuck === 'offline') {
+      phone.routes['paired-list'] = ({ method, body, headers }) => {
+        if (method === 'PUT') lists.set(headers.Authorization, JSON.parse(body).entries);
+        return answer(200, { entries: lists.get(headers.Authorization) });
+      };
+      await (await phone.projects.check(PROJECT)).remembered;
+      assert.deepEqual(lists.get(second), [], 'and it is tried again');
+    } else assert.deepEqual(lists.get(second), [wrong]);
+  }
+});
+
+test('a disconnected phone is told so, whether or not this build’s contract names the code', async (t) => {
+  const phone = await build(t);
+  phone.routes.restore = () => answer(403, { code: 'restore_needs_code' });
+  assert.equal((await bringBack(phone)).code, 'restore_needs_code');
 });

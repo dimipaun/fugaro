@@ -45,7 +45,12 @@ export const REMEMBERED = Object.freeze({
   KEPT: 'kept',
   /** The project may be named, and the list has no room. */
   FULL: 'full',
+  /** The project may be named, and another one holds its id there. */
+  TAKEN: 'taken',
 });
+
+/** Whether a `syncOne` left nothing of the project it was about: what another one holds is not it. */
+const isGone = (code) => code === null || code === SYNC_CODES.OTHER_PROJECT;
 
 /** What an open session answers once it is over, so that a new one may take its place. */
 const OVER = Object.freeze([SESSION_CODES.SIGNED_OUT, SESSION_CODES.DEVICE_REVOKED, SESSION_CODES.ABSENT]);
@@ -227,7 +232,7 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
   /** Make one account's synced list say `sync` of `held`: a `SYNC_CODES`, or null once it does. */
   async function syncOne(identityId, held, sync) {
     const token = await identities.idToken(identityId);
-    if (!token.ok) return token.code;
+    if (!token.ok) return isLapsed(token) ? RESTORE_CODES.SIGN_IN_AGAIN : token.code;
     const { project_id, endpoint, identity, consumer_key_fingerprint } = held;
     const entry = { project_id, endpoint, identity, consumer_key_fingerprint };
     const answer = await syncEntry({ entry, sync, identityEndpoint: IDENTITY_SERVICE.url, idToken: token.idToken, fetch });
@@ -247,14 +252,16 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
       if (synced.get(held.project_id) !== now) {
         const code = await syncOne(held.identity, held, sync);
         if (code === SYNC_CODES.LIST_TOO_BIG) return REMEMBERED.FULL;
-        if (code !== null) return null;
+        if (sync && code === SYNC_CODES.OTHER_PROJECT) return REMEMBERED.TAKEN;
+        let settled = isGone(code);
         if (!sync) {
           // Another account here may have paired it before, and off is off for the project.
           const { identities: others = [] } = await identities.list();
           for (const { id, relay } of others) {
-            if (id !== held.identity && !relay && await syncOne(id, held, false) !== null) return null;
+            if (id !== held.identity && !relay) settled = isGone(await syncOne(id, held, false)) && settled;
           }
         }
+        if (!settled) return null;
         synced.set(held.project_id, now);
       }
       return sync ? REMEMBERED.KEPT : null;
@@ -406,6 +413,23 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
       if (!answer.ok) return answer;
       // The account whose list it is, which is the one that can prove itself for it.
       return { ok: true, entries: answer.entries.map((entry) => Object.freeze({ ...entry, identity: identityId })) };
+    },
+
+    /**
+     * Take exactly `entry` off one account's synced list, for all the phones of the
+     * account. Resolves to null once the list doesn't name it, or to the code that
+     * says why it still may. A phone that has the project keeps it.
+     */
+    forget(identityId, entry) {
+      const run = syncs.then(async () => {
+        const code = await syncOne(identityId, entry, false);
+        if (!isGone(code)) return code;
+        // Paired again, it is to be saved again.
+        synced.delete(entry.project_id);
+        return null;
+      });
+      syncs = run.catch(() => null);
+      return run;
     },
 
     /**

@@ -22,12 +22,12 @@ function walk(node, found = []) {
 }
 
 const ROW = { id: 'fugaro-example', role: 'operator', account: 'dana@example.test', signedOut: false, session: P.OK, busy: false };
-const STATE = { status: 'ready', rows: [ROW], lost: false, offline: false, open: ROW.id, confirming: false, notice: null, offers: [], unchecked: null };
-const OFFER = { key: 'k one', id: 'one', host: 'one.example.test', account: 'dana@example.test', busy: false, refusal: null };
+const STATE = { status: 'ready', rows: [ROW], lost: false, offline: false, open: ROW.id, confirming: false, notice: null, offers: [], forgetting: null, unchecked: null };
+const OFFER = { key: 'k one', id: 'one', host: 'one.example.test', account: 'dana@example.test', busy: false, leaving: false, conflict: false, refusal: null };
 
 function draw(tree, over = {}, scheme = 'dark') {
   const calls = [];
-  const projects = Object.fromEntries(['open', 'close', 'act', 'askRemove', 'confirm', 'cancel', 'refresh', 'restore', 'restoreAll'].map((name) => [name, (...args) => calls.push([name, ...args])]));
+  const projects = Object.fromEntries(['open', 'close', 'act', 'askRemove', 'confirm', 'cancel', 'refresh', 'restore', 'restoreAll', 'askForget', 'forget'].map((name) => [name, (...args) => calls.push([name, ...args])]));
   const screen = createProjectsScreen({ React, View, Text, Pressable, ScrollView, projects });
   const state = { ...STATE, ...over };
   const nodes = walk(screen[tree](state, scheme));
@@ -141,4 +141,36 @@ test('beside other projects an offer waits under its own heading and is not read
   assert.ok(beside.texts.includes('Bring back'));
   assert.doesNotMatch(beside.spoken, /one/);
   assert.match(draw('home', { open: null, rows: [], offers: [OFFER] }).spoken, /one/);
+});
+
+test('an offer is forgotten after one question, which says for whom', () => {
+  const at = (over) => draw('home', { rows: [], open: null, offers: [OFFER], ...over });
+  const resting = at();
+  assert.deepEqual(resting.of(S.FORGET).map((node) => node.props.accessibilityLabel), ['Forget one at one.example.test']);
+  resting.of(S.FORGET)[0].props.onPress();
+  assert.deepEqual(resting.calls, [['askForget', 'k one']]);
+  const asked = at({ forgetting: 'k one' });
+  assert.match(asked.spoken, /Forget one at one\.example\.test for all your phones\? Phones already paired with it keep working\./);
+  assert.ok(asked.texts.some((text) => /for all your phones/.test(text) && text.length <= 140));
+  assert.equal(asked.of(S.FORGET).length + asked.of(S.RESTORE).length, 0);
+  assert.match(asked.of(S.FORGET_CONFIRM)[0].props.accessibilityLabel, /one at one\.example\.test/);
+  asked.of(S.FORGET_CONFIRM)[0].props.onPress();
+  asked.of(S.FORGET_CANCEL)[0].props.onPress();
+  assert.deepEqual(asked.calls, [['forget'], ['cancel']]);
+  assert.ok(at({ offers: [{ ...OFFER, busy: true, leaving: true }] }).texts.includes('Forgetting it…'));
+});
+
+test('a project another saved one keeps from being saved says so, and the wrong one is forgotten there', () => {
+  const wrong = { ...OFFER, id: ROW.id, conflict: true };
+  const taken = draw('page', { rows: [{ ...ROW, remembered: REMEMBERED.TAKEN }], offers: [wrong, { ...OFFER, key: 'k two' }] });
+  assert.match(taken.spoken, /can’t be saved to your account.*forget it/);
+  assert.ok(taken.texts.some((text) => /can’t be saved/.test(text) && text.length <= 140));
+  assert.equal(taken.of(S.FORGET).length, 1, 'only the one of this name');
+  assert.equal(taken.of(S.RESTORE).length, 0);
+  taken.of(S.FORGET)[0].props.onPress();
+  assert.deepEqual(taken.calls, [['askForget', 'k one']]);
+  assert.match(draw('page', { offers: [wrong], forgetting: wrong.key }).spoken, /another project saved under this name.*for all your phones/);
+  const home = draw('home', { open: null, offers: [wrong] });
+  assert.equal(home.of(S.FORGET).length, 0);
+  assert.equal(home.texts.includes('Bring back'), false);
 });

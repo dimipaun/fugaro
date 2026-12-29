@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Fugaro-Subscription
 // See mobile/LICENSE.md for the terms.
 // What the projects list does: it opens the projects this phone has paired, asks
-// each whether it still answers, removes one, and offers to bring back those an
-// account has and this phone has not. It has the accounts controller's shape
+// each whether it still answers, removes one, and offers to bring back, or to forget,
+// those an account has and this phone has not. It has the accounts controller's shape
 // (`subscribe`/`state`).
 //
 // **Nothing is brought back without a tap.** A refresh only reads the lists.
@@ -60,6 +60,7 @@ export const NOTICES = Object.freeze({
   REMOVE_FAILED: 'The project couldn’t be removed completely. Unlock the phone and try again.',
   restored: (id) => `${id} is back on this phone.`,
   restoredUnsaved: (id) => `${id} is back, but the phone couldn’t save it. If it’s gone after a restart, bring it back again.`,
+  forgotten: ({ id, host }) => `${id} at ${host} was forgotten.`,
   [REMOVALS.PAIRING]: () => 'A pairing is still under way. Wait for it, then remove the project.',
   [REMOVALS.ENDED]: (id) => `${id} was removed, and this phone’s access to it has ended.`,
   [REMOVALS.NO_ACCESS]: (id) => `${id} was removed. This phone had no access to it any more.`,
@@ -71,11 +72,12 @@ const refusal = (sentence, signIn = false) => Object.freeze({ sentence, signIn }
 
 const SIGN_IN = refusal('This account’s sign-in is over or too old for the project. Sign in again, then bring it back.', true);
 const OTHER_KEY = refusal('The project’s key isn’t the one this account saved, so the app refused it. Ask an admin for a new invitation.');
-const DISCONNECTED = refusal('An admin disconnected your phone. Ask for a new invitation, or run `fugaro pair` on your computer.');
+const NEEDS_CODE = refusal('You need a new code, as after an admin disconnects a phone. Ask for an invitation, or run `fugaro pair` on your computer.');
 
 /** What is said of each refusal. A new code of the contract gets its sentence here, and nowhere else. */
 const REFUSALS = Object.freeze({
-  [RESTORE_CODES.DEVICE_REVOKED]: DISCONNECTED,
+  // An admin disconnected a phone of this person's, or none was ever paired.
+  [RESTORE_CODES.RESTORE_NEEDS_CODE]: NEEDS_CODE,
   // Also a person who is on the project and whom it has never seen sign in this way.
   [RESTORE_CODES.NOT_A_MEMBER]: refusal('This account no longer has access to the project. Ask an admin for a new invitation.'),
   [RESTORE_CODES.STRICT_NEW_DEVICE_NEEDS_QR]: refusal('This project needs an admin to approve each phone. Ask your admin for a code.'),
@@ -94,6 +96,13 @@ const REFUSALS = Object.freeze({
 });
 const REFUSED = refusal('The project refused to bring this phone back. Ask an admin for a new invitation.');
 const UNAVAILABLE = refusal('The service isn’t working right now. Try again later.');
+
+const STILL_SAVED = refusal('It couldn’t be forgotten, so it’s still saved. Check your connection and try again.');
+const STILL_SAVED_SIGN_IN = refusal('This account’s sign-in is over, so it’s still saved. Sign in again, then forget it.', true);
+
+/** Whether two entries are one project: an id alone is only what a project calls itself. */
+const isSame = (one, other) => one.project_id === other.project_id && one.endpoint === other.endpoint
+  && one.consumer_key_fingerprint === other.consumer_key_fingerprint;
 
 /** A project's refusal is never told as an outage, even one this build does not know. */
 function refusalFor(code) {
@@ -127,8 +136,14 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain, now
     /** Whether its removal is being asked about. */
     confirming: false,
     notice: null,
-    /** What the signed-in accounts have and this phone has not: `{ key, id, host, account, busy, refusal }`. */
+    /**
+     * What the signed-in accounts have and this phone has not:
+     * `{ key, id, host, account, busy, leaving, conflict, refusal }`. With `conflict`
+     * this phone has another project of the same id, so it can only be forgotten.
+     */
     offers: Object.freeze([]),
+    /** The key of the offer whose forgetting is being asked about. */
+    forgetting: null,
     /** Why the list of an account with nothing on this phone is not known: a `RESTORE_CODES`, or null. */
     unchecked: null,
   });
@@ -140,6 +155,8 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain, now
   /** The offers being brought back, and why the others did not come: both by offer key. */
   const restoring = new Set();
   const refusals = new Map();
+  /** The offers being forgotten, by offer key. */
+  const leaving = new Set();
   /** The newest `refresh`; an older one still in flight publishes nothing. */
   let reading = 0;
   let readAt = -Infinity;
@@ -168,7 +185,10 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain, now
       for (const entry of answer.entries) {
         const { project_id: id } = entry;
         const key = keyOf(identity, id);
-        if (rowOf(id) === undefined) offers.push(Object.freeze({ key, id, host: entry.endpoint.slice('https://'.length).split('/')[0], identity, entry, account: titles.get(identity), busy: restoring.has(key), refusal: refusals.get(key) ?? null }));
+        const row = rowOf(id);
+        // A row whose address is lost can't be told from the entry, and is removed first.
+        const conflict = row?.entry.endpoint !== undefined && !isSame(row.entry, entry);
+        if (row === undefined || conflict) offers.push(Object.freeze({ key, id, host: entry.endpoint.slice('https://'.length).split('/')[0], identity, entry, account: titles.get(identity), busy: restoring.has(key) || leaving.has(key), leaving: leaving.has(key), conflict, refusal: refusals.get(key) ?? null }));
       }
     }
     publish({ offers: Object.freeze(offers), unchecked });
@@ -194,17 +214,18 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain, now
     }
     if (mine !== reading) return;
     if (paired === undefined || !listed.ok) {
-      publish({ status: 'unreadable', rows: Object.freeze([]), offers: Object.freeze([]), unchecked: null, open: null, confirming: false, offline: false });
+      publish({ status: 'unreadable', rows: Object.freeze([]), offers: Object.freeze([]), unchecked: null, open: null, confirming: false, forgetting: null, offline: false });
       return;
     }
     titles = accountTitles(listed.identities);
     for (const id of lists.keys()) if (!titles.has(id)) lists.delete(id);
     const named = paired.filter((project) => project.project_id !== null);
-    const rows = named.map(({ project_id: id, identity, session, code }) => {
+    const rows = named.map(({ project_id: id, identity, session, code, endpoint, consumer_key_fingerprint }) => {
       const held = rowOf(id);
       return Object.freeze({
         id,
         identity,
+        entry: { project_id: id, endpoint, consumer_key_fingerprint },
         role: session?.role ?? null,
         account: titles.get(identity) ?? null,
         signedOut: !titles.has(identity) || (held?.identity === identity && held.signedOut && held.account !== null),
@@ -320,8 +341,41 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain, now
     if (done.refusal === undefined) await refresh();
   }
 
+  /** Off the offers at once; the next refresh reads the list again. */
+  function unoffer(identity, id) {
+    const held = lists.get(identity);
+    if (held?.ok) lists.set(identity, { ok: true, entries: held.entries.filter((one) => one.project_id !== id) });
+  }
+
+  /** Forget one offered project in every account that offers the same one. */
+  async function forgetOffer(offer) {
+    const same = snapshot.offers.filter((one) => !one.busy && isSame(one.entry, offer.entry));
+    for (const { key } of same) {
+      leaving.add(key);
+      refusals.delete(key);
+    }
+    publishOffers();
+    const codes = await Promise.all(same.map(async ({ key, id, identity, entry }) => {
+      let code;
+      try {
+        code = await projects.forget(identity, entry);
+      } catch {
+        // Not carried: what the account's store threw may quote a token.
+        code = RESTORE_CODES.STORE_FAILED;
+      }
+      leaving.delete(key);
+      if (code === null) unoffer(identity, id);
+      else refusals.set(key, code === RESTORE_CODES.SIGN_IN_AGAIN ? STILL_SAVED_SIGN_IN : STILL_SAVED);
+      publishOffers();
+      return code;
+    }));
+    if (codes.every((code) => code === null)) publish({ notice: NOTICES.forgotten(offer) });
+    // The project of that id on this phone, if any, can be saved now.
+    if (codes.includes(null)) await refresh();
+  }
+
   async function restoreOffers(chosen) {
-    const free = chosen.filter(({ busy, refusal: why }) => !busy && !why?.signIn);
+    const free = chosen.filter(({ busy, conflict, refusal: why }) => !busy && !conflict && !why?.signIn);
     if (free.length === 0) return;
     for (const { key } of free) {
       restoring.add(key);
@@ -336,9 +390,7 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain, now
       if (done.refusal !== undefined) refusals.set(key, done.refusal);
       else {
         back.push(done.notice);
-        const held = lists.get(identity);
-        // Off the offers at once; the next refresh reads the list again.
-        if (held?.ok) lists.set(identity, { ok: true, entries: held.entries.filter((one) => one.project_id !== id) });
+        unoffer(identity, id);
       }
       publishOffers();
     }));
@@ -365,15 +417,15 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain, now
         await refresh();
         return;
       }
-      publish({ confirming: false, notice: null });
+      publish({ confirming: false, forgetting: null, notice: null });
       await refresh();
       if (rowOf(id) !== undefined) publish({ open: id });
     },
     open(id) {
-      if (rowOf(id) !== undefined) publish({ open: id, confirming: false, notice: null });
+      if (rowOf(id) !== undefined) publish({ open: id, confirming: false, forgetting: null, notice: null });
     },
     /** Leave the open project. */
-    close: () => publish({ open: null, confirming: false, notice: null }),
+    close: () => publish({ open: null, confirming: false, forgetting: null, notice: null }),
     /** Bring back one offered project, or sign its account in again when only that helps. */
     async restore(key) {
       const offer = snapshot.offers.find((one) => one.key === key);
@@ -392,9 +444,18 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain, now
       else await (ended ? restoreRow(row) : refresh());
     },
     askRemove() {
-      if (rowOf(snapshot.open)?.busy === false) publish({ confirming: true, notice: null });
+      if (rowOf(snapshot.open)?.busy === false) publish({ confirming: true, forgetting: null, notice: null });
     },
-    cancel: () => publish({ confirming: false }),
+    askForget(key) {
+      if (snapshot.offers.some((one) => one.key === key && !one.busy)) publish({ forgetting: key, confirming: false, notice: null });
+    },
+    /** Forget the offered project that was asked about. */
+    async forget() {
+      const offer = snapshot.offers.find((one) => one.key === snapshot.forgetting);
+      publish({ forgetting: null });
+      if (offer !== undefined) await forgetOffer(offer);
+    },
+    cancel: () => publish({ confirming: false, forgetting: null }),
     /** Remove the open project, once it was asked about. Nothing destructive has another way in. */
     async confirm() {
       if (!snapshot.confirming) return;

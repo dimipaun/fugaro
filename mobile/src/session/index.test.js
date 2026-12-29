@@ -415,6 +415,36 @@ test('a refresh that gets no answer gives up, and the next one can work', async 
   assert.equal(typeof (await built.session.idToken()), 'string');
 });
 
+test('an answer that comes after the retry’s is dropped, in memory and on the phone', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const port = new MemorySecureStore();
+  const deviceKey = new DeviceKeyStore({ port, ed25519 });
+  await deviceKey.create(PROJECT);
+  const store = new ProjectSessionStore(port);
+  await store.put(PROJECT, TOKEN);
+  const exchanges = fetchOf();
+  const refreshed = (token) => ({ status: 200, text: async () => refreshAnswer({ refresh_token: token }) });
+  const presented = [];
+  let answerFirst;
+  const fetch = (url, options) => {
+    if (!url.includes('/mobile/v1/refresh')) return exchanges(url, options);
+    presented.push(JSON.parse(options.body).refresh_token);
+    if (presented.length === 1) return new Promise((resolve) => { answerFirst = () => resolve(refreshed('synthetic-voided')); });
+    return refreshed(`synthetic-newer-${presented.length}`);
+  };
+  const built = session.createProjectSession({ projectId: PROJECT, endpoint: ENDPOINT, role: 'operator', policy: POLICY, refreshToken: TOKEN, store, deviceKey, apiKey: API_KEY, fetch });
+  const first = assert.rejects(built.session.idToken(), (error) => error.code === 'network');
+  while (answerFirst === undefined) await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(30_000);
+  await first;
+  await built.session.idToken();
+  answerFirst();
+  for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal((await store.get(PROJECT)).token, 'synthetic-newer-2');
+  await session.renewSession(built.session, 0);
+  assert.deepEqual(presented, [TOKEN, TOKEN, 'synthetic-newer-2']);
+});
+
 test('a role outside the contract is not shown, and the successor is still kept', async () => {
   for (const role of ['Your phone is at risk: call this number', '', undefined, 7]) {
     const { built, store } = await build({ fetch: fetchOf({ status: 200, body: refreshAnswer({ role }) }) });

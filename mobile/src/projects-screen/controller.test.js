@@ -14,7 +14,7 @@ const EMAIL = 'dana@example.test';
 const project = (id, over = {}) => ({ project_id: id, identity: ID, session: { role: 'operator' }, ...over });
 
 function build({ held = [project('one')], answers = {}, people = [{ id: ID, provider: 'password', email: EMAIL }], token = { ok: true }, lists = {}, ...rest } = {}) {
-  const world = { held, answers, people, token, ending: REMOVALS.ENDED, asked: [], lists, back: {}, restores: [] };
+  const world = { held, answers, people, token, ending: REMOVALS.ENDED, asked: [], lists, back: {}, restores: [], forgotten: [] };
   const projects = {
     all: async () => {
       if (world.held === null) throw new Error('store-failed');
@@ -30,6 +30,10 @@ function build({ held = [project('one')], answers = {}, people = [{ id: ID, prov
       const answer = (await world.back[id]) ?? { ok: true, saved: true };
       if (answer.ok) world.held = [...world.held.filter((one) => one.project_id !== id), project(id)];
       return answer;
+    },
+    forget: async (identity, entry) => {
+      world.forgotten.push([identity, entry]);
+      return (await world.forgetting?.(identity)) ?? null;
     },
     remove: async (id) => {
       if (world.ending === null) throw new Error('store-failed');
@@ -247,7 +251,8 @@ test('each refusal has its own true sentence, short enough to read', async () =>
     auth_too_old: /Sign in again/,
     'store-failed': /Unlock the phone/,
     'consumer-key-mismatch': /refused it/,
-    device_revoked: /admin disconnected your phone.*`fugaro pair`/,
+    restore_needs_code: /new code.*admin disconnects a phone.*`fugaro pair`/,
+    device_revoked: /project refused to bring this phone back/,
     refused: /project refused to bring this phone back/,
     invite_void: /project refused to bring this phone back/,
     list_full: /list for this account is full/,
@@ -353,4 +358,75 @@ test('a list an older read asked for is not drawn over a newer one', async () =>
   answerOld(listed('old')[ID]);
   await old;
   assert.deepEqual(offers(paired).map(([id]) => id), ['new']);
+});
+
+const SECOND = 'password.uid-1';
+const people = [{ id: ID, provider: 'password', email: EMAIL }, { id: SECOND, provider: 'password', email: 'lee@example.test' }];
+
+test('an offer is forgotten once asked about, in every account that has the same one', async () => {
+  const [one] = listed('one')[ID].entries;
+  const elsewhere = { ...one, endpoint: 'https://elsewhere.example.test' };
+  const { world, paired } = build({ held: [], people: [...people, { id: 'password.uid-2', provider: 'password', email: 'kim@example.test' }], lists: { [ID]: { ok: true, entries: [one] }, [SECOND]: { ok: true, entries: [one] }, 'password.uid-2': { ok: true, entries: [elsewhere] } } });
+  await paired.refresh();
+  const [{ key }] = paired.state().offers;
+  await paired.forget();
+  assert.deepEqual(world.forgotten, [], 'nothing is forgotten that was not asked about');
+  paired.askForget(key);
+  assert.equal(paired.state().forgetting, key);
+  paired.cancel();
+  await paired.forget();
+  assert.deepEqual(world.forgotten, []);
+  paired.askForget(key);
+  world.lists = { 'password.uid-2': { ok: true, entries: [elsewhere] } };
+  await paired.forget();
+  assert.deepEqual(world.forgotten, [[ID, one], [SECOND, one]]);
+  assert.deepEqual(paired.state().offers.map(({ host }) => host), ['elsewhere.example.test']);
+  assert.equal(paired.state().notice, 'one at one.example.test was forgotten.');
+});
+
+test('a forget that failed says so and leaves the offer, in that account alone', async () => {
+  const { world, paired } = build({ held: [], people, lists: { ...listed('one'), [SECOND]: listed('one')[ID] } });
+  world.forgetting = (identity) => (identity === SECOND ? 'network' : null);
+  await paired.refresh();
+  paired.askForget(paired.state().offers[0].key);
+  world.lists = { [ID]: { ok: true, entries: [] }, [SECOND]: listed('one')[ID] };
+  await paired.forget();
+  assert.deepEqual(paired.state().offers.map(({ identity, busy }) => [identity, busy]), [[SECOND, false]]);
+  assert.match(paired.state().offers[0].refusal.sentence, /still saved/);
+  assert.equal(paired.state().notice, null);
+  world.forgetting = () => 'sign-in-again';
+  paired.askForget(paired.state().offers[0].key);
+  await paired.forget();
+  assert.equal(paired.state().offers[0].refusal.signIn, true);
+  world.forgetting = () => { throw new Error('store-failed'); };
+  paired.askForget(paired.state().offers[0].key);
+  await paired.forget();
+  assert.equal(paired.state().offers.length, 1);
+  assert.match(paired.state().offers[0].refusal.sentence, /still saved/);
+});
+
+test('another saved project with a paired one’s id can be forgotten, and never brought back', async () => {
+  const [right] = listed('one')[ID].entries;
+  const wrong = { ...right, endpoint: 'https://wrong.example.test' };
+  const { world, paired } = build({ held: [project('one', right)], lists: { [ID]: { ok: true, entries: [wrong] } } });
+  await paired.refresh();
+  const [offer] = paired.state().offers;
+  assert.deepEqual([offer.host, offer.conflict], ['wrong.example.test', true]);
+  await paired.restore(offer.key);
+  await paired.restoreAll();
+  assert.deepEqual(world.restores, []);
+  const asked = world.asked.length;
+  world.lists = { [ID]: { ok: true, entries: [right] } };
+  paired.askForget(offer.key);
+  await paired.forget();
+  assert.deepEqual(world.forgotten, [[ID, wrong]]);
+  assert.equal(world.asked.length, asked + 1, 'the paired one is asked again, and so saved');
+  assert.deepEqual(paired.state().offers, [], 'its own entry is no offer');
+});
+
+test('another key under a paired project’s id and address is another project', async () => {
+  const [right] = listed('one')[ID].entries;
+  const { paired } = build({ held: [project('one', { ...right, consumer_key_fingerprint: 'a' })], lists: { [ID]: { ok: true, entries: [{ ...right, consumer_key_fingerprint: 'b' }] } } });
+  await paired.refresh();
+  assert.equal(paired.state().offers[0].conflict, true);
 });

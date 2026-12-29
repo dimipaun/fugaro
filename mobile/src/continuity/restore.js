@@ -94,6 +94,8 @@ const CONTRACT_CODES = Object.freeze(
 export const RESTORE_CODES = Object.freeze({
   ...SESSION_CODES,
   ...CONTRACT_CODES,
+  /** The person must pair again first. Spelled here so that this build knows it whatever its contract file does. */
+  RESTORE_NEEDS_CODE: 'restore_needs_code',
   /** An entry outside the shape this module restores from. */
   BAD_ENTRY: SYNC_CODES.BAD_ENTRY,
   /** The sync switch was not answered with a boolean, so no list source was read. */
@@ -167,7 +169,7 @@ function safeJson(body) {
 function refusalOf(status, parsed) {
   const code = parsed?.code;
   if (status === 400 || status >= 500 || typeof code !== 'string') return refuse(RESTORE_CODES.UNKNOWN_CODE, 'code');
-  return REFUSAL_CODES.includes(code) ? refuse(code, 'response') : refuse(RESTORE_CODES.REFUSED, 'code');
+  return REFUSAL_CODES.includes(code) || code === RESTORE_CODES.RESTORE_NEEDS_CODE ? refuse(code, 'response') : refuse(RESTORE_CODES.REFUSED, 'code');
 }
 
 /**
