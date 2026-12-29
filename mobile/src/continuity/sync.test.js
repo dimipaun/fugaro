@@ -94,23 +94,18 @@ test('with the sync switch off nothing is sent to the identity project', async (
   });
   assert.equal(recorded.ok, true);
   assert.equal(recorded.sent, false);
-  // The phone keeps its own list, and it is the one a new device may find in
-  // the platform's backup -- which is the whole of what "with sync off it
-  // restores from the synced keychain" means.
   const held = await store.read(IDENTITY);
   assert.deepEqual(held.entries, [ENTRY]);
   assert.equal(reached, 0);
 });
 
-test('the phone’s item is written at the level the switch names', async () => {
+test('the phone’s item is for this device only, whatever the switch says', async () => {
   const keychain = port();
   const store = new PairedListStore({ port: keychain });
   const { fetch } = server({ body: listAnswer([]) });
   await recordPairing({ identityId: IDENTITY, entry: ENTRY, sync: false, store, identityEndpoint: IDENTITY_ENDPOINT, idToken: ID_TOKEN, fetch });
-  assert.deepEqual(keychain.writes.at(-1), { key: `${PAIRED_LIST_PREFIX}${IDENTITY}`, options: { synced: true } });
+  assert.deepEqual(keychain.writes.at(-1), { key: `${PAIRED_LIST_PREFIX}${IDENTITY}`, options: { synced: false } });
   await recordPairing({ identityId: IDENTITY, entry: { ...ENTRY, project_id: 'other' }, sync: true, store, identityEndpoint: IDENTITY_ENDPOINT, idToken: ID_TOKEN, fetch });
-  // With sync on the identity project is the copy that has to outlive the
-  // phone, so the phone's own item does not ride the platform's backup.
   assert.deepEqual(keychain.writes.at(-1), { key: `${PAIRED_LIST_PREFIX}${IDENTITY}`, options: { synced: false } });
 });
 
@@ -282,7 +277,10 @@ test('a list the platform cannot hold is refused rather than written', async () 
   }));
   const written = await store.put(IDENTITY, big);
   assert.equal(written.code, SYNC_CODES.LIST_TOO_BIG);
-  assert.deepEqual(keychain.writes, []);
+  assert.equal(keychain.items.has(pairedListItem(IDENTITY)), false);
+  assert.equal((await store.indexed()).lists.get(IDENTITY).length, big.length, 'named all the same, for a sign-out to find');
+  assert.equal(await store.hasRoom(IDENTITY, big), false);
+  assert.equal(await store.hasRoom(IDENTITY, [ENTRY]), true);
   assert.ok(JSON.stringify(big).length > SECRET_VALUE_MAX);
   // ... and a list the platform does hold is written.
   assert.equal((await store.put(IDENTITY, [ENTRY])).ok, true);
@@ -310,4 +308,25 @@ test('the names a phone already had survive a list that came back without them',
   assert.deepEqual(mergeHeldNames([wire], [ENTRY]), [{ ...wire, name: 'Example' }]);
   assert.deepEqual(mergeHeldNames([wire], []), [{ ...wire, name: '' }]);
   assert.deepEqual(mergeHeldNames([wire], [{ ...ENTRY, project_id: 'gone', name: 'Gone' }]), [{ ...wire, name: '' }]);
+});
+
+test('every list is named on this phone alone, before it is written, with its projects', async () => {
+  const keychain = port();
+  const store = new PairedListStore({ port: keychain });
+  await store.put(IDENTITY, [ENTRY]);
+  await store.put('google.2', [{ ...ENTRY, project_id: 'fugaro-other', identity: 'google.2' }]);
+  assert.deepEqual(keychain.writes.slice(0, 2).map(({ options }) => options.synced), [false, false]);
+  assert.deepEqual([...(await store.indexed()).lists], [[IDENTITY, ['fugaro-example']], ['google.2', ['fugaro-other']]]);
+
+  const [index] = [...keychain.items.keys()].filter((key) => !key.startsWith(PAIRED_LIST_PREFIX));
+  for (const damaged of ['damaged', '{"v":1,"lists":{"google.2":["../x"]}}', '{"v":2,"lists":{}}']) {
+    keychain.items.set(index, damaged);
+    assert.equal((await store.indexed()).code, SYNC_CODES.UNREADABLE, damaged);
+  }
+  assert.equal((await store.put(IDENTITY, [ENTRY])).ok, true, 'a damaged index does not stop a list');
+  assert.equal((await store.setIndexed(new Map([[IDENTITY, []]]))).ok, true);
+  assert.equal(keychain.items.has(index), false);
+
+  keychain.setItem = async () => { throw new Error('locked'); };
+  assert.equal((await store.put('google.3', [{ ...ENTRY, identity: 'google.3' }])).code, SYNC_CODES.STORE_FAILED);
 });

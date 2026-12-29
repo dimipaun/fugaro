@@ -277,6 +277,7 @@ features:
     specs:
       - preflight
       - fatal-environment
+      - environment-faults
   - id: orchestrator
     name: "Let Fugaro work through your queue"
     explanation: "An orchestrator works through a queue of tasks on its own, keeps its state in the cloud rather than on a machine, and pauses when a repository refuses it."
@@ -295,6 +296,7 @@ features:
     plan: community
     specs:
       - outer-loop-escalation
+      - escalation-ladder-switch-on
   - id: documentation
     name: "Read the docs, the support matrix and the change log"
     explanation: "The public site carries the documentation, a matrix of what Fugaro supports on each platform and integration, and a change log of what every release brought."

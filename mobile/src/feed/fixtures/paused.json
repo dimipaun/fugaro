@@ -68,6 +68,7 @@
         "fallback": true
       }
     ],
+    "memory_limit_bytes": 4294967296,
     "started_at": "2026-11-30T12:00:00Z",
     "deadline": "2026-11-30T15:03:00Z",
     "finished_at": "2026-11-30T12:00:00Z",

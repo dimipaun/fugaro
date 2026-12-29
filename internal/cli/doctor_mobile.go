@@ -35,7 +35,7 @@ func doctorMobileChecks(lc *localcfg.Config, p *projectpolicy.Policy) []doctorCh
 	if !p.MobileSync() {
 		return []doctorCheck{{ID: doctorMobileID, OK: true, Severity: "info",
 			Problem: fmt.Sprintf("mobile pairing is on for project %s and mobile.sync is off: the identity project stores no paired-project list, so a new device of the same person pairs again by reading a QR code", lc.Name),
-			Fix:     "nothing to do: this is what mobile.sync: false asks for. The phone may still keep its own list in the platform's synced keychain, which the identity project never sees"}}
+			Fix:     "nothing to do: this is what mobile.sync: false asks for. An entry stored before is removed when a phone paired with the project next hears the setting; one held with another address stays until the person forgets it in the app"}}
 	}
 	return []doctorCheck{{ID: doctorMobileID, OK: true, Severity: "info",
 		Problem: fmt.Sprintf("mobile pairing is on for project %s and so is mobile.sync: the identity project stores each signed-in person's list of paired projects — the opaque project ids and endpoints, and which identity paired each one — encrypted with a Cloud KMS key that only that person's own function decrypts, with readable names and everything else staying on the phone", lc.Name),

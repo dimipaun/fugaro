@@ -26,12 +26,10 @@
 // behind it and nothing a reader would have to interpret.
 
 import { audienceOf } from '../../../shared/mobile-session/index.js';
+import { isEndpoint } from '../../../shared/mobile-session/port.js';
 import { isPairedProjectId } from '../continuity/index.js';
 
 import { decodeBase64url } from './base64url.js';
-
-/** A host as the person is shown it, and nothing that could read as a sentence. */
-const HOST_RE = /^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$/;
 
 /** The payload version this build reads. A later format is refused rather than
  * misread, which is the same rule every wire format in this tree keeps. */
@@ -41,10 +39,6 @@ export const PAYLOAD_VERSION = 2;
  * few hundred characters; this is a bound rather than a preference, so a
  * hostile string never reaches a native bridge unbounded. */
 export const PAYLOAD_MAX_LENGTH = 4096;
-
-/** The longest a pairing endpoint may be, in characters: `shared/url`'s own
- * bound for a link. */
-export const ENDPOINT_MAX_LENGTH = 2048;
 
 /** The longest a provider-vouched address may be, in characters (RFC 5321's
  * own bound). */
@@ -117,12 +111,6 @@ const CONTROL_OR_SPACE = /[\u0000- \u007f]/;
 // not always a name to hand back, so only printable ASCII of a bounded length
 // reaches the refusal's `field`.
 const ECHOABLE_FIELD = /^[!-~]{1,64}$/;
-
-// The fields this module judges on its own are printable ASCII: an endpoint, an
-// address and two base64url values. Anything else is a look-alike -- a
-// zero-width space in a nonce -- so the rule is ASCII-only rather than
-// `Printable` plus a list of exceptions.
-const PRINTABLE_ASCII = /^[!-~]+$/;
 
 // An address the app may look for a signed-in identity against. This is a bound
 // and not the authority: the service normalises and admits the address
@@ -202,17 +190,9 @@ export function readInvitation(text, { version, fields }) {
   if (v !== version) return refuse(PAYLOAD_CODES.BAD_VERSION, 'v');
 
   if (typeof endpoint !== 'string') return refuse(PAYLOAD_CODES.BAD_TYPE, 'endpoint');
-  if (endpoint.length === 0 || endpoint.length > ENDPOINT_MAX_LENGTH) return refuse(PAYLOAD_CODES.BAD_ENDPOINT, 'endpoint');
-  if (!endpoint.startsWith('https://') || !PRINTABLE_ASCII.test(endpoint)) return refuse(PAYLOAD_CODES.BAD_ENDPOINT, 'endpoint');
-  // A scheme with a host behind it: `audienceOf` below folds the URL and refuses
-  // a userinfo, a query and a fragment, but `https:///path` derives an audience
-  // of itself with an empty host, so the host is checked here the way
-  // `isHttpsEndpoint` checks it.
-  const host = endpoint.slice('https://'.length);
-  if (!HOST_RE.test(host.split('/')[0])) return refuse(PAYLOAD_CODES.BAD_ENDPOINT, 'endpoint');
-  // `audienceOf` is the contract's own derivation of the audience an assertion
-  // must name (F39) and it refuses a userinfo, a query or a fragment; an
-  // endpoint it cannot derive one from is one no pairing for it could be signed.
+  if (!isEndpoint(endpoint)) return refuse(PAYLOAD_CODES.BAD_ENDPOINT, 'endpoint');
+  // The audience an assertion must name (F39): an endpoint with none is one no
+  // pairing could be signed for.
   if (audienceOf(endpoint) === null) return refuse(PAYLOAD_CODES.BAD_ENDPOINT, 'endpoint');
 
   if (typeof email !== 'string') return refuse(PAYLOAD_CODES.BAD_TYPE, 'email');

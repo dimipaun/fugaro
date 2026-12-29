@@ -145,6 +145,11 @@ test('with nothing open the shell says so, and names no account', () => {
   assert.equal(shown.includes(APP_TITLE), true);
 });
 
+test('a phone with a paired project is not told that it has no account', () => {
+  const shell = createRoot({ React: fakeReact(), store: makeStore(), View, Text, Pressable, useDemo: () => ({ active: false }), screens: stubScreens().screens, useEmpty: () => false, onLeaveDemo: () => {} });
+  assert.equal(render(shell).includes(NO_ACCOUNT), false);
+});
+
 test('an open account shows its id, and nothing else it was installed with', async () => {
   const store = makeStore();
   await store.add(LAPTOP);

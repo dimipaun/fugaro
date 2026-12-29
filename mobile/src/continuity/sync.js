@@ -15,26 +15,17 @@
 //
 // **Two copies, and the project's sync switch decides whether there are two.**
 // The phone always keeps its own list, in one platform-keychain item per
-// signed-in identity. The identity project keeps a sealed copy only while the
-// project's *sync* switch is on (D2796). With the switch off, pairing sends
-// nothing at all -- this task's red step -- and the phone's item is written at
-// the platform's backing-up keychain level instead, which is the one thing that
-// lets a new device of the same person find the list again ("When sync is off",
-// spec). With sync on the item is written device-only, because the copy that
-// has to outlive the phone is the identity project's and a second one on the
-// platform's backup would be the list outside both Fugaro's reach and the
-// person's device. M0's U10 and Check 733 read the SDK for the platform half:
-// iOS `WHEN_UNLOCKED` is the closest `expo-secure-store` gets to an item that
-// follows an iCloud backup, and Android has no synced keychain
-// (`src/accounts/expo-secure-store.js` carries the port and its levels).
+// signed-in identity, and **always for this device only**: an entry of a project
+// whose switch is off, or not known, may be in nothing that leaves the phone, a
+// platform backup included, and an entry of a project whose switch is on is in
+// the identity project already. So nothing is written at the backing-up level,
+// and with the switch off a new device pairs again.
 //
 // **The switch is an argument, and a caller that does not know it sends
-// nothing.** C1's `SessionPolicy` carries four values and `mobile.sync` is not
-// one of them: neither the pair answer nor a session answer says whether the
-// project syncs (the plan's CR1 records the *strict* switch's absence, and this
-// one is the same gap), so the switch arrives as an argument and a value that is
-// not a boolean is refused *before* any request is built. Guessing here would
-// be the phone sending a list to a project that asked it not to.
+// nothing.** The project's answers carry it (`SessionPolicy`'s `sync`), and an
+// older service's do not: a value that is not a boolean is refused *before* any
+// request is built, because guessing would send a list to a project that asked
+// the phone not to.
 //
 // **The route is K1's, not C1's.** `/paired-list` is a path of the identity
 // service (`ee/identitysvc/pairedlist.go`, `RoutePairedList`), while C1's
@@ -54,7 +45,9 @@
 // about is a list that reads back as a different one. What is *not* bounded
 // here is the identity project's copy: that is K1's 200 entries and 48 KiB.
 
+import { isEndpoint } from '../../../shared/mobile-session/port.js';
 import { SECURE_STORE_CODES, SECRET_VALUE_MAX } from '../accounts/index.js';
+import { HTTP_CODES, bounded } from '../identity/http.js';
 
 /** The identity service's route, which is K1's (`ee/identitysvc/pairedlist.go`). */
 export const PAIRED_LIST_ROUTE = '/paired-list';
@@ -62,8 +55,18 @@ export const PAIRED_LIST_ROUTE = '/paired-list';
 /** The keychain prefix of one identity's list. See the header on why it is not C1's set. */
 export const PAIRED_LIST_PREFIX = 'fugaro.paired-list.';
 
+/**
+ * The item that names every list on this phone and the projects in it. The
+ * keychain cannot be listed, so without it a list is lost with its account, and
+ * a damaged one takes the names of its projects along.
+ */
+const PAIRED_LISTS_ITEM = 'fugaro.paired-lists';
+
 /** The most entries one list may hold: K1's own bound, so a write is never refused by the service. */
 export const PAIRED_LIST_MAX_ENTRIES = 200;
+
+/** The most bytes K1 keeps of one identity's list. */
+const SYNCED_LIST_MAX_BYTES = 48 << 10;
 
 /** The longest readable name: a short label for a screen, and the phone's own field. */
 export const NAME_MAX = 64;
@@ -121,7 +124,9 @@ export const SYNC_CODES = Object.freeze({
   BAD_CONFIG: 'bad-config',
   /** A 200 whose body is not the shape this module reads. */
   BAD_RESPONSE: 'bad-response',
-  /** A list past what one keychain item holds (see the header). */
+  /** The list holds the project's id for another endpoint or key. */
+  OTHER_PROJECT: 'other-project',
+  /** A list past what one keychain item, or the identity project, holds. */
   LIST_TOO_BIG: 'list-too-big',
   /** The request could not be made at all. */
   NETWORK: 'network',
@@ -183,16 +188,12 @@ export function isPairedProjectId(projectId) {
 }
 
 /**
- * Is `endpoint` one this app may call: `https` with a host behind it, and
- * nothing else. It is the rule `port.js` applies to a session's endpoint and
- * `refresh.js` to the one a token is presented at, and the same rule covers the
- * identity project's base URL -- the one difference between them is which
- * routes are appended.
+ * Is `endpoint` one this app may call and list: `port.js`'s rule, and short
+ * enough for the identity project to keep. The same rule covers the identity
+ * project's base URL -- the one difference is which routes are appended.
  */
 export function isHttpsEndpoint(endpoint) {
-  if (typeof endpoint !== 'string' || endpoint.length > ENDPOINT_MAX || !PRINTABLE_RE.test(endpoint)) return false;
-  const host = endpoint.startsWith('https://') ? endpoint.slice('https://'.length) : '';
-  return host.length > 0 && !host.startsWith('/');
+  return isEndpoint(endpoint) && endpoint.length <= ENDPOINT_MAX;
 }
 
 /**
@@ -398,19 +399,17 @@ export function parsePairedListResponse({ status, body } = {}) {
  * cannot act on a message anyway.
  */
 async function send(request, fetch) {
-  let response;
-  try {
-    response = await fetch(request.url, { method: request.method, headers: request.headers, body: request.body });
-  } catch {
-    return refuse(SYNC_CODES.NETWORK, 'network');
-  }
-  let body;
-  try {
-    body = await response.text();
-  } catch {
-    return refuse(SYNC_CODES.NETWORK, 'network');
-  }
-  return Object.freeze({ ok: true, status: response.status, body });
+  const answer = await bounded((signal) => fetch(request.url, {
+    method: request.method,
+    headers: request.headers,
+    body: request.body,
+    // Another host's answer is not the one asked for, and no cookie goes with a token.
+    redirect: 'error',
+    credentials: 'omit',
+    signal,
+  }));
+  if (answer.ok) return answer;
+  return refuse(answer.code === HTTP_CODES.BAD_RESPONSE ? SYNC_CODES.BAD_RESPONSE : SYNC_CODES.NETWORK, 'network');
 }
 
 /** One identity's list, read from the identity project. */
@@ -448,11 +447,20 @@ export function mergeHeldNames(entries, held) {
   });
 }
 
+const listDocument = (entries) => JSON.stringify({ v: PAIRED_LIST_VERSION, entries });
+const indexDocument = (lists) => JSON.stringify({ v: PAIRED_LIST_VERSION, lists: Object.fromEntries(lists) });
+
+/** `lists` with `projectIds` named for one identity, or null when they all are. */
+function withNames(lists, identityId, projectIds) {
+  const held = lists.get(identityId) ?? [];
+  const ids = [...new Set([...held, ...projectIds])];
+  return ids.length === held.length ? null : new Map(lists).set(identityId, ids);
+}
+
 /**
  * The phone's own list, one keychain item per signed-in identity.
  *
- * The item is written at the level the caller names -- `synced` is the switch's
- * own answer -- and what comes back is re-read by the same rules the write
+ * The item is written for this device only, and what comes back is re-read by the same rules the write
  * applied, because a stored value this module could not have written is not
  * repaired into one: "nearly the right list" is a list that restores a project
  * with the wrong endpoint.
@@ -490,25 +498,75 @@ export class PairedListStore {
     return read;
   }
 
-  /**
-   * Write one identity's list. `synced` is the project's switch: a list written
-   * while sync is off is the one a new device of the same person may find in
-   * the platform's backup, and it is refused past the platform's own value
-   * bound rather than written (see the header).
-   */
-  async put(identityId, entries, { synced = false } = {}) {
+  /** Write one identity's list, or refuse one past the platform's own bound for a value. */
+  async put(identityId, entries) {
     if (!isIdentityKeyId(identityId)) return refuse(SYNC_CODES.BAD_IDENTITY, 'identityId');
     const read = readEntries(entries, 'local');
     if (!read.ok) return read;
-    const document = JSON.stringify({ v: PAIRED_LIST_VERSION, entries: read.entries });
+    // Named before it is judged or written, so nothing is ever on the phone unnamed.
+    const named = await this.name(identityId, read.entries.map((entry) => entry.project_id));
+    if (!named.ok) return named;
+    const document = listDocument(read.entries);
     if (byteLength(document) > PAIRED_LIST_MAX_BYTES) return refuse(SYNC_CODES.LIST_TOO_BIG, 'entries');
     try {
-      await this.#port.setItem(pairedListItem(identityId), document, { synced });
+      await this.#port.setItem(pairedListItem(identityId), document, { synced: false });
     } catch {
       // Loud, and what the platform said is not carried: it may quote the value.
       return refuse(SYNC_CODES.STORE_FAILED, 'identityId');
     }
     return Object.freeze({ ok: true, entries: read.entries });
+  }
+
+  /** Add `projectIds` to what the index names for one identity. */
+  async name(identityId, projectIds) {
+    const index = await this.indexed();
+    // A damaged index stops no pairing: until it is cleared, a sign-out says
+    // that something on the phone is no longer named.
+    if (!index.ok) return index.code === SYNC_CODES.UNREADABLE ? Object.freeze({ ok: true }) : index;
+    const more = withNames(index.lists, identityId, projectIds);
+    return more === null ? Object.freeze({ ok: true }) : this.setIndexed(more);
+  }
+
+  /** Whether `put` could hold `entries`: the platform bounds a value, so a list has an end. */
+  async hasRoom(identityId, entries) {
+    if (byteLength(listDocument(entries)) > PAIRED_LIST_MAX_BYTES) return false;
+    const index = await this.indexed();
+    const more = index.ok ? withNames(index.lists, identityId, entries.map((entry) => entry.project_id)) : null;
+    return more === null || byteLength(indexDocument(more)) <= PAIRED_LIST_MAX_BYTES;
+  }
+
+  /** The project ids of every list on this phone, by identity id: `{ ok, lists }`. */
+  async indexed() {
+    let stored;
+    try {
+      stored = await this.#port.getItem(PAIRED_LISTS_ITEM);
+    } catch {
+      return refuse(SYNC_CODES.STORE_FAILED, 'index');
+    }
+    if (stored === null || stored === undefined) return Object.freeze({ ok: true, lists: new Map() });
+    const parsed = safeJson(stored);
+    if (!isPlainObject(parsed) || parsed.v !== PAIRED_LIST_VERSION || !isPlainObject(parsed.lists)) return refuse(SYNC_CODES.UNREADABLE, 'index');
+    const lists = new Map(Object.entries(parsed.lists));
+    for (const [id, ids] of lists) {
+      if (!isIdentityKeyId(id) || !Array.isArray(ids) || !ids.every(isPairedProjectId)) return refuse(SYNC_CODES.UNREADABLE, 'index');
+    }
+    return Object.freeze({ ok: true, lists });
+  }
+
+  /** Replace what `indexed` answers. `put` only adds to it; taking a project off is the caller's. */
+  async setIndexed(lists) {
+    const named = new Map([...lists].filter(([, ids]) => ids.length > 0));
+    const document = indexDocument(named);
+    if (byteLength(document) > PAIRED_LIST_MAX_BYTES) return refuse(SYNC_CODES.LIST_TOO_BIG, 'index');
+    try {
+      // About this phone, so it never rides the platform's backup.
+      await (named.size === 0
+        ? this.#port.deleteItem(PAIRED_LISTS_ITEM)
+        : this.#port.setItem(PAIRED_LISTS_ITEM, document, { synced: false }));
+    } catch {
+      return refuse(SYNC_CODES.STORE_FAILED, 'index');
+    }
+    return Object.freeze({ ok: true });
   }
 
   /**
@@ -525,6 +583,37 @@ export class PairedListStore {
     }
     return Object.freeze({ ok: true });
   }
+}
+
+/**
+ * Make the identity project's copy of one identity's list say what the project's
+ * switch says of `entry`: named with `sync` on, and not named with it off. The
+ * other entries, another device's among them, go back as they came. `sent` is
+ * whether anything had to be written.
+ *
+ * A project names itself, so its id alone proves nothing: an entry held with
+ * another endpoint or key is another project's, and is never written over or
+ * taken out.
+ *
+ * shortcut: the service has no compare-and-set, so of two phones writing at once
+ * one is lost until its app next starts; upgrade when it has one.
+ */
+export async function syncEntry({ entry, sync, identityEndpoint, idToken, fetch } = {}) {
+  if (typeof sync !== 'boolean') return refuse(SYNC_CODES.BAD_SWITCH, 'sync');
+  const wire = wireEntry(entry);
+  if (!wire.ok) return wire;
+  const remote = await readPairedList({ identityEndpoint, idToken, fetch });
+  if (!remote.ok) return remote;
+  const held = remote.entries.find((one) => one.project_id === wire.entry.project_id);
+  if (held !== undefined && (held.endpoint !== wire.entry.endpoint || held.consumer_key_fingerprint !== wire.entry.consumer_key_fingerprint)) {
+    return refuse(SYNC_CODES.OTHER_PROJECT, 'project_id');
+  }
+  const said = sync ? held !== undefined && WIRE_ENTRY_FIELDS.every((field) => held[field] === wire.entry[field]) : held === undefined;
+  if (said) return Object.freeze({ ok: true, sent: false });
+  const entries = sync ? upsertPairedEntry(remote.entries, wire.entry) : remote.entries.filter((one) => one !== held);
+  if (entries.length > PAIRED_LIST_MAX_ENTRIES || byteLength(JSON.stringify({ entries })) > SYNCED_LIST_MAX_BYTES) return refuse(SYNC_CODES.LIST_TOO_BIG, 'entries');
+  const pushed = await writePairedList({ identityEndpoint, idToken, entries, fetch });
+  return pushed.ok ? Object.freeze({ ok: true, sent: true }) : pushed;
 }
 
 /**
@@ -557,20 +646,9 @@ export async function recordPairing({ identityId, entry, sync, store, identityEn
   const held = await store.read(identityId);
   if (!held.ok) return held;
   const entries = upsertPairedEntry(held.entries, made.entry);
-  const written = await store.put(identityId, entries, { synced: sync === false });
+  const written = await store.put(identityId, entries);
   if (!written.ok) return written;
   if (sync === false) return Object.freeze({ ok: true, entries, sent: false });
-  if (typeof fetch !== 'function') return refuse(SYNC_CODES.BAD_CONFIG, 'fetch');
-  const remote = await readPairedList({ identityEndpoint, idToken, fetch });
-  if (!remote.ok) return remote;
-  const wire = wireEntry(made.entry);
-  if (!wire.ok) return wire;
-  const pushed = await writePairedList({
-    identityEndpoint,
-    idToken,
-    entries: upsertPairedEntry(remote.entries, wire.entry),
-    fetch,
-  });
-  if (!pushed.ok) return pushed;
-  return Object.freeze({ ok: true, entries, sent: true });
+  const pushed = await syncEntry({ entry: made.entry, sync, identityEndpoint, idToken, fetch });
+  return pushed.ok ? Object.freeze({ ok: true, entries, sent: pushed.sent }) : pushed;
 }

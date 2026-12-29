@@ -77,7 +77,7 @@ func (e *initEngine) mobileWanted() bool {
 func (e *initEngine) deployMobileService(ctx context.Context) {
 	r := e.r
 	// A fresh setup's own copy never saw the database block a later stage wrote.
-	if lc, err := localcfg.Load(e.path); err == nil && lc.Budget != nil {
+	if lc, err := localcfg.Load(e.path); err == nil && e.lc != nil && lc.Budget != nil {
 		e.lc.Budget = lc.Budget
 	}
 	if e.mobileTailHeld() || releaseVersion() == "" || r.declined != "" {
@@ -273,10 +273,10 @@ func (e *initEngine) publishMobileDeployment(ctx context.Context, doc []byte) er
 }
 
 // mobileTailHeld reports whether the tail steps stay out of this run: a plan,
-// no database, or an agent's session on a project that is not managed.
+// a run that stopped before it had a config, no database, or an agent's session on a project that is not managed.
 func (e *initEngine) mobileTailHeld() bool {
 	r := e.r
-	return r.o.planOnly || rulesUnavailable(e.lc) != "" ||
+	return e.lc == nil || r.o.planOnly || rulesUnavailable(e.lc) != "" ||
 		(agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway())
 }
 

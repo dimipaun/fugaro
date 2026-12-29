@@ -402,6 +402,9 @@ export const NATIVE_CONFIG_VARIABLES = Object.freeze({
  */
 const AD_ID_PERMISSION = 'com.google.android.gms.permission.AD_ID';
 
+/** The app has no use for the microphone yet, so a library's manifest cannot add it either. */
+const MICROPHONE_PERMISSION = 'android.permission.RECORD_AUDIO';
+
 /**
  * The plugin entries this file appends, in the order prebuild applies them.
  *
@@ -470,6 +473,20 @@ export function sharePlugin(ios) {
   return [SHARE_PACKAGE, options];
 }
 
+/**
+ * The camera, which reads a pairing code and nothing else. expo-camera's plugin
+ * runs in every build that has the package, listed or not, and by default asks
+ * for the microphone on both platforms, so it is listed here with that turned off.
+ */
+const CAMERA_ENTRIES = Object.freeze([
+  ['expo-camera', {
+    cameraPermission: 'Fugaro uses the camera to scan a pairing code.',
+    microphonePermission: false,
+    recordAudioAndroid: false,
+  }],
+  './with-optional-camera.js',
+]);
+
 /** A plugin entry's name, whether it is a bare string or a `[name, options]` pair. */
 function pluginName(entry) {
   return Array.isArray(entry) ? entry[0] : entry;
@@ -516,18 +533,17 @@ const INVITE_INTENT_FILTER = Object.freeze({
   category: ['BROWSABLE', 'DEFAULT'],
 });
 
-/** `android.blockedPermissions` with the advertising-id permission in it, once. */
-function blockingAdId(permissions) {
+/** `android.blockedPermissions` with the advertising-id and microphone permissions in it, once each. */
+function blocking(permissions) {
   const existing = Array.isArray(permissions) ? permissions : [];
-  if (existing.includes(AD_ID_PERMISSION)) return existing;
-  return [...existing, AD_ID_PERMISSION];
+  return [...new Set([...existing, AD_ID_PERMISSION, MICROPHONE_PERMISSION])];
 }
 
 /**
- * The two platform sections with the Firebase and share wiring merged in: the
- * plugin list (the Firebase entries, and the share target's entry, whose iOS
- * names come from the resolved identity), each native config file that the
- * environment supplied, Android's advertising-id permission removal, and the
+ * The two platform sections with the Firebase, share and camera wiring merged in:
+ * the plugin list (the Firebase entries, the share target's entry, whose iOS
+ * names come from the resolved identity, and the camera's), each native config
+ * file that the environment supplied, Android's permission removals, and the
  * invitation host on both platforms.
  * Written as one function because both resolution modes apply all of it -- what
  * differs between them is the identities, not the SDK or the share target.
@@ -535,12 +551,12 @@ function blockingAdId(permissions) {
 function withFirebase(config, ios, android, env) {
   return {
     ...config,
-    plugins: appendingPlugins(config.plugins, [sharePlugin(ios)]),
+    plugins: appendingPlugins(config.plugins, [sharePlugin(ios), ...CAMERA_ENTRIES]),
     ios: { ...ios, ...nativeConfigFile('ios', env), associatedDomains: [`applinks:${INVITE_HOST}`] },
     android: {
       ...android,
       ...nativeConfigFile('android', env),
-      blockedPermissions: blockingAdId(config.android?.blockedPermissions),
+      blockedPermissions: blocking(config.android?.blockedPermissions),
       intentFilters: [INVITE_INTENT_FILTER],
     },
   };

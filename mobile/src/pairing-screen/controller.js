@@ -18,6 +18,8 @@ export const STEPS = Object.freeze({
   SCAN: 'scan',
   /** The person refused the camera. */
   CAMERA_OFF: 'camera-off',
+  /** The camera may be used and did not start: the phone may have none. */
+  CAMERA_FAILED: 'camera-failed',
   /** Who the invitation is for and which host it names. Nothing was sent. */
   OFFER: 'offer',
   /** The invited account is not signed in on this phone. */
@@ -70,8 +72,10 @@ export function isPageOpen({ step, visit, accounts }) {
  * @param {object} [options.scanner] the camera: `ask()` resolves to whether it may
  *   be used, `openSettings()` opens the system's settings, and `View` is the
  *   component that reads a code. Absent, no scan is offered.
+ * @param {Function} [options.onProjects] called when a pairing is over, with the
+ *   id of the project it paired or with null
  */
-export function createPairing({ ports, projects, scanner = null }) {
+export function createPairing({ ports, projects, scanner = null, onProjects = () => {} }) {
   const { identities } = ports;
   let snapshot = Object.freeze({ ...HOME, visit: null, accounts: false });
   const listeners = new Set();
@@ -176,15 +180,25 @@ export function createPairing({ ports, projects, scanner = null }) {
     const mine = turn;
     attempt = accept;
     go(STEPS.PAIRING);
-    const priorDeviceIdToken = await projects.idTokenAt(readInvite(current).payload.endpoint);
-    if (mine !== turn) return;
-    const answer = await run(pairProject, {
-      heldEndpoint: projects.endpointOf,
-      priorDeviceIdToken,
-      onSend: () => publish({ sent: true }),
-    });
-    if (mine !== turn) return;
-    const saved = answer.ok && (await projects.keep(answer));
+    const { priorDeviceIdToken, end } = await projects.begin(readInvite(current).payload.endpoint);
+    let answer;
+    let saved;
+    try {
+      if (mine !== turn) return;
+      answer = await run(pairProject, {
+        heldEndpoint: projects.endpointOf,
+        hasRoom: projects.hasRoom,
+        onSaving: projects.name,
+        priorDeviceIdToken,
+        onSend: () => publish({ sent: true }),
+      });
+      if (mine !== turn) return;
+      saved = answer.ok && (await projects.keep(answer));
+    } finally {
+      end();
+    }
+    if (saved === null) answer = Object.freeze({ ok: false, code: PAIR_CODES.SIGNED_OUT_MEANWHILE });
+    onProjects(answer.ok ? answer.entry.project_id : null);
     const next = waiting;
     waiting = null;
     if (next !== null) {
@@ -275,6 +289,9 @@ export function createPairing({ ports, projects, scanner = null }) {
     scan,
     scanned(text) {
       if (snapshot.step === STEPS.SCAN) begin(text);
+    },
+    cameraFailed() {
+      if (snapshot.step === STEPS.SCAN) go(STEPS.CAMERA_FAILED);
     },
     openSettings: () => scanner.openSettings(),
     /** Ask the project about the invitation on screen. */

@@ -12,9 +12,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { MAX_ENDPOINT_LENGTH } from '../../../shared/mobile-session/port.js';
 import { encodeBase64url } from './base64url.js';
 import {
-  ENDPOINT_MAX_LENGTH,
   FINGERPRINT_BYTES,
   NONCE_BYTES,
   PAYLOAD_CODES,
@@ -133,7 +133,7 @@ test('the endpoint must be https with a host, and nothing a reader would interpr
     'https://user:pass@mobile.fugaro.example',
     'https://mobile.fugaro.example?x=1',
     'https://mobile.fugaro.example#frag',
-    `https://${'a'.repeat(ENDPOINT_MAX_LENGTH)}.example`,
+    `https://${'a'.repeat(MAX_ENDPOINT_LENGTH)}.example`,
   ]) {
     const refused = readPairingPayload(qr({ endpoint }));
     assert.equal(refused.code, PAYLOAD_CODES.BAD_ENDPOINT, endpoint);
