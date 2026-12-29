@@ -1375,6 +1375,44 @@ func TestInfraTheSignInMethodsAreTheFourTheSpecNames(t *testing.T) {
 	}
 }
 
+// TestInfraTheAppIsRegisteredOnBothPlatforms: Firebase Auth takes a native
+// sign-in only from an app its project lists, and the store identities come from
+// the owner, as mobile/app.config.js has them.
+func TestInfraTheAppIsRegisteredOnBothPlatforms(t *testing.T) {
+	for _, app := range []struct {
+		header string
+		want   []tfWant
+	}{
+		{`resource "google_firebase_apple_app" "fugaro"`, []tfWant{
+			{"project", "var.project"},
+			{"bundle_id", "var.ios_bundle_id"},
+		}},
+		{`resource "google_firebase_android_app" "fugaro"`, []tfWant{
+			{"project", "var.project"},
+			{"package_name", "var.android_package"},
+			{"sha1_hashes", `[for h in var.android_sha1_fingerprints : lower(replace(h, ":", ""))]`},
+			{"sha256_hashes", `[for h in var.android_sha256_fingerprints : lower(replace(h, ":", ""))]`},
+		}},
+	} {
+		block := tfBlock(t, app.header)
+		tfAttrsAre(t, block, app.header, app.want, "an app registered under another identity leaves the real one's sign-in refused")
+		tfAttrsAre(t, tfNested(t, block, "lifecycle"), app.header+"'s lifecycle", []tfWant{
+			{"prevent_destroy", "true"},
+		}, "an apply that removed the registration would end that platform's sign-in")
+	}
+
+	for _, name := range []string{"ios_bundle_id", "android_package"} {
+		if value := tfVarDefault(t, name); value != "" {
+			t.Errorf("%s has the default %s, want none: the store identity is never committed", name, value)
+		}
+	}
+	for _, name := range []string{"android_sha1_fingerprints", "android_sha256_fingerprints"} {
+		if value := tfVarDefault(t, name); tfCompact(value) != "[]" {
+			t.Errorf("%s defaults to %q, want []: the app is registered before its signing certificate is known", name, value)
+		}
+	}
+}
+
 // TestInfraTheKeysetExpiryIsAlerted: the identity project alerts 30 days before
 // the newest signed key set expires (O7, O18). Terraform cannot know when the
 // owner signed the set, so the root hands the service the window and the alert
@@ -1525,12 +1563,14 @@ func TestInfraTheServiceSignsWithThisKeyAndServesTheJWKS(t *testing.T) {
 	// named task: the JWKS URL P8 pins and P1 fetches, and K1's two values —
 	// the database the paired list lives in and the key it is sealed under —
 	// which whoever mounts the paired-list route hands to the program
-	// (pairedlist.tf). A further output is a value no task here reads.
+	// (pairedlist.tf) — and the API key the app is built with. A further output
+	// is a value no task here reads.
 	outputs := map[string]string{
 		`output "jwks_url"`:                "the signed set's URL P8 pins and P1 fetches",
 		`output "plain_jwks_url"`:          "the unsigned keys Check 730 reads",
 		`output "pairedlist_database_url"`: "the database K1's store reads and writes",
 		`output "pairedlist_key"`:          "the symmetric key K1's list is sealed under",
+		`output "web_api_key"`:             "the public key the app calls Firebase Auth with",
 	}
 	seen := make(map[string]bool, len(outputs))
 	for _, rel := range tfFiles(t) {
@@ -1538,7 +1578,7 @@ func TestInfraTheServiceSignsWithThisKeyAndServesTheJWKS(t *testing.T) {
 			header := tfHeader(block)
 			seen[header] = true
 			if _, ok := outputs[header]; !ok {
-				t.Errorf("%s declares the output %s: this root's outputs are the two key URLs and K1's two paired-list values, and a further output is a value no task here reads", rel, header)
+				t.Errorf("%s declares the output %s: this root's outputs are the two key URLs, K1's two paired-list values and the app's API key, and a further output is a value no task here reads", rel, header)
 			}
 		}
 	}

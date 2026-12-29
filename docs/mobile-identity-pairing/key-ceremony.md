@@ -38,7 +38,8 @@ docker build --platform linux/amd64 -f ee/identitysvc/cmd/identitysvc/Dockerfile
 
 If a project name is taken, change it in the first line and in the two checks' commands.
 
-Write the inputs, then fill in the three client ids and the alert address in the file:
+Export the app's two store identities first, as [mobile/README.md](../../mobile/README.md) has them. Write the
+inputs, then fill in the three client ids and the alert address in the file:
 
 ```sh
 cat > "$HOME/.fugaro-ceremony/identity.tfvars" <<EOF_VARS
@@ -49,6 +50,8 @@ alert_email         = ""
 google_client_id    = ""
 microsoft_client_id = ""
 apple_client_id     = ""
+ios_bundle_id       = "$FUGARO_IOS_BUNDLE_ID"
+android_package     = "$FUGARO_ANDROID_PACKAGE"
 signing_keys = [
   { kid = "identity-1", version = 1, not_before = "$(date -u +%Y-%m-%dT%H:%M:%SZ)" },
 ]
@@ -177,3 +180,57 @@ a daily mail from 14 days before the 90 are up.
 
 The root identity's grant on the key-set bucket stays: the next rotation needs it. A signed set lasts 180
 days, and the alert address hears 30 days before it ends.
+
+## 7. Register the app
+
+For a project applied before the app was registered. In terminal A, with `FUGARO_IOS_BUNDLE_ID` and
+`FUGARO_ANDROID_PACKAGE` exported as [mobile/README.md](../../mobile/README.md) has them. Add the two inputs,
+once:
+
+```sh
+cat >> "$HOME/.fugaro-ceremony/identity.tfvars" <<EOF_VARS
+ios_bundle_id   = "$FUGARO_IOS_BUNDLE_ID"
+android_package = "$FUGARO_ANDROID_PACKAGE"
+EOF_VARS
+```
+
+Then plan:
+
+```sh
+export IDP=fugaro-identity TF_DATA_DIR="$HOME/.fugaro-ceremony/tf-identity"
+printf 'Google secret: '; read -rs TF_VAR_google_client_secret; echo
+printf 'Microsoft secret: '; read -rs TF_VAR_microsoft_client_secret; echo
+printf 'Apple secret: '; read -rs TF_VAR_apple_client_secret; echo
+export TF_VAR_google_client_secret TF_VAR_microsoft_client_secret TF_VAR_apple_client_secret
+export GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token)
+
+terraform -chdir=ee/identitysvc/terraform init -backend-config="bucket=$IDP-tfstate"
+terraform -chdir=ee/identitysvc/terraform plan -var-file="$HOME/.fugaro-ceremony/identity.tfvars" -out="$HOME/.fugaro-ceremony/app.tfplan"
+```
+
+Expect `Plan: 2 to add, 0 to change, 0 to destroy`: `google_firebase_apple_app.fugaro` and
+`google_firebase_android_app.fugaro`, plus the new output `web_api_key`. If the rotation reminder was never
+applied, its alert policy and uptime check are added too and the expiry alert changes: `4 to add, 1 to change,
+0 to destroy`. A new `image` is one more change. Anything else, or any destroy, means stop. Then apply that
+plan, delete it (it holds the secrets) and read the app's public API key:
+
+```sh
+terraform -chdir=ee/identitysvc/terraform apply "$HOME/.fugaro-ceremony/app.tfplan"
+rm "$HOME/.fugaro-ceremony/app.tfplan"
+terraform -chdir=ee/identitysvc/terraform output -raw web_api_key
+```
+
+**The Android signing fingerprint** comes later: `npx eas-cli credentials --platform android`, run in `mobile/`,
+prints it. Add it to `identity.tfvars` as `android_sha1_fingerprints = ["AA:BB:..."]` (and
+`android_sha256_fingerprints`), then plan and apply again: `0 to add, 1 to change, 0 to destroy`.
+
+**What registration does for each provider:**
+
+- **Apple:** enough. Firebase takes the native sheet's token, whose audience is the bundle id.
+- **Google:** not enough. The token's audience is an OAuth client id. In project `fugaro-identity`, under
+  **Google Auth Platform → Clients**, check for an iOS client with the bundle id and an Android client with the
+  package and SHA-1, and create what is missing. A client from another project works only once its id is in the
+  Firebase console, under **Authentication → Sign-in method → Google**, in the list of client IDs from external
+  projects. Terraform has no field for that list.
+- **Microsoft:** changes nothing. Firebase does not document taking a Microsoft token from a native sign-in;
+  Check 733 measures it.
