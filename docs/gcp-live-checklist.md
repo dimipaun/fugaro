@@ -31318,7 +31318,7 @@ fugaro update --project fugaro 2>&1 | tee ~/check1730-2.txt
 
 ## Check 1740: move, empty, refill and rename pools (project `sandbox`, never `belong`; run by you; **RUN 2026-12-28: FAIL at step 2**)
 
-**RUN 2026-12-28: FAIL.** Owner-run on 0.51.0 (`sandbox`, `dimipaun/fugarosandbox2`). Steps 1, 3, 4 and 5 passed (run `20261229-044132-4839` served by `check-a`, no warning; both renames). Step 2 failed: the launch on the empty pool (run `20261229-041703-4fb3`, cancelled) printed no `pool check-a is empty: add an account`.
+**RUN 2026-12-28: FAIL.** Owner-run on 0.51.0 (`sandbox`, `dimipaun/fugarosandbox2`). Steps 1, 3, 4 and 5 passed (run `20261229-044132-4839` served by `check-a`, no warning; both renames). Step 2 failed: the launch on the empty pool (run `20261229-041703-4fb3`, cancelled) printed no `pool check-a is empty: add an account`. The route was `launcher-pool → pool:check-a` with no pool of the launcher's own; owner 2026-12-29: warn in that case (#7325), then rerun step 2.
 
 [`docs/pool-management/`](pool-management/implementation-plan.md), its **Check 1740**, U1 of the
 reconciliation. **Owner-run**, on a release build carrying it (a development build always holds an empty
