@@ -24,6 +24,7 @@ import test from 'node:test';
 import { createComposer } from '../text/index.js';
 
 import {
+  isShareLink,
   SHARE_CODES,
   SHARE_KINDS,
   SHARE_PREFIX,
@@ -247,4 +248,11 @@ test("the receiver refuses a wiring that is not X2's composer, or a prefix or re
   assert.throws(() => createShareReceiver({ composer: { change: () => ({ ok: true }) } }), TypeError);
   assert.throws(() => createShareReceiver({ composer: createComposer(), prefix: '' }), TypeError);
   assert.throws(() => createShareReceiver({ composer: createComposer(), readFile: 'not a function' }), TypeError);
+});
+
+test('only the share extension’s own link is one, and an invitation that quotes it is not', () => {
+  assert.equal(isShareLink('fugaro://dataUrl=fugaroShareKey?nonce=1#text'), true);
+  for (const url of ['https://join.fugaro.dev/#fugaro://dataUrl=fugaroShareKey#text', 'https://join.fugaro.dev/#x', 'fugaro://', null, undefined]) {
+    assert.equal(isShareLink(url), false, String(url));
+  }
 });

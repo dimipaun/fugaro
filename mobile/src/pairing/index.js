@@ -6,7 +6,7 @@
 // **What a screen gets from here, and what it does not.** `pairProject` runs the
 // whole flow and hands back C2's session or a refusal code; `screenFor` turns any
 // code -- this flow's, the payload's or C1's -- into the one screen a person
-// reads; `readPairingPayload` is exported for the scan preview, which shows what
+// reads; `readInvite` is exported for the preview, which shows what a link or
 // a code names before the person confirms. What is **not** exported is the
 // transport: no request builder, no response parser, no `fetch`. A screen
 // orchestrates a pairing; it cannot hand a token to a URL of its own, because
@@ -19,5 +19,6 @@
 // (`errors.js`).
 
 export { PAYLOAD_VERSION, PAYLOAD_CODES, readPairingPayload } from './payload.js';
-export { PAIR_CODES, pairProject } from './session.js';
+export { isInviteUrl, readInvite } from './link.js';
+export { PAIR_CODES, lookupInvite, pairProject } from './session.js';
 export { PAIRING_SCREENS, screenFor } from './errors.js';

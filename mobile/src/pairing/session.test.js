@@ -12,6 +12,7 @@
 
 import assert from 'node:assert/strict';
 import { createPrivateKey, createPublicKey, randomBytes, createHash, sign as nodeSign } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { MemorySecureStore } from '../accounts/secure-store.js';
@@ -22,6 +23,7 @@ import { encodeBase64url } from './base64url.js';
 import {
   PAIR_CODES,
   buildPairRequest,
+  lookupInvite,
   parsePairResponse,
   pairProject,
   pickIdentity,
@@ -324,4 +326,104 @@ test('the answer is read as the session’s bootstrap values, or refused', () =>
   assert.equal(parsePairResponse({ status: 200, body: sessionBody({ refresh_token: '' }), consumerKeyFingerprint: CONSUMER_FINGERPRINT }).code, PAIR_CODES.BAD_RESPONSE);
   assert.equal(parsePairResponse({ status: 200, body: sessionBody({ expires_in: 0 }), consumerKeyFingerprint: CONSUMER_FINGERPRINT }).code, PAIR_CODES.BAD_RESPONSE);
   assert.equal(parsePairResponse({ status: 200, body: sessionBody({ consumer_public_key: 'short' }), consumerKeyFingerprint: CONSUMER_FINGERPRINT }).code, PAIR_CODES.BAD_RESPONSE);
+});
+
+const WIRE = JSON.parse(readFileSync(new URL('../../../shared/mobile-session/vectors.json', import.meta.url), 'utf8')).wire;
+
+function link(over = {}) {
+  const fields = {
+    v: 1, project_id: 'fugaro-example', endpoint: ENDPOINT, email: EMAIL, nonce: NONCE, consumer_key_fingerprint: CONSUMER_FINGERPRINT, ...over,
+  };
+  return `https://join.fugaro.dev/#${encodeBase64url(Buffer.from(JSON.stringify(fields)))}`;
+}
+
+const found = (over = {}) => fetchOnce({ status: 200, body: JSON.stringify({ ...WIRE.invite_lookup_response, ...over }) });
+
+test('a lookup sends the contract’s request for the invited identity, and reads its answer', async () => {
+  const { options, devicePort, sessionPort, seen } = harness({ text: link(), fetch: found() });
+  assert.deepEqual(await lookupInvite(options), {
+    ok: true, projectId: 'fugaro-example', role: 'operator', expiresAt: Date.parse('2026-12-05T09:00:00Z'),
+  });
+  assert.deepEqual(seen, [{ audience: ENDPOINT, challenge: NONCE, identityId: GOOGLE.id }]);
+  const [{ url, init }] = options.fetch.calls;
+  assert.equal(url, `${ENDPOINT}/mobile/v1/invite`);
+  assert.equal(init.redirect, 'error');
+  assert.equal(init.credentials, 'omit');
+  const sent = JSON.parse(init.body);
+  assert.deepEqual(Object.keys(sent).sort(), Object.keys(WIRE.invite_lookup_request).sort());
+  assert.deepEqual(sent, { assertion: 'assertion.jwt', endpoint: ENDPOINT, nonce: NONCE });
+  assert.deepEqual([...devicePort.keys(), ...sessionPort.keys()], []);
+});
+
+test('a lookup refuses another project’s answer, and one it cannot read', async () => {
+  for (const [change, field] of [
+    [{ project_id: 'another' }, 'project_id'],
+    [{ project_id: '' }, 'project_id'],
+    [{ role: '' }, 'role'],
+    [{ role: 'x\ny' }, 'role'],
+    [{ expires_at: 'soon' }, 'expires_at'],
+    [{ expires_at: undefined }, 'expires_at'],
+  ]) {
+    const refused = await lookupInvite(harness({ text: link(), fetch: found(change) }).options);
+    assert.deepEqual(refused, { ok: false, code: PAIR_CODES.BAD_RESPONSE, field });
+  }
+});
+
+test('a lookup keeps the service’s code, and tells offline apart from sign in again', async () => {
+  const ask = (over) => lookupInvite(harness({ text: link(), ...over }).options);
+  const expired = await ask({ fetch: fetchOnce({ status: 403, body: '{"code":"invite_expired","message":"m"}' }) });
+  assert.equal(expired.code, 'invite_expired');
+  assert.equal('message' in expired, false);
+  const old = await ask({ fetch: fetchOnce({ status: 403, body: '{"code":"auth_too_old"}' }) });
+  assert.equal(old.identityId, GOOGLE.id);
+  assert.equal((await ask({ fetch: fetchOnce({ status: 503, body: '<html>' }) })).code, PAIR_CODES.UNKNOWN_CODE);
+  assert.equal((await ask({ fetch: async () => { throw new Error(NONCE); } })).code, PAIR_CODES.NETWORK);
+
+  const unasked = found();
+  for (const [code, expected] of [
+    ['network', PAIR_CODES.NETWORK],
+    ['sign-in-again', PAIR_CODES.SIGN_IN_AGAIN],
+    ['assertion-absent', PAIR_CODES.ASSERTION_ABSENT],
+  ]) {
+    const refused = await ask({ fetch: unasked, assertionFor: async () => ({ ok: false, code }) });
+    assert.deepEqual(refused, { ok: false, code: expected, field: 'assertion', identityId: GOOGLE.id });
+  }
+  const other = await ask({ fetch: unasked, identities: { list: async () => ({ ok: true, identities: [MICROSOFT] }) } });
+  assert.equal(other.code, PAIR_CODES.NO_IDENTITY);
+  assert.equal(unasked.calls.length, 0, 'the project is not asked without an assertion');
+});
+
+test('a link pairs as a code does, and never another project than the one it names', async () => {
+  const paired = await pairProject(harness({ text: link() }).options);
+  assert.equal(paired.entry.project_id, 'fugaro-example');
+
+  const { options, devicePort, sessionPort } = harness({ text: link({ project_id: 'another' }) });
+  const refused = await pairProject(options);
+  assert.equal(refused.code, PAIR_CODES.BAD_RESPONSE);
+  assert.equal(refused.field, 'project_id');
+  assert.deepEqual([...devicePort.keys(), ...sessionPort.keys()], []);
+});
+
+test('a key held from an earlier pairing is replaced, but never by another address', async () => {
+  const again = harness({ text: link(), heldEndpoint: async () => ENDPOINT });
+  const store = new DeviceKeyStore({ port: again.devicePort, ed25519 });
+  await store.create('fugaro-example');
+  assert.equal((await pairProject(again.options)).ok, true);
+  const sent = JSON.parse(again.options.fetch.calls[0].init.body);
+  assert.equal(encodeBase64url((await store.publicKey('fugaro-example')).publicKey), sent.device_public_key);
+
+  for (const [text, calls] of [[link(), 0], [qr(), 1]]) {
+    const other = harness({ text, heldEndpoint: async () => 'https://other.fugaro.example' });
+    const held = new DeviceKeyStore({ port: other.devicePort, ed25519 });
+    const before = await held.create('fugaro-example');
+    assert.equal((await pairProject(other.options)).code, PAIR_CODES.HELD_ELSEWHERE);
+    assert.equal(other.options.fetch.calls.length, calls);
+    assert.deepEqual((await held.publicKey('fugaro-example')).publicKey, before.publicKey);
+  }
+});
+
+test('an engine with no secure random source stops the pairing before anything is sent', async () => {
+  const { options } = harness({ ed25519: { ...ed25519, utils: { randomSecretKey: () => { throw new Error('no crypto'); } } } });
+  assert.equal((await pairProject(options)).code, PAIR_CODES.BAD_CONFIG);
+  assert.equal(options.fetch.calls.length, 0);
 });

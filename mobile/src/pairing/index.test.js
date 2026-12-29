@@ -20,7 +20,10 @@ const SURFACE = Object.freeze([
   'PAIR_CODES',
   'PAYLOAD_CODES',
   'PAYLOAD_VERSION',
+  'isInviteUrl',
+  'lookupInvite',
   'pairProject',
+  'readInvite',
   'readPairingPayload',
   'screenFor',
 ]);

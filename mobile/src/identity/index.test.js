@@ -15,6 +15,8 @@ import * as identity from './index.js';
 test('the door exports the store, the providers and the relay question, and no port', () => {
   assert.deepEqual(Object.keys(identity).sort(), [
     'APPLE_RELAY_DOMAIN',
+    'ASSERTION_REFUSALS',
+    'HTTP_CODES',
     'IDENTITY_CODES',
     'IDENTITY_SERVICE',
     'IdentityStore',
@@ -22,7 +24,9 @@ test('the door exports the store, the providers and the relay question, and no p
     'PASSWORD_PROVIDER',
     'PROVIDERS',
     'PROVIDER_CODES',
+    'bounded',
     'createAssertionFor',
+    'isLapsed',
     'isProvider',
     'isRelayAddress',
   ]);

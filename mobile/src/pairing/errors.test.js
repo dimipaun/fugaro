@@ -31,6 +31,10 @@ const ALL_CODES = Object.freeze([
   'unknown_code',
   'bad_config',
   'store_failed',
+  'sign_in_again',
+  'held_elsewhere',
+  'invite_used_here',
+  'bad_link',
 ]);
 
 test('every code a pairing can produce has a screen, and screenFor never answers nothing', () => {
@@ -64,7 +68,7 @@ test('C1’s refusals are spelled out, not left to the generic fallback', () => 
     assert.equal(PAIRING_SCREENS[code], null, `${code} is composed by screenFor`);
   }
   // The three the plan names by their prompt.
-  assert.equal(screenFor('auth_too_old').body.includes('Sign out and sign in again'), true);
+  assert.equal(screenFor('auth_too_old').body.includes('Sign in again'), true);
   assert.equal(screenFor('not_a_member').title, 'Not a member');
   assert.equal(screenFor('nonce_expired').title, 'Code expired');
   assert.equal(screenFor('mobile_disabled').title, 'Mobile access is off');
@@ -85,6 +89,12 @@ test('provider_not_accepted names the providers the project accepts', () => {
   const clean = screenFor('provider_not_accepted', { acceptedProviders: ['google', 'google', 42, null] });
   assert.equal(clean.body.includes('google'), true);
   assert.equal(clean.body.includes('42'), false);
+});
+
+test('offline and a lapsed sign-in read apart, and no screen asks for a code to be scanned again', () => {
+  assert.notEqual(screenFor(PAIR_CODES.NETWORK).title, screenFor(PAIR_CODES.SIGN_IN_AGAIN).title);
+  assert.match(screenFor(PAIR_CODES.NETWORK).body, /connection/);
+  for (const code of ALL_CODES) assert.doesNotMatch(screenFor(code).body, /scan the/, code);
 });
 
 test('the relay prompt is the plan’s own sentence', () => {

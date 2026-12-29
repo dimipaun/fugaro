@@ -1,0 +1,363 @@
+// SPDX-License-Identifier: LicenseRef-Fugaro-Subscription
+// See mobile/LICENSE.md for the terms.
+// The pairing controller over the real parser, pairing flow, identity store and
+// password sign-in: only the network and the Keychain are fakes.
+
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import test from 'node:test';
+
+import { ed25519 } from '@noble/curves/ed25519.js';
+
+import { MemorySecureStore } from '../accounts/index.js';
+import { PairedListStore } from '../continuity/index.js';
+import { passwordProject } from '../identity/fake.js';
+import { createAssertionFor } from '../identity/index.js';
+import { encodeBase64url } from '../pairing/base64url.js';
+import { DeviceKeyStore } from '../session/devicekey.js';
+import { signOutEverywhere } from '../session/index.js';
+import { ProjectSessionStore } from '../session/refresh.js';
+import { ACTIONS, STEPS, createPairedProjects, createPairing, isPageOpen, watchInviteLinks } from './index.js';
+
+const EMAIL = 'dana@example.test';
+const OTHER = 'lee@example.test';
+const WORD = 'synthetic-word';
+const ENDPOINT = 'https://mobile.example.test';
+const CONSUMER_KEY = new Uint8Array(32).fill(3);
+const nonceOf = (fill) => encodeBase64url(new Uint8Array(32).fill(fill));
+
+function fieldsOf({ fill = 7, ...over } = {}) {
+  return {
+    endpoint: ENDPOINT,
+    email: EMAIL,
+    nonce: nonceOf(fill),
+    consumer_key_fingerprint: createHash('sha256').update(CONSUMER_KEY).digest('base64url'),
+    ...over,
+  };
+}
+const linkOf = (over) => `https://join.fugaro.dev/#${encodeBase64url(Buffer.from(JSON.stringify({ v: 1, project_id: 'fugaro-example', ...fieldsOf(over) })))}`;
+const qrOf = (over) => JSON.stringify({ v: 2, ...fieldsOf(over) });
+
+const LOOKUP = { project_id: 'fugaro-example', role: 'operator', expires_at: '2026-12-05T09:00:00Z' };
+const SESSION = {
+  project_id: 'fugaro-example',
+  endpoint: ENDPOINT,
+  database_url: 'https://db.example.test',
+  api_key: 'synthetic-api-key',
+  role: 'operator',
+  policy: { costly_modes: [], biometric_on_costly: false, compact_threshold_percent: 0, crash_reports: false },
+  consumer_public_key: encodeBase64url(CONSUMER_KEY),
+  refresh_token: 'synthetic-project-refresh',
+  custom_token: 'synthetic-custom',
+  expires_in: 3600,
+};
+
+const answer = (status, body) => ({ status, text: async () => JSON.stringify(body) });
+const refusal = (code, more = {}) => answer(403, { code, message: 'm', ...more });
+
+async function build(t, { signedIn = [EMAIL], scanner, port = new MemorySecureStore(), project: shared } = {}) {
+  const project = shared ?? passwordProject(t, { [EMAIL]: { password: WORD, confirmed: true }, [OTHER]: { password: WORD, confirmed: true } });
+  const { identities } = project;
+  if (shared === undefined) for (const email of signedIn) await identities.signInWithPassword({ email, password: WORD });
+  const asked = [];
+  /** What each route answers; a test replaces one. */
+  const routes = {
+    assertion: () => answer(200, { assertion: 'synthetic.assertion.jws' }),
+    invite: () => answer(200, LOOKUP),
+    pair: () => answer(200, SESSION),
+    'revoke-self': () => answer(200, {}),
+  };
+  const fetch = async (url, init) => {
+    const route = url.split('/').at(-1);
+    asked.push({ route, url, body: JSON.parse(init.body) });
+    return routes[route]();
+  };
+  const deviceKey = new DeviceKeyStore({ port, ed25519 });
+  const projectStore = new ProjectSessionStore(port);
+  const list = new PairedListStore({ port });
+  const projects = createPairedProjects({ identities, list, projectStore, deviceKey });
+  const ports = { identities, assertionFor: createAssertionFor({ identities, fetch }), deviceKey, projectStore, ed25519, fetch };
+  const pairing = createPairing({ ports, projects, scanner });
+  const seen = [];
+  pairing.subscribe(() => seen.push(pairing.state()));
+  const signIn = async (email) => {
+    const { visit } = pairing.state();
+    visit.setEmail(email);
+    visit.setPassword(WORD);
+    await visit.submit();
+  };
+  return { ...project, project, pairing, projects, list, port, routes, asked, seen, signIn, fetch, names: () => asked.map(({ route }) => route) };
+}
+
+const step = (pairing) => pairing.state().step;
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+const offline = () => {
+  throw new Error('offline');
+};
+
+test('an opened link sends nothing, then asks, then pairs with a fresh assertion', async (t) => {
+  const { pairing, projects, asked, names, seen, port } = await build(t);
+  pairing.open(linkOf());
+  assert.equal(step(pairing), STEPS.OFFER);
+  assert.deepEqual(pairing.state().invite, { email: EMAIL, host: 'mobile.example.test', pairsAtOnce: false });
+  await tick();
+  assert.deepEqual(names(), [], 'nothing leaves the phone before a tap');
+
+  await pairing.proceed();
+  assert.equal(step(pairing), STEPS.ACCEPT);
+  assert.deepEqual(pairing.state().found, { projectId: 'fugaro-example', role: 'operator', expiresAt: Date.parse(LOOKUP.expires_at) });
+  assert.deepEqual(names(), ['assertion', 'invite']);
+
+  await Promise.all([pairing.accept(), pairing.accept()]);
+  assert.equal(step(pairing), STEPS.PAIRED);
+  assert.deepEqual(pairing.state().paired, { projectId: 'fugaro-example', saved: true });
+  assert.deepEqual(names(), ['assertion', 'invite', 'assertion', 'pair'], 'once, and with its own assertion');
+  assert.equal(asked[2].body.challenge, nonceOf(7));
+
+  const [held] = await projects.all();
+  assert.equal(held.session.project_id, 'fugaro-example');
+  // The nonce is in what was sent, and nowhere a screen, a log or a store reads.
+  assert.equal(JSON.stringify(seen).includes(nonceOf(7)), false);
+  const stored = await Promise.all(port.keys().map((key) => port.getItem(key)));
+  assert.equal(stored.join().includes(nonceOf(7)), false);
+  pairing.back();
+  assert.equal(isPageOpen(pairing.state()), false);
+});
+
+test('another account is named, the invited one is added, and the invitation goes on', async (t) => {
+  const { pairing, names, signIn } = await build(t, { signedIn: [OTHER] });
+  pairing.open(linkOf());
+  await pairing.proceed();
+  assert.equal(step(pairing), STEPS.ACCOUNT);
+  assert.deepEqual(pairing.state().held, [OTHER]);
+  assert.deepEqual(names(), [], 'the project is told nothing of the other account');
+
+  // Leaving the sign-in comes back to the same invitation.
+  const left = pairing.addAccount();
+  pairing.back();
+  await left;
+  assert.equal(step(pairing), STEPS.ACCOUNT);
+
+  const added = pairing.addAccount();
+  // The mail app sends the person back through the link: the sign-in stays.
+  const { visit } = pairing.state();
+  pairing.open(linkOf());
+  assert.equal(pairing.state().visit, visit);
+  await signIn(EMAIL);
+  await added;
+  assert.equal(step(pairing), STEPS.ACCEPT);
+  assert.equal(pairing.state().visit, null);
+});
+
+test('offline keeps the invitation and can be tried again, at either request', async (t) => {
+  const { pairing, routes } = await build(t);
+  pairing.open(linkOf());
+  for (const route of ['assertion', 'invite']) {
+    const works = routes[route];
+    routes[route] = offline;
+    await (step(pairing) === STEPS.OFFER ? pairing.proceed() : pairing.act());
+    assert.equal(pairing.state().refusal.code, 'network', route);
+    assert.equal(pairing.state().refusal.action, ACTIONS.RETRY);
+    routes[route] = works;
+  }
+  await pairing.act();
+  assert.equal(step(pairing), STEPS.ACCEPT);
+  const works = routes.pair;
+  routes.pair = offline;
+  await pairing.accept();
+  assert.equal(pairing.state().refusal.code, 'network');
+  routes.pair = works;
+  await pairing.act();
+  assert.equal(step(pairing), STEPS.PAIRED);
+});
+
+test('a second try after a lost answer does not accuse somebody else', async (t) => {
+  for (const [first, code] of [[offline, 'invite_used_here'], [null, 'invite_used']]) {
+    const { pairing, routes } = await build(t);
+    pairing.open(linkOf());
+    await pairing.proceed();
+    if (first !== null) {
+      routes.pair = first;
+      await pairing.accept();
+    }
+    routes.pair = () => refusal('invite_used');
+    await (first === null ? pairing.accept() : pairing.act());
+    assert.equal(pairing.state().refusal.code, code);
+    assert.equal(pairing.state().refusal.action, null);
+  }
+});
+
+test('a lapsed sign-in is not offline: it opens the same account’s sign-in and goes on', async (t) => {
+  const { pairing, routes, signIn } = await build(t);
+  const works = routes.assertion;
+  routes.assertion = () => answer(401, { error: { code: 'unverified_id_token' } });
+  pairing.open(linkOf());
+  await pairing.proceed();
+  assert.equal(pairing.state().refusal.code, 'sign_in_again');
+  assert.equal(pairing.state().refusal.action, ACTIONS.SIGN_IN_AGAIN);
+
+  routes.assertion = works;
+  const resumed = pairing.act();
+  while (pairing.state().visit === null) await tick();
+  assert.equal(pairing.state().visit.state().email, EMAIL);
+  await signIn(EMAIL);
+  await resumed;
+  assert.equal(step(pairing), STEPS.ACCEPT);
+
+  routes.pair = () => refusal('auth_too_old');
+  await pairing.accept();
+  assert.equal(pairing.state().refusal.action, ACTIONS.SIGN_IN_AGAIN);
+});
+
+test('a final refusal shows its screen and drops the invitation', async (t) => {
+  const { pairing, routes, names } = await build(t);
+  for (const code of ['invite_expired', 'invite_void', 'strict_needs_admin']) {
+    routes.invite = () => refusal(code);
+    pairing.open(linkOf());
+    await pairing.proceed();
+    assert.equal(pairing.state().refusal.code, code);
+    assert.equal(pairing.state().refusal.action, null);
+    const sent = names().length;
+    await pairing.act();
+    assert.equal(names().length, sent);
+  }
+  routes.invite = () => refusal('provider_not_accepted', { accepted_providers: ['google.com'] });
+  pairing.open(linkOf());
+  await pairing.proceed();
+  assert.match(pairing.state().refusal.body, /google\.com/);
+
+  pairing.open('https://join.fugaro.dev/#cut');
+  assert.equal(pairing.state().refusal.code, 'bad_link');
+});
+
+test('a cancel or another link drops the invitation, whatever answers late', async (t) => {
+  const { pairing, routes, asked } = await build(t);
+  let release;
+  routes.invite = () => new Promise((resolve) => {
+    release = () => resolve(answer(200, LOOKUP));
+  });
+  const wait = async (asking) => {
+    while (release === undefined) await tick();
+    return asking;
+  };
+  pairing.open(linkOf());
+  let asking = pairing.proceed();
+  await wait();
+  pairing.back();
+  release();
+  await asking;
+  assert.equal(step(pairing), STEPS.HOME);
+
+  release = undefined;
+  pairing.open(linkOf());
+  asking = pairing.proceed();
+  await wait();
+  pairing.open(linkOf({ fill: 8, email: OTHER }));
+  release();
+  await asking;
+  assert.equal(step(pairing), STEPS.OFFER);
+  assert.equal(pairing.state().invite.email, OTHER);
+  assert.equal(asked.some(({ body }) => JSON.stringify(body).includes(nonceOf(8))), false);
+});
+
+test('a link that comes while another is pairing waits for it', async (t) => {
+  const { pairing, projects } = await build(t);
+  pairing.open(linkOf());
+  await pairing.proceed();
+  const pairs = pairing.accept();
+  pairing.back();
+  assert.equal(step(pairing), STEPS.PAIRING, 'a request that may have paired the phone is waited for');
+  pairing.open(linkOf({ fill: 8 }));
+  await pairs;
+  assert.equal(step(pairing), STEPS.OFFER);
+  assert.equal(pairing.state().notice, 'fugaro-example is paired.');
+  assert.equal((await projects.all()).length, 1);
+});
+
+test('a code is scanned only after a tap, and pairs with the pairing call alone', async (t) => {
+  let asks = 0;
+  const scanner = { allowed: false, ask: async () => { asks += 1; return scanner.allowed; }, openSettings() {} };
+  const { pairing, names } = await build(t, { scanner });
+  assert.equal(asks, 0);
+  await pairing.scan();
+  assert.equal(step(pairing), STEPS.CAMERA_OFF);
+  pairing.back();
+  assert.equal(step(pairing), STEPS.HOME);
+
+  scanner.allowed = true;
+  await pairing.scan();
+  assert.equal(step(pairing), STEPS.SCAN);
+  pairing.scanned(qrOf());
+  pairing.scanned(qrOf({ email: OTHER }));
+  assert.equal(pairing.state().invite.email, EMAIL, 'the camera reads on; the first code is kept');
+  await pairing.proceed();
+  assert.equal(step(pairing), STEPS.PAIRED);
+  assert.deepEqual(names(), ['assertion', 'pair']);
+
+  await pairing.scan();
+  pairing.scanned('https://example.test/');
+  assert.equal(pairing.state().refusal.title, 'Not a pairing code');
+  assert.equal((await build(t)).pairing.canScan, false);
+});
+
+test('after a restart the project is known, can be signed out, and can be paired again', async (t) => {
+  const first = await build(t);
+  first.pairing.open(linkOf());
+  await first.pairing.proceed();
+  await first.pairing.accept();
+
+  const restarted = await build(t, { port: first.port, project: first.project });
+  const [held] = await restarted.projects.all();
+  assert.equal(held.project_id, 'fugaro-example');
+  assert.equal((await first.identities.list()).identities[0].id, held.identity);
+  assert.equal((await signOutEverywhere({ projects: [held], fetch: restarted.fetch })).ok, true);
+  assert.deepEqual(restarted.names(), ['revoke-self']);
+
+  restarted.pairing.open(linkOf({ fill: 8 }));
+  await restarted.pairing.proceed();
+  await restarted.pairing.accept();
+  assert.equal(step(restarted.pairing), STEPS.PAIRED);
+  assert.equal((await restarted.list.read(held.identity)).entries.length, 1);
+
+  // Another host may not take the project over.
+  restarted.pairing.open(linkOf({ fill: 9, endpoint: 'https://elsewhere.example.test' }));
+  await restarted.pairing.proceed();
+  await restarted.pairing.accept();
+  assert.equal(restarted.pairing.state().refusal.code, 'held_elsewhere');
+});
+
+test('a list that cannot be read is an error to a sign-out, and a pairing it could not keep says so', async (t) => {
+  const { pairing, projects, list, identities } = await build(t);
+  list.read = async () => ({ ok: false, code: 'store-failed' });
+  pairing.open(linkOf());
+  await pairing.proceed();
+  await pairing.accept();
+  assert.deepEqual(pairing.state().paired, { projectId: 'fugaro-example', saved: false });
+  await assert.rejects(projects.all(), /store-failed/);
+  identities.list = async () => ({ ok: false, code: 'unreadable-records' });
+  await assert.rejects(projects.all(), /unreadable-records/);
+});
+
+test('links are taken at a cold start and while running, and no other link is', () => {
+  let listener;
+  let cleared = 0;
+  const taken = [];
+  const linking = {
+    getLinkingURL: () => linkOf(),
+    clearInitialURL: () => { cleared += 1; },
+    addListener: (name, given) => {
+      assert.equal(name, 'onURLReceived');
+      listener = given;
+      return { remove: () => { listener = null; } };
+    },
+  };
+  const stop = watchInviteLinks({ linking, onLink: (url) => taken.push(url) });
+  assert.deepEqual(taken, [linkOf()]);
+  for (const url of ['fugaro://', 'fugaro://dataUrl=key#text', 'https://join.fugaro.dev.example.test/#x', null]) listener({ url });
+  assert.equal(taken.length, 1);
+  assert.equal(cleared, 1, 'a share’s link is left for its own reader');
+  listener({ url: linkOf() });
+  assert.equal(taken.length, 2, 'the same link opened again is told again');
+  stop();
+  assert.equal(listener, null);
+});
