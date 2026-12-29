@@ -196,8 +196,7 @@ func TestDocsCheck181IsRetired(t *testing.T) {
 // T1.4 is the owner running this section and no other document holds its steps.
 // Each sentence here is one no offline run can produce: what the token's own
 // identity is, whether the scopes are enough to approve and merge, what a
-// repository added to the Bitbucket project afterwards does, and what a second
-// machine without the allow-list entry plans.
+// repository added to the Bitbucket project afterwards does.
 func TestDocsCheck180StatesWhatOnlyATokenSettles(t *testing.T) {
 	register := readDoc(t, liveChecksDoc)
 	i := strings.Index(register, "\n## Check 180:")
@@ -243,15 +242,8 @@ func TestDocsCheck180StatesWhatOnlyATokenSettles(t *testing.T) {
 		"the script does not launch that run until it has seen the refusal",
 		"`CHECK180_ROTATION_SECONDS`",
 		"the rotation's row reads **UNVERIFIED**",
-		// U5 and D467: the second machine, and the command that shows what it
-		// would do without the entry.
-		"`fugaro update --plan-only` **without** copying the `project_secrets` entry",
-		// The second machine's credentials, BY PATH: the step runs the CLI in a
-		// scratch home, so an ADC the check did not name would be looked for
-		// there and found nowhere -- and the step's row has to say which flag
-		// names the directory rather than report a pass it cannot make.
-		"`--gcloud-config <dir>`",
-		"**no credential is copied** into the scratch home",
+		// The live test opens its pull requests against `master`.
+		"`--repo` needs a `master` base branch",
 		// What the script's installation guard actually is. The reader decides,
 		// from this paragraph, whether to point at an installation a check that
 		// stores a project-wide secret, launches billed runs, pushes and merges

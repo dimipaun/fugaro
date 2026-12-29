@@ -1063,7 +1063,7 @@ probe account carries predefined grants only).
 | 177 | The app after the grace ([`docs/subscriptions/`](subscriptions/implementation-plan.md), its Check 177, written by task **S3.6** and run by you in task **S6.4**; [lapse-read-only/spec.md](lapse-read-only/spec.md) §4 and §7; **T12**, **D436**, **D523** and **D111/D232**): after the grace, cancel through the mailbox works — with the paid orchestrator agent stopped, since it may not depend on it — the kill switch works, and launch and configuration changes are refused at the mailbox client; `SECRET_ITEMS` is still the two items it was. **It does not apply until enforcement ships (D523)** | See "Check 177" below; **you** run it, on your own phone and installation, with an app build carrying **S6.3** and the enforcement release, and **no agent runs any step of it** | The app's key screen cleared. **USER-RUN, NOT RUN.** |
 | 178 | The coordinator's key-gated sweep job ([`docs/subscriptions/`](subscriptions/implementation-plan.md), its Check 178, registered by task **S3.6** and run by you in task **S1.10**; **D524**, **O4** and the plan's S1.9): on a sandbox installation the coordinator's job runs the image built with the `ee` tag and mounts **no** key secret; one sweep's log shows the paid build rather than the core stub (E1.1, D522); and `fugaro coordinator status --from-store --all --json --project <name>` and the console's project view read the same stored view, with no key. **DEFERRED until enforcement**: a key check and its refusal come only with enforcement, so the two halves above are what can be read | See "Check 178" below; **you** run it, on a sandbox installation only, and **no agent runs any step of it** | One `fugaro update` and one sweep; no project written and no credential minted. **USER-RUN, NOT RUN.** |
 | 179 | The merchant's test mode and the staging pair ([`docs/subscriptions/`](subscriptions/implementation-plan.md), its Check 179, written by task **S3.6** and run by you in task **S3.7**; the design's §5 and §2's second rule; **D442**, **T25** and **T26**): a purchase in the merchant's **test mode** mints a **staging** key production verifiers refuse and the sandbox installation reads; the same event delivered twice mints once; a renewal issues 30 days before the current key expires and a seat change reissues; and a cancellation stops the reissue while the key in hand keeps working until it expires | See "Check 179" below; **you** run it, in the merchant's test mode, with the service's staging key id only, and **no agent runs any step of it** | The test-mode subscription cancelled in the merchant's dashboard; the staging keys are the sandbox's and may stay. **USER-RUN, NOT RUN.** |
-| 180 | One Bitbucket project or workspace access token serving many repositories, live ([`docs/bitbucket-workspace-token/`](bitbucket-workspace-token/implementation-plan.md), its Check 180, written by task **T1.3** and run by you in task **T1.4**; the reconciliation's **U1**–**U7**, **F3**, and D468 = no): on a sandbox installation and a **Premium** sandbox workspace, a **project access token** with `repository:write` and `pullrequest:write` is allow-listed for two sandbox repositories and stored project-wide, each repository's `fugaro update` **asks nothing**, and one run per repository is recorded — a clone and a push the token authenticates, the pull request it opens and that pull request's author, `TestLiveBitbucket` and `GET /2.0/user`, whether **approve and merge** work with those scopes, and whether a repository **added to the Bitbucket project afterwards** is reachable; then the token is rotated and **the next run uses the new version**, and a second machine without the entry records what `fugaro update --plan-only` plans. It is the only place this path is ever measured with such a token: nothing offline can say what a Bitbucket token authenticates | See "Check 180" below; **you** run it, on a sandbox installation and a **Premium** sandbox workspace only — `--workspace`, which defaults to the owner's **`dimi_bmb`** and every repository named has to be in — **never `belong`**, with the token file you name and the script never printing it — every argument is required, and the section below says what each is: `scripts/live-checks/check180.sh --installation <sandbox> --token-file <the token file> --repo <owner/name>=<checkout path> --repo <owner/name>=<checkout path> --probe-repo <owner/name>`. Its dry driver is `scripts/live-checks/check180_test.sh`, and **no agent runs any step of it** | A Premium sandbox workspace, one project access token created there with the two write scopes, two sandbox repositories in one Bitbucket project, one run per repository, one rotation and one approve-and-merge; the script's own Restore says what it leaves behind. **USER-RUN, NOT RUN.** |
+| 180 | One Bitbucket project or workspace access token serving many repositories, live ([`docs/bitbucket-workspace-token/`](bitbucket-workspace-token/implementation-plan.md), its Check 180, written by task **T1.3** and run by you in task **T1.4**; the reconciliation's **U1**–**U7**, **F3**, and D468 = no): on a sandbox installation and a **Premium** sandbox workspace, a **project access token** with `repository:write` and `pullrequest:write` is allow-listed for two sandbox repositories and stored project-wide, each repository's `fugaro update` **asks nothing**, and one run per repository is recorded — a clone and a push the token authenticates, the pull request it opens and that pull request's author, `TestLiveBitbucket` and `GET /2.0/user`, whether **approve and merge** work with those scopes, and whether a repository **added to the Bitbucket project afterwards** is reachable; then the token is rotated and **the next run uses the new version**. It is the only place this path is ever measured with such a token: nothing offline can say what a Bitbucket token authenticates | See "Check 180" below; **you** run it, on a sandbox installation and a **Premium** sandbox workspace only — `--workspace`, which defaults to the owner's **`dimi_bmb`** and every repository named has to be in — **never `belong`**, with the token file you name and the script never printing it — every argument is required, and the section below says what each is: `scripts/live-checks/check180.sh --installation <sandbox> --token-file <the token file> --repo <owner/name>=<checkout path> --repo <owner/name>=<checkout path> --probe-repo <owner/name>`. Its dry driver is `scripts/live-checks/check180_test.sh`, and **no agent runs any step of it** | A Premium sandbox workspace, one project access token created there with the two write scopes, two sandbox repositories in one Bitbucket project, one run per repository, one rotation and one approve-and-merge; the script's own Restore says what it leaves behind. **USER-RUN, NOT RUN.** |
 | 181 | A Bitbucket shared project job end to end and the allow-list refusal | **RETIRED.** The profile keys and the two publish-side checks it measured are gone; a Bitbucket shared-job check is future work | Nothing. **RETIRED.** |
 | 190 | git fetch, a blobless clone and a >32 MiB push through a throwaway, IAM-only Cloud Run proxy ([`docs/secrets-brokering/`](secrets-brokering/implementation-plan.md), its task **B0.4** and its "Checks 190–192"; the reconciliation's **F13**, **F14**, **U2**, **U7** and **U8**): against a sandbox Bitbucket repository, through a Cloud Run service deployed **with IAM required and no public invoker** — a **full clone** and a **blobless clone** (request count, bytes and time each), a **push above 32 MiB** on HTTP/1.1 (chunked) and what the front end answers, a **small push**, the **cold start** of the first git request after 35 idle minutes (D501: the service keeps scaling to zero), and what the front end does with a push held open past the service's **3600 s** timeout. It is the measurement S1's proxy is designed against: a large push that passes on HTTP/1.1 is what S1 is built on, and one that does not is what makes B1.5 serve h2c end to end | See "Check 190" below; **you** run it, on installation `fugaro` only (project `fugaro-dev`, region `us-east5`, hard-coded — the check refuses another installation), against a sandbox repository only, never `belong`, with the token file at mode `0600` that [secrets-brokering/check190-steps.md](secrets-brokering/check190-steps.md) writes; the script is `scripts/live-checks/check190.sh`, its own test `scripts/live-checks/check190_test.sh`, and **no agent runs any step of it** | One throwaway Cloud Run service with IAM required and no public invoker, the Artifact Registry repository and the image it is built into, the Secret Manager container that holds the sandbox repository's token for the proxy, its own staging bucket for the build's source, two grants to the installation's build account on those two only (registry writer, bucket object viewer), and one branch on the sandbox repository — every one of them deleted by the Restore, which asserts four counts read `0` and reads the bucket back; the installation's own `gs://fugaro-dev_cloudbuild` is not touched. **Wall clock, not money: about two hours at the terminal**, one build and one idle instance billed to the project while it runs. **USER-RUN. RUN 2026-10-30: FAILED — THE GATE** — the >32 MiB push answered **413** on HTTP/1.1, so S1 serves **h2c end to end** (B1.0, B1.5); the **3600 s** hold was **not measured** and the run's branch was left behind, both of them rows of the head that run read and both fixed afterwards (`f46ccf0a`, #1409), so what is left is a re-run of that row. The run's own facts are recorded in the section below. |
 | 191 | The Bitbucket proxy end to end ([`docs/secrets-brokering/`](secrets-brokering/implementation-plan.md), its task **B1.11** and its "Checks 190–192"; the reconciliation's **D493**; the plan's **G2**, **G4**, **G6** and **G7**): on installation `fugaro` with its credentials service on and a sandbox Bitbucket repository that is **on the credentials-service switch** (`agent.auth: cascade` for it, with a model credential in the service's bundle, its root re-applied) **and published with `proxy: true`** — the published half alone is **inert**: a repository off the switch holds its own Bitbucket token and is served by nothing — a throwaway run of that repository clones, commits one line, pushes its branch and opens its pull request **through the credentials service** — the job holds no Bitbucket token at all — and then the calls **that same run** makes are refused with the service's own words and **audited**: another repository (`other_repository`), a push to `main` (`other_ref`), a tag (`tag_ref`), a delete (`ref_delete`), a write to **another pull request of that same repository** (`other_pull_request` — a call naming another *repository* is refused for the repository before the pull-request rules are reached, so this attempt has to be a pull request of the run's own repository that is not the run's own), a merge and `/workspaces` (both `call_not_allowed`); a **review-only** run (launched with `--pr`, the working run's own pull request, which is what a review-mode recipe requires) has no branch of its own, so a push of it is refused and audited under one of the **two** classes `internal/gitproxy`'s rules can answer for a review identity — `read_only` (the installation's review-only job class, refused before the push's own rules are read) or `no_run_branch` (an identity that is not read-only and carries no `fb`) — and the row reads the class the service itself wrote rather than pinning one of the two; and a probe launched after its outcome node was **written by hand** is refused as an ended identity. Every row is a refusal, and only a run can ask for one: a run's identity is sealed to its own execution (a launch token and the job identity), so a call made from your machine is answered about **that** identity and not about a run's — which is why the check launches throwaway runs whose **own check command** makes the attempts and prints one line per attempt, **with no model in the loop at all**: the sandbox repository's `commands.test` is Check 191's probe (`scripts/live-checks/check191-probe.sh`, which you copy into that repository and name in its `fugaro.yaml`), and the runner runs it as shell, at the run's own identity and through the run's own loopback forwarder, before the run's first model call | See "Check 191" below; **you** run it, on installation `fugaro` only (project `fugaro-dev`, region `us-east5`, hard-coded, and a repository whose workspace is `belong` is refused by name), against **sandbox** Bitbucket repositories only, with the steps [secrets-brokering/check191-steps.md](secrets-brokering/check191-steps.md); the script is `scripts/live-checks/check191.sh`, its own test `scripts/live-checks/check191_test.sh`, and **no agent runs any step of it** — and `CHECK191_REPO` must be a sandbox repository that **carries the probe** (`scripts/live-checks/check191-probe.sh` copied into it and named in its own `commands.test`, the exact diff and command in the steps file): a repository that does not carry it is refused, exit `2`, rather than read as a proxy finding | Three throwaway runs of the sandbox repository (a working run, a review-only run and the ended-run probe), **one Realtime Database node** (`outcomes/<UTC epoch day>/<slug>/<run id>`, hand-written with your own credentials — the register's Check 95 step 3 is the same write — and deleted again by the restore, which reads it back), and the working run's branch and pull request, which **stay on the sandbox repository**: this check holds no Bitbucket credential of its own and cannot delete them. A run's own record stays, which is what `fugaro runs ls` shows. **Wall clock, not money: about 40 minutes per run** at the terminal. **USER-RUN, RUN 2026-11-17: PASSED for every pre-flip row it can measure** (exit `2`: `review-run` is the row the run could not measure — it is what set the exit code — while Check 192's `--after-flip` half and the `--dry-run` row are rows this mode never reaches, and the register's own section says what each is): it runs on the **released** build whose **runner** carries the proxy — **0.22.0**: 0.21.0 is the first tag holding `internal/credsvc/bitbucketproxy.go` (the plan's Levels table gives the proxy chain 0.15.0, which has no proxy to measure) and was cut **without** the runner's, which landed in the release after it (`internal/cli/recipes_skew.go`'s `proxySince`) — and not on a development build — a build from a checkout resolves no released credentials-service image to deploy (`internal/cli/init_credentials.go`, `resolveCredentialsImage`), so `fugaro version` must not print `dev`. |
@@ -13007,14 +13007,15 @@ scripts/live-checks/check180.sh --installation <sandbox> --token-file <the token
 
 `--token-file` is the file holding the project access token and nothing else, at mode 0600 — the one
 place the value lives. Each `--repo owner/name=<checkout path>` is one of the two allow-listed
-repositories and the checkout the check runs `fugaro update` in, one pair each.
+repositories and the checkout the check runs `fugaro update` in, one pair each. **The first
+`--repo` needs a `master` base branch**: the live test (step 5) opens its pull requests against it.
 `--probe-repo` is the sandbox repository added to the same Bitbucket project afterwards (step 7),
 which must **not** be in `project_secrets` and **must already exist** when you run the command: the
 check reads it with the token as one of the repositories that token has to reach, so a probe
 repository created after the command has started reads as a 404 and fails U3 on a run that has
 already launched billed runs and opened pull requests. `--workspace` names the sandbox workspace all
-three repositories have to be in and defaults to `dimi_bmb`; `--new-token-file`, `--source`,
-`--gcloud-config` and `--merge` are optional. The script plans first (`--dry-run` prints the plan and touches nothing) and
+three repositories have to be in and defaults to `dimi_bmb`; `--new-token-file`, `--source`
+and `--merge` are optional. The script plans first (`--dry-run` prints the plan and touches nothing) and
 refuses `belong` by name at every step — as `--installation`, as `--workspace`, as either
 repository's workspace, as the probe repository and as the installation `fugaro doctor --project`
 selects. That and one stop
@@ -13033,11 +13034,10 @@ the token is read from the file the owner names and handed to the CLI on stdin.
 **What the check settles** (the reconciliation's **U1**–**U5** and **U7**, and **F3**): the reading the
 whole Bitbucket workspace-token path rests on and that no offline test can produce — what a **project
 access token** with `repository:write` and `pullrequest:write` actually authenticates against
-Bitbucket Cloud, which is exactly what D468 = no leaves open. It is also where D490's sentence is
-seen: the token reaches the job itself, and a proxy that keeps it out of the job is designed in
-[secrets-brokering](secrets-brokering/README.md) and not built. The run's agent and every
-launcher of an allow-listed repository hold the token's value (F7), which is why this check runs on a
-**Premium** sandbox workspace and nowhere else.
+Bitbucket Cloud, which is exactly what D468 = no leaves open. A run's job holds no token: the
+credentials service keeps it in its bundle and its git proxy puts it on the run's requests
+([secrets-brokering](secrets-brokering/README.md)). The check still launches billed runs and merges
+with a many-repository token, so it runs on a **Premium** sandbox workspace and nowhere else.
 
 **What you do** (task T1.4; every step on the sandbox installation and a sandbox workspace, never
 `belong`):
@@ -13048,17 +13048,18 @@ launcher of an allow-listed repository hold the token's value (F7), which is why
    be edited later. Record the exact scope names Bitbucket's own page shows (U7), and have the two
    sandbox repositories of one Bitbucket project ready.
 2. **Allow-list and store the token.** Write the `project_secrets.bitbucket-token.allow_data_to`
-   entry naming the two repositories, run `fugaro update` so the project container exists, and store
-   it project-wide with
+   entry naming the two repositories, run `fugaro update`, and store
+   it in the credentials bundle with
    `fugaro creds set bitbucket-token < <token-file>`, which reads the value from
    stdin. The store reads no allow-list: with no entry the service serves the token to every Bitbucket
    repository of the project, and the entry narrows that (an empty list serves none); step 3 and the
    runs are where it is read.
-3. **`fugaro update` on each repository, and record that it asks nothing.** The name is
-   covered by the allow-list, so the prompt does not appear. This is the reading the second half of
+3. **`fugaro update` on each repository, and record that it asks nothing.** The token is
+   in the bundle, so no prompt and no `fugaro creds set bitbucket-token` line appears. An update
+   that says `git credential not checked` leaves the row UNVERIFIED. This is the reading the second half of
    D462 turns on: one token for many repositories, with no per-repository copy typed anywhere.
 4. **One run per repository.** Launch a run on each and record three things from it: the clone and the
-   push, which authenticate as `x-token-auth` with the token's value (U1); the pull request it opens,
+   push, which the service's proxy authenticates as `x-token-auth` with the token (U1); the pull request it opens,
    and the author's **name**, which is the token's (U2, D472 — every enrolled repository's pull
    requests carry that one author); and the run's own `fugaro runs ls --repo <owner/name> --json` row,
    where `pushed`, `branch` and `pr` say the push and the pull request happened. `fugaro run` returns
@@ -13070,7 +13071,8 @@ launcher of an allow-listed repository hold the token's value (F7), which is why
 5. **`TestLiveBitbucket` with the token**, and **`GET /2.0/user`** (U2, U7). The live test
    (`internal/gitprov/bitbucket/live_test.go`, build tag `live`) is the harness for the API itself:
    `FUGARO_LIVE_REPO` and `FUGARO_BITBUCKET_TOKEN` set, then
-   `go test -tags live -run 'TestLive' ./internal/gitprov/bitbucket/`. Its answer, and what
+   `go test -tags live -run TestLiveBitbucket ./internal/gitprov/bitbucket/`, against the first
+   repository's `master` branch. Its answer, and what
    `GET /2.0/user` answers about the token's own identity — whether the token even has a user — are
    the two readings U2 is open on.
 6. **Approve and merge** (U4). Peer review is out of reach for the token's own account, so this is
@@ -13084,12 +13086,12 @@ launcher of an allow-listed repository hold the token's value (F7), which is why
    with no new local-config entry. U3 is the reading D464's wildcard rests on: **added to the
    Bitbucket project afterwards** is what a project-scoped token does rather than what a list of
    names does.
-8. **Rotate the token** (F3). Store the new token as a new version of the same secret
-   (`fugaro creds set bitbucket-token < <new-token-file>`), wait for the running
+8. **Rotate the token** (F3). Store the new token as a new version of the bundle
+   (`fugaro creds set bitbucket-token < <new-token-file>`, which disables the version it replaces), wait for the running
    executions to end, then revoke the old token in the Bitbucket UI, and record that **the next run
    uses the new version**: a run launched after the rotation clones, pushes and opens its pull request
    as before, **while the revoked value is refused**. That second half is what makes the first one a
-   reading — with the old value still accepted, a job still mounting it (or a pinned version) pushes
+   reading — with the old value still accepted, a service still serving it pushes
    exactly the same way — so the script does not launch that run until it has seen the refusal: after
    storing the new version it **re-reads the first repository** with the old value every 15 seconds,
    tells you to revoke it, and goes on the moment Bitbucket refuses that read with 401 or 403 (up to
@@ -13102,28 +13104,8 @@ launcher of an allow-listed repository hold the token's value (F7), which is why
    check watched happen. If the old value is still accepted when the wait runs out, the run
    is **not** launched and the rotation's row reads **UNVERIFIED** with the store's own result
    (`x` versions before, `y` after) — revoke the old token and run the check again with the same
-   arguments. The secret's version list is what the script reads back here: it finds the container by
-   the labels the store writes on it (`fugaro_secret=bitbucket-token`, `fugaro_project=<name>`, the
-   same way the CLI finds it) rather than by its name, which carries a hash suffix, and reads the
-   versions with `gcloud secrets versions list`.
-9. **A second operator's machine** (U5, D467). On a machine seeded from the shared config with
-   `fugaro update --gcp-project <id> --region <region> --name <name> --config-only`, run
-   `fugaro update --plan-only` **without** copying the `project_secrets` entry, and
-   record what it plans: a per-repository token, because the entry is operator-local by design and
-   the shared config never carries it. The script's own second machine is a scratch `HOME` with its
-   own `XDG` and git config, so the one thing it has to borrow is the owner's Application Default
-   Credentials: `--gcloud-config <dir>` names the directory to read them from, and without the flag
-   the script falls back to `$GOOGLE_APPLICATION_CREDENTIALS`, then `$CLOUDSDK_CONFIG`, then
-   `~/.config/gcloud`. The flag is the one that wins: the CLI reads
-   `$GOOGLE_APPLICATION_CREDENTIALS` before the gcloud config directory (`internal/cli/adcpath.go`),
-   so the script clears that variable for the two commands the flag is about — an inherited file
-   would otherwise be read instead, and the flag would decide nothing. The path is passed through
-   and **no credential is copied** into the scratch home. That seed is a write as well as a
-   read — it writes the scratch home's local config — and the CLI confirms that write at a real
-   terminal. The script's scratch home has no terminal, so a seed that refuses leaves the
-   second-machine row UNVERIFIED on every run; run it by hand and your own terminal confirms it (the
-   config it writes is the scratch home's, never yours). If the seeded command fails for any other
-   reason, the row reads UNVERIFIED and names what it needs, rather than reading as a pass.
+   arguments. The script reads back the credentials bundle's version list: it finds the container by
+   its `fugaro_project=<name>` label and its name, and lists it with `gcloud secrets versions list`.
 
 **How to read the block.** The script prints one block whose last line is the verdict, and the
 verdict is the exit status: `CHECK 180 RESULT: PASS (exit 0)` every criterion was measured and
@@ -13133,16 +13115,14 @@ an error ended it — and the keys it never reached read `FAIL — not reached`,
 what stopped it; `INCOMPLETE (exit 3)` it ran to the end and at least one criterion was **not
 settled**: a row reading `UNVERIFIED`, a step that could not verify its criterion (the rotation
 without `--new-token-file` or with the old token still accepted when the wait for its revocation ran
-out, the merge without `--merge`, the second machine without credentials it can read the installation
-with). A criterion that was not measured is not a pass: **only an all-PASS
+out, the merge without `--merge`, an update that could not read the bundle). A criterion that was not measured is not a pass: **only an all-PASS
 block is a PASS**, and a step that could not verify its criterion says so in its own row instead of
 leaving the reader to take the block for an answer it never got.
 
 **What the check does not settle.** D474's API-root lock shipped in 0.14.0 (policy version 4,
 `bitbucket_api_roots`) and this check does not read it; a workspace access token reaches the whole
 workspace rather than one project (the pair is one credential with two reaches, and this check runs
-the project token because it is the narrower one); and no part of the path is kept out of the job —
-see D490 above.
+the project token because it is the narrower one); and a second operator's machine is not measured.
 
 **Restore.** The script removes its own scratch directory and every file a credential was written
 into, and the block's `restore` row says whether they really went — a FAILed row there names what to
@@ -13150,9 +13130,8 @@ remove by hand. It writes nothing to a base branch: the branches it pushes and t
 opens are the runs' own, and they are left for a person to look at. What a person has to undo by hand
 is what the check exists to make: the one extra sandbox repository created in step 7, the merged pull request of
 step 6 (which cannot be unmerged), the rotated and revoked token pair of step 8 (the new version is
-the live one from then on), and the project-wide secret, which
-`fugaro secrets rm bitbucket-token` removes — the container with every version in it and the
-`project_secrets` entry that made it reachable, in the same run — once no repository needs it.
+the live one from then on), and the bundle's `bitbucket-token` entry, which
+`fugaro creds rm bitbucket-token` removes once no repository needs it.
 **Never run any step against `belong`**, and **no agent runs any step of it**.
 
 ## Check 181: RETIRED
