@@ -412,6 +412,7 @@ test('another saved project with a paired one’s id can be forgotten, and never
   await paired.refresh();
   const [offer] = paired.state().offers;
   assert.deepEqual([offer.host, offer.conflict], ['wrong.example.test', true]);
+  assert.equal(paired.state().rows[0].host, 'one.example.test');
   await paired.restore(offer.key);
   await paired.restoreAll();
   assert.deepEqual(world.restores, []);
@@ -422,6 +423,27 @@ test('another saved project with a paired one’s id can be forgotten, and never
   assert.deepEqual(world.forgotten, [[ID, wrong]]);
   assert.equal(world.asked.length, asked + 1, 'the paired one is asked again, and so saved');
   assert.deepEqual(paired.state().offers, [], 'its own entry is no offer');
+});
+
+test('the question closes when the entry it is about changes, and only then', async () => {
+  const [asked] = listed('one')[ID].entries;
+  const changes = [
+    [[{ ...asked, endpoint: 'https://other.example.test/mobile' }], true],
+    [[{ ...asked, consumer_key_fingerprint: 'b' }], true],
+    [[], true],
+    [[{ ...asked }], false],
+  ];
+  for (const [entries, closes] of changes) {
+    const { world, paired } = build({ held: [], lists: listed('one') });
+    await paired.refresh();
+    const [{ key }] = paired.state().offers;
+    paired.askForget(key);
+    world.lists = { [ID]: { ok: true, entries } };
+    await paired.refresh();
+    assert.equal(paired.state().forgetting, closes ? null : key);
+    await paired.forget();
+    assert.deepEqual(world.forgotten, closes ? [] : [[ID, asked]]);
+  }
 });
 
 test('another key under a paired project’s id and address is another project', async () => {
