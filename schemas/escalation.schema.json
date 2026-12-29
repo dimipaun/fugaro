@@ -109,7 +109,7 @@
         "kind": { "const": "ls" },
         "project": {
           "type": "string",
-          "description": "The orchestrator id: the selected project's name for its default orchestrator, `<project>~<name>` for a named one (D3207). This family takes no id of its own, so it is the id the selected project's commands act on.",
+          "description": "The orchestrator id: `<project>~<person>` for the caller's own orchestrator, `<project>~<name>` for a named one (D3207). This family takes no id of its own, so it is the id the selected project's commands act on.",
           "pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?(?:~[a-z0-9][a-z0-9-]{0,39})?$"
         },
         "now": {
@@ -132,7 +132,7 @@
         "kind": { "const": "show" },
         "project": {
           "type": "string",
-          "description": "The orchestrator id: the selected project's name for its default orchestrator, `<project>~<name>` for a named one (D3207). This family takes no id of its own, so it is the id the selected project's commands act on.",
+          "description": "The orchestrator id: `<project>~<person>` for the caller's own orchestrator, `<project>~<name>` for a named one (D3207). This family takes no id of its own, so it is the id the selected project's commands act on.",
           "pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?(?:~[a-z0-9][a-z0-9-]{0,39})?$"
         },
         "now": {

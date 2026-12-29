@@ -1632,17 +1632,15 @@ func credentialsImplicitMembers(addresses []string) []string {
 	return members
 }
 
-// identityOrchestratorRecord is the resident orchestrator's own state node as
-// the issuer reads it (credsvc.OrchestratorRecord, LM24/D3136): the attempts
+// identityOrchestratorRecord is the project's orchestrator state nodes as the
+// issuer reads them (credsvc.OrchestratorRecord, LM24/D3136): the attempts
 // the daemon committed before it started anything, which is the whole of what
 // the orchestrator's class may be issued a ticket for.
 //
 // It is read over this deployment's own database client — the same one every
 // other node of this service is read with, and therefore the same service
-// account — and the id it reads is the project's own orchestrator, which is the
-// only one a project has: an id is `<project>` (orchestrator.PathState admits no
-// other shape in this release), and the project is the name this process is
-// configured with, not a value any caller can name.
+// account — and only under the project this process is configured with, which is
+// not a value any caller can name.
 type identityOrchestratorRecord struct {
 	db *rtdb.Client
 	id string
