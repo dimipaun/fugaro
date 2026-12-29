@@ -74,7 +74,7 @@ func TestUpdateMobileOffHoldsOnEveryMachine(t *testing.T) {
 	if node, _ := r.db.Value(mobileDeploymentPath).(map[string]any); node["serving"] != false || node["challenge_key"] == nil {
 		t.Errorf("the deployment node is %v, want it kept and not serving", node)
 	}
-	if !strings.Contains(out, "phone access is off, so this update removes the public mobile service") {
+	if !strings.Contains(out, "phone access is off, so this update deletes the public mobile service") {
 		t.Errorf("the run does not say what it removes:\n%s", out)
 	}
 

@@ -110,7 +110,7 @@ func (r *initRun) settleMobileChoice(ctx context.Context, wd *infra.Workdir, lc 
 		if c.wanted == nil {
 			c.dropped = true
 		} else {
-			fmt.Fprintln(r.w, "phone access is off, so this update removes the public mobile service")
+			fmt.Fprintln(r.w, "phone access is off, so this update deletes the public mobile service")
 		}
 	}
 	if err := wd.WriteVars(next); err != nil {
