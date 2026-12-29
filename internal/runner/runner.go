@@ -5496,7 +5496,9 @@ func (r *run) agentLoop(ctx context.Context) {
 		r.rebaseStep(ctx)
 		return
 	}
-	sys := SystemPrompt(r.systemPromptData(), r.instructions, r.coderPersona())
+	pd := r.systemPromptData()
+	pd.EarlyPublish = r.earlyPublishNames() // here alone: a fix or rebase stage shares systemPromptData
+	sys := SystemPrompt(pd, r.instructions, r.coderPersona())
 	req := agent.Request{Prompt: r.spec.Task, SessionID: agent.NewSessionID(), AppendSystemPrompt: sys}
 	var opts stageOpts
 	if f := r.follow; f != nil {
