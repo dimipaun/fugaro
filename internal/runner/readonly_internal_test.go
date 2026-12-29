@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"gocloud.dev/blob/memblob"
+
 	"github.com/dimipaun/fugaro/internal/backlog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitops"
@@ -47,8 +49,11 @@ func newRORig(t *testing.T) *roRig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	b := memblob.OpenBucket(nil)
+	t.Cleanup(func() { _ = b.Close() })
 	g.r = svcRun(t, func(r *run) {
 		r.repo = repo
+		r.d.Store = runstore.Open(b, "acme-app", "20260101-000000-abcd") // a push reads the cancel marker
 		r.cfg = &config.Config{Git: config.Git{BaseBranch: "main"}}
 		r.spec = &task.Spec{Version: 1, Ref: "main"}
 		r.provider = &fake.Provider{}

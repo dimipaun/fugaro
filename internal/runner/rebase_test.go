@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/failure"
@@ -347,5 +348,53 @@ func TestRecipeRebaseRefusesOnUnresolvedConflict(t *testing.T) {
 	}
 	if got := testutil.Git(t, h.remote, "rev-parse", "refs/heads/fugaro/"+runID); got != h.first.PushedHead {
 		t.Fatalf("the branch is at %s, want %s: it moved under a refusal", got, h.first.PushedHead)
+	}
+}
+
+// TestRebaseCancelIsRecordedAsOne: a cancel the watcher has not read yet, with
+// or without --now and with or without its SIGTERM, ends a rebase run
+// cancelled, with the branch as it was.
+func TestRebaseCancelIsRecordedAsOne(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		now, sigterm bool
+	}{
+		{"cancel --now before its SIGTERM", true, false},
+		{"cancel --now", true, true},
+		{"cancel past its grace", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := followUpHarness(t, "", nil, commitOnly("feature"), review("ship", 0))
+			commitToRemote(t, h.harness, func(dir string) {
+				testutil.WriteFiles(t, dir, map[string]string{"feature.txt": "the base's side\n"})
+			})
+			h.followUpRecipe(t, followID, runID, "Put it back on main.", rebaseTask(t))
+			h.deps.CancelPoll = time.Hour
+			before := h.remoteTip(t)
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+			h.agent.steps = []step{func(t *testing.T, sctx context.Context, req agent.Request) (agent.Result, error) {
+				res, err := resolveTheConflict(t, sctx, req)
+				mark := h.store.RequestCancel
+				if tc.now {
+					mark = h.store.RequestCancelNow
+				}
+				if merr := mark(context.Background()); merr != nil {
+					t.Fatal(merr)
+				}
+				if tc.sigterm {
+					stop()
+				}
+				return res, err
+			}}
+			rec, err := runner.Run(ctx, h.deps)
+			if err != nil || rec.Status != runstore.StatusCancelled || rec.FailureClass != failure.Cancelled ||
+				rec.Outcome != runstore.OutcomeNone || rec.PushedHead != "" || rec.PushingHead != "" {
+				t.Fatalf("rec = %+v, err = %v", rec, err)
+			}
+			if got := h.remoteTip(t); got != before {
+				t.Fatalf("the branch moved: %s -> %s", before, got)
+			}
+		})
 	}
 }

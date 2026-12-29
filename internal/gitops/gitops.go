@@ -1829,9 +1829,18 @@ var ErrForeignTip = errors.New("something else pushed to the branch")
 var ErrBranchGone = errors.New("the branch no longer exists on origin")
 
 // RemoteTip returns the commit branch points at on origin, or "" when
-// origin has no such branch.
+// origin has no such branch. It can run while the agent controls .git/config,
+// so it reads origin's URL under PushFastForward's checks.
 func (r *Repo) RemoteTip(ctx context.Context, branch string) (string, error) {
-	return r.remoteTip(ctx, "refs/heads/"+branch)
+	url, err := r.OriginURL(ctx)
+	if err != nil {
+		return "", err
+	}
+	if err := checkPushURL(url); err != nil {
+		return "", err
+	}
+	tip, err := r.remoteTipAt(ctx, url, "refs/heads/"+branch)
+	return tip, hideURL(err, url)
 }
 
 // Push pushes HEAD to the run branch on origin. The agent may already have

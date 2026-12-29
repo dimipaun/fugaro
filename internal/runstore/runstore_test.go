@@ -1944,3 +1944,17 @@ func TestRunstoreStatusesAreTheWireVocabulary(t *testing.T) {
 		t.Errorf("runstore.Statuses = %v, the Status constants runstore.go declares = %v", Statuses, declared)
 	}
 }
+
+// A plain cancel after a --now one leaves it a --now one; the other order
+// makes it one.
+func TestCancelNowMarkerStands(t *testing.T) {
+	s := newStore(t)
+	for i, mark := range []func(context.Context) error{s.RequestCancel, s.RequestCancelNow, s.RequestCancel} {
+		if err := mark(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if now, err := s.CancelNowRequested(ctx); err != nil || now != (i > 0) {
+			t.Fatalf("after mark %d: now = %v, %v", i, now, err)
+		}
+	}
+}

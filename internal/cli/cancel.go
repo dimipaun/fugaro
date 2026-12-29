@@ -91,6 +91,7 @@ type cancelResult struct {
 	PushUnknown bool `json:"push_unknown,omitempty"`
 
 	branch string // the run's branch, for the message
+	draft  bool   // the run left PR a draft, for the message
 }
 
 // nowStopWait bounds how long cancel --now waits for the execution it stopped
@@ -649,6 +650,7 @@ func finalized(ref string, marker bool, rec *runstore.Record) cancelResult {
 	if rec.PR != nil {
 		r.PR = rec.PR.URL
 	}
+	r.draft = rec.Outcome == runstore.OutcomeDraft
 	r.NoPR = rec.Outcome == runstore.OutcomeNone || rec.Outcome == runstore.OutcomeArtifacts
 	return r
 }
@@ -686,8 +688,10 @@ func printCancel(w io.Writer, r cancelResult, o *cancelOptions) error {
 		msg = fmt.Sprintf("marked %s cancelled; it runs on another machine and stops at its next check", r.Run)
 	case cancelFinalized:
 		switch {
-		case r.PR != "":
+		case r.PR != "" && r.draft:
 			msg = fmt.Sprintf("finalized (draft PR %s)", r.PR)
+		case r.PR != "":
+			msg = fmt.Sprintf("finalized (PR %s)", r.PR)
 		case r.NoPR && o.now:
 			msg = fmt.Sprintf("%s stopped", r.Run)
 		case r.NoPR:
