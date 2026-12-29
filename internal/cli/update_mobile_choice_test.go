@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -126,6 +127,22 @@ func TestUpdateMobileRecordMovesDuringTheRun(t *testing.T) {
 				t.Error("a node was published for a service nobody deployed")
 			}
 		})
+	}
+}
+
+// An off that arrives after the shared plan leaves the service up until the next
+// update, and the node goes on saying so.
+func TestUpdateMobileLateOffStaysPending(t *testing.T) {
+	r := mobileRig(t)
+	mobileUpdate(t)
+	mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
+	setCredentialsMember(t, r, "image", oldCredentialsRef(convergePrev))
+	duringFirstApply(t, r, func() { r.db.Set(mobilesession.EnabledPath, false) })
+
+	out := mobileUpdate(t)
+
+	if node, _ := r.db.Value(mobileDeploymentPath).(map[string]any); node["serving"] != true {
+		t.Errorf("the node says serving %v for a service no apply removed:\n%s", node["serving"], out)
 	}
 }
 
@@ -252,6 +269,76 @@ func TestUpdateMobileTakesOverAnOlderChoice(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Only the state says that a service runs. With no switch set, tfvars that claim one
+// start nothing, whoever wrote them, and the switch stays unset.
+func TestUpdateMobileTfvarsNeverOpenTheService(t *testing.T) {
+	whole := []any{"account", "database", "key", "public", "ring", "role", "service"}
+	for name, tc := range map[string]struct {
+		vars  map[string]any
+		agent bool
+	}{
+		"another machine removed the service":  {vars: map[string]any{infra.MobileServiceKey: true, "mobile_service_config": map[string]any{}}},
+		"a stale list of what the state holds": {vars: map[string]any{"mobile_service_held": whole}},
+		"an agent writes the switch":           {agent: true, vars: map[string]any{infra.MobileServiceKey: true, "mobile_service_config": map[string]any{}}},
+		"an agent writes what the state holds": {agent: true, vars: map[string]any{"mobile_service_held": whole, "mobile_service_config": map[string]any{}}},
+		"an agent writes both":                 {agent: true, vars: map[string]any{infra.MobileServiceKey: true, "mobile_service_held": whole}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := mobileRig(t)
+			r.db.Set(mobilesession.EnabledPath, nil)
+			mobileRunning(t, r, r.credentialsRef())
+			editTfvars(t, r, func(doc map[string]any) { maps.Copy(doc, tc.vars) })
+			if tc.agent {
+				t.Setenv("CLAUDECODE", "1")
+			}
+			applies := r.captureApplies(t)
+
+			out, errOut, err := executeStdin(t, "", "update")
+			out += errOut
+			// The rest of an agent's update is not this test's.
+			if err != nil && !(tc.agent && strings.Contains(err.Error(), "left for you")) {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			docs := capturedApplies(t, applies, "installation")
+			if len(docs) == 0 {
+				t.Fatalf("no shared apply:\n%s", out)
+			}
+
+			if got := r.db.Value(mobilesession.EnabledPath); got != nil {
+				t.Errorf("the update wrote the switch %v:\n%s", got, out)
+			}
+			for _, doc := range append(docs, r.tfvars(t)) {
+				if held, _ := doc["mobile_service_held"].([]any); doc[infra.MobileServiceKey] != nil || len(held) > 0 {
+					t.Errorf("a document has the service at %v, held %v:\n%s", doc[infra.MobileServiceKey], held, out)
+				}
+			}
+			if r.db.Value(mobileDeploymentPath) != nil {
+				t.Error("a deployment node was published")
+			}
+		})
+	}
+}
+
+// A state nobody can read leaves nothing to check the tfvars' own list against, so
+// no plan is made from it.
+func TestUpdateMobileRefusesAListItCannotCheck(t *testing.T) {
+	r := mobileRig(t)
+	r.script["show -json@installation"] = map[string]any{"exit": 1, "stderr": "Error: no state"}
+	r.save(t)
+	e := rigEngine(t, r.initRig, &initOptions{door: updateDoor.name})
+	if err := e.setup(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for vars, refused := range map[string]bool{`{}`: false, `{"mobile_service_held": ["public", "service"]}`: true} {
+		if err := e.wd.WriteVars([]byte(vars)); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.r.keepStateHeldBlocks(t.Context(), e.wd, e.t, e.lc, infra.InstallationOutputs{}, false, &infra.Imports{}); (err != nil) != refused {
+			t.Errorf("%s: err %v, want a refusal %v", vars, err, refused)
+		}
 	}
 }
 

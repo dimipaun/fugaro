@@ -105,10 +105,15 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 		leftOff("the installation's outputs could not be read: " + err.Error())
 		return
 	}
+	st, err := e.t.ShowState(ctx)
+	if err != nil {
+		leftOff("the installation's state could not be read: " + err.Error())
+		return
+	}
 	// Read again: another machine may have turned the service off since this run
 	// began, and this is the one step that creates it.
-	r.mobileChoice = mobileChoice{}
-	if err := r.settleMobileChoice(ctx, e.wd, e.lc); err != nil {
+	r.mobileChoice = mobileChoice{dropped: r.mobileChoice.dropped}
+	if err := r.settleMobileChoice(ctx, e.wd, e.lc, infra.MobileServicePublic(st)); err != nil {
 		leftOff(err.Error())
 		return
 	}
@@ -117,7 +122,11 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 		return
 	}
 	if r.mobileChoice.off() {
+		r.mobileChoice.late = true
 		fmt.Fprintln(r.w, "phone access was turned off, so the mobile service was not deployed")
+		return
+	}
+	if r.mobileChoice.wanted == nil && !mobileServiceByDefault {
 		return
 	}
 	r.landMobileChoice(ctx, e.lc)

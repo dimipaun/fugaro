@@ -2030,7 +2030,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// Before the fingerprint, so that a switch another machine moved is a
 	// document that moved.
 	if !r.mobileStep {
-		if err := r.settleMobileChoice(ctx, wd, lc); err != nil {
+		if err := r.settleMobileChoice(ctx, wd, lc, false); err != nil {
 			return outs, false, err
 		}
 	}
@@ -2114,12 +2114,12 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	}
 	// Both blocks only exist beside a credentials service, so an installation
 	// without one has nothing to keep and the state read is skipped, unless the
-	// owner recorded the mobile service on before that service exists.
+	// tfvars speak of the mobile service.
 	composed, err := wd.Vars()
 	if err != nil {
 		return outs, false, userErr("reading the installation's %s: %v", infra.VarsFile, err)
 	}
-	mobile, err := infra.MobileServiceWanted(composed, false)
+	mobile, err := infra.MobileServiceRecorded(composed)
 	if err != nil {
 		return outs, false, userErr("reading the installation's %s: %v", infra.VarsFile, err)
 	}
@@ -2501,18 +2501,23 @@ func (r *initRun) keepVoiceHop(wd *infra.Workdir, prior infra.InstallationOutput
 // the outputs say what the installation holds: the root forwards neither
 // module output.
 func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t *tf.TF, lc *localcfg.Config, prior infra.InstallationOutputs, retiring bool, im *infra.Imports) error {
+	found, err := wd.Vars()
+	if err != nil {
+		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
+	}
 	st, err := t.ShowState(ctx)
 	if err != nil {
-		return nil
+		// What the tfvars say of the mobile service is a file's word: a plan made
+		// from it could create the public service, or delete one that runs.
+		if mobile, varsErr := infra.MobileServiceRecorded(found); varsErr == nil && !mobile {
+			return nil
+		}
+		return remote(fmt.Errorf("reading what the installation's state holds of the mobile service: %w", err))
 	}
 	holds := func(prefix string) bool {
 		return slices.ContainsFunc(st.Addresses(), func(a string) bool { return strings.HasPrefix(a, "module.installation."+prefix+"[") })
 	}
 	orchestrator := holds("google_service_account.orchestrator") && !retiring
-	found, err := wd.Vars()
-	if err != nil {
-		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
-	}
 	doc := found
 	image, ok, err := infra.CredentialsServiceImageOf(doc)
 	if err != nil {

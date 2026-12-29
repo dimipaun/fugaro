@@ -46,6 +46,10 @@ type mobileChoice struct {
 	// publish is a wanted taken from an older release, which no switch holds yet.
 	publish bool
 	etag    string
+	// dropped is a true in this machine's tfvars that the switch does not hold.
+	dropped bool
+	// late is an off that came after the shared plan, which removed nothing.
+	late bool
 }
 
 // off reports a service the project is known to want off.
@@ -68,8 +72,9 @@ func importedMobileChoice(running bool, choices ...*bool) *bool {
 
 // settleMobileChoice puts the switch in the root's tfvars before anything is
 // planned from them. An installation with no database of its own has no switch and
-// goes by its tfvars.
-func (r *initRun) settleMobileChoice(ctx context.Context, wd *infra.Workdir, lc *localcfg.Config) error {
+// goes by its tfvars. running is a public service this run read in the state, and
+// never what the tfvars say of one: anyone can write those.
+func (r *initRun) settleMobileChoice(ctx context.Context, wd *infra.Workdir, lc *localcfg.Config, running bool) error {
 	fail := func(err error) error {
 		return userErr("settling the mobile service in the installation's %s: %v", infra.VarsFile, err)
 	}
@@ -85,10 +90,6 @@ func (r *initRun) settleMobileChoice(ctx context.Context, wd *infra.Workdir, lc 
 	if !c.settled {
 		if lc == nil || rulesUnavailable(lc) != "" {
 			return nil
-		}
-		running, err := infra.MobileServiceRunning(doc)
-		if err != nil {
-			return fail(err)
 		}
 		c.settled = true
 		if c.unread = r.readMobileChoice(ctx, lc, local, running); c.unread != nil {
@@ -107,7 +108,7 @@ func (r *initRun) settleMobileChoice(ctx context.Context, wd *infra.Workdir, lc 
 	}
 	if local != nil && *local {
 		if c.wanted == nil {
-			fmt.Fprintf(r.w, "%s no longer starts the mobile service: fugaro settings set %s true\n", infra.MobileServiceKey, mobileEnabledKey)
+			c.dropped = true
 		} else {
 			fmt.Fprintln(r.w, "phone access is off, so this update removes the public mobile service")
 		}
@@ -172,6 +173,9 @@ func (e *initEngine) finishMobileChoice(ctx context.Context) {
 	if e.mobileTailHeld() || e.r.declined != "" || !c.settled || c.unread != nil || c.publish {
 		return
 	}
+	if c.dropped && c.wanted == nil {
+		fmt.Fprintf(e.r.w, "%s no longer starts the mobile service: fugaro settings set %s true\n", infra.MobileServiceKey, mobileEnabledKey)
+	}
 	err := func() error {
 		db, err := e.r.ownMobileDatabase(ctx, e.lc)
 		if err != nil {
@@ -187,7 +191,7 @@ func (e *initEngine) finishMobileChoice(ctx context.Context) {
 				return err
 			}
 		}
-		if !c.off() {
+		if !c.off() || c.late {
 			return nil
 		}
 		return setMobileServing(ctx, db, false)

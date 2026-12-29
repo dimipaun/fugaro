@@ -97,17 +97,21 @@ func SetMobileServiceSwitch(vars []byte, on *bool) ([]byte, error) {
 	return sortedJSON(doc)
 }
 
-// MobileServiceRunning reports whether vars show a public service already deployed:
-// one the last apply made whole, or one the state held at the last plan. A switch
-// someone only typed in shows neither.
-func MobileServiceRunning(vars []byte) (bool, error) {
+// MobileServiceRecorded reports whether vars say anything of the service, which only
+// the state can confirm.
+func MobileServiceRecorded(vars []byte) (bool, error) {
 	doc, err := varsDoc(vars)
 	if err != nil {
 		return false, err
 	}
-	on, _ := doc[MobileServiceKey].(bool)
-	_, held := doc[mobileServiceHeld]
-	return on && !held && doc[mobileServiceConfig] != nil || slices.Contains(mobileHeld(doc), "public"), nil
+	return slices.ContainsFunc(mobileServiceKeys, func(k string) bool { return doc[k] != nil }), nil
+}
+
+// MobileServicePublic reports whether the state holds the service and its public
+// access.
+func MobileServicePublic(state *tf.State) bool {
+	held := state.Addresses()
+	return slices.Contains(held, mobileParts["service"]) && slices.Contains(held, mobileParts["public"])
 }
 
 // MobileServiceWanted reports whether an installation with these vars runs the

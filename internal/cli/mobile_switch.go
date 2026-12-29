@@ -32,6 +32,8 @@ type mobileSwitch struct {
 	chosen  *bool
 	etag    string
 	serving bool
+	// older is a service that does not read the switch.
+	older bool
 }
 
 func (s mobileSwitch) on() bool { return s.chosen != nil && *s.chosen }
@@ -50,7 +52,8 @@ func readMobileSwitch(ctx context.Context, db *rtdb.Client) (mobileSwitch, error
 	if err != nil {
 		return s, err
 	}
-	s.serving = found && (node.Serving == nil || *node.Serving)
+	s.older = found && node.Serving == nil
+	s.serving = s.older || found && *node.Serving
 	var raw json.RawMessage
 	if s.etag, found, err = db.GetETag(ctx, mobilesession.EnabledPath, &raw); err != nil || !found {
 		return s, err
@@ -126,6 +129,9 @@ func runSetMobileEnabled(cmd *cobra.Command, o settingsWriteOptions, values []st
 			fmt.Fprintf(out, "phone access is %s%s for %s: its paired phones connect\n", already, word, name)
 		case on:
 			fmt.Fprintf(out, "phone access is %s%s for %s: the next `fugaro update` starts its public mobile service\n", already, word, name)
+		case s.older:
+			fmt.Fprintf(out, "phone access is %s%s for %s once the next `fugaro update` removes the mobile service: an older release's ignores this switch\n", already, word, name)
+			fmt.Fprintln(out, "nothing of the paired phones is deleted")
 		default:
 			fmt.Fprintf(out, "phone access is %s%s for %s: no new phone can join, and paired phones stop within about an hour\n", already, word, name)
 			if s.serving {

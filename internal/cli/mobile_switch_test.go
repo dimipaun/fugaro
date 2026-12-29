@@ -21,9 +21,11 @@ func TestSettingsSetMobileEnabled(t *testing.T) {
 		args            []string
 		out             string
 	}{
-		"on":             {args: []string{"true"}, want: true, out: on},
-		"on again":       {was: true, args: []string{"true"}, want: true, out: strings.Replace(on, "is on", "is already on", 1)},
-		"off, deployed":  {was: true, node: map[string]any{"serving": true}, args: []string{"false"}, want: false, out: mobileOffOut + "nothing of theirs is deleted; the next `fugaro update` removes the public mobile service\n"},
+		"on":            {args: []string{"true"}, want: true, out: on},
+		"on again":      {was: true, args: []string{"true"}, want: true, out: strings.Replace(on, "is on", "is already on", 1)},
+		"off, deployed": {was: true, node: map[string]any{"serving": true}, args: []string{"false"}, want: false, out: mobileOffOut + "nothing of theirs is deleted; the next `fugaro update` removes the public mobile service\n"},
+		"off, a service of an older release": {was: true, node: map[string]any{"endpoint": "https://m.example.com"}, args: []string{"false"}, want: false,
+			out: "phone access is off for aurora once the next `fugaro update` removes the mobile service: an older release's ignores this switch\nnothing of the paired phones is deleted\n"},
 		"off, never run": {args: []string{"false"}, want: false, out: mobileOffOut},
 		"on before the update that removes it": {was: false, node: map[string]any{"serving": true}, args: []string{"true"}, want: true,
 			out: "phone access is on for aurora: its paired phones connect\nthis release does not pair phones through it yet\n"},
