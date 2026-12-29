@@ -196,7 +196,7 @@ registerRootComponent(startup.root(() => {
           received = null;
         }
         if (cancelled) return;
-        if (received?.loaded !== true) setNotice(NOT_READ);
+        setNotice(received?.loaded === true ? null : NOT_READ);
         resetShareIntent();
       };
       load();
@@ -323,7 +323,7 @@ registerRootComponent(startup.root(() => {
     useProjectPage: pairingPages.useProjectPage ?? (() => null),
     home: pairingPages.home ?? (({ scheme, onMenu }) => first({ scheme, onMenu, canPair: false })),
     Demo: createDemoScreen({ ...primitives, Page: shell.Page, onConfirm: startup.guard('confirming the demo command', () => demo.confirm()), onLeave: () => demo.leave() }),
-    pages: createPages({ ...primitives, openUrl: (url) => Linking.openURL(url), version: app.expo.version }),
+    pages: createPages({ ...primitives, useSpoken: shell.useSpoken, openUrl: (url) => Linking.openURL(url), version: app.expo.version }),
     Page: shell.Page,
     onAccounts: pairingPages.openAccounts ?? null,
     onLeaveDemo: () => demo.leave(),

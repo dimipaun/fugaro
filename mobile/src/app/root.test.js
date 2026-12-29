@@ -39,7 +39,7 @@ function build({ os = 'android', openUrl = async () => {}, canPair = true, schem
   };
   const primitives = { ...native, React };
   const demo = createDemoMode();
-  const { Page } = createPage(primitives);
+  const { Page, useSpoken } = createPage(primitives);
   const first = createFirstScreen({ ...primitives, onTryDemo: () => demo.enter() });
   const Root = createRoot({
     React,
@@ -50,7 +50,7 @@ function build({ os = 'android', openUrl = async () => {}, canPair = true, schem
     useProjectPage: () => world.project,
     home: ({ scheme: colours, onMenu }) => first({ scheme: colours, onMenu, canPair }),
     Demo: createDemoScreen({ ...primitives, Page, onConfirm: () => demo.confirm(), onLeave: () => demo.leave() }),
-    pages: createPages({ ...primitives, version: '1.2.3', openUrl: (url) => {
+    pages: createPages({ ...primitives, useSpoken, version: '1.2.3', openUrl: (url) => {
       world.opened.push(url);
       return openUrl(url);
     } }),
@@ -101,7 +101,7 @@ test('the menu opens the accounts and About, and the back control closes each', 
 });
 
 test('About says what is reported and what is paid, opens the privacy page and shows the version', async () => {
-  const world = build({ openUrl: async () => { throw new Error('no browser'); } });
+  const world = build({ os: 'ios', openUrl: async () => { throw new Error('no browser'); } });
   world.press(FIRST_SCREEN.MENU);
   world.press(PAGES.OPEN_ABOUT);
   assert.deepEqual(world.texts().filter((one) => !['⋯', 'Fugaro'].includes(one)).slice(-10), [
@@ -115,6 +115,7 @@ test('About says what is reported and what is paid, opens the privacy page and s
   await world.press(PAGES.PRIVACY);
   assert.deepEqual(world.opened, [PRIVACY_URL]);
   assert.ok(world.texts().includes(NOT_OPENED), 'a phone that cannot open it says so');
+  assert.ok(world.spoken.includes(NOT_OPENED), 'and iOS says it aloud');
 });
 
 test('the demo is entered from the first screen, and every screen of it says what it is and lets go', async () => {
@@ -147,6 +148,7 @@ test('a shared text has a page, which says that it can’t be sent and goes when
   world.shared = { text: 'a spec', notice: null, onClose: () => { world.shared = null; } };
   world.project = page('project');
   assert.ok(world.texts().includes('a spec') && world.texts().includes(NOT_SENT));
+  assert.ok(world.spoken.includes(NOT_SENT));
   assert.equal(world.of(PAGES.SHARED_TEXT)[0].props.selectable, true, 'it can be copied');
   world.pairing = page('pairing');
   assert.equal(world.of(PAGES.SHARED).length, 0, 'leaving a pairing would drop its invitation');
@@ -192,7 +194,7 @@ const SCREENS = {
     return [screen.list(state, 'dark', { onMenu() {}, onPair: null }), screen.list(state, 'dark', { onMenu() {}, onPair() {} }), screen.saved({ ...state, rows: [] }, 'dark'), screen.page(state, 'dark')];
   },
   createPages: (parts) => {
-    const { Menu, About, Shared } = createPages({ ...parts, version: '1', openUrl() {} });
+    const { Menu, About, Shared } = createPages({ ...parts, useSpoken() {}, version: '1', openUrl() {} });
     const h = parts.React.createElement;
     return [h(Menu, { onAccounts() {} }), h(About, {}), h(Shared, { text: 't', notice: 'n' })];
   },

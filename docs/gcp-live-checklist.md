@@ -17911,6 +17911,12 @@ beside it. **Fourth, the artifact**: the built app's **merged manifest declares 
 permission**, read from the artifact rather than from the source — so the identifier the page
 promises is absent is absent in the build a store holds.
 
+**Dated correction (2026-12-29):** the statement moved from the first screen to the **About** page:
+the menu at the top, then **About**. `mobile/src/app/pages.js` draws it, as the shorter sentences
+`mobile/src/telemetry/notice.js` holds now, with the privacy address and an **Open** button beside
+it. So step 4 reads **About**, the address is a link, and the sentence that an admin can turn the
+reports off belongs there; there is still no switch in the app itself.
+
 **What this check is not.** It is not the **static** half of the same facts: the four collection
 switches in `mobile/firebase.json`, the plugin list and the ad-ID walk in `mobile/app.config.js`, and
 the scan that refuses a collection call in the app's source are all read by tests on this tree, and
@@ -19950,6 +19956,11 @@ demo, and record:
 - which control is above the other, since the report of 2026-10-19 is explicit that the pairing
   control arrives **above** the demo and never instead of it;
 - that nothing on the way in asked for an account, an address or a code.
+
+**Dated correction (2026-12-29):** the first screen's words changed. It now says *"Pair this phone
+with a project to follow its runs."*, then **Scan a code**, **Try the demo** and *"New to a project?
+Open the invitation link your admin sent you."*, which is today's "ask your admin" sentence. The
+demo has only its button. A build that cannot pair says so instead.
 
 **What a run costs.** One install and one launch on a device with no account: **no run, no cloud call
 and nothing billable** — the screen is drawn from the app's own bundle, and the demo behind it talks

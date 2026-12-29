@@ -28,7 +28,7 @@ export const NOT_OPENED = 'The page couldn’t be opened. Type its address in yo
 export const NOT_SENT = 'Fugaro can’t send this yet. Copy what you need: it’s gone when you close this page.';
 
 /** Build the pages. `openUrl` is react-native's `Linking.openURL`, and `version` the app's own. */
-export function createPages({ React, View, Text, Pressable, ScrollView, openUrl, version }) {
+export function createPages({ React, View, Text, Pressable, ScrollView, useSpoken, openUrl, version }) {
   const { createElement: h, useState } = React;
   const kit = createKit({ React, View, Text, Pressable, ScrollView, status: PAGES.STATUS });
   const types = { back: PAGES.BACK, title: PAGES.TITLE };
@@ -45,6 +45,7 @@ export function createPages({ React, View, Text, Pressable, ScrollView, openUrl,
 
   function About({ scheme, onBack }) {
     const [failed, setFailed] = useState(false);
+    useSpoken(failed ? NOT_OPENED : '');
     const { C, page, header, row, announce } = kit(scheme);
     const link = privacyLink();
     const open = async () => {

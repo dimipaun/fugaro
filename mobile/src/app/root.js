@@ -12,6 +12,7 @@
 
 import { DEMO_BANNER, LEAVE_DEMO } from '../demo/index.js';
 import { ON_PRIMARY, STYLES, paletteOf } from '../kit/index.js';
+import { NOT_SENT } from './pages.js';
 
 /** The element types the shell uses, in one place so a test can name them. */
 export const SHELL = Object.freeze({
@@ -59,12 +60,12 @@ export function createRoot({ React, native, useDemo, useShared, usePage, useProj
     const [own, setOwn] = useState(null);
     const close = () => setOwn(null);
 
-    const ownPage = (key, Body, props) => h(Page, { key, onBack: props.onBack ?? props.onClose, spoken: props.notice ?? '' }, h(Body, { scheme, ...props }));
+    const ownPage = (key, Body, props) => h(Page, { key, onBack: props.onBack ?? props.onClose, spoken: props.spoken ?? '' }, h(Body, { scheme, ...props }));
 
     /** One page at a time. A pairing goes first, because leaving it drops the invitation; a share was just asked for. */
     function open() {
       if (pairing !== null && !demo.active) return pairing;
-      if (shared !== null) return ownPage('shared', pages.Shared, shared);
+      if (shared !== null) return ownPage('shared', pages.Shared, { ...shared, spoken: [shared.notice, shared.text === '' ? null : NOT_SENT].filter(Boolean).join(' ') });
       if (demo.active) return h(Demo, { key: 'demo', state: demo, scheme });
       if (project !== null) return project;
       if (own === 'about') return ownPage('about', pages.About, { onBack: close });
