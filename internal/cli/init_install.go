@@ -1449,8 +1449,8 @@ func prepare(wd *infra.Workdir, spec infra.InstallationSpec, im infra.Imports, v
 		}
 	}
 	// The mobile service's switch is carried as found, an explicit false
-	// included: no run writes it, and keepStateHeldBlocks only fills it in
-	// where the previous document recorded nothing.
+	// included, with the three keys beside it: installRoot settles them against
+	// the state before each plan (infra.SettleMobileService).
 	for _, prev := range documents {
 		if vars, err = infra.CarriedMobileService(vars, prev); err != nil {
 			return nil, userErr("reading the installation's tfvars: %v", err)
@@ -1961,6 +1961,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	first := r.beforeFirstApply
 	r.beforeFirstApply = nil
 	r.rootDeferredLine = ""
+	r.mobileDrops = nil
 	spec, im, verifiers, retiredCopies, err := r.installationPlanInputs(ctx, c, lc, spec, true)
 	if err != nil {
 		return outs, false, err
@@ -2103,9 +2104,18 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		return outs, false, err
 	}
 	// Both blocks only exist beside a credentials service, so an installation
-	// without one has nothing to keep and the state read is skipped.
-	if havePrior && prior.CredentialsService != nil {
-		if err := r.keepStateHeldBlocks(ctx, wd, t, lc); err != nil {
+	// without one has nothing to keep and the state read is skipped, unless the
+	// owner recorded the mobile service on before that service exists.
+	composed, err := wd.Vars()
+	if err != nil {
+		return outs, false, userErr("reading the installation's %s: %v", infra.VarsFile, err)
+	}
+	mobile, err := infra.MobileServiceWanted(composed, false)
+	if err != nil {
+		return outs, false, userErr("reading the installation's %s: %v", infra.VarsFile, err)
+	}
+	if mobile || havePrior && prior.CredentialsService != nil {
+		if err := r.keepStateHeldBlocks(ctx, wd, t, lc, prior, orchestratorRetiring); err != nil {
 			return outs, false, err
 		}
 	}
@@ -2124,7 +2134,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		// default puts it back in dry-run.
 		r.warn("registry cleanup is on (or off) in the installation, and this plan puts it back to dry-run: pass --registry-cleanup=on or off to keep it")
 	}
-	// After keepStateHeldBlocks, whose mobile switch decides the mailbox key.
+	// After keepStateHeldBlocks, whose mobile keys decide the mailbox key.
 	if orchestratorRetiring && !r.o.planOnly {
 		r.forgetOrchestratorRetired(ctx, t, wd)
 	}
@@ -2221,6 +2231,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		if orchestratorRetiring {
 			identity = append(identity, infra.OrchestratorRetireAllowDelete(plan)...)
 		}
+		identity = append(identity, infra.AllowDeletesAt(plan, r.mobileDrops)...)
 		// The addresses of the project jobs this run retired on the way in:
 		// their instances are out of the state, so the plan's own deletes at
 		// them are the service accounts and grants the retired jobs owned, and
@@ -2473,12 +2484,12 @@ func (r *initRun) keepVoiceHop(wd *infra.Workdir, prior infra.InstallationOutput
 // keepStateHeldBlocks is keepVoiceHop for what only the state still knows after
 // a machine loses its tfvars (a new one, or a wiped state directory): the
 // resident orchestrator's block, written once and carried from the workdir, and
-// the mobile service's switch, which no run writes at all. Without them the plan
+// the mobile service's keys (infra.SettleMobileService). Without them the plan
 // deletes the account, the service, the pairing key and the mailbox key, which
 // prevent_destroy then fails as a Terraform stack. The state's resources and not
 // the outputs say what the installation holds: the root forwards neither
 // module output.
-func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t *tf.TF, lc *localcfg.Config) error {
+func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t *tf.TF, lc *localcfg.Config, prior infra.InstallationOutputs, retiring bool) error {
 	st, err := t.ShowState(ctx)
 	if err != nil {
 		return nil
@@ -2486,14 +2497,12 @@ func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t 
 	holds := func(prefix string) bool {
 		return slices.ContainsFunc(st.Addresses(), func(a string) bool { return strings.HasPrefix(a, "module.installation."+prefix+"[") })
 	}
-	orchestrator, mobile := holds("google_service_account.orchestrator") && orchestratorNeverHere(lc.Name, lc.GCPProject) == "", holds("google_service_account.mobile")
-	if !orchestrator && !mobile {
-		return nil
-	}
-	doc, err := wd.Vars()
+	orchestrator := holds("google_service_account.orchestrator") && !retiring
+	found, err := wd.Vars()
 	if err != nil {
 		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
 	}
+	doc := found
 	image, ok, err := infra.CredentialsServiceImageOf(doc)
 	if err != nil {
 		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
@@ -2516,19 +2525,20 @@ func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t 
 			}
 		}
 	}
-	if mobile {
-		recorded, err := infra.MobileServiceRecorded(doc)
+	if !ok && infra.MobileServiceInState(st.Addresses()) {
+		return userErr("the state holds the mobile service and this run composed no credentials service block for it, so the plan would delete it")
+	}
+	if !r.mobileStep {
+		stays, err := infra.OrchestratorRecorded(doc)
 		if err != nil {
 			return userErr("reading the installation's %s: %v", infra.VarsFile, err)
 		}
-		if !recorded {
-			if !ok {
-				return userErr("the state holds the mobile service and this run composed no credentials service block for it, so the plan would delete it")
-			}
-			if doc, err = infra.SetMobileServiceOn(doc); err != nil {
-				return userErr("setting the mobile service in the installation's %s: %v", infra.VarsFile, err)
-			}
+		if doc, r.mobileDrops, err = infra.SettleMobileService(doc, st.Addresses(), st.Tainted(), prior, stays && !retiring); err != nil {
+			return userErr("settling the mobile service in the installation's %s: %v", infra.VarsFile, err)
 		}
+	}
+	if bytes.Equal(doc, found) {
+		return nil
 	}
 	return wd.WriteVars(doc)
 }

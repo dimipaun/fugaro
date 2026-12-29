@@ -28,8 +28,8 @@ func OrchestratorRetireForget(vars []byte) ([]string, error) {
 		return nil, err
 	}
 	out := []string{OrchestratorPairingKeyAddress}
-	mobile, _ := doc["enable_mobile_service"].(bool)
-	if !mobile || doc["credentials_service"] == nil {
+	mobile, _ := doc[MobileServiceKey].(bool)
+	if !(mobile || slices.Contains(mobileHeld(doc), "key")) || doc["credentials_service"] == nil {
 		out = append(out, mailboxKeyAddress, mailboxRingAddress)
 	}
 	return out, nil

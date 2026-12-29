@@ -7167,7 +7167,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
-| `--email` | string | "" | no | the administered email for the device (default, and normally the value: your own verified address); naming somebody else's address is an invitation for that member, which an admin sends with --role and which pairs no device now |
+| `--email` | string | "" | no | the administered email for the device (default, and normally the value: your own verified address); somebody else's address is an invitation, refused until the mobile app can read one |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for pair |
 | `--json` | bool | `false` | no | stream the pairing as newline-delimited JSON events on stdout |

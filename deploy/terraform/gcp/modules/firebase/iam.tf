@@ -44,13 +44,13 @@ resource "google_service_account" "signer" {
 # exist yet (the ordering mobile_token_minter states).
 #
 # It is created exactly when the installation hands over an account to sign FOR
-# (var.mobile_account, empty until the credentials image runs the mode the mobile
-# service is started in): a signer no service holds signJwt on is a key nothing
-# uses, and an installation whose mobile service is off plans neither it nor the
-# grant — which is what makes the first update carrying this change a plan with
-# nothing new in it (D2782, F31).
+# (var.mobile_account, empty while the mobile service is off), and stays where
+# var.mobile_signer_held says an unfinished apply left it: a signer no service
+# holds signJwt on is a key nothing uses, and an installation whose mobile
+# service is off plans neither it nor the grant — which is what makes the first
+# update carrying this change a plan with nothing new in it (D2782, F31).
 resource "google_service_account" "device_signer" {
-  count = var.mobile_account == "" ? 0 : 1
+  count = var.mobile_account == "" && !var.mobile_signer_held ? 0 : 1
 
   project      = var.project
   account_id   = "fugaro-device-signer"

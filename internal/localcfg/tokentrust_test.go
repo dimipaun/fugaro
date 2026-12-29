@@ -35,6 +35,17 @@ func TestTokenProjectTrusted(t *testing.T) {
 	writeFile(t, path, "not a config this build reads")
 	want("proj-other", false)
 
+	// A config named by FUGARO_CONFIG makes its project known, and no other
+	// project the first. A named file that is not there makes neither.
+	env["XDG_CONFIG_HOME"] = t.TempDir()
+	env["FUGARO_CONFIG"] = filepath.Join(t.TempDir(), "mine.yaml")
+	want("proj-first", true)
+	env["XDG_CONFIG_HOME"] = t.TempDir()
+	writeFile(t, env["FUGARO_CONFIG"], "version: 2\nname: aurora\ngcp_project: proj-cfg\nregion: europe-west4\nruns_bucket: fugaro-runs-x\n")
+	want("proj-other", false)
+	want("proj-cfg", true)
+	delete(env, "FUGARO_CONFIG")
+
 	// A record that cannot be read refuses.
 	env["XDG_CONFIG_HOME"] = t.TempDir()
 	writeFile(t, filepath.Join(env["XDG_CONFIG_HOME"], "fugaro", CheckoutsDir, tokenTrustDir), "")

@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `6584d4788c`.
+As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `4f9be665ee`.
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -27,7 +27,7 @@ As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `6584d4
 | bitbucket-project-patterns | 21/21 | owner-run Check 1510, after 0.47.0 and `fugaro update`; docs/bitbucket-project-patterns |
 | bitbucket-token-types | not counted | owner Checks 590 and 591 |
 | bitbucket-workspace-token | 11/12 | owner-run T1.4 (Check 180; 181 is retired) |
-| build-shards | 15/15 | owner-run Check 1300 (its script merged, #5770); `build` is optional or a list of shards, outside readiness; D4330, D4332–D4338 answered; docs/build-shards |
+| build-shards | 15/15 | owner-run Check 1300, after the release that carries #7296; `build` is optional or a list of shards, outside readiness; D4330, D4332–D4338 answered; docs/build-shards |
 | c39-review-identity | not counted | owner Check 601 (this spec's check, numbered 530 until renumbered); step 8 cannot pass while open item 5 is open |
 | cache-fallback-warm | 11/11 | owner-run Check 1131 (its script merged, #5720); decisions D3970–D3980; docs/cache-fallback-warm |
 | cache-shards | 9/9 | owner-run Check 1270 (its script merged, #5758); decisions D4300–D4305; docs/cache-shards |
@@ -43,7 +43,7 @@ As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `6584d4
 | cross-repo-context | 15/15 | owner Check 1250; D4250–D4258 answered; docs/cross-repo-context |
 | doctor-by-role | 5/5 | owner-run Check 1290, after `fugaro update` on 0.50.0 (#6660); decisions D5300–D5309; docs/doctor-by-role |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
-| escalation-ladder-switch-on | 22/22 | owner-run Checks 540, 541 and 1450, and 231 reopened, after the release (542 passed 2026-12-27); review follow-ups in #7237; docs/escalation-ladder-switch-on |
+| escalation-ladder-switch-on | 22/22 | owner-run Checks 540, 541 and 1450, and 231 reopened, after the release (542 passed 2026-12-27); docs/escalation-ladder-switch-on |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
 | fixes-after-0-41-0 | 10/10 | owner-run Checks 1210 to 1212; D4180–D4185 answered; docs/fixes-after-0-41-0 |
 | fixes-after-0-42-2 | 22/22 | owner-run Checks 1351 and 1352, after `fugaro update` (1350 waived 2026-12-27); D4380–D4393 answered 2026-12-17; docs/fixes-after-0-42-2 |
@@ -114,7 +114,7 @@ As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `6584d4
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
+| mobile-identity-pairing | about 44/59 | S0 (pairing rules), S1, S3 and S4 in local builds; S0a to S0d and S2 follow them; S5 waits on Check 733, then S6 to S9; owner-run M0 (the two-phone spike) and Checks 731 to 736; items 1 and 2 of #7300 before the mobile service is on by default |
 
 ## Work in progress (WIP)
 

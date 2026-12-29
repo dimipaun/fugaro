@@ -87,6 +87,44 @@ resource "google_identity_platform_default_supported_idp_config" "apple" {
   depends_on = [google_identity_platform_config.identity]
 }
 
+# The app's two store builds. Registering the iOS one is what makes Firebase Auth
+# take the token of Apple's native sheet, whose audience is the bundle id. It
+# changes nothing for Microsoft, and Google's audience is an OAuth client id that
+# no resource here can allow (key-ceremony.md, step 7).
+resource "google_firebase_apple_app" "fugaro" {
+  provider = google-beta
+
+  project      = var.project
+  display_name = "Fugaro iOS"
+  bundle_id    = var.ios_bundle_id
+
+  # Every iPhone's sign-in rests on this registration, so removing it is a
+  # deliberate edit of this file.
+  lifecycle {
+    prevent_destroy = true
+  }
+
+  depends_on = [google_firebase_project.this]
+}
+
+resource "google_firebase_android_app" "fugaro" {
+  provider = google-beta
+
+  project      = var.project
+  display_name = "Fugaro Android"
+  package_name = var.android_package
+
+  # keytool and EAS print AA:BB:CC; Firebase stores aabbcc.
+  sha1_hashes   = [for h in var.android_sha1_fingerprints : lower(replace(h, ":", ""))]
+  sha256_hashes = [for h in var.android_sha256_fingerprints : lower(replace(h, ":", ""))]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+
+  depends_on = [google_firebase_project.this]
+}
+
 variable "google_client_id" {
   description = "The OAuth client id of the owner's Google registration (F28). No default: an apply handed none refuses rather than creating a provider no sign-in can complete."
   type        = string
@@ -117,5 +155,55 @@ variable "apple_client_id" {
 variable "apple_client_secret" {
   description = "The client secret of the owner's Sign in with Apple registration. Held by the owner and passed at apply time."
   type        = string
+  sensitive   = true
+}
+
+variable "ios_bundle_id" {
+  description = "The app's iOS bundle identifier, the value of FUGARO_IOS_BUNDLE_ID (mobile/app.config.js). No default: the store identity is not committed."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9][A-Za-z0-9-]*(\\.[A-Za-z0-9][A-Za-z0-9-]*)+$", var.ios_bundle_id))
+    error_message = "ios_bundle_id must be a reverse-DNS name of letters, digits and hyphens."
+  }
+}
+
+variable "android_package" {
+  description = "The app's Android package name, the value of FUGARO_ANDROID_PACKAGE (mobile/app.config.js). No default, as the iOS one."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$", var.android_package))
+    error_message = "android_package must be a reverse-DNS name of letters, digits and underscores, each part starting with a letter."
+  }
+}
+
+variable "android_sha1_fingerprints" {
+  description = "SHA-1 fingerprints of the certificates the Android app is signed with, with or without colons. Empty until known; an upload key and Play's own key are two."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for h in var.android_sha1_fingerprints : can(regex("^[0-9A-Fa-f]{40}$", replace(h, ":", "")))])
+    error_message = "Each android_sha1_fingerprints entry must be 40 hex digits, with or without colons."
+  }
+}
+
+variable "android_sha256_fingerprints" {
+  description = "SHA-256 fingerprints of the same certificates, with or without colons. Empty until known."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for h in var.android_sha256_fingerprints : can(regex("^[0-9A-Fa-f]{64}$", replace(h, ":", "")))])
+    error_message = "Each android_sha256_fingerprints entry must be 64 hex digits, with or without colons."
+  }
+}
+
+# The key ships inside the app and is no secret; sensitive only keeps it out of a
+# plan pasted somewhere.
+output "web_api_key" {
+  description = "The public API key the app calls Firebase Auth's REST API with."
+  value       = one(google_identity_platform_config.identity.client[*].api_key)
   sensitive   = true
 }

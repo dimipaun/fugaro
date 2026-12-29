@@ -36,25 +36,23 @@
 # that get as far as a database read, an RTDB read. What it must never reach is
 # a model credential: this process holds no bundle read (the container below
 # carries no Secret Manager grant, and the account holds none), so the worst an
-# unauthenticated flood costs is money and a cold start. That is the trade the
+# unauthenticated flood costs is a cold start and three instances' money. That is the trade the
 # owner weighed and confirmed (O8), and the reviewer tier of this task exists to
 # re-weigh it.
 #
-# OFF BY DEFAULT, TWICE OVER, and the second switch is why this file has a
-# variable of its own (var.enable_mobile_service, the module's; D2782 as amended
-# by F31, O8). var.credentials_service null means there is no service to run and
-# nothing here is created, exactly as before. But a released credentials image
-# today runs no `mobile` mode: the argv below is a flag
-# internal/cli/credentials_serve.go does not define until the mobile routes
-# themselves land (I1), and cobra answers one it does not know with `unknown
-# flag: --mobile` — so a container started with it never becomes ready and the
-# apply that created it FAILS, on an installation whose runs are doing nothing
-# wrong. The switch is off, so this task's own release starts nothing; the
-# release that lands the mode turns it on, and internal/cli's test over the
-# module's argv and this switch is what tells that release when the two
-# disagree (TestMobileServiceIsOffUntilThisBinaryRunsIt). Turning it off removes
-# a service, an account and two grants; nothing in this file holds data, so no
-# removal here meets prevent_destroy.
+# TWO SWITCHES. var.credentials_service null means there is no service to run and
+# nothing here is created. var.enable_mobile_service (D2782 as amended by F31,
+# O8) is the second, off by default and the owner's to record: no run writes
+# over it. The process refuses to start without its deployment node in the
+# database, so `fugaro update` publishes that node before the apply that creates
+# the service (internal/cli/update_mobile.go, UP1).
+#
+# ITS OWN APPLY. The update applies this service last and on its own, so one an
+# organisation policy refuses, or one that never gets healthy, costs a warning
+# and not the upgrade. Every other apply of this root must then leave
+# the service alone: var.mobile_service_held names the parts an unfinished apply
+# left, which stay as they are, and var.mobile_service_config is what the
+# running service was last given, so an image move reaches it in its own apply.
 #
 # ITS GRANTS, and the whole of them. The runtime account (below) holds the
 # unchanged database role fugaroCredentialsDatabase, bound in credentials.tf
@@ -83,7 +81,22 @@ locals {
   # turns this off with it, whatever its own switch says. One spelling, four
   # resources (the account, the service, the public binding here and
   # credentials.tf's database binding).
-  mobile_service_on = local.credentials_service_on && var.enable_mobile_service
+  mobile_service_on = local.credentials_service_on && var.enable_mobile_service && var.mobile_service_held == null
+
+  # The parts one by one: all of them where the switch decides, and otherwise the
+  # ones the state already holds.
+  mobile_on = {
+    for part in ["account", "database", "service", "public", "ring", "key", "role"] :
+    part => local.mobile_service_on || (local.credentials_service_on && contains(coalesce(var.mobile_service_held, []), part))
+  }
+
+  mobile_config = var.mobile_service_config != null ? var.mobile_service_config : try({
+    image            = var.credentials_service.image
+    firebase_project = var.credentials_service.firebase_project
+    rtdb_url         = var.credentials_service.rtdb_url
+    url              = var.credentials_service.url
+    job_accounts     = var.credentials_service.job_accounts
+  }, null)
 }
 
 # The runtime account. It holds no bundle read and no project role of its own:
@@ -93,7 +106,7 @@ locals {
 # (history.tf's rule, and credentials.tf's for the same reason): whoever could
 # deploy a revision as this account could mint a device token for any uid.
 resource "google_service_account" "mobile" {
-  count = local.mobile_service_on ? 1 : 0
+  count = local.mobile_on["account"] ? 1 : 0
 
   project      = var.project
   account_id   = "fugaro-mobile"
@@ -118,7 +131,7 @@ resource "google_service_account" "mobile" {
 # a review screen cannot read; the service follows the same rule so that a
 # reader of a plan knows which public endpoint they are looking at.
 resource "google_cloud_run_v2_service" "mobile" {
-  count = local.mobile_service_on ? 1 : 0
+  count = local.mobile_on["service"] ? 1 : 0
 
   project  = var.project
   location = var.region
@@ -151,6 +164,9 @@ resource "google_cloud_run_v2_service" "mobile" {
 
   deletion_protection = false
 
+  # The process reads the database before it listens, so its grant comes first.
+  depends_on = [google_project_iam_member.mobile_database]
+
   template {
     labels = {
       fugaro      = "managed"
@@ -159,12 +175,15 @@ resource "google_cloud_run_v2_service" "mobile" {
     service_account = google_service_account.mobile[0].email
     timeout         = "300s"
 
+    # Anyone can call this service, so the maximum is what bounds a flood's
+    # cost; three instances serve far more pairings than one installation has.
     scaling {
       min_instance_count = 0
+      max_instance_count = 3
     }
 
     containers {
-      image = var.credentials_service.image
+      image = local.mobile_config.image
 
       # The mode, and the one thing that tells this service from the private one
       # running the same pin: that image's default command is the credentials
@@ -219,19 +238,19 @@ resource "google_cloud_run_v2_service" "mobile" {
       }
       env {
         name  = "FUGARO_RTDB_URL"
-        value = var.credentials_service.rtdb_url
+        value = local.mobile_config.rtdb_url
       }
       env {
         name  = "FUGARO_FIREBASE_PROJECT"
-        value = var.credentials_service.firebase_project
+        value = local.mobile_config.firebase_project
       }
       env {
         name  = "FUGARO_CREDENTIALS_SERVICE_URL"
-        value = coalesce(var.credentials_service.url, local.credentials_service_url_unassigned)
+        value = coalesce(local.mobile_config.url, local.credentials_service_url_unassigned)
       }
       env {
         name  = "FUGARO_JOB_ACCOUNTS"
-        value = jsonencode(var.credentials_service.job_accounts)
+        value = jsonencode(local.mobile_config.job_accounts)
       }
     }
   }
@@ -271,7 +290,7 @@ resource "google_cloud_run_v2_service" "mobile" {
 # the finding and is applied (D1545's content class), rather than passing as a
 # plan somebody had already classified.
 resource "google_cloud_run_v2_service_iam_member" "mobile_public" {
-  count = local.mobile_service_on ? 1 : 0
+  count = local.mobile_on["public"] ? 1 : 0
 
   project  = var.project
   location = google_cloud_run_v2_service.mobile[0].location

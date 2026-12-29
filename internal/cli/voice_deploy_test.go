@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -758,16 +759,16 @@ func TestUpdateKeepsTheOrchestratorOnAMachineWithNoTfvars(t *testing.T) {
 
 // TestUpdateKeepsTheMobileSwitchAsFoundOrFromTheState: no run writes
 // enable_mobile_service. A previous document that records it, off included, is
-// carried as it is; the state fills it in only where the document records
-// nothing.
+// carried as it is, and what the state holds of the service stays either way.
 func TestUpdateKeepsTheMobileSwitchAsFoundOrFromTheState(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		prev string
-		want bool
+		want any
 	}{
-		{"absent with the state holding the mobile service", "", true},
+		{"absent with the state holding the mobile service", "", nil},
 		{"explicitly off with the state holding the mobile service", `{"enable_mobile_service": false}`, false},
+		{"explicitly on with the state holding part of it", `{"enable_mobile_service": true}`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := credentialsRig(t)
@@ -799,8 +800,11 @@ func TestUpdateKeepsTheMobileSwitchAsFoundOrFromTheState(t *testing.T) {
 				t.Fatalf("no apply of the installation root:\n%s", s)
 			}
 			for i, doc := range ran {
-				if on, _ := doc["enable_mobile_service"].(bool); on != tc.want {
+				if on := doc["enable_mobile_service"]; on != tc.want {
 					t.Fatalf("apply %d ran with enable_mobile_service = %v, want %v:\n%v", i+1, on, tc.want, doc)
+				}
+				if held, _ := doc["mobile_service_held"].([]any); !slices.Equal(held, []any{"account"}) {
+					t.Fatalf("apply %d holds %v, want the account the state has:\n%v", i+1, held, doc)
 				}
 			}
 		})

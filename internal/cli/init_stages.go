@@ -998,6 +998,9 @@ type tailResult struct {
 // at most 60 characters. A step that only warns or owes has none.
 var tailSummaries = map[string]string{
 	"Raising the budget mode":                          "raised the budget mode",
+	mobileServiceStep:                                  "mobile service deployed",
+	consumerKeyStep:                                    "published the phones' reply key",
+	macSweepStep:                                       "retired unused phone keys",
 	profileKeysStep:                                    "removed retired policy keys",
 	"Converging the creation fact":                     "recorded the creation fact",
 	"Publishing the project's admins":                  "published the project's admins",
@@ -1158,6 +1161,13 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// returns no error — a node that could not be read is silence, and the
 	// daemon's own compaction clears the ordinary case (the HARD RULE).
 	e.tailStep("Checking the orchestrator state's size", func() { e.reportOrchestratorSize(ctx) })
+	// And D2795's three, once the credentials service this run deployed exists
+	// and has its address (update_mobile.go): none of them fails the upgrade.
+	if e.mobileWanted() {
+		e.tailStep(mobileServiceStep, func() { e.deployMobileService(ctx) })
+		e.tailStep(consumerKeyStep, func() { e.publishConsumerKey(ctx) })
+	}
+	e.tailStep(macSweepStep, func() { e.retireOrphanedMACKeys(ctx) })
 	// And D3325's: every workflow secret's project copy moves into the
 	// `fugaro_p_` grammar the intake writes and the credentials service serves,
 	// as the operator (update_workflowsecrets.go's copyWorkflowSecretsToGrammar).
@@ -4067,6 +4077,13 @@ func (e *initEngine) finishServices(ctx context.Context) error {
 		return nil
 	}
 	fmt.Fprintln(r.w, "The token signer lacks the issuer_minter grant for the credentials service: applying the Firebase root")
+	return e.applyFirebaseAgain(ctx, firebaseRootInputs{fp: fp, outs: outs, issuer: cs.Account})
+}
+
+// applyFirebaseAgain applies the Firebase root once more in a run whose own
+// stage for it has passed, for a grant that names what a later stage created.
+func (e *initEngine) applyFirebaseAgain(ctx context.Context, in firebaseRootInputs) error {
+	r := e.r
 	admins, _, _, err := infra.ProjectAdmins(ctx, e.c, e.lc.GCPProject)
 	if err != nil {
 		return initErr(err)
@@ -4074,7 +4091,8 @@ func (e *initEngine) finishServices(ctx context.Context) error {
 	if len(admins) == 0 && len(r.budgetAdmins(e.lc)) == 0 {
 		return noBudgetAdmins(e.lc.GCPProject)
 	}
-	_, _, err = r.applyFirebaseRoot(ctx, e.c, e.bin, e.lc, e.spec, firebaseRootInputs{fp: fp, admins: admins, outs: outs, issuer: cs.Account})
+	in.admins = admins
+	_, _, err = r.applyFirebaseRoot(ctx, e.c, e.bin, e.lc, e.spec, in)
 	return err
 }
 

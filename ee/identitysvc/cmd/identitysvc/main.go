@@ -32,6 +32,7 @@ import (
 	"hash/crc32"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -69,9 +70,13 @@ const shutdownGrace = 20 * time.Second
 // before the bytes are in memory.
 const maxKeySetBytes = 64 << 10
 
-// expiryWarnEvery is how often one container repeats the expiry warning. The
-// alert it feeds has the same rate limit (terraform/main.tf).
+// expiryWarnEvery is how often one container repeats a warning. The alerts it
+// feeds mail once a day (terraform/main.tf).
 const expiryWarnEvery = time.Hour
+
+// rotationWarnDays is how long before the signing key's 90 days are up the
+// service starts asking for the next one.
+const rotationWarnDays = 14
 
 // expiryRetry is how soon a failed expiry read is tried again, and
 // expiryReadTimeout bounds one read.
@@ -188,7 +193,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	return serve(warnExpiring(routes(identitysvc.NewHandler(mint), published, lists), published.DaysLeft, cfg.AlertDays, os.Stdout))
+	return serve(withWarnings(routes(identitysvc.NewHandler(mint), published, lists), os.Stdout,
+		keySetExpiring(published.DaysLeft, cfg.AlertDays), rotationDue(current.NotBefore, time.Now)))
 }
 
 // routes is every route this program answers.
@@ -253,29 +259,57 @@ func openPairedList(ctx context.Context, cfg config, client identitysvc.Symmetri
 	return identitysvc.NewPairedListHandler(verifier, list)
 }
 
-// warnExpiring writes the line the expiry alert matches (terraform/main.tf)
-// while the signed set is inside its last days. It runs on a request because
-// Cloud Run gives an idle container no CPU, and at most once an hour.
-//
-// shortcut: a service nobody calls for the whole window warns nobody; add a
-// scheduled probe if that can happen.
-func warnExpiring(next http.Handler, daysLeft func(context.Context) (int, error), days int, out io.Writer) http.Handler {
+// deadline is a date the owner has to act before: the event its alert matches
+// (terraform/main.tf), how many days are left, how many are the warning window,
+// and what to do.
+type deadline struct {
+	event    string
+	daysLeft func(context.Context) (int, error)
+	window   int
+	message  string
+}
+
+func keySetExpiring(daysLeft func(context.Context) (int, error), window int) deadline {
+	return deadline{"keyset_expiring", daysLeft, window, "the signed key set expires in %d day(s): sign a new one"}
+}
+
+// rotationDue counts to the end of the current key's signing period. Builds
+// that pin the key refuse it one overlap later (P8), so this comes first.
+func rotationDue(started time.Time, now func() time.Time) deadline {
+	due := started.Add(identitysvc.RotationPeriod)
+	left := func(context.Context) (int, error) {
+		return int(math.Floor(due.Sub(now()).Hours() / 24)), nil
+	}
+	return deadline{"rotation_due", left, rotationWarnDays, "the signing key's 90 days end in %d day(s): rotate it (docs/mobile-identity-pairing/key-ceremony.md)"}
+}
+
+// withWarnings warns of both deadlines: each is a parameter, so neither can be
+// left out.
+func withWarnings(next http.Handler, out io.Writer, keySet, rotation deadline) http.Handler {
+	return warnBefore(warnBefore(next, keySet, out), rotation, out)
+}
+
+// warnBefore writes the line a deadline's alert matches while the deadline is
+// inside its window. It runs on a request because Cloud Run gives an idle
+// container no CPU, and at most once an hour; the uptime check in
+// terraform/main.tf is the request when nobody else calls.
+func warnBefore(next http.Handler, d deadline, out io.Writer) http.Handler {
 	var due atomic.Int64
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		now := time.Now()
 		if at := due.Load(); now.UnixNano() >= at && due.CompareAndSwap(at, now.Add(expiryWarnEvery).UnixNano()) {
 			// The caller hanging up must not cost the hour's one read.
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), expiryReadTimeout)
-			left, err := daysLeft(ctx)
+			left, err := d.daysLeft(ctx)
 			cancel()
 			switch {
 			case err != nil:
 				due.Store(now.Add(expiryRetry).UnixNano())
-				log.Printf("the signed key set's expiry could not be read: %v", err)
-			case left <= days:
+				log.Printf("the days left for %s could not be read: %v", d.event, err)
+			case left <= d.window:
 				line, _ := json.Marshal(map[string]any{
-					"severity": "WARNING", "event": "keyset_expiring", "days_left": left,
-					"message": fmt.Sprintf("the signed key set expires in %d day(s): sign a new one", left),
+					"severity": "WARNING", "event": d.event, "days_left": left,
+					"message": fmt.Sprintf(d.message, left),
 				})
 				fmt.Fprintf(out, "%s\n", line)
 			}
