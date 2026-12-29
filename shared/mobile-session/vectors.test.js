@@ -99,6 +99,7 @@ const ROUTES = [
   '/mobile/v1/restore/challenge',
   '/mobile/v1/restore',
   '/mobile/v1/revoke-self',
+  '/mobile/v1/invite',
 ];
 
 // One item per thing the phone keeps in the keychain (D2790): a signed-in
@@ -136,7 +137,7 @@ const WIRE = {
   assertion_response: ['assertion'],
   claims: CLAIMS,
   error: ['code', 'accepted_providers', 'message'],
-  invite: ['nonce', 'email', 'role', 'accepted_providers', 'expires_at'],
+  invite: ['v', 'email', 'nonce_hash', 'expires_at', 'used_by'],
   invite_link: ['v', 'project_id', 'endpoint', 'email', 'nonce', 'consumer_key_fingerprint'],
   invite_lookup_request: ['assertion', 'endpoint', 'nonce'],
   invite_lookup_response: ['project_id', 'role', 'expires_at'],

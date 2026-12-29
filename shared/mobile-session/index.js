@@ -66,6 +66,7 @@ export const ROUTES = Object.freeze({
   RESTORE_CHALLENGE: '/mobile/v1/restore/challenge',
   RESTORE: '/mobile/v1/restore',
   REVOKE_SELF: '/mobile/v1/revoke-self',
+  INVITE: '/mobile/v1/invite',
 });
 
 // One keychain item per thing the phone keeps (D2790): one signed-in identity's

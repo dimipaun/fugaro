@@ -222,6 +222,10 @@ func TestPairRevokeFamilyRemovesAMember(t *testing.T) {
 	key, other := pairAddressKey(t, pairMe), pairAddressKey(t, pairLauncher)
 	f.db.Set(pairMemberRoot+"/"+key, map[string]any{"v": pairMemberVersion, "email": pairMe})
 	f.db.Set(pairMemberRoot+"/"+other, map[string]any{"v": pairMemberVersion, "email": pairLauncher})
+	for _, slot := range mobilesession.InviteSlots() {
+		f.db.Set(mobilesession.InvitePath(key, slot), map[string]any{"v": mobilesession.InviteVersion, "email": pairMe})
+		f.db.Set(mobilesession.InvitePath(other, slot), map[string]any{"v": mobilesession.InviteVersion, "email": pairLauncher})
+	}
 	lc, db := pairRevokeEnv(t, f)
 
 	removal, err := pairRemoveMember(context.Background(), lc, db, pairMe)
@@ -238,18 +242,19 @@ func TestPairRevokeFamilyRemovesAMember(t *testing.T) {
 		t.Fatalf("removal.Failed = %v, want none", removal.Failed)
 	}
 	want := []string{
+		mobilesession.InviteRoot + "/" + key,
 		rules.PathDevices + "/" + pairDevA, mobilesession.RefreshFamilyPath(pairDevA), pairPushPath(pairDevA),
 		rules.PathDevices + "/" + pairDevB, mobilesession.RefreshFamilyPath(pairDevB), pairPushPath(pairDevB),
 		pairMemberRoot + "/" + key,
 	}
 	if !slices.Equal(removal.Wrote, want) {
-		t.Fatalf("removal.Wrote = %v, want %v: each device's node and family in order, the record last", removal.Wrote, want)
+		t.Fatalf("removal.Wrote = %v, want %v: the invitations first, each device's node and family in order, the record last", removal.Wrote, want)
 	}
 
 	for _, path := range []string{
 		rules.PathDevices + "/" + pairDevA, mobilesession.RefreshFamilyPath(pairDevA),
 		rules.PathDevices + "/" + pairDevB, mobilesession.RefreshFamilyPath(pairDevB),
-		pairMemberRoot + "/" + key,
+		pairMemberRoot + "/" + key, mobilesession.InviteRoot + "/" + key,
 	} {
 		if v := f.db.Value(path); v != nil {
 			t.Fatalf("%s survived the member removal: %v", path, v)
@@ -258,6 +263,7 @@ func TestPairRevokeFamilyRemovesAMember(t *testing.T) {
 	for _, path := range []string{
 		rules.PathDevices + "/" + pairDevC, mobilesession.RefreshFamilyPath(pairDevC),
 		pairMemberRoot + "/" + other,
+		mobilesession.InvitePath(other, mobilesession.InviteSlotAdmin), mobilesession.InvitePath(other, mobilesession.InviteSlotSelf),
 	} {
 		if v := f.db.Value(path); v == nil {
 			t.Fatalf("%s was deleted by the removal of another address", path)
@@ -268,6 +274,26 @@ func TestPairRevokeFamilyRemovesAMember(t *testing.T) {
 	}
 	if family, err := pairRefreshWithToken(context.Background(), db, pairRefreshTokenC); err != nil || family != pairDevC {
 		t.Fatalf("a refresh with another address's token = (%q, %v), want its own family left where it was", family, err)
+	}
+}
+
+// TestPairRevokeFamilyRemovalReportsAnInvitationItLeft: an invitation that could
+// not be deleted is reported whether the devices could be read or not, and never
+// stops the devices going.
+func TestPairRevokeFamilyRemovalReportsAnInvitationItLeft(t *testing.T) {
+	f := newPairFixture(t, pairMe)
+	f.pairSeedDeviceFor(pairDevA, "phone-a", pairMe, "operator")
+	f.db.Deny(mobilesession.InviteRoot)
+	lc, db := pairRevokeEnv(t, f)
+	if _, err := pairRemoveMember(context.Background(), lc, db, pairMe); err == nil || !strings.Contains(err.Error(), mobilesession.InviteRoot) {
+		t.Fatalf("err = %v, want it to name the invitations left behind", err)
+	}
+	if v := f.db.Value(rules.PathDevices + "/" + pairDevA); v != nil {
+		t.Fatalf("the device survived: %v", v)
+	}
+	f.db.DenyRead(rules.PathDevices)
+	if _, err := pairRemoveMember(context.Background(), lc, db, pairMe); err == nil || !strings.Contains(err.Error(), mobilesession.InviteRoot) {
+		t.Fatalf("err = %v, want it to name the invitations as well as the devices it could not read", err)
 	}
 }
 

@@ -454,8 +454,8 @@ func pairFamilyLeftover(err error, deviceUID string) string {
 	return fmt.Sprintf("; the device's refresh family %s could not be ended either (%v), so a token the phone still holds keeps rotating and must be deleted by hand", mobilesession.RefreshFamilyPath(deviceUID), oneLine(err.Error()))
 }
 
-// pairMemberRemoval is what removing a member deleted: the record, every device
-// node of the address and, with each device, its refresh family, its push node,
+// pairMemberRemoval is what removing a member deleted: the invitations, the
+// record, every device node of the address and, with each device, its refresh family, its push node,
 // the installation's cloud copy of its pairing key and this laptop's keychain
 // item. It is a summary and not a refusal stream: the command that asks for it
 // (P9's `fugaro user revoke`) reports it its own way.
@@ -468,8 +468,9 @@ type pairMemberRemoval struct {
 }
 
 // pairRemoveMember is the removal O14 gives P9's `fugaro user revoke` when a
-// person's last roster grant goes: it deletes the member record, every device
-// node of the address, and with each device its refresh family — the record,
+// person's last roster grant goes: it deletes both of the address's invitations,
+// the member record, every device node of the address, and with each device its
+// refresh family — the record,
 // the devices and the families O14 names, so that the address holds no phone
 // that can reach the project and the next pairing of it starts from nothing.
 //
@@ -492,8 +493,21 @@ func pairRemoveMember(ctx context.Context, lc *localcfg.Config, db *rtdb.Client,
 	if err != nil {
 		return out, err
 	}
+
+	// Both slots before the devices are listed: with the grant already gone, a
+	// pairing in flight either finds no invitation, or wrote its device before the
+	// listing below, or sees the missing grant and undoes itself.
+	invites := mobilesession.InviteRoot + "/" + key
+	if err := db.Patch(ctx, mobilesession.InviteRoot, map[string]any{key: nil}); err != nil {
+		out.Failed = append(out.Failed, fmt.Sprintf("the invitations %s could not be deleted: %s", invites, oneLine(err.Error())))
+	} else {
+		out.Wrote = append(out.Wrote, invites)
+	}
 	rows, err := pairListDevices(ctx, lc, db)
 	if err != nil {
+		if len(out.Failed) > 0 {
+			err = fmt.Errorf("%w; %s", err, strings.Join(out.Failed, "; "))
+		}
 		return out, err
 	}
 
