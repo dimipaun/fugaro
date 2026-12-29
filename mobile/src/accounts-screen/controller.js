@@ -45,16 +45,18 @@ function titleOf(identity) {
  *   live `session`, or `{ endpoint, refreshToken, sign }` -- with `identity`,
  *   `name` and `project_id` from the paired list. It must include a project
  *   whose identity was removed, or a sign-out would miss it.
+ * @param {Function} options.forgetProjects clears every paired project from the
+ *   phone, or throws. Called by a sign-out, after the projects were told.
  * @param {Function} options.fetch the platform's `fetch`
  * @param {Function} options.onAdd opens the sign-in for a new account
  * @param {Function} options.onSignInAgain opens it for one identity id. Both
  *   settle when the sign-in is over; `{ ok: false }` or a throw is a failure.
  */
-export function createAccounts({ identities, projects, fetch, onAdd, onSignInAgain }) {
+export function createAccounts({ identities, projects, forgetProjects, fetch, onAdd, onSignInAgain }) {
   for (const method of ['list', 'idToken', 'remove']) {
     if (typeof identities?.[method] !== 'function') throw new TypeError(`createAccounts: the identity store must provide ${method}`);
   }
-  for (const [name, port] of [['projects', projects], ['fetch', fetch], ['onAdd', onAdd], ['onSignInAgain', onSignInAgain]]) {
+  for (const [name, port] of [['projects', projects], ['forgetProjects', forgetProjects], ['fetch', fetch], ['onAdd', onAdd], ['onSignInAgain', onSignInAgain]]) {
     if (typeof port !== 'function') throw new TypeError(`createAccounts needs ${name}`);
   }
 
@@ -145,8 +147,10 @@ export function createAccounts({ identities, projects, fetch, onAdd, onSignInAga
     await refresh();
   }
 
-  /** Remove every identity. Throws when one stayed, which is how `signOutEverywhere` is told. */
+  /** Forget every project and identity. Throws when one stayed, which is how `signOutEverywhere` is told. */
   async function removeAll() {
+    // First, because the projects are found through the identities.
+    await forgetProjects();
     const listed = await identities.list();
     if (!listed.ok) throw new Error(listed.code);
     let kept = false;

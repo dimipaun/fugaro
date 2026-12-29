@@ -90,6 +90,7 @@ import * as SecureStore from 'expo-secure-store';
 import { useShareIntent } from 'expo-share-intent';
 import React, { createElement, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
+  AccessibilityInfo,
   BackHandler,
   Platform,
   Pressable,
@@ -273,6 +274,7 @@ registerRootComponent(startup.root(() => {
     const accounts = createAccounts({
       identities,
       projects: projects.all,
+      forgetProjects: projects.clear,
       fetch,
       onAdd: () => pairing.signIn(),
       onSignInAgain: pairing.signInAgain,
@@ -301,8 +303,15 @@ registerRootComponent(startup.root(() => {
           pairing.back();
           return true;
         });
-        return () => pressed.remove();
+        return () => {
+          pressed.remove();
+          pairing.leave();
+        };
       }, []);
+      const spoken = state.visit === null ? pairingScreen.spoken(state) : '';
+      useEffect(() => {
+        if (Platform.OS === 'ios' && spoken !== '') AccessibilityInfo.announceForAccessibility(spoken);
+      }, [spoken]);
       let page;
       if (state.visit !== null) page = createElement(SignIn, { visit: state.visit });
       else if (isPageOpen({ ...state, accounts: false })) page = pairingScreen.page(state, scheme);

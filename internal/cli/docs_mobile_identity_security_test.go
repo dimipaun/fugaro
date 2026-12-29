@@ -63,11 +63,12 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 	section := flattenDoc(docSection(t, "SECURITY.md", s, miSecurityHeading))
 	for _, want := range []string{
 		// The runtime dependency (F2, D2798), the second public service (F31,
-		// O8) and the six routes it serves.
+		// O8) and the seven routes it serves.
 		"**A phone that pairs by identity is served by a second, public Cloud Run service, and the identity project is a runtime dependency of pairing and restore",
 		"`fugaro-mobile`",
 		"`/mobile/v1/pair`",
 		"`/mobile/v1/invite`",
+		"`/mobile/v1/self-code`",
 		"`/mobile/v1/refresh`",
 		"`/mobile/v1/restore/challenge`",
 		"`/mobile/v1/restore`",
@@ -81,6 +82,10 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		"**Any host may reach the container, and the process is the gate.**",
 		"are refused before any route acts",
 		"the private service mounts none of the mobile routes",
+		// The one route a Google sign-in opens, and what a stolen one reaches.
+		"the only mobile route that takes a bearer token",
+		"could not use it: the phone must also be signed in as that address",
+		"Nothing limits how often a member asks",
 		// A stolen assertion, session token and phone.
 		"**What a stolen assertion, session token and phone reach.**",
 		"single-use by its `jti`",

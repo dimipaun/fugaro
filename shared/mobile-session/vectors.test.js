@@ -100,6 +100,7 @@ const ROUTES = [
   '/mobile/v1/restore',
   '/mobile/v1/revoke-self',
   '/mobile/v1/invite',
+  '/mobile/v1/self-code',
 ];
 
 // One item per thing the phone keeps in the keychain (D2790): a signed-in

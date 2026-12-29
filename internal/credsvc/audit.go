@@ -28,7 +28,7 @@ import (
 // and not the header's (auth.go's verifyJob), so the run's own claim is
 // recorded beside the verified one rather than instead of it.
 //
-// A mobile route's act (the five mobile purposes) is the one act class whose
+// A mobile route's act (the mobile purposes) is the one act class whose
 // line names no credential and no run: it is a person's session rather than a
 // use of a secret, and the caller's own email is the who it records
 // (callerWithoutJobPurpose, credentiallessPurpose). It is audited here like
@@ -452,18 +452,19 @@ const (
 	// not one of callerWithoutJobPurpose's, and its line carries the run, the
 	// repository and the job like a mint's.
 	PurposeStorageToken = "storage_token"
-	// The five mobile purposes are one family: the acts of the phone's routes
-	// (P3, P4, K2), which credsvc's code answers through the second, public
-	// Cloud Run service of the same image (D2782 as amended, F31). A purpose of
+	// The mobile purposes are one family: the acts of the phone's routes
+	// (P3, P4, K2) and of the self-code route a computer calls, which credsvc's
+	// code answers through the second, public Cloud Run service of the same image
+	// (D2782 as amended, F31). A purpose of
 	// its own per route is what tells a mobile act from a run's in a line an
 	// operator greps, and the set below is closed, so a route whose purpose is
 	// not a member of it is a route none of whose refusals this service could
 	// record at all.
 	//
 	// Their caller is the member's own email address — the address the
-	// identity project's assertion was verified for, which is the account this
+	// identity project's assertion, or the Google ID token, was verified for, which is the account this
 	// file's validAccount holds a caller to — and never a job of this
-	// installation: a phone is not a job, so all five are
+	// installation: a person is not a job, so all of them are
 	// callerWithoutJobPurpose's and their line carries no run and no job.
 	//
 	// And their act touches no credential of the installation's at all: the
@@ -494,10 +495,13 @@ const (
 	// PurposeMobileInvite is a phone reading what an invitation offers before it
 	// pairs. It uses nothing up, so it is never recorded as a pairing.
 	PurposeMobileInvite = "mobile_invite"
+	// PurposeMobileSelfCode is a member asking for a code for their own phone. Its
+	// caller is the address of the Google sign-in the call carried.
+	PurposeMobileSelfCode = "mobile_self_code"
 )
 
 // ValidPurpose reports whether purpose is one this service records an act
-// under. Most are purposes it issues a credential for; the mobile five are
+// under. Most are purposes it issues a credential for; the mobile ones are
 // acts of its own that issue a session and touch no credential
 // (credentiallessPurpose), and they are in this one set because the line
 // carries one purpose field either way.
@@ -508,7 +512,7 @@ func ValidPurpose(purpose string) bool {
 		PurposeBuildToken, PurposeBuildGrant, PurposeBuildGit,
 		PurposeBuildBitbucket, PurposeBuildProxy, PurposeContextToken, PurposeActionsToken, PurposePersonActions,
 		PurposeStorageToken,
-		PurposeMobilePair, PurposeMobileRefresh, PurposeMobileRestore, PurposeMobileRevoke, PurposeMobileInvite:
+		PurposeMobilePair, PurposeMobileRefresh, PurposeMobileRestore, PurposeMobileRevoke, PurposeMobileInvite, PurposeMobileSelfCode:
 		return true
 	}
 	return false
@@ -566,7 +570,7 @@ func credentialWithoutTier(purpose string) bool {
 // the grant's (PL4): the same caller, the same class of route, and no run for
 // either to name.
 //
-// The mobile routes' five are the next (P0): their caller is the member's own
+// The mobile routes' are the next (P0): their caller is the member's own
 // email address the assertion was verified for, and a phone is not a job of
 // this installation either. A pause's cancel (PurposePauseCancel) is the
 // designation's own shape one step further (PR10, D3197): the launcher's act
@@ -585,11 +589,11 @@ func callerWithoutJobPurpose(purpose string) bool {
 		purpose == PurposeBuildProxy || purpose == PurposeRunProjects || purpose == PurposePersonProjects ||
 		purpose == PurposeMobilePair || purpose == PurposeMobileRefresh ||
 		purpose == PurposeMobileRestore || purpose == PurposeMobileRevoke ||
-		purpose == PurposeMobileInvite
+		purpose == PurposeMobileInvite || purpose == PurposeMobileSelfCode
 }
 
 // credentiallessPurpose reports whether a purpose's line names no credential at
-// all. Two families are. The mobile five, whose acts are a person's session
+// all. Two families are. The mobile ones, whose acts are a person's session
 // rather than a use of one: the service verifies an assertion the identity
 // project signed, reads and writes the installation's own records and issues a
 // token of its own, and nothing on that path reads a bundle entry or presents a
@@ -616,7 +620,7 @@ func callerWithoutJobPurpose(purpose string) bool {
 // unchanged, and only the OK line's own requirement has to know about this set.
 func credentiallessPurpose(purpose string) bool {
 	switch purpose {
-	case PurposeMobilePair, PurposeMobileRefresh, PurposeMobileRestore, PurposeMobileRevoke, PurposeMobileInvite,
+	case PurposeMobilePair, PurposeMobileRefresh, PurposeMobileRestore, PurposeMobileRevoke, PurposeMobileInvite, PurposeMobileSelfCode,
 		PurposeSlipGrant, PurposePoolDesignate:
 		return true
 	}

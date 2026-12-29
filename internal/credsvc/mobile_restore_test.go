@@ -287,7 +287,7 @@ func newRestoreFixture(t *testing.T) *restoreFixture {
 			AuthTime:      time.Unix(1_700_000_000, 0).Unix(),
 			JTI:           "assertion-1",
 		}},
-		membership: &fakeMembership{verdict: mobilesession.Verdict{Allowed: true, Role: access.RoleOperator}, crashReports: true},
+		membership: &fakeMembership{verdict: mobilesession.Verdict{Allowed: true, Role: access.RoleOperator, Email: restoreEmail}, crashReports: true},
 		members:    &fakeMemberStore{record: mobilesession.Member{Email: restoreEmail, Provider: projectpolicy.ProviderGoogle, Sub: "provider-sub-1"}, found: true},
 		claims:     &fakeClaimStore{},
 		refresh:    &fakeRefreshStore{},
@@ -822,6 +822,7 @@ func TestMobileRestoreAdmitsADevice(t *testing.T) {
 func TestMobileRestoreWritesTheCanonicalAddress(t *testing.T) {
 	f := newRestoreFixture(t)
 	f.verifier.claims.Email = "Member@Example.INVALID"
+	f.membership.verdict.Email = "Member@example.invalid"
 
 	rec := f.restore(t, restoreBody(f.challenge))
 	if rec.Code != http.StatusOK {

@@ -14,6 +14,8 @@
 
 import { REFUSAL_CODES } from '../../../shared/mobile-session/index.js';
 
+import { PROVIDERS } from '../identity/index.js';
+
 import { BAD_LINK } from './link.js';
 import { PAYLOAD_CODES } from './payload.js';
 
@@ -67,7 +69,12 @@ export const PAIRING_SCREENS = Object.freeze({
   held_elsewhere: screen(
     'held_elsewhere',
     'Already paired elsewhere',
-    'This phone already has this project at another address. Ask your admin which one is right.',
+    'This phone has this project at another address. To switch, sign out everywhere in Accounts, then ask for a new invitation.',
+  ),
+  held_unreadable: screen(
+    'held_unreadable',
+    'Couldn’t check this phone',
+    'The projects on this phone couldn’t be read, so nothing was sent. Unlock the phone and try again.',
   ),
   [BAD_LINK]: screen(
     BAD_LINK,
@@ -171,18 +178,14 @@ const CONTRACT_SCREENS = Object.freeze({
   ),
 });
 
-/** The longest list of providers a sentence will name before it stops reading them. */
-const MAX_NAMED_PROVIDERS = 8;
-
-/** The providers C1's `accepted_providers` names, as a sentence fragment. */
+/**
+ * The providers C1's `accepted_providers` names, as a sentence fragment in this
+ * app's own words: a name it does not know is the service's text, and is dropped.
+ */
 function providersSentence(acceptedProviders) {
-  const names = [];
-  if (Array.isArray(acceptedProviders)) {
-    for (const provider of acceptedProviders) {
-      if (typeof provider === 'string' && provider !== '' && !names.includes(provider)) names.push(provider);
-      if (names.length === MAX_NAMED_PROVIDERS) break;
-    }
-  }
+  const names = Array.isArray(acceptedProviders)
+    ? Object.keys(PROVIDERS).filter((provider) => acceptedProviders.includes(provider)).map((provider) => PROVIDERS[provider].label)
+    : [];
   if (names.length === 0) return 'a provider this project accepts';
   if (names.length === 1) return names[0];
   return `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;

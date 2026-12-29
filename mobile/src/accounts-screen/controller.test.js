@@ -44,7 +44,7 @@ async function build({ people = [GOOGLE, MICROSOFT, RELAY], refusals = {}, proje
     },
   });
   for (const one of people) await identities.add({ provider: one.provider, idToken: one.sub });
-  const accounts = createAccounts({ identities, projects, fetch: fakeFetch(), onAdd: () => {}, onSignInAgain: () => {}, ...rest });
+  const accounts = createAccounts({ identities, projects, forgetProjects: async () => {}, fetch: fakeFetch(), onAdd: () => {}, onSignInAgain: () => {}, ...rest });
   return { accounts, identities, sessions, renewed };
 }
 
@@ -227,4 +227,25 @@ test('a sign-in that failed says so and can be tried again', async () => {
 
 test('missing wiring is refused at construction', () => {
   assert.throws(() => createAccounts({}), TypeError);
+});
+
+test('a sign-out forgets the projects while the accounts are still there, and is not done if they stay', async () => {
+  const seen = [];
+  let fails = false;
+  const { accounts, identities } = await build({
+    projects: () => [paired('one', GOOGLE)],
+    forgetProjects: async () => {
+      seen.push((await identities.list()).identities.length);
+      if (fails) throw new Error('store-failed');
+    },
+  });
+  fails = true;
+  accounts.askSignOut();
+  await accounts.confirm();
+  assert.equal(accounts.state().notice, NOTICES.SIGN_OUT_INCOMPLETE);
+  fails = false;
+  accounts.askSignOut();
+  await accounts.confirm();
+  assert.equal(accounts.state().notice, NOTICES.SIGNED_OUT);
+  assert.deepEqual(seen, [3, 3]);
 });

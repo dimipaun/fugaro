@@ -689,8 +689,7 @@ const (
 	RouteInvite = "/mobile/v1/invite"
 	// RouteSelfCode gives a member a code for their own address:
 	// SelfCodeRequest in, SelfCodeResponse out. It is the one route a computer
-	// calls, and it joins Routes with its handler, because the service mounts
-	// exactly that list.
+	// calls, and the one that takes a bearer token: the member's Google ID token.
 	RouteSelfCode = "/mobile/v1/self-code"
 )
 
@@ -699,7 +698,7 @@ const (
 // (P5, I1), so this is the list an allowlist is written from rather than a
 // prefix rule that would admit a route nobody reviewed.
 func Routes() []string {
-	return []string{RoutePair, RouteRefresh, RouteRestoreChallenge, RouteRestore, RouteRevokeSelf, RouteInvite}
+	return []string{RoutePair, RouteRefresh, RouteRestoreChallenge, RouteRestore, RouteRevokeSelf, RouteInvite, RouteSelfCode}
 }
 
 // Code is one of the refusal codes a mobile route answers with. It is a closed
@@ -884,6 +883,10 @@ type Verdict struct {
 	// device node would carry: the node's role is what the consumer resolves
 	// actions against (D2791).
 	Role access.Role
+	// Email is the address as the roster spells it, set only when Allowed. It may
+	// differ in case from the assertion's, and it is the one every node is keyed
+	// and matched by.
+	Email string
 	// Accepted is the accepted-provider list, carried when Code is
 	// provider_not_accepted, for the same screen the Error carries it for.
 	Accepted []string
@@ -937,6 +940,9 @@ type InviteStore interface {
 	// PutBack makes the invitation usable again only while it carries this
 	// attempt's own mark. Anything else there is left alone, without an error.
 	PutBack(ctx context.Context, project string, invite Invite, attempt string) error
+	// Issue writes the invitation into its own slot, replacing whatever is there
+	// and touching nothing else.
+	Issue(ctx context.Context, project string, invite Invite) error
 }
 
 // MemberStore keeps the member records (D2791 as amended by O14), which outlive

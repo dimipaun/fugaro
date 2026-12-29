@@ -31360,7 +31360,7 @@ if [ -n "${A:-}" ] && [ -n "${B:-}" ]; then echo "Check 1740 ready"; else echo "
    fugaro cancel "${R1:?}"
    ```
 
-   **FACT:** the launch prints `pool check-a is empty: add an account`.
+   **FACT:** the launch prints `pool check-a is empty: add an account`. `update` puts `launcher-pool` ahead of `check-a`, so this needs you to have no pool of your own (`fugaro accounts pool ls` says so); with one, the launch says nothing.
 3. Refill and launch again.
 
    ```sh

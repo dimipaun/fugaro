@@ -251,8 +251,14 @@ test("the receiver refuses a wiring that is not X2's composer, or a prefix or re
 });
 
 test('only the share extension’s own link is one, and an invitation that quotes it is not', () => {
-  assert.equal(isShareLink('fugaro://dataUrl=fugaroShareKey?nonce=1#text'), true);
-  for (const url of ['https://join.fugaro.dev/#fugaro://dataUrl=fugaroShareKey#text', 'https://join.fugaro.dev/#x', 'fugaro://', null, undefined]) {
+  const real = 'fugaro://dataUrl=fugaroShareKey?nonce=0B7F4C52-9A1E-4D3B-8C6F-1234567890AB';
+  for (const kind of ['media', 'text', 'weburl', 'file']) assert.equal(isShareLink(`${real}#${kind}`), true, kind);
+  // The plugin's own source is what the shape is held to.
+  const swift = readFileSync(new URL('../../node_modules/expo-share-intent/plugin/build/ios/ShareExtensionViewController.swift', import.meta.url), 'utf8');
+  assert.ok(swift.includes('"\\(shareProtocol)://dataUrl=\\(sharedKey)?nonce=\\(nonce)#\\(type)"'));
+  assert.ok(swift.includes('sharedKey: String = "<SCHEME>ShareKey"'));
+  assert.deepEqual(swift.match(/enum RedirectType \{([^}]*)\}/)[1].match(/(?<=case )\w+/g), ['media', 'text', 'weburl', 'file']);
+  for (const url of [real, `${real}#`, `${real}#other`, `${real}#text\n`, `x${real}#text`, `${real}&a=b#text`, 'fugaro://dataUrl=other?nonce=1#text', 'fugaro://dataUrl=', 'https://join.fugaro.dev/#fugaro://dataUrl=fugaroShareKey#text', 'https://join.fugaro.dev/#x', 'fugaro://', null, undefined]) {
     assert.equal(isShareLink(url), false, String(url));
   }
 });

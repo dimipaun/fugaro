@@ -30,7 +30,13 @@ several instances (F39); and the consumer public key the phone pins (O12, O16).
 | `/mobile/v1/restore` | the session (assertion + that challenge + device public key) | the app, K3 |
 | `/mobile/v1/revoke-self` | nothing (the phone's own sign-out everywhere) | the app, M3 |
 | `/mobile/v1/invite` | what an invitation offers, without using it (assertion + nonce) | the app, S6 |
-| `/mobile/v1/self-code` | a code for the caller's own address (no body; a Google ID token) | `fugaro pair`; not mounted until S0c |
+| `/mobile/v1/self-code` | a code for the caller's own address (an empty body; a Google ID token) | `fugaro pair` |
+
+`/mobile/v1/self-code` is the one route that takes a bearer token: the member's own Google ID token, in
+`X-Fugaro-Person-Identity` or `Authorization`. Every other route refuses one. A failure of the service itself is answered
+503 there, so the CLI can tell "try again" from a refusal, which is 403. A token that does not verify gets the
+credentials service's own `unverified_job_identity` and no code of this contract. Nothing limits how often a member
+asks: each call replaces only that member's own code.
 
 The audience of every assertion is derived from the endpoint the call names and never from a project id: a QR carries
 the endpoint, the assertion's `aud` is that endpoint canonicalised, and a service serves a claim only when the derived
@@ -90,7 +96,9 @@ which is what an Apple subject id needs.
 
 An invitation lives at `config/admin/invites/<address key>/<slot>` (`InvitePath`), where the key is
 `mobileauth.EncodeNodeKey` of the canonical address and the slot is `admin` for what an admin issued or `self` for the
-member's own code ([pairing-rules.md](pairing-rules.md), R1). A writer replaces its own slot whole and touches nothing
+member's own code ([pairing-rules.md](pairing-rules.md), R1). The canonical address is the roster's own spelling, and an
+address in an assertion or a token matches it whatever its case. A roster holding two spellings of one address admits
+neither. A writer replaces its own slot whole and touches nothing
 else. A node whose version is not `InviteVersion` reads as no invitation. A writer may add a field: the service ignores it
 and keeps it when it marks the invitation (`used_by`) or puts it back. Reading an invitation never spends it.
 

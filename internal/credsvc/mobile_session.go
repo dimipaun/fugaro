@@ -231,8 +231,7 @@ type RTDBRoster struct {
 
 // RoleAtProject answers the role address holds at project scope.
 func (r RTDBRoster) RoleAtProject(ctx context.Context, address string) (access.Role, error) {
-	member, err := access.Member(address)
-	if err != nil {
+	if _, err := access.Member(address); err != nil {
 		// The node's own email cannot be a member. It is not a refusal of the
 		// caller — the caller is not the node — so it is the service's state.
 		return access.RoleNone, fmt.Errorf("credsvc: the device node's address is not one a grant can name: %w", err)
@@ -240,11 +239,11 @@ func (r RTDBRoster) RoleAtProject(ctx context.Context, address string) (access.R
 	if r.Records == nil {
 		return access.RoleNone, errors.New("credsvc: the session has no roster reader, so no membership can be re-checked")
 	}
-	node, err := r.Records.Read(ctx)
+	_, role, err := mobileRosterMember(ctx, r.Records, r.Implicit, address)
 	if err != nil {
 		return access.RoleNone, err
 	}
-	return access.EffectiveAtProject(access.Input{Grants: node.Grants, Implicit: r.Implicit}, member), nil
+	return role, nil
 }
 
 // MobileSessionConfig is what the two routes are built from. Every field is

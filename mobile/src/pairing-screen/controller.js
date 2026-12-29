@@ -36,6 +36,7 @@ export const ACTIONS = Object.freeze({ RETRY: 'retry', SIGN_IN_AGAIN: 'sign-in-a
 const ACTION_OF = Object.freeze({
   [PAIR_CODES.NETWORK]: ACTIONS.RETRY,
   [PAIR_CODES.IDENTITY_UNAVAILABLE]: ACTIONS.RETRY,
+  [PAIR_CODES.HELD_UNREADABLE]: ACTIONS.RETRY,
   [PAIR_CODES.ASSERTION_ABSENT]: ACTIONS.RETRY,
   [PAIR_CODES.BAD_RESPONSE]: ACTIONS.RETRY,
   [PAIR_CODES.UNKNOWN_CODE]: ACTIONS.RETRY,
@@ -47,7 +48,12 @@ const ACTION_OF = Object.freeze({
   [PAIR_CODES.INVITE_WRONG_ACCOUNT]: ACTIONS.ADD,
 });
 
-const HOME = Object.freeze({ step: STEPS.HOME, invite: null, held: Object.freeze([]), found: null, refusal: null, paired: null, notice: null });
+const HOME = Object.freeze({ step: STEPS.HOME, invite: null, held: Object.freeze([]), found: null, refusal: null, paired: null, sent: false, notice: null });
+
+/** Controls, and the marks that turn or hide text: an address is shown without them. */
+const UNSEEN_RE = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+
+const shownAddress = (email) => email.replace(UNSEEN_RE, '').slice(0, 254);
 
 /** Whether a whole page is open, rather than the first screen's own part. */
 export function isPageOpen({ step, visit, accounts }) {
@@ -79,6 +85,8 @@ export function createPairing({ ports, projects, scanner = null }) {
   let waiting = null;
   /** Moves on with every invitation and every cancel; an answer to an older one is ignored. */
   let turn = 0;
+  /** Ends what the invitation in hand is still preparing. */
+  let request = new AbortController();
 
   function publish(change) {
     snapshot = Object.freeze({ ...snapshot, ...change });
@@ -86,10 +94,12 @@ export function createPairing({ ports, projects, scanner = null }) {
   }
 
   /** Go to a step of the same invitation. */
-  const go = (step, change = {}) => publish({ step, refusal: null, notice: null, held: HOME.held, ...change });
+  const go = (step, change = {}) => publish({ step, refusal: null, notice: null, held: HOME.held, sent: false, ...change });
 
   function drop() {
     turn += 1;
+    request.abort();
+    request = new AbortController();
     current = null;
     attempt = null;
     unanswered = false;
@@ -120,7 +130,7 @@ export function createPairing({ ports, projects, scanner = null }) {
   /** Run one of the two flows. What it throws is not carried: it may quote a token. */
   async function run(flow, options) {
     try {
-      return await flow({ text: current, ...ports, ...options });
+      return await flow({ text: current, ...ports, signal: request.signal, ...options });
     } catch {
       return { ok: false, code: PAIR_CODES.UNKNOWN_CODE };
     }
@@ -131,7 +141,7 @@ export function createPairing({ ports, projects, scanner = null }) {
     if (answer.code === PAIR_CODES.NO_IDENTITY || answer.code === PAIR_CODES.RELAY_IDENTITY) {
       const listed = await identities.list();
       if (mine !== turn) return;
-      const held = listed.ok ? listed.identities.filter(({ relay, email }) => !relay && email !== null).map(({ email }) => email) : [];
+      const held = listed.ok ? listed.identities.filter(({ relay, email }) => !relay && email !== null).map(({ email }) => shownAddress(email)) : [];
       go(STEPS.ACCOUNT, { held: Object.freeze([...new Set(held)]), refusal: answer.code === PAIR_CODES.RELAY_IDENTITY ? refusalOf(answer) : null });
       return;
     }
@@ -156,15 +166,29 @@ export function createPairing({ ports, projects, scanner = null }) {
     go(STEPS.ACCEPT, { found: Object.freeze({ projectId, role, expiresAt }) });
   }
 
+  /** How a pairing ended, for the invitation that was opened meanwhile. */
+  function pairedOrNot(answer, saved) {
+    if (!answer.ok) return `The invitation before this one wasn’t paired: ${screenFor(answer.code).title}.`;
+    return `${answer.entry.project_id} is paired${saved ? '' : ', but the phone couldn’t save it'}.`;
+  }
+
   async function accept() {
+    const mine = turn;
     attempt = accept;
     go(STEPS.PAIRING);
-    const answer = await run(pairProject, { heldEndpoint: projects.endpointOf });
+    const priorDeviceIdToken = await projects.idTokenAt(readInvite(current).payload.endpoint);
+    if (mine !== turn) return;
+    const answer = await run(pairProject, {
+      heldEndpoint: projects.endpointOf,
+      priorDeviceIdToken,
+      onSend: () => publish({ sent: true }),
+    });
+    if (mine !== turn) return;
     const saved = answer.ok && (await projects.keep(answer));
     const next = waiting;
     waiting = null;
     if (next !== null) {
-      begin(next, answer.ok ? `${answer.entry.project_id} is paired.` : null);
+      begin(next, pairedOrNot(answer, saved));
       return;
     }
     if (!answer.ok) {
@@ -199,9 +223,12 @@ export function createPairing({ ports, projects, scanner = null }) {
   }
 
   async function signInAgain(id) {
+    const mine = turn;
     const listed = await identities.list();
-    const identity = listed.ok ? listed.identities.find((one) => one.id === id) : undefined;
-    if (identity === undefined) return { ok: false };
+    if (mine !== turn) return null;
+    if (!listed.ok) return { ok: false, code: PAIR_CODES.IDENTITY_UNAVAILABLE };
+    const identity = listed.identities.find((one) => one.id === id);
+    if (identity === undefined) return { ok: false, code: PAIR_CODES.NO_IDENTITY };
     return signIn({ id, email: identity.email });
   }
 
@@ -209,7 +236,8 @@ export function createPairing({ ports, projects, scanner = null }) {
   async function resume(opened) {
     const mine = turn;
     const identity = await opened;
-    if (mine === turn && identity !== null && identity.ok !== false) await attempt();
+    if (mine !== turn || identity === null) return;
+    await (identity.ok === false ? refuse(identity) : attempt());
   }
 
   async function scan() {
@@ -226,7 +254,7 @@ export function createPairing({ ports, projects, scanner = null }) {
 
   function cancel() {
     // A pair request that went out may already have paired the phone.
-    if (snapshot.step === STEPS.PAIRING) return;
+    if (snapshot.sent) return;
     drop();
     publish(HOME);
   }
@@ -240,7 +268,7 @@ export function createPairing({ ports, projects, scanner = null }) {
     /** An invitation link was opened. The same link again changes nothing while it is in hand. */
     open(text) {
       if (text === current && snapshot.step !== STEPS.REFUSED) return;
-      if (snapshot.step === STEPS.PAIRING) waiting = text;
+      if (snapshot.sent) waiting = text;
       else begin(text);
     },
     canScan: scanner !== null,
@@ -271,6 +299,11 @@ export function createPairing({ ports, projects, scanner = null }) {
     signIn,
     signInAgain,
     openAccounts: () => publish({ accounts: true }),
+    /** The page is gone from the display: nothing it was preparing may still leave the phone. */
+    leave() {
+      snapshot.visit?.close();
+      cancel();
+    },
     /** Leave the screen on top: the back controls, Cancel and Done. */
     back() {
       if (snapshot.visit !== null) snapshot.visit.close();
