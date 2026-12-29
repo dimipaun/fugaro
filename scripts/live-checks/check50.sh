@@ -397,7 +397,7 @@ elif what == "calls":
     rows = doc if isinstance(doc, list) else []
     stats = {"count": 0, "routed": 0, "noroute": 0, "served": [], "priced": [],
              "cache_read": 0, "cache_write_5m": 0, "in": 0, "out": 0,
-             "charged": 0, "stages": [], "models": [], "routes": [], "errors": [], "refused": []}
+             "charged": 0, "stages": [], "models": [], "routes": [], "errors": [], "refused": [], "refused_routed": 0}
     for entry in rows:
         if not isinstance(entry, dict):
             continue
@@ -411,7 +411,9 @@ elif what == "calls":
             continue
         # A call that was not answered 200 reached no model, whatever route it names.
         if payload.get("status") != 200:
-            code = text(payload.get("status"))
+            code = text(payload.get("status")) or "none"
+            if text(payload.get("route")):
+                stats["refused_routed"] += 1
             if code not in stats["refused"]:
                 stats["refused"].append(code)
             continue
@@ -442,6 +444,7 @@ elif what == "calls":
             stats["errors"].append(text(payload["error_type"]))
     print("count=%d" % stats["count"])
     print("refused=%s" % ";".join(stats["refused"]))
+    print("refused_routed=%d" % stats["refused_routed"])
     print("routed=%d" % stats["routed"])
     print("noroute=%d" % stats["noroute"])
     print("served=%s" % ";".join(stats["served"]))
@@ -1027,17 +1030,25 @@ step_direct_routed() {
   direct_cache_read=$(field "$SCRATCH/$key-calls.txt" cache_read)
   direct_cache_write=$(field "$SCRATCH/$key-calls.txt" cache_write_5m)
   direct_model_usd=$(field "$SCRATCH/$key-record.txt" model_usd)
-  local dcount drouted dserved dpriced
+  local dcount drouted dserved dpriced drefused
+  drefused=$(field "$SCRATCH/$key-calls.txt" refused)
   dcount=$(field "$SCRATCH/$key-calls.txt" count)
   drouted=$(field "$SCRATCH/$key-calls.txt" routed)
   dserved=$(field "$SCRATCH/$key-calls.txt" served)
   dpriced=$(field "$SCRATCH/$key-calls.txt" priced)
-  if [ "${dcount:-0}" = 0 ]; then
+  # A refused call that names a route still says the run did not go direct.
+  drouted=$((${drouted:-0} + $(field "$SCRATCH/$key-calls.txt" refused_routed)))
+  if [ "${dcount:-0}" = 0 ] && [ "$drouted" = 0 ] && [ -n "$drefused" ]; then
+    unmeasured direct-run "${RUN_ID}: the reviewer's model call(s) were refused (HTTP ${drefused}), so there is no baseline; the run's log says why"
+    unmeasured routed-run "no baseline: the direct run's reviewer was refused"
+    return 0
+  fi
+  if [ "${dcount:-0}" = 0 ] && [ "$drouted" = 0 ]; then
     unmeasured direct-run "${RUN_ID} ended '${RUN_STATUS}' (stage ${RUN_STAGE:-unknown}) and its reviewer stage produced NO 'model call' line at all in the last 30 days of Cloud Logging for its execution ${EXECUTION:-none}: the register's rule is that this is recorded as *not produced*, not as a zero and not as a pass — the two runs' reviewer calls are what the comparison is made of, and a stage whose line never reached the log cannot be compared. Read the run's record in $SCRATCH/$key-record.json and its stages, and follow it with 'fugaro runs show ${RUN_ID}' and read its log with 'fugaro logs ${RUN_ID}'"
     unmeasured routed-run "the direct run's reviewer stage produced no 'model call' line, so there is nothing to compare the routed run against"
     return 0
   fi
-  if [ "${drouted:-0}" != 0 ]; then
+  if [ "$drouted" != 0 ]; then
     fact direct-run FAIL "${RUN_ID} was launched with the switch written via: direct and ${drouted} of its reviewer stage's ${dcount} model call line(s) carry a route attribute (route(s): $(field "$SCRATCH/$key-calls.txt" routed_routes), serving_model=${dserved:-unknown}): \`route\` is emitted only for a call that went to a provider — an empty one IS the Anthropic upstream (internal/gateway/forward.go, internal/gateway/log.go) — so this run did not go direct at all, and the comparison below would compare a routed run with a routed run. Check the published node with 'fugaro project show --json --project ${PROJECT} | jq .policy.routing'"
     unmeasured routed-run "the run that was meant to be the direct baseline went down a provider, so there is no baseline to compare the routed run against"
     return 0
@@ -1076,7 +1087,8 @@ step_direct_routed() {
   rerrors=$(field "$SCRATCH/$key-calls.txt" errors)
   local rrefused
   rrefused=$(field "$SCRATCH/$key-calls.txt" refused)
-  if [ "${rrouted:-0}" = 0 ] && [ -n "$rrefused" ]; then
+  if [ "${rrouted:-0}" = 0 ] && [ -n "$rrefused" ] &&
+    { [ "${rcount:-0}" = 0 ] || [ "$(field "$SCRATCH/$key-calls.txt" refused_routed)" != 0 ]; }; then
     unmeasured routed-run "${RUN_ID}: the reviewer's model call(s) were refused (HTTP ${rrefused}), so none reached the model; the run's log says why"
     return 0
   fi
