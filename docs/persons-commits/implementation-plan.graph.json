@@ -87,7 +87,6 @@
      "internal/runner/cancelnow.go",
      "internal/runner/followup.go",
      "internal/runner/rebase.go",
-     "internal/runner/prflow.go",
      "internal/runner/suspend.go",
      "internal/runner/runner.go",
      "plugin/skills/working/reference/followup.md"
@@ -109,6 +108,7 @@
      "internal/runner/triage_stage.go",
      "internal/runner/outcome.go",
      "internal/runner/report.go",
+     "internal/runner/prflow.go",
      "internal/runstore/runstore.go",
      "internal/runstore/runstore_test.go",
      "schemas/result.schema.json",
