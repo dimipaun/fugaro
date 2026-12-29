@@ -634,7 +634,7 @@ func TestDocsMobileReleaseWorkflowIsStagedAndPinned(t *testing.T) {
 	// nowhere else in the file.
 	for _, name := range mobileReleaseIdentityNames {
 		if got := strings.Count(text, name); got != len(wf.Jobs) {
-			t.Errorf("%s names %s %d times, and there are %d jobs: the name is the argument of the mask step's `mask` call, once per job, and the identity itself is read from the EAS project's environment and appears nowhere in this repository", path, name, got, len(wf.Jobs))
+			t.Errorf("%s names %s %d times, and there are %d jobs: the name is the argument of the mask step's `mask` call, once per job", path, name, got, len(wf.Jobs))
 		}
 	}
 	for _, name := range []string{"bundleIdentifier", "android.package"} {

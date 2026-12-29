@@ -1,6 +1,6 @@
 # The invitation page and the account page, `join.fugaro.dev`
 
-**Status: built, not deployed.** Every step below is the owner's. The page is [`join/`](../../join/): one HTML file with no script, on its own Firebase Hosting site in `fugaro-prod`, apart from the website's. The same site serves [the page that deletes an account](#the-account-page).
+**Status: live since 2026-12-29.** Every step below is the owner's. The page is [`join/`](../../join/): one HTML file with no script, on its own Firebase Hosting site in `fugaro-prod`, apart from the website's. The same site serves [the page that deletes an account](#the-account-page).
 
 A browser never sends the part of a link after the `#`, so Hosting's request logs cannot hold an invitation. With no script, nothing on the page can read it either. The page's button only opens the app: the invitation reaches the app when the person opens the link again.
 
@@ -68,7 +68,7 @@ curl -sSi https://join.fugaro.dev/delete-account/
 
 **Check it**, with an account made for this in the app:
 
-- `curl -sSi` on the page shows one `Content-Security-Policy`, the one with `script-src 'self'`. Google does not document which of two matching header rules wins. If the page shows the invitation page's policy instead, it does nothing: move its rule first in `join/firebase.json`.
+- `curl -sSi` on the page shows one `Content-Security-Policy`, the one with `script-src 'self'`. Checked live on 2026-12-29: the later of two matching header rules wins, which Google does not document. If the page ever shows the invitation page's policy instead, it does nothing: move its rule first in `join/firebase.json`.
 - A wrong password, and an address with no account, get the same sentence.
 - Delete the account. In the Firebase console it is gone from **Authentication**, and `paired/<its uid>` is gone from the Realtime Database.
 
