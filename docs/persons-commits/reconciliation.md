@@ -1,0 +1,93 @@
+# A person's commits are theirs: reconciliation
+
+`spec.md` as amended here; where they disagree, this wins. Checked against `origin/main` at `d6ebbcbf39`, 2026-12-29.
+
+Two parts: `gate` (the daemon, ships in the CLI) and `push-check` (the runner, ships in the job image). Each ships alone.
+
+## Assumptions
+
+- A1. "A person's commit" is any commit no run's record accounts for, a bot's or another tool's included.
+- A2. A first run is not covered: its branch is its own, and `Push` refuses a tip the run never had.
+- A3. An agent session that runs `fugaro run --pr N "text"` launches as the person whose session it is.
+
+## What the repository already has
+
+| Spec concept | What the repository has |
+| --- | --- |
+| The pull request's head | `gitprov.PRInfo.HeadSHA`, compared with `gitprov.SameCommit`; the daemon opens a host with `orchestratorTriage.provider` |
+| The newest run, and the newest that pushed | `resolvePR`: `prChain.Runs[0]` and `prChain.Previous` |
+| Refused and busy | `ErrFollowUpRefused`, `ErrFollowUpBusy` and `followUpBusyLimit` (24 hours) |
+| One place every push goes through | `run.push` (#7346) |
+| Commits added since the last session | `restored.Moved`, shown only to a resumed session |
+| "Never undone for being beyond the brief" | `scopeNotes`, which says it for `beyond` and not for `differs` |
+
+## Findings
+
+**gate**
+
+- **F1 Gap.** `LaunchFollowUp` cannot tell a retry from a release bump or a new approval: `FollowUpRequest` holds the item, the run ID and the spec → R1.
+- **F2 Gap.** A ladder run is not an attempt and leaves no intent. The item names its last one in `Escalation.RunID` → R1.
+- **F3 Gap.** A resumed run has a new ID that no intent names. Without a rule, an attempt that paused and resumed would read as somebody else's run → R1.
+- **F4 Gap.** The resident service re-issues follow-ups too (`residentLauncher.LaunchFollowUp`). It has no host to ask, and its refusal cannot reach the item → R2.
+- **F5 Exists.** The spec's warning about `blocked` holds: `startable` admits it. A refusal in the launcher is safe, because committing the retry's intent already cleared the approval. For the ladder, a refusal asks the item's own question.
+- **F6 Wrong.** `the orchestrator retries it once` is untrue where no daemon runs: `registerLaunchItem` records the item all the same → R3.
+
+**push-check**
+
+- **F7 Wrong.** A follow-up does not push only at its end. A pause pushes its work in progress (`pauseCheckpoint`) → R5.
+- **F8 Wrong.** `endUnchanged`, the ending the spec's case resembles, records outcome `none` and class `branch_moved`; neither is true here → R6.
+- **F9 Gap.** `fugaro run --pr N --review-run R` puts a review's findings into the task text, so the implement stage works on findings → R9.
+- **F10 Gap.** R6 of the rigor table blocks a `differs` finding in every mode but Hotfix, and with no judge `fixable` hands the fixer every finding of the round. Leaving one out of the prompt alone would keep the run a draft → R7.
+- **F11 Gap.** The task decoder is strict (D4827), but `launch.json`'s readers ignore a field they do not know. It is written after the execution starts, so it is read at the push and not at the start → R9.
+- **F12 Exists.** A rebase keeps author, author date and subject. Tried in a scratch repository, through a conflict: all three were unchanged → R4.
+- **F13 Gap.** An independent review run has no previous run and no list, so it can still call a person's commit out of scope. The fix round it feeds is a follow-up, and R5 covers that.
+- **F14 Wrong.** Judging each commit alone, as the spec's rule reads, misses stacked commits. Tried: two commits on one line or on adjacent lines, or a file added and then edited, all reverted: none was flagged. Judging every run of consecutive commits as one change caught all of them, and #7345's shape (three of four undone), and left an edit that improves a stacked line alone → R5.
+- **F15 Wrong.** The same rule cannot see a rebase that drops a commit in a conflict: the base changed the lines around it → R10.
+- **F16 Wrong.** "The safe error is to protect a commit too many" holds for the push and not for the findings, where it hides a scope finding on a run's own work → R4, R7.
+- **F17 Gap.** `fugaro followups --launch` starts runs from a record's deferrals. From a `person` one it would start a first run told to replace the person's change, which A2 leaves unchecked → R7.
+- **F18 Gap.** A run killed during a push records `pushing_head` and maybe an older `pushed_head`; either may be the head → R1, R4.
+- **F19 Wrong.** Judging a whole file misses one hunk undone out of two, and a change whose neighbourhood an earlier run edited. Judging each hunk with one line of context catches both, but not a function added mid-file, whose neighbours also meet at the end of the added block: its deletion is missed, or a fix inside it is flagged. Widening the context until the change is unmistakable settled all 22 cases tried, undone and honest alike → R5.
+- **F20 Gap.** The ladder's rebase is the item's own run and pushes a head of its own, so a pull request a person pushed to would read as untouched right after it → R1.
+- **F21 Gap.** An ordinary follow-up can rewrite history too: `PushExisting` pushes with a lease. The recorded names would then be on no branch → R4, R10.
+- **F22 Exists.** #7352, which the spec waits for, is merged, and #7360 after it.
+
+## Decisions
+
+| # | Question | Answer (owner, 2026-12-29) |
+| --- | --- | --- |
+| D5510 | How does the runner know a person asked for an undo? | **A mark in `launch.json`.** As recommended. `fugaro run --pr` with the person's own text writes one optional field; absent or unreadable means no allowance. R9 has the details. |
+| D5511 | Does a hand launch keep its automatic retry? | **Yes, only on an untouched pull request.** As recommended. It amends D3620, which stands otherwise. |
+| D5512 | Gate the daemon only, add a check in the runner, or refuse such pull requests? | **The gate and the runner's check.** As recommended (approach B). |
+
+## Resolutions
+
+- **R1 (F1–F3). Untouched.** `FollowUpRequest` gains `Retry`, true for an attempt after the first under one approval and for the ladder's `escalate`, and `Own`, the item's runs: its intents' runs, `RunID` and `Escalation.RunID`. A run that resumes an own run is own. A run's head is its `pushed_head` or its `pushing_head`; with only a `pushing_head`, its `start_sha` too, since that push may not have landed. The gate refuses when the host's head is none of `Previous`'s, or when the newest launched run that is not a review or an evaluation is not own. Where `Previous` is a rebase run, its `start_sha` must in turn be a head of the run that pushed before it, back to a run that is not a rebase (F20). A head that differs within 5 minutes of the last run's `finished_at` is busy, not refused: a host can lag, and a refusal is final. A run with no `finished_at` has no such window.
+- **R2 (F4). Re-issue.** The daemon checks again on every re-issue. The resident service does not: it only starts a task the daemon stored after the gate passed, and R5 covers the rest.
+- **R3 (F6). The line.** `If it fails, a running orchestrator retries it once, unless the pull request has moved on.` Printed on stderr, only when this launch was recorded as a work item.
+- **R4 (F12). The list.** `follow_up.person_commits` in the run record: full commit names, oldest first. Built once at the start, for a follow-up and a resume alike, before any agent runs, and held in memory from then on. A run whose commit to push does not descend from the one it started on, a rebase or not, matches old to new by author, author date and subject before it pushes, and records the new names beside the old, since the push may not land; several matches are all kept. In memory the starting names stand, because the check compares against the start. The list built at a start holds only commits on the branch. A computed empty list is written as `[]`: only an absent one makes the next run walk back. A list that rests on a record that could not be read, or on a head no longer on the branch, is marked `person_commits_unsure`, and the mark is inherited.
+- **R5 (F7). The check.** It sits in `run.push`, so a pause, a rebase and the last push all meet it. With an empty list it does nothing. It judges hunk by hunk, each alone. The context starts at one line and widens until the hunk applies in reverse and not forward to the start commit: that is "in place", and a hunk no context places is skipped. With the same context, a hunk that applies forward and not in reverse to the commit to be pushed is undone (F19). A file with no hunks, a binary one, is judged whole. Beside each commit it judges every range of the list in which each commit is the next one's first parent, as one change (F14). Only files that differ between the start and the commit to be pushed are read, and in each only the listed commits that touched it, so a run that left them alone costs nothing. It works in a temporary index, with the repository's own git settings that change how a patch applies switched off. A check that cannot run refuses the push.
+- **R6 (F8). The ending.** Status `failed`, outcome `draft`, class `unclassified`, for a follow-up and a rebase alike; `endRebase` writes outcome `none` today and learns this one. The work is saved with `saveWork`; the pull request gets one note and keeps its state. A pause whose push is refused ends `halted`, as every pause that is not taken does. The note and the ending are written once, at the last push; a halt or a cancel outranks `failed`, as in `endUnchanged`.
+- **R7 (F10). The findings.** A `beyond` or `differs` finding on a file that only a person's commits changed is a deferral, in every mode, with or without a judge, unless it needs the owner, is unscored, has class security or data loss or impact 5, or the list is unsure (F16). It is taken out where `triageRound` answers, which all three review levels read, and before both of the policy's splits, the one at the stop included. It is recorded in `deferred` alone, with a new source, `person`. `fugaro followups` skips that source (F17). A round left with nothing else ends as a round whose findings were all deferred.
+- **R8. Fixing stays possible.** The allowance is what the implement stage undid, read from the working tree when that stage ends, or when it pauses, untracked files included: a stage may leave its edits uncommitted. For a marked run that tree is the check's start, so a later stage may not undo another hunk of the same file. It also covers a commit that stage dropped from the branch (R10). A rebase run has no allowance, though its conflict stage is named `implement` too. Everything a later stage undoes is refused.
+- **R9 (F9, F11). The mark.** `person_instructed: true`, written only by `fugaro run --pr` with text, `--task-file` or `--owner-ruled`, which are all the person's own words, and never with `--review-run`, even beside such text: the runner cannot tell the two apart in one brief. A resume copies the paused run's.
+- **R10 (F15, F21). A commit lost in a rewrite.** In a run that rewrote the branch, a listed commit with no counterpart refuses the push, unless its change is already on the base.
+
+## Hard questions
+
+- **Can the gate strand work?** It hands the item over with the reason. A new approval or `fugaro run --pr N` continues it.
+- **Can an agent forge the mark?** Repository code that reaches the job's token can write a run's records (`SECURITY.md`). A forged mark, or a forged list, only brings back today's behaviour.
+- **Does anything here make a pull request ready that was not?** R7 can: a run whose only blocking findings are marked `beyond` or `differs` on a person's commit now ends `ready`, as the spec asks. That includes a lesser bug a reviewer marked `beyond`; the pull request lists it. The review prompt says these commits are in scope, so a bug in one should carry no such mark. The exceptions in R7 still block.
+
+## Open tensions and items
+
+- A trusted comment that says "revert X" is not the launcher's own text. A follow-up launched with no text that acts on it is refused at the push, and the reason says why. Saying it in the launch text works.
+- A person who force-pushes makes the list unsure for the rest of that pull request. Every commit no record explains is then protected, the runs' own earlier ones included, so a later run that restores code one of them replaced is refused. Scope findings are handled as today.
+- An undo is missed when an earlier run changed the very next line, or when the undoing edit changes a neighbouring line as well.
+- A file a person added and a run renames reads as undone, so the push is refused.
+- The check has the push's own time limit. On a very long list of commits it can run out, and the push is refused.
+- A fix that restores the old code of a person's change is refused, even when it is a good fix. The prompts say so (T3).
+- Older CLIs drop a deferral whose source they do not know, so they skip `person` ones too.
+
+## UNVERIFIED
+
+- **U1.** That #7345's fix stage was handed a `differs` finding. Its run record would say; the reporter has it. Nothing here depends on it.
