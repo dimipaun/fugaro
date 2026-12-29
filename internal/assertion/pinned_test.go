@@ -34,3 +34,20 @@ func TestPinnedKeysAreTheOnesTheOwnerSigned(t *testing.T) {
 		}
 	}
 }
+
+// TestPinnedValuesTheSignedSetDoesNotCarry: a slip in any of these refuses every
+// assertion, or trusts a key too long, and the signed set cannot show it.
+func TestPinnedValuesTheSignedSetDoesNotCarry(t *testing.T) {
+	pins := DefaultPins()
+	if want := "https://securetoken.google.com/fugaro-identity"; pins.Issuer != want {
+		t.Errorf("the pinned issuer is %q, and the identity project signs as %q", pins.Issuer, want)
+	}
+	if want := "/.well-known/keyset.jws"; !strings.HasSuffix(pins.JWKSURL, want) {
+		t.Errorf("the pinned URL is %q: the signed set is served at %s, and the plain JWKS carries no signature", pins.JWKSURL, want)
+	}
+	// 90 days of signing and 30 of overlap (O4), from the owner's not_before.
+	started := time.Date(2026, time.December, 29, 0, 16, 26, 0, time.UTC)
+	if want := started.AddDate(0, 0, 120); len(pins.Keys) != 1 || !pins.Keys[0].NotAfter.Equal(want) {
+		t.Errorf("the pins are %d keys, want identity-2 alone, ending %s", len(pins.Keys), want)
+	}
+}

@@ -171,7 +171,9 @@ gcloud billing accounts remove-iam-policy-binding "$BILLING" --member="user:$ROO
 
 **Rotate at least every 90 days.** A build refuses its pinned key 120 days after that key started, even while
 it is published. `identity-2` started on 2026-12-29, so sign and switch to `identity-3` before **2027-03-29**
-(step 5). No alert covers this date.
+(step 5). Fetch `jwks-1.json` again first with step 4's `curl`, then use version 3, `identity-3` and `-seq 3`:
+the old file lacks `identity-2`, and the service stops signing if the set omits its key. No alert covers this
+date.
 
 The root identity's grant on the key-set bucket stays: the next rotation needs it. A signed set lasts 180
 days, and the alert address hears 30 days before it ends.
