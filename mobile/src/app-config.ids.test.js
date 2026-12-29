@@ -74,6 +74,7 @@ import { join } from 'node:path';
 import test, { after } from 'node:test';
 
 import appConfig, {
+  IDENTITY_API_KEY_VARIABLE,
   ID_PATTERNS,
   ID_VARIABLES,
   NATIVE_CONFIG_VARIABLES,
@@ -149,9 +150,27 @@ const DECLARED = {
       androidIntentFilters: ['text/*'],
     }],
   ],
-  ios: { ...EXPO.ios, infoPlist: { ITSAppUsesNonExemptEncryption: false } },
-  android: { ...EXPO.android, blockedPermissions: ['com.google.android.gms.permission.AD_ID'] },
+  ios: {
+    ...EXPO.ios,
+    infoPlist: { ITSAppUsesNonExemptEncryption: false },
+    associatedDomains: ['applinks:join.fugaro.dev'],
+  },
+  android: {
+    ...EXPO.android,
+    blockedPermissions: ['com.google.android.gms.permission.AD_ID'],
+    intentFilters: [
+      {
+        action: 'VIEW',
+        autoVerify: true,
+        data: [{ scheme: 'https', host: 'join.fugaro.dev', path: '/' }],
+        category: ['BROWSABLE', 'DEFAULT'],
+      },
+    ],
+  },
 };
+
+/** The identity project's web API key: a synthetic value of the shape a build requires. */
+const API_KEY = `AIza${'x'.repeat(35)}`;
 
 /** An environment as EAS's build servers present it to `app.config.js`. Both
  * native config variables name a real file: a build whose resolved config
@@ -162,6 +181,7 @@ const build = (extra = {}) => ({
   [ID_VARIABLES.ios]: IOS,
   [ID_VARIABLES.android]: ANDROID,
   ...NATIVE_FILES,
+  [IDENTITY_API_KEY_VARIABLE]: API_KEY,
   ...extra,
 });
 
@@ -443,14 +463,20 @@ test('the config resolution names exactly the variables it reads, as literals', 
   // `app.config.js` and the guard module it imports -- together name the two
   // identities, the **two native config file** variables (P7.1a: the path of
   // `google-services.json` and of `GoogleService-Info.plist` on a build
-  // worker), and the platform EAS is building for (P7.1b's guard), and nothing
+  // worker), the identity project's public API key (S1), and the platform EAS is
+  // building for (P7.1b's guard), and nothing
   // else. A variable read in *either* file is a build dependency, so leaving
   // the guard outside the walk would make its read invisible to the pin whose
   // whole purpose is to make each one deliberate. Mutation: add a
   // `process.env['FIREBASE_TOKEN']` read to `native-config-guard.js` and this
   // goes red naming it.
-  assert.deepEqual([...namedIn(SOURCE), ...namedIn(GUARD_SOURCE)].sort(), [
+  // The invitation link's Android intent words have a variable's shape and are
+  // the only literals here that are not one.
+  const intentWords = ['VIEW', 'BROWSABLE', 'DEFAULT'];
+  const named = [...namedIn(SOURCE), ...namedIn(GUARD_SOURCE)];
+  assert.deepEqual(named.filter((name) => !intentWords.includes(name)).sort(), [
     'EAS_BUILD_PLATFORM',
+    'EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY',
     'FUGARO_ANDROID_PACKAGE',
     'FUGARO_IOS_BUNDLE_ID',
     'GOOGLE_SERVICES_JSON',
@@ -460,6 +486,24 @@ test('the config resolution names exactly the variables it reads, as literals', 
   // own; the point above still reads them out of the source, so the property
   // is "the only names written as literals are the identities".
   assert.match(code(SOURCE), /requiresIdentifiers/);
+});
+
+test('a build requires the identity project’s API key, and no message or config carries it', () => {
+  for (const unset of [undefined, '']) {
+    const message = refusal(() => resolveConfig(EXPO, build({ [IDENTITY_API_KEY_VARIABLE]: unset })));
+    assert.match(message, /EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY is not set/);
+    assert.match(message, /eas env:set/);
+  }
+  // A malformed one is refused outside a build too: the bundle would carry it.
+  for (const bad of ['not-a-key', `${API_KEY}x`, `${API_KEY}\n`]) {
+    for (const env of [build({ [IDENTITY_API_KEY_VARIABLE]: bad }), { [IDENTITY_API_KEY_VARIABLE]: bad }]) {
+      const message = refusal(() => resolveConfig(EXPO, env));
+      assert.match(message, /is not a Firebase web API key/);
+      assert.equal(message.includes(bad), false);
+    }
+  }
+  assert.equal(JSON.stringify(resolveConfig(EXPO, build())).includes(API_KEY), false);
+  assert.deepEqual(resolveConfig(EXPO, { [IDENTITY_API_KEY_VARIABLE]: API_KEY }), DECLARED);
 });
 
 test('the switches add the requirement, and only the requirement', () => {
@@ -487,6 +531,7 @@ test("Expo's entry reads process.env, and refuses a call with no static config",
     ID_VARIABLES.android,
     NATIVE_CONFIG_VARIABLES.ios,
     NATIVE_CONFIG_VARIABLES.android,
+    IDENTITY_API_KEY_VARIABLE,
   ];
   for (const key of keys) saved[key] = Object.prototype.hasOwnProperty.call(process.env, key) ? process.env[key] : undefined;
   try {
@@ -503,6 +548,7 @@ test("Expo's entry reads process.env, and refuses a call with no static config",
     // whose resolved config carries none is the stop D260 asks for.
     process.env[NATIVE_CONFIG_VARIABLES.ios] = NATIVE_FILES[NATIVE_CONFIG_VARIABLES.ios];
     process.env[NATIVE_CONFIG_VARIABLES.android] = NATIVE_FILES[NATIVE_CONFIG_VARIABLES.android];
+    process.env[IDENTITY_API_KEY_VARIABLE] = API_KEY;
     assert.equal(appConfig({ config: EXPO }).ios.bundleIdentifier, IOS);
     assert.equal(appConfig({ config: EXPO }).android.package, ANDROID);
   } finally {

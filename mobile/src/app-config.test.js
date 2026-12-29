@@ -42,7 +42,7 @@ import { join } from 'node:path';
 import test, { after } from 'node:test';
 
 import { secretShaped } from './accounts/index.js';
-import { ID_VARIABLES, NATIVE_CONFIG_VARIABLES, resolveConfig } from '../app.config.js';
+import { IDENTITY_API_KEY_VARIABLE, ID_VARIABLES, INVITE_HOST, NATIVE_CONFIG_VARIABLES, resolveConfig } from '../app.config.js';
 
 const HERE = import.meta.dirname;
 const APP_JSON = join(HERE, '..', 'app.json');
@@ -66,6 +66,9 @@ writeFileSync(NATIVE_FILES[NATIVE_CONFIG_VARIABLES.android], '{}\n');
 writeFileSync(NATIVE_FILES[NATIVE_CONFIG_VARIABLES.ios], '<plist/>\n');
 after(() => rmSync(NATIVE_DIR, { recursive: true, force: true }));
 
+/** The identity project's API key a build requires, synthetic. */
+const API_KEY = { [IDENTITY_API_KEY_VARIABLE]: `AIza${'x'.repeat(35)}` };
+
 /** `resolved` without the two native config paths -- and the two share-extension
  * names derived from a bundle identifier -- so a comparison is about what
  * something else added, not about the files a build carried (D260) or the
@@ -84,6 +87,13 @@ function withoutNativeConfig(resolved) {
   });
   return { ...resolved, ios, android, plugins };
 }
+
+const INVITE_INTENT_FILTER = {
+  action: 'VIEW',
+  autoVerify: true,
+  data: [{ scheme: 'https', host: 'join.fugaro.dev', path: '/' }],
+  category: ['BROWSABLE', 'DEFAULT'],
+};
 
 /**
  * The static config as **a resolution** carries it: `app.json`'s `expo` object
@@ -116,10 +126,15 @@ const DECLARED = Object.freeze({
       androidIntentFilters: ['text/*'],
     }],
   ],
-  ios: { ...CONFIG.expo.ios, infoPlist: { ITSAppUsesNonExemptEncryption: false } },
+  ios: {
+    ...CONFIG.expo.ios,
+    infoPlist: { ITSAppUsesNonExemptEncryption: false },
+    associatedDomains: ['applinks:join.fugaro.dev'],
+  },
   android: {
     ...CONFIG.expo.android,
     blockedPermissions: ['com.google.android.gms.permission.AD_ID'],
+    intentFilters: [INVITE_INTENT_FILTER],
   },
 });
 
@@ -304,7 +319,7 @@ test('the identities are resolved through app.config.js, in both modes', () => {
     EAS_BUILD: 'true',
     [ID_VARIABLES.ios]: SAMPLE,
     [ID_VARIABLES.android]: SAMPLE,
-    ...NATIVE_FILES,
+    ...NATIVE_FILES, ...API_KEY,
   });
   assert.equal(resolved.ios.bundleIdentifier, SAMPLE);
   assert.equal(resolved.android.package, SAMPLE);
@@ -350,7 +365,7 @@ test('a resolved config declares that the app uses only exempt encryption', () =
   // run `eas-cli` makes locally before it uploads one.
   const SAMPLE = 'com.example.sample';
   for (const [what, env] of [
-    ['a build', { EAS_BUILD: 'true', [ID_VARIABLES.ios]: SAMPLE, [ID_VARIABLES.android]: SAMPLE, ...NATIVE_FILES }],
+    ['a build', { EAS_BUILD: 'true', [ID_VARIABLES.ios]: SAMPLE, [ID_VARIABLES.android]: SAMPLE, ...NATIVE_FILES, ...API_KEY }],
     ['a dev/lint run', {}],
   ]) {
     const { infoPlist } = resolveConfig(CONFIG.expo, env).ios;
@@ -480,7 +495,7 @@ test('a resolved config registers the three @react-native-firebase plugins', () 
   const SAMPLE = 'com.example.sample';
   const staticPlugins = (CONFIG.expo.plugins ?? []).map(pluginName);
   for (const [what, env] of [
-    ['a build', { EAS_BUILD: 'true', [ID_VARIABLES.ios]: SAMPLE, [ID_VARIABLES.android]: SAMPLE, ...NATIVE_FILES }],
+    ['a build', { EAS_BUILD: 'true', [ID_VARIABLES.ios]: SAMPLE, [ID_VARIABLES.android]: SAMPLE, ...NATIVE_FILES, ...API_KEY }],
     ['a dev/lint run', {}],
   ]) {
     const { plugins } = resolveConfig(CONFIG.expo, env);
@@ -498,6 +513,20 @@ test('a resolved config registers the three @react-native-firebase plugins', () 
       assert.equal(names.includes(name), true, `${what} dropped the ${name} plugin app.json lists`);
     }
   }
+});
+
+test('only the invitation host opens the app, and it is the one the links are written with', () => {
+  const contract = readFileSync(new URL('../../internal/mobilesession/contract.go', import.meta.url), 'utf8');
+  assert.equal(contract.includes(`const InviteLinkBase = "https://${INVITE_HOST}/"`), true);
+  // A base config that names another host does not widen the set.
+  const base = {
+    ...CONFIG.expo,
+    ios: { associatedDomains: ['applinks:example.com'] },
+    android: { intentFilters: [{ action: 'VIEW', data: [{ scheme: 'https', host: 'example.com' }] }] },
+  };
+  const resolved = resolveConfig(base, {});
+  assert.deepEqual(resolved.ios.associatedDomains, ['applinks:join.fugaro.dev']);
+  assert.deepEqual(resolved.android.intentFilters, [INVITE_INTENT_FILTER]);
 });
 
 // --- the two native config files, and the advertising-id settings (P7.1a) ----
@@ -520,7 +549,7 @@ test('the native config paths come from the environment, and only when set', () 
     EAS_BUILD: 'true',
     [ID_VARIABLES.ios]: SAMPLE,
     [ID_VARIABLES.android]: SAMPLE,
-    ...NATIVE_FILES,
+    ...NATIVE_FILES, ...API_KEY,
   };
   const resolved = resolveConfig(CONFIG.expo, build);
   assert.equal(resolved.android.googleServicesFile, ANDROID_PATH);
