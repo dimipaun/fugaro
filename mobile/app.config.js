@@ -56,8 +56,8 @@
 // wherever it is present.
 //
 // **No secret is read, and no value is printed.** The only environment this
-// file looks at is the two identity variables above, the two native config
-// variables below, the two switches named below, and -- through
+// file looks at is the two identity variables above, the identity project's
+// public API key, the two native config variables below, the two switches named below, and -- through
 // `native-config-guard.js`, which owns the build-time guard -- the platform EAS
 // names (`EAS_BUILD_PLATFORM`); nothing else in the environment reaches the
 // config. The error messages repeat
@@ -134,6 +134,13 @@
 // Crashlytics and messaging switches themselves are **not** here: the SDK reads
 // them from `mobile/firebase.json` at build time (see that file).
 
+// **The identity project's web API key (mobile plan, S1).** The app signs people
+// in with it (`src/identity/config.js`). It is public but not recorded in this
+// repository, so it arrives like the identities do: an EAS environment
+// variable, required in a build and optional outside one. Metro inlines an
+// `EXPO_PUBLIC_` variable into the bundle, so it is checked here and never
+// written to the config.
+
 import {
   GOOGLE_SERVICES_FIELD,
   builtPlatforms,
@@ -173,6 +180,12 @@ export const ID_PATTERNS = Object.freeze({
   ios: new RegExp(`^${IOS_SEGMENT}(?:\\.${IOS_SEGMENT})+$`),
   android: new RegExp(`^${ANDROID_SEGMENT}(?:\\.${ANDROID_SEGMENT})+$`),
 });
+
+/** The variable `src/identity/config.js` reads the identity project's web API key from. */
+export const IDENTITY_API_KEY_VARIABLE = 'EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY';
+
+/** A Firebase web API key's shape: anything else pasted here would ship in the app. */
+const API_KEY_PATTERN = /^AIza[0-9A-Za-z_-]{35}$/;
 
 /** The field of `expo` each identity is written to, and the words the messages use. */
 const FIELDS = Object.freeze({
@@ -266,6 +279,21 @@ function read(platform, env) {
   if (value === undefined || value === '') throw missing(variable, FIELDS[platform].what);
   if (!isIdentifier(value, platform)) throw malformed(platform, variable);
   return value;
+}
+
+/** Refuses a build with no identity API key, and any run with a malformed one. The value is not repeated. */
+function checkIdentityApiKey(env) {
+  const value = env[IDENTITY_API_KEY_VARIABLE];
+  if (value === undefined || value === '') {
+    if (!requiresIdentifiers(env)) return;
+    throw missing(IDENTITY_API_KEY_VARIABLE, "identity project's Firebase web API key");
+  }
+  if (!API_KEY_PATTERN.test(value)) {
+    throw new Error(
+      `${IDENTITY_API_KEY_VARIABLE} is not a Firebase web API key. Copy the identity project's key and set it with ` +
+        `eas env:set --name ${IDENTITY_API_KEY_VARIABLE} --value <value>. The value is not repeated here.`,
+    );
+  }
 }
 
 /** `section` without `field`, as a plain object (the section may be absent). */
@@ -545,6 +573,7 @@ export function resolveConfig(config, env = process.env) {
     // is set is read and validated rather than dropped; a static identity in
     // `app.json` is still removed, so this file stays the one place they come
     // from.
+    checkIdentityApiKey(env);
     return withFirebase(
       config,
       declaring(optionalSection('ios', config.ios, env)),
@@ -567,6 +596,7 @@ export function resolveConfig(config, env = process.env) {
   // local resolution are untouched by it.
   const missing = nativeConfigMissing(resolved, builtPlatforms(env));
   if (missing.length > 0) throw nativeConfigError(missing[0], NATIVE_CONFIG_VARIABLES[missing[0]]);
+  checkIdentityApiKey(env);
 
   return resolved;
 }

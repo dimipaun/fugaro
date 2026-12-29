@@ -169,6 +169,10 @@ const RULES = [
     // one reviewed file per egress, and this is where the phone's provider
     // token leaves from.
     //
+    // `src/identity/assertion.js` is S1's: an identity's ID token goes to
+    // Fugaro's identity service and an assertion comes back. Pairing and restore
+    // both take it as a port, so this is the one file that asks.
+    //
     // `src/session/refresh.js` is M3's: the project session's two routes, where
     // a device-bound refresh token is presented and its successor comes back
     // (D2783, D2794). It is a second egress on purpose and named here for the
@@ -211,6 +215,7 @@ const RULES = [
       'src/voice-switch/hop.js',
       'spike/src/firebase/idp.js',
       'src/identity/providers.js',
+      'src/identity/assertion.js',
       'src/session/refresh.js',
       'src/continuity/sync.js',
       'src/continuity/restore.js',

@@ -7,6 +7,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -99,5 +100,21 @@ func TestUpdateTakesNoSecondProjectFromACheckout(t *testing.T) {
 	}
 	if err := gather(initOptions{cloud: cloudOptions{gcpProject: "aurora-gcp-1"}}); err != nil {
 		t.Errorf("the person named the project: %v", err)
+	}
+}
+
+// A --config selection is remembered, so a later checkout-named project is not
+// this machine's first (#7291).
+func TestAConfigFlagProjectIsRecorded(t *testing.T) {
+	teammateRig(t, fenceOwnAddress, false)
+	path := filepath.Join(t.TempDir(), "mine.yaml")
+	if err := os.WriteFile(path, []byte("version: 2\nname: aurora\ngcp_project: other-proj\nregion: europe-west4\nruns_bucket: fugaro-runs-x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := selectWith(t.Context(), cloudOptions{config: path}, nil, false, ""); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := localcfg.TokenProjectTrusted(os.Getenv, "proj-1234"); err != nil || ok {
+		t.Errorf("a second project: trusted = %v, %v; want false", ok, err)
 	}
 }

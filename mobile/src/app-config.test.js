@@ -42,7 +42,7 @@ import { join } from 'node:path';
 import test, { after } from 'node:test';
 
 import { secretShaped } from './accounts/index.js';
-import { ID_VARIABLES, INVITE_HOST, NATIVE_CONFIG_VARIABLES, resolveConfig } from '../app.config.js';
+import { IDENTITY_API_KEY_VARIABLE, ID_VARIABLES, INVITE_HOST, NATIVE_CONFIG_VARIABLES, resolveConfig } from '../app.config.js';
 
 const HERE = import.meta.dirname;
 const APP_JSON = join(HERE, '..', 'app.json');
@@ -65,6 +65,9 @@ const NATIVE_FILES = {
 writeFileSync(NATIVE_FILES[NATIVE_CONFIG_VARIABLES.android], '{}\n');
 writeFileSync(NATIVE_FILES[NATIVE_CONFIG_VARIABLES.ios], '<plist/>\n');
 after(() => rmSync(NATIVE_DIR, { recursive: true, force: true }));
+
+/** The identity project's API key a build requires, synthetic. */
+const API_KEY = { [IDENTITY_API_KEY_VARIABLE]: `AIza${'x'.repeat(35)}` };
 
 /** `resolved` without the two native config paths -- and the two share-extension
  * names derived from a bundle identifier -- so a comparison is about what
@@ -316,7 +319,7 @@ test('the identities are resolved through app.config.js, in both modes', () => {
     EAS_BUILD: 'true',
     [ID_VARIABLES.ios]: SAMPLE,
     [ID_VARIABLES.android]: SAMPLE,
-    ...NATIVE_FILES,
+    ...NATIVE_FILES, ...API_KEY,
   });
   assert.equal(resolved.ios.bundleIdentifier, SAMPLE);
   assert.equal(resolved.android.package, SAMPLE);
@@ -362,7 +365,7 @@ test('a resolved config declares that the app uses only exempt encryption', () =
   // run `eas-cli` makes locally before it uploads one.
   const SAMPLE = 'com.example.sample';
   for (const [what, env] of [
-    ['a build', { EAS_BUILD: 'true', [ID_VARIABLES.ios]: SAMPLE, [ID_VARIABLES.android]: SAMPLE, ...NATIVE_FILES }],
+    ['a build', { EAS_BUILD: 'true', [ID_VARIABLES.ios]: SAMPLE, [ID_VARIABLES.android]: SAMPLE, ...NATIVE_FILES, ...API_KEY }],
     ['a dev/lint run', {}],
   ]) {
     const { infoPlist } = resolveConfig(CONFIG.expo, env).ios;
@@ -492,7 +495,7 @@ test('a resolved config registers the three @react-native-firebase plugins', () 
   const SAMPLE = 'com.example.sample';
   const staticPlugins = (CONFIG.expo.plugins ?? []).map(pluginName);
   for (const [what, env] of [
-    ['a build', { EAS_BUILD: 'true', [ID_VARIABLES.ios]: SAMPLE, [ID_VARIABLES.android]: SAMPLE, ...NATIVE_FILES }],
+    ['a build', { EAS_BUILD: 'true', [ID_VARIABLES.ios]: SAMPLE, [ID_VARIABLES.android]: SAMPLE, ...NATIVE_FILES, ...API_KEY }],
     ['a dev/lint run', {}],
   ]) {
     const { plugins } = resolveConfig(CONFIG.expo, env);
@@ -546,7 +549,7 @@ test('the native config paths come from the environment, and only when set', () 
     EAS_BUILD: 'true',
     [ID_VARIABLES.ios]: SAMPLE,
     [ID_VARIABLES.android]: SAMPLE,
-    ...NATIVE_FILES,
+    ...NATIVE_FILES, ...API_KEY,
   };
   const resolved = resolveConfig(CONFIG.expo, build);
   assert.equal(resolved.android.googleServicesFile, ANDROID_PATH);

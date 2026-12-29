@@ -53,7 +53,7 @@ curl -sSi https://join.fugaro.dev/.well-known/assetlinks.json
 
 - Each answers `200` with no redirect, and carries the `Content-Security-Policy` in `join/firebase.json`.
 - The last two are `application/json` and hold the real identifiers.
-- With the app installed, opening `https://join.fugaro.dev/#test` from a message opens the app. It does nothing with the link until task S6.
+- With the app installed, opening `https://join.fugaro.dev/#test` from a message opens the app. The app does not read the invitation until task S6.
 
 ## Still to do
 

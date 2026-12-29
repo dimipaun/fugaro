@@ -74,6 +74,10 @@ test('every response carries the strict headers', () => {
   })
 })
 
+test('a deploy goes to this page’s own site, never the project’s default one', () => {
+  assert.equal(hosting.site, 'fugaro-join')
+})
+
 test('hosting serves the link files as built, with no redirect', () => {
   assert.deepEqual(hosting.ignore, [], 'the usual "**/.*" would drop .well-known from the deploy')
   assert.equal(hosting.appAssociation, 'NONE', 'Firebase must not generate its own link files')
