@@ -3031,8 +3031,9 @@ func sortedJSON(v any) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// MobileServiceKey is the variable no run writes: the mobile service is a
-// hand opt-in, so the state is the only record a lost tfvars leaves of it.
+// MobileServiceKey is the mobile service's switch. `fugaro update` writes it
+// once (internal/cli/update_mobile.go), so after a lost tfvars the state is the
+// only record of it.
 const MobileServiceKey = "enable_mobile_service"
 
 // MobileServiceRecorded reports whether vars carry the switch at all, on or
@@ -3066,6 +3067,27 @@ func CarriedMobileService(vars, prev []byte) ([]byte, error) {
 		return nil, fmt.Errorf("the installation's terraform.tfvars.json is not readable: %w", err)
 	}
 	doc[MobileServiceKey] = val
+	return sortedJSON(doc)
+}
+
+// MobileServiceOn reports whether vars switch the mobile service on.
+func MobileServiceOn(vars []byte) (bool, error) {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return false, err
+	}
+	on, _ := doc[MobileServiceKey].(bool)
+	return on, nil
+}
+
+// UnsetMobileService returns vars without the switch, for the run that wrote it
+// and applied nothing.
+func UnsetMobileService(vars []byte) ([]byte, error) {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, err
+	}
+	delete(doc, MobileServiceKey)
 	return sortedJSON(doc)
 }
 

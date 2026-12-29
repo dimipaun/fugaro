@@ -1449,7 +1449,7 @@ func prepare(wd *infra.Workdir, spec infra.InstallationSpec, im infra.Imports, v
 		}
 	}
 	// The mobile service's switch is carried as found, an explicit false
-	// included: no run writes it, and keepStateHeldBlocks only fills it in
+	// included: ensureMobileService and keepStateHeldBlocks only fill it in
 	// where the previous document recorded nothing.
 	for _, prev := range documents {
 		if vars, err = infra.CarriedMobileService(vars, prev); err != nil {

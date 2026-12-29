@@ -998,6 +998,8 @@ type tailResult struct {
 // at most 60 characters. A step that only warns or owes has none.
 var tailSummaries = map[string]string{
 	"Raising the budget mode":                          "raised the budget mode",
+	consumerKeyStep:                                    "published the phones' reply key",
+	macSweepStep:                                       "retired unused phone keys",
 	profileKeysStep:                                    "removed retired policy keys",
 	"Converging the creation fact":                     "recorded the creation fact",
 	"Publishing the project's admins":                  "published the project's admins",
@@ -1158,6 +1160,10 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// returns no error — a node that could not be read is silence, and the
 	// daemon's own compaction clears the ordinary case (the HARD RULE).
 	e.tailStep("Checking the orchestrator state's size", func() { e.reportOrchestratorSize(ctx) })
+	// And D2795's two, once the services this run deployed exist
+	// (update_mobile.go): neither fails the upgrade.
+	e.tailStep(consumerKeyStep, func() { e.publishConsumerKey(ctx) })
+	e.tailStep(macSweepStep, func() { e.retireOrphanedMACKeys(ctx) })
 	// And D3325's: every workflow secret's project copy moves into the
 	// `fugaro_p_` grammar the intake writes and the credentials service serves,
 	// as the operator (update_workflowsecrets.go's copyWorkflowSecretsToGrammar).
@@ -3738,8 +3744,8 @@ func (e *initEngine) firebaseSkip(ctx context.Context) string {
 		if err := e.setup(ctx); err != nil {
 			return known
 		}
-		issuer := e.r.issuerAccount(ctx, e.c, e.t, e.wd, e.lc, e.spec)
-		wait, why := e.r.firebaseRootWait(ctx, e.c, e.bin, e.spec.StateBucket, cmp.Or(e.r.o.firebaseProject(), e.lc.GCPProject), e.lc, issuer)
+		issuer, mobile := e.r.serviceAccounts(ctx, e.c, e.t, e.wd, e.lc, e.spec)
+		wait, why := e.r.firebaseRootWait(ctx, e.c, e.bin, e.spec.StateBucket, cmp.Or(e.r.o.firebaseProject(), e.lc.GCPProject), e.lc, issuer, mobile)
 		if !wait {
 			return known + why
 		}
@@ -3945,7 +3951,10 @@ func newCredentialsStage(e *initEngine) *engineStage {
 				// every installation that ever converges again.
 				return ""
 			}
-			return "the recorded image is already this release's" + e.orchestratorLeftOff(doc, image)
+			if write, _ := e.mobileVerdict(doc, image); write {
+				return ""
+			}
+			return "the recorded image is already this release's" + e.orchestratorLeftOff(doc, image) + e.mobileLeftOff(doc, image)
 		},
 		run: func(ctx context.Context) error {
 			if err := e.setup(ctx); err != nil {
@@ -3978,6 +3987,10 @@ func newCredentialsStage(e *initEngine) *engineStage {
 			if err != nil {
 				return err
 			}
+			mobile, err := e.ensureMobileService(ctx)
+			if err != nil {
+				return errors.Join(err, e.orchestratorApplied(wrote, nil))
+			}
 			e.r.rootPlanEmpty, e.r.rootApplied = false, false
 			e.r.installLabel = orchestratorInstallLabel(wrote)
 			// LM14: the runs' identity grant moves here, after the image move
@@ -4003,7 +4016,7 @@ func newCredentialsStage(e *initEngine) *engineStage {
 				}
 			}
 			_, _, err = e.r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
-			if err := e.orchestratorApplied(wrote, err); err != nil {
+			if err := e.mobileApplied(mobile, e.orchestratorApplied(wrote, err)); err != nil {
 				return err
 			}
 			e.serviceMoves()
@@ -4026,7 +4039,7 @@ func newCredentialsStage(e *initEngine) *engineStage {
 
 // finishServices is what a run that just deployed the services still owes in
 // the same run: the local config's blocks, which credentials-copy and every
-// command read, and the issuer's grant on the token signer, which only the
+// command read, and the two services' grants on their signers, which only the
 // Firebase root makes and which ran before there was a service to name.
 func (e *initEngine) finishServices(ctx context.Context) error {
 	r := e.r
@@ -4045,7 +4058,14 @@ func (e *initEngine) finishServices(ctx context.Context) error {
 		return err
 	}
 	cs := outs.CredentialsService
-	if cs == nil || cs.Account == "" || e.lc.Budget == nil || e.lc.Budget.RTDBURL == "" {
+	if e.lc.Budget == nil || e.lc.Budget.RTDBURL == "" {
+		return nil
+	}
+	issuer := ""
+	if cs != nil {
+		issuer = cs.Account
+	}
+	if issuer == "" && outs.MobileServiceAccount == "" {
 		return nil
 	}
 	fp := cmp.Or(r.o.firebaseProject(), e.lc.Budget.FirebaseProject, e.lc.GCPProject)
@@ -4054,19 +4074,22 @@ func (e *initEngine) finishServices(ctx context.Context) error {
 		r.warn("the token signer's issuer_minter grant was not checked: the Firebase root's state could not be read")
 		return nil
 	}
-	for a := range managed {
-		if strings.HasPrefix(a, "module.firebase.google_service_account_iam_member.issuer_minter") {
-			return nil
-		}
+	issuerOwed, mobileOwed := signerGrantsMissing(managed, issuer, outs.MobileServiceAccount)
+	if !issuerOwed && !mobileOwed {
+		return nil
+	}
+	what := "the token signer's issuer_minter grant"
+	if !issuerOwed {
+		what = "the mobile service's signer grant"
 	}
 	if may, err := infra.CanMakeIAMChanges(ctx, e.c, fp); err != nil {
-		r.warn(oneLineCLI("the token signer's issuer_minter grant is missing and your IAM rights could not be read: " + err.Error()))
+		r.warn(oneLineCLI(what + " is missing and your IAM rights could not be read: " + err.Error()))
 		return nil
 	} else if !may {
-		r.warn("the token signer's issuer_minter grant is missing: it takes an account that may change the IAM of project " + fp)
+		r.warn(what + " is missing: it takes an account that may change the IAM of project " + fp)
 		return nil
 	}
-	fmt.Fprintln(r.w, "The token signer lacks the issuer_minter grant for the credentials service: applying the Firebase root")
+	fmt.Fprintln(r.w, signerGrantLine(issuerOwed))
 	admins, _, _, err := infra.ProjectAdmins(ctx, e.c, e.lc.GCPProject)
 	if err != nil {
 		return initErr(err)
@@ -4074,7 +4097,7 @@ func (e *initEngine) finishServices(ctx context.Context) error {
 	if len(admins) == 0 && len(r.budgetAdmins(e.lc)) == 0 {
 		return noBudgetAdmins(e.lc.GCPProject)
 	}
-	_, _, err = r.applyFirebaseRoot(ctx, e.c, e.bin, e.lc, e.spec, firebaseRootInputs{fp: fp, admins: admins, outs: outs, issuer: cs.Account})
+	_, _, err = r.applyFirebaseRoot(ctx, e.c, e.bin, e.lc, e.spec, firebaseRootInputs{fp: fp, admins: admins, outs: outs, issuer: issuer})
 	return err
 }
 

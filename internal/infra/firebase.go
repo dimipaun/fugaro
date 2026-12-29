@@ -285,6 +285,11 @@ type FirebaseSpec struct {
 	// no row at all, and is left out of the tfvars, which is exactly what
 	// this root planned before the variable existed.
 	IssuerAccount string `json:"issuer_account,omitempty"`
+	// MobileAccount is the public mobile service's account, which this root
+	// grants signJwt on the device-only signer it creates with that grant
+	// (O1, O8). Like IssuerAccount it is the installation root's own output,
+	// never a derived name; empty plans neither the signer nor the grant.
+	MobileAccount string `json:"mobile_account,omitempty"`
 	// WorkspaceServiceAccount is the workspace service account the member's
 	// own workspace_pin names, and the ONLY principal this root grants a
 	// read of this project's database to (docs/workspaces/spec.md §5, W7):
@@ -356,6 +361,9 @@ type FirebaseInputs struct {
 	// names its member as a literal plan string (issuerMinterGrant is what
 	// holds it to that account of a run whose plans name it at all).
 	IssuerAccount string
+	// MobileAccount is the mobile service's own account, from the same outputs,
+	// "" while that service is off.
+	MobileAccount string
 }
 
 // Firebase is the Firebase root's spec for the installation spec, which
@@ -431,6 +439,12 @@ func Firebase(inst InstallationSpec, in FirebaseInputs) (FirebaseSpec, error) {
 			return FirebaseSpec{}, userErr("the issuer account %q is not a service account email (<id>@<project>.iam.gserviceaccount.com): the credentials service's account mints every run's identity through this root's signer, and a member IAM cannot resolve is a row the apply that plans it fails on", in.IssuerAccount)
 		}
 		s.IssuerAccount = in.IssuerAccount
+	}
+	if in.MobileAccount != "" {
+		if !saEmailRE.MatchString(in.MobileAccount) {
+			return FirebaseSpec{}, userErr("the mobile service's account %q is not a service account email (<id>@<project>.iam.gserviceaccount.com)", in.MobileAccount)
+		}
+		s.MobileAccount = in.MobileAccount
 	}
 	if in.FP == inst.Project {
 		// One project holds the installation and the Firebase backend (design

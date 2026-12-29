@@ -274,6 +274,9 @@ type InstallationOutputs struct {
 	// root's outputs by name (the field is the contract that test pins), so an
 	// output with no field is an output this binary cannot report.
 	VoiceService *VoiceService `json:"voice_service"`
+	// MobileServiceAccount is the public mobile service's account, "" while the
+	// service is off: the Firebase root's mobile_account.
+	MobileServiceAccount string `json:"mobile_service_account"`
 	// CatalogCheckServiceAccount is the project's catalog check job's account
 	// (D1148), its email, or "" on an installation whose project publishes no
 	// catalog: the value every repository root reads from its own tfvars

@@ -40,21 +40,12 @@
 # owner weighed and confirmed (O8), and the reviewer tier of this task exists to
 # re-weigh it.
 #
-# OFF BY DEFAULT, TWICE OVER, and the second switch is why this file has a
-# variable of its own (var.enable_mobile_service, the module's; D2782 as amended
-# by F31, O8). var.credentials_service null means there is no service to run and
-# nothing here is created, exactly as before. But a released credentials image
-# today runs no `mobile` mode: the argv below is a flag
-# internal/cli/credentials_serve.go does not define until the mobile routes
-# themselves land (I1), and cobra answers one it does not know with `unknown
-# flag: --mobile` — so a container started with it never becomes ready and the
-# apply that created it FAILS, on an installation whose runs are doing nothing
-# wrong. The switch is off, so this task's own release starts nothing; the
-# release that lands the mode turns it on, and internal/cli's test over the
-# module's argv and this switch is what tells that release when the two
-# disagree (TestMobileServiceIsOffUntilThisBinaryRunsIt). Turning it off removes
-# a service, an account and two grants; nothing in this file holds data, so no
-# removal here meets prevent_destroy.
+# TWO SWITCHES. var.credentials_service null means there is no service to run and
+# nothing here is created. var.enable_mobile_service (D2782 as amended by F31,
+# O8) is the second: the process refuses to start without its deployment node in
+# the database, so `fugaro update` publishes that node and only then writes true
+# (internal/cli/update_mobile.go, UP1). A recorded false is the owner's and no
+# run writes over it.
 #
 # ITS GRANTS, and the whole of them. The runtime account (below) holds the
 # unchanged database role fugaroCredentialsDatabase, bound in credentials.tf
@@ -150,6 +141,9 @@ resource "google_cloud_run_v2_service" "mobile" {
   }
 
   deletion_protection = false
+
+  # The process reads the database before it listens, so its grant comes first.
+  depends_on = [google_project_iam_member.mobile_database]
 
   template {
     labels = {

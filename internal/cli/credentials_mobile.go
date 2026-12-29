@@ -31,6 +31,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/assertion"
@@ -61,6 +62,14 @@ const mobileSeqFloorPath = "config/admin/mobile/keyset-seq"
 // accepts, matching credsvc's own floor: a shorter one is a value a caller
 // could guess.
 const mobileChallengeKeyBytes = 32
+
+// mobileGrantWait is how long the start waits out a refused read: the apply that
+// creates the service grants its account the database seconds before, and IAM
+// takes a minute or two to say so. It is under Cloud Run's 240 s startup probe.
+var (
+	mobileGrantWait = 3 * time.Minute
+	mobileGrantPoll = 5 * time.Second
+)
 
 // mobileDeployment is the deployment's own mobile facts as published at
 // mobileDeploymentPath. Unknown keys are ignored, by the rule every document a
@@ -231,6 +240,14 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 func mobileDeploymentRead(ctx context.Context, db *rtdb.Client) (mobileDeployment, error) {
 	var raw json.RawMessage
 	found, err := db.Get(ctx, mobileDeploymentPath, &raw)
+	for deadline := time.Now().Add(mobileGrantWait); errors.Is(err, rtdb.ErrPermission) && time.Now().Before(deadline); {
+		select {
+		case <-ctx.Done():
+			return mobileDeployment{}, ctx.Err()
+		case <-time.After(mobileGrantPoll):
+		}
+		found, err = db.Get(ctx, mobileDeploymentPath, &raw)
+	}
 	if err != nil {
 		return mobileDeployment{}, remote(fmt.Errorf("the mobile service could not read its deployment node %s: %w", mobileDeploymentPath, err))
 	}

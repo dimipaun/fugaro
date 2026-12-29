@@ -84,3 +84,7 @@ output "voice_service" {
 output "catalog_check_service_account" {
   value = module.installation.catalog_check_service_account
 }
+
+output "mobile_service_account" {
+  value = module.installation.mobile_service_account
+}

@@ -34,6 +34,8 @@ var groups = map[string]string{
 	"Naming orphan review-signing keys":                GroupCredentials,
 	"Converging the creation fact":                     GroupCredentials,
 	"Publishing the project's admins":                  GroupCredentials,
+	"Publishing the phones' reply key":                 GroupCredentials,
+	"Retiring unused phone keys":                       GroupCredentials,
 	"Checking the orchestrator state's size":           GroupCredentials,
 	"Copying workflow secrets":                         GroupCredentials,
 	"Recording the credentials service's first deploy": GroupCredentials,

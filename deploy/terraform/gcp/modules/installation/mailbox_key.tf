@@ -85,9 +85,8 @@
 #
 # A plan that typed that removal without these steps would meet D1551's guard
 # instead, which asks its owner by name (tf.Guard) — but it never gets the
-# chance, because Terraform refuses first. Teaching `update` to do step 1
-# itself, so that an owner types nothing, is UP1's: that is the task that
-# applies this key and publishes its public half.
+# chance, because Terraform refuses first. `fugaro update` does not do step 1
+# itself: a key it forgot is one a later apply cannot create again.
 #
 # THE API IS ENABLED HERE OR NOT AT ALL (apis.tf): a key cannot be created in a
 # project whose Cloud KMS API is off, and enabling it is free.

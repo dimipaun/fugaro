@@ -433,11 +433,10 @@ func firebaseGoldenRows(t *testing.T, name string) map[string]plannedResource {
 	return out
 }
 
-// TestMobileServiceIsOffUntilTheSwitchIsOn is the update's own promise, and the
-// convergence test the two switches owe the release that carries them: an
-// installation that has not opted in — which is every installation `fugaro
-// update` reaches, because the binary writes no key for either switch — plans
-// NOTHING new, in both roots, on the first update after this change. The mobile
+// TestMobileServiceIsOffUntilTheSwitchIsOn: the spec alone never turns the
+// mobile service on. The one writer is `fugaro update`'s credentials-service
+// stage (internal/cli/update_mobile.go), after it has published the node the
+// process starts from, so every other apply plans NOTHING new in both roots. The mobile
 // service, its account, its two bindings, the device-only signer and its signJwt
 // are all opt-in facts; a row of any of them in a default plan is a resource an
 // installation that never asked for a public endpoint acquires, and the public
@@ -445,9 +444,7 @@ func firebaseGoldenRows(t *testing.T, name string) map[string]plannedResource {
 //
 // The four assertions read the two facts from both ends. The tfvars the binary
 // writes carry neither key — the installation root's own tfvars for
-// enable_mobile_service, and the Firebase root's for mobile_account — so the
-// switches are reachable only by an operator's hand-edited file this release,
-// and the release that lands the mode (I1) is the one that gives them a writer.
+// enable_mobile_service, and the Firebase root's for mobile_account.
 // The two default PLANS then carry no mobile row at all: the installation plan
 // of the very fixture the mobile golden is made from, and the committed Firebase
 // golden whose tfvars have no mobile_account.
