@@ -135,6 +135,7 @@ import {
   watchInviteLinks,
 } from './src/pairing-screen/index.js';
 import { createPasswordScreen } from './src/password-screen/index.js';
+import { createProjects, createProjectsScreen } from './src/projects-screen/index.js';
 import { DeviceKeyStore } from './src/session/devicekey.js';
 import { ProjectSessionStore } from './src/session/refresh.js';
 import { createShareReceiver, isShareLink } from './src/share/index.js';
@@ -263,6 +264,7 @@ registerRootComponent(startup.root(() => {
 
   /** The pairing, the accounts and the sign-in: the first screen's part, and the open page. */
   const createPairingPages = () => {
+    const { fetch } = globalThis;
     const identities = new IdentityStore({
       settings,
       sessions: new IdentitySessionStore(keychain),
@@ -270,8 +272,7 @@ registerRootComponent(startup.root(() => {
     });
     const deviceKey = new DeviceKeyStore({ port: keychain, ed25519 });
     const projectStore = new ProjectSessionStore(keychain);
-    const projects = createPairedProjects({ identities, list: new PairedListStore({ port: keychain }), projectStore, deviceKey });
-    const { fetch } = globalThis;
+    const projects = createPairedProjects({ identities, list: new PairedListStore({ port: keychain }), projectStore, deviceKey, fetch });
     const scanner = createScanner({
       React: { createElement, useEffect, useState },
       AppState,
@@ -282,6 +283,7 @@ registerRootComponent(startup.root(() => {
       ports: { identities, assertionFor: createAssertionFor({ identities, fetch }), deviceKey, projectStore, ed25519, fetch },
       projects,
       scanner,
+      onProjects: (id) => startup.guard('opening the paired project', () => paired.paired(id))(),
     });
     const accounts = createAccounts({
       identities,
@@ -290,7 +292,10 @@ registerRootComponent(startup.root(() => {
       fetch,
       onAdd: () => pairing.signIn(),
       onSignInAgain: pairing.signInAgain,
+      onChanged: () => refreshPaired(),
     });
+    const paired = createProjects({ identities, projects, onAdd: () => pairing.signIn(), onSignInAgain: pairing.signInAgain });
+    const refreshPaired = startup.guard('reading the projects', paired.refresh);
     watchInviteLinks({ linking, onLink: pairing.open });
 
     const primitives = { React: { createElement }, View, Text, TextInput, Pressable, ScrollView };
@@ -299,6 +304,7 @@ registerRootComponent(startup.root(() => {
       pairing: guarded('pairing this phone', pairing),
       Camera: scanner?.View,
     });
+    const projectsScreen = createProjectsScreen({ ...primitives, projects: guarded('the projects', paired) });
     const accountsScreen = createAccountsScreen({ ...primitives, accounts: guarded('the accounts', accounts), onBack: pairing.back });
     const refreshAccounts = startup.guard('reading the accounts', accounts.refresh);
 
@@ -312,38 +318,65 @@ registerRootComponent(startup.root(() => {
       const screen = useMemo(() => createPasswordScreen({ ...primitives, signIn: guarded('signing in', visit) }), [visit]);
       return screen(useSyncExternalStore(visit.subscribe, visit.state));
     };
-    const Page = ({ state }) => {
-      const scheme = useColorScheme();
+    /** Tell iOS what changed: it reads no live region. */
+    const useSpoken = (spoken) => useEffect(() => {
+      if (Platform.OS === 'ios' && spoken !== '') AccessibilityInfo.announceForAccessibility(spoken);
+    }, [spoken]);
+    /** A whole page, and what the phone's back control does on it. */
+    const Page = ({ onBack, onLeave, spoken, children }) => {
       useEffect(() => {
         const pressed = BackHandler.addEventListener('hardwareBackPress', () => {
-          pairing.back();
+          onBack();
           return true;
         });
         return () => {
           pressed.remove();
-          pairing.leave();
+          onLeave?.();
         };
       }, []);
-      const spoken = state.visit === null ? pairingScreen.spoken(state) : '';
-      useEffect(() => {
-        if (Platform.OS === 'ios' && spoken !== '') AccessibilityInfo.announceForAccessibility(spoken);
-      }, [spoken]);
+      useSpoken(spoken);
+      // shortcut: react-native's own SafeAreaView is deprecated, replace it when a safe-area package is added.
+      return Platform.OS === 'ios'
+        ? createElement(SafeAreaView, { style: { flex: 1 } }, children)
+        : createElement(View, { style: { flex: 1, paddingTop: StatusBar.currentHeight } }, children);
+    };
+    const PairingPage = ({ state }) => {
+      const scheme = useColorScheme();
       let page;
       if (state.visit !== null) page = createElement(SignIn, { visit: state.visit });
       else if (isPageOpen({ ...state, accounts: false })) page = pairingScreen.page(state, scheme);
       else page = createElement(Accounts);
-      // shortcut: react-native's own SafeAreaView is deprecated, replace it when a safe-area package is added.
-      return Platform.OS === 'ios'
-        ? createElement(SafeAreaView, { style: { flex: 1 } }, page)
-        : createElement(View, { style: { flex: 1, paddingTop: StatusBar.currentHeight } }, page);
+      const spoken = state.visit === null ? pairingScreen.spoken(state) : '';
+      return createElement(Page, { onBack: pairing.back, onLeave: pairing.leave, spoken }, page);
     };
-    const Home = () => pairingScreen.home(useColorScheme());
+    const ProjectPage = ({ state }) => createElement(
+      Page,
+      { onBack: paired.close, spoken: projectsScreen.spoken(state) },
+      projectsScreen.page(state, useColorScheme()),
+    );
+    const usePaired = () => useSyncExternalStore(paired.subscribe, paired.state);
+    // Mounted behind every page, so this is where the projects are first read.
+    const Home = () => {
+      const scheme = useColorScheme();
+      const state = usePaired();
+      useEffect(() => {
+        refreshPaired();
+      }, []);
+      useSpoken(state.open === null ? projectsScreen.spoken(state) : '');
+      return createElement(View, null, projectsScreen.home(state, scheme), pairingScreen.home(scheme));
+    };
 
     return {
       home: () => createElement(Home, { key: 'pairing' }),
       usePage: () => {
         const state = useSyncExternalStore(pairing.subscribe, pairing.state);
-        return isPageOpen(state) ? createElement(Page, { state }) : null;
+        const projectsState = usePaired();
+        if (isPageOpen(state)) return createElement(PairingPage, { state });
+        return projectsState.open === null ? null : createElement(ProjectPage, { state: projectsState });
+      },
+      useEmpty: () => {
+        const { status, rows } = usePaired();
+        return status === 'ready' && rows.length === 0;
       },
     };
   };
@@ -469,6 +502,7 @@ registerRootComponent(startup.root(() => {
     useDemo,
     screens,
     usePage: pairingPages.usePage,
+    useEmpty: pairingPages.useEmpty,
     onLeaveDemo: () => demo.leave(),
   });
 }));

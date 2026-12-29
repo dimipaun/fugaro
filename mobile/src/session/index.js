@@ -105,6 +105,8 @@ class ProjectSession {
   #expiresAt;
   #pending = null;
   #signedOut = false;
+  /** What the project answered when the session ended, as a promise. */
+  #ended = null;
   #listeners = new Set();
 
   constructor(options) {
@@ -212,6 +214,8 @@ class ProjectSession {
       apiKey: this.#apiKey,
       fetch: this.#fetch,
     });
+    // It ended while this was out: the successor is not written over the delete.
+    this.#assertLive('idToken');
     if (!refreshed.ok) {
       if (refreshed.revoked === true) {
         await this.#end();
@@ -292,16 +296,17 @@ class ProjectSession {
    * is gone.
    *
    * The revoke's answer is returned, so a caller can name the families it could
-   * not end; the local teardown does not depend on it.
+   * not end; the local teardown does not depend on it. A session that is over
+   * answers the same again: a project that never heard still has not.
    */
   async #end({ revoke = false } = {}) {
-    if (this.#signedOut) return Object.freeze({ ok: true });
+    if (this.#ended !== null) return this.#ended;
     this.#signedOut = true;
     this.#idToken = null;
     this.#expiresAt = 0;
-    let ended = Object.freeze({ ok: true });
+    this.#ended = Promise.resolve(Object.freeze({ ok: true }));
     if (revoke) {
-      ended = await revokeSelf({
+      this.#ended = revokeSelf({
         endpoint: this.#endpoint,
         refreshToken: this.#refreshToken,
         sign: async (message) => {
@@ -312,6 +317,7 @@ class ProjectSession {
         fetch: this.#fetch,
       });
     }
+    const ended = await this.#ended;
     this.#refreshToken = null;
     await this.#store.delete(this.#projectId);
     await this.#deviceKey.delete(this.#projectId);

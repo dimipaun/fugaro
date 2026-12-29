@@ -72,8 +72,10 @@ export function isPageOpen({ step, visit, accounts }) {
  * @param {object} [options.scanner] the camera: `ask()` resolves to whether it may
  *   be used, `openSettings()` opens the system's settings, and `View` is the
  *   component that reads a code. Absent, no scan is offered.
+ * @param {Function} [options.onProjects] called when a pairing is over, with the
+ *   id of the project it paired or with null
  */
-export function createPairing({ ports, projects, scanner = null }) {
+export function createPairing({ ports, projects, scanner = null, onProjects = () => {} }) {
   const { identities } = ports;
   let snapshot = Object.freeze({ ...HOME, visit: null, accounts: false });
   const listeners = new Set();
@@ -180,13 +182,15 @@ export function createPairing({ ports, projects, scanner = null }) {
     go(STEPS.PAIRING);
     const priorDeviceIdToken = await projects.idTokenAt(readInvite(current).payload.endpoint);
     if (mine !== turn) return;
-    const answer = await run(pairProject, {
+    let answer = await run(pairProject, {
       heldEndpoint: projects.endpointOf,
       priorDeviceIdToken,
       onSend: () => publish({ sent: true }),
     });
     if (mine !== turn) return;
     const saved = answer.ok && (await projects.keep(answer));
+    if (saved === null) answer = Object.freeze({ ok: false, code: PAIR_CODES.SIGNED_OUT_MEANWHILE });
+    onProjects(answer.ok ? answer.entry.project_id : null);
     const next = waiting;
     waiting = null;
     if (next !== null) {

@@ -371,3 +371,44 @@ test('a session this module did not build is revoked and not ended', async () =>
   assert.equal(result.ok, true);
   assert.deepEqual(result.revoked, [ENDPOINT]);
 });
+
+test('a session that ended while it was refreshing writes no successor over the delete', async () => {
+  const port = new MemorySecureStore();
+  const store = new ProjectSessionStore(port);
+  const deviceKey = new DeviceKeyStore({ port, ed25519 });
+  await deviceKey.create(PROJECT);
+  await store.put(PROJECT, TOKEN);
+  const answers = fetchOf();
+  let release;
+  const fetch = async (url, options) => {
+    if (url.includes('/mobile/v1/refresh')) await new Promise((resolve) => { release = resolve; });
+    return answers(url, options);
+  };
+  const built = session.createProjectSession({ projectId: PROJECT, endpoint: ENDPOINT, role: 'operator', policy: POLICY, refreshToken: TOKEN, store, deviceKey, apiKey: API_KEY, fetch });
+  const asking = built.session.idToken();
+  while (release === undefined) await new Promise((resolve) => setImmediate(resolve));
+  await session.signOutEverywhere({ projects: [{ session: built.session }], fetch });
+  release();
+  await assert.rejects(asking, (error) => error.code === 'signed-out');
+  assert.deepEqual(port.keys(), []);
+});
+
+test('a refresh that gets no answer gives up, and the next one can work', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const port = new MemorySecureStore();
+  const deviceKey = new DeviceKeyStore({ port, ed25519 });
+  await deviceKey.create(PROJECT);
+  const answers = fetchOf();
+  let stalled = 0;
+  const fetch = (url, options) => {
+    if (stalled > 0) return answers(url, options);
+    stalled += 1;
+    return new Promise(() => {});
+  };
+  const built = session.createProjectSession({ projectId: PROJECT, endpoint: ENDPOINT, role: 'operator', policy: POLICY, refreshToken: TOKEN, store: new ProjectSessionStore(port), deviceKey, apiKey: API_KEY, fetch });
+  const asking = assert.rejects(built.session.idToken(), (error) => error.code === 'network');
+  while (stalled === 0) await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(30_000);
+  await asking;
+  assert.equal(typeof (await built.session.idToken()), 'string');
+});

@@ -10,7 +10,7 @@ import test from 'node:test';
 import { ed25519 } from '@noble/curves/ed25519.js';
 
 import { MemorySecureStore } from '../accounts/index.js';
-import { createAccounts } from '../accounts-screen/index.js';
+import { NOTICES, createAccounts } from '../accounts-screen/index.js';
 import { PairedListStore } from '../continuity/index.js';
 import { passwordProject } from '../identity/fake.js';
 import { createAssertionFor } from '../identity/index.js';
@@ -57,6 +57,24 @@ const SESSION = {
 const answer = (status, body) => ({ status, text: async () => JSON.stringify(body) });
 const refusal = (code, more = {}) => answer(403, { code, message: 'm', ...more });
 
+const PROJECT = 'fugaro-example';
+/** Pair `linkOf(over)`, and say where that ended. */
+async function pairs({ pairing }, over) {
+  pairing.open(linkOf(over));
+  await pairing.proceed();
+  await pairing.accept();
+  return pairing.state().refusal?.code ?? step(pairing);
+}
+const restart = (t, first) => build(t, { port: first.port, project: first.project });
+/** Press "Sign out everywhere", and answer what the screen then says. */
+async function signsOut({ identities, projects, fetch }) {
+  const accounts = createAccounts({ identities, projects: projects.all, forgetProjects: projects.clear, fetch, onAdd() {}, onSignInAgain() {} });
+  accounts.askSignOut();
+  await accounts.confirm();
+  return accounts.state();
+}
+const LOCKED = async () => ({ ok: false, code: 'store-failed' });
+
 async function build(t, { signedIn = [EMAIL], scanner, port = new MemorySecureStore(), project: shared } = {}) {
   const project = shared ?? passwordProject(t, { [EMAIL]: { password: WORD, confirmed: true }, [OTHER]: { password: WORD, confirmed: true } });
   const { identities } = project;
@@ -79,7 +97,7 @@ async function build(t, { signedIn = [EMAIL], scanner, port = new MemorySecureSt
   const deviceKey = new DeviceKeyStore({ port, ed25519 });
   const projectStore = new ProjectSessionStore(port);
   const list = new PairedListStore({ port });
-  const projects = createPairedProjects({ identities, list, projectStore, deviceKey });
+  const projects = createPairedProjects({ identities, list, projectStore, deviceKey, fetch });
   const ports = { identities, assertionFor: createAssertionFor({ identities, fetch }), deviceKey, projectStore, ed25519, fetch };
   const pairing = createPairing({ ports, projects, scanner });
   const seen = [];
@@ -90,7 +108,7 @@ async function build(t, { signedIn = [EMAIL], scanner, port = new MemorySecureSt
     visit.setPassword(WORD);
     await visit.submit();
   };
-  return { ...project, project, pairing, projects, list, port, routes, asked, seen, signIn, fetch, names: () => asked.map(({ route }) => route) };
+  return { ...project, project, pairing, projects, list, deviceKey, projectStore, port, routes, asked, seen, signIn, fetch, names: () => asked.map(({ route }) => route) };
 }
 
 const step = (pairing) => pairing.state().step;
@@ -469,12 +487,6 @@ test('a sign-in again that cannot start says why, and does not open one after a 
 
 test('signing out everywhere releases every project, and so does removing one', async (t) => {
   const elsewhere = { fill: 9, endpoint: 'https://elsewhere.example.test' };
-  const pairs = async ({ pairing }, over) => {
-    pairing.open(linkOf(over));
-    await pairing.proceed();
-    await pairing.accept();
-    return pairing.state().refusal?.code ?? step(pairing);
-  };
   for (const restart of [false, true]) {
     const first = await build(t);
     assert.equal(await pairs(first), STEPS.PAIRED);
@@ -534,4 +546,149 @@ test('an address is shown without the marks that turn text round', async (t) => 
   pairing.open(linkOf());
   await pairing.proceed();
   assert.deepEqual(pairing.state().held, [`ab${'c'.repeat(252)}`]);
+});
+
+test('a restart opens the session again from the phone, with no sign-in and one rotation', async (t) => {
+  const first = await build(t);
+  await pairs(first);
+  const now = await restart(t, first);
+  const [[held], [again]] = await Promise.all([now.projects.all(), now.projects.all()]);
+  assert.equal(held.session, again.session, 'one session, or the second rotation would end the first');
+  assert.equal(held.session.role, 'operator');
+  now.routes.refresh = () => ({ status: 200, text: async () => refreshAnswer({ role: 'admin' }) });
+  assert.deepEqual(await now.projects.check(PROJECT), { ok: true, role: 'admin' });
+  assert.deepEqual(now.names(), ['refresh', 'accounts:signInWithCustomToken?key=synthetic-api-key']);
+  const [later] = await (await restart(t, now)).projects.all();
+  assert.equal(later.session.role, 'admin', 'the next start shows what the project last said');
+});
+
+test('a project whose account was removed is still told by a sign-out after a restart', async (t) => {
+  const first = await build(t);
+  await pairs(first);
+  await first.identities.remove((await first.identities.list()).identities[0].id);
+  const now = await restart(t, first);
+  assert.deepEqual((await now.projects.all()).map((one) => one.project_id), [PROJECT]);
+  assert.equal((await signsOut(now)).notice, NOTICES.SIGNED_OUT);
+  assert.deepEqual(now.names(), ['revoke-self']);
+  assert.deepEqual(now.port.keys(), []);
+});
+
+test('a delete the phone refused leaves the project to the next sign-out', async (t) => {
+  for (const store of ['projectStore', 'deviceKey']) {
+    const now = await build(t);
+    // Never listed, so the open session is all that names it.
+    now.list.put = LOCKED;
+    await pairs(now);
+    const works = now[store].delete.bind(now[store]);
+    now[store].delete = LOCKED;
+    for (let press = 0; press < 2; press += 1) assert.equal((await signsOut(now)).notice, NOTICES.SIGN_OUT_INCOMPLETE, store);
+    now[store].delete = works;
+    assert.equal((await signsOut(now)).notice, NOTICES.SIGNED_OUT, store);
+    assert.deepEqual(now.port.keys(), [], store);
+  }
+});
+
+test('a project that did not confirm is named after a restart too, until it is removed', async (t) => {
+  const first = await build(t);
+  await pairs(first);
+  first.routes['revoke-self'] = offline;
+  assert.deepEqual((await signsOut(first)).unconfirmed, [PROJECT]);
+  const now = await restart(t, first);
+  const again = await signsOut(now);
+  assert.deepEqual(again.unconfirmed, [PROJECT]);
+  assert.equal(again.notice, null);
+  assert.equal(await now.projects.remove(PROJECT), false, 'no token is left to tell it with');
+  assert.equal((await signsOut(now)).notice, NOTICES.SIGNED_OUT);
+  assert.deepEqual(now.port.keys(), []);
+});
+
+test('a damaged list names its projects, and blocks neither a sign-out nor a pairing', async (t) => {
+  const LIST = /^fugaro\.paired-list\./;
+  const damage = async ({ port }, which = LIST) => {
+    for (const key of port.keys().filter((one) => which.test(one))) await port.setItem(key, 'damaged');
+  };
+  const listed = await build(t);
+  await pairs(listed);
+  await damage(listed);
+  const now = await restart(t, listed);
+  assert.equal((await now.projects.all())[0].code, 'unreadable');
+  assert.equal(await pairs(now, { fill: 8 }), 'held_damaged');
+  assert.equal(await now.projects.remove(PROJECT), false);
+  assert.equal(await pairs(now, { fill: 9 }), STEPS.PAIRED);
+
+  await damage(now);
+  const signed = await signsOut(await restart(t, now));
+  assert.deepEqual(signed.unconfirmed, [PROJECT], 'where it was paired is lost, so it was not told');
+  assert.notEqual(signed.notice, NOTICES.SIGNED_OUT);
+
+  // With the index gone as well, nothing names the project: that is said, not passed over.
+  const lost = await build(t);
+  await pairs(lost);
+  await damage(lost, /^fugaro\.paired-list/);
+  const unnamed = await signsOut(await restart(t, lost));
+  assert.equal(unnamed.unconfirmed.length, 1);
+  assert.equal(unnamed.notice, null);
+  assert.equal(lost.port.keys().some((key) => key.startsWith('fugaro.paired-list')), false);
+});
+
+test('a phone that is locked signs nothing out', async (t) => {
+  const now = await build(t);
+  await pairs(now);
+  now.list.read = LOCKED;
+  assert.equal((await signsOut(now)).notice, NOTICES.PROJECTS_UNREADABLE);
+  assert.equal(now.names().includes('revoke-self'), false);
+});
+
+test('a pairing that finishes after a sign-out is ended, and not kept', async (t) => {
+  for (const told of [true, false]) {
+    const now = await build(t);
+    now.pairing.open(linkOf());
+    await now.pairing.proceed();
+    const pairAnswer = held(now.routes);
+    const accepting = now.pairing.accept();
+    await until(() => now.pairing.state().sent, 'the pair request');
+    assert.equal((await signsOut(now)).notice, NOTICES.SIGNED_OUT);
+    if (!told) now.routes['revoke-self'] = offline;
+    pairAnswer();
+    await accepting;
+    assert.equal(now.pairing.state().refusal.code, 'signed_out_meanwhile');
+    assert.equal(now.names().at(-1), 'revoke-self');
+    assert.deepEqual((await now.projects.all()).map((one) => one.project_id), told ? [] : [PROJECT]);
+    assert.equal(now.port.keys().some((key) => /session|key/.test(key)), false, 'no credential is left');
+  }
+});
+
+test('a pairing kept while a sign-out runs is signed out with the rest', async (t) => {
+  const now = await build(t);
+  now.pairing.open(linkOf());
+  await now.pairing.proceed();
+  const { clear } = now.projects;
+  const projects = { ...now.projects, clear: async (...asked) => {
+    await clear(...asked);
+    if (step(now.pairing) === STEPS.ACCEPT) await now.pairing.accept();
+  } };
+  assert.equal((await signsOut({ ...now, projects })).notice, NOTICES.SIGNED_OUT);
+  assert.ok(now.names().includes('pair'));
+  assert.equal(now.names().at(-1), 'revoke-self');
+  assert.deepEqual(now.port.keys(), []);
+});
+
+test('a link opened while the old device’s token is fetched pairs nothing by itself', async (t) => {
+  const first = await build(t);
+  await pairs(first);
+  const now = await restart(t, first);
+  await now.projects.all();
+  let release;
+  now.routes.refresh = () => new Promise((resolve) => {
+    release = () => resolve({ status: 200, text: async () => refreshAnswer() });
+  });
+  now.pairing.open(linkOf({ fill: 8 }));
+  await now.pairing.proceed();
+  const accepting = now.pairing.accept();
+  await until(() => release !== undefined, 'the refresh');
+  now.pairing.open(linkOf({ fill: 9 }));
+  release();
+  await accepting;
+  assert.equal(now.names().includes('pair'), false);
+  assert.equal(step(now.pairing), STEPS.OFFER);
 });

@@ -10,7 +10,7 @@ import { MemorySecureStore, MemorySettingsStore } from '../accounts/index.js';
 import { IdentitySessionStore } from '../accounts/secure-store.js';
 import { IdentityStore } from '../identity/index.js';
 import { fakeFetch, pairedSession } from '../session/fake.js';
-import { ACCOUNT_STATES, NOTICES, createAccounts } from './index.js';
+import { ACCOUNT_STATES, NOTICES, accountTitles, createAccounts } from './index.js';
 
 const GOOGLE = { provider: 'google.com', sub: 'g', email: 'dana@example.com' };
 const MICROSOFT = { provider: 'microsoft.com', sub: 'm', email: 'dana@work.example' };
@@ -232,8 +232,9 @@ test('missing wiring is refused at construction', () => {
 test('a sign-out forgets the projects while the accounts are still there, and is not done if they stay', async () => {
   const seen = [];
   let fails = false;
+  const projects = [paired('one', GOOGLE)];
   const { accounts, identities } = await build({
-    projects: () => [paired('one', GOOGLE)],
+    projects: () => projects,
     forgetProjects: async () => {
       seen.push((await identities.list()).identities.length);
       if (fails) throw new Error('store-failed');
@@ -248,4 +249,38 @@ test('a sign-out forgets the projects while the accounts are still there, and is
   await accounts.confirm();
   assert.equal(accounts.state().notice, NOTICES.SIGNED_OUT);
   assert.deepEqual(seen, [3, 3]);
+});
+
+test('signing out everywhere waits for an open sign-in, which could add an account after it', async () => {
+  let finish;
+  const { accounts, identities } = await build({ onAdd: () => new Promise((resolve) => { finish = resolve; }) });
+  const adding = accounts.add();
+  accounts.askSignOut();
+  await accounts.confirm();
+  assert.equal(accounts.state().notice, NOTICES.SIGN_IN_OPEN);
+  assert.equal((await identities.list()).identities.length, 3);
+  finish(null);
+  await adding;
+  accounts.askSignOut();
+  await accounts.confirm();
+  assert.equal(accounts.state().notice, NOTICES.SIGNED_OUT);
+});
+
+test('no two accounts are called the same', () => {
+  const titled = (...people) => [...accountTitles(people.map((one) => ({ relay: false, email: null, ...one, id: idOf(one) }))).values()];
+  const relay = { ...RELAY, relay: true };
+  assert.deepEqual(titled(GOOGLE, relay), ['dana@example.com', 'Hidden Apple address']);
+  assert.deepEqual(titled(relay, { ...relay, sub: 'b', email: 'y@privaterelay.appleid.com' }), ['Hidden Apple address (x)', 'Hidden Apple address (y)']);
+  assert.deepEqual(titled(GOOGLE, { ...MICROSOFT, email: GOOGLE.email }), ['dana@example.com (Google)', 'dana@example.com (Microsoft)']);
+  assert.deepEqual(titled({ ...MICROSOFT, email: null }, { ...MICROSOFT, sub: 'n', email: null }), ['No email address (m)', 'No email address (n)']);
+});
+
+test('going offline does not hide that an account has to sign in again', async () => {
+  const refusals = { g: LAPSED };
+  const { accounts } = await build({ refusals });
+  await accounts.refresh();
+  assert.equal(rowOf(accounts, GOOGLE).state, ACCOUNT_STATES.SIGN_IN_AGAIN);
+  refusals.g = { ok: false, code: 'network', field: 'fetch' };
+  await accounts.refresh();
+  assert.equal(rowOf(accounts, GOOGLE).state, ACCOUNT_STATES.SIGN_IN_AGAIN);
 });

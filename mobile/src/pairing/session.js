@@ -43,6 +43,7 @@ import { REFUSAL_CODES, ROUTES, audienceOf } from '../../../shared/mobile-sessio
 import { consumerKeyFingerprint, isHttpsEndpoint, isPairedProjectId } from '../continuity/index.js';
 import { ASSERTION_REFUSALS, HTTP_CODES, bounded } from '../identity/index.js';
 import { SESSION_CODES, createProjectSession } from '../session/index.js';
+import { wirePolicyOf } from '../session/refresh.js';
 
 import { encodeBase64url } from './base64url.js';
 import { BAD_LINK, readInvite } from './link.js';
@@ -81,6 +82,10 @@ export const PAIR_CODES = Object.freeze({
   SIGN_IN_AGAIN: 'sign_in_again',
   /** This phone holds the project at another address, which an invitation may not replace. */
   HELD_ELSEWHERE: 'held_elsewhere',
+  /** The account left the phone while it paired, so the pairing was ended. */
+  SIGNED_OUT_MEANWHILE: 'signed_out_meanwhile',
+  /** This phone holds the project and has lost where it was paired. */
+  HELD_DAMAGED: 'held_damaged',
   /** What this phone holds could not be read, so nothing was sent. */
   HELD_UNREADABLE: 'held_unreadable',
   /** The caller's signal was aborted first. Never shown. */
@@ -388,7 +393,7 @@ export async function lookupInvite({ text, identities, assertionFor, fetch, sign
  *
  * `text` is the QR's own text or the link, judged first; `heldEndpoint` answers
  * where a project's key was last paired, or null, and throws when it cannot
- * tell; a key held for the same place (or for none on record) is replaced.
+ * tell (`unreadable` when it never will); a key held for the same place (or for none on record) is replaced.
  * Nothing is sent once `signal` is aborted; `onSend` is told as the pair request
  * leaves, after which it can no longer be called back. `identities` is
  * M1's store (`list()`), of which only the matching identity is ever used;
@@ -446,9 +451,9 @@ async function pairOnce({
   // a code names no project, but a store that cannot be read says so here too.
   try {
     if (await heldElsewhere(payload.projectId)) return refuse(PAIR_CODES.HELD_ELSEWHERE, 'project_id');
-  } catch {
-    // Not carried: the code is all a person can act on.
-    return refuse(PAIR_CODES.HELD_UNREADABLE, 'project_id');
+  } catch (error) {
+    // Only which of the two it is: a person tries again, or removes the project.
+    return refuse(error?.message === PAIR_CODES.UNREADABLE ? PAIR_CODES.HELD_DAMAGED : PAIR_CODES.HELD_UNREADABLE, 'project_id');
   }
 
   // The device's own key first, because the request carries its public half: the
@@ -538,5 +543,7 @@ async function pairOnce({
       consumer_key_fingerprint: payload.consumerKeyFingerprint,
     }),
     databaseUrl: parsed.databaseUrl,
+    // What `ProjectSessionStore` keeps, to open the session again after a restart.
+    details: Object.freeze({ api_key: parsed.apiKey, database_url: parsed.databaseUrl, role: parsed.role, policy: wirePolicyOf(created.session.policy) }),
   });
 }

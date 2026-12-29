@@ -311,3 +311,24 @@ test('the names a phone already had survive a list that came back without them',
   assert.deepEqual(mergeHeldNames([wire], []), [{ ...wire, name: '' }]);
   assert.deepEqual(mergeHeldNames([wire], [{ ...ENTRY, project_id: 'gone', name: 'Gone' }]), [{ ...wire, name: '' }]);
 });
+
+test('every list is named on this phone alone, before it is written, with its projects', async () => {
+  const keychain = port();
+  const store = new PairedListStore({ port: keychain });
+  await store.put(IDENTITY, [ENTRY], { synced: true });
+  await store.put('google.2', [{ ...ENTRY, project_id: 'fugaro-other', identity: 'google.2' }]);
+  assert.deepEqual(keychain.writes.slice(0, 2).map(({ options }) => options.synced), [false, true]);
+  assert.deepEqual([...(await store.indexed()).lists], [[IDENTITY, ['fugaro-example']], ['google.2', ['fugaro-other']]]);
+
+  const [index] = [...keychain.items.keys()].filter((key) => !key.startsWith(PAIRED_LIST_PREFIX));
+  for (const damaged of ['damaged', '{"v":1,"lists":{"google.2":["../x"]}}', '{"v":2,"lists":{}}']) {
+    keychain.items.set(index, damaged);
+    assert.equal((await store.indexed()).code, SYNC_CODES.UNREADABLE, damaged);
+  }
+  assert.equal((await store.put(IDENTITY, [ENTRY])).ok, true, 'a damaged index does not stop a list');
+  assert.equal((await store.setIndexed(new Map([[IDENTITY, []]]))).ok, true);
+  assert.equal(keychain.items.has(index), false);
+
+  keychain.setItem = async () => { throw new Error('locked'); };
+  assert.equal((await store.put('google.3', [{ ...ENTRY, identity: 'google.3' }])).code, SYNC_CODES.STORE_FAILED);
+});
