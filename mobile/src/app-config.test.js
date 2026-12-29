@@ -42,7 +42,7 @@ import { join } from 'node:path';
 import test, { after } from 'node:test';
 
 import { secretShaped } from './accounts/index.js';
-import { ID_VARIABLES, NATIVE_CONFIG_VARIABLES, resolveConfig } from '../app.config.js';
+import { ID_VARIABLES, INVITE_HOST, NATIVE_CONFIG_VARIABLES, resolveConfig } from '../app.config.js';
 
 const HERE = import.meta.dirname;
 const APP_JSON = join(HERE, '..', 'app.json');
@@ -85,6 +85,13 @@ function withoutNativeConfig(resolved) {
   return { ...resolved, ios, android, plugins };
 }
 
+const INVITE_INTENT_FILTER = {
+  action: 'VIEW',
+  autoVerify: true,
+  data: [{ scheme: 'https', host: 'join.fugaro.dev', path: '/' }],
+  category: ['BROWSABLE', 'DEFAULT'],
+};
+
 /**
  * The static config as **a resolution** carries it: `app.json`'s `expo` object
  * plus the export-compliance declaration `app.config.js` merges into
@@ -116,10 +123,15 @@ const DECLARED = Object.freeze({
       androidIntentFilters: ['text/*'],
     }],
   ],
-  ios: { ...CONFIG.expo.ios, infoPlist: { ITSAppUsesNonExemptEncryption: false } },
+  ios: {
+    ...CONFIG.expo.ios,
+    infoPlist: { ITSAppUsesNonExemptEncryption: false },
+    associatedDomains: ['applinks:join.fugaro.dev'],
+  },
   android: {
     ...CONFIG.expo.android,
     blockedPermissions: ['com.google.android.gms.permission.AD_ID'],
+    intentFilters: [INVITE_INTENT_FILTER],
   },
 });
 
@@ -498,6 +510,20 @@ test('a resolved config registers the three @react-native-firebase plugins', () 
       assert.equal(names.includes(name), true, `${what} dropped the ${name} plugin app.json lists`);
     }
   }
+});
+
+test('only the invitation host opens the app, and it is the one the links are written with', () => {
+  const contract = readFileSync(new URL('../../internal/mobilesession/contract.go', import.meta.url), 'utf8');
+  assert.equal(contract.includes(`const InviteLinkBase = "https://${INVITE_HOST}/"`), true);
+  // A base config that names another host does not widen the set.
+  const base = {
+    ...CONFIG.expo,
+    ios: { associatedDomains: ['applinks:example.com'] },
+    android: { intentFilters: [{ action: 'VIEW', data: [{ scheme: 'https', host: 'example.com' }] }] },
+  };
+  const resolved = resolveConfig(base, {});
+  assert.deepEqual(resolved.ios.associatedDomains, ['applinks:join.fugaro.dev']);
+  assert.deepEqual(resolved.android.intentFilters, [INVITE_INTENT_FILTER]);
 });
 
 // --- the two native config files, and the advertising-id settings (P7.1a) ----

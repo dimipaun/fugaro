@@ -474,6 +474,20 @@ function nativeConfigFile(platform, env) {
   return { [GOOGLE_SERVICES_FIELD]: value };
 }
 
+/**
+ * The one web host whose links open the app: the invitation page's
+ * (docs/mobile-identity-pairing/pairing-rules.md, "The link"). It is fixed at
+ * build time, and it is `InviteLinkBase`'s host in internal/mobilesession.
+ */
+export const INVITE_HOST = 'join.fugaro.dev';
+
+const INVITE_INTENT_FILTER = Object.freeze({
+  action: 'VIEW',
+  autoVerify: true,
+  data: [{ scheme: 'https', host: INVITE_HOST, path: '/' }],
+  category: ['BROWSABLE', 'DEFAULT'],
+});
+
 /** `android.blockedPermissions` with the advertising-id permission in it, once. */
 function blockingAdId(permissions) {
   const existing = Array.isArray(permissions) ? permissions : [];
@@ -485,7 +499,8 @@ function blockingAdId(permissions) {
  * The two platform sections with the Firebase and share wiring merged in: the
  * plugin list (the Firebase entries, and the share target's entry, whose iOS
  * names come from the resolved identity), each native config file that the
- * environment supplied, and Android's advertising-id permission removal.
+ * environment supplied, Android's advertising-id permission removal, and the
+ * invitation host on both platforms.
  * Written as one function because both resolution modes apply all of it -- what
  * differs between them is the identities, not the SDK or the share target.
  */
@@ -493,11 +508,12 @@ function withFirebase(config, ios, android, env) {
   return {
     ...config,
     plugins: appendingPlugins(config.plugins, [sharePlugin(ios)]),
-    ios: { ...ios, ...nativeConfigFile('ios', env) },
+    ios: { ...ios, ...nativeConfigFile('ios', env), associatedDomains: [`applinks:${INVITE_HOST}`] },
     android: {
       ...android,
       ...nativeConfigFile('android', env),
       blockedPermissions: blockingAdId(config.android?.blockedPermissions),
+      intentFilters: [INVITE_INTENT_FILTER],
     },
   };
 }
