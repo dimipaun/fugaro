@@ -25,11 +25,8 @@ import (
 // starts the container while the binary cannot run the argv.
 //
 // The switch (var.enable_mobile_service, and its root's own) stays OFF by
-// default, and that is the owner's opt-in and not this test's business to
-// flip: turning it on gives every installation a public endpoint, which is the
-// security posture change the module's own header and
-// TestMobileServiceIsOffUntilTheSwitchIsOn exist to keep behind an operator's
-// hand-edited tfvars until the owner says otherwise.
+// default: `fugaro update` writes it, after the node the process starts from
+// (update_mobile.go), so no other apply starts a service that cannot run.
 //
 // Three sides, one fact. The argv is read from internal/infra/tf, which is what
 // the cover holds every plan of this service to (mobileServiceArgs), and from
@@ -38,9 +35,7 @@ import (
 // TestCredentialsServiceEnvIsTheDeploymentsOwn uses for the seven environment
 // names). The switch's default is read from the module's variable, because a
 // default is what an installation that writes no such key gets, and that is
-// every installation: `fugaro update` writes no key for it (the module's
-// comment on the variable, and internal/infra's test over what the binary
-// writes). The command tree is the REAL one — NewRootCmd, not a command built
+// every installation until its update writes the key (update_mobile.go). The command tree is the REAL one — NewRootCmd, not a command built
 // for a test — because what the container runs is the built binary.
 //
 // Mutation (verified, run and restored): removing the args line from

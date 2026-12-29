@@ -577,6 +577,10 @@ type firebaseRootInputs struct {
 	issuer   string
 	dbExists bool
 	dbKnown  bool
+	// mobile is the mobile service's own step asking for its signer and grant.
+	// Every other apply only keeps what the state holds of the two, so a grant
+	// that cannot be made never stops an update.
+	mobile bool
 }
 
 // applyFirebaseRoot builds the Firebase project's tfvars and applies the
@@ -656,6 +660,10 @@ func (r *initRun) applyFirebaseRoot(ctx context.Context, c *infra.Clients, bin s
 		if !in.dbKnown {
 			fspec.FirestoreDatabaseExists = runIndexIndexesManaged(managed)
 		}
+		if in.mobile || managed[mobileGrantAddress] {
+			fspec.MobileAccount = in.outs.MobileServiceAccount
+		}
+		fspec.MobileSignerHeld = fspec.MobileAccount == "" && managed[mobileSignerAddress]
 		vars, err := infra.FirebaseVars(fspec)
 		if err != nil {
 			return err

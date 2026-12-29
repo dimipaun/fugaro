@@ -90,6 +90,23 @@ func pairRefusedCode(t *testing.T, f *pairFixture, args ...string) string {
 	return events[0].Code
 }
 
+// pairInvitesAsReleased is what this release ships, before any fixture opens it.
+var pairInvitesAsReleased = pairInvitesOpen
+
+// No released app reads an invitation, so a valid one is refused before
+// anything is written or signed.
+func TestPairInviteIsClosedInThisRelease(t *testing.T) {
+	f := newPairFixture(t, pairMe, pairInviteEndpoint)
+	f.pairSeedConsumerKey(t)
+	pairInvitesOpen = pairInvitesAsReleased
+	if code := pairRefusedCode(t, f, "--email", pairLauncher, "--role", "operator"); code != pairRefusedInviteClosed {
+		t.Fatalf("code = %q, want %q", code, pairRefusedInviteClosed)
+	}
+	if f.db.Value(pairInviteRoot) != nil || f.db.Value(pairMemberRoot) != nil || len(f.iam.SignCalls()) != 0 {
+		t.Fatal("a refused invitation wrote or signed something")
+	}
+}
+
 // TestPairInviteNeedsARole is the plan's red step: naming another person's
 // email with no --role must refuse first. D226's default — the caller's own
 // role — is a role for the caller's own device, and an invitation is a role for

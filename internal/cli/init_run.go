@@ -184,9 +184,14 @@ type initRun struct {
 	// text appended to the installation apply's confirmation, whether the
 	// history job's missing image has been said, and whether the
 	// coordinator's missing App ID has.
-	fb               *infra.FirebaseOutputs
-	mutate           func(*localcfg.Config)
-	installLabel     string
+	fb           *infra.FirebaseOutputs
+	mutate       func(*localcfg.Config)
+	installLabel string
+	// mobileStep is the mobile service's own apply under way, the only one that
+	// plans that service whole; mobileDrops are the deletes every other apply of
+	// the root may make of it (infra.SettleMobileService).
+	mobileStep       bool
+	mobileDrops      []string
 	historyNoted     bool
 	coordinatorNoted bool
 	// profileReads is what the converge read about the profile jobs' images.

@@ -85,9 +85,10 @@
 #
 # A plan that typed that removal without these steps would meet D1551's guard
 # instead, which asks its owner by name (tf.Guard) — but it never gets the
-# chance, because Terraform refuses first. Teaching `update` to do step 1
-# itself, so that an owner types nothing, is UP1's: that is the task that
-# applies this key and publishes its public half.
+# chance, because Terraform refuses first. `fugaro update` does not do step 1
+# itself: a key it forgot is one a later apply cannot create again. It names the
+# key in var.mobile_service_held instead, so its own runs with the mobile
+# service off keep the key and are never refused over it.
 #
 # THE API IS ENABLED HERE OR NOT AT ALL (apis.tf): a key cannot be created in a
 # project whose Cloud KMS API is off, and enabling it is free.
@@ -95,7 +96,8 @@
 locals {
   # Both switches, for the reason the header gives: the key is the pairing front
   # end's and the consumer's, so either one of them being on is enough, and an
-  # installation that has neither plans nothing here.
+  # installation that has neither plans nothing here. Each resource below also
+  # stays where var.mobile_service_held names it.
   mailbox_key_on = local.mobile_service_on || local.orchestrator_on
 
   # The key ring's and the key's names, written out rather than derived from
@@ -121,7 +123,7 @@ locals {
 # once it holds a key, which is why nothing here carries a lifecycle setting:
 # the thing worth keeping is the key below, and it refuses its own removal.
 resource "google_kms_key_ring" "mailbox" {
-  count = local.mailbox_key_on ? 1 : 0
+  count = local.mailbox_key_on || local.mobile_on["ring"] ? 1 : 0
 
   project  = var.project
   name     = local.mailbox_key_ring
@@ -142,7 +144,7 @@ resource "google_kms_key_ring" "mailbox" {
 # the API is the only way to use it, and the account's useToSign is the only
 # grant that reaches it.
 resource "google_kms_crypto_key" "mailbox_consumer" {
-  count = local.mailbox_key_on ? 1 : 0
+  count = local.mailbox_key_on || local.mobile_on["key"] ? 1 : 0
 
   # No project argument: the crypto key's project is the key ring's, which the
   # provider takes from key_ring's own id (the resource has no project field at
@@ -168,7 +170,7 @@ resource "google_kms_crypto_key" "mailbox_consumer" {
 # that the reach a plan grants is a permission list internal/infra/tf pins by
 # role ID and not an inherited role's whole surface.
 resource "google_project_iam_custom_role" "mailbox_signer" {
-  count = local.mailbox_key_on ? 1 : 0
+  count = local.mailbox_key_on || local.mobile_on["role"] ? 1 : 0
 
   project     = var.project
   role_id     = "fugaroMailboxSigner"

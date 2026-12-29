@@ -4,6 +4,7 @@ package infra
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -433,11 +434,10 @@ func firebaseGoldenRows(t *testing.T, name string) map[string]plannedResource {
 	return out
 }
 
-// TestMobileServiceIsOffUntilTheSwitchIsOn is the update's own promise, and the
-// convergence test the two switches owe the release that carries them: an
-// installation that has not opted in — which is every installation `fugaro
-// update` reaches, because the binary writes no key for either switch — plans
-// NOTHING new, in both roots, on the first update after this change. The mobile
+// TestMobileServiceIsOffUntilTheSwitchIsOn: the spec alone never turns the
+// mobile service on. The one writer is `fugaro update`'s credentials-service
+// stage (internal/cli/update_mobile.go), after it has published the node the
+// process starts from, so every other apply plans NOTHING new in both roots. The mobile
 // service, its account, its two bindings, the device-only signer and its signJwt
 // are all opt-in facts; a row of any of them in a default plan is a resource an
 // installation that never asked for a public endpoint acquires, and the public
@@ -445,9 +445,7 @@ func firebaseGoldenRows(t *testing.T, name string) map[string]plannedResource {
 //
 // The four assertions read the two facts from both ends. The tfvars the binary
 // writes carry neither key — the installation root's own tfvars for
-// enable_mobile_service, and the Firebase root's for mobile_account — so the
-// switches are reachable only by an operator's hand-edited file this release,
-// and the release that lands the mode (I1) is the one that gives them a writer.
+// enable_mobile_service, and the Firebase root's for mobile_account.
 // The two default PLANS then carry no mobile row at all: the installation plan
 // of the very fixture the mobile golden is made from, and the committed Firebase
 // golden whose tfvars have no mobile_account.
@@ -488,6 +486,41 @@ func TestMobileServiceIsOffUntilTheSwitchIsOn(t *testing.T) {
 		if strings.Contains(addr, "device_signer") || strings.Contains(row.json(), mobileAccountID) {
 			t.Errorf("the Firebase golden of an installation that handed no account over holds %s: the device-only signer and the signJwt on it are created exactly when var.mobile_account is set, so a previous-version installation's Firebase project plans neither", addr)
 		}
+	}
+}
+
+// Every apply but the mobile service's own names the parts the state holds, and
+// plans those and no other, with the switch on, off or absent. A frozen config
+// is what the service runs, whatever the credentials service moved to.
+func TestHeldMobilePartsAreThePlansOnlyOnes(t *testing.T) {
+	spec := credentialsMobileSpecOf(t)
+	for name, tc := range map[string]struct {
+		vars map[string]any
+		want []string
+	}{
+		"on, and none created yet": {map[string]any{enableMobileServiceVar: true, mobileServiceHeld: []string{}}, nil},
+		"on, half created":         {map[string]any{enableMobileServiceVar: true, mobileServiceHeld: []string{"account", "ring", "key"}}, []string{"account", "key", "ring"}},
+		"off, with its key kept":   {map[string]any{enableMobileServiceVar: false, mobileServiceHeld: []string{"ring", "key"}}, []string{"key", "ring"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, rows := installationPlanWith(t, spec, tc.vars)
+			var got []string
+			for part, addr := range mobileParts {
+				if _, ok := rows[addr]; ok {
+					got = append(got, part)
+				}
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("the plan creates %v, want %v", got, tc.want)
+			}
+		})
+	}
+	frozen := map[string]any{"image": "us-east5-docker.pkg.dev/p/r/credentials@sha256:" + strings.Repeat("0", 64),
+		"firebase_project": spec.CredentialsService.FirebaseProject, "rtdb_url": spec.CredentialsService.RTDBURL, "job_accounts": []any{}}
+	_, rows := installationPlanWith(t, spec, map[string]any{mobileServiceConfig: frozen, mobileServiceHeld: slices.Sorted(maps.Keys(mobileParts))})
+	if got := mobileContainerImage(t, rows[mobileParts["service"]]); got != frozen["image"] {
+		t.Errorf("the held service runs %s, want the image it was last given", got)
 	}
 }
 

@@ -150,6 +150,10 @@ func newPairFixture(t *testing.T, me string, edit ...func(*string, *pairFixture)
 	}
 
 	prevNow, prevUser, prevKeys, prevMe := pairNow, authenticatedUser, pairKeychain, pairMeLookup
+	// The invitation's own rules are tested while this release still refuses all
+	// of them (TestPairInviteIsClosedInThisRelease).
+	pairInvitesOpen = true
+	t.Cleanup(func() { pairInvitesOpen = pairInvitesAsReleased })
 	pairNow = func() time.Time { return pairT0 }
 	authenticatedUser = func(context.Context, *localcfg.Config) (string, error) { return me, nil }
 	// The credential the command would read is this fixture's caller, so no

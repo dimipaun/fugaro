@@ -62,7 +62,8 @@ module "firebase" {
   # The public mobile service's runtime account, when the installation runs that
   # service: the module creates the device-only signer and grants it signJwt
   # (iam.tf, mobile_token_minter).
-  mobile_account = var.mobile_account
+  mobile_account     = var.mobile_account
+  mobile_signer_held = var.mobile_signer_held
 
   # The workspace service account this member's own workspace_pin names, when
   # it names one: the Firebase module grants it a read-only role on this

@@ -156,3 +156,13 @@ output "orchestrator" {
   description = "The resident orchestrator's own account email, or null on an installation that has no block yet (mobile plan task P5.1b; the design's section 4.3). P5.1c's service runs as it, and it is the account internal/infra/tf's cover reads as its own principal kind rather than as a launcher — the design's eleventh never-rule is that it is never a member of var.launchers. The variable this reads is written by `fugaro update`, once the installation records the Firebase backend, which is what orchestrator.tf's stated ordering requires."
   value       = local.orchestrator_on ? google_service_account.orchestrator[0].email : null
 }
+
+output "mobile_service_account" {
+  description = "The public mobile service's own account email, or null while the service is off. The Firebase root takes it as mobile_account, so the grant there names an account this root's apply has already created."
+  value       = one(google_service_account.mobile[*].email)
+}
+
+output "mobile_service_config" {
+  description = "What the public mobile service was last given (var.mobile_service_config), or null: the record another machine's update reads, since only one machine wrote it."
+  value       = var.mobile_service_config
+}
