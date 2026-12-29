@@ -93,7 +93,11 @@ func refuseUpdateBelowTheStamp(cmd *cobra.Command, o *initOptions, d stampDoor) 
 	// and not a validator (spec, "Read failures fail open"). A machine with no
 	// project at all, or a project whose config names no database, has no stamp
 	// to be below and no installation to fence.
-	return refuseBelowStampOf(cmd, stampDoorProject(cmd.Context(), o, d))
+	lc := stampDoorProject(cmd.Context(), o, d)
+	if err := checkGoogleLogin(cmd.Context(), lc); err != nil {
+		return err
+	}
+	return refuseBelowStampOf(cmd, lc)
 }
 
 // refuseBelowStampOf is the fence over a config already selected.

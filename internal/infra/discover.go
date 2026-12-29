@@ -113,31 +113,30 @@ func NewClients(ctx context.Context, o gcp.Options, e Endpoints) (*Clients, erro
 			}
 		}
 	}
-	// withQuota: the target project is the quota project, named explicitly.
-	// Nothing here falls back to the credentials' own quota project, which may
-	// belong to another product.
-	optsFor := func(endpoint string, withQuota bool) []option.ClientOption {
-		out := []option.ClientOption{option.WithLogger(discardLogger)}
-		if endpoint != "" {
-			out = append(out, option.WithEndpoint(endpoint))
-		}
-		if o.Endpoints.NoAuth {
-			out = append(out, option.WithoutAuthentication())
-		} else if withQuota && o.GCPProject != "" {
-			// User ADC has no project of its own, and some APIs refuse it
-			// without a quota project.
-			out = append(out, option.WithQuotaProject(o.GCPProject))
-		}
-		if o.HTTPClient != nil {
-			out = append(out, option.WithHTTPClient(o.HTTPClient))
-		}
-		return out
+	// The target project is the quota project, named explicitly. Nothing here
+	// falls back to the credentials' own quota project, which may belong to
+	// another product.
+	base := []option.ClientOption{option.WithLogger(discardLogger)}
+	if o.HTTPClient != nil {
+		base = append(base, option.WithHTTPClient(o.HTTPClient))
 	}
-	opts := func(endpoint string) []option.ClientOption { return optsFor(endpoint, true) }
+	if o.Endpoints.NoAuth {
+		base = append(base, option.WithoutAuthentication())
+	} else if o.GCPProject != "" {
+		// User ADC has no project of its own, and some APIs refuse it
+		// without a quota project.
+		base = append(base, option.WithQuotaProject(o.GCPProject))
+	}
+	retrying, err := gcp.RetryReads(ctx, o.Endpoints.NoAuth, base...)
+	if err != nil {
+		return nil, fmt.Errorf("connecting to Google: %w", err)
+	}
+	opts := func(endpoint string) []option.ClientOption {
+		return append(slices.Clone(retrying), option.WithEndpoint(endpoint))
+	}
 	var c Clients
 	c.NoAuth = o.Endpoints.NoAuth
 	c.QuotaProject = o.GCPProject
-	var err error
 	if c.IAM, err = iam.NewService(ctx, opts(e.IAM)...); err != nil {
 		return nil, fmt.Errorf("connecting to IAM: %w", err)
 	}

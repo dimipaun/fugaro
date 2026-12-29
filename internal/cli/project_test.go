@@ -461,6 +461,7 @@ func TestSelectionNotesFollowHeader(t *testing.T) {
 // update --repo needs project: in the checkout's fugaro.yaml, before any
 // cloud call, and names what to add when a project config is selectable.
 func TestInitRepoRequiresProject(t *testing.T) {
+	stubGoogleToken(t, nil)
 	isolateProjects(t, t.TempDir())
 	writeProject(t, "aurora", "proj-1234")
 	root := gitCheckout(t, filepath.Join(t.TempDir(), "app"), "version: 1\ngit: { provider: github }\n")
