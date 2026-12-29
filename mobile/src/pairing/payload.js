@@ -30,6 +30,9 @@ import { isPairedProjectId } from '../continuity/index.js';
 
 import { decodeBase64url } from './base64url.js';
 
+/** A host as the person is shown it, and nothing that could read as a sentence. */
+const HOST_RE = /^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$/;
+
 /** The payload version this build reads. A later format is refused rather than
  * misread, which is the same rule every wire format in this tree keeps. */
 export const PAYLOAD_VERSION = 2;
@@ -206,7 +209,7 @@ export function readInvitation(text, { version, fields }) {
   // of itself with an empty host, so the host is checked here the way
   // `isHttpsEndpoint` checks it.
   const host = endpoint.slice('https://'.length);
-  if (host.length === 0 || host.startsWith('/')) return refuse(PAYLOAD_CODES.BAD_ENDPOINT, 'endpoint');
+  if (!HOST_RE.test(host.split('/')[0])) return refuse(PAYLOAD_CODES.BAD_ENDPOINT, 'endpoint');
   // `audienceOf` is the contract's own derivation of the audience an assertion
   // must name (F39) and it refuses a userinfo, a query or a fragment; an
   // endpoint it cannot derive one from is one no pairing for it could be signed.

@@ -120,8 +120,24 @@ export function createPairingScreen({ React, View, Text, Pressable, ScrollView, 
     };
   }
 
+  /** What a step says on its own, or null. */
+  function statusOf({ step, invite, refusal, paired }) {
+    switch (step) {
+      case STEPS.CAMERA_OFF: return 'Fugaro may not use the camera. Allow it in Settings, or open the invitation link instead.';
+      case STEPS.ACCOUNT: return refusal?.body ?? `This invitation needs ${invite.email}, which isn’t signed in on this phone.`;
+      case STEPS.CHECKING: return 'Asking the project about this invitation…';
+      case STEPS.PAIRING: return 'Pairing… Keep the app open.';
+      case STEPS.REFUSED: return refusal.body;
+      case STEPS.PAIRED: return `This phone is paired with ${paired.projectId}.`;
+      default: return null;
+    }
+  }
+
+  const titleOf = ({ step, refusal }) => (step === STEPS.REFUSED ? refusal.title : TITLES[step]);
+
   function bodyOf(state, { button, say, announce, facts }) {
-    const { step, invite, held, found, refusal, paired } = state;
+    const { step, invite, held, found, refusal, paired, sent: gone } = state;
+    const status = () => announce(statusOf(state));
     const cancel = button(S.CANCEL, 'Cancel', () => pairing.back());
     const sent = () => [['Sent to', invite.email], ['Service', invite.host]];
     switch (step) {
@@ -133,7 +149,7 @@ export function createPairingScreen({ React, View, Text, Pressable, ScrollView, 
         ];
       case STEPS.CAMERA_OFF:
         return [
-          announce('Fugaro may not use the camera. Allow it in Settings, or open the invitation link instead.'),
+          status(),
           button(S.SETTINGS, 'Open Settings', () => pairing.openSettings(), true),
           button(S.SCAN, 'Try again', () => pairing.scan()),
           cancel,
@@ -148,13 +164,13 @@ export function createPairingScreen({ React, View, Text, Pressable, ScrollView, 
       case STEPS.ACCOUNT:
         return [
           facts(sent()),
-          announce(refusal?.body ?? `This invitation needs ${invite.email}, which isn’t signed in on this phone.`),
+          status(),
           held.length === 0 ? null : say('held', `Signed in: ${held.join(', ')}.`),
           button(S.ADD, refusal === null ? `Add ${invite.email}` : 'Add an account', () => pairing.addAccount(), true),
           cancel,
         ];
       case STEPS.CHECKING:
-        return [facts(sent()), announce('Asking the project about this invitation…'), cancel];
+        return [facts(sent()), status(), cancel];
       case STEPS.ACCEPT:
         return [
           facts([['Project', found.projectId], ['Your role', found.role], ['Expires', localTime(found.expiresAt)], ...sent()]),
@@ -162,16 +178,16 @@ export function createPairingScreen({ React, View, Text, Pressable, ScrollView, 
           cancel,
         ];
       case STEPS.PAIRING:
-        return [facts(sent()), announce('Pairing… Keep the app open.')];
+        return [facts(sent()), status(), gone ? null : cancel];
       case STEPS.REFUSED:
         return [
-          announce(refusal.body),
+          status(),
           refusal.action === null ? null : button(S.ACT, ACTION_LABELS[refusal.action], () => pairing.act(), true),
           refusal.action === null ? button(S.DONE, 'Done', () => pairing.back()) : cancel,
         ];
       default:
         return [
-          announce(`This phone is paired with ${paired.projectId}.`),
+          status(),
           paired.saved ? null : say('unsaved', 'The phone couldn’t save it to its list. If the project is missing after a restart, pair again.'),
           button(S.DONE, 'Done', () => pairing.back(), true),
         ];
@@ -190,11 +206,13 @@ export function createPairingScreen({ React, View, Text, Pressable, ScrollView, 
         button(S.ACCOUNTS, 'Accounts', () => pairing.openAccounts()),
       );
     },
+    /** The same page as one sentence, for iOS, which does not read a live region. */
+    spoken: (state) => (state.step === STEPS.HOME ? '' : [state.notice, titleOf(state), statusOf(state)].filter(Boolean).join('. ')),
     /** The page of the step the state is at. */
     page(state, scheme) {
       const pieces = kit(scheme);
       const { C, announce } = pieces;
-      const busy = state.step === STEPS.PAIRING;
+      const busy = state.sent;
       return h(
         ScrollView,
         { type: S.ROOT, key: S.ROOT, style: [STYLES.page, { backgroundColor: C.page }], contentContainerStyle: STYLES.content },
@@ -206,7 +224,7 @@ export function createPairingScreen({ React, View, Text, Pressable, ScrollView, 
             { type: S.BACK, onPress: () => pairing.back(), accessibilityRole: 'button', accessibilityLabel: 'Back', style: STYLES.target },
             h(Text, { style: [STYLES.back, { color: C.accent }] }, '‹'),
           ),
-          h(Text, { type: S.TITLE, accessibilityRole: 'header', style: [STYLES.title, { color: C.ink }] }, state.step === STEPS.REFUSED ? state.refusal.title : TITLES[state.step]),
+          h(Text, { type: S.TITLE, accessibilityRole: 'header', style: [STYLES.title, { color: C.ink }] }, titleOf(state)),
           // As wide as the back control, so the title is centred.
           h(View, { style: STYLES.target }),
         ),

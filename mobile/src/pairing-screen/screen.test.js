@@ -22,7 +22,7 @@ function walk(node, found = []) {
 }
 
 const INVITE = { email: 'dana@example.test', host: 'mobile.example.test', pairsAtOnce: false };
-const STATE = { step: STEPS.HOME, invite: INVITE, held: [], found: null, refusal: null, paired: null, notice: null };
+const STATE = { step: STEPS.HOME, invite: INVITE, held: [], found: null, refusal: null, paired: null, sent: false, notice: null };
 const FOUND = { projectId: 'fugaro-example', role: 'operator', expiresAt: 0 };
 const REFUSAL = { title: 'T', body: 'B', action: ACTIONS.RETRY };
 
@@ -60,8 +60,16 @@ test('every page has a title, its own controls and a way back', () => {
     of(S.BACK)[0].props.onPress();
     assert.deepEqual(calls, [...controls.map(([, call]) => [call]), ['back']], over.step);
   }
-  const pairing = draw('page', { step: STEPS.PAIRING });
+  assert.equal(draw('page', { step: STEPS.PAIRING }).of(S.CANCEL).length, 1, 'nothing has left yet');
+  const pairing = draw('page', { step: STEPS.PAIRING, sent: true });
   assert.equal(pairing.nodes.filter((node) => node.type === Pressable).length, 0, 'nothing to press while it pairs');
+});
+
+test('what iOS is told to speak is the page’s title and status, and nothing off the page', () => {
+  const { spoken } = createPairingScreen({ React, View, Text, Pressable, ScrollView, pairing: {}, Camera });
+  assert.equal(spoken(STATE), '');
+  assert.equal(spoken({ ...STATE, step: STEPS.REFUSED, refusal: REFUSAL, notice: 'N' }), 'N. T. B');
+  for (const [over] of PAGES) assert.notEqual(spoken({ ...STATE, ...over }), '', over.step);
 });
 
 test('the offer shows the address and the host, and the accept page what is accepted', () => {

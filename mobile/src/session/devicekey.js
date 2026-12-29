@@ -229,6 +229,26 @@ export class DeviceKeyStore {
     return Object.freeze({ ok: true, publicKey });
   }
 
+  /**
+   * Store `seed` in place of whatever is held for `projectId`: a pairing again.
+   * The held key is overwritten and never deleted first, so a write that fails
+   * leaves it. `undo` puts it back, for a step after this one that failed.
+   */
+  async replace(projectId, seed) {
+    if (!isProjectKeyId(projectId)) return refuse(DEVICE_KEY_CODES.BAD_PROJECT, 'projectId');
+    if (!(seed instanceof Uint8Array) || seed.length !== DEVICE_KEY_SEED_BYTES) {
+      return refuse(DEVICE_KEY_CODES.BAD_SEED, 'seed');
+    }
+    const item = deviceKeyItem(projectId);
+    try {
+      const held = (await this.#port.getItem(item)) ?? null;
+      await this.#port.setItem(item, encodeBase64url(seed));
+      return Object.freeze({ ok: true, undo: () => (held === null ? this.#port.deleteItem(item) : this.#port.setItem(item, held)) });
+    } catch {
+      return refuse(DEVICE_KEY_CODES.STORE_FAILED, 'projectId');
+    }
+  }
+
   /** One project's public key, derived from the held seed. */
   async publicKey(projectId) {
     if (!isProjectKeyId(projectId)) return refuse(DEVICE_KEY_CODES.BAD_PROJECT, 'projectId');

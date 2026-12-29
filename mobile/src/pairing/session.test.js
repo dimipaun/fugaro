@@ -233,6 +233,7 @@ test('a pairing that stops after the device key is adopted leaves nothing behind
   // The store refuses the write: the device key the flow just adopted must not
   // outlive the pairing that failed, or the next scan is `already-held`.
   const refusing = {
+    get: async () => Object.freeze({ ok: false, code: 'absent', field: 'token' }),
     put: async () => Object.freeze({ ok: false, code: 'store-failed', field: 'token' }),
     delete: async () => Object.freeze({ ok: true }),
   };
@@ -413,7 +414,7 @@ test('a key held from an earlier pairing is replaced, but never by another addre
   assert.equal(encodeBase64url((await store.publicKey('fugaro-example')).publicKey), sent.device_public_key);
 
   for (const [text, calls] of [[link(), 0], [qr(), 1]]) {
-    const other = harness({ text, heldEndpoint: async () => 'https://other.fugaro.example' });
+    const other = harness({ text, heldEndpoint: async (projectId) => (projectId === undefined ? null : 'https://other.fugaro.example') });
     const held = new DeviceKeyStore({ port: other.devicePort, ed25519 });
     const before = await held.create('fugaro-example');
     assert.equal((await pairProject(other.options)).code, PAIR_CODES.HELD_ELSEWHERE);
@@ -426,4 +427,79 @@ test('an engine with no secure random source stops the pairing before anything i
   const { options } = harness({ ed25519: { ...ed25519, utils: { randomSecretKey: () => { throw new Error('no crypto'); } } } });
   assert.equal((await pairProject(options)).code, PAIR_CODES.BAD_CONFIG);
   assert.equal(options.fetch.calls.length, 0);
+});
+
+test('nothing is sent once the caller has left, however late the assertion comes', async () => {
+  for (const flow of [lookupInvite, pairProject]) {
+    const left = new AbortController();
+    const seen = [];
+    const { options } = harness({
+      text: link(),
+      signal: left.signal,
+      assertionFor: async ({ signal }) => {
+        seen.push(signal);
+        left.abort();
+        return 'assertion.jwt';
+      },
+    });
+    assert.equal((await flow(options)).code, PAIR_CODES.CANCELLED);
+    assert.deepEqual(seen, [left.signal]);
+    assert.equal(options.fetch.calls.length, 0);
+    // Already gone: no assertion is asked for either.
+    assert.equal((await flow(options)).code, PAIR_CODES.CANCELLED);
+    assert.equal(seen.length, 1);
+  }
+});
+
+test('a phone that cannot tell what it holds sends nothing, and says it can be tried again', async () => {
+  for (const text of [link(), qr()]) {
+    const { options } = harness({ text, heldEndpoint: async () => { throw new Error('store-failed'); } });
+    assert.equal((await pairProject(options)).code, PAIR_CODES.HELD_UNREADABLE);
+    assert.equal(options.fetch.calls.length, 0);
+  }
+});
+
+test('the old key is kept until the new pairing is saved', async () => {
+  const fails = {
+    key: ({ devicePort }) => {
+      devicePort.setItem = async () => { throw new Error('locked'); };
+    },
+    token: ({ options }) => {
+      options.projectStore = { get: async () => ({ ok: false, code: 'absent' }), put: async () => ({ ok: false, code: 'store-failed' }), delete: async () => ({ ok: true }) };
+    },
+    session: ({ options }) => {
+      options.fetch = fetchOnce({ status: 200, body: sessionBody({ policy: {} }) });
+    },
+  };
+  for (const [name, fail] of Object.entries(fails)) {
+    const built = harness({ text: link(), heldEndpoint: async () => ENDPOINT });
+    const store = new DeviceKeyStore({ port: built.devicePort, ed25519 });
+    const old = await store.create('fugaro-example');
+    fail(built);
+    assert.equal((await pairProject(built.options)).ok, false, name);
+    assert.deepEqual((await store.publicKey('fugaro-example')).publicKey, old.publicKey, name);
+  }
+});
+
+test('an old device the project no longer knows does not stop the pairing', async () => {
+  const bodies = [];
+  const { options } = harness({
+    priorDeviceIdToken: 'prior.id.token',
+    fetch: async (url, init) => {
+      bodies.push(JSON.parse(init.body));
+      return bodies.length === 1
+        ? { status: 403, text: async () => '{"code":"not_a_member"}' }
+        : { status: 200, text: async () => sessionBody() };
+    },
+  });
+  assert.equal((await pairProject(options)).ok, true);
+  assert.deepEqual(bodies.map((body) => body.prior_device_id_token), ['prior.id.token', undefined]);
+});
+
+test('a project id or a host that could read as a sentence is refused', async () => {
+  const bad = await pairProject(harness({ fetch: fetchOnce({ status: 200, body: sessionBody({ project_id: 'paired. Call us' }) }) }).options);
+  assert.deepEqual([bad.code, bad.field], [PAIR_CODES.BAD_RESPONSE, 'project_id']);
+  for (const host of ['trust,this(host)', `${'a'.repeat(254)}.example`]) {
+    assert.equal((await pairProject(harness({ text: qr({ endpoint: `https://${host}` }) }).options)).code, PAIR_CODES.BAD_ENDPOINT);
+  }
 });
