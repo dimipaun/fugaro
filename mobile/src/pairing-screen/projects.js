@@ -15,7 +15,7 @@
 // phone: the account still has it, and can bring it back.
 
 import { audienceOf } from '../../../shared/mobile-session/index.js';
-import { RESTORE_CODES, SYNC_CODES, readPairedList, restoreProject, syncEntry } from '../continuity/index.js';
+import { RESTORE_CODES, SYNC_CODES, deletePairedList, readPairedList, restoreProject, syncEntry } from '../continuity/index.js';
 import { IDENTITY_SERVICE, isLapsed } from '../identity/index.js';
 import { PAIR_CODES } from '../pairing/index.js';
 import { REFRESH_CODES, wirePolicyOf } from '../session/refresh.js';
@@ -248,6 +248,8 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
     const run = syncs.then(async () => {
       const sync = syncOf(held.session);
       if (sync === null) return null;
+      // Removed meanwhile. Saving it now would bring back a list its account's deletion took away.
+      if (sync && live.get(held.project_id) !== held) return null;
       const now = JSON.stringify([held.identity, held.endpoint, held.consumer_key_fingerprint, sync]);
       if (synced.get(held.project_id) !== now) {
         const code = await syncOne(held.identity, held, sync);
@@ -426,6 +428,24 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
         if (!isGone(code)) return code;
         // Paired again, it is to be saved again.
         synced.delete(entry.project_id);
+        return null;
+      });
+      syncs = run.catch(() => null);
+      return run;
+    },
+
+    /**
+     * Delete one account's synced list, for all the phones of the account. Resolves
+     * to null once it is gone, or to the code that says why it still may not be.
+     */
+    deleteSaved(identityId) {
+      const run = syncs.then(async () => {
+        const token = await identities.idToken(identityId);
+        if (!token.ok) return isLapsed(token) ? RESTORE_CODES.SIGN_IN_AGAIN : token.code;
+        const answer = await deletePairedList({ identityEndpoint: IDENTITY_SERVICE.url, idToken: token.idToken, fetch });
+        if (!answer.ok) return answer.code;
+        // The account may stay after all, and its projects are then to be saved again.
+        synced.clear();
         return null;
       });
       syncs = run.catch(() => null);

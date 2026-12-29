@@ -67,9 +67,12 @@ async function pairs({ pairing }, over) {
   return pairing.state().refusal?.code ?? step(pairing);
 }
 const restart = (t, first) => build(t, { port: first.port, project: first.project });
+/** No sign-out reads or erases an account's saved list. */
+const SAVED = { read: () => assert.fail('read'), erase: () => assert.fail('erased') };
+
 /** Press "Sign out everywhere", and answer what the screen then says. */
 async function signsOut({ identities, projects, fetch }) {
-  const accounts = createAccounts({ identities, projects: projects.all, forgetProjects: projects.clear, fetch, onAdd() {}, onSignInAgain() {} });
+  const accounts = createAccounts({ identities, projects: projects.all, forgetProjects: projects.clear, endProject: projects.remove, saved: SAVED, fetch, onAdd() {}, onSignInAgain() {} });
   accounts.askSignOut();
   await accounts.confirm();
   return accounts.state();
@@ -495,7 +498,7 @@ test('signing out everywhere releases every project, and so does removing one', 
     assert.equal(await pairs(first), STEPS.PAIRED);
     const now = restart ? await build(t, { port: first.port, project: first.project }) : first;
     assert.equal(await pairs(now, elsewhere), 'held_elsewhere');
-    const accounts = createAccounts({ identities: now.identities, projects: now.projects.all, forgetProjects: now.projects.clear, fetch: now.fetch, onAdd() {}, onSignInAgain() {} });
+    const accounts = createAccounts({ identities: now.identities, projects: now.projects.all, forgetProjects: now.projects.clear, endProject: now.projects.remove, saved: SAVED, fetch: now.fetch, onAdd() {}, onSignInAgain() {} });
     accounts.askSignOut();
     await accounts.confirm();
     assert.deepEqual(accounts.state().unconfirmed, []);

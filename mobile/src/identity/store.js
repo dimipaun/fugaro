@@ -42,7 +42,7 @@
 
 import { identityId } from '../../../shared/mobile-session/index.js';
 import { SECURE_STORE_CODES, isIdentitySessionId } from '../accounts/secure-store.js';
-import { openPassword, renewedPassword, sendPasswordReset, sendVerification } from './password.js';
+import { deleteAccount, openPassword, renewedPassword, sendPasswordReset, sendVerification } from './password.js';
 import { isProvider, isRelayAddress, refreshTokens, signInWithIdp } from './providers.js';
 
 /** The settings key the identity records are stored under. */
@@ -407,6 +407,15 @@ export class IdentityStore {
   /** Mail a reset link. An address with no account answers the same. */
   async resetPassword({ email, signal }) {
     return sendPasswordReset({ apiKey: this.#apiKey, email, signal });
+  }
+
+  /**
+   * Delete one identity's account at the identity project, for good and for every
+   * phone. The phone still holds the identity until `remove`.
+   */
+  async deleteAccount(id) {
+    const held = await this.idToken(id);
+    return held.ok ? deleteAccount({ apiKey: this.#apiKey, idToken: held.idToken }) : held;
   }
 
   async #admit(session, again, signal) {

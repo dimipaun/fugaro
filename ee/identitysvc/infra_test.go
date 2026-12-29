@@ -1350,6 +1350,14 @@ func TestInfraTheSignInMethodsAreTheFourTheSpecNames(t *testing.T) {
 		}, "the spec names Google, Microsoft, Apple and email with a password, and a method left to the API's default is one nobody chose: an anonymous identity is not a member of any project and a phone number is not an email a roster can carry")
 	}
 
+	// The app and the account page delete an account with the person's own token,
+	// which this switch would refuse. Left unset, Identity Platform allows it.
+	for _, rel := range tfFiles(t) {
+		if strings.Contains(tfSource(t, rel), "disabled_user_deletion") {
+			t.Errorf("%s sets disabled_user_deletion: a person must be able to delete their own account (pairing-rules.md, R17)", rel)
+		}
+	}
+
 	var idps []string
 	for _, rel := range tfFiles(t) {
 		for _, block := range tfBlocks(tfSource(t, rel), `resource "`) {

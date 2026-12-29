@@ -12,6 +12,9 @@ import { PAYLOAD_CODES, PAYLOAD_MAX_LENGTH, readInvitation, readPairingPayload }
 
 const ORIGIN = 'https://join.fugaro.dev';
 
+/** Where a person deletes their account without the app: `join/site/delete-account/`. */
+export const DELETE_ACCOUNT_PAGE = `${ORIGIN}/delete-account/`;
+
 /** Go's `InviteLinkBase` and the fragment's mark. */
 const PREFIX = `${ORIGIN}/#`;
 

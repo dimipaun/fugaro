@@ -44,7 +44,7 @@ async function build({ people = [GOOGLE, MICROSOFT, RELAY], refusals = {}, proje
     },
   });
   for (const one of people) await identities.add({ provider: one.provider, idToken: one.sub });
-  const accounts = createAccounts({ identities, projects, forgetProjects: async () => {}, fetch: fakeFetch(), onAdd: () => {}, onSignInAgain: () => {}, ...rest });
+  const accounts = createAccounts({ identities, projects, forgetProjects: async () => {}, endProject: () => assert.fail('ended'), saved: { read: () => assert.fail('read'), erase: () => assert.fail('erased') }, fetch: fakeFetch(), onAdd: () => {}, onSignInAgain: () => {}, ...rest });
   return { accounts, identities, sessions, renewed };
 }
 

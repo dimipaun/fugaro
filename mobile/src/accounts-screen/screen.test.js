@@ -21,17 +21,19 @@ function walk(node, found = []) {
 }
 
 const ROWS = [
-  { id: 'g', title: 'dana@example.com', provider: 'Google', projects: 2, state: ACCOUNT_STATES.OK, busy: false },
+  { id: 'g', title: 'dana@example.com', provider: 'Google', projects: 2, state: ACCOUNT_STATES.OK, busy: false, deletable: false },
   { id: 'm', title: 'dana@work.example', provider: 'Microsoft', projects: 0, state: ACCOUNT_STATES.SIGN_IN_AGAIN, busy: false },
   { id: 'a', title: 'Hidden Apple address', provider: 'Apple', projects: 0, state: ACCOUNT_STATES.CANNOT_PAIR, busy: false },
 ];
+const OWN = { id: 'p', title: 'sam@example.com', provider: 'Email', projects: 0, state: ACCOUNT_STATES.OK, busy: false, deletable: true };
+const PAGE = 'Without the app, delete an account at https://join.fugaro.dev/delete-account/';
 
 function draw(over = {}) {
   const calls = [];
-  const names = ['refresh', 'add', 'signInAgain', 'askRemove', 'askSignOut', 'confirm', 'cancel'];
+  const names = ['refresh', 'add', 'signInAgain', 'askRemove', 'askDelete', 'askSignOut', 'confirm', 'cancel'];
   const accounts = Object.fromEntries(names.map((name) => [name, (...args) => calls.push([name, ...args])]));
   const screen = createAccountsScreen({ React, View, Text, Pressable, ScrollView, accounts, onBack: () => calls.push(['back']) });
-  const nodes = walk(screen({ status: 'ready', rows: ROWS, confirming: null, signingOut: false, notice: null, unconfirmed: [], ...over }));
+  const nodes = walk(screen({ status: 'ready', rows: ROWS, confirming: null, signingOut: false, deleting: null, notice: null, unconfirmed: [], ...over }));
   return {
     calls,
     nodes,
@@ -47,7 +49,7 @@ test('the rows and the two controls read as the approved mock-up', () => {
     'dana@example.com', 'Google · 2 projects', 'Remove',
     'dana@work.example', 'Microsoft', 'Sign in again', 'Remove',
     'Hidden Apple address', 'Apple', 'Can’t pair', 'Remove',
-    'Add an account', 'Sign out everywhere',
+    'Add an account', 'Sign out everywhere', PAGE,
   ]);
   assert.ok(draw({ rows: [{ ...ROWS[0], projects: 1 }] }).texts.includes('Google · 1 project'));
 });
@@ -101,6 +103,27 @@ test('an unreadable list and an empty one read differently', () => {
   assert.deepEqual(unreadable.calls, [['refresh']]);
   assert.equal(unreadable.of(S.EMPTY).length, 0);
   assert.equal(draw({ rows: [] }).of(S.EMPTY).length, 1);
+});
+
+test('an account of this app’s own can be deleted, after one question that says what goes and what stays', () => {
+  const { of, calls } = draw({ rows: [...ROWS, OWN] });
+  assert.equal(of(S.DELETE).length, 1, 'no other sign-in is offered a deletion');
+  of(S.DELETE)[0].props.onPress();
+  assert.deepEqual(calls, [['askDelete', 'p']]);
+
+  const asked = draw({ rows: [OWN], confirming: { what: 'delete', id: 'p' } });
+  const [sentence] = asked.of(S.QUESTION)[0].children;
+  assert.match(sentence, /sam@example\.com and its saved project list for good/);
+  assert.match(sentence, /keeps its records of you until its admin removes you/);
+  assert.equal(asked.of(S.DELETE).length, 0);
+  asked.of(S.CONFIRM)[0].props.onPress();
+  assert.deepEqual(asked.calls, [['confirm']]);
+});
+
+test('while an account is deleted, every control but back is off', () => {
+  const { nodes, texts } = draw({ rows: [...ROWS, OWN], deleting: 'p' });
+  assert.deepEqual(nodes.filter((node) => node.type === Pressable && node.props.disabled !== true).map((node) => node.props.type), [S.BACK]);
+  assert.ok(texts.includes('Deleting…'));
 });
 
 test('missing wiring is refused at construction', () => {

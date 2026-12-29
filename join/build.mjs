@@ -1,10 +1,12 @@
-// Builds join.fugaro.dev into dist/: the static page, and the two files that let
-// the iPhone and Android apps open its links. The app's identifiers are never
+// Builds join.fugaro.dev into dist/: the invitation page, the two files that let
+// the iPhone and Android apps open its links, and the page that deletes an
+// account. The app's identifiers and the identity project's API key are never
 // committed, so they come from the environment and a bad one stops the build.
 import { cpSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-import { ID_VARIABLES, isIdentifier } from '../mobile/app.config.js'
+import { API_KEY_PATTERN, IDENTITY_API_KEY_VARIABLE, ID_VARIABLES, isIdentifier } from '../mobile/app.config.js'
+import { IDENTITY_SERVICE } from '../mobile/src/identity/config.js'
 
 const TEAM_ID = /^[A-Z0-9]{10}$/
 const FINGERPRINT = /^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/
@@ -40,12 +42,24 @@ export function associationFiles(env) {
   }
 }
 
+/** Where the account page may send anything. `firebase.json` allows its script no other address. */
+export const LIST_URL = `${IDENTITY_SERVICE.url}/paired-list`
+
+/** The account page's entry, which carries the API key. The key is public: the app ships it too. */
+export function accountPageEntry(env) {
+  const apiKey = read(env, IDENTITY_API_KEY_VARIABLE, (v) => API_KEY_PATTERN.test(v), "the identity project's web API key")
+  const options = `{ apiKey: ${JSON.stringify(apiKey)}, listUrl: ${JSON.stringify(LIST_URL)}, fetch: window.fetch.bind(window) }`
+  return `import { start } from './page.js'\n\nstart(document, ${options})\n`
+}
+
 export function build(env, out) {
   const files = associationFiles(env)
+  const entry = accountPageEntry(env)
   const at = (path) => fileURLToPath(new URL(path, import.meta.url))
   rmSync(out, { recursive: true, force: true })
   cpSync(at('site'), out, { recursive: true })
   cpSync(at('../website/public/apple-touch-icon.png'), `${out}/icon.png`)
+  writeFileSync(`${out}/delete-account/main.js`, entry)
   mkdirSync(`${out}/.well-known`)
   for (const [path, body] of Object.entries(files)) writeFileSync(`${out}/${path}`, `${JSON.stringify(body, null, 2)}\n`)
 }

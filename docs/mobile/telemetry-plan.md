@@ -905,10 +905,13 @@ iPhones carry no ML Kit, so its rows are not here. Nothing is used for tracking.
 
 **Decide before submitting:**
 
-- **Account deletion.** Both stores ask an app that creates accounts for a way to delete one, and
-  the app has none. Play's form also asks for a web address for it.
 - **The saved list of paired projects** (ids, addresses, key fingerprints) is linked to the
   account, and neither form has a type that names it.
+
+**Account deletion: Yes.** In the app: Accounts, **Delete account**. Play's web address for it:
+`https://join.fugaro.dev/delete-account/`. It deletes the account and the saved project list. A
+project keeps what it recorded about the person until its admin removes them. Submit only after
+that page is deployed ([join-page.md](../mobile-identity-pairing/join-page.md)).
 
 **Sharing: No**, on Play's form. The project a person pairs with receives their email address and
 account id because they pair with it, and Play does not count a transfer the person starts and

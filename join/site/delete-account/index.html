@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Delete your Fugaro account</title>
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/delete-account/main.js"></script>
+</head>
+<body>
+<main>
+<img src="/icon.png" alt="" width="64" height="64">
+<h1>Delete your Fugaro account</h1>
+<p>This deletes the account you sign in to the Fugaro app with, and its saved project list. You don’t need the app.</p>
+<h2>What stays</h2>
+<ul>
+<li>Your projects and everything in them.</li>
+<li>What each project recorded about you, until its admin removes you.</li>
+<li>Access from phones you paired, until you remove the project in the app or its admin revokes the phone.</li>
+</ul>
+<noscript><p>This page needs JavaScript to sign you in.</p></noscript>
+<form id="sign-in" method="post" hidden>
+<label for="email">Email address</label>
+<input id="email" type="email" autocomplete="username" required>
+<label for="password">Password</label>
+<input id="password" type="password" autocomplete="current-password" required>
+<button class="button" type="submit">Sign in</button>
+<button class="quiet" id="reset" type="button">Send a password reset mail</button>
+</form>
+<section id="question" tabindex="-1" aria-labelledby="asked" hidden>
+<p id="asked">Delete <strong id="who"></strong> and its saved project list for good?</p>
+<button class="button danger" id="delete" type="button">Delete account</button>
+<button class="quiet" id="cancel" type="button">Cancel</button>
+</section>
+<p id="notice" role="status"></p>
+</main>
+</body>
+</html>

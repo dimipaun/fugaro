@@ -10,7 +10,9 @@
 // phone's list, every sign-out names it until it is removed or paired again, and
 // nothing says "signed out" while one is there.
 
-import { IDENTITY_CODES, PROVIDERS, isLapsed } from '../identity/index.js';
+import { RESTORE_CODES, SYNC_CODES } from '../continuity/index.js';
+import { IDENTITY_CODES, PASSWORD_CODES, PASSWORD_PROVIDER, PROVIDERS, isDeleted, isLapsed } from '../identity/index.js';
+import { REMOVALS } from '../pairing-screen/index.js';
 import { SESSION_CODES, signOutEverywhere } from '../session/index.js';
 
 /** What a row says about its account. */
@@ -26,8 +28,16 @@ export const NOTICES = Object.freeze({
   REMOVE_FAILED: 'The account couldn’t be removed. Unlock the phone and try again.',
   PROJECTS_UNREADABLE: 'The project list couldn’t be read, so nothing was signed out. Unlock the phone and try again.',
   SIGN_OUT_INCOMPLETE: 'The sign-out didn’t finish. Unlock the phone and try again.',
-  SIGN_IN_OPEN: 'A sign-in is still open. Finish or close it, then sign out.',
+  SIGN_IN_OPEN: 'A sign-in is still open. Finish or close it first.',
   SIGNED_OUT: 'This phone is signed out everywhere.',
+  DELETED: 'That account is deleted.',
+  DELETE_NOT_BEGUN: 'The deletion couldn’t start: the sign-in service didn’t answer. Check your connection and try again.',
+  DELETE_PAIRING: 'A pairing is still under way, so the account isn’t deleted. Wait for it, then try again.',
+  DELETE_NOT_ON_PHONE: 'The account isn’t deleted. Unlock the phone and try again.',
+  DELETE_LIST_LEFT: 'The account and its saved project list may not be deleted yet. Check your connection and try again.',
+  DELETE_ACCOUNT_LEFT: 'The saved project list is deleted, but the account may not be. Check your connection and try again.',
+  DELETE_SIGN_IN: 'The account isn’t deleted yet. Press Delete account again and sign in to finish.',
+  DELETE_KEPT_HERE: 'The account is deleted, but this phone couldn’t forget all of it. Unlock the phone and remove what is left.',
 });
 
 function plainTitle(identity) {
@@ -60,17 +70,21 @@ export function accountTitles(identities) {
  *   phone, or throws. Called by a sign-out, after the projects were told, with
  *   the projects that were asked and the set of ids that did not confirm: those
  *   must stay in `projects`, and so must one that was paired meanwhile.
+ * @param {Function} options.endProject ends this phone's access to one project and
+ *   forgets it on the phone: `createPairedProjects`' `remove`, by project id
+ * @param {object} options.saved an account's saved project list, by identity id:
+ *   `read` (`offered`) and `erase` (`deleteSaved`) of `createPairedProjects`
  * @param {Function} options.fetch the platform's `fetch`
  * @param {Function} options.onAdd opens the sign-in for a new account
  * @param {Function} options.onSignInAgain opens it for one identity id. Both
  *   settle when the sign-in is over; `{ ok: false }` or a throw is a failure.
  * @param {Function} [options.onChanged] called after a sign-in, a removal or a sign-out
  */
-export function createAccounts({ identities, projects, forgetProjects, fetch, onAdd, onSignInAgain, onChanged = () => {} }) {
-  for (const method of ['list', 'idToken', 'remove']) {
+export function createAccounts({ identities, projects, forgetProjects, endProject, saved, fetch, onAdd, onSignInAgain, onChanged = () => {} }) {
+  for (const method of ['list', 'idToken', 'remove', 'deleteAccount']) {
     if (typeof identities?.[method] !== 'function') throw new TypeError(`createAccounts: the identity store must provide ${method}`);
   }
-  for (const [name, port] of [['projects', projects], ['forgetProjects', forgetProjects], ['fetch', fetch], ['onAdd', onAdd], ['onSignInAgain', onSignInAgain], ['onChanged', onChanged]]) {
+  for (const [name, port] of [['projects', projects], ['forgetProjects', forgetProjects], ['endProject', endProject], ['saved.read', saved?.read], ['saved.erase', saved?.erase], ['fetch', fetch], ['onAdd', onAdd], ['onSignInAgain', onSignInAgain], ['onChanged', onChanged]]) {
     if (typeof port !== 'function') throw new TypeError(`createAccounts needs ${name}`);
   }
 
@@ -79,6 +93,8 @@ export function createAccounts({ identities, projects, forgetProjects, fetch, on
     rows: Object.freeze([]),
     confirming: null,
     signingOut: false,
+    /** The identity id of the account being deleted, or null. */
+    deleting: null,
     notice: null,
     unconfirmed: Object.freeze([]),
   });
@@ -128,6 +144,9 @@ export function createAccounts({ identities, projects, forgetProjects, fetch, on
         projects: paired === null ? null : paired.filter((project) => project.identity === identity.id).length,
         state: identity.usableForPairing ? held.get(identity.id)?.state ?? ACCOUNT_STATES.OK : ACCOUNT_STATES.CANNOT_PAIR,
         busy: held.get(identity.id)?.busy ?? false,
+        // The sign-ins of S5 join here, each with what its provider must be told
+        // first: Apple's asks for its own token to be revoked.
+        deletable: identity.provider === PASSWORD_PROVIDER,
       }))),
     });
     await Promise.all(listed.identities.filter((identity) => identity.usableForPairing).map(async ({ id }) => {
@@ -145,7 +164,7 @@ export function createAccounts({ identities, projects, forgetProjects, fetch, on
 
   /** Run one of the caller's sign-ins, once at a time per account. */
   async function signIn(key, open) {
-    if (snapshot.signingOut || signingIn.has(key)) return;
+    if (snapshot.signingOut || snapshot.deleting !== null || signingIn.has(key)) return;
     signingIn.add(key);
     publish({ notice: null, confirming: null });
     let failed = false;
@@ -166,6 +185,82 @@ export function createAccounts({ identities, projects, forgetProjects, fetch, on
     const removed = await identities.remove(id);
     setRow(id, { busy: false });
     if (!removed.ok && removed.code !== IDENTITY_CODES.UNKNOWN_IDENTITY) publish({ notice: NOTICES.REMOVE_FAILED });
+    await changed();
+  }
+
+  /** End this phone's access to every project of `id`. A `NOTICES`, or null. */
+  async function endProjects(id) {
+    const paired = await readProjects();
+    if (paired === null) return NOTICES.DELETE_NOT_ON_PHONE;
+    const missed = new Set(snapshot.unconfirmed);
+    let notice = null;
+    for (const project of paired) {
+      // One the phone can no longer name may be this account's.
+      if (project.project_id === null) missed.add(project.name);
+      if (project.identity !== id) continue;
+      const ending = await endProject(project.project_id);
+      if (ending === REMOVALS.PAIRING) {
+        notice = NOTICES.DELETE_PAIRING;
+        break;
+      }
+      if (ending !== REMOVALS.ENDED) missed.add(project.name || project.project_id);
+      publish({ unconfirmed: Object.freeze([...missed]) });
+    }
+    publish({ unconfirmed: Object.freeze([...missed]) });
+    return notice;
+  }
+
+  /**
+   * One pass over what is left of an account, in the only order that works: the
+   * saved list needs the account's token, and the phone's copy is what a second try
+   * starts from. Resolves to the `NOTICES` it ended with, or to null when a new
+   * sign-in must come first.
+   */
+  async function erase(id) {
+    const held = await identities.idToken(id);
+    if (!isDeleted(held)) {
+      if (isLapsed(held)) return null;
+      if (!held.ok) return NOTICES.DELETE_NOT_BEGUN;
+      // Asked before anything is ended, so that an offline phone loses nothing. A
+      // damaged list can't be read either, and must still be deletable.
+      const { code } = await saved.read(id);
+      if (code === RESTORE_CODES.SIGN_IN_AGAIN) return null;
+      if (code === SYNC_CODES.NETWORK) return NOTICES.DELETE_NOT_BEGUN;
+    }
+    const stopped = await endProjects(id);
+    if (stopped !== null) return stopped;
+    if (!isDeleted(held)) {
+      const left = await saved.erase(id);
+      if (left === RESTORE_CODES.SIGN_IN_AGAIN) return null;
+      if (left !== null) return NOTICES.DELETE_LIST_LEFT;
+      const gone = await identities.deleteAccount(id);
+      if (gone.code === PASSWORD_CODES.SIGN_IN_AGAIN || (isLapsed(gone) && !isDeleted(gone))) return null;
+      if (!gone.ok && !isDeleted(gone)) return NOTICES.DELETE_ACCOUNT_LEFT;
+    }
+    try {
+      const removed = await identities.remove(id);
+      if (!removed.ok && removed.code !== IDENTITY_CODES.UNKNOWN_IDENTITY) return NOTICES.DELETE_KEPT_HERE;
+      // One paired meanwhile. Another can't follow: its account is gone.
+      return (await endProjects(id)) === null ? NOTICES.DELETED : NOTICES.DELETE_KEPT_HERE;
+    } catch {
+      return NOTICES.DELETE_KEPT_HERE;
+    }
+  }
+
+  async function deleteAccount(id) {
+    publish({ deleting: id, notice: null });
+    let notice;
+    try {
+      notice = await erase(id);
+      if (notice === null) {
+        const again = await onSignInAgain(id);
+        notice = (again && again.ok !== false ? await erase(id) : null) ?? NOTICES.DELETE_SIGN_IN;
+      }
+    } catch {
+      // A store refused, or a sign-in threw. Not carried: it may quote a token.
+      notice = NOTICES.DELETE_NOT_ON_PHONE;
+    }
+    publish({ deleting: null, notice });
     await changed();
   }
 
@@ -230,7 +325,7 @@ export function createAccounts({ identities, projects, forgetProjects, fetch, on
   }
 
   function ask(confirming) {
-    if (!snapshot.signingOut) publish({ confirming: Object.freeze(confirming), notice: null });
+    if (!snapshot.signingOut && snapshot.deleting === null) publish({ confirming: Object.freeze(confirming), notice: null });
   }
 
   return Object.freeze({
@@ -243,6 +338,10 @@ export function createAccounts({ identities, projects, forgetProjects, fetch, on
     add: () => signIn(null, onAdd),
     signInAgain: (id) => signIn(id, () => onSignInAgain(id)),
     askRemove: (id) => ask({ what: 'remove', id }),
+    askDelete(id) {
+      if (signingIn.has(id)) publish({ notice: NOTICES.SIGN_IN_OPEN });
+      else if (snapshot.rows.some((row) => row.id === id && row.deletable)) ask({ what: 'delete', id });
+    },
     askSignOut() {
       // It could finish afterwards, and add an account to a phone that says it is signed out.
       if (signingIn.size > 0) publish({ notice: NOTICES.SIGN_IN_OPEN });
@@ -254,7 +353,9 @@ export function createAccounts({ identities, projects, forgetProjects, fetch, on
       const asked = snapshot.confirming;
       if (asked === null) return;
       publish({ confirming: null });
-      await (asked.what === 'remove' ? remove(asked.id) : signOut());
+      if (asked.what === 'remove') await remove(asked.id);
+      else if (asked.what === 'delete') await deleteAccount(asked.id);
+      else await signOut();
     },
   });
 }

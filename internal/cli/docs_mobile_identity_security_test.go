@@ -142,6 +142,8 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		"with the uid bound in as additional authenticated data",
 		"**No workspace session token is stored**",
 		"**The identity project also holds each person's sign-in account.**",
+		"**A person deletes that account themselves**",
+		"**A project keeps what it recorded about them until its admin removes them**",
 		"which endpoints a person pairs with",
 		"the identity project stores no entry",
 		"an entry stored before is removed when a phone paired with the project next hears the setting; one held with another address or key stays until the person forgets it in the app, and a phone that still has that project can save it again",

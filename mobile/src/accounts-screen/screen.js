@@ -6,6 +6,7 @@
 // dialog anywhere; its one confirmation (`src/demo/screen.js`) reads the command
 // back beside a control that confirms it, and this follows it.
 
+import { DELETE_ACCOUNT_PAGE } from '../pairing/index.js';
 import { ACCOUNT_STATES } from './controller.js';
 
 /** The element names, in one place so a test can look them up. */
@@ -16,6 +17,8 @@ export const ACCOUNTS_SCREEN = Object.freeze({
   ROW: 'accounts-row',
   SIGN_IN_AGAIN: 'accounts-sign-in-again',
   REMOVE: 'accounts-remove',
+  DELETE: 'accounts-delete',
+  DELETE_PAGE: 'accounts-delete-page',
   ADD: 'accounts-add',
   SIGN_OUT: 'accounts-sign-out',
   QUESTION: 'accounts-question',
@@ -67,6 +70,8 @@ function removeQuestion({ title, projects }) {
   const kept = projects === 0 ? '' : ' Its projects stay paired; Sign out everywhere ends those too.';
   return `Remove ${title} from this phone?${kept}`;
 }
+
+const deleteQuestion = ({ title }) => `Delete ${title} and its saved project list for good? Each project keeps its records of you until its admin removes you.`;
 
 const SIGN_OUT_QUESTION = 'Sign this phone out of every account and every paired project? Other phones stay signed in.';
 
@@ -140,9 +145,9 @@ export function createAccountsScreen({ React, View, Text, Pressable, ScrollView,
     return null;
   }
 
-  function rowOf(row, { confirming, signingOut }) {
-    const disabled = signingOut || row.busy;
-    const asked = confirming?.what === 'remove' && confirming.id === row.id;
+  function rowOf(row, { confirming, signingOut, deleting }) {
+    const disabled = signingOut || deleting !== null || row.busy;
+    const asked = confirming?.id === row.id ? confirming.what : null;
     return h(
       View,
       { type: S.ROW, key: row.id, style: STYLES.card },
@@ -159,7 +164,7 @@ export function createAccountsScreen({ React, View, Text, Pressable, ScrollView,
           View,
           { style: STYLES.states },
           stateOf(row, disabled),
-          asked ? null : press({
+          asked !== null ? null : press({
             type: S.REMOVE,
             label: 'Remove',
             hint: `Remove ${row.title}`,
@@ -171,7 +176,18 @@ export function createAccountsScreen({ React, View, Text, Pressable, ScrollView,
           }),
         ),
       ),
-      ...(asked ? question(removeQuestion(row), 'Remove') : []),
+      ...(asked === 'remove' ? question(removeQuestion(row), 'Remove') : []),
+      ...(asked === 'delete' ? question(deleteQuestion(row), 'Delete') : []),
+      asked !== null || !row.deletable ? null : press({
+        type: S.DELETE,
+        label: deleting === row.id ? 'Deleting…' : 'Delete account',
+        hint: `Delete the account ${row.title}`,
+        onPress: () => accounts.askDelete(row.id),
+        disabled,
+        style: [STYLES.target],
+        textStyle: STYLES.state,
+        color: DANGER,
+      }),
     );
   }
 
@@ -188,7 +204,8 @@ export function createAccountsScreen({ React, View, Text, Pressable, ScrollView,
   }
 
   return function AccountsScreen(state) {
-    const { signingOut, notice, unconfirmed } = state;
+    const { signingOut, deleting, notice, unconfirmed } = state;
+    const working = signingOut || deleting !== null;
     return h(
       ScrollView,
       { type: S.ROOT, style: STYLES.page, contentContainerStyle: STYLES.content },
@@ -208,16 +225,17 @@ export function createAccountsScreen({ React, View, Text, Pressable, ScrollView,
         `These projects didn’t confirm the sign-out: ${unconfirmed.join(', ')}. Ask an admin of each to revoke this phone.`,
         WARN,
       ),
-      button({ type: S.ADD, label: 'Add an account', onPress: () => accounts.add(), disabled: signingOut, primary: true, color: '#04121c' }),
+      button({ type: S.ADD, label: 'Add an account', onPress: () => accounts.add(), disabled: working, primary: true, color: '#04121c' }),
       ...(state.confirming?.what === 'sign-out'
         ? question(SIGN_OUT_QUESTION, 'Sign out')
         : [button({
           type: S.SIGN_OUT,
           label: signingOut ? 'Signing out…' : 'Sign out everywhere',
           onPress: () => accounts.askSignOut(),
-          disabled: signingOut,
+          disabled: working,
           color: DANGER,
         })]),
+      h(Text, { type: S.DELETE_PAGE, key: S.DELETE_PAGE, selectable: true, style: STYLES.detail }, `Without the app, delete an account at ${DELETE_ACCOUNT_PAGE}`),
     );
   };
 }

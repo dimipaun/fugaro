@@ -16,6 +16,7 @@ import * as pairing from './index.js';
 
 /** The surface, sorted: the module's contract with the rest of the app. */
 const SURFACE = Object.freeze([
+  'DELETE_ACCOUNT_PAGE',
   'PAIRING_SCREENS',
   'PAIR_CODES',
   'PAYLOAD_CODES',
