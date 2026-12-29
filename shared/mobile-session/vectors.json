@@ -194,7 +194,7 @@
       "challenge": "not-a-credential-test-nonce"
     },
     "assertion_request": {
-      "aud": "https://mobile-example.a.run.app",
+      "audience": "https://mobile-example.a.run.app",
       "challenge": "not-a-credential-test-nonce"
     },
     "assertion_response": {

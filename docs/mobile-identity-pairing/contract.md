@@ -89,7 +89,8 @@ which is what an Apple subject id needs.
 | `strict_needs_admin` | a self-service code in a strict project, asked for or presented | the self-code, pair and lookup routes |
 
 The `invite_*` and `strict_needs_admin` codes are fixed here and answered from S0a on
-([pairing-rules.md](pairing-rules.md)).
+([pairing-rules.md](pairing-rules.md)). S0a also replaces `Invite` and `InviteStore`: the node keeps a hash of the nonce,
+and reading an invitation no longer spends it.
 
 The set is closed: the app renders one sentence per code, and a code the service sends and the phone does not know
 would be a refusal shown as a crash. A refusal is never a partial session — no role, no endpoint, no token — so a

@@ -233,8 +233,9 @@ type Claims struct {
 // somebody else.
 type AssertionRequest struct {
 	// Audience is AudienceOf of the endpoint the app is pairing or restoring
-	// with.
-	Audience string `json:"aud"`
+	// with. The name is `audience` and not the claim's `aud`: it is what the
+	// identity service reads, and it refuses a field it does not know.
+	Audience string `json:"audience"`
 	// Challenge is the invite's nonce or the challenge the project issued.
 	Challenge string `json:"challenge"`
 }
@@ -500,6 +501,7 @@ type InviteLink struct {
 // URL returns the link: InviteLinkBase, "#", and the document as unpadded
 // base64url JSON.
 func (l InviteLink) URL() (string, error) {
+	l.V = InviteLinkVersion
 	doc, err := json.Marshal(l)
 	if err != nil {
 		return "", err

@@ -15,28 +15,30 @@
 
 ## Rules
 
-- **R1. One invitation per address.** A link, an admin's code and a self-service code share one node, so issuing any of them replaces the last.
+- **R1. Two slots per address.** One holds what an admin issued, a link or a code; the other holds the member's own code. Issuing replaces what is in the same slot and never touches the other, so nobody can void an admin's link by asking for a code. The slot is what says who issued it.
 - **R2. Lifetimes.** A link lasts 7 days and a code 10 minutes. The node carries the expiry, and the service reads it there.
 - **R3. Only a hash is stored.** The node holds the SHA-256 of the nonce, never the nonce. No log line, error or audit line carries the nonce.
-- **R4. A refusal never uses an invitation up.** The service checks the assertion, the address, the expiry, strict mode and the project's policy first. It marks the invitation used last, just before its first write.
-- **R5. Exactly one phone wins.** That mark is a compare-and-set. The loser gets `invite_used`. If the service itself fails after the mark, it puts the invitation back, unless a newer one has replaced it.
+- **R4. A refusal never uses an invitation up.** Checks run in this order: the assertion, that its address is verified, that it is the invited address, used, expired, strict mode, the project's policy. Only then is the invitation marked used, just before the service's first write.
+- **R5. Exactly one phone wins.** The mark is a compare-and-set on that one node, and carries a random id for the attempt. The loser gets `invite_used`. If anything fails after the mark, the service restores the invitation only by compare-and-set against its own mark. A node that was replaced, cancelled, removed or marked by another attempt is left alone. A lost compare-and-set re-reads and judges again.
 - **R6. A used or expired invitation stays on record** until the next one replaces it or the person is removed, so the phone can say which happened. Cancelled, replaced and never issued are one answer, `invite_void`.
-- **R7. Only the invited account learns anything.** Any other account gets `invite_wrong_account`, whatever state the invitation is in.
-- **R8. The role is the roster's when the phone pairs.** The link and the code carry none. The accept screen reads it from `/mobile/v1/invite`, which uses nothing up.
-- **R9. Removing a person deletes their invitation.** Pairing reads the roster again anyway, so one left behind admits nobody.
+- **R7. Only the invited account learns anything.** For an invitation on record, any other account gets `invite_wrong_account`, whatever its state. An unverified address is refused before it is compared.
+- **R8. The role is the roster's when the phone pairs.** The link and the code carry none. The accept screen reads it from `/mobile/v1/invite`, which makes every check a pairing makes and marks nothing. The lookup and the pairing each need an assertion of their own.
+- **R9. Removing a person ends everything.** Removal deletes the grant, then both slots, then the devices. A pairing reads the roster again after it writes the device, and undoes it if the person is gone, so a removal in the middle of one leaves no phone behind.
 - **R10. A self-service code is for the caller's own address.** The request names nobody. The address comes from the caller's verified Google sign-in, which must be on the roster at that moment. Someone whose address is not a Google account uses a link.
-- **R11. Strict mode is checked twice:** when a self-service code is issued and when it is presented. The node therefore records whether an admin or the member issued it. An admin's link or code works in strict mode.
-- **R12. An unconfirmed email never reaches a project.** The identity service signs nothing for one, so the invitation is untouched.
+- **R11. Strict mode is checked twice:** when a self-service code is issued and when it is presented. An admin's link or code works in strict mode.
+- **R12. An unconfirmed email uses nothing up.** The identity service signs nothing for an unconfirmed password account. The project refuses every other unverified address.
+- **R13. Cancelling undoes only what inviting did.** The admin's slot records that the invitation added the person, and a replacement keeps that record. Cancelling removes the person only if it is set and no phone of theirs has ever paired.
+- **R14. An address is one person whatever its case.** `Alice@corp.com` on the roster and `alice@corp.com` in an assertion match.
 
 ## The link
 
 `https://join.fugaro.dev/#<document>`, where the document is `InviteLink` in [contract.md](contract.md) as base64url JSON. A browser never sends the part after the `#`, so the page's server sees no invitation. The page loads no third-party script. It opens the app, or points to the store and asks the person to open the link again.
 
-The document is unauthenticated text. The app shows its project and address as "this invitation is for", and shows a role only after the project's own service has answered. The service refuses an assertion made for another endpoint, so a forged link cannot spend another project's invitation.
+The document is unauthenticated text, and a forged link can name any service. So the app sends nothing when a link opens: it shows the invited address and the service's host, and looks the invitation up only after a tap. An assertion made for one endpoint is refused by every other, so a forged link cannot spend a real project's invitation.
 
 ## Why a Google token is safe on a public route
 
-A computer proves who the member is with the Google ID token `gcloud` gives it, and that token is not scoped to this service. Someone who stole one could ask for a code, but could not use it: the phone must also be signed in as that address. The route grants no role and writes nothing but that address's own invitation. It is the only mobile route that takes a bearer token.
+A computer proves who the member is with the Google ID token `gcloud` gives it, and that token is not scoped to this service. Someone who stole one could ask for a code, but could not use it: the phone must also be signed in as that address. The route grants no role and writes only that address's self-service slot (R1), so the most a thief can do is void a 10-minute code. It accepts the two audiences `gcloud` mints for people (its own login and application default credentials) and refuses service accounts. It is the only mobile route that takes a bearer token.
 
 ## Tasks
 
@@ -45,9 +47,9 @@ Each is one pull request with one independent review. **R** marks a security rev
 | Task | What | After |
 | --- | --- | --- |
 | S0 **R** | These rules, and the shapes, codes and lifetimes in the contract | |
-| S0a **R** | Redeeming: R2 to R8, R11 and R12 in the pair route, and the `/mobile/v1/invite` route | S0 |
-| S0b **R** | `fugaro invite`: add the person, print the link, replace, cancel; R1 and R9 | S0a |
-| S0c **R** | Self-service codes: the `/mobile/v1/self-code` route and `fugaro pair` | S0a |
+| S0a **R** | Redeeming: R1 to R9, R11 and R12 in the pair route, the invitation's new shape and store in the contract, and the `/mobile/v1/invite` route | S0 |
+| S0b **R** | `fugaro invite`: add the person, print the link, replace, cancel; R1, R9, R13 and R14 | S0a |
+| S0c **R** | Self-service codes: the `/mobile/v1/self-code` route and `fugaro pair`; R10, R11 and R14 | S0a |
 | S0d **R** | `join.fugaro.dev`: the page and the iPhone and Android link files. The owner adds the DNS record | S0 |
 | S1 **R** | The app's identity service client | |
 | S2 **R** | Email and password sign-in | S1 |

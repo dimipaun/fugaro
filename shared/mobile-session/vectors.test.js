@@ -132,7 +132,7 @@ const LIFETIMES_SECONDS = {
 // the same order here is what makes a reordered field a red test on both sides
 // rather than a signature that stops verifying on a phone.
 const WIRE = {
-  assertion_request: ['aud', 'challenge'],
+  assertion_request: ['audience', 'challenge'],
   assertion_response: ['assertion'],
   claims: CLAIMS,
   error: ['code', 'accepted_providers', 'message'],
