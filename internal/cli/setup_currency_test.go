@@ -322,8 +322,9 @@ func TestSetupNamesWhoElseGetsAccessBeforeAnUncoveredPlan(t *testing.T) {
 				}
 				return
 			}
+			step := max(strings.Index(got, "CONFIRM ("), strings.Index(got, applyingLine))
 			for _, want := range []string{"access as admins: domain:example.com\n", "WARNING: admins lists domain:example.com"} {
-				if at := strings.Index(got, want); at < 0 || at > strings.Index(got, "CONFIRM (") || strings.Count(got, want) != 1 {
+				if at := strings.Index(got, want); at < 0 || at > step || strings.Count(got, want) != 1 {
 					t.Errorf("want %q once, before the step's banner:\n%s", want, got)
 				}
 			}

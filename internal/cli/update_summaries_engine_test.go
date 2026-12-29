@@ -207,6 +207,9 @@ func TestPolicySummaryIsShort(t *testing.T) {
 		{&policyMigration{moved: []byte("{}"), from: projectpolicy.Version - 1},
 			fmt.Sprintf("policy migrated to version %d", projectpolicy.Version)},
 		{&policyMigration{moved: []byte("{}"), from: projectpolicy.Version}, "policy rewritten in place"},
+		{&policyMigration{pub: &policyPublish{}, from: projectpolicy.Version}, "policy published"},
+		{&policyMigration{moved: []byte("{}"), pub: &policyPublish{}, from: projectpolicy.Version - 1},
+			fmt.Sprintf("policy migrated to version %d", projectpolicy.Version)},
 		{&policyMigration{}, "recorded the policy generation"},
 	}
 	for _, c := range cases {

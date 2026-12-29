@@ -241,7 +241,7 @@ func (r *initRun) applyRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd 
 				r.countExtra(counts) // the stage's row says what this root would do
 				return plan, nil
 			}
-			if err := r.confirmPlanned(counts.String()+" applied "+what, "nothing was applied", plan, r.notCoveredFirebase(plan, imports)); err != nil {
+			if err := r.confirmPlanned(counts.Brief()+" "+what, "nothing was applied", plan, r.notCoveredFirebase(plan, imports)); err != nil {
 				return plan, err
 			}
 		}
