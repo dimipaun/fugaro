@@ -895,8 +895,16 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 	if tok := orchestratorIdentityToken(orchestratorIdentityOf(d.lc)); tok != nil {
 		d.env.ciIdentity = func(ctx context.Context, _ string) (string, error) { return tok(ctx) }
 	}
+	triage := orchestratorTriageSeams(d)
 	d.launcher = &orchestratorLauncher{
 		env: d.env, stderr: d.warn, started: d.launched,
+		pullRequest: func(ctx context.Context, repo string, pr int) (gitprov.PRInfo, error) {
+			prov, err := triage.Read.(*orchestratorTriage).provider(ctx, repo)
+			if err != nil {
+				return gitprov.PRInfo{}, err
+			}
+			return prov.PullRequest(ctx, pr)
+		},
 		// The ticket behind an item is read through the installation's
 		// credentials service (B9, D2720), and the one write a launch may
 		// make under the state — putting an item whose issue was edited back
@@ -973,7 +981,7 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		// exhausted chain with nobody told whether anything resumes it.
 		// On a Mac, what a person has to act on is a desktop notification too.
 		Notifier: d.desktop,
-		Triage:   orchestratorTriageSeams(d),
+		Triage:   triage,
 		// Rungs 0 to 2, and nothing unless escalation.enabled is on.
 		Ladder: ladder,
 		// The labels of the pull requests the runs it launched opened (F25, T7):

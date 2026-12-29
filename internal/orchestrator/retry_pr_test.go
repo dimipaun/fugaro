@@ -3,10 +3,12 @@ package orchestrator_test
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 )
 
@@ -231,4 +233,69 @@ func TestApprovedAgainStartsFresh(t *testing.T) {
 			wantFresh(t, h, f, retryRun)
 		})
 	}
+}
+
+// Only a further attempt under one approval is a retry, its re-issue included.
+func TestRetryIsMarkedForTheGate(t *testing.T) {
+	h, f := retryHarness(t, 12, orchestrator.MergeOpen)
+	s := h.state()
+	s.WorkItems[0].Escalation = &orchestrator.Escalation{Repo: s.WorkItems[0].Repo, RunID: "20261107-093000-dddd", Rung: escalation.R0, EnteredAt: o6Now(),
+		Transitions: []orchestrator.Transition{{To: escalation.R0, Reason: escalation.ReasonRebase, At: o6Now()}}}
+	_, etag, err := h.node.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.node.Save(t.Context(), s, etag); err != nil {
+		t.Fatal(err)
+	}
+	h.step()
+	h.clock.at = h.clock.at.Add(orchestrator.ClaimTTL)
+	h.step()
+	wantFollowed(t, h, f, 2, retryRun)
+	for i, req := range f.got {
+		if !req.Retry || !slices.Contains(req.Own, retryFirstRun) || !slices.Contains(req.Own, retryRun) || !slices.Contains(req.Own, "20261107-093000-dddd") {
+			t.Fatalf("follow-up %d: retry %v, own %v", i, req.Retry, req.Own)
+		}
+	}
+
+	h.reader.reports = append(h.reader.reports, orchestrator.RunReport{RunID: retryRun, Started: true, Finished: true, Outcome: orchestrator.OutcomeFailed})
+	h.step()
+	h.approveAgain(t)
+	h.step()
+	wantFollowed(t, h, f, 3, retryThirdRun)
+	if f.got[2].Retry {
+		t.Fatal("the first attempt under a new approval is marked a retry")
+	}
+
+	// An attempt of its own stands under the approval a bump names.
+	now := o6Now()
+	bump := &followUps{}
+	startBump(t, bumpState(t, now, 1), now, bump)
+	if len(bump.got) != 1 || bump.got[0].Retry {
+		t.Fatalf("a release bump is marked a retry: %+v", bump.got)
+	}
+}
+
+func TestAStoppedRetryIsNotPlannedAgain(t *testing.T) {
+	const reason = "PR #12 has commits no run pushed; continue it with fugaro run --pr 12"
+	h, f := retryHarness(t, 12, orchestrator.MergeOpen)
+	f.refuse = fmt.Errorf("%w: %s", orchestrator.ErrFollowUpRefused, reason)
+	h.step()
+	stopped := func() {
+		t.Helper()
+		wantFollowed(t, h, f, 1, retryRun)
+		s := h.state()
+		if w := s.WorkItems[0]; w.Phase != orchestrator.PhaseBlocked || w.Note != reason || w.Approved != nil || s.Intents[1].Outcome != orchestrator.OutcomeAbandoned {
+			t.Fatalf("item %+v, intent %+v", w, s.Intents[1])
+		}
+	}
+	stopped()
+	h.clock.at = h.clock.at.Add(time.Hour)
+	h.step()
+	stopped()
+	// A restarted daemon has the node alone.
+	h.tick = &orchestrator.Tick{Store: h.node, Runs: h.reader, Launcher: h.launcher, FollowUp: f, Mint: h.mint.mint, Caps: o6Caps(), Now: h.clock.now, Notifier: h.sink, Merge: h.tick.Merge}
+	h.clock.at = h.clock.at.Add(time.Hour)
+	h.step()
+	stopped()
 }
