@@ -33,6 +33,7 @@ const ALL_CODES = Object.freeze([
   'store_failed',
   'sign_in_again',
   'held_elsewhere',
+  'held_unreadable',
   'invite_used_here',
   'bad_link',
 ]);
@@ -75,20 +76,19 @@ test('C1’s refusals are spelled out, not left to the generic fallback', () => 
 });
 
 test('provider_not_accepted names the providers the project accepts', () => {
-  const shown = screenFor('provider_not_accepted', { acceptedProviders: ['google', 'microsoft'] });
+  const shown = screenFor('provider_not_accepted', { acceptedProviders: ['microsoft.com', 'google.com'] });
   assert.equal(shown.title, 'Provider not accepted');
-  assert.equal(shown.body.includes('google or microsoft'), true);
+  assert.equal(shown.body.includes('Sign in with Google or Microsoft and'), true);
 
-  const one = screenFor('provider_not_accepted', { acceptedProviders: ['google'] });
-  assert.equal(one.body.includes('google'), true);
+  const one = screenFor('provider_not_accepted', { acceptedProviders: ['google.com'] });
+  assert.equal(one.body.includes('Google'), true);
 
   // No list, or a hostile one, still reads: a provider name that is not a
   // string is skipped, and duplicates are not listed twice.
   const none = screenFor('provider_not_accepted');
   assert.equal(none.body.includes('a provider this project accepts'), true);
-  const clean = screenFor('provider_not_accepted', { acceptedProviders: ['google', 'google', 42, null] });
-  assert.equal(clean.body.includes('google'), true);
-  assert.equal(clean.body.includes('42'), false);
+  const clean = screenFor('provider_not_accepted', { acceptedProviders: ['google.com', 'google.com', 42, null, 'your admin at evil.example', '\u202emoc.elgoog', '__proto__'] });
+  assert.equal(clean.body, one.body, 'the service’s own text is never drawn');
 });
 
 test('offline and a lapsed sign-in read apart, and no screen asks for a code to be scanned again', () => {

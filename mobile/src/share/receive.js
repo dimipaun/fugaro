@@ -225,11 +225,16 @@ export function createShareReceiver({ composer, prefix = SHARE_PREFIX, readFile 
   return Object.freeze({ receive });
 }
 
+/** `ShareExtensionViewController.swift`'s `redirectToHostApp`: its key, a UUID and its four kinds. */
+const SHARE_LINK_RE = /^fugaro:\/\/dataUrl=fugaroShareKey\?nonce=[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}#(media|text|weburl|file)$/;
+
 /**
- * Whether `url` is the one iOS's share extension opens the app with. The plugin
- * looks for that text anywhere in a link, so without this an invitation link
- * that carries it would write to the composer (issue #7318).
+ * Whether `url` has exactly the shape iOS's share extension opens the app with
+ * (issue #7318). The plugin looks for `dataUrl=` anywhere in a link: one of
+ * another kind would put the link's own text in the composer, and one with no
+ * fragment would crash its native half. A copy of the exact link can still be
+ * made by anybody, and loads only what the person last shared.
  */
 export function isShareLink(url) {
-  return typeof url === 'string' && url.startsWith('fugaro://dataUrl=');
+  return typeof url === 'string' && SHARE_LINK_RE.test(url);
 }

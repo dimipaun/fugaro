@@ -10,11 +10,13 @@ import test from 'node:test';
 import { ed25519 } from '@noble/curves/ed25519.js';
 
 import { MemorySecureStore } from '../accounts/index.js';
+import { createAccounts } from '../accounts-screen/index.js';
 import { PairedListStore } from '../continuity/index.js';
 import { passwordProject } from '../identity/fake.js';
 import { createAssertionFor } from '../identity/index.js';
 import { encodeBase64url } from '../pairing/base64url.js';
 import { DeviceKeyStore } from '../session/devicekey.js';
+import { refreshAnswer } from '../session/fake.js';
 import { signOutEverywhere } from '../session/index.js';
 import { ProjectSessionStore } from '../session/refresh.js';
 import { ACTIONS, STEPS, createPairedProjects, createPairing, isPageOpen, watchInviteLinks } from './index.js';
@@ -66,11 +68,13 @@ async function build(t, { signedIn = [EMAIL], scanner, port = new MemorySecureSt
     invite: () => answer(200, LOOKUP),
     pair: () => answer(200, SESSION),
     'revoke-self': () => answer(200, {}),
+    refresh: () => ({ status: 200, text: async () => refreshAnswer() }),
+    'accounts:signInWithCustomToken?key=synthetic-api-key': () => answer(200, { idToken: 'synthetic-device-token', expiresIn: '3600' }),
   };
   const fetch = async (url, init) => {
     const route = url.split('/').at(-1);
     asked.push({ route, url, body: JSON.parse(init.body) });
-    return routes[route]();
+    return routes[route](init);
   };
   const deviceKey = new DeviceKeyStore({ port, ed25519 });
   const projectStore = new ProjectSessionStore(port);
@@ -91,6 +95,24 @@ async function build(t, { signedIn = [EMAIL], scanner, port = new MemorySecureSt
 
 const step = (pairing) => pairing.state().step;
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+/** Hold the pair answer back until the returned function is called. */
+function held(routes) {
+  const answers = routes.pair;
+  let release;
+  const released = new Promise((resolve) => {
+    release = resolve;
+  });
+  routes.pair = () => released.then(answers);
+  return release;
+}
+/** Wait for `done`, and fail rather than hang when it never comes. */
+async function until(done, what) {
+  for (let i = 0; i < 1000; i += 1) {
+    if (done()) return;
+    await tick();
+  }
+  assert.fail(`${what} never came`);
+}
 const offline = () => {
   throw new Error('offline');
 };
@@ -198,7 +220,7 @@ test('a lapsed sign-in is not offline: it opens the same account’s sign-in and
 
   routes.assertion = works;
   const resumed = pairing.act();
-  while (pairing.state().visit === null) await tick();
+  await until(() => pairing.state().visit !== null, 'the sign-in');
   assert.equal(pairing.state().visit.state().email, EMAIL);
   await signIn(EMAIL);
   await resumed;
@@ -224,7 +246,7 @@ test('a final refusal shows its screen and drops the invitation', async (t) => {
   routes.invite = () => refusal('provider_not_accepted', { accepted_providers: ['google.com'] });
   pairing.open(linkOf());
   await pairing.proceed();
-  assert.match(pairing.state().refusal.body, /google\.com/);
+  assert.match(pairing.state().refusal.body, /Google/);
 
   pairing.open('https://join.fugaro.dev/#cut');
   assert.equal(pairing.state().refusal.code, 'bad_link');
@@ -237,7 +259,7 @@ test('a cancel or another link drops the invitation, whatever answers late', asy
     release = () => resolve(answer(200, LOOKUP));
   });
   const wait = async (asking) => {
-    while (release === undefined) await tick();
+    await until(() => release !== undefined, 'the lookup');
     return asking;
   };
   pairing.open(linkOf());
@@ -261,13 +283,17 @@ test('a cancel or another link drops the invitation, whatever answers late', asy
 });
 
 test('a link that comes while another is pairing waits for it', async (t) => {
-  const { pairing, projects } = await build(t);
+  const { pairing, projects, routes } = await build(t);
   pairing.open(linkOf());
   await pairing.proceed();
+  const pairAnswer = held(routes);
   const pairs = pairing.accept();
+  await until(() => pairing.state().sent, 'the pair request');
   pairing.back();
   assert.equal(step(pairing), STEPS.PAIRING, 'a request that may have paired the phone is waited for');
+  assert.equal(pairing.state().sent, true);
   pairing.open(linkOf({ fill: 8 }));
+  pairAnswer();
   await pairs;
   assert.equal(step(pairing), STEPS.OFFER);
   assert.equal(pairing.state().notice, 'fugaro-example is paired.');
@@ -328,11 +354,12 @@ test('after a restart the project is known, can be signed out, and can be paired
 
 test('a list that cannot be read is an error to a sign-out, and a pairing it could not keep says so', async (t) => {
   const { pairing, projects, list, identities } = await build(t);
-  list.read = async () => ({ ok: false, code: 'store-failed' });
+  list.put = async () => ({ ok: false, code: 'store-failed' });
   pairing.open(linkOf());
   await pairing.proceed();
   await pairing.accept();
   assert.deepEqual(pairing.state().paired, { projectId: 'fugaro-example', saved: false });
+  list.read = async () => ({ ok: false, code: 'store-failed' });
   await assert.rejects(projects.all(), /store-failed/);
   identities.list = async () => ({ ok: false, code: 'unreadable-records' });
   await assert.rejects(projects.all(), /unreadable-records/);
@@ -360,4 +387,142 @@ test('links are taken at a cold start and while running, and no other link is', 
   assert.equal(taken.length, 2, 'the same link opened again is told again');
   stop();
   assert.equal(listener, null);
+});
+
+test('leaving while the assertion is still coming sends the project nothing', async (t) => {
+  const ways = {
+    cancel: (pairing) => pairing.back(),
+    unmount: (pairing) => pairing.leave(),
+    'another link': (pairing) => pairing.open(linkOf({ fill: 8 })),
+  };
+  for (const [route, begin] of [['invite', linkOf], ['pair', qrOf]]) {
+    for (const [name, leave] of Object.entries(ways)) {
+      const scanner = { ask: async () => true, openSettings() {} };
+      const { pairing, routes, names } = await build(t, { scanner });
+      let release;
+      let signal;
+      routes.assertion = (init) => new Promise((resolve) => {
+        signal = init.signal;
+        release = () => resolve(answer(200, { assertion: 'synthetic.assertion.jws' }));
+      });
+      if (route === 'pair') {
+        await pairing.scan();
+        pairing.scanned(begin());
+      } else pairing.open(begin());
+      const asking = pairing.proceed();
+      await until(() => release !== undefined, 'the assertion request');
+      leave(pairing);
+      assert.equal(signal.aborted, true, `${route}, ${name}`);
+      release();
+      await asking;
+      assert.deepEqual(names(), ['assertion'], `${route}, ${name}`);
+      assert.equal(step(pairing), name === 'another link' ? STEPS.OFFER : STEPS.HOME);
+    }
+  }
+});
+
+test('a failed pairing is told of when another invitation took its place', async (t) => {
+  const { pairing, routes } = await build(t);
+  routes.pair = () => refusal('invite_void');
+  pairing.open(linkOf());
+  await pairing.proceed();
+  const pairAnswer = held(routes);
+  const pairs = pairing.accept();
+  await until(() => pairing.state().sent, 'the pair request');
+  pairing.open(linkOf({ fill: 8 }));
+  pairAnswer();
+  await pairs;
+  assert.equal(pairing.state().notice, 'The invitation before this one wasn’t paired: Invitation no longer works.');
+});
+
+test('a sign-in again that cannot start says why, and does not open one after a cancel', async (t) => {
+  const { pairing, routes, identities } = await build(t);
+  routes.invite = () => refusal('auth_too_old');
+  pairing.open(linkOf());
+  await pairing.proceed();
+  const works = identities.list.bind(identities);
+  identities.list = async () => ({ ok: false, code: 'store-failed' });
+  await pairing.act();
+  assert.equal(pairing.state().refusal.code, 'identity_unavailable');
+  identities.list = works;
+  await pairing.act();
+  const acting = pairing.act();
+  pairing.back();
+  await acting;
+  assert.equal(pairing.state().visit, null);
+
+  pairing.open(linkOf());
+  await pairing.proceed();
+  await identities.remove((await works()).identities[0].id);
+  await pairing.act();
+  assert.equal(step(pairing), STEPS.ACCOUNT);
+});
+
+test('signing out everywhere releases every project, and so does removing one', async (t) => {
+  const elsewhere = { fill: 9, endpoint: 'https://elsewhere.example.test' };
+  const pairs = async ({ pairing }, over) => {
+    pairing.open(linkOf(over));
+    await pairing.proceed();
+    await pairing.accept();
+    return pairing.state().refusal?.code ?? step(pairing);
+  };
+  for (const restart of [false, true]) {
+    const first = await build(t);
+    assert.equal(await pairs(first), STEPS.PAIRED);
+    const now = restart ? await build(t, { port: first.port, project: first.project }) : first;
+    assert.equal(await pairs(now, elsewhere), 'held_elsewhere');
+    const accounts = createAccounts({ identities: now.identities, projects: now.projects.all, forgetProjects: now.projects.clear, fetch: now.fetch, onAdd() {}, onSignInAgain() {} });
+    accounts.askSignOut();
+    await accounts.confirm();
+    assert.deepEqual(accounts.state().unconfirmed, []);
+    assert.deepEqual(now.port.keys(), [], 'no list, token or key is left');
+    await now.identities.signInWithPassword({ email: EMAIL, password: WORD });
+    assert.equal(await pairs(now, elsewhere), STEPS.PAIRED);
+
+    await now.projects.remove('fugaro-example');
+    assert.deepEqual(await now.projects.all(), []);
+    assert.equal(await pairs(now), STEPS.PAIRED);
+  }
+});
+
+test('a phone whose lists cannot be read pairs nothing, and can try again', async (t) => {
+  const { pairing, list, names } = await build(t);
+  pairing.open(linkOf());
+  await pairing.proceed();
+  const works = list.read.bind(list);
+  list.read = async () => ({ ok: false, code: 'store-failed' });
+  await pairing.accept();
+  assert.equal(pairing.state().refusal.code, 'held_unreadable');
+  assert.equal(pairing.state().refusal.action, ACTIONS.RETRY);
+  assert.equal(names().includes('pair'), false);
+  list.read = works;
+  await pairing.act();
+  assert.equal(step(pairing), STEPS.PAIRED);
+});
+
+test('pairing again names the device it replaces, and one project is listed once', async (t) => {
+  const first = await build(t, { signedIn: [EMAIL, OTHER] });
+  const pairs = async (over) => {
+    first.pairing.open(linkOf(over));
+    await first.pairing.proceed();
+    await first.pairing.accept();
+    assert.equal(step(first.pairing), STEPS.PAIRED);
+    return first.asked.filter(({ route }) => route === 'pair').at(-1).body.prior_device_id_token;
+  };
+  assert.equal(await pairs(), undefined);
+  assert.equal(await pairs({ fill: 8, email: OTHER }), 'synthetic-device-token');
+  const restarted = await build(t, { port: first.port, project: first.project });
+  const held = await restarted.projects.all();
+  const other = (await first.identities.list()).identities.find(({ email }) => email === OTHER);
+  assert.deepEqual(held.map(({ identity }) => identity), [other.id]);
+  const lists = await Promise.all((await first.identities.list()).identities.map(({ id }) => first.list.read(id)));
+  assert.deepEqual(lists.map(({ entries }) => entries.length).sort(), [0, 1], 'the account it was paired with before lets it go');
+});
+
+test('an address is shown without the marks that turn text round', async (t) => {
+  const { pairing, identities } = await build(t);
+  identities.list = async () => ({ ok: true, identities: [{ id: 'x', email: `a\u202e\u2066b\u200f${'c'.repeat(300)}`, relay: false, usableForPairing: true }] });
+  pairing.open(linkOf());
+  await pairing.proceed();
+  assert.deepEqual(pairing.state().held, [`ab${'c'.repeat(252)}`]);
 });

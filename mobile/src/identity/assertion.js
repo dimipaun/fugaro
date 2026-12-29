@@ -62,7 +62,7 @@ function safeJson(body) {
 }
 
 /** Ask the identity service for one assertion: `{ ok, assertion }`, or a refusal. */
-export async function requestAssertion({ serviceUrl, idToken, audience, challenge, fetch, timeoutMs }) {
+export async function requestAssertion({ serviceUrl, idToken, audience, challenge, fetch, timeoutMs, signal: caller }) {
   if (!isHttpsEndpoint(serviceUrl)) return refuse(ASSERTION_CODES.BAD_ENDPOINT, 'serviceUrl');
   if (typeof idToken !== 'string' || idToken === '') return refuse(ASSERTION_CODES.BAD_TOKEN, 'idToken');
   if (typeof audience !== 'string' || audience === '') return refuse(ASSERTION_CODES.INVALID_REQUEST, 'audience');
@@ -77,7 +77,7 @@ export async function requestAssertion({ serviceUrl, idToken, audience, challeng
       credentials: 'omit',
       signal,
     }),
-    { timeoutMs },
+    { timeoutMs, signal: caller },
   );
   if (!answer.ok) return answer;
   const parsed = safeJson(answer.body);
@@ -97,13 +97,13 @@ function noAssertion(code, signInAgain) {
 
 /**
  * The `assertionFor` port over the identities the phone holds (`IdentityStore`):
- * `async ({ audience, challenge, identityId }) => assertion | { ok: false, code }`,
- * the code being one of `ASSERTION_REFUSALS`.
+ * `async ({ audience, challenge, identityId, signal }) => assertion | { ok: false, code }`,
+ * the code being one of `ASSERTION_REFUSALS`. Nothing is asked once `signal` is aborted.
  */
 export function createAssertionFor({ identities, fetch }) {
   if (typeof identities?.idToken !== 'function') throw new TypeError('an identity store is required');
   if (typeof fetch !== 'function') throw new TypeError('a fetch is required');
-  return async ({ audience, challenge, identityId }) => {
+  return async ({ audience, challenge, identityId, signal }) => {
     let held;
     try {
       held = await identities.idToken(identityId);
@@ -118,6 +118,7 @@ export function createAssertionFor({ identities, fetch }) {
       audience,
       challenge,
       fetch,
+      signal,
     });
     return signed.ok ? signed.assertion : noAssertion(signed.code, signed.code === ASSERTION_CODES.UNVERIFIED_ID_TOKEN);
   };
