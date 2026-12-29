@@ -39,6 +39,9 @@ func TestLaunchLadderRebaseFollowsUp(t *testing.T) {
 	if got.Recipe == nil || got.Recipe.Name != "rebase" || got.PR != 7 || got.Branch != "fugaro/"+rootID || got.Title != "land the daemon" {
 		t.Fatalf("task = %+v", got)
 	}
+	if launchRecordOf(t, f.cloudFixture, fuID).PersonInstructed {
+		t.Error("the ladder's launch says a person's own words asked for it")
+	}
 	if n := len(f.run.Executions()); n != 1 {
 		t.Fatalf("%d executions", n)
 	}

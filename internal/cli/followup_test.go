@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -964,6 +965,75 @@ func TestRunPRTaskFile(t *testing.T) {
 	if got := readSpec(t, f, fuID); got.Task != "Also rename x." {
 		t.Fatalf("task = %+v", got)
 	}
+}
+
+// TestAPersonsTextIsMarked: launch.json says a person asked for the follow-up
+// only where every word of its brief is theirs.
+func TestAPersonsTextIsMarked(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "extra.md")
+	if err := os.WriteFile(file, []byte("Also rename x.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reviewID := wallRunIDAt(0, "121500", "5eed")
+	for _, c := range []struct {
+		name string
+		args []string
+		want bool
+	}{
+		{"text", []string{"also rename x"}, true},
+		{"task file", []string{"--task-file", file}, true},
+		{"owner ruled", []string{"--owner-ruled", "ship it"}, true},
+		{"no text", nil, false},
+		{"review run", []string{"--review-run", reviewID}, false},
+		{"review run beside text", []string{"--review-run", reviewID, "also rename x"}, false},
+		{"review run beside a ruling", []string{"--review-run", reviewID, "--owner-ruled", "ship it"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			if slices.Contains(c.args, "--owner-ruled") {
+				seedWaitingRoot(t, f)
+			} else {
+				seedRoot(t, f, rootID, time.Now().Add(-72*time.Hour))
+			}
+			setFixBriefHead(t)
+			putReviewArtifact(t, f, reviewID, fixFirstArtifact(reviewID))
+			if _, _, err := execute(t, append([]string{"run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID}, c.args...)...); err != nil {
+				t.Fatal(err)
+			}
+			if got := launchRecordOf(t, f, fuID).PersonInstructed; got != c.want {
+				t.Errorf("person_instructed = %v, want %v", got, c.want)
+			}
+		})
+	}
+	t.Run("promote", func(t *testing.T) {
+		f := areaPromoteFixture(t)
+		seedRoot(t, f, rootID, time.Now().Add(-72*time.Hour))
+		launchPromoteArea(t, f, fuID, "--pr", "7", "--promote", "payments", "--mode", "critical")
+		if launchRecordOf(t, f, fuID).PersonInstructed {
+			t.Error("the launcher's own promote text was marked as a person's")
+		}
+	})
+	t.Run("retry", func(t *testing.T) {
+		f := newCloudFixture(t)
+		t.Chdir(t.TempDir())
+		seedRoot(t, f, rootID, time.Now().Add(-time.Hour))
+		spec := followUpSpec(fuID, rootID, rootID, 7)
+		spec.Task = "also rename x"
+		seedSpec(t, f, spec, false)
+		if _, _, err := execute(t, "run", "--retry", fuID); err != nil {
+			t.Fatal(err)
+		}
+		if launchRecordOf(t, f, fuID).PersonInstructed {
+			t.Error("a --retry was marked: the stored text may be a review's findings")
+		}
+	})
+	t.Run("first run", func(t *testing.T) {
+		f := newCloudFixture(t)
+		runWithTitle(t, f, fuID, nil, "Fix the flaky test")
+		if launchRecordOf(t, f, fuID).PersonInstructed {
+			t.Error("a first run was marked")
+		}
+	})
 }
 
 func TestRunPRBatch(t *testing.T) {

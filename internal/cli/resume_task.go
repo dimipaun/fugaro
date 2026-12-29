@@ -140,6 +140,10 @@ func pauseResumer(ctx context.Context, env *cloudEnv, slug, paused string, resum
 // run holds is one no launch here can continue: only a release before the index
 // named the run first leaves one.
 func launchResume(ctx context.Context, env *cloudEnv, slug string, next *task.Spec, now time.Time) (launchResult, error) {
+	// The paused run's own mark; a record that cannot be read gives none.
+	if l, err := runstore.Open(env.bucket.Bucket, slug, next.Resumes).ReadLaunch(ctx); err == nil && l.PersonInstructed {
+		ctx = withPersonInstructed(ctx)
+	}
 	res, err := launchRun(ctx, env, slug, next, now)
 	if errors.Is(err, orchestrator.ErrPauseAlreadyResumed) {
 		// A service up to 0.49.0 refuses the second grant of the run that holds the

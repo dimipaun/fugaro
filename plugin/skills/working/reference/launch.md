@@ -70,9 +70,10 @@ A craft may name a list of models (`fugaro engines list`, `craft ls`). Each run 
 **What this repository calls security-sensitive is the list, not your reading of the code.** `fugaro security paths --json` prints the list in force — the trees, files and file classes this repository's runs treat as security-sensitive, each row with the layer it came from — and `--check <path>` answers one repository-relative path against it instead of printing the list (repeatable). The list is read at the base branch the next run from this checkout is cut from, never from the working copy, so a change can never carry the rule that governs its own review. You don't decide that a diff is routine: the run classifies its own diff against that list and escalates to review level 3 when a row matches. What the list can't see is the task that is security-sensitive by nature — one that touches no listed path but changes what a credential, a guard or a target may do — and that one says so on the launch line: pass `fugaro run --security` for it, which turns review level 3 on for that run whatever paths it changed and can only ever turn the level on. Tell the user you did, and why.
 
 The JSON has `run`, `repo`, `run_id`, `branch`, `ref` (the ref a new run is cut from), `execution`, `log_url` and `status` (`launched`, or `already-launched` when this run ID was launched before). Tell the user:
-- the run (`run`; tell the user its short ID), the repository and the branch
-- the log link (`log_url`), if there is one
-- how to follow it: `fugaro runs ls --repo <owner/name>`, `fugaro logs <run> -f` for its live output, and `fugaro watch` for the live screen (the user runs that one themselves, it is a terminal screen)
+- the run (`run`, as its short ID), the repository and the branch
+- the log link (`log_url`), if any
+- that it is retried once if it fails, only when stderr says so
+- how to follow it: `fugaro runs ls --repo <owner/name>`, `fugaro logs <run> -f` for its live output, and `fugaro watch` for the live screen (the user runs it)
 
 When the run ends, the pull request has a report comment. `fugaro diagnose <run>` explains a run that failed or halted.
 
