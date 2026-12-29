@@ -158,7 +158,11 @@ func TestServiceReadRefusalKeepsTheMintsFix(t *testing.T) {
 		"expired": gcloudReauthRefusal(nil),
 		"timeout": remote(fmt.Errorf("a read asks: %w", context.DeadlineExceeded)),
 	} {
-		err := serviceReadRefusal("acme/app", "main", fmt.Errorf("%w: not minted: %w", github.ErrServiceReadIdentity, cause))
+		read := fmt.Errorf("%w: not minted: %w", github.ErrServiceReadIdentity, cause)
+		err := serviceReadRefusal("acme/app", "main", read)
+		if got := (&cloudEnv{lc: &localcfg.Config{}}).tagRead("acme/app", read, err); got != err {
+			t.Errorf("%s: a read that never left this machine was tagged: %#v", name, got)
+		}
 		if ExitCode(err) != ExitUserError {
 			t.Errorf("%s: exit %d", name, ExitCode(err))
 		}
