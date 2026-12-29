@@ -12,6 +12,8 @@ The spec amends [../mobile-auth/spec.md](../mobile-auth/spec.md) and the mobile 
 | [reconciliation.md](reconciliation.md) | The amended spec: assumptions, findings F1-F41, decisions D2780-D2799 with answers, open items, UNVERIFIED. Where it disagrees with `spec.md`, it wins. |
 | [implementation-plan.md](implementation-plan.md) | Slices, tasks, levels, the critical path, the dependencies broken by contract and kept, the checks. Nothing in it is approved. |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's tasks as the graph `fugaro plan graph` reads. |
+| [pairing-addendum.md](pairing-addendum.md) | The owner's addendum of 2026-12-28, verbatim: invitation links and self-service codes. |
+| [pairing-rules.md](pairing-rules.md) | The addendum settled against the code: the owner's answers, the rules, and tasks S0 to S9. It wins over the documents above on who can pair a phone. |
 | [key-ceremony.md](key-ceremony.md) | The owner's runbook for Checks 730 and 737: the two projects, the applies, the first signed set and the rotation rehearsal. |
 | [app-spike-howto.md](app-spike-howto.md) | The owner's runbook for task M0's throwaway spike ([`mobile/spike/`](../../mobile/spike/)): the consoles, the EAS environment, the build, and how the readings get into `app-spike-DRAFT.md`. Nothing here is run by the repository. |
 

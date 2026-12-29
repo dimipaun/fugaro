@@ -29,6 +29,8 @@ several instances (F39); and the consumer public key the phone pins (O12, O16).
 | `/mobile/v1/restore/challenge` | a challenge and its life (no body) | the app, K2 |
 | `/mobile/v1/restore` | the session (assertion + that challenge + device public key) | the app, K3 |
 | `/mobile/v1/revoke-self` | nothing (the phone's own sign-out everywhere) | the app, M3 |
+| `/mobile/v1/invite` | what an invitation offers, without using it (assertion + nonce) | the app, S6; not mounted until S0a |
+| `/mobile/v1/self-code` | a code for the caller's own address (no body; a Google ID token) | `fugaro pair`; not mounted until S0c |
 
 The audience of every assertion is derived from the endpoint the call names and never from a project id: a QR carries
 the endpoint, the assertion's `aud` is that endpoint canonicalised, and a service serves a claim only when the derived
@@ -46,6 +48,9 @@ and it is why `aud` is a field of the pair request.
 | `RestoreChallengeRequest` / `RestoreChallengeResponse` | an empty request; back come a challenge and its life | the app (K2) and the restore route (K2) |
 | `RevokeSelfRequest` / `RevokeSelfResponse` | the token and its signature; nothing comes back | the app (M3) and the revoke route (P7) |
 | `Invite` | the nonce, the email, the role, the accepted providers and the expiry | `fugaro pair` writes it (P2); the pair route spends it |
+| `InviteLink` | what an invitation link carries after the `#`: the project id, the endpoint, the invited address, the nonce and the consumer key's fingerprint | `fugaro invite` writes it (S0b); the app reads it (S6) |
+| `InviteLookupRequest` / `InviteLookupResponse` | an assertion bound to the nonce; back come the project id, the roster's role now and the expiry | the app (S6) and the lookup route (S0a) |
+| `SelfCodeRequest` / `SelfCodeResponse` | an empty request; back comes what the QR code draws, and its expiry | `fugaro pair` and the self-code route (S0c) |
 | `Member` | the first `(email, provider, sub)` this project accepted | the member store (P3), read by the policy |
 | `PairedEntry` | the project's opaque id, its endpoint, the identity used and the consumer key's fingerprint | the app's list (M1, K3) |
 | `KeySet` / `KeySetHeader` / `JWKS` | the payload's format, `seq`, `iat` and `exp`, the JWKS, and the JWS header naming the root key | the key-set signer (A4), verified by the verifier's fetcher (P1) |
@@ -77,6 +82,14 @@ which is what an Apple subject id needs.
 | `strict_new_device_needs_qr` | the project is in strict mode and the device is not one it knows | the restore route |
 | `device_revoked` | the refresh family or the device was revoked | the refresh and restore routes |
 | `mobile_disabled` | mobile is off for this project | the policy |
+| `invite_expired` | the invitation is past its life | the pair and lookup routes |
+| `invite_used` | a phone has already paired with it | the pair and lookup routes |
+| `invite_wrong_account` | it is for another address; it stays usable | the pair and lookup routes |
+| `invite_void` | the project holds no such invitation: cancelled, replaced or never issued | the pair and lookup routes |
+| `strict_needs_admin` | a self-service code in a strict project, asked for or presented | the self-code, pair and lookup routes |
+
+The `invite_*` and `strict_needs_admin` codes are fixed here and answered from S0a on
+([pairing-rules.md](pairing-rules.md)).
 
 The set is closed: the app renders one sentence per code, and a code the service sends and the phone does not know
 would be a refusal shown as a crash. A refusal is never a partial session — no role, no endpoint, no token — so a

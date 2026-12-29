@@ -55,6 +55,8 @@ package mobilesession
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"net/url"
 	"strings"
 	"time"
@@ -73,8 +75,11 @@ const AssertionLifetime = 2 * time.Minute
 // to: both are one-time values a person's screen or a phone's request carries,
 // and neither may be replayed after it.
 const (
-	InviteLifetime    = 10 * time.Minute
-	ChallengeLifetime = 10 * time.Minute
+	InviteLifetime = 10 * time.Minute
+	// InviteLinkLifetime is how long an invitation link lasts: long enough that
+	// the two people need not be available at once.
+	InviteLinkLifetime = 7 * 24 * time.Hour
+	ChallengeLifetime  = 10 * time.Minute
 )
 
 // IdleLifetime is how long a refresh family survives without use (D2783: about
@@ -470,6 +475,69 @@ type Invite struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
+// InviteLinkBase is the one page every invitation link opens. The host is fixed
+// when the app is built, so it cannot be a project's own.
+const InviteLinkBase = "https://join.fugaro.dev/"
+
+// InviteLinkVersion is the version of the document a link carries.
+const InviteLinkVersion = 1
+
+// InviteLink is what an invitation link carries after the "#", where no server
+// sees it. It is a pointer and not a credential: every field is unauthenticated
+// text until the project's own service has answered, and it names no role,
+// because the role is the roster's at the moment of pairing.
+type InviteLink struct {
+	V int `json:"v"`
+	// ProjectID is shown before sign-in. The service's answer replaces it.
+	ProjectID string `json:"project_id"`
+	Endpoint  string `json:"endpoint"`
+	// Email is the invited address, so the app can say which account to use.
+	Email                  string `json:"email"`
+	Nonce                  string `json:"nonce"`
+	ConsumerKeyFingerprint string `json:"consumer_key_fingerprint"`
+}
+
+// URL returns the link: InviteLinkBase, "#", and the document as unpadded
+// base64url JSON.
+func (l InviteLink) URL() (string, error) {
+	doc, err := json.Marshal(l)
+	if err != nil {
+		return "", err
+	}
+	return InviteLinkBase + "#" + base64.RawURLEncoding.EncodeToString(doc), nil
+}
+
+// InviteLookupRequest asks what an invitation offers without using it. The
+// assertion is bound to the nonce exactly as a pairing's is, so only the invited
+// account gets an answer. The pairing that follows needs an assertion of its own.
+type InviteLookupRequest struct {
+	Assertion string `json:"assertion"`
+	Endpoint  string `json:"endpoint"`
+	Nonce     string `json:"nonce"`
+}
+
+// InviteLookupResponse is what the accept screen shows. Role is the roster's now,
+// and a pairing a moment later reads the roster again.
+type InviteLookupResponse struct {
+	ProjectID string      `json:"project_id"`
+	Role      access.Role `json:"role"`
+	ExpiresAt time.Time   `json:"expires_at"`
+}
+
+// SelfCodeRequest is a member asking for a code for their own phone. It is empty
+// so that no caller can name anybody else: the address is the verified Google
+// sign-in's.
+type SelfCodeRequest struct{}
+
+// SelfCodeResponse is what `fugaro pair` draws as a QR code.
+type SelfCodeResponse struct {
+	Endpoint               string    `json:"endpoint"`
+	Email                  string    `json:"email"`
+	Nonce                  string    `json:"nonce"`
+	ConsumerKeyFingerprint string    `json:"consumer_key_fingerprint"`
+	ExpiresAt              time.Time `json:"expires_at"`
+}
+
 // Member is the record that outlives a device (D2791 as amended by O14): the
 // first (email, provider, sub) this project accepted for an address, created by
 // the invite and written with provider and sub at the first pairing. It is what
@@ -578,6 +646,14 @@ const (
 	// RouteRevokeSelf ends the caller's own refresh family: RevokeSelfRequest
 	// in, RevokeSelfResponse out (D2794).
 	RouteRevokeSelf = "/mobile/v1/revoke-self"
+	// RouteInvite answers what an invitation offers without using it:
+	// InviteLookupRequest in, InviteLookupResponse out. It joins Routes with its
+	// handler, because the service mounts exactly that list.
+	RouteInvite = "/mobile/v1/invite"
+	// RouteSelfCode gives a member a code for their own address:
+	// SelfCodeRequest in, SelfCodeResponse out. It is the one route a computer
+	// calls, and it joins Routes with its handler too.
+	RouteSelfCode = "/mobile/v1/self-code"
 )
 
 // Routes is the closed set of mobile routes, in the order they are declared.
@@ -623,6 +699,25 @@ const (
 	// CodeMobileDisabled is a project whose published policy has mobile off,
 	// including a policy published before the mobile key existed (O9, O14).
 	CodeMobileDisabled Code = "mobile_disabled"
+
+	// The invitation codes. Expired and used are answered only to the account the
+	// invitation names; anybody else is told it is not theirs and nothing more.
+
+	// CodeInviteExpired is an invitation past its life.
+	CodeInviteExpired Code = "invite_expired"
+	// CodeInviteUsed is an invitation a phone has already paired with. It is its
+	// own answer because it is the one a person may need to report.
+	CodeInviteUsed Code = "invite_used"
+	// CodeInviteWrongAccount is an invitation for another address. It does not
+	// use the invitation up.
+	CodeInviteWrongAccount Code = "invite_wrong_account"
+	// CodeInviteVoid is a nonce this project has no invitation for: cancelled,
+	// replaced or never issued. The three are one answer because the project
+	// keeps nothing that could tell them apart.
+	CodeInviteVoid Code = "invite_void"
+	// CodeStrictNeedsAdmin is a self-service code in a strict project, whether
+	// asked for or presented.
+	CodeStrictNeedsAdmin Code = "strict_needs_admin"
 )
 
 // Codes is the closed set of refusal codes, in the order they are declared.
@@ -635,6 +730,11 @@ func Codes() []Code {
 		CodeStrictNewDeviceNeedsQR,
 		CodeDeviceRevoked,
 		CodeMobileDisabled,
+		CodeInviteExpired,
+		CodeInviteUsed,
+		CodeInviteWrongAccount,
+		CodeInviteVoid,
+		CodeStrictNeedsAdmin,
 	}
 }
 

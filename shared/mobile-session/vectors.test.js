@@ -86,6 +86,11 @@ const CODES = [
   'strict_new_device_needs_qr',
   'device_revoked',
   'mobile_disabled',
+  'invite_expired',
+  'invite_used',
+  'invite_wrong_account',
+  'invite_void',
+  'strict_needs_admin',
 ];
 
 const ROUTES = [
@@ -116,6 +121,7 @@ const KEYCHAIN_SAFE = /^[A-Za-z0-9_.-]+$/;
 const LIFETIMES_SECONDS = {
   assertion: 120,
   invite: 600,
+  invite_link: 604800,
   challenge: 600,
   custom_token: 3600,
   idle: 2592000,
@@ -131,6 +137,9 @@ const WIRE = {
   claims: CLAIMS,
   error: ['code', 'accepted_providers', 'message'],
   invite: ['nonce', 'email', 'role', 'accepted_providers', 'expires_at'],
+  invite_link: ['v', 'project_id', 'endpoint', 'email', 'nonce', 'consumer_key_fingerprint'],
+  invite_lookup_request: ['assertion', 'endpoint', 'nonce'],
+  invite_lookup_response: ['project_id', 'role', 'expires_at'],
   member: ['email', 'provider', 'sub'],
   paired_entry: ['project_id', 'endpoint', 'identity', 'consumer_key_fingerprint'],
   pair_request: ['assertion', 'endpoint', 'nonce', 'device_public_key', 'prior_device_id_token'],
@@ -141,6 +150,8 @@ const WIRE = {
   restore_request: ['assertion', 'challenge', 'device_public_key'],
   revoke_self_request: ['refresh_token', 'signature'],
   revoke_self_response: [],
+  self_code_request: [],
+  self_code_response: ['endpoint', 'email', 'nonce', 'consumer_key_fingerprint', 'expires_at'],
   session_response: [
     'project_id',
     'endpoint',
@@ -360,6 +371,7 @@ test('the module the phone imports carries the vectors, and imports nothing itse
     {
       assertion: session.LIFETIMES_SECONDS.ASSERTION,
       invite: session.LIFETIMES_SECONDS.INVITE,
+      invite_link: session.LIFETIMES_SECONDS.INVITE_LINK,
       challenge: session.LIFETIMES_SECONDS.CHALLENGE,
       custom_token: session.LIFETIMES_SECONDS.CUSTOM_TOKEN,
       idle: session.LIFETIMES_SECONDS.IDLE,

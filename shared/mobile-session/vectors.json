@@ -21,7 +21,12 @@
     "nonce_expired",
     "strict_new_device_needs_qr",
     "device_revoked",
-    "mobile_disabled"
+    "mobile_disabled",
+    "invite_expired",
+    "invite_used",
+    "invite_wrong_account",
+    "invite_void",
+    "strict_needs_admin"
   ],
   "routes": [
     "/mobile/v1/pair",
@@ -39,6 +44,7 @@
   "lifetimes_seconds": {
     "assertion": 120,
     "invite": 600,
+    "invite_link": 604800,
     "challenge": 600,
     "custom_token": 3600,
     "idle": 2592000
@@ -254,6 +260,32 @@
       "email": "dimi@example.com",
       "role": "operator",
       "accepted_providers": ["google", "password"],
+      "expires_at": "2026-11-19T09:10:00Z"
+    },
+    "invite_link": {
+      "v": 1,
+      "project_id": "fugaro-example",
+      "endpoint": "https://mobile-example.a.run.app",
+      "email": "dimi@example.com",
+      "nonce": "not-a-credential-test-nonce",
+      "consumer_key_fingerprint": "not-a-credential-test-fingerprint"
+    },
+    "invite_lookup_request": {
+      "assertion": "not-a-credential-test-assertion",
+      "endpoint": "https://mobile-example.a.run.app",
+      "nonce": "not-a-credential-test-nonce"
+    },
+    "invite_lookup_response": {
+      "project_id": "fugaro-example",
+      "role": "operator",
+      "expires_at": "2026-12-05T09:00:00Z"
+    },
+    "self_code_request": {},
+    "self_code_response": {
+      "endpoint": "https://mobile-example.a.run.app",
+      "email": "dimi@example.com",
+      "nonce": "not-a-credential-test-nonce",
+      "consumer_key_fingerprint": "not-a-credential-test-fingerprint",
       "expires_at": "2026-11-19T09:10:00Z"
     },
     "member": {

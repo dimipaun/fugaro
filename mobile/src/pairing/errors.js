@@ -125,6 +125,27 @@ const CONTRACT_SCREENS = Object.freeze({
     'Mobile access is off',
     'This project hasn’t switched the mobile app on. Ask an admin to enable it.',
   ),
+  invite_expired: screen('invite_expired', 'Invitation expired', 'This invitation has expired. Ask your admin for a new one.'),
+  invite_used: screen(
+    'invite_used',
+    'Invitation already used',
+    'This invitation has already been used. If that wasn’t you, tell your admin.',
+  ),
+  invite_wrong_account: screen(
+    'invite_wrong_account',
+    'Add the invited account',
+    'This invitation or code is for an account you’re not signed in to. Add that account, then try again.',
+  ),
+  invite_void: screen(
+    'invite_void',
+    'Invitation no longer works',
+    'This invitation no longer works. Ask your admin for a new one.',
+  ),
+  strict_needs_admin: screen(
+    'strict_needs_admin',
+    'Ask your admin',
+    'This project needs an admin to approve each phone. Ask your admin for a code.',
+  ),
 });
 
 /** The longest list of providers a sentence will name before it stops reading them. */
