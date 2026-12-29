@@ -21,7 +21,7 @@
 # Usage:      bash scripts/live-checks/check-1300-build-shards.sh \
 #               --checkout <a checkout> --file <path under A, outside B> \
 #               --shard-a <name> --shard-b <name> --gate-workflow <name> \
-#               --agent-workflow <name> --nobuild-workflow <name> [--base-ref main] [--dry-run]
+#               --agent-workflow <name> --nobuild-workflow <name> [--gate-recipe <name>] [--base-ref main] [--dry-run]
 #             --dry-run prints the plan and calls NOTHING.
 # Needs:      bash, mktemp, python3, fugaro; gh for the status-section rows (a
 #             row it cannot read is UNVERIFIED). Knobs: CHECK1300_WAIT_SECONDS
@@ -46,7 +46,7 @@ case "${BASHOPTS:-}" in *xtrace*) XTRACE=yes ;; esac
 PROG=${0##*/}
 say() { printf '%s: %s\n' "$PROG" "$*" >&2; }
 
-CHECKOUT="" FILE="" SHARD_A="" SHARD_B="" GATE_WF="" AGENT_WF="" NOBUILD_WF="" BASE_REF=main DRY_RUN=""
+CHECKOUT="" FILE="" SHARD_A="" SHARD_B="" GATE_WF="" AGENT_WF="" NOBUILD_WF="" GATE_RECIPE="" BASE_REF=main DRY_RUN=""
 WAIT_SECONDS=${CHECK1300_WAIT_SECONDS:-7200}
 POLL_SECONDS=${CHECK1300_POLL_SECONDS:-60}
 case "$WAIT_SECONDS$POLL_SECONDS" in *[!0-9]* | "") WAIT_SECONDS=bad ;; esac
@@ -94,10 +94,10 @@ done
   stop "CHECK1300_WAIT_SECONDS and CHECK1300_POLL_SECONDS must be whole numbers of at least 1"
 [ "$XTRACE" = no ] || stop "this shell is tracing (bash -x); run it without -x"
 
-usage="Usage: bash scripts/live-checks/check-1300-build-shards.sh --checkout <a checkout> --file <path> --shard-a <name> --shard-b <name> --gate-workflow <name> --agent-workflow <name> --nobuild-workflow <name> [--base-ref <branch>] [--dry-run]"
+usage="Usage: bash scripts/live-checks/check-1300-build-shards.sh --checkout <a checkout> --file <path> --shard-a <name> --shard-b <name> --gate-workflow <name> --agent-workflow <name> --nobuild-workflow <name> [--gate-recipe <name>] [--base-ref <branch>] [--dry-run]"
 while [ $# -gt 0 ]; do
   case "$1" in
-  --checkout | --file | --shard-a | --shard-b | --gate-workflow | --agent-workflow | --nobuild-workflow | --base-ref)
+  --checkout | --file | --shard-a | --shard-b | --gate-workflow | --agent-workflow | --nobuild-workflow | --gate-recipe | --base-ref)
     [ $# -ge 2 ] || stop "$1 needs a value. $usage"
     case "$1" in
     --checkout) CHECKOUT=$2 ;;
@@ -107,6 +107,7 @@ while [ $# -gt 0 ]; do
     --gate-workflow) GATE_WF=$2 ;;
     --agent-workflow) AGENT_WF=$2 ;;
     --nobuild-workflow) NOBUILD_WF=$2 ;;
+    --gate-recipe) GATE_RECIPE=$2 ;;
     --base-ref) BASE_REF=$2 ;;
     esac
     shift 2
@@ -143,7 +144,7 @@ set +f
 if [ -n "$DRY_RUN" ]; then
   say "plan: no fugaro is called, nothing is launched"
   say "  [read]        fugaro doctor --json (in $CHECKOUT): the project, held to the never-belong guard"
-  say "  [PAID RUN 1]  fugaro run --workflow $GATE_WF --ref $BASE_REF changing $FILE; expects the gate's build record to run $SHARD_A and $SHARD_B"
+  say "  [PAID RUN 1]  fugaro run --workflow $GATE_WF ${GATE_RECIPE:+--recipe $GATE_RECIPE }--ref $BASE_REF changing $FILE; expects the gate's build record to run $SHARD_A and $SHARD_B"
   say "  [PAID RUN 2]  fugaro run --workflow $AGENT_WF ...; the agent runs fugaro verify build: expects $SHARD_A ran (changed), $SHARD_B skipped, and a build line"
   say "  [PAID RUN 3]  fugaro run --workflow $NOBUILD_WF ...; expects no build record and no build line"
   say "  [read]        fugaro runs show <run> --json, polled until each outcome is set, then gh pr view <pr> --json body"
@@ -179,7 +180,7 @@ fact installation PASS "the checkout belongs to project $PROJECT ($GCP)"
 
 BOTH=$(printf '%s\n%s\n' "$SHARD_A" "$SHARD_B" | sort | paste -sd, -)
 ref() { cat "$SCRATCH/$1.ref"; }
-launch() { # launch KEY WORKFLOW "what the agent is told about verify"
+launch() { # launch KEY WORKFLOW "what the agent is told about verify" [RECIPE]
   local key=$1 wf=$2
   cat >"$SCRATCH/$key.md" <<TASK
 # Task: check1300 $key, a change to $FILE
@@ -188,12 +189,12 @@ Change nothing that matters: append one line naming Check 1300's $key run to
 $FILE (create it if it is missing), commit it and open a pull request. $3
 TASK
   say "launching run '$key' (paid, bounded by the repository's per-run cap)"
-  (cd "$CHECKOUT" && fugaro run --task-file "$SCRATCH/$key.md" --workflow "$wf" --ref "$BASE_REF" --json) >"$SCRATCH/$key.launch.json" 2>"$SCRATCH/$key.launch.err" ||
+  (cd "$CHECKOUT" && fugaro run --task-file "$SCRATCH/$key.md" --workflow "$wf" ${4:+--recipe "$4"} --ref "$BASE_REF" --json) >"$SCRATCH/$key.launch.json" 2>"$SCRATCH/$key.launch.err" ||
     stop "the '$key' run could not be launched: $(head -c 300 "$SCRATCH/$key.launch.err" | tr '\n' ' ')"
   jget "$SCRATCH/$key.launch.json" run >"$SCRATCH/$key.ref"
   [ -s "$SCRATCH/$key.ref" ] || stop "the '$key' launch answered with no run ref: $(head -c 200 "$SCRATCH/$key.launch.json" | tr '\n' ' ')"
 }
-launch gate "$GATE_WF" "Do not run \`fugaro verify build\`."
+launch gate "$GATE_WF" "Do not run \`fugaro verify build\`." "$GATE_RECIPE"
 launch agent "$AGENT_WF" "Run \`fugaro verify build\` once, after the change, and no other build."
 launch nobuild "$NOBUILD_WF" "This workflow has no build; do not run \`fugaro verify build\`."
 fact launch PASS "three runs launched: gate $(ref gate), agent $(ref agent), nobuild $(ref nobuild)"

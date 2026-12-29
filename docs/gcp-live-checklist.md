@@ -29519,15 +29519,15 @@ It refuses a repository with no `shards`, a project naming `belong` and a coding
 
 ## Check 1300: a sharded build (a repository with two build shards and three workflows, never `belong`; run by you; NOT RUN)
 
-**NOT RUN.** [`docs/build-shards/`](build-shards/implementation-plan.md) task **T13**, **Check 1300**. **Owner-run**, after the release carrying T5, T6 and T9 and `fugaro update`, on a repository whose `fugaro.yaml` is version 2 with build shards `app-a` (its `when.changed` covers `--file`) and `app-b` (it does not), and three workflows: one whose recipe has a `command: build` check step, one that runs the agent with a build, one with no `build`. It launches **three paid runs**, each changing `--file`:
+**NOT RUN.** [`docs/build-shards/`](build-shards/implementation-plan.md) task **T13**, **Check 1300**. **Owner-run**, after the release carrying T5, T6 and T9 and `fugaro update`, on a repository whose `fugaro.yaml` is version 2 with build shards `app-a` (its `when.changed` covers `--file`) and `app-b` (it does not), and three workflows: one for the gate, one that runs the agent with a build, one with no `build`. The first two may be one workflow: `--gate-recipe` names a recipe with a `command: build` check step, given to the gate run alone. It launches **three paid runs**, each changing `--file`:
 
 - **gate.** The brief forbids `fugaro verify build`. The gate's build record ran both shards, why `all`.
-- **agent.** The brief tells the agent to run `fugaro verify build` once. Its workflow must have no `command: build` check step, or the gate's record is the last one. Its record ran `app-a` (changed) and skipped `app-b`, and the pull request's status section has a build line naming both (read with `gh pr view`). A run with no build record fails with one line saying so.
+- **agent.** The brief tells the agent to run `fugaro verify build` once. Its recipe must have no `command: build` check step, or the gate's record is the last one. Its record ran `app-a` (changed) and skipped `app-b`, and the pull request's status section has a build line naming both (read with `gh pr view`). A run with no build record fails with one line saying so.
 - **nobuild.** No build record, and no build line in the status section.
 
 ```sh
-bash scripts/live-checks/check-1300-build-shards.sh --checkout <the checkout> --file <a file only app-a selects> --shard-a app-a --shard-b app-b --gate-workflow <name> --agent-workflow <name> --nobuild-workflow <name> --base-ref main --dry-run   # calls NOTHING
-bash scripts/live-checks/check-1300-build-shards.sh --checkout <the checkout> --file <a file only app-a selects> --shard-a app-a --shard-b app-b --gate-workflow <name> --agent-workflow <name> --nobuild-workflow <name> --base-ref main
+bash scripts/live-checks/check-1300-build-shards.sh --checkout <the checkout> --file <a file only app-a selects> --shard-a app-a --shard-b app-b --gate-workflow <name> --agent-workflow <name> --nobuild-workflow <name> [--gate-recipe <name>] --base-ref main --dry-run   # calls NOTHING
+bash scripts/live-checks/check-1300-build-shards.sh --checkout <the checkout> --file <a file only app-a selects> --shard-a app-a --shard-b app-b --gate-workflow <name> --agent-workflow <name> --nobuild-workflow <name> [--gate-recipe <name>] --base-ref main
 ```
 
 It refuses a repository that is not version 2, names it does not find in `fugaro.yaml`, a project naming `belong` and a coding agent's session. A run still going after `CHECK1300_WAIT_SECONDS` (default 7200) reads UNVERIFIED, as does a status section it cannot read (no `gh`, no pull request). The block ends `CHECK 1300 RESULT: <verdict> (exit N)`: 0 PASS, 1 FAIL, 2 stopped, 3 UNVERIFIED.
