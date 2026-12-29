@@ -103,6 +103,9 @@ cmd	image rm
 cmd	image set
 cmd	image status
 cmd	image survey
+cmd	invite
+cmd	invite cancel
+cmd	invite ls
 cmd	issue
 cmd	issue dismiss
 cmd	issue list
@@ -892,6 +895,25 @@ flag	image survey	value		--config
 flag	image survey	value		--gcp-project
 flag	image survey	value		--project
 flag	image survey	value		--region
+flag	invite	bool		--json
+flag	invite	bool	-h	--help
+flag	invite	bool	-v	--verbose
+flag	invite	value		--config
+flag	invite	value		--gcp-project
+flag	invite	value		--project
+flag	invite	value		--region
+flag	invite	value		--role
+flag	invite cancel	bool	-h	--help
+flag	invite cancel	value		--config
+flag	invite cancel	value		--gcp-project
+flag	invite cancel	value		--project
+flag	invite cancel	value		--region
+flag	invite ls	bool		--json
+flag	invite ls	bool	-h	--help
+flag	invite ls	value		--config
+flag	invite ls	value		--gcp-project
+flag	invite ls	value		--project
+flag	invite ls	value		--region
 flag	issue	bool	-h	--help
 flag	issue	bool	-v	--verbose
 flag	issue dismiss	bool	-h	--help

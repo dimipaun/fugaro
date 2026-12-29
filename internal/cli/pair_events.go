@@ -104,15 +104,15 @@ const (
 	// pairing's because a console switches on them and the fix differs: an
 	// invitation names a role for somebody else, so "the roster grants them
 	// nothing" is a different thing to do than "you hold no role".
-	pairRefusedInviteClosed   = "invite_not_open_yet"
-	pairRefusedInviteRole     = "invite_needs_a_role"
-	pairRefusedInviteAdmin    = "invite_needs_an_admin"
-	pairRefusedInviteMember   = "invite_needs_a_roster_grant"
-	pairRefusedInviteAbove    = "invite_role_above_the_roster"
-	pairRefusedInviteName     = "invite_takes_no_device_name"
-	pairRefusedInviteEndpoint = "invite_endpoint_unknown"
-	pairRefusedInviteKey      = "invite_consumer_key_missing"
-	pairRefusedInviteWrite    = "invite_write_failed"
+	pairRefusedInviteClosed    = "invite_not_open_yet"
+	pairRefusedInviteRole      = "invite_role_is_the_rosters"
+	pairRefusedInviteMobileOff = "invite_mobile_service_off"
+	pairRefusedInviteAdmin     = "invite_needs_an_admin"
+	pairRefusedInviteMember    = "invite_needs_a_roster_grant"
+	pairRefusedInviteName      = "invite_takes_no_device_name"
+	pairRefusedInviteEndpoint  = "invite_endpoint_unknown"
+	pairRefusedInviteKey       = "invite_consumer_key_missing"
+	pairRefusedInviteWrite     = "invite_write_failed"
 	// The refusals of a member's own code.
 	pairRefusedSelfFlag     = "self_code_takes_no_flag"
 	pairRefusedSelfEndpoint = "self_code_service_unknown"

@@ -17,21 +17,23 @@
 #     checkout must answer the installation `fugaro` (the GCP project
 #     `fugaro-dev`), and the checkout's own origin must be the sandbox
 #     repository. Both are ASSERTED, because every write below lands in them —
-#     the sandbox checkout's `fugaro.yaml`, the operator's project config and
+#     the sandbox checkout, the operator's project config and
 #     the published policy — and a `fugaro-dev` shell sitting in another
 #     repository's checkout would turn this into a real change on a real
 #     repository;
 #   * the state before, which the restore puts back: the runs list (no run in
 #     flight), the operator's config's `routing:` block, the published policy's
 #     own routing member and the one word its absence/presence makes
-#     (`no-policy`, `policy-no-routing`, `policy-routing`), the sandbox
-#     checkout's pins at HEAD and the repository's job environment NAMES —
-#     never a value of any of them;
+#     (`no-policy`, `policy-no-routing`, `policy-routing`) and the
+#     repository's job environment NAMES — never a value of any of them;
 #   * the switch (step 2): the route entry already claims the senior (a hand-
 #     written `providers.<route>.models` line: `models add` refuses a Claude ID,
 #     D785, so step 2 stops and says the line when it is missing) and its `allow_data_to` names this repository
 #     (D1b's written safeguard), the operator's config carries
 #     `routing.claude: {via: openrouter, models: [claude-sonnet-5-5]}` and the
+#     engine `check50` (senior-review: claude-sonnet-5-5), which the two compared
+#     runs are launched with (`--engine`): a run drops every model key of a
+#     repository's fugaro.yaml, and an engine beats every other layer. The
 #     node is published, and `fugaro budget prices` prices the routed ID. A
 #     shared job carries no price table: a run reads prices from the policy.
 #     One half without the other routes nothing. The repository config still refuses a `routing:` key of
@@ -49,8 +51,8 @@
 #             bash scripts/live-checks/check50.sh --sandbox <path> --dry-run
 #             bash scripts/live-checks/check50.sh --help
 # Needs:      bash, mktemp, date, python3 (every `--json` document is read with
-#             it, and so is the one pin this check writes into the checkout),
-#             git (the repository's name and the pins at HEAD), gcloud
+#             it, and so is the routing-key probe written into the checkout),
+#             git (the repository's name and the checkout's state), gcloud
 #             (authenticated as YOU and able to read Cloud Run, Cloud Logging
 #             and the runs bucket) and fugaro (the release that carries the
 #             routing switch and the credentials service).
@@ -59,10 +61,10 @@
 #             terminal: a coding agent's session is refused by name, and so is
 #             anything naming belong.
 # Creates:    three billable sandbox runs (two compared, one restore) and it
-#             writes real configuration: the operator's project config (the allow-list, the switch), the published policy node, the sandbox
-#             checkout's `fugaro.yaml` pin, and the repository's job
+#             writes real configuration: the operator's project config (the allow-list, the switch, the engine), the published policy node, the sandbox
+#             checkout's `fugaro.yaml` (a routing-key probe), and the repository's job
 #             environment through `fugaro update`. Every one of them is
-#             put back by step 5 — the checkout's pin from HEAD, that file
+#             put back by step 5 — the checkout's file from HEAD, that file
 #             having been read with no uncommitted change in it before anything
 #             was written (a checkout whose `fugaro.yaml` is dirty is refused
 #             rather than written and discarded), and the rest from copies taken
@@ -78,7 +80,7 @@
 #             assertion or a Ctrl-C — and with it every record this attempt made,
 #             which is what keeps one attempt's policy state from being read as
 #             the next one's (the register's own one-attempt rule). A run that
-#             stops early puts the config, the checkout's pin and the policy back
+#             stops early puts the config, the checkout's file and the policy back
 #             from the trap, and says what is still published and the one command
 #             that drops it.
 # Output:     progress on stderr, the owner-facing commands' own output on the
@@ -171,6 +173,8 @@ STATE_WORD=""
 ROUTE_FOUND=""
 CLAIM_PRICED=""
 CONFIG_WRITTEN=no
+ENGINE_WRITTEN=no
+ENGINE=check50
 CHECKOUT_TOUCHED=no
 ENV_WRITTEN=no
 PUBLISHED=no
@@ -347,6 +351,7 @@ elif what == "project":
     print("routing=%s" % routing)
     print("routes_claude=%s" % routes_claude)
     print("running=%d" % len(doc.get("running_now") or []))
+    print("engines=%s" % ",".join(sorted((policy or {}).get("engines") or {})))
     if policy is not None:
         print("sources=%s" % ";".join([text(s) for s in (policy.get("sources") or [])]))
 elif what == "models":
@@ -518,7 +523,7 @@ last_lines() { # last_lines FILE
   tail -n 3 "$1" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g' | head -c 300
 }
 
-# pin_get FILE DOTTED.KEY: one scalar out of the sandbox checkout's own
+# pin_set FILE DOTTED.KEY VALUE: one scalar into the sandbox checkout's own
 # `fugaro.yaml`. It is a small indentation walk and not a YAML parser on
 # purpose: what this check writes and reads there is one leaf under two blocks,
 # the file is the owner's and is put back from HEAD by step 5 whatever happens,
@@ -528,8 +533,7 @@ pin_py() {
   python3 - "$@" <<'PY'
 import sys
 
-path, op, dotted = sys.argv[1], sys.argv[2], sys.argv[3]
-value = sys.argv[4] if len(sys.argv) > 4 else ""
+path, dotted, value = sys.argv[1], sys.argv[2], sys.argv[3]
 keys = dotted.split(".")
 
 
@@ -545,13 +549,6 @@ def is_key(line, key, indent):
         return False
     name = body.split(":", 1)[0].strip()
     return name == key
-
-
-def value_of(line):
-    body = line.split(":", 1)[1]
-    if " #" in body:
-        body = body.split(" #", 1)[0]
-    return body.strip().strip("'").strip('"')
 
 
 with open(path) as fh:
@@ -594,11 +591,6 @@ def write_out():
 
 depth, indent, idx = walk()
 
-if op == "get":
-    if idx is not None and depth == len(keys):
-        print(value_of(lines[idx]))
-    sys.exit(0)
-
 if idx is not None and depth == len(keys):
     lines[idx] = " " * indent + "%s: %s" % (keys[-1], value)
     write_out()
@@ -635,12 +627,8 @@ write_out()
 PY
 }
 
-pin_get() { # pin_get FILE DOTTED.KEY
-  pin_py "$1" get "$2" 2>/dev/null || true
-}
-
 pin_set() { # pin_set FILE DOTTED.KEY VALUE
-  pin_py "$1" set "$2" "$3"
+  pin_py "$1" "$2" "$3"
 }
 
 bound_loop() { # bound_loop SECONDS PID
@@ -784,7 +772,7 @@ step_installation() {
     stop "the checkout at $SANDBOX has origin '${origin:-none}' and Check 50 runs in the sandbox repository (${REPO_WANT}) only: every write below — the checkout's own fugaro.yaml, the operator's config and the policy node — lands in the repository this checkout belongs to, so a checkout of another repository is never the one this check runs in"
     ;;
   esac
-  # The pin is written into this file and put back with `git checkout --
+  # The routing-key probe is written into this file and put back with `git checkout --
   # fugaro.yaml`, so a change the owner has not committed would be destroyed by
   # step 5 — and the restore would still read PASS, because the empty diff that
   # proves the file is back is the same empty diff a discard leaves. The
@@ -792,7 +780,7 @@ step_installation() {
   local dirty
   dirty=$(git -C "$SANDBOX" status --porcelain -- fugaro.yaml 2>/dev/null) || dirty=""
   if [ -n "$dirty" ]; then
-    stop "${SANDBOX}/fugaro.yaml has uncommitted changes in this checkout (git status --porcelain -- fugaro.yaml reads '${dirty}'): this check writes that file — the reviewer pin — and puts it back from HEAD, which would discard the change and then report the file restored, because the empty diff that proves it is back is the same empty diff the discard leaves. Commit or stash it, or run this check from a clean checkout of the sandbox repository"
+    stop "${SANDBOX}/fugaro.yaml has uncommitted changes in this checkout (git status --porcelain -- fugaro.yaml reads '${dirty}'): this check writes that file — a routing-key probe — and puts it back from HEAD, which would discard the change and then report the file restored, because the empty diff that proves it is back is the same empty diff the discard leaves. Commit or stash it, or run this check from a clean checkout of the sandbox repository"
   fi
   CONFIG_PATH=$HOME/.config/fugaro/projects/${PROJECT}.yaml
   if [ ! -f "$CONFIG_PATH" ]; then
@@ -855,8 +843,7 @@ step_state_before() {
   if [ "$BOUNDED_STATUS" = 0 ] && read_json rows "$SCRATCH/rows-all.out" "$SCRATCH/rows-all.txt"; then
     running=$(awk -F'\t' '$1 == "row" && $4 == "false" { n++ } END { print n + 0 }' "$SCRATCH/rows-all.txt")
   fi
-  say "reading the sandbox checkout's pins at HEAD and the repository job's environment names"
-  run_bounded "$CLI_TIMEOUT" yamlhead "$SANDBOX" git show HEAD:fugaro.yaml
+  say "reading the repository job's environment names"
   read_jobs jobs
   local job=$JOB_NAME envs=${JOB_ENVS:-unread}
   if [ -z "$job" ]; then
@@ -876,7 +863,7 @@ step_state_before() {
     PREMISES=no
     return 0
   fi
-  fact state-before PASS "before anything is written: the installation ${PROJECT} is at GCP project ${GCP_PROJECT} (region ${REGION_USED:-unknown}); the published policy reads ${STATE_WORD} $(field "$SCRATCH/project.txt" routing) and its .policy.routing is Claude-routing=$(field "$SCRATCH/project.txt" routes_claude); fugaro project show --json reports ${running} run(s) not terminal over the project; the operator config ${CONFIG_PATH} is copied byte-for-byte into the scratch directory (cmp -s passed) with routing: $(grep -n 'routing:' "$CONFIG_PATH" 2>/dev/null | head -n 1 || echo 'absent (absent means direct, D1b)'); ${CLAIM_ID} is priced (source '$(field "$SCRATCH/models.txt" claim_source)') and claimed by $(if [ -n "$ROUTE_FOUND" ]; then printf 'route %s' "$ROUTE_FOUND"; else printf 'no route (step 2 stops: the claim is a line you write by hand)'; fi); the sandbox checkout's HEAD pin reads agent.models.reviewer: $(grep -E '^ *reviewer:' "$SCRATCH/yamlhead.out" 2>/dev/null | head -n 1 | sed 's/^ *//' || echo unread); and the job ${job}'s environment names ${envs:-unread}"
+  fact state-before PASS "before anything is written: the installation ${PROJECT} is at GCP project ${GCP_PROJECT} (region ${REGION_USED:-unknown}); the published policy reads ${STATE_WORD} $(field "$SCRATCH/project.txt" routing) and its .policy.routing is Claude-routing=$(field "$SCRATCH/project.txt" routes_claude); fugaro project show --json reports ${running} run(s) not terminal over the project; the operator config ${CONFIG_PATH} is copied byte-for-byte into the scratch directory (cmp -s passed) with routing: $(grep -n 'routing:' "$CONFIG_PATH" 2>/dev/null | head -n 1 || echo 'absent (absent means direct, D1b)'); ${CLAIM_ID} is priced (source '$(field "$SCRATCH/models.txt" claim_source)') and claimed by $(if [ -n "$ROUTE_FOUND" ]; then printf 'route %s' "$ROUTE_FOUND"; else printf 'no route (step 2 stops: the claim is a line you write by hand)'; fi); and the job ${job}'s environment names ${envs:-unread}"
 }
 
 # step_switch: step 2. The switch in the operator's config, with the route entry's hand-written claim already there; neither routes on its own — the switch still exists in
@@ -911,8 +898,18 @@ step_switch() {
     return 0
   fi
   CONFIG_WRITTEN=yes
-  pin_set "$SANDBOX/fugaro.yaml" agent.models.reviewer "$PIN_ID" || true
-  CHECKOUT_TOUCHED=yes
+  # The reviewer is pinned by an engine: a run drops every model key of the
+  # repository's fugaro.yaml (config's lifted keys), and an engine named at
+  # launch beats every other layer for the craft it sets.
+  local estatus=0
+  run_tee engine-set "$SANDBOX" "$FUGARO_BIN" engines set "$ENGINE" \
+    --craft "senior-review=$PIN_ID" --project "$PROJECT" || estatus=$?
+  if [ "$estatus" != 0 ]; then
+    unmeasured switch "fugaro engines set ${ENGINE} --craft senior-review=${PIN_ID} exited ${estatus}: without it the reviewer's model is not pinned. What it printed is in $SCRATCH/engine-set.out"
+    PREMISES=no
+    return 0
+  fi
+  ENGINE_WRITTEN=yes
   local rstatus=0
   run_tee publish-switch "$SANDBOX" "$FUGARO_BIN" project policy publish --project "$PROJECT" || rstatus=$?
   if [ "$rstatus" != 0 ]; then
@@ -934,13 +931,12 @@ step_switch() {
   # The repository half of D1a: the checkout's own file has no shape for a
   # routing key, and a config that decodes with KnownFields(true) refuses one
   # rather than ignoring it.
+  CHECKOUT_TOUCHED=yes
   pin_set "$SANDBOX/fugaro.yaml" routing.claude.via direct || true
   run_bounded "$CLI_TIMEOUT" validate-repo "$SANDBOX" "$FUGARO_BIN" validate
   local repo_status=$BOUNDED_STATUS repo_out
   repo_out=$(last_lines "$SCRATCH/validate-repo.out")
   git -C "$SANDBOX" checkout -- fugaro.yaml 2>/dev/null || true
-  pin_set "$SANDBOX/fugaro.yaml" agent.models.reviewer "$PIN_ID" || true
-  CHECKOUT_TOUCHED=yes
   if [ "$repo_status" = 0 ]; then
     fact switch FAIL "with routing.claude.via written into ${SANDBOX}/fugaro.yaml, fugaro validate exited 0: a repository config decodes with KnownFields(true) (internal/config/config.go), so a key the repository's file has no shape for must be REFUSED and not ignored — that refusal is the half of D1a a reader is most likely to assume. What it printed is in $SCRATCH/validate-repo.out"
     return 0
@@ -949,13 +945,11 @@ step_switch() {
   run_tee update-switch "$SANDBOX" "$FUGARO_BIN" update --project "$PROJECT" || true
   ENV_WRITTEN=yes
   run_bounded "$CLI_TIMEOUT" prices "$SANDBOX" "$FUGARO_BIN" budget prices --project "$PROJECT"
-  local prices="unread"
-  prices=$(tr '\n' ' ' <"$SCRATCH/prices.out" 2>/dev/null | head -c 300)
-  if ! grep -Fq -- "$CLAIM_ID" <<<"$prices"; then
-    fact switch FAIL "fugaro budget prices does not print ${CLAIM_ID} (it printed: ${prices:-nothing}): the row a routed call is charged from is the one this step prices, and a routed run charged from a fallback is the thing this row exists to catch"
+  if ! grep -Fq -- "$CLAIM_ID" "$SCRATCH/prices.out" 2>/dev/null; then
+    fact switch FAIL "fugaro budget prices does not print ${CLAIM_ID}: a routed call would be charged from a fallback"
     return 0
   fi
-  fact switch PASS "the route entry ${route} claims ${CLAIM_ID} with allow_data_to naming ${REPO}, the operator config carries the switch via: ${route} --models ${PIN_ID} and the published node reads .policy.routing=${node_routing}, the checkout refuses a routing: key of its own (fugaro validate exited ${repo_status}: ${repo_out}), and fugaro budget prices prints the ID"
+  fact switch PASS "the route entry ${route} claims ${CLAIM_ID} with allow_data_to naming ${REPO}, the operator config carries the switch via: ${route} --models ${PIN_ID} and the engine ${ENGINE} (senior-review: ${PIN_ID}), and the published node reads .policy.routing=${node_routing}, the checkout refuses a routing: key of its own (fugaro validate exited ${repo_status}: ${repo_out}), and fugaro budget prices prints the ID"
 }
 
 # runs_in_the_cloud: a machine that opted into local runs would run the task here,
@@ -966,6 +960,19 @@ runs_in_the_cloud() {
   cp "$LOCAL_CONFIG" "$SCRATCH/local-config.before" || return 1
   run_bounded "$CLI_TIMEOUT" local-runs "$SANDBOX" "$FUGARO_BIN" settings set local_runs.max_jobs 0 --project "$PROJECT"
   [ "$BOUNDED_STATUS" = 0 ]
+}
+
+# served_the_pin SERVED: every model of the ;-joined list is the pin, or a dated
+# snapshot of it.
+served_the_pin() { # served_the_pin SERVED
+  local m
+  [ -n "$1" ] || return 1
+  while IFS= read -r m; do
+    case "$m" in
+    "$PIN_ID" | "$PIN_ID"-2*) ;;
+    *) return 1 ;;
+    esac
+  done <<<"${1//;/$'\n'}"
 }
 
 # step_direct_routed: steps 3 and 4 — the same committing task twice, once with
@@ -994,7 +1001,7 @@ step_direct_routed() {
     return 0
   fi
   local key=direct
-  launch_run "$key" "$TASK50" || {
+  launch_run "$key" "$TASK50" "$ENGINE" || {
     unmeasured direct-run "$LAUNCH_NOTE"
     unmeasured routed-run "the direct run did not produce a reading, so there is nothing to compare the routed run against"
     return 0
@@ -1017,6 +1024,11 @@ step_direct_routed() {
     unmeasured routed-run "the run that was meant to be the direct baseline went down a provider, so there is no baseline to compare the routed run against"
     return 0
   fi
+  if ! served_the_pin "$dserved"; then
+    fact direct-run FAIL "${RUN_ID}'s reviewer was served ${dserved:-nothing}, not the pinned ${PIN_ID}: the engine ${ENGINE} did not set the model"
+    unmeasured routed-run "not launched: the direct run's reviewer was not the pinned model"
+    return 0
+  fi
   fact direct-run PASS "${RUN_ID} ran the committing task with the switch written via: direct, and NOT ONE of its reviewer stage's ${dcount} model call line(s) carries a route attribute — that absence is the evidence that the call went to Anthropic, and not a missing field: serving_model=${dserved:-unknown}, priced_as=${dpriced:-unpriced}, cache_read=${direct_cache_read:-0}, cache_write_5m=${direct_cache_write:-0}, charged_micros=$(field "$SCRATCH/$key-calls.txt" charged_micros), and the record's cost.model_usd=${direct_model_usd:-0}, cost.reported_usd=$(field "$SCRATCH/$key-record.txt" reported_usd)"
   say "the routed run: the switch written via: ${ROUTE} --models ${PIN_ID} and published"
   run_bounded "$CLI_TIMEOUT" routing-routed "$SANDBOX" "$FUGARO_BIN" project routing set claude \
@@ -1028,7 +1040,7 @@ step_direct_routed() {
     return 0
   fi
   key=routed
-  launch_run "$key" "$TASK50" || {
+  launch_run "$key" "$TASK50" "$ENGINE" || {
     unmeasured routed-run "$LAUNCH_NOTE"
     return 0
   }
@@ -1053,16 +1065,15 @@ step_direct_routed() {
 # the routed run's own cache_read — with the supporting facts beside it.
 step_the_number() {
   local routed_read direct_read
-  if [ ! -f "$SCRATCH/routed-calls.txt" ] || [ ! -f "$SCRATCH/direct-calls.txt" ]; then
-    unmeasured the-number "one of the two compared runs never produced a reading (the rows above say why), so there is no cache_read to record"
+  # A cache_read is the routed run's only if that run carried a route.
+  local routed=0
+  [ "$(field "$SCRATCH/routed-calls.txt" routed)" = "" ] || routed=$(field "$SCRATCH/routed-calls.txt" routed)
+  if [ "$routed" = 0 ] || [ ! -f "$SCRATCH/direct-calls.txt" ]; then
+    unmeasured the-number "no number was measured: there is no routed run with a routed reviewer line (the rows above say why)"
     return 0
   fi
   routed_read=$(field "$SCRATCH/routed-calls.txt" cache_read)
   direct_read=$(field "$SCRATCH/direct-calls.txt" cache_read)
-  if [ -z "$routed_read" ] && [ -z "$direct_read" ]; then
-    unmeasured the-number "neither compared run produced a reviewer model call line, so there is no cache_read to record: the rows above say why"
-    return 0
-  fi
   local routed_write direct_write routed_usd direct_usd
   routed_write=$(field "$SCRATCH/routed-calls.txt" cache_write_5m)
   direct_write=$(field "$SCRATCH/direct-calls.txt" cache_write_5m)
@@ -1078,7 +1089,18 @@ step_the_number() {
   if [ -z "$direct_read" ] || [ "${direct_read:-0}" = 0 ]; then
     baseline=" The direct run reports ${direct_read:-no} cache_read of its own, and a direct run that reports none is NOT a baseline: that is Claude Code's own behaviour with no rewrite in the path, so a zero there is not the route's doing — the comparison needs a task long enough to make a second call in the same session, which is why both runs carry the committing task"
   fi
-  fact the-number INFO "THE NUMBER: the routed run's reviewer-stage cache_read = ${routed_read:-0} — ${conclusion}. Supporting facts: the direct run's cache_read=${direct_read:-0} and cache_write_5m=${direct_write:-0}, the routed run's cache_write_5m=${routed_write:-0}, the two records' cost.model_usd ${direct_usd:-0} (direct) and ${routed_usd:-0} (routed), the same committing task both times (${TASK50}), the pin ${PIN_ID} and the switch via: ${ROUTE} --models ${PIN_ID}, and the route ${ROUTE_FOUND:-unknown}.${baseline}"
+  fact the-number INFO "THE NUMBER: the routed run's reviewer-stage cache_read = ${routed_read:-0} — ${conclusion}. Supporting facts: the direct run's cache_read=${direct_read:-0} and cache_write_5m=${direct_write:-0}, the routed run's cache_write_5m=${routed_write:-0}, the two records' cost.model_usd ${direct_usd:-0} (direct) and ${routed_usd:-0} (routed), the same committing task both times (${TASK50}), the engine ${ENGINE} pinning ${PIN_ID} and the switch via: ${ROUTE} --models ${PIN_ID}, and the route ${ROUTE_FOUND:-unknown}.${baseline}"
+}
+
+# put_config_back: the operator's config from the copy, checked byte for byte.
+put_config_back() {
+  cp "$SCRATCH/operator-config.before" "$CONFIG_PATH" 2>/dev/null && cmp -s "$SCRATCH/operator-config.before" "$CONFIG_PATH"
+}
+
+# drop_engine: `engines rm` records the name in the config put back, so the next
+# publish takes the engine off the node; the caller puts the config back again.
+drop_engine() {
+  run_tee engine-rm "$SANDBOX" "$FUGARO_BIN" engines rm "$ENGINE" --project "$PROJECT"
 }
 
 # step_restore: step 5. The operator's config first — the next command reads it —
@@ -1088,7 +1110,7 @@ step_restore() {
   local notes="" verdict=FAIL
   say "restoring: the operator's config, the policy, the job's environment and the checkout"
   if [ -f "$SCRATCH/operator-config.before" ]; then
-    if cp "$SCRATCH/operator-config.before" "$CONFIG_PATH" 2>/dev/null && cmp -s "$SCRATCH/operator-config.before" "$CONFIG_PATH"; then
+    if put_config_back; then
       notes="$notes the operator config ${CONFIG_PATH} is byte-for-byte the copy step 1 made (cmp -s passed in step 5);"
     else
       notes="$notes the operator config ${CONFIG_PATH} is NOT byte-for-byte the copy step 1 made — restore it by hand from $SCRATCH/operator-config.before;"
@@ -1096,7 +1118,12 @@ step_restore() {
   else
     notes="$notes no copy of the operator config was taken (the state-before row says why), so it was not restored;"
   fi
-  local policy_line=""
+  local policy_line="" drop=no
+  # With no policy before, --delete takes the engine with the node.
+  if [ "$PUBLISHED" = yes ] && [ "$ENGINE_WRITTEN" = yes ] && [ "$STATE_WORD" != no-policy ]; then
+    drop=yes
+    drop_engine || notes="$notes the engine ${ENGINE} is STILL PUBLISHED: 'fugaro engines rm ${ENGINE} --project ${PROJECT}' failed; run it, then 'fugaro project policy publish --project ${PROJECT}';"
+  fi
   case "$STATE_WORD" in
   no-policy)
     local pstatus=0
@@ -1137,6 +1164,16 @@ step_restore() {
     ;;
   esac
   notes="$notes $policy_line;"
+  if [ "$drop" = yes ]; then
+    put_config_back || notes="$notes the operator config ${CONFIG_PATH} is NOT byte-for-byte the copy step 1 made — restore it by hand from $SCRATCH/operator-config.before;"
+    run_bounded "$CLI_TIMEOUT" project-restored "$SANDBOX" "$FUGARO_BIN" project show --json --project "$PROJECT"
+    if [ "$BOUNDED_STATUS" = 0 ] && read_json project "$SCRATCH/project-restored.out" "$SCRATCH/project-restored.txt" &&
+      [[ ",$(field "$SCRATCH/project-restored.txt" engines)," != *",$ENGINE,"* ]]; then
+      notes="$notes the engine ${ENGINE} is off the published policy;"
+    else
+      notes="$notes the engine ${ENGINE} is STILL PUBLISHED or unread: check 'fugaro project show --json --project ${PROJECT}';"
+    fi
+  fi
   local ustatus=0
   run_tee update-restore "$SANDBOX" "$FUGARO_BIN" update --project "$PROJECT" || ustatus=$?
   if [ "$ustatus" = 0 ]; then
@@ -1204,7 +1241,7 @@ step_restore() {
 restore_after_abort() {
   local notes="" failed=no
   if [ "$CONFIG_WRITTEN" = yes ] && [ -f "$SCRATCH/operator-config.before" ]; then
-    if cp "$SCRATCH/operator-config.before" "$CONFIG_PATH" 2>/dev/null && cmp -s "$SCRATCH/operator-config.before" "$CONFIG_PATH"; then
+    if put_config_back; then
       notes="$notes the operator config ${CONFIG_PATH} was put back byte-for-byte from the copy taken before anything was written;"
     else
       notes="$notes the operator config ${CONFIG_PATH} could NOT be put back — restore it by hand from $SCRATCH/operator-config.before;"
@@ -1224,6 +1261,14 @@ restore_after_abort() {
     fi
   fi
   if [ "$PUBLISHED" = yes ]; then
+    local drop=no
+    if [ "$ENGINE_WRITTEN" = yes ] && [ "$STATE_WORD" != no-policy ]; then
+      drop=yes
+      drop_engine || {
+        notes="$notes the engine ${ENGINE} is STILL PUBLISHED: run 'fugaro engines rm ${ENGINE} --project ${PROJECT}', then publish;"
+        failed=yes
+      }
+    fi
     case "$STATE_WORD" in
     policy-routing)
       run_bounded "$CLI_TIMEOUT" publish-abort "$SANDBOX" "$FUGARO_BIN" project policy publish --project "$PROJECT"
@@ -1254,6 +1299,10 @@ restore_after_abort() {
       failed=yes
       ;;
     esac
+    if [ "$drop" = yes ] && ! put_config_back; then
+      notes="$notes the operator config ${CONFIG_PATH} could NOT be put back — restore it by hand from $SCRATCH/operator-config.before;"
+      failed=yes
+    fi
   fi
   if [ "$ENV_WRITTEN" = yes ]; then
     run_tee update-abort "$SANDBOX" "$FUGARO_BIN" update --project "$PROJECT" || true
@@ -1327,11 +1376,11 @@ finish() {
 plan() {
   say "CHECK 50 plan (dry run: nothing below is run, and no row in the block was measured)"
   say "  [read] fugaro doctor --json in ${SANDBOX} — the installation, and the repository from the checkout's origin"
-  say "  [read] fugaro project show --json, fugaro models ls --json, fugaro runs ls --all, the config's routing: block, the pins at HEAD and the job's environment names"
-  say "  [WRITES] the allow-list and the switch (the route must already claim ${CLAIM_ID}, by hand): fugaro models provider set ${ROUTE} --allow-data-to ${REPO:-<owner/name>}, fugaro project routing set claude --via ${ROUTE} --models ${PIN_ID}, then fugaro project policy publish and fugaro update"
+  say "  [read] fugaro project show --json, fugaro models ls --json, fugaro runs ls --all, the config's routing: block and the job's environment names"
+  say "  [WRITES] the allow-list and the switch (the route must already claim ${CLAIM_ID}, by hand): fugaro models provider set ${ROUTE} --allow-data-to ${REPO:-<owner/name>}, fugaro project routing set claude --via ${ROUTE} --models ${PIN_ID}, fugaro engines set ${ENGINE} --craft senior-review=${PIN_ID}, then fugaro project policy publish and fugaro update"
   say "  [network, BILLABLE] two runs of the committing task, one direct and one routed — the comparison, and THE NUMBER"
   say "  [read] gcloud logging read of each run's execution — the reviewer stage's model call lines; gcloud storage cat of each run's record"
-  say "  [WRITES] the restore: the operator's config from the copy, the policy from the recorded word, fugaro update, the checkout from HEAD, and one ordinary no-change run"
+  say "  [WRITES] the restore: the operator's config from the copy, the policy from the recorded word (the engine removed), fugaro update, the checkout from HEAD, and one ordinary no-change run"
   for key in installation state-before switch direct-run routed-run the-number restore; do
     fact "$key" INFO "planned: a real attempt measures this row; --dry-run did not"
   done
@@ -1400,13 +1449,13 @@ read_jobs() { # read_jobs KEY
 # say when it could not. It never fails the shell: the caller decides what a
 # missing reading is.
 LAUNCH_NOTE=""
-launch_run() { # launch_run KEY TASK
-  local key=$1 task=$2
+launch_run() { # launch_run KEY TASK [ENGINE]
+  local key=$1 task=$2 engine=${3:-}
   RUN_ID=""; RUN_REF=""; RUN_STATUS=""; RUN_STAGE=""; RUN_OUTCOME=""; EXECUTION=""
   LAUNCH_NOTE=""
   say "launching one run from ${SANDBOX}: ${task}"
   run_bounded "$LAUNCH_TIMEOUT" "$key-launch" "$SANDBOX" "$FUGARO_BIN" run "$task" \
-    --repo "$REPO" ${WORKFLOW:+--workflow "$WORKFLOW"} --ref master --json --project "$PROJECT"
+    --repo "$REPO" ${WORKFLOW:+--workflow "$WORKFLOW"} ${engine:+--engine "$engine"} --ref master --json --project "$PROJECT"
   if [ "$BOUNDED_TIMED_OUT" = yes ]; then
     LAUNCH_NOTE="the launch did not finish inside ${LAUNCH_TIMEOUT}s and was ended: what it printed is in $SCRATCH/$key-launch.out and $SCRATCH/$key-launch.err"
     return 1

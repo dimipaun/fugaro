@@ -58,6 +58,7 @@ anyone's tests.
 | `WriteMirror` | `(ctx, MemberTarget, MemberDoc, []byte) error` | the mirror written under the ETag read |
 | `Bindings` | `(ctx, MemberTarget) ([]MemberBinding, error)` | the member's policy, each binding placed by `PrincipalKind` |
 | `PendingApply` | `(ctx, MemberTarget, ApplyWant) (Pending, error)` | what the record states that the member has not applied |
+| `RemoveMobile` | `(ctx, MemberTarget, address string) error` | a person the roster no longer holds loses their invitations and phones |
 | `Offboard` | `(ctx, MemberTarget, address string) error` | one person swept off the member |
 | `Audit` | `(ctx, MemberTarget, id string, event []byte) error` | one create-only entry under `PathMemberAudit` |
 

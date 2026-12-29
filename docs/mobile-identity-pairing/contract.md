@@ -53,7 +53,7 @@ and it is why `aud` is a field of the pair request.
 | `RefreshRequest` / `RefreshResponse` | the presented refresh token and a signature by the device key over it; back come the successor token, a custom token, its life, the role and the policy again | the app (M3) and the refresh route (P4) |
 | `RestoreChallengeRequest` / `RestoreChallengeResponse` | an empty request; back come a challenge and its life | the app (K2) and the restore route (K2) |
 | `RevokeSelfRequest` / `RevokeSelfResponse` | the token and its signature; nothing comes back | the app (M3) and the revoke route (P7) |
-| `Invite` | an invitation's node: its version, the email, the hash of the nonce, the expiry and, once a phone has paired with it, that attempt's id | `fugaro pair` writes it (P2); the pair route marks it |
+| `Invite` | an invitation's node: its version, the email, the hash of the nonce, the expiry and, once a phone has paired with it, that attempt's id; an admin's also carries who issued it and whether inviting added the person | `fugaro pair` (P2) and `fugaro invite` (S0b) write it; the pair route marks it |
 | `InviteLink` | what an invitation link carries after the `#`: the project id, the endpoint, the invited address, the nonce and the consumer key's fingerprint | `fugaro invite` writes it (S0b); the app reads it (S6) |
 | `InviteLookupRequest` / `InviteLookupResponse` | an assertion bound to the nonce; back come the project id, the roster's role now and the expiry | the app (S6) and the lookup route (S0a) |
 | `SelfCodeRequest` / `SelfCodeResponse` | an empty request; back comes what the QR code draws, and its expiry | `fugaro pair` and the self-code route (S0c) |

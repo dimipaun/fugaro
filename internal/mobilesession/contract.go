@@ -466,6 +466,12 @@ type Invite struct {
 	// UsedBy is the random id of the pairing attempt that used the invitation,
 	// absent while nobody has. The attempt's id is the uid of the device it writes.
 	UsedBy string `json:"used_by,omitempty"`
+	// IssuedBy is the admin who issued it, for `fugaro invite ls`. The service
+	// reads neither this nor Added.
+	IssuedBy string `json:"issued_by,omitempty"`
+	// Added is set where inviting is what put the person on the roster, so that
+	// cancelling can undo it. A replacement keeps it until a phone has paired.
+	Added bool `json:"added,omitempty"`
 	// Slot is where the node was found, which is what says who issued it. It is
 	// the path's and never the node's own claim.
 	Slot InviteSlot `json:"-"`
