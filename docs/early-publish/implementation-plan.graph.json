@@ -1,0 +1,241 @@
+{
+ "schema_version": 3,
+ "plan": "docs/early-publish/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "P1",
+   "title": "publish_at",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/config.go",
+     "internal/config/validate.go",
+     "internal/settings/registry.go",
+     "schemas/fugaro.schema.json",
+     "schemas/project-repos.schema.json",
+     "schemas/settings.schema.json",
+     "internal/cli/writers_labels.go",
+     "internal/cli/testdata/writer_gaps.golden",
+     "internal/cli/docs_config_management_test.go",
+     "docs/config-management/README.md",
+     "docs/config-management/reconciliation.md",
+     "internal/config/publish_at_test.go"
+    ]
+   }
+  },
+  {
+   "id": "R1",
+   "title": "publish takes a directory and a commit, and records one entry per name",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/publish.go",
+     "internal/runner/report.go",
+     "internal/runner/report_publications_test.go",
+     "internal/runner/publish_record_internal_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G1",
+   "title": "a worktree of a local commit",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gitops/gitops.go",
+     "internal/gitops/local_worktree_test.go"
+    ]
+   }
+  },
+  {
+   "id": "R2",
+   "title": "take a request and publish while the agent works",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/publish_early.go",
+     "internal/runner/checkpoint.go",
+     "internal/runner/publish.go",
+     "internal/runner/runner.go",
+     "internal/runner/prflow.go",
+     "internal/runner/publish_early_test.go",
+     "internal/runner/publish_early_internal_test.go"
+    ]
+   }
+  },
+  {
+   "id": "R3",
+   "title": "tell the agent",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/prompts.go",
+     "internal/runner/runner.go",
+     "internal/runner/publish_prompt_test.go"
+    ]
+   }
+  },
+  {
+   "id": "O1",
+   "title": "publications_from unlocks on a running upstream",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/upstream.go",
+     "internal/orchestrator/intent.go",
+     "internal/orchestrator/launch.go",
+     "internal/cli/orchestrator_run.go",
+     "internal/orchestrator/upstream_running_test.go",
+     "internal/cli/orchestrator_upstream_running_test.go"
+    ]
+   }
+  },
+  {
+   "id": "O2",
+   "title": "the superseded note",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/upstream.go",
+     "internal/orchestrator/superseded_test.go"
+    ]
+   }
+  },
+  {
+   "id": "V1",
+   "title": "runs show says superseded",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/runs_show.go",
+     "schemas/runs-show.schema.json",
+     "internal/cli/runs_show_superseded_test.go"
+    ]
+   }
+  },
+  {
+   "id": "E1",
+   "title": "end to end",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/publication_early_e2e_test.go"
+    ]
+   }
+  },
+  {
+   "id": "D1",
+   "title": "documents",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/upstream-handoff/usage.md",
+     "SECURITY.md",
+     "website/content/security.md",
+     "plugin/skills/orchestrator/SKILL.md",
+     "plugin/skills/working/SKILL.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "R2",
+   "needs": "P1",
+   "reason": "the publish_at key"
+  },
+  {
+   "task": "R2",
+   "needs": "R1",
+   "reason": "the entry build and recorder, and publish.go"
+  },
+  {
+   "task": "R2",
+   "needs": "G1",
+   "reason": "the local worktree"
+  },
+  {
+   "task": "R3",
+   "needs": "R2",
+   "reason": "the request file, the names, and runner.go"
+  },
+  {
+   "task": "O2",
+   "needs": "O1",
+   "reason": "upstream.go and the record of a running upstream"
+  },
+  {
+   "task": "V1",
+   "needs": "O1",
+   "reason": "upstreamRecord answering for a running upstream"
+  },
+  {
+   "task": "E1",
+   "needs": "R2",
+   "reason": "behaviour under test"
+  },
+  {
+   "task": "E1",
+   "needs": "O1",
+   "reason": "behaviour under test"
+  },
+  {
+   "task": "D1",
+   "needs": "R3",
+   "reason": "the wording the agent gets"
+  },
+  {
+   "task": "D1",
+   "needs": "O2",
+   "reason": "the note it describes"
+  },
+  {
+   "task": "D1",
+   "needs": "V1",
+   "reason": "the line it describes"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
