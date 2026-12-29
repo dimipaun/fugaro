@@ -95,7 +95,7 @@ function stubScreens(seen = []) {
 }
 
 /** The pieces every root needs, with the demo inactive unless told otherwise. */
-function shellFor({ React = fakeReact(), store = makeStore(), state = { active: false }, screens, onLeaveDemo = () => {} } = {}) {
+function shellFor({ React = fakeReact(), store = makeStore(), state = { active: false }, screens, usePage, onLeaveDemo = () => {} } = {}) {
   return createRoot({
     React,
     store,
@@ -104,6 +104,7 @@ function shellFor({ React = fakeReact(), store = makeStore(), state = { active: 
     Pressable,
     useDemo: () => state,
     screens: screens ?? stubScreens().screens,
+    usePage,
     onLeaveDemo,
   });
 }
@@ -338,4 +339,24 @@ test('wired for real: the demo\'s control enters it, and the banner appears on t
   const after = render(root);
   assert.equal(after.includes(DEMO_BANNER), false);
   assert.equal(after.includes(TRY_DEMO), true, 'leaving puts the first screen back');
+});
+
+test('an open page takes the screen, the composer stays mounted behind it, and the demo is unchanged', () => {
+  const { screens } = stubScreens();
+  screens.text = () => null;
+  const page = { type: 'stub.page', props: { type: 'stub.page' }, children: [] };
+  const bodyOf = (tree) => tree.children.find((node) => node.props.type === SHELL.BODY && node.type === View);
+  const openRoot = shellFor({ screens, usePage: () => page });
+  const open = openRoot();
+  assert.equal(nodesOfType(openRoot, 'stub.page').length, 1);
+  assert.equal(nodesOfType(openRoot, SHELL.TITLE).length, 0);
+  assert.deepEqual(bodyOf(open).props.style, { display: 'none' });
+
+  const closed = shellFor({ screens, usePage: () => null })();
+  // One key and one parent in both, or React would build the composer again.
+  assert.equal(bodyOf(open).props.key, bodyOf(closed).props.key);
+  assert.equal(bodyOf(closed).props.style, undefined);
+
+  const demo = { screens, state: { active: true } };
+  assert.deepEqual(render(shellFor({ ...demo, usePage: () => page })), render(shellFor(demo)));
 });

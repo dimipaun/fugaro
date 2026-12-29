@@ -340,7 +340,7 @@ func TestDocsMobileChecklistHasChecks80And83To88(t *testing.T) {
 		{
 			n:     "84",
 			row:   []string{"never `belong`", "D117"},
-			stops: []string{"[ -f \"$ROOT/shared/presence/index.js\" ]", "pairingScreen: null", "mailbox-not-wired"},
+			stops: []string{"[ -f \"$ROOT/shared/presence/index.js\" ]", "names no expo-crypto", "mailbox-not-wired"},
 		},
 		{
 			n:     "85",

@@ -65,6 +65,7 @@ export const SHELL = Object.freeze({
   BANNER: 'fugaro.banner',
   LEAVE: 'fugaro.banner.leave',
   BODY: 'fugaro.body',
+  PAGE: 'fugaro.page',
   NOTICE: 'fugaro.notice',
 });
 
@@ -101,10 +102,13 @@ export const NO_ACCOUNT = 'No account yet. Add an installation to begin.';
  *   state; `text` is the composer view (X3's mount of `src/text`), a component
  *   the entry builds over its composer, optional so a root with no composer --
  *   and `root.test.js` -- draws none.
+ * @param {Function} [options.usePage] a hook returning the full page to draw
+ *   over the first screen (a pairing step, the accounts, a sign-in), or null.
+ *   The demo is drawn whatever it returns.
  * @param {Function} options.onLeaveDemo what the banner's way out does (the
  *   demo controller's `leave`)
  */
-export function createRoot({ React, store, View, Text, Pressable, useDemo, screens, onLeaveDemo }) {
+export function createRoot({ React, store, View, Text, Pressable, useDemo, screens, usePage = () => null, onLeaveDemo }) {
   if (React === null || typeof React !== 'object' || typeof React.createElement !== 'function') {
     throw new TypeError('createRoot needs React (with createElement)');
   }
@@ -126,6 +130,9 @@ export function createRoot({ React, store, View, Text, Pressable, useDemo, scree
   if (screens.text !== undefined && typeof screens.text !== 'function') {
     throw new TypeError('createRoot needs a component for the composer screen, or none');
   }
+  if (typeof usePage !== 'function') {
+    throw new TypeError('createRoot needs a hook for the open page, or none');
+  }
   if (typeof onLeaveDemo !== 'function') {
     throw new TypeError('createRoot needs what leaving the demo does');
   }
@@ -139,6 +146,8 @@ export function createRoot({ React, store, View, Text, Pressable, useDemo, scree
     const current = store.current();
     const demo = useDemo();
     const active = demo !== null && demo.active === true;
+    const opened = usePage();
+    const page = active ? null : opened;
 
     const children = [
       React.createElement(Text, { type: SHELL.TITLE, key: 'title' }, APP_TITLE),
@@ -180,7 +189,18 @@ export function createRoot({ React, store, View, Text, Pressable, useDemo, scree
           ? []
           : [React.createElement(screens.text, { key: 'composer' })]),
       ];
-    children.push(React.createElement(View, { type: SHELL.BODY, key: 'body' }, ...body));
+    // Hidden and not removed: the composer's view is where a share enters the app,
+    // and one that came while a page was open would be lost with it.
+    const hidden = page === null ? {} : { style: { display: 'none' } };
+    children.push(React.createElement(View, { type: SHELL.BODY, key: 'body', ...hidden }, ...body));
+    if (page !== null) {
+      return React.createElement(
+        View,
+        { type: SHELL.ROOT, style: { flex: 1 } },
+        children[children.length - 1],
+        React.createElement(View, { type: SHELL.PAGE, key: 'page', style: { flex: 1 } }, page),
+      );
+    }
 
     // The statement, as the shell's LAST child -- after the body, which is why
     // it is the fourth element while the demo banner is on -- and on every

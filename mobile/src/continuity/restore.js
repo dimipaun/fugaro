@@ -311,9 +311,9 @@ async function send(request, fetch) {
  * describes.
  *
  * `assertionFor` is the identity project's client, handed in as
- * `async ({ audience, challenge, identityId }) => assertion | null`: the
+ * `async ({ audience, challenge, identityId }) => assertion | { ok: false, code }`: the
  * audience is C1's `audienceOf(endpoint)`, which is what the project requires
- * the assertion's `aud` to be (F39), and null is a refusal this module reports
+ * the assertion's `aud` to be (F39), and anything but a string is a refusal this module reports
  * as `assertion-absent` rather than retrying.
  */
 export async function restoreProject({

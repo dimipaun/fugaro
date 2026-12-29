@@ -34,6 +34,12 @@ export { PASSWORD_CODES } from './password.js';
 
 export { IDENTITY_CODES, IdentityStore } from './store.js';
 
-export { createAssertionFor } from './assertion.js';
+export { ASSERTION_REFUSALS, createAssertionFor } from './assertion.js';
+
+export { isLapsed } from './lapsed.js';
+
+// The one bounded request (`http.js`): it opens nothing itself, so the pairing
+// requests share it from here.
+export { HTTP_CODES, bounded } from './http.js';
 
 export { IDENTITY_SERVICE } from './config.js';

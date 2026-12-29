@@ -224,3 +224,12 @@ export function createShareReceiver({ composer, prefix = SHARE_PREFIX, readFile 
 
   return Object.freeze({ receive });
 }
+
+/**
+ * Whether `url` is the one iOS's share extension opens the app with. The plugin
+ * looks for that text anywhere in a link, so without this an invitation link
+ * that carries it would write to the composer (issue #7318).
+ */
+export function isShareLink(url) {
+  return typeof url === 'string' && url.startsWith('fugaro://dataUrl=');
+}

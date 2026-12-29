@@ -14,6 +14,7 @@
 
 import { REFUSAL_CODES } from '../../../shared/mobile-session/index.js';
 
+import { BAD_LINK } from './link.js';
 import { PAYLOAD_CODES } from './payload.js';
 
 /** One screen: a short title and a sentence that tells the person what to do. */
@@ -41,12 +42,12 @@ export const PAIRING_SCREENS = Object.freeze({
   no_identity: screen(
     'no_identity',
     'Add the invited account',
-    'You’re not signed in to the account this code was sent to. Add it, then scan the code again.',
+    'You’re not signed in to the account this invitation was sent to. Add it, then try again.',
   ),
   relay_identity: screen(
     'relay_identity',
     'Add a full email identity',
-    'An Apple private-relay address can’t be paired. Add a Google, Microsoft or verified email identity for this project, then scan the code again.',
+    'An Apple private-relay address can’t be paired. Add a Google, Microsoft or verified email identity for this project, then try again.',
   ),
   identity_unavailable: screen(
     'identity_unavailable',
@@ -56,23 +57,38 @@ export const PAIRING_SCREENS = Object.freeze({
   assertion_absent: screen(
     'assertion_absent',
     'Couldn’t prove your sign-in',
-    'The identity couldn’t be asserted. Sign in again and scan the code once more.',
+    'The sign-in service couldn’t vouch for this account. Try again in a minute.',
+  ),
+  sign_in_again: screen(
+    'sign_in_again',
+    'Sign in again',
+    'Your sign-in on this phone has ended. Sign in again to go on with this invitation.',
+  ),
+  held_elsewhere: screen(
+    'held_elsewhere',
+    'Already paired elsewhere',
+    'This phone already has this project at another address. Ask your admin which one is right.',
+  ),
+  [BAD_LINK]: screen(
+    BAD_LINK,
+    'Not an invitation',
+    'This link isn’t a Fugaro invitation, or part of it is missing. Ask your admin to send it again.',
   ),
   consumer_key_mismatch: screen(
     'consumer_key_mismatch',
     'Project key didn’t match',
-    'The app refused the key this project returned. Ask an admin for a new code.',
+    'The app refused the key this project returned. Ask an admin for a new invitation.',
   ),
   bad_response: screen(
     'bad_response',
     'Project sent something unexpected',
-    'The project’s answer wasn’t one the app could read. Start the pairing again.',
+    'The project’s answer wasn’t one the app could read. Try again, or ask your admin for a new invitation.',
   ),
-  network: screen('network', 'Couldn’t reach the project', 'Check your connection and scan the code again.'),
+  network: screen('network', 'Couldn’t reach the project', 'Check your connection and try again. The invitation is still here.'),
   unknown_code: screen(
     'unknown_code',
     'Something went wrong',
-    'The project refused the pairing for a reason this app doesn’t know. Start again, and update the app if it repeats.',
+    'The project refused the pairing for a reason this app doesn’t know. Try again, and update the app if it repeats.',
   ),
   bad_config: screen(
     'bad_config',
@@ -82,7 +98,7 @@ export const PAIRING_SCREENS = Object.freeze({
   store_failed: screen(
     'store_failed',
     'Couldn’t save the pairing',
-    'The phone couldn’t save the pairing. Unlock it and scan the code again.',
+    'The phone couldn’t save the pairing, and the invitation is used up. Unlock it and ask your admin for a new one.',
   ),
 });
 
@@ -98,7 +114,7 @@ const CONTRACT_SCREENS = Object.freeze({
   auth_too_old: screen(
     'auth_too_old',
     'Sign in again',
-    'Your sign-in is older than this project accepts. Sign out and sign in again, then scan the code once more.',
+    'Your sign-in is older than this project accepts. Sign in again, then try once more.',
   ),
   not_a_member: screen(
     'not_a_member',
@@ -108,7 +124,7 @@ const CONTRACT_SCREENS = Object.freeze({
   nonce_expired: screen(
     'nonce_expired',
     'Code expired',
-    'This invitation is past its ten minutes. Ask an admin to send another and scan the new code.',
+    'This invitation is past its ten minutes. Ask an admin to send another.',
   ),
   strict_new_device_needs_qr: screen(
     'strict_new_device_needs_qr',
@@ -118,7 +134,7 @@ const CONTRACT_SCREENS = Object.freeze({
   device_revoked: screen(
     'device_revoked',
     'Device signed out',
-    'This device’s access was ended. Scan a new code to pair it again.',
+    'This device’s access was ended. Ask your admin for a new invitation.',
   ),
   mobile_disabled: screen(
     'mobile_disabled',
@@ -130,6 +146,13 @@ const CONTRACT_SCREENS = Object.freeze({
     'invite_used',
     'Invitation already used',
     'This invitation has already been used. If that wasn’t you, tell your admin.',
+  ),
+  // Not C1's: `invite_used` for this phone's own second try, after the answer to
+  // its first was lost.
+  invite_used_here: screen(
+    'invite_used_here',
+    'Invitation already used',
+    'This phone may have used it on the first try, whose answer never arrived. Ask your admin for a new one.',
   ),
   invite_wrong_account: screen(
     'invite_wrong_account',
@@ -180,6 +203,6 @@ export function screenFor(code, { acceptedProviders } = {}) {
   return screen(
     'provider_not_accepted',
     found.title,
-    `${found.body} Sign in with ${providersSentence(acceptedProviders)} and scan the code again.`,
+    `${found.body} Sign in with ${providersSentence(acceptedProviders)} and try again.`,
   );
 }

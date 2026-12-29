@@ -111,8 +111,9 @@ test('the pairing seam is a slot: P6.8\'s screen goes above the demo, and the de
   const withPairing = screen({ pairingScreen: pairing })();
   assert.deepEqual(nodesOfType(withPairing, 'stub.pairing').length, 1);
   assert.deepEqual(nodesOfType(withPairing, FIRST_SCREEN.TRY_DEMO).length, 1);
-  // ... and the seam is the only thing the argument changes.
-  assert.equal(render(withPairing).includes(NO_INSTALLATION), true);
+  // ... and a build that can pair does not say that it cannot.
+  assert.equal(render(withPairing).includes(NO_INSTALLATION), false);
+  assert.equal(render(withPairing).includes(DEMO_HINT), true);
 });
 
 test('a screen built without its pieces is refused, not defaulted', () => {
