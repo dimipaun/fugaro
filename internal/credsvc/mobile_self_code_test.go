@@ -78,6 +78,7 @@ func TestMobileSelfCodePairsTheCallersPhone(t *testing.T) {
 			tok := f.googleToken(claim("aud", ADCAudience))
 			before := f.now()
 			w := f.post(mobilesession.RouteSelfCode, struct{}{}, func(r *http.Request) { header(r, tok) })
+			after := f.now()
 			got := decodeAnswer[mobilesession.SelfCodeResponse](t, w)
 			if w.Header().Get("Cache-Control") != "no-store" {
 				t.Error("the code may be cached")
@@ -90,8 +91,9 @@ func TestMobileSelfCodePairsTheCallersPhone(t *testing.T) {
 			if got.Endpoint != mobileE2EEndpoint || got.Email != mobileE2EEmail || got.ConsumerKeyFingerprint != mailbox.ConsumerKeyFingerprint(rawKey(t, key)) {
 				t.Errorf("the answer is %+v", got)
 			}
-			if life := got.ExpiresAt.Sub(before); life > mobilesession.InviteLifetime || life < mobilesession.InviteLifetime-2*time.Second {
-				t.Errorf("the code lives %s, want %s", life, mobilesession.InviteLifetime)
+			// The service cuts the time to a whole second, after `before` was read.
+			if made := got.ExpiresAt.Add(-mobilesession.InviteLifetime); made.After(after) || made.Before(before.Add(-time.Second)) {
+				t.Errorf("the code ends at %s, want %s after it was made", got.ExpiresAt, mobilesession.InviteLifetime)
 			}
 			node, _ := json.Marshal(f.db.Value(invitePath(t, mobilesession.InviteSlotSelf)))
 			if !strings.Contains(string(node), mobilesession.InviteNonceHash(got.Nonce)) {
