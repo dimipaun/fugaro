@@ -1,8 +1,11 @@
 package gitops
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -38,10 +41,10 @@ func TestLocalWorktree(t *testing.T) {
 	testutil.Git(t, repo.Dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone")) // a fetch would fail
 	dir := filepath.Join(t.TempDir(), "build")
 
-	if err := repo.LocalWorktree(ctx, "abc1234", dir); err == nil {
+	if err := repo.LocalWorktree(ctx, nil, "abc1234", dir); err == nil {
 		t.Fatal("want an error for an abbreviated hash, got none")
 	}
-	if err := repo.LocalWorktree(ctx, sha, dir); err != nil {
+	if err := repo.LocalWorktree(ctx, nil, sha, dir); err != nil {
 		t.Fatal(err)
 	}
 	if got := testutil.Git(t, dir, "rev-parse", "HEAD"); got != sha {
@@ -53,7 +56,7 @@ func TestLocalWorktree(t *testing.T) {
 	wantFile(t, filepath.Join(dir, "a.bin"), "pointer\n")
 
 	for range 2 { // the second finds nothing to remove
-		if err := repo.RemoveWorktree(ctx, dir); err != nil {
+		if err := repo.RemoveWorktree(ctx, nil, dir); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -81,13 +84,13 @@ func TestLocalWorktreeReplacesLeftover(t *testing.T) {
 	first := localCommit(t, repo, map[string]string{"a.txt": "first\n"})
 	second := localCommit(t, repo, map[string]string{"a.txt": "second\n"})
 	dir := filepath.Join(t.TempDir(), "build")
-	if err := repo.LocalWorktree(ctx, first, dir); err != nil {
+	if err := repo.LocalWorktree(ctx, nil, first, dir); err != nil {
 		t.Fatal(err)
 	}
 	testutil.WriteFiles(t, dir, map[string]string{"stale.txt": "stale\n"})
 	testutil.Git(t, repo.Dir, "worktree", "lock", dir)
 
-	if err := repo.LocalWorktree(ctx, second, dir); err != nil {
+	if err := repo.LocalWorktree(ctx, nil, second, dir); err != nil {
 		t.Fatal(err)
 	}
 	wantFile(t, filepath.Join(dir, "a.txt"), "second\n")
@@ -109,13 +112,13 @@ func TestLocalWorktreeLeavesCheckoutAlone(t *testing.T) {
 	before := state()
 	dir := filepath.Join(t.TempDir(), "build")
 
-	if err := repo.LocalWorktree(ctx, sha, dir); err != nil {
+	if err := repo.LocalWorktree(ctx, nil, sha, dir); err != nil {
 		t.Fatal(err)
 	}
 	if got := state(); got != before {
 		t.Fatalf("after LocalWorktree the checkout is\n%s\nwant\n%s", got, before)
 	}
-	if err := repo.RemoveWorktree(ctx, dir); err != nil {
+	if err := repo.RemoveWorktree(ctx, nil, dir); err != nil {
 		t.Fatal(err)
 	}
 	if got := state(); got != before {
@@ -143,10 +146,92 @@ func TestLocalWorktreeIgnoresReplaceRefs(t *testing.T) {
 			decoy := localCommit(t, repo, map[string]string{"a.txt": "decoy\n"})
 			plant(t, repo, sha, decoy)
 			dir := filepath.Join(t.TempDir(), "build")
-			if err := repo.LocalWorktree(ctx, sha, dir); err != nil {
+			if err := repo.LocalWorktree(ctx, nil, sha, dir); err != nil {
 				t.Fatal(err)
 			}
 			wantFile(t, filepath.Join(dir, "a.txt"), "real\n")
 		})
+	}
+}
+
+// Every git, hardening's own reads included, starts under the fence and sees no
+// credential and nothing else of the runner's environment.
+func TestLocalWorktreeRunsFenced(t *testing.T) {
+	repo, _ := setup(t)
+	defer Harden()()
+	sha := localCommit(t, repo, map[string]string{"a.txt": "a\n"})
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "log")
+	fence := filepath.Join(bin, "fence")
+	for path, script := range map[string]string{
+		fence:                     "FENCED=1 exec \"$@\"\n",
+		filepath.Join(bin, "git"): "{ echo \"GIT fenced=$FENCED\"; env; } >>'" + log + "'\nexec '" + git + "' \"$@\"\n",
+	} {
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(filepath.ListSeparator)+os.Getenv("PATH"))
+	t.Setenv("RUNNER_ONLY", "marker-process")
+	vars, err := CredentialVars("https://git.example.com", "user", "marker-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.Env = WithVars(repo.Env, vars)
+	dir := filepath.Join(t.TempDir(), "build")
+
+	for name, run := range map[string]func() error{
+		"add":    func() error { return repo.LocalWorktree(ctx, []string{fence}, sha, dir) },
+		"remove": func() error { return repo.RemoveWorktree(ctx, []string{fence}, dir) },
+	} {
+		os.Remove(log)
+		if err := run(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		data, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatalf("%s started no git: %v", name, err)
+		}
+		got := string(data)
+		if n, fenced := strings.Count(got, "GIT fenced="), strings.Count(got, "GIT fenced=1\n"); n != fenced {
+			t.Errorf("%s: %d of %d git commands ran under the fence", name, fenced, n)
+		}
+		for _, leak := range []string{"marker-", "FUGARO_GIT_", "GIT_CONFIG_COUNT"} {
+			if strings.Contains(got, leak) {
+				t.Errorf("%s: git's environment holds %s", name, leak)
+			}
+		}
+	}
+}
+
+func TestLocalWorktreeIgnoresSparseCheckout(t *testing.T) {
+	repo, _ := setup(t)
+	sha := localCommit(t, repo, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
+	testutil.Git(t, repo.Dir, "config", "core.sparseCheckout", "true")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{".git/info/sparse-checkout": "/a.txt\n"})
+	dir := filepath.Join(t.TempDir(), "build")
+	if err := repo.LocalWorktree(ctx, nil, sha, dir); err != nil {
+		t.Fatal(err)
+	}
+	wantFile(t, filepath.Join(dir, "b.txt"), "b\n")
+}
+
+func TestRemoveLocalWorktreeUnderACancelledContext(t *testing.T) {
+	repo, _ := setup(t)
+	sha := localCommit(t, repo, map[string]string{"a.txt": "a\n"})
+	dir := filepath.Join(t.TempDir(), "build")
+	if err := repo.LocalWorktree(ctx, nil, sha, dir); err != nil {
+		t.Fatal(err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := repo.RemoveWorktree(cancelled, nil, dir); err != nil {
+		t.Fatal(err)
+	}
+	if left := testutil.Git(t, repo.Dir, "worktree", "list", "--porcelain"); strings.Contains(left, "build") {
+		t.Fatalf("still registered:\n%s", left)
 	}
 }
