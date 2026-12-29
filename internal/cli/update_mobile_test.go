@@ -124,6 +124,11 @@ func TestUpdateMobileConvergesThePreviousVersion(t *testing.T) {
 	if on := r.tfvars(t)[infra.MobileServiceKey]; on != true {
 		t.Fatalf("%s = %v after the update, want true:\n%s", infra.MobileServiceKey, on, out)
 	}
+	// The choice was in this machine's tfvars alone, as the previous release
+	// kept it, and now the project holds it.
+	if got := r.db.Value(mobileWantedPath); got != true {
+		t.Errorf("the project's record is %v after the update, want true", got)
+	}
 	d := mobileDeploymentOf(t, r.imagesRig)
 	if d.Endpoint != mobileTestURL || d.APIKey != fpAPIKey || d.SignerAccount != "fugaro-device-signer@"+initProject+".iam.gserviceaccount.com" {
 		t.Errorf("the deployment node is %+v", d)
@@ -334,6 +339,13 @@ func TestUpdateMobileCreatesNothingUnasked(t *testing.T) {
 			if r.db.Value(mobileDeploymentPath) != nil || r.db.Value(mailbox.ConsumerKeyNodePath) != nil {
 				t.Error("a node was published for a service that is off")
 			}
+			var want any
+			if off {
+				want = false
+			}
+			if got := r.db.Value(mobileWantedPath); got != want {
+				t.Errorf("the project's record is %v, want %v", got, want)
+			}
 		})
 	}
 }
@@ -350,7 +362,7 @@ func TestUpdateMobileSaysWhyItWasNotDeployed(t *testing.T) {
 		"a node that cannot be written": {func(t *testing.T, r *imagesRig) { r.db.Deny(mobileDeploymentPath) }, "its deployment node was not published"},
 		"a database that is not this installation's": {func(t *testing.T, r *imagesRig) {
 			r.db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": "borealis", "gcp_project": "proj-9999", "version": 1})
-		}, "its deployment node was not published"},
+		}, "the project's record of it could not be read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := mobileRig(t)
@@ -360,7 +372,7 @@ func TestUpdateMobileSaysWhyItWasNotDeployed(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v\n%s%s", err, out, errOut)
 			}
-			if !strings.Contains(out+errOut, "the mobile service was not deployed: ") || !strings.Contains(out+errOut, tc.says) {
+			if !strings.Contains(out+errOut, "the mobile service was ") || !strings.Contains(out+errOut, tc.says) {
 				t.Errorf("the run does not say %q:\n%s%s", tc.says, out, errOut)
 			}
 			for _, doc := range capturedApplies(t, applies, "installation") {
@@ -528,14 +540,12 @@ func TestUpdateMobileFromAnotherMachine(t *testing.T) {
 	}
 	own := 0
 	for _, doc := range ran {
-		c, _ := doc["mobile_service_config"].(map[string]any)
-		if doc["mobile_service_held"] == nil {
+		switch c, _ := doc["mobile_service_config"].(map[string]any); c["image"] {
+		case r.credentialsRef():
 			own++
-			if c["image"] != r.credentialsRef() {
-				t.Errorf("the service's own apply ran with %v", c)
-			}
-		} else if c["image"] != "old" {
-			t.Errorf("another apply moved the service: %v", c)
+		case "old":
+		default:
+			t.Errorf("an apply ran the service with %v", c)
 		}
 	}
 	if own != 1 {

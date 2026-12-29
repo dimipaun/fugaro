@@ -192,6 +192,7 @@ type initRun struct {
 	// the root may make of it (infra.SettleMobileService).
 	mobileStep       bool
 	mobileDrops      []string
+	mobileChoice     mobileChoice
 	historyNoted     bool
 	coordinatorNoted bool
 	// profileReads is what the converge read about the profile jobs' images.

@@ -560,6 +560,33 @@ func (s *State) Addresses() []string {
 	return out
 }
 
+// Attributes are the values the state holds of the instance at address, nil for
+// one it does not hold.
+func (s *State) Attributes(address string) map[string]any {
+	if s == nil || s.Values == nil {
+		return nil
+	}
+	var find func(m StateModule) map[string]any
+	find = func(m StateModule) map[string]any {
+		for _, raw := range m.Resources {
+			var r struct {
+				Address string         `json:"address"`
+				Values  map[string]any `json:"values"`
+			}
+			if json.Unmarshal(raw, &r) == nil && r.Address == address {
+				return r.Values
+			}
+		}
+		for _, c := range m.ChildModules {
+			if v := find(c); v != nil {
+				return v
+			}
+		}
+		return nil
+	}
+	return find(s.Values.RootModule)
+}
+
 // Tainted are the addresses of the instances terraform will replace at its next
 // plan, because the apply that created them did not finish.
 func (s *State) Tainted() []string {

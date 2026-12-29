@@ -350,3 +350,34 @@ func TestPairRetirementKeepsAPhoneThatPairsMeanwhile(t *testing.T) {
 		t.Errorf("the container holds %v, want the phone that paired meanwhile", left)
 	}
 }
+
+// A device node that cannot be read keeps its key in the cloud copy too: a
+// failed read is no proof that a phone is gone, and a key destroyed is gone.
+func TestPairRetirementKeepsACloudKeyItsNodeReadFails(t *testing.T) {
+	const gone = "aurora-gone"
+	f := newPairFixture(t, pairMe, func(cfg *string, _ *pairFixture) {
+		*cfg += pairMailboxBlock(map[string]string{pairDevA: gone})
+	})
+	key := pairSeedKeyAt(t, f, gone)
+	f.pairSeedCloud(t)
+	f.secrets.AllowAccess()
+	f.secrets.AddVersion(infra.OrchestratorPairingSecretID, pairCloudVersion(t, pairDevB, key))
+	// The list of devices is read, and then the one node is not.
+	store := &pairMeanwhile{Store: f.keys, pair: func() { f.db.DenyRead("config/admin/devices/" + pairDevB) }}
+	pairKeychain = func() keychain.Store { return store }
+	lc, _ := pairConfigNow(t)
+	_, db, err := budgetDBFor(t.Context(), lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ret, err := pairRetireOrphanedMACKeys(t.Context(), lc, db, os.Getenv("FUGARO_CONFIG"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(ret.UIDs, pairDevB) || len(ret.Failed) == 0 {
+		t.Errorf("retired %v, failures %v: want the failed read named and its key kept", ret.UIDs, ret.Failed)
+	}
+	if left := f.pairCloudUIDs(t); left[pairDevB] == "" {
+		t.Errorf("the container holds %v, want the key whose node could not be read", left)
+	}
+}
