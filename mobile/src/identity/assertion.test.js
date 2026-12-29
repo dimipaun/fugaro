@@ -79,6 +79,10 @@ test('an answer that is not the service’s is a refusal', async () => {
   }
 });
 
+test('an answer over the bound is refused', async () => {
+  refused(await request({ fetch: answering(200, `${' '.repeat(1 << 20)}{}`).fetch }), ASSERTION_CODES.BAD_RESPONSE);
+});
+
 test('a network failure never carries what the platform threw', async () => {
   const thrown = async () => {
     throw new Error(`${ID_TOKEN} ${ASSERTION}`);
@@ -87,7 +91,7 @@ test('a network failure never carries what the platform threw', async () => {
   refused(await request({ fetch: async () => ({ status: 200, text: thrown }) }), ASSERTION_CODES.NETWORK);
 });
 
-test('a service that does not answer is a timeout, and the request is aborted', async () => {
+test('a service that does not answer is a timeout, and the request is aborted', { timeout: 5_000 }, async () => {
   const signals = [];
   const silent = (url, { signal }) => {
     signals.push(signal);
