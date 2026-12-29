@@ -67,6 +67,28 @@ func (c PlanCounts) String() string {
 	return s
 }
 
+// Brief is String without the counts that are zero: "3 updates", "1 create".
+func (c PlanCounts) Brief() string {
+	var parts []string
+	for _, p := range []struct {
+		n    int
+		what string
+	}{
+		{c.Imports, "import"}, {c.Creates, "create"}, {c.Updates, "update"}, {c.Deletes, "delete"}, {c.Replaces, "replace"},
+	} {
+		switch {
+		case p.n == 1:
+			parts = append(parts, "1 "+p.what)
+		case p.n > 1:
+			parts = append(parts, fmt.Sprintf("%d %ss", p.n, p.what))
+		}
+	}
+	if len(parts) == 0 {
+		return "no resource changes"
+	}
+	return strings.Join(parts, ", ")
+}
+
 // AdoptsRunsBucket reports whether im imports the runs bucket: it exists,
 // is in the project and carries our mark.
 func (im Imports) AdoptsRunsBucket() bool {

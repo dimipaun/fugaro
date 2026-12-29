@@ -224,7 +224,7 @@ func (e *initEngine) flushWarnRepeats() {
 // warning, a confirmation, what is left for the person, a stop and its fix, a
 // refusal or a failure (G1, G8).
 var screenKeeps = []string{
-	"warning:", "confirm", "needs you", "left for you", "stopped at", "fix:", "refus",
+	"warning:", "confirm", applyingLine, "needs you", "left for you", "stopped at", "fix:", "refus",
 	"not finished", "failed", "error", "could not", "couldn't", "cannot", "can't",
 	"not deployed", "not published", "not written", "in flight:", "retire", "delet", "destroy", "replacing", "this update moves", "can no longer", "what will stop", "needs an admin", "run stopped",
 	"billable", "git diff", "grant", "it admits", "agent.auth",

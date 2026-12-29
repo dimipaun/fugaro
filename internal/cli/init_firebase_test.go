@@ -209,8 +209,8 @@ func TestInitFirebaseThreeAppliesConfirmedSeparately(t *testing.T) {
 	if got, want := r.applies(t), []string{"installation", "firebase", "installation"}; !slices.Equal(got, want) {
 		t.Fatalf("applies in %v, want %v", got, want)
 	}
-	if n := strings.Count(screenOf(out), "⚠ CONFIRM"); n != 4 {
-		t.Errorf("%d confirmations, want 4 (three applies and the database):\n%s", n, out)
+	if plans, n := strings.Count(screenOf(out), applyingLine), strings.Count(screenOf(out), "⚠ CONFIRM"); plans != 3 || n != 1 {
+		t.Errorf("%d applies announced and %d confirmations, want 3 and the database's 1:\n%s", plans, n, out)
 	}
 	for _, want := range []string{"to the Firebase project proj-1234", "(the history job and its sweep schedule)", "writes the database as listed"} {
 		if !strings.Contains(out, want) {

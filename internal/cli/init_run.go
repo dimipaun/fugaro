@@ -187,6 +187,8 @@ type initRun struct {
 	fb           *infra.FirebaseOutputs
 	mutate       func(*localcfg.Config)
 	installLabel string
+	// applying is set while confirmPlanned confirms a plan (askBanner).
+	applying bool
 	// mobileStep is the mobile service's own apply under way, the only one that
 	// plans that service whole; mobileDrops are the deletes every other apply of
 	// the root may make of it (infra.SettleMobileService).
@@ -709,7 +711,7 @@ func (w runWriter) Write(p []byte) (int, error) {
 		r.divert(p)
 		return len(p), nil
 	}
-	if !w.keep && r.quietScreen() && (!endsLine(p) || strings.Contains(strings.ToUpper(string(p)), "CONFIRM")) {
+	if !w.keep && r.quietScreen() && (!endsLine(p) || strings.HasPrefix(string(p), applyingLine) || strings.Contains(strings.ToUpper(string(p)), "CONFIRM")) {
 		r.replayDiverted(w.out)
 	}
 	if r.rep != nil {
@@ -2067,6 +2069,10 @@ func (r *initRun) ask(what string) (bool, error) {
 	return ok, err
 }
 
+// applyingLine opens the line of a plan that is applied with nobody asked. The
+// quiet screen keeps it and replays the plan above it, as it does a banner.
+const applyingLine = "applying: "
+
 // askBanner is ask's question, asked between the pause and the resume. The
 // banner is a note now, not a prompt: what answers for the step is the reader
 // of it (confirmNow), and the only arm that reads is --ask's, which asks the
@@ -2088,7 +2094,13 @@ func (r *initRun) askBanner(what string) (bool, error) {
 		fmt.Fprintf(r.stageDetail(), "  %s\n", initflow.GateOrdinary())
 		return true, nil
 	}
-	fmt.Fprintf(r.w, "⚠ CONFIRM (project %s, GCP project %s): %s\n", r.projectName, r.gcpProject, what)
+	// A plan that is applied with nobody asked is announced as that: the
+	// banner's sign and word say that something waits.
+	if asks := r.o.ask && r.gateRestores(); r.applying && !asks && (r.canType() || r.o.yes && !r.o.planOnly || r.updateNobodyAt()) {
+		fmt.Fprintf(r.w, "%s%s\n", applyingLine, what)
+	} else {
+		fmt.Fprintf(r.w, "⚠ CONFIRM (project %s, GCP project %s): %s\n", r.projectName, r.gcpProject, what)
+	}
 	ok, err := r.confirmNow(what + "?")
 	if err != nil {
 		return false, err

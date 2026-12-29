@@ -232,6 +232,38 @@ func TestPlanOutsideTheAllowlistAsksItsOwn(t *testing.T) {
 	}
 }
 
+// TestAppliedPlanIsNotAnnouncedAsAQuestion: a plan applied with nobody asked
+// says it is applying (#7348); the banner stays where the step is refused, and
+// for a step that is no plan.
+func TestAppliedPlanIsNotAnnouncedAsAQuestion(t *testing.T) {
+	const notCovered = "the plan is outside what the review announced (a replace)"
+	for _, tc := range []struct {
+		name     string
+		terminal bool
+		applies  bool
+	}{{"a terminal", true, true}, {"no terminal", false, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _, out, _, _ := condition{tc.name, initOptions{}, tc.terminal, ""}.reviewRun(t, "", true)
+			err := r.confirmPlanned("3 updates", "nothing was applied", nil, notCovered)
+			if (err == nil) != tc.applies {
+				t.Fatalf("err %v\n%s", err, out)
+			}
+			if got := strings.Contains(out.String(), "applying: 3 updates\n"); got != tc.applies {
+				t.Errorf("the applying line printed: %v, want %v:\n%s", got, tc.applies, out)
+			}
+			if got := strings.Contains(out.String(), "⚠ CONFIRM"); got == tc.applies {
+				t.Errorf("the banner printed: %v, want %v:\n%s", got, !tc.applies, out)
+			}
+			if !tc.applies {
+				return
+			}
+			if err := r.confirmOrdinary("removes a grant", "nothing was applied", notCovered); err != nil || !strings.Contains(out.String(), "⚠ CONFIRM") {
+				t.Errorf("a step that is no plan lost its banner: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
 // askOrdinary's own agent arm (init_review.go) is the one decision in init that
 // a stage's apply cannot attribute: ask refuses a marker too, and every path on
 // from askOrdinary reaches it, so removing the arm alone leaves the stages'
@@ -381,7 +413,8 @@ func (r *initRig) markedRuns(t *testing.T, name, gcp string) {
 // (init_review.go's askOrdinary, initRun.willDo).
 func prompts(out string) (run, step int) {
 	run = strings.Count(out, "share ONE confirmation")
-	step = strings.Count(out, "⚠ CONFIRM (project "+initProjectName+", GCP project "+initProject+")")
+	step = strings.Count(out, "⚠ CONFIRM (project "+initProjectName+", GCP project "+initProject+")") +
+		strings.Count("\n"+out, "\n"+applyingLine)
 	return
 }
 
@@ -411,7 +444,7 @@ func TestMarkedProjectTakesOneConfirmation(t *testing.T) {
 		}
 	}
 	// The plan of the apply is printed before it, as always.
-	if strings.Index(out, "Review:") > strings.Index(out, "imports, 1 creates, 0 updates applied") {
+	if strings.Index(out, "Review:") > strings.Index(out, "1 create") {
 		t.Errorf("the review does not come before the apply:\n%s", out)
 	}
 	// A rerun has nothing to do, and asks nothing: no step's banner is printed

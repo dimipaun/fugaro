@@ -595,6 +595,12 @@ func TestCountPlan(t *testing.T) {
 	if s := got.String(); s != "2 imports, 2 creates, 2 updates, 2 deletes, 1 replaces" {
 		t.Errorf("String() = %q", s)
 	}
+	if s := got.Brief(); s != "2 imports, 2 creates, 2 updates, 2 deletes, 1 replace" {
+		t.Errorf("Brief = %q", s)
+	}
+	if s := (PlanCounts{Updates: 1}).Brief(); s != "1 update" {
+		t.Errorf("Brief = %q", s)
+	}
 	if s := (PlanCounts{Creates: 3}).String(); s != "0 imports, 3 creates, 0 updates" {
 		t.Errorf("String() = %q", s)
 	}

@@ -22,16 +22,13 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/yamledit"
-	"gopkg.in/yaml.v3"
 )
 
 // TestAccountsRmRemovesTheDeclaration is spec §4 step 2's
@@ -1011,388 +1008,6 @@ func TestAccountsRmNamesItselfOnTheOwnersPath(t *testing.T) {
 	}
 }
 
-// TestAccountsRmWarnsAboutARepositoryWithNoCheckoutHere is one half of the way
-// the read can come up short: a repository this machine holds no checkout of is
-// unknown rather than clean, and unknown is said rather than assumed. It is a
-// warning and not a refusal on purpose — refusing on it would refuse every
-// machine that does not hold every checkout of the project, and what the unread
-// reference would break is a run that stops at launch, which the owner reads
-// about here.
-func TestAccountsRmWarnsAboutARepositoryWithNoCheckoutHere(t *testing.T) {
-	r := newAddRig(t)
-	r.add(t, "team-a")
-	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
-
-	out := r.rm(t, "team-a")
-
-	if !strings.Contains(out, "warning: this machine has no checkout of owner/repo-a") {
-		t.Errorf("the run does not say which repository it has no checkout of:\n%s", out)
-	}
-	if !strings.Contains(out, "fugaro accounts ls") {
-		t.Errorf("the warning does not name the read that shows the reference:\n%s", out)
-	}
-	if got := r.sm.Deleted(); !slices.Equal(got, []string{id}) {
-		t.Errorf("the secret deletes were %v, want %v: a repository with no checkout here is a warning and not a block", got, id)
-	}
-}
-
-// TestAccountsRmWarnsAboutACheckoutThatIsGone is the second shape of "no
-// checkout here": the store remembers a row whose directory is not there any
-// more, which is the same answer as a repository this machine never checked out
-// — the question was never asked — and therefore the warning, not the refusal a
-// checkout whose document could not be read gets.
-func TestAccountsRmWarnsAboutACheckoutThatIsGone(t *testing.T) {
-	r := newAddRig(t)
-	r.add(t, "team-a")
-	dir := accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAML)
-	if err := os.RemoveAll(dir); err != nil {
-		t.Fatal(err)
-	}
-	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
-
-	out := r.rm(t, "team-a")
-
-	if !strings.Contains(out, "warning: this machine has no checkout of owner/repo-a") {
-		t.Errorf("the run does not say which repository it has no checkout of:\n%s", out)
-	}
-	if strings.Contains(out, "could not read the committed fugaro.yaml") {
-		t.Errorf("a checkout whose directory is gone is reported as a document that could not be read:\n%s", out)
-	}
-	if got := r.sm.Deleted(); !slices.Equal(got, []string{id}) {
-		t.Errorf("the secret deletes were %v, want %v: a row whose directory is gone is a warning and not a block", got, id)
-	}
-}
-
-// TestAccountsRmWarnsOnlyWhenTheCommitItselfIsUnread is the other half of that
-// rule, and the decision this round took on it: with no committed fugaro.yaml to
-// read at all, a working tree that names the account is NOT a referrer this
-// command reports — the document that would have answered could not be read
-// either way, so the answer is unknown, which refuses a session and warns the
-// owner. The working tree is a source of the answer in neither direction, and
-// reporting it as a referrer would say "the next run of it stops at launch"
-// about a commit that may say nothing of the sort.
-func TestAccountsRmWarnsOnlyWhenTheCommitItselfIsUnread(t *testing.T) {
-	r := newAddRig(t)
-	r.add(t, "team-a")
-	accountsRmCheckoutNoFugaroYAML(t, "owner/repo-a", accountsRmRepoYAML)
-	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
-
-	out := r.rm(t, "team-a")
-
-	if !strings.Contains(out, "warning: this machine could not read the committed fugaro.yaml of owner/repo-a") {
-		t.Errorf("a checkout whose commit holds no fugaro.yaml is not reported as a document that could not be read:\n%s", out)
-	}
-	if strings.Contains(out, "is named by owner/repo-a") {
-		t.Errorf("a name only the working tree carries was reported as a referrer the commit does not show:\n%s", out)
-	}
-	if got := r.sm.Deleted(); !slices.Equal(got, []string{id}) {
-		t.Errorf("the secret deletes were %v, want %v: on the owner's own path an unreadable checkout is a warning and not a block", got, id)
-	}
-}
-
-// TestAccountsRmWarnsWhenThePolicyBaseBranchCannotBeRead is the owner's half of
-// that value: the node the project's default would come from is one this machine
-// cannot read, so the refs the committed file has to be read at are unknown. It
-// is the unread warning and not a quiet clean score — an installation whose base
-// branch lives only in the policy would otherwise be judged at main, a branch no
-// run of the repository is cut from, while the file at the branch the policy
-// names still names the account.
-func TestAccountsRmWarnsWhenThePolicyBaseBranchCannotBeRead(t *testing.T) {
-	r := newAddRig(t)
-	r.add(t, "team-a")
-	accountsRmBreakPolicyBaseBranch(t, r, "release")
-	accountsRmCheckoutBranched(t, "owner/repo-a", accountsRmRepoYAMLWithoutToken, accountsRmRepoYAML)
-	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
-
-	out := r.rm(t, "team-a")
-
-	if !strings.Contains(out, "warning: this machine could not read the committed fugaro.yaml of owner/repo-a") {
-		t.Errorf("the run does not say that the committed fugaro.yaml could not be read at the base the policy names:\n%s", out)
-	}
-	if strings.Contains(out, "warning: team-a is named by owner/repo-a") {
-		t.Errorf("the run names a referrer it never read a file for:\n%s", out)
-	}
-	if got := r.sm.Deleted(); !slices.Equal(got, []string{id}) {
-		t.Errorf("the secret deletes were %v, want %v: a base this machine could not read is a warning on the owner's own path and not a block", got, id)
-	}
-}
-
-// TestAccountsRmWarnsAboutACheckoutItCannotRead is the other half: a checkout
-// this machine HAS, whose own committed fugaro.yaml it could not read, is unknown
-// in a different way — the question was asked and the answer could not be read —
-// and it is still a warning on the owner's own path, because that file is a
-// repository's and their edit may not be blocked by one this command cannot
-// write. The session that makes the same read refuses it (accountsRmRules,
-// managed spec §4.1: an unresolved value is a refusal and never a pass).
-func TestAccountsRmWarnsAboutACheckoutItCannotRead(t *testing.T) {
-	r := newAddRig(t)
-	r.add(t, "team-a")
-	accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAMLUnreadable)
-	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
-
-	out := r.rm(t, "team-a")
-
-	if !strings.Contains(out, "warning: this machine could not read the committed fugaro.yaml of owner/repo-a") {
-		t.Errorf("the run does not say whose committed file it could not read:\n%s", out)
-	}
-	if !strings.Contains(out, "fugaro accounts ls") {
-		t.Errorf("the warning does not name the read that shows the reference:\n%s", out)
-	}
-	if got := r.sm.Deleted(); !slices.Equal(got, []string{id}) {
-		t.Errorf("the secret deletes were %v, want %v: on the owner's own path an unread checkout is a warning and not a block", got, id)
-	}
-}
-
-// TestAccountsRmWarnsWhenTheCheckoutsRecordCannotBeRead is that state on the
-// owner's own path, where the same unknown is the warning and not the block
-// (spec §4 step 2, D783's shape): the repository this fixture has a checkout of
-// does name the account in its commit, and with the record unreadable the
-// command cannot see it — so what the owner reads is that nothing was checked,
-// and the removal they confirmed goes through. It is the same split the two
-// other ways of coming up short already answer, and the reason it is not a hard
-// refusal here: this file is the machine's own, and a removal blocked on it
-// would be blocked on state the owner's own edit is not about.
-func TestAccountsRmWarnsWhenTheCheckoutsRecordCannotBeRead(t *testing.T) {
-	r := newAddRig(t)
-	r.add(t, "team-a")
-	accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAML)
-	accountsRmBreakCheckouts(t)
-	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
-
-	out := r.rm(t, "team-a")
-
-	if !strings.Contains(out, "warning: this machine's record of its own checkouts could not be read") {
-		t.Errorf("the run does not say which read did not answer:\n%s", out)
-	}
-	if strings.Contains(out, "warning: team-a is named by owner/repo-a") {
-		t.Errorf("the run names a referrer it could not have read:\n%s", out)
-	}
-	if got := r.sm.Deleted(); !slices.Equal(got, []string{id}) {
-		t.Errorf("the secret deletes were %v, want %v: an unreadable checkout record is a warning on the owner's own path and not a block", got, id)
-	}
-}
-
-// accountsRmRepoYAML is the committed fugaro.yaml of the repository a removal
-// is warned about and refused on: the file's own bytes are the whole answer for
-// agent.oauth_token (it is repository-scope), so the fixture is a file a
-// repository could hold rather than a fragment — it decodes strictly, which is
-// what config.AgentOf reads it with.
-const accountsRmRepoYAML = `version: 1
-project: aurora
-git: { provider: github }
-agent:
-  oauth_token: team-a
-workflows:
-  web:
-    commands: { build: go build ./..., test: go test ./... }
-`
-
-// accountsRmRepoYAMLWithoutToken is that same file with the oauth_token line
-// deleted — what a session that took the account out of the repository it owns
-// leaves in the working tree until someone commits it, and therefore the half of
-// the fixture that says the reference is read out of the commit.
-const accountsRmRepoYAMLWithoutToken = `version: 1
-project: aurora
-git: { provider: github }
-workflows:
-  web:
-    commands: { build: go build ./..., test: go test ./... }
-`
-
-// accountsRmRepoYAMLUnreadable is a fugaro.yaml this Fugaro cannot read at all —
-// a key the strict reader refuses — which is "cannot tell" and not the same
-// answer as "names no account" (config.AgentOf).
-const accountsRmRepoYAMLUnreadable = `version: 1
-project: aurora
-git: { provider: github }
-a_key_this_fugaro_does_not_know: 1
-`
-
-// accountsRmRepoYAMLBogusBranch is the working tree of a session that tried to
-// put the commit out of the read's reach: the oauth_token line is gone AND the
-// ref the read resolves is pointed at a branch this checkout does not hold. It
-// is the state in which the working tree, while it decided the ref, both hid the
-// account and made the committed read fail.
-const accountsRmRepoYAMLBogusBranch = `version: 1
-project: aurora
-git: { provider: github, base_branch: a-ref-this-checkout-does-not-hold }
-workflows:
-  web:
-    commands: { build: go build ./..., test: go test ./... }
-`
-
-// accountsRmRepoYAMLRelease is the committed file at the default branch of a
-// repository whose runs use another one: the key that says so is in the file
-// itself, so it is the committed bytes — not the local config and not the
-// working tree — that resolve the branch the repository's file is judged at.
-const accountsRmRepoYAMLRelease = `version: 1
-project: aurora
-git: { provider: github, base_branch: release }
-workflows:
-  web:
-    commands: { build: go build ./..., test: go test ./... }
-`
-
-// accountsRmRepoYAMLReleaseWithToken is the committed file at the default branch
-// of a repository whose runs measure their work against release: it names the
-// branch in git.base_branch AND the account in agent.oauth_token. The name is a
-// base and not a redirection — a run cut from this branch reads its account out
-// of this file (project_job.go's agentAtRef) — so this document is a referrer
-// whatever the branch it names holds.
-const accountsRmRepoYAMLReleaseWithToken = `version: 1
-project: aurora
-git: { provider: github, base_branch: release }
-agent:
-  oauth_token: team-a
-workflows:
-  web:
-    commands: { build: go build ./..., test: go test ./... }
-`
-
-// accountsRmCheckout makes a real checkout of repo and remembers it for the
-// project, so the reference check has something to read: the file is committed
-// on the base branch, as the file a run would check out is, and the working tree
-// it is read against is the same file.
-func accountsRmCheckout(t *testing.T, repo, fugaroYAML string) string {
-	t.Helper()
-	return accountsRmCheckoutDirty(t, repo, fugaroYAML, "")
-}
-
-// accountsRmCheckoutDirty is accountsRmCheckout for the checkout whose working
-// tree holds something other than what it committed — the state a coding agent's
-// session is in between its edit and its commit. An empty working file leaves
-// the tree clean.
-func accountsRmCheckoutDirty(t *testing.T, repo, committed, working string) string {
-	t.Helper()
-	testutil.IsolateGit(t)
-	dir := t.TempDir()
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": committed})
-	testutil.Git(t, dir, "init", "-q", "-b", "main")
-	testutil.Git(t, dir, "add", "-A")
-	testutil.Git(t, dir, "commit", "-q", "-m", "the repository's files")
-	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
-	if working != "" {
-		if err := os.WriteFile(filepath.Join(dir, "fugaro.yaml"), []byte(working), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return accountsRmRemember(t, repo, dir)
-}
-
-// accountsRmCheckoutNoFugaroYAML is the checkout whose COMMITTED tree holds no
-// fugaro.yaml at all, while the working tree does: the state in which the
-// document that would answer is not in the commit, so the read of the commit
-// fails however clean the tree beside it looks.
-func accountsRmCheckoutNoFugaroYAML(t *testing.T, repo, working string) string {
-	t.Helper()
-	testutil.IsolateGit(t)
-	dir := t.TempDir()
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": working, "README.md": "the repository's own readme\n"})
-	testutil.Git(t, dir, "init", "-q", "-b", "main")
-	testutil.Git(t, dir, "add", "README.md")
-	testutil.Git(t, dir, "commit", "-q", "-m", "the repository's own files")
-	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
-	return accountsRmRemember(t, repo, dir)
-}
-
-// accountsRmCheckoutBranched is a checkout whose committed file at the default
-// branch names the branch its runs use, and whose file at that branch is the one
-// that holds the token line: the two reads the reference check makes, in the
-// order it makes them.
-func accountsRmCheckoutBranched(t *testing.T, repo, atMain, atRelease string) string {
-	t.Helper()
-	dir := accountsRmCheckoutDirty(t, repo, atMain, "")
-	testutil.Git(t, dir, "checkout", "-q", "-b", "release")
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": atRelease})
-	testutil.Git(t, dir, "add", "-A")
-	testutil.Git(t, dir, "commit", "-q", "-m", "the file at the branch the runs use")
-	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/release", "HEAD")
-	testutil.Git(t, dir, "checkout", "-q", "main")
-	return dir
-}
-
-// accountsRmCheckoutOnBranch is a checkout this machine is STANDING IN, of
-// repo, on branch, with origin's remote-tracking refs for the default branch
-// and for branch, and the committed fugaro.yaml the caller names at each of
-// them. It is the state that decides the other half of the ref a run of the
-// repository is cut from: the branch a launch from this working directory uses
-// when it is not the base (run_ref.go's checkoutBranchOnOrigin, which reads
-// this directory's HEAD and its own remote-tracking refs).
-//
-// It is accountsRmCheckout's shape plus the two things a launch's ref needs: a
-// remote origin, so this directory canonicalises to repo, and a branch of its
-// own that origin has.
-func accountsRmCheckoutOnBranch(t *testing.T, repo, branch, atBase, atBranch string) string {
-	t.Helper()
-	testutil.IsolateGit(t)
-	dir := t.TempDir()
-	testutil.Git(t, dir, "init", "-q", "-b", "main")
-	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:"+repo+".git")
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": atBase})
-	testutil.Git(t, dir, "add", "-A")
-	testutil.Git(t, dir, "commit", "-q", "-m", "the repository's file at the base branch")
-	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
-	testutil.Git(t, dir, "checkout", "-q", "-b", branch)
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": atBranch})
-	testutil.Git(t, dir, "add", "-A")
-	testutil.Git(t, dir, "commit", "-q", "-m", "the file at the branch this checkout is on")
-	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/"+branch, "HEAD")
-	t.Chdir(dir)
-	return accountsRmRemember(t, repo, dir)
-}
-
-// accountsRmBreakCheckouts makes this machine's record of its own checkouts a
-// document no reader of it can parse. The file is there and wrong, which is the
-// case LoadCheckouts refuses to answer as "nothing recorded" and the case this
-// command may not answer as "no checkout here" either: the rows it held — every
-// checkout the reference check reads — are exactly what the broken document
-// stopped saying.
-func accountsRmBreakCheckouts(t *testing.T) {
-	t.Helper()
-	path, err := localcfg.CheckoutsPath(os.Getenv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte("{ this is not a checkouts document\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// accountsRmPolicyBaseBranch publishes branch as the project's base branch in
-// the policy node. The rig's local config names no base_branch, at the top level
-// or for the repository, so this node is the only place a launch of this
-// installation reads one from (basebranch.go's projectBaseBranch, layer 3).
-func accountsRmPolicyBaseBranch(t *testing.T, r *addRig, branch string) {
-	t.Helper()
-	node := addPolicyNode()
-	node["base_branch"] = branch
-	accountsRmPublishPolicyNode(t, r, node)
-}
-
-// accountsRmBreakPolicyBaseBranch publishes branch as the project's base branch
-// in a node this Fugaro's reader refuses, so the node a launch's layer 3 comes
-// from is one this machine cannot read at all: the base branch is then
-// unresolved rather than the default, which is the value a verdict about a file
-// may not resolve (basebranch.go's projectBaseBranchErr).
-//
-// The version is the one that is refused (refusedOlderVersion: every version
-// between it and this binary's is shape-free and this reader reads those, so a
-// node there would answer the read) and no stage of the same run repairs in the other
-// direction: a node of an OLDER version is the state the update's own
-// instrumentation stage tolerates (init.go's effectiveVerifiers answers a node
-// older than this binary with the config's own list, and the policy stage
-// migrates it in place afterwards), while a node with a key this Fugaro does
-// not know is refused there too — and then the run stops at the installation
-// with a sentence about verifier accounts, never reaching the referrer read
-// this fixture is about.
-func accountsRmBreakPolicyBaseBranch(t *testing.T, r *addRig, branch string) {
-	t.Helper()
-	node := addPolicyNode()
-	node["version"] = refusedOlderVersion(t)
-	node["base_branch"] = branch
-	accountsRmPublishPolicyNode(t, r, node)
-}
-
 // accountsRmPublishPolicyNode puts node at config/policy/shared the way another
 // machine's publish would: the node, and the generation this machine's config
 // was written from recorded beside it (localcfg.PolicyGeneration, D854). A
@@ -1430,61 +1045,6 @@ func accountsRmPublishPolicyNode(t *testing.T, r *addRig, node map[string]any) {
 	if err := localcfg.WriteConfigFile(r.cfg, []byte(text)); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// accountsRmForgetCheckouts removes this machine's record of the checkouts it
-// holds. LoadCheckouts answers a document that is not there with an empty one
-// and not with an error, so a session that deletes the file reaches the same
-// state as a machine that never checked the repository out: every enrolled
-// repository is one this machine holds no checkout of.
-func accountsRmForgetCheckouts(t *testing.T) {
-	t.Helper()
-	path, err := localcfg.CheckoutsPath(os.Getenv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// accountsRmUnenroll takes repo off the installation, which is the third way a
-// session leaves the check nothing to ask about: the walk is over the enrolled
-// repositories, so a repository the file no longer lists is one no read
-// covers — and the file is the session's to write like the checkout and the
-// record are.
-func accountsRmUnenroll(t *testing.T, r *addRig, repo string) {
-	t.Helper()
-	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(readFileString(t, r.cfg)), &doc); err != nil {
-		t.Fatal(err)
-	}
-	repos, ok := doc["repos"].(map[string]any)
-	if !ok {
-		t.Fatalf("the rig's config enrolls no repository:\n%s", readFileString(t, r.cfg))
-	}
-	if _, ok := repos[repo]; !ok {
-		t.Fatalf("%s is not enrolled in the rig's config:\n%s", repo, readFileString(t, r.cfg))
-	}
-	delete(repos, repo)
-	out, err := yaml.Marshal(doc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(r.cfg, out, 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// accountsRmRemember records dir as the project's checkout of repo, which is
-// what the reference check looks the checkout up through.
-func accountsRmRemember(t *testing.T, repo, dir string) string {
-	t.Helper()
-	if err := localcfg.RecordCheckout(os.Getenv, "aurora",
-		localcfg.CheckoutIdentity{Provider: "github", Repo: repo}, dir, time.Now(), checkoutTempRoots()); err != nil {
-		t.Fatal(err)
-	}
-	return dir
 }
 
 // accountsRmColumns splits one of the block's lines into its value column and
@@ -1837,24 +1397,38 @@ func TestAccountsRmRemovesTheValueToo(t *testing.T) {
 	}
 }
 
-// TestAccountsRmIgnoresARetiredOAuthTokenKey: agent.oauth_token is retired, so
-// a checkout whose committed file still writes it is scanned as one that does
-// not: no referrer, no unknown, and the removal goes ahead.
-func TestAccountsRmIgnoresARetiredOAuthTokenKey(t *testing.T) {
+// TestAccountsRmWarnsAboutNoRepository: no fugaro.yaml key names an account any
+// more, so a repository with no checkout here is nothing to warn about (#7348).
+func TestAccountsRmWarnsAboutNoRepository(t *testing.T) {
 	r := newAddRig(t)
 	r.add(t, "team-a")
-	accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAML)
-	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 
 	out := r.rm(t, "team-a")
 
-	for _, bad := range []string{"is named by", "agent.oauth_token", "could not read the committed fugaro.yaml"} {
+	for _, bad := range []string{"checkout", "fugaro.yaml", "owner/repo-a"} {
 		if strings.Contains(out, bad) {
-			t.Errorf("the run prints %q over a retired key:\n%s", bad, out)
+			t.Errorf("the run prints %q:\n%s", bad, out)
 		}
 	}
-	if got := r.sm.Deleted(); !slices.Equal(got, []string{id}) {
+	if got, id := r.sm.Deleted(), gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a")); !slices.Equal(got, []string{id}) {
 		t.Errorf("the secret deletes were %v, want %v", got, id)
+	}
+}
+
+// TestAccountsReportRowKeepsItsColumnsApart: a name as wide as its column, or
+// wider, does not run into the text beside it.
+func TestAccountsReportRowKeepsItsColumnsApart(t *testing.T) {
+	for _, name := range []string{"team-a", strings.Repeat("a", 18), strings.Repeat("a", 30)} {
+		var b bytes.Buffer
+		accountsReportRow(&b, "account", name, "removed")
+		if got := strings.Fields(b.String()); !slices.Equal(got, []string{"account", name, "removed"}) {
+			t.Errorf("the row reads %q", b.String())
+		}
+	}
+	var b bytes.Buffer
+	accountsReportRow(&b, "account", "team-a", "removed")
+	if want := "account   team-a            removed\n"; b.String() != want {
+		t.Errorf("a short name moved the columns: %q, want %q", b.String(), want)
 	}
 }
 

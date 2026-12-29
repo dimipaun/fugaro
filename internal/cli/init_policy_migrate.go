@@ -3124,10 +3124,12 @@ func (m *policyMigration) summary() string {
 	switch {
 	case m.firstPublish:
 		return "published the first policy"
-	case m.writesNode() && !m.sameVersion():
+	case m.raisesVersion():
 		return fmt.Sprintf("policy migrated to version %d", projectpolicy.Version)
-	case m.writesNode():
+	case m.sameVersion() && !m.partial:
 		return "policy rewritten in place"
+	case m.writesNode():
+		return "policy published"
 	}
 	return "recorded the policy generation"
 }

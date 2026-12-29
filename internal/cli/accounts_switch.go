@@ -328,9 +328,7 @@ func accountsSwitchConverge(ctx context.Context, cmd *cobra.Command, after *loca
 // is nothing, or `fugaro update` where the fence held.
 func accountsSwitchReport(cmd *cobra.Command, stages map[string]initflow.StageResult, from, to string, keys int, members map[string]string, why string, held bool) {
 	w := cmd.OutOrStdout()
-	row := func(label, value, rest string) {
-		fmt.Fprintf(w, "%-10s%-18s%s\n", label, pluginwire.Printable(value), rest)
-	}
+	row := func(label, value, rest string) { accountsReportRow(w, label, value, rest) }
 	row("switch", from, fmt.Sprintf("-> %s in %d %s", pluginwire.Printable(to), keys, accountsSwitchKeyWord(keys)))
 	row("publish", "policy node", accountsChoicePublishLine(stages[initflow.Policy], members, why))
 	if held {

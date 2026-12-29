@@ -82,14 +82,8 @@ func (e *cloudEnv) projectBaseBranch(ctx context.Context, needed bool) string {
 }
 
 // projectBaseBranchErr is projectBaseBranch with the read's own failure still
-// on it, for the caller whose answer may not have an unresolved value folded
-// into the default: `accounts rm`'s referrer check judges a repository at the
-// base branch a launch of it resolves (accountsRmRefs), and a base read that
-// failed there would point the check at main while every run of the repository
-// is cut from the branch the policy node names — a repository naming the
-// account at that branch scored clean, and a session admitted to a one-way
-// delete. The launcher keeps the swallow above because its own answer is a ref
-// a run is written with; this one is a verdict about a file.
+// on it, for a caller whose answer may not have an unresolved value folded into
+// the default.
 func (e *cloudEnv) projectBaseBranchErr(ctx context.Context, needed bool) (string, error) {
 	if e.lc.BaseBranch != "" || !needed {
 		return e.lc.BaseBranch, nil
@@ -116,8 +110,7 @@ func (e *cloudEnv) layersBaseBranch(ctx context.Context, repo string) string {
 
 // layersBaseBranchErr is layersBaseBranch with the project layer's read failure
 // on the error instead of folded into the default, for the caller that has to
-// score a base it could not read as unresolved rather than as main — the
-// referrer check of `accounts rm` (projectBaseBranchErr says why). The two
+// score a base it could not read as unresolved rather than as main. The two
 // layers above the project one are local and cannot fail; only the policy node
 // read can.
 func (e *cloudEnv) layersBaseBranchErr(ctx context.Context, repo string) (string, error) {

@@ -44,21 +44,6 @@ import (
 // fails puts the local config back behind a compare-and-swap rather than
 // leaving a file whose declaration is gone while the credential is still there.
 //
-// Both worlds judge the same thing before anything moves (spec §4 step 1, and
-// the managed plan's accounts handoff row): whether a repository's COMMITTED
-// fugaro.yaml names the account in agent.oauth_token — read out of the commit the next
-// run of that repository resolves its account from, never out of the working
-// tree, which a coding agent's session owns and may have edited without
-// committing. What differs is who acts on the answer. A person's own run warns
-// about the repository and goes on — that file is a repository's and not this
-// installation's, so their edit may not be blocked by one this command cannot
-// write (spec §4 step 2, D783's shape) — while a coding agent's session is
-// refused outright, whatever the walk found: the refs and the records that check
-// reads are the session's own, so a clean read is its own word for what origin
-// carries (D1172, managed spec §4.1), and the way out is the same removal in the
-// person's own terminal window, where it prints every reference it finds before
-// the removal below it goes ahead.
-//
 // The local config half is internal/yamledit's edit and the settings commands'
 // shared write path, as add's is (D847); the converge is add's own runner,
 // so the two commands invoke the same registered stages rather than a copy.
@@ -239,16 +224,7 @@ func runAccountsRm(cmd *cobra.Command, name string, o accountsRmOptions) error {
 	}
 	command := accountsRmCommand(plan)
 
-	// The repositories this project has enrolled, read before the gate and
-	// before the sentence this run prints: one whose committed fugaro.yaml names
-	// the account is a reference this command cannot edit, and it is what the
-	// gate refuses a session on and what that sentence warns a person about
-	// (spec §4 step 2,
-	// managed spec §4.2). The marker is read once and decides both what the walk
-	// answers about a checkout this machine read here (accountsRmRepos) and the
-	// gate's own call below.
 	marker := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin()))
-	read := accountsRmRepos(cmd.Context(), &cloudEnv{lc: lc}, plan.name, marker != "")
 
 	// D2217's fence, asked here for the reason the add half asks it
 	// (accounts_add.go): the access gate above answers before it opens anything
@@ -264,13 +240,12 @@ func runAccountsRm(cmd *cobra.Command, name string, o accountsRmOptions) error {
 
 	// The managed gate, before anything is screened and written
 	// (accounts_managed.go, add's own file, and the helper below): in a managed
-	// project's coding agent's session it refuses this removal outright, because
-	// every document its referrer check would read is one the session writes
-	// (accountsRmRules's session rule) — before the diff is shown, so a refusal
-	// leaves the file and the secret exactly as they were. Everywhere else it
-	// answers the zero Managed, which is the fence below unchanged: the refusal
-	// this command makes itself.
-	m, gate, err := accountsRmGate(cmd.Context(), cmd, lc, plan, next, read)
+	// project's coding agent's session it refuses this removal outright
+	// (accountsRmRules), before the diff is shown, so a refusal leaves the file
+	// and the secret exactly as they were. Everywhere else it answers the zero
+	// Managed, which is the fence below unchanged: the refusal this command makes
+	// itself.
+	m, gate, err := accountsRmGate(cmd.Context(), cmd, lc, plan, next)
 	if err != nil {
 		return err
 	}
@@ -281,12 +256,6 @@ func runAccountsRm(cmd *cobra.Command, name string, o accountsRmOptions) error {
 	if marker != "" && !m.Removes() {
 		return accountsRmSession(marker, plan, command)
 	}
-
-	// The one reference this command may not answer for, before the write and
-	// not after it: what it warns about is a break the removal makes, and it is
-	// said in the same breath as the sentence that names what goes, since
-	// nothing here waits for an answer to either (D1540).
-	accountsRmWarn(cmd, plan, read)
 
 	warnings, err := accountsRmPublishable(cmd.Context(), cmd, lc, after, sel.Path, old, next, plan)
 	if err != nil {
@@ -647,305 +616,15 @@ func craftAccessKeys(crafts []string) string {
 	return strings.Join(keys, " and ")
 }
 
-// accountsRmReferrers is what that walk answered, bucketed by the kind of
-// answer: the committed files that name the account, the repositories this
-// machine holds no checkout of, the checkouts whose committed read did not
-// answer at all, the ones it answered cleanly and which are no evidence about
-// origin in a session, and — the document every row of the walk comes from —
-// this machine's record of its own checkouts, when that cannot be read.
-type accountsRmReferrers struct {
-	unseen     []string // no checkout here: the question was never asked (D783's warning)
-	unresolved []string // read here, and not evidence about origin in a session
-	unread     []string // the committed document, or the ref it lives at, could not be read
-	state      string   // the record of this machine's checkouts could not be read
-	// session is whether the caller is a coding agent's session. Every bucket
-	// above is read the same way either way — the owner's warning is worth
-	// having in a session too — and the rules answer the buckets that are not
-	// the referrer itself differently on the two paths: a person's own run is
-	// the repo's own checkout's word, and a session's is not (accountsRmRules).
-	session bool
-}
-
-// accountsRmRepos is the repository half of the reference check (spec §4 step 2,
-// managed spec §4.2): the repositories this project has enrolled whose committed
-// fugaro.yaml names the account in agent.oauth_token, the ones this machine has
-// no checkout of, and the checkouts whose own fugaro.yaml this machine could not
-// resolve — a document the strict reader refuses, no document at all, or a base
-// branch the policy node did not answer. It is the same walk `fugaro models rm`
-// makes over the same set (modelsModelPinned), and every read in it is local
-// except one: the project's own base branch, which is a launch's layer 3 and is
-// read from the policy node only when neither layer above it names one
-// (accountsRmRefs, basebranch.go's projectBaseBranchErr).
-//
-// The document judged is the COMMITTED one and never the working tree, because
-// the committed file is what the next run of the repository resolves its account
-// from (project_job.go's agentAtRef: "never the network and never the working
-// tree"). A checkout whose working tree has the line removed while the branch it
-// was made from still names the account is exactly the state this check has to
-// see: a coding agent's session owns that working tree, and its edits are
-// uncommitted until someone pushes them. No ref a session's own file picks is
-// read either — accountsRmCommittedYAML says why — and a name only the working
-// tree carries is therefore not a referrer this command reports: the committed
-// read is what fails, and its failure is the unknown this check refuses a
-// session on and warns the owner about. The conservative direction is the only
-// one available here: a document this machine could not read is never scored
-// clean, and every ref the runs of the repository can be cut from
-// (accountsRmRefs) is read rather than one of them, with the base branch each
-// of those documents names read beside it (accountsRmCommittedYAML).
-//
-// unseen, unread and unresolved are three of the ways this machine can come up
-// short, and they are not the same: no checkout here — no row at all, or a row
-// whose directory is gone — means the question was never asked, which is a
-// warning (refusing on it would refuse every machine that does not hold every
-// checkout of the project); a checkout that IS there and whose own file does not
-// resolve, or whose base branch could not be resolved to read it at, is a value
-// the gate cannot read at plan time, which is a refusal and never a pass
-// (managed spec §4.1); and a checkout whose committed file WAS read here is not
-// that value either in a coding agent's session, which is what session below
-// decides. state is the fourth, and it is not a repository at all: the document
-// that says which checkouts this machine holds could not be read, so not one row
-// of the walk below could be established.
-//
-// session is whether the caller is a coding agent's session (the marker
-// agentMarker reads). It decides one thing and it is the whole of the difference
-// a session makes to the walk: a repository whose committed file this machine
-// read out of its own checkout is unresolved there, because the ref that read
-// resolves is a ref the checkout holds — refs/remotes/origin/<ref> and the
-// branch of the same name (project_job.go's checkoutFugaroYAMLAtRef) — and a
-// session owns that checkout and can point such a ref at a commit that hides the
-// name, which makes a clean local read indistinguishable from a forged one.
-// accountsRmRules carries the refusal, and the owner's own run keeps the warning
-// and the write: it is the owner's own checkout, and a checkout's
-// committed file is what the runs of the repository resolve their account from.
-//
-// The file is read through config.AgentOf and not through a resolved config:
-// agent.oauth_token is repository-scope, so the file's own bytes are the whole
-// answer, and a repository whose file leans on the project layer for something
-// else is one this command can still read.
-func accountsRmRepos(ctx context.Context, env *cloudEnv, name string, session bool) accountsRmReferrers {
-	read := accountsRmReferrers{session: session}
-	lc := env.lc
-	checkouts, err := localcfg.LoadCheckouts(os.Getenv)
-	if err != nil {
-		// The record of this machine's own checkouts is there and wrong, which
-		// LoadCheckouts refuses to hand back as "nothing recorded" — and taking
-		// it for an empty one is the whole harm: every enrolled repository
-		// becomes one this machine does not hold, the warning, and the question
-		// of what any of them names is never asked, so the gate finds no
-		// referrer and no unread checkout and admits a session to the one-way
-		// delete (the same error is a hard refusal in settings_set.go's read of
-		// the same file, and checkouts.go says why a corrupt document is not an
-		// empty one). Nothing was read here, so nothing is scored clean: the
-		// document is the unknown, and an unknown is the refusal a session gets
-		// and the warning the owner reads.
-		return accountsRmReferrers{state: err.Error()}
-	}
-	remembered := map[string]string{}
-	for _, c := range checkouts.ProjectCheckouts(lc.Name) {
-		remembered[localcfg.CheckoutIdentity{Provider: c.Provider, Repo: c.Repo}.Key()] = checkoutPath(c)
-	}
-	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
-		dir := remembered[checkoutKeyFor(repo, remembered)]
-		if dir == "" {
-			read.unseen = append(read.unseen, repo)
-			continue
-		}
-		// A row whose directory is not there any more is the same answer as a
-		// repository this machine never checked out (config_list.go's `missing`):
-		// there is no checkout here to read, so the question of what it names was
-		// never asked — which is the warning below and not the refusal an
-		// unreadable DOCUMENT gets.
-		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-			read.unseen = append(read.unseen, repo)
-			continue
-		}
-		refs, err := accountsRmRefs(ctx, env, repo)
-		if err != nil {
-			// The base branch this repository's runs are cut from could not be
-			// resolved (basebranch.go's projectBaseBranchErr), so the refs to read
-			// the committed file at are unknown and no read below happened. That is
-			// the same unknown an unreadable document is — the file that answers was
-			// not reached either way — and never the default: a policy node main
-			// stands in for would score a repository clean at a branch no run of it
-			// uses, which is the value this check may not resolve its way past.
-			read.unread = append(read.unread, repo)
-			continue
-		}
-		// Every ref a run of this repository can be cut from is read, and with each
-		// of those documents the branch it names as its base — beside it and never
-		// in its place, because a run reads its account out of the file at the ref
-		// it is cut from (accountsRmCommittedYAML). The answer is the referrer when
-		// ANY of them names the account, before the read that did not answer: a name
-		// at a ref the runs use is a fact, while an unread document beside it is the
-		// absence of one, and a repository that is both is reported as what it is —
-		// a referrer, and therefore a refusal for a session and a warning for the
-		// owner either way.
-		var failed bool
-		seen := map[string]bool{}
-		queue := slices.Clone(refs)
-		for len(queue) > 0 {
-			ref := queue[0]
-			queue = queue[1:]
-			if seen[ref] {
-				continue
-			}
-			seen[ref] = true
-			data, base, err := accountsRmCommittedYAML(ctx, dir, ref)
-			if err != nil {
-				failed = true
-				continue
-			}
-			// agent.oauth_token is retired (D4383) and names no account: only
-			// whether the file reads is asked.
-			if _, ok := config.AgentOf(data); !ok {
-				failed = true
-				continue
-			}
-			if base != "" && !seen[base] {
-				queue = append(queue, base)
-			}
-		}
-		switch {
-		case failed:
-			read.unread = append(read.unread, repo)
-		case session:
-			read.unresolved = append(read.unresolved, repo)
-		}
-	}
-	return read
-}
-
-// accountsRmRefs is the refs a run of this repository can be cut from, as this
-// machine reads them: the base branch the launch's own layers below the file
-// name, and — beside it, never instead of it — the ref a launch from this
-// working directory is cut from (newRunRef's answer, which is the branch this
-// checkout is on when origin has it and it is not that base).
-//
-// The base is layersBaseBranch's answer and not a second resolution of the same
-// config: that function is the launch's own for these layers, so the local
-// config's repos.<r>.base_branch, the installation config's own base_branch and
-// the base_branch the published policy node carries are all read here exactly as
-// a launch reads them. Resolving the first two by hand is what this check did
-// before, and it read main on an installation whose default lives only in the
-// policy node — a repository naming the account at the policy's branch was
-// scored clean, the gate admitted a session's removal and the one-way delete
-// ran while every run of it stopped at launch. What is deliberately NOT read is
-// the one layer above these: the working directory's own file (basebranch.go's
-// layer 1), which belongs to the session that owns the tree and can write a
-// git.base_branch into it uncommitted — accountsRmCommittedYAML says why a ref
-// that file picks is not one this check resolves.
-//
-// The base branch alone is not the question this check asks. A run with no
-// --ref launched from a checkout of a pushed branch other than the base is cut
-// from THAT branch (run_ref.go), and it is the common case: the person standing
-// in the branch the account's removal is about. A checkout whose base branch
-// file is clean while the branch it is on names the account is therefore a
-// repository every run launched from here stops on, and judging only the base
-// would score it clean, admit a session's removal and run the one-way delete
-// while those runs keep stopping at launch.
-//
-// The ref a launch would use is taken from newRunRef itself rather than
-// re-derived, so this check cannot drift from the launch it is judging; its
-// warning line is a launch's and is dropped here.
-//
-// The base comes from layersBaseBranchErr and not from layersBaseBranch: the
-// read that resolves the project's layer can fail, and the launcher's own
-// function folds that failure into main (basebranch.go's projectBaseBranchErr
-// says why a launch may). A base this check could not read is not main and is
-// not any other branch either — it is the ref the file was never read at, and
-// an error here scores the repository unread rather than clean (accountsRmRepos).
-func accountsRmRefs(ctx context.Context, env *cloudEnv, repo string) ([]string, error) {
-	base, err := env.layersBaseBranchErr(ctx, repo)
-	if err != nil {
-		return nil, err
-	}
-	refs := []string{base}
-	if launched := newRunRef(ctx, repo, base, io.Discard); launched != base {
-		refs = append(refs, launched)
-	}
-	return refs, nil
-}
-
-// accountsRmCommittedYAML reads a repository's committed fugaro.yaml at one ref
-// the way a run of it reads that file: the blob at ref, out of the checkout's
-// object database, through the reader the launch uses (readFugaroYAMLAtRef,
-// which is git cat-file). An error is "this machine could not read the document
-// that answers", which is unknown and not clean. Beside the document it answers
-// the branch that document itself names as its base (config.GitBaseBranchOf),
-// which accountsRmRepos reads as a ref of its own and never in the ref's place.
-//
-// ref comes from accountsRmRefs and NEVER from the checkout's file. A launch
-// consults that file first (basebranch.go's layer 1), but it belongs to the
-// checkout a session owns: a ref it names — one this checkout may not hold at
-// all — fails the read, so a ref the file picks is a ref the same uncommitted
-// edit that hides the account can pick, and the read that then falls back to a
-// working tree without the name scores a referrer as clean. What the file may
-// not pick is the ref; the branch this checkout is ON is another matter and is
-// judged (accountsRmRefs), because that is the ref a launch from here is cut
-// from whether or not any file says so.
-//
-// The base branch is read BESIDE the ref and never in its place. A run cut from
-// ref reads its account out of the file at ref itself (project_job.go's
-// agentAtRef and projectJobAgentAuth: spec.Ref is the ref the job clones and
-// resolves, and the base a file names is what the run measures its work against
-// — a different branch, not a different document for the credential), so a file
-// at a ref a run uses that names the account is a referrer even when the branch
-// it names is clean. Reading that branch in the file's place is what scored
-// exactly that repository clean. The named branch is a ref in its own right: a
-// run with an explicit --ref names it, and there it reads its account out of
-// that branch's file, so that file is judged too — and a ref this checkout does
-// not hold is an error rather than an older copy of the file.
-func accountsRmCommittedYAML(ctx context.Context, dir, ref string) ([]byte, string, error) {
-	data, err := readFugaroYAMLAtRef(ctx, dir, ref)
-	if err != nil {
-		return nil, "", err
-	}
-	base, ok := config.GitBaseBranchOf(data)
-	if !ok || base == ref {
-		return data, "", nil
-	}
-	return data, base, nil
-}
-
-// accountsRmWarn is the whole of the protection spec §4 step 2 leaves for a
-// reference this command cannot edit (D783's shape, as `fugaro models rm` warns
-// about a pin): it names the repositories whose state it could not read at
-// all — no checkout here, a checkout whose own file did not resolve, and the
-// record of the checkouts itself when that document could not be read, which is
-// every repository at once. It is a warning and never a block — that file is a
-// repository's and not this installation's, so the owner's own edit may not be
-// stopped by one this command cannot write — and it is printed before the write
-// below, because the break it describes is one the removal makes.
-//
-// The session-only bucket is not read here: a session holding one was refused
-// by the gate before this point, and the owner's own run never fills it.
-func accountsRmWarn(cmd *cobra.Command, plan accountsRmPlan, read accountsRmReferrers) {
-	unseen, unread, state := read.unseen, read.unread, read.state
-	out := cmd.OutOrStdout()
-	if len(unseen) > 0 {
-		fmt.Fprintf(out, "warning: this machine has no checkout of %s, so a reference there is unknown: run `fugaro accounts ls` in that checkout to see it\n",
-			strings.Join(unseen, ", "))
-	}
-	if len(unread) > 0 {
-		fmt.Fprintf(out, "warning: this machine could not read the committed fugaro.yaml of %s, so a reference there is unknown: run `fugaro accounts ls` in that checkout to see it\n",
-			strings.Join(unread, ", "))
-	}
-	if state != "" {
-		fmt.Fprintf(out, "warning: this machine's record of its own checkouts could not be read (%s), so no repository's committed fugaro.yaml was checked for %s and a reference in any of them is unknown: run `fugaro accounts ls` in the checkout of each to see it\n",
-			state, pluginwire.Printable(plan.name))
-	}
-}
-
 // accountsRmSession is this command's own refusal in a coding agent's session
 // (spec §4's last line, D1181's rule): what a session reads when no gate spoke
 // at all — a project this program could not read as managed, or a mark read that
 // did not answer, the two cases a mark that cannot be read is not a permission
 // for. A managed project's gate refuses a session's `accounts rm` as a class
-// (accountsRmRules's session rule: the refs and the records its check reads are
-// the session's own), and that refusal reaches the session in the gate's own
+// (accountsRmRules), and that refusal reaches the session in the gate's own
 // words instead of this one (accountsRmGate).
 func accountsRmSession(marker string, plan accountsRmPlan, command string) error {
-	return userErr("refusing to remove %s in a coding agent's session (%s is set): this command deletes a credential, and no read a session makes is evidence about origin — the refs the referrer check resolves, this machine's record of its checkouts and the installation's own list of enrolled repositories are documents the session writes, so a clean read is the session's own word for what origin carries — nothing was read off this session, nothing was written and the secret %s is still there; run this yourself at your own terminal: %s",
+	return userErr("refusing to remove %s in a coding agent's session (%s is set): nothing was written and the secret %s is still there; run this at your own terminal: %s",
 		pluginwire.Printable(plan.name), marker, plan.secretID, command)
 }
 
@@ -958,7 +637,7 @@ func accountsRmSession(marker string, plan accountsRmPlan, command string) error
 //
 // doc is the file as this command would write it, and it is the same bytes the
 // rules were read from and the same bytes the caller applies.
-func accountsRmGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, plan accountsRmPlan, doc []byte, read accountsRmReferrers) (initflow.Managed, managedGate, error) {
+func accountsRmGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, plan accountsRmPlan, doc []byte) (initflow.Managed, managedGate, error) {
 	marker := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin()))
 	if marker == "" {
 		return initflow.Managed{}, managedGate{}, nil
@@ -989,11 +668,7 @@ func accountsRmGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config
 		// recorded.
 		return initflow.Managed{}, managedGate{}, nil
 	}
-	applied, refused := accountsRmRules(plan, read)
-	conv := managedmode.ConvergeAdmitted(doc, applied)
-	if len(refused) > 0 {
-		conv = managedmode.ConvergeRefused(doc, refused)
-	}
+	conv := managedmode.ConvergeRefused(doc, accountsRmRules(plan))
 	// This step is the ordinary edit the diff describes and not the loosened
 	// ceiling D846 reserves: the declaration's own rules refuse that one here.
 	m, err := gate.admit(ctx, conv)
@@ -1008,95 +683,12 @@ func accountsRmGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config
 	return initflow.Managed{}, managedGate{}, nil
 }
 
-// accountsRmRules are the rules the gate judges this removal by, in the words
-// the record and the refusal carry: the rules that were applied and passed, and
-// the ones that refused. They are this command's own and live here rather than
-// in internal/managed, where the SHAPE of a verdict and its one narrowing rule are
-// (D1021).
-//
-// The rule is the design's whole content for this command (managed spec §4.2,
-// D1172, D1180's row): a removal is admitted only when no repository this machine can read names it in its committed
-// agent.oauth_token — and never from a coding agent's session, whatever those
-// reads say, for the reason the last rule below gives. Each refusal names the
-// referrer it found rather than the key it would remove, and the ways the read
-// can come up short are answered differently on purpose — all of them on the
-// owner's path, where the buckets and the rules below are read as written.
-//
-// A repository this machine holds no checkout of is a warning (accountsRmWarn)
-// and not one of these refusals: refusing on it would refuse every project whose
-// checkouts are not all on this machine, and what it would prevent is a run that
-// stops at launch, which is a break the owner reads about rather than a
-// permission. A checkout whose own committed fugaro.yaml does not resolve is a
-// refusal, because there the question WAS asked and the answer could not be read
-// — "a value the gate cannot resolve at plan time" is "a refusal, never a pass"
-// (managed spec §4.1) — and a document that was not read is never scored clean,
-// so admitting on it would take the one-way delete while the repository may
-// still name the account. state is that same refusal for the third case: the
-// record of this machine's own checkouts could not be read, so no repository's
-// question was asked at all — the widest form of the value this gate may not
-// resolve, and the one that would otherwise leave a removal admitted with
-// nothing read.
-//
-// unresolved is the fourth, and it is this command's answer to a read the
-// session can write: the committed fugaro.yaml was read here and did not name
-// the account, so the walk above scored it clean — but the refs that read
-// resolved (refs/remotes/origin/<ref>, else the branch of the same name) live in
-// the checkout a coding agent's session owns, and `git commit && git update-ref
-// refs/remotes/origin/<ref> HEAD` moves one of them to a commit that hides the
-// name while every run from origin still stops at launch. Nothing this command
-// can read locally tells origin's copy from a session's forged one, so the value
-// is unresolved, and an unresolved value is a refusal and never a pass (managed
-// spec §4.1). The refusal names the repositories, so the owner's own run of the
-// same removal — which reads the same files without this rule, since the checkout
-// is theirs — is still what answers it.
-//
-// Every one of those answers the walk gives is a document the session can write,
-// which is what the last rule says: a session's removal is refused whatever the
-// buckets hold, because a rule per move is a rule per move that comes next — the
-// update-ref of the refs, the checkout moved away, its row taken out of the
-// record, the repository taken off the installation, and whichever of them no
-// version of this file has named yet. All of them write the answer this check
-// reads, so a check that writes its own answer is not a check (managed spec
-// §4.1), and the refusal says which documents those are rather than which one
-// was used. It is the only rule that fires for a session and no other path: the
-// owner reads the same buckets as warnings, and the sentence the write prints.
-func accountsRmRules(plan accountsRmPlan, read accountsRmReferrers) (applied, refused []string) {
-	unread, state := read.unread, read.state
-	if len(unread) > 0 {
-		refused = append(refused, "this machine holds a checkout of "+strings.Join(unread, ", ")+" and could not read the committed fugaro.yaml its agent.oauth_token resolves from, so whether it names "+pluginwire.Printable(plan.name)+" is a value this step cannot resolve at plan time, and an unresolved value is a refusal and never a pass (managed spec §4.1)")
-	}
-	if len(read.unresolved) > 0 {
-		refused = append(refused, "this machine holds a checkout of "+strings.Join(read.unresolved, ", ")+" and read the committed fugaro.yaml its agent.oauth_token resolves from, but the ref that read resolved is one this checkout holds (refs/remotes/origin/<ref>, else the branch of the same name) and a coding agent's session owns that checkout: `git commit && git update-ref refs/remotes/origin/<ref> HEAD` moves such a ref to a commit that does not name "+pluginwire.Printable(plan.name)+", so whether origin's copy still names it is a value this step cannot resolve at plan time, and an unresolved value is a refusal and never a pass (managed spec §4.1)")
-	}
-	if state != "" {
-		refused = append(refused, "this machine's record of its own checkouts could not be read ("+state+"), so no repository's committed fugaro.yaml was checked for "+pluginwire.Printable(plan.name)+": whether any of them names it is a value this step cannot resolve at plan time, and an unresolved value is a refusal and never a pass (managed spec §4.1)")
-	}
-	// A session is refused whatever the walk above found, and this rule is the
-	// class the three above are instances of: every document a referrer check
-	// reads is one the session writes — the committed file through the refs the
-	// session's own checkout holds (refs/remotes/origin/<ref>, else the branch
-	// of the same name, project_job.go's checkoutFugaroYAMLAtRef), the record of
-	// which checkouts this machine holds (a missing or emptied one is
-	// EmptyCheckouts, not an error), and the installation's own list of enrolled
-	// repositories, which is what decides which questions are asked at all. Each
-	// move was reproduced before it was answered: `git update-ref` on the
-	// remote-tracking ref, the checkout moved away or its row taken out, and the
-	// repository taken off the installation. Closing them one at a time is what
-	// this rule replaces — the next one would be the one the last fix did not
-	// name — so a session's removal is refused as an unresolved value rather
-	// than admitted on a check that writes its own answer, which is managed spec
-	// §4.1's rule and not an exception to it. The way out — the same removal in
-	// the owner's own terminal window — follows the class statement instead of
-	// closing the rule, because the gate prints each rule through safetext.Field
-	// (512 runes, elided): a session that reads its refusal reads the two things
-	// it acts on, and the sentence the owner reads in full is the record.
-	if read.session {
-		refused = append(refused, "no read a coding agent's session makes is evidence about origin, so run `"+accountsRmCommand(plan)+"` in your own terminal window, where the same removal prints every reference it finds before it goes ahead: the committed fugaro.yaml it reads is the copy at refs/remotes/origin/<ref> (else the branch of the same name) in a checkout the session owns, the record of which checkouts this machine holds is a document the session writes, and so is the installation's own list of enrolled repositories — so whether a repository still names "+pluginwire.Printable(plan.name)+" is a value this step cannot resolve at plan time in a session, and an unresolved value is a refusal and never a pass (managed spec §4.1)")
-	}
-	if len(unread) == 0 && len(read.unresolved) == 0 && state == "" && !read.session {
-		applied = append(applied, "no repository this machine holds a checkout of names "+pluginwire.Printable(plan.name)+" in the committed agent.oauth_token of its fugaro.yaml")
-	}
-	return applied, refused
+// accountsRmRules is why the gate refuses a coding agent's session, the only
+// caller it judges: the removal deletes a credential, which is the owner's. No
+// repository is read for a reference: every fugaro.yaml key that named an
+// account is retired and dropped (config.Scopes).
+func accountsRmRules(plan accountsRmPlan) []string {
+	return []string{"a coding agent's session removes no credential: run `" + accountsRmCommand(plan) + "` in your own terminal window"}
 }
 
 // accountsRmWhat is the sentence the run prints before it makes any of them
@@ -1487,6 +1079,12 @@ func publishedPolicyUses(ctx context.Context, lc *localcfg.Config, name string) 
 	return account || p.DefaultClaudeAccount == name || slices.Contains(slices.Collect(maps.Values(p.ClaudeAccountStages)), name), true
 }
 
+// accountsReportRow is one line of the accounts commands' closing block. The
+// space before rest is outside the column, so a long name never runs into it.
+func accountsReportRow(w io.Writer, label, value, rest string) {
+	fmt.Fprintf(w, "%-10s%-17s %s\n", label, pluginwire.Printable(value), rest)
+}
+
 // accountsRmReport is the command's answer: one block naming what each step
 // did, read off what happened, and then the one line that says what is left.
 //
@@ -1497,9 +1095,7 @@ func publishedPolicyUses(ctx context.Context, lc *localcfg.Config, name string) 
 // the reader could not reach) are named as what they are.
 func accountsRmReport(cmd *cobra.Command, stages map[string]initflow.StageResult, plan accountsRmPlan, secret string, carried bool, why string, held bool) {
 	w := cmd.OutOrStdout()
-	row := func(label, value, rest string) {
-		fmt.Fprintf(w, "%-10s%-18s%s\n", label, pluginwire.Printable(value), rest)
-	}
+	row := func(label, value, rest string) { accountsReportRow(w, label, value, rest) }
 	gone := "claude_accounts." + pluginwire.Printable(plan.name) + " removed"
 	if plan.typed {
 		gone += ", and credentials." + pluginwire.Printable(plan.name) + " with it"
