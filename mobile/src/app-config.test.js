@@ -125,6 +125,12 @@ const DECLARED = Object.freeze({
       iosShareExtensionName: 'Fugaro Share',
       androidIntentFilters: ['text/*'],
     }],
+    ['expo-camera', {
+      cameraPermission: 'Fugaro uses the camera to scan a pairing code.',
+      microphonePermission: false,
+      recordAudioAndroid: false,
+    }],
+    './with-optional-camera.js',
   ],
   ios: {
     ...CONFIG.expo.ios,
@@ -133,7 +139,7 @@ const DECLARED = Object.freeze({
   },
   android: {
     ...CONFIG.expo.android,
-    blockedPermissions: ['com.google.android.gms.permission.AD_ID'],
+    blockedPermissions: ['com.google.android.gms.permission.AD_ID', 'android.permission.RECORD_AUDIO'],
     intentFilters: [INVITE_INTENT_FILTER],
   },
 });
@@ -623,6 +629,7 @@ test('a resolved config removes the advertising-id permission Android reads', ()
   // pins is the permission removal and nothing else.
   assert.deepEqual(resolveConfig(CONFIG.expo, {}).android.blockedPermissions, [
     'com.google.android.gms.permission.AD_ID',
+    'android.permission.RECORD_AUDIO',
   ]);
   // ... once, and without dropping a permission a later base config blocked:
   // the list is appended to, not replaced. Mutation: assign the array instead

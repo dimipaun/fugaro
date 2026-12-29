@@ -18,6 +18,8 @@ export const STEPS = Object.freeze({
   SCAN: 'scan',
   /** The person refused the camera. */
   CAMERA_OFF: 'camera-off',
+  /** The camera may be used and did not start: the phone may have none. */
+  CAMERA_FAILED: 'camera-failed',
   /** Who the invitation is for and which host it names. Nothing was sent. */
   OFFER: 'offer',
   /** The invited account is not signed in on this phone. */
@@ -275,6 +277,9 @@ export function createPairing({ ports, projects, scanner = null }) {
     scan,
     scanned(text) {
       if (snapshot.step === STEPS.SCAN) begin(text);
+    },
+    cameraFailed() {
+      if (snapshot.step === STEPS.SCAN) go(STEPS.CAMERA_FAILED);
     },
     openSettings: () => scanner.openSettings(),
     /** Ask the project about the invitation on screen. */

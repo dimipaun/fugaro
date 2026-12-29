@@ -74,7 +74,9 @@
 // straight from Expo's linking module, and the share hook is given only the
 // share extension's own links: it looks for its text anywhere in one (#7318).
 // The module is reached through `expo`, because `expo-linking` is not a
-// dependency of this app but of `expo-share-intent`.
+// dependency of this app but of `expo-share-intent`. `expo-crypto` and
+// `expo-camera` are required inside the guard and not imported: each one's import
+// throws in a build that lacks its native half, and that build must still open.
 //
 // **The voice session's wiring, added 2026-11-13 (VS1.3).** The session is
 // built here too, and *only* here: §5's port is handed in and never imported
@@ -91,7 +93,9 @@ import { useShareIntent } from 'expo-share-intent';
 import React, { createElement, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   AccessibilityInfo,
+  AppState,
   BackHandler,
+  Linking,
   Platform,
   Pressable,
   SafeAreaView,
@@ -115,6 +119,7 @@ import {
 import { createAccounts, createAccountsScreen } from './src/accounts-screen/index.js';
 import { createFirstScreen } from './src/app/first-screen.js';
 import { createRoot } from './src/app/root.js';
+import { ensureSecureRandom } from './src/app/secure-random.js';
 import { createGuardedStartup } from './src/app/startup.js';
 import { FakeAudioIn, FakeStt, FakeTts, createVoicePipeline } from './src/audio/index.js';
 import { PairedListStore } from './src/continuity/index.js';
@@ -125,6 +130,7 @@ import {
   createPairedProjects,
   createPairing,
   createPairingScreen,
+  createScanner,
   isPageOpen,
   watchInviteLinks,
 } from './src/pairing-screen/index.js';
@@ -266,10 +272,16 @@ registerRootComponent(startup.root(() => {
     const projectStore = new ProjectSessionStore(keychain);
     const projects = createPairedProjects({ identities, list: new PairedListStore({ port: keychain }), projectStore, deviceKey });
     const { fetch } = globalThis;
-    // No `scanner`: the app has no camera package, so no scan is offered.
+    const scanner = createScanner({
+      React: { createElement, useEffect, useState },
+      AppState,
+      Linking,
+      load: () => require('expo-camera'),
+    });
     const pairing = createPairing({
       ports: { identities, assertionFor: createAssertionFor({ identities, fetch }), deviceKey, projectStore, ed25519, fetch },
       projects,
+      scanner,
     });
     const accounts = createAccounts({
       identities,
@@ -282,7 +294,11 @@ registerRootComponent(startup.root(() => {
     watchInviteLinks({ linking, onLink: pairing.open });
 
     const primitives = { React: { createElement }, View, Text, TextInput, Pressable, ScrollView };
-    const pairingScreen = createPairingScreen({ ...primitives, pairing: guarded('pairing this phone', pairing) });
+    const pairingScreen = createPairingScreen({
+      ...primitives,
+      pairing: guarded('pairing this phone', pairing),
+      Camera: scanner?.View,
+    });
     const accountsScreen = createAccountsScreen({ ...primitives, accounts: guarded('the accounts', accounts), onBack: pairing.back });
     const refreshAccounts = startup.guard('reading the accounts', accounts.refresh);
 
@@ -331,10 +347,11 @@ registerRootComponent(startup.root(() => {
       },
     };
   };
-  // A device key needs a secure random source, which the phone's engine lacks
-  // until a package supplies it, and the identity store needs the build's API
-  // key. Without either, the first screen says that this build cannot pair.
-  const canPair = IDENTITY_SERVICE.apiKey !== null && typeof globalThis.crypto?.getRandomValues === 'function';
+  // A device key needs a secure random source, which is set up here, before
+  // anything can create a key, and the identity store needs the build's API key.
+  // Without either, the first screen says that this build cannot pair.
+  const canPair = IDENTITY_SERVICE.apiKey !== null
+    && ensureSecureRandom(globalThis, () => require('expo-crypto').getRandomValues);
   const pairingPages = canPair ? createPairingPages() : { home: null };
 
   // **The voice session (VS1.3), and every stand-in it is built from.** VS1.2's

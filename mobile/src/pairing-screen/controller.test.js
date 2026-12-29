@@ -323,6 +323,15 @@ test('a code is scanned only after a tap, and pairs with the pairing call alone'
   await pairing.scan();
   pairing.scanned('https://example.test/');
   assert.equal(pairing.state().refusal.title, 'Not a pairing code');
+  assert.equal(JSON.stringify(pairing.state()).includes('example.test/'), false, 'what the code holds is not shown');
+
+  pairing.cameraFailed();
+  assert.equal(step(pairing), STEPS.REFUSED, 'a camera already left changes nothing');
+  await pairing.scan();
+  pairing.cameraFailed();
+  assert.equal(step(pairing), STEPS.CAMERA_FAILED);
+  await pairing.scan();
+  assert.equal(step(pairing), STEPS.SCAN);
   assert.equal((await build(t)).pairing.canScan, false);
 });
 

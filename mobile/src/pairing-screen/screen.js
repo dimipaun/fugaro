@@ -42,7 +42,7 @@ const STYLES = Object.freeze({
   name: { fontSize: 13 },
   value: { fontSize: 15, fontWeight: '600' },
   text: { fontSize: 14, lineHeight: 20 },
-  camera: { minHeight: 320 },
+  camera: { height: 320 },
   button: { minHeight: 48, borderRadius: 13, borderWidth: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   primary: { backgroundColor: '#17a8e6', borderColor: '#17a8e6' },
   label: { fontSize: 15, fontWeight: '600' },
@@ -51,6 +51,7 @@ const STYLES = Object.freeze({
 const TITLES = Object.freeze({
   [STEPS.SCAN]: 'Scan a code',
   [STEPS.CAMERA_OFF]: 'The camera is off',
+  [STEPS.CAMERA_FAILED]: 'The camera didn’t start',
   [STEPS.OFFER]: 'You have an invitation',
   [STEPS.ACCOUNT]: 'Add the invited account',
   [STEPS.CHECKING]: 'Checking the invitation',
@@ -144,7 +145,7 @@ export function createPairingScreen({ React, View, Text, Pressable, ScrollView, 
       case STEPS.SCAN:
         return [
           say('how', 'Point the camera at the code your admin shows you.'),
-          h(View, { type: S.CAMERA, key: S.CAMERA, style: STYLES.camera }, h(Camera, { onCode: (text) => pairing.scanned(text) })),
+          h(View, { type: S.CAMERA, key: S.CAMERA, style: STYLES.camera }, h(Camera, { onCode: (text) => pairing.scanned(text), onFail: () => pairing.cameraFailed() })),
           cancel,
         ];
       case STEPS.CAMERA_OFF:
@@ -152,6 +153,12 @@ export function createPairingScreen({ React, View, Text, Pressable, ScrollView, 
           status(),
           button(S.SETTINGS, 'Open Settings', () => pairing.openSettings(), true),
           button(S.SCAN, 'Try again', () => pairing.scan()),
+          cancel,
+        ];
+      case STEPS.CAMERA_FAILED:
+        return [
+          announce('Try again, or open the invitation link instead.'),
+          button(S.SCAN, 'Try again', () => pairing.scan(), true),
           cancel,
         ];
       case STEPS.OFFER:
