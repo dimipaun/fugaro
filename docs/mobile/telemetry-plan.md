@@ -909,8 +909,10 @@ iPhones carry no ML Kit, so its rows are not here. Nothing is used for tracking.
   the app has none. Play's form also asks for a web address for it.
 - **The saved list of paired projects** (ids, addresses, key fingerprints) is linked to the
   account, and neither form has a type that names it.
-- **Sharing.** The project a person pairs with receives their email address and account id. Whether
-  that is Play's exempt "user-initiated" transfer or sharing.
+
+**Sharing: No**, on Play's form. The project a person pairs with receives their email address and
+account id because they pair with it, and Play does not count a transfer the person starts and
+expects.
 
 **The label and Play's form are answered from one document** — this section — so the two
 stores cannot be answered differently, which is the failure a reader would never catch.

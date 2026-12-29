@@ -1091,7 +1091,7 @@ added or removed without this sentence moving fails there:
     What the page is, and the four answers that decide it: a **preview badge** over the headline
     (D240's third condition), **every bullet marked** shipped or planned, the two states rendered
     as two lists with their own headings and the mark repeated on each card (D240's second
-    condition, D241's answer — *shipped* is status and spend, *planned* is the roster, switching
+    condition, D241's answer — *shipped* is the demo, *planned* is status and spend, the roster, switching
     by name, the wake word, QR pairing and the three roles), the **wake word's row saying where
     the listening and the recognition happen** (D242: on the phone, and the page names no speech
     service and no cloud, because the local/remote switch is design only and not built), and
@@ -1333,7 +1333,7 @@ added or removed without this sentence moving fails there:
     The ceiling is a ceiling, not a floor — a page with no lead region is a page D188's
     definition does not describe, and this gate says nothing about how much a page's first
     section should say.
-  - **Words per page:** 2920 words. Every word a reader sees inside `main` — command blocks
+  - **Words per page:** 2979 words. Every word a reader sees inside `main` — command blocks
     and code spans included, since the ceiling is a claim about the page rather than about
     its prose — counted by `budget.mjs`'s own reader, which reads a page the way
     `test/lib/html.mjs`'s `textOf` does (a script or style body is not text, an image's

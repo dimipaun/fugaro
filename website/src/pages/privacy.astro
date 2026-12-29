@@ -446,14 +446,17 @@ const repo = site.facts.repository
           service the Fugaro project runs on Google Cloud. Pairing, and bringing a project back on
           a new phone, depend on it. Google's Firebase Authentication keeps the account for the
           Fugaro project: the email address and whether it is confirmed, a hash of the password,
-          an account identifier, and when it was created and last used.
+          an account identifier, and when it was created and last used. It also processes the
+          phone's user agent and IP address. Firebase Authentication runs in the United States.
+          Google says it keeps logged IP addresses for a few weeks, and the rest until the account
+          is deleted, then removes it from live and backup systems within 180 days.
         </p>
         <p>
           To pair, the service signs a two-minute proof of your address for the project's address,
           and keeps no copy. If the project allows it, the service also keeps an encrypted list of
           the projects you paired — each one's identifier, address and key fingerprint, and which
           of your accounts paired it — so a new phone can bring them back. No run, message or
-          repository reaches it. Google's logs of the requests hold the phone's IP address. A
+          repository reaches it. Google's logs of these requests hold the phone's IP address. A
           project whose mobile service is on reads the service's public keys.
         </p>
         <p>

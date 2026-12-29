@@ -545,7 +545,7 @@ test('the date reading refuses the year and the month the plan names, and only w
     `a year in the page's own <title> was not refused:\n  ${title.join('\n  ')}`,
   )
   const description = dateFailures(
-    html.replace('name="description" content="Your runs\'', 'name="description" content="Coming in 2027: your runs\''),
+    html.replace('name="description" content="Your Fugaro runs', 'name="description" content="Coming in 2027: your Fugaro runs'),
   )
   assert.ok(
     description.some((one) => /^the page's description carries the four-digit year/.test(one)),

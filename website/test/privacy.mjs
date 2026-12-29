@@ -654,7 +654,7 @@ export const REACHED_BY_PHONE = Object.freeze([
     section: "The phone app's sign-in",
     owedBy: ({ identitySource }) => /\burl: 'https:/.test(identitySource),
     because: 'mobile/src/identity/config.js names a service the Fugaro project runs',
-    says: ['the Fugaro project runs', 'email address', 'a hash of the password', 'an account identifier', 'encrypted list of the projects you paired', 'IP address', 'which a browser does not send'],
+    says: ['the Fugaro project runs', 'email address', 'a hash of the password', 'an account identifier', 'encrypted list of the projects you paired', 'user agent and IP address', 'in the United States', 'within 180 days', 'which a browser does not send'],
   },
 ])
 
