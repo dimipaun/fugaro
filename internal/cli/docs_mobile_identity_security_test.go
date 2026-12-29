@@ -141,9 +141,10 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		"sealed with a symmetric Cloud KMS key whose material never leaves KMS",
 		"with the uid bound in as additional authenticated data",
 		"**No workspace session token is stored**",
+		"**The identity project also holds each person's sign-in account.**",
 		"which endpoints a person pairs with",
-		"the identity project stores nothing",
-		"an entry stored before is removed when a phone paired with the project next hears the setting; one held with another address stays until the person forgets it in the app",
+		"the identity project stores no entry",
+		"an entry stored before is removed when a phone paired with the project next hears the setting; one held with another address or key stays until the person forgets it in the app, and a phone that still has that project can save it again",
 		"at the platform's this-device-only keychain level, so no backup carries it to another phone",
 		// The O14 last-grant revocation, and the off switch.
 		"**Revoking a person's last roster grant ends their mobile access (O14).**",
@@ -220,14 +221,14 @@ func TestDocsMobileIdentitySecurityAmendsTheCloudCopy(t *testing.T) {
 // TestDocsMobileIdentitySecurityClaimsFile is D2798's third file: the website's
 // claims file carries the identity project as a runtime dependency of pairing
 // and restore, and what the synced list holds. Both are `planned`, because
-// neither is built on this tree, and a row marked `shipped` here would be the
+// neither is in a released app, and a row marked `shipped` here would be the
 // false present tense the file exists to prevent.
 func TestDocsMobileIdentitySecurityClaimsFile(t *testing.T) {
 	const path = "website/data/mobile-claims.yaml"
 	doc := readDoc(t, path)
 	for _, row := range []struct{ state, text string }{
-		{"planned", "Sign in with your own identity: pairing and restore depend on the app's identity project."},
-		{"planned", "A synced list of your paired projects — opaque ids and endpoints — so a new phone restores them."},
+		{"planned", "Sign in with your email address: pairing and restore depend on an identity service the Fugaro project runs."},
+		{"planned", "A synced list of your paired projects — ids, addresses and key fingerprints — so a new phone can bring them back."},
 	} {
 		block := "  - state: " + row.state + "\n    text: \"" + row.text + "\""
 		if !strings.Contains(doc, block) {

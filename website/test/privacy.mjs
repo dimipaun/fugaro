@@ -302,7 +302,7 @@ export const TELEMETRY_CLAIMS = Object.freeze([
   { page: 'crash', why: 'Crashlytics reports crashes, and the page may not round that to "usage"' },
   { page: 'logs, diagnostics and app performance data', why: "the allow-list the owner's ruling of 2026-10-19 settled: a crash report is the crash's logs, its diagnostics and its performance data" },
   { page: 'app-instance identifier', why: 'the identifier Firebase generates for the app instance is what the stores call "Device or other IDs", which the same ruling enumerated' },
-  { page: 'Never sent', why: "the ruling's ban list, which the page states as what never leaves the device" },
+  { page: 'Never sent in a report', why: "the ruling's ban list, and a list about the reports alone: the app's sign-in does send an address and a password" },
   { page: 'message', why: 'no message content is ever sent, and it is the first thing a reader of this page wants to know' },
   { page: 'credentials and your keys', why: "D111's two items are never sent anywhere" },
   { page: 'mailbox', why: 'nothing from the reader\'s own mailbox reaches the Fugaro project' },
@@ -637,6 +637,36 @@ export function mobileFailures({ page, secretSource, accountSource, storageSourc
     )
   }
   return out
+}
+
+/**
+ * What the page says of the two other parties the app reaches, each held to the thing in the app
+ * that makes it owed: the scanner package, and the identity service's address.
+ */
+export const REACHED_BY_PHONE = Object.freeze([
+  {
+    section: 'The phone app',
+    owedBy: ({ packageJSON }) => dependencyNames(packageJSON).includes('expo-camera'),
+    because: 'mobile/package.json declares expo-camera, whose Android scanner is Google ML Kit',
+    says: ['only to scan a pairing code', 'not saved and not sent', 'Google ML Kit', 'maker, model, system version', 'package name and version', 'an identifier for this installation', 'performance, usage and errors', 'The iPhone app does not carry it'],
+  },
+  {
+    section: "The phone app's sign-in",
+    owedBy: ({ identitySource }) => /\burl: 'https:/.test(identitySource),
+    because: 'mobile/src/identity/config.js names a service the Fugaro project runs',
+    says: ['the Fugaro project runs', 'email address', 'a hash of the password', 'an account identifier', 'encrypted list of the projects you paired', 'user agent and IP address', 'in the United States', 'within 180 days', 'which a browser does not send'],
+  },
+])
+
+/** Every part of `REACHED_BY_PHONE` the page leaves out, or []. */
+export function reachedByPhoneFailures({ page, packageJSON, identitySource }) {
+  const main = mainOf(page)
+  return REACHED_BY_PHONE.filter((one) => one.owedBy({ packageJSON, identitySource })).flatMap((one) => {
+    const text = sectionTextOf(main, one.section) ?? ''
+    return one.says.filter((words) => !text.includes(words)).map(
+      (words) => `the privacy page's ${JSON.stringify(one.section)} section does not say ${JSON.stringify(words)}: ${one.because}`,
+    )
+  })
 }
 
 // ---- 4. the update check ------------------------------------------------------------------
@@ -1412,6 +1442,16 @@ test("the phone's credentials, and where they live, are D111's two and the page'
   assert.deepEqual(failures, [], failures.join('\n'))
 })
 
+test('the page accounts for the scanner and for the identity service the phone reaches', () => {
+  const page = privacyPage().html
+  const packageJSON = repoFile('mobile/package.json')
+  const identitySource = repoFile('mobile/src/identity/config.js')
+  assert.deepEqual(reachedByPhoneFailures({ page, packageJSON, identitySource }), [])
+  assert.equal(reachedByPhoneFailures({ page: page.replaceAll('Google ML Kit', 'a library'), packageJSON, identitySource }).length, 1)
+  const noCard = page.replace("The phone app's sign-in</h3>", 'Something else</h3>').replace('The phone app&#39;s sign-in</h3>', 'Something else</h3>')
+  assert.equal(reachedByPhoneFailures({ page: noCard, packageJSON, identitySource }).length, REACHED_BY_PHONE[1].says.length)
+})
+
 test('the update check the page describes is the one internal/updatecheck and internal/cli implement', () => {
   const failures = updateCheckFailures({
     page: privacyPage().html,
@@ -1661,7 +1701,7 @@ test("the page naming a reporter the repository does not hold, or the app holdin
   // produced three while D731's package was the app's second reporter and the page named it too.
   const undeclared = JSON.parse(packageJSON)
   for (const { pkg } of APP_TELEMETRY) delete undeclared.dependencies?.[pkg]
-  const noVersion = page.replace(/Earlier builds of the app send nothing at all\./, 'The app sends these reports.')
+  const noVersion = page.replace(/Earlier builds of the app report nothing at all\./, 'The app sends these reports.')
   const unbacked = telemetryFailures({ page: noVersion, packageJSON: JSON.stringify(undeclared), planExists: false })
   assert.equal(unbacked.length, 2, unbacked.join('\n'))
   for (const product of APP_TELEMETRY.map((one) => one.product)) {
@@ -1704,7 +1744,7 @@ test("the page naming a reporter the repository does not hold, or the app holdin
   // absent, and not merely that something failed: a case that only counts failures proves a
   // sentence is refused by *a* rule, which is not the same as the rule written to hold it.
   for (const [what, gone, claim] of [
-    ['the ban list', page.replaceAll('Never sent:', 'Also sent:'), 'Never sent'],
+    ['the ban list', page.replaceAll('Never sent in a report:', 'Never sent:'), 'Never sent in a report'],
     ["where the switch is", page.replaceAll("The switch is the project's own published policy", 'There is a switch in the app settings'), "The switch is the project's own published policy"],
     ['when the reports start', page.replaceAll('nothing is sent before the app has read it', 'the app sends from its first launch'), 'nothing is sent before the app has read it'],
     ['what a reader can do instead', page.replaceAll('uninstalling the app stops them', 'the app stops them'), 'uninstalling the app stops them'],

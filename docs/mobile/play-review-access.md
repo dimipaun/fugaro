@@ -1,8 +1,8 @@
 # What to paste into the Play Console's "any other information required for access"
 
 Google Play asks for this on the app's *App content* page, next to the sign-in
-details. A reviewer cannot create a Fugaro account and cannot pair a phone with
-an installation, so the app ships a built-in demo instead: this text is what
+details. A reviewer can create an account but has no project to pair a phone
+with, so the app ships a built-in demo instead: this text is what
 tells them so, and it is short on purpose, because the field is short.
 
 The owner (who submits the release) pastes the paragraph below, unchanged.

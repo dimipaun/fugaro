@@ -17,9 +17,8 @@
  *
  *   - `website/data/mobile-claims.yaml` — one row per claim, each with the claim's `text` and
  *     its `state`, read and validated by `src/content.ts`'s `loadMobileClaims()`. The split is
- *     the owner's, bullet by bullet (D241): status and spend are **shipped**, because the job
- *     list reads both out of the Realtime Database today; the roster, switching by name, the
- *     wake word, QR pairing and the three roles are **planned**. This page renders the rows it
+ *     the owner's, bullet by bullet (D241). The demo is **shipped**; everything else,
+ *     status and spend included, is **planned**, because no screen shows it yet. This page renders the rows it
  *     is handed and writes no claim of its own — a page that restated one is the copy that
  *     drifts first (Global Constraint 6).
  *   - `website/data/mobile-screens.yaml` — the phone app's screenshots, read through
@@ -62,7 +61,7 @@ import { loadMobileClaims, loadMobileScreens } from '../content.ts'
  * reader meets at the top of the page rather than a second, unread sentence.
  */
 const LEAD =
-  "Your runs' status and spend, in your pocket. The app is in progress: every line below says whether it is here today or still to come."
+  "Your Fugaro runs, in your pocket. The app is in progress: every line below says whether it is here today or still to come."
 
 // The claims, and the two lists the page renders them in. The rows come in as the data file
 // writes them; the split into the two states is this page's only reading of them.

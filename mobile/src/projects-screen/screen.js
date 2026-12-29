@@ -59,7 +59,7 @@ const removeQuestion = ({ id, remembered }) => `Remove ${id} from this phone onl
   ? 'It stays in your account. You can bring it back, unless an admin must approve each phone.'
   : 'To use it here again, you may need a new invitation or code.'}`;
 
-const forgetQuestion = ({ id, host }) => `Forget ${id} at ${host} for all your phones? Phones already paired with it keep working.`;
+const forgetQuestion = ({ id, host }) => `Forget ${id} at ${host} for all your phones? A phone that still has it keeps working, and can save it again.`;
 
 /** What the page says of the account's list, or null. */
 function savedOf({ remembered }, conflicts) {
@@ -202,7 +202,7 @@ export function createProjectsScreen({ React, View, Text, Pressable, ScrollView,
       const row = openRow(state);
       const conflicts = conflictsOf(state, row);
       const [word, body, action] = wordsOf(row);
-      const known = [['Your role', row.role], ['Account', accountOf(row)], ['State', word]].filter(([, value]) => value !== null);
+      const known = [['Address', row.host], ['Your role', row.role], ['Account', accountOf(row)], ['State', word]].filter(([, value]) => value !== null);
       return h(
         ScrollView,
         { type: S.ROOT, key: S.ROOT, style: [STYLES.page, { backgroundColor: C.page }], contentContainerStyle: STYLES.content },

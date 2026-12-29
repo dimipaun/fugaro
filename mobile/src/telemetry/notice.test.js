@@ -95,7 +95,7 @@ const PAGE_CLAUSES = [
   'The reports are read to find and fix crashes, and for nothing else',
   'The switch is the project\'s own published policy',
   'nothing is sent before the app has read it',
-  'Never sent: the contents of any message, anything from your installation or its mailbox, your credentials and your keys',
+  'Never sent in a report: the contents of any message, anything from your installation or its mailbox, your credentials and your keys',
   'The app carries no advertising identifier',
 ];
 
