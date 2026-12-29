@@ -398,3 +398,39 @@ func TestRebaseCancelIsRecordedAsOne(t *testing.T) {
 		})
 	}
 }
+
+// TestRebaseCancelDuringALandingPushRecordsIt: a SIGTERM once the host has the
+// rebased branch but before git returns ends the run cancelled, at the head it
+// pushed and saying so.
+func TestRebaseCancelDuringALandingPushRecordsIt(t *testing.T) {
+	h := followUpHarness(t, "", nil, commitOnly("feature"), review("ship", 0))
+	commitToRemote(t, h.harness, func(dir string) {
+		testutil.WriteFiles(t, dir, map[string]string{"feature.txt": "the base's side\n"})
+	})
+	h.followUpRecipe(t, followID, runID, "Put it back on main.", rebaseTask(t))
+	h.deps.CancelPoll = time.Hour
+	mark := filepath.Join(t.TempDir(), "landed")
+	hook := "#!/bin/sh\ntouch " + mark + "\nexec sleep 3 >/dev/null 2>&1\n"
+	if err := os.WriteFile(filepath.Join(h.remote, "hooks", "post-receive"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go func() {
+		for ctx.Err() == nil {
+			if _, err := os.Stat(mark); err == nil {
+				_ = h.store.RequestCancelNow(context.Background())
+				stop()
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}()
+	h.agent.steps = []step{resolveTheConflict}
+	rec, err := runner.Run(ctx, h.deps)
+	if err != nil || rec.Status != runstore.StatusCancelled {
+		t.Fatalf("rec = %+v, err = %v", rec, err)
+	}
+	if tip := h.remoteTip(t); rec.PushedHead != tip || rec.HeadSHA != tip || !strings.Contains(rec.Reason, tip[:7]+" was pushed") {
+		t.Fatalf("tip = %s, pushed_head = %s, head_sha = %s, reason = %q", tip, rec.PushedHead, rec.HeadSHA, rec.Reason)
+	}
+}

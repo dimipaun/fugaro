@@ -127,6 +127,10 @@ const interruptedPrefix = "interrupted (execution stopped)"
 // execution was stopped at once: fugaro cancel --now.
 const cancelNowPrefix = "cancelled (stopped by fugaro cancel --now)"
 
+// cancelPrefix is cancelNowPrefix for a marker that is not a --now one: the
+// grace of a plain cancel ran out.
+const cancelPrefix = "cancelled (stopped by fugaro cancel)"
+
 // clockClass is the class of a stage that StageError says ran out of a clock,
 // "" for every other ending.
 func clockClass(stageCtx context.Context, b Budget) failure.Class {
