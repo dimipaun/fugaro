@@ -37,7 +37,7 @@ import (
 // it starts the public service (internal/cli's `credentials serve --mobile`),
 // and the default service hands in nil, which mounts the mobile routes nowhere.
 type MobileConfig struct {
-	// Pair is the pairing route's dependencies (mobile_pair.go).
+	// Pair is the pairing and invitation lookup routes' dependencies (mobile_pair.go).
 	Pair MobilePairDeps
 	// Session serves the refresh and revoke-self routes (mobile_session.go).
 	Session *MobileSession
@@ -71,7 +71,7 @@ func (m MobileConfig) validate() error {
 	case m.Pair.Minter == nil:
 		return errors.New("credsvc: the mobile service has no minter, so no pairing could mint a session")
 	case m.Pair.Invites == nil:
-		return errors.New("credsvc: the mobile service cannot read an invitation, so no pairing could spend a nonce")
+		return errors.New("credsvc: the mobile service cannot read an invitation, so no pairing could use one")
 	case m.Pair.Members == nil:
 		return errors.New("credsvc: the mobile service cannot read a member record, so no pairing could record an identity")
 	case m.Pair.Nodes == nil:
@@ -154,7 +154,7 @@ func mobileNotFound() string {
 func (s *Server) serveMobile(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case mobilesession.RoutePair, mobilesession.RouteRefresh, mobilesession.RouteRestoreChallenge,
-		mobilesession.RouteRestore, mobilesession.RouteRevokeSelf:
+		mobilesession.RouteRestore, mobilesession.RouteRevokeSelf, mobilesession.RouteInvite:
 	default:
 		s.refuse(w, http.StatusNotFound, "not_found", mobileNotFound())
 		return
@@ -165,6 +165,8 @@ func (s *Server) serveMobile(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case mobilesession.RoutePair:
 		s.mobilePair(r.Context(), w, r, s.mobile.pair)
+	case mobilesession.RouteInvite:
+		s.mobileInviteLookup(r.Context(), w, r, s.mobile.pair)
 	case mobilesession.RouteRefresh:
 		s.mobile.session.ServeRefresh(w, r)
 	case mobilesession.RouteRevokeSelf:

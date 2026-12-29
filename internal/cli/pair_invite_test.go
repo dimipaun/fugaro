@@ -21,6 +21,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox"
 	"github.com/dimipaun/fugaro/internal/mobileauth"
+	"github.com/dimipaun/fugaro/internal/mobilesession"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
@@ -102,29 +103,42 @@ func TestPairInviteIsClosedInThisRelease(t *testing.T) {
 	if code := pairRefusedCode(t, f, "--email", pairLauncher, "--role", "operator"); code != pairRefusedInviteClosed {
 		t.Fatalf("code = %q, want %q", code, pairRefusedInviteClosed)
 	}
-	if f.db.Value(pairInviteRoot) != nil || f.db.Value(pairMemberRoot) != nil || len(f.iam.SignCalls()) != 0 {
+	if f.db.Value(mobilesession.InviteRoot) != nil || f.db.Value(pairMemberRoot) != nil || len(f.iam.SignCalls()) != 0 {
 		t.Fatal("a refused invitation wrote or signed something")
 	}
 }
 
-// TestPairInviteNeedsARole is the plan's red step: naming another person's
-// email with no --role must refuse first. D226's default — the caller's own
-// role — is a role for the caller's own device, and an invitation is a role for
-// somebody else's, so nothing is defaulted for another person (D2799).
-func TestPairInviteNeedsARole(t *testing.T) {
+// TestPairInviteRoleIsTheRosters: the phone gets the role the roster gives the
+// person when it pairs, so --role is not needed and another one is refused
+// rather than printed.
+func TestPairInviteRoleIsTheRosters(t *testing.T) {
 	f := newPairFixture(t, pairMe, pairInviteEndpoint)
 	f.pairSeedConsumerKey(t)
-	if code := pairRefusedCode(t, f, "--email", pairLauncher); code != pairRefusedInviteRole {
-		t.Fatalf("code = %q, want %q", code, pairRefusedInviteRole)
+	for _, role := range []string{"viewer", "admin"} {
+		if code := pairRefusedCode(t, f, "--email", pairLauncher, "--role", role); code != pairRefusedInviteRole {
+			t.Fatalf("--role %s: code = %q, want %q", role, code, pairRefusedInviteRole)
+		}
 	}
-	if v := f.db.Value(pairInviteRoot); v != nil {
-		t.Fatalf("a refused invitation wrote an invite node: %v", v)
+	if f.db.Value(mobilesession.InviteRoot) != nil || f.db.Value(pairMemberRoot) != nil {
+		t.Fatal("a refused invitation wrote something")
 	}
-	if v := f.db.Value(pairMemberRoot); v != nil {
-		t.Fatalf("a refused invitation wrote a member record: %v", v)
+	out, _, err := pairRun(t, "--email", strings.ToUpper(pairLauncher))
+	if err != nil || !strings.Contains(out, "invited "+pairLauncher+": role operator") {
+		t.Fatalf("an invitation with no --role: %v\n%s", err, out)
 	}
-	if n := len(f.iam.SignCalls()); n != 0 {
-		t.Fatalf("a refused invitation minted %d token(s)", n)
+}
+
+// TestPairInviteNeedsTheMobileService: a code for a service that is off would
+// look like a broken one.
+func TestPairInviteNeedsTheMobileService(t *testing.T) {
+	f := newPairFixture(t, pairMe, pairInviteEndpoint)
+	f.pairSeedConsumerKey(t)
+	f.pairSeedMobile(false)
+	if code := pairRefusedCode(t, f, "--email", pairLauncher); code != pairRefusedInviteMobileOff {
+		t.Fatalf("code = %q, want %q", code, pairRefusedInviteMobileOff)
+	}
+	if f.db.Value(mobilesession.InviteRoot) != nil || f.db.Value(pairMemberRoot) != nil {
+		t.Fatal("a refused invitation wrote something")
 	}
 }
 
@@ -134,10 +148,10 @@ func TestPairInviteNeedsARole(t *testing.T) {
 func TestPairInviteNeedsAnAdmin(t *testing.T) {
 	f := newPairFixture(t, pairLauncher, pairInviteEndpoint)
 	f.pairSeedConsumerKey(t)
-	if code := pairRefusedCode(t, f, "--email", pairMe, "--role", "viewer"); code != pairRefusedInviteAdmin {
+	if code := pairRefusedCode(t, f, "--email", pairMe); code != pairRefusedInviteAdmin {
 		t.Fatalf("code = %q, want %q", code, pairRefusedInviteAdmin)
 	}
-	if v := f.db.Value(pairInviteRoot); v != nil {
+	if v := f.db.Value(mobilesession.InviteRoot); v != nil {
 		t.Fatalf("a refused invitation wrote an invite node: %v", v)
 	}
 }
@@ -157,17 +171,6 @@ func TestPairInviteNeedsARosterGrant(t *testing.T) {
 	}
 }
 
-// TestPairInviteRoleAboveTheRosterRefused: the role is the roster's (O14), so
-// --role may lower it and never raise it. An invitation carrying a role above
-// the one the roster grants would put authority on a phone that no grant bounds.
-func TestPairInviteRoleAboveTheRosterRefused(t *testing.T) {
-	f := newPairFixture(t, pairMe, pairInviteEndpoint)
-	f.pairSeedConsumerKey(t)
-	if code := pairRefusedCode(t, f, "--email", pairLauncher, "--role", "admin"); code != pairRefusedInviteAbove {
-		t.Fatalf("code = %q, want %q", code, pairRefusedInviteAbove)
-	}
-}
-
 // TestPairInviteKeepsD224Refusal: the invitation resolves its role through the
 // same D224 resolution the pairing does, so an address whose allowlist entry
 // already carries a role the invitation disagrees with is refused rather than
@@ -175,8 +178,8 @@ func TestPairInviteRoleAboveTheRosterRefused(t *testing.T) {
 func TestPairInviteKeepsD224Refusal(t *testing.T) {
 	f := newPairFixture(t, pairMe, pairInviteEndpoint)
 	f.pairSeedConsumerKey(t)
-	f.pairSeedDeviceFor("m~AAAA", "phone-a", pairLauncher, "operator")
-	if code := pairRefusedCode(t, f, "--email", pairLauncher, "--role", "viewer"); code != pairRefusedRoleDisagrees {
+	f.pairSeedDeviceFor("m~AAAA", "phone-a", pairLauncher, "admin")
+	if code := pairRefusedCode(t, f, "--email", pairLauncher); code != pairRefusedRoleDisagrees {
 		t.Fatalf("code = %q, want %q", code, pairRefusedRoleDisagrees)
 	}
 }
@@ -202,7 +205,7 @@ func TestPairInviteNeedsAnEndpoint(t *testing.T) {
 	if code := pairRefusedCode(t, f, "--email", pairLauncher, "--role", "operator"); code != pairRefusedInviteEndpoint {
 		t.Fatalf("code = %q, want %q", code, pairRefusedInviteEndpoint)
 	}
-	if v := f.db.Value(pairInviteRoot); v != nil {
+	if v := f.db.Value(mobilesession.InviteRoot); v != nil {
 		t.Fatalf("a refused invitation wrote an invite node: %v", v)
 	}
 }
@@ -218,7 +221,7 @@ func TestPairInviteNeedsTheConsumerKey(t *testing.T) {
 	if code := pairRefusedCode(t, f, "--email", pairLauncher, "--role", "operator"); code != pairRefusedInviteKey {
 		t.Fatalf("code = %q, want %q", code, pairRefusedInviteKey)
 	}
-	if v := f.db.Value(pairInviteRoot); v != nil {
+	if v := f.db.Value(mobilesession.InviteRoot); v != nil {
 		t.Fatalf("a refused invitation wrote an invite node: %v", v)
 	}
 }
@@ -290,11 +293,12 @@ func TestPairInviteWritesTheInviteAndTheMember(t *testing.T) {
 	// write, keyed by the address so a second invitation for one person
 	// replaces the first rather than piling up.
 	inviteKey := pairAddressKey(t, pairLauncher)
-	node, ok := f.db.Value(pairInviteRoot + "/" + inviteKey).(map[string]any)
+	invitePath := mobilesession.InvitePath(inviteKey, mobilesession.InviteSlotAdmin)
+	node, ok := f.db.Value(invitePath).(map[string]any)
 	if !ok {
-		t.Fatalf("no invite node at %s/%s: %v", pairInviteRoot, inviteKey, f.db.Value(pairInviteRoot))
+		t.Fatalf("no invite node at %s: %v", invitePath, f.db.Value(mobilesession.InviteRoot))
 	}
-	nodeWant := []string{"accepted_providers", "at", "email", "expires_at", "nonce", "role", "v"}
+	nodeWant := []string{"email", "expires_at", "issued_by", "nonce_hash", "v"}
 	nodeGot := make([]string, 0, len(node))
 	for k := range node {
 		nodeGot = append(nodeGot, k)
@@ -303,16 +307,12 @@ func TestPairInviteWritesTheInviteAndTheMember(t *testing.T) {
 	if !slices.Equal(nodeGot, nodeWant) {
 		t.Fatalf("the invite node carries %v, want %v", nodeGot, nodeWant)
 	}
-	if node["email"] != pairLauncher || node["role"] != "operator" || node["nonce"] != nonce {
-		t.Fatalf("the invite node is %v, want the email, the role and the payload's nonce", node)
+	if node["email"] != pairLauncher || node["nonce_hash"] != mobilesession.InviteNonceHash(nonce) {
+		t.Fatalf("the invite node is %v, want the email and the hash of the payload's nonce", node)
 	}
-	expires := pairT0.Add(pairInviteLifetime).UTC().Format(time.RFC3339)
+	expires := pairT0.Add(mobilesession.InviteLifetime).UTC().Format(time.RFC3339)
 	if node["expires_at"] != expires || invited.ExpiresAt != expires {
 		t.Fatalf("the invitation expires at %v / %v, want %s (O4's ten minutes)", node["expires_at"], invited.ExpiresAt, expires)
-	}
-	providers, _ := node["accepted_providers"].([]any)
-	if len(providers) != len(pairInviteProviders()) {
-		t.Fatalf("the invite node's accepted_providers = %v, want %v", node["accepted_providers"], pairInviteProviders())
 	}
 
 	// The member record: the address and nothing else. No role copy (the role
@@ -369,7 +369,7 @@ func TestPairInviteWritesTheInviteAndTheMember(t *testing.T) {
 	if len(doc.Refused) != 0 || len(doc.Warnings) != 0 {
 		t.Fatalf("the document carries refused/warnings: %+v", doc)
 	}
-	if !slices.Equal(doc.Wrote, []string{pairMemberRoot + "/" + memberKey, pairInviteRoot + "/" + inviteKey}) {
+	if !slices.Equal(doc.Wrote, []string{pairMemberRoot + "/" + memberKey, invitePath}) {
 		t.Fatalf("the document's wrote = %v, want the member record and the invite node", doc.Wrote)
 	}
 	if !slices.Equal(doc.AcceptedProviders, pairInviteProviders()) {
@@ -406,6 +406,28 @@ func TestPairInviteLeavesAMemberRecordAlone(t *testing.T) {
 	member, _ := f.db.Value(pairMemberRoot + "/" + memberKey).(map[string]any)
 	if member["provider"] != "google.com" || member["sub"] != "provider-subject-1" {
 		t.Fatalf("the invitation rewrote the member record: %v", member)
+	}
+}
+
+// TestPairInviteReplacesTheAdminSlotAlone: a second invitation replaces the first,
+// and the code the person asked for themselves stays (R1). A node an earlier
+// release left at the address stops nothing.
+func TestPairInviteReplacesTheAdminSlotAlone(t *testing.T) {
+	f := newPairFixture(t, pairMe, pairInviteEndpoint)
+	f.pairSeedConsumerKey(t)
+	key := pairAddressKey(t, pairLauncher)
+	f.db.Set(mobilesession.InviteRoot+"/"+key, map[string]any{"v": 1, "email": pairLauncher, "role": "operator"})
+	self, admin := mobilesession.InvitePath(key, mobilesession.InviteSlotSelf), mobilesession.InvitePath(key, mobilesession.InviteSlotAdmin)
+	f.db.Set(self, map[string]any{"v": 2, "nonce_hash": "the-member's-own"})
+	f.db.Set(admin, map[string]any{"v": 2, "nonce_hash": "an-earlier-one", "used_by": "an-attempt"})
+	if _, _, err := pairRun(t, "--email", pairLauncher, "--role", "operator", "--json"); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := f.db.Value(self).(map[string]any); v["nonce_hash"] != "the-member's-own" {
+		t.Errorf("the member's own code is %v, want it untouched", v)
+	}
+	if v, _ := f.db.Value(admin).(map[string]any); v["nonce_hash"] == "an-earlier-one" || v["used_by"] != nil {
+		t.Errorf("the admin's slot is %v, want a fresh invitation", v)
 	}
 }
 
@@ -486,7 +508,7 @@ func TestPairInviteLeavesTheOwnAddressAlone(t *testing.T) {
 	if _, _, err := pairRunIn(t, token.Fingerprint(pairKeyBytes), "--email", pairMe, "--json"); err != nil {
 		t.Fatalf("a pairing naming the operator's own address: %v", err)
 	}
-	if v := f.db.Value(pairInviteRoot); v != nil {
+	if v := f.db.Value(mobilesession.InviteRoot); v != nil {
 		t.Fatalf("a pairing of the operator's own address wrote an invite node: %v", v)
 	}
 	if v := f.db.Value(pairMemberRoot); v != nil {

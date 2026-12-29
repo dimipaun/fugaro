@@ -10,9 +10,10 @@
 
 import { isHttpsEndpoint } from '../continuity/index.js';
 import { IDENTITY_SERVICE } from './config.js';
+import { HTTP_CODES, bounded } from './http.js';
+import { isLapsed } from './lapsed.js';
 
 const ROUTE = '/assertion';
-const TIMEOUT_MS = 15_000;
 
 /** A compact JWS, which is all the app checks: the project verifies it. */
 const JWS_RE = /^[\w-]+\.[\w-]+\.[\w-]+$/;
@@ -33,13 +34,20 @@ export const ASSERTION_CODES = Object.freeze({
   BAD_ENDPOINT: 'bad-endpoint',
   /** A request that names no ID token. */
   BAD_TOKEN: 'bad-token',
-  /** A 200 whose body carries no assertion. */
-  BAD_RESPONSE: 'bad-response',
-  /** The request could not be made at all. */
-  NETWORK: 'network',
-  /** The service did not answer in time. */
-  TIMEOUT: 'timeout',
+  /** `BAD_RESPONSE` is also a 200 whose body carries no assertion. */
+  ...HTTP_CODES,
 });
+
+/** Why the port gave no assertion, as far as a person can act on it. */
+export const ASSERTION_REFUSALS = Object.freeze({
+  /** The phone is offline, or the service did not answer in time. */
+  NETWORK: 'network',
+  /** The account's session is over: only a new sign-in helps. */
+  SIGN_IN_AGAIN: 'sign-in-again',
+  ABSENT: 'assertion-absent',
+});
+
+const UNREACHED = Object.freeze([HTTP_CODES.NETWORK, HTTP_CODES.TIMEOUT]);
 
 function refuse(code, field) {
   return Object.freeze({ ok: false, code, field });
@@ -53,51 +61,23 @@ function safeJson(body) {
   }
 }
 
-/** One answer's status and body, or the refusal of a request that failed or ran out of time. */
-async function send(url, init, fetch, timeoutMs) {
-  const controller = new AbortController();
-  let timer;
-  const expired = new Promise((resolve) => {
-    timer = setTimeout(() => {
-      // Resolved before the abort, so the rejection it causes cannot win the race.
-      resolve(refuse(ASSERTION_CODES.TIMEOUT, 'network'));
-      controller.abort();
-    }, timeoutMs);
-  });
-  const answered = (async () => {
-    try {
-      const response = await fetch(url, { ...init, signal: controller.signal });
-      return { ok: true, status: response.status, body: await response.text() };
-    } catch {
-      // What the platform threw is not carried: it may quote the request.
-      return refuse(ASSERTION_CODES.NETWORK, 'network');
-    }
-  })();
-  try {
-    return await Promise.race([answered, expired]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /** Ask the identity service for one assertion: `{ ok, assertion }`, or a refusal. */
-export async function requestAssertion({ serviceUrl, idToken, audience, challenge, fetch, timeoutMs = TIMEOUT_MS }) {
+export async function requestAssertion({ serviceUrl, idToken, audience, challenge, fetch, timeoutMs }) {
   if (!isHttpsEndpoint(serviceUrl)) return refuse(ASSERTION_CODES.BAD_ENDPOINT, 'serviceUrl');
   if (typeof idToken !== 'string' || idToken === '') return refuse(ASSERTION_CODES.BAD_TOKEN, 'idToken');
   if (typeof audience !== 'string' || audience === '') return refuse(ASSERTION_CODES.INVALID_REQUEST, 'audience');
   if (typeof challenge !== 'string' || challenge === '') return refuse(ASSERTION_CODES.INVALID_REQUEST, 'challenge');
-  const answer = await send(
-    `${serviceUrl}${ROUTE}`,
-    {
+  const answer = await bounded(
+    (signal) => fetch(`${serviceUrl}${ROUTE}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ audience, challenge }),
       // Another host's answer is not the identity service's, and no cookie goes with a token.
       redirect: 'error',
       credentials: 'omit',
-    },
-    fetch,
-    timeoutMs,
+      signal,
+    }),
+    { timeoutMs },
   );
   if (!answer.ok) return answer;
   const parsed = safeJson(answer.body);
@@ -110,10 +90,15 @@ export async function requestAssertion({ serviceUrl, idToken, audience, challeng
   return Object.freeze({ ok: true, assertion });
 }
 
+function noAssertion(code, signInAgain) {
+  if (signInAgain) return refuse(ASSERTION_REFUSALS.SIGN_IN_AGAIN, 'assertion');
+  return refuse(UNREACHED.includes(code) ? ASSERTION_REFUSALS.NETWORK : ASSERTION_REFUSALS.ABSENT, 'assertion');
+}
+
 /**
  * The `assertionFor` port over the identities the phone holds (`IdentityStore`):
- * `async ({ audience, challenge, identityId }) => assertion | null`. Null is the
- * port's one refusal, which both callers report as an absent assertion.
+ * `async ({ audience, challenge, identityId }) => assertion | { ok: false, code }`,
+ * the code being one of `ASSERTION_REFUSALS`.
  */
 export function createAssertionFor({ identities, fetch }) {
   if (typeof identities?.idToken !== 'function') throw new TypeError('an identity store is required');
@@ -124,9 +109,9 @@ export function createAssertionFor({ identities, fetch }) {
       held = await identities.idToken(identityId);
     } catch {
       // Not carried: what the store threw may quote a token.
-      return null;
+      return refuse(ASSERTION_REFUSALS.ABSENT, 'assertion');
     }
-    if (!held.ok) return null;
+    if (!held.ok) return noAssertion(held.code, isLapsed(held));
     const signed = await requestAssertion({
       serviceUrl: IDENTITY_SERVICE.url,
       idToken: held.idToken,
@@ -134,6 +119,6 @@ export function createAssertionFor({ identities, fetch }) {
       challenge,
       fetch,
     });
-    return signed.ok ? signed.assertion : null;
+    return signed.ok ? signed.assertion : noAssertion(signed.code, signed.code === ASSERTION_CODES.UNVERIFIED_ID_TOKEN);
   };
 }

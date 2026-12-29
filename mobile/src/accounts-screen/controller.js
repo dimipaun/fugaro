@@ -11,8 +11,7 @@
 // did not confirm is kept by name for as long as the app runs, and nothing says
 // "signed out" while one is.
 
-import { SECURE_STORE_CODES } from '../accounts/index.js';
-import { IDENTITY_CODES, PROVIDERS, PROVIDER_CODES } from '../identity/index.js';
+import { IDENTITY_CODES, PROVIDERS, isLapsed } from '../identity/index.js';
 import { signOutEverywhere } from '../session/index.js';
 
 /** What a row says about its account. */
@@ -30,18 +29,6 @@ export const NOTICES = Object.freeze({
   SIGN_OUT_INCOMPLETE: 'The sign-out didn’t finish. Unlock the phone and try again.',
   SIGNED_OUT: 'This phone is signed out everywhere.',
 });
-
-/**
- * Firebase's reasons that mean the stored session is over. Any other refusal (a
- * quota, an outage) says nothing about it, and a new sign-in would not help.
- */
-const LAPSED_REASONS = Object.freeze(['TOKEN_EXPIRED', 'INVALID_REFRESH_TOKEN', 'USER_NOT_FOUND', 'USER_DISABLED']);
-
-function isLapsed(answer) {
-  if (answer.ok) return false;
-  if (answer.code === IDENTITY_CODES.SESSION_ABSENT || answer.code === SECURE_STORE_CODES.UNREADABLE) return true;
-  return answer.code === PROVIDER_CODES.SIGN_IN_REFUSED && LAPSED_REASONS.includes(answer.reason);
-}
 
 function titleOf(identity) {
   if (identity.relay) return 'Hidden Apple address';

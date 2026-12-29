@@ -93,6 +93,7 @@ export const ASK_YOUR_ADMIN = 'Only your admin can add this phone to an installa
 /**
  * What the screen says is missing. Deliberately not "something went wrong":
  * nothing has, and a new install is the normal case (D114's list starts empty).
+ * Said only by a build with no pairing screen, which is the one it is true of.
  */
 export const NO_INSTALLATION = 'No installation yet. Pairing a phone to an installation is not part of this build yet, so there is nothing real to show here.';
 
@@ -156,7 +157,7 @@ export function createFirstScreen(options) {
       // instead of the control below (the header's "What the sentence may never
       // do").
       React.createElement(Text, { type: FIRST_SCREEN.ASK_YOUR_ADMIN }, ASK_YOUR_ADMIN),
-      React.createElement(Text, { type: FIRST_SCREEN.HINT }, NO_INSTALLATION),
+      pairingScreen === null ? React.createElement(Text, { type: FIRST_SCREEN.HINT }, NO_INSTALLATION) : null,
       React.createElement(Text, { type: FIRST_SCREEN.HINT }, DEMO_HINT),
       React.createElement(
         Pressable,

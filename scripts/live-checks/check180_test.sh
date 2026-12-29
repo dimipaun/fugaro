@@ -87,7 +87,7 @@ SECRET_ID='fugaro-project-sandbox-creds-bundle-9f3c1a'
 
 # Every fact key the run's block must carry, whatever it measured.
 BLOCK_KEYS=(installation checkouts inputs xtrace U1 U2 store update run-a run-b author-a author-b
-  U4-approve-a U4-merge-a U4-approve-b U4-merge-b U3 live-test rotation second-machine
+  U4-approve-a U4-merge-a U4-approve-b U4-merge-b U3 live-test rotation
   restore)
 
 # --------------------------------------------------------------------- the fake
@@ -116,7 +116,7 @@ doctor)
 creds)
   cat >/dev/null
   if [ "$mode" = store-refused ]; then
-    echo "bitbucket-token has no project_secrets.bitbucket-token.allow_data_to entry in this local config" >&2
+    echo "this identity may not add the bundle container fugaro-project-sandbox-creds-bundle-9f3c1a in project sandbox-p: these commands work with the owner's own project IAM" >&2
     exit 1
   fi
   # A store is a NEW VERSION of the container, not a call: the fake `gcloud`
@@ -127,40 +127,10 @@ creds)
   id=$(cat "$state/secret-id" 2>/dev/null || echo fugaro-project-sandbox-creds-bundle-9f3c1a)
   n=$(cat "$state/versions-$id" 2>/dev/null || echo 0)
   printf '%s' "$((n + 1))" >"$state/versions-$id"
-  echo "stored bitbucket-token"
+  echo "version $((n + 1)) (replaced version $n, now disabled)"
   exit 0
   ;;
 update)
-  case "$*" in
-  *--plan-only*)
-    # The plan is about the checkout it was given: a plan taken against
-    # whatever directory the check happened to start in is the bug this log is
-    # here to catch.
-    printf 'plan-cwd=%s\n' "$PWD" >>"$log"
-    if [ "$mode" = second-plan-hides-the-token ]; then
-      echo "plan: nothing is missing for this repository"
-    else
-      echo "plan: Still missing for sandbox/one: fugaro secrets set bitbucket-token --repo sandbox/one"
-    fi
-    exit 0
-    ;;
-  *--config-only*)
-    # Which credentials the seeded machine was handed, and from where. The
-    # check replaces HOME with a scratch home, so an ADC the check did not name
-    # would be looked for inside that empty home and found nowhere; the fake
-    # records the two variables the CLI's own order reads
-    # (internal/cli/adcpath.go), so the test can pin that the owner's own
-    # directory came through BY PATH and that the scratch home's is never used.
-    printf 'config-only-cloudsdk=%s config-only-adc=%s\n' \
-      "${CLOUDSDK_CONFIG:-}" "${GOOGLE_APPLICATION_CREDENTIALS:-}" >>"$log"
-    if [ "$mode" = second-seed-fails ]; then
-      echo "the installation's outputs could not be read" >&2
-      exit 1
-    fi
-    echo "wrote the local config from the installation's outputs"
-    exit 0
-    ;;
-  esac
   # The plain installation update: where it ran is the reading the check's
   # checkout gate and its `fugaro run` launches turn on, so the fake records its
   # own working directory rather than the check asserting a path it chose.
@@ -175,9 +145,10 @@ update)
     exit 1
   fi
   if [ "$mode" = update-asks ]; then
-    echo "Still missing for sandbox/one: run \`fugaro secrets set bitbucket-token --repo sandbox/one\`"
+    printf '%s\n' "Still missing for sandbox/one:" "  bitbucket-token: the Bitbucket access token" "    fugaro creds set bitbucket-token"
     exit 0
   fi
+  [ "$mode" = update-unchecked ] && echo "warning: git credential not checked (the bundle could not be read): run \`fugaro creds ls\` in your own terminal"
   echo "update: nothing to do"
   exit 0
   ;;
@@ -341,7 +312,7 @@ if [ "${1:-}" = "secrets" ] && [ "${2:-}" = "versions" ]; then
   }
   i=1
   while [ "$i" -le "$n" ]; do
-    one_version "$i" ENABLED
+    if [ "$i" -eq "$n" ]; then one_version "$i" ENABLED; else one_version "$i" DISABLED; fi
     i=$((i + 1))
   done
   exit 0
@@ -757,9 +728,8 @@ scratch_of() { # dir — the scratch directory the run announced
 # expect_store_argv DIR WHAT COUNT — every `creds set bitbucket-token` call
 # the run made, pinned to the value write the register documents. The fake
 # `fugaro` logs its own argv, so this reads what the check actually ran rather
-# than a string the check printed: `--yes` is the POLICY write's flag and the
-# CLI refuses it on a value write (D1171), so a store carrying it stops the
-# check at that step — and the rotation could then only ever read FAIL.
+# than a string the check printed: `creds set` takes no --yes and no --dry-run,
+# so a store carrying either stops the check at that step.
 expect_store_argv() {
   local dir=$1 what=$2 want=$3 lines bad
   lines=$(grep -c '^creds set bitbucket-token' "$dir/fugaro.log" 2>/dev/null || true)
@@ -769,31 +739,8 @@ expect_store_argv() {
   fi
   bad=$(grep '^creds set bitbucket-token' "$dir/fugaro.log" \
     | grep -v -x -F 'creds set bitbucket-token --project sandbox' | tr '\n' ';' || true)
-  [ -z "$bad" ] || fail "$what: a store call reads '$bad', want exactly 'creds set bitbucket-token --project sandbox': a value write refuses --yes and --dry-run (D1171), and the value goes in on stdin"
+  [ -z "$bad" ] || fail "$what: a store call reads '$bad', want exactly 'creds set bitbucket-token --project sandbox': the value goes in on stdin"
   [ "${lines:-0}" -eq "$want" ] || fail "$what: the run made $lines store call(s), want $want"
-}
-
-# expect_seed_argv DIR WHAT CHECKOUT — the second machine's TWO commands,
-# argument for argument, from the fake `fugaro`'s own log.
-#
-# The seed writes the scratch home's local config, and the CLI CONFIRMS that
-# write at a real terminal (internal/cli/init.go: writeLocalConfig ->
-# confirmOrdinary). No flag stands in for the person any more, so the seed runs
-# at the check's own terminal and its argv carries nothing for the write: a
-# `--yes` on it would be a flag the CLI refuses, and the check's row would read
-# FAIL instead of PASS. The fake cannot model the terminal, because it is the
-# CLI that reads it; the argv is the only place the test can hold the seed, which
-# is why it is pinned here. The second command is the opposite case:
-# `--plan-only` creates nothing, so it confirms nothing, and the plan is about
-# the allow-listed checkout rather than the current directory.
-expect_seed_argv() { # dir what checkout
-  local dir=$1 what=$2 checkout=$3 seed plan
-  seed=$(grep '^update .*--config-only' "$dir/fugaro.log" 2>/dev/null || true)
-  [ "$seed" = "update --gcp-project sandbox-p --region us-east5 --name sandbox --config-only" ] \
-    || fail "$what: the seed ran as '${seed:-nothing at all}', want exactly 'update --gcp-project sandbox-p --region us-east5 --name sandbox --config-only': the seed WRITES the scratch home's local config, the CLI confirms that write at a real terminal (init.go's writeLocalConfig -> confirmOrdinary), and no flag stands in for the person — the check runs at the owner's terminal, so the seed inherits it"
-  plan=$(grep '^update .*--plan-only' "$dir/fugaro.log" 2>/dev/null || true)
-  [ "$plan" = "update --plan-only" ] \
-    || fail "$what: the plan ran as '${plan:-nothing at all}', want exactly 'update --plan-only': --plan-only creates nothing so it confirms nothing, and it is run in the allow-listed checkout (which the log's own (in …) records) rather than in the directory the check was launched from"
 }
 
 # expect_runs_polled DIR WHAT LAUNCHES — how the check read each run's row.
@@ -816,13 +763,11 @@ expect_runs_polled() {
 
 # --------------------------------------------------------------- the tests
 # The all-PASS run: EVERY criterion is measured, which is what makes the block's
-# last line PASS and the exit status 0. --merge measures U4's merge,
-# --new-token-file measures the rotation, and --gcloud-config hands the second
-# machine the owner's own ADC by path, so the seeded `update --config-only` has
-# something to read the installation with. One criterion fewer and the run is
+# last line PASS and the exit status 0. --merge measures U4's merge and
+# --new-token-file measures the rotation. One criterion fewer and the run is
 # INCOMPLETE (test_unmeasured_criteria_are_not_a_pass below).
 test_happy_path() {
-  RUN180_ARGS=(--merge --new-token-file "$work/happy/token2" --gcloud-config "$work/happy/gcloudconfig")
+  RUN180_ARGS=(--merge --new-token-file "$work/happy/token2")
   run180 happy
   expect_status "$status" 0 "happy path"
   expect_block_keys "$out" "happy path"
@@ -845,7 +790,6 @@ test_happy_path() {
   expect_contains "$out" "FACT U3: PASS — " "happy path: the probe repository"
   expect_contains "$out" "FACT live-test: PASS — " "happy path: the live test"
   expect_contains "$out" "FACT rotation: PASS — " "happy path with --new-token-file: the rotation is measured"
-  expect_contains "$out" "FACT second-machine: PASS — " "happy path: the second machine"
   expect_contains "$out" "FACT restore: PASS — " "happy path: the Restore"
 
   # The live test's own contract: the check put the REAL token in that one
@@ -855,11 +799,6 @@ test_happy_path() {
   # the rotation's): every criterion was measured, so every step ran.
   expect_store_argv "$work/happy" "happy path: the store" 2
   expect_runs_polled "$work/happy" "happy path" 3
-  # The run only reaches an all-PASS if the second machine really was seeded: the
-  # seed's own argv is what says so, and it carries no flag that would stand in
-  # for the person at the terminal.
-  expect_seed_argv "$work/happy" "happy path: the second machine's commands" "$work/happy/checkout-a"
-
   assert_no_secret "$work/happy" "happy path"
 
   # Cleanup on success: the scratch directory and the files holding the
@@ -882,7 +821,7 @@ test_happy_path() {
 # existed, and `fugaro runs ls` after it would have been refused the same way.
 test_the_commands_run_in_their_checkouts() {
   local dir=$work/cwd log
-  RUN180_ARGS=(--merge --new-token-file "$dir/token2" --gcloud-config "$dir/gcloudconfig")
+  RUN180_ARGS=(--merge --new-token-file "$dir/token2")
   run180 cwd
   expect_status "$status" 0 "the commands run in their checkouts"
   log=$(cat "$dir/fugaro.log")
@@ -903,19 +842,16 @@ test_the_commands_run_in_their_checkouts() {
 
 # A step that could NOT verify its criterion must not read as a pass. Without
 # --merge and --new-token-file there is nothing that can measure U4's merge or
-# the rotation, and the same run also has to seed the second machine with an ADC
-# it can actually read the installation with. An UNVERIFIED row inside a block
+# the rotation. An UNVERIFIED row inside a block
 # whose last line said PASS, and whose status was 0, is the check reporting an
 # answer it never got — so the block's last line says INCOMPLETE and the status
 # is 3, and both are read here.
 test_unmeasured_criteria_are_not_a_pass() {
-  RUN180_MODE=second-seed-fails
   run180 unmeasured
   expect_status "$status" 3 "a run that finished with criteria left unmeasured"
   expect_block_keys "$out" "a run that finished with criteria left unmeasured"
   expect_contains "$out" "FACT U4-merge-a: UNVERIFIED — " "without --merge: the merge is not claimed as measured"
   expect_contains "$out" "FACT rotation: UNVERIFIED — " "without --new-token-file: the rotation says what to pass"
-  expect_contains "$out" "FACT second-machine: UNVERIFIED — " "a seeded command that cannot read the installation: the row says what it could not measure"
   # The rows that WERE measured still read as they were measured: a criterion
   # left open does not turn the ones that passed into failures.
   expect_contains "$out" "FACT run-a: PASS — " "a run that finished with criteria left unmeasured: the runs still passed"
@@ -930,18 +866,13 @@ test_unmeasured_criteria_are_not_a_pass() {
 }
 
 test_dry_run_touches_nothing() {
-  RUN180_ARGS=(--dry-run --gcloud-config "$work/dry/gcloudconfig")
+  RUN180_ARGS=(--dry-run)
   run180 dry
   expect_status "$status" 0 "dry run"
   expect_contains "$out" "This is the PLAN" "dry run: the plan"
   expect_contains "$out" "--dry-run touches nothing" "dry run: what it promises"
   expect_contains "$out" "sandbox/one" "dry run: the repositories it would use"
-  # The plan says where the second machine's credentials come from, and the flag
-  # is the one that names it: a plan that hid the ADC would leave the owner to
-  # find out at the last step that the seeded machine had nothing to read the
-  # installation with.
-  expect_contains "$out" "gcloud config  --gcloud-config $work/dry/gcloudconfig" \
-    "dry run: the second machine's credentials, by path"
+  expect_contains "$out" "needs a master branch in sandbox/one" "dry run: the live test's base branch"
   expect_absent "$out" "CHECK 180 RESULT" "dry run: no block for a plan"
   expect_absent "$out" "FACT " "dry run: no facts"
   [ ! -s "$work/dry/fugaro.log" ] || fail "dry run: fugaro was called: $(cat "$work/dry/fugaro.log")"
@@ -962,7 +893,7 @@ test_the_plan_and_the_usage_need_no_cloud_tools() {
   local tools=/usr/bin:/bin
   mkdir -p "$work/plan-no-tools/home"
   status=0
-  out=$(env PATH="$tools" HOME="$work/plan-no-tools/home" GOOGLE_APPLICATION_CREDENTIALS= CLOUDSDK_CONFIG= \
+  out=$(env PATH="$tools" HOME="$work/plan-no-tools/home" \
     bash "$script" --dry-run \
     --installation sandbox --token-file "$work/plan-no-tools/token" \
     --repo "sandbox/one=$work/plan-no-tools/one" --repo "sandbox/two=$work/plan-no-tools/two" \
@@ -990,7 +921,7 @@ test_the_workspace_guard() {
   local tools=/usr/bin:/bin
   mkdir -p "$work/ws-default/home"
   status=0
-  out=$(env PATH="$tools" HOME="$work/ws-default/home" GOOGLE_APPLICATION_CREDENTIALS= CLOUDSDK_CONFIG= \
+  out=$(env PATH="$tools" HOME="$work/ws-default/home" \
     bash "$script" --dry-run \
     --installation sandbox --token-file "$work/ws-default/token" \
     --repo "dimi_bmb/one=$work/ws-default/one" --repo "dimi_bmb/two=$work/ws-default/two" \
@@ -1158,7 +1089,7 @@ test_store_refused() {
     "a store that is refused: what stopped the run"
   expect_contains "$out" "FACT store: FAIL — not reached" \
     "a store that is refused: the row the store could not write"
-  expect_contains "$out" "allow_data_to" "a store that is refused: the reason the CLI gave"
+  expect_contains "$out" "may not add the bundle container" "a store that is refused: the reason the CLI gave"
   expect_absent "$out" "$TOKEN_SENTINEL" "a store that is refused: the value"
   # Nothing after the store ran: no update, no run.
   expect_absent "$(cat "$work/store-refused/fugaro.log")" "run --repo" "a store that is refused: no run was launched"
@@ -1174,6 +1105,13 @@ test_update_asking_for_a_token_is_a_fail() {
   # The runs still happened: the check reports the reading it could not make
   # rather than stopping, because the rest of the block is still a measurement.
   expect_contains "$out" "FACT run-a: PASS" "an update that asks for a token: the run still ran"
+}
+
+test_an_update_that_could_not_read_the_bundle_is_unverified() {
+  RUN180_MODE=update-unchecked
+  run180 update-unchecked
+  expect_status "$status" 3 "an update that could not read the bundle"
+  expect_contains "$out" "FACT update: UNVERIFIED" "an update that could not read the bundle: the fact"
 }
 
 test_a_run_that_does_not_push_is_a_fail() {
@@ -1222,7 +1160,7 @@ test_approve_and_merge() {
 }
 
 test_rotation() {
-  RUN180_ARGS=(--new-token-file "$work/rotation/token2" --merge --gcloud-config "$work/rotation/gcloudconfig")
+  RUN180_ARGS=(--new-token-file "$work/rotation/token2" --merge)
   run180 rotation
   expect_status "$status" 0 "the rotation"
   expect_contains "$out" "FACT rotation: PASS" "the rotation: the fact"
@@ -1253,7 +1191,7 @@ test_rotation() {
   # The old value still accepted by Bitbucket: the criterion is NOT measured, and
   # the row has to say so rather than claim the new version is in use. With the
   # old token live, a run launched after the store pushes exactly the same way —
-  # a job still mounting the old value, or a pinned version — so the check may
+  # a service still serving the old value — so the check may
   # not launch one and call the result a rotation. The fake's `old-token-live`
   # mode is the owner who has not revoked yet, and the run is INCOMPLETE: the
   # rotation's row is the one thing this run measured wrongly before.
@@ -1303,105 +1241,6 @@ test_rotation() {
   expect_contains "$out" "was not found once" "a container listing that names none: the reason"
 }
 
-# The second machine runs the CLI in a scratch home, so the ONE thing it has to
-# borrow is the owner's Application Default Credentials — handed to it BY PATH.
-# The step's own regression was to point CLOUDSDK_CONFIG at an empty directory
-# inside that scratch home, where the CLI finds no ADC at all: the seeded command
-# then cannot read the installation and the step measures nothing. The fake
-# `fugaro` records the two variables the CLI's own order reads, so this pins
-# where the credentials came from and, just as much, that they are not copied.
-test_second_machine() {
-  local log
-  RUN180_ARGS=(--gcloud-config "$work/second-machine/gcloudconfig")
-  run180 second-machine
-  # The rotation and the merge are unmeasured here (no --new-token-file, no
-  # --merge), so the run is INCOMPLETE: what this case is about is the row.
-  expect_status "$status" 3 "the second machine"
-  expect_contains "$out" "FACT second-machine: PASS" "the second machine: the fact"
-  expect_seed_argv "$work/second-machine" "the second machine" "$work/second-machine/checkout-a"
-  log=$(cat "$work/second-machine/fugaro.log")
-  # `--gcloud-config` is the owner's own directory, named by path, and it is what
-  # the seeded machine was run with.
-  expect_contains "$log" "config-only-cloudsdk=$work/second-machine/gcloudconfig" \
-    "the second machine: the credentials it was seeded with, by path"
-  # And never the scratch home's own, which is empty: a check that pointed the
-  # CLI there would measure nothing and could not tell. The needle is the path
-  # the CLI's own order falls back to ($HOME/.config/gcloud, adcpath.go), with
-  # HOME the scratch home — a needle near it rather than that path would hold
-  # for free. Nothing was copied either: the owner's directory is the only one
-  # the run ever names, and the scratch home it might have been copied into is
-  # gone with the rest of the scratch directory.
-  expect_absent "$log" "home/.config/gcloud" \
-    "the second machine: a gcloud config inside the scratch home"
-  # The plan is taken in the allow-listed checkout's own directory — the hint
-  # plain `update` reads — not in whatever directory the check was launched
-  # from.
-  expect_contains "$log" "plan-cwd=$work/second-machine/checkout-a" \
-    "the second machine: the plan's own directory"
-
-  # The flag has to WIN over an inherited $GOOGLE_APPLICATION_CREDENTIALS, not
-  # merely be passed beside it: the CLI reads that variable BEFORE the gcloud
-  # config directory (internal/cli/adcpath.go), so an owner who has one exported
-  # — for another project, another machine — would otherwise be measuring with
-  # credentials they did not name, and the flag would decide nothing. The fake
-  # records both variables, so an empty one is a reading of that: the line ends
-  # at the variable, which a value in it would not.
-  RUN180_ARGS=(--gcloud-config "$work/second-shadowed/gcloudconfig")
-  RUN180_ENV=("GOOGLE_APPLICATION_CREDENTIALS=$work/second-shadowed/elsewhere.json")
-  run180 second-shadowed
-  expect_contains "$(cat "$work/second-shadowed/fugaro.log")" \
-    "config-only-cloudsdk=$work/second-shadowed/gcloudconfig" \
-    "the second machine with an inherited GOOGLE_APPLICATION_CREDENTIALS: the flag's own directory"
-  grep -q 'config-only-adc=$' "$work/second-shadowed/fugaro.log" \
-    || fail "the second machine with an inherited GOOGLE_APPLICATION_CREDENTIALS: it shadowed --gcloud-config, so the credentials the seeded machine was handed are not the ones the owner named: $(cat "$work/second-shadowed/fugaro.log")"
-
-  # Without the flag, CLOUDSDK_CONFIG is what the check passes through — the
-  # order of internal/cli/adcpath.go, and the flag only exists for an ADC
-  # somewhere else.
-  RUN180_ENV=("CLOUDSDK_CONFIG=$work/second-machine-env/gcloudconfig" "GOOGLE_APPLICATION_CREDENTIALS=")
-  run180 second-machine-env
-  expect_contains "$(cat "$work/second-machine-env/fugaro.log")" \
-    "config-only-cloudsdk=$work/second-machine-env/gcloudconfig" \
-    "the second machine without --gcloud-config: the environment's own CLOUDSDK_CONFIG"
-
-  # The directory the flag names holds gcloud's own ADC file, where `gcloud auth
-  # application-default login` writes it: the check has to hand the CLI the FILE
-  # and not only the directory, because the CLI reads
-  # $GOOGLE_APPLICATION_CREDENTIALS before the directory and a directory with no
-  # ADC file in it leaves the seeded command unable to read the installation —
-  # the "could not find default credentials" failure this case exists for.
-  local adcdir=$work/second-adc/gcloudconfig
-  mkdir -p "$adcdir"
-  printf '{}\n' >"$adcdir/application_default_credentials.json"
-  RUN180_ARGS=(--gcloud-config "$adcdir")
-  RUN180_ENV=("GOOGLE_APPLICATION_CREDENTIALS=" "CLOUDSDK_CONFIG=")
-  run180 second-adc
-  expect_contains "$(cat "$work/second-adc/fugaro.log")" \
-    "config-only-adc=$adcdir/application_default_credentials.json" \
-    "the second machine with an ADC file in the gcloud config directory: the file the CLI is handed"
-  grep -q 'config-only-cloudsdk= ' "$work/second-adc/fugaro.log" \
-    || fail "the second machine with an ADC file in the gcloud config directory: the directory was handed beside the file rather than instead of it, so the CLI's own order would read the file only by luck: $(cat "$work/second-adc/fugaro.log")"
-
-  RUN180_MODE=second-plan-hides-the-token
-  run180 second-hidden
-  expect_status "$status" 1 "a second machine whose plan hides the per-repository token"
-  expect_contains "$out" "FACT second-machine: FAIL" "a second machine whose plan hides the per-repository token: the fact"
-  expect_contains "$out" "D467" "a second machine whose plan hides the per-repository token: the decision it contradicts"
-  expect_contains "$(cat "$work/second-hidden/fugaro.log")" "plan-cwd=$work/second-hidden/checkout-a" \
-    "a second machine whose plan hides the per-repository token: the plan's own directory"
-
-  RUN180_MODE=second-seed-fails
-  RUN180_ARGS=(--gcloud-config "$work/second-seed-fails/gcloudconfig")
-  run180 second-seed-fails
-  expect_status "$status" 3 "a second machine that could not be seeded"
-  expect_contains "$out" "FACT second-machine: UNVERIFIED" "a second machine that could not be seeded: the fact"
-  expect_contains "$out" "U5 is NOT measured by this run" "a second machine that could not be seeded: what is left open"
-  # The row names the flag to pass, so the owner can fix the one thing that
-  # stopped it rather than reading an UNVERIFIED row with no way forward.
-  expect_contains "$out" "--gcloud-config <dir>" "a second machine that could not be seeded: the way forward"
-  expect_last_line "$out" "CHECK 180 RESULT: INCOMPLETE (exit 3)" "a second machine that could not be seeded: the block's last line"
-}
-
 test_live_test() {
   RUN180_ENV=("FAKE180_GO_MODE=fail")
   run180 live-fail
@@ -1434,7 +1273,7 @@ test_hostile_endpoint_prints_nothing_it_was_given() {
 
 test_doctor_exit_1_is_an_answer() {
   RUN180_MODE=doctor-warns
-  RUN180_ARGS=(--merge --new-token-file "$work/doctor-warns/token2" --gcloud-config "$work/doctor-warns/gcloudconfig")
+  RUN180_ARGS=(--merge --new-token-file "$work/doctor-warns/token2")
   run180 doctor-warns
   expect_status "$status" 0 "doctor exits 1: the document it printed is the answer"
   expect_contains "$out" "FACT installation: PASS — " "doctor exits 1: the installation is read"
@@ -1568,11 +1407,11 @@ t test_token_file_complaints
 t test_cleanup_survives_an_unset_home
 t test_store_refused
 t test_update_asking_for_a_token_is_a_fail
+t test_an_update_that_could_not_read_the_bundle_is_unverified
 t test_a_run_that_does_not_push_is_a_fail
 t test_probe_reach
 t test_approve_and_merge
 t test_rotation
-t test_second_machine
 t test_live_test
 t test_hostile_endpoint_prints_nothing_it_was_given
 t test_installation_mismatch_and_doctor_failure

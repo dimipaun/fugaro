@@ -55,7 +55,9 @@ package mobilesession
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/url"
 	"strings"
@@ -443,37 +445,71 @@ type RefreshResponse struct {
 	Policy SessionPolicy `json:"policy"`
 }
 
-// Invite is the invitation an administrator writes with `fugaro pair` for a
-// named person (P2) and the pairing route consumes once (P3). It is what makes
-// a QR a pointer and not a credential: the QR carries the nonce, the email and
-// the endpoint, and everything else a pairing decides is decided from the
-// invite, the roster and the assertion (D2799, F4).
+// Invite is one invitation's node, as `fugaro pair` writes it and the pairing
+// route reads it. It holds a hash of the nonce and never the nonce, so a dump of
+// the database pairs no phone, and it holds no role: the roster decides that when
+// the phone pairs.
 //
-// It carries the role resolved for the person at the write (D224's resolution
-// with its two refusals, D2791) and the accepted providers as they were at the
-// write, and neither is authority later: the roster is the member's membership
-// and role at every pairing, refresh and restore (O14), and the accepted
-// providers are the project's policy (D2785). A pairing that finds a different
-// roster role writes the roster's (P3).
+// A writer may add a field. A reader ignores one it does not know, and the
+// service keeps it when it marks the invitation or puts it back.
 type Invite struct {
-	// Nonce is the one-time value the QR carries and the invite node is keyed
-	// by.
-	Nonce string `json:"nonce"`
-	// Email is the address the administrator named, canonical
-	// (mobileauth.NormalizeEmail), and the pairing requires the assertion's
-	// email to equal it.
+	// V is InviteVersion. A node of another version reads as no invitation.
+	V int `json:"v"`
+	// Email is the invited address, canonical (mobileauth.NormalizeEmail), and
+	// its encoded form is the node's key.
 	Email string `json:"email"`
-	// Role is the role resolved at the write, for the pairing's audit line and
-	// for a refusal that names what was offered; the node's role is the
-	// roster's.
-	Role access.Role `json:"role"`
-	// AcceptedProviders is the accepted-provider list at the write, which the
-	// pairing shows in a provider_not_accepted refusal.
-	AcceptedProviders []string `json:"accepted_providers"`
-	// ExpiresAt is when the invite stops working (InviteLifetime, O4), and it
-	// is a time and not a countdown so that a clock that moved between the
-	// write and the scan is visible rather than quietly absorbed.
+	// NonceHash is InviteNonceHash of the nonce the link or the code carries.
+	NonceHash string `json:"nonce_hash"`
+	// ExpiresAt is the end of the invitation's life: InviteLinkLifetime for a
+	// link, InviteLifetime for a code.
 	ExpiresAt time.Time `json:"expires_at"`
+	// UsedBy is the random id of the pairing attempt that used the invitation,
+	// absent while nobody has. The attempt's id is the uid of the device it writes.
+	UsedBy string `json:"used_by,omitempty"`
+	// IssuedBy is the admin who issued it, for `fugaro invite ls`. The service
+	// reads neither this nor Added.
+	IssuedBy string `json:"issued_by,omitempty"`
+	// Added is set where inviting is what put the person on the roster, so that
+	// cancelling can undo it. A replacement keeps it until a phone has paired.
+	Added bool `json:"added,omitempty"`
+	// Slot is where the node was found, which is what says who issued it. It is
+	// the path's and never the node's own claim.
+	Slot InviteSlot `json:"-"`
+}
+
+// InviteVersion is the invitation node's version. Version 1 held the nonce
+// itself, one node per address.
+const InviteVersion = 2
+
+// InviteSlot is one of the two invitations an address may hold at once. Issuing
+// one replaces what is in its own slot and never touches the other.
+type InviteSlot string
+
+const (
+	// InviteSlotAdmin holds what an admin issued, a link or a code.
+	InviteSlotAdmin InviteSlot = "admin"
+	// InviteSlotSelf holds the code a member asked for. A strict project refuses it.
+	InviteSlotSelf InviteSlot = "self"
+)
+
+// InviteSlots is the closed set of slots.
+func InviteSlots() []InviteSlot { return []InviteSlot{InviteSlotAdmin, InviteSlotSelf} }
+
+// InviteRoot is where the invitations live, under config/admin, which the rules
+// close to every client. Each address has one child, so deleting it ends both slots.
+const InviteRoot = "config/admin/invites"
+
+// InvitePath is one slot's node. addressKey is mobileauth.EncodeNodeKey of the
+// canonical address.
+func InvitePath(addressKey string, slot InviteSlot) string {
+	return InviteRoot + "/" + addressKey + "/" + string(slot)
+}
+
+// InviteNonceHash is what a node holds in place of the nonce: the SHA-256 of its
+// ASCII bytes, in hex.
+func InviteNonceHash(nonce string) string {
+	sum := sha256.Sum256([]byte(nonce))
+	return hex.EncodeToString(sum[:])
 }
 
 // InviteLinkBase is the one page every invitation link opens. The host is fixed
@@ -649,12 +685,12 @@ const (
 	// in, RevokeSelfResponse out (D2794).
 	RouteRevokeSelf = "/mobile/v1/revoke-self"
 	// RouteInvite answers what an invitation offers without using it:
-	// InviteLookupRequest in, InviteLookupResponse out. It joins Routes with its
-	// handler, because the service mounts exactly that list.
+	// InviteLookupRequest in, InviteLookupResponse out.
 	RouteInvite = "/mobile/v1/invite"
 	// RouteSelfCode gives a member a code for their own address:
 	// SelfCodeRequest in, SelfCodeResponse out. It is the one route a computer
-	// calls, and it joins Routes with its handler too.
+	// calls, and it joins Routes with its handler, because the service mounts
+	// exactly that list.
 	RouteSelfCode = "/mobile/v1/self-code"
 )
 
@@ -663,7 +699,7 @@ const (
 // (P5, I1), so this is the list an allowlist is written from rather than a
 // prefix rule that would admit a route nobody reviewed.
 func Routes() []string {
-	return []string{RoutePair, RouteRefresh, RouteRestoreChallenge, RouteRestore, RouteRevokeSelf}
+	return []string{RoutePair, RouteRefresh, RouteRestoreChallenge, RouteRestore, RouteRevokeSelf, RouteInvite}
 }
 
 // Code is one of the refusal codes a mobile route answers with. It is a closed
@@ -686,9 +722,8 @@ const (
 	// screen says the same thing for all three, because which one it is, is
 	// not something to tell whoever holds the phone.
 	CodeNotAMember Code = "not_a_member"
-	// CodeNonceExpired is an invite nonce that is unknown, already spent or
-	// past its InviteLifetime. Unknown and spent are the same answer: a
-	// distinct one would tell a caller which nonces a project has seen.
+	// CodeNonceExpired is a restore's challenge that is already spent or past
+	// its ChallengeLifetime. An invitation has codes of its own, below.
 	CodeNonceExpired Code = "nonce_expired"
 	// CodeStrictNewDeviceNeedsQR is a restore into a project whose strict
 	// switch is on (D2784): the device must pair by QR instead.
@@ -888,17 +923,20 @@ type Policy interface {
 	CrashReports(ctx context.Context, project string) (bool, error)
 }
 
-// InviteStore reads the invitations `fugaro pair` wrote and spends one (P2
-// writes, P3 consumes). The nonce is spent in the same call that reads it: read
-// then spend is a window two credsvc instances can both pass through, and a
-// pairing that two instances both honoured would be two device nodes for one
-// invite.
+// InviteStore reads the invitations and marks one used. Reading spends nothing,
+// so a refusal leaves the invitation as it was.
 type InviteStore interface {
-	// Consume returns the invite the nonce names and marks it used, reporting
-	// false when there is no such invite or it was already used. The expiry is
-	// the caller's check, because it is the caller that answers
-	// nonce_expired.
-	Consume(ctx context.Context, project, nonce string) (Invite, bool, error)
+	// Find returns the invitation the nonce names, whatever its state, reporting
+	// false when the project holds none.
+	Find(ctx context.Context, project, nonce string) (Invite, bool, error)
+	// Mark marks the invitation used by one attempt, in a compare-and-set on its
+	// one node. Every time it reads the node it asks judge about what is there
+	// now, and it returns judge's code, unmarked, unless that is empty. After an
+	// error the mark may still have landed, so the caller calls PutBack.
+	Mark(ctx context.Context, project string, invite Invite, attempt string, judge func(Invite, bool) Code) (Code, error)
+	// PutBack makes the invitation usable again only while it carries this
+	// attempt's own mark. Anything else there is left alone, without an error.
+	PutBack(ctx context.Context, project string, invite Invite, attempt string) error
 }
 
 // MemberStore keeps the member records (D2791 as amended by O14), which outlive
@@ -1026,7 +1064,7 @@ const (
 
 // ClaimStore is the compare-and-set store that makes a single-use value
 // single-use across credsvc's several instances (F39): a `jti`, a restore
-// challenge, an invite nonce. It is deliberately not a map in the process,
+// challenge. It is deliberately not a map in the process,
 // because two instances of the public service are two places a value would
 // otherwise be unused in twice.
 type ClaimStore interface {

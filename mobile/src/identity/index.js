@@ -8,7 +8,8 @@
 // URL and are the store's business (M1's own test asserts they are not here).
 //
 // **What is deliberately NOT exported.** `signInWithIdp`, `refreshTokens`,
-// `buildSignInWithIdp`, `buildRefresh`, `parseSignIn` and `parseRefresh`: a
+// `buildSignInWithIdp`, `buildRefresh`, `parseSignIn`, `parseRefresh` and all of
+// `password.js` but its codes: a
 // screen that could build a request could hand a provider token to a URL of its
 // own, which is the one egress the boundary scan allows a single file
 // (`requestAssertion` stays inside for the same reason). The
@@ -22,14 +23,23 @@
 
 export {
   APPLE_RELAY_DOMAIN,
+  PASSWORD_PROVIDER,
   PROVIDER_CODES,
   PROVIDERS,
   isProvider,
   isRelayAddress,
 } from './providers.js';
 
+export { PASSWORD_CODES } from './password.js';
+
 export { IDENTITY_CODES, IdentityStore } from './store.js';
 
-export { createAssertionFor } from './assertion.js';
+export { ASSERTION_REFUSALS, createAssertionFor } from './assertion.js';
+
+export { isLapsed } from './lapsed.js';
+
+// The one bounded request (`http.js`): it opens nothing itself, so the pairing
+// requests share it from here.
+export { HTTP_CODES, bounded } from './http.js';
 
 export { IDENTITY_SERVICE } from './config.js';

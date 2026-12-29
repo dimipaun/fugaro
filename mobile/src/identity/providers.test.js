@@ -56,11 +56,10 @@ function successBody(signIn = SIGN_IN) {
   };
 }
 
-test('the providers are the three token providers, spelled as the policy spells them', () => {
-  assert.deepEqual(Object.keys(PROVIDERS).sort(), ['apple.com', 'google.com', 'microsoft.com']);
+test('the providers are the policy’s four, spelled as it spells them', () => {
+  assert.deepEqual(Object.keys(PROVIDERS).sort(), ['apple.com', 'google.com', 'microsoft.com', 'password']);
   assert.equal(isProvider('google.com'), true);
   assert.equal(isProvider('google'), false, 'the short name is not the policy spelling');
-  assert.equal(isProvider('password'), false, 'password sign-in is a different endpoint, not this exchange');
 });
 
 test('the sign-in request asks for the session token, and refuses bad input without echoing it', () => {
@@ -83,6 +82,8 @@ test('the sign-in request asks for the session token, and refuses bad input with
   for (const [args, code] of [
     [{ apiKey: '', provider: 'google.com', idToken: 'synthetic-token' }, PROVIDER_CODES.BAD_CONFIG],
     [{ apiKey: 'synthetic-api-key', provider: 'google', idToken: 'synthetic-token' }, PROVIDER_CODES.UNKNOWN_PROVIDER],
+    // Email and password is a different endpoint, not this exchange.
+    [{ apiKey: 'synthetic-api-key', provider: 'password', idToken: 'synthetic-token' }, PROVIDER_CODES.UNKNOWN_PROVIDER],
     [{ apiKey: 'synthetic-api-key', provider: 'google.com', idToken: '' }, PROVIDER_CODES.EMPTY_TOKEN],
   ]) {
     const refused = buildSignInWithIdp(args);

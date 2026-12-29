@@ -519,6 +519,16 @@ var jsonCases = map[string]jsonCase{
 			return []string{"orchestrator", "state"}
 		},
 	},
+	"invite": {
+		why: "an invitation is refused while no released app can read one",
+	},
+	"invite ls": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			newBudgetFixture(t, "")
+			return []string{"invite", "ls"}
+		},
+	},
 	"pair": {
 		why: "the pairing flow waits for a device to claim its code, and a run that waits owns the terminal until it is interrupted",
 	},

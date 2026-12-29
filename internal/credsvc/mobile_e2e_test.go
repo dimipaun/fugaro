@@ -65,6 +65,10 @@ type mobileE2EFixture struct {
 	pins     assertion.Pins
 	signKey  ed25519.PrivateKey
 	implicit []string
+	// hook, audit and logs are what the pairing's own tests drive and read.
+	hook  *hookedDB
+	audit *bytes.Buffer
+	logs  *bytes.Buffer
 }
 
 // newMobileE2E builds the public service: the real verifier over the real claim
@@ -107,6 +111,8 @@ func newMobileE2E(t *testing.T) *mobileE2EFixture {
 		pins:     pins,
 		signKey:  signKey,
 		implicit: []string{"user:" + mobileE2EEmail},
+		hook:     &hookedDB{DB: client},
+		logs:     &bytes.Buffer{},
 	}
 	f.publishPolicy(false)
 	f.publishConsumerKey()
@@ -118,7 +124,8 @@ func newMobileE2E(t *testing.T) *mobileE2EFixture {
 // returns the server a mobile-mode deployment would run.
 func (f *mobileE2EFixture) buildServer() *Server {
 	t := f.t
-	audit, _ := newAudit(t)
+	audit, lines := newAudit(t)
+	f.audit = lines
 
 	claims := RTDBClaimStore{DB: f.client}
 	// The identity project's key-set URL is unreachable: the pinned key is what
@@ -152,7 +159,7 @@ func (f *mobileE2EFixture) buildServer() *Server {
 		ImplicitAdmins: f.implicit,
 		Now:            f.now,
 	})
-	pair := NewMobilePairDeps(f.client, MobilePairConfig{
+	pair := NewMobilePairDeps(f.hook, MobilePairConfig{
 		Verifier:       verifier,
 		Refresh:        refresh,
 		Minter:         minter,
@@ -197,7 +204,7 @@ func (f *mobileE2EFixture) buildServer() *Server {
 	}
 
 	srv, err := NewServer(Config{
-		Log:      f.discardLog(),
+		Log:      slog.New(slog.NewTextHandler(f.logs, nil)),
 		AuditLog: f.discardLog().Handler(),
 		Now:      f.now,
 		Mobile: &MobileConfig{
@@ -257,22 +264,24 @@ func (f *mobileE2EFixture) publishConsumerKey() {
 // publishInvite writes one invitation for the fixture's own address and answers
 // its nonce.
 func (f *mobileE2EFixture) publishInvite() string {
+	return f.publishInviteIn(mobilesession.InviteSlotAdmin, f.now().Add(mobilesession.InviteLifetime))
+}
+
+// publishInviteIn writes one invitation into a slot of the fixture's own address.
+func (f *mobileE2EFixture) publishInviteIn(slot mobilesession.InviteSlot, expires time.Time) string {
 	nonce := e2eRandom(f.t, 16)
-	f.db.Set(mobileInviteRoot+"/"+mobileE2EEmail, map[string]any{
-		"v":                  mobileInviteVersion,
-		"email":              mobileE2EEmail,
-		"role":               "admin",
-		"nonce":              nonce,
-		"expires_at":         f.now().Add(mobilesession.InviteLifetime).UTC().Format(time.RFC3339),
-		"accepted_providers": []string{"password"},
-		"at":                 f.now().UTC().Format(time.RFC3339),
+	f.db.Set(invitePath(f.t, slot), mobilesession.Invite{
+		V:         mobilesession.InviteVersion,
+		Email:     mobileE2EEmail,
+		NonceHash: mobilesession.InviteNonceHash(nonce),
+		ExpiresAt: expires.UTC(),
 	})
 	return nonce
 }
 
 // assertionFor signs a compact EdDSA assertion bound to one audience and one
 // challenge, with the claims the identity project would have verified.
-func (f *mobileE2EFixture) assertionFor(kid, audience, challenge string) string {
+func (f *mobileE2EFixture) assertionFor(kid, audience, challenge string, mutate ...func(*mobilesession.Claims)) string {
 	now := f.now().Unix()
 	claims := mobilesession.Claims{
 		Issuer:        f.pins.Issuer,
@@ -286,6 +295,9 @@ func (f *mobileE2EFixture) assertionFor(kid, audience, challenge string) string 
 		IssuedAt:      now,
 		ExpiresAt:     now + int64((90 * time.Second).Seconds()),
 		Challenge:     challenge,
+	}
+	for _, m := range mutate {
+		m(&claims)
 	}
 	payload, err := json.Marshal(claims)
 	if err != nil {

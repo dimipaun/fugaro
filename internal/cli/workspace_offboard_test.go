@@ -22,6 +22,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -96,7 +97,10 @@ type wu9Audit struct {
 // shapes, as C2's own stub does -- a test that made the core call one of them
 // would see the zero answer and not a fake's opinion.
 type wu9FakeMemberOps struct {
-	t *testing.T
+	// mobile is every RemoveMobile call, as "project address".
+	mobile    []string
+	mobileErr error
+	t         *testing.T
 	// doc is what ReadGrants answers, and what a landed write replaces.
 	doc workspace.MemberDoc
 	// reads counts the reads, so a retry is visible.
@@ -164,6 +168,11 @@ func (f *wu9FakeMemberOps) Bindings(context.Context, workspace.MemberTarget) ([]
 func (f *wu9FakeMemberOps) Offboard(context.Context, workspace.MemberTarget, string) error {
 	f.t.Fatal("the offboarder called its own Offboard: the core is the implementation of it and never its caller")
 	return nil
+}
+
+func (f *wu9FakeMemberOps) RemoveMobile(_ context.Context, m workspace.MemberTarget, address string) error {
+	f.mobile = append(f.mobile, m.Project+" "+address)
+	return f.mobileErr
 }
 
 func (f *wu9FakeMemberOps) RecordRemoval(context.Context, workspace.MemberTarget, string) error {
@@ -564,5 +573,22 @@ func TestTheSweepRunsWhenAMemberRefused(t *testing.T) {
 	want := []string{"member aurora", "member borealis", "workspace " + wu10Person}
 	if !slices.Equal(*trace, want) {
 		t.Errorf("the sweeps were made in the order %v, want %v: every member first, whatever they answered, and the workspace's own intake last", *trace, want)
+	}
+}
+
+// Taking a person off a member ends their mobile access there, after the roster
+// write; a removal that fails is reported and does not stop the sweep.
+func TestOffboardMemberEndsMobileAccess(t *testing.T) {
+	o, ops, sweep := wu9Rig(t)
+	ops.mobileErr = errors.New("the invitations could not be deleted")
+	err := o.Offboard(context.Background(), wu9Member, strings.ToUpper(wu9Person[:1])+wu9Person[1:])
+	if !errors.Is(err, ops.mobileErr) || !strings.Contains(err.Error(), "workspace user rm ") {
+		t.Errorf("err = %v, want the failed removal and the command that finishes it", err)
+	}
+	if len(ops.mobile) != 1 || !strings.HasPrefix(ops.mobile[0], wu9Member.Project+" ") || len(sweep.calls) != 1 {
+		t.Errorf("mobile removals %v, sweeps %v", ops.mobile, sweep.calls)
+	}
+	if got := wu9Stored(t, ops); len(got) != 1 {
+		t.Errorf("the roster holds %v, want the admin alone whatever case was typed", got)
 	}
 }

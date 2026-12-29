@@ -18,24 +18,19 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mobileauth"
+	"github.com/dimipaun/fugaro/internal/mobilesession"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
-// The invitation: `fugaro pair --email <somebody else> --role <role>` writes an
-// invite for a named person instead of pairing a device now (P2, D2799). The
+// The invitation as a code: `fugaro pair --email <somebody else>` writes a
+// 10-minute invite for a person on the roster instead of pairing a device now
+// (P2, D2799). `fugaro invite` sends a link instead and can add the person. The
 // phone's own node is written later, by the pairing endpoint (P3), when that
 // person signs in and presents the invitation; this command's whole act is the
 // invite node, the member record beside it and the QR the invited person
 // scans.
 
 const (
-	// pairInviteRoot is where the invitations live: one node per address, under
-	// config/admin, whose template carries .read: false, .write: false and
-	// cascades to every child — so an invitation is IAM-only, written here with
-	// the operator's own database admin and read by the pairing endpoint (P3)
-	// with the database admin its service account holds.
-	pairInviteRoot = "config/admin/invites"
-
 	// pairMemberRoot is the member records' root (D2791 as amended by O14): one
 	// record per address, created by an invitation and outliving every device of
 	// that address. It carries the address alone — the role is the roster's and
@@ -49,18 +44,12 @@ const (
 	// when it is absent rather than writing a code that pins nothing.
 	pairConsumerKeyPath = "config/admin/mailbox_key"
 
-	// pairInviteVersion and pairMemberVersion are the two nodes' own versions,
-	// separate from the stream's and the QR's for pairQRVersion's reason: a
-	// reader pins the node it reads, and a bump of one shape must not re-version
-	// another.
-	pairInviteVersion = 1
+	// pairMemberVersion is the member record's own version, separate from the
+	// stream's and the QR's for pairQRVersion's reason: a reader pins the node it
+	// reads, and a bump of one shape must not re-version another.
 	pairMemberVersion = 1
 	// pairConsumerKeyVersion is the version of the node J6 publishes.
 	pairConsumerKeyVersion = 1
-
-	// pairInviteLifetime is how long an invitation is good for (O4): ten
-	// minutes, the window in which the invited person signs in and pairs.
-	pairInviteLifetime = 10 * time.Minute
 
 	// mobileServiceName is the leading host label of the mobile service (P5),
 	// the second public service of the credentials image. It is named here
@@ -73,21 +62,6 @@ const (
 // sign-in screens that read its QR: the release that ships them sets this true.
 // A variable so the tests of the invitation itself still run.
 var pairInvitesOpen = false
-
-// pairInvite is the invite node (C1's InviteStore, P3's read): the address, the
-// role, the one-time nonce, the expiry and the accepted-provider list. The role
-// is what D224 resolved at the write, so the endpoint reads it rather than
-// resolving again; the nonce is consumed once by the endpoint, so a QR
-// photographed and replayed is refused.
-type pairInvite struct {
-	V                 int      `json:"v"`
-	Email             string   `json:"email"`
-	Role              string   `json:"role"`
-	Nonce             string   `json:"nonce"`
-	ExpiresAt         string   `json:"expires_at"`
-	AcceptedProviders []string `json:"accepted_providers"`
-	At                string   `json:"at"`
-}
 
 // pairMemberRecord is the member record (D2791 as amended by O14): the address
 // and when the invitation created it, and nothing else. It carries no role copy
@@ -164,7 +138,7 @@ func pairInviteNonce() (string, error) {
 // audience the assertion is checked against.
 func pairMobileEndpoint(lc *localcfg.Config) (string, error) {
 	if lc == nil || lc.CredentialsService == nil || lc.CredentialsService.URL == "" {
-		return "", userErr("the project config records no credentials_service.url, so the pairing address is unknown: `fugaro update` records it where that service is deployed")
+		return "", userErr("the project config has no credentials_service.url, so the pairing address is unknown: `fugaro update` records it once the service runs")
 	}
 	u, err := url.Parse(lc.CredentialsService.URL)
 	if err != nil || u.Host == "" {
@@ -219,7 +193,7 @@ func pairConsumerKey(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) 
 		return nil, dbErr(lc, err, false)
 	}
 	if !found || node.V != pairConsumerKeyVersion {
-		return nil, userErr("no consumer key is published at %s, so a phone has nothing to pin: `fugaro update` publishes it where the mobile service is on", pairConsumerKeyPath)
+		return nil, errMobileOff(lc)
 	}
 	key, err := base64.RawURLEncoding.Strict().DecodeString(node.PublicKey)
 	if err != nil || len(key) != 32 {
@@ -262,32 +236,24 @@ func pairWriteMemberRecord(ctx context.Context, db *rtdb.Client, key, email, at 
 	return nil
 }
 
-// pairWriteInviteNode writes the invite node, replacing any earlier invitation
-// for the same address: the node is keyed by the address, and a person holds
-// one invitation at a time.
-func pairWriteInviteNode(ctx context.Context, db *rtdb.Client, key string, invite pairInvite) error {
-	return db.Patch(ctx, pairInviteRoot, map[string]any{key: invite})
-}
-
 // pairInviteWrote is the document's wrote list: the member record first, then
 // the invite node, in the order the two writes land.
 func pairInviteWrote(key string) []string {
-	return []string{pairMemberRoot + "/" + key, pairInviteRoot + "/" + key}
+	return []string{pairMemberRoot + "/" + key, mobilesession.InvitePath(key, mobilesession.InviteSlotAdmin)}
 }
 
 // pairRunInvite is the invitation itself, reached when --email names somebody
 // other than the caller. Its refusals are ordered so the operator is told the
 // first thing that is wrong: the device flag that does not belong here, the
-// role an invitation must carry, the admin the act needs, the roster grant the
-// address must hold, the role that must not exceed it, D224's own resolution,
-// and only then the endpoint and the consumer key the QR needs.
+// admin the act needs, the roster grant the address must hold, the role that
+// must be the roster's, D224's own resolution, and only then the mobile
+// service, the endpoint and the consumer key the QR needs.
 //
 // It writes nothing until every refusal has been answered, and it waits for
 // nothing and asks nothing: no terminal, no stdin, no clock.
 func pairRunInvite(ctx context.Context, cmd *cobra.Command, o *pairOptions, ev *pairEventWriter, lc *localcfg.Config, db *rtdb.Client, req pairInviteRequest, now time.Time) error {
 	if !pairInvitesOpen {
-		return pairRefuse(ev, o, pairRefusedInviteClosed,
-			fmt.Errorf("the mobile app cannot read an invitation yet, so nobody can be invited: `fugaro pair` pairs your own phone"))
+		return pairRefuse(ev, o, pairRefusedInviteClosed, errInvitesClosed)
 	}
 	// --name names a device, and an invitation is not one: the phone's device
 	// node is written when it pairs (P3). The flag is kept for the bootstrap
@@ -295,15 +261,6 @@ func pairRunInvite(ctx context.Context, cmd *cobra.Command, o *pairOptions, ev *
 	if strings.TrimSpace(o.name) != "" {
 		return pairRefuse(ev, o, pairRefusedInviteName,
 			fmt.Errorf("--name %s names a device, and --email %s is an invitation: drop --name", o.name, req.email))
-	}
-	// D2799: the role is refused rather than defaulted for another person.
-	// D226's default is the caller's own role, which is a role for the caller's
-	// own device; an invitation is a role for somebody else's, and nothing about
-	// the caller bounds it — the roster does (O14) — so there is no default to
-	// fall back to.
-	if req.want == mobileauth.RoleNone {
-		return pairRefuse(ev, o, pairRefusedInviteRole,
-			fmt.Errorf("--email %s invites somebody else and needs a role: run `fugaro pair --email %s --role viewer` (roles: %s)", req.email, req.email, pairRoleNames()))
 	}
 	// D2799 lets AN ADMIN name another member's email. An operator naming one is
 	// refused rather than invited, because the invitation writes a role for
@@ -323,14 +280,24 @@ func pairRunInvite(ctx context.Context, cmd *cobra.Command, o *pairOptions, ev *
 		return pairRefuse(ev, o, pairRefusedInviteMember,
 			fmt.Errorf("--email %s is not an address this installation's roster can name (%v): membership is the roster's (%s), so an invitation is for a member it grants, and an address no member can be built from is one it never will", req.email, err, accesslib.PathNode))
 	}
-	rosterRole := accesslib.EffectiveAtProject(accesslib.Input{Grants: req.grants}, member)
-	if rosterRole == mobileauth.RoleNone {
-		return pairRefuse(ev, o, pairRefusedInviteMember,
-			fmt.Errorf("the roster grants %s no role at project scope: ask an admin of %s to run '%s user grant %s --role viewer --scope project'", req.email, lc.Name, selfCommand(), req.email))
+	// The roster's own spelling keys the invitation, as it keys everything the
+	// service writes for this person.
+	roster := accesslib.Input{Grants: req.grants}
+	found, err := accesslib.FindMember(roster, member)
+	if err != nil {
+		return pairRefuse(ev, o, pairRefusedInviteMember, fmt.Errorf("%s cannot be invited: %w", req.email, err))
 	}
-	if !rosterRole.AtLeast(req.want) {
-		return pairRefuse(ev, o, pairRefusedInviteAbove,
-			fmt.Errorf("--role %s is above the %s the roster grants %s: name %s or lower, or run '%s user grant %s --role %s --scope project'", req.want, rosterRole, req.email, rosterRole, selfCommand(), req.email, req.want))
+	granted := accesslib.EffectiveAtProject(roster, found)
+	if granted == mobileauth.RoleNone {
+		return pairRefuse(ev, o, pairRefusedInviteMember,
+			fmt.Errorf("the roster grants %s no role at project scope: run `%s invite %s --role viewer` instead", req.email, selfCommand(), req.email))
+	}
+	req.email = strings.TrimPrefix(found, "user:")
+	// The phone gets the roster's role when it pairs, whatever a code was issued
+	// with, so a different --role would print a role nobody gets.
+	if req.want != mobileauth.RoleNone && req.want != granted {
+		return pairRefuse(ev, o, pairRefusedInviteRole,
+			fmt.Errorf("--role %s is not the role %s holds (%s): drop --role, or run `%s invite %s --role %s` to change it", req.want, req.email, granted, selfCommand(), req.email, req.want))
 	}
 
 	// D224, and this is the place the resolution runs, exactly as it does for a
@@ -338,7 +305,7 @@ func pairRunInvite(ctx context.Context, cmd *cobra.Command, o *pairOptions, ev *
 	// like any other — a device node keyed by the phone's uid (D222) — so the
 	// role the entry resolves to has to be settled here too, and both of D224's
 	// refusals stay reachable.
-	role, err := pairResolveEntryRole(ctx, lc, db, req.email, req.ownRole, req.want)
+	role, err := pairResolveEntryRole(ctx, lc, db, req.email, req.ownRole, granted)
 	switch {
 	case err == nil:
 	case errors.Is(err, errPairResolvedAbove):
@@ -351,6 +318,9 @@ func pairRunInvite(ctx context.Context, cmd *cobra.Command, o *pairOptions, ev *
 		return pairRefuse(ev, o, pairRefusalCode(err, pairRefusedAllowlistUnreadable), err)
 	}
 
+	if err := inviteMobileOn(ctx, lc, db); err != nil {
+		return pairRefuse(ev, o, pairRefusalCode(err, pairRefusedInviteMobileOff), err)
+	}
 	endpoint, err := pairMobileEndpoint(lc)
 	if err != nil {
 		return pairRefuse(ev, o, pairRefusedInviteEndpoint, err)
@@ -369,34 +339,26 @@ func pairRunInvite(ctx context.Context, cmd *cobra.Command, o *pairOptions, ev *
 	}
 
 	at := now.UTC().Format(time.RFC3339)
-	expiresAt := now.Add(pairInviteLifetime).UTC().Format(time.RFC3339)
-	// The member record first, then the invite node: the record is the person's
-	// and outlives the invitation, so an invitation whose invite write fails
-	// leaves a member the roster already names rather than an invite for nobody.
-	if err := pairWriteMemberRecord(ctx, db, nodeKey, req.email, at); err != nil {
+	expires := now.Add(mobilesession.InviteLifetime).UTC().Truncate(time.Second)
+	expiresAt := expires.Format(time.RFC3339)
+	replaced, err := inviteIssue(ctx, db, nodeKey, mobilesession.Invite{
+		V:         mobilesession.InviteVersion,
+		Email:     req.email,
+		NonceHash: mobilesession.InviteNonceHash(nonce),
+		ExpiresAt: expires,
+		IssuedBy:  req.own,
+	}, now)
+	if err != nil {
 		if errors.Is(err, rtdb.ErrPermission) {
 			return pairRefuse(ev, o, pairRefusedDatabaseAdmin,
-				fmt.Errorf("the write to %s was refused: an invitation creates the member record there with roles/firebasedatabase.admin, which this credential does not hold on project %s's Firebase project (its owners and editors hold it, and terraform.budget_admins): %w", pairMemberRoot, lc.Name, err))
+				fmt.Errorf("the invitation of %s was not written: it needs roles/firebasedatabase.admin on project %s's Firebase project: %w", req.email, lc.Name, err))
 		}
 		cause := dbErr(lc, err, true)
 		return pairRefuse(ev, o, pairRefusalCode(cause, pairRefusedInviteWrite), cause)
 	}
-	invite := pairInvite{
-		V:                 pairInviteVersion,
-		Email:             req.email,
-		Role:              string(role),
-		Nonce:             nonce,
-		ExpiresAt:         expiresAt,
-		AcceptedProviders: pairInviteProviders(),
-		At:                at,
-	}
-	if err := pairWriteInviteNode(ctx, db, nodeKey, invite); err != nil {
-		if errors.Is(err, rtdb.ErrPermission) {
-			return pairRefuse(ev, o, pairRefusedDatabaseAdmin,
-				fmt.Errorf("the write to %s was refused: an invitation writes the invite node there with roles/firebasedatabase.admin, which this credential does not hold on project %s's Firebase project (its owners and editors hold it, and terraform.budget_admins): %w", pairInviteRoot, lc.Name, err))
-		}
-		cause := dbErr(lc, err, true)
-		return pairRefuse(ev, o, pairRefusalCode(cause, pairRefusedInviteWrite), cause)
+	warnings := []string{}
+	if replaced {
+		warnings = append(warnings, inviteReplacedText)
 	}
 
 	fingerprint := pairConsumerKeyFingerprint(consumerKey)
@@ -424,10 +386,13 @@ func pairRunInvite(ctx context.Context, cmd *cobra.Command, o *pairOptions, ev *
 			ConsumerKeyFingerprint: fingerprint,
 			Wrote:                  pairInviteWrote(nodeKey),
 			Refused:                []string{},
-			Warnings:               []string{},
+			Warnings:               warnings,
 		}})
 	}
 	fmt.Fprintf(out, "invited %s: role %s, expires at %s\n", req.email, role, expiresAt)
+	if replaced {
+		fmt.Fprintln(out, inviteReplacedText)
+	}
 	if err := renderPairQR(out, string(payload)); err != nil {
 		return err
 	}

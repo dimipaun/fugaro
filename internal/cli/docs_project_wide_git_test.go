@@ -310,7 +310,8 @@ func TestDocsStateTheBitbucketProjectTokenReach(t *testing.T) {
 		"`fugaro creds set bitbucket-token < token-file`",
 		"Run `fugaro update`. It asks nothing: every repository the allow-list covers is done in the same run.",
 		// The second operator's machine (D467).
-		"Copy the `project_secrets.bitbucket-token` entry to every operator machine's local config: the shared config never carries it, and without it `fugaro update` asks for a per-repository token.",
+		"Another operator's machine needs no token typed: it is in the credentials service's bundle, so `fugaro update` asks for none there.",
+		"where your list is narrower, copy the entry to every operator machine that publishes.",
 		// Rotation (F3).
 		"Store the new token as a new version of the same secret, wait for the running executions to end, and then revoke the old token.",
 		// Migration off a repository's own copy (F4).

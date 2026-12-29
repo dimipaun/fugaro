@@ -27,9 +27,13 @@ import (
 	"time"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
+	"github.com/dimipaun/fugaro/internal/mobilesession"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/workspace"
 )
@@ -740,5 +744,35 @@ func TestWorkspaceMemberRefusesUnmanaged(t *testing.T) {
 	}
 	if got := w.db.Value(accesslib.PathNode); got != nil {
 		t.Errorf("the refused roster write landed in the member's database: %v", got)
+	}
+}
+
+// RemoveMobile is `user revoke`'s removal on the member's own database: both
+// invitations, the phone and the record, and nobody else's.
+func TestMemberRemoveMobile(t *testing.T) {
+	r := wu4New(t)
+	secrets := gcpfake.NewSecrets(t)
+	r.ops.endpoints = localcfg.Endpoints{NoAuth: true, SecretManager: secrets.URL + "/"}
+	prev := pairKeychain
+	pairKeychain = func() keychain.Store { return &keychain.Fake{} }
+	t.Cleanup(func() { pairKeychain = prev })
+	invites := mobilesession.InviteRoot + "/" + pairAddressKey(t, wu4Person)
+	record := pairMemberRoot + "/" + pairAddressKey(t, wu4Person)
+	device, other := rules.PathDevices+"/"+pairDevA, rules.PathDevices+"/"+pairDevC
+	r.db.Set(invites, map[string]any{"admin": map[string]any{"v": 2}, "self": map[string]any{"v": 2}})
+	r.db.Set(record, map[string]any{"v": 1, "email": wu4Person})
+	r.db.Set(device, map[string]any{"email": wu4Person, "role": "viewer"})
+	r.db.Set(other, map[string]any{"email": wu4Other, "role": "viewer"})
+
+	if err := r.ops.RemoveMobile(t.Context(), r.m, wu4Person); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{invites, record, device} {
+		if v := r.db.Value(path); v != nil {
+			t.Errorf("%s survived: %v", path, v)
+		}
+	}
+	if r.db.Value(other) == nil {
+		t.Error("somebody else's phone was removed")
 	}
 }

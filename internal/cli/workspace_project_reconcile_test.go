@@ -227,6 +227,11 @@ func (o *wu13FakeOps) Offboard(context.Context, workspace.MemberTarget, string) 
 	return nil
 }
 
+func (o *wu13FakeOps) RemoveMobile(context.Context, workspace.MemberTarget, string) error {
+	o.t.Error("reconcile ended a person's mobile access")
+	return nil
+}
+
 func (o *wu13FakeOps) RecordRemoval(context.Context, workspace.MemberTarget, string) error {
 	o.t.Error("reconcile recorded a removal: recording one is WU9's verb")
 	return nil

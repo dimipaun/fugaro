@@ -31,7 +31,7 @@
 // and a long one on the wire, because `IdentityID(provider, sub)` is what
 // names a secure-store item and a paired-list entry: two spellings of one
 // provider is a session that disappears at the next launch. Password sign-in
-// is a different endpoint and is not this exchange; it is not offered here.
+// is a different endpoint and is not this exchange: `password.js` holds it.
 //
 // **What is never carried.** No refusal in this module echoes the token, the
 // API key or a URL that contains one: the refusals are codes and, at most,
@@ -39,6 +39,8 @@
 // without repeating a value. The one call site is `fetch` below, and
 // `src/boundary.test.js`'s network rule carries this file on its allow-list so
 // that the claim -- one reviewed file per egress -- still holds.
+
+import { HTTP_CODES, bounded } from './http.js';
 
 /** The endpoint the provider token is exchanged at (D2781's identity project). */
 export const IDP_ENDPOINT = 'https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp';
@@ -49,15 +51,19 @@ export const TOKEN_ENDPOINT = 'https://securetoken.googleapis.com/v1/token';
 /** The `requestUri` the exchange insists on and ignores for an ID-token exchange. */
 const REQUEST_URI = 'http://localhost';
 
+/** Email and password, as the policy and the assertion spell it. */
+export const PASSWORD_PROVIDER = 'password';
+
 /**
- * The three providers, keyed by the spelling the policy and the assertion use,
- * with the label a screen shows. It is the closed set this module signs in
- * with: a name outside it is refused rather than sent.
+ * The providers an identity may have, keyed by the spelling the policy and the
+ * assertion use, with the label a screen shows. All but `password` sign in here,
+ * with a token of their own.
  */
 export const PROVIDERS = Object.freeze({
   'google.com': Object.freeze({ label: 'Google' }),
   'microsoft.com': Object.freeze({ label: 'Microsoft' }),
   'apple.com': Object.freeze({ label: 'Apple' }),
+  [PASSWORD_PROVIDER]: Object.freeze({ label: 'Email' }),
 });
 
 /**
@@ -79,10 +85,8 @@ export const PROVIDER_CODES = Object.freeze({
   EMPTY_TOKEN: 'empty-token',
   /** The service refused the sign-in or the refresh; `reason` names Firebase's own enum. */
   SIGN_IN_REFUSED: 'sign-in-refused',
-  /** The request could not be made at all. */
-  NETWORK: 'network',
-  /** A 200 whose body is not the shape this module reads. */
-  BAD_RESPONSE: 'bad-response',
+  /** `BAD_RESPONSE` is also a 200 whose body is not the shape this module reads. */
+  ...HTTP_CODES,
 });
 
 /** A frozen refusal, in the shape the tree's modules use. */
@@ -90,7 +94,7 @@ function refuse(code, field) {
   return Object.freeze({ ok: false, code, field });
 }
 
-/** Is `name` one of the providers this module signs in with? */
+/** Is `name` a provider an identity may have? */
 export function isProvider(name) {
   return Object.hasOwn(PROVIDERS, name);
 }
@@ -238,7 +242,7 @@ export function claimsOf(idToken) {
  */
 export function buildSignInWithIdp({ apiKey, provider, idToken, nonce }) {
   if (typeof apiKey !== 'string' || apiKey === '') return refuse(PROVIDER_CODES.BAD_CONFIG, 'apiKey');
-  if (!isProvider(provider)) return refuse(PROVIDER_CODES.UNKNOWN_PROVIDER, 'provider');
+  if (!isProvider(provider) || provider === PASSWORD_PROVIDER) return refuse(PROVIDER_CODES.UNKNOWN_PROVIDER, 'provider');
   if (typeof idToken !== 'string' || idToken === '') return refuse(PROVIDER_CODES.EMPTY_TOKEN, 'idToken');
   const post = new URLSearchParams({ id_token: idToken, providerId: provider });
   if (typeof nonce === 'string' && nonce !== '') post.set('nonce', nonce);
@@ -272,7 +276,7 @@ export function buildRefresh({ apiKey, refreshToken }) {
 }
 
 /** The parsed JSON of a body, or null when it is not JSON at all. */
-function safeJson(text) {
+export function safeJson(text) {
   try {
     return JSON.parse(text);
   } catch {
@@ -286,7 +290,7 @@ function safeJson(text) {
  * repeats no value. Anything that does not look like an enum is dropped --
  * a message that quoted the token would be a message on a screen.
  */
-function reasonOf(parsed) {
+export function reasonOf(parsed) {
   const message = parsed?.error?.message;
   if (typeof message !== 'string') return null;
   const enumName = message.split(/[\s:]/)[0];
@@ -305,7 +309,7 @@ function refusedBy(parsed) {
 }
 
 /** A positive integer, from a number or the decimal string Firebase sends. */
-function countOf(value) {
+export function countOf(value) {
   if (typeof value === 'number' && Number.isInteger(value) && value > 0) return value;
   if (typeof value === 'string' && /^[0-9]+$/.test(value) && Number(value) > 0) return Number(value);
   return null;
@@ -371,23 +375,24 @@ export function parseRefresh({ status, body }) {
   return Object.freeze({ ok: true, tokens: Object.freeze({ idToken, refreshToken, expiresIn }) });
 }
 
-/** One request, one parsed answer. The two call sites share this and nothing else. */
-async function exchange(request, parse) {
-  let response;
-  try {
-    response = await fetch(request.url, { method: request.method, headers: request.headers, body: request.body });
-  } catch {
-    // The platform's own error is not carried: a URL in it would name the API
-    // key, and a message is not a reading the caller can act on anyway.
-    return Object.freeze({ ok: false, code: PROVIDER_CODES.NETWORK, field: 'network' });
-  }
-  let text;
-  try {
-    text = await response.text();
-  } catch {
-    return Object.freeze({ ok: false, code: PROVIDER_CODES.NETWORK, field: 'network' });
-  }
-  return parse({ status: response.status, body: text });
+/**
+ * One request, one parsed answer. A stalled one is a refusal after the bound's
+ * time: the store renews inside its queue, which every other account waits on.
+ */
+export async function exchange(request, parse, options) {
+  const answer = await bounded(
+    (signal) => fetch(request.url, {
+      method: request.method,
+      headers: request.headers,
+      body: request.body,
+      // A redirect would carry a password or a token to another host.
+      redirect: 'error',
+      credentials: 'omit',
+      signal,
+    }),
+    options,
+  );
+  return answer.ok ? parse(answer) : answer;
 }
 
 /**
@@ -402,8 +407,8 @@ export async function signInWithIdp({ apiKey, provider, idToken, nonce }) {
 }
 
 /** Renew an identity's ID token from its stored refresh token. */
-export async function refreshTokens({ apiKey, refreshToken }) {
+export async function refreshTokens({ apiKey, refreshToken, timeoutMs, signal }) {
   const built = buildRefresh({ apiKey, refreshToken });
   if (!built.ok) return built;
-  return exchange(built.request, parseRefresh);
+  return exchange(built.request, parseRefresh, { timeoutMs, signal });
 }

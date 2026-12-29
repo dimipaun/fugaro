@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/mobilesession"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -107,6 +108,14 @@ func TestNoRunTokenReadsTheAccessNode(t *testing.T) {
 	}
 	if r, _ := shared[".read"].(string); !strings.Contains(r, "auth.token.fp") {
 		t.Errorf("/%s .read = %v, want the TOKEN grant that makes it the wrong home for the roster (F28)", projectpolicy.PathShared(), shared[".read"])
+	}
+}
+
+// TestNoClientReachesAnInvitation: both of an address's invitations sit under the
+// same denied subtree, so no phone and no run reads or writes one.
+func TestNoClientReachesAnInvitation(t *testing.T) {
+	for _, slot := range mobilesession.InviteSlots() {
+		assertNoClientReachesTheFencedPath(t, generatedPaths(t), mobilesession.InvitePath("an-address", slot))
 	}
 }
 

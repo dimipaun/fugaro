@@ -199,6 +199,8 @@ var managedFencedCommands = map[string]string{
 	"orchestrator breaker reset":  "nothing was asked: the reset node is the project's own",
 	"orchestrator patch":          "nothing was patched: the state node is the project's own",
 	"orchestrator run":            "no daemon was started: it takes a lease on the project and writes its state",
+	"invite":                      "nobody was invited: the invitation is written into the project's own database",
+	"invite cancel":               "nothing was cancelled: the invitation is dropped from the project's own database",
 	"pair":                        "nothing was paired: the pairing record is written into the project's own database",
 	"pair revoke":                 "nothing was revoked: the pairing record is dropped from the project's own database",
 	"project issue-sync off":      "nothing was published: the policy node is the project's own",
@@ -368,6 +370,7 @@ var managedExemptCommands = map[string]string{
 	"orchestrator state":         "it only reads: the generated summary of the orchestrator's live node",
 	"orchestrator status":        "it only reads: the login unit's file, and whether it is this release's",
 	"orchestrator uninstall":     "it removes the login unit from this machine, and nothing in the project",
+	"invite ls":                  "it only reads: a listing of the open invitations",
 	"pair ls":                    "it only reads: a listing of the devices paired with this installation",
 	"pause":                      "the run reads its own messages (D2219: the run's own records)",
 	"plan graph":                 "it only reads: a plan's tasks, their dependencies and their footprints",
@@ -591,7 +594,7 @@ func newCoreRoot() *cobra.Command {
 	root.PersistentFlags().BoolP(verboseFlag, "v", false, "print the run's full output as it goes, not one line per step")
 	root.AddCommand(
 		newVersionCmd(), newValidateCmd(), newConfigCmd(), newVerifyCmd(), newExecCmd(), newImageCmd(),
-		newRunCmd(), newFollowUpsCmd(), newRecipesCmd(), newSkillsCmd(), newRunsCmd(), newEstimateCmd(), newStatsCmd(), newSeatsCmd(), newArtifactsCmd(), newLogsCmd(), newDiagnoseCmd(), newCancelCmd(), newResumeCmd(), newTellCmd(), newPauseCmd(), newSecretsCmd(), newCredsCmd(), newAccountsCmd(), newBackendsCmd(), newSetupCmd(), newUpdateCmd(), newRetiredInitCmd(), newBudgetCmd(), newWatchCmd(), newUpdateSkillsCmd(), newDoctorCmd(), newProjectCmd(), newSettingsCmd(), newWorkflowCmd(), newRigorCmd(), newManagedCmd(), newRestoreCmd(), newPlanCmd(), newReaperCmd(), newBacklogCmd(), newIssueCmd(), newPairCmd(), newMailboxCmd(), newUserCmd(), newModelsCmd(), newCraftCmd(), newEnginesCmd(), newWorkspaceCmd(), newRoutingCmd(), newLocalCmd(), newTestsCmd(),
+		newRunCmd(), newFollowUpsCmd(), newRecipesCmd(), newSkillsCmd(), newRunsCmd(), newEstimateCmd(), newStatsCmd(), newSeatsCmd(), newArtifactsCmd(), newLogsCmd(), newDiagnoseCmd(), newCancelCmd(), newResumeCmd(), newTellCmd(), newPauseCmd(), newSecretsCmd(), newCredsCmd(), newAccountsCmd(), newBackendsCmd(), newSetupCmd(), newUpdateCmd(), newRetiredInitCmd(), newBudgetCmd(), newWatchCmd(), newUpdateSkillsCmd(), newDoctorCmd(), newProjectCmd(), newSettingsCmd(), newWorkflowCmd(), newRigorCmd(), newManagedCmd(), newRestoreCmd(), newPlanCmd(), newReaperCmd(), newBacklogCmd(), newIssueCmd(), newPairCmd(), newInviteCmd(), newMailboxCmd(), newUserCmd(), newModelsCmd(), newCraftCmd(), newEnginesCmd(), newWorkspaceCmd(), newRoutingCmd(), newLocalCmd(), newTestsCmd(),
 		// The independent review's own command. It is registered like any other
 		// core command, and its launch still refuses where one of E7's two
 		// halves is missing — an installation with no credentials service, or a

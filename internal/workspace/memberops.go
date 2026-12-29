@@ -154,6 +154,12 @@ type MemberOps interface {
 	// policy (D2801): a person already recorded is left as the record is.
 	RecordRemoval(ctx context.Context, m MemberTarget, member string) error
 
+	// RemoveMobile ends the mobile access of a person the member's roster no
+	// longer holds: both of their invitations, every paired device and the member
+	// record. It is called once their last grant is off the roster. A person with
+	// no phone is a removal of nothing.
+	RemoveMobile(ctx context.Context, m MemberTarget, address string) error
+
 	// Audit creates one entry in the member's trail at PathMemberAudit, under id,
 	// and never updates one (D2811): a second write of an id is a refusal the
 	// caller sees. The event is C1's AuditEvent as JSON and this contract reads

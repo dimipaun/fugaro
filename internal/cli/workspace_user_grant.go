@@ -77,6 +77,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -374,6 +375,10 @@ func workspaceGrantWrite(ctx context.Context, cmd *cobra.Command, ops workspace.
 					pairPast(grant), safetext.Field(target.Project), accesslib.PathNode, err)
 			}
 		}
+		caller, member, err := rosterPair(held, caller, member)
+		if err != nil {
+			return err
+		}
 		if grant && userHoldsPair(held, member, role, scope) {
 			fmt.Fprintf(out, "%s already holds %s at %s in member project %s's grants node; nothing was written\n",
 				safetext.Field(member), role, safetext.Field(scope.String()), safetext.Field(target.Project))
@@ -394,7 +399,14 @@ func workspaceGrantWrite(ctx context.Context, cmd *cobra.Command, ops workspace.
 		err = ops.WriteGrants(ctx, target, doc, raw)
 		switch {
 		case err == nil:
-			return workspaceGrantDone(ctx, out, ops, target, caller, address, role, scope, grant)
+			err := workspaceGrantDone(ctx, out, ops, target, caller, address, role, scope, grant)
+			if grant || slices.ContainsFunc(next, func(g accesslib.Grant) bool { return accesslib.SameAddress(g.User, member) }) {
+				return err
+			}
+			if mobileErr := ops.RemoveMobile(ctx, target, address); mobileErr != nil {
+				err = errors.Join(err, fmt.Errorf("%w%s", mobileErr, userMobileRevokeAgain))
+			}
+			return err
 		case errors.Is(err, rtdb.ErrPrecondition):
 			// Another writer landed between the read and this write: the node
 			// has moved, so the picture this change was judged against is not

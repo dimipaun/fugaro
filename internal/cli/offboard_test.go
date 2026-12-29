@@ -31,6 +31,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
+	"github.com/dimipaun/fugaro/internal/mobilesession"
 )
 
 // offboardRig is one fixture installation: its database, and the member every
@@ -675,5 +677,53 @@ func TestPoolLosesRemovedMembers(t *testing.T) {
 	pool := config.Pool{Name: "shared-models", Owner: offboardAdmin, AllowedUsers: []string{offboardMemberAddress}}
 	if !pool.Serves(offboardMemberAddress) {
 		t.Errorf("the fixture's pool no longer serves %s as TEXT, which is the one thing offboarding must not rewrite", offboardMemberAddress)
+	}
+}
+
+// Every command that takes a person off the roster ends their mobile access
+// with it, whatever case their address was stored in.
+func TestOffboardEndsMobileAccess(t *testing.T) {
+	r := newOffboardRig(t, offboardAdmin,
+		rosterGrant(offboardAdmin, "admin", "project"),
+		rosterGrant("Member@example.com", "operator", "project"),
+		rosterGrant(offboardMemberAddress, "viewer", "all-repos"),
+	)
+	prev := pairKeychain
+	pairKeychain = func() keychain.Store { return &keychain.Fake{} }
+	t.Cleanup(func() { pairKeychain = prev })
+	invites := mobilesession.InviteRoot + "/" + pairAddressKey(t, offboardMemberAddress)
+	record := pairMemberRoot + "/" + pairAddressKey(t, offboardMemberAddress)
+	seed := func() {
+		r.db.Set(invites+"/admin", map[string]any{"v": 2})
+		r.db.Set(invites+"/self", map[string]any{"v": 2})
+		r.db.Set(record, map[string]any{"v": 1, "email": offboardMemberAddress})
+	}
+	swept := 0
+	fakeIntakeCalls(t, func(c secretsIntakeCall) {
+		swept++
+		*c.Out.(*intake.DeleteAnswer) = intake.DeleteAnswer{}
+	})
+
+	// The invitations cannot be deleted: the roster half and the sweep still
+	// land, and the error names what is left and the command that finishes it.
+	seed()
+	r.db.Deny(invites)
+	out, _, err := execute(t, "user", "offboard", offboardMemberAddress)
+	if err == nil || !strings.Contains(err.Error(), "is off the roster") || !strings.Contains(err.Error(), invites) || !strings.Contains(err.Error(), "user offboard "+offboardMemberAddress) {
+		t.Fatalf("err = %v\n%s", err, out)
+	}
+	if got := r.roster(t); len(got) != 1 || swept != 1 {
+		t.Errorf("the roster holds %v after %d sweeps, want the admin alone and one sweep", got, swept)
+	}
+
+	r.db.Deny("")
+	seed()
+	if out, _, err := execute(t, "user", "offboard", offboardMemberAddress); err != nil {
+		t.Fatalf("offboarding again does not finish: %v\n%s", err, out)
+	}
+	for _, path := range []string{invites, record} {
+		if v := r.db.Value(path); v != nil {
+			t.Errorf("%s survived: %v", path, v)
+		}
 	}
 }

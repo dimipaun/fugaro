@@ -46,6 +46,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
 	"github.com/dimipaun/fugaro/internal/mobileauth"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // The pairing fixture: a project config whose budget backend is the RTDB fake,
@@ -135,6 +136,7 @@ func newPairFixture(t *testing.T, me string, edit ...func(*string, *pairFixture)
 	f.pairSeedGrants(t,
 		pairGrant(t, pairMe, accesslib.RoleAdmin, "project"),
 		pairGrant(t, pairLauncher, accesslib.RoleOperator, "project"))
+	f.pairSeedMobile(true)
 	f.db.Set("fugaro/project", "aurora")
 	f.db.Set(budget.PathMark, auroraMark())
 	marker, err := json.Marshal(infra.ProjectMarker{Version: 1, Name: "aurora", GCPProject: "proj-1234"})
@@ -162,6 +164,16 @@ func newPairFixture(t *testing.T, me string, edit ...func(*string, *pairFixture)
 	pairKeychain = func() keychain.Store { return f.keys }
 	t.Cleanup(func() { pairNow, authenticatedUser, pairKeychain, pairMeLookup = prevNow, prevUser, prevKeys, prevMe })
 	return f
+}
+
+// pairSeedMobile publishes a policy with the mobile service on or off.
+func (f *pairFixture) pairSeedMobile(on bool) {
+	f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.PolicyRulesVersion)
+	f.db.Set(projectpolicy.PathShared(), map[string]any{
+		"version": projectpolicy.Version,
+		"budget":  map[string]any{"mode": "observe", "per_run_usd": 5},
+		"mobile":  map[string]any{"enabled": on},
+	})
 }
 
 // pairGrant is one stored grant, written as the node holds it: the member the
@@ -1944,7 +1956,7 @@ func TestPairEmailNotOperatorsRefused(t *testing.T) {
 			t.Fatalf("a refused email wrote %v", w)
 		}
 	}
-	if v := f.db.Value(pairInviteRoot); v != nil {
+	if v := f.db.Value(mobilesession.InviteRoot); v != nil {
 		t.Fatalf("a refused invitation wrote an invite node: %v", v)
 	}
 	if v := f.db.Value(pairMemberRoot); v != nil {

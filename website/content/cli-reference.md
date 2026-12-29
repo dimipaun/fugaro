@@ -48,6 +48,7 @@ Subcommands:
 - `fugaro graph` -- Print the project's dependency graph
 - `fugaro help` -- Help about any command
 - `fugaro image` -- Build and inspect a workflow's derived container image
+- `fugaro invite` -- Invite a person to the project from their phone
 - `fugaro issue` -- Read the issues saved on this machine, the ones you reported, and file one on GitHub
 - `fugaro licence` -- Install, read and renew the installation's licence key (Subscription Edition)
 - `fugaro logs` -- Print a run's logs from Cloud Logging
@@ -4992,6 +4993,94 @@ Subcommands:
 
 This command has no subcommands.
 
+## `fugaro invite`
+
+Invite a person to the project from their phone
+
+Add a person to the project and print a link to send them. They open it on their
+phone, sign in as that address and accept. The link pairs one phone and lasts 7
+days. It is printed once: Fugaro keeps only a hash of it and sends no mail.
+
+--role is required for a person who is not on the project yet. A person who is
+keeps their role unless --role names another. The change is the one
+`fugaro user grant` makes at project scope, with the same checks.
+
+Inviting again replaces the link, and the old one stops working.
+`fugaro invite ls` lists the open invitations and `fugaro invite cancel` voids one.
+
+It needs an admin with roles/firebasedatabase.admin, and an agent session is
+refused: a person runs it at their own terminal.
+
+Usage: `fugaro invite EMAIL`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for invite |
+| `--json` | bool | `false` | no | print the invitation as JSON; its link field carries the link |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--role` | string | "" | no | their role at project scope: viewer, operator or admin (required for a new person) |
+
+Subcommands:
+
+- `fugaro invite cancel` -- Void a person's unused invitation
+- `fugaro invite ls` -- List the open invitations
+
+## `fugaro invite cancel`
+
+Void a person's unused invitation
+
+Void the invitation an admin issued to a person. It also takes their role at
+project scope away if the invitation is what added them and no phone of theirs
+has ever paired. To remove a person who has paired, run `fugaro user offboard`.
+
+An agent session is refused: a person runs it at their own terminal.
+
+Usage: `fugaro invite cancel EMAIL`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for cancel |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro invite ls`
+
+List the open invitations
+
+List the invitations an admin issued that nobody has used and that have not
+expired: the address, their role now, the expiry and who issued it. A link is
+never shown again: invite the person again for a new one.
+
+Usage: `fugaro invite ls`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for ls |
+| `--json` | bool | `false` | no | print the list as JSON |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
 ## `fugaro issue`
 
 Read the issues saved on this machine, the ones you reported, and file one on GitHub
@@ -7139,9 +7228,9 @@ code the operator types matches the key the phone wrote, so a refused
 pairing leaves the project exactly as it was.
 
 --email naming somebody other than you is an INVITATION rather than a
-pairing. An admin may name another member's email with a --role at or
-below the role the roster grants them, and the command writes an invite
-that person's phone presents when it pairs, creates the member record, and
+pairing: an admin's 10-minute code for a person on the roster, at the role
+the roster gives them (`fugaro invite` sends a link, and can add them). It
+writes the invite their phone presents and the member record, and
 draws a code carrying the project's mobile endpoint, that address, a
 one-time nonce and the fingerprint of the consumer key the phone pins. An
 invitation carries no credential and writes no device node: it waits for
@@ -7174,7 +7263,7 @@ Flags:
 | `--name` | string | "" | no | the device's name, for pair ls and the device node's own field (refused when --email invites somebody else: the phone's node is written when it pairs) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
-| `--role` | string | "" | no | the device's role: viewer, operator or admin (default for your own address: the role the allowlist resolves, or your own when it names none; required for an invitation, where it must be at or below the role the roster grants that address; --role may only lower it) |
+| `--role` | string | "" | no | the device's role: viewer, operator or admin (default for your own address: the role the allowlist resolves, or your own when it names none; an invitation always carries the role the roster gives that address; --role may only lower your own) |
 | `--timeout` | duration | `2m0s` | no | how long to wait for the phone's key and the typed code (refused above 4m30s) |
 
 Subcommands:
@@ -11159,20 +11248,18 @@ for the project only through such an entry: with no workflow_secrets entry
 it stays in the repository's own container as before, and an entry present
 with an empty allow_data_to is refused, since it would mount nowhere.
 
-bitbucket-token has no project-wide default: a Bitbucket credential is
-normally a repository access token, issued for one repository and usable for
-no other, so it is stored in this repository's own container and every
-repository is asked for its own value (docs/git-providers.md). An operator
-who holds one workspace or project access token instead -- the credential
-that reaches many repositories -- stores it once for the project by
-allow-listing the repositories it serves in project_secrets.bitbucket-token,
-usually the whole workspace (myworkspace/*). Storing it for the project is
-refused unless that allow-list names the repositories it is meant for. That
-path is not yet live-checked with a workspace or project token (Check 180).
+bitbucket-token is not stored by this command: fugaro creds set
+bitbucket-token puts it in the credentials service's bundle. An operator
+who holds one workspace or project access token -- the credential that
+reaches many repositories -- names the repositories it serves in
+project_secrets.bitbucket-token, usually the whole workspace
+(myworkspace/*); with no entry, every Bitbucket repository of the project.
+That path is not yet live-checked with a workspace or project token
+(Check 180).
 
-Copy the project_secrets.bitbucket-token entry to every operator machine's
-local config: the shared config never carries it, and without it
-fugaro update asks for a per-repository token.
+Another machine needs no token typed. The entry stays in the local config:
+where your list is narrower than every Bitbucket repository, copy it to
+every operator machine that publishes, or that machine derives a wider one.
 
 An allow_data_to entry may use * inside a segment, never across /: a
 workspace's whole list is written myworkspace/* (and myworkspace/api-* names

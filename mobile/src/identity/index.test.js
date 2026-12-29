@@ -15,12 +15,18 @@ import * as identity from './index.js';
 test('the door exports the store, the providers and the relay question, and no port', () => {
   assert.deepEqual(Object.keys(identity).sort(), [
     'APPLE_RELAY_DOMAIN',
+    'ASSERTION_REFUSALS',
+    'HTTP_CODES',
     'IDENTITY_CODES',
     'IDENTITY_SERVICE',
     'IdentityStore',
+    'PASSWORD_CODES',
+    'PASSWORD_PROVIDER',
     'PROVIDERS',
     'PROVIDER_CODES',
+    'bounded',
     'createAssertionFor',
+    'isLapsed',
     'isProvider',
     'isRelayAddress',
   ]);
@@ -28,5 +34,6 @@ test('the door exports the store, the providers and the relay question, and no p
   // reachable from the door, so a screen cannot hand a token to a URL itself.
   assert.equal('signInWithIdp' in identity, false);
   assert.equal('buildSignInWithIdp' in identity, false);
+  assert.equal('openPassword' in identity, false);
   assert.equal('requestAssertion' in identity, false);
 });
