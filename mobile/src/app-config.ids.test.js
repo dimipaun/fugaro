@@ -150,8 +150,23 @@ const DECLARED = {
       androidIntentFilters: ['text/*'],
     }],
   ],
-  ios: { ...EXPO.ios, infoPlist: { ITSAppUsesNonExemptEncryption: false } },
-  android: { ...EXPO.android, blockedPermissions: ['com.google.android.gms.permission.AD_ID'] },
+  ios: {
+    ...EXPO.ios,
+    infoPlist: { ITSAppUsesNonExemptEncryption: false },
+    associatedDomains: ['applinks:join.fugaro.dev'],
+  },
+  android: {
+    ...EXPO.android,
+    blockedPermissions: ['com.google.android.gms.permission.AD_ID'],
+    intentFilters: [
+      {
+        action: 'VIEW',
+        autoVerify: true,
+        data: [{ scheme: 'https', host: 'join.fugaro.dev', path: '/' }],
+        category: ['BROWSABLE', 'DEFAULT'],
+      },
+    ],
+  },
 };
 
 /** The identity project's web API key: a synthetic value of the shape a build requires. */
@@ -455,7 +470,11 @@ test('the config resolution names exactly the variables it reads, as literals', 
   // whole purpose is to make each one deliberate. Mutation: add a
   // `process.env['FIREBASE_TOKEN']` read to `native-config-guard.js` and this
   // goes red naming it.
-  assert.deepEqual([...namedIn(SOURCE), ...namedIn(GUARD_SOURCE)].sort(), [
+  // The invitation link's Android intent words have a variable's shape and are
+  // the only literals here that are not one.
+  const intentWords = ['VIEW', 'BROWSABLE', 'DEFAULT'];
+  const named = [...namedIn(SOURCE), ...namedIn(GUARD_SOURCE)];
+  assert.deepEqual(named.filter((name) => !intentWords.includes(name)).sort(), [
     'EAS_BUILD_PLATFORM',
     'EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY',
     'FUGARO_ANDROID_PACKAGE',
