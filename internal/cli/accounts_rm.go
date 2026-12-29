@@ -624,7 +624,7 @@ func craftAccessKeys(crafts []string) string {
 // (accountsRmRules), and that refusal reaches the session in the gate's own
 // words instead of this one (accountsRmGate).
 func accountsRmSession(marker string, plan accountsRmPlan, command string) error {
-	return userErr("refusing to remove %s in a coding agent's session (%s is set): nothing was written and the secret %s is still there; run this at your own terminal: %s",
+	return userErr("refusing to remove %s in a coding agent's session (%s is set): nothing written, the secret %s stays; run this at your own terminal: %s",
 		pluginwire.Printable(plan.name), marker, plan.secretID, command)
 }
 
