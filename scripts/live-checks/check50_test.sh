@@ -495,11 +495,17 @@ elif cmd == "launch":
                                      "in": 700, "out": 60, "charged_micros": 20000,
                                      "priced_as": "anthropic"}}],
     }.get(mode, [])
+    # A compared run's reviewer reads files: a second call, which on the direct
+    # run reads the cache.
+    if mode in ("direct", "routed") and fake_mode != mode + "-one-call":
+        second = json.loads(json.dumps(calls[0]))
+        if mode == "direct" and fake_mode != "direct-no-cache":
+            second["jsonPayload"]["cache_read"] = 700
+        calls.append(second)
     # The bends a case asks for, applied before the lines are written: the whole
     # point of these cases is what the CHECK reads out of them.
     if bend == "routed-with-a-cache-read":
-        for entry in calls:
-            entry["jsonPayload"]["cache_read"] = 1500
+        calls[-1]["jsonPayload"]["cache_read"] = 1500
     if bend in ("routed-no-call-line", "infra-error"):
         calls = []
     if bend == "direct-carries-a-route" and calls:
@@ -1151,6 +1157,31 @@ test_a_reviewer_that_produced_no_line_is_not_measured() {
   assert_config_restored "$dir" "a stage with no line"
 }
 
+test_no_baseline_stops_before_the_routed_run() {
+  local mode dir
+  for mode in direct-one-call direct-no-cache; do
+    dir=$work/$mode
+    prepare "$dir"
+    save_config_before "$dir"
+    run_check "$dir" FAKE_MODE=$mode
+    expect_status "$status" 2 "$mode"
+    expect_contains "$out" "FACT routed-run: INFO — not launched" "$mode: the routed row"
+    expect_contains "$out" "FACT the-number: INFO — not measured" "$mode: no number"
+    expect_absent "$out" "THE NUMBER" "$mode: no number is recorded"
+    [ "$(grep -c -- '--engine check50' <<<"$fugaro_calls")" = 1 ] || fail "$mode: only the direct run is paid for"
+    assert_config_restored "$dir" "$mode"
+  done
+}
+
+test_a_routed_zero_from_one_call_is_not_measured() {
+  local dir=$work/routed-one-call
+  prepare "$dir"
+  run_check "$dir" FAKE_MODE=routed-one-call
+  expect_status "$status" 2 "a routed reviewer of one call"
+  expect_contains "$out" "FACT the-number: INFO — not measured" "a routed reviewer of one call: no number"
+  expect_absent "$out" "THE NUMBER" "a routed reviewer of one call: no number is recorded"
+}
+
 test_local_runs_are_off_for_the_runs_and_put_back() {
   local dir=$work/local-runs
   prepare "$dir"
@@ -1500,6 +1531,8 @@ cases=(
   test_a_reviewer_not_served_the_pin_stops_before_the_routed_run
   test_a_reviewer_that_produced_no_line_is_not_measured
   test_a_job_without_the_price_table_passes
+  test_no_baseline_stops_before_the_routed_run
+  test_a_routed_zero_from_one_call_is_not_measured
   test_local_runs_are_off_for_the_runs_and_put_back
   test_a_local_file_that_cannot_be_put_back_keeps_its_copy
   test_a_senior_absent_from_the_price_list_is_a_finding
