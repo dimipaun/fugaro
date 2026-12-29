@@ -1438,8 +1438,19 @@ type Publication struct {
 	Version []string `yaml:"version" json:"version"`
 	// Released prints the released version, or nothing while there is none.
 	Released []string `yaml:"released,omitempty" json:"released,omitempty"`
-	Secrets  []Secret `yaml:"secrets,omitempty" json:"secrets,omitempty"`
+	// PublishAt is PublishOnRequest or PublishReady; empty means PublishReady.
+	PublishAt string   `yaml:"publish_at,omitempty" json:"publish_at,omitempty"`
+	Secrets   []Secret `yaml:"secrets,omitempty" json:"secrets,omitempty"`
 }
+
+// The values of Publication.PublishAt.
+const (
+	PublishOnRequest = "on_request"
+	PublishReady     = "ready"
+)
+
+// OnRequest reports whether the agent may ask for this publication while it works.
+func (p Publication) OnRequest() bool { return p.PublishAt == PublishOnRequest }
 
 // AnthropicSecret is the logical secret that holds the Anthropic API key. It
 // is the one secret a job may go without: it is mounted whenever the secret

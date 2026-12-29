@@ -974,6 +974,7 @@ var layerRows = []Row{
 	layerRow("profiles.*.publications.*.build", "none", "config", docLayer),
 	layerRow("profiles.*.publications.*.version", "none", "config", docLayer),
 	layerRow("profiles.*.publications.*.released", "none", "config", docLayer),
+	layerRow("profiles.*.publications.*.publish_at", "ready", "config", docLayer),
 	layerRow("profiles.*.publications.*.secrets.*.name", "none", "config", docLayer),
 	layerRow("profiles.*.publications.*.secrets.*.env", "none", "config", docLayer),
 	layerRow("profiles.*.publications.*.secrets.*.file", "false", "config", docLayer),

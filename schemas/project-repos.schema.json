@@ -525,6 +525,7 @@
               "names": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z0-9-]+$" } },
               "build": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
               "version": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
+              "publish_at": { "enum": ["on_request", "ready"] },
               "secrets": { "$ref": "#/$defs/profile/properties/secrets" }
             }
           }
