@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/routing"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 func TestChainRequiresPool(t *testing.T) {
@@ -236,20 +238,63 @@ func TestPoolRequiredWithAnUnreadableFileAnswersAsBefore(t *testing.T) {
 	}
 }
 
+// poolOnlyNoModel is a pool-only installation whose own config names no model:
+// only the repository's file does.
+func poolOnlyNoModel(t *testing.T, table string) *slipLaunchRig {
+	t.Helper()
+	return newSlipLaunchRigOver(t, func(t *testing.T, f *launchBudgetFixture) {
+		f.appendConfig(t, "model_routing:\n"+table)
+		projectJobCheckoutYAML(t, cascadeLaunchYAML)
+	})
+}
+
+const poolOnlyRoute = "  - {match: \"claude-*\", chain: [{kind: launcher-pool}]}\n"
+
+// The daemon launches with no checkout, and the project layer's models resolve
+// only over the file at the ref: a pool-only launch still gets its slip (#7365).
+func TestALaunchWithNoCheckoutReadsItsModelsAtTheRef(t *testing.T) {
+	r := poolOnlyNoModel(t, poolOnlyRoute)
+	layer := "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  agent:\n    models:\n      coder: claude-sonnet-5-5\n"
+	r.spec.ProjectLayer = &task.ProjectLayer{SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(layer))), YAML: layer}
+	// A layer applies to a file that names its project and GCP project.
+	serveRepoFile(t, strings.Replace(cascadeLaunchYAML, "project: aurora\n", "project: aurora\ngcp_project: proj-1234\n", 1), nil)
+	t.Chdir(t.TempDir())
+	if env := r.launch(t, grantSlip); !slices.Contains(env, envSlip+"="+fakeSlipID) {
+		t.Fatalf("the launch handed the job %v and said %q, want its slip", env, r.warned)
+	}
+	if !r.req.PoolRequired || !slices.Equal(r.req.Sources, []creds.GrantSource{{Kind: string(routing.KindLauncherPool)}}) {
+		t.Errorf("the grant call asked %+v, want the launcher's pool, required", r.req)
+	}
+}
+
+// With no model known, a launch is refused where the table has no other source,
+// and starts with no slip and a warning where it may have one.
+func TestALaunchThatKnowsNoModelIsRefusedOnAPoolOnlyTable(t *testing.T) {
+	ask := func(t *testing.T, table string) (*slipLaunchRig, []string, error) {
+		r := poolOnlyNoModel(t, table)
+		serveRepoFile(t, "", errors.New("the forge did not answer"))
+		t.Chdir(t.TempDir())
+		env, err := runSlipEnv(context.Background(), r.env, r.spec, appSlug, "a@p.iam.gserviceaccount.com", launchCredsURL)
+		return r, env, err
+	}
+	var held *noSlipError
+	if _, _, err := ask(t, poolOnlyRoute); !errors.As(err, &held) {
+		t.Errorf("a pool-only table answered %v, want the refusal the daemon holds the launch on", err)
+	}
+	r, env, err := ask(t, poolOnlyRoute+"  - {match: \"other-*\", chain: [{kind: anthropic}]}\n")
+	if err != nil || env != nil || !strings.Contains(r.warned.String(), "without a slip") {
+		t.Errorf("a table with another source answered %v, %v saying %q, want no slip and the warning", env, err, r.warned)
+	}
+}
+
 // The service refuses every call of a slip that covers no source, so a launch
 // that can name none keeps the project's own sources by asking for no slip.
 func TestASlipThatWouldCoverNoSourceIsNotAskedFor(t *testing.T) {
-	r := newSlipLaunchRigOver(t, func(t *testing.T, f *launchBudgetFixture) {
-		f.appendConfig(t, "model_routing:\n  - {match: \"claude-*\", chain: [{kind: launcher-pool}, {kind: anthropic}]}\n")
-		projectJobCheckoutYAML(t, cascadeLaunchYAML)
-	})
+	r := poolOnlyNoModel(t, "  - {match: \"other-*\", chain: [{kind: launcher-pool}, {kind: anthropic}]}\n")
 	serveRepoFile(t, cascadeLaunchYAML, nil)
 	t.Chdir(t.TempDir())
-	if models := launchRunModels(context.Background(), r.env, r.spec); len(models) != 0 {
-		t.Fatalf("the fixture's launch reads the models %v, want none", models)
-	}
-	env := r.launch(t, grantSlip)
-	if r.calls != 0 || slices.Contains(env, envSlip+"="+fakeSlipID) || !strings.Contains(r.warned.String(), "no source of its models") {
-		t.Errorf("made %d grant calls, handed %v, said %q", r.calls, env, r.warned)
+	env, err := runSlipEnv(context.Background(), r.env, r.spec, appSlug, "a@p.iam.gserviceaccount.com", launchCredsURL)
+	if err != nil || env != nil || !strings.Contains(r.warned.String(), "no source of its models") {
+		t.Errorf("answered %v, %v saying %q, want no slip and the warning", env, err, r.warned)
 	}
 }

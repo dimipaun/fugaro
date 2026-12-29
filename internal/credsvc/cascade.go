@@ -1299,11 +1299,12 @@ const noCandidatesHead = "no credential is offered to this call, and the state w
 // dropped, and an operator acts on the two differently.
 func noCandidatesMessage(tried []Tried) string {
 	if len(tried) == 0 {
-		// Nothing was dropped because nothing was there to drop, and the only
-		// way to an empty list without a drop is a bundle whose model
-		// credentials are empty: every other filter reports what it removed
-		// (candidates, the slip fence, the repository's own entries).
-		return noCandidatesHead + ": this installation's bundle holds no model credential at all"
+		// Nothing was dropped because nothing was there to drop: a chain whose
+		// only source is a launcher's pool this run has no slip or no pool for,
+		// or a bundle whose model credentials are empty. Every other filter
+		// reports what it removed (candidates, the slip fence, the repository's
+		// own entries).
+		return noCandidatesHead + ": the run has no slip, its launcher has no pool, or this installation's bundle holds no model credential"
 	}
 	return noCandidatesHead + "; considered and dropped: " + triedLine(tried)
 }

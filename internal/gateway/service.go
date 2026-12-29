@@ -1681,10 +1681,9 @@ func refusalDetail(typ string) string {
 // never reads.
 func noCredentialDetail(tried []serviceTried) string {
 	if len(tried) == 0 {
-		// Nothing was dropped because nothing was there: the bundle the
-		// service loads holds no model credential at all, which is a fact
-		// about the installation and not about the policy.
-		return "the credentials service had no credential to offer this call (no_candidate_credentials): the installation's bundle holds no model credential, so there was nothing this policy could admit (check the bundle with the credentials service's own log line for this run)"
+		// Nothing was dropped because nothing was there: no slip or no pool for
+		// a route that is the launcher's pool alone, or an empty bundle.
+		return "this run has no usable model token (no_candidate_credentials): it got no slip, its launcher has no pool, or the bundle holds none"
 	}
 	causes := noCredentialCauses(tried)
 	return "the credentials service had no credential to offer this call (no_candidate_credentials): " +

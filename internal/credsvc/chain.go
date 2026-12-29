@@ -229,6 +229,9 @@ type chainPlan struct {
 	// a refusal's sentence and the run's own halt message are built from it
 	// (Tried), so a dropped credential is never silent.
 	skipped []Tried
+	// noLauncherPool is whether the chain names the launcher's pool and this run has
+	// none: no slip covers it, or its launcher designates no pool.
+	noLauncherPool bool
 }
 
 // chainServed is what the answer carries about a chain call's source (C1's
@@ -309,6 +312,9 @@ func (w *chainWalk) next(ctx context.Context, sent map[string]bool) (creds.Crede
 		holders      []creds.Lease
 	)
 	w.vertex = nil
+	if len(w.plan.sources) == 0 && w.plan.noLauncherPool {
+		return creds.Credential{}, 0, creds.ErrNoCandidates
+	}
 	for i := range w.plan.sources {
 		src := &w.plan.sources[i]
 		c, wait, err := w.offer(ctx, src, sent)
@@ -657,6 +663,7 @@ func (s *Server) planSources(ctx context.Context, sources []routing.Source, mode
 		if !grantCovers(grant, src) {
 			if src.Kind == routing.KindLauncherPool {
 				notFirst++
+				plan.noLauncherPool = true
 			}
 			// A source the run's grant does not cover is never served — not
 			// skipped-and-then-served, never served at all. There is no
@@ -671,6 +678,7 @@ func (s *Server) planSources(ctx context.Context, sources []routing.Source, mode
 		}
 		if src.Kind == routing.KindLauncherPool && !out.pooled {
 			notFirst++
+			plan.noLauncherPool = true
 		}
 		plan.skipped = append(plan.skipped, skipped...)
 		if len(out.members) == 0 {
