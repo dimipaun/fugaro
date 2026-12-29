@@ -1725,6 +1725,27 @@ describe('the settings section', () => {
     ])
   })
 
+  it.each([
+    { cli: 'a new', group: 'Templates', wins: 'template', order: ['Workflows', 'Templates', 'This machine'] },
+    // An older CLI's word is one the contract no longer names: drawn after the known groups.
+    { cli: 'an older', group: 'Profiles', wins: 'profile', order: ['Workflows', 'This machine', 'Profiles'] },
+  ])('draws the $group group of $cli CLI, and the layer that wins', ({ group, wins, order }) => {
+    const tree = settingsTree(
+      settingsInputs({
+        raw: {
+          ...SETTINGS_GROUPED,
+          settings: [
+            groupedRow('machine.key', { group: 'This machine' }),
+            groupedRow('template.key', { group, wins }),
+            groupedRow('workflow.key', { group: 'Workflows' }),
+          ],
+        },
+      }),
+    )
+    expect(names(tree)).toEqual(order)
+    expect(texts(settingsGroupOf(tree, group), 'projects-settings-wins')).toEqual([wins])
+  })
+
   it('draws a group collapsed until a reader opens it, and no section for a group with no row', () => {
     const tree = settingsTree(settingsInputs({ raw: SETTINGS_GROUPED }))
     for (const group of settingsGroups(tree)) {
