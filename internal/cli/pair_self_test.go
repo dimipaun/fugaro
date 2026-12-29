@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -213,4 +214,43 @@ func TestPairSelfCodeRefusals(t *testing.T) {
 			t.Errorf("code = %q", code)
 		}
 	})
+}
+
+// The shared config names the service's address, so one that is not Cloud Run's
+// is refused before the member's sign-in is asked for.
+func TestPairSelfCodeSendsTheSignInToCloudRunAlone(t *testing.T) {
+	for _, address := range []string{
+		"https://fugaro-credentials-abc.example.com",
+		"https://fugaro-credentials-abc.run.app.example.com",
+		"https://fugaro-credentials-abc.a.run.app:8443",
+		"http://fugaro-credentials-abc.a.run.app",
+	} {
+		asked := pairMobileService(t, pairSelfAnswer(address))
+		pairIdentity = func(context.Context, string) (personMint, error) {
+			t.Errorf("%s was given the member's sign-in", address)
+			return personMint{Token: pairSelfToken}, nil
+		}
+		lc := &localcfg.Config{Name: "acme", CredentialsService: &localcfg.CredentialsService{URL: address}}
+		cmd := &cobra.Command{}
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		if err := pairRunSelfCode(context.Background(), cmd, &pairOptions{}, &pairEventWriter{w: io.Discard, now: pairNow}, lc); err == nil {
+			t.Errorf("%s was accepted", address)
+		}
+		if len(*asked) != 0 {
+			t.Errorf("%s was called", address)
+		}
+	}
+}
+
+// A redirect is an answer, never a second host that receives the sign-in.
+func TestPairSelfCodeFollowsNoRedirect(t *testing.T) {
+	endpoint := "https://" + mobileServiceName + "-abc.a.run.app"
+	asked := pairMobileService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, endpoint+"/elsewhere", http.StatusTemporaryRedirect)
+	})
+	status, _, err := pairAskSelfCode(context.Background(), endpoint, pairSelfToken)
+	if err != nil || status != http.StatusTemporaryRedirect || len(*asked) != 1 {
+		t.Errorf("status %d, err %v, %d calls: want the redirect itself and one call", status, err, len(*asked))
+	}
 }

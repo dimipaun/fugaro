@@ -34,6 +34,11 @@ func pairRunSelfCode(ctx context.Context, cmd *cobra.Command, o *pairOptions, ev
 			errors.New("drop --name and --role: your phone gets the role you hold on the project"))
 	}
 	endpoint, err := pairMobileEndpoint(lc)
+	// The project's shared config names this address, and a viewer cannot check
+	// it against the installation, so a Google token goes to Cloud Run alone.
+	if u, bad := url.Parse(endpoint); err == nil && (bad != nil || u.Scheme != "https" || !strings.HasSuffix(u.Host, ".run.app")) {
+		err = errors.New("not a Cloud Run address")
+	}
 	if err != nil {
 		return pairRefuse(ev, o, pairRefusedSelfEndpoint,
 			fmt.Errorf("the address of %s's mobile service is unknown: ask an admin to run `fugaro update`", lc.Name))
