@@ -516,6 +516,12 @@ func selectWith(ctx context.Context, o cloudOptions, co *localcfg.Checkout, crea
 		}
 		return sel, nil, userErr("%w", err) // %w: cloudCheck tells a missing local config from a broken one
 	}
+	// A --config file is the person's own word for its project, and unlike a
+	// project config it is not remembered anywhere else (#7291). A record that
+	// cannot be written fails no command.
+	if sel.From == "--config" && lc != nil {
+		_ = localcfg.TrustTokenProject(os.Getenv, lc.GCPProject)
+	}
 	return sel, lc, nil
 }
 
