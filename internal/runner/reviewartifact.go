@@ -735,7 +735,7 @@ func VerifyReviewArtifact(ctx context.Context, data []byte, signature string, wa
 		if errors.Is(err, ErrReviewSignature) {
 			return ReviewArtifact{}, err
 		}
-		return ReviewArtifact{}, fmt.Errorf("%w: %v", ErrReviewSignature, err)
+		return ReviewArtifact{}, fmt.Errorf("%w: %w", ErrReviewSignature, err)
 	}
 	for _, c := range []ReviewKeyValue{
 		{Check: "review_run", Want: want.ReviewRun, Got: art.ReviewRun},

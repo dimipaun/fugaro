@@ -708,7 +708,7 @@ func (c *cycle) ladderBeyond(ctx context.Context, w WorkItem, step escalation.St
 		if rerr := c.reread(ctx); rerr != nil {
 			return errors.Join(err, rerr)
 		}
-		if errors.Is(err, ErrTooLarge) {
+		if errors.Is(err, ErrTooLarge) && stateBytes(c.state) > CompactTarget {
 			// The hook's write did not fit: make room for the next cycle's, or
 			// name the node, as a rung below does.
 			_, moved, err := c.compactNode(ctx, c.at)

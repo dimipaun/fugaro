@@ -5,8 +5,10 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -24,6 +26,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/docker"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget/token"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
@@ -107,10 +110,13 @@ func newResumeWorld(t *testing.T, f *cloudFixture, mutate ...func(*credsvc.Confi
 
 // paused launches a run that reads the other repository, as the person, and
 // leaves it suspended and due.
-func (w *resumeWorld) paused(t *testing.T) {
+func (w *resumeWorld) paused(t *testing.T, mutate ...func(*task.Spec)) {
 	t.Helper()
 	spec := &task.Spec{Version: 1, RunID: w.chain, Repo: "acme/app", Ref: "main", Workflow: "web",
 		Task: "do the thing", Title: "Do the thing", RequestedBy: joinLauncher, ContextRepos: []string{resumeContext}}
+	for _, m := range mutate {
+		m(spec)
+	}
 	if err := w.store(t, w.chain).CreateTask(context.Background(), spec); err != nil {
 		t.Fatal(err)
 	}
@@ -286,6 +292,34 @@ func TestAContextRunResumesEndToEnd(t *testing.T) {
 			t.Error("the ticket of the start that was refused is claimed too")
 		}
 	}
+}
+
+// TestAContextRunResumesWhereOnlyTheProjectLayerNamesTheModels: neither
+// fugaro.yaml nor the local config names a model, and the daemon has no
+// checkout. The layer's models resolve only over the file at the ref; without
+// them the resume takes no grant, marks no pause and is refused at its launch.
+func TestAContextRunResumesWhereOnlyTheProjectLayerNamesTheModels(t *testing.T) {
+	w := newResumeWorld(t, newCloudFixture(t))
+	layer := "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  agent:\n    models:\n      coder: claude-sonnet-5-5\n"
+	w.paused(t, func(s *task.Spec) {
+		s.ProjectLayer = &task.ProjectLayer{SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(layer))), YAML: layer}
+	})
+	w.env.lc.Crafts = config.Crafts{}
+	// A layer applies to a file that names its project and GCP project.
+	read := readRepoConfigAtRef
+	readRepoConfigAtRef = func(ctx context.Context, e *cloudEnv, repo, ref string) ([]byte, error) {
+		data, err := read(ctx, e, repo, ref)
+		return []byte(strings.Replace(string(data), "project: aurora\n", "project: aurora\ngcp_project: proj-1234\n", 1)), err
+	}
+	t.Cleanup(func() { readRepoConfigAtRef = read })
+	run, err := w.daemon()
+	if err != nil {
+		t.Fatalf("the daemon's resume: %v\n%s\n%s", err, w.warned.String(), w.audit.buf.String())
+	}
+	w.continues(t, run)
+	starts := w.be.starts()
+	code, reads := w.claim(t, w.jobToken(), identitywire.ClaimRequest{Ticket: joinEnvMap(starts[len(starts)-1].Env)[identitywire.TicketEnv]})
+	onlyContext(t, code, reads)
 }
 
 // TestAContextPauseA049DaemonDroppedResumesAfterTheUpdate: that daemon leaves the

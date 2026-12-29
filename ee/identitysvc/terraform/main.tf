@@ -139,10 +139,10 @@ resource "google_storage_bucket_iam_member" "signer_reads" {
   member = google_service_account.signer.member
 }
 
-# The signer itself. Its whole configuration is the five values below: the key
-# version it signs with, the bucket and object the signed set is read from, the
-# path it serves the JWKS on, and the window inside which it warns that the set is
-# about to expire. The program reads every one of them before it serves, so a
+# The signer itself. Its whole configuration is the values below: its project, the
+# key versions it signs with, where the signed set is read from, the window inside
+# which it warns that the set is about to expire, and the paired list's database
+# and key. The program reads every one of them before it serves, so a
 # revision missing one refuses at startup rather than signing with a default
 # nobody chose.
 #
@@ -168,29 +168,33 @@ resource "google_cloud_run_v2_service" "signer" {
     containers {
       image = var.image
 
-      # The key resource's own name, so that the revision waits for the key to
-      # exist and the version's name is written once. Cloud KMS spells the
-      # segment `cryptoKeyVersions`, and a path assembled from the variables is
-      # a second spelling of the key's name and no edge to the key itself.
+      # These are exactly the variables cmd/identitysvc reads, and it refuses to
+      # start on a FUGARO_ name it does not know.
       env {
-        name  = "FUGARO_SIGNING_KEY"
-        value = "${google_kms_crypto_key.signing.id}/cryptoKeyVersions/1"
+        name  = "FUGARO_IDENTITY_PROJECT"
+        value = var.project
+      }
+      # Built on the key resource's own name, so the revision waits for the key
+      # to exist and the name is written once.
+      env {
+        name  = "FUGARO_IDENTITY_KEYS"
+        value = jsonencode([for k in var.signing_keys : { kid = k.kid, version = "${google_kms_crypto_key.signing.id}/cryptoKeyVersions/${k.version}", not_before = k.not_before }])
       }
       env {
-        name  = "FUGARO_KEYSET_BUCKET"
-        value = google_storage_bucket.keyset.name
+        name  = "FUGARO_IDENTITY_KEYSET"
+        value = "gs://${google_storage_bucket.keyset.name}/${var.keyset_object}"
       }
       env {
-        name  = "FUGARO_KEYSET_OBJECT"
-        value = var.keyset_object
-      }
-      env {
-        name  = "FUGARO_JWKS_PATH"
-        value = var.jwks_path
-      }
-      env {
-        name  = "FUGARO_KEYSET_ALERT_DAYS"
+        name  = "FUGARO_IDENTITY_KEYSET_ALERT_DAYS"
         value = var.keyset_alert_days
+      }
+      env {
+        name  = "FUGARO_IDENTITY_DATABASE_URL"
+        value = google_firebase_database_instance.pairedlist.database_url
+      }
+      env {
+        name  = "FUGARO_IDENTITY_PAIREDLIST_KEY"
+        value = google_kms_crypto_key.pairedlist.id
       }
     }
   }
@@ -198,6 +202,8 @@ resource "google_cloud_run_v2_service" "signer" {
   depends_on = [
     google_kms_key_ring_iam_member.signer_signs,
     google_storage_bucket_iam_member.signer_reads,
+    google_kms_key_ring_iam_member.signer_seals,
+    google_project_iam_member.signer_reaches_pairedlist,
   ]
 }
 
@@ -227,7 +233,7 @@ resource "google_monitoring_notification_channel" "email" {
 # omits it, so a set that lapses while nobody is looking is every project refusing
 # new pairings and restores. Terraform cannot know when the owner signed the set,
 # so the signer writes one warning line when the newest one is inside
-# FUGARO_KEYSET_ALERT_DAYS of its `exp`, and this policy is what makes that line
+# FUGARO_IDENTITY_KEYSET_ALERT_DAYS of its `exp`, and this policy is what makes that line
 # reach a person (O7, Check 737).
 resource "google_monitoring_alert_policy" "keyset_expiry" {
   count = var.alert_email == null ? 0 : 1
@@ -281,7 +287,7 @@ variable "keyring" {
 }
 
 variable "key" {
-  description = "The name of the signing key inside the ring. The signer signs with version 1 of it, and P8 pins its public half."
+  description = "The name of the signing key inside the ring. signing_keys names its versions, and P8 pins their public halves."
   type        = string
   default     = "fugaro-identity-assertion"
 }
@@ -310,10 +316,18 @@ variable "keyset_object" {
   default     = "keyset.json"
 }
 
-variable "jwks_path" {
-  description = "The path the service serves the JWKS and the signed key set on. The URL the release pins is the service's own URI with this path appended (P8)."
-  type        = string
-  default     = "/keys"
+variable "signing_keys" {
+  description = "The signing key's versions, each with the kid the served set names it by and the instant it starts signing. The newest one that has started signs. A rotation adds an entry, after the owner has signed a set that carries its kid (Check 737)."
+  type = list(object({
+    kid        = string
+    version    = number
+    not_before = string
+  }))
+
+  validation {
+    condition     = length(var.signing_keys) > 0 && alltrue([for k in var.signing_keys : can(formatdate("YYYY", k.not_before))])
+    error_message = "signing_keys needs at least one key, and each not_before is an RFC 3339 instant such as 2027-01-04T00:00:00Z."
+  }
 }
 
 variable "keyset_alert_days" {
@@ -334,11 +348,15 @@ variable "manage_apis" {
   default     = true
 }
 
-# The JWKS URL, and the whole of what P8 pins: the issuer, the URL, the root public
-# key and the signing keys of the release. The URL is the service's assigned URI
-# rather than a form written here, because Cloud Run answers with its own
-# `<service>-<hash>-<code>` host and a hand-written one is a URL nobody applied.
+# What P8 pins is the signed set's URL. It is built on the service's assigned URI,
+# because Cloud Run answers with its own host and a hand-written one is a URL
+# nobody applied. The paths are the program's own (jwks.go).
 output "jwks_url" {
-  description = "The URL the assertion verifier fetches the root-signed key set and the JWKS from (P1, P8)."
-  value       = "${google_cloud_run_v2_service.signer.uri}${var.jwks_path}"
+  description = "The URL a verifier fetches the root-signed key set from (P1, P8)."
+  value       = "${google_cloud_run_v2_service.signer.uri}/.well-known/keyset.jws"
+}
+
+output "plain_jwks_url" {
+  description = "The same keys unsigned, for Check 730's reading. Nothing verifies against it."
+  value       = "${google_cloud_run_v2_service.signer.uri}/.well-known/jwks.json"
 }

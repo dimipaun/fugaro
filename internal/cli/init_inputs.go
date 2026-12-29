@@ -382,6 +382,13 @@ func (r *initRun) takeCheckoutInstallation(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("can't read project %s (or pass --name %s --gcp-project %s --region <r>): %w", co.Project, co.Project, co.GCPProject, err)
 	}
+	// The config this writes would make the project a known one (#6691).
+	if err := noteSharedProject(o.cloud.gcpProject, co.GCPProject); err != nil {
+		return false, err
+	}
+	if err := checkTokenProjects(); err != nil {
+		return false, err
+	}
 	// Bucket names are global: the marker's words alone don't say whose it is.
 	if _, err := ownedInstallationName(ctx, lc); err != nil {
 		return false, fmt.Errorf("can't confirm gs://%s belongs to GCP project %s: %w", lc.RunsBucketName(), lc.GCPProject, err)

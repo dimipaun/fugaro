@@ -1475,6 +1475,7 @@ func trimTrailingSpaces(out string) string {
 // checkout and asks nothing; `setup` still takes neither.
 func TestUpdateTakesTheInstallationFromTheCheckout(t *testing.T) {
 	firstRunEnv(t)
+	t.Cleanup(checkoutNamedProjects.Clear)
 	testutil.IsolateGit(t)
 	testutil.Git(t, ".", "init", "-q")
 	if err := os.WriteFile("fugaro.yaml", []byte("version: 2\nproject: aurora\ngcp_project: aurora-gcp-1\n"), 0o644); err != nil {

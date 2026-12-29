@@ -843,3 +843,14 @@ func nodePath(t *testing.T, uid string) string {
 	}
 	return path
 }
+
+// TestPairedListRouteAnswers503WhenTheKeysAreUnreadable: an outage of Google's
+// keys is not the person's bad sign-in, as on the assertion route.
+func TestPairedListRouteAnswers503WhenTheKeysAreUnreadable(t *testing.T) {
+	p := newPairedFixture(t)
+	p.keys.fail = errors.New("the key endpoint timed out")
+	rec := p.do(t, http.MethodGet, RoutePairedList, p.token(t, nil), "")
+	if rec.Code != http.StatusServiceUnavailable || refused(t, rec) != pairedListUnavailable {
+		t.Fatalf("a key endpoint that could not be read answered %d (%s), want 503 %s", rec.Code, rec.Body, pairedListUnavailable)
+	}
+}

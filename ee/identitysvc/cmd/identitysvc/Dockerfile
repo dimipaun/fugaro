@@ -5,27 +5,23 @@
 # in a distroless static image, for the signer's Cloud Run service (A3).
 #
 # It is the process that turns one verified sign-in into one project-bound
-# assertion, and the whole of what it holds is the Cloud KMS client: no store, no
-# secret and nothing mounted into it at all. What it reads that is not its own is
+# assertion, and it keeps each person's sealed paired list. It holds the Cloud KMS
+# client and the list's database client: no secret and nothing mounted into it. What it reads that is not its own is
 # Google's published Firebase key set (public, fetched over HTTPS) and the
 # served, root-signed key set — a document of public keys, which the owner writes
 # and this service reads.
 #
 # **The grants the deploy gives it**, none of which this file can express: the
-# container's own service account holds `cloudkms.signerVerifier` on the ONE
-# asymmetric key version FUGARO_IDENTITY_KEY_VERSION names (never
-# `cloudkms.admin`, and never a second key), and a read on the served key set's
-# object (A3's bucket, O7). The route is public, because the phones that call it
+# container's own service account may sign with, and read the public half of, the
+# signing ring's keys; seal and open with the paired list's key; read and write
+# the list's database; and read the served key set's bucket (../../terraform). The route is public, because the phones that call it
 # hold no Google identity — what admits a caller is the Firebase ID token in the
 # request and nothing else, which is why this service's own account is the only
 # credential in the container.
 #
 # Cloud Run sets no command and no args, so the entrypoint below is what a
-# revision runs. The program reads four variables and no others —
-# FUGARO_IDENTITY_PROJECT (the identity project's own Firebase project id),
-# FUGARO_IDENTITY_KEY_ID (the `kid` the served key set must publish),
-# FUGARO_IDENTITY_KEY_VERSION (the KMS key version above), FUGARO_IDENTITY_KEYSET
-# (a bucket URI, gs://bucket/object, holding the served key set) — and it refuses
+# revision runs. The program reads the variables main.go names and no others,
+# which ../../terraform/main.tf sets, and it refuses
 # every other FUGARO_ variable, which is how another service's environment cannot
 # end up in this process by a mistake in a deploy script (main.go's loadConfig).
 #

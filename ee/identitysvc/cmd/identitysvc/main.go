@@ -3,22 +3,21 @@
 
 // The identity service's program (mobile identity plan task A1).
 //
-// It builds the four seams a deployment has and nothing else: the ID token
-// verifier over Google's published Firebase keys, the KMS signing key, the
-// served key set read from the bucket only the owner writes, and the assertion
-// route over them. There is no store, no credential and no admin path in this
-// process, because the whole of what it is for is turning one verified sign-in
-// into one project-bound assertion (A1's acceptance).
+// It builds the seams a deployment has and nothing else: the ID token verifier
+// over Google's published Firebase keys, the KMS signing keys, the served key
+// set read from the bucket only the owner writes, and the sealed paired list
+// (K1). Over them it serves the assertion route, the two key documents (A2) and
+// the paired-list route. There is no credential and no admin path in this
+// process.
 //
 // **What it does not have is enforced, not promised.** The configuration is
 // read from an environment this program names in full: a `FUGARO_` variable it
 // does not read is a refusal at startup, so a deployment that reused another
 // service's environment here could not start (the minter's shape,
-// ee/keyservice/cmd/minter). Nothing it reads is a secret: the project id, a
-// key id, a key version's resource name, and the URI of a document that is
-// public where nothing of it is private.
+// ee/keyservice/cmd/minter). Nothing it reads is a secret: names, addresses and
+// a number of days.
 //
-// **The signing key is never here.** The KMS key version is named and reached
+// **The signing key is never here.** Each KMS key version is named and reached
 // with the container's own service account (A3's IAM), and no file, fixture or
 // environment in this process holds a private half (.claude/rules/ee.md R5).
 
@@ -27,26 +26,32 @@ package main
 import (
 	"context"
 	"crypto/rsa"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	kms "cloud.google.com/go/kms/apiv1"
 	"cloud.google.com/go/kms/apiv1/kmspb"
 	"github.com/googleapis/gax-go/v2"
+	"golang.org/x/oauth2/google"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/dimipaun/fugaro/ee/coordinator/mcpauth"
 	"github.com/dimipaun/fugaro/ee/identitysvc"
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
 // defaultPort is the platform's own: Cloud Run sets PORT and routes to it, and
@@ -64,15 +69,31 @@ const shutdownGrace = 20 * time.Second
 // before the bytes are in memory.
 const maxKeySetBytes = 64 << 10
 
-// The variables this program reads, and no others. They are not secrets (the
-// project id, a key id, a key version's name, a bucket URI), so a mistake in a
-// deploy script is a name that does not resolve rather than a credential
-// somewhere it should not be.
+// expiryWarnEvery is how often one container repeats the expiry warning. The
+// alert it feeds has the same rate limit (terraform/main.tf).
+const expiryWarnEvery = time.Hour
+
+// expiryRetry is how soon a failed expiry read is tried again, and
+// expiryReadTimeout bounds one read.
 const (
-	varProject    = "FUGARO_IDENTITY_PROJECT"
-	varKeyID      = "FUGARO_IDENTITY_KEY_ID"
-	varKeyVersion = "FUGARO_IDENTITY_KEY_VERSION"
-	varKeySet     = "FUGARO_IDENTITY_KEYSET"
+	expiryRetry       = time.Minute
+	expiryReadTimeout = 10 * time.Second
+)
+
+// databaseScopes are what a Realtime Database token has to carry.
+var databaseScopes = []string{"https://www.googleapis.com/auth/firebase.database", "https://www.googleapis.com/auth/userinfo.email"}
+
+// The variables this program reads, and no others. They are not secrets, so a
+// mistake in a deploy script is a name that does not resolve rather than a
+// credential somewhere it should not be. terraform/main.tf sets exactly these;
+// infra_test.go holds the two lists together.
+const (
+	varProject   = "FUGARO_IDENTITY_PROJECT"
+	varKeys      = "FUGARO_IDENTITY_KEYS"
+	varKeySet    = "FUGARO_IDENTITY_KEYSET"
+	varAlertDays = "FUGARO_IDENTITY_KEYSET_ALERT_DAYS"
+	varDatabase  = "FUGARO_IDENTITY_DATABASE_URL"
+	varListKey   = "FUGARO_IDENTITY_PAIREDLIST_KEY"
 
 	// deployVarPrefix is the namespace a variable has to be in to be this
 	// program's business at all. Anything outside it (PATH, PORT, the
@@ -85,15 +106,29 @@ type config struct {
 	// Project is the identity project's own Firebase project id: the bare id a
 	// token's `aud` carries and the one whose securetoken issuer signs.
 	Project string
-	// KeyID is the `kid` of the KMS signing key version below. The owner's key
-	// ceremony pairs the two, and the served key set carries the id (Check 737).
-	KeyID string
-	// KeyVersion is the KMS key version's resource name.
-	KeyVersion string
+	// Keys are the signing key versions this deployment knows. The newest one
+	// that has started signs; the one before it stays published for the overlap.
+	Keys []keyVersion
 	// KeySetURL is where the served, root-signed key set lives: a bucket URI
 	// (gs://bucket/object), the object only the owner writes and this service
 	// reads (A3, A4).
 	KeySetURL string
+	// AlertDays is how many days before the signed set expires the service
+	// starts warning (O7).
+	AlertDays int
+	// DatabaseURL and ListKey are where the paired lists live and the symmetric
+	// key they are sealed under (K1).
+	DatabaseURL string
+	ListKey     string
+}
+
+// keyVersion is one signing key version as the deployment names it. The owner's
+// key ceremony pairs the kid with the version, and the served key set carries
+// the kid (Check 737).
+type keyVersion struct {
+	KID       string    `json:"kid"`
+	Version   string    `json:"version"`
+	NotBefore time.Time `json:"not_before"`
 }
 
 func main() {
@@ -116,7 +151,11 @@ func run() error {
 		return fmt.Errorf("the Cloud KMS client: %w", err)
 	}
 	defer client.Close()
-	signer, err := newKMSSigner(client, cfg.KeyVersion)
+	rotation, current, err := openRotation(ctx, client, cfg.Keys, time.Now())
+	if err != nil {
+		return err
+	}
+	signer, err := newKMSSigner(client, current.Version)
 	if err != nil {
 		return err
 	}
@@ -133,7 +172,7 @@ func run() error {
 	}
 	mint, err := identitysvc.NewSigner(identitysvc.SignerConfig{
 		Issuer: identitysvc.IssuerPrefix + cfg.Project,
-		KeyID:  cfg.KeyID,
+		KeyID:  current.KID,
 		KMS:    signer,
 		Set:    set,
 		Tokens: verifier,
@@ -141,7 +180,108 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	return serve(identitysvc.NewHandler(mint).Mux())
+	published, err := identitysvc.NewKeySet(rotation, set)
+	if err != nil {
+		return err
+	}
+	lists, err := openPairedList(ctx, cfg, client, verifier)
+	if err != nil {
+		return err
+	}
+	return serve(warnExpiring(routes(identitysvc.NewHandler(mint), published, lists), published.DaysLeft, cfg.AlertDays, os.Stdout))
+}
+
+// routes is every route this program answers.
+func routes(assertions *identitysvc.Handler, published *identitysvc.KeySet, lists *identitysvc.PairedListHandler) *http.ServeMux {
+	mux := assertions.Mux()
+	published.Mount(mux)
+	lists.Mount(mux)
+	return mux
+}
+
+// openRotation reads each key version's public half from Cloud KMS and answers
+// the rotation over them with the version that signs. The halves are read and
+// not configured, so what is published is what the key ring holds.
+func openRotation(ctx context.Context, ring identitysvc.PublicKeyRing, versions []keyVersion, now time.Time) (*identitysvc.Rotation, keyVersion, error) {
+	keys := make([]identitysvc.SigningKey, 0, len(versions))
+	for _, v := range versions {
+		public, err := identitysvc.ReadPublicKey(ctx, ring, v.Version)
+		if err != nil {
+			return nil, keyVersion{}, fmt.Errorf("the signing key %q: %w", v.KID, err)
+		}
+		keys = append(keys, identitysvc.SigningKey{KID: v.KID, Public: public, NotBefore: v.NotBefore})
+	}
+	rotation, err := identitysvc.NewRotation(keys)
+	if err != nil {
+		return nil, keyVersion{}, err
+	}
+	current, ok := rotation.Current(now)
+	if !ok {
+		return nil, keyVersion{}, fmt.Errorf("%s: no key has started signing yet, so this service could sign nothing", varKeys)
+	}
+	for _, v := range versions {
+		if v.KID == current.KID {
+			return rotation, v, nil
+		}
+	}
+	return nil, keyVersion{}, fmt.Errorf("%s names no key %q", varKeys, current.KID)
+}
+
+// openPairedList builds the paired-list route over the project's database, as
+// the service's own account.
+func openPairedList(ctx context.Context, cfg config, client identitysvc.SymmetricKMS, verifier *identitysvc.IDTokenVerifier) (*identitysvc.PairedListHandler, error) {
+	sealer, err := identitysvc.NewKMSListSealer(client, cfg.ListKey)
+	if err != nil {
+		return nil, err
+	}
+	tokens, err := google.DefaultTokenSource(ctx, databaseScopes...)
+	if err != nil {
+		return nil, fmt.Errorf("the paired list's database credentials: %w", err)
+	}
+	db, err := rtdb.New(cfg.DatabaseURL, rtdb.Auth{Source: tokens})
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", varDatabase, err)
+	}
+	store, err := identitysvc.NewRTDBPairedStore(db)
+	if err != nil {
+		return nil, err
+	}
+	list, err := identitysvc.NewPairedList(sealer, store)
+	if err != nil {
+		return nil, err
+	}
+	return identitysvc.NewPairedListHandler(verifier, list)
+}
+
+// warnExpiring writes the line the expiry alert matches (terraform/main.tf)
+// while the signed set is inside its last days. It runs on a request because
+// Cloud Run gives an idle container no CPU, and at most once an hour.
+//
+// shortcut: a service nobody calls for the whole window warns nobody; add a
+// scheduled probe if that can happen.
+func warnExpiring(next http.Handler, daysLeft func(context.Context) (int, error), days int, out io.Writer) http.Handler {
+	var due atomic.Int64
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		now := time.Now()
+		if at := due.Load(); now.UnixNano() >= at && due.CompareAndSwap(at, now.Add(expiryWarnEvery).UnixNano()) {
+			// The caller hanging up must not cost the hour's one read.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), expiryReadTimeout)
+			left, err := daysLeft(ctx)
+			cancel()
+			switch {
+			case err != nil:
+				due.Store(now.Add(expiryRetry).UnixNano())
+				log.Printf("the signed key set's expiry could not be read: %v", err)
+			case left <= days:
+				line, _ := json.Marshal(map[string]any{
+					"severity": "WARNING", "event": "keyset_expiring", "days_left": left,
+					"message": fmt.Sprintf("the signed key set expires in %d day(s): sign a new one", left),
+				})
+				fmt.Fprintf(out, "%s\n", line)
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // loadConfig reads this program's environment.
@@ -175,14 +315,17 @@ func loadConfig(environ []string) (config, error) {
 		return strings.TrimSpace(value), nil
 	}
 	cfg := config{}
+	var keys, days string
 	for _, into := range []struct {
 		name string
 		to   *string
 	}{
 		{varProject, &cfg.Project},
-		{varKeyID, &cfg.KeyID},
-		{varKeyVersion, &cfg.KeyVersion},
+		{varKeys, &keys},
 		{varKeySet, &cfg.KeySetURL},
+		{varAlertDays, &days},
+		{varDatabase, &cfg.DatabaseURL},
+		{varListKey, &cfg.ListKey},
 	} {
 		got, err := value(into.name)
 		if err != nil {
@@ -198,6 +341,13 @@ func loadConfig(environ []string) (config, error) {
 	// reported later as a bucket that could not be opened.
 	if _, _, err := splitBucketURL(cfg.KeySetURL); err != nil {
 		return config{}, fmt.Errorf("%s: %w", varKeySet, err)
+	}
+	if err := json.Unmarshal([]byte(keys), &cfg.Keys); err != nil {
+		return config{}, fmt.Errorf("%s is not a list of signing keys: %w", varKeys, err)
+	}
+	var err error
+	if cfg.AlertDays, err = strconv.Atoi(days); err != nil || cfg.AlertDays <= 0 {
+		return config{}, fmt.Errorf("%s is %q, and it is a positive number of days", varAlertDays, days)
 	}
 	return cfg, nil
 }
@@ -271,11 +421,23 @@ func splitBucketURL(rawURL string) (bucketURL, key string, err error) {
 // verifier's (A2, P1), and the signer reads only whether the key it holds is
 // published and whether the publication is still in its life.
 func (s *bucketKeySet) Current(ctx context.Context) (identitysvc.ServedSet, error) {
-	doc, _, err := s.bucket.ReadMaxStrict(ctx, s.key, maxKeySetBytes)
+	doc, err := s.Document(ctx)
 	if err != nil {
-		return identitysvc.ServedSet{}, fmt.Errorf("reading the served key set: %w", err)
+		return identitysvc.ServedSet{}, err
 	}
 	return identitysvc.ParseServedSet(doc)
+}
+
+// Document answers the signed set as the owner wrote it, for the pinned URL.
+func (s *bucketKeySet) Document(ctx context.Context) ([]byte, error) {
+	doc, _, err := s.bucket.ReadMaxStrict(ctx, s.key, maxKeySetBytes)
+	if err != nil {
+		return nil, fmt.Errorf("reading the served key set: %w", err)
+	}
+	if len(doc) == 0 {
+		return nil, errors.New("the served key set is empty")
+	}
+	return doc, nil
 }
 
 // AsymmetricSigner is the whole of what this program needs of Cloud KMS: sign

@@ -199,7 +199,7 @@ variable "manage_apis" {
 
 output "key_version" {
   description = "The root key version the signing command is run with (`-key-version`) until the first deliberate rotation, which is a new version of the same key plus one signed set naming it (O7)."
-  value       = "${google_kms_crypto_key.root.id}/cryptoVersions/1"
+  value       = "${google_kms_crypto_key.root.id}/cryptoKeyVersions/1"
 }
 
 output "root_key" {

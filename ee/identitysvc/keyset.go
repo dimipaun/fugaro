@@ -180,37 +180,48 @@ func (k *RootKey) Sign(ctx context.Context, payload []byte) ([]byte, error) {
 // the command at another key of the ring finds that out here rather than after
 // the set is published.
 func (k *RootKey) Public(ctx context.Context) (ed25519.PublicKey, error) {
-	answer, err := k.ring.GetPublicKey(ctx, &kmspb.GetPublicKeyRequest{Name: k.version})
+	return ReadPublicKey(ctx, k.ring, k.version)
+}
+
+// PublicKeyRing is the one Cloud KMS read ReadPublicKey makes.
+type PublicKeyRing interface {
+	GetPublicKey(ctx context.Context, req *kmspb.GetPublicKeyRequest, opts ...gax.CallOption) (*kmspb.PublicKey, error)
+}
+
+// ReadPublicKey reads one Ed25519 key version's public half: the root key's
+// here, and each signing key's in the service (cmd/identitysvc).
+func ReadPublicKey(ctx context.Context, ring PublicKeyRing, version string) (ed25519.PublicKey, error) {
+	answer, err := ring.GetPublicKey(ctx, &kmspb.GetPublicKeyRequest{Name: version})
 	if err != nil {
-		return nil, fmt.Errorf("identitysvc: reading the root key's public half: %w", err)
+		return nil, fmt.Errorf("identitysvc: reading the key's public half: %w", err)
 	}
 	if got := answer.GetAlgorithm(); got != kmspb.CryptoKeyVersion_EC_SIGN_ED25519 {
-		return nil, fmt.Errorf("identitysvc: the key version is a %s key, and the root key O7 fixes is EC_SIGN_ED25519", got)
+		return nil, fmt.Errorf("identitysvc: the key version is a %s key, and the one O7 fixes is EC_SIGN_ED25519", got)
 	}
 	document := answer.GetPem()
 	if len(document) == 0 {
-		return nil, errors.New("identitysvc: the root key answered no public half")
+		return nil, errors.New("identitysvc: the key ring answered no public half")
 	}
 	// The PEM travels with a CRC32C of its bytes, and it is compared for the
 	// same reason the signature's is: a public key that arrived damaged is a
 	// value P8 would pin into every build.
 	if counted := answer.GetPemCrc32C(); counted != nil && counted.Value != int64(crc32.Checksum([]byte(document), rootKeyCRC)) {
-		return nil, errors.New("identitysvc: the root key answered a public half whose bytes are not the ones it counted, so the key is not the one it holds")
+		return nil, errors.New("identitysvc: the key ring answered a public half whose bytes are not the ones it counted, so the key is not the one it holds")
 	}
 	block, _ := pem.Decode([]byte(document))
 	if block == nil {
-		return nil, errors.New("identitysvc: the root key's public half is not a PEM document")
+		return nil, errors.New("identitysvc: the key's public half is not a PEM document")
 	}
 	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
 	if err != nil {
-		return nil, fmt.Errorf("identitysvc: the root key's public half is not a public key: %w", err)
+		return nil, fmt.Errorf("identitysvc: the key's public half is not a public key: %w", err)
 	}
 	public, ok := parsed.(ed25519.PublicKey)
 	if !ok {
-		return nil, fmt.Errorf("identitysvc: the root key's public half is a %T, and the root key is Ed25519", parsed)
+		return nil, fmt.Errorf("identitysvc: the key's public half is a %T, and this service signs with Ed25519", parsed)
 	}
 	if len(public) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("identitysvc: the root key's public half is %d bytes, and an Ed25519 one is %d", len(public), ed25519.PublicKeySize)
+		return nil, fmt.Errorf("identitysvc: the key's public half is %d bytes, and an Ed25519 one is %d", len(public), ed25519.PublicKeySize)
 	}
 	return public, nil
 }

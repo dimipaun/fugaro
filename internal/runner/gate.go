@@ -424,6 +424,22 @@ func (r *run) redactTail(text string) string {
 	return strings.Join(lines, "\n")
 }
 
+// keepVerify puts the run's verify records on a record that ends here, since
+// finalize returns on r.skipPR before it would. finalize saves the record.
+func (r *run) keepVerify(ctx context.Context) {
+	records, err := r.verifyRecords()
+	if err != nil {
+		r.d.Log.Warn("reading verify records failed; the run record keeps none", "err", r.redact(err.Error()))
+		return
+	}
+	r.rec.Verify = records
+	// A cancel that ended the run must not drop the files too.
+	// Bounded, as save is: a stalled bucket must not hold a cancelled run.
+	uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordWriteTimeout)
+	defer cancel()
+	r.uploadVerifyRecords(uctx, records)
+}
+
 // endWithoutPR ends a run whose check gate found nothing to fix: no stage
 // ever ran, so there is nothing to commit further, push or review. Status
 // succeeded, outcome none; finalize, which still runs after, does nothing
@@ -432,6 +448,7 @@ func (r *run) endWithoutPR(ctx context.Context, reason string) {
 	r.recordEnd(runstore.StatusSucceeded, runstore.OutcomeNone, "", reason)
 	r.skipPR = true
 	r.storeEnded(ctx, nil)
+	r.keepVerify(ctx)
 }
 
 // failInfra ends the run as infra_error: the check gate itself could not
@@ -445,6 +462,7 @@ func (r *run) failInfra(ctx context.Context, err error) {
 	r.skipPR = true
 	r.d.Log.Warn("the check gate failed", "err", r.rec.Reason)
 	r.storeEnded(ctx, nil)
+	r.keepVerify(ctx)
 }
 
 // endCancelled ends a run whose check gate was running when a cancel
@@ -459,6 +477,7 @@ func (r *run) endCancelled(ctx context.Context, reason string) {
 	r.recordEnd(runstore.StatusCancelled, runstore.OutcomeNone, failure.Cancelled, reason)
 	r.skipPR = true
 	r.storeEnded(ctx, nil)
+	r.keepVerify(ctx)
 }
 
 // endHalted ends a run whose check gate was running when a halt (a budget
@@ -473,6 +492,7 @@ func (r *run) endHalted(ctx context.Context, h *runstore.Halt) {
 	r.recordEnd(runstore.StatusHalted, runstore.OutcomeNone, haltClass(h.Reason), (&HaltError{*h}).Error())
 	r.skipPR = true
 	r.storeEnded(ctx, nil)
+	r.keepVerify(ctx)
 }
 
 // verifyOnce runs a verify record for kind exactly as the agent's own

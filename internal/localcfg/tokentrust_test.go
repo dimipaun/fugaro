@@ -1,0 +1,44 @@
+package localcfg
+
+import (
+	"path/filepath"
+	"testing"
+)
+
+func TestTokenProjectTrusted(t *testing.T) {
+	env := map[string]string{"XDG_CONFIG_HOME": t.TempDir()}
+	getenv := func(k string) string { return env[k] }
+	want := func(gcp string, ok bool) {
+		t.Helper()
+		if got, err := TokenProjectTrusted(getenv, gcp); err != nil || got != ok {
+			t.Errorf("TokenProjectTrusted(%s) = %v, %v; want %v", gcp, got, err, ok)
+		}
+	}
+	want("proj-first", true)
+	want("proj-first", true)
+	want("proj-other", false)
+	want("proj-other", false)
+	if err := TrustTokenProject(getenv, "proj-other"); err != nil {
+		t.Fatal(err)
+	}
+	want("proj-other", true)
+	if err := TrustTokenProject(getenv, "../escape"); err == nil {
+		t.Error("a value that is not a GCP project ID was recorded")
+	}
+
+	// A machine with a local config has used a project: nothing else is first.
+	env["XDG_CONFIG_HOME"] = t.TempDir()
+	path, err := ProjectPath(getenv, "aurora")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, "not a config this build reads")
+	want("proj-other", false)
+
+	// A record that cannot be read refuses.
+	env["XDG_CONFIG_HOME"] = t.TempDir()
+	writeFile(t, filepath.Join(env["XDG_CONFIG_HOME"], "fugaro", CheckoutsDir, tokenTrustDir), "")
+	if ok, err := TokenProjectTrusted(getenv, "proj-first"); ok || err == nil {
+		t.Errorf("an unreadable record answered %v, %v", ok, err)
+	}
+}

@@ -653,8 +653,14 @@ runs)
   *) cat "$state/runs.json" ;;
   esac
   ;;
+settings)
+  local_file=${FAKE_CONFIG%.yaml}.local.yaml
+  printf 'local_runs:\n    max_jobs: %s\n' "$4" >"$local_file"
+  [ "$mode" != local-readonly ] || chmod 400 "$local_file"
+  ;;
 run)
   shift 1
+  cat "${FAKE_CONFIG%.yaml}.local.yaml" >>"$FAKE_LOG_DIR/fugaro.calls" 2>/dev/null || true
   statectl launch "" "${1:-}"
   ;;
 update)
@@ -1062,14 +1068,38 @@ test_a_reviewer_that_produced_no_line_is_not_measured() {
   assert_config_restored "$dir" "a stage with no line"
 }
 
-test_a_job_without_the_price_table_is_a_finding() {
+test_local_runs_are_off_for_the_runs_and_put_back() {
+  local dir=$work/local-runs
+  prepare "$dir"
+  local file=$dir/home/.config/fugaro/projects/fugaro.local.yaml
+  printf 'local_runs:\n    max_jobs: 2\n' >"$file"
+  cp "$file" "$dir/state/local.before"
+  run_check "$dir"
+  expect_status "$status" 0 "a machine with local runs on"
+  expect_contains "$fugaro_calls" "fugaro settings set local_runs.max_jobs 0" "local runs: turned off"
+  expect_contains "$fugaro_calls" "max_jobs: 0" "local runs: off when a run is launched"
+  expect_absent "$fugaro_calls" "max_jobs: 2" "local runs: no run is launched with them on"
+  cmp -s "$dir/state/local.before" "$file" || fail "local runs: the file was not put back"
+}
+
+test_a_local_file_that_cannot_be_put_back_keeps_its_copy() {
+  local dir=$work/local-readonly
+  prepare "$dir"
+  printf 'local_runs:\n    max_jobs: 2\n' >"$dir/home/.config/fugaro/projects/fugaro.local.yaml"
+  run_check "$dir" FAKE_MODE=local-readonly
+  expect_status "$status" 1 "a local file that cannot be written back"
+  expect_contains "$out" "FACT restore: FAIL" "local restore failed: the row"
+  expect_contains "$out" "cp $scratch/local-config.before" "local restore failed: the command"
+  [ -f "$scratch/local-config.before" ] || fail "local restore failed: the copy was deleted"
+}
+
+test_a_job_without_the_price_table_passes() {
   local dir=$work/no-price-table
   prepare "$dir"
   save_config_before "$dir"
   run_check "$dir" FAKE_MODE=update-no-prices
-  expect_status "$status" 1 "a job whose environment carries no price table"
-  expect_contains "$out" "FACT switch: FAIL" "no price table: the row"
-  expect_contains "$out" "does not name FUGARO_MODEL_PRICES" "no price table: why it is a finding"
+  expect_status "$status" 0 "a shared job, whose environment carries no price table"
+  expect_contains "$out" "FACT switch: PASS" "no price table: the row"
 }
 
 test_a_senior_absent_from_the_price_list_is_a_finding() {
@@ -1384,7 +1414,9 @@ cases=(
   test_a_direct_run_that_carries_a_route_is_a_finding
   test_a_routed_run_that_carries_no_route_is_a_finding
   test_a_reviewer_that_produced_no_line_is_not_measured
-  test_a_job_without_the_price_table_is_a_finding
+  test_a_job_without_the_price_table_passes
+  test_local_runs_are_off_for_the_runs_and_put_back
+  test_a_local_file_that_cannot_be_put_back_keeps_its_copy
   test_a_senior_absent_from_the_price_list_is_a_finding
   test_a_publish_that_fails_is_a_finding
   test_a_switch_that_cannot_be_written_is_not_measured

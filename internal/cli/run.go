@@ -6963,6 +6963,14 @@ func launchCraftModelLayers(env *cloudEnv, co *config.Config) []craft.Layer {
 // disagree about what one configuration means.
 func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []string {
 	cfg := launchLevelsConfig(ctx, env, spec)
+	// A resume with no checkout takes its models from the file at the ref, where
+	// the project layer's apply: a resume with no grant leaves its pause unmarked
+	// and is refused at its launch (D5181).
+	if spec.Resumes != "" {
+		if co := forgeRefConfig(ctx, env, spec); co != nil {
+			cfg = co
+		}
+	}
 	if cfg == nil {
 		return nil
 	}

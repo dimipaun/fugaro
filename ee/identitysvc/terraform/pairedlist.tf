@@ -210,12 +210,8 @@ variable "pairedlist_rotation" {
   }
 }
 
-# What the deployment needs from this file: the database the lists live in and
-# the key they are sealed under. Both are outputs rather than values written
-# into the service's template here, because the service resource is main.tf's
-# and a second place the same name lives is a second place a deploy can be
-# wrong. Whoever mounts the route into the program (the same wiring A2's routes
-# wait on) reads these two and passes them as the program's own configuration.
+# The database the lists live in and the key they are sealed under, for reading a
+# deployment back. main.tf hands the program the same two resources.
 output "pairedlist_database_url" {
   description = "The identity project's Realtime Database URL the paired-list store reads and writes (K1)."
   value       = google_firebase_database_instance.pairedlist.database_url

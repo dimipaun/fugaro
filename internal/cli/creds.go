@@ -742,6 +742,10 @@ func credsSet(cmd *cobra.Command, o credsOptions, name string, generate bool, bt
 	if err != nil {
 		return err
 	}
+	// The value goes to Secret Manager with no mint to refuse it (#6691).
+	if err := checkTokenProjects(); err != nil {
+		return err
+	}
 	// A key credential's own derived name is a bundle key of this command's
 	// (MC23, D1670) — every key credential's is, since KS11: the credentials
 	// service reads the bundle and holds every model key, so this document is

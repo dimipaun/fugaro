@@ -712,6 +712,8 @@ var mobileIdentityPairingChecks = []struct {
 	subject  string
 	rowSays  string
 	commands int
+	// passed is the day the owner ran it, empty until then.
+	passed string
 }{
 	{
 		number:  "730",
@@ -719,6 +721,7 @@ var mobileIdentityPairingChecks = []struct {
 		subject: "the identity project, the signing key and the JWKS",
 		phrases: []string{"identity project", "protection level", "jwks"},
 		rowSays: "the identity project",
+		passed:  "2026-12-28",
 	},
 	{
 		number:  "731",
@@ -768,6 +771,7 @@ var mobileIdentityPairingChecks = []struct {
 		subject: "the root key project and the first signed key set",
 		phrases: []string{"root key", "key set", "cannot sign", "o7", "o15"},
 		rowSays: "root key",
+		passed:  "2026-12-28",
 	},
 }
 
@@ -794,7 +798,7 @@ func mobileIdentityPairingCommandBlock(t *testing.T, section, number string) str
 
 // TestDocsMobileIdentityPairingChecksAreRegistered: Checks 730-737 are in the
 // register twice over -- a summary row and a `## Check 73N:` section -- each
-// owner-run, each saying it has not been run, each saying no agent runs any step
+// owner-run, each saying whether it has been run, each saying no agent runs any step
 // of it, each keeping itself off the `belong` installation, and each carrying
 // **one command**: the plan's acceptance sentence for T0 asks for exactly that,
 // and a check written as a procedure rather than a command is the hand work the
@@ -847,7 +851,11 @@ func TestDocsMobileIdentityPairingChecksAreRegistered(t *testing.T) {
 			continue
 		}
 		flatRow := strings.ToLower(flattenDoc(row))
-		for _, want := range []string{"not run", "no agent runs any step", "never `belong`", check.rowSays} {
+		status := "not run"
+		if check.passed != "" {
+			status = "passed " + check.passed
+		}
+		for _, want := range []string{status, "no agent runs any step", "never `belong`", check.rowSays} {
 			if !strings.Contains(flatRow, want) {
 				t.Errorf("Check %s's row does not carry %q: the row is the whole check's registration, and a reader takes a row that lost one of these for a check that was run, by someone, somewhere", check.number, want)
 			}
@@ -858,7 +866,7 @@ func TestDocsMobileIdentityPairingChecksAreRegistered(t *testing.T) {
 		// missed a phrase across a line break would be a pin on the line breaks.
 		flat := strings.ToLower(flattenDoc(section))
 		for _, want := range []string{
-			"**not run.**",
+			"**" + status,
 			"no agent runs any step of it",
 			"never `belong`",
 			"mobile-identity-pairing/implementation-plan.md",
