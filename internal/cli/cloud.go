@@ -305,6 +305,9 @@ var openCloudBucket = blobx.Open
 // same question itself (requireManaged); one whose clients are opened here gets
 // the fence by construction, and cannot forget it.
 func openCloudFor(ctx context.Context, lc *localcfg.Config) (*cloudEnv, error) {
+	if err := checkGoogleLogin(ctx, lc); err != nil {
+		return nil, err
+	}
 	if err := requireManaged(ctx, managedCommandFrom(ctx), lc); err != nil {
 		return nil, err
 	}
@@ -477,6 +480,9 @@ func openBudgetFor(ctx context.Context, lc *localcfg.Config) (*rtdb.Client, erro
 // (requireManaged), which is what makes this safe to ask at a seam the
 // read-only commands open too.
 func budgetDBFor(ctx context.Context, lc *localcfg.Config) (*localcfg.Config, *rtdb.Client, error) {
+	if err := checkGoogleLogin(ctx, lc); err != nil {
+		return nil, nil, err
+	}
 	if err := requireManaged(ctx, managedCommandFrom(ctx), lc); err != nil {
 		return nil, nil, err
 	}
@@ -506,7 +512,9 @@ func newBudgetClient(ctx context.Context, url string, noAuth bool) (*rtdb.Client
 		auth = rtdb.Auth{Source: ts}
 	}
 	var opts []rtdb.Option
-	if budgetTransport != nil {
+	if isUpdateRun(ctx) {
+		opts = append(opts, rtdb.WithHTTPClient(&http.Client{Transport: &gcp.RetryTransport{Base: budgetTransport, NoWait: noAuth}}))
+	} else if budgetTransport != nil {
 		opts = append(opts, rtdb.WithHTTPClient(&http.Client{Transport: budgetTransport}))
 	}
 	db, err := rtdb.New(url, auth, opts...)

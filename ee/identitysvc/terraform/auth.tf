@@ -159,7 +159,7 @@ variable "apple_client_secret" {
 }
 
 variable "ios_bundle_id" {
-  description = "The app's iOS bundle identifier, the value of FUGARO_IOS_BUNDLE_ID (mobile/app.config.js). No default: the store identity is not committed."
+  description = "The app's iOS bundle identifier, APP_ID in mobile/app.config.js. No default: the wrong one registers another app."
   type        = string
 
   validation {
@@ -169,7 +169,7 @@ variable "ios_bundle_id" {
 }
 
 variable "android_package" {
-  description = "The app's Android package name, the value of FUGARO_ANDROID_PACKAGE (mobile/app.config.js). No default, as the iOS one."
+  description = "The app's Android package name, APP_ID in mobile/app.config.js. No default, as the iOS one."
   type        = string
 
   validation {

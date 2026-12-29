@@ -2131,8 +2131,8 @@ func withDerivedMembers(raw []byte, lc *localcfg.Config, identities map[string]s
 		}
 	}
 	// The mobile block is carried for the reason the policy stage compares it:
-	// a node this migration writes without one reads as mobile disabled and is
-	// then a difference the very next run publishes, so a migrated node states
+	// a node this migration writes without one is
+	// a difference the very next run publishes, so a migrated node states
 	// the defaults a publish would (MobileForPublish).
 	if !carries(mobileKey) {
 		var err error
@@ -3124,10 +3124,12 @@ func (m *policyMigration) summary() string {
 	switch {
 	case m.firstPublish:
 		return "published the first policy"
-	case m.writesNode() && !m.sameVersion():
+	case m.raisesVersion():
 		return fmt.Sprintf("policy migrated to version %d", projectpolicy.Version)
-	case m.writesNode():
+	case m.sameVersion() && !m.partial:
 		return "policy rewritten in place"
+	case m.writesNode():
+		return "policy published"
 	}
 	return "recorded the policy generation"
 }

@@ -565,12 +565,9 @@ var censusOutputNames = []string{
 	// is the shape these lists match, and the text is those modules' rather than
 	// this repository's, which is what they step over.
 	"THIRD_PARTY_NOTICES.md",
-	// mobile/.gitignore's google-services.json and GoogleService-Info.plist:
-	// the native Firebase config files, which carry a project's own identifiers
-	// and credentials rather than repository text. mobile/app.config.js writes
-	// googleServicesFile from the environment, so the path can be anywhere, and
-	// `npx expo prebuild` writes mobile/android/app/google-services.json, which
-	// is why the name is matched at any depth rather than at the app root.
+	// mobile/.gitignore's google-services.json and GoogleService-Info.plist: the
+	// copies `npx expo prebuild` writes under android/ and ios/. The two
+	// committed originals are the Firebase console's output, not prose.
 	"google-services.json",
 	"GoogleService-Info.plist",
 	// mobile/spike/.gitignore's .env and .env.local: the file the spike's owner
@@ -1199,8 +1196,8 @@ var censusIgnored = []struct {
 	{"mobile/.gitignore", "dist/", "mobile/dist/index.html", false, ""},
 	{"mobile/.gitignore", "web-build/", "mobile/web-build/index.html", false, ""},
 	{"mobile/.gitignore", "*.log", "mobile/app.log", false, ""},
-	{"mobile/.gitignore", "google-services.json", "mobile/google-services.json", false, ""},
-	{"mobile/.gitignore", "GoogleService-Info.plist", "mobile/GoogleService-Info.plist", false, ""},
+	{"mobile/.gitignore", "/android/**/google-services.json", "mobile/android/app/google-services.json", false, ""},
+	{"mobile/.gitignore", "/ios/**/GoogleService-Info.plist", "mobile/ios/Fugaro/GoogleService-Info.plist", false, ""},
 	// The spike's own ignore file (docs/mobile-identity-pairing, task M0). Its
 	// first six lines are the app's, at the spike's root; the last two are the
 	// reason the file exists at all rather than a copy of mobile/.gitignore's.

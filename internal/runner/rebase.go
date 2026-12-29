@@ -157,8 +157,12 @@ func (r *run) rebaseStep(ctx context.Context) {
 			"%s moved during the tests after the rebase: nothing was pushed", branch), []verify.Record{rec})
 		return
 	}
-	switch err := r.repo.PushExisting(ctx, branch, r.follow.startSHA); {
+	switch err := r.push(ctx, head, func() error { return r.repo.PushExisting(ctx, branch, r.follow.startSHA) }); {
 	case err == nil:
+	case errors.Is(err, errCancelNow):
+		r.rec.HeadSHA, r.skipPR = head, true
+		r.endCancelNow(ctx, []verify.Record{rec})
+		return
 	case errors.Is(err, gitops.ErrBranchGone):
 		r.endRebase(ctx, runstore.StatusFailed, failure.BranchMoved, fmt.Sprintf(
 			"%s no longer exists on origin; nothing was pushed, and the branch was not recreated", branch), []verify.Record{rec})
@@ -267,6 +271,11 @@ func (r *run) endRebase(ctx context.Context, status runstore.Status, class failu
 	}
 	if errors.Is(context.Cause(ctx), ErrCancelled) && r.markCancelled() {
 		r.endCancelled(ctx, "cancelled during the rebase step")
+		return
+	}
+	// The SIGTERM of a cancel can land before the watcher reads the marker.
+	if errors.Is(ctx.Err(), context.Canceled) && r.cancelMarked(ctx) && r.markCancelled() {
+		r.endCancelled(ctx, cancelNowPrefix+" during the rebase step")
 		return
 	}
 	r.recordEnd(status, runstore.OutcomeNone, class, r.redact(reason))

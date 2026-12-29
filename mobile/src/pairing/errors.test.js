@@ -71,8 +71,10 @@ test('C1’s refusals are spelled out, not left to the generic fallback', () => 
   // The three the plan names by their prompt.
   assert.equal(screenFor('auth_too_old').body.includes('Sign in again'), true);
   assert.equal(screenFor('not_a_member').title, 'Not a member');
+  // An account made again is refused over the old one's record, which a new invitation alone leaves.
+  assert.match(screenFor('not_a_member').body, /remove it from the project.*then invite it again/);
   assert.equal(screenFor('nonce_expired').title, 'Code expired');
-  assert.equal(screenFor('mobile_disabled').title, 'Mobile access is off');
+  assert.equal(screenFor('mobile_disabled').title, 'Phone access is off');
   assert.equal(screenFor('restore_needs_code').title, 'Get a new code');
 });
 

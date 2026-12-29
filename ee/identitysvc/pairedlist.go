@@ -73,6 +73,11 @@ const (
 	// uid. It is the whole of the tree this service keeps in the database.
 	pairedListRoot = "paired"
 
+	// accountPageOrigin is the page a person deletes their account on (join/),
+	// the one page of another origin that may call this route. It writes and never
+	// reads: ServeHTTP grants a GET nothing, which no preflight could refuse.
+	accountPageOrigin = "https://join.fugaro.dev"
+
 	// maxPairedEntries bounds one person's list. It is generous beside what a
 	// phone holds — a person's projects, not a workspace's — and it is here so
 	// that a caller cannot hand the store a document past what the sealing call
@@ -179,6 +184,12 @@ func (l *PairedList) List(ctx context.Context, uid string) ([]mobilesession.Pair
 // their uid. It is a replacement and not a merge: the phone holds the list, and
 // an entry it dropped (a project it unpaired) must not survive in the store.
 //
+// An empty list deletes the node, so that a deleted account leaves nothing here.
+//
+// shortcut: another phone of the account can still save a list for the hour its
+// ID token lives after the account is gone; close it if the service ever asks
+// Firebase whether an account exists.
+//
 // Every refusal happens before anything is sealed or written, so a caller whose
 // document was refused finds the store exactly as it was.
 func (l *PairedList) Save(ctx context.Context, uid string, entries []mobilesession.PairedEntry) error {
@@ -187,6 +198,9 @@ func (l *PairedList) Save(ctx context.Context, uid string, entries []mobilesessi
 	}
 	if err := checkPairedEntries(entries); err != nil {
 		return err
+	}
+	if len(entries) == 0 {
+		return l.store.Delete(ctx, uid)
 	}
 	plaintext, err := json.Marshal(PairedListDocument{Entries: entries})
 	if err != nil {
@@ -436,6 +450,18 @@ func (s *RTDBPairedStore) Write(ctx context.Context, uid string, sealed []byte) 
 	return nil
 }
 
+// Delete removes one person's node. One that is not there is already deleted.
+func (s *RTDBPairedStore) Delete(ctx context.Context, uid string) error {
+	path, err := pairedListPath(uid)
+	if err != nil {
+		return err
+	}
+	if err := s.client.Patch(ctx, "", map[string]any{path: nil}); err != nil {
+		return fmt.Errorf("identitysvc: deleting the sealed paired list: %w", err)
+	}
+	return nil
+}
+
 // checkPairedListUID reports whether uid is one a node may be keyed on. The
 // alphabet is deliberately narrower than the database's own rule: a Firebase
 // uid is letters and digits, and a uid outside that set is one no honest token
@@ -503,6 +529,16 @@ func (h *PairedListHandler) Mount(mux *http.ServeMux) {
 
 // ServeHTTP answers one call: GET reads the caller's list, PUT replaces it.
 func (h *PairedListHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Add("Vary", "Origin")
+	if r.Header.Get("Origin") == accountPageOrigin && r.Method != http.MethodGet {
+		w.Header().Set("Access-Control-Allow-Origin", accountPageOrigin)
+		if r.Method == http.MethodOptions {
+			w.Header().Set("Access-Control-Allow-Methods", http.MethodPut)
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodPut {
 		w.Header().Set("Allow", http.MethodGet+", "+http.MethodPut)
 		h.refuse(w, nil, http.StatusMethodNotAllowed, codeMethodNotAllowed, "this route answers GET and PUT only")

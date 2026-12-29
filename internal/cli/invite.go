@@ -19,7 +19,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mobileauth"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/shellword"
@@ -115,7 +114,7 @@ func newInviteCancelCmd() *cobra.Command {
 		Short: "Void a person's unused invitation",
 		Long: `Void the invitation an admin issued to a person. It also takes their role at
 project scope away if the invitation is what added them and no phone of theirs
-has ever paired. To remove a person who has paired, run ` + "`fugaro user offboard`" + `.
+has ever paired. To remove a person who has paired, run ` + "`fugaro user revoke`" + `.
 
 An agent session is refused: a person runs it at their own terminal.`,
 		Args: cobra.ExactArgs(1),
@@ -165,21 +164,21 @@ func inviteOpen(cmd *cobra.Command, o *inviteOptions) (localcfg.Selection, *loca
 // errInvitesClosed is why nobody can be invited while pairInvitesOpen is false.
 var errInvitesClosed = userErr("the mobile app cannot read an invitation yet, so nobody can be invited: `fugaro pair` pairs your own phone")
 
-// inviteMobileOn refuses while the project's mobile service is off: a link to a
+// inviteMobileOn refuses while the project's phone access is off: a link to a
 // service that answers nobody would look like a broken invitation.
 func inviteMobileOn(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) error {
-	p, found, err := projectpolicy.Read(ctx, db)
+	s, err := readMobileSwitch(ctx, db)
 	if err != nil {
 		return dbErr(lc, err, false)
 	}
-	if !found || !p.MobileEnabled() {
+	if !s.on() {
 		return errMobileOff(lc)
 	}
 	return nil
 }
 
 func errMobileOff(lc *localcfg.Config) error {
-	return userErr("the mobile service is off for %s, so nobody can be invited: turn it on and run `%s update` first", safetext.Field(lc.Name), selfCommand())
+	return userErr("phone access is off for %s: run `fugaro settings set %s true`, then `fugaro update`", safetext.Field(lc.Name), mobileEnabledKey)
 }
 
 // inviteCaller is who is running this and the roster they are judged against.
@@ -460,14 +459,15 @@ func runInviteCancel(cmd *cobra.Command, o *inviteOptions, typed string) error {
 	if err != nil {
 		return err
 	}
-	if email, _, _, err = inviteRosterPerson(grants, email); err != nil {
+	email, role, _, err := inviteRosterPerson(grants, email)
+	if err != nil {
 		return err
 	}
 	key, err := pairAddressNodeKey(email)
 	if err != nil {
 		return err
 	}
-	held, err := inviteVoid(ctx, lc, db, key, email)
+	held, err := inviteVoid(ctx, lc, db, key, email, role)
 	if err != nil {
 		return err
 	}
@@ -481,38 +481,54 @@ func runInviteCancel(cmd *cobra.Command, o *inviteOptions, typed string) error {
 	// phone can pair with it after the answer.
 	node, err := accesslib.Read(ctx, db)
 	if err != nil {
-		return inviteStays(email, dbErr(lc, err, false))
+		return inviteStays(email, role, dbErr(lc, err, false))
 	}
-	email, role, _, err := inviteRosterPerson(node.Grants, email)
-	if err != nil {
-		return inviteStays(email, err)
+	was := role
+	if email, role, _, err = inviteRosterPerson(node.Grants, email); err != nil {
+		return inviteStays(email, was, err)
 	}
 	if role == accesslib.RoleNone {
 		return nil
 	}
 	paired, err := inviteEverPaired(ctx, lc, db, key, email)
 	if err != nil {
-		return inviteStays(email, err)
+		return inviteStays(email, role, err)
 	}
 	if paired {
-		_, err := fmt.Fprintf(out, "%s may have paired a phone, so they stay on the project: `%s user offboard %s` removes them\n", email, selfCommand(), shellword.Quote(email))
+		_, err := fmt.Fprintf(out, "%s may have paired a phone, so they stay on the project%s\n", email, inviteRemove(email, role))
 		return err
 	}
 	if err := installationMemberRefusal(ctx, lc, "removed", installationMemberDoor("revoke")); err != nil {
-		return inviteStays(email, err)
+		return inviteStays(email, accesslib.RoleNone, err)
 	}
 	if err := userPairWrite(ctx, out, lc, db, "user:"+email, role, accesslib.Scope{Kind: accesslib.ScopeProject}, false); err != nil {
-		return &ExitError{Code: ExitCode(err), Err: fmt.Errorf("the invitation is void, but removing %s did not finish: %w; `%s user offboard %s` finishes it", email, err, selfCommand(), shellword.Quote(email))}
+		remove := inviteRemove(email, role)
+		if strings.HasSuffix(err.Error(), userMobileRevokeAgain) {
+			// They are off the roster, so a revoke would find nothing to take away.
+			remove = ""
+		}
+		return &ExitError{Code: ExitCode(err), Err: fmt.Errorf("the invitation is void, but removing %s did not finish: %w%s", email, err, remove)}
 	}
 	return nil
 }
 
-func inviteStays(email string, err error) error {
-	return &ExitError{Code: ExitCode(err), Err: fmt.Errorf("the invitation is void, but %s is still on the project: %w; `%s user offboard %s` removes them", email, err, selfCommand(), shellword.Quote(email))}
+// inviteStays is a cancel that voided the link and removed nobody. No role is for an
+// error that already names the command.
+func inviteStays(email string, role accesslib.Role, err error) error {
+	return &ExitError{Code: ExitCode(err), Err: fmt.Errorf("the invitation is void, but %s is still on the project: %w%s", email, err, inviteRemove(email, role))}
+}
+
+// inviteRemove names the command that takes away the role alone: offboarding takes
+// every grant and the secrets they stored.
+func inviteRemove(email string, role accesslib.Role) string {
+	if role == accesslib.RoleNone {
+		return ""
+	}
+	return "; " + inviteRevokeLine("user:"+email, role) + " removes them"
 }
 
 // inviteVoid deletes the admin's slot and answers what it held.
-func inviteVoid(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, key, email string) (mobilesession.Invite, error) {
+func inviteVoid(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, key, email string, role accesslib.Role) (mobilesession.Invite, error) {
 	path := mobilesession.InvitePath(key, mobilesession.InviteSlotAdmin)
 	for range userPairAttempts {
 		held, etag, err := inviteRead(ctx, db, path)
@@ -522,7 +538,7 @@ func inviteVoid(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, key, 
 		case held.V == 0:
 			return held, userErr("nothing was cancelled: %s has no invitation; `%s invite ls` lists the open ones", email, selfCommand())
 		case held.UsedBy != "":
-			return held, userErr("nothing was cancelled: a phone of %s has already used it; `%s user offboard %s` removes them", email, selfCommand(), shellword.Quote(email))
+			return held, userErr("nothing was cancelled: a phone of %s has already used it%s", email, inviteRemove(email, role))
 		}
 		err = db.PutIfMatch(ctx, path, etag, nil)
 		if errors.Is(err, rtdb.ErrPrecondition) {
@@ -537,10 +553,11 @@ func inviteVoid(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, key, 
 }
 
 // inviteEverPaired reports whether a phone of this person has paired, from their
-// devices and the mark on their own code; the admin's slot was judged when it
-// was voided. The member record proves nothing: a removal in the middle of a
-// pairing can leave one behind with no phone. Anything unreadable counts as
-// paired, because the answer decides whether the person is removed.
+// devices, the mark on their own code and the sign-in on their member record; the
+// admin's slot was judged when it was voided. The record outlives a phone that was
+// disconnected and a code that was replaced. A pairing that failed can leave it too,
+// and that person stays. Anything unreadable counts as paired, because the answer
+// decides whether the person is removed.
 func inviteEverPaired(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, key, email string) (bool, error) {
 	var self json.RawMessage
 	found, err := db.Get(ctx, mobilesession.InvitePath(key, mobilesession.InviteSlotSelf), &self)
@@ -548,6 +565,13 @@ func inviteEverPaired(ctx context.Context, lc *localcfg.Config, db *rtdb.Client,
 		return false, dbErr(lc, err, false)
 	}
 	if own := inviteDecode(self); found && (own.V == 0 || own.UsedBy != "") {
+		return true, nil
+	}
+	var record struct{ Provider, Sub string }
+	if _, err := db.Get(ctx, pairMemberRoot+"/"+key, &record); err != nil {
+		return false, dbErr(lc, err, false)
+	}
+	if record.Provider != "" || record.Sub != "" {
 		return true, nil
 	}
 	rows, err := pairListDevices(ctx, lc, db)

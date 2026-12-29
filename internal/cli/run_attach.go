@@ -16,7 +16,10 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/craft"
+	"github.com/dimipaun/fugaro/internal/engine"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -599,4 +602,48 @@ func attachProviderWarning(warn io.Writer, providers []string) {
 	}
 	fmt.Fprintf(warn, "--attach: the attached files reach the model, and so reach %s. Attaching a file is sending it there, under the same policy the workflow's own model calls already run under.\n",
 		strings.Join(providers, ", "))
+}
+
+// runCraftModels is every model the crafts resolve to for a run of cfg — the
+// merge judge's, a craft's role or level model and an engine's — as the launch
+// resolves them (craftsOf, launchEngineCrafts): this machine's own crafts and
+// engines stand for the published node, which is that config published. A model
+// carries the key that wrote it, and an inherited one the key of the craft it
+// follows.
+//
+// The whole engine catalog is read after the picked engine, which keeps the
+// first key: an area rule or --engine can pick any of them. Doctor shows this
+// machine's view, which differs from the published node until the next publish.
+// Diagnose is read only when written (agent.models.diagnose), like diagnosePins.
+func runCraftModels(lc *localcfg.Config, cfg *config.Config, repo string) []config.CraftModel {
+	if lc == nil || cfg == nil {
+		return nil
+	}
+	node := &projectpolicy.Policy{Crafts: &lc.Crafts, Engines: lc.Engines, Engine: &lc.Engine}
+	cr := craftsOf(launchCraftLayers(cfg, node, true))
+	name, lineup, err := launchEngine(node, true, &task.Spec{Repo: repo}, false)
+	if err == nil {
+		launchEngineCrafts(&cr, name, lineup, lc.Engines)
+	}
+	var out []config.CraftModel
+	for _, c := range cr.crafts {
+		if c.Model == "" {
+			continue
+		}
+		if c.Path == "" {
+			c.Path = "agent.crafts." + c.Craft + ".model"
+		}
+		out = append(out, c)
+	}
+	for _, n := range slices.Sorted(maps.Keys(lc.Engines)) {
+		_, lineup := engine.Resolve(engine.Config{Catalog: lc.Engines}, engine.Request{Engine: n})
+		raw := engineRawCrafts(lc.Engines, n)
+		for _, cn := range config.CraftNames {
+			if c := lineup.Of(cn); c.Model != "" {
+				out = append(out, craftEntries(cn, craft.Effective{Model: c.Model, Models: c.Models},
+					"engines."+n+".crafts."+engineModelOwner(raw, cn)+".model")...)
+			}
+		}
+	}
+	return out
 }

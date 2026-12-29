@@ -42,8 +42,8 @@
 #
 # TWO SWITCHES. var.credentials_service null means there is no service to run and
 # nothing here is created. var.enable_mobile_service (D2782 as amended by F31,
-# O8) is the second, off by default and the owner's to record: no run writes
-# over it. The process refuses to start without its deployment node in the
+# O8) is the second, off by default: `fugaro update` sets it from the project's
+# phone-access switch. The process refuses to start without its deployment node in the
 # database, so `fugaro update` publishes that node before the apply that creates
 # the service (internal/cli/update_mobile.go, UP1).
 #

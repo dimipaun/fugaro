@@ -75,7 +75,10 @@ type setting struct {
 	Writable    bool
 	Owner       string
 	TargetLayer string
-	Levels      []level
+	// Pending says what has yet to apply the value, where the project does not run
+	// it yet.
+	Pending string
+	Levels  []level
 }
 
 // level is one layer that sets a key, for --why: the value it holds and
@@ -156,8 +159,11 @@ type settingsRead struct {
 	// keys the published node does not carry what the local config says.
 	policy cloudLayer
 	caps   cloudLayer
-	drift  map[string]bool
-	node   *projectpolicy.Policy // nil when the node was not read
+	// phones is the phone-access switch, in the caps' database and read apart.
+	phones        cloudLayer
+	phonesPending string
+	drift         map[string]bool
+	node          *projectpolicy.Policy // nil when the node was not read
 }
 
 // repoRead is one repository scope: its fugaro.yaml resolved, or the reason it

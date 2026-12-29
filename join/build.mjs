@@ -1,10 +1,12 @@
-// Builds join.fugaro.dev into dist/: the static page, and the two files that let
-// the iPhone and Android apps open its links. The app's identifiers are never
-// committed, so they come from the environment and a bad one stops the build.
+// Builds join.fugaro.dev into dist/: the invitation page, the two files that let
+// the iPhone and Android apps open its links, and the page that deletes an
+// account. The values that are not committed come from the environment, and a
+// missing or malformed one stops the build.
 import { cpSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-import { ID_VARIABLES, isIdentifier } from '../mobile/app.config.js'
+import { API_KEY_PATTERN, IDENTITY_API_KEY_VARIABLE, storeId } from '../mobile/app.config.js'
+import { IDENTITY_SERVICE } from '../mobile/src/identity/config.js'
 
 const TEAM_ID = /^[A-Z0-9]{10}$/
 const FINGERPRINT = /^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/
@@ -19,8 +21,8 @@ function read(env, name, valid, shape) {
 /** The two association files, by the path each is served at. */
 export function associationFiles(env) {
   const team = read(env, 'FUGARO_APPLE_TEAM_ID', (v) => TEAM_ID.test(v), 'the 10-character Apple team id')
-  const bundle = read(env, ID_VARIABLES.ios, (v) => isIdentifier(v, 'ios'), 'the iOS bundle identifier')
-  const pkg = read(env, ID_VARIABLES.android, (v) => isIdentifier(v, 'android'), 'the Android package name')
+  const bundle = storeId('ios', env)
+  const pkg = storeId('android', env)
   const fingerprints = read(
     env,
     'FUGARO_ANDROID_CERT_SHA256',
@@ -40,12 +42,25 @@ export function associationFiles(env) {
   }
 }
 
+/** Where the account page may send anything. `firebase.json` allows its script no other address. */
+export const LIST_URL = `${IDENTITY_SERVICE.url}/paired-list`
+
+/** The account page's entry, which carries the API key. The key is public: the app ships it too. */
+export function accountPageEntry(env) {
+  const key = { [IDENTITY_API_KEY_VARIABLE]: env[IDENTITY_API_KEY_VARIABLE] || IDENTITY_SERVICE.apiKey }
+  const apiKey = read(key, IDENTITY_API_KEY_VARIABLE, (v) => API_KEY_PATTERN.test(v), "the identity project's web API key")
+  const options = `{ apiKey: ${JSON.stringify(apiKey)}, listUrl: ${JSON.stringify(LIST_URL)}, fetch: window.fetch.bind(window) }`
+  return `import { start } from './page.js'\n\nstart(document, ${options})\n`
+}
+
 export function build(env, out) {
   const files = associationFiles(env)
+  const entry = accountPageEntry(env)
   const at = (path) => fileURLToPath(new URL(path, import.meta.url))
   rmSync(out, { recursive: true, force: true })
   cpSync(at('site'), out, { recursive: true })
   cpSync(at('../website/public/apple-touch-icon.png'), `${out}/icon.png`)
+  writeFileSync(`${out}/delete-account/main.js`, entry)
   mkdirSync(`${out}/.well-known`)
   for (const [path, body] of Object.entries(files)) writeFileSync(`${out}/${path}`, `${JSON.stringify(body, null, 2)}\n`)
 }

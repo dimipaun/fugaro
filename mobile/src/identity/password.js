@@ -157,3 +157,15 @@ export async function sendPasswordReset({ email, ...options }) {
     return refusedAs(COMMON, status, reason);
   });
 }
+
+/**
+ * Delete the account an ID token is for. Firebase asks for a sign-in a few minutes
+ * old at most, which is `SIGN_IN_AGAIN`. One that no longer exists is deleted: the
+ * answer of an earlier try may have been lost.
+ */
+export async function deleteAccount({ idToken, ...options }) {
+  return post('delete', options, { idToken }, (status, body) => {
+    const reason = reasonOf(body);
+    return status === 200 || reason === 'USER_NOT_FOUND' ? OK : refusedAs(SESSION, status, reason);
+  });
+}

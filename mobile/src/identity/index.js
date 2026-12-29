@@ -36,7 +36,7 @@ export { IDENTITY_CODES, IdentityStore } from './store.js';
 
 export { ASSERTION_REFUSALS, createAssertionFor } from './assertion.js';
 
-export { isLapsed } from './lapsed.js';
+export { isDeleted, isLapsed } from './lapsed.js';
 
 // The one bounded request (`http.js`): it opens nothing itself, so the pairing
 // requests share it from here.

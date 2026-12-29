@@ -26,6 +26,7 @@ test('the door exports the store, the providers and the relay question, and no p
     'PROVIDER_CODES',
     'bounded',
     'createAssertionFor',
+    'isDeleted',
     'isLapsed',
     'isProvider',
     'isRelayAddress',

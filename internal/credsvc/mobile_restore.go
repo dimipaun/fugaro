@@ -252,8 +252,6 @@ const (
 	// mobileNotAMemberRefused answers an address the roster holds no grant for,
 	// or a subject that is not the one this project recorded for it.
 	mobileNotAMemberRefused = "this address is not a member of this project: ask an administrator for access"
-	// mobileDisabledRefused answers a project whose mobile surface is off.
-	mobileDisabledRefused = "this project has mobile pairing turned off"
 	// mobileUnrecordedIdentity answers a member this project holds no identity for:
 	// no phone of theirs has ever paired, and pairing is the one way a first device
 	// comes in (F8).
@@ -819,7 +817,7 @@ func mobilePolicyRefusal(v mobilesession.Verdict) (mobilesession.Error, bool) {
 	case mobilesession.CodeNotAMember:
 		message = mobileNotAMemberRefused
 	case mobilesession.CodeMobileDisabled:
-		message = mobileDisabledRefused
+		message = mobileOffSentence
 	case mobilesession.CodeDeviceRevoked:
 		message = mobileDeviceRevokedRefused
 	default:

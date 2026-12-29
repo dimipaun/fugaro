@@ -204,6 +204,52 @@ func TestCancelNowHardCancelsAtOnce(t *testing.T) {
 	}
 }
 
+// cancel --now says when the run's record shows a push after it, or cannot
+// rule one out.
+func TestCancelNowReportsAPush(t *testing.T) {
+	const id = "20260927-100000-abcd"
+	old, head := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	for _, tc := range []struct {
+		name            string
+		pushed, pushing string
+		status          runstore.Status
+		stage           string
+		stopped         bool
+		wantHead        string
+		wantUnknown     bool
+	}{
+		{"pushed", head, "", runstore.StatusCancelled, "writeback", true, head, false},
+		{"killed during the push", old, head, runstore.StatusRunning, "finalize", true, head, true},
+		{"nothing new", old, "", runstore.StatusCancelled, "writeback", true, "", false},
+		{"killed in a stage", old, "", runstore.StatusRunning, "fix", true, "", false},
+		{"killed in finalize", old, "", runstore.StatusRunning, "finalize", true, "", true},
+		{"not stopped yet", old, "", runstore.StatusRunning, "fix", false, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			writeRecord(t, f, id, &runstore.Record{Version: 1, RunID: id, Status: tc.status, Stage: tc.stage,
+				Outcome: runstore.OutcomeNone, Branch: "fugaro/" + id, PushedHead: tc.pushed, PushingHead: tc.pushing})
+			b, err := blob.OpenBucket(context.Background(), f.bucket)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer b.Close()
+			r := cancelResult{Run: appSlug + "/" + id, Status: cancelCancelled, Hard: true}
+			r.notePush(context.Background(), runstore.Open(b, appSlug, id), old, tc.stopped)
+			if r.PushedHead != tc.wantHead || r.PushUnknown != tc.wantUnknown {
+				t.Fatalf("result = %+v", r)
+			}
+			var out strings.Builder
+			if err := printCancel(&out, r, &cancelOptions{now: true}); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(out.String(), "warning:"); got != (tc.wantHead != "" || tc.wantUnknown) {
+				t.Fatalf("output = %q", out.String())
+			}
+		})
+	}
+}
+
 // Note 8: not even --now stops a run mid-finalize.
 func TestCancelNowStillWaitsOutFinalize(t *testing.T) {
 	f := newCloudFixture(t)
@@ -224,7 +270,7 @@ func TestCancelFinalizedReportsThePR(t *testing.T) {
 	b, _ := blob.OpenBucket(context.Background(), f.bucket)
 	defer b.Close()
 	_ = runstore.Open(b, appSlug, id).WriteRecord(context.Background(), &runstore.Record{Version: 1, RunID: id, Execution: exec,
-		Status: runstore.StatusCancelled, Stage: "finalize", PR: &runstore.PRRef{Number: 7, URL: "https://example.com/pr/7"}})
+		Status: runstore.StatusCancelled, Stage: "finalize", Outcome: runstore.OutcomeDraft, PR: &runstore.PRRef{Number: 7, URL: "https://example.com/pr/7"}})
 	out, _, err := execute(t, "cancel", "--poll", "10ms", id)
 	if err != nil || !strings.Contains(out, "waiting up to") || !strings.Contains(out, "finalized (draft PR https://example.com/pr/7)") {
 		t.Fatalf("cancel = %q, %v", out, err)
@@ -340,11 +386,14 @@ func TestCancelMarkerFailureLeavesTheExecution(t *testing.T) {
 	}
 	env := envOn(t, f, bucket)
 	defer env.Close()
-	// Make the marker unwritable: a directory where the object would go.
-	dir := strings.TrimPrefix(f.bucket, "file://") + "/runs/" + appSlug + "/" + id + "/cancel"
-	if err := os.MkdirAll(dir+"/x", 0o755); err != nil {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes through the permission this test takes away")
+	}
+	dir := strings.TrimPrefix(f.bucket, "file://") + "/runs/" + appSlug + "/" + id
+	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 	o := &cancelOptions{grace: 0, floorSet: true, finalizeWait: time.Second, poll: 10 * time.Millisecond, asJSON: true}
 	err = cancelRun(context.Background(), env, o, id, io.Discard, io.Discard, nil)
 	if ExitCode(err) != ExitRemoteError || f.run.State(exec) != backend.StateRunning {
@@ -1058,5 +1107,52 @@ func TestCancelFullIDStillCancels(t *testing.T) {
 	}
 	if strings.Contains(out, id) {
 		t.Errorf("the human line still prints the full run ID: %q", out)
+	}
+}
+
+// cancel --now reports what the run's record says once its execution stopped:
+// the push it still made, or, finalized, a pull request it left as it was.
+func TestCancelNowReadsTheRecordItStopped(t *testing.T) {
+	const id = "20260927-100000-abcd"
+	head := strings.Repeat("b", 40)
+	for _, tc := range []struct {
+		name   string
+		record runstore.Record
+		first  bool // the record is there before cancel reads it
+		want   string
+	}{
+		{"pushed", runstore.Record{Status: runstore.StatusRunning, Stage: "fix", PushedHead: head}, false,
+			"warning: the run still pushed " + shortSHA(head)},
+		{"follow-up left alone", runstore.Record{Status: runstore.StatusCancelled, Stage: "finalize",
+			FollowUp: &runstore.FollowUp{PR: 7}, PR: &runstore.PRRef{Number: 7, URL: "https://example.com/pr/7"}}, true,
+			"finalized (PR https://example.com/pr/7)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			exec := seedRun(t, f, id, "", "", true)
+			f.run.SetState(exec, backend.StateRunning)
+			writeStage(t, f, id, exec, "fix")
+			tc.record.Version, tc.record.RunID, tc.record.Execution = 1, id, exec
+			tc.record.Outcome, tc.record.Branch = runstore.OutcomeNone, "fugaro/"+id
+			bucket, err := blobx.Open(context.Background(), f.bucket)
+			if err != nil {
+				t.Fatal(err)
+			}
+			env := envOn(t, f, bucket)
+			defer env.Close()
+			write := func() { writeRecord(t, f, id, &tc.record) }
+			if tc.first {
+				write()
+			} else {
+				env.be = raceBackend{Backend: env.be, finish: func(string) { write() }}
+			}
+			var out strings.Builder
+			if err := cancelRun(context.Background(), env, &cancelOptions{now: true, poll: time.Millisecond}, id, &out, io.Discard, nil); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out.String(), tc.want) {
+				t.Fatalf("output = %q, want %q", out.String(), tc.want)
+			}
+		})
 	}
 }

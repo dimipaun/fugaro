@@ -445,23 +445,6 @@ func TestRoutingRmKeepsAListedModelsEntry(t *testing.T) {
 	}
 }
 
-func TestClaudeGateNamesAListedModel(t *testing.T) {
-	layer := claudeGateLayer("coder: " + gatePinOtherModel)
-	list := listCraft(gatePinOtherModel, gatePinModel)
-	lc := claudeGateLC(claudeGateRoute("acme/app"))
-	lc.Crafts.SeniorReview = list
-	lines := gateLinesFor(t, lc, layer)
-	if len(lines) != 1 || !strings.Contains(lines[0].Detail, "crafts.senior-review.models: "+gatePinModel) {
-		t.Errorf("lines = %+v, want the craft's listed model", lines)
-	}
-	lc = claudeGateLC(claudeGateRoute("acme/app"))
-	lc.Engines = config.Engines{"deep": {Crafts: map[string]config.Craft{config.CraftSecurityReview: list}}}
-	lines = gateLinesFor(t, lc, layer)
-	if len(lines) != 1 || !strings.Contains(lines[0].Detail, "engines.deep.crafts.security-review.models: "+gatePinModel) {
-		t.Errorf("lines = %+v, want the engine's listed model", lines)
-	}
-}
-
 const listUpdateYAML = catalogStaleYAML + `providers:
   openrouter: { kind: anthropic-compat, base_url: "https://openrouter.ai/api", auth: bearer, secret: openrouter-api-key, models: ["deepseek/*", "mistralai/*"] }
 crafts:

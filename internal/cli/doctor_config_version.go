@@ -26,8 +26,8 @@ import (
 // which may refuse the version by its own ruling (D3423).
 //
 // It reads the views C1's reader handed the run, as the notices beside it do
-// (repo_notices.go for U6a's two dead values, claude_gate.go for KS20's
-// finding), and it keeps their shape: one line per repository, and the same
+// (repo_notices.go for U6a's two dead values), and it keeps their shape: one
+// line per repository, and the same
 // sentence from `doctor`, from `fugaro update` and from `validate`, so a person
 // who reads the one and then runs another meets it twice.
 //
@@ -38,7 +38,7 @@ import (
 // file reads either way, so waiting costs nothing.
 
 // repoYAMLVersionCheckID is doctor's row, and repoYAMLVersionStep the name the
-// update's notice is reported under (claude_gate.go's own naming).
+// update's notice is reported under.
 const (
 	repoYAMLVersionCheckID = "repo-yaml-version"
 	repoYAMLVersionStep    = repoYAMLVersionCheckID
@@ -178,8 +178,8 @@ func configVersionWarning(ctx context.Context, lc *localcfg.Config, data []byte,
 // default branch is written at a version inside its window, reported as this
 // step's notices and printed under its name.
 //
-// It rides noticeRepoValues' turn for the reason KS20's finding does
-// (claude_gate.go): one pass over C1's list, one line per repository,
+// It rides noticeRepoValues' turn: one pass over C1's list, one line per
+// repository,
 // needs-you, and the step list in init_stages.go then names neither. It never
 // fails the update (CLAUDE.md's HARD RULE): nothing here is written and nothing
 // is stopped, so a repository nobody could read and a version no window covers

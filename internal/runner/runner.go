@@ -7985,16 +7985,22 @@ func (r *run) stageReason(ctx context.Context, name, reason string) string {
 	if !strings.HasPrefix(reason, interruptedPrefix) {
 		return reason
 	}
-	marked := r.isCancelled()
-	if !marked {
-		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statusCallTimeout)
-		defer cancel()
-		marked, _ = r.d.Store.CancelRequested(cctx)
-	}
-	if marked {
+	if r.cancelMarked(ctx) {
 		return cancelNowPrefix + " during " + name
 	}
 	return reason
+}
+
+// cancelMarked reports whether the run was cancelled, reading the marker when
+// the watcher has not seen it, on a context a SIGTERM has not ended.
+func (r *run) cancelMarked(ctx context.Context) bool {
+	if r.isCancelled() {
+		return true
+	}
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statusCallTimeout)
+	defer cancel()
+	marked, _ := r.d.Store.CancelRequested(cctx)
+	return marked
 }
 
 // keepTail remembers the failing stage's output for the draft PR (design
@@ -8443,16 +8449,16 @@ func (r *run) finalize(ctx context.Context) error {
 		}
 	} else if rej := r.workflowGuard(ctx); rej != nil {
 		return r.endRefused(ctx, rej, r.prNumber(), records)
-	} else if err := r.repo.Push(ctx, r.rec.Branch); err != nil {
+	} else if err := r.push(ctx, sha, func() error { return r.repo.Push(ctx, r.rec.Branch) }); err != nil {
+		if errors.Is(err, errCancelNow) {
+			r.endCancelNow(ctx, records)
+			return nil
+		}
 		if rejected := r.asRefusal(err); rejected != nil {
 			return r.endRefused(ctx, rejected, r.prNumber(), records)
 		}
 		return fmt.Errorf("pushing %s: %w", r.rec.Branch, err)
 	}
-	// Saved at once, before anything is posted, so a run killed after
-	// posting still records that it updated its pull request.
-	r.rec.PushedHead = sha
-	r.save(ctx)
 	// What the run pushed is final from here: the commits are all made, and
 	// the count of the ones without the trailer is logged beside them (D603).
 	r.logUnstampedCommits(ctx)

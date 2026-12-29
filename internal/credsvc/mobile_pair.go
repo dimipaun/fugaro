@@ -440,7 +440,7 @@ type MobilePairDeps struct {
 	// Verifier is C1's assertion verifier (P1): the identity project's signed
 	// claim set, checked against the audience this route derives.
 	Verifier mobilesession.Verifier
-	// Admit is C1's Policy: membership, provider, age, `mobile.enabled` and the
+	// Admit is C1's Policy: the switch, membership, provider, age and the
 	// recorded identity (mobile_policy.go).
 	Admit mobilesession.Policy
 	// Invites is C1's InviteStore: the invitation one nonce names, and its mark.
@@ -461,6 +461,8 @@ type MobilePairDeps struct {
 	// Closures is the mark an admin's disconnect left on the person, which a
 	// pairing clears.
 	Closures MobileRestoreClosures
+	// Switch is the project's switch for phone access, over the same database.
+	Switch MobileSwitch
 	// Policy is the published policy, read for the values the phone's screens
 	// decide with (C1's SessionPolicy). It is read once more than the policy check
 	// reads it, and deliberately: C1's Policy answers a Verdict and not the node,
@@ -502,8 +504,9 @@ func NewMobilePairDeps(db creds.DB, cfg MobilePairConfig) MobilePairDeps {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	members := NewMobileMemberStore(db, cfg.Now)
+	members, enabled := NewMobileMemberStore(db, cfg.Now), NewMobileSwitch(db)
 	return MobilePairDeps{
+		Switch:       enabled,
 		Verifier:     cfg.Verifier,
 		Refresh:      cfg.Refresh,
 		Minter:       cfg.Minter,
@@ -517,6 +520,7 @@ func NewMobilePairDeps(db creds.DB, cfg MobilePairConfig) MobilePairDeps {
 		GoogleKeys:   cfg.GoogleKeys,
 		Records:      cfg.Records, ImplicitAdmins: cfg.ImplicitAdmins,
 		Admit: NewMobilePolicy(MobilePolicyConfig{
+			Switch:         enabled,
 			Policy:         cfg.Policy,
 			Records:        cfg.Records,
 			Members:        members,
@@ -1086,7 +1090,7 @@ func mobilePolicySentence(code mobilesession.Code) string {
 	case mobilesession.CodeAuthTooOld:
 		return "your sign-in is older than this project accepts: sign out and sign in again, then scan the code once more"
 	case mobilesession.CodeMobileDisabled:
-		return "this project has not switched mobile pairing on: ask an admin of the project to publish its policy with mobile enabled"
+		return mobileOffSentence
 	default:
 		return "this address is not one this project admits: ask an admin of the project to grant it a role, and send a new invitation after"
 	}

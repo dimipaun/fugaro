@@ -295,7 +295,7 @@ var mobileReleaseNumberWords = map[string]int{"one": 1, "two": 2, "three": 3, "f
 
 // mobileReleaseIdentityNames are the two EAS environment variables that hold the
 // store identity. They are the exception that proves the rule below: the
-// identity's *value* is nowhere in this repository, but the mask step cannot
+// workflow never holds the *value*, but the mask step cannot
 // hide a value it cannot name, so each of these appears exactly once per job --
 // as the argument of a `mask` call -- and nowhere else.
 var mobileReleaseIdentityNames = []string{"FUGARO_IOS_BUNDLE_ID", "FUGARO_ANDROID_PACKAGE"}
@@ -634,7 +634,7 @@ func TestDocsMobileReleaseWorkflowIsStagedAndPinned(t *testing.T) {
 	// nowhere else in the file.
 	for _, name := range mobileReleaseIdentityNames {
 		if got := strings.Count(text, name); got != len(wf.Jobs) {
-			t.Errorf("%s names %s %d times, and there are %d jobs: the name is the argument of the mask step's `mask` call, once per job, and the identity itself is read from the EAS project's environment and appears nowhere in this repository", path, name, got, len(wf.Jobs))
+			t.Errorf("%s names %s %d times, and there are %d jobs: the name is the argument of the mask step's `mask` call, once per job", path, name, got, len(wf.Jobs))
 		}
 	}
 	for _, name := range []string{"bundleIdentifier", "android.package"} {

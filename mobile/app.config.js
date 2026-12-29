@@ -2,68 +2,29 @@
 // See mobile/LICENSE.md for the terms.
 // The app's build-time config (mobile plan, Task P4.4; D120, D125; Check 89).
 //
-// `app.json` is the app's **static** config, and it is the file a reviewer
-// reads: P3.1's `src/app-config.test.js` asserts that it carries no credential,
-// no installation and **no release identity** -- no `ios.bundleIdentifier`, no
-// `android.package`, no reverse-DNS string at all. That fence is P3.1's own
-// boundary test, and behind it stands D125: the app is its own artifact with
-// its own release path and cadence, whose store credentials and store identity
-// are the owner's, so a copy of the app somebody else builds must not ship with
-// an identity baked into a committed file. (D125 says the app is its own
-// artifact; the "no identity in `app.json`" assertion is `app-config.test.js`'s
-// to make, and it does.)
+// Expo's dynamic config: Expo calls it with the `expo` object it read from
+// `app.json`, and builds from what it returns.
 //
-// A build still needs them: a store submission without a bundle identifier and
-// a package name cannot exist, and the Android package **can never change**
-// once the app exists on Play. So they arrive from **EAS environment
-// variables**, at build time, through this file -- Expo's dynamic config, the
-// documented `({ config }) => ({ ...config, ... })` form, which Expo calls with
-// the `expo` object it read from `app.json` and whose return value is the
-// config the build actually uses. The two variables are named here -- and in
-// `README.md`, where the owner reads what sets them:
+// **The app's store name is committed here** (`APP_ID`, the owner's ruling of
+// 2026-12-29), one name for both stores, so `eas-cli` works with nothing
+// exported. Two variables override it, for a build under another name:
 //
 //   FUGARO_IOS_BUNDLE_ID      the iOS bundle identifier   (a reverse-DNS name)
 //   FUGARO_ANDROID_PACKAGE    the Android package name    (a reverse-DNS name)
 //
-// **Neither value is committed.** Not in `app.json`, not in `eas.json` (see
-// `src/eas-config.test.js`), not in this file. The owner sets them with
-// `eas env:set` in the EAS project's `development`, `preview` and `production`
-// environments -- one per build profile, see `eas.json` -- and exports them in
-// the shell for the local `eas build`/`eas submit` runs; `README.md` has the
-// commands and says which account runs them.
+// A value that is set is validated in every state, so a typo stops the build.
 //
-// **Three states, not two.**
-//
-//   * **A build.** `EAS_BUILD` is set on EAS's build servers, or the owner asks
-//     for the same check locally with `FUGARO_REQUIRE_IDS=1`: a missing or
-//     malformed variable is a thrown error naming the variable and the fix, so
-//     a build cannot quietly produce an artifact with no identity or with a
-//     typo'd one.
-//   * **A local dev/lint run** (`expo start`, `npm test`) with the variables
-//     unset: the config is returned **without** the identities, and nothing is
-//     required -- nothing here needs a store account to run the tests.
-//   * **A local `eas build`/`eas submit`.** `EAS_BUILD` is set on the build
-//     *worker*, not by `eas-cli`, and `eas-cli` resolves this file locally
-//     before it uploads anything -- it needs `ios.bundleIdentifier` and
-//     `android.package` to configure credentials and to submit, so a config
-//     that dropped them whenever `EAS_BUILD` was unset would make the
-//     documented `eas build --profile internal` fail before a build ever
-//     started. So in the dev/lint state a variable that **is** set is validated
-//     and used (a value that is set must be one -- a typo is refused here too),
-//     and the owner exports the two variables in the shell for those commands.
-//
-// The **requirement** is what the switches add; the identity itself is read
-// wherever it is present.
+// **What only a build requires.** `EAS_BUILD` is set on EAS's build servers, or
+// the owner asks for the same checks locally with `FUGARO_REQUIRE_IDS=1`: the
+// native config files must then be there.
 //
 // **No secret is read, and no value is printed.** The only environment this
 // file looks at is the two identity variables above, the identity project's
-// public API key, the two native config variables below, the two switches named below, and -- through
-// `native-config-guard.js`, which owns the build-time guard -- the platform EAS
-// names (`EAS_BUILD_PLATFORM`); nothing else in the environment reaches the
-// config. The error messages repeat
-// **no value**: an identifier is public, but a variable that was mistyped into
-// holding something else must not have it printed into a build log -- so the
-// messages describe the shape the value must have and never echo it.
+// public API key, the two native config variables below, the two switches, and
+// -- through `native-config-guard.js`, which owns the build-time guard -- the
+// platform EAS names (`EAS_BUILD_PLATFORM`). The error messages describe the
+// shape a value must have and never echo it: a mistyped variable may hold
+// something private, and a build log is no place for it.
 //
 // **ESM, and why.** `mobile/package.json` is `"type": "module"`, so this file
 // is a module and the tests import it as one; Expo's own loader reads the
@@ -97,33 +58,16 @@
 // Analytics package).** The app carries
 // Firebase through three `@react-native-firebase` packages -- and this file is where their
 // config plugins are registered and where the two **native config files** are
-// pointed at. The files themselves are the owner's: the console writes
-// `google-services.json` (Android) and `GoogleService-Info.plist` (iOS), they
-// are registered in the project the owner chose, and they are **never
-// committed** -- `mobile/.gitignore` names both paths and `src/app-config.test.js`
-// reads that through git. A build gets them from the EAS environment, as **file**
-// variables:
+// pointed at. The two files are committed beside this one, and `app.json` names
+// them (the owner's ruling of 2026-12-29): they name `fugaro-prod` and are public,
+// because every copy of the app carries them. Two variables override them, for a
+// build of another project's app:
 //
-//   GOOGLE_SERVICES_JSON        the path of google-services.json on the worker
-//   GOOGLE_SERVICE_INFO_PLIST   the path of GoogleService-Info.plist on it
+//   GOOGLE_SERVICES_JSON        the path of another google-services.json
+//   GOOGLE_SERVICE_INFO_PLIST   the path of another GoogleService-Info.plist
 //
-// On a build worker the value of a file variable is the **path** the file was
-// written to, which is exactly what the plugin's `googleServicesFile` field
-// wants, so the variable is copied through and never inspected. **Nothing is
-// required in the dev/lint state**: an unset variable leaves the field absent
-// and nothing throws, because `eas-cli` resolves this file locally (see
-// `resolveConfig`) on a machine that has neither file. **In a build it is the
-// other way round (D260, P7.1b)**: `resolveConfig` refuses -- naming the
-// platform, the variable, where to change that name and README's section, and
-// never a value -- when a platform being built resolves to no readable file.
-// Prebuild refuses a missing file too, from the plugin's own code and after the
-// upload; this is the earlier and plainer stop on the same fact.
-// `native-config-guard.js` is that guard, and
-// `mobile/README.md`'s "Building for internal testing" says the same to the
-// owner. **The delivery mechanism is EAS environment variables with file
-// visibility**, set in the EAS environments the profiles name: `eas.json`
-// carries no `env`, because one would override them and replace the path with a
-// literal.
+// A build whose file is missing is refused by `native-config-guard.js` (D260):
+// an app with no config would report no crash, and nobody would notice.
 //
 // The **advertising-id** ban is the other half, and it is structural rather than
 // promised: Android's `com.google.android.gms.permission.AD_ID` is removed from
@@ -135,11 +79,9 @@
 // them from `mobile/firebase.json` at build time (see that file).
 
 // **The identity project's web API key (mobile plan, S1).** The app signs people
-// in with it (`src/identity/config.js`). It is public but not recorded in this
-// repository, so it arrives like the identities do: an EAS environment
-// variable, required in a build and optional outside one. Metro inlines an
-// `EXPO_PUBLIC_` variable into the bundle, so it is checked here and never
-// written to the config.
+// in with it (`src/identity/config.js`, which holds it). Metro inlines an
+// `EXPO_PUBLIC_` variable into the bundle, so an override is checked here and
+// never written to the config.
 
 import {
   GOOGLE_SERVICES_FIELD,
@@ -148,7 +90,10 @@ import {
   nativeConfigMissing,
 } from './native-config-guard.js';
 
-/** The two variables, by platform. The names are this task's, and a rename is deliberate. */
+/** The app's name on both stores. Play never lets it change. */
+export const APP_ID = 'dev.fugaro.app';
+
+/** The two variables that override it, by platform. */
 export const ID_VARIABLES = Object.freeze({
   ios: 'FUGARO_IOS_BUNDLE_ID',
   android: 'FUGARO_ANDROID_PACKAGE',
@@ -185,7 +130,7 @@ export const ID_PATTERNS = Object.freeze({
 export const IDENTITY_API_KEY_VARIABLE = 'EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY';
 
 /** A Firebase web API key's shape: anything else pasted here would ship in the app. */
-const API_KEY_PATTERN = /^AIza[0-9A-Za-z_-]{35}$/;
+export const API_KEY_PATTERN = /^AIza[0-9A-Za-z_-]{35}$/;
 
 /** The field of `expo` each identity is written to, and the words the messages use. */
 const FIELDS = Object.freeze({
@@ -219,15 +164,10 @@ export const EXPORT_COMPLIANCE = Object.freeze({
 });
 
 /**
- * Whether this run must carry the identities: an EAS build (`EAS_BUILD` is set
- * by EAS's build servers), or an explicit local ask (`FUGARO_REQUIRE_IDS=1`,
- * the owner's own switch, so a developer can check the same thing without an
- * account). Anything else -- `FUGARO_REQUIRE_IDS=0`, an empty `EAS_BUILD`, no
- * variables at all -- is a dev/lint run: the identities are **optional** there,
- * not forbidden, because `eas-cli` resolves this file locally that way (see
- * `optionalSection`).
+ * Whether this is a build: EAS's own (`EAS_BUILD`, set by its build servers), or
+ * the owner asking for a build's checks locally (`FUGARO_REQUIRE_IDS=1`).
  */
-export function requiresIdentifiers(env = process.env) {
+export function isBuild(env = process.env) {
   return Boolean(env.EAS_BUILD) || env.FUGARO_REQUIRE_IDS === '1';
 }
 
@@ -246,17 +186,6 @@ export function isIdentifier(value, platform) {
   return ID_PATTERNS[platform].test(value);
 }
 
-/** The error a missing variable raises: the variable's name, and where to set it. */
-function missing(variable, what) {
-  return new Error(
-    `${variable} is not set, and a build cannot be made without the ${what}. Set it in the ` +
-      `EAS project's environment variables (` +
-      `eas env:set --name ${variable} --value <value> --environment development --environment preview --environment production` +
-      `), or export it in the shell for a local run, and re-run the build. FUGARO_REQUIRE_IDS=1 ` +
-      `asks for this check outside an EAS build.`,
-  );
-}
-
 /**
  * The error a malformed variable raises: the variable's name, the shape the
  * value must have, and the fix. **The value itself is not repeated** -- this is
@@ -272,52 +201,23 @@ function malformed(platform, variable) {
   );
 }
 
-/** Read and validate one identity; throws on absent or malformed. */
-function read(platform, env) {
-  const variable = ID_VARIABLES[platform];
-  const value = env[variable];
-  if (value === undefined || value === '') throw missing(variable, FIELDS[platform].what);
-  if (!isIdentifier(value, platform)) throw malformed(platform, variable);
+/** The app's name on one store: the variable when it is set, else the committed one. */
+export function storeId(platform, env) {
+  const value = env[ID_VARIABLES[platform]];
+  if (value === undefined || value === '') return APP_ID;
+  if (!isIdentifier(value, platform)) throw malformed(platform, ID_VARIABLES[platform]);
   return value;
 }
 
-/** Refuses a build with no identity API key, and any run with a malformed one. The value is not repeated. */
+/** Refuses an override that is not a key: the bundle would carry it. The value is not repeated. */
 function checkIdentityApiKey(env) {
   const value = env[IDENTITY_API_KEY_VARIABLE];
-  if (value === undefined || value === '') {
-    if (!requiresIdentifiers(env)) return;
-    throw missing(IDENTITY_API_KEY_VARIABLE, "identity project's Firebase web API key");
-  }
-  if (!API_KEY_PATTERN.test(value)) {
+  if (value && !API_KEY_PATTERN.test(value)) {
     throw new Error(
       `${IDENTITY_API_KEY_VARIABLE} is not a Firebase web API key. Copy the identity project's key and set it with ` +
         `eas env:set --name ${IDENTITY_API_KEY_VARIABLE} --value <value>. The value is not repeated here.`,
     );
   }
-}
-
-/** `section` without `field`, as a plain object (the section may be absent). */
-function without(section, field) {
-  const rest = { ...(section ?? {}) };
-  delete rest[field];
-  return rest;
-}
-
-/**
- * One section of the config in the dev/lint state: the static identity, if a
- * caller put one there, is dropped (this file is the single site for them), and
- * the variable is used **if it is set** -- validated like any other value, so a
- * typo is refused here as well. An unset variable adds nothing and requires
- * nothing, which is what keeps `expo start` and `npm test` runnable without a
- * store account.
- */
-function optionalSection(platform, section, env) {
-  const { field } = FIELDS[platform];
-  const rest = without(section, field);
-  const value = env[ID_VARIABLES[platform]];
-  if (value === undefined || value === '') return rest;
-  if (!isIdentifier(value, platform)) throw malformed(platform, ID_VARIABLES[platform]);
-  return { ...rest, [field]: value };
 }
 
 /**
@@ -332,10 +232,8 @@ function optionalSection(platform, section, env) {
  * be absent (a config that names no `ios` at all), which is why the spread
  * reads `section?.infoPlist ?? {}`.
  *
- * It runs in **both** states (`resolveConfig` calls it on both arms): the
- * declaration is a fact about the app, not about the environment the config is
- * resolved in, and `eas-cli` resolves this file locally -- in the dev/lint
- * state -- before it uploads a build.
+ * It runs in **every** state: the declaration is a fact about the app, not
+ * about the environment the config is resolved in.
  */
 function declaring(section) {
   return {
@@ -377,9 +275,9 @@ export const FIREBASE_PACKAGES = Object.freeze([
 ]);
 
 /**
- * The two variables that carry the native config files, by platform. On a build
- * worker each holds the **path** EAS wrote the file to -- the file itself is a
- * project file variable, so it is never in a checkout and never in a log.
+ * The two variables that override the committed native config files, by
+ * platform. Each holds a **path**: an EAS file variable's value is where EAS
+ * wrote the file.
  */
 export const NATIVE_CONFIG_VARIABLES = Object.freeze({
   ios: 'GOOGLE_SERVICE_INFO_PLIST',
@@ -443,20 +341,16 @@ const PLUGIN_ENTRIES = Object.freeze([
  *
  * The two iOS names the plugin needs are derived from the app's own bundle
  * identifier -- `<bundle>.share` for the extension and `group.<bundle>` for the
- * App Group, the convention the spike's `.env.example` used -- so a build needs
- * no variable beyond the identity it already sets.
+ * App Group, the convention the spike's `.env.example` used.
  */
 export const SHARE_PACKAGE = 'expo-share-intent';
 
 /**
  * The share target's plugin entry: the activation rules that let a text, a URL
- * and a file in, and the two iOS names when an identity is present. Derived
- * rather than configured, and omitted in a dev/lint run with no identity, so
- * the plugin's own defaults stand there (as they do in the spike) rather than
- * an identifier built from `undefined`.
+ * and a file in, and the two iOS names, derived rather than configured.
  */
 export function sharePlugin(ios) {
-  const options = {
+  return [SHARE_PACKAGE, {
     iosActivationRules: {
       NSExtensionActivationSupportsText: true,
       NSExtensionActivationSupportsFileWithMaxCount: 1,
@@ -464,13 +358,9 @@ export function sharePlugin(ios) {
     },
     iosShareExtensionName: 'Fugaro Share',
     androidIntentFilters: ['text/*'],
-  };
-  const bundle = ios?.bundleIdentifier;
-  if (typeof bundle === 'string' && bundle !== '') {
-    options.iosAppGroupIdentifier = `group.${bundle}`;
-    options.iosShareExtensionBundleIdentifier = `${bundle}.share`;
-  }
-  return [SHARE_PACKAGE, options];
+    iosAppGroupIdentifier: `group.${ios.bundleIdentifier}`,
+    iosShareExtensionBundleIdentifier: `${ios.bundleIdentifier}.share`,
+  }];
 }
 
 /**
@@ -505,13 +395,8 @@ function appendingPlugins(list, extra = []) {
 }
 
 /**
- * The native config file the build reads, as the one field it goes in -- or
- * **nothing at all** when the variable is unset or empty. An absent field is the
- * state `eas-cli` resolves this file in locally, and the state `expo start` and
- * `npm test` run in: no store account, no console output, no throw. A variable
- * that *is* set is copied through unread; **its value is a path, and this file
- * never prints it** (see `missing` for why an error message here repeats no
- * value).
+ * The override of the native config file, or nothing: `app.json`'s path then
+ * stands. The value is a path, and this file never prints it.
  */
 function nativeConfigFile(platform, env) {
   const value = env[NATIVE_CONFIG_VARIABLES[platform]];
@@ -543,10 +428,8 @@ function blocking(permissions) {
  * The two platform sections with the Firebase, share and camera wiring merged in:
  * the plugin list (the Firebase entries, the share target's entry, whose iOS
  * names come from the resolved identity, and the camera's), each native config
- * file that the environment supplied, Android's permission removals, and the
+ * file that the environment overrides, Android's permission removals, and the
  * invitation host on both platforms.
- * Written as one function because both resolution modes apply all of it -- what
- * differs between them is the identities, not the SDK or the share target.
  */
 function withFirebase(config, ios, android, env) {
   return {
@@ -580,37 +463,17 @@ export function resolveConfig(config, env = process.env) {
     );
   }
 
-  if (!requiresIdentifiers(env)) {
-    // Dev/lint mode -- which is also the mode `eas-cli` resolves this file in,
-    // locally, before it uploads a build: EAS sets `EAS_BUILD` on the build
-    // worker, not in the CLI's own process, and the CLI needs
-    // `ios.bundleIdentifier`/`android.package` to configure credentials and to
-    // submit. So the identities are **not** required here, but a variable that
-    // is set is read and validated rather than dropped; a static identity in
-    // `app.json` is still removed, so this file stays the one place they come
-    // from.
-    checkIdentityApiKey(env);
-    return withFirebase(
-      config,
-      declaring(optionalSection('ios', config.ios, env)),
-      optionalSection('android', config.android, env),
-      env,
-    );
-  }
-
   const resolved = withFirebase(
     config,
-    declaring({ ...(config.ios ?? {}), [FIELDS.ios.field]: read('ios', env) }),
-    { ...(config.android ?? {}), [FIELDS.android.field]: read('android', env) },
+    declaring({ ...config.ios, [FIELDS.ios.field]: storeId('ios', env) }),
+    { ...config.android, [FIELDS.android.field]: storeId('android', env) },
     env,
   );
 
   // D260: a build whose resolved config carries no readable native config file
   // is a stop, not a build. The subject is the **file** the config resolved to
-  // and never the variable name, and the check runs only in a build arm -- the
-  // dev arm above returns before it, so `npm test`, `expo start` and `eas-cli`'s
-  // local resolution are untouched by it.
-  const missing = nativeConfigMissing(resolved, builtPlatforms(env));
+  // and never the variable name.
+  const missing = isBuild(env) ? nativeConfigMissing(resolved, builtPlatforms(env)) : [];
   if (missing.length > 0) throw nativeConfigError(missing[0], NATIVE_CONFIG_VARIABLES[missing[0]]);
   checkIdentityApiKey(env);
 

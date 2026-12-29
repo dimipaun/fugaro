@@ -78,14 +78,10 @@ func DefaultMobileCostlyModes() []rigor.Rigor { return []rigor.Rigor{rigor.Pro, 
 // (version.go: what moves a version is a runner having to enforce something it
 // does not know).
 //
-// **The block's presence is the surface's switch, and its absence is off.**
-// A policy published before this key existed carries no block, and reads as
-// `mobile.enabled: false` — never as the default on. That is the owner's answer
-// to F40 (D2796, O9): `mobile.enabled` is on in the block a publish writes for a
-// node that carries none (MobileForPublish, what `fugaro update` publishes), so
-// pairing answers as soon as the update has run, and an installation that has
-// not updated answers `mobile_disabled` — deployment alone switches nothing on,
-// which is the credentials service's own rule.
+// **The block switches nothing on.** Whether phones may pair at all is the
+// project's own switch, mobilesession.EnabledPath, which `fugaro settings set
+// mobile.enabled` writes and the mobile service reads itself. What is here is how
+// they pair.
 //
 // The members' defaults inside a written block are the product's (D2784,
 // D2785, D2786, O4) and every one of them is a member DefaultMobile writes
@@ -93,10 +89,9 @@ func DefaultMobileCostlyModes() []rigor.Rigor { return []rigor.Rigor{rigor.Pro, 
 // reader to know a default, which is what D2796 asks for when it says admins
 // are shown what is stored.
 type Mobile struct {
-	// Enabled is whether this project's phones may pair at all. It is a pointer
-	// so that a written `false` is a decision and not silence: the member's
-	// default inside a written block is true, and a project that turns pairing
-	// off keeps its node and its history.
+	// Enabled is what 0.52.0 published here, and nothing reads it: `fugaro update`
+	// turns a false into the project's switch and deletes the member. It is declared
+	// because the block decodes strictly, and a publish before that update keeps it.
 	Enabled *bool `json:"enabled,omitempty"`
 
 	// Sync is whether the list of paired projects is stored in the identity
@@ -115,8 +110,8 @@ type Mobile struct {
 	//
 	// A written empty list is the absent member and not "accept nobody", which
 	// is the RTDB list's own rule (an empty array leaves no member at all,
-	// decodeBinaries' note): a project that accepts no provider turns the
-	// surface off with `enabled: false` instead.
+	// decodeBinaries' note): a project that accepts no provider turns phone
+	// access off instead.
 	AcceptedProviders []string `json:"accepted_providers,omitempty"`
 
 	// MaxAuthAge is how recent the authentication behind an assertion must be,
@@ -161,7 +156,6 @@ var mobileMembers = carrierMembers(reflect.TypeOf(Mobile{}))
 // keeps its own through every publish.
 func DefaultMobile() *Mobile {
 	return &Mobile{
-		Enabled:           boolPtr(true),
 		Sync:              boolPtr(true),
 		AcceptedProviders: DefaultMobileProviders(),
 		MaxAuthAge:        DefaultMobileMaxAuthAgeText,
@@ -181,14 +175,12 @@ func boolPtr(v bool) *bool { return &v }
 //
 // The node is the only place these switches live — no key of any machine's
 // local config states them, and they are the project's own answers — so a
-// publish keeps every member it finds: a project whose owner turned pairing
-// off, or chose to store nothing in the identity project, keeps that decision
-// through a publish from any machine. A member the node does not carry is
+// publish keeps every member it finds: a project whose owner chose to store
+// nothing in the identity project keeps that decision through a publish from any
+// machine. A member the node does not carry is
 // filled with the default a publish would write — D2796's "the node says what
 // it does", so the published block states every switch explicitly rather than
-// leaving a reader to know a default — which is also what makes the pairing
-// route answer after `fugaro update` and answer `mobile_disabled` before it
-// (F40, the global constraint the plan states for P3, K2 and P6).
+// leaving a reader to know a default.
 //
 // **It fills member by member and not block by block.** A node carrying a
 // partial block is exactly what a member added by a later release leaves
@@ -217,9 +209,6 @@ func MobileForPublish(node *Mobile) *Mobile {
 	// A copy rather than the node itself: the caller writes the result into the
 	// document it is about to publish, and the node it read stays as it was.
 	out := *node
-	if out.Enabled == nil {
-		out.Enabled = defaults.Enabled
-	}
 	if out.Sync == nil {
 		out.Sync = defaults.Sync
 	}
@@ -329,22 +318,8 @@ func validMobileCompactionThreshold(percent int) error {
 	return nil
 }
 
-// MobileEnabled reports whether this project's phones may pair at all.
-//
-// A nil Policy, a nil block and a written `false` all answer false: the block's
-// absence is a policy published before the key existed, and the pairing route
-// answers it with `mobile_disabled` rather than with the default on (F40, O9,
-// and the global constraint the plan states for P3, K2 and P6). The answer is
-// the whole of the switch — every other accessor below answers the member's
-// default whether or not the block is there, so a caller asks this one first
-// and never reads a list as an admission on its own.
-func (p *Policy) MobileEnabled() bool {
-	return p != nil && p.Mobile != nil && !mobileOff(p.Mobile.Enabled)
-}
-
 // MobileSync reports whether the list of paired projects is stored in the
-// identity project (D2796). False for a node with no block: nothing is stored
-// for a project that has not turned the surface on.
+// identity project (D2796). False for a node with no block, which states nothing.
 func (p *Policy) MobileSync() bool {
 	return p != nil && p.Mobile != nil && !mobileOff(p.Mobile.Sync)
 }
@@ -414,8 +389,7 @@ func (p *Policy) MobileCostlyModes() []rigor.Rigor {
 }
 
 // mobileOff reports whether a written switch is the off one. A nil member is
-// not off: inside a written block the absent member takes its default, and the
-// two switches whose default is on are the ones this reader answers for.
+// not off: inside a written block the absent member takes its default.
 func mobileOff(v *bool) bool { return v != nil && !*v }
 
 // decodeMobile reads one mobile block's bytes. The block is a closed set of

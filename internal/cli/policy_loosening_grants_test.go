@@ -9,6 +9,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/routing"
 )
 
 // policy_loosening_grants_test.go is the gate's half of N4: which members are
@@ -196,5 +197,47 @@ func TestUpdatePolicyGrantStaysWaived(t *testing.T) {
 	}
 	if strings.Contains(out, "a widening needs a terminal") {
 		t.Errorf("a grant alone was left for the owner's update:\n%s", out)
+	}
+}
+
+// TestLooseningWhyNamesARemovalAsAChange: a publish that only takes an account
+// away is not said to loosen, and one that also gives access still is (#7348).
+func TestLooseningWhyNamesARemovalAsAChange(t *testing.T) {
+	node := func(accounts, members []string, users ...string) *projectpolicy.Policy {
+		p := &projectpolicy.Policy{Accounts: map[string]projectpolicy.Account{}}
+		var chain []routing.Source
+		for _, a := range accounts {
+			p.Accounts[a] = projectpolicy.Account{AllowDataTo: []string{"acme/app"}}
+			chain = append(chain, routing.Source{Kind: routing.KindPool, Pool: a})
+		}
+		p.CraftPools = []config.Pool{{Name: "paid", Members: members, AllowedUsers: users}}
+		p.ModelRouting = &projectpolicy.ModelRouting{Entries: routing.Table{{Match: "claude-*", Chain: chain}}, Pools: p.CraftPools}
+		return p
+	}
+	both, one := []string{"team-a", "team-b"}, []string{"team-b"}
+	for _, tc := range []struct {
+		name     string
+		old, new *projectpolicy.Policy
+		loosens  bool
+	}{
+		{"an account removed", node(both, both), node(one, one), false},
+		{"an account added", node(one, one), node(both, both), true},
+		{"an account swapped", node([]string{"team-a"}, one), node(one, one), true},
+		{"a pool's user list dropped with a member", node(both, both, "a@example.com"), node(both, one), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := &policyMigration{node: tc.old, pub: &policyPublish{pol: tc.new}}
+			loosening := m.loosening()
+			if len(loosening) == 0 {
+				t.Fatal("the publish no longer waits for a terminal")
+			}
+			got := m.looseningWhy(loosening)
+			if strings.Contains(got, "loosens") != tc.loosens {
+				t.Errorf("looseningWhy() = %q, want loosens %v", got, tc.loosens)
+			}
+			if !tc.loosens && got != "policy changes: pool paid, accounts, model_routing" {
+				t.Errorf("looseningWhy() = %q", got)
+			}
+		})
 	}
 }

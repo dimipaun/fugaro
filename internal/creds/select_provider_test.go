@@ -2,8 +2,6 @@ package creds
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,7 +12,7 @@ import (
 // provider credential IS and how the credentials service builds a list of them
 // is select.go's and internal/credsvc's; what is proved here is the one thing
 // the selection needs to know about the call: its model. A Claude model through
-// a provider key waits for Check 50 — the call whose only credential is a
+// a provider key is served to a Claude call only where it names the provider — the call whose only credential is a
 // provider's is refused with that sentence — and every other model is served by
 // that credential, and by no Anthropic one: which class of credential can run a
 // call at all is the model's question in both directions (D3000, D3007).
@@ -49,18 +47,9 @@ var (
 	deepseek = Credential{Name: "repo-credential--gh-acme-app-1a2b--deepseek", Tier: TierC, Provider: "deepseek"}
 )
 
-// TestAClaudeModelThroughAProviderWaitsForCheck50 is D3000's first half, and
-// the shape the service's provider route builds: a call for a CLAUDE model
-// whose one offered credential is a provider's key. It is refused — the gate
-// D150 put there, measured by Check 50 — and the refusal is the sentence that
-// names the check and the decision, because the fix is the owner's run of a
-// check and not a token an operator could clear.
-//
-// The same call is refused when the caller named no model at all: a side that
-// cannot say which model a call is for has no business serving a Claude model
-// through a third party, and "" is the answer every caller gave before a
-// selection could be told the model (Selector.Model).
-func TestAClaudeModelThroughAProviderWaitsForCheck50(t *testing.T) {
+// A Claude call that names no provider is refused a provider's key, and so is a
+// call that names no model (the fail-closed direction).
+func TestAClaudeCallNamingNoProviderIsRefusedAProviderKey(t *testing.T) {
 	for _, model := range []string{claudeModel, unknownModel} {
 		s := selector(newFakeStore(), noWindow())
 		s.Model = model
@@ -69,67 +58,14 @@ func TestAClaudeModelThroughAProviderWaitsForCheck50(t *testing.T) {
 			t.Fatalf("a %s model was served by a provider key: the selection answered no error", modelText(model))
 		}
 		if errors.Is(err, ErrNoCredential) || errors.Is(err, ErrNoCandidates) {
-			t.Fatalf("a %s model through a provider = %v; want the refusal that names Check 50 and not a sentence about accounts or the bundle", modelText(model), err)
+			t.Fatalf("a %s model through a provider = %v; want the class refusal and not a sentence about accounts or the bundle", modelText(model), err)
 		}
-		for _, want := range []string{"tier C", "openrouter", "Check 50", "D150"} {
+		for _, want := range []string{"tier C", "openrouter", "names the provider"} {
 			if !strings.Contains(err.Error(), want) {
-				t.Fatalf("the refusal of a %s model through a provider says %q, and does not say %q: an operator reading it must learn which credential, which check and which decision", modelText(model), err, want)
+				t.Fatalf("the refusal %q does not say %q", err, want)
 			}
 		}
 	}
-}
-
-// TestCheck50sResultDecidesTheClaudeGate is KS20 in the state the owner ruled
-// on 2026-11-26: the release ships WITHOUT Check 50's result, so the gate D150
-// put there stands exactly as KS3 wrote it and the checklist's own row still
-// reads not run. The two are one answer read in two places, which is what this
-// test holds together — a row that says not run with a selection that already
-// serves a Claude model through a provider is a release shipping a decision
-// nobody made, and a row recording a result with the refusal still there is a
-// result not applied. When the owner's run lands, the flip is the row and this
-// test in one change (D3013).
-//
-// The state is read from the checklist's own section header, which is the line
-// that says NOT RUN to the owner reading it: the fact this test is about is
-// what that file records, and not a second copy of it here.
-func TestCheck50sResultDecidesTheClaudeGate(t *testing.T) {
-	ran := check50RecordsAResult(t)
-
-	s := selector(newFakeStore(), noWindow())
-	s.Model = claudeModel
-	c, _, err := s.Select(ctx, run, []Credential{openrouter})
-	if !ran {
-		if err == nil {
-			t.Fatalf("Check 50's row still reads not run and a Claude model was served through a provider key as %q: only a recorded result lifts the gate D150 put there (D3013)", c.Name)
-		}
-		for _, want := range []string{"tier C", "Check 50"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Fatalf("the refusal of a Claude model through a provider says %q, and does not say %q: an operator reading it must learn which credential stopped the call and which check decides it", err, want)
-			}
-		}
-		return
-	}
-	if err != nil {
-		t.Fatalf("the checklist records Check 50's result and the refusal is still there: %v\nKS20 is the change that applies the result: the refusal goes, and doctor's unmeasured-cost warning with it", err)
-	}
-}
-
-// check50RecordsAResult reports whether the live checklist's own Check 50
-// section records a result, by the NOT RUN its header carries while none has
-// been written into it.
-func check50RecordsAResult(t *testing.T) bool {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "gcp-live-checklist.md"))
-	if err != nil {
-		t.Fatalf("the live checklist could not be read: %v", err)
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		if strings.HasPrefix(line, "## Check 50:") {
-			return !strings.Contains(line, "NOT RUN")
-		}
-	}
-	t.Fatal("docs/gcp-live-checklist.md has no `## Check 50:` section: the row Check 50's result is recorded in is gone")
-	return false
 }
 
 // TestANonClaudeProviderModelIsServed is the other half of D3000, and the red
@@ -313,7 +249,32 @@ func TestAProviderCredentialInAClaudeCallsListIsNotTheCallsAnswer(t *testing.T) 
 	if _, _, err := s2.Select(ctx, run, []Credential{openrouter}); err == nil {
 		t.Fatal("a Claude call whose only credential is a provider key was served")
 	} else if errors.Is(err, ErrNoCredential) {
-		t.Fatalf("a Claude call whose only credential is a provider key = %v; want the refusal that names Check 50", err)
+		t.Fatalf("a Claude call whose only credential is a provider key = %v; want the class refusal", err)
+	}
+}
+
+// A Claude call that names its provider is served by that provider's key and by
+// nothing else: no shared or project Anthropic credential, no other provider's.
+func TestAClaudeCallNamingItsProviderIsServedByThatKeyAlone(t *testing.T) {
+	ctx := t.Context()
+	run := Run{Slug: "s", ID: "r"}
+	a1 := Credential{Name: "a1", Tier: TierA}
+	b1 := Credential{Name: "b1", Tier: TierB}
+	mine := Credential{Name: "or", Tier: TierC, Provider: "openrouter"}
+	other := Credential{Name: "other", Tier: TierC, Provider: "elsewhere"}
+	sel := func() *Selector {
+		s := selector(newFakeStore(), noWindow())
+		s.Model, s.Provider = "anthropic/claude-sonnet-5.5", "openrouter"
+		return s
+	}
+	c, _, err := sel().Select(ctx, run, []Credential{a1, b1, other, mine})
+	if err != nil || c.Name != mine.Name {
+		t.Fatalf("served %q, %v; want %q", c.Name, err, mine.Name)
+	}
+	for _, list := range [][]Credential{{a1, b1}, {other}, {a1, other}} {
+		if c, _, err := sel().Select(ctx, run, list); err == nil {
+			t.Errorf("offered %v, served %q; want a refusal", list, c.Name)
+		}
 	}
 }
 
@@ -324,19 +285,19 @@ func TestAProviderCredentialInAClaudeCallsListIsNotTheCallsAnswer(t *testing.T) 
 // one.
 func TestWhichModelsAreClaudesIsThePinsOwnVocabulary(t *testing.T) {
 	for _, model := range []string{"claude-sonnet-5", "claude-opus-5-5", "anthropic/claude-opus-5-5"} {
-		if ProviderServes(model) {
+		if ProviderServes(model, "") {
 			t.Errorf("the model %q is admitted for a provider key: it is a Claude model in one of the two spellings a pin may carry (config.IsClaudeModel)", model)
 		}
 	}
 	for _, model := range []string{otherModel, "deepseek/*", "gpt-5"} {
-		if !ProviderServes(model) {
+		if !ProviderServes(model, "") {
 			t.Errorf("the model %q is refused a provider key: it is no Claude model, and D3000 gates a Claude model alone", model)
 		}
 	}
 	// The vocabulary is config's, so a model it reads one way and this package
 	// reads the other would be two answers to one question.
 	for _, model := range []string{"claude-sonnet-5", "anthropic/claude-opus-5-5", otherModel, "gpt-5"} {
-		if got, want := ProviderServes(model), model != "" && !config.IsClaudeModel(model); got != want {
+		if got, want := ProviderServes(model, ""), model != "" && !config.IsClaudeModel(model); got != want {
 			t.Errorf("ProviderServes(%q) = %v, and config.IsClaudeModel says %v", model, got, want)
 		}
 	}

@@ -445,6 +445,8 @@ elif cmd == "launch":
     bent = {
         "direct-carries-a-route": "direct",
         "routed-carries-no-route": "routed",
+        "routed-refused": "routed",
+        "direct-refused-route": "direct",
         "routed-no-call-line": "routed",
         "routed-with-a-cache-read": "routed",
         "listing-omits": "direct",
@@ -478,20 +480,20 @@ elif cmd == "launch":
     calls = {
         "direct": [{"jsonPayload": {"message": "model call", "stage": "review",
                                     "model": "claude-sonnet-5-5",
-                                    "serving_model": "claude-sonnet-5-5", "status": "ok",
+                                    "serving_model": "claude-sonnet-5-5", "status": 200,
                                     "in": 900, "out": 140, "cache_read": 0,
                                     "cache_write_5m": 380, "charged_micros": 41000,
                                     "priced_as": "anthropic"}}],
         "routed": [{"jsonPayload": {"message": "model call", "stage": "review",
                                     "model": "claude-sonnet-5-5",
                                     "serving_model": "anthropic/claude-sonnet-5.5",
-                                    "route": "openrouter", "status": "ok",
+                                    "route": "openrouter", "status": 200,
                                     "in": 900, "out": 140, "cache_read": 0,
                                     "cache_write_5m": 380, "charged_micros": 61000,
                                     "priced_as": "route"}}],
         "restore": [{"jsonPayload": {"message": "model call", "stage": "implement",
                                      "model": "claude-sonnet-5-5",
-                                     "serving_model": "claude-sonnet-5-5", "status": "ok",
+                                     "serving_model": "claude-sonnet-5-5", "status": 200,
                                      "in": 700, "out": 60, "charged_micros": 20000,
                                      "priced_as": "anthropic"}}],
     }.get(mode, [])
@@ -510,6 +512,12 @@ elif cmd == "launch":
         calls = []
     if bend == "direct-carries-a-route" and calls:
         calls[0]["jsonPayload"]["route"] = "openrouter"
+    if bend == "routed-refused" and mode == "routed":
+        for entry in calls:
+            entry["jsonPayload"].update(status=403, serving_model="", charged_micros=0)
+    if bend == "direct-refused-route" and mode == "direct":
+        calls.append(json.loads(json.dumps(calls[0])))
+        calls[-1]["jsonPayload"].update(route="openrouter", status=403)
     if bend == "routed-carries-no-route":
         for entry in calls:
             entry["jsonPayload"].pop("route", None)
@@ -1133,6 +1141,27 @@ test_a_routed_run_that_carries_no_route_is_a_finding() {
   assert_config_restored "$dir" "a routed run with no routed line"
 }
 
+test_a_refused_routed_call_is_not_a_pass() {
+  local dir=$work/routed-refused
+  prepare "$dir"
+  save_config_before "$dir"
+  run_check "$dir" FAKE_MODE=routed-refused
+  expect_status "$status" 2 "a refused routed call"
+  expect_contains "$out" "FACT routed-run: FAIL" "a refused routed call: the row"
+  expect_contains "$out" "were refused (HTTP 403)" "a refused routed call: why"
+  expect_absent "$out" "THE NUMBER" "a refused routed call: no number"
+  assert_config_restored "$dir" "a refused routed call"
+}
+
+test_a_refused_routed_line_fails_the_direct_run() {
+  local dir=$work/direct-refused
+  prepare "$dir"
+  save_config_before "$dir"
+  run_check "$dir" FAKE_MODE=direct-refused-route
+  expect_contains "$out" "FACT direct-run: FAIL" "a refused routed line on the direct run: the row"
+  assert_config_restored "$dir" "a refused routed line on the direct run"
+}
+
 test_a_reviewer_not_served_the_pin_stops_before_the_routed_run() {
   local dir=$work/engine-ignored
   prepare "$dir"
@@ -1538,6 +1567,8 @@ cases=(
   test_the_number_reports_a_routed_cache_read
   test_a_direct_run_that_carries_a_route_is_a_finding
   test_a_routed_run_that_carries_no_route_is_a_finding
+  test_a_refused_routed_call_is_not_a_pass
+  test_a_refused_routed_line_fails_the_direct_run
   test_a_reviewer_not_served_the_pin_stops_before_the_routed_run
   test_a_reviewer_that_produced_no_line_is_not_measured
   test_a_job_without_the_price_table_passes

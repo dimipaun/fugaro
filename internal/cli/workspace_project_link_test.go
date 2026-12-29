@@ -218,7 +218,7 @@ func (m *wu18Members) Offboard(context.Context, workspace.MemberTarget, string) 
 	return m.elsewhere("Offboard")
 }
 
-func (m *wu18Members) RemoveMobile(context.Context, workspace.MemberTarget, string) error {
+func (m *wu18Members) RemoveMobile(context.Context, workspace.MemberTarget, string, bool) error {
 	return m.elsewhere("RemoveMobile")
 }
 

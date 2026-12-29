@@ -472,9 +472,7 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 	// declares and not about an account's token (accountsAddSecretType).
 	typ = accountsAddSecretType(lc, name, typ)
 	secret := accountsAddSecretName(name, typ)
-	row := func(label, value, rest string) {
-		fmt.Fprintf(w, "%-10s%-18s%s\n", label, pluginwire.Printable(value), rest)
-	}
+	row := func(label, value, rest string) { accountsReportRow(w, label, value, rest) }
 	if version != "" {
 		row("account", name, secret+" (project-wide, version "+version+")")
 	} else {

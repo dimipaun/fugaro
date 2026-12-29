@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { associationFiles, build } from './build.mjs'
+import { LIST_URL, accountPageEntry, associationFiles, build } from './build.mjs'
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const HTML = read('site/index.html')
@@ -16,15 +16,15 @@ const { hosting } = JSON.parse(read('firebase.json'))
 const PRINT = Array(32).fill('AB').join(':')
 const ENV = {
   FUGARO_APPLE_TEAM_ID: 'EXAMPLE123',
-  FUGARO_IOS_BUNDLE_ID: 'com.example.sample',
-  FUGARO_ANDROID_PACKAGE: 'com.example.sample',
   FUGARO_ANDROID_CERT_SHA256: PRINT,
+  // Built, so that no key-shaped text is committed.
+  EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY: `AI${'za'}${'x'.repeat(35)}`,
 }
 
 test('the page has no script, so nothing can read the invitation', () => {
   assert.doesNotMatch(HTML, /<script|\son\w+\s*=|javascript:|http-equiv/i)
   assert.doesNotMatch(HTML, /<(form|iframe|object|embed|base|meta[^>]+refresh)\b/i)
-  assert.deepEqual(readdirSync(new URL('site', import.meta.url)).sort(), ['index.html', 'style.css'])
+  assert.deepEqual(readdirSync(new URL('site', import.meta.url)).sort(), ['delete-account', 'index.html', 'style.css'])
 })
 
 test('the page loads only its own files, and its one link carries nothing', () => {
@@ -50,7 +50,7 @@ test('the page says what it is and what to do', () => {
 })
 
 test('every response carries the strict headers', () => {
-  const [all, wellKnown, ...rest] = hosting.headers
+  const [all, account, wellKnown, ...rest] = hosting.headers
   assert.deepEqual(rest, [])
   // The glob "**" skips dot directories, so the link files would go out without them.
   assert.equal(all.regex, '.*')
@@ -68,6 +68,22 @@ test('every response carries the strict headers', () => {
   assert.equal(headers['X-Content-Type-Options'], 'nosniff')
   assert.equal(headers['X-Frame-Options'], 'DENY')
   assert.equal(headers['Strict-Transport-Security'], 'max-age=31536000')
+  // Its own policy reaches its own paths alone, so the invitation page keeps the one above.
+  const own = new RegExp(account.regex)
+  for (const path of ['/delete-account', '/delete-account/', '/delete-account/main.js']) assert.match(path, own)
+  for (const path of ['/', '/index.html', '/style.css', '/delete', '/delete-accounts/', '/x/delete-account/', '/.well-known/assetlinks.json']) assert.doesNotMatch(path, own)
+  assert.deepEqual(account.headers.map(({ key }) => key), ['Content-Security-Policy'], 'every other header stays the shared one')
+  assert.deepEqual(account.headers[0].value.split('; '), [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "img-src 'self'",
+    `connect-src https://identitytoolkit.googleapis.com/v1/ ${LIST_URL}`,
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+    'upgrade-insecure-requests',
+  ])
   assert.deepEqual(wellKnown, {
     source: '/.well-known/*',
     headers: [{ key: 'Content-Type', value: 'application/json' }],
@@ -91,20 +107,21 @@ test('a build writes the page and both link files', () => {
     build({ ...ENV, FUGARO_ANDROID_CERT_SHA256: `${PRINT},${PRINT}` }, out)
     const json = (path) => JSON.parse(readFileSync(join(out, path), 'utf8'))
     assert.deepEqual(json('.well-known/apple-app-site-association'), {
-      applinks: { details: [{ appIDs: ['EXAMPLE123.com.example.sample'], components: [{ '/': '/' }] }] },
+      applinks: { details: [{ appIDs: ['EXAMPLE123.dev.fugaro.app'], components: [{ '/': '/' }] }] },
     })
     assert.deepEqual(json('.well-known/assetlinks.json'), [
       {
         relation: ['delegate_permission/common.handle_all_urls'],
         target: {
           namespace: 'android_app',
-          package_name: 'com.example.sample',
+          package_name: 'dev.fugaro.app',
           sha256_cert_fingerprints: [PRINT, PRINT],
         },
       },
     ])
     assert.equal(readFileSync(join(out, 'index.html'), 'utf8'), HTML)
     assert.ok(existsSync(join(out, 'icon.png')))
+    assert.equal(readFileSync(join(out, 'delete-account/main.js'), 'utf8'), accountPageEntry(ENV))
   } finally {
     rmSync(out, { recursive: true, force: true })
   }
@@ -116,11 +133,14 @@ test('a missing or malformed value is refused by name and never echoed', () => {
     FUGARO_IOS_BUNDLE_ID: ['sample', 'com.example.*', 'com.example_sample'],
     FUGARO_ANDROID_PACKAGE: ['sample', 'com.example-sample', 'com.1example'],
     FUGARO_ANDROID_CERT_SHA256: [PRINT.toLowerCase(), PRINT.slice(3), `${PRINT},`, `${PRINT}, ${PRINT}`, PRINT.replaceAll(':', '')],
+    EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY: ['short', `${ENV.EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY}x`, `${ENV.EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY}"`],
   }
   for (const [name, values] of Object.entries(bad)) {
-    for (const value of [undefined, '', ...values]) {
+    // The store names and the API key have a committed default.
+    const unset = name in ENV && name !== 'EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY' ? [undefined, ''] : []
+    for (const value of [...unset, ...values]) {
       assert.throws(
-        () => associationFiles({ ...ENV, [name]: value }),
+        () => [associationFiles, accountPageEntry].map((make) => make({ ...ENV, [name]: value })),
         (error) => error.message.startsWith(`${name} is `) && (!value || !error.message.includes(value)),
         `${name}=${JSON.stringify(value)}`,
       )

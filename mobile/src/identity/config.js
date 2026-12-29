@@ -8,9 +8,9 @@ export const IDENTITY_SERVICE = Object.freeze({
   url: 'https://fugaro-identity-nbpo4min6a-ul.a.run.app',
   projectId: 'fugaro-identity',
   /**
-   * The project's Firebase web API key, or null outside a build:
-   * `app.config.js` refuses a build without it. Metro inlines this exact
-   * spelling, so it is never read through a computed name.
+   * The project's Firebase web API key. The variable overrides it, and
+   * `app.config.js` checks its shape. Metro inlines this exact spelling, so it
+   * is never read through a computed name.
    */
-  apiKey: process.env.EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY ?? null,
+  apiKey: process.env.EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY || 'AIzaSyB8ttXjM-x2y0v1BREgshqmXfudNfKNEn4',
 });

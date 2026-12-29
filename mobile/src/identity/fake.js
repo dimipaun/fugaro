@@ -49,7 +49,14 @@ export function passwordProject(t, people = {}) {
       mails.push([requestType, email ?? Object.keys(people).find((one) => tokensOf(one).idToken === idToken)]);
       return answer(200, {});
     },
+    delete({ idToken }) {
+      const email = Object.keys(people).find((one) => tokensOf(one).idToken === idToken);
+      if (email === undefined) return refused('USER_NOT_FOUND');
+      delete people[email];
+      return answer(200, {});
+    },
     token(body) {
+      if (!(body.refresh_token.slice('synthetic-refresh-'.length) in people)) return refused('USER_NOT_FOUND');
       const { idToken, refreshToken, expiresIn } = tokensOf(body.refresh_token.slice('synthetic-refresh-'.length));
       return answer(200, { id_token: idToken, refresh_token: refreshToken, expires_in: expiresIn });
     },

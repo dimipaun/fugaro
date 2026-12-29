@@ -35,7 +35,7 @@ import (
 // What this pin deliberately does not assert: how the app behaves on a device.
 // Nothing here reads the app at run time, and no check in the register can be
 // answered without one. The claims below are about documents, about the two
-// native config files that are never committed, about the files Phase 7 has
+// native config files and where they are committed, about the files Phase 7 has
 // written into the tree, and about the app's dependency list naming the SDKs
 // the plan's flags are read by.
 const (
@@ -329,54 +329,35 @@ func TestTelemetryPlanGateIsPassedAndTheTwoDocumentsAgree(t *testing.T) {
 	}
 }
 
-// TestTelemetryPlanNeverCommitsTheNativeConfigFiles: the two files that name
-// the Firebase project are never *committed*, and the plan says how a build
-// gets them instead. This is the one claim in the plan that is about a file the
-// repository must not hold, so it is checked against git rather than by
-// searching the plan for the sentence - the sentence is the plan's, and the
-// committed set is the tree's.
+// TestTelemetryPlanCommitsOnlyTheAppsNativeConfigFiles: the two native config
+// files are committed beside app.json (the owner's ruling of 2026-12-29), and a
+// copy anywhere else, prebuild's own included, is not. It reads the committed
+// set, so a developer's untracked prebuild copy is no finding. What the files
+// say is mobile/src/app-config.test.js's to pin.
 //
-// The rule is the plan's own (§4.3, part 2): P7.1's JS test "fails if the file
-// is tracked by git, and fails if it is not ignored". This test holds the
-// tracked half only, because in Go the ignored half would be a second reading
-// of the same tree: P7.1a added the two lines to `mobile/.gitignore`, and
-// `mobile/src/app-config.test.js` is where the `git check-ignore` half lives,
-// beside the prebuild fixture it needs. Reading mere *existence* instead - which
-// this test did first - is stricter than the rule and false-fails the workflow
-// the plan mandates: D260 and P7.1's `npx expo prebuild` writes a local
-// `mobile/android/app/google-services.json` from the EAS file secret, and a
-// developer running the development build has one on disk. A local copy is not
-// a commit, and the plan's rule is about commits.
-//
-// Mutation (run and restored): `git add -f mobile/google-services.json` on an
-// empty file -> fails on the listing, and the walk over the working tree that
-// this test used to do would NOT have distinguished that from the legitimate
-// untracked copy. `node_modules` is not special-cased any more, because the
-// listing is git's and a vendored copy is not tracked either.
-func TestTelemetryPlanNeverCommitsTheNativeConfigFiles(t *testing.T) {
+// Mutation (run and restored): track an empty docs/google-services.json and this
+// fails naming it.
+func TestTelemetryPlanCommitsOnlyTheAppsNativeConfigFiles(t *testing.T) {
 	plan := readDoc(t, telemetryPlan)
-	for _, want := range []string{
-		"`google-services.json`", "`GoogleService-Info.plist`",
-		"**never committed**", "**EAS file secrets**",
-	} {
-		if !strings.Contains(plan, want) {
-			t.Errorf("%s does not say %q: the two native config files are never committed and reach a build as EAS file secrets", telemetryPlan, want)
+	want := []string{"mobile/GoogleService-Info.plist", "mobile/google-services.json"}
+	for _, path := range want {
+		if !strings.Contains(plan, "`"+path+"`") {
+			t.Errorf("%s does not name %s", telemetryPlan, path)
 		}
 	}
-
-	names := []string{"google-services.json", "GoogleService-Info.plist"}
 	out, err := exec.Command("git", "-C", "../..", "ls-files", "-z").Output()
 	if err != nil {
 		t.Fatalf("git ls-files: %v; this test reads the committed set, so it cannot run without it", err)
 	}
-	tracked := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
-	if len(tracked) < 100 {
-		t.Fatalf("git ls-files listed %d files; the repository has thousands, so the listing is not the tree and this test would pass on anything", len(tracked))
-	}
-	for _, path := range tracked {
-		if slices.Contains(names, filepath.Base(path)) {
-			t.Errorf("%s is committed at %s: the plan requires both native config files to be delivered as EAS file secrets and never committed, because they name the Firebase project", filepath.Base(path), path)
+	var got []string
+	for _, path := range strings.Split(string(out), "\x00") {
+		if base := filepath.Base(path); base == "google-services.json" || base == "GoogleService-Info.plist" {
+			got = append(got, path)
 		}
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("the committed native config files are %q, want %q", got, want)
 	}
 }
 

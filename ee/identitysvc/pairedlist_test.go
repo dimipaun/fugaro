@@ -854,3 +854,63 @@ func TestPairedListRouteAnswers503WhenTheKeysAreUnreadable(t *testing.T) {
 		t.Fatalf("a key endpoint that could not be read answered %d (%s), want 503 %s", rec.Code, rec.Body, pairedListUnavailable)
 	}
 }
+
+// TestPairedListEmptyListDeletesTheNode: an account that was deleted must leave
+// nothing under its uid, not even a sealed empty list, and nobody else's list goes.
+func TestPairedListEmptyListDeletesTheNode(t *testing.T) {
+	p := newPairedFixture(t)
+	mine, other := p.token(t, nil), p.tokenFor(t, testUIDOther, "other-subject", "sam@example.com", nil)
+	for _, token := range []string{mine, other} {
+		if rec := p.do(t, http.MethodPut, RoutePairedList, token, document(t, entries())); rec.Code != http.StatusOK {
+			t.Fatalf("storing a list = %d (%s)", rec.Code, rec.Body)
+		}
+	}
+	// Twice: a deletion whose answer was lost is asked for again.
+	for range 2 {
+		rec := p.do(t, http.MethodPut, RoutePairedList, mine, `{"entries":[]}`)
+		if rec.Code != http.StatusOK || len(readDocument(t, rec).Entries) != 0 {
+			t.Fatalf("deleting the list = %d (%s), want an empty list", rec.Code, rec.Body)
+		}
+		if v := p.db.Value(nodePath(t, testUID)); v != nil {
+			t.Fatalf("the deleted list left %#v", v)
+		}
+	}
+	if v := p.db.Value(nodePath(t, testUIDOther)); v == nil {
+		t.Fatal("deleting one person's list took another's")
+	}
+}
+
+// TestPairedListAnswersABrowserOnlyForTheAccountPage: a page of any other origin
+// is told nothing it could use, and the account page still needs a token.
+func TestPairedListAnswersABrowserOnlyForTheAccountPage(t *testing.T) {
+	p := newPairedFixture(t)
+	call := func(method, origin string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, RoutePairedList, strings.NewReader(`{"entries":[]}`))
+		req.Header.Set("Origin", origin)
+		rec := httptest.NewRecorder()
+		p.route.ServeHTTP(rec, req)
+		return rec
+	}
+	pre := call(http.MethodOptions, accountPageOrigin)
+	if pre.Code != http.StatusNoContent || pre.Header().Get("Access-Control-Allow-Origin") != accountPageOrigin {
+		t.Fatalf("the account page's preflight = %d %v", pre.Code, pre.Header())
+	}
+	if got := pre.Header().Get("Access-Control-Allow-Methods"); got != http.MethodPut {
+		t.Errorf("the account page may use %q, want PUT alone", got)
+	}
+	if rec := call(http.MethodPut, accountPageOrigin); rec.Code != http.StatusUnauthorized || rec.Header().Get("Access-Control-Allow-Origin") == "" {
+		t.Errorf("the account page with no token = %d %v, want a readable refusal", rec.Code, rec.Header())
+	}
+	// A GET needs no preflight's leave, so only a missing grant hides its answer.
+	if got := call(http.MethodGet, accountPageOrigin).Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Errorf("the account page may read a list: Access-Control-Allow-Origin = %q", got)
+	}
+	for _, origin := range []string{"https://fugaro.dev", "https://join.fugaro.dev.example", "http://join.fugaro.dev", "null"} {
+		for _, method := range []string{http.MethodOptions, http.MethodPut} {
+			rec := call(method, origin)
+			if rec.Code < 400 || rec.Header().Get("Access-Control-Allow-Origin") != "" {
+				t.Errorf("%s from %s = %d %v, want no cross-origin grant", method, origin, rec.Code, rec.Header())
+			}
+		}
+	}
+}

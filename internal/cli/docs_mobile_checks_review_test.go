@@ -820,7 +820,7 @@ func TestDocsEachCheckHasOnePasteBackParagraph(t *testing.T) {
 // so it matched mobile/app.json, mobile/package.json and
 // mobile/package-lock.json every time: the `|| echo "nothing credential-shaped
 // ..."` half was dead and the FACT line's "empty list" could never be true. The
-// scan is held to the checkout's own file names here: the app's four files must
+// scan is held to the checkout's own file names here: the app's own files must
 // survive it, because a scan that always fires is a finding nobody reads.
 func TestDocsCheck89CredentialScanSkipsTheAppFiles(t *testing.T) {
 	const path = "docs/gcp-live-checklist.md"
@@ -828,7 +828,7 @@ func TestDocsCheck89CredentialScanSkipsTheAppFiles(t *testing.T) {
 	section := docSection(t, path, doc, "## Check 89:")
 	step := stepText(t, section, "5. **No store credential", "\n\n**Passes when:**")
 
-	known := []string{"mobile/app.json", "mobile/package.json", "mobile/package-lock.json", "mobile/eas.json"}
+	known := []string{"mobile/app.json", "mobile/package.json", "mobile/package-lock.json", "mobile/eas.json", "mobile/firebase.json", "mobile/google-services.json"}
 	detect := regexp.MustCompile(`grep -E '([^']+)'`)
 	exclude := regexp.MustCompile(`grep -Ev '([^']+)'`)
 
@@ -1978,7 +1978,7 @@ func TestDocsCheck89StatedCountsMatchItsCommands(t *testing.T) {
 		}
 	}
 
-	// Step 5: two lists, and the four files the JSON scan allows.
+	// Step 5: two lists, and the six files the JSON scan allows.
 	step5 := stepText(t, section, "5. **No store credential", "\n\n**Passes when:**")
 	if n := strings.Count(step5, "git -C .. ls-files mobile"); n != 2 {
 		t.Errorf("check 89 step 5 runs `git -C .. ls-files mobile` %d times and its FACT line asks for \"the two file lists\": one list is the credential-shaped files and the other the JSON beyond the app's own, so the count is the block's", n)
@@ -1991,12 +1991,12 @@ func TestDocsCheck89StatedCountsMatchItsCommands(t *testing.T) {
 		t.Fatalf("check 89 step 5's JSON scan no longer carries a `^mobile/(...)\\.json$` allow-list: this test reads the app's own files out of that pattern")
 	}
 	allowed := strings.Split(m[1], "|")
-	if len(allowed) != 4 {
-		t.Errorf("check 89 step 5's JSON scan allows %d app files (`%s`) and the step says \"the app's own four files\": the pattern is the list the scan exempts, so a file added to one without the other is a scan that reports a file the step says is allowed (or the reverse)", len(allowed), m[1])
+	if len(allowed) != 6 {
+		t.Errorf("check 89 step 5's JSON scan allows %d app files (`%s`) and the step says \"the app's own six files\": the pattern is the list the scan exempts, so a file added to one without the other is a scan that reports a file the step says is allowed (or the reverse)", len(allowed), m[1])
 	}
 	for _, name := range allowed {
 		if !strings.Contains(step5, name+".json") {
-			t.Errorf("check 89 step 5's JSON scan allows %s.json and the step does not name it among \"the app's own four files\": the pattern and the list have to be the same files", name)
+			t.Errorf("check 89 step 5's JSON scan allows %s.json and the step does not name it among \"the app's own six files\": the pattern and the list have to be the same files", name)
 		}
 	}
 }

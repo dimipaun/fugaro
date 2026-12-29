@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
 	crm "google.golang.org/api/cloudresourcemanager/v1"
+	"google.golang.org/api/option"
 	storage "google.golang.org/api/storage/v1"
 
 	"github.com/spf13/cobra"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	managed "github.com/dimipaun/fugaro/internal/infra/managed"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -189,11 +192,15 @@ func readManagedFor(ctx context.Context, lc *localcfg.Config) (bool, string, err
 	if lc.Endpoints.NoAuth && (lc.Endpoints.Storage == "" || lc.Endpoints.ResourceManager == "") {
 		return false, "", errNoCloudForManagedRead
 	}
-	s, err := storage.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.Storage)...)
+	opts, err := gcp.RetryReads(ctx, lc.Endpoints.NoAuth, doctorAPIOpts(lc, "")...)
 	if err != nil {
 		return false, "", err
 	}
-	c, err := crm.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.ResourceManager)...)
+	s, err := storage.NewService(ctx, append(slices.Clone(opts), option.WithEndpoint(lc.Endpoints.Storage))...)
+	if err != nil {
+		return false, "", err
+	}
+	c, err := crm.NewService(ctx, append(slices.Clone(opts), option.WithEndpoint(lc.Endpoints.ResourceManager))...)
 	if err != nil {
 		return false, "", err
 	}

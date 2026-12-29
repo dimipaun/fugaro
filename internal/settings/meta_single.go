@@ -310,6 +310,12 @@ var singleMeta = map[string]Meta{
 		Group:       GroupRuns,
 		Type:        TypeDuration,
 	},
+	"mobile.enabled": {
+		Label:       "Phone access",
+		Description: "Whether phones may join this project and connect, which the next fugaro update applies by starting or removing its public service.",
+		Group:       GroupMachine,
+		Type:        TypeBool,
+	},
 	// The planning pass's switch is the project's, and the group is this
 	// machine's because that is where the order puts it (SM0's GroupMachine):
 	// the panel's groupings are the owner's answer and not this file's.

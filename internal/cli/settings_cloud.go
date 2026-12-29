@@ -91,7 +91,8 @@ func readCloudLayers(ctx context.Context, r *settingsRead, _ settingsOptions) er
 		// with the one reason that answers for both.
 		r.unreadCloud(reason)
 	} else {
-		wg.Add(2)
+		wg.Add(3)
+		go func() { defer wg.Done(); r.readPhonesLayer(ctx) }()
 		go func() { defer wg.Done(); r.readPolicyLayer(ctx) }()
 		go func() { defer wg.Done(); r.readCapsLayer(ctx) }()
 	}
@@ -128,6 +129,7 @@ func (r *settingsRead) cloudRefusal() string {
 func (r *settingsRead) unreadCloud(reason string) {
 	r.policy = cloudLayer{status: unreadState(reason)}
 	r.caps = cloudLayer{status: unreadState(reason)}
+	r.phones = r.caps
 }
 
 // readPolicyLayer reads the published policy node: the ceiling the project's
@@ -342,6 +344,33 @@ func (r *settingsRead) readCapsLayer(ctx context.Context) {
 	r.caps = layer
 }
 
+// readPhonesLayer reads the phone-access switch. It is not one of the caps' own
+// reads, so a value nobody can read leaves the caps readable.
+func (r *settingsRead) readPhonesLayer(ctx context.Context) {
+	s, err := func() (mobileSwitch, error) {
+		db, err := newBudgetClient(ctx, r.local.Budget.RTDBURL, r.local.Endpoints.NoAuth)
+		if err != nil {
+			return mobileSwitch{}, err
+		}
+		defer db.Close()
+		if err := checkDBProject(ctx, db, r.local); err != nil {
+			return mobileSwitch{}, err
+		}
+		return readMobileSwitch(ctx, db)
+	}()
+	if err != nil {
+		r.phones = cloudLayer{status: unreadState(cloudReason(ctx, err))}
+		return
+	}
+	r.phones = cloudLayer{status: stateOK, values: map[string]string{}}
+	if s.chosen != nil {
+		r.phones.values[mobileEnabledKey] = strconv.FormatBool(*s.chosen)
+	}
+	if s.pending() {
+		r.phonesPending = mobileUpdatePending
+	}
+}
+
 // readCapsValues reads the nodes under /config a run is enforced by, each one
 // through the type `internal/budget` declares for it. checkDBProject is asked
 // first, as every other reader of this database asks it: a budget.rtdb_url
@@ -450,8 +479,11 @@ func settingsFollowupKey(key string) bool {
 // — and a row reaching none of them is a row that prints a value no run gets.
 func (r *settingsRead) cloudProjectRow(s setting, row settings.Row) setting {
 	switch {
+	case row.Key == mobileEnabledKey:
+		s = r.capsRow(s, row, r.phones)
+		s.Pending = r.phonesPending
 	case settingsCapsKey(row.Key):
-		s = r.capsRow(s, row)
+		s = r.capsRow(s, row, r.caps)
 	case settingsFollowupKey(row.Key):
 		// The project scope is where the follow-up block has no file of its
 		// own: what a run of this project gets is the node's, or the default
@@ -483,12 +515,12 @@ func (r *settingsRead) cloudProjectRow(s setting, row settings.Row) setting {
 // VALUE column instead would be a non-value where a consumer reads a value, and
 // claiming the caps layer for it would list these rows under --changed on every
 // installation whose cloud is out of reach: seven changes nobody made.
-func (r *settingsRead) capsRow(s setting, row settings.Row) setting {
-	if r.caps.status != stateOK {
-		s.State = r.caps.status
+func (r *settingsRead) capsRow(s setting, row settings.Row, caps cloudLayer) setting {
+	if caps.status != stateOK {
+		s.State = caps.status
 		return s
 	}
-	v, ok := r.caps.values[row.Key]
+	v, ok := caps.values[row.Key]
 	if !ok {
 		// The layer was read and the node holds nothing: the row keeps the
 		// default it already carries, WINS stays `default`, and nothing claims

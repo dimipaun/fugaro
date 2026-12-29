@@ -56,9 +56,6 @@
     "chain": [
       "internal/cli/chain*.go"
     ],
-    "claude": [
-      "internal/cli/claude*.go"
-    ],
     "cloud": [
       "internal/cli/cloud*.go"
     ],

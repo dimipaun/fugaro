@@ -19,11 +19,13 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -1369,6 +1371,94 @@ func TestANamedListLandsOnceARun(t *testing.T) {
 				t.Errorf("the second entry left the node at %v, want %v", got, grantLines(now))
 			}
 		})
+	}
+}
+
+// TestANamedListEndsMobileAccess: whoever a named list takes off the roster loses
+// their phones, and nobody who keeps a grant or is a budget admin does. A phone that
+// could not be removed is left to the person and does not stop the update.
+func TestANamedListEndsMobileAccess(t *testing.T) {
+	prev := pairKeychain
+	pairKeychain = func() keychain.Store { return &keychain.Fake{} }
+	t.Cleanup(func() { pairKeychain = prev })
+	allRepos := accesslib.Scope{Kind: accesslib.ScopeAllRepos}
+	for _, denied := range []bool{false, true} {
+		_, db := accessRig(t, nil, nil, nil, nil)
+		db.Set(accesslib.PathNode, accessNodeDoc(
+			projectGrant("user:stays@example.com", accesslib.RoleOperator),
+			projectGrant("user:repos@example.com", accesslib.RoleOperator),
+			projectGrant("user:budget@example.com", accesslib.RoleOperator),
+			projectGrant("user:Gone@example.com", accesslib.RoleOperator),
+			projectGrant("user:was@example.com", accesslib.RoleOperator),
+			accesslib.Grant{User: "user:repos@example.com", Role: accesslib.RoleViewer, Scope: allRepos}))
+		uids := map[string]string{}
+		for i, name := range []string{"stays", "repos", "budget", "gone", "was"} {
+			uids[name] = "m~" + strings.Repeat("A", 20) + string(rune('A'+i)) + "A"
+			db.Set(rules.PathDevices+"/"+uids[name], map[string]any{"email": name + "@example.com", "role": "operator"})
+		}
+		if denied {
+			db.Deny(rules.PathDevices)
+		}
+		cl, err := newBudgetClient(t.Context(), db.URL, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var said strings.Builder
+		lc := &localcfg.Config{Name: "demo", GCPProject: "demo-gcp", Endpoints: localcfg.Endpoints{NoAuth: true, SecretManager: gcpfake.NewSecrets(t).URL + "/"}}
+		// This run's budget admins decide, not those of the config from before it.
+		lc.Terraform.BudgetAdmins = []string{"user:was@example.com"}
+		e := &initEngine{accessDB: cl, lc: lc, r: &initRun{w: &said, o: &initOptions{operators: []string{"user:stays@example.com"}, operatorsChanged: true,
+			budgetAdmins: []string{"user:budget@example.com"}, budgetAdminsChanged: true}}}
+		if err := e.landFlagLists(t.Context()); err != nil {
+			t.Fatalf("denied %v: %v", denied, err)
+		}
+		for name, uid := range uids {
+			if gone, want := db.Value(rules.PathDevices+"/"+uid) == nil, (name == "gone" || name == "was") && !denied; gone != want {
+				t.Errorf("denied %v: %s's phone is gone: %v, want %v\n%s", denied, name, gone, want, said.String())
+			}
+		}
+		owed := strings.Join(e.r.owed, "\n")
+		if strings.Contains(owed, "gone@example.com") != denied || denied == strings.Contains(said.String(), "the mobile access of gone@example.com went") {
+			t.Errorf("denied %v: owed %q, said:\n%s", denied, owed, said.String())
+		}
+	}
+}
+
+// A --budget-admin list alone ends the mobile access of whom it drops, unless a grant
+// or the new list keeps them.
+func TestADroppedBudgetAdminLosesMobileAccess(t *testing.T) {
+	prev := pairKeychain
+	pairKeychain = func() keychain.Store { return &keychain.Fake{} }
+	t.Cleanup(func() { pairKeychain = prev })
+	for _, denied := range []bool{false, true} {
+		r := newFBRig(t)
+		r.historyImage()
+		r.appendConfig(t, "terraform:\n  budget_admins: ['user:stays@example.com', 'user:granted@example.com', 'user:gone@example.com', 'group:eng@example.com']\n")
+		fakeTerminal(t)
+		if out, _, err := executeStdin(t, "us-east5\n", "setup", "--firebase-project", fpID); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		r.db.Set(accesslib.PathNode, accessNodeDoc(projectGrant("user:granted@example.com", accesslib.RoleViewer)))
+		uids := map[string]string{}
+		for i, name := range []string{"stays", "granted", "gone"} {
+			uids[name] = "m~" + strings.Repeat("A", 20) + string(rune('A'+i)) + "A"
+			r.db.Set(rules.PathDevices+"/"+uids[name], map[string]any{"email": name + "@example.com", "role": "admin"})
+		}
+		if denied {
+			r.db.Deny(rules.PathDevices)
+		}
+		out, errOut, err := executeStdin(t, "us-east5\n", "setup", "--firebase-project", fpID, "--budget-admin", "user:Stays@example.com")
+		if err != nil {
+			t.Fatalf("denied %v: %v\n%s%s", denied, err, out, errOut)
+		}
+		for name, uid := range uids {
+			if gone, want := r.db.Value(rules.PathDevices+"/"+uid) == nil, name == "gone" && !denied; gone != want {
+				t.Errorf("denied %v: %s's phone is gone: %v, want %v\n%s%s", denied, name, gone, want, out, errOut)
+			}
+		}
+		if want := map[bool]string{false: "the mobile access of gone@example.com went", true: "end the mobile access of gone@example.com"}[denied]; !strings.Contains(out+errOut, want) {
+			t.Errorf("denied %v: the run does not say %q:\n%s%s", denied, want, out, errOut)
+		}
 	}
 }
 

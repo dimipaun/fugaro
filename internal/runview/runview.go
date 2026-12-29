@@ -417,8 +417,9 @@ type RowPause struct {
 
 // Pushed reports whether the run of task t (nil when unreadable) with
 // record r pushed its branch, and the commit it pushed. A record with
-// pushed_head has. A record written before follow-ups existed has no
-// pushed_head, but then its pull request was opened only after a
+// pushed_head has. One with only pushing_head stopped during its push, and is
+// read as pushed: the commit may be on the branch. A record written before
+// follow-ups existed has no pushed_head, but then its pull request was opened only after a
 // successful push: a PR number means it pushed its head_sha (none named,
 // nothing pushed). That reading never applies to a follow-up, whose record
 // names its PR from the start. The record tells one apart without its task
@@ -429,6 +430,8 @@ func Pushed(t *task.Spec, r *runstore.Record) (head string, ok bool) {
 		return "", false
 	case r.PushedHead != "":
 		return r.PushedHead, true
+	case r.PushingHead != "":
+		return r.PushingHead, true
 	case r.FollowUp != nil || (t != nil && t.IsFollowUp()):
 		return "", false
 	}

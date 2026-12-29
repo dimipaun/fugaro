@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/mobilesession"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -53,7 +54,9 @@ func TestDoctorReportsWhatMobileSyncStores(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			doctorPolicyRig(t, mobilePolicy(tc.mutate), "")
+			_, db := doctorPolicyRig(t, mobilePolicy(tc.mutate), "")
+			db.Set(mobilesession.EnabledPath, true)
+			db.Set(mobileDeploymentPath, map[string]any{"serving": true})
 			c, ok := doctorChecksByID(t)[doctorMobileID]
 			if !ok {
 				t.Fatalf("doctor prints no %s check for a project whose mobile block is in force", doctorMobileID)
@@ -79,24 +82,34 @@ func TestDoctorReportsWhatMobileSyncStores(t *testing.T) {
 	}
 }
 
-// TestDoctorSaysNothingAboutMobileWhereNothingIsOn: a project that published
-// before the key existed carries no block, and a project that turned the
-// surface off says so with a written false — neither stores anything, and
-// neither is a state doctor has a line about. Silence is the answer, and it is
-// the same silence the default view gives every installation that has not run
-// the update yet.
-func TestDoctorSaysNothingAboutMobileWhereNothingIsOn(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		policy *projectpolicy.Policy
+// A project nobody turned on hears nothing, whatever the published policy says, and
+// one whose switch no update has applied is told the one command that applies it.
+func TestDoctorReportsThePhoneAccessSwitch(t *testing.T) {
+	serving := func(on bool) map[string]any {
+		return map[string]any{"endpoint": "https://m.example.com", "serving": on}
+	}
+	for name, tc := range map[string]struct {
+		chosen, node any
+		want, fix    string
 	}{
-		{name: "no block at all", policy: doctorPolicy(nil)},
-		{name: "a written false", policy: mobilePolicy(func(m *projectpolicy.Mobile) { m.Enabled = mobileBool(false) })},
+		"nobody chose":               {},
+		"off, and removed":           {chosen: false, node: serving(false)},
+		"on, not started":            {chosen: true, want: "phone access is on, but its public mobile service is not running", fix: "run fugaro update"},
+		"off, still running":         {chosen: false, node: serving(true), want: "phone access is off, but its public mobile service still runs", fix: "run fugaro update"},
+		"off, an older node":         {chosen: false, node: map[string]any{"endpoint": "https://m.example.com"}, want: "still runs", fix: "run fugaro update"},
+		"a value that is not a bool": {chosen: "maybe", want: "could not be read, so no new phone can join", fix: "fugaro settings set mobile.enabled true"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			doctorPolicyRig(t, tc.policy, "")
-			if c, ok := doctorChecksByID(t)[doctorMobileID]; ok {
-				t.Errorf("doctor prints %s for a project with mobile pairing off: %+v", doctorMobileID, c)
+		t.Run(name, func(t *testing.T) {
+			_, db := doctorPolicyRig(t, mobilePolicy(func(m *projectpolicy.Mobile) { m.Enabled = mobileBool(true) }), "")
+			db.Set(mobilesession.EnabledPath, tc.chosen)
+			db.Set(mobileDeploymentPath, tc.node)
+			checks := doctorChecksByID(t)
+			if c, ok := checks[doctorMobileID]; ok {
+				t.Errorf("doctor describes storage for phone access that is not on: %+v", c)
+			}
+			c, ok := checks[doctorMobileAccessID]
+			if ok != (tc.want != "") || !strings.Contains(c.Problem, tc.want) || !strings.Contains(c.Fix, tc.fix) {
+				t.Errorf("got %+v, want %q and %q", c, tc.want, tc.fix)
 			}
 		})
 	}

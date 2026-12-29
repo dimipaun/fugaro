@@ -12,6 +12,9 @@ import (
 	"time"
 	"unicode"
 
+	"google.golang.org/api/googleapi"
+
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/report"
 )
 
@@ -801,6 +804,10 @@ func (l *loop) fail(stage string, err error) {
 	var se *StageError
 	if errors.As(err, &se) && se.Fix != "" {
 		f.Fix = l.redact(oneLine(se.Fix))
+		l.stageFix = f.Fix
+	} else if ge := (*googleapi.Error)(nil); errors.As(err, &ge) && ge.Code >= 500 && gcp.Unavailable(ge.Code) {
+		// Not a 429: a quota keeps its own words, since waiting may not lift it.
+		f.Fix = "Google's service is unavailable and your login is fine: run " + l.program() + " again in a few minutes"
 		l.stageFix = f.Fix
 	} else {
 		l.stageFix = ""

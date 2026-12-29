@@ -1867,10 +1867,11 @@ carries the bundle identifier, and a run summary in a public repository is
 public. The id names a page on expo.dev that needs an Expo login, which is what
 a reviewer needs and what a stranger cannot use.
 
-**The store identity is not in this file, and cannot be.** The iOS bundle
-identifier and the Android package name live in the **EAS project's own
+**The store identity is not in this file.** The app's name is committed in
+`mobile/app.config.js` since 2026-12-29, and this workflow still reads both
+variables from the **EAS project's own
 `production` environment** (`mobile/README.md`, "Building for internal testing"),
-which is where the owner set them with `eas env:set`; both `eas` commands run
+so they must stay set there until the mask step goes; both `eas` commands run
 through **`eas env:exec production`**, which is what loads them into the process.
 That matters twice over: EAS's build worker resolves `mobile/app.config.js` with
 the profile's environment, and the **local** `eas-cli` process that uploads the
@@ -1893,7 +1894,7 @@ value it is not given. `TestDocsMobileReleaseWorkflowIsStagedAndPinned` holds
 each name to exactly one occurrence per job and requires that occurrence to be
 the argument of a `mask` call in that job's mask step. A read that fails masks
 nothing and **stops the job**, before the build step. `mobile/app.config.js`
-requires the identity only on EAS's own build machines, so the build does not
+has a committed default, so the build does not
 fail on its own when the mask is missing: it resolves the identity and prints it
 into this public log. A run that cannot mask a value is therefore a run that must
 not build, and the step says which variable it could not read and prints no
@@ -2092,8 +2093,7 @@ the tag: the version the app reports` below) are not among the three: one is don
 after the copy-in rather than before it, and the other is done before every
 release rather than once.
 
-**Nothing is added to the repository for the store identity**, because the
-identity is not here: `FUGARO_IOS_BUNDLE_ID` and `FUGARO_ANDROID_PACKAGE` stay in
+**The workflow takes the store identity from EAS**: `FUGARO_IOS_BUNDLE_ID` and `FUGARO_ANDROID_PACKAGE` stay in
 the EAS project's `production` environment, where the owner set them
 (`mobile/README.md`, "Building for internal testing"), and the file reads them
 only through `eas env:exec production` and the mask step above. **The two names

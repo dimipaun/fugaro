@@ -21,7 +21,7 @@ var doctorAudiences = map[string]string{
 		timeout-*`,
 	doctorAudienceRuns: `billing-* image-config-* image-env-* image-catalog* catalog-* shared-image-missing-*
 		repo-bound-jobs job-token-grant* launch-route* credentials-service-deployed creds-rules bitbucket-*
-		account-in-bundle claude-through-a-provider review-signing-missing workflow-secret-mount*
+		account-in-bundle review-signing-missing workflow-secret-mount*
 		routing-bundle-source batch-run-account-actas github-app* budget-mode budget-stops policy-rules-skew
 		policy-older-than-binary policy-mode-off policy-published policy-vs-jobs allow-list-*
 		orchestrator-breaker pause-* project-secret-stored project-secret-optional secret-scope*
@@ -37,7 +37,7 @@ var doctorAudiences = map[string]string{
 		batch-* workspace-* orchestrator-identity* docker orchestrator-state-size default-service-accounts
 		managed-audit run-index-incomplete orphan-project-accounts pools-legacy-open review-signing-orphan
 		base-image cosign build-budget shared-image-cap shared-image-unread spend-drift policy-unknown-keys
-		project-layer* layer-* local-layer-file locations routing-* reviews-due* mobile-sync`,
+		project-layer* layer-* local-layer-file locations routing-* reviews-due* mobile-sync mobile-access`,
 }
 
 // doctorAudienceOf is the audience of a check ID. An unlisted ID is everyone's,

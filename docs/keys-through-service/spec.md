@@ -21,7 +21,7 @@ folder reconciles against the code.
 ## What stays
 
 - D150's gate: the service refuses a Claude model through a third-party provider key until Check
-  50 has run and passed.
+  50 has run and passed. *(Lifted by the owner, 2026-12-29, for a call that names its provider.)*
 - `fugaro update` is the whole upgrade, and it is safe with runs in flight.
 - No command waits for input.
 

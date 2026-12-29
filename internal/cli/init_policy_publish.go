@@ -2573,7 +2573,8 @@ func (m *policyMigration) accountChoiceOnly(loosening []policyCeiling) bool {
 }
 
 // looseningWhy is the line a publish that loosens the node prints at a
-// terminal: which member loosens, from what to what.
+// terminal: which member loosens, from what to what. A member the publish only
+// takes entries from still waits for the terminal, and is named as a change.
 //
 // The first publish has no member to compare and no value to name on either
 // side, so it says what it widens instead: the node written now is the one
@@ -2582,19 +2583,75 @@ func (m *policyMigration) looseningWhy(loosening []policyCeiling) string {
 	if m.firstPublish {
 		return fmt.Sprintf("this publishes the project's first policy node at %s: every run of the project is admitted by it", projectpolicy.PathShared())
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "this publish loosens %s, which every run of the project is admitted by: ", projectpolicy.PathShared())
-	for i, c := range loosening {
-		if i > 0 {
-			b.WriteString("; ")
+	old, new, err := m.judged()
+	var loosens, changes []string
+	for _, c := range loosening {
+		switch {
+		case err == nil && onlyTakesAway(old, new, c.Member):
+			changes = append(changes, strings.Replace(c.Member, "craft_pools ", "pool ", 1))
+		case c.Was == "" && c.Now == "":
+			loosens = append(loosens, c.Member+" changed")
+		default:
+			loosens = append(loosens, fmt.Sprintf("%s %s -> %s", c.Member, c.Was, c.Now))
 		}
-		if c.Was == "" && c.Now == "" {
-			b.WriteString(c.Member + " changed")
-			continue
-		}
-		fmt.Fprintf(&b, "%s %s -> %s", c.Member, c.Was, c.Now)
 	}
-	return b.String()
+	var lines []string
+	if len(loosens) > 0 {
+		lines = append(lines, fmt.Sprintf("this publish loosens %s, which every run of the project is admitted by: %s", projectpolicy.PathShared(), strings.Join(loosens, "; ")))
+	}
+	if len(changes) > 0 {
+		lines = append(lines, "policy changes: "+strings.Join(changes, ", "))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// onlyTakesAway is whether new differs from old in member only by entries it no
+// longer holds: accounts, pool members or routing sources. Any other
+// difference, a dropped restriction included, is not.
+func onlyTakesAway(old, new *projectpolicy.Policy, member string) bool {
+	if name, ok := strings.CutPrefix(member, "craft_pools "); ok {
+		i := slices.IndexFunc(new.CraftPools, func(p config.Pool) bool { return p.Name == name })
+		return i >= 0 && poolsOnlyShrink(old.CraftPools, new.CraftPools[i:i+1])
+	}
+	switch member {
+	case "accounts":
+		for name, now := range new.Accounts {
+			if was, held := old.Accounts[name]; !held || jsonText(was) != jsonText(now) {
+				return false
+			}
+		}
+		return true
+	case "model_routing":
+		was, now := old.ModelRouting, new.ModelRouting
+		return was != nil && now != nil && was.MigratedRelease == now.MigratedRelease &&
+			poolsOnlyShrink(was.Pools, now.Pools) &&
+			!slices.ContainsFunc(now.Entries, func(e routing.Entry) bool {
+				i := slices.IndexFunc(was.Entries, func(o routing.Entry) bool { return o.Match == e.Match })
+				return i < 0 || !heldIn(was.Entries[i].Chain, e.Chain)
+			})
+	}
+	return false
+}
+
+// poolsOnlyShrink is whether every pool of now is one of was with, at most,
+// fewer members.
+func poolsOnlyShrink(was, now []config.Pool) bool {
+	return !slices.ContainsFunc(now, func(p config.Pool) bool {
+		i := slices.IndexFunc(was, func(o config.Pool) bool { return o.Name == p.Name })
+		if i < 0 || !heldIn(was[i].Members, p.Members) {
+			return true
+		}
+		before := was[i]
+		before.Members = p.Members
+		return jsonText(before) != jsonText(p)
+	})
+}
+
+// heldIn is whether was holds every item of now.
+func heldIn[T any](was, now []T) bool {
+	return !slices.ContainsFunc(now, func(n T) bool {
+		return !slices.ContainsFunc(was, func(w T) bool { return jsonText(w) == jsonText(n) })
+	})
 }
 
 // printPolicyPublishDiff is what the operator confirms: which members this

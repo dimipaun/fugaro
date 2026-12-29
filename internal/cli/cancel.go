@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -81,6 +82,68 @@ type cancelResult struct {
 	// locks/ is refused: a stderr note names the gcloud command then).
 	// False means cleared, already gone, or nothing proves one is there.
 	LockHeld bool `json:"lock_held,omitempty"`
+	// PushedHead is the commit the run pushed, or was pushing when it stopped,
+	// after a --now cancel was asked for.
+	PushedHead string `json:"pushed_head,omitempty"`
+	// PushUnknown is set with --now when the record does not say whether the
+	// run pushed: it stopped during a push (of PushedHead) or its finalize, or
+	// has not stopped yet.
+	PushUnknown bool `json:"push_unknown,omitempty"`
+
+	branch string // the run's branch, for the message
+	draft  bool   // the run left PR a draft, for the message
+}
+
+// nowStopWait bounds how long cancel --now waits for the execution it stopped
+// to end: Cloud Run gives the container seconds after its SIGTERM.
+const nowStopWait = 30 * time.Second
+
+// requestCancel writes the cancel marker, saying so when it is a --now one.
+func requestCancel(ctx context.Context, s *runstore.Store, now bool) error {
+	if now {
+		return s.RequestCancelNow(ctx)
+	}
+	return s.RequestCancel(ctx)
+}
+
+// awaitStopped polls until execution has ended, for at most nowStopWait, and
+// reports whether it has.
+func awaitStopped(ctx context.Context, be backend.Backend, execution string, poll time.Duration) bool {
+	ctx, cancel := context.WithTimeout(ctx, nowStopWait)
+	defer cancel()
+	for {
+		e, err := be.Execution(ctx, execution)
+		if errors.Is(err, backend.ErrNotFound) || (err == nil && e.State.Terminal()) {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(min(poll, 2*time.Second)):
+		}
+	}
+}
+
+// notePush says on r whether the run pushed since before was read, from its
+// record: a launcher holds no credential to read the branch with. A record
+// still in finalize with no push on it may be an older runner's, which records
+// a push only once it is done.
+func (r *cancelResult) notePush(ctx context.Context, s *runstore.Store, before string, stopped bool) {
+	rec, err := absent(s.ReadRecord(ctx))
+	if err != nil {
+		r.PushUnknown = true
+		return
+	}
+	if rec == nil {
+		r.PushUnknown = !stopped
+		return
+	}
+	r.branch = rec.Branch
+	if head := cmp.Or(rec.PushingHead, rec.PushedHead); head != before {
+		r.PushedHead, r.PushUnknown = head, rec.PushingHead != ""
+		return
+	}
+	r.PushUnknown = rec.Status == runstore.StatusRunning && (!stopped || rec.Stage == "finalize")
 }
 
 func newCancelCmd() *cobra.Command {
@@ -101,7 +164,8 @@ func newCancelCmd() *cobra.Command {
 			"shorter than the workflow's timeouts.finalize_reserve (5m when neither the run\n" +
 			"nor this checkout tells) plus 40s for the runner to notice the cancel. --now\n" +
 			"stops the execution at once (so it takes no --grace), without waiting for the\n" +
-			"draft PR, but still not mid-finalize.",
+			"draft PR, but still not mid-finalize; the run then pushes nothing more, and\n" +
+			"cancel says so if a push was already under way.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if o.grace < 0 || o.finalizeWait < 0 || o.floor < 0 || o.poll <= 0 {
@@ -224,7 +288,7 @@ func cancelRun(ctx context.Context, env *cloudEnv, o *cancelOptions, arg string,
 		if err != nil {
 			return remote(err)
 		}
-		if err := s.RequestCancel(ctx); err != nil {
+		if err := requestCancel(ctx, s, o.now); err != nil {
 			return remote(fmt.Errorf("writing the cancel marker: %w", err))
 		}
 		if claim == nil || time.Since(claim.At) >= runstore.ClaimTTL {
@@ -254,7 +318,7 @@ func cancelRun(ctx context.Context, env *cloudEnv, o *cancelOptions, arg string,
 		if hasFinalized(rec) {
 			return emit(cancelResult{Run: ref, Status: cancelAlreadyFinished})
 		}
-		if err := s.RequestCancel(ctx); err != nil {
+		if err := requestCancel(ctx, s, o.now); err != nil {
 			return remote(fmt.Errorf("writing the cancel marker: %w", err))
 		}
 		return emit(cancelResult{Run: ref, Status: cancelRequested, Marker: true})
@@ -273,7 +337,7 @@ func cancelRun(ctx context.Context, env *cloudEnv, o *cancelOptions, arg string,
 		case rec == nil && !runview.Lost(l, runTime(id), time.Now()):
 			// Launched moments ago: the backend may not list it yet. The
 			// marker makes its runner stop at bootstrap.
-			if err := s.RequestCancel(ctx); err != nil {
+			if err := requestCancel(ctx, s, o.now); err != nil {
 				return remote(fmt.Errorf("writing the cancel marker: %w", err))
 			}
 			return emit(cancelResult{Run: ref, Status: cancelLaunching, Marker: true})
@@ -293,8 +357,20 @@ func cancelRun(ctx context.Context, env *cloudEnv, o *cancelOptions, arg string,
 		return emit(cancelResult{Run: ref, Status: cancelAlreadyFinished, LockHeld: held})
 	}
 
+	stopped := true
+	if o.now {
+		pushedBefore := ""
+		if rec, err := absent(s.ReadRecord(ctx)); err == nil && rec != nil {
+			pushedBefore = rec.PushedHead
+		}
+		bare := emit
+		emit = func(r cancelResult) error {
+			r.notePush(ctx, s, pushedBefore, stopped)
+			return bare(r)
+		}
+	}
 	marker := true
-	if err := s.RequestCancel(ctx); err != nil {
+	if err := requestCancel(ctx, s, o.now); err != nil {
 		if !o.now {
 			// Hard-cancelling would skip finalize and its draft PR.
 			return remote(fmt.Errorf("writing the cancel marker (the execution is untouched; --now cancels it without a draft PR): %w", err))
@@ -369,6 +445,9 @@ func cancelRun(ctx context.Context, env *cloudEnv, o *cancelOptions, arg string,
 			return emit(res)
 		}
 		return remote(err)
+	}
+	if o.now {
+		stopped = awaitStopped(ctx, be, l.Execution, o.poll)
 	}
 	// The execution is now terminal (Cancelled): the one case cancel
 	// itself puts a run's own execution into, so it clears the branch
@@ -571,6 +650,7 @@ func finalized(ref string, marker bool, rec *runstore.Record) cancelResult {
 	if rec.PR != nil {
 		r.PR = rec.PR.URL
 	}
+	r.draft = rec.Outcome == runstore.OutcomeDraft
 	r.NoPR = rec.Outcome == runstore.OutcomeNone || rec.Outcome == runstore.OutcomeArtifacts
 	return r
 }
@@ -608,8 +688,12 @@ func printCancel(w io.Writer, r cancelResult, o *cancelOptions) error {
 		msg = fmt.Sprintf("marked %s cancelled; it runs on another machine and stops at its next check", r.Run)
 	case cancelFinalized:
 		switch {
-		case r.PR != "":
+		case r.PR != "" && r.draft:
 			msg = fmt.Sprintf("finalized (draft PR %s)", r.PR)
+		case r.PR != "":
+			msg = fmt.Sprintf("finalized (PR %s)", r.PR)
+		case r.NoPR && o.now:
+			msg = fmt.Sprintf("%s stopped", r.Run)
 		case r.NoPR:
 			msg = "finalized; no pull request was needed"
 		default:
@@ -625,6 +709,15 @@ func printCancel(w io.Writer, r cancelResult, o *cancelOptions) error {
 			lead = "cancelled the execution."
 		}
 		msg = fmt.Sprintf("%s The run may not have a draft PR; check fugaro diagnose %s%s", lead, r.Run, lockNote)
+	}
+	branch := cmp.Or(oneLine(r.branch), "its branch")
+	switch {
+	case r.PushedHead != "" && r.PushUnknown:
+		msg += fmt.Sprintf("\nwarning: the run was pushing %s when it stopped; check %s", shortSHA(oneLine(r.PushedHead)), branch)
+	case r.PushedHead != "":
+		msg += fmt.Sprintf("\nwarning: the run still pushed %s to %s", shortSHA(oneLine(r.PushedHead)), branch)
+	case r.PushUnknown:
+		msg += fmt.Sprintf("\nwarning: the run may still have pushed; check %s", branch)
 	}
 	_, err := fmt.Fprintln(w, msg)
 	return err

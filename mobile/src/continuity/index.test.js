@@ -23,6 +23,7 @@ test('the door exports the list, the restore and the two vocabularies, and no re
     'RESTORE_CODES',
     'SYNC_CODES',
     'consumerKeyFingerprint',
+    'deletePairedList',
     'isHttpsEndpoint',
     'isPairedProjectId',
     'readPairedList',

@@ -118,6 +118,7 @@ func newMobileE2E(t *testing.T) *mobileE2EFixture {
 		hook:       &hookedDB{DB: client},
 		logs:       &bytes.Buffer{},
 	}
+	f.db.Set(mobilesession.EnabledPath, true)
 	f.publishPolicy(false)
 	f.publishConsumerKey()
 	f.server = f.buildServer()
@@ -157,6 +158,7 @@ func (f *mobileE2EFixture) buildServer() *Server {
 		APIKey:      mobileE2EAPIKey,
 	}
 	admit := NewMobilePolicy(MobilePolicyConfig{
+		Switch:         NewMobileSwitch(f.hook),
 		Policy:         policy,
 		Records:        records,
 		Members:        members,
@@ -181,6 +183,7 @@ func (f *mobileE2EFixture) buildServer() *Server {
 		Devices: devices,
 		Roster:  RTDBRoster{Records: records, Implicit: f.implicit},
 		Policy:  policy,
+		Switch:  NewMobileSwitch(f.hook),
 		Audit:   audit,
 		Log:     f.discardLog(),
 	})
@@ -231,7 +234,7 @@ func (f *mobileE2EFixture) discardLog() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
-// publishPolicy writes the project's published policy: mobile on, accepting the
+// publishPolicy writes the project's published policy, accepting the
 // password provider, and the strict switch the caller names.
 func (f *mobileE2EFixture) publishPolicy(strict bool) {
 	doc := fmt.Sprintf(`{
@@ -243,7 +246,7 @@ func (f *mobileE2EFixture) publishPolicy(strict bool) {
 			"%s": {"allow_repos": ["%s", "%s"]}
 		},
 		"credentials": {"fallback": "auto"},
-		"mobile": {"enabled": true, "strict_new_device": %v, "accepted_providers": ["password"]}
+		"mobile": {"strict_new_device": %v, "accepted_providers": ["password"]}
 	}`,
 		projectpolicy.Version, testBudgetDoc,
 		testRepo, testOtherRepo,

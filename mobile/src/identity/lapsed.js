@@ -18,3 +18,8 @@ export function isLapsed(answer) {
   if (answer.code === IDENTITY_CODES.SESSION_ABSENT || answer.code === SECURE_STORE_CODES.UNREADABLE) return true;
   return answer.code === PROVIDER_CODES.SIGN_IN_REFUSED && LAPSED_REASONS.includes(answer.reason);
 }
+
+/** Whether a refused ID token means that the account itself no longer exists. */
+export function isDeleted(answer) {
+  return !answer.ok && answer.code === PROVIDER_CODES.SIGN_IN_REFUSED && answer.reason === 'USER_NOT_FOUND';
+}

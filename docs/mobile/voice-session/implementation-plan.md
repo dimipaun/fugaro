@@ -90,8 +90,8 @@ register, and checks 113–118) · [../../../mobile/README.md](../../../mobile/R
 | The interrupt rule the session must not stale: `interruptDecision({ switch, severity, highest, speaking, turn })`, `INTERRUPT_SWITCH`, `INTERRUPT_REASON` | `mobile/src/voice/interrupt.js` | VS1.1, VS0.2 |
 | The speaker port | `mobile/src/voice/speaker.js` (`createPipelineSpeaker`) | VS0.3 |
 | The app's one wiring file, and the fences over it | `mobile/index.js`, `mobile/src/boundary.test.js`, `dependencies.test.js` | VS1.3 |
-| The identity fences: no `com.` in `app.json`; the owner's own reverse-DNS identity in **no file** under `mobile/` or `docs/mobile/` (the pin's `IDENTITY_ALLOWED` is empty, and what it looks for is that value and not reverse-DNS literals in general -- the fictional `com.example.sample` fixtures under `mobile/src/` are allowed and are what the tests use); `bundleIdentifier`/`package` absent from `app.json` | `mobile/src/app-config.test.js`, `app-config.ids.test.js` | VS2.1, VS2.3 |
-| The dynamic config and its two environment variables: `ID_VARIABLES = { ios: 'FUGARO_IOS_BUNDLE_ID', android: 'FUGARO_ANDROID_PACKAGE' }`, the `ios.infoPlist` merge | `mobile/app.config.js` | VS2.1, VS2.2, VS4.1 |
+| The identity fences: no `com.` in `app.json`; `bundleIdentifier`/`package` absent from it; the app's one store name is `APP_ID` in `mobile/app.config.js` | `mobile/src/app-config.test.js`, `app-config.ids.test.js` | VS2.1, VS2.3 |
+| The dynamic config, `APP_ID` and the two variables that override it: `ID_VARIABLES = { ios: 'FUGARO_IOS_BUNDLE_ID', android: 'FUGARO_ANDROID_PACKAGE' }`, the `ios.infoPlist` merge | `mobile/app.config.js` | VS2.1, VS2.2, VS4.1 |
 | The dependency scan: every bare import declared in `package.json`, the lockfile matching it, `metro.config.cjs` present | `mobile/src/dependencies.test.js` | VS1.3, VS3.1, VS4.2 |
 | The build profiles: `development` (`developmentClient: true`), `preview`, `internal` (`distribution: store`, `android.buildType: app-bundle`), `cli.requireCommit`, `submit.internal.ios.ascAppId` | `mobile/eas.json`, `mobile/src/eas-config.test.js` | VS2.2, VS3.3, VS4.3, VS7.1 |
 | The secure store that is unreadable while the phone is locked — **on iOS** (`keychainAccessible: WHEN_UNLOCKED_THIS_DEVICE_ONLY`; Android has no such option and its Keystore key is not unlock-gated, see F24 and `mobile/README.md`): `SECRET_ITEMS = ['idToken','macKey']` | `mobile/src/accounts/expo-secure-store.js`, `secret.js`, `secure-store.js` | VS0.3 (a paused session touches no credential), VS5.1 (**the iOS half; the Android half is not established**) |
@@ -396,7 +396,7 @@ and that is the point); `mobile/src/app-config.test.js` (extended); a new
 `UIBackgroundModes: ['audio']`, the owner's `NSMicrophoneUsageDescription`
 sentence (the owner writes the text — D122), `NSSupportsLiveActivities: true`,
 and the App Group entitlement (`com.apple.security.application-groups`). The
-**widget's bundle identifier** is **derived from `FUGARO_IOS_BUNDLE_ID`** (the
+**widget's bundle identifier** is **derived from the resolved bundle identifier** (the
 app's identifier plus a suffix), not added as a new environment variable (F6).
 The **Apple Team ID is not derived from anything** — it is Apple's own
 ten-character team identifier, it cannot be computed from a bundle identifier, and
@@ -412,7 +412,7 @@ what pins the *route*: the declarations are in the **resolved** config and not
 in the raw `app.json`, and the raw file still contains no `com.`.
 **Tests.** The resolved config carries the four; `app.json` still carries none;
 no new environment variable name appears outside `app.config.js`; the derivation
-of the widget identifier from `FUGARO_IOS_BUNDLE_ID` is a unit test over the
+of the widget identifier from the bundle identifier is a unit test over the
 pure helper.
 **Verification.** `cd mobile && npx expo config --type introspect` (the
 introspection must show the four and no more; it runs **locally, offline, over
@@ -449,17 +449,11 @@ offline over `mobile/node_modules`, as VS2.1), then **`fugaro verify test`**.
 **Files.** `mobile/src/app-config.ids.test.js` (extended if it needs to be);
 `mobile/src/voice-session-config.test.js` (extended).
 **Depends on.** VS2.2.
-**What it does.** Nothing in the app's identity moves: `FUGARO_IOS_BUNDLE_ID`
-and `FUGARO_ANDROID_PACKAGE` remain the only two, `eas.json` gains no identity
-(`mobile/src/eas-config.test.js` stays as it is), and no committed file gains a
-reverse-DNS literal — including the new one this work adds for the widget.
-**Tests.** The existing scan stays green unchanged — and note what it is: the
-pin in `app-config.ids.test.js` (`identityLiterals`, `IDENTITY_ALLOWED` empty)
-forbids **the owner's own reverse-DNS value**, not reverse-DNS literals in
-general, so this task's own "no committed file gains one" is an intent the new
-assertion must carry rather than something the existing scan already enforces.
-One new assertion pins the widget identifier's derivation, so that the owner's
-identity — and any hard-coded name for the widget — never has to appear.
+**What it does.** Nothing in the app's identity moves: `APP_ID` and the two
+variables that override it stay in `mobile/app.config.js`, `eas.json` gains no
+identity (`mobile/src/eas-config.test.js` stays as it is), and the widget's name
+is derived, not written.
+**Tests.** One new assertion pins the widget identifier's derivation.
 **Verification.** **`fugaro verify test`**.
 **Reviewer.** standard.
 

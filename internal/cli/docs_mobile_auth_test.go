@@ -596,8 +596,8 @@ var mobileAuthProviderSymbols = map[string][]string{
 	"internal/budget/rules/emulator_pairing_test.go": {"func TestDeviceNodeGatesEverythingUserReaches("},
 	// What a client meets on the device node, either way.
 	"internal/budget/rules/rules.json.tmpl": {"\"$uid\": { \".read\": false, \".write\": false }"},
-	// The app's half of D221: two items, an identity the repository does not
-	// commit, and the config resolver the identity is built in.
+	// The app's half of D221: two items, an identity `app.json` does not
+	// carry, and the config resolver that holds it.
 	"mobile/src/accounts/secret.js": {"export const SECRET_ITEMS = Object.freeze(['idToken', 'macKey']);"},
 	"mobile/src/app-config.test.js": {"no reverse-DNS identity is committed here"},
 	"mobile/app.config.js":          {"export function resolveConfig(", "export const ID_VARIABLES = Object.freeze({"},
@@ -870,8 +870,8 @@ func TestDocsMobileAuthProviderIsRefusedNotPlanned(t *testing.T) {
 // mobileAuthSecretShapes are the three shapes the plan names, in the shapes this
 // repository already refuses elsewhere: a Firebase web API key
 // (`mobile/src/accounts/settings.js`'s own pattern, `internal/config`'s token
-// list), a PEM header, and a reverse-DNS identity literal -- the shape of the
-// app's store identity, which D125 keeps out of this repository.
+// list), a PEM header, and a reverse-DNS identity literal -- the shape of
+// the app's store identity, whose one home is mobile/app.config.js.
 var mobileAuthSecretShapes = []struct {
 	name string
 	re   *regexp.Regexp

@@ -85,8 +85,8 @@ through three `@react-native-firebase` packages (`mobile/package.json`: `app`, `
 `messaging` — four until the owner's ruling of 2026-10-30, D731, dropped Analytics from the app),
 `mobile/app.config.js` registers their config plugins and points them at the two
 native config files, and those files — `google-services.json` for Android and
-`GoogleService-Info.plist` for iOS — are **the owner's**, written by the Firebase console, named in
-`mobile/.gitignore` and delivered to a build as EAS **file** environment variables.
+`GoogleService-Info.plist` for iOS — are Fugaro's own, written by the Firebase console and
+committed since 2026-12-29 (`mobile/.gitignore` ignores only the copies prebuild makes).
 
 So the delta is precise, and it is not "register the app": the app is **already registered** in the
 project the owner chose, and what a provider session adds is the **OAuth client** half — a client per
@@ -106,11 +106,9 @@ nothing in this tree checks for and no convergence repairs.
 
 ### 2.4 The email link, the action URL and the link artifacts
 
-This is the row D228 refused by name, and the refusal is cheap for one reason: **the app commits no
-identity**, and the artifacts need one. `mobile/app.json` carries no `ios.bundleIdentifier` and no
-`android.package`; `mobile/app.config.js`'s `resolveConfig` builds both from `ID_VARIABLES` at build
-time; and `mobile/src/app-config.test.js` asserts that no reverse-DNS identity is committed
-(D125 — the app is its own artifact and the identity is the owner's).
+This is the row D228 refused by name. When it did, the app committed no identity, and the artifacts
+need one. Since 2026-12-29 `mobile/app.config.js` commits the app's one store name; `resolveConfig` uses it, and
+`ID_VARIABLES` override it.
 
 So an email link's action URL and its App Links/Universal Links artifacts are **per-project public
 artifacts keyed by an identity this repository deliberately does not hold**: `assetlinks.json` and

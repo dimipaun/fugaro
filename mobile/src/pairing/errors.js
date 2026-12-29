@@ -141,7 +141,7 @@ const CONTRACT_SCREENS = Object.freeze({
   not_a_member: screen(
     'not_a_member',
     'Not a member',
-    'This address isn’t a member of the project. Ask an admin to grant it a role and send a new invitation.',
+    'This address isn’t a member, or had another account before. Ask an admin to remove it from the project if it’s there, then invite it again.',
   ),
   nonce_expired: screen(
     'nonce_expired',
@@ -160,8 +160,8 @@ const CONTRACT_SCREENS = Object.freeze({
   ),
   mobile_disabled: screen(
     'mobile_disabled',
-    'Mobile access is off',
-    'This project hasn’t switched the mobile app on. Ask an admin to enable it.',
+    'Phone access is off',
+    'Phone access is turned off for this project. Ask an admin.',
   ),
   invite_expired: screen('invite_expired', 'Invitation expired', 'This invitation has expired. Ask your admin for a new one.'),
   invite_used: screen(

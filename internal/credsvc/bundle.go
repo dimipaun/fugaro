@@ -92,8 +92,8 @@ import (
 // whole call, checkCandidates). The provider key is the one of the five that is
 // a credential a call is spent on, and the one the review half offers: a review
 // run paired with the account axis's value for it is offered it at tier C, and
-// the selection refuses that offer by name until Check 50 runs
-// (docs/api-key-review, D150).
+// the selection refuses that offer for a Claude call, which names no provider
+// there (docs/api-key-review).
 
 const (
 	// MaxBundleBytes bounds the bundle document before it is parsed. 64 KiB
@@ -300,7 +300,7 @@ const (
 	// route — because unlike the four above it is a credential a call is
 	// actually spent on, and the tier is what the cascade's own vocabulary
 	// spells it as: a name that reaches a selection as a tier is refused by
-	// checkCandidates (which names Check 50) rather than read as one more
+	// checkCandidates rather than read as one more
 	// credential.
 	//
 	// Its value is a mapping rather than a string: the key and the two routing facts a
@@ -352,7 +352,7 @@ const (
 	//
 	// It is in NEITHER Credentials — a coding caller's candidate list, whose
 	// entries are what a selection speaks about, and where a tier-C entry would
-	// refuse that caller's whole call (checkCandidates names Check 50) — nor a
+	// refuse that caller's whole call (checkCandidates) — nor a
 	// probe. What a coding caller is served of this family it is served through
 	// the accessor, by name, and never as a candidate (KS3).
 	KindRepoCredential Kind = "repo-credential"
@@ -568,7 +568,7 @@ func (b *Bundle) Entries() []Entry { return slices.Clone(b.entries) }
 // cannot become a candidate. The provider key is the same exclusion for a
 // sharper reason: it is the one other kind that HAS a tier, and a tier-C entry
 // in a coding caller's list would refuse every call that caller makes
-// (checkCandidates names Check 50) rather than be skipped quietly. A review
+// (checkCandidates) rather than be skipped quietly. A review
 // caller's list is the review half's own (reviewOfferings), which is where the
 // provider key is offered.
 //
@@ -581,7 +581,7 @@ func (b *Bundle) Entries() []Entry { return slices.Clone(b.entries) }
 // family is one repository's, so offering them here could not tell two
 // repositories' entries apiece without a slug this accessor does not take, and
 // a tier-C entry in it would refuse the whole call it appeared in
-// (checkCandidates names Check 50) rather than be skipped quietly.
+// (checkCandidates) rather than be skipped quietly.
 func (b *Bundle) Credentials() []creds.Credential {
 	out := make([]creds.Credential, 0, len(b.entries))
 	for _, e := range b.entries {
@@ -983,7 +983,7 @@ func CredentialKey(key string) (name string, kind Kind, tier creds.Tier, ok bool
 		// the value the account axis spells for it (config.ProviderKeyAccount)
 		// and the name an answer's credential header carries. Its tier is the
 		// reserved third-party one: a caller that offers it to the cascade is
-		// refused by name (checkCandidates, Check 50) rather than served.
+		// refused by name (checkCandidates) rather than served.
 		//
 		// It is not reserved as an ACCOUNT name, and it cannot be: the account
 		// axis's spelling for this credential is config.ProviderKeyAccount, which

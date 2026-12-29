@@ -60,7 +60,7 @@ type idTokenSource func(context.Context) (string, error)
 func (f idTokenSource) Token(ctx context.Context, _ time.Duration) (string, time.Time, error) {
 	id, err := f(ctx)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("%w: the caller's identity token could not be minted: %v", ErrServiceReadIdentity, err)
+		return "", time.Time{}, fmt.Errorf("%w: the caller's identity token could not be minted: %w", ErrServiceReadIdentity, err)
 	}
 	if !printableValue(id) {
 		return "", time.Time{}, fmt.Errorf("%w: the caller's identity token is not one header value", ErrServiceReadIdentity)

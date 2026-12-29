@@ -403,7 +403,7 @@ func workspaceGrantWrite(ctx context.Context, cmd *cobra.Command, ops workspace.
 			if grant || slices.ContainsFunc(next, func(g accesslib.Grant) bool { return accesslib.SameAddress(g.User, member) }) {
 				return err
 			}
-			if mobileErr := ops.RemoveMobile(ctx, target, address); mobileErr != nil {
+			if mobileErr := ops.RemoveMobile(ctx, target, address, false); mobileErr != nil {
 				err = errors.Join(err, fmt.Errorf("%w%s", mobileErr, userMobileRevokeAgain))
 			}
 			return err

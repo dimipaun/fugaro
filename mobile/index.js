@@ -241,10 +241,8 @@ registerRootComponent(startup.root(() => {
   };
 
   // A device key needs a secure random source, which is set up here, before
-  // anything can create a key, and the identity store needs the build's API key.
-  // Without either, the first screen says that this build cannot pair.
-  const canPair = IDENTITY_SERVICE.apiKey !== null
-    && ensureSecureRandom(globalThis, () => require('expo-crypto').getRandomValues);
+  // anything can create a key. Without one, the first screen says that this build cannot pair.
+  const canPair = ensureSecureRandom(globalThis, () => require('expo-crypto').getRandomValues);
   const pairingPages = canPair
     ? createPairingPages({
       React: { createElement, useEffect, useMemo, useState, useSyncExternalStore },

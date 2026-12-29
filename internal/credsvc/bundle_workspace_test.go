@@ -426,7 +426,7 @@ func TestAClaudeModelThroughASharedProviderKeyWaits(t *testing.T) {
 	if err == nil {
 		t.Fatalf("a Claude model through the shared provider key was served: %+v", cands[0])
 	}
-	for _, want := range []string{config.ProviderKeySecret, "tier C", "Check 50", "D150"} {
+	for _, want := range []string{config.ProviderKeySecret, "tier C", "names the provider"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal %q does not say %q", err, want)
 		}
@@ -438,8 +438,8 @@ func TestAClaudeModelThroughASharedProviderKeyWaits(t *testing.T) {
 	// the refusal above is D3000's gate and not "no credential is offered".
 	other := &creds.Selector{Store: newFakeStore(), Model: openRouterModel, Provider: "openrouter"}
 	if err := other.MayServe(context.Background(), creds.Run{Slug: slug, ID: "run-wc2"}, cands[0]); err == nil ||
-		strings.Contains(err.Error(), "Check 50") {
-		t.Errorf("a non-Claude model through the shared provider key = %v, want the provider tie's own refusal and not Check 50's", err)
+		strings.Contains(err.Error(), "Claude model") {
+		t.Errorf("a non-Claude model through the shared provider key = %v, want the provider tie's own refusal and not the class one", err)
 	}
 }
 

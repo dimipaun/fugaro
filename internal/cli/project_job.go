@@ -724,8 +724,19 @@ const (
 	launchServiceReadWhat = "the repository's fugaro.yaml at the ref the run checks out, as you, through the installation's credentials service (run it from the repository's checkout and the file is read out of the checkout's own objects, with no credential at all)"
 )
 
+// unidentifiedRead reports whether a read failed because this machine could not
+// mint the caller's own identity token.
+func unidentifiedRead(cause error) bool {
+	return errors.Is(cause, github.ErrServiceReadIdentity) || errors.Is(cause, bitbucket.ErrServiceReadIdentity)
+}
+
 // tagRead tags a failed read of repo's document with what raised it.
 func (e *cloudEnv) tagRead(repo string, cause, refusal error) error {
+	if unidentifiedRead(cause) {
+		// A read with no identity token never left this machine, so it names no
+		// dependency (tagServiceCall's rule).
+		return refusal
+	}
 	forge := orchestrator.DepGitHub
 	if e.repoProvider(repo, nil) == gitprov.KindBitbucket {
 		forge = orchestrator.DepBitbucket
@@ -748,8 +759,10 @@ func serviceReadRefusal(repo, ref string, cause error) error {
 	// a read's failure because it is the read's own first step
 	// (serviceReadAtTheForge). Re-wording it would report an agent's session as
 	// a remote failure and drop the way out it names.
+	// The identity mint's refusal is the exception: it names the login and not
+	// the read, so it is worded below.
 	var refusal *ExitError
-	if errors.As(cause, &refusal) {
+	if errors.As(cause, &refusal) && !unidentifiedRead(cause) {
 		return cause
 	}
 	var se *httpjson.StatusError
@@ -779,13 +792,17 @@ func serviceReadRefusal(repo, ref string, cause error) error {
 		// own text (spec.md §7). It is the whole installation's, not this
 		// repository's, so it is not a skip a cycle may take.
 		return userErr("cannot read %s's fugaro.yaml at %s: the installation's credentials service minted a token that cannot read a file; redeploy it with fugaro update", repo, oneLineCLI(ref))
-	case errors.Is(cause, github.ErrServiceReadIdentity), errors.Is(cause, bitbucket.ErrServiceReadIdentity):
+	case unidentifiedRead(cause):
 		// This machine could not present what a read mint is verified by: no
 		// gcloud, no Google account, an identity token that is not one header
 		// value. The refusal says so and names the fix; it is a local
 		// condition, not a remote one — and it is the caller's, not this
 		// repository's, so it is not a skip a cycle may take.
-		return userErr("cannot read %s's fugaro.yaml at %s as yourself: %s. Run it from %s's checkout", repo, oneLineCLI(ref), oneLineCLI(cause.Error()), repo)
+		why := cause
+		if refusal != nil {
+			why = refusal
+		}
+		return userErr("cannot read %s's fugaro.yaml at %s as yourself: %s. Run it from %s's checkout", repo, oneLineCLI(ref), oneLineCLI(why.Error()), repo)
 	}
 	// Everything else is the service or the forge failing to answer — an
 	// unreachable service, a 5xx, a repository the installation does not hold

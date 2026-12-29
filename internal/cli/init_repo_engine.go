@@ -966,10 +966,7 @@ func (r *initRun) planRepo(ctx context.Context, c *infra.Clients, t *tf.TF, wd *
 				stop = true
 				return plan, nil
 			}
-			// The step's own words state the apply it takes and not a pending
-			// action: nothing is typed at it (docs/no-prompt-policy), and the
-			// refusing session's undone clause is what says it did not happen.
-			what := counts.String() + " applied to " + spec.Name
+			what := counts.Brief() + " to " + spec.Name
 			if !first {
 				what += ", deploying the images just built"
 			}

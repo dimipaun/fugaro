@@ -15,7 +15,8 @@
 // is the egress `src/boundary.test.js` allows a named few files and no more.
 // `readPairedList` is on the door because a screen offers what the list holds
 // before anything is restored; it reaches no further than `restoreIdentity`,
-// which reads the same list with the same token. Its writer is not.
+// which reads the same list with the same token. Its writer is not, and
+// `deletePairedList` can only empty a list.
 // The entry-level helpers (`readEntries`, `wireEntry`, `wireEntries`,
 // `pairedListItem`) stay out for the same reason in miniature: they are how a
 // body is composed, and the two functions below compose it.
@@ -36,6 +37,7 @@ export {
   PAIRED_LIST_ROUTE,
   SYNC_CODES,
   PairedListStore,
+  deletePairedList,
   isHttpsEndpoint,
   isPairedProjectId,
   readPairedList,

@@ -76,7 +76,7 @@
 //      service the software reports to (the note below `HOST_NAMING_LINKS` gives each reason and
 //      the ruling, and the case that plants another file proves the rule still holds for every
 //      other source). What the `ee/` half adds is recorded in the same way, and in three kinds
-//      rather than one: the two directories that are a service's own code rather than a client
+//      rather than one: the three directories that are a service's own code rather than a client
 //      of one (`SERVICE_SOURCES`, below), and the one source in the tree that really does reach
 //      the licence service (`REACHED_SOURCES`) — which is the exception the page's own sentence
 //      names, so the sentence and the source are held to each other.
@@ -332,6 +332,8 @@ export const DELETION_CLAIMS = Object.freeze([
   { page: 'the Fugaro project', why: 'the section has to name the project that holds the reports, or "your own accounts" reads as the whole of the answer' },
   { page: 'does not remove', why: 'the reports are the one thing deleting the app leaves behind, and a reader who deletes the app is owed that sentence' },
   { page: 'Uninstalling the app stops the sending', why: 'the section says how the reporting is stopped, and uninstalling the app is the one a reader who is deleting the app is looking for: the project\'s own switch stops it too, and that sentence is the paragraph above this section\'s, not this one\'s' },
+  { page: 'join.fugaro.dev/delete-account', why: 'a person deletes their own sign-in account there, without the app, and Google Play requires the address' },
+  { page: 'until its admin removes you', why: 'deleting the account deletes nothing a project recorded, and a reader would otherwise think it did' },
   { page: 'issue tracker', why: 'a report already sent is not the reader\'s to delete, so the section names the route by which they ask' },
 ])
 
@@ -777,7 +779,8 @@ export const HOST_NAMING_TEST = 'internal/cli/docs_website_boundary_test.go'
 //     browser. The CLI prints the link and requests nothing, and the invitation is after the `#`,
 //     which a browser never sends;
 //   - the app's reader of that link (`mobile/src/pairing/link.js`): it compares a link the person
-//     opened with the one address, and requests nothing.
+//     opened with the one address, and requests nothing. It also holds the address of the page a
+//     person deletes their account on, which the accounts screen draws as text.
 //
 // This rule exists for the page's sentence "They talk to your own Google Cloud project, ... and to
 // nothing the Fugaro project operates. Nothing is reported anywhere": a source that names the
@@ -971,7 +974,7 @@ export function pushFailures(page, design) {
  * installs, and the Subscription Edition — the CLI's own licence client — is part of it. */
 export const SOFTWARE_ROOTS = Object.freeze(['cmd', 'internal', 'console/src', 'mobile/src', 'shared', 'ee'].map((dir) => path.join(REPO, dir)))
 
-/** The two directories of `ee/` the reach scan does not read, because what names the hosts there
+/** The three directories of `ee/` the reach scan does not read, because what names the hosts there
  * is a service's OWN code rather than a client of one. They are directories and not files, which
  * is the one place this file's exemptions are not a path each, and each is recorded with the
  * reason the design's section 7.3 gives for the first of them:
@@ -982,14 +985,16 @@ export const SOFTWARE_ROOTS = Object.freeze(['cmd', 'internal', 'console/src', '
  *   - `ee/portal/` is the licence site's own web app: its host is `app.` plus the same domain,
  *     and the site's canonical origin appears there as the privacy notice and the Subscription
  *     Terms it points a buyer at. A portal that could not name the notice it is bound by would be
- *     the same contradiction in the other direction.
+ *     the same contradiction in the other direction;
+ *   - `ee/identitysvc/` is the sign-in service the page's own card describes: the host it names is
+ *     the account page's, the one origin it answers a browser from.
  *
- * Neither is the CLI, the console or the app this page's second part is about, and neither can be
+ * None is the CLI, the console or the app this page's second part is about, and none can be
  * reached by a reader's own installation: they are what the project OPERATES, which is why they
  * are exempt from a rule about what the software reaches rather than a hole in it. The gate below
  * refuses an entry here that exempts nothing.
  */
-export const SERVICE_SOURCES = Object.freeze(['ee/keyservice/', 'ee/portal/'])
+export const SERVICE_SOURCES = Object.freeze(['ee/identitysvc/', 'ee/keyservice/', 'ee/portal/'])
 
 /** The one production source in the tree that really does reach a host this project operates, and
  * therefore the source the page's restated sentence is held to. `ee/register/licence.go` carries
@@ -1498,7 +1503,7 @@ test('no production source names the host this project operates', () => {
       `${rel} is one of the recorded exceptions and was scanned as an ordinary production source: a link to the project's own website is not a host the software reports to, so the scan must skip it`,
     )
   }
-  // The two service directories `ee/` brings in, held the same way: each is a directory rather
+  // The three service directories `ee/` brings in, held the same way: each is a directory rather
   // than a file, so the check is that the selector really reads it — an entry for a directory
   // that held nothing the rule would refuse would exempt nothing and read as a live exception.
   for (const dir of SERVICE_SOURCES) {
@@ -2183,7 +2188,7 @@ test("the push card is the design's section 9, and the page and the design agree
   }
 })
 
-test('a source of the Subscription Edition that names a host the project operates is refused, and the two service trees are exempt', () => {
+test('a source of the Subscription Edition that names a host the project operates is refused, and the three service trees are exempt', () => {
   const host = FACTS.canonicalHost
 
   // The `ee/` half of the rule, read through the selector rather than around it (S7.3 extended
@@ -2214,7 +2219,7 @@ test('a source of the Subscription Edition that names a host the project operate
       'the reach scan read a file recorded in REACHED_SOURCES as an ordinary source: the entry is what takes the licence client out of the scan, and the page names the service it reaches',
     )
 
-    // The two service trees are the one exemption that is a directory, so the case plants a file
+    // The three service trees are the one exemption that is a directory, so the case plants a file
     // in each: a service's own code names the hosts it runs on, and the scan does not read it.
     for (const dir of SERVICE_SOURCES) {
       const service = path.join(tree, dir)
@@ -2230,7 +2235,7 @@ test('a source of the Subscription Edition that names a host the project operate
     rmSync(tree, { recursive: true, force: true })
   }
 
-  // In the real tree the exemption is those two trees and not `ee/`: the rest of the Subscription
+  // In the real tree the exemption is those three trees and not `ee/`: the rest of the Subscription
   // Edition is read, and the recorded reach is the only source that names a host of ours.
   const scanned = softwareSources()
   const ee = scanned.filter((file) => file.rel.startsWith('ee/'))
@@ -2238,7 +2243,7 @@ test('a source of the Subscription Edition that names a host the project operate
   assert.deepEqual(
     ee.filter((file) => file.text.includes(host)).map((file) => file.rel),
     [],
-    `a source under ee/ other than the two service trees and the recorded licence client names ${host}: the exemptions are those trees and that file, and nothing about the directory they sit in`,
+    `a source under ee/ other than the three service trees and the recorded licence client names ${host}: the exemptions are those trees and that file, and nothing about the directory they sit in`,
   )
 })
 

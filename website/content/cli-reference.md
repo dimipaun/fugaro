@@ -2086,7 +2086,8 @@ minutes for finalize, and counts writeback as finalized. --grace is never
 shorter than the workflow's timeouts.finalize_reserve (5m when neither the run
 nor this checkout tells) plus 40s for the runner to notice the cancel. --now
 stops the execution at once (so it takes no --grace), without waiting for the
-draft PR, but still not mid-finalize.
+draft PR, but still not mid-finalize; the run then pushes nothing more, and
+cancel says so if a push was already under way.
 
 Usage: `fugaro cancel RUN`
 
@@ -5036,7 +5037,7 @@ Void a person's unused invitation
 
 Void the invitation an admin issued to a person. It also takes their role at
 project scope away if the invitation is what added them and no phone of theirs
-has ever paired. To remove a person who has paired, run `fugaro user offboard`.
+has ever paired. To remove a person who has paired, run `fugaro user revoke`.
 
 An agent session is refused: a person runs it at their own terminal.
 
@@ -13974,7 +13975,8 @@ The differences are the drift check's: the member's live IAM against the
 workspace's record, never against the mirror, which the member's own admins can
 rewrite. This command adds the grants the record states and the member does not
 carry, takes back the rows the member's roster holds and the record does not
-state, and prints each difference with what it did about it.
+state, and prints each difference with what it did about it. A person left with
+no role also loses their mobile access.
 
 It writes no member's IAM: a grant is a row in the member's own roster at
 config/admin/access, and the member's own fugaro update is what turns that row
@@ -14009,7 +14011,8 @@ names, and as a pull request to the member's designated state repository when it
 has one. --no-save-state skips that, and nothing asks either way.
 
 What the workspace holds on the project is then taken back: the grants its
-admins were written into the member's own roster, the mirror of the workspace's
+admins were written into the member's own roster, the mobile access of anyone
+that leaves with no role there, the mirror of the workspace's
 member list, the marks the workspace's own node keeps for it, and the authority
 the workspace held over the project. A member owner who already ran fugaro
 workspace project unlink has dropped the authority alone, so running this

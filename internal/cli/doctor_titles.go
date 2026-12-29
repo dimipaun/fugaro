@@ -33,11 +33,6 @@ var doctorShorts = map[string]doctorShort{
 	// entry names the file rather than carrying a fix of its own.
 	"repo-plugin-pin":  {"an older Fugaro's plugin pin is still in a repository's .claude/settings.json.", ""},
 	"repo-budget-mode": {"a repository's fugaro.yaml still says budget.mode: off, which is not a budget mode any more.", ""},
-	// What this release's credentials service stops (KS20): the sentence keeps
-	// the refusal, which is the whole reason a person has to act before the
-	// upgrade, and the check's own fix is the edit, one line, so the entry
-	// carries no fix of its own either.
-	"claude-through-a-provider": {"a repository still pins a Claude model through a provider key, which this release refuses.", ""},
 	// The login unit the daemon runs under was written from an older template,
 	// and `fugaro update` re-renders it in place (init_stages.go's unit stage),
 	// so the entry carries no fix of its own: the class's command is the whole
@@ -223,7 +218,8 @@ var doctorShorts = map[string]doctorShort{
 	"local-layer-file":               {"this machine's project layer file is not the published one, or is unreadable.", ""},
 	"locations":                      {"where this machine's record says each Fugaro thing lives.", ""},
 	"managed-audit":                  {"no managed agent apply is recorded for the project in the last two days.", ""},
-	"mobile-sync":                    {"mobile pairing is on, and what the identity project stores follows mobile.sync.", ""},
+	"mobile-access":                  {"the mobile service does not follow the phone-access switch yet, or the switch could not be read.", ""},
+	"mobile-sync":                    {"phone access is on, and what the identity project stores follows mobile.sync.", ""},
 	"orchestrator-breaker":           {"a breaker question is holding the orchestrator, or could not be checked.", ""},
 	"orchestrator-identity":          {"the orchestrator's account lacks the grants it needs, or has extra, or was not read.", ""},
 	"orchestrator-identity-not-read": {"part of the orchestrator's grants were not read, so they are unknown, not absent.", ""},

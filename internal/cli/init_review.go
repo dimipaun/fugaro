@@ -322,6 +322,8 @@ func (r *initRun) confirmPlanned(what, undone string, p *tf.Plan, notCovered str
 		}
 		return nil
 	}
+	r.applying = true
+	defer func() { r.applying = false }()
 	return r.confirmOrdinary(what, undone, notCovered)
 }
 

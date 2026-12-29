@@ -1757,11 +1757,9 @@ func providerServedEntry(b *Bundle, slug, name string) (Entry, creds.Credential,
 //     derive. This is the first credential read of this path.
 //   - the selection, over a list of ONE (creds.Selector.MayServe): the entry is
 //     the only candidate, and the selection is what decides whether it may serve
-//     this call at all — the model's class rule, the provider tie and the Check
-//     50 gate for an Anthropic model are creds' own rules (D3000, D150), and
-//     this service reaches every one of them through the same judgement the
-//     cascade does rather than by judging them again here. What a Claude model on
-//     this route meets is therefore Check 50's own refusal, spelled once. It is
+//     this call at all — the model's class rule and the provider tie are creds'
+//     own rules (D3000), reached through the same judgement the cascade makes. A
+//     Claude model is served here because this route names its provider. It is
 //     the judgement WITHOUT the placement, and that is deliberate: MayServe
 //     records nothing, because a placement is one fact — where this run is, its
 //     current credential and its lease together — and this route's credential is
@@ -1906,7 +1904,7 @@ func (s *Server) providerCall(ctx context.Context, w http.ResponseWriter, r *htt
 	if err := sel.MayServe(ctx, creds.Run{Slug: id.Slug, ID: id.Run}, cand); err != nil {
 		// The selector's own refusals, each spelled once: what this call cannot
 		// be served by (the class rule and the provider tie — checkCandidates),
-		// Check 50's gate for a Claude model, a wait on an entry the owner's own
+		// a wait on an entry the owner's own
 		// marks hold, and an unreadable state.
 		s.refuseSelection(ctx, w, sel, id, err, nil, cl.stageName, cl.why)
 		return

@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"reflect"
 	"strings"
 
@@ -41,9 +40,7 @@ import (
 // (infra.SettleMobileService). A run in flight calls none of it.
 
 // mobileServiceByDefault is whether an update creates the service on an
-// installation that records no choice (enable_mobile_service in the installation
-// root's tfvars, shared in the project's database: update_mobile_choice.go). The
-// release that ships the app's screens sets it true.
+// installation whose switch nobody has set (update_mobile_choice.go). The release that ships the app's screens sets it true.
 const mobileServiceByDefault = false
 
 // The tail steps, by the names the run prints.
@@ -71,8 +68,7 @@ func (e *initEngine) mobileWanted() bool {
 	return err == nil && want
 }
 
-// mobileUnread reports a recorded choice this run could not hold against the
-// project's.
+// mobileUnread reports a service whose switch this run could not read.
 func (e *initEngine) mobileUnread() bool {
 	if e.r.mobileChoice.unread == nil {
 		return false
@@ -109,22 +105,34 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 		leftOff("the installation's outputs could not be read: " + err.Error())
 		return
 	}
+	st, err := e.t.ShowState(ctx)
+	if err != nil {
+		leftOff("the installation's state could not be read: " + err.Error())
+		return
+	}
 	// Read again: another machine may have turned the service off since this run
 	// began, and this is the one step that creates it.
-	r.mobileChoice = mobileChoice{}
-	if err := r.settleMobileChoice(ctx, e.wd, e.lc); err != nil {
+	r.mobileChoice = mobileChoice{dropped: r.mobileChoice.dropped}
+	if err := r.settleMobileChoice(ctx, e.wd, e.lc, infra.MobileServicePublic(st)); err != nil {
 		leftOff(err.Error())
 		return
 	}
 	if err := r.mobileChoice.unread; err != nil {
-		r.warn(oneLineCLI("the mobile service was left as it is: the project's record of it could not be read: " + err.Error()))
+		r.warn(oneLineCLI("the mobile service was left as it is: its switch could not be read: " + err.Error()))
 		return
 	}
 	if r.mobileChoice.off() {
-		fmt.Fprintln(r.w, "the project turned the mobile service off, so it was not deployed")
+		r.mobileChoice.late = true
+		fmt.Fprintln(r.w, "phone access was turned off, so the mobile service was not deployed")
 		return
 	}
-	r.landMobileChoice(ctx, e.wd, e.lc)
+	if r.mobileChoice.wanted == nil && !mobileServiceByDefault {
+		return
+	}
+	r.landMobileChoice(ctx, e.lc)
+	if r.mobileChoice.publish {
+		return
+	}
 	before, image, err := e.recordedCredentialsImage()
 	if err != nil {
 		leftOff(err.Error())
@@ -156,18 +164,18 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 	if ahead {
 		fmt.Fprintln(r.w, "the mobile service runs a later release than this fugaro, so it stays there")
 	}
-	if on, err := infra.MobileServiceSwitch(before); err == nil && on == nil {
-		// The true this apply writes is not its owner's word.
-		if err := writeMobileAgreed(filepath.Join(e.wd.Dir, mobileAgreedFile), true); err != nil {
-			leftOff(err.Error())
-			return
-		}
-	}
 	if !bytes.Equal(before, after) {
 		if outs, err = e.applyMobileService(ctx, before, after); err != nil {
 			r.warn(oneLineCLI("the mobile service was not deployed, and the next update tries again: " + mobileCause(err)))
 			return
 		}
+	}
+	db, err := r.ownMobileDatabase(ctx, e.lc)
+	if err == nil {
+		err = setMobileServing(ctx, db, true)
+	}
+	if err != nil {
+		r.warn(oneLineCLI("the mobile service runs, but that was not recorded until the next update: " + err.Error()))
 	}
 	if err := e.grantMobileSigner(ctx, outs); err != nil {
 		r.warn(oneLineCLI("the mobile service cannot sign for phones yet: " + mobileCause(err)))
@@ -338,8 +346,9 @@ func (e *initEngine) publishMobileDeployment(ctx context.Context, doc []byte) er
 	if err != nil {
 		return err
 	}
-	node := map[string]any{}
+	node := map[string]any{"serving": false}
 	if found {
+		node = map[string]any{}
 		if err := json.Unmarshal(raw, &node); err != nil {
 			return fmt.Errorf("%s is not a document this release reads: %w", mobileDeploymentPath, err)
 		}

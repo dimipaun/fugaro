@@ -190,6 +190,10 @@ min_runs: 20
 # that moved this line alone fails it too. It is a host the site LINKS to and not
 # one it loads from or posts to -- it is admitted in no CSP directive, and the
 # deployed policy's `form-action` is `'self'` alone again.
+#
+# `join.fugaro.dev` is the project's own page where a person deletes their sign-in
+# account (`join/site/delete-account/`): the privacy page links to it, and loads
+# nothing from it.
 allowed_hosts:
   - github.com
   - raw.githubusercontent.com
@@ -198,3 +202,4 @@ allowed_hosts:
   - wa.me
   - fugaro.dev
   - app.fugaro.dev
+  - join.fugaro.dev

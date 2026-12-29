@@ -127,7 +127,7 @@ func pairSelfCodeRefusal(project string, status int, body []byte) (string, error
 	case said.Code == mobilesession.CodeStrictNeedsAdmin:
 		return pairRefusedSelfStrict, fmt.Errorf("%s needs an admin to approve each phone: ask your admin for a code", project)
 	case said.Code == mobilesession.CodeMobileDisabled:
-		return pairRefusedSelfOff, fmt.Errorf("mobile is off for %s: ask an admin to turn it on", project)
+		return pairRefusedSelfOff, fmt.Errorf("phone access is turned off for %s: ask an admin to turn it on", project)
 	case said.Error == credsvc.ErrorUnverifiedJobIdentity:
 		return pairRefusedSelfSignIn, errors.New("your Google sign-in was not accepted: run `gcloud auth application-default login`, then try again")
 	}
