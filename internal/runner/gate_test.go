@@ -107,6 +107,10 @@ func TestGateCleanOpensNoPR(t *testing.T) {
 	if len(stageNames(rec)) != 0 || len(h.provider.State.PRs) != 0 || hasBranch(t, h.remote, "fugaro/"+runID) {
 		t.Fatalf("a clean gate started a stage, opened a PR or pushed (stages=%v, prs=%+v)", stageNames(rec), h.provider.State.PRs)
 	}
+	// The gate's verify is the only one such a run makes: the record keeps it.
+	if len(rec.Verify) != 1 || !rec.Verify[0].Passed || rec.Verify[0].HeadSHA == "" {
+		t.Fatalf("verify = %+v, want the gate's passing test record", rec.Verify)
+	}
 }
 
 // TestGateRedRunsImplementWithTheFailure: a failing commands.test reaches
