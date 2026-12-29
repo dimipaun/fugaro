@@ -397,7 +397,7 @@ elif what == "calls":
     rows = doc if isinstance(doc, list) else []
     stats = {"count": 0, "routed": 0, "noroute": 0, "served": [], "priced": [],
              "cache_read": 0, "cache_write_5m": 0, "in": 0, "out": 0,
-             "charged": 0, "stages": [], "models": [], "routes": [], "errors": []}
+             "charged": 0, "stages": [], "models": [], "routes": [], "errors": [], "refused": []}
     for entry in rows:
         if not isinstance(entry, dict):
             continue
@@ -408,6 +408,12 @@ elif what == "calls":
             continue
         stage = text(payload.get("stage"))
         if stage_filter and stage != stage_filter:
+            continue
+        # A call that was not answered 200 reached no model, whatever route it names.
+        if payload.get("status") != 200:
+            code = text(payload.get("status"))
+            if code not in stats["refused"]:
+                stats["refused"].append(code)
             continue
         stats["count"] += 1
         if stage and stage not in stats["stages"]:
@@ -435,6 +441,7 @@ elif what == "calls":
         if payload.get("error_type") and payload["error_type"] not in stats["errors"]:
             stats["errors"].append(text(payload["error_type"]))
     print("count=%d" % stats["count"])
+    print("refused=%s" % ";".join(stats["refused"]))
     print("routed=%d" % stats["routed"])
     print("noroute=%d" % stats["noroute"])
     print("served=%s" % ";".join(stats["served"]))
@@ -1067,6 +1074,12 @@ step_direct_routed() {
   rserved=$(field "$SCRATCH/$key-calls.txt" served)
   rpriced=$(field "$SCRATCH/$key-calls.txt" priced)
   rerrors=$(field "$SCRATCH/$key-calls.txt" errors)
+  local rrefused
+  rrefused=$(field "$SCRATCH/$key-calls.txt" refused)
+  if [ "${rrouted:-0}" = 0 ] && [ -n "$rrefused" ]; then
+    unmeasured routed-run "${RUN_ID}: the reviewer's model call(s) were refused (HTTP ${rrefused}), so none reached the model; the run's log says why"
+    return 0
+  fi
   if [ "${rcount:-0}" = 0 ]; then
     unmeasured routed-run "${RUN_ID} ended '${RUN_STATUS}' (stage ${RUN_STAGE:-unknown}) and its reviewer stage produced NO 'model call' line at all in the last 30 days of Cloud Logging for its execution ${EXECUTION:-none}: recorded as *not produced*, which is neither a zero nor a pass. Read $SCRATCH/$key-record.json and follow the run with 'fugaro runs show ${RUN_ID}' and read its log with 'fugaro logs ${RUN_ID}'"
     return 0
