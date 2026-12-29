@@ -48,6 +48,7 @@
      "internal/projectpolicy/**",
      "internal/cli/project_cmd.go",
      "internal/cli/update_engines_move.go",
+     "docs/release.md",
      "internal/credsvc/*_test.go",
      "internal/runner/*_test.go",
      "ee/ab/launch_test.go"
@@ -68,6 +69,7 @@
      "internal/settings/**",
      "internal/cli/config_init.go",
      "internal/cli/run_layer.go",
+     "internal/cli/config_show.go",
      "internal/cli/settings_read.go",
      "internal/cli/settings_write.go",
      "internal/cli/project_cmd.go",
@@ -113,6 +115,8 @@
      "internal/cli/settings_read.go",
      "internal/cli/settings_write.go",
      "internal/cli/config_rollback.go",
+     "internal/cli/project.go",
+     "internal/cli/config_status.go",
      "website/content/cli-reference.md",
      "scripts/live-checks/lib/fugaro-surface.tsv"
     ]
@@ -136,7 +140,16 @@
      "internal/cli/update_pin.go",
      "internal/cli/update_check.go",
      "internal/cli/init_stages.go",
-     "internal/cli/restore.go"
+     "internal/cli/restore.go",
+     "internal/localcfg/configfile.go",
+     "internal/localcfg/localcfg.go",
+     "internal/cli/project.go",
+     "internal/cli/init_install.go",
+     "internal/cli/init_inputs.go",
+     "internal/cli/sharedcfg.go",
+     "internal/cli/agentview.go",
+     "internal/cli/config_status.go",
+     "internal/cli/update_layer_routing.go"
     ]
    }
   },
@@ -159,7 +172,9 @@
      "internal/cli/update_in_flight.go",
      "internal/cli/update_in_flight_test.go",
      "internal/cli/update_publish_renamed_test.go",
-     "docs/design/update-in-flight.md"
+     "internal/cli/update_engines_move.go",
+     "docs/design/update-in-flight.md",
+     "docs/releases/v0.53.0.md"
     ]
    }
   },
@@ -173,6 +188,10 @@
    "footprint": {
     "prediction": true,
     "paths": [
+     "README.md",
+     "docs/artifact-runs.md",
+     "website/src/pages/docs.astro",
+     "website/data/compatibility.yaml",
      "docs/repo-settings.md",
      "docs/base-image.md",
      "docs/checkout.md",

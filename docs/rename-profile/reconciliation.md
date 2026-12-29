@@ -40,6 +40,10 @@ One capability, so no capability map: neither half can ship without the other an
 - **F15 Gap.** `enginesMoveStage.publishedNode` runs before the policy stage and decodes strictly, so it would refuse a version-15 node → R11.
 - **F16 Gap.** `fugaro config rollback` and `restore` can bring back a document from before the rename, where "run fugaro update" is the wrong advice → R12.
 - **F17 Gap.** Not only a paused run keeps its copy of the repo settings: any stored task that is started again does (`createTask` takes `have.ProjectLayer`) → R13.
+- **F18 Gap.** The config is read again from disk many times after the door (`loadInitConfig`, `readReposFile`, `projectOurs`, `withMemoryChanges`, which ignores a failed load), so one rename at the door is not enough → R2.
+- **F19 Gap.** A machine with no local config, in a checkout, reads the published config through `takeCheckoutInstallation` and `parseProjectDoc`. While the bucket is old it would be told to run the command it is running → R2.
+- **F20 Gap.** Repo settings with no recorded generation go through `publishedLayerRefusal`, which advises a rollback → R12.
+- **F21 Gap.** `config show` names its always-present keys in strings (`ensure("profile")`), which neither the compiler nor a search for a field name finds → T1.
 
 ## Decisions
 
@@ -55,18 +59,25 @@ One capability, so no capability map: neither half can ship without the other an
 ## Resolutions
 
 - **R1.** Same window as every earlier policy bump, named by `update`'s existing in-flight line. The spec's "not affected" becomes: its record, ledger and counters are not touched; a model call or a proxied git call may be refused until the service is moved.
-- **R2.** `update`, `setup` and `restore` rename the project config and the repo settings as text. In memory first, so the version fence, `--check` and `--plan-only` read a renamed config. Then on disk: after the fence and before the pin, with a backup and one printed line. The bucket's copy and the merge base are renamed in memory for the merge, but "is there anything to publish" compares with the bucket's **original** bytes, so the renamed document is written. A repo-settings publish whose only change is the renamed keys is not an executable change and needs no `--executable-changes`. A document holding both keys is refused, naming both.
+- **R2.** `update`, `setup` and `restore` rename the project config and the repo settings as text, in three places:
+  - **On read.** One switch, on for these three commands only, makes `localcfg`'s read of the config, the read of the repo settings file, and the reads of the two published documents rename in memory. Every later read in the command gets the new names, so the fence, `--check`, `--plan-only`, the pin and a checkout with no local config all work. For every other command the switch is off and an old key is refused.
+  - **On disk.** After the fence and before the pin, with a backup and one printed line.
+  - **On publish.** "Is there anything to publish" compares with the bucket's **original** bytes, so the renamed document is written.
+
+  The repo settings' executable gate is not skipped: both sides are renamed, then the unchanged `executableChanges` compares them. A document holding both keys is refused, naming both and the file or bucket object to edit; for a published one it names `fugaro config rollback`.
 - **R3.** `update`'s list and the release notes say: fix the default branch first, then open branches, then run `fugaro update` again.
 - **R4.** The refusal is the existing `CLISkewCarried` sentence, which already names `fugaro update`.
 - **R5.** A `fugaro.yaml` with old keys is refused with one problem per key, all of them at once, each at its own line.
 - **R6.** Identifiers for the two renamed things are renamed. Identifiers for the kept cloud names stay: `ProfileJob…`, `ClassProfileJob`, `LabelProfile`, `ProfileJobAxis` and the `profile` member of `internal/identitywire`. A naming test holds the split.
 - **R7.** Go names: `config.Profile` becomes `config.Template`, `Workflow.Profile` and `Config.Profile` become `Template`, `ProjectRepos.Profiles` and `DefaultProfile` become `Templates` and `DefaultTemplate`. `config.JobProfile` becomes `config.JobShape`, `Workflow.JobProfile` becomes `JobShape`, `projectpolicy.Profile`, `Policy.Profiles` and `ProfileFor` become `JobShape`, `JobShapes` and `JobShapeFor`, and `localcfg.Config.Profiles` becomes `JobShapes`.
 - **R8.** None of this may be released in part: a release is cut only with P1, T1, S1 and U1 all on `main`.
-- **R9.** `profiles` is a retired key of the project config, not an unknown one: `retiredTopLevel` and `retiredProjectKey` name it, `withoutUnknownKeys` keeps it for the read to refuse, and no write carries it back. Every reader refuses it by name.
+- **R9.** `profiles` is refused by name in the project config, never set aside and never cut. `retiredTopLevel` names it, `withoutUnknownKeys` keeps it for the parse to refuse, and `splitForWrite` and `withBaseUnknownKeys` never carry it back. **`retiredProjectKey` does not name it:** that predicate cuts a key in silence, so a rollback or a merge would publish a config with no job shapes.
 - **R10.** The machine-only path renames this machine's two files too. So does an agent's session once the published documents are already renamed: the files are this machine's own, as for `rewriteLocalBudgetMode`.
 - **R11.** Every read of the policy node that `update` makes before its policy stage carries the node forward (`DecodeCarriedForward`).
-- **R12.** `restore` renames like `update`. `config rollback` to a generation with an old key is refused: `generation N is from before the rename: choose a later one`.
+- **R12.** `restore` renames like `update`. `config rollback` to a generation of either document with an old key is refused: `generation N is from before the rename: choose a later one`. When no later one exists the way out is `fugaro update`, and the messages that advise a rollback over an old key say that instead.
 - **R13.** A task stored before the update and started after it ends `config_invalid` if its repo settings hold an old key, and is launched again. The spec accepts this for paused runs; it holds for every stored task.
+- **R14.** The merge base is history, not a config in use: `cfgSession.base` and the publish's own base read always rename it in memory, in every command. Otherwise a second machine sees both keys added on both sides, and a one-sided change becomes a conflict.
+- **R15.** The agent's check of the published documents reads the default bucket of the GCP project, never the file's own `bucket_url`, which the agent can edit (as `readAgentView` does).
 
 ## Open tensions
 
