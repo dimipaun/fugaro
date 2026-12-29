@@ -39,6 +39,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -1409,6 +1410,32 @@ func TestInfraTheKeysetExpiryIsAlerted(t *testing.T) {
 	channels, _ := tfAttr(policy, "notification_channels")
 	if !strings.Contains(channels, "google_monitoring_notification_channel.email") {
 		t.Errorf("the expiry alert notifies %s, want the email channel this root creates: an alert nobody receives is a set that lapses unnoticed (O7)", channels)
+	}
+}
+
+// TestInfraTheRotationIsAlertedAndSomethingCallsTheService: the signer writes
+// its warnings while it answers a request, so the reminder is a policy that
+// matches the line and a check that makes the request.
+func TestInfraTheRotationIsAlertedAndSomethingCallsTheService(t *testing.T) {
+	policy := tfBlock(t, `resource "google_monitoring_alert_policy" "rotation_due"`)
+	matched := tfNested(t, tfNested(t, policy, "conditions"), "condition_matched_log")
+	filter, _ := tfAttr(matched, "filter")
+	filter = strings.ReplaceAll(filter, `\"`, `"`)
+	for _, want := range []string{`resource.labels.service_name="${var.service}"`, `jsonPayload.event="rotation_due"`} {
+		if !strings.Contains(filter, want) {
+			t.Errorf("the rotation alert's filter does not name %s (it is %s), so the signer's line reaches nobody", want, filter)
+		}
+	}
+	if channels, _ := tfAttr(policy, "notification_channels"); !strings.Contains(channels, "google_monitoring_notification_channel.email") {
+		t.Errorf("the rotation alert notifies %s, want the email channel this root creates", channels)
+	}
+
+	check := tfBlock(t, `resource "google_monitoring_uptime_check_config" "signer"`)
+	if path, _ := tfAttr(tfNested(t, check, "http_check"), "path"); path != strconv.Quote(RouteJWKS) {
+		t.Errorf("the uptime check calls %s, want %s: a route the service does not answer still warns, but reads as an outage", path, RouteJWKS)
+	}
+	if target := tfNested(t, check, "monitored_resource"); !strings.Contains(target, "google_cloud_run_v2_service.signer.uri") {
+		t.Errorf("the uptime check calls %s, want the signer's own address", target)
 	}
 }
 

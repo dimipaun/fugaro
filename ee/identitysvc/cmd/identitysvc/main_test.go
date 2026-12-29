@@ -457,11 +457,11 @@ func TestRoutesAnswerEveryDocument(t *testing.T) {
 
 type noListKey struct{ identitysvc.SymmetricKMS }
 
-// TestWarnExpiringSurvivesACallerThatHangsUp: a dropped request must not use up
+// TestWarnBeforeSurvivesACallerThatHangsUp: a dropped request must not use up
 // the hour's one warning.
-func TestWarnExpiringSurvivesACallerThatHangsUp(t *testing.T) {
+func TestWarnBeforeSurvivesACallerThatHangsUp(t *testing.T) {
 	var out bytes.Buffer
-	h := warnExpiring(http.NotFoundHandler(), func(ctx context.Context) (int, error) { return 3, ctx.Err() }, 30, &out)
+	h := warnBefore(http.NotFoundHandler(), keySetExpiring(func(ctx context.Context) (int, error) { return 3, ctx.Err() }, 30), &out)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx))
@@ -470,9 +470,9 @@ func TestWarnExpiringSurvivesACallerThatHangsUp(t *testing.T) {
 	}
 }
 
-// TestWarnExpiringWritesTheAlertsLine: the line carries what the alert's filter
+// TestWarnBeforeWritesTheAlertsLine: the line carries what the alert's filter
 // matches, once an hour, and only inside the window.
-func TestWarnExpiringWritesTheAlertsLine(t *testing.T) {
+func TestWarnBeforeWritesTheAlertsLine(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		left  int
@@ -487,8 +487,8 @@ func TestWarnExpiringWritesTheAlertsLine(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
 			served := 0
-			h := warnExpiring(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { served++ }),
-				func(context.Context) (int, error) { return tc.left, tc.err }, 30, &out)
+			h := warnBefore(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { served++ }),
+				keySetExpiring(func(context.Context) (int, error) { return tc.left, tc.err }, 30), &out)
 			for range 2 {
 				h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
 			}
@@ -504,6 +504,39 @@ func TestWarnExpiringWritesTheAlertsLine(t *testing.T) {
 			var line struct{ Severity, Event string }
 			if err := json.Unmarshal(out.Bytes(), &line); err != nil || line.Severity != "WARNING" || line.Event != "keyset_expiring" {
 				t.Errorf("the line is %s, and the alert matches severity WARNING and event keyset_expiring (%v)", out.String(), err)
+			}
+		})
+	}
+}
+
+// TestRotationDueWarnsBeforeTheKeysPeriodEnds: the warning starts 14 days before
+// the key's 90 are up, and goes on until the key is rotated.
+func TestRotationDueWarnsBeforeTheKeysPeriodEnds(t *testing.T) {
+	started := time.Date(2026, time.December, 29, 0, 16, 26, 0, time.UTC)
+	for _, tc := range []struct {
+		name string
+		day  int
+		warn bool
+	}{
+		{"a new key", 0, false},
+		{"the day before the window", 75, false},
+		{"the window's first day", 76, true},
+		{"past the period", 100, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			now := func() time.Time { return started.AddDate(0, 0, tc.day) }
+			warnBefore(http.NotFoundHandler(), rotationDue(started, now), &out).
+				ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+			if !tc.warn {
+				if out.Len() != 0 {
+					t.Fatalf("day %d wrote %s", tc.day, out.String())
+				}
+				return
+			}
+			var line struct{ Severity, Event string }
+			if err := json.Unmarshal(out.Bytes(), &line); err != nil || line.Severity != "WARNING" || line.Event != "rotation_due" {
+				t.Errorf("day %d wrote %q, and the alert matches severity WARNING and event rotation_due (%v)", tc.day, out.String(), err)
 			}
 		})
 	}
