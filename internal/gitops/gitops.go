@@ -173,7 +173,21 @@ type Repo struct {
 	// (a core.fsmonitor command or a filter driver an agent wrote into
 	// .git/config), whether they come from the process or from Env.
 	StripEnv []string
+	// fence and confined are set by confine alone.
+	fence    []string
+	confined bool
 }
+
+// confine is r for git commands that a live agent can make run its own: they
+// start under fence, with no credential in their environment.
+func (r *Repo) confine(fence []string) *Repo {
+	c := *r
+	c.fence, c.confined = fence, true
+	return &c
+}
+
+// confinedEnv is an allow-list: the runner's environment holds secrets the agent does not have.
+var confinedEnv = []string{"HOME", "PATH", "TMPDIR", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT", "GIT_NO_LAZY_FETCH"}
 
 // Open returns the checkout at dir.
 func Open(dir string, env []string) (*Repo, error) {
@@ -321,6 +335,12 @@ func (r *Repo) Environ() []string { return r.processEnv() }
 // processEnv is the environment of every git call: the process's, then Env.
 func (r *Repo) processEnv() []string {
 	env := append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"), r.Env...)
+	if r.confined {
+		return slices.DeleteFunc(append(env, "GIT_NO_LAZY_FETCH=1"), func(kv string) bool {
+			k, _, _ := strings.Cut(kv, "=")
+			return !slices.Contains(confinedEnv, k)
+		})
+	}
 	// A provider key (FUGARO_PROVIDER_KEY_*) is the gateway's alone, and the
 	// budget marker is the run's: no git call, and nothing git runs, ever sees
 	// either, whatever StripEnv says. The marker is a secret as soon as the
@@ -426,7 +446,7 @@ func (r *Repo) gitRun(ctx context.Context, env, prefix []string, in io.Reader, o
 	cmd.Stdin = in
 	var stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = out, &stderr
-	err = cmd.Run()
+	err = runCmd(ctx, cmd, r.fence)
 	if err != nil && errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil && cmd.ProcessState != nil && cmd.ProcessState.Success() {
 		// git itself exited 0; WaitDelay fired only because a leaked
 		// descendant still held the output pipe open. git had already
@@ -759,13 +779,47 @@ func (r *Repo) Worktree(ctx context.Context, rev, dir string) error {
 	if _, err := r.git(ctx, withLFSFiltersOff("fetch", "--quiet", "origin", rev)...); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(dir); err != nil {
-		return fmt.Errorf("removing %s before adding it as a worktree: %w", dir, err)
+	return r.addWorktree(ctx, "FETCH_HEAD", dir)
+}
+
+// LocalWorktree adds sha, a commit already in the checkout, as a detached
+// worktree at dir, replacing what is there. It fetches nothing, and LFS files
+// stay pointers. git runs under fence, an argv prefix that may be empty, with
+// no credential: a live agent can plant a command after Harden looked.
+func (r *Repo) LocalWorktree(ctx context.Context, fence []string, sha, dir string) error {
+	if !ValidCommitSHA(sha) {
+		return fmt.Errorf("adding a worktree at %s: not a full commit hash", safetext.OneLine(sha))
 	}
-	if _, err := r.git(ctx, "worktree", "prune"); err != nil {
+	return r.confine(fence).addWorktree(ctx, sha, dir)
+}
+
+func (r *Repo) addWorktree(ctx context.Context, rev, dir string) error {
+	if err := r.removeWorktree(ctx, dir); err != nil {
 		return err
 	}
-	_, err := r.git(ctx, withLFSFiltersOff("worktree", "add", "--quiet", "--detach", dir, "FETCH_HEAD")...)
+	// The agent can write refs/replace and a sparse checkout: another tree, or part of one.
+	_, err := r.git(ctx, withLFSFiltersOff("-c", "core.sparseCheckout=false", "--no-replace-objects", "worktree", "add", "--quiet", "--detach", dir, rev)...)
+	return err
+}
+
+// RemoveWorktree removes the worktree at dir and its administration. A dir
+// that is no worktree, or is not there, is no error. git runs as LocalWorktree's
+// does, and a cancelled ctx does not stop it.
+func (r *Repo) RemoveWorktree(ctx context.Context, fence []string, dir string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), removeWorktreeTimeout)
+	defer cancel()
+	return r.confine(fence).removeWorktree(ctx, dir)
+}
+
+const removeWorktreeTimeout = 30 * time.Second
+
+func (r *Repo) removeWorktree(ctx context.Context, dir string) error {
+	if err := os.RemoveAll(dir); err != nil {
+		return fmt.Errorf("removing the worktree %s: %w", dir, err)
+	}
+	// A git killed inside `worktree add` leaves its entry locked, and prune skips those; unlock fails when there is none.
+	_, _ = r.git(ctx, "worktree", "unlock", dir)
+	_, err := r.git(ctx, "worktree", "prune")
 	return err
 }
 

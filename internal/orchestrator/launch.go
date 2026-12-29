@@ -833,9 +833,13 @@ func (d Starter) launch(ctx context.Context, s State, spec Spec, runID, intentID
 		return s, fmt.Errorf("%w: item %q: this starter has no follow-up launcher", ErrInvalid, safetext.OneLine(spec.ItemID))
 	}
 	w, _ := s.Item(spec.ItemID)
-	err := d.FollowUp.LaunchFollowUp(ctx, FollowUpRequest{Item: w, RunID: runID, Spec: spec})
+	own := runIDsOf(s, w)
+	if w.Escalation != nil {
+		own = append(own, w.Escalation.RunID)
+	}
+	err := d.FollowUp.LaunchFollowUp(ctx, FollowUpRequest{Item: w, RunID: runID, Spec: spec, Retry: retries(s, spec.ItemID, intentID), Own: own})
 	if errors.Is(err, ErrFollowUpRefused) {
-		return d.abandon(ctx, s, Action{ItemID: spec.ItemID, IntentID: intentID, Reason: safetext.OneLine(err.Error())}, now)
+		return d.abandon(ctx, s, Action{ItemID: spec.ItemID, IntentID: intentID, Reason: safetext.OneLine(strings.TrimPrefix(err.Error(), ErrFollowUpRefused.Error()+": "))}, now)
 	}
 	if errors.Is(err, ErrFollowUpBusy) {
 		if it, ok := openIntentOf(s, spec.ItemID); ok && now.Sub(it.At) >= followUpBusyLimit {
@@ -843,6 +847,18 @@ func (d Starter) launch(ctx context.Context, s State, spec Spec, runID, intentID
 		}
 	}
 	return d.refused(ctx, s, spec, intentID, now, err)
+}
+
+// retries reports whether an intent is a further attempt under its approval. A
+// release bump is none: it starts on a pull request whatever moved it.
+func retries(s State, itemID, intentID string) bool {
+	for _, it := range s.Intents {
+		if it.ID == intentID {
+			attempts, _, _ := approvalAttempts(s, itemID, it.ApprovalAt)
+			return slices.IndexFunc(attempts, func(a Intent) bool { return a.ID == intentID }) > 0
+		}
+	}
+	return false
 }
 
 // refused blocks the item of a launch refused as ItemRefused and hands back
@@ -871,6 +887,7 @@ func (d Starter) pins(ctx context.Context, s State, w WorkItem) ([]string, []Pub
 		if err != nil {
 			return nil, err
 		}
+		rec = usableIn(up.Phase, rec)
 		records[up.ID] = rec
 		return rec, nil
 	}
@@ -924,7 +941,7 @@ func (d Starter) pins(ctx context.Context, s State, w WorkItem) ([]string, []Pub
 		if !ok {
 			return nil, nil, fmt.Errorf("its upstream %s is not an item", id)
 		}
-		if up.Phase != PhaseReview && up.Phase != PhaseDone {
+		if up.Phase != PhaseRunning && up.Phase != PhaseReview && up.Phase != PhaseDone {
 			return nil, nil, fmt.Errorf("its upstream %s is %s", id, up.Phase)
 		}
 		if slices.ContainsFunc(inputs, func(in PublicationInput) bool { return in.Name == name }) {
@@ -935,7 +952,7 @@ func (d Starter) pins(ctx context.Context, s State, w WorkItem) ([]string, []Pub
 			return nil, nil, err
 		}
 		if rec == nil {
-			return nil, nil, fmt.Errorf("its upstream %s has no ready run", id)
+			return nil, nil, fmt.Errorf("its upstream %s has no run to take %s from", id, name)
 		}
 		p, found, err := rec.FindPublication(name)
 		if err != nil {

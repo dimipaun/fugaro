@@ -397,7 +397,7 @@ func newRunsShowCmd() *cobra.Command {
 			"reported as one that could not be read (limits_read false) rather than as a chain\n" +
 			"that bounds nothing (limits_read true, an empty limits).\n\n" +
 			"--json prints {version, repo, run, status, outcome, pr, chain, run_count,\n" +
-			"enforced, limits_read, limits[], halt, waits_on[], bumped[]}: status is the run as runs ls judges\n" +
+			"enforced, limits_read, limits[], halt, waits_on[], superseded[], bumped[]}: status is the run as runs ls judges\n" +
 			"it, outcome the record's ending (absent while the run is going) and pr the\n" +
 			"pull request the run is on (absent when there is none), each limit a\n" +
 			"{dimension, limit, used, remaining, source} whose amounts are in the\n" +
@@ -485,6 +485,7 @@ func runRunsShow(cmd *cobra.Command, o *runsShowOptions, ref string) error {
 		doc.InheritedVerify = inheritedVerifyOf(rec, red)
 		doc.showInherited = runner.ShownInherited(rec, rec.Verify) != nil
 		doc.WaitsOn, doc.Bumped = waitsOnOf(rec, red), bumpedOf(rec, red)
+		doc.Superseded = supersededOf(ctx, env, rec, red)
 	}
 	// A paused run's cause is on the credentials service's own node and nowhere
 	// the runs bucket holds (contract-pause, C3), so the node is read here, once,
@@ -585,6 +586,15 @@ type runsShowDoc struct {
 	// upstreams the run built on and the prerelease pins it replaced.
 	WaitsOn []runstore.WaitsOn `json:"waits_on,omitempty"`
 	Bumped  []runstore.Bump    `json:"bumped,omitempty"`
+	// Superseded is read off the upstreams' records now, not this run's.
+	Superseded []SupersededPin `json:"superseded,omitempty"`
+}
+
+// SupersededPin is a waits_on version whose upstream now holds another, By.
+type SupersededPin struct {
+	Publication string `json:"publication"`
+	Version     string `json:"version"`
+	By          string `json:"by"`
 }
 
 // PausedRun is what `runs show` prints about a run the credentials service
@@ -734,6 +744,9 @@ func printRunsShow(w io.Writer, doc *runsShowDoc) error {
 		fmt.Fprintf(w, "Waits on: %s#%d (publication %s %s)\n",
 			safetext.Field(u.Repo), u.PR, safetext.Field(u.Publication), safetext.Field(u.Version))
 	}
+	for _, p := range doc.Superseded {
+		fmt.Fprintf(w, "Superseded: %s %s by %s\n", safetext.Field(p.Publication), safetext.Field(p.Version), safetext.Field(p.By))
+	}
 	if err := writeChainLimits(w, &doc.ChainLimits); err != nil {
 		return err
 	}
@@ -778,6 +791,41 @@ func waitsOnOf(rec *runstore.Record, red func(string) string) []runstore.WaitsOn
 	for i := range out {
 		u := &out[i]
 		u.Repo, u.Publication, u.Version, u.Run = red(u.Repo), red(u.Publication), red(u.Version), red(u.Run)
+	}
+	return out
+}
+
+// supersededOf is rec's pins whose upstream holds another version now (D5502),
+// redacted like waitsOnOf. An upstream it cannot read, or this caller has no
+// role in, adds nothing: the note is a courtesy.
+func supersededOf(ctx context.Context, env *cloudEnv, rec *runstore.Record, red func(string) string) []SupersededPin {
+	ctx = withoutCheckout(ctx)
+	// upstreamRecord's own warning is about a daemon's waiting dependents.
+	view := &orchestratorRunView{bucket: env.bucket.Bucket, env: env, warn: io.Discard}
+	var out []SupersededPin
+	for _, u := range rec.WaitsOn {
+		if slices.ContainsFunc(rec.Bumped, func(b runstore.Bump) bool { return b.Name == u.Publication && b.From == u.Version }) {
+			continue
+		}
+		slug, err := env.repoSlug(u.Repo, checkoutOf(ctx, u.Repo))
+		if err != nil {
+			continue
+		}
+		repo, ok := accessRunRepo(slug, u.Repo)
+		if !ok || requireAccess(ctx, env, accesslib.ActionViewRepo, repo, "nothing was read") != nil {
+			continue
+		}
+		up, err := view.upstreamRecord(ctx, u.Repo, []string{u.Run})
+		// A ready run older than the pin's own supersedes nothing.
+		if err != nil || up == nil || up.RunID < u.Run {
+			continue
+		}
+		p, found, err := up.FindPublication(u.Publication)
+		if err != nil || !found || p.Version == u.Version ||
+			p.Status != runstore.PublicationPublished && p.Status != runstore.PublicationReused {
+			continue
+		}
+		out = append(out, SupersededPin{Publication: red(u.Publication), Version: red(u.Version), By: red(p.Version)})
 	}
 	return out
 }

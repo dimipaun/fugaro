@@ -30,3 +30,20 @@ func TestReportPublicationLines(t *testing.T) {
 		t.Errorf("report does not hold\n%s\ngot:\n%s", want, got)
 	}
 }
+
+// TestReportPublicationKeptReason: an entry kept after a later publish failed
+// says so; a failed one's reason stays in the record.
+func TestReportPublicationKeptReason(t *testing.T) {
+	rec := &runstore.Record{RunID: "20261101-150000-c3c3", Outcome: runstore.OutcomeReady, Publications: []runstore.Publication{
+		{Name: "web", Version: "1.2.0", Status: runstore.PublicationPublished, Reason: "the final commit was not published: @someone"},
+		{Name: "api", Version: "1.1.0", Status: runstore.PublicationReused, Reason: "kept"},
+		{Name: "cli", Status: runstore.PublicationFailed, Reason: "exited 3"},
+	}}
+	got := Report(rec, "loc", nil)
+	want := "- `web` `1.2.0` `published`: `the final commit was not published: @someone`\n" +
+		"- `api` `1.1.0` `reused`: `kept`\n" +
+		"- `cli` - `failed`\n\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("report does not hold\n%s\ngot:\n%s", want, got)
+	}
+}

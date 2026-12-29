@@ -1038,7 +1038,8 @@ func ShownInherited(rec *runstore.Record, own []verify.Record) *runstore.Inherit
 // PublicationLines is one `name version status` line per publication of a
 // record, in its order, each value through esc. The record is a file the run's
 // job wrote, so a name listed twice keeps both entries, marked: neither is the
-// one to believe.
+// one to believe. A usable entry's reason follows it: a later commit was not
+// published.
 func PublicationLines(pubs []runstore.Publication, esc func(string) string) []string {
 	seen := map[string]int{}
 	for _, p := range pubs {
@@ -1057,6 +1058,9 @@ func PublicationLines(pubs []runstore.Publication, esc func(string) string) []st
 		lines[i] = show(p.Name) + " " + show(p.Version) + " " + show(string(p.Status))
 		if seen[safetext.Field(p.Name)] > 1 {
 			lines[i] += " (name listed more than once)"
+		}
+		if publicationGood(p) && safetext.Field(p.Reason) != "" {
+			lines[i] += ": " + esc(p.Reason)
 		}
 	}
 	return lines

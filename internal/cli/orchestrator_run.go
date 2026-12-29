@@ -895,8 +895,16 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 	if tok := orchestratorIdentityToken(orchestratorIdentityOf(d.lc)); tok != nil {
 		d.env.ciIdentity = func(ctx context.Context, _ string) (string, error) { return tok(ctx) }
 	}
+	triage := orchestratorTriageSeams(d)
 	d.launcher = &orchestratorLauncher{
 		env: d.env, stderr: d.warn, started: d.launched,
+		pullRequest: func(ctx context.Context, repo string, pr int) (gitprov.PRInfo, error) {
+			prov, err := triage.Read.(*orchestratorTriage).provider(ctx, repo)
+			if err != nil {
+				return gitprov.PRInfo{}, err
+			}
+			return prov.PullRequest(ctx, pr)
+		},
 		// The ticket behind an item is read through the installation's
 		// credentials service (B9, D2720), and the one write a launch may
 		// make under the state — putting an item whose issue was edited back
@@ -973,7 +981,7 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		// exhausted chain with nobody told whether anything resumes it.
 		// On a Mac, what a person has to act on is a desktop notification too.
 		Notifier: d.desktop,
-		Triage:   orchestratorTriageSeams(d),
+		Triage:   triage,
 		// Rungs 0 to 2, and nothing unless escalation.enabled is on.
 		Ladder: ladder,
 		// The labels of the pull requests the runs it launched opened (F25, T7):
@@ -2082,7 +2090,9 @@ func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orch
 // upstreamRecord is orchestrator.UpstreamRead over the runs bucket (F21). The
 // pull request is the one the newest of the item's runs that names one names;
 // the pull-request index adds the runs on it the state never recorded, and each
-// is believed only as far as its own record agrees (D2963).
+// is believed only as far as its own record agrees (D2963). With no ready run
+// there it answers the running one of the item's newest run, or of a later run
+// on that run's pull request: an earlier attempt's may be a killed run's (R7).
 //
 // shortcut: a run whose index entry is gone is not seen (D2964); scan the
 // recent runs beside the index if that ever picks a stale record.
@@ -2119,7 +2129,7 @@ func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, r
 		rec.RunID = id
 		return rec, nil
 	}
-	slug, pr := "", 0
+	slug, pr, from := "", 0, ""
 	for _, id := range ids {
 		s, run, err := runstore.Locate(ctx, v.bucket, id)
 		if errors.Is(err, runstore.ErrNotFound) || err == nil && s != wantSlug {
@@ -2133,13 +2143,14 @@ func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, r
 			return nil, err
 		}
 		if rec != nil {
-			slug, pr = s, rec.PR.Number
+			slug, pr, from = s, rec.PR.Number, id
 			break
 		}
 	}
 	if pr == 0 {
 		return nil, nil
 	}
+	newest := ids[0]
 	entries, err := runstore.ListPRIndex(ctx, v.bucket, slug, pr, func(format string, a ...any) {
 		fmt.Fprintf(v.warn, format+"\n", a...)
 	})
@@ -2151,16 +2162,23 @@ func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, r
 	}
 	slices.Sort(ids)
 	slices.Reverse(ids)
+	var running *runstore.Record
 	for _, id := range slices.Compact(ids) {
 		rec, err := record(slug, id)
 		if err != nil {
 			return nil, err
 		}
-		if rec != nil && rec.PR.Number == pr && rec.Status == runstore.StatusSucceeded && rec.Outcome == runstore.OutcomeReady {
+		if rec == nil || rec.PR.Number != pr {
+			continue
+		}
+		if rec.Status == runstore.StatusSucceeded && rec.Outcome == runstore.OutcomeReady {
 			return rec, nil
 		}
+		if running == nil && from == newest && id >= newest && rec.Status == runstore.StatusRunning {
+			running = rec
+		}
 	}
-	return nil, nil
+	return running, nil
 }
 
 // pauseNode reads the node the credentials service recorded for a run that

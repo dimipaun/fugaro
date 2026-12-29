@@ -1419,9 +1419,16 @@ func (c *Config) choiceRefProblem(name string) string {
 // Which account a run holds is this key's and the stage keys' answer and
 // nothing else's: neither a repository's file nor the project layer may name
 // one (DefaultClaudeAccount's comment), so the answer is total here.
+//
+// Where the credentials service serves runs by a routing table, no run holds
+// it: no source kind reads it, and a pool may not list it
+// (config.ValidCredentialRef).
 func (c *Config) RunsOnDefaultClaudeAccount() bool {
 	if c == nil {
 		return true
+	}
+	if c.CredentialsService != nil && len(c.ModelRouting) > 0 {
+		return false
 	}
 	if name := c.DefaultClaudeAccount; name == "" || name == config.DefaultClaudeAccount {
 		return true

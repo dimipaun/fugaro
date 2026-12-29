@@ -5793,6 +5793,9 @@ func (r *run) agentLoop(ctx context.Context) {
 		if add := followup.RulingAddendum(r.ownerRulings(), f.nonce, r.redactor()); add != "" {
 			tail += "\n\n" + add
 		}
+		if add := followup.PersonCommitsAddendum(f.personCommits, f.personCommitsUnsure, r.redactor()); add != "" {
+			tail += "\n\n" + add
+		}
 	}
 	reviewPrompt := func() string {
 		return ReviewPrompt(r.cfg.Agent.Review, r.reviewFile, rev, size, unread, r.reviewerPersona()) + tail

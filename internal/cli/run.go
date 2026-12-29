@@ -1229,6 +1229,10 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 			}
 			text = findings + text
 		}
+		// A review's findings and --promote's text are not the person's words.
+		if o.reviewRun == "" && (o.ownerRuled != "" || text != "" && o.promote == "") {
+			ctx = withPersonInstructed(ctx)
+		}
 		slug, spec, reused, err = prSpec(ctx, env, o, text, total, cmd.ErrOrStderr())
 		// A stored task that is this same launch keeps what it was launched
 		// with, and a fresh one carries the two fields now: a follow-up
@@ -1420,6 +1424,7 @@ func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, war
 		failed(err)
 		return
 	}
+	fmt.Fprintln(warn, "If it fails, a running orchestrator retries it once, unless the pull request has moved on.")
 	appendAudit(ctx, t.db, t.id, orchestrator.ChangeEntries(t.node.Path(), state, next, orchestrator.ActorPerson), warn)
 }
 
@@ -3773,8 +3778,8 @@ func resolvedRefConfig(env *cloudEnv, spec *task.Spec, data []byte) *config.Conf
 }
 
 // forgeRefConfig is cascadeRefConfig for a launch with no checkout: the same
-// document, read at the forge as the job decision reads it. Only
-// slipCredentialNames asks it.
+// document, read at the forge as the job decision reads it. slipCredentialNames,
+// launchRunModels and launchSelectorModel ask it.
 func forgeRefConfig(ctx context.Context, env *cloudEnv, spec *task.Spec) *config.Config {
 	if spec.Ref == "" || checkoutRoot(ctx, spec.Repo) != "" {
 		return nil
@@ -5645,6 +5650,19 @@ func unservedProfileFix(ctx context.Context, env *cloudEnv, spec *task.Spec) str
 	return projectpolicy.ProfileToAdd(p.Profiles)
 }
 
+type personInstructedKey struct{}
+
+// withPersonInstructed marks this one launch as asked for in a person's own
+// words. On the context, so that a launcher that says nothing writes no mark.
+func withPersonInstructed(ctx context.Context) context.Context {
+	return context.WithValue(ctx, personInstructedKey{}, true)
+}
+
+func personInstructed(ctx context.Context) bool {
+	marked, _ := ctx.Value(personInstructedKey{}).(bool)
+	return marked
+}
+
 // launchRun starts spec's execution, stored under slug, at most once, however many CLIs race
 // on the same run ID (design §4.7, Review Focus 1):
 //
@@ -6223,7 +6241,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	}
 	// The backend the launch actually used, from the seam, as above: be is
 	// env.be, or this machine's Docker for a local launch.
-	l := &runstore.Launch{Version: 1, RunID: spec.RunID, Backend: launchBackend(be), Execution: ref.Name, Job: ref.Job, LogURL: ref.LogURL, LaunchedBy: spec.RequestedBy, PlanTask: spec.PlanTask, LaunchedAt: now.UTC()}
+	l := &runstore.Launch{Version: 1, RunID: spec.RunID, Backend: launchBackend(be), Execution: ref.Name, Job: ref.Job, LogURL: ref.LogURL, LaunchedBy: spec.RequestedBy, PlanTask: spec.PlanTask, LaunchedAt: now.UTC(), PersonInstructed: personInstructed(ctx)}
 	if err := s.WriteLaunch(hctx, l); errors.Is(err, runstore.ErrExists) {
 		theirs, rerr := s.ReadLaunch(hctx)
 		if rerr != nil {
@@ -6903,7 +6921,7 @@ func slipCredentialNames(ctx context.Context, env *cloudEnv, spec *task.Spec) ([
 			len(chainGrantSources(env.routes(ctx), launchRunModels(ctx, env, spec), spec.Repo)) == 0 {
 			// The service refuses every call of a slip that covers no source,
 			// where a run with no slip is served the project's own.
-			return nil, "no source of its models can be named without a checkout"
+			return nil, "no source of its models can be named: no model it is known to call is in model_routing"
 		}
 	}
 	if co == nil {
@@ -6963,13 +6981,12 @@ func launchCraftModelLayers(env *cloudEnv, co *config.Config) []craft.Layer {
 // disagree about what one configuration means.
 func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []string {
 	cfg := launchLevelsConfig(ctx, env, spec)
-	// A resume with no checkout takes its models from the file at the ref, where
-	// the project layer's apply: a resume with no grant leaves its pause unmarked
-	// and is refused at its launch (D5181).
-	if spec.Resumes != "" {
-		if co := forgeRefConfig(ctx, env, spec); co != nil {
-			cfg = co
-		}
+	// A launch with no checkout takes its models from the file at the ref, where
+	// the project layer's apply: one that knows none asks for no slip, and a pool
+	// serves only under a slip (D5181, #7365).
+	co := forgeRefConfig(ctx, env, spec)
+	if co != nil {
+		cfg = co
 	}
 	if cfg == nil {
 		return nil
@@ -6997,7 +7014,7 @@ func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []stri
 	add(spec.Overrides.Model)
 	// Alone and with no file read, these are not the run's models but the few
 	// this launch happens to know: a slip for them would refuse all the others.
-	if len(models) > 0 || launchFileConfig(ctx, env, spec) != nil {
+	if len(models) > 0 || co != nil || launchFileConfig(ctx, env, spec) != nil {
 		for _, model := range roles {
 			add(model)
 		}
@@ -7043,7 +7060,11 @@ func launchDiagnoseModel(ctx context.Context, env *cloudEnv, spec *task.Spec) st
 // none. It is no model of launchRunModels: a failed selector call leaves the
 // run its tests, so no gate may refuse a launch over it.
 func launchSelectorModel(ctx context.Context, env *cloudEnv, spec *task.Spec) string {
-	cfg := launchLevelsConfig(ctx, env, spec)
+	// The workflow's test_selection is the file's, wherever launchRunModels read it.
+	cfg := forgeRefConfig(ctx, env, spec)
+	if cfg == nil {
+		cfg = launchLevelsConfig(ctx, env, spec)
+	}
 	if cfg == nil {
 		return ""
 	}
@@ -7160,10 +7181,20 @@ func chainRequiresPool(table routing.Table, models []string, repo string) bool {
 }
 
 // requiresPool is chainRequiresPool for one launch. A resume never does: its
-// pool is the paused run's (D3191).
+// pool is the paused run's (D3191). A launch whose models could not be read
+// does where every entry of the table is the launcher's pool alone.
 func (e *cloudEnv) requiresPool(ctx context.Context, spec *task.Spec) bool {
-	return spec.Resumes == "" && e.lc != nil && len(e.lc.ModelRouting) > 0 &&
-		chainRequiresPool(e.routes(ctx), launchRunModels(ctx, e, spec), spec.Repo)
+	if spec.Resumes != "" || e.lc == nil || len(e.lc.ModelRouting) == 0 {
+		return false
+	}
+	table, models := e.routes(ctx), launchRunModels(ctx, e, spec)
+	if len(models) > 0 {
+		return chainRequiresPool(table, models, spec.Repo)
+	}
+	return len(table) > 0 && !slices.ContainsFunc(table, func(entry routing.Entry) bool {
+		// A pattern resolves to its own entry.
+		return !chainRequiresPool(table, []string{entry.Match}, spec.Repo)
+	})
 }
 
 // poolGate refuses a `--pool` no chain can resolve (CS12, D3176 as amended):

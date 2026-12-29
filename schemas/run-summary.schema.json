@@ -421,6 +421,18 @@
                 "minimum": 0
               },
               "description": "Comments left out, by reason."
+            },
+            "person_commits": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+              },
+              "description": "The branch's commits no run made, full names, oldest first; after a rewrite the old names and the new. Empty is none, absent is unknown."
+            },
+            "person_commits_unsure": {
+              "type": "boolean",
+              "description": "The list rests on a doubt (an unreadable record, a head no longer on the branch), so it may name a run's own commits."
             }
           }
         },

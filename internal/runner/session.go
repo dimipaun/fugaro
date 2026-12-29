@@ -436,6 +436,9 @@ func (r *run) prepareResume(ctx context.Context) error {
 		return fmt.Errorf("resuming run %s: %w: it paused at %s and %s is at %s, so this checkout is not the work in progress it pushed",
 			pausedID, runstore.ErrInvalidPause, rec.Checkpoint, r.spec.Branch, r.follow.startSHA)
 	}
+	if err := r.readPersonCommits(ctx, prevRec); err != nil {
+		return fmt.Errorf("resuming run %s: %w", pausedID, err)
+	}
 	res := r.restoreSession(ctx, paused, rec.Checkpoint)
 	if !res.Resumed {
 		return fmt.Errorf("resuming run %s: %w: %s", pausedID, runstore.ErrInvalidPause, res.Note)

@@ -93,3 +93,15 @@ func TestDoctorAccountInBundleUnread(t *testing.T) {
 		t.Error("the bundle's value was read in a coding agent's session")
 	}
 }
+
+// No route reaches the unsuffixed account, so its token is not asked for (#7363).
+func TestDoctorAccountInBundleAsksForNoDefaultUnderARoutingTable(t *testing.T) {
+	r := doctorRoutingRig(t, "credentials_service: { url: https://fugaro-credentials-abc-uc.a.run.app }\n"+doctorRoutingRepo+
+		"model_routing:\n  - {match: \"claude-*\", chain: [{kind: launcher-pool}]}\n")
+	bundleFixtureFor(t, r.sm, "aurora", []byte(config.AnthropicSecret+": "+credsValue(t, "k")+"\n"))
+
+	o, out := doctorRoutingOutput(t)
+	if cs := checksByID(o, doctorAccountInBundleID); len(cs) != 0 {
+		t.Fatalf("account-in-bundle = %+v, want no check:\n%s", cs, out)
+	}
+}

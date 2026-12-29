@@ -235,6 +235,47 @@ func TestARunLaunchRecordsAnItemOnlyIntoItsOwnDatabase(t *testing.T) {
 	}
 }
 
+// TestALaunchSaysItIsRetried: a launch recorded as a work item says on stderr
+// that it is retried, and one that was not recorded promises nothing.
+func TestALaunchSaysItIsRetried(t *testing.T) {
+	const line = "If it fails, a running orchestrator retries it once, unless the pull request has moved on.\n"
+	for _, c := range []struct {
+		name    string
+		adopted bool
+		extra   []string
+		want    int
+	}{
+		{"recorded", true, nil, 1},
+		{"recorded, --json", true, []string{"--json"}, 1},
+		{"not recorded", false, nil, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			if c.adopted {
+				adoptedBudget(t, f)
+			}
+			writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
+			args := append([]string{"run", "--repo", "acme/app", "--run-id", "20261201-120000-a1b2"}, c.extra...)
+			out, errOut, err := execute(t, append(args, "Fix the flaky test")...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := len(launchItems(t, f).WorkItems); n != c.want {
+				t.Fatalf("%d work items, want %d", n, c.want)
+			}
+			if n := strings.Count(errOut, line); n != c.want {
+				t.Errorf("stderr has the line %d times, want %d:\n%s", n, c.want, errOut)
+			}
+			if strings.Contains(out, "retries it once") {
+				t.Errorf("the line is on stdout:\n%s", out)
+			}
+			if len(c.extra) > 0 && !json.Valid([]byte(out)) {
+				t.Errorf("stdout is not one JSON document:\n%s", out)
+			}
+		})
+	}
+}
+
 // itemApprover is the person the seeded item's approval names: a name no launch
 // gives, so a case can tell an approval a person gave from the implicit one.
 const itemApprover = "the person who read it"

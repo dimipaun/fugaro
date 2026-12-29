@@ -1123,6 +1123,14 @@ func TestARunWithNoSlipIsServedTheProjectsSources(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("no slip and the launcher's pool alone: nothing to offer, not an unread state", func(t *testing.T) {
+		alone := chainFixture(t, routing.Table{{Match: testModel, Chain: []routing.Source{{Kind: routing.KindLauncherPool}}}}, pool)
+		w := alone.walk(t, callBody("no-slip"), nil)
+		if _, _, err := w.next(context.Background(), nil); !errors.Is(err, creds.ErrNoCandidates) {
+			t.Errorf("the walk answered %v, want ErrNoCandidates, which is refused as %s", err, ErrorNoCandidateCredentials)
+		}
+	})
 }
 
 // ---------------------------------------------------------------------------

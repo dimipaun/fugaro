@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -12,13 +13,32 @@ import (
 )
 
 // UpstreamRead is upstreamRecord: the newest ready, succeeded run record of
-// repo on the pull request the runs of one item opened or followed, and nil
-// where there is none (F21). It warns of its own errors.
+// repo on the pull request the runs of one item opened or followed, else the
+// running one of the item's newest run, and nil where there is none (F21, R7 of
+// docs/early-publish). Read it through usableIn. It warns of its own errors.
 type UpstreamRead func(ctx context.Context, repo string, runIDs []string) (*runstore.Record, error)
 
 // upstreamWait prefixes the crossPhases key of an item whose upstream is at
 // review or done but has nothing to build on yet. No reference holds a colon.
 const upstreamWait = "upstream:"
+
+// upstreamEarly prefixes the crossPhases key of one item and one running
+// upstream whose record already shows every publication the item takes from it.
+const upstreamEarly = "early:"
+
+func earlyKey(itemID, upstreamID string) string { return upstreamEarly + itemID + ":" + upstreamID }
+
+// usableIn is rec as an upstream in phase may be built on: a running one with a
+// pull request while the item runs, a ready one after, and otherwise none.
+func usableIn(phase Phase, rec *runstore.Record) *runstore.Record {
+	if rec == nil || (rec.Status == runstore.StatusRunning) != (phase == PhaseRunning) {
+		return nil
+	}
+	if phase == PhaseRunning && (rec.PR == nil || rec.PR.Number <= 0) {
+		return nil
+	}
+	return rec
+}
 
 const upstreamTransition = "-upstream"
 
@@ -62,8 +82,10 @@ func attemptLeft(s State, w WorkItem) bool {
 }
 
 // upstreamState reads what w's `@item:` and publications_from upstreams allow:
-// dead is why one never will be built on, and wait that one is not yet.
-func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]upstreamAnswer) (dead string, wait bool) {
+// dead is why one never will be built on, wait that one is not yet, and early
+// the running ones that already published all w takes from them.
+func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]upstreamAnswer) (dead string, wait bool, early []string) {
+	byItem := WorkItem{Context: w.Context}.Upstreams()
 	for _, id := range w.Upstreams() {
 		up, ok := c.state.Item(id)
 		if !ok {
@@ -71,12 +93,17 @@ func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]u
 		}
 		switch up.Phase {
 		case PhaseCancelled:
-			return id + " was cancelled", false
+			return id + " was cancelled", false, nil
 		case PhaseFailed:
 			if !attemptLeft(c.state, up) {
-				return id + " failed with no attempt left", false
+				return id + " failed with no attempt left", false, nil
 			}
 			continue
+		case PhaseRunning:
+			// A running run's head still moves, so `@item:` waits for review.
+			if slices.Contains(byItem, id) {
+				continue
+			}
 		case PhaseReview, PhaseDone:
 		default:
 			continue
@@ -105,10 +132,11 @@ func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]u
 			wait = true
 			continue
 		}
-		rec := got.rec
+		rec := usableIn(up.Phase, got.rec)
 		if rec == nil && len(names) == 0 {
 			wait = true
 		}
+		usable := true
 		for _, name := range names {
 			var p runstore.Publication
 			found := false
@@ -119,42 +147,141 @@ func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]u
 					found = false
 				}
 			}
+			published := found && (p.Status == runstore.PublicationPublished || p.Status == runstore.PublicationReused)
+			usable = usable && published
 			switch {
+			case up.Phase == PhaseRunning:
+				// Missing or failed is not dead: the run may still publish it.
 			case !found || p.Status == runstore.PublicationFailed:
-				return id + " has no publication " + name, false
-			case p.Status != runstore.PublicationPublished && p.Status != runstore.PublicationReused:
+				return id + " has no publication " + name, false, nil
+			case !published:
 				wait = true
 			}
 		}
+		if up.Phase == PhaseRunning && usable {
+			early = append(early, id)
+		}
 	}
-	return "", wait
+	return "", wait, early
+}
+
+const supersededEnd = "; the release bump will replace it"
+
+// supersededNoteRE is a whole note supersededNote wrote, the only one it replaces.
+var supersededNoteRE = regexp.MustCompile(`^[a-z0-9-]+ \S+ is superseded by \S+(, [a-z0-9-]+ \S+ is superseded by \S+)*` + supersededEnd + `$`)
+
+// supersededNote names the versions w's launch pinned that its upstreams have
+// since replaced, "" where none is (R8 of docs/early-publish). It answers false
+// where the note is to be left alone: another's, or an upstream's record does
+// not tell. It reads only what upstreamState read this cycle.
+func supersededNote(s State, w WorkItem, read map[string]upstreamAnswer) (string, bool) {
+	if w.Phase != PhaseRunning && w.Phase != PhaseReview || w.Note != "" && !supersededNoteRE.MatchString(w.Note) {
+		return "", false
+	}
+	if w.Bump != nil && w.Bump.Done {
+		return "", true
+	}
+	pinned := map[string]PublicationInput{}
+	for _, it := range s.Intents {
+		if IntentItem(it.ID) != w.ID || it.isBump() {
+			continue
+		}
+		for _, in := range it.PublicationInputs {
+			pinned[in.Name] = in
+		}
+	}
+	pairs := ""
+	for _, e := range w.PublicationsFrom {
+		id, name, _ := strings.Cut(e, ":")
+		in, ok := pinned[name]
+		if !ok {
+			continue
+		}
+		up, found := s.Item(id)
+		rec := usableIn(up.Phase, read[id].rec)
+		// A run id starts with its time: an older run's version replaces nothing.
+		if !found || rec == nil || rec.RunID < in.Run {
+			return "", false
+		}
+		p, found, err := rec.FindPublication(name)
+		if err != nil || !found || p.Status != runstore.PublicationPublished && p.Status != runstore.PublicationReused ||
+			!publicationVersionRE.MatchString(p.Version) {
+			return "", false
+		}
+		if p.Version == in.Version {
+			continue
+		}
+		pair := name + " " + in.Version + " is superseded by " + p.Version
+		if pairs != "" {
+			pair = ", " + pair
+		}
+		// A note cut at its limit would not be known as this rule's own again.
+		if over(pairs+pair+supersededEnd, MaxNoteRunes) {
+			break
+		}
+		pairs += pair
+	}
+	if pairs == "" {
+		return "", true
+	}
+	return cleanLine(pairs+supersededEnd, MaxNoteRunes), true
+}
+
+// writeNotes writes the notes the bound node has room for. One is optional, so
+// a refused note is dropped, and none grows the node past the compaction target,
+// where it would take the room of a write that matters.
+func (c *cycle) writeNotes(ctx context.Context, notes []Op) error {
+	next := c.state
+	var kept []Op
+	for _, op := range notes[:min(len(notes), MaxOps)] {
+		ops := append(slices.Clone(kept), op)
+		got, err := Apply(c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
+		if err != nil || stateBytes(got) > max(CompactTarget, stateBytes(next)) {
+			continue
+		}
+		next, kept = got, ops
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	return c.commit(ctx, next)
 }
 
 // upstream holds the bound node's items until their upstreams can be built on,
-// and hands an item with a dead upstream to a person (D4871, D4872).
+// hands an item with a dead upstream to a person (D4871, D4872), and notes a
+// launched one whose version is superseded (D5502).
 func (c *cycle) upstream(ctx context.Context) error {
 	for k := range c.cross {
-		if strings.HasPrefix(k, upstreamWait) {
+		if strings.HasPrefix(k, upstreamWait) || strings.HasPrefix(k, upstreamEarly) {
 			delete(c.cross, k)
 		}
 	}
 	read := map[string]upstreamAnswer{}
-	var ops []Op
+	var ops, notes []Op
 	var told []Notification
 	for _, w := range c.state.WorkItems {
 		if w.Phase.Done() || len(w.Upstreams()) == 0 {
 			continue
 		}
-		dead, wait := c.upstreamState(ctx, w, read)
+		dead, wait, early := c.upstreamState(ctx, w, read)
+		if c.cross == nil {
+			c.cross = crossPhases{}
+		}
 		if wait || dead != "" {
-			if c.cross == nil {
-				c.cross = crossPhases{}
-			}
 			c.cross[upstreamWait+w.ID] = ""
+		}
+		for _, id := range early {
+			c.cross[earlyKey(w.ID, id)] = ""
+		}
+		if dead == "" {
+			if note, ok := supersededNote(c.state, w, read); ok && note != w.Note {
+				notes = append(notes, Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: w.ID, Note: &note}})
+			}
+			continue
 		}
 		// A full patch leaves the rest to the next cycle; their wait keys above
 		// still hold them.
-		if dead == "" || len(ops) >= MaxOps-1 {
+		if len(ops) >= MaxOps-1 {
 			continue
 		}
 		id := upstreamDecisionID(w.ID)
@@ -180,7 +307,7 @@ func (c *cycle) upstream(ctx context.Context) error {
 	}
 	c.nodeCross[c.at] = maps.Clone(c.cross)
 	if len(ops) == 0 {
-		return nil
+		return c.writeNotes(ctx, notes)
 	}
 	next, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
 	if err != nil || !ok {
@@ -192,7 +319,7 @@ func (c *cycle) upstream(ctx context.Context) error {
 	for _, n := range told {
 		c.say(ctx, n)
 	}
-	return nil
+	return c.writeNotes(ctx, notes)
 }
 
 func upstreamDecisionID(itemID string) string {

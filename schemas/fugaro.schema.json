@@ -591,6 +591,7 @@
               "build": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
               "version": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
               "released": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
+              "publish_at": { "enum": ["on_request", "ready"] },
               "secrets": { "$ref": "#/$defs/workflow/properties/secrets" }
             }
           }

@@ -18,6 +18,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -69,7 +70,17 @@ func (f *launcherFixture) launcher(t *testing.T) *orchestratorLauncher {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = env.bucket.Close() })
-	return &orchestratorLauncher{env: env, stderr: io.Discard, started: &launchInFlight{}}
+	return &orchestratorLauncher{env: env, stderr: io.Discard, started: &launchInFlight{}, pullRequest: hostHead(pushedByRun)}
+}
+
+// pushedByRun is the head prRecord's runs pushed.
+const pushedByRun = "1111111111111111111111111111111111111111"
+
+// hostHead is a host whose pull requests are all at head.
+func hostHead(head string) func(context.Context, string, int) (gitprov.PRInfo, error) {
+	return func(context.Context, string, int) (gitprov.PRInfo, error) {
+		return gitprov.PRInfo{State: gitprov.PROpen, HeadSHA: head}, nil
+	}
 }
 
 // runStore is one run's store in the fixture's bucket.
