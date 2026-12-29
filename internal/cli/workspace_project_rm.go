@@ -149,7 +149,8 @@ names, and as a pull request to the member's designated state repository when it
 has one. --no-save-state skips that, and nothing asks either way.
 
 What the workspace holds on the project is then taken back: the grants its
-admins were written into the member's own roster, the mirror of the workspace's
+admins were written into the member's own roster, the mobile access of anyone
+that leaves with no role there, the mirror of the workspace's
 member list, the marks the workspace's own node keeps for it, and the authority
 the workspace held over the project. A member owner who already ran fugaro
 workspace project unlink has dropped the authority alone, so running this
@@ -383,11 +384,12 @@ func workspaceProjectRmReadRoster(ctx context.Context, store workspace.Store) (w
 // member owner's `unlink` (D2822): the unlink takes the authority and touches no
 // workspace node, so the marks are still there and still say what to take back.
 //
-// A member whose grants node was never written holds nothing to take back: the
-// workspace's own grants are written by commands that refuse an unmigrated list
-// (C2's WriteGrants, as `fugaro user grant` does), so there is nothing here
-// this workspace could have written, and the write is skipped rather than
-// rewriting a node the member's own CLI has not migrated.
+// A member with no grants node holds no grant to take back, and the write is
+// skipped rather than creating a node the member's own CLI has not migrated.
+//
+// Everyone marked who is left with no grant loses their mobile access too, also when
+// their grant was already gone, so running the command again finishes a removal that
+// failed. It is here because the workspace's authority is dropped after it.
 func workspaceProjectRmMemberGrants(ctx context.Context, members workspace.MemberOps, target workspace.MemberTarget, marks []workspace.StoredGrant) ([]string, error) {
 	if len(marks) == 0 {
 		return nil, nil
@@ -396,12 +398,11 @@ func workspaceProjectRmMemberGrants(ctx context.Context, members workspace.Membe
 	if err != nil {
 		return nil, userErr("reading the grants in %s's own roster: %v", safetext.Field(target.Project), err)
 	}
-	if !doc.Found {
-		return nil, nil
-	}
-	grants, err := accesslib.Decode(doc.Raw)
-	if err != nil {
-		return nil, userErr("the grants in %s's own roster: %v", safetext.Field(target.Project), err)
+	var grants []accesslib.Grant
+	if doc.Found {
+		if grants, err = accesslib.Decode(doc.Raw); err != nil {
+			return nil, userErr("the grants in %s's own roster: %v", safetext.Field(target.Project), err)
+		}
 	}
 	held := make(map[workspaceRosterGrantKey]bool, len(marks))
 	for _, m := range marks {
@@ -423,15 +424,22 @@ func workspaceProjectRmMemberGrants(ctx context.Context, members workspace.Membe
 		}
 		kept = append(kept, g)
 	}
-	if len(removed) == 0 {
-		return nil, nil
+	if len(removed) > 0 {
+		raw, err := accesslib.Encode(kept)
+		if err != nil {
+			return nil, userErr("writing %s's own roster back without the workspace's grants: %v", safetext.Field(target.Project), err)
+		}
+		if err := members.WriteGrants(ctx, target, doc, raw); err != nil {
+			return nil, userErr("writing %s's own roster without the workspace's grants: %v", safetext.Field(target.Project), err)
+		}
 	}
-	raw, err := accesslib.Encode(kept)
-	if err != nil {
-		return nil, userErr("writing %s's own roster back without the workspace's grants: %v", safetext.Field(target.Project), err)
-	}
-	if err := members.WriteGrants(ctx, target, doc, raw); err != nil {
-		return nil, userErr("writing %s's own roster without the workspace's grants: %v", safetext.Field(target.Project), err)
+	for _, m := range marks {
+		if slices.ContainsFunc(kept, func(g accesslib.Grant) bool { return accesslib.SameAddress(g.User, "user:"+m.User) }) {
+			continue
+		}
+		if err := members.RemoveMobile(ctx, target, m.User); err != nil {
+			return nil, fmt.Errorf("%w; run this again to finish", err)
+		}
 	}
 	return removed, nil
 }

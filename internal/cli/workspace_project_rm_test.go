@@ -26,6 +26,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -135,15 +136,16 @@ func TestProjectRmDeletesNothing(t *testing.T) {
 	// make with an error naming itself, so this is the second half of the same
 	// fence rather than its only one.
 	allowed := map[string]bool{
-		"store.read":           true,
-		"store.write":          true,
-		"audit.create":         true,
-		"authority.unlink":     true,
-		"members.read-grants":  true,
-		"members.write-grants": true,
-		"members.read-mirror":  true,
-		"members.write-mirror": true,
-		"state.save":           true,
+		"store.read":            true,
+		"store.write":           true,
+		"audit.create":          true,
+		"authority.unlink":      true,
+		"members.read-grants":   true,
+		"members.write-grants":  true,
+		"members.remove-mobile": true,
+		"members.read-mirror":   true,
+		"members.write-mirror":  true,
+		"state.save":            true,
 	}
 	for _, call := range r.calls {
 		if !allowed[call] {
@@ -294,7 +296,31 @@ func TestProjectRmKeepsTheMembersOwnGrantForAnAdmin(t *testing.T) {
 	if got := kept[0]; got.User != "user:"+wu6Admin || got.Role != accesslib.RoleAdmin || got.Scope.Kind != accesslib.ScopeAllRepos {
 		t.Errorf("the surviving grant is %+v, want the member's own all-repos admin grant for %s: a grant of the same address and role at another scope was not written by this workspace", got, wu6Admin)
 	}
+	if len(r.members.mobile) != 0 {
+		t.Errorf("a person who keeps a grant lost their mobile access: %v", r.members.mobile)
+	}
 	assertNoPrompt(t, out)
+}
+
+// TestProjectRmEndsMobileAccess: a person the detach leaves with no grant loses their
+// mobile access while the workspace still holds the project, and a failure stops the
+// detach where running it again finishes it.
+func TestProjectRmEndsMobileAccess(t *testing.T) {
+	r, _, _ := wu6NewRig(t)
+	r.members.mobileErr = errors.New("a phone is still there")
+	if out, err := wu6Run(t, r.deps(), "aurora", "--no-apply"); !errors.Is(err, r.members.mobileErr) || !strings.Contains(err.Error(), "run this again") {
+		t.Fatalf("err = %v\n%s", err, out)
+	}
+	if len(r.auth.unlinked) != 0 || len(r.store.writes) != 0 {
+		t.Fatal("the detach went on, so running it again could not finish the removal")
+	}
+	r.members.mobile, r.members.mobileErr = nil, nil
+	if out, err := wu6Run(t, r.deps(), "aurora", "--no-apply"); err != nil {
+		t.Fatalf("running it again: %v\n%s", err, out)
+	}
+	if !slices.Equal(r.members.mobile, []string{wu6Admin}) || len(r.auth.unlinked) != 1 {
+		t.Errorf("mobile access ended for %v, want %s", r.members.mobile, wu6Admin)
+	}
 }
 
 // TestProjectRmRemovesAMarkedGrantForANonAdmin is the under-removal half: what the
@@ -865,6 +891,9 @@ type wu6Members struct {
 	grantsWriteDoc workspace.MemberDoc
 	mirrorWritten  []byte
 	mirrorWriteDoc workspace.MemberDoc
+
+	mobile    []string
+	mobileErr error
 }
 
 func (m *wu6Members) ReadGrants(context.Context, workspace.MemberTarget) (workspace.MemberDoc, error) {
@@ -906,9 +935,10 @@ func (m *wu6Members) Offboard(context.Context, workspace.MemberTarget, string) e
 	return errors.New("wu6: project rm called MemberOps.Offboard")
 }
 
-func (m *wu6Members) RemoveMobile(context.Context, workspace.MemberTarget, string) error {
+func (m *wu6Members) RemoveMobile(_ context.Context, _ workspace.MemberTarget, address string) error {
 	m.rig.log("members.remove-mobile")
-	return errors.New("wu6: project rm called MemberOps.RemoveMobile")
+	m.mobile = append(m.mobile, address)
+	return m.mobileErr
 }
 
 func (m *wu6Members) RecordRemoval(context.Context, workspace.MemberTarget, string) error {

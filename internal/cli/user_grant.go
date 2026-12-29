@@ -875,9 +875,10 @@ func userPairDone(out io.Writer, lc *localcfg.Config, member string, role access
 }
 
 // userMobileRemoval is what every command that takes a person off a roster runs
-// after the roster write: `user revoke`, `user offboard`, `invite cancel` and
-// the workspace's two doors onto a member. again names the command that finishes
-// a removal that failed part way.
+// after the roster write: `user revoke`, `user offboard`, `invite cancel`, an
+// update's --operator/--admin and the workspace's doors onto a member. finish names
+// the command that finishes a removal that failed part way. out says what was
+// deleted, and nothing when nothing was there.
 //
 // It is P9's own act (O14): when the pair just taken away was
 // the member's last one, the roster holds nobody of that address, so their
@@ -921,12 +922,19 @@ func userMobileRemoval(ctx context.Context, out io.Writer, lc *localcfg.Config, 
 	if err != nil {
 		return userErr("%s is off the roster, but their mobile access could not be removed: %v%s", safetext.Field(canonical), err, finish)
 	}
-	if len(removal.Devices) == 0 {
-		fmt.Fprintf(out, "their mobile access went with their last role: deleted the member record %s; the address held no paired device\n", safetext.Field(removal.Member))
-		return nil
+	var gone []string
+	if removal.Member != "" {
+		gone = append(gone, "the member record "+safetext.Field(removal.Member))
 	}
-	fmt.Fprintf(out, "their mobile access went with their last role: deleted the member record %s and %d paired device(s) (%s) with their refresh families\n",
-		safetext.Field(removal.Member), len(removal.Devices), safetext.FieldListLine(removal.Devices))
+	if n := len(removal.Devices); n > 0 {
+		gone = append(gone, fmt.Sprintf("%d paired device(s) (%s) with their refresh families", n, safetext.FieldListLine(removal.Devices)))
+	}
+	if removal.Invited {
+		gone = append(gone, "their invitations")
+	}
+	if len(gone) > 0 {
+		fmt.Fprintf(out, "the mobile access of %s went with their last role: deleted %s\n", safetext.Field(canonical), strings.Join(gone, ", "))
+	}
 	return nil
 }
 

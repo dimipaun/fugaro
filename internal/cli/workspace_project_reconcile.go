@@ -160,7 +160,8 @@ The differences are the drift check's: the member's live IAM against the
 workspace's record, never against the mirror, which the member's own admins can
 rewrite. This command adds the grants the record states and the member does not
 carry, takes back the rows the member's roster holds and the record does not
-state, and prints each difference with what it did about it.
+state, and prints each difference with what it did about it. A person left with
+no role also loses their mobile access.
 
 It writes no member's IAM: a grant is a row in the member's own roster at
 config/admin/access, and the member's own fugaro update is what turns that row
@@ -241,6 +242,7 @@ func workspaceProjectReconcile(cmd *cobra.Command, o *workspaceReconcileOptions,
 	var (
 		made  []wu13Change
 		named []wu13Named
+		next  []accesslib.Grant
 	)
 	for attempt := 1; ; attempt++ {
 		doc, err := d.Ops.ReadGrants(ctx, member)
@@ -251,7 +253,7 @@ func workspaceProjectReconcile(cmd *cobra.Command, o *workspaceReconcileOptions,
 		if err != nil {
 			return err
 		}
-		made, named = plan.changes, plan.named
+		made, named, next = plan.changes, plan.named, plan.next
 		if o.dryRun || len(plan.changes) == 0 {
 			break
 		}
@@ -276,7 +278,21 @@ func workspaceProjectReconcile(cmd *cobra.Command, o *workspaceReconcileOptions,
 	if o.dryRun || len(made) == 0 {
 		return nil
 	}
-	return wu13Audit(ctx, d, member, made, actor)
+	return errors.Join(wu13Audit(ctx, d, member, made, actor), wu13EndMobile(ctx, d.Ops, member, made, next))
+}
+
+// wu13EndMobile ends the mobile access of everyone the write left with no grant.
+func wu13EndMobile(ctx context.Context, ops workspace.MemberOps, member workspace.MemberTarget, made []wu13Change, next []accesslib.Grant) error {
+	var failed error
+	for _, c := range made {
+		if c.add || slices.ContainsFunc(next, func(g accesslib.Grant) bool { return accesslib.SameAddress(g.User, c.form) }) {
+			continue
+		}
+		if err := ops.RemoveMobile(ctx, member, c.address); err != nil {
+			failed = errors.Join(failed, fmt.Errorf("%w%s", err, userMobileRevokeAgain))
+		}
+	}
+	return failed
 }
 
 // wu13Change is one change of the plan: one person and one role, added to the

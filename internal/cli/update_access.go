@@ -909,6 +909,7 @@ func (e *initEngine) foldFlagLists(ctx context.Context, db *rtdb.Client, node ac
 		switch {
 		case err == nil:
 			e.r.noteShown(accessListsRecorded)
+			e.endMobileAccess(ctx, db, node.Grants, folded.Grants)
 			return folded, nil
 		case errors.Is(err, rtdb.ErrPrecondition):
 			again, rerr := accesslib.Read(ctx, db)
@@ -923,6 +924,31 @@ func (e *initEngine) foldFlagLists(ctx context.Context, db *rtdb.Client, node ac
 		}
 	}
 	return accesslib.Node{}, userErr("the grants node was written by another run every time this one tried to land its --operator/--admin list: run %s again", selfCommand()+" update")
+}
+
+// endMobileAccess ends the mobile access of everyone the named lists took off the
+// roster. A budget admin with no grant is still a member. A failure is the person's
+// to finish and never stops the update.
+func (e *initEngine) endMobileAccess(ctx context.Context, db *rtdb.Client, held, next []accesslib.Grant) {
+	next = slices.Clone(next)
+	for _, m := range userImplicitAdmins(e.lc) {
+		next = append(next, accesslib.Grant{User: m})
+	}
+	told := map[string]bool{}
+	for _, g := range held {
+		address, _ := userMobileAddress(g.User)
+		if told[address] {
+			continue
+		}
+		told[address] = true
+		var out strings.Builder
+		if err := userMobileRemoval(ctx, &out, e.lc, db, g.User, next, userMobileRevokeAgain); err != nil {
+			e.r.warn(err.Error())
+			e.r.owe("end the mobile access of " + safetext.Field(address) + strings.Replace(userMobileRevokeAgain, "; to finish, ", ": ", 1))
+		} else if out.Len() > 0 {
+			e.r.noteShown(strings.TrimSpace(out.String()))
+		}
+	}
 }
 
 // foldedNode is the node as this run's own --operator/--admin lists would leave
