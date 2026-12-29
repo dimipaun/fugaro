@@ -548,9 +548,11 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 			next.Terraform.BudgetAdmins = slices.Clone(r.budgetAdmins(lc))
 		}
 	}
+	held := lc.Terraform.BudgetAdmins // writeConfig replaces it
 	if err := r.writeConfig(ctx, lc, spec, outs, path, old, confirmed); err != nil {
 		return err
 	}
+	r.endBudgetAdminsMobileAccess(ctx, lc, fo.RTDBURL, held)
 	// D3027: the budget database and the local config that records it are
 	// written, and only now is the run history reached. Nothing here waits on
 	// a person: deployFirestore prints the line saying where the database goes

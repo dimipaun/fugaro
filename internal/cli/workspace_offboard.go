@@ -208,7 +208,7 @@ func (o *memberOffboarder) Offboard(ctx context.Context, m workspace.MemberTarge
 	if err := o.offboardRecord(ctx, m, me, person, dropped); err != nil {
 		return err
 	}
-	mobileErr := o.ops.RemoveMobile(ctx, m, address)
+	mobileErr := o.ops.RemoveMobile(ctx, m, address, false)
 	if mobileErr != nil {
 		mobileErr = fmt.Errorf("%w%s", mobileErr, userMobileRunAgain("workspace user rm", address))
 	}

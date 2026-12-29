@@ -16,6 +16,7 @@ package cli
 // name clash.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,8 +24,11 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/spf13/cobra"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
@@ -764,8 +768,29 @@ func TestMemberRemoveMobile(t *testing.T) {
 	r.db.Set(device, map[string]any{"email": wu4Person, "role": "viewer"})
 	r.db.Set(other, map[string]any{"email": wu4Other, "role": "viewer"})
 
-	if err := r.ops.RemoveMobile(t.Context(), r.m, wu4Person); err != nil {
-		t.Fatal(err)
+	config := func(admins any) {
+		r.seedInstallation(map[string]any{"runs_bucket": wu4Runs, "launchers": []string{}, "operators": []string{},
+			"project_name": "demo", "mobile_service_config": map[string]any{"implicit_admins": admins}})
+	}
+	var out bytes.Buffer
+	cmd := &cobra.Command{}
+	cmd.SetOut(&out)
+	ctx := withManagedCommand(t.Context(), cmd)
+	config("unreadable")
+	if err := r.ops.RemoveMobile(ctx, r.m, wu4Person, true); err == nil || r.db.Value(device) == nil {
+		t.Fatalf("err = %v: a list that cannot be read must stop the removal", err)
+	}
+	config([]string{strings.ToUpper(wu4Person[:1]) + wu4Person[1:]})
+	if err := r.ops.RemoveMobile(ctx, r.m, wu4Person, true); err != nil || r.db.Value(device) == nil || out.Len() != 0 {
+		t.Fatalf("err = %v, out %q: the member's budget admin lost their phone", err, out.String())
+	}
+	for range 2 {
+		if err := r.ops.RemoveMobile(ctx, r.m, wu4Person, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := "ended the mobile access of " + wu4Person + " to " + wu4Project + "\n"; out.String() != want {
+		t.Errorf("printed %q, want %q once", out.String(), want)
 	}
 	for _, path := range []string{invites, record, device} {
 		if v := r.db.Value(path); v != nil {

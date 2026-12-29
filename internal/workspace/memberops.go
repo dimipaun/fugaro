@@ -157,8 +157,10 @@ type MemberOps interface {
 	// RemoveMobile ends the mobile access of a person the member's roster no
 	// longer holds: both of their invitations, every paired device and the member
 	// record. It is called once their last grant is off the roster. A person with
-	// no phone is a removal of nothing.
-	RemoveMobile(ctx context.Context, m MemberTarget, address string) error
+	// no phone is a removal of nothing. keepAdmin leaves someone the member's mobile
+	// service still admits as a budget admin: a command that does not name the
+	// person asks for it.
+	RemoveMobile(ctx context.Context, m MemberTarget, address string, keepAdmin bool) error
 
 	// Audit creates one entry in the member's trail at PathMemberAudit, under id,
 	// and never updates one (D2811): a second write of an id is a refusal the

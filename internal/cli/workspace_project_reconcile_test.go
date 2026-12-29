@@ -230,7 +230,10 @@ func (o *wu13FakeOps) Offboard(context.Context, workspace.MemberTarget, string) 
 	return nil
 }
 
-func (o *wu13FakeOps) RemoveMobile(_ context.Context, _ workspace.MemberTarget, address string) error {
+func (o *wu13FakeOps) RemoveMobile(_ context.Context, _ workspace.MemberTarget, address string, keepAdmin bool) error {
+	if !keepAdmin {
+		o.t.Error("reconcile did not keep the member's budget admins")
+	}
 	o.mobile = append(o.mobile, address)
 	return o.mobileErr
 }

@@ -437,7 +437,7 @@ func workspaceProjectRmMemberGrants(ctx context.Context, members workspace.Membe
 		if slices.ContainsFunc(kept, func(g accesslib.Grant) bool { return accesslib.SameAddress(g.User, "user:"+m.User) }) {
 			continue
 		}
-		if err := members.RemoveMobile(ctx, target, m.User); err != nil {
+		if err := members.RemoveMobile(ctx, target, m.User, true); err != nil {
 			return nil, fmt.Errorf("%w; run this again to finish", err)
 		}
 	}

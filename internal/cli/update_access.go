@@ -9,6 +9,7 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -909,7 +910,7 @@ func (e *initEngine) foldFlagLists(ctx context.Context, db *rtdb.Client, node ac
 		switch {
 		case err == nil:
 			e.r.noteShown(accessListsRecorded)
-			e.endMobileAccess(ctx, db, node.Grants, folded.Grants)
+			e.r.endMobileAccess(ctx, e.lc, db, node.Grants, folded.Grants)
 			return folded, nil
 		case errors.Is(err, rtdb.ErrPrecondition):
 			again, rerr := accesslib.Read(ctx, db)
@@ -926,14 +927,11 @@ func (e *initEngine) foldFlagLists(ctx context.Context, db *rtdb.Client, node ac
 	return accesslib.Node{}, userErr("the grants node was written by another run every time this one tried to land its --operator/--admin list: run %s again", selfCommand()+" update")
 }
 
-// endMobileAccess ends the mobile access of everyone the named lists took off the
-// roster. A budget admin with no grant is still a member. A failure is the person's
-// to finish and never stops the update.
-func (e *initEngine) endMobileAccess(ctx context.Context, db *rtdb.Client, held, next []accesslib.Grant) {
-	next = slices.Clone(next)
-	for _, m := range userImplicitAdmins(e.lc) {
-		next = append(next, accesslib.Grant{User: m})
-	}
+// endMobileAccess ends the mobile access of everyone in held whom next leaves with no
+// role. This run's budget admins are still members with no grant. A failure is the
+// person's to finish and never stops the update.
+func (r *initRun) endMobileAccess(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, held, next []accesslib.Grant) {
+	next = slices.Concat(next, memberGrants(r.budgetAdmins(lc)))
 	told := map[string]bool{}
 	for _, g := range held {
 		address, _ := userMobileAddress(g.User)
@@ -942,13 +940,53 @@ func (e *initEngine) endMobileAccess(ctx context.Context, db *rtdb.Client, held,
 		}
 		told[address] = true
 		var out strings.Builder
-		if err := userMobileRemoval(ctx, &out, e.lc, db, g.User, next, userMobileRevokeAgain); err != nil {
-			e.r.warn(err.Error())
-			e.r.owe("end the mobile access of " + safetext.Field(address) + strings.Replace(userMobileRevokeAgain, "; to finish, ", ": ", 1))
+		if err := userMobileRemoval(ctx, &out, lc, db, g.User, next, userMobileRevokeAgain); err != nil {
+			r.warn(err.Error())
+			r.oweMobileRemoval(address)
 		} else if out.Len() > 0 {
-			e.r.noteShown(strings.TrimSpace(out.String()))
+			r.noteShown(strings.TrimSpace(out.String()))
 		}
 	}
+}
+
+func (r *initRun) oweMobileRemoval(address string) {
+	r.owe("end the mobile access of " + safetext.Field(address) + strings.Replace(userMobileRevokeAgain, "; to finish, ", ": ", 1))
+}
+
+// endBudgetAdminsMobileAccess is endMobileAccess for whom this run's --budget-admin
+// list drops from held: they may hold no grant, so the roster's own change does not name them.
+func (r *initRun) endBudgetAdminsMobileAccess(ctx context.Context, lc *localcfg.Config, url string, held []string) {
+	named := r.budgetAdmins(lc)
+	dropped := slices.DeleteFunc(slices.Clone(held), func(m string) bool {
+		address, ok := userMobileAddress(m)
+		return !ok || slices.ContainsFunc(named, func(n string) bool { a, _ := userMobileAddress(n); return a == address })
+	})
+	if len(dropped) == 0 {
+		return
+	}
+	var node accesslib.Node
+	db, err := newBudgetClient(ctx, url, lc.Endpoints.NoAuth)
+	if err == nil {
+		node, err = accesslib.Read(ctx, db)
+	}
+	if err != nil {
+		r.warn(fmt.Sprintf("the grants node could not be read, so no phone was disconnected: %v", safetext.FieldErr(err)))
+		for _, m := range dropped {
+			address, _ := userMobileAddress(m)
+			r.oweMobileRemoval(address)
+		}
+		return
+	}
+	r.endMobileAccess(ctx, lc, db, memberGrants(dropped), node.Grants)
+}
+
+// memberGrants is members as the removal reads a roster: by address alone.
+func memberGrants(members []string) []accesslib.Grant {
+	out := make([]accesslib.Grant, 0, len(members))
+	for _, m := range members {
+		out = append(out, accesslib.Grant{User: m})
+	}
+	return out
 }
 
 // foldedNode is the node as this run's own --operator/--admin lists would leave

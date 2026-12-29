@@ -288,7 +288,7 @@ func wu13EndMobile(ctx context.Context, ops workspace.MemberOps, member workspac
 		if c.add || slices.ContainsFunc(next, func(g accesslib.Grant) bool { return accesslib.SameAddress(g.User, c.form) }) {
 			continue
 		}
-		if err := ops.RemoveMobile(ctx, member, c.address); err != nil {
+		if err := ops.RemoveMobile(ctx, member, c.address, true); err != nil {
 			failed = errors.Join(failed, fmt.Errorf("%w%s", err, userMobileRevokeAgain))
 		}
 	}

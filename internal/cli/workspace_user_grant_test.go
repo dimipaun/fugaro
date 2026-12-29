@@ -152,7 +152,10 @@ func (f *wu8FakeMemberOps) Offboard(context.Context, workspace.MemberTarget, str
 	return f.wu8Unexpected("Offboard")
 }
 
-func (f *wu8FakeMemberOps) RemoveMobile(_ context.Context, m workspace.MemberTarget, address string) error {
+func (f *wu8FakeMemberOps) RemoveMobile(_ context.Context, m workspace.MemberTarget, address string, keepAdmin bool) error {
+	if keepAdmin {
+		f.t.Error("a command that names the person kept them as a budget admin")
+	}
 	f.mobile = append(f.mobile, m.Project+" "+address)
 	return f.mobileErr
 }

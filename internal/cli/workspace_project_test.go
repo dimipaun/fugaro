@@ -256,7 +256,7 @@ func (m *wu5Member) PendingApply(context.Context, workspace.MemberTarget, worksp
 
 func (m *wu5Member) Offboard(context.Context, workspace.MemberTarget, string) error { return nil }
 
-func (m *wu5Member) RemoveMobile(context.Context, workspace.MemberTarget, string) error {
+func (m *wu5Member) RemoveMobile(context.Context, workspace.MemberTarget, string, bool) error {
 	return nil
 }
 

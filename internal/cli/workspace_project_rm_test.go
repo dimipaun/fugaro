@@ -935,8 +935,11 @@ func (m *wu6Members) Offboard(context.Context, workspace.MemberTarget, string) e
 	return errors.New("wu6: project rm called MemberOps.Offboard")
 }
 
-func (m *wu6Members) RemoveMobile(_ context.Context, _ workspace.MemberTarget, address string) error {
+func (m *wu6Members) RemoveMobile(_ context.Context, _ workspace.MemberTarget, address string, keepAdmin bool) error {
 	m.rig.log("members.remove-mobile")
+	if !keepAdmin {
+		return errors.New("wu6: project rm did not keep the member's budget admins")
+	}
 	m.mobile = append(m.mobile, address)
 	return m.mobileErr
 }
