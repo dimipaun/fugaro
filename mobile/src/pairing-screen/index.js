@@ -7,6 +7,6 @@
 export { ACTIONS, STEPS, createPairing, isPageOpen } from './controller.js';
 export { STYLES, createKit } from './kit.js';
 export { watchInviteLinks } from './links.js';
-export { createPairedProjects } from './projects.js';
+export { REMOVALS, createPairedProjects } from './projects.js';
 export { createScanner } from './scanner.js';
 export { PAIRING_SCREEN, createPairingScreen } from './screen.js';

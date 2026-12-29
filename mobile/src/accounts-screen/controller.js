@@ -11,7 +11,7 @@
 // nothing says "signed out" while one is there.
 
 import { IDENTITY_CODES, PROVIDERS, isLapsed } from '../identity/index.js';
-import { signOutEverywhere } from '../session/index.js';
+import { SESSION_CODES, signOutEverywhere } from '../session/index.js';
 
 /** What a row says about its account. */
 export const ACCOUNT_STATES = Object.freeze({
@@ -185,7 +185,7 @@ export function createAccounts({ identities, projects, forgetProjects, fetch, on
     try {
       const { failed } = await signOutEverywhere({ projects: paired, fetch });
       const endpointOf = (project) => project.endpoint ?? project.session?.endpoint;
-      return { known: true, failed: paired.filter((project) => failed.some(({ endpoint }) => endpoint === endpointOf(project))) };
+      return { known: true, failed: paired.filter((project) => failed.some(({ endpoint, code }) => code !== SESSION_CODES.DEVICE_REVOKED && endpoint === endpointOf(project))) };
     } catch {
       // A surface's `signedOut` listener threw, which stops the loop: which
       // projects had answered by then is lost, so none is claimed.

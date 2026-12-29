@@ -41,7 +41,7 @@
 // rather than the one it paired with, and nothing here treats either as a
 // grant. What a role may do is decided at the consumer.
 
-import { PORT_CODES, SESSION_EVENTS, SessionPortError, assertSessionPort } from '../../../shared/mobile-session/port.js';
+import { PORT_CODES, SESSION_EVENTS, SESSION_ROLES, SessionPortError, assertSessionPort } from '../../../shared/mobile-session/port.js';
 
 import { DEVICE_KEY_ALGORITHM } from './devicekey.js';
 import { REFRESH_CODES, REFRESH_SKEW_MS, readSessionPolicy, refreshSession, revokeSelf } from './refresh.js';
@@ -103,6 +103,8 @@ class ProjectSession {
   #refreshToken;
   #idToken;
   #expiresAt;
+  /** When the project last answered with a session. */
+  #renewedAt = -Infinity;
   #pending = null;
   #signedOut = false;
   /** What the project answered when the session ended, as a promise. */
@@ -182,6 +184,17 @@ class ProjectSession {
   async idToken() {
     this.#assertLive('idToken');
     if (this.#idToken !== null && this.#now() < this.#expiresAt - REFRESH_SKEW_MS) return this.#idToken;
+    return this.#renewed();
+  }
+
+  /** Ask the project again whether it still answers this phone, unless it did within `maxAgeMs`. */
+  async renew(maxAgeMs) {
+    this.#assertLive('idToken');
+    return this.#now() - this.#renewedAt < maxAgeMs ? this.idToken() : this.#renewed();
+  }
+
+  /** The token of the rotation under way, or of a new one. */
+  async #renewed() {
     if (this.#pending === null) this.#pending = this.#rotate();
     const pending = this.#pending;
     try {
@@ -247,11 +260,13 @@ class ProjectSession {
     const stored = await this.#store.put(this.#projectId, refreshed.refreshToken);
     if (!stored.ok) this.#refuse(stored.code, 'idToken');
     this.#idToken = refreshed.idToken;
+    this.#renewedAt = this.#now();
     this.#expiresAt = this.#now() + refreshed.expiresIn * 1000;
     // The roster's role and the project's policy are rewritten at every
     // refresh (O14, D2791): a person whose membership changed learns it here,
     // and a surface reads them through the getters below.
-    this.#role = refreshed.role;
+    // A role is drawn as the app's own word, so one outside the contract is not taken.
+    if (Object.values(SESSION_ROLES).includes(refreshed.role)) this.#role = refreshed.role;
     this.#policy = refreshed.policy;
     return this.#idToken;
   }
@@ -400,6 +415,14 @@ export function createProjectSession(options = {}) {
   }
   LIVE_SESSIONS.set(members, built);
   return Object.freeze({ ok: true, session: Object.freeze(members) });
+}
+
+/**
+ * `session.idToken()`, with an answer from the project no older than `maxAgeMs`:
+ * a held token outlives the access it was given for by up to an hour.
+ */
+export function renewSession(session, maxAgeMs) {
+  return LIVE_SESSIONS.get(session).renew(maxAgeMs);
 }
 
 /**

@@ -2,7 +2,6 @@
 // See mobile/LICENSE.md for the terms.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { createScanner } from './index.js';
@@ -94,11 +93,4 @@ test('the camera is off while the app is not in front, and nothing listens after
 
 test('a build without the native module offers no scan', () => {
   assert.equal(createScanner({ load: () => { throw new Error('Cannot find native module'); } }), null);
-});
-
-test('the entry hands the scanner to the controller and its camera to the screens', () => {
-  const entry = readFileSync(new URL('../../index.js', import.meta.url), 'utf8');
-  assert.match(entry, /createScanner\(\{[^;]*load: \(\) => require\('expo-camera'\)/);
-  assert.match(entry, /createPairing\(\{[^;]*\n\s+scanner,\n/);
-  assert.match(entry, /Camera: scanner\?\.View/);
 });

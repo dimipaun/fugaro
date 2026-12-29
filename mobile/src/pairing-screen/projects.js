@@ -11,8 +11,27 @@
 // The list is written for this device only. Whether a project's list may sync is
 // that project's switch, which the pair answer does not carry (S8's to read).
 
+import { audienceOf } from '../../../shared/mobile-session/index.js';
 import { REFRESH_CODES, wirePolicyOf } from '../session/refresh.js';
-import { createProjectSession, signOutEverywhere } from '../session/index.js';
+import { createProjectSession, renewSession, signOutEverywhere } from '../session/index.js';
+
+/** How old a project's last answer may be when a screen says that it still answers. */
+const RENEW_AFTER_MS = 60_000;
+
+/** As long as a project id can be, for an invitation that does not name its project. */
+const LONGEST_ID = 'x'.repeat(30);
+
+/** How `remove` ended. */
+export const REMOVALS = Object.freeze({
+  /** The project ended this phone's access, or already had. */
+  ENDED: 'ended',
+  /** The project did not confirm, and may still trust this phone's key. */
+  UNCONFIRMED: 'unconfirmed',
+  /** The phone held nothing that opens the project. */
+  NO_ACCESS: 'no-access',
+  /** Nothing was removed: a pairing is saving a key now. */
+  PAIRING: 'pairing',
+});
 
 /** What a project the phone cannot name is called, after "didn’t confirm: ". */
 const LOST_NAME = 'any the phone can no longer list';
@@ -30,6 +49,10 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
   const live = new Map();
   /** Projects whose key was found on the phone and whose entry was not. */
   const strays = new Set();
+  /** The pairings under way: each its endpoint's `audience`, and `over`, which resolves as it ends. */
+  const pairings = new Set();
+  /** The newest `check` of each project, by project id. */
+  const checks = new Map();
   let queue = Promise.resolve();
 
   /** Run `change` after every change before it. */
@@ -103,21 +126,25 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
     strays.delete(projectId);
   }
 
-  /** Write `entry` in one account's list, in place of an earlier one. */
-  async function enlist(identityId, entry) {
+  /** One account's list with `entry` in place of an earlier one. */
+  async function withEntry(identityId, entry) {
     const held = await list.read(identityId);
     // A damaged list is written anew. The index still names what it held.
     if (!held.ok && held.code !== REFRESH_CODES.UNREADABLE) must(held);
-    const others = (held.entries ?? []).filter((one) => one.project_id !== entry.project_id);
-    must(await list.put(identityId, [...others, entry]));
+    return [...(held.entries ?? []).filter((one) => one.project_id !== entry.project_id), entry];
   }
+
+  const enlist = async (identityId, entry) => must(await list.put(identityId, await withEntry(identityId, entry)));
 
   /** End a pairing whose account left the phone while it was made. */
   async function endOrphan(identityId, entry) {
     const { ok: told } = await signOutEverywhere({ projects: [live.get(entry.project_id)], fetch });
     try {
       await drop(entry.project_id);
-      if (told) return;
+      if (told) {
+        await unlist(entry.project_id);
+        return;
+      }
     } catch {
       // It stays listed, so that the next sign-out ends it.
     }
@@ -149,6 +176,7 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
     return Object.freeze({
       ...entry,
       code: entry.endpoint === undefined ? REFRESH_CODES.UNREADABLE : failed?.code ?? REFRESH_CODES.ABSENT,
+      hasToken: stored.code !== REFRESH_CODES.ABSENT,
       // Undefined when it cannot be read, which the revoke then reports as failed.
       refreshToken: stored.token,
       sign: async (message) => (await deviceKey.sign(id, message)).signature,
@@ -167,14 +195,27 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
   }
 
   /** Write down what the last refresh changed, so that the next start shows it. */
-  async function remember(projectId, held) {
-    // It was removed or paired again while the project was being asked.
-    if (live.get(projectId) !== held) return;
+  async function remember(projectId, session) {
     const kept = await projectStore.details(projectId);
     if (!kept.ok) return;
-    const now = { ...kept.details, role: held.session.role, policy: wirePolicyOf(held.session.policy) };
+    const now = { ...kept.details, role: session.role, policy: wirePolicyOf(session.policy) };
     // A write that fails costs an older role on the next start, until the project answers.
     if (JSON.stringify(now) !== JSON.stringify(kept.details)) await projectStore.putDetails(projectId, now);
+  }
+
+  async function ask(projectId) {
+    // A session that rotates while its project is paired again would write its
+    // successor over the new token.
+    for (const { audience, over } of [...pairings]) if (audience === audienceOf(live.get(projectId)?.endpoint)) await over;
+    const session = live.get(projectId)?.session;
+    if (session === undefined) return { ok: false, code: REFRESH_CODES.ABSENT };
+    try {
+      await renewSession(session, RENEW_AFTER_MS);
+    } catch (error) {
+      return { ok: false, code: error?.code };
+    }
+    await serial(() => remember(projectId, session));
+    return { ok: true, role: session.role };
   }
 
   return Object.freeze({
@@ -187,16 +228,10 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
     all: () => serial(read),
 
     /** Whether the project still answers this phone: `{ ok, role }`, or the session's refusal `code`. */
-    async check(projectId) {
-      const held = live.get(projectId);
-      if (held === undefined) return { ok: false, code: REFRESH_CODES.ABSENT };
-      try {
-        await held.session.idToken();
-      } catch (error) {
-        return { ok: false, code: error?.code };
-      }
-      await serial(() => remember(projectId, held));
-      return { ok: true, role: held.session.role };
+    check(projectId) {
+      const answer = ask(projectId);
+      checks.set(projectId, answer);
+      return answer;
     },
 
     /** Where `projectId` was paired, or null when no key of it is held. Throws when the phone cannot tell. */
@@ -215,18 +250,40 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
     }),
 
     /**
-     * The ID token of this phone's device at `endpoint`, for a pairing that
-     * replaces it, or undefined.
+     * A pairing at `endpoint` begins. Until `end()` is called the project is not
+     * asked and nothing is removed. `priorDeviceIdToken` is the ID token of the
+     * device it replaces, or undefined.
      */
-    async idTokenAt(endpoint) {
-      const held = [...live.values()].find((one) => one.endpoint === endpoint);
+    async begin(endpoint) {
+      const audience = audienceOf(endpoint);
+      let over;
+      const pairing = { audience, over: new Promise((resolve) => { over = resolve; }) };
+      pairings.add(pairing);
+      const end = () => {
+        pairings.delete(pairing);
+        over();
+      };
+      const held = [...live.values()].find((one) => audienceOf(one.endpoint) === audience);
       try {
-        return await held?.session.idToken();
+        // One that began before this pairing may still be rotating the token.
+        await checks.get(held?.project_id);
+        return { priorDeviceIdToken: await held?.session.idToken(), end };
       } catch {
         // The old device is then replaced on the phone alone.
-        return undefined;
+        return { priorDeviceIdToken: undefined, end };
       }
     },
+
+    /** Whether the phone can list one more project. An invitation's `project_id` may be missing. */
+    hasRoom: (entry) => serial(async () => {
+      const again = [...live.values()].find((one) => one.endpoint === entry.endpoint)?.project_id;
+      return list.hasRoom(entry.identity, await withEntry(entry.identity, { ...entry, project_id: entry.project_id ?? again ?? LONGEST_ID, name: '' }));
+    }),
+
+    /** Name a project whose key is about to be saved, or throw. */
+    name: (entry) => serial(async () => {
+      must(await list.name(entry.identity, [entry.project_id]));
+    }),
 
     /**
      * Keep what `pairProject` answered. Resolves to whether the phone will know
@@ -256,24 +313,27 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
 
     /**
      * Ask one project to end this phone's access, then forget it on the phone
-     * whatever it answered. Resolves to whether it confirmed. Throws when the
-     * phone kept something.
+     * whatever it answered. Resolves to one of `REMOVALS`. Throws when the phone
+     * kept something. A pairing that begins meanwhile waits for it, at its
+     * `endpointOf`.
      */
-    async remove(projectId) {
-      const project = (await serial(read)).find((one) => one.project_id === projectId);
-      if (project === undefined) return true;
-      let told = false;
-      try {
-        told = (await signOutEverywhere({ projects: [project], fetch })).ok;
-      } catch {
-        // A surface's own listener threw, so the answer is lost and not claimed.
+    remove: (projectId) => serial(async () => {
+      if (pairings.size > 0) return REMOVALS.PAIRING;
+      const project = (await read()).find((one) => one.project_id === projectId);
+      let ending = REMOVALS.UNCONFIRMED;
+      if (project === undefined || project.hasToken === false) ending = REMOVALS.NO_ACCESS;
+      else {
+        try {
+          const { ok, failed } = await signOutEverywhere({ projects: [project], fetch });
+          if (ok || failed[0].code === REFRESH_CODES.DEVICE_REVOKED) ending = REMOVALS.ENDED;
+        } catch {
+          // A surface's own listener threw, so the answer is lost and not claimed.
+        }
       }
-      await serial(async () => {
-        await drop(projectId);
-        await unlist(projectId);
-      });
-      return told;
-    },
+      await drop(projectId);
+      await unlist(projectId);
+      return ending;
+    }),
 
     /**
      * Forget the credentials of them all, which is a sign-out's. `asked` is what

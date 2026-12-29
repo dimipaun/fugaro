@@ -9,6 +9,7 @@
 
 import { NOTICES as ACCOUNT_NOTICES, accountTitles } from '../accounts-screen/index.js';
 import { isLapsed } from '../identity/index.js';
+import { REMOVALS } from '../pairing-screen/index.js';
 import { SESSION_CODES } from '../session/index.js';
 
 /** What a row says about its project. */
@@ -51,9 +52,14 @@ export const NOTICES = Object.freeze({
   SIGN_IN_FAILED: ACCOUNT_NOTICES.SIGN_IN_FAILED,
   OTHER_ACCOUNT: 'That’s another account. This project’s account is still signed out.',
   REMOVE_FAILED: 'The project couldn’t be removed completely. Unlock the phone and try again.',
-  removed: (id) => `${id} was removed, and this phone’s access to it has ended.`,
-  removedUntold: (id) => `${id} was removed from this phone, but the project didn’t confirm. Ask an admin to revoke this phone.`,
+  [REMOVALS.PAIRING]: () => 'A pairing is still under way. Wait for it, then remove the project.',
+  [REMOVALS.ENDED]: (id) => `${id} was removed, and this phone’s access to it has ended.`,
+  [REMOVALS.NO_ACCESS]: (id) => `${id} was removed. This phone had no access to it any more.`,
+  [REMOVALS.UNCONFIRMED]: (id) => `${id} was removed from this phone, but the project didn’t confirm. Ask an admin to revoke this phone.`,
 });
+
+/** The least time between two reads that no one asked for. */
+const RESUME_AFTER_MS = 60_000;
 
 /**
  * Build the controller.
@@ -64,8 +70,9 @@ export const NOTICES = Object.freeze({
  * @param {Function} options.onAdd opens the sign-in for a new account
  * @param {Function} options.onSignInAgain opens it for one identity id. Both
  *   resolve to the identity now held, or to null when the person left.
+ * @param {Function} [options.now] the clock
  */
-export function createProjects({ identities, projects, onAdd, onSignInAgain }) {
+export function createProjects({ identities, projects, onAdd, onSignInAgain, now = Date.now }) {
   let snapshot = Object.freeze({
     status: 'loading',
     rows: Object.freeze([]),
@@ -81,6 +88,7 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain }) {
   const listeners = new Set();
   /** The newest `refresh`; an older one still in flight publishes nothing. */
   let reading = 0;
+  let readAt = -Infinity;
   let started = false;
   let signingIn = false;
 
@@ -101,6 +109,7 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain }) {
   /** Read the projects again, then ask each one, and each account, whether it still works. */
   async function refresh() {
     const mine = (reading += 1);
+    readAt = now();
     let paired;
     let listed;
     try {
@@ -163,9 +172,9 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain }) {
     publish({ notice: null });
     let notice = null;
     try {
-      const now = await (account === null ? onAdd() : onSignInAgain(identity));
-      if (now?.ok === false) notice = NOTICES.SIGN_IN_FAILED;
-      else if (now && now.id !== identity) notice = NOTICES.OTHER_ACCOUNT;
+      const held = await (account === null ? onAdd() : onSignInAgain(identity));
+      if (held?.ok === false) notice = NOTICES.SIGN_IN_FAILED;
+      else if (held && held.id !== identity) notice = NOTICES.OTHER_ACCOUNT;
     } catch {
       // Not carried: what a provider's sheet throws may quote a token.
       notice = NOTICES.SIGN_IN_FAILED;
@@ -180,7 +189,7 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain }) {
     setRows((row) => row.id === id, { busy: true });
     let notice;
     try {
-      notice = (await projects.remove(id)) ? NOTICES.removed(id) : NOTICES.removedUntold(id);
+      notice = NOTICES[await projects.remove(id)](id);
     } catch {
       // Only a store's code, and the project is still on the list.
       notice = NOTICES.REMOVE_FAILED;
@@ -197,6 +206,10 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain }) {
       return () => listeners.delete(listener);
     },
     refresh,
+    /** The app is in front again: a person may have been removed meanwhile. */
+    async resume() {
+      if (now() - readAt >= RESUME_AFTER_MS) await refresh();
+    },
     /** A pairing is over: show the project it paired, or null for none. */
     async paired(id) {
       started = true;

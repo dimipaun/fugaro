@@ -82,6 +82,8 @@ export const PAIR_CODES = Object.freeze({
   SIGN_IN_AGAIN: 'sign_in_again',
   /** This phone holds the project at another address, which an invitation may not replace. */
   HELD_ELSEWHERE: 'held_elsewhere',
+  /** The phone's list of projects can hold no more. Nothing was sent. */
+  LIST_FULL: 'list_full',
   /** The account left the phone while it paired, so the pairing was ended. */
   SIGNED_OUT_MEANWHILE: 'signed_out_meanwhile',
   /** This phone holds the project and has lost where it was paired. */
@@ -393,7 +395,10 @@ export async function lookupInvite({ text, identities, assertionFor, fetch, sign
  *
  * `text` is the QR's own text or the link, judged first; `heldEndpoint` answers
  * where a project's key was last paired, or null, and throws when it cannot
- * tell (`unreadable` when it never will); a key held for the same place (or for none on record) is replaced.
+ * tell (`unreadable` when it never will); a key held for the same place (or for
+ * none on record) is replaced. `hasRoom` answers whether the phone can list one
+ * more project, and `onSaving` is told the project just before its key is saved,
+ * so that nothing is saved that a sign-out would not find.
  * Nothing is sent once `signal` is aborted; `onSend` is told as the pair request
  * leaves, after which it can no longer be called back. `identities` is
  * M1's store (`list()`), of which only the matching identity is ever used;
@@ -426,6 +431,8 @@ async function pairOnce({
   now,
   priorDeviceIdToken,
   heldEndpoint = async () => null,
+  hasRoom = async () => true,
+  onSaving = async () => {},
   signal,
   onSend = () => {},
 }) {
@@ -479,6 +486,19 @@ async function pairOnce({
   const proved = await prove({ payload, identities, assertionFor, signal });
   if (!proved.ok) return proved;
   const { identityId, assertion } = proved;
+  const listedAs = (projectId, endpoint) => Object.freeze({
+    project_id: projectId,
+    endpoint,
+    identity: identityId,
+    consumer_key_fingerprint: payload.consumerKeyFingerprint,
+  });
+  // Before anything is sent: an invitation is used up by its answer.
+  try {
+    if (!(await hasRoom(listedAs(payload.projectId, payload.endpoint)))) return refuse(PAIR_CODES.LIST_FULL, 'entry');
+  } catch {
+    return refuse(PAIR_CODES.HELD_UNREADABLE, 'entry');
+  }
+  if (signal?.aborted) return refuse(PAIR_CODES.CANCELLED, 'signal');
 
   const built = buildPairRequest({
     endpoint: payload.endpoint,
@@ -497,8 +517,10 @@ async function pairOnce({
   if (payload.projectId !== undefined && parsed.projectId !== payload.projectId) {
     return refuse(PAIR_CODES.BAD_RESPONSE, 'project_id');
   }
+  const entry = listedAs(parsed.projectId, parsed.endpoint);
   try {
     if (await heldElsewhere(parsed.projectId)) return refuse(PAIR_CODES.HELD_ELSEWHERE, 'project_id');
+    await onSaving(entry);
   } catch {
     // The invitation is used by now, so this is a pairing that could not be kept.
     return refuse(PAIR_CODES.STORE_FAILED, 'project_id');
@@ -536,12 +558,7 @@ async function pairOnce({
     ok: true,
     session: created.session,
     identityId,
-    entry: Object.freeze({
-      project_id: parsed.projectId,
-      endpoint: parsed.endpoint,
-      identity: identityId,
-      consumer_key_fingerprint: payload.consumerKeyFingerprint,
-    }),
+    entry,
     databaseUrl: parsed.databaseUrl,
     // What `ProjectSessionStore` keeps, to open the session again after a restart.
     details: Object.freeze({ api_key: parsed.apiKey, database_url: parsed.databaseUrl, role: parsed.role, policy: wirePolicyOf(created.session.policy) }),

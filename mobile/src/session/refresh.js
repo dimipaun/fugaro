@@ -310,7 +310,6 @@ export function parseRefreshResponse({ status, body } = {}) {
   if (typeof customToken !== 'string' || customToken === '') return refuse(REFRESH_CODES.BAD_RESPONSE, 'custom_token');
   const expiresIn = countOf(parsed.expires_in);
   if (expiresIn === null) return refuse(REFRESH_CODES.BAD_RESPONSE, 'expires_in');
-  if (typeof parsed.role !== 'string' || parsed.role === '') return refuse(REFRESH_CODES.BAD_RESPONSE, 'role');
   const read = readSessionPolicy(parsed.policy);
   if (!read.ok) return read;
   return Object.freeze({
@@ -318,6 +317,7 @@ export function parseRefreshResponse({ status, body } = {}) {
     refreshToken,
     customToken,
     expiresIn,
+    // The session's to judge: refusing the answer over it would lose the successor.
     role: parsed.role,
     policy: read.policy,
   });
@@ -363,7 +363,8 @@ export function parseCustomTokenExchange({ status, body } = {}) {
  * key, and the caller cannot act on a message anyway. What it gets is a code.
  */
 async function post({ url, method, headers, body }, fetch, options) {
-  const answer = await bounded((signal) => fetch(url, { method, headers, body, signal }), options);
+  // Another host's answer is not this project's, and no cookie goes with a token.
+  const answer = await bounded((signal) => fetch(url, { method, headers, body, redirect: 'error', credentials: 'omit', signal }), options);
   return answer.ok ? answer : refuse(REFRESH_CODES.NETWORK, 'network');
 }
 

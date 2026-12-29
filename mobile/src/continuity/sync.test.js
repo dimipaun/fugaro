@@ -282,7 +282,10 @@ test('a list the platform cannot hold is refused rather than written', async () 
   }));
   const written = await store.put(IDENTITY, big);
   assert.equal(written.code, SYNC_CODES.LIST_TOO_BIG);
-  assert.deepEqual(keychain.writes, []);
+  assert.equal(keychain.items.has(pairedListItem(IDENTITY)), false);
+  assert.equal((await store.indexed()).lists.get(IDENTITY).length, big.length, 'named all the same, for a sign-out to find');
+  assert.equal(await store.hasRoom(IDENTITY, big), false);
+  assert.equal(await store.hasRoom(IDENTITY, [ENTRY]), true);
   assert.ok(JSON.stringify(big).length > SECRET_VALUE_MAX);
   // ... and a list the platform does hold is written.
   assert.equal((await store.put(IDENTITY, [ENTRY])).ok, true);

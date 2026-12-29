@@ -136,7 +136,7 @@ export function createPairingScreen({ React, View, Text, Pressable, ScrollView, 
       default:
         return [
           status(),
-          paired.saved ? null : say('unsaved', 'The phone couldn’t save it to its list. If the project is missing after a restart, pair again.'),
+          paired.saved ? null : say('unsaved', 'The phone couldn’t save all of it. If the project doesn’t work after a restart, remove it and pair again.'),
           button(S.DONE, 'Done', () => pairing.back(), true),
         ];
     }

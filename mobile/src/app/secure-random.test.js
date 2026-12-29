@@ -51,5 +51,5 @@ test('the entry mounts pairing only behind it, and draws from the package’s cr
   const entry = readFileSync(new URL('../../index.js', import.meta.url), 'utf8');
   // `getRandomBytes` falls back to `Math.random` while debugging.
   assert.match(entry, /ensureSecureRandom\(globalThis, \(\) => require\('expo-crypto'\)\.getRandomValues\)/);
-  assert.match(entry, /const pairingPages = canPair \? createPairingPages\(\) : \{ home: null \};/);
+  assert.match(entry, /const pairingPages = canPair\s+\? createPairingPages\(\{[\s\S]*?\}\)\s+: \{ home: null \};/);
 });

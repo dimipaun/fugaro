@@ -71,6 +71,11 @@ export const PAIRING_SCREENS = Object.freeze({
     'Already paired elsewhere',
     'This phone has this project at another address. To switch, remove the project from this phone, then ask for a new invitation.',
   ),
+  list_full: screen(
+    'list_full',
+    'No room for another project',
+    'This phone can’t list more projects for this account. Remove one from this phone, then open the invitation again.',
+  ),
   signed_out_meanwhile: screen(
     'signed_out_meanwhile',
     'Not paired',

@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { REMOVALS } from '../pairing-screen/index.js';
 import { NOTICES, PROJECT_STATES as P, createProjects, stateOf } from './index.js';
 
 const ID = 'password.uid-0';
@@ -13,7 +14,7 @@ const EMAIL = 'dana@example.test';
 const project = (id, over = {}) => ({ project_id: id, identity: ID, session: { role: 'operator' }, ...over });
 
 function build({ held = [project('one')], answers = {}, people = [{ id: ID, provider: 'password', email: EMAIL }], token = { ok: true }, ...rest } = {}) {
-  const world = { held, answers, people, token, told: true, asked: [] };
+  const world = { held, answers, people, token, ending: REMOVALS.ENDED, asked: [] };
   const projects = {
     all: async () => {
       if (world.held === null) throw new Error('store-failed');
@@ -24,9 +25,9 @@ function build({ held = [project('one')], answers = {}, people = [{ id: ID, prov
       return (await world.answers[id]) ?? { ok: true, role: 'operator' };
     },
     remove: async (id) => {
-      if (world.told === null) throw new Error('store-failed');
-      world.held = world.held.filter((one) => one.project_id !== id);
-      return world.told;
+      if (world.ending === null) throw new Error('store-failed');
+      if (world.ending !== REMOVALS.PAIRING) world.held = world.held.filter((one) => one.project_id !== id);
+      return world.ending;
     },
   };
   const identities = { list: async () => ({ ok: true, identities: world.people }), idToken: async () => world.token };
@@ -122,9 +123,16 @@ test('an account that lapsed or was removed is signed in to again, by the right 
 });
 
 test('a project is removed only once it was asked about, and what is said is what happened', async () => {
-  for (const [told, notice, left] of [[true, NOTICES.removed('one'), 1], [false, NOTICES.removedUntold('one'), 1], [null, NOTICES.REMOVE_FAILED, 2]]) {
+  const cases = [
+    [REMOVALS.ENDED, /access to it has ended/, 1],
+    [REMOVALS.NO_ACCESS, /had no access/, 1],
+    [REMOVALS.UNCONFIRMED, /Ask an admin to revoke/, 1],
+    [REMOVALS.PAIRING, /pairing is still under way/, 2],
+    [null, /couldn’t be removed/, 2],
+  ];
+  for (const [ending, notice, left] of cases) {
     const { world, paired } = build({ held: [project('one'), project('two')] });
-    world.told = told;
+    world.ending = ending;
     await paired.refresh();
     paired.open('one');
     await paired.confirm();
@@ -135,9 +143,9 @@ test('a project is removed only once it was asked about, and what is said is wha
     assert.equal(paired.state().rows.length, 2);
     paired.askRemove();
     await paired.confirm();
-    assert.equal(paired.state().notice, notice);
+    assert.match(paired.state().notice, notice);
     assert.equal(paired.state().rows.length, left);
-    assert.equal(paired.state().open, told === null ? 'one' : null);
+    assert.equal(paired.state().open, left === 2 ? 'one' : null);
   }
 });
 
@@ -162,4 +170,17 @@ test('an older read publishes nothing over a newer one', async () => {
   answerOld({ ok: false, code: 'device_revoked' });
   await old;
   assert.deepEqual(states(), { one: P.OK });
+});
+
+test('coming back to the front reads again, once a minute at most', async () => {
+  let now = 0;
+  const { world, paired } = build({ now: () => now });
+  await paired.refresh();
+  now = 59_999;
+  await paired.resume();
+  assert.equal(world.asked.length, 1);
+  now = 60_000;
+  await paired.resume();
+  await paired.resume();
+  assert.equal(world.asked.length, 2);
 });

@@ -284,3 +284,14 @@ test('going offline does not hide that an account has to sign in again', async (
   await accounts.refresh();
   assert.equal(rowOf(accounts, GOOGLE).state, ACCOUNT_STATES.SIGN_IN_AGAIN);
 });
+
+test('a project that says the access has already ended is not one to ask an admin about', async () => {
+  const fetch = fakeFetch({ revoke: { status: 403, body: JSON.stringify({ code: 'device_revoked' }) } });
+  const { accounts } = await build({ projects: () => projects });
+  const projects = [paired('one', GOOGLE, fetch)];
+  await accounts.refresh();
+  accounts.askSignOut();
+  await accounts.confirm();
+  assert.deepEqual(accounts.state().unconfirmed, []);
+  assert.equal(accounts.state().notice, NOTICES.SIGNED_OUT);
+});

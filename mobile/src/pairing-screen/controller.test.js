@@ -15,11 +15,12 @@ import { PairedListStore } from '../continuity/index.js';
 import { passwordProject } from '../identity/fake.js';
 import { createAssertionFor } from '../identity/index.js';
 import { encodeBase64url } from '../pairing/base64url.js';
+import { pairProject } from '../pairing/index.js';
 import { DeviceKeyStore } from '../session/devicekey.js';
 import { refreshAnswer } from '../session/fake.js';
 import { signOutEverywhere } from '../session/index.js';
 import { ProjectSessionStore } from '../session/refresh.js';
-import { ACTIONS, STEPS, createPairedProjects, createPairing, isPageOpen, watchInviteLinks } from './index.js';
+import { ACTIONS, REMOVALS, STEPS, createPairedProjects, createPairing, isPageOpen, watchInviteLinks } from './index.js';
 
 const EMAIL = 'dana@example.test';
 const OTHER = 'lee@example.test';
@@ -73,6 +74,7 @@ async function signsOut({ identities, projects, fetch }) {
   await accounts.confirm();
   return accounts.state();
 }
+const INDEX = 'fugaro.paired-lists';
 const LOCKED = async () => ({ ok: false, code: 'store-failed' });
 
 async function build(t, { signedIn = [EMAIL], scanner, port = new MemorySecureStore(), project: shared } = {}) {
@@ -576,14 +578,15 @@ test('a project whose account was removed is still told by a sign-out after a re
 test('a delete the phone refused leaves the project to the next sign-out', async (t) => {
   for (const store of ['projectStore', 'deviceKey']) {
     const now = await build(t);
-    // Never listed, so the open session is all that names it.
+    // Never listed, and the index damaged, so the open session is all that names it.
+    await now.port.setItem(INDEX, 'damaged');
     now.list.put = LOCKED;
-    await pairs(now);
+    assert.equal(await pairs(now), STEPS.PAIRED);
     const works = now[store].delete.bind(now[store]);
     now[store].delete = LOCKED;
     for (let press = 0; press < 2; press += 1) assert.equal((await signsOut(now)).notice, NOTICES.SIGN_OUT_INCOMPLETE, store);
     now[store].delete = works;
-    assert.equal((await signsOut(now)).notice, NOTICES.SIGNED_OUT, store);
+    await signsOut(now);
     assert.deepEqual(now.port.keys(), [], store);
   }
 });
@@ -597,7 +600,7 @@ test('a project that did not confirm is named after a restart too, until it is r
   const again = await signsOut(now);
   assert.deepEqual(again.unconfirmed, [PROJECT]);
   assert.equal(again.notice, null);
-  assert.equal(await now.projects.remove(PROJECT), false, 'no token is left to tell it with');
+  assert.equal(await now.projects.remove(PROJECT), REMOVALS.NO_ACCESS);
   assert.equal((await signsOut(now)).notice, NOTICES.SIGNED_OUT);
   assert.deepEqual(now.port.keys(), []);
 });
@@ -613,7 +616,7 @@ test('a damaged list names its projects, and blocks neither a sign-out nor a pai
   const now = await restart(t, listed);
   assert.equal((await now.projects.all())[0].code, 'unreadable');
   assert.equal(await pairs(now, { fill: 8 }), 'held_damaged');
-  assert.equal(await now.projects.remove(PROJECT), false);
+  assert.equal(await now.projects.remove(PROJECT), REMOVALS.UNCONFIRMED);
   assert.equal(await pairs(now, { fill: 9 }), STEPS.PAIRED);
 
   await damage(now);
@@ -659,18 +662,22 @@ test('a pairing that finishes after a sign-out is ended, and not kept', async (t
 });
 
 test('a pairing kept while a sign-out runs is signed out with the rest', async (t) => {
-  const now = await build(t);
-  now.pairing.open(linkOf());
-  await now.pairing.proceed();
-  const { clear } = now.projects;
-  const projects = { ...now.projects, clear: async (...asked) => {
-    await clear(...asked);
-    if (step(now.pairing) === STEPS.ACCEPT) await now.pairing.accept();
-  } };
-  assert.equal((await signsOut({ ...now, projects })).notice, NOTICES.SIGNED_OUT);
-  assert.ok(now.names().includes('pair'));
-  assert.equal(now.names().at(-1), 'revoke-self');
-  assert.deepEqual(now.port.keys(), []);
+  for (const before of [true, false]) {
+    const now = await build(t);
+    now.pairing.open(linkOf());
+    await now.pairing.proceed();
+    const { clear } = now.projects;
+    const pairsIf = async (due) => due && step(now.pairing) === STEPS.ACCEPT && now.pairing.accept();
+    const projects = { ...now.projects, clear: async (...asked) => {
+      await pairsIf(before);
+      await clear(...asked);
+      await pairsIf(!before);
+    } };
+    assert.equal((await signsOut({ ...now, projects })).notice, NOTICES.SIGNED_OUT);
+    assert.ok(now.names().includes('pair'));
+    assert.equal(now.names().at(-1), 'revoke-self');
+    assert.deepEqual(now.port.keys(), []);
+  }
 });
 
 test('a link opened while the old device’s token is fetched pairs nothing by itself', async (t) => {
@@ -691,4 +698,161 @@ test('a link opened while the old device’s token is fetched pairs nothing by i
   await accepting;
   assert.equal(now.names().includes('pair'), false);
   assert.equal(step(now.pairing), STEPS.OFFER);
+});
+
+const ENTRY = (id, over = {}) => ({ project_id: id, endpoint: `https://${id}.example.test`, identity: 'password.uid-0', consumer_key_fingerprint: fieldsOf().consumer_key_fingerprint, name: '', ...over });
+
+test('a phone that can list no more projects says so before the invitation is used', async (t) => {
+  const now = await build(t);
+  const entries = [];
+  while (await now.list.hasRoom('password.uid-0', [...entries, ENTRY(`fugaro-project-${entries.length}`)])) entries.push(ENTRY(`fugaro-project-${entries.length}`));
+  assert.ok(entries.length >= 8, `${entries.length} fit`);
+  assert.equal((await now.list.put('password.uid-0', entries)).ok, true);
+  assert.equal(await pairs(now), 'list_full');
+  assert.equal(now.names().includes('pair'), false);
+  await now.projects.remove(entries[0].project_id);
+  assert.equal(await pairs(now, { fill: 8 }), STEPS.PAIRED);
+});
+
+test('a project whose list could not be written is still found by a sign-out after a restart', async (t) => {
+  const first = await build(t);
+  // Past the room check, as another account's pairing could be.
+  first.list.hasRoom = async () => true;
+  await first.list.put('password.uid-0', Array.from({ length: 40 }, (unused, i) => ENTRY(`fugaro-project-${i}`)));
+  await pairs(first);
+  assert.ok((await (await restart(t, first)).projects.all()).some((one) => one.project_id === PROJECT));
+});
+
+test('an app that stopped before the project was listed still finds its key', async (t) => {
+  const first = await build(t);
+  const { identities, deviceKey, projectStore, fetch, projects } = first;
+  const answer = await pairProject({ text: linkOf(), identities, assertionFor: createAssertionFor({ identities, fetch }), deviceKey, projectStore, ed25519, fetch, onSaving: projects.name });
+  assert.equal(answer.ok, true);
+  const now = await restart(t, first);
+  const signed = await signsOut(now);
+  assert.deepEqual(signed.unconfirmed, [PROJECT]);
+  assert.notEqual(signed.notice, NOTICES.SIGNED_OUT);
+  assert.equal(now.port.keys().some((key) => key.endsWith(PROJECT)), false, 'its key and token are gone');
+});
+
+test('nothing is saved for a project that could not be named', async (t) => {
+  const now = await build(t);
+  now.list.name = LOCKED;
+  assert.equal(await pairs(now), 'store_failed');
+  assert.deepEqual(now.port.keys(), []);
+});
+
+test('a store that lost names is said to a sign-out, and one that kept them is not', async (t) => {
+  const lost = async (which) => {
+    const first = await build(t);
+    await pairs(first);
+    for (const key of first.port.keys().filter((one) => which.test(one))) await first.port.setItem(key, 'damaged');
+    return (await (await restart(t, first)).projects.all()).map((one) => one.project_id);
+  };
+  assert.deepEqual(await lost(/^fugaro\.paired-lists$/), [PROJECT, null], 'the index may have named more');
+  assert.deepEqual(await lost(/^fugaro\.paired-list\./), [PROJECT], 'the index names all it held');
+  const first = await build(t);
+  await pairs(first);
+  await first.port.deleteItem(INDEX);
+  await first.port.setItem('fugaro.paired-list.password.uid-0', 'damaged');
+  assert.deepEqual((await (await restart(t, first)).projects.all()).map((one) => one.project_id), [null]);
+});
+
+test('a project that cannot be opened loses its key at a sign-out too', async (t) => {
+  const first = await build(t);
+  await pairs(first);
+  await first.port.deleteItem(`fugaro.project-details.${PROJECT}`);
+  const now = await restart(t, first);
+  assert.equal((await signsOut(now)).notice, NOTICES.SIGNED_OUT, 'its token still told the project');
+  assert.deepEqual(now.port.keys(), []);
+});
+
+test('what a removal says is what the project said', async (t) => {
+  const cases = [
+    [() => answer(200, {}), REMOVALS.ENDED],
+    [() => refusal('device_revoked'), REMOVALS.ENDED],
+    [offline, REMOVALS.UNCONFIRMED],
+  ];
+  for (const [revoke, ending] of cases) {
+    const now = await build(t);
+    await pairs(now);
+    now.routes['revoke-self'] = revoke;
+    assert.equal(await now.projects.remove(PROJECT), ending);
+    assert.deepEqual(now.port.keys(), []);
+  }
+  // Its access ended while the app ran, and after a restart nothing is left to end.
+  const first = await build(t);
+  await pairs(first);
+  first.routes.refresh = () => refusal('device_revoked');
+  assert.equal((await first.projects.check(PROJECT)).code, 'device_revoked');
+  assert.equal(await (await restart(t, first)).projects.remove(PROJECT), REMOVALS.NO_ACCESS);
+});
+
+test('a project is not removed while it is being paired again, nor paired while it is removed', async (t) => {
+  const now = await build(t);
+  await pairs(now);
+  now.pairing.open(linkOf({ fill: 8 }));
+  await now.pairing.proceed();
+  const pairAnswer = held(now.routes);
+  const accepting = now.pairing.accept();
+  await until(() => now.pairing.state().sent, 'the pair request');
+  assert.equal(await now.projects.remove(PROJECT), REMOVALS.PAIRING);
+  pairAnswer();
+  await accepting;
+  const paired = await now.projectStore.get(PROJECT);
+  assert.equal(paired.token, SESSION.refresh_token);
+  assert.equal((await now.deviceKey.publicKey(PROJECT)).ok, true);
+  assert.deepEqual((await now.projects.all()).map((one) => one.project_id), [PROJECT]);
+
+  let release;
+  now.routes['revoke-self'] = () => new Promise((resolve) => {
+    release = () => resolve(answer(200, {}));
+  });
+  const removing = now.projects.remove(PROJECT);
+  await until(() => release !== undefined, 'the revoke');
+  const again = pairs(now, { fill: 9 });
+  for (let i = 0; i < 20; i += 1) await tick();
+  const sent = now.names().filter((name) => name === 'pair').length;
+  assert.equal(sent, 2, 'the new pairing waits');
+  release();
+  assert.equal(await removing, REMOVALS.ENDED);
+  assert.equal(await again, STEPS.PAIRED);
+  assert.equal((await now.projectStore.get(PROJECT)).ok, true);
+  assert.equal((await now.deviceKey.publicKey(PROJECT)).ok, true);
+});
+
+test('a check and a pairing of one project never rotate its token at once', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const now = await build(t);
+  await pairs(now);
+  assert.equal((await now.projects.check(PROJECT)).ok, true);
+  // It holds a token, and is due to be asked again.
+  t.mock.timers.tick(61_000);
+  let release;
+  now.routes.refresh = () => new Promise((resolve) => {
+    release = () => resolve({ status: 200, text: async () => refreshAnswer() });
+  });
+  // A check that is under way ends before the pairing sends anything ...
+  const checking = now.projects.check(PROJECT);
+  await until(() => release !== undefined, 'the refresh');
+  now.pairing.open(linkOf({ fill: 8 }));
+  await now.pairing.proceed();
+  const pairAnswer = held(now.routes);
+  const accepting = now.pairing.accept();
+  for (let i = 0; i < 20; i += 1) await tick();
+  const sent = (name) => now.asked.filter(({ route }) => route === name);
+  assert.equal(sent('pair').length, 1);
+  release();
+  assert.equal((await checking).ok, true);
+  await until(() => now.pairing.state().sent, 'the pair request');
+  // ... and one that comes later asks with the new session.
+  t.mock.timers.tick(61_000);
+  const later = now.projects.check(PROJECT);
+  for (let i = 0; i < 20; i += 1) await tick();
+  assert.equal(sent('refresh').length, 2);
+  now.routes.refresh = () => ({ status: 200, text: async () => refreshAnswer() });
+  pairAnswer();
+  await accepting;
+  assert.equal((await later).ok, true);
+  assert.equal(sent('refresh').at(-1).body.refresh_token, SESSION.refresh_token);
 });

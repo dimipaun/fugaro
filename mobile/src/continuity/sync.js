@@ -455,6 +455,16 @@ export function mergeHeldNames(entries, held) {
   });
 }
 
+const listDocument = (entries) => JSON.stringify({ v: PAIRED_LIST_VERSION, entries });
+const indexDocument = (lists) => JSON.stringify({ v: PAIRED_LIST_VERSION, lists: Object.fromEntries(lists) });
+
+/** `lists` with `projectIds` named for one identity, or null when they all are. */
+function withNames(lists, identityId, projectIds) {
+  const held = lists.get(identityId) ?? [];
+  const ids = [...new Set([...held, ...projectIds])];
+  return ids.length === held.length ? null : new Map(lists).set(identityId, ids);
+}
+
 /**
  * The phone's own list, one keychain item per signed-in identity.
  *
@@ -507,19 +517,11 @@ export class PairedListStore {
     if (!isIdentityKeyId(identityId)) return refuse(SYNC_CODES.BAD_IDENTITY, 'identityId');
     const read = readEntries(entries, 'local');
     if (!read.ok) return read;
-    const document = JSON.stringify({ v: PAIRED_LIST_VERSION, entries: read.entries });
+    // Named before it is judged or written, so nothing is ever on the phone unnamed.
+    const named = await this.name(identityId, read.entries.map((entry) => entry.project_id));
+    if (!named.ok) return named;
+    const document = listDocument(read.entries);
     if (byteLength(document) > PAIRED_LIST_MAX_BYTES) return refuse(SYNC_CODES.LIST_TOO_BIG, 'entries');
-    // Named before it is written, so no list is ever on the phone unnamed.
-    const index = await this.indexed();
-    if (index.ok) {
-      const held = index.lists.get(identityId) ?? [];
-      const ids = [...new Set([...held, ...read.entries.map((entry) => entry.project_id)])];
-      if (ids.length !== held.length) {
-        const named = await this.setIndexed(new Map(index.lists).set(identityId, ids));
-        if (!named.ok) return named;
-      }
-      // A damaged index does not stop a list: a signed-in account's is found without it.
-    } else if (index.code !== SYNC_CODES.UNREADABLE) return index;
     try {
       await this.#port.setItem(pairedListItem(identityId), document, { synced });
     } catch {
@@ -527,6 +529,24 @@ export class PairedListStore {
       return refuse(SYNC_CODES.STORE_FAILED, 'identityId');
     }
     return Object.freeze({ ok: true, entries: read.entries });
+  }
+
+  /** Add `projectIds` to what the index names for one identity. */
+  async name(identityId, projectIds) {
+    const index = await this.indexed();
+    // A damaged index stops no pairing: until it is cleared, a sign-out says
+    // that something on the phone is no longer named.
+    if (!index.ok) return index.code === SYNC_CODES.UNREADABLE ? Object.freeze({ ok: true }) : index;
+    const more = withNames(index.lists, identityId, projectIds);
+    return more === null ? Object.freeze({ ok: true }) : this.setIndexed(more);
+  }
+
+  /** Whether `put` could hold `entries`: the platform bounds a value, so a list has an end. */
+  async hasRoom(identityId, entries) {
+    if (byteLength(listDocument(entries)) > PAIRED_LIST_MAX_BYTES) return false;
+    const index = await this.indexed();
+    const more = index.ok ? withNames(index.lists, identityId, entries.map((entry) => entry.project_id)) : null;
+    return more === null || byteLength(indexDocument(more)) <= PAIRED_LIST_MAX_BYTES;
   }
 
   /** The project ids of every list on this phone, by identity id: `{ ok, lists }`. */
@@ -549,12 +569,12 @@ export class PairedListStore {
 
   /** Replace what `indexed` answers. `put` only adds to it; taking a project off is the caller's. */
   async setIndexed(lists) {
-    const named = [...lists].filter(([, ids]) => ids.length > 0);
-    const document = JSON.stringify({ v: PAIRED_LIST_VERSION, lists: Object.fromEntries(named) });
+    const named = new Map([...lists].filter(([, ids]) => ids.length > 0));
+    const document = indexDocument(named);
     if (byteLength(document) > PAIRED_LIST_MAX_BYTES) return refuse(SYNC_CODES.LIST_TOO_BIG, 'index');
     try {
       // About this phone, so it never rides the platform's backup.
-      await (named.length === 0
+      await (named.size === 0
         ? this.#port.deleteItem(PAIRED_LISTS_ITEM)
         : this.#port.setItem(PAIRED_LISTS_ITEM, document, { synced: false }));
     } catch {
