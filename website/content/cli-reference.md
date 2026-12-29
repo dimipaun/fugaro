@@ -10644,7 +10644,7 @@ reported as one that could not be read (limits_read false) rather than as a chai
 that bounds nothing (limits_read true, an empty limits).
 
 --json prints {version, repo, run, status, outcome, pr, chain, run_count,
-enforced, limits_read, limits[], halt, waits_on[], bumped[]}: status is the run as runs ls judges
+enforced, limits_read, limits[], halt, waits_on[], superseded[], bumped[]}: status is the run as runs ls judges
 it, outcome the record's ending (absent while the run is going) and pr the
 pull request the run is on (absent when there is none), each limit a
 {dimension, limit, used, remaining, source} whose amounts are in the
