@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -164,8 +165,65 @@ func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]u
 	return "", wait, early
 }
 
+const supersededEnd = "; the release bump will replace it"
+
+// supersededNoteRE is a whole note supersededNote wrote, the only one it replaces.
+var supersededNoteRE = regexp.MustCompile(`^[a-z0-9-]+ \S+ is superseded by \S+(, [a-z0-9-]+ \S+ is superseded by \S+)*` + supersededEnd + `$`)
+
+// supersededNote names the versions w's launch pinned that its upstreams have
+// since replaced, "" where there is nothing to say or another note stands
+// (R8 of docs/early-publish). It reads only what upstreamState read this cycle.
+func supersededNote(s State, w WorkItem, read map[string]upstreamAnswer) string {
+	if w.Phase != PhaseRunning && w.Phase != PhaseReview || w.Bump != nil && w.Bump.Done ||
+		w.Note != "" && !supersededNoteRE.MatchString(w.Note) {
+		return ""
+	}
+	pinned := map[string]PublicationInput{}
+	for _, it := range s.Intents {
+		if IntentItem(it.ID) != w.ID || it.isBump() {
+			continue
+		}
+		for _, in := range it.PublicationInputs {
+			pinned[in.Name] = in
+		}
+	}
+	pairs := ""
+	for _, e := range w.PublicationsFrom {
+		id, name, _ := strings.Cut(e, ":")
+		in, ok := pinned[name]
+		up, found := s.Item(id)
+		if !ok || !found {
+			continue
+		}
+		rec := usableIn(up.Phase, read[id].rec)
+		// A run id starts with its time: an older run's version replaces nothing.
+		if rec == nil || rec.RunID < in.Run {
+			continue
+		}
+		p, found, err := rec.FindPublication(name)
+		if err != nil || !found || p.Status != runstore.PublicationPublished && p.Status != runstore.PublicationReused ||
+			p.Version == in.Version || !publicationVersionRE.MatchString(p.Version) {
+			continue
+		}
+		pair := name + " " + in.Version + " is superseded by " + p.Version
+		if pairs != "" {
+			pair = ", " + pair
+		}
+		// A note cut at its limit would not be known as this rule's own again.
+		if over(pairs+pair+supersededEnd, MaxNoteRunes) {
+			break
+		}
+		pairs += pair
+	}
+	if pairs == "" {
+		return ""
+	}
+	return cleanLine(pairs+supersededEnd, MaxNoteRunes)
+}
+
 // upstream holds the bound node's items until their upstreams can be built on,
-// and hands an item with a dead upstream to a person (D4871, D4872).
+// hands an item with a dead upstream to a person (D4871, D4872), and notes a
+// launched one whose version is superseded (D5502).
 func (c *cycle) upstream(ctx context.Context) error {
 	for k := range c.cross {
 		if strings.HasPrefix(k, upstreamWait) || strings.HasPrefix(k, upstreamEarly) {
@@ -191,7 +249,13 @@ func (c *cycle) upstream(ctx context.Context) error {
 		}
 		// A full patch leaves the rest to the next cycle; their wait keys above
 		// still hold them.
-		if dead == "" || len(ops) >= MaxOps-1 {
+		if len(ops) >= MaxOps-1 {
+			continue
+		}
+		if dead == "" {
+			if note := supersededNote(c.state, w, read); note != "" && note != w.Note {
+				ops = append(ops, Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: w.ID, Note: &note}})
+			}
 			continue
 		}
 		id := upstreamDecisionID(w.ID)
