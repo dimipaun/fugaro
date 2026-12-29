@@ -434,3 +434,21 @@ func TestModelRoutingIsNeverPublished(t *testing.T) {
 		t.Errorf("the published shared config carries the table: %+v", published.ModelRouting)
 	}
 }
+
+// Only a served table retires the unsuffixed account: with no credentials
+// service a run still holds its own token.
+func TestARoutingTableRetiresTheDefaultAccountOnlyWhereServed(t *testing.T) {
+	table := routing.Table{{Match: "claude-*", Chain: []routing.Source{{Kind: routing.KindLauncherPool}}}}
+	for name, tc := range map[string]struct {
+		cfg  Config
+		want bool
+	}{
+		"served table": {Config{ModelRouting: table, CredentialsService: &CredentialsService{}}, false},
+		"no service":   {Config{ModelRouting: table}, true},
+		"no table":     {Config{CredentialsService: &CredentialsService{}}, true},
+	} {
+		if got := tc.cfg.RunsOnDefaultClaudeAccount(); got != tc.want {
+			t.Errorf("%s: RunsOnDefaultClaudeAccount = %v, want %v", name, got, tc.want)
+		}
+	}
+}

@@ -3773,8 +3773,8 @@ func resolvedRefConfig(env *cloudEnv, spec *task.Spec, data []byte) *config.Conf
 }
 
 // forgeRefConfig is cascadeRefConfig for a launch with no checkout: the same
-// document, read at the forge as the job decision reads it. slipCredentialNames
-// and launchRunModels ask it.
+// document, read at the forge as the job decision reads it. slipCredentialNames,
+// launchRunModels and launchSelectorModel ask it.
 func forgeRefConfig(ctx context.Context, env *cloudEnv, spec *task.Spec) *config.Config {
 	if spec.Ref == "" || checkoutRoot(ctx, spec.Repo) != "" {
 		return nil
@@ -7042,7 +7042,11 @@ func launchDiagnoseModel(ctx context.Context, env *cloudEnv, spec *task.Spec) st
 // none. It is no model of launchRunModels: a failed selector call leaves the
 // run its tests, so no gate may refuse a launch over it.
 func launchSelectorModel(ctx context.Context, env *cloudEnv, spec *task.Spec) string {
-	cfg := launchLevelsConfig(ctx, env, spec)
+	// The workflow's test_selection is the file's, wherever launchRunModels read it.
+	cfg := forgeRefConfig(ctx, env, spec)
+	if cfg == nil {
+		cfg = launchLevelsConfig(ctx, env, spec)
+	}
 	if cfg == nil {
 		return ""
 	}

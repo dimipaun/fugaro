@@ -183,10 +183,12 @@ func TestANodesSelectorNeverStopsALaunch(t *testing.T) {
 		selector string
 		review   bool
 		any      bool
+		away     bool  // no checkout, as the daemon launches
 		refuse   error // the service's answer to an ask for the launcher's pool
 		want     []creds.GrantSource
 	}{
 		"a coding run":                  {selector: "d/one", want: []creds.GrantSource{coder, own}},
+		"no checkout":                   {selector: "d/one", away: true, want: []creds.GrantSource{coder, own}},
 		"a launcher with two pools":     {selector: "d/one", refuse: &multiplePoolsError{}, want: []creds.GrantSource{coder}},
 		"no selector, any model routed": {any: true, want: []creds.GrantSource{coder}},
 		"a selector no table routes":    {selector: "x/one", want: []creds.GrantSource{coder}},
@@ -209,6 +211,10 @@ func TestANodesSelectorNeverStopsALaunch(t *testing.T) {
 				ModelRouting: &projectpolicy.ModelRouting{Entries: env.lc.ModelRouting},
 			}}
 			spec := &task.Spec{Version: 1, Repo: "acme/other", Ref: "develop", BaseBranch: "develop", Workflow: "svc"}
+			if tc.away {
+				serveRepoFile(t, nodeCraftsYAML, nil)
+				t.Chdir(t.TempDir())
+			}
 			if tc.recipe != "" {
 				text, _ := recipe.CatalogText(tc.recipe)
 				spec.Recipe = &task.Recipe{Name: tc.recipe, Source: string(recipe.SourceCatalog), YAML: string(text)}
