@@ -235,7 +235,12 @@ func mobileRosterMember(ctx context.Context, records MobileRecords, implicit []s
 	if err != nil {
 		return "", accesslib.RoleNone, fmt.Errorf("credsvc: a mobile caller could not be matched: %w", err)
 	}
-	return strings.TrimPrefix(found, "user:"), accesslib.EffectiveAtProject(in, found), nil
+	role := accesslib.EffectiveAtProject(in, found)
+	if slices.ContainsFunc(implicit, func(m string) bool { return accesslib.SameAddress(m, member) }) {
+		// found is the grant's spelling, and the machine may list the owner under another.
+		role = accesslib.RoleAdmin
+	}
+	return strings.TrimPrefix(found, "user:"), role, nil
 }
 
 // recorded refuses an identity that is not the one this project accepted first

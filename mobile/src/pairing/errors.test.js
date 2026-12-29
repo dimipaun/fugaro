@@ -73,6 +73,7 @@ test('C1’s refusals are spelled out, not left to the generic fallback', () => 
   assert.equal(screenFor('not_a_member').title, 'Not a member');
   assert.equal(screenFor('nonce_expired').title, 'Code expired');
   assert.equal(screenFor('mobile_disabled').title, 'Mobile access is off');
+  assert.equal(screenFor('restore_needs_code').title, 'Get a new code');
 });
 
 test('provider_not_accepted names the providers the project accepts', () => {

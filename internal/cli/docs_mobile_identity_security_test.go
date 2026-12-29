@@ -94,6 +94,9 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		"a replay is refused",
 		"bound to a device key",
 		"until an admin revokes the device or the person signs out everywhere",
+		"The one just replaced still works until its successor has been used once",
+		"An older one ends the session.",
+		"that person cannot restore the project on any phone until they pair again",
 		// What revocation does not do: the access token already minted, the
 		// person's other devices, and the lag.
 		"**What revocation does not do.**",
@@ -170,8 +173,8 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		"IAM limits which claims the signer signs",
 		"the device key is hardware-backed",
 		"the synced list keeps the endpoints off Fugaro's side",
-		// The four the code is narrower than: a pair request that names the
-		// device it replaces is refused (no verifier is wired), sign-out reaches
+		// The four the code is narrower than: a prior device is retired only for
+		// its own person, sign-out reaches
 		// this phone's own sessions with no live session needed, the strict
 		// switch refuses every restore, and sync off leaves the phone's own list
 		// where the platform's backup can carry it.
@@ -201,7 +204,7 @@ func TestDocsMobileIdentitySecurityAmendsTheCloudCopy(t *testing.T) {
 		"accepts a device signature and refuses a MAC",
 		"no keychain item, no Secret Manager version and no local config item for it",
 		"the old device's Firebase ID token",
-		"**this deployment wires no verifier for that token, so a request naming the prior device is refused**",
+		"deletes that device's node and refresh family only when the device belongs to the same person, and refuses the pairing otherwise",
 		"the old device's node standing",
 		"`fugaro pair revoke`",
 		"the MAC key items of any uid left with no device node",

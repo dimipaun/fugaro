@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -313,24 +312,31 @@ func scopeWidth(kind ScopeKind) int {
 var ErrAmbiguousMember = errors.New("the roster names one address in two spellings that differ only in case, so neither is used: remove one with `fugaro user revoke`")
 
 // FindMember returns the roster's own spelling of member ("user:<address>"),
-// whatever the case of either, and "" when the roster does not name it. Two
-// spellings of one address are ErrAmbiguousMember and never a choice between them.
+// whatever the case of either, and "" when the roster does not name it. Two grants
+// that spell one address two ways are ErrAmbiguousMember and never a choice between
+// them. An implicit admin who also has a grant is one person, under the grant's
+// spelling, which is the one everything written for them is keyed by.
 func FindMember(in Input, member string) (string, error) {
-	named := slices.Clone(in.Implicit)
+	granted := make([]string, 0, len(in.Grants))
 	for _, grant := range in.Grants {
-		named = append(named, grant.User)
+		granted = append(granted, grant.User)
 	}
-	found := ""
-	for _, name := range named {
-		if !SameAddress(name, member) {
-			continue
+	for _, names := range [][]string{granted, in.Implicit} {
+		found := ""
+		for _, name := range names {
+			if !SameAddress(name, member) {
+				continue
+			}
+			if found != "" && found != name {
+				return "", ErrAmbiguousMember
+			}
+			found = name
 		}
-		if found != "" && found != name {
-			return "", ErrAmbiguousMember
+		if found != "" {
+			return found, nil
 		}
-		found = name
 	}
-	return found, nil
+	return "", nil
 }
 
 // SameAddress reports whether two addresses differ in case alone. One of them must

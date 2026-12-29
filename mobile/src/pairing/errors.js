@@ -191,6 +191,11 @@ const CONTRACT_SCREENS = Object.freeze({
     'Ask your admin',
     'This project needs an admin to approve each phone. Ask your admin for a code.',
   ),
+  restore_needs_code: screen(
+    'restore_needs_code',
+    'Get a new code',
+    'To use this project on this phone, get a new code or ask your admin for an invitation.',
+  ),
 });
 
 /**

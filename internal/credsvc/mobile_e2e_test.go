@@ -52,6 +52,7 @@ const (
 	mobileE2EEmail     = "owner@e2e.test"
 	mobileE2ESignKID   = "e2e-signing-key-1"
 	mobileE2EIssuer    = "https://identity.e2e.test"
+	mobileE2EFirebase  = "e2e-firebase"
 )
 
 // mobileE2EFixture is one installation's public service, wired from the deployed
@@ -142,7 +143,7 @@ func (f *mobileE2EFixture) buildServer() *Server {
 		t.Fatalf("the assertion verifier: %v", err)
 	}
 
-	refresh := RTDBRefreshStore{DB: f.client}
+	refresh := RTDBRefreshStore{DB: f.hook}
 	devices := RTDBDevices{DB: f.client}
 	nodes := NewMobileDevices(f.client)
 	members := NewMobileMemberStore(f.client, nil)
@@ -171,6 +172,7 @@ func (f *mobileE2EFixture) buildServer() *Server {
 		ImplicitAdmins: f.implicit,
 		Project:        project,
 		GoogleKeys:     f.googleKeys,
+		DeviceTokens:   NewMobileDeviceTokens(f.googleKeys, mobileE2EFirebase, devices, f.now),
 	})
 	session, err := NewMobileSession(MobileSessionConfig{
 		Project: mobileE2EProjectID,
@@ -200,6 +202,7 @@ func (f *mobileE2EFixture) buildServer() *Server {
 		Refresh:      refresh,
 		Minter:       minter,
 		Devices:      nodes,
+		Closures:     NewMobileRestoreClosures(f.client),
 		Audit:        audit,
 		Log:          f.discardLog(),
 	})
@@ -406,18 +409,28 @@ func TestMobileE2ETheWholeFlow(t *testing.T) {
 		t.Fatalf("the refresh answered token %q, which is not a successor of the presented one", refreshed.RefreshToken)
 	}
 
-	// --- rotation replay: the spent token ends the whole family ---
-	//
-	// This is I1's red step. With the C1 stub still mounted — a refresh store
-	// that rotates without judging and answers every token it is handed — the
-	// replay below is answered 200 with a fresh successor and this assertion
-	// fails, because nothing was revoked; the real store is what makes it a
-	// refusal, and the successor the honest phone holds dies with it (D2783,
-	// F32).
+	// --- a lost answer: the previous token is taken again, and voids the successor
+	// nobody used (D2783 as amended). Then the new one is used, and the first token
+	// is an old one whose replay ends the whole family (F32).
+	refresh := func(token string) *httptest.ResponseRecorder {
+		return f.post(mobilesession.RouteRefresh, mobilesession.RefreshRequest{
+			RefreshToken: token, Signature: signature(priv, mobilesession.PurposeRefresh, token),
+		})
+	}
+	_, stranger, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
 	w = f.post(mobilesession.RouteRefresh, mobilesession.RefreshRequest{
 		RefreshToken: session.RefreshToken,
-		Signature:    signature(priv, mobilesession.PurposeRefresh, session.RefreshToken),
+		Signature:    signature(stranger, mobilesession.PurposeRefresh, session.RefreshToken),
 	})
+	if w.Code != mobileRefusalStatus {
+		t.Fatalf("the previous token with another key's signature answered %d, want %d", w.Code, mobileRefusalStatus)
+	}
+	refreshed = decodeAnswer[mobilesession.RefreshResponse](t, refresh(session.RefreshToken))
+	refreshed = decodeAnswer[mobilesession.RefreshResponse](t, refresh(refreshed.RefreshToken))
+	w = refresh(session.RefreshToken)
 	if w.Code != mobileRefusalStatus {
 		t.Fatalf("replaying the spent refresh token answered %d, want %d: a replayed token must not be admitted", w.Code, mobileRefusalStatus)
 	}

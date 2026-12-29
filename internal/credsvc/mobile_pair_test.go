@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -468,7 +469,7 @@ func TestMobilePairAmbiguousMark(t *testing.T) {
 // mark decides, so a cancelled or replaced invitation pairs nobody.
 func TestMobilePairJudgesAgainAtTheMark(t *testing.T) {
 	for want, change := range map[mobilesession.Code]func(f *mobileE2EFixture, path string){
-		mobilesession.CodeInviteVoid:    func(f *mobileE2EFixture, path string) { f.db.Set(path, nil) },
+		mobilesession.CodeInviteVoid:    func(f *mobileE2EFixture, _ string) { f.publishInvite() },
 		mobilesession.CodeInviteUsed:    func(f *mobileE2EFixture, path string) { f.db.Set(path+"/used_by", "another-attempt") },
 		mobilesession.CodeInviteExpired: func(f *mobileE2EFixture, path string) { f.db.Set(path+"/expires_at", "2001-01-01T00:00:00Z") },
 	} {
@@ -541,10 +542,222 @@ func TestMobilePairWhileThePersonIsBeingRemoved(t *testing.T) {
 	if !removed {
 		t.Fatal("the removal never ran")
 	}
-	for _, path := range []string{rules.PathDevices, mobilesession.RefreshRoot, mobilesession.InviteRoot} {
+	for _, path := range []string{rules.PathDevices, mobilesession.RefreshRoot, mobilesession.InviteRoot, mobileMemberRoot} {
 		if v := f.db.Value(path); v != nil {
 			t.Errorf("%s survived the removal: %v", path, v)
 		}
+	}
+}
+
+// TestMobilePairWhileTheRoleChanges: a role changed after the first roster read is
+// the one written, minted and answered.
+func TestMobilePairWhileTheRoleChanges(t *testing.T) {
+	f := newRosterE2E(t, "admin")
+	nonce := f.publishInvite()
+	f.hook.before = func(path string, _ any) error {
+		if path == rules.PathDevices {
+			f.grant("viewer")
+		}
+		return nil
+	}
+	session := decodeAnswer[mobilesession.SessionResponse](t, f.present(mobilesession.RoutePair, nonce))
+	nodes, _ := json.Marshal(f.db.Value(rules.PathDevices))
+	if session.Role != access.RoleViewer || !strings.Contains(string(nodes), `"role":"viewer"`) {
+		t.Fatalf("answered role %q over the nodes %s, want viewer in both", session.Role, nodes)
+	}
+}
+
+// TestMobilePairWhileStrictModeIsTurnedOn: a person's own code pairs nothing once
+// the project is strict, and an admin's invitation still does.
+func TestMobilePairWhileStrictModeIsTurnedOn(t *testing.T) {
+	for slot, want := range map[mobilesession.InviteSlot]mobilesession.Code{
+		selfSlot: mobilesession.CodeStrictNeedsAdmin, adminSlot: "",
+	} {
+		f := newMobileE2E(t)
+		nonce := f.publishInviteIn(slot, f.now().Add(time.Minute))
+		f.hook.before = func(path string, _ any) error {
+			if path == invitePath(t, slot) && f.usedBy(slot) == "" {
+				f.publishPolicy(true)
+			}
+			return nil
+		}
+		wantCode(t, f.present(mobilesession.RoutePair, nonce), want)
+		if want != "" && (f.deviceCount() != 0 || f.db.Value(mobilesession.RefreshRoot) != nil) {
+			t.Fatal("the refused pairing left a phone")
+		}
+	}
+}
+
+// TestMobilePairLeavesNoFamilyWhenItsAnswerIsLost: a family whose write landed and
+// whose answer was lost goes with the pairing that failed over it.
+func TestMobilePairLeavesNoFamilyWhenItsAnswerIsLost(t *testing.T) {
+	f := newMobileE2E(t)
+	nonce := f.publishInvite()
+	f.hook.after = func(path string, v any) error {
+		if strings.HasPrefix(path, mobilesession.RefreshRoot+"/") && v != nil {
+			return errors.New("the answer was lost")
+		}
+		return nil
+	}
+	wantCode(t, f.present(mobilesession.RoutePair, nonce), mobilesession.CodeNotAMember)
+	for _, path := range []string{rules.PathDevices, mobilesession.RefreshRoot} {
+		if v := f.db.Value(path); v != nil {
+			t.Errorf("%s survived: %v", path, v)
+		}
+	}
+}
+
+// TestMobileBodyIsBounded: the two routes anyone can call read no more than a
+// call of theirs can be.
+func TestMobileBodyIsBounded(t *testing.T) {
+	f := newMobileE2E(t)
+	for _, route := range []string{mobilesession.RoutePair, mobilesession.RouteInvite} {
+		body := &countedReader{Reader: strings.NewReader(`{"assertion":"` + strings.Repeat("a", 1<<20) + `"}`)}
+		w := httptest.NewRecorder()
+		f.server.ServeHTTP(w, httptest.NewRequest(http.MethodPost, route, body))
+		wantCode(t, w, mobilesession.CodeNotAMember)
+		if body.n > 2*maxMobileRestoreBytes {
+			t.Errorf("%s read %d bytes", route, body.n)
+		}
+	}
+}
+
+type countedReader struct {
+	io.Reader
+	n int
+}
+
+func (r *countedReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	r.n += n
+	return n, err
+}
+
+// tryRestore is one whole restore, whatever it answers.
+func (f *mobileE2EFixture) tryRestore() *httptest.ResponseRecorder {
+	challenge := f.challenge()
+	return f.post(mobilesession.RouteRestore, mobilesession.RestoreRequest{
+		Assertion: f.assertionFor(mobileE2ESignKID, mobileE2EEndpoint, challenge), Challenge: challenge, DevicePublicKey: e2eDeviceKey(f.t),
+	})
+}
+
+// TestMobilePairOpensRestoreAgain: after an admin's disconnect no phone of the
+// person restores until one pairs, and a disconnect made while it pairs stands.
+func TestMobilePairOpensRestoreAgain(t *testing.T) {
+	path, err := mobilesession.RestoreClosedPath(strings.ToUpper(mobileE2EEmail))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, again := range []bool{false, true} {
+		f := newMobileE2E(t)
+		kept, _, priv := f.pair()
+		disconnect := func(at int64) { f.db.Set(path, mobilesession.RestoreClosed{At: time.Unix(at, 0)}) }
+		disconnect(1)
+		wantCode(t, f.tryRestore(), mobilesession.CodeRestoreNeedsCode)
+		wantCode(t, f.post(mobilesession.RouteRefresh, mobilesession.RefreshRequest{
+			RefreshToken: kept.RefreshToken, Signature: signature(priv, mobilesession.PurposeRefresh, kept.RefreshToken),
+		}), "")
+
+		if again {
+			f.hook.before = func(p string, _ any) error {
+				if p == rules.PathDevices {
+					disconnect(2)
+				}
+				return nil
+			}
+		}
+		f.pair()
+		want := mobilesession.Code("")
+		if again {
+			want = mobilesession.CodeRestoreNeedsCode
+		}
+		wantCode(t, f.tryRestore(), want)
+	}
+}
+
+// TestMobileSignOutLeavesRestoreOpen: a person who signs their own phone out may
+// restore it.
+func TestMobileSignOutLeavesRestoreOpen(t *testing.T) {
+	f := newMobileE2E(t)
+	session, _, priv := f.pair()
+	wantCode(t, f.post(mobilesession.RouteRevokeSelf, mobilesession.RevokeSelfRequest{
+		RefreshToken: session.RefreshToken, Signature: signature(priv, mobilesession.PurposeRevokeSelf, session.RefreshToken),
+	}), "")
+	wantCode(t, f.tryRestore(), "")
+}
+
+// TestMobileOwnerUnderTwoSpellings: an owner the machine lists and a grant spells
+// otherwise is one person, an admin, under the grant's spelling.
+func TestMobileOwnerUnderTwoSpellings(t *testing.T) {
+	f := newMobileE2E(t)
+	f.rosterSpells("Owner@e2e.test")
+	session, _, _ := f.pair()
+	nodes, _ := json.Marshal(f.db.Value(rules.PathDevices))
+	if session.Role != access.RoleAdmin || !strings.Contains(string(nodes), "Owner@e2e.test") {
+		t.Fatalf("paired as %q over %s", session.Role, nodes)
+	}
+}
+
+// TestMobilePairRetiresThePriorDevice: the phone a pairing names goes, session and
+// all, and only for a token this project's Firebase issued to a phone of the same
+// person.
+func TestMobilePairRetiresThePriorDevice(t *testing.T) {
+	const gone = "m~AAAAAAAAAAAAAAAAAAAAAA"
+	for name, c := range map[string]struct {
+		claims  func(map[string]any)
+		set     func(f *mobileE2EFixture, uid string)
+		status  string
+		retired bool
+	}{
+		"its own phone":           {status: StatusOK, retired: true},
+		"a phone already gone":    {claims: func(c map[string]any) { c["sub"], c["user_id"] = gone, gone }, status: StatusOK},
+		"another project's token": {claims: claim("aud", "another-firebase"), status: ReasonNotAdmitted},
+		"another issuer":          {claims: claim("iss", "https://issuer.e2e.test"), status: ReasonNotAdmitted},
+		"an expired token":        {claims: claim("exp", time.Now().Add(-time.Minute).Unix()), status: ReasonNotAdmitted},
+		"a token from the future": {claims: claim("iat", time.Now().Add(time.Hour).Unix()), status: ReasonNotAdmitted},
+		"a run's token":           {claims: func(c map[string]any) { c["sub"], c["user_id"] = "r~x~y", "r~x~y" }, status: ReasonNotAdmitted},
+		"two uids":                {claims: claim("user_id", gone), status: ReasonNotAdmitted},
+		"another person's phone":  {set: func(f *mobileE2EFixture, uid string) { f.db.Set(rules.PathDevices+"/"+uid+"/email", "other@e2e.test") }, status: ReasonNotAdmitted},
+		"Google's keys are away": {set: func(f *mobileE2EFixture, _ string) {
+			f.googleKeys = errKeys{errors.New("no route")}
+			f.server = f.buildServer()
+		}, status: ErrorStateUnavailable},
+		"a key Google does not own": {set: func(f *mobileE2EFixture, _ string) { f.googleKeys = staticKeys{}; f.server = f.buildServer() }, status: ReasonNotAdmitted},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newMobileE2E(t)
+			f.pair()
+			var uid string
+			for k := range f.db.Value(rules.PathDevices).(map[string]any) {
+				uid = k
+			}
+			claims := map[string]any{
+				"iss": firebaseIssuer(mobileE2EFirebase), "aud": mobileE2EFirebase, "sub": uid, "user_id": uid,
+				"iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix(),
+			}
+			if c.claims != nil {
+				c.claims(claims)
+			}
+			if c.set != nil {
+				c.set(f, uid)
+			}
+			nonce := f.publishInvite()
+			f.audit.Reset()
+			w := f.post(mobilesession.RoutePair, mobilesession.PairRequest{
+				Assertion: f.assertionFor(mobileE2ESignKID, mobileE2EEndpoint, nonce), Endpoint: mobileE2EEndpoint, Nonce: nonce,
+				DevicePublicKey: e2eDeviceKey(t), PriorDeviceIDToken: signJWT(t, testKey(), testJobKid, claims),
+			})
+			if lines := auditLines(t, f.audit); len(lines) != 1 || auditField(lines[0], "status") != c.status {
+				t.Fatalf("the audit lines are %v, want one %s: %s", lines, c.status, w.Body)
+			}
+			if (w.Code == http.StatusOK) != (c.status == StatusOK) {
+				t.Errorf("answered %d", w.Code)
+			}
+			node, family := f.db.Value(rules.PathDevices+"/"+uid), f.db.Value(mobilesession.RefreshFamilyPath(uid))
+			if (node == nil) != c.retired || (family == nil) != c.retired {
+				t.Errorf("the prior phone's node is %v and family %v, want retired %v", node, family, c.retired)
+			}
+		})
 	}
 }
 

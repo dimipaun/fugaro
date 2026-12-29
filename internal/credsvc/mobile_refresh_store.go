@@ -7,8 +7,8 @@ package credsvc
 //
 // One family per device, keyed by the device's own uid — the Firebase uid the
 // rules read and the key of the device node (D2791). A family holds ONE live
-// token and the hashes of the ones it has already spent, so "a second use of a
-// presented token revokes the whole family" is a rule about one node and not
+// token and the hashes of the ones it has already spent, so "an old token
+// revokes the whole family" is a rule about one node and not
 // about a list a reader has to reconstruct. The uid is the family id, which is
 // what makes P7's admin revoke reachable from the device node the CLI already
 // holds: `Revoke(project, uid)`.
@@ -55,12 +55,6 @@ import (
 )
 
 const (
-	// mobileRefreshRoot is where the families live. It is under config/admin,
-	// which the rules close to every client token (rules.go's cascade) and
-	// which only the database role this service holds reaches: a refresh token
-	// is a credential of the installation's, and a phone must not be able to
-	// read its own family's node any more than another device's.
-	mobileRefreshRoot = "config/admin/mobile/refresh"
 	// mobileRefreshSecretBytes is the secret half of a token: 256 bits, drawn
 	// from crypto/rand and never derived, so one device's token is not
 	// guessable from another's.
@@ -89,9 +83,9 @@ var (
 	// errMobileRefreshRevoked is a family that is gone: revoked by an admin
 	// (P7), by a sign-out everywhere, or by the replay rule itself.
 	errMobileRefreshRevoked = errors.New("credsvc: the refresh family is revoked")
-	// errMobileRefreshReplayed is a token the family has already spent: the
-	// second use of a presented token, which ends the family (D2783, F32).
-	errMobileRefreshReplayed = errors.New("credsvc: the refresh token was already used, so the family is revoked")
+	// errMobileRefreshReplayed is a token older than the previous one, or a voided
+	// successor: it ends the family (D2783, F32).
+	errMobileRefreshReplayed = errors.New("credsvc: the refresh token is an old one, so the family is revoked")
 	// errMobileRefreshLapsed is a family nobody has used for IdleLifetime: the
 	// session ended on its own, and the family is removed with it.
 	errMobileRefreshLapsed = errors.New("credsvc: the refresh family lapsed after the idle lifetime")
@@ -135,8 +129,13 @@ type RTDBRefreshStore struct {
 	Now func() time.Time
 }
 
-// mobileRefreshFamily is the node at mobileRefreshFamilyPath(uid): the one live
-// token's hash, when the family lapses, and the hashes it has spent.
+// mobileRefreshFamily is the node at mobilesession.RefreshFamilyPath(uid): the one
+// live token's hash, the hash of the token it replaced, when the family lapses, and
+// the hashes it has spent.
+//
+// Prev is also in Spent, and is honoured while Live is unused: Live is never a used
+// token, because using it rotates it. A family stored before Prev existed has none
+// and gets one at its next rotation.
 //
 // Expires is a time and not a countdown, so a clock that moved between two
 // rotations is visible in the node rather than absorbed by it. A field added
@@ -146,6 +145,7 @@ type RTDBRefreshStore struct {
 // unknown field, and no field of it ever changes meaning (CLAUDE.md).
 type mobileRefreshFamily struct {
 	Live    string           `json:"live"`
+	Prev    string           `json:"prev,omitempty"`
 	Expires time.Time        `json:"expires"`
 	Spent   map[string]int64 `json:"spent,omitempty"`
 }
@@ -169,7 +169,7 @@ func (s RTDBRefreshStore) Issue(ctx context.Context, project, uid string) (mobil
 		Live:    mobileRefreshHash(token),
 		Expires: now.Add(mobilesession.IdleLifetime),
 	}
-	path := mobileRefreshFamilyPath(uid)
+	path := mobilesession.RefreshFamilyPath(uid)
 	etag, _, err := s.DB.GetETag(ctx, path, nil)
 	if err != nil {
 		return mobilesession.RefreshGrant{}, err
@@ -200,8 +200,10 @@ func (s RTDBRefreshStore) Owner(_ context.Context, _, token string) (string, boo
 // Rotate exchanges a presented token for its successor in the same family, and
 // it is where the family's three rules are applied (C1's RefreshStore):
 //
-//   - the presented token is dead the moment the successor is written, so a
-//     second use of it is a replay and the whole family ends (D2783, F32);
+//   - the live token is exchanged for a successor, and so is the one before it,
+//     because its phone may never have got the answer; that voids the unused
+//     successor. Any older token, or a voided one, is a replay and the whole family
+//     ends (D2783 as amended 2026-12-28, F32);
 //   - a family nobody has used for IdleLifetime lapses, and the family node is
 //     removed with it;
 //   - the successor is written only if the family is still the one this call
@@ -218,7 +220,7 @@ func (s RTDBRefreshStore) Rotate(ctx context.Context, project, token string) (mo
 	if !ok {
 		return mobilesession.RefreshGrant{}, errMobileRefreshUnknown
 	}
-	path := mobileRefreshFamilyPath(uid)
+	path := mobilesession.RefreshFamilyPath(uid)
 	for attempt := 0; attempt < mobileRefreshAttempts; attempt++ {
 		var family mobileRefreshFamily
 		etag, found, err := s.DB.GetETag(ctx, path, &family)
@@ -232,10 +234,14 @@ func (s RTDBRefreshStore) Rotate(ctx context.Context, project, token string) (mo
 		if !now.Before(family.Expires) {
 			return mobilesession.RefreshGrant{}, s.end(ctx, path, etag, errMobileRefreshLapsed)
 		}
-		if _, spent := family.Spent[hash]; spent {
+		// retired is the token this rotation ends: the presented one, or the unused
+		// successor of a presented previous one.
+		retired := hash
+		if family.Prev == hash {
+			retired = family.Live
+		} else if _, spent := family.Spent[hash]; spent {
 			return mobilesession.RefreshGrant{}, s.end(ctx, path, etag, errMobileRefreshReplayed)
-		}
-		if family.Live != hash {
+		} else if family.Live != hash {
 			return mobilesession.RefreshGrant{}, errMobileRefreshStale
 		}
 		secret, err := mobileRefreshSecret()
@@ -244,8 +250,9 @@ func (s RTDBRefreshStore) Rotate(ctx context.Context, project, token string) (mo
 		}
 		next := mobileRefreshToken(secret, uid)
 		family.Live = mobileRefreshHash(next)
+		family.Prev = hash
 		family.Expires = now.Add(mobilesession.IdleLifetime)
-		family.Spent = mobileRefreshSpent(family.Spent, hash, now)
+		family.Spent = mobileRefreshSpent(family.Spent, retired, now)
 		err = s.DB.PutIfMatch(ctx, path, etag, family)
 		switch {
 		case errors.Is(err, rtdb.ErrPrecondition):
@@ -273,7 +280,7 @@ func (s RTDBRefreshStore) Revoke(ctx context.Context, project, family string) er
 	if err := s.usable(project, family); err != nil {
 		return err
 	}
-	path := mobileRefreshFamilyPath(family)
+	path := mobilesession.RefreshFamilyPath(family)
 	for attempt := 0; attempt < mobileRefreshAttempts; attempt++ {
 		etag, found, err := s.DB.GetETag(ctx, path, nil)
 		if err != nil {
@@ -305,8 +312,7 @@ func (s RTDBRefreshStore) end(ctx context.Context, path, etag string, why error)
 }
 
 // usable refuses a call this store cannot answer, and it is the project id's
-// check and nothing else's: the uid is checked where it is a key
-// (mobileRefreshFamilyPath) and the token where it is decoded
+// check and the uid's, which names a path; the token is checked where it is decoded
 // (mobileRefreshSplit).
 func (s RTDBRefreshStore) usable(project, uid string) error {
 	if s.DB == nil {
@@ -326,14 +332,6 @@ func (s RTDBRefreshStore) now() time.Time {
 		return s.Now()
 	}
 	return time.Now()
-}
-
-// mobileRefreshFamilyPath is a family's node. The uid is checked rather than
-// pasted into a path: a uid that is not one this tree writes is a path this
-// service must not read, and rtdb's own path check would refuse it a layer too
-// late to say why.
-func mobileRefreshFamilyPath(uid string) string {
-	return mobileRefreshRoot + "/" + uid
 }
 
 // mobileRefreshToken is the wire spelling of a refresh token: unpadded base64url

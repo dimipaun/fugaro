@@ -93,6 +93,7 @@ which is what an Apple subject id needs.
 | `invite_wrong_account` | it is for another address; it stays usable | the pair and lookup routes |
 | `invite_void` | the project holds no such invitation: cancelled, replaced or never issued | the pair and lookup routes |
 | `strict_needs_admin` | a self-service code in a strict project, asked for or presented | the self-code, pair and lookup routes |
+| `restore_needs_code` | the member must pair again first: an admin disconnected a phone of theirs, or none has ever paired | the restore route |
 
 An invitation lives at `config/admin/invites/<address key>/<slot>` (`InvitePath`), where the key is
 `mobileauth.EncodeNodeKey` of the canonical address and the slot is `admin` for what an admin issued or `self` for the
@@ -109,9 +110,12 @@ caller that ignored `Allowed` still gets nothing that admits anybody.
 ## What each side may rely on
 
 **The app (M1-M3, K1, K3).** That an assertion it holds is one of these shapes and nothing else; that its refresh
-token rotates and that the successor is the only one that works; that a custom token lives an hour and is exchanged
+token rotates, and that the token it replaced works until the successor has been used once, so a lost answer is
+retried with the token in hand ([pairing-rules.md](pairing-rules.md), R15); that a custom token lives an hour and is exchanged
 for an ID token the Firebase rules read; that the consumer public key in a session response is the one to pin against
-the fingerprint the QR carried; and that the policy values on the response are the project's current ones. It may
+the fingerprint the QR carried; and that the policy values on the response are the project's current ones. `sync` is the project's published
+`mobile.sync`, in every answer that carries the policy; a policy without the field came from an older service, and the
+app treats the switch as unknown. It may
 rely on the audience derivation being the one in the vectors — a phone that spelled an endpoint differently from the
 service would sign an assertion for an audience nobody serves.
 
@@ -125,11 +129,13 @@ fetched key set being accepted only inside such an envelope.
 say; that the device key in a pair request is the one that will sign every later refresh and revoke (O6); that the
 policy is asked once, the same way, by pair, refresh and restore; that the compare-and-set store is what makes a
 `jti` and a challenge single-use across the service's instances; and that a project's refresh families live one node
-per device under `config/admin/refresh`, keyed by the device's uid (`RefreshRoot` and `RefreshFamilyPath`, so P4's
+per device under `config/admin/mobile/refresh`, keyed by the device's uid (`RefreshRoot` and `RefreshFamilyPath`, so P4's
 store and P7's admin revoke agree on where a family is). The routes answer a refusal with one of the codes above and
 never with a sentence alone. The family path is in the contract rather than in either side because a store that kept
 its families elsewhere would make the admin revoke delete nothing, report no error and leave a stolen phone
-refreshing (D2794, F32).
+refreshing (D2794, F32). For the same reason the mark an admin's disconnect leaves has its path here
+(`RestoreClosedPath`): one node per person under `config/admin/mobile/restore_closed`, keyed by their address in lower
+case, which the CLI writes and the service reads and clears (R16).
 
 **The stub decides nothing, and no side may rely on it.** `stub.go` returns each shape's fail-closed zero value: no
 claims, no admission, no record, no token, no mint, `false` from every store that reports whether something happened,

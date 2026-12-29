@@ -4,13 +4,19 @@ package cli
 
 import (
 	"context"
+	"encoding/base64"
 	"io"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"golang.org/x/oauth2"
+
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	infraTF "github.com/dimipaun/fugaro/internal/infra/tf"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
 // The public mobile service's argv is the one fact of the installation module
@@ -92,6 +98,35 @@ func TestCredentialsMobileNamesTheVariableNotItsValue(t *testing.T) {
 	_, err := mobileServiceConfig(context.Background(), getenv, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), envRTDBURL) || strings.Contains(err.Error(), "fakevalue") {
 		t.Fatalf("err = %v, want it to name %s and not its value", err, envRTDBURL)
+	}
+}
+
+// TestCredentialsMobileReadsTheOwnerAndThePriorDevice: the mobile mode hands its
+// routes the implicit admins as the members a roster is matched by, and a verifier
+// for the phone a pairing replaces.
+func TestCredentialsMobileReadsTheOwnerAndThePriorDevice(t *testing.T) {
+	for _, n := range credentialsServiceEnvNames {
+		t.Setenv(n, credentialsServeEnv[n])
+	}
+	t.Setenv(envImplicitAdmins, `["owner@example.com"]`)
+	fakeCredentialsService(t)
+	db := gcpfake.NewRTDB(t)
+	db.Set(mobileDeploymentPath, map[string]any{
+		"endpoint": "https://mobile.example.com", "api_key": "an-api-key", "signer_account": "s@p.iam.gserviceaccount.com",
+		"challenge_key": base64.RawURLEncoding.EncodeToString(make([]byte, mobileChallengeKeyBytes)),
+	})
+	credentialsTest.database = func(ctx context.Context, _ string, _ oauth2.TokenSource) (*rtdb.Client, error) {
+		return newBudgetClient(ctx, db.URL, true)
+	}
+	cfg, err := mobileServiceConfig(context.Background(), os.Getenv, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Mobile.Pair.ImplicitAdmins; !slices.Equal(got, []string{"user:owner@example.com"}) {
+		t.Errorf("the implicit admins are %q", got)
+	}
+	if cfg.Mobile.Pair.DeviceTokens == nil {
+		t.Error("no verifier for the phone a pairing replaces")
 	}
 }
 
