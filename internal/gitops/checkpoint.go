@@ -273,8 +273,9 @@ func (r *Repo) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 // isAncestor reports whether a is an ancestor of b (or b itself). A commit
 // the checkout does not have is no ancestor. Any other failure, a
 // cancelled context or a timeout among them, is an error, never a "no".
+// Replacement refs are ignored: the agent could forge an ancestry with one.
 func (r *Repo) isAncestor(ctx context.Context, a, b string) (bool, error) {
-	_, err := r.git(ctx, "merge-base", "--is-ancestor", "--end-of-options", a, b)
+	_, err := r.git(ctx, "--no-replace-objects", "merge-base", "--is-ancestor", "--end-of-options", a, b)
 	switch {
 	case err == nil:
 		return true, nil
@@ -286,7 +287,7 @@ func (r *Repo) isAncestor(ctx context.Context, a, b string) (bool, error) {
 	// git fails (128) on a commit it does not have, on either side (origin's
 	// tip may be one nobody fetched): no ancestor. Anything else is an error.
 	for _, c := range []string{a, b} {
-		if _, cerr := r.git(ctx, "cat-file", "-e", "--end-of-options", c+"^{commit}"); cerr != nil {
+		if _, cerr := r.git(ctx, "--no-replace-objects", "cat-file", "-e", "--end-of-options", c+"^{commit}"); cerr != nil {
 			if ctx.Err() == nil && exitCode(cerr) > 0 {
 				return false, nil
 			}

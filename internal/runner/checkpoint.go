@@ -86,7 +86,8 @@ func (r *run) checkpointsOn() bool {
 // returns its stop, which cancels it and waits for it: nothing of it runs
 // once stop returns. stop is safe to call more than once.
 func (r *run) startCheckpoints(stageCtx context.Context, stage string) (stop func()) {
-	if !r.checkpointsOn() || r.ckpt.stopped {
+	// With no more pushes the poll still records an early build's result.
+	if !r.checkpointsOn() || (r.ckpt.stopped && r.early.build == nil) {
 		return func() {}
 	}
 	if r.ckpt.sched == nil {
@@ -204,7 +205,14 @@ func (r *run) checkpointTick(ctx context.Context, stage string) {
 			r.d.Log.Error("a checkpoint panicked; carrying on", "stage", stage, "panic", r.redact(fmt.Sprint(p)))
 		}
 	}()
+	if r.recordEarlyPublish() {
+		r.save(ctx)
+	}
 	if r.checkpointBlocked(ctx) {
+		return
+	}
+	r.takePublishRequest(ctx, stage, true)
+	if r.ckpt.stopped {
 		return
 	}
 	sha, ok := r.checkpointTip(ctx)

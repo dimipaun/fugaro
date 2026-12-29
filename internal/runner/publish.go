@@ -24,6 +24,8 @@ const (
 	versionOutputCap = 64 << 10
 	// publishChainDepth bounds the walk back over previous runs' records.
 	publishChainDepth = 50
+	// reserveRanOut ends the sentence "the build command ...".
+	reserveRanOut = "ran out of the finalize reserve (timeouts.finalize_reserve)"
 )
 
 // publishStep is what one publication's commands run with. A step may run
@@ -47,6 +49,7 @@ type publishStep struct {
 // status and every entry, and no failure here touches the outcome.
 func (r *run) publish(ctx context.Context) {
 	if r.rec.Outcome != runstore.OutcomeReady || len(r.spec.Publish) == 0 {
+		r.settleEarlyPublish(ctx, "")
 		return
 	}
 	if dl, ok := ctx.Deadline(); ok {
@@ -54,12 +57,13 @@ func (r *run) publish(ctx context.Context) {
 		ctx, cancel = context.WithDeadline(ctx, dl.Add(-min(publishSettleMargin, time.Until(dl)/4)))
 		defer cancel()
 	}
+	r.settleEarlyPublish(ctx, r.rec.PushedHead)
 	const final = "the final commit"
 	step := publishStep{dir: r.d.WorkDir, commit: r.rec.PushedHead, env: r.publishEnv(), secret: r.publicationSecret,
-		limit:    func() string { return "ran out of the finalize reserve (timeouts.finalize_reserve)" },
+		limit:    func() string { return reserveRanOut },
 		recorded: slices.Clone(r.rec.Publications)}
 	fail := func(names []string, reason string) {
-		r.recordPublications(r.failedPublications(names, "", step.commit, errors.New(reason)), final)
+		r.recordPublications(names, r.failedPublications(names, "", step.commit, errors.New(reason)), final)
 	}
 	unfenced := r.publishUnfenced()
 	done := map[int]bool{}
@@ -79,7 +83,7 @@ func (r *run) publish(ctx context.Context) {
 			done[i] = true
 			entries, secretBuilt := r.publishEntry(ctx, r.wf.Publications[i], step)
 			r.secretBuild = r.secretBuild || secretBuilt
-			r.recordPublications(entries, final)
+			r.recordPublications(r.wf.Publications[i].Names, entries, final)
 		}
 	}
 }
@@ -152,18 +156,33 @@ func (r *run) failedPublications(names []string, version, commit string, err err
 	return entries
 }
 
+// withReason is p with another reason. A literal, since a `Reason` assigned in
+// this package reads as a second writer of the run's ending (recordend.go).
+func withReason(p runstore.Publication, reason string) runstore.Publication {
+	return runstore.Publication{Name: p.Name, Version: p.Version, Commit: p.Commit,
+		PublishedAt: p.PublishedAt, Status: p.Status, Reason: reason}
+}
+
 // recordPublications puts entries in the record, one per name. A failed one
 // never replaces a good one, whose version a downstream may already use (R6):
 // that one stays, its reason saying that commit, as in "the final commit", was
-// not published.
-func (r *run) recordPublications(entries []runstore.Publication, commit string) {
+// not published. No entries is publishEntry's answer for a version names are
+// already recorded at, and such a reason is then no longer true.
+func (r *run) recordPublications(names []string, entries []runstore.Publication, commit string) {
+	if len(entries) == 0 {
+		for i, p := range r.rec.Publications {
+			if slices.Contains(names, p.Name) {
+				r.rec.Publications[i] = withReason(p, "")
+			}
+		}
+	}
 	for _, e := range entries {
 		i := slices.IndexFunc(r.rec.Publications, func(p runstore.Publication) bool { return p.Name == e.Name })
 		switch {
 		case i < 0:
 			r.rec.Publications = append(r.rec.Publications, e)
 		case !publicationGood(e) && publicationGood(r.rec.Publications[i]):
-			r.rec.Publications[i].Reason = commit + " was not published: " + e.Reason
+			r.rec.Publications[i] = withReason(r.rec.Publications[i], commit+" was not published: "+e.Reason)
 		default:
 			r.rec.Publications[i] = e
 		}
@@ -292,9 +311,13 @@ func (r *run) buildPublication(ctx context.Context, p config.Publication, step p
 	return held, nil
 }
 
-// publicationSecret is one publication secret's value: the one the runner's
-// environment already carries, else the credentials service's.
+// publicationSecret is one publication secret's value: the one fetched for an
+// early publish, else the one the runner's environment already carries, else
+// the credentials service's.
 func (r *run) publicationSecret(ctx context.Context, s config.Secret) (string, error) {
+	if held, ok := r.early.secrets[s]; ok && held.err == nil {
+		return held.value, nil
+	}
 	if v := envLookup(r.d.Env, s.Env); v != "" {
 		return v, nil
 	}
