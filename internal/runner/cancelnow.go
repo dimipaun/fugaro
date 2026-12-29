@@ -13,9 +13,12 @@ import (
 // errCancelNow is a push not made because of fugaro cancel --now.
 var errCancelNow = errors.New("not pushed: " + cancelNowPrefix)
 
-// settleTimeout bounds the read of the remote after a push was cut short: a
+// settleTimeout bounds the reads of the remote after a push was cut short: a
 // stopped container has seconds left, and its ending is still to be saved.
-const settleTimeout = 5 * time.Second
+const (
+	settleTimeout = 5 * time.Second
+	settlePoll    = 500 * time.Millisecond
+)
 
 // push is the one way a run's commits leave it: refused after a cancel --now,
 // and on the record before and after, so a run killed at any point of it does
@@ -29,17 +32,11 @@ func (r *run) push(ctx context.Context, sha string, do func() error) error {
 	err := do()
 	landed := err == nil
 	if err != nil && ctx.Err() != nil {
-		// Cut short: only the remote knows whether it landed.
-		// shortcut: a push the host is still applying reads as not landed;
-		// read again after a pause if a record is ever seen to miss one.
-		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
-		defer cancel()
-		tip, terr := r.repo.RemoteTip(sctx, r.rec.Branch)
-		if terr != nil {
-			r.d.Log.Warn("reading the branch after a push was cut short failed; it may have landed", "err", r.redact(terr.Error()))
+		var serr error
+		if landed, serr = r.settlePush(ctx, sha); serr != nil {
+			r.d.Log.Warn("reading the branch after a push was cut short failed; it may have landed", "err", r.redact(serr.Error()))
 			return err
 		}
-		landed = tip == sha
 	}
 	r.rec.PushingHead = ""
 	if landed {
@@ -47,6 +44,32 @@ func (r *run) push(ctx context.Context, sha string, do func() error) error {
 	}
 	r.save(ctx)
 	return err
+}
+
+// settlePush asks the remote whether a push of sha that was cut short landed,
+// again until settleTimeout, since the host may still be applying it. An error
+// is a remote that never answered.
+// shortcut: a push applied later than settleTimeout reads as not landed; wait
+// longer only if the stopped container's time allows it.
+func (r *run) settlePush(ctx context.Context, sha string) (landed bool, err error) {
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+	defer cancel()
+	for read := false; ; {
+		tip, err := r.repo.RemoteTip(sctx, r.rec.Branch)
+		switch {
+		case err == nil && tip == sha:
+			return true, nil
+		case err == nil:
+			read = true
+		case !read || sctx.Err() == nil:
+			return false, err
+		}
+		select {
+		case <-sctx.Done():
+			return false, nil
+		case <-time.After(settlePoll):
+		}
+	}
 }
 
 // cancelNow reports whether the cancel marker is a --now one. It is read on a

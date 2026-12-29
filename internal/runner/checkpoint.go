@@ -58,6 +58,7 @@ type checkpointState struct {
 	warned    map[string]bool // warnings already logged, by kind
 	openTries int             // checkpoint pushes that tried to open the draft
 	pushes    int             // checkpoint pushes made
+	landed    bool            // a push landed as the stage ended: the boundary owes its afterCheckpoint
 }
 
 // checkpointsOn reports whether this run checkpoints: a first run, with a
@@ -253,6 +254,13 @@ func (r *run) checkpointPush(ctx context.Context, stage, sha string, during bool
 		return
 	}
 	err := r.pushCheckpoint(ctx, sha)
+	if r.rec.PushedHead == sha { // landed, whatever the push itself said
+		if ctx.Err() != nil {
+			r.ckpt.landed = true
+			return
+		}
+		err = nil
+	}
 	switch {
 	case err == nil:
 	case errors.Is(err, gitops.ErrNotFastForward):
@@ -297,8 +305,16 @@ func (r *run) boundaryCheckpoint(ctx context.Context, stage string) {
 	if !r.checkpointsOn() || r.checkpointBlocked(ctx) {
 		return
 	}
+	landed := r.ckpt.landed
+	r.ckpt.landed = false
 	sha, ok := r.checkpointTip(ctx)
-	if !ok || sha == r.rec.PushedHead {
+	if !ok {
+		return
+	}
+	if sha == r.rec.PushedHead {
+		if landed {
+			r.afterCheckpoint(ctx, stage, false)
+		}
 		return
 	}
 	r.checkpointPush(ctx, stage, sha, false)
