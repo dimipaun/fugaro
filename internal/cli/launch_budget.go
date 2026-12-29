@@ -773,6 +773,8 @@ func (e *cloudEnv) chainRoutingGate(ctx context.Context, spec *task.Spec) error 
 // only empty pools to go to, or, where no table serves the run, a craft's
 // access names one (a credential wins over a pool of its name). It reads every
 // model and craft, not only those the recipe calls, so a spare line is possible.
+// Where no file names a model the run takes one at run time, so every route of
+// the table is judged, as chainNamesTheLaunchersPool does.
 func (e *cloudEnv) warnEmptyPools(ctx context.Context, spec *task.Spec, warn io.Writer) {
 	if e.lc == nil {
 		return
@@ -780,7 +782,14 @@ func (e *cloudEnv) warnEmptyPools(ctx context.Context, spec *task.Spec, warn io.
 	var empty []string
 	if infra.ChainPlanFor(e.lc, spec.Repo).Serves {
 		table := e.routes(ctx)
-		for _, model := range launchRunModels(ctx, e, spec) {
+		models := launchRunModels(ctx, e, spec)
+		if len(models) == 0 {
+			// A pattern resolves to its own entry.
+			for _, entry := range table {
+				models = append(models, entry.Match)
+			}
+		}
+		for _, model := range models {
 			sources := chainGrantSources(table, []string{model}, spec.Repo)
 			if slices.ContainsFunc(sources, func(s creds.GrantSource) bool {
 				return routing.Kind(s.Kind) != routing.KindPool || !e.emptyPool(ctx, s.Pool)

@@ -233,11 +233,11 @@ func emptyPoolRoute(sources string) string {
 // emptyPoolLaunch launches over local appended to emptyPoolLocal, with a
 // published pool where one is given, and returns the lines that say a pool is
 // empty.
-func emptyPoolLaunch(t *testing.T, local string, published ...config.Pool) []string {
+func emptyPoolLaunch(t *testing.T, yaml, local string, published ...config.Pool) []string {
 	t.Helper()
 	noAgentSession(t)
 	f := newLaunchBudget(t, "off")
-	chainCheckout(t, f.cloudFixture, chainLaunchYAML)
+	chainCheckout(t, f.cloudFixture, yaml)
 	f.appendConfig(t, local)
 	if len(published) > 0 {
 		b, err := json.Marshal(&projectpolicy.Policy{
@@ -283,10 +283,20 @@ func TestALaunchOnAnEmptyPoolWarns(t *testing.T) {
 		"a craft's access, no table": {"crafts:\n    coder: {access: team}\n", []string{teamIsEmpty}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := emptyPoolLaunch(t, emptyPoolLocal+tc.local); !slices.Equal(got, tc.want) {
+			if got := emptyPoolLaunch(t, chainLaunchYAML, emptyPoolLocal+tc.local); !slices.Equal(got, tc.want) {
 				t.Errorf("warned %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestALaunchNamingNoModelStillWarnsOfAnEmptyPool: the run takes its model at
+// run time, so the routes themselves are judged.
+func TestALaunchNamingNoModelStillWarnsOfAnEmptyPool(t *testing.T) {
+	yaml := strings.Replace(chainLaunchYAML, "  model: claude-sonnet-5-5\n", "", 1)
+	got := emptyPoolLaunch(t, yaml, emptyPoolLocal+emptyPoolRoute("{kind: pool, pool: team}"))
+	if !slices.Equal(got, []string{teamIsEmpty}) {
+		t.Errorf("warned %q, want %q", got, teamIsEmpty)
 	}
 }
 
@@ -305,7 +315,7 @@ func TestALaunchWithAnotherSourceDoesNotWarnOfAnEmptyPool(t *testing.T) {
 			"    - match: \"*\"\n      chain: [{kind: pool, pool: team}]\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := emptyPoolLaunch(t, local); got != nil {
+			if got := emptyPoolLaunch(t, chainLaunchYAML, local); got != nil {
 				t.Errorf("warned %q", got)
 			}
 		})
@@ -324,7 +334,7 @@ func TestALaunchAsksThePublishedPoolFirst(t *testing.T) {
 			[]string{"warning: pool spare is empty: add an account"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := emptyPoolLaunch(t, emptyPoolLocal+emptyPoolRoute("{kind: pool, pool: "+tc.pool.Name+"}"), tc.pool)
+			got := emptyPoolLaunch(t, chainLaunchYAML, emptyPoolLocal+emptyPoolRoute("{kind: pool, pool: "+tc.pool.Name+"}"), tc.pool)
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("warned %q, want %q", got, tc.want)
 			}
