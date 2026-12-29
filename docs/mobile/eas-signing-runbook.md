@@ -768,7 +768,8 @@ store credential anywhere it should not be.
 
 **The three commands steps 2 and 3 run**, with the two names in them that this
 page settles in §8 — the profile `internal` and the environment the identities
-were set in:
+were set in. That environment must also hold `EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY`
+([mobile/README.md](../../mobile/README.md)), or the build stops:
 
 ```bash
 export FUGARO_IOS_BUNDLE_ID='<the reverse-DNS identity>'      # §8: public, never pasted back

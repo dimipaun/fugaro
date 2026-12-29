@@ -92,6 +92,9 @@ export async function requestAssertion({ serviceUrl, idToken, audience, challeng
       method: 'POST',
       headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ audience, challenge }),
+      // Another host's answer is not the identity service's, and no cookie goes with a token.
+      redirect: 'error',
+      credentials: 'omit',
     },
     fetch,
     timeoutMs,

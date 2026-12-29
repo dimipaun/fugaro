@@ -42,6 +42,8 @@ test('the request is the one the service reads, and the answer is the assertion'
   const [{ url, init }] = calls;
   assert.equal(url, `${SERVICE}/assertion`);
   assert.equal(init.method, 'POST');
+  assert.equal(init.redirect, 'error');
+  assert.equal(init.credentials, 'omit');
   assert.deepEqual({ ...init.headers }, { Authorization: `Bearer ${ID_TOKEN}`, 'Content-Type': 'application/json' });
   assert.deepEqual(JSON.parse(init.body), ASK);
 });
