@@ -34,22 +34,11 @@
 //     `secret`, ...) whose value is a string, and it asks the same
 //     `secretShaped` question of every string that `app-config.test.js` asks
 //     of `app.json` -- one list of credential shapes, in one place;
-//   * **no identity value is committed here either.** The bundle identifier
-//     and the package name come from EAS environment variables at build time
-//     (`app.config.js`), so `eas.json` names neither variable and carries no
-//     reverse-DNS string: a value committed here would be a value every copy
-//     of the app built from this tree ships, and the identity is the owner's
-//     (D125's release path, which Check 89 is owner-run; `app-config.test.js`
-//     holds the same fence on `app.json`). **One key of the iOS submit section
-//     is an exception, and it is the app's, not an identity and not a
-//     credential**: `ascAppId`, the number App Store Connect gives the app's
-//     own record there (EAS printed it -- `ASC App ID: 6824584935` -- when the
-//     owner's first submission of 2026-10-20 created that record, and EAS never
-//     asks for it again). It reaches exactly one field of the config the
-//     submission is made from, it is public the way the project id is, and the
-//     section may carry **that key and no other**: the identities stay in the
-//     environment, and the Apple ID, the team id, an App Store Connect API key
-//     and every path to one stay out of this repository entirely.
+//   * **no identity is here.** The app's store name has one home, `APP_ID` in
+//     `app.config.js`. The iOS submit section carries one key: `ascAppId`, the
+//     public number App Store Connect gives the app's own record. The Apple ID,
+//     the team id, an App Store Connect API key and every path to one stay out
+//     of this repository.
 //   * **each profile names the EAS environment it builds with.** A profile
 //     that does not is resolved against EAS's default environment, and the
 //     variable the profile needs may not be there: `development`'s dev-client
@@ -129,7 +118,7 @@ const ASC_APP_ID = /^[0-9]+$/;
  * something on the other end, so it is an **allow-list** and not a list of
  * forbidden names: `ascAppId` (with a digit value) is the only entry that may
  * be here, and everything else -- the bundle identifier and the package name
- * (which come from the EAS environment, above), the Apple account and the team
+ * (which are `app.config.js`'s), the Apple account and the team
  * id (which are the owner's), an App Store Connect API key, its issuer id or a
  * path to one (which is a credential and lives on the EAS project or the
  * owner's machine) -- is a finding, whatever it is called: a name-based list
@@ -326,7 +315,7 @@ test('no credential path, no credential-shaped name and no credential-shaped val
 test('every profile says which EAS environment it builds with', () => {
   // The variables have to exist in the environment a profile resolves to, and
   // EAS has a default when a profile names none -- so each profile names its
-  // own, and the README sets the two variables in all three. Mutation: drop
+  // own, and the README sets the API key in all three. Mutation: drop
   // `build.development.environment` and a dev-client build resolves an
   // environment whose variables the README does not create.
   assert.deepEqual(
@@ -335,7 +324,7 @@ test('every profile says which EAS environment it builds with', () => {
   );
 });
 
-test('no identity is committed here: the variables are EAS environment variables', () => {
+test('no identity is here: the store name has one home, and an override is an EAS environment variable', () => {
   // Mutation: paste the identifier into an `env` block and both halves go red.
   for (const variable of Object.values(ID_VARIABLES)) {
     assert.equal(RAW.includes(variable), false, `${variable} belongs to the EAS project's environment variables`);

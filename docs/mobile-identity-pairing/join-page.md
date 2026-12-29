@@ -1,6 +1,6 @@
 # The invitation page and the account page, `join.fugaro.dev`
 
-**Status: built, not deployed.** Every step below is the owner's. The page is [`join/`](../../join/): one HTML file with no script, on its own Firebase Hosting site in `fugaro-prod`, apart from the website's. The same site serves [the page that deletes an account](#the-account-page).
+**Status: live since 2026-12-29.** Every step below is the owner's. The page is [`join/`](../../join/): one HTML file with no script, on its own Firebase Hosting site in `fugaro-prod`, apart from the website's. The same site serves [the page that deletes an account](#the-account-page).
 
 A browser never sends the part of a link after the `#`, so Hosting's request logs cannot hold an invitation. With no script, nothing on the page can read it either. The page's button only opens the app: the invitation reaches the app when the person opens the link again.
 
@@ -22,21 +22,20 @@ A browser never sends the part of a link after the `#`, so Hosting's request log
 
    If the zone has `CAA` records, they must allow the authorities the console names. Wait until the console says **Connected**.
 
-## The five values
+## The two values
 
 None is a secret, and none is committed. The build refuses a missing or malformed one.
 
 | Variable | Where it is |
 | --- | --- |
 | `FUGARO_APPLE_TEAM_ID` | developer.apple.com, Membership details, Team ID |
-| `FUGARO_IOS_BUNDLE_ID` | the value the app's builds use ([`mobile/README.md`](../../mobile/README.md)) |
-| `FUGARO_ANDROID_PACKAGE` | the same |
 | `FUGARO_ANDROID_CERT_SHA256` | the SHA-256 fingerprint of each key the app is signed with, comma-separated and with no spaces: Play Console's app signing key, and for builds installed outside Play the one `eas credentials --platform android` shows |
-| `EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY` | the key the app's builds use: `terraform -chdir=ee/identitysvc/terraform output -raw web_api_key` ([key-ceremony.md](key-ceremony.md), step 7) |
+
+The identity project's API key is committed, in `mobile/src/identity/config.js`. `EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY` overrides it.
 
 ## Deploy
 
-From the repository root, with `firebase login` done and the five values exported in the shell:
+From the repository root, with `firebase login` done and the two values exported in the shell:
 
 ```sh
 firebase deploy --only hosting --config join/firebase.json --project fugaro-prod
@@ -66,11 +65,11 @@ curl -sSi https://join.fugaro.dev/delete-account/
 1. Build and push the identity service's image and apply its Terraform with the new `image` ([key-ceremony.md](key-ceremony.md)). Expect `0 to add, 1 to change, 0 to destroy`. The service as it is refuses the page, and keeps an empty sealed node where a list was.
 2. In the Google Cloud console, project `fugaro-identity`, **Identity Platform → Settings → User actions**, check that **Enable delete** is on. Terraform leaves it at Google's default, which is on.
 3. Under **APIs & Services → Credentials**, the key must allow the Identity Toolkit API. A restriction to apps or websites would refuse the page.
-4. Export the five values and deploy, as above.
+4. Export the two values and deploy, as above.
 
 **Check it**, with an account made for this in the app:
 
-- `curl -sSi` on the page shows one `Content-Security-Policy`, the one with `script-src 'self'`. Google does not document which of two matching header rules wins. If the page shows the invitation page's policy instead, it does nothing: move its rule first in `join/firebase.json`.
+- `curl -sSi` on the page shows one `Content-Security-Policy`, the one with `script-src 'self'`. Checked live on 2026-12-29: the later of two matching header rules wins, which Google does not document. If the page ever shows the invitation page's policy instead, it does nothing: move its rule first in `join/firebase.json`.
 - A wrong password, and an address with no account, get the same sentence.
 - Delete the account. In the Firebase console it is gone from **Authentication**, and `paired/<its uid>` is gone from the Realtime Database.
 

@@ -709,7 +709,7 @@ P5.4.7 ──► P5.4.8                  (shared directory: mobile/src/mailbox/ 
 
 ### Task P4.4: The EAS project, the signing keys and the store entries — owner-run
 
-**Files.** `mobile/eas.json` (the EAS build and submit profiles: `development`, `preview`, and `internal` — the store profile, `distribution: store`, an Android `app-bundle` and `submit.internal.android.track: internal`, which is C8's one value) and `mobile/app.config.js` (Expo's dynamic config, which resolves the two store identities — the iOS bundle identifier and the Android package name — from EAS environment variables at build time, so that neither is committed to `app.json`; `src/app-config.ids.test.js` and `src/eas-config.test.js` are their tests). **The EAS project itself, the signing keys, the store entries and the two identity values are the owner's**, and no identity value, no key and no key path is committed in either file — the identities are set with `eas env:set`, per environment, by the owner (`mobile/README.md`, "Building for internal testing"). **Owner-run.**
+**Files.** `mobile/eas.json` (the EAS build and submit profiles: `development`, `preview`, and `internal` — the store profile, `distribution: store`, an Android `app-bundle` and `submit.internal.android.track: internal`, which is C8's one value) and `mobile/app.config.js` (Expo's dynamic config, which holds the app's one store name, `dev.fugaro.app` for both stores, committed since the owner's ruling of 2026-12-29; `src/app-config.ids.test.js` and `src/eas-config.test.js` are their tests). **The EAS project itself, the signing keys and the store entries are the owner's**, and no key and no key path is committed in either file (`mobile/README.md`, "Building for internal testing"). **Owner-run.**
 **Depends on.** P3.1, P4.2a (check 89's text must be in the register before it is run).
 **Verification.** Check 89: a signed build reaches the store's internal track. **No agent performs any step**, and no signing key or store credential enters an agent's environment (Global Constraint 9).
 **Reviewer tier.** owner.
@@ -1287,7 +1287,7 @@ below is passed for it as **step 7b**, dated 2026-10-22 and conditional on the p
 command and no workflow** — the only live actions in the whole phase are the owner
 **registering the two Firebase apps in the project that exists** (`fugaro-prod`, D254's
 answer — the project the website is already deployed into, so nothing is created for
-telemetry) and uploading two EAS file secrets. And it **moves no existing task**: Phase
+telemetry) and committing its two config files. And it **moves no existing task**: Phase
 3, Phase 6 and Phase 7 are independent, and the voice-less MVP is unaffected (D258).
 
 **Two findings the phase is built on**, both read from the tree and both stated in the plan's
@@ -1296,7 +1296,7 @@ telemetry) and uploading two EAS file secrets. And it **moves no existing task**
 whichever project the native config files name becomes the app's **default** Firebase app —
 which is why **D259** exists — the owner asked whether the Firebase config should not simply
 be built into the app, **and accepted the answer on 2026-10-19**: **the telemetry project's
-native config files are** (as EAS file secrets, D260) **but each installation's own Firebase
+native config files are** (committed since 2026-12-29, D260) **but each installation's own Firebase
 connection is not**, because it differs per installation and is unknown at build time, so it
 arrives in the **pairing payload** and lives in **secure storage**; and the settings
 store **refuses an `AIza…` value outright** (`mobile/src/accounts/settings.js`), so an
@@ -1321,12 +1321,12 @@ extension of the existing credential walk to `app.config.js`) and **`mobile/src/
 Analytics plugin entry carrying `ios.withoutAdIdSupport`, with a planted control each — the
 plan's §4.2 and §7.4, and the website's *the app carries no advertising identifier* sentence is
 what it holds).
-**Depends on.** **D260** (answered: the config is built into the app through EAS file secrets, the development build, Expo Go unsupported, and a build that cannot see them fails loudly), **D254** (answered: **`fugaro-prod`**, the project the owner creates the two apps in by hand) and **D259** (**accepted 2026-10-19**, and the last row this task waited on): the native config files are the telemetry project's, and what may not be built in is each **installation's** own Firebase connection (its Realtime Database URL and web API key), which arrives in the pairing payload and lives in secure storage. Both
+**Depends on.** **D260** (answered: the config is built into the app — from the committed files since 2026-12-29 — the development build, Expo Go unsupported, and a build that cannot see them fails loudly), **D254** (answered: **`fugaro-prod`**, the project the owner creates the two apps in by hand) and **D259** (**accepted 2026-10-19**, and the last row this task waited on): the native config files are the telemetry project's, and what may not be built in is each **installation's** own Firebase connection (its Realtime Database URL and web API key), which arrives in the pairing payload and lives in secure storage. Both
 store-path files are on `main` — **PR #675** merged them — so P7.1 modifies `app.config.js` in
 place and waits on no pull request; `mobile/eas.json` is left as PR #675 wrote it, per the Files
 line above.
-**Verification.** `cd mobile && npm test` — both native config paths are untracked and
-ignored; `app.config.js` carries no `AIza…`-shaped value (against the planted control the file
+**Verification.** `cd mobile && npm test` — both native config files name
+`fugaro-prod` and are committed (since 2026-12-29); `app.config.js` carries no `AIza…`-shaped value (against the planted control the file
 already has); the existing "no credential, no installation" walk still passes; and the ad-ID
 walk — `mobile/src/ad-id.test.js` — passes. **Amended 2026-10-30 (P7.1b): the planned "a build
 profile with no `GOOGLE_SERVICES_JSON` in its `env` is refused" is retired** with the `eas.json`

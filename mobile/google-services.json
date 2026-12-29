@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "764432650196",
+    "project_id": "fugaro-prod",
+    "storage_bucket": "fugaro-prod.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:764432650196:android:926c05bdd09e1fbf09d041",
+        "android_client_info": {
+          "package_name": "dev.fugaro.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "764432650196-hlgscmm0aklt0li95orlsqv6v4645a2j.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCAE34JBsKL0EUvsQzVxmCuUXtlZhYY334"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "764432650196-hlgscmm0aklt0li95orlsqv6v4645a2j.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "764432650196-f5b0img17asgoeehjicg8os1oqp7r2c0.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "dev.fugaro.app",
+                "app_store_id": "6824584935"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

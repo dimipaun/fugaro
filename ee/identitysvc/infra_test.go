@@ -1411,7 +1411,7 @@ func TestInfraTheAppIsRegisteredOnBothPlatforms(t *testing.T) {
 
 	for _, name := range []string{"ios_bundle_id", "android_package"} {
 		if value := tfVarDefault(t, name); value != "" {
-			t.Errorf("%s has the default %s, want none: the store identity is never committed", name, value)
+			t.Errorf("%s has the default %s, want none: the wrong one registers another app", name, value)
 		}
 	}
 	for _, name := range []string{"android_sha1_fingerprints", "android_sha256_fingerprints"} {

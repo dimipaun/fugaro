@@ -2,41 +2,18 @@
 // See mobile/LICENSE.md for the terms.
 // The dynamic config's tests (mobile plan, Task P4.4; D120, D125; Check 89).
 //
-// `mobile/app.config.js` is the one place the app's two release identities come
-// from -- the iOS bundle identifier and the Android package name are read from
-// EAS environment variables at build time, because P3.1's boundary test
-// (`src/app-config.test.js`) asserts that `app.json` carries no release
-// identity: the app is its own artifact with its own release path (D125), and
-// the identity is the owner's. That makes this file the second half of that
-// fence, and it is written about the two failure modes a config file has:
+// `mobile/app.config.js` holds the app's one store name, `APP_ID`, and two
+// variables override it. What is held here:
 //
-//   * **a build that shipped without an identity, or with a typo'd one.** A
-//     missing or malformed variable under `EAS_BUILD` (or an explicit
-//     `FUGARO_REQUIRE_IDS=1`) is a thrown error naming the variable and the
-//     fix -- never a config that resolves quietly. Each store's own rule is
-//     the fence: the Android package is a Java package name (a letter starts
-//     every segment, no hyphen), the iOS identifier is Apple's (no
-//     underscore). The Android package is the one that cannot be corrected
-//     later -- it is fixed the moment the app exists on Play -- so a value the
-//     Play Console would refuse is refused here, while the fix is still free.
-//   * **a value that leaked.** The messages describe the shape a value must
-//     have and **never repeat the value**, and no environment value other than
-//     the two identities reaches the resolved config -- the one thing a
-//     mistyped variable might hold is something that must not be printed into
-//     a build log or baked into an artifact.
-//
-// And the two cases that keep the file usable:
-//
-//   * **a value that is set is used.** `eas-cli` resolves this file **locally**
-//     before it uploads a build, and `EAS_BUILD` is set by the build *worker*,
-//     not by the CLI -- so the CLI's own resolution runs in the dev/lint state,
-//     and it needs `ios.bundleIdentifier`/`android.package` to configure
-//     credentials and to submit. A variable that is set is therefore read and
-//     validated in every state; the switches add the *requirement*, not the
-//     read.
-//   * **nothing is required without a switch** -- a developer's `expo start`,
-//     and `npm test` itself -- so the config resolves without a store account,
-//     and a static identity planted in `app.json` is still dropped.
+//   * **the committed name is what a build gets** with neither variable set, so
+//     `eas-cli` needs nothing exported.
+//   * **a typo is refused in every state**, by each store's own rule: the Android
+//     package is a Java package name (a letter starts every segment, no hyphen),
+//     the iOS identifier is Apple's (no underscore). The Android package can
+//     never change once the app exists on Play.
+//   * **no value leaks.** The messages describe the shape a value must have and
+//     **never repeat the value**, and no environment value other than the two
+//     identities reaches the resolved config.
 //
 // And one thing this file adds that is **not** an environment value: the
 // export-compliance declaration the owner ruled on 2026-10-20
@@ -51,15 +28,6 @@
 // `src/app-config.test.js`, beside the rest of the boundary between `app.json`
 // and the config the build reads.
 //
-// And the fence around the file itself: **the identity is committed nowhere**.
-// Every fixture here is the fictional `com.example.sample`, and the last test
-// walks every tracked file under `mobile/` and `docs/mobile/` for the owner's
-// own value, which belongs in the EAS project -- not in a test, a comment or a
-// doc. The file that does tell the owner how to set it is `mobile/README.md`,
-// and it is **inside** that walk: it writes `<the reverse-DNS identity>` where
-// the value goes, and the pin checks that it does. Nothing under either root
-// carries the value, and there is no exception in the tree today.
-//
 // Every refusal below is mutation-proven the same way the tree's other guards
 // are: the property is stated as a table, the mutation that breaks it is named
 // in the test's own comment, and the mutated run fails. The scans carry
@@ -67,19 +35,19 @@
 // means the walk can fail rather than meaning the walk found nothing.
 
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
 
 import appConfig, {
+  APP_ID,
   IDENTITY_API_KEY_VARIABLE,
   ID_PATTERNS,
   ID_VARIABLES,
   NATIVE_CONFIG_VARIABLES,
+  isBuild,
   isIdentifier,
-  requiresIdentifiers,
   resolveConfig,
 } from '../app.config.js';
 
@@ -91,9 +59,8 @@ const GUARD_SOURCE = readFileSync(new URL('../native-config-guard.js', import.me
 /**
  * A real file for each native config variable, in a temp directory: the
  * build-time guard (D260) asks whether the path a build resolved names a file,
- * and only the filesystem can answer that. The paths are synthetic, they are
- * removed after the suite, and neither is the owner's own file -- which is
- * never in a checkout (see `src/app-config.test.js`).
+ * and only the filesystem can answer that. The paths are synthetic
+ * overrides, and are removed after the suite.
  */
 const NATIVE_DIR = mkdtempSync(join(tmpdir(), 'fugaro-app-config-ids-'));
 const NATIVE_FILES = {
@@ -104,14 +71,7 @@ writeFileSync(NATIVE_FILES[NATIVE_CONFIG_VARIABLES.android], '{}\n');
 writeFileSync(NATIVE_FILES[NATIVE_CONFIG_VARIABLES.ios], '<plist/>\n');
 after(() => rmSync(NATIVE_DIR, { recursive: true, force: true }));
 
-/**
- * A **fictional** sample identity: one reverse-DNS name for both stores, of the
- * shape the two patterns accept. It is deliberately nobody's real value -- the
- * owner's is set in the EAS project (`eas env:set`) and is committed nowhere,
- * which the repository-wide pin at the bottom of this file enforces. A test
- * fixture that spells a real identity out is that identity written into the
- * tree by the back door.
- */
+/** A sample override, so that a test can tell it from the committed name. */
 const IOS = 'com.example.sample';
 const ANDROID = 'com.example.sample';
 
@@ -126,7 +86,7 @@ const ANDROID = 'com.example.sample';
  * the "a key that is already there survives the merge" case is
  * `src/app-config.test.js`'s (it needs a config that sets one).
  */
-const DECLARED = {
+const DECLARED = withoutNativeConfig({
   ...EXPO,
   // The Firebase wiring is the second thing a resolution carries in every state
   // (P7.1a, and P5.2.8 for `messaging`): `app.config.js` appends the three
@@ -173,7 +133,7 @@ const DECLARED = {
       },
     ],
   },
-};
+});
 
 /** The identity project's web API key: a synthetic value of the shape a build requires. */
 const API_KEY = `AIza${'x'.repeat(35)}`;
@@ -330,39 +290,16 @@ test('a platform name inherited from Object.prototype is not an identity', () =>
   assert.equal(isIdentifier(ANDROID, 'android'), true);
 });
 
-test('an EAS build, or the explicit local switch, is what asks for the identities', () => {
-  // Mutation: `requiresIdentifiers` returning true unconditionally makes the
-  // last four lines fail, which is the local-mode counter-case the whole file
-  // depends on.
-  assert.equal(requiresIdentifiers({ EAS_BUILD: 'true' }), true);
-  assert.equal(requiresIdentifiers({ EAS_BUILD: '' }), false, 'an empty EAS_BUILD is not a build');
-  assert.equal(requiresIdentifiers({ FUGARO_REQUIRE_IDS: '1' }), true);
-  assert.equal(requiresIdentifiers({ FUGARO_REQUIRE_IDS: '0' }), false);
-  assert.equal(requiresIdentifiers({ FUGARO_REQUIRE_IDS: 'true' }), false, 'the switch is `1`, exactly');
-  assert.equal(requiresIdentifiers({}), false);
+test('an EAS build, or the explicit local switch, is a build', () => {
+  assert.equal(isBuild({ EAS_BUILD: 'true' }), true);
+  assert.equal(isBuild({ EAS_BUILD: '' }), false, 'an empty EAS_BUILD is not a build');
+  assert.equal(isBuild({ FUGARO_REQUIRE_IDS: '1' }), true);
+  assert.equal(isBuild({ FUGARO_REQUIRE_IDS: '0' }), false);
+  assert.equal(isBuild({ FUGARO_REQUIRE_IDS: 'true' }), false, 'the switch is `1`, exactly');
+  assert.equal(isBuild({}), false);
 });
 
 for (const [platform, variable] of Object.entries(ID_VARIABLES)) {
-  const other = platform === 'ios' ? ID_VARIABLES.android : ID_VARIABLES.ios;
-
-  test(`a build refuses a missing ${variable}, naming it and the fix`, () => {
-    const env = build();
-    delete env[variable];
-    const message = refusal(() => resolveConfig(EXPO, env));
-    // The variable's name is the FIRST thing the message says: a reader of a
-    // build log has two variables to choose between, and "which one is
-    // missing" is the whole answer. Mutation: a message that names the
-    // variable only in the command it suggests (or names neither) is red here.
-    assert.equal(message.startsWith(variable), true, `the message begins by naming ${variable}: ${message}`);
-    assert.equal(message.includes(other), false, 'and not the other one');
-    // The current EAS CLI command: `eas env:create` and `eas env:update` are
-    // hidden and print a deprecation warning, and a message that sends the
-    // owner to a command their CLI tells them not to use is a message that
-    // wastes the stop it just made. Mutation: name the old command here.
-    assert.match(message, /eas env:set/, 'and says where to set it, with the command the CLI has');
-    assert.equal(/eas env:(create|update)\b/.test(message), false, 'and not the deprecated one');
-  });
-
   test(`a build refuses a malformed ${variable}, and the message never repeats the value`, () => {
     // Each of these is a value somebody could paste: a display name, a
     // one-segment name, a name in the *other* store's shape, and a
@@ -404,47 +341,29 @@ test('a build with both variables resolves them onto the static config, and chan
   assert.equal('package' in EXPO.android, false);
 });
 
-test('a dev/lint run requires nothing, and gets the config unchanged with nothing set', () => {
-  // `expo start` and `npm test` have neither switch set, and they must keep
-  // working without a store account: with the variables unset the config is the
-  // static one, field for field -- plus the declaration, which is the app's own
-  // and not the environment's (`DECLARED`). Mutation: require them in local
-  // mode (or add an empty identity) and this line goes red.
-  assert.deepEqual(resolveConfig(EXPO, {}), DECLARED);
-  assert.deepEqual(resolveConfig(EXPO, { FUGARO_REQUIRE_IDS: '0' }), DECLARED);
-  assert.deepEqual(resolveConfig(EXPO, { EAS_BUILD: '' }), DECLARED);
-  // ... and a value that got into the static config by hand is REMOVED here
-  // rather than passed through, so `app.json` cannot quietly become a second
-  // site for the identities. Mutation: return `config` as-is and this fails.
+test('with neither variable set, every state resolves the committed name for both stores', () => {
+  assert.equal(APP_ID, 'dev.fugaro.app', 'the name the app has on both stores: Play never lets it change');
+  for (const env of [{}, { FUGARO_REQUIRE_IDS: '0' }, { EAS_BUILD: '' }, build({ [ID_VARIABLES.ios]: '', [ID_VARIABLES.android]: undefined })]) {
+    const resolved = resolveConfig(EXPO, env);
+    assert.equal(resolved.ios.bundleIdentifier, APP_ID);
+    assert.equal(resolved.android.package, APP_ID);
+    assert.deepEqual(withoutIdentities(withoutNativeConfig(resolved)), DECLARED);
+  }
+  // One that got into `app.json` by hand does not win over it.
   const planted = { ...EXPO, ios: { ...EXPO.ios, bundleIdentifier: 'com.example.app' }, android: { ...EXPO.android, package: 'com.example.app' } };
-  const resolved = resolveConfig(planted, {});
-  assert.equal('bundleIdentifier' in resolved.ios, false);
-  assert.equal('package' in resolved.android, false);
-  assert.equal(planted.ios.bundleIdentifier, 'com.example.app', 'the static object is not mutated either');
+  assert.equal(resolveConfig(planted, {}).ios.bundleIdentifier, APP_ID);
+  assert.equal(resolveConfig(planted, {}).android.package, APP_ID);
+  assert.equal(planted.ios.bundleIdentifier, 'com.example.app', 'the static object is not mutated');
 });
 
-test('a local eas-cli run gets the identities from the variables, and a typo is still refused', () => {
-  // This is the state `eas-cli` resolves the file in: `EAS_BUILD` is set by the
-  // build *worker*, not by the CLI, and the CLI needs the two identifiers
-  // locally to configure credentials and to submit. A file that dropped them
-  // whenever `EAS_BUILD` was unset made `eas build --profile internal` fail
-  // before a build was ever uploaded. Mutation: return the sections without
-  // reading the variables in this state and the first two lines fail.
-  const local = resolveConfig(EXPO, { [ID_VARIABLES.ios]: IOS, [ID_VARIABLES.android]: ANDROID });
-  assert.equal(local.ios.bundleIdentifier, IOS);
-  assert.equal(local.android.package, ANDROID);
-  assert.deepEqual(withoutIdentities(withoutNativeConfig(local)), DECLARED, 'and nothing else moves');
-  // A value that IS set has to be one in this state too -- a mistyped export
-  // must not be baked into a dev build either. Mutation: skip validation when
-  // the switches are unset and this throws nothing.
-  assert.match(refusal(() => resolveConfig(EXPO, { [ID_VARIABLES.ios]: 'com.example_sample.io' })), /FUGARO_IOS_BUNDLE_ID/);
-  // ... and one variable set does not drag the other one in.
+test('a local eas-cli run uses a variable that is set, and a typo is still refused', () => {
+  // The state `eas-cli` resolves the file in: `EAS_BUILD` is set by the build
+  // worker, not by the CLI. Mutation: skip validation when no switch is set and
+  // the refusal below throws nothing.
   const onlyIos = resolveConfig(EXPO, { [ID_VARIABLES.ios]: IOS });
   assert.equal(onlyIos.ios.bundleIdentifier, IOS);
-  assert.equal('package' in onlyIos.android, false);
-  // The static identity is dropped here as well: the variable is the site.
-  const planted = { ...EXPO, ios: { ...EXPO.ios, bundleIdentifier: 'com.example.app' } };
-  assert.equal(resolveConfig(planted, { [ID_VARIABLES.ios]: IOS }).ios.bundleIdentifier, IOS);
+  assert.equal(onlyIos.android.package, APP_ID, 'one variable does not drag the other one in');
+  assert.match(refusal(() => resolveConfig(EXPO, { [ID_VARIABLES.ios]: 'com.example_sample.io' })), /FUGARO_IOS_BUNDLE_ID/);
 });
 
 test('no environment value but the two identities reaches the config', () => {
@@ -491,15 +410,11 @@ test('the config resolution names exactly the variables it reads, as literals', 
   // The two switches are read off `env` by name and are not values of their
   // own; the point above still reads them out of the source, so the property
   // is "the only names written as literals are the identities".
-  assert.match(code(SOURCE), /requiresIdentifiers/);
+  assert.match(code(SOURCE), /isBuild/);
 });
 
-test('a build requires the identity project’s API key, and no message or config carries it', () => {
-  for (const unset of [undefined, '']) {
-    const message = refusal(() => resolveConfig(EXPO, build({ [IDENTITY_API_KEY_VARIABLE]: unset })));
-    assert.match(message, /EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY is not set/);
-    assert.match(message, /eas env:set/);
-  }
+test('an API key override is checked, and no message or config carries it', () => {
+  for (const unset of [undefined, '']) assert.doesNotThrow(() => resolveConfig(EXPO, build({ [IDENTITY_API_KEY_VARIABLE]: unset })));
   // A malformed one is refused outside a build too: the bundle would carry it.
   for (const bad of ['not-a-key', `${API_KEY}x`, `${API_KEY}\n`]) {
     for (const env of [build({ [IDENTITY_API_KEY_VARIABLE]: bad }), { [IDENTITY_API_KEY_VARIABLE]: bad }]) {
@@ -509,14 +424,12 @@ test('a build requires the identity project’s API key, and no message or confi
     }
   }
   assert.equal(JSON.stringify(resolveConfig(EXPO, build())).includes(API_KEY), false);
-  assert.deepEqual(resolveConfig(EXPO, { [IDENTITY_API_KEY_VARIABLE]: API_KEY }), DECLARED);
+  assert.deepEqual(resolveConfig(EXPO, { [IDENTITY_API_KEY_VARIABLE]: API_KEY }), resolveConfig(EXPO, {}));
 });
 
-test('the switches add the requirement, and only the requirement', () => {
-  // The whole file in three lines: the same variables, the switch apart. With
-  // the variables unset the switch is the difference between a refusal and a
-  // config without an identity -- and with them set, both states resolve the
-  // same identities, which is what the local eas-cli phase depends on.
+test('a build with nothing set resolves, and the switch changes no value', () => {
+  // The same variables, the switch apart, resolve to the same config, which is
+  // what the local eas-cli phase depends on.
   const asked = resolveConfig(EXPO, { EAS_BUILD: 'true', ...build() });
   const local = resolveConfig(EXPO, {
     [ID_VARIABLES.ios]: IOS,
@@ -524,8 +437,7 @@ test('the switches add the requirement, and only the requirement', () => {
     ...NATIVE_FILES,
   });
   assert.deepEqual(asked, local);
-  assert.deepEqual(resolveConfig(EXPO, {}), DECLARED, 'no switch, no variables: nothing is required');
-  assert.match(refusal(() => resolveConfig(EXPO, { EAS_BUILD: 'true' })), /FUGARO_IOS_BUNDLE_ID/);
+  assert.deepEqual(resolveConfig(EXPO, { EAS_BUILD: 'true' }), resolveConfig(EXPO, {}));
 });
 
 test("Expo's entry reads process.env, and refuses a call with no static config", () => {
@@ -542,11 +454,10 @@ test("Expo's entry reads process.env, and refuses a call with no static config",
   for (const key of keys) saved[key] = Object.prototype.hasOwnProperty.call(process.env, key) ? process.env[key] : undefined;
   try {
     for (const key of keys) delete process.env[key];
-    // Local mode: the entry resolves over the real `process.env`, and adds
-    // nothing but the app's own declaration. Mutation: `appConfig` passing a
+    // Local mode: the entry resolves over the real `process.env`. Mutation: `appConfig` passing a
     // frozen empty env, or ignoring `process.env`, and the build-mode assertion
     // below cannot go green.
-    assert.deepEqual(appConfig({ config: EXPO }), DECLARED);
+    assert.equal(appConfig({ config: EXPO }).ios.bundleIdentifier, APP_ID);
     process.env.EAS_BUILD = 'true';
     process.env[ID_VARIABLES.ios] = IOS;
     process.env[ID_VARIABLES.android] = ANDROID;
@@ -576,100 +487,4 @@ test("Expo's entry reads process.env, and refuses a call with no static config",
   for (const context of [undefined, null, {}, { config: null }]) {
     assert.match(refusal(() => appConfig(context)), /static config/);
   }
-});
-
-// --- the identity is committed nowhere --------------------------------------
-//
-// The two identities are the owner's, and the file above resolves them at build
-// time precisely so that no copy of the app built from this tree ships with one
-// baked in. A test fixture is the back door into that fence: a literal in a
-// test is still a literal in the repository, and the next reader cannot tell a
-// fixture from a value somebody meant to keep. So every identity-shaped literal
-// in the tests is a **fictional sample** (`com.example.sample`), and this pin
-// walks the tree for the owner's own value outside the places whose whole job is
-// to tell the owner to set it.
-
-/**
- * The owner's value, assembled from parts. It is written this way on purpose:
- * this file is inside the tree the pin walks, and a pin whose own source spells
- * the string out would flag itself (or need an allow-list entry that hides a
- * real occurrence next to it).
- */
-const OWNER_IDENTITY = ['dev', 'fugaro', 'app'].join('.');
-
-/**
- * The files that may carry it: **instructions, not configuration.**
- *
- * It is empty, and empty is the property rather than an oversight: no file
- * under `mobile/` or `docs/mobile/` carries the owner's value. The files that
- * tell the owner to set it are `mobile/README.md` -- **inside** this walk, and
- * it writes `<the reverse-DNS identity>` where the value goes -- and
- * `docs/gcp-live-checklist.md`, which is **outside** it and names no value
- * either (its guard prints whatever the owner's own environment resolved).
- *
- * An owner-run runbook under `docs/mobile/` whose `eas env:set` commands have
- * to spell the value out is the one case this set exists for; it would add its
- * path here, in the change that adds the file. `identityLiterals` takes the set
- * as an argument so that exception's effect is proven by a control below
- * instead of by a path that is not in the tree.
- */
-const IDENTITY_ALLOWED = new Set();
-
-/** The files under the two roots whose text carries the owner's identity. */
-function identityLiterals(files, allowed = IDENTITY_ALLOWED) {
-  return files.filter(({ path, text }) => text.includes(OWNER_IDENTITY) && !allowed.has(path)).map(({ path }) => path);
-}
-
-/** Every tracked (and untracked-but-not-ignored) file under `mobile/` and
- * `docs/mobile/`, read from the repository root. */
-function scannedFiles() {
-  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
-  const listed = execFileSync(
-    'git',
-    ['ls-files', '-z', '-c', '-o', '--exclude-standard', '--', 'mobile', 'docs/mobile'],
-    { cwd: root, encoding: 'utf8' },
-  );
-  return listed
-    .split('\0')
-    .filter(Boolean)
-    .map((path) => ({ path, text: readFileSync(join(root, path), 'utf8') }));
-}
-
-test('the owner’s identity is committed nowhere under mobile/ or docs/mobile/', () => {
-  // The positive control: the walk flags a planted file, and it does not flag
-  // one that carries a fictional sample. Mutation: make `identityLiterals`
-  // return an empty list and the first line goes red.
-  assert.deepEqual(identityLiterals([{ path: 'mobile/src/x.js', text: `const id = '${OWNER_IDENTITY}';` }]), ['mobile/src/x.js']);
-  assert.deepEqual(identityLiterals([{ path: 'mobile/src/x.js', text: 'com.example.sample' }]), []);
-  // ... and the exception mechanism itself, exercised with the set an owner-run
-  // runbook would add: it is empty in this tree, so this is the only place the
-  // mechanism can be shown to work -- and it is proven here rather than by a
-  // path that does not exist (mutation: ignore the `allowed` argument and this
-  // line goes red).
-  assert.equal(IDENTITY_ALLOWED.size, 0, 'nothing under these two roots may carry the value: the set is the exception list, and there is no exception today');
-  assert.deepEqual(identityLiterals([{ path: 'docs/mobile/eas-signing-runbook.md', text: OWNER_IDENTITY }], new Set(['docs/mobile/eas-signing-runbook.md'])), []);
-
-  // ... and the real tree: the fixtures here and in `app-config.test.js` are
-  // fictional samples, and nothing else under the app or its docs carries the
-  // owner's value. Mutation: paste the owner's identity into any file under
-  // either root and this fails naming it.
-  const files = scannedFiles();
-  assert.equal(files.length > 50, true, `the walk found ${files.length} files: it is looking at the tree, not at nothing`);
-  assert.deepEqual(identityLiterals(files), [], 'the owner’s identity is set in the EAS project, not committed');
-  // The two files this task owns are among them, so the walk is not skipping
-  // the app's own source.
-  for (const path of ['mobile/app.config.js', 'mobile/eas.json', 'mobile/src/app-config.ids.test.js']) {
-    assert.equal(files.some((file) => file.path === path), true, `${path} is in the walk`);
-  }
-  // ... and the file that tells the owner how to set the value is in the walk
-  // too, writing the placeholder where the value goes. That is the whole of the
-  // answer to "where does the owner read it": the README is instructions and is
-  // inside the fence, and it carries `<the reverse-DNS identity>`, not the
-  // identity. Mutation: paste the owner's value into the README's example
-  // commands and this goes red (the pin above) while this line says why the
-  // README is not an exception.
-  const readme = files.find((file) => file.path === 'mobile/README.md');
-  assert.equal(readme === undefined, false, 'the walk covers mobile/README.md, the file that tells the owner how to set the value');
-  assert.equal(readme.text.includes('<the reverse-DNS identity>'), true, 'the README writes the placeholder where the value goes');
-  assert.equal(readme.text.includes(OWNER_IDENTITY), false, 'and not the value itself');
 });

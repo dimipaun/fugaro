@@ -204,9 +204,8 @@ string, no identifier. `mobile/src/app-config.test.js` asserts
 `'bundleIdentifier' in CONFIG.expo.ios === false`, `'package' in
 CONFIG.expo.android === false`, and — the fence that matters here —
 `assert.equal(RAW.includes('com.'), false, 'no reverse-DNS identity is
-committed here')`. `mobile/app.config.js` is the dynamic config that resolves
-`FUGARO_IOS_BUNDLE_ID` / `FUGARO_ANDROID_PACKAGE` from the environment and
-merges `ios.infoPlist`. `mobile/src/eas-config.test.js` keeps both identities out
+committed here')`. `mobile/app.config.js` is the dynamic config that adds the
+app's store name (`APP_ID` since 2026-12-29) and merges `ios.infoPlist`. `mobile/src/eas-config.test.js` keeps both identities out
 of `eas.json` for the same reason.
 
 **Consequence — and this one is concrete.** The App Group entitlement is
@@ -218,7 +217,7 @@ through `app.config.js` (or a plugin it applies): `UIBackgroundModes`,
 Android `uses-permission` list, the FGS type, and the widget target's own
 settings. **The widget's bundle identifier** takes the same route — it is the
 app's own identifier plus a suffix, so it is **derived from
-`FUGARO_IOS_BUNDLE_ID`** rather than added as a third environment variable,
+the resolved bundle identifier** rather than added as a third environment variable,
 because each new variable is another thing the owner must set in three EAS
 environments and in a local shell.
 

@@ -53,8 +53,8 @@ owner's later ruling of 2026-10-19/20.
 
 **The plan already says where this work sits, and this page does not move it.**
 P4.4's own line reads *"**Files.** `mobile/eas.json` … and `mobile/app.config.js`
-… **The EAS project itself, the signing keys, the store entries and the two
-identity values are the owner's**… **Owner-run.** **Depends on.** P3.1, P4.2a
+… **The EAS project itself, the signing keys and the store entries are the
+owner's**… **Owner-run.** **Depends on.** P3.1, P4.2a
 (check 89's text must be in the register before it is run). **Verification.**
 Check 89: a signed build reaches the store's internal track."* This document is
 the runbook for that verification; it is prose, and the only repository files
@@ -106,8 +106,7 @@ register):**
   register's Check 89 text, including `mobile/app.json`, `mobile/eas.json`,
   `mobile/app.config.js`, `node`, `git describe --tags --exact-match`,
   `eas whoami`, `eas project:info`, `distribution: store`,
-  `submit.internal.android.track` and the two identity variables the guard
-  exports;
+  `submit.internal.android.track` and the store identity the guard resolves;
 - **P4.4's own two files, read off the tree rather than off this page**:
   `mobile/eas.json` (the three profiles, `cli.requireCommit`,
   `cli.appVersionSource`, the submit track and the App Store Connect app id the
@@ -168,21 +167,15 @@ unless it is inside a git checkout, unless `mobile/app.json`,
 is exactly a tag (`git describe --tags --exact-match`), unless the working tree
 is clean — because a store build records the commit it was made from, and a
 build from a dirty tree is not the artifact the release is — and unless the
-**store identity resolves**: the guard reads `FUGARO_IOS_BUNDLE_ID` and
-`FUGARO_ANDROID_PACKAGE` out of your shell, resolves `mobile/app.config.js`
-with them, and stops with that file's own reason when they are unset or
-malformed — and if the resolved config still carries no `ios.bundleIdentifier`
+**store identity resolves**: the guard resolves `mobile/app.config.js`, and stops
+with that file's own reason when an override in your shell is malformed — and if the resolved config still carries no `ios.bundleIdentifier`
 and no `android.package`, that is the guard's **store identity** stop: there is
 nothing to submit a build under, and it says so in its own words rather than
 failing later.
 
-**The identity is not in `mobile/app.json`, and never will be.** P3.1's
-boundary test refuses a release identity in the committed config, and D125
-makes the identity the owner's; it reaches a build from the two environment
-variables through `mobile/app.config.js`, the dynamic config the build is
-actually made from. §8 says where the two values are set, §14's Tension 1
-records how that was settled, and **§3's third bullet below is the one thing
-this page adds to the guard**: exporting them before you run it.
+**The identity is `dev.fugaro.app` on both stores**, committed as `APP_ID` in
+`mobile/app.config.js`, the dynamic config the build is actually made from (§8,
+§14's Tension 1). Nothing has to be exported.
 
 What this page adds is only the shape of the shell's prerequisites, so the guard
 can pass its own first checks:
@@ -198,17 +191,10 @@ can pass its own first checks:
   (`command -v eas`, which stops when the CLI is not on your `PATH`) and Check
   89's step 1 (`eas whoami`, which reads the account) both start there;
 - **a checkout at a tag**, fetched with `git fetch --tags`, with nothing
-  uncommitted;
-- **the two identities, exported in the shell you run the guard from** —
-  `FUGARO_IOS_BUNDLE_ID` and `FUGARO_ANDROID_PACKAGE`, one public reverse-DNS
-  name each (§8). `eas-cli` resolves `mobile/app.config.js` **locally**, before
-  it uploads anything, and the guard block reads the same two variables, so
-  exporting them once is what lets both pass. §8 has the commands; the values
-  are public identifiers and are **never pasted back** (§11).
+  uncommitted.
 
 **FACT for §3 (owner):** the tag `git describe --tags --exact-match` printed, the
-output of `eas whoami`, and **that both identity variables were exported** (the
-names, never the values, and never a credential). The tag comes back in §11 with
+output of `eas whoami` (never a credential). The tag comes back in §11 with
 the build's `gitCommitHash`.
 
 ---
@@ -273,14 +259,9 @@ App Store Connect account are yours, held under your Apple ID and your team.
    a D-U-N-S number, at the time of writing), so it is a decision made before
    the enrolment rather than during it. **Enrolment and its current requirements:
    `https://developer.apple.com/programs/enroll/`.**
-2. **The bundle identifier.** The app's iOS identity — a reverse-DNS string, for
-   example something under your own domain. **Two places must agree on it**, and
-   neither of them is a committed file:
-   - **the EAS project's `production` environment**, as the value of
-     `FUGARO_IOS_BUNDLE_ID`, exported in your shell for a local run — the
-     identity reaches the build through `mobile/app.config.js`, and Check 89's
-     guard prints what that file resolved, not a field of `app.json` (§8, §14's
-     Tension 1);
+2. **The bundle identifier**, `dev.fugaro.app`. **Two places must agree on it**:
+   - **`mobile/app.config.js`**, which holds it as `APP_ID`; Check 89's guard
+     prints what that file resolved (§8, §14's Tension 1);
    - **the Apple developer account**, where the identifier is registered under
      **Certificates, Identifiers & Profiles** → **Identifiers**
      (`https://developer.apple.com/account`). The page's menu labels have moved
@@ -321,14 +302,11 @@ step 3 reads it. **Not the key's contents, not the key id, not a password.**
    `https://support.google.com/googleplay/android-developer/` for the current
    requirements before you start**, because they change and they are not a
    detail this page can settle.
-2. **The package name.** The app's Android identity — a reverse-DNS string, and
-   **it is chosen when the app is created and cannot be changed afterwards**.
-   Like the bundle identifier it must agree in two places, and again neither is a
-   committed file:
-   - **the EAS project's `production` environment**, as the value of
-     `FUGARO_ANDROID_PACKAGE` (§8; the ruling of 2026-10-19 is **one name for
-     both stores**, so this value is the same string as the bundle identifier
-     above);
+2. **The package name**, `dev.fugaro.app`: **it is chosen when the app is created
+   and cannot be changed afterwards**. Like the bundle identifier it must agree in
+   two places:
+   - **`mobile/app.config.js`**, whose `APP_ID` is one name for both stores (§8;
+     the ruling of 2026-10-19);
    - **the Play Console app record**, at creation (`https://play.google.com/console`).
    The identity must be a string **you own**: a package name you do not control is
    a package name you cannot publish later.
@@ -526,22 +504,18 @@ reaches a store:
   GitHub's protected environments of §9. Same word, different system: §9 is
   about a repository setting, this is about the EAS project, and a profile that
   named none would resolve EAS's default environment instead;
-- **the store identity is two EAS environment variables, not a file and not a
-  credential.** `FUGARO_IOS_BUNDLE_ID` and `FUGARO_ANDROID_PACKAGE` — one public
-  reverse-DNS name each, the same name for both stores — are set **once per
-  environment** with `eas env:set --visibility plaintext` (they are public
-  identifiers: `plaintext` gains nothing by hiding and loses the readability
-  that makes a wrong one obvious), and **exported in the shell** for a local
-  `eas build`/`eas submit`, because `eas-cli` resolves `mobile/app.config.js`
-  locally before it uploads anything. `app.config.js` validates each against
-  that store's own rule — Apple allows no underscore, Play allows no hyphen and
-  no segment starting with a digit — and its refusal names the variable and the
-  fix while **never repeating the value**. `mobile/README.md`, "Building for
-  internal testing", is where the commands are written out;
-- **no identity value is committed** — not in `app.json` (P3.1's boundary test
-  refuses it there), not in `eas.json`, not in `app.config.js`. That is D125's
-  "the identity is the owner's" made mechanical, and it is why the guard reads
-  the identity out of **your shell** rather than out of a file;
+- **the store identity is committed, and is not a credential.**
+  `mobile/app.config.js` holds `dev.fugaro.app` as `APP_ID`, one name for both
+  stores (the owner's ruling of 2026-12-29), so `eas-cli` needs nothing exported.
+  `FUGARO_IOS_BUNDLE_ID` and `FUGARO_ANDROID_PACKAGE` override it, each validated
+  against that store's own rule — Apple allows no underscore, Play allows no
+  hyphen and no segment starting with a digit — and a refusal names the variable
+  and the fix while **never repeating the value**. The release workflow masks both
+  names, so they must exist in the EAS project's `production` environment
+  ([mobile/README.md](../../mobile/README.md), "Building for internal testing");
+- **a build needs nothing else set**: the two Firebase config files and the
+  identity project's public API key are committed too, each with an override
+  ([mobile/README.md](../../mobile/README.md));
 - **the `preview` profile is the one CI could build without a store account**, if
   that is ever wanted: internal distribution, no `submit` section, no credential
   of any kind. It is not the profile Check 89 uses, and it is **not** the one the
@@ -567,8 +541,6 @@ reaches a store:
 track; whether an `ios` submit entry exists; and the **names** of any credential
 files the profiles reference — today **none** (`mobile/eas.json` names no path,
 and a path added to it is a finding, not a setting). **Never their contents.**
-The two identity values are public, and they are still not pasted back: §11's
-list is Check 89's, and it asks for the profile's values, not the identity's.
 
 ---
 
@@ -735,7 +707,7 @@ disagree, **the file wins** — and then this page is the thing to fix.
 | **Permissions** | declared explicitly and minimally, at the workflow level **and** on each job: **`permissions:`** with **`contents: read`**, plus `checks: read` because the release gate reads the commit's check-runs and `actions: read` because it lists the tag's workflow runs and reads their titles. No write scope of any kind — no `id-token: write`, no `packages: write`, never `permissions: write-all`. |
 | **Actions** | pinned, every one, to a **full 40-character commit SHA** with a `# vX.Y.Z` comment beside it, as every other workflow in this repository is (a tag is mutable; a commit is not). Before copying the file in, compare the pins against `main`'s, so the copy cannot downgrade one. |
 | **Secrets** | **one**, reached **only** through the job-level `environment:` and bound on the steps that talk to EAS rather than at job level: `secrets.EXPO_TOKEN`, which is the **`mobile-release` environment secret of §9 and never a repository secret** (a repository secret is readable by any workflow in the repository; an environment secret only by a job that names the environment, with no approval step in between since 2026-11-07) — and no other secret, and **no literal** beside any reference: no value, no long base64 blob, no `password:` with something after it. |
-| **The store identity** | **not in the file.** The two identities live in the EAS project's own `production` environment, and every `eas` command there runs through **`eas env:exec production`**, which loads them; the two **variable names** appear once, in the mask step, which passes each resolved value to `::add-mask::` so a config dump or a submit report cannot print a bundle identifier into a **public** repository's log. A mask read that fails or comes back empty stops the job before anything is built. |
+| **The store identity** | **not in the file.** The workflow reads it from the EAS project's own `production` environment, and every `eas` command there runs through **`eas env:exec production`**, which loads them; the two **variable names** appear once, in the mask step, which passes each resolved value to `::add-mask::` so a config dump or a submit report cannot print a bundle identifier into a **public** repository's log. A mask read that fails or comes back empty stops the job before anything is built. |
 | **What the summary carries** | the EAS build page's id and nothing else: the artifact download URL is never read, because it is a link to a signed binary whose `Info.plist` carries the bundle identifier, in a public run summary. |
 | **The gate the app is outside** | the app is outside the **CLI tag's** release gate in the sense D125 means: no `vX.Y.Z` release step builds or submits it, and the gate holds no store credential. Each job *runs* `scripts/release-gate.sh` as its own step (after the version rule), and the script's one edit since 2026-10-22 is the change this row records: it strips the app's `mobile-` prefix and holds the version under it to the same strict `vX.Y.Z` shape, so the app's own tag is gated exactly as the CLI's is. Nothing else about the gate changed — the required-check set, the on-main check and the identical-tree fallback are the same — and no store credential, signing key or identity was added to it. |
 
@@ -752,7 +724,7 @@ which is what `dry_run`'s default is for.
 
 **FACT for §10 (owner):** the file's staging commit; that the `mobile-release`
 environment existed before the copy-in; the first dry run's result, and whether
-the mask held. **Never a token value, and never a paste of the identity.**
+the mask held. **Never a token value.**
 
 ---
 
@@ -766,14 +738,10 @@ five steps are, in outline: the EAS project and the profile; the signed build;
 the internal track and no public release; the install and the version; and no
 store credential anywhere it should not be.
 
-**The three commands steps 2 and 3 run**, with the two names in them that this
-page settles in §8 — the profile `internal` and the environment the identities
-were set in. That environment must also hold `EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY`
-([mobile/README.md](../../mobile/README.md)), or the build stops:
+**The three commands steps 2 and 3 run**, with the profile `internal` that §8
+settles:
 
 ```bash
-export FUGARO_IOS_BUNDLE_ID='<the reverse-DNS identity>'      # §8: public, never pasted back
-export FUGARO_ANDROID_PACKAGE="$FUGARO_IOS_BUNDLE_ID"        # one name for both stores
 eas build --platform all --profile internal --non-interactive
 eas submit --platform ios --profile internal --latest
 eas submit --platform android --profile internal --latest
@@ -785,10 +753,7 @@ not the internal track — and the register's own instruction is to stop and edi
 rather than submit and try to halt a release afterwards. `--non-interactive` is
 what makes a build fail instead of stopping to ask, and the register says to
 **drop it on the first run** if EAS has to ask you about a credential the project
-does not hold yet, which the first build after P4.4 usually does. The two
-`export`s are the guard's own precondition (§3) and `eas-cli`'s local
-resolution of `mobile/app.config.js` (§8), not a convenience: without them the
-build is refused before it starts.
+does not hold yet, which the first build after P4.4 usually does.
 
 | Step | What it proves | How it can be wrong |
 |---|---|---|
@@ -932,45 +897,20 @@ rulings of 2026-10-19/20 that the staged release workflow (**#777**) carries.
 both say so below, and each names the amendable text and whose it is; the three
 settled ones say what changed on this page because of them.**
 
-**Tension 1 — the bundle identifier and the Android package: SETTLED (PR #675),
-and this page follows the ruling.** It was one file with two things asked of it.
-P3.1's own test (`mobile/src/app-config.test.js`, merged) asserts that
-`mobile/app.json` carries **no** `bundleIdentifier`, **no** Android `package`
-and no reverse-DNS string at all, with the reason written into the test:
-*"the release identities (the iOS bundle identifier and the Android package)
-are absent too: those are the owner's, and they differ per installation
-(D125's release path, check 89 is owner-run)"*. Check 89's first guard block read
-**both fields out of that same file** and stopped without them. The ruling keeps
-P3.1's fence and moves the read — the second of the two ways this section used to
-list:
+**Tension 1 — the bundle identifier and the Android package: SETTLED (PR #675,
+then the owner's ruling of 2026-12-29).** `mobile/app.json` carries neither
+(`mobile/src/app-config.test.js`), while Check 89's first guard block read both
+out of that file. PR #675 moved the read to `mobile/app.config.js`, and kept the
+name out of the repository. The ruling of 2026-12-29 commits it there, as `APP_ID`:
+it is public, it is the same for both stores, and every local command needed it
+exported first.
 
-- **the identities do not go into `mobile/app.json`.** They reach a build from
-  two EAS environment variables — `FUGARO_IOS_BUNDLE_ID` and
-  `FUGARO_ANDROID_PACKAGE`, one public reverse-DNS name each — through
-  `mobile/app.config.js`, the dynamic config P4.4 added (Expo's
-  `({ config }) => ({ ...config, ... })` form). Neither `eas.json` nor the
-  config file holds a value: **no committed file carries an identity** (D125),
-  the value is set once per EAS environment, and it is exported in the shell for
-  a local build (§8);
-- **Check 89's guard reads them the way a build does**, and the register's text
-  was amended to match. Its own words, verbatim, from
-  `docs/gcp-live-checklist.md` section **"Check 89"**: a variable missing from
-  your shell stops the guard with its own sentence naming the variable and the
-  fix; and if the config resolves with neither field, it exits with
-  `sys.exit("Check 89 stopped: the config resolved through app.config.js
-  carries no ios.bundleIdentifier or android.package, so there is nothing to
-  submit a build under — a build made now could not reach any track")`, followed
-  by a bare `|| exit 1`, whose comment in the same block reads *"the store-identity
-  stop has to be a real stop: sys.exit inside a command substitution only sets a
-  status, so the guard acts on it here -- otherwise it would print the reason and
-  read on"*. The guard reads the two fields with `.get()` and tests
-  `if not bid or not pkg`, so an absent field is **not** an error it trips over:
-  it is the stop it was written to make, and it takes it with its own message.
-
-**What that changes for you:** §3's prerequisites gain the two `export`s, and §8
-says where the values are set. **FACT for §14 (owner):** that both variables were
-set in the EAS project's three environments and exported for the run — **the
-names, never a value**.
+**Check 89's guard reads it the way a build does.** If the config resolves with
+neither field, the guard exits with its own words, from
+`docs/gcp-live-checklist.md` section **"Check 89"**:
+`sys.exit("Check 89 stopped: the config resolved through app.config.js
+carries no ios.bundleIdentifier or android.package, so there is nothing to
+submit a build under — a build made now could not reach any track")`.
 
 **Tension 2 — `mobile/eas.json`, and what P4.4's `Files` line meant: SETTLED,
 and both files are in the tree.** The plan's P4.4 line used to say *"Files. None
@@ -1074,7 +1014,7 @@ what it says, and this page paraphrases none of them as certain):
 | [reconciliation.md](reconciliation.md) | **D111**, **D120**, **D125** and the findings behind them (F24, U6) |
 | [../../mobile/app.json](../../mobile/app.json) and [../../mobile/package.json](../../mobile/package.json) | the app's Expo config and its `engines` (**P3.1**) |
 | [../../mobile/eas.json](../../mobile/eas.json) and [../../mobile/app.config.js](../../mobile/app.config.js) | the three build profiles, the submit track, the **App Store Connect app id** the iOS submit entry carries, and `cli`'s `appVersionSource`/`requireCommit`; and the two identity variable names, the reverse-DNS patterns, the export-compliance declaration and what the dynamic config refuses (**P4.4**, merged as PR **#675** and extended by **#745** and **#759**) — §8 is this page's account of both, and where they differ **the files win** |
-| [../../mobile/README.md](../../mobile/README.md) | what the app is, where its secrets live, the internal-testing path (the two `env:set` commands and the submit), the export-compliance declaration, the owner's first submission of **2026-10-20**, and what is not verified |
+| [../../mobile/README.md](../../mobile/README.md) | what the app is, where its secrets live, the internal-testing path (the variables to set and the submit), the export-compliance declaration, the owner's first submission of **2026-10-20**, and what is not verified |
 | [../../.github/workflows/mobile-release.yml](../../.github/workflows/mobile-release.yml) | the app's release workflow — **applied 2026-10-23** (staged by **#777**): its trigger, its two jobs, the `mobile-release` environment each declares, the `EXPO_TOKEN` it reads and the one variable that skips a platform. §10 is this page's account of it, and where they differ **the file wins** |
 | [../../.github/workflows/website-promote.yml](../../.github/workflows/website-promote.yml) and [../../.github/workflows/console-release.yml](../../.github/workflows/console-release.yml) | the protected environments this repository installs, read off the files themselves: `environment: website-live` in `website-promote.yml`'s `promote` job and `environment: console-release` in `console-release.yml`'s `release` job, each declared on a job (the console's is declared again by its three staged twins, the last of which moves it to the console's own `console-vX.Y.Z` tag). [../../.github/workflows/release.yml](../../.github/workflows/release.yml) is there too, as the counter-example: no environment, keyless signing (§2, §9) |
 | [../pending-workflows/README.md](../pending-workflows/README.md) | how a staged workflow is copied in, and why an agent may not copy it |

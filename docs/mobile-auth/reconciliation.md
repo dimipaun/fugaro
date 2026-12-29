@@ -288,7 +288,8 @@ is a pure port with no database client. **Consequence:** "one Firebase app insta
 project" is a dependency, a lifecycle and a listener budget that do not exist, and §4's D234
 recommends whether v1 has them at all.
 
-**F19 — Rule. The app's store identity is not committed, and App Links need it.** `mobile/app.json`
+**F19 — Rule. The app's store identity is not committed, and App Links need it.** (Since
+2026-12-29 `mobile/app.config.js` commits it; the rest is as found.) `mobile/app.json`
 carries no `ios.bundleIdentifier` and no `android.package`; `mobile/app.config.js`'s
 `resolveConfig` builds them from `ID_VARIABLES` at build time; and
 `mobile/src/app-config.test.js` asserts *"no reverse-DNS identity is committed here"* (D125: the

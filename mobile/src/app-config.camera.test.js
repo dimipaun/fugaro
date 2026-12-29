@@ -20,8 +20,6 @@ function introspect() {
     HOME,
     EXPO_OFFLINE: '1',
     EXPO_NO_TELEMETRY: '1',
-    FUGARO_IOS_BUNDLE_ID: 'com.example.sample',
-    FUGARO_ANDROID_PACKAGE: 'com.example.sample',
   };
   const args = [CLI, 'config', '--type', 'introspect', '--json'];
   const out = execFileSync(process.execPath, args, { cwd: ROOT, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });

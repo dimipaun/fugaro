@@ -594,7 +594,7 @@ func TestDocsMobileIdentityPairingCitationsResolve(t *testing.T) {
 // mobileIdentityPairingSecretShapes are the four shapes a credential would take
 // in these documents. The plan names the first three by kind -- this folder is
 // about signing keys, assertions and session tokens -- and the fourth is the
-// shape of the app's store identity, which D125 keeps out of this repository.
+// shape of the app's store identity, whose one home is mobile/app.config.js.
 // A signed JWT is the interesting one: this folder's whole subject is tokens,
 // and a real one pasted into a citation or a fixture would be a live bearer
 // credential in a public repository.

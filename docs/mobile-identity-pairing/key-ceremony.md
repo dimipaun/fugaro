@@ -38,8 +38,7 @@ docker build --platform linux/amd64 -f ee/identitysvc/cmd/identitysvc/Dockerfile
 
 If a project name is taken, change it in the first line and in the two checks' commands.
 
-Export the app's two store identities first, as [mobile/README.md](../../mobile/README.md) has them. Write the
-inputs, then fill in the three client ids and the alert address in the file:
+Write the inputs, then fill in the three client ids and the alert address in the file:
 
 ```sh
 cat > "$HOME/.fugaro-ceremony/identity.tfvars" <<EOF_VARS
@@ -50,8 +49,8 @@ alert_email         = ""
 google_client_id    = ""
 microsoft_client_id = ""
 apple_client_id     = ""
-ios_bundle_id       = "$FUGARO_IOS_BUNDLE_ID"
-android_package     = "$FUGARO_ANDROID_PACKAGE"
+ios_bundle_id       = "dev.fugaro.app"
+android_package     = "dev.fugaro.app"
 signing_keys = [
   { kid = "identity-1", version = 1, not_before = "$(date -u +%Y-%m-%dT%H:%M:%SZ)" },
 ]
@@ -183,14 +182,12 @@ days, and the alert address hears 30 days before it ends.
 
 ## 7. Register the app
 
-For a project applied before the app was registered. In terminal A, with `FUGARO_IOS_BUNDLE_ID` and
-`FUGARO_ANDROID_PACKAGE` exported as [mobile/README.md](../../mobile/README.md) has them. Add the two inputs,
-once:
+For a project applied before the app was registered. In terminal A, add the two inputs, once:
 
 ```sh
 cat >> "$HOME/.fugaro-ceremony/identity.tfvars" <<EOF_VARS
-ios_bundle_id   = "$FUGARO_IOS_BUNDLE_ID"
-android_package = "$FUGARO_ANDROID_PACKAGE"
+ios_bundle_id   = "dev.fugaro.app"
+android_package = "dev.fugaro.app"
 EOF_VARS
 ```
 

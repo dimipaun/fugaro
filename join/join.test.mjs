@@ -16,8 +16,6 @@ const { hosting } = JSON.parse(read('firebase.json'))
 const PRINT = Array(32).fill('AB').join(':')
 const ENV = {
   FUGARO_APPLE_TEAM_ID: 'EXAMPLE123',
-  FUGARO_IOS_BUNDLE_ID: 'com.example.sample',
-  FUGARO_ANDROID_PACKAGE: 'com.example.sample',
   FUGARO_ANDROID_CERT_SHA256: PRINT,
   // Built, so that no key-shaped text is committed.
   EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY: `AI${'za'}${'x'.repeat(35)}`,
@@ -109,14 +107,14 @@ test('a build writes the page and both link files', () => {
     build({ ...ENV, FUGARO_ANDROID_CERT_SHA256: `${PRINT},${PRINT}` }, out)
     const json = (path) => JSON.parse(readFileSync(join(out, path), 'utf8'))
     assert.deepEqual(json('.well-known/apple-app-site-association'), {
-      applinks: { details: [{ appIDs: ['EXAMPLE123.com.example.sample'], components: [{ '/': '/' }] }] },
+      applinks: { details: [{ appIDs: ['EXAMPLE123.dev.fugaro.app'], components: [{ '/': '/' }] }] },
     })
     assert.deepEqual(json('.well-known/assetlinks.json'), [
       {
         relation: ['delegate_permission/common.handle_all_urls'],
         target: {
           namespace: 'android_app',
-          package_name: 'com.example.sample',
+          package_name: 'dev.fugaro.app',
           sha256_cert_fingerprints: [PRINT, PRINT],
         },
       },
@@ -138,7 +136,9 @@ test('a missing or malformed value is refused by name and never echoed', () => {
     EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY: ['short', `${ENV.EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY}x`, `${ENV.EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY}"`],
   }
   for (const [name, values] of Object.entries(bad)) {
-    for (const value of [undefined, '', ...values]) {
+    // The store names and the API key have a committed default.
+    const unset = name in ENV && name !== 'EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY' ? [undefined, ''] : []
+    for (const value of [...unset, ...values]) {
       assert.throws(
         () => [associationFiles, accountPageEntry].map((make) => make({ ...ENV, [name]: value })),
         (error) => error.message.startsWith(`${name} is `) && (!value || !error.message.includes(value)),
