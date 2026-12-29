@@ -295,6 +295,33 @@ test('a network failure does not sign the project out', async () => {
   assert.equal((await built.store ?? { get: async () => ({ token: TOKEN }) }).get !== undefined, true);
 });
 
+test('phone access turned off, or its service removed, ends nothing, and the same token works once it is back', async () => {
+  const off = { status: 403, body: '{"code":"mobile_disabled","error":"phone access is turned off for this project: ask an admin"}' };
+  const removed = { status: 404, body: '<html><title>Error 404 (Not Found)</title></html>' };
+  for (const [refresh, code] of [[off, 'mobile_disabled'], [removed, REFRESH_CODES.UNKNOWN_CODE]]) {
+    const answer = { ...refresh };
+    const { built, store } = await build({ fetch: fetchOf(answer) });
+    let ended = 0;
+    built.session.on(SESSION_EVENTS.SIGNED_OUT, () => { ended += 1; });
+    await assert.rejects(() => built.session.idToken(), (error) => error.code === code);
+    assert.equal(ended, 0);
+    assert.equal((await store.get(PROJECT)).token, TOKEN);
+    Object.assign(answer, { status: 200, body: refreshAnswer() });
+    assert.ok(await built.session.idToken(), 'nobody signs in again');
+  }
+});
+
+test('a project switched off still ends this phone’s access, and one whose service is gone did not confirm', async () => {
+  const removed = 'https://removed.invalid';
+  const fetch = async (url) => (url.startsWith(removed)
+    ? { status: 404, text: async () => '<html><title>Error 404 (Not Found)</title></html>' }
+    : { status: url.endsWith('/revoke-self') ? 200 : 403, text: async () => (url.endsWith('/revoke-self') ? '{}' : '{"code":"mobile_disabled"}') });
+  const sign = async () => new Uint8Array(64).fill(1);
+  const result = await session.signOutEverywhere({ projects: [ENDPOINT, removed].map((endpoint) => ({ endpoint, refreshToken: TOKEN, sign })), fetch });
+  assert.deepEqual(result.revoked, [ENDPOINT]);
+  assert.deepEqual(result.failed, [{ endpoint: removed, code: REFRESH_CODES.UNKNOWN_CODE }]);
+});
+
 test('signing out everywhere revokes each live project and signs the identities out', async () => {
   const called = [];
   const fetch = async (url, options) => {

@@ -19,7 +19,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mobileauth"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/shellword"
@@ -165,21 +164,21 @@ func inviteOpen(cmd *cobra.Command, o *inviteOptions) (localcfg.Selection, *loca
 // errInvitesClosed is why nobody can be invited while pairInvitesOpen is false.
 var errInvitesClosed = userErr("the mobile app cannot read an invitation yet, so nobody can be invited: `fugaro pair` pairs your own phone")
 
-// inviteMobileOn refuses while the project's mobile service is off: a link to a
+// inviteMobileOn refuses while the project's phone access is off: a link to a
 // service that answers nobody would look like a broken invitation.
 func inviteMobileOn(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) error {
-	p, found, err := projectpolicy.Read(ctx, db)
+	s, err := readMobileSwitch(ctx, db)
 	if err != nil {
 		return dbErr(lc, err, false)
 	}
-	if !found || !p.MobileEnabled() {
+	if !s.on() {
 		return errMobileOff(lc)
 	}
 	return nil
 }
 
 func errMobileOff(lc *localcfg.Config) error {
-	return userErr("the mobile service is off for %s, so nobody can be invited: turn it on and run `%s update` first", safetext.Field(lc.Name), selfCommand())
+	return userErr("phone access is off for %s: run `fugaro settings set %s true`, then `fugaro update`", safetext.Field(lc.Name), mobileEnabledKey)
 }
 
 // inviteCaller is who is running this and the roster they are judged against.

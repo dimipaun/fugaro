@@ -20,7 +20,7 @@
 // missing or not an object, an installation whose answer predates the member, a
 // value that is not a boolean -- reads **off**, and this module answers off
 // rather than guessing at the published default `true`. That is the opposite of
-// `mobile.enabled`'s absent-member rule in `internal/projectpolicy` (where a
+// `mobile.sync`'s absent-member rule in `internal/projectpolicy` (where a
 // written block's missing member takes its default, on), and deliberately so:
 // the default governs what a **publish** writes, and it must never govern what
 // the app does with a switch it did not find. Nothing is sent before the switch

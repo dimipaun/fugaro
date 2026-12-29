@@ -154,8 +154,10 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		"and any invitation still open for it",
 		"An account deleted and made again under the same address is a new identity",
 		"`fugaro user revoke user:EMAIL --role ROLE --scope SCOPE` for each pair of theirs that `fugaro user ls` shows, then `fugaro invite EMAIL --role ROLE`",
-		"`mobile.enabled: false`",
+		"**`mobile.enabled`** switch is off",
 		"`mobile_disabled`",
+		"**Turning phone access off pauses every phone and deletes nothing of theirs.**",
+		"**It does not cut off a tampered phone**",
 		// The strict switch, which is the per-project answer to F8.
 		"**The strict switch, and what it does not close.**",
 		"`mobile.strict_new_device`",

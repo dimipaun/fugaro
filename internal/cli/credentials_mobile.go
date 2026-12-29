@@ -166,6 +166,7 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 	records := credsvc.RTDBAccess{DB: db}
 	policy := credsvc.RTDBPolicy{DB: db}
 	claims := credsvc.RTDBClaimStore{DB: db}
+	enabled := credsvc.NewMobileSwitch(db)
 
 	floor, err := assertion.NewSeqFloor(db, mobileSeqFloorPath)
 	if err != nil {
@@ -178,6 +179,7 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 		return credsvc.Config{}, userErr("the mobile service cannot verify an assertion, so it will not start: %v", err)
 	}
 	admit := credsvc.NewMobilePolicy(credsvc.MobilePolicyConfig{
+		Switch:         enabled,
 		Policy:         policy,
 		Records:        records,
 		Members:        members,
@@ -201,6 +203,7 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 		Mint:    minter,
 		Devices: devices,
 		Roster:  credsvc.RTDBRoster{Records: records, Implicit: implicit},
+		Switch:  enabled,
 		Policy:  policy,
 		Audit:   audit,
 		Log:     log,

@@ -36,23 +36,24 @@ package credsvc
 //     refusal before it writes NO audit line — the audit's rule starts once a
 //     caller is verified — and the service's own log carries what an operator
 //     would otherwise have to read out of the trail;
-//  5. the roster: membership and role, re-read at every refresh (O14), because
+//  5. the project's switch for phone access, which refuses and ends nothing;
+//  6. the roster: membership and role, re-read at every refresh (O14), because
 //     a phone holds a session for as long as the person is a member and not for
 //     as long as the token lasts;
-//  6. the audit line of the act, written BEFORE the act, because an act this
+//  7. the audit line of the act, written BEFORE the act, because an act this
 //     service cannot record must not be made (D143) — and the acts here are the
 //     custom token this route mints and the rotation it makes, which is why a
 //     line that cannot be written answers 503 with the caller's token still
 //     live;
-//  7. the acts: the role rewritten on the node (O14), the custom token minted
+//  8. the acts: the role rewritten on the node (O14), the custom token minted
 //     for the node's own uid (O8), the family rotated (D2783).
 //
 // # What the answers carry
 //
 // A success is 200 and the contract's shape. A refusal of the caller is 403 and
-// the contract's Error with one of its codes — device_revoked for everything
-// this route can refuse a phone for, because the screen behind it is the same
-// one (C1's CodeDeviceRevoked). A body this route cannot read is 400 and a
+// the contract's Error with one of its codes — mobile_disabled while the project's
+// phone access is off, which the phone waits out, and device_revoked for everything
+// that ends the session (C1's CodeDeviceRevoked). A body this route cannot read is 400 and a
 // failure of the service's own is 503, and both carry an Error with an EMPTY
 // code: the app refuses a code it does not know outright rather than showing a
 // screen for it (C1's Code), which is what an outage and a malformed body
@@ -285,6 +286,8 @@ type MobileSessionConfig struct {
 	Devices MobileDeviceStore
 	// Roster re-checks membership and role.
 	Roster MobileRoster
+	// Switch is the project's switch for phone access.
+	Switch MobileSwitch
 	// Policy reads the published project policy, for the session policy the
 	// phone decides its screens with (P6).
 	Policy PolicyReader
@@ -315,6 +318,8 @@ func NewMobileSession(cfg MobileSessionConfig) (*MobileSession, error) {
 		return nil, errors.New("credsvc: the mobile session has no device store")
 	case cfg.Roster == nil:
 		return nil, errors.New("credsvc: the mobile session has no roster reader: a session that cannot re-check a membership is not one")
+	case cfg.Switch == nil:
+		return nil, errors.New("credsvc: the mobile session cannot read whether phone access is on")
 	case cfg.Policy == nil:
 		return nil, errors.New("credsvc: the mobile session has no policy reader")
 	case cfg.Audit == nil:
@@ -345,6 +350,9 @@ func (m *MobileSession) ServeRefresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !m.possession(w, uid, dev, req.RefreshToken, req.Signature, mobilesession.PurposeRefresh) {
+		return
+	}
+	if !m.switchedOn(ctx, w, dev) {
 		return
 	}
 	role, ok := m.membership(ctx, w, uid, dev)
@@ -546,6 +554,26 @@ func (m *MobileSession) possession(w http.ResponseWriter, uid string, dev Mobile
 	return true
 }
 
+// switchedOn refuses a refresh while the project's phone access is off (R18), and
+// touches nothing of the phone's: the family, the device and the member stay, so the
+// same token works again once an admin turns it back on. A switch nobody could read
+// is an outage, which a phone retries. Revoke-self never asks.
+func (m *MobileSession) switchedOn(ctx context.Context, w http.ResponseWriter, dev MobileSessionDevice) bool {
+	on, err := m.cfg.Switch.On(ctx)
+	if err != nil {
+		m.unavailable(w, mobileSwitchUnreadable, err)
+		return false
+	}
+	if on {
+		return true
+	}
+	if err := m.cfg.Audit.Write(ctx, AuditEvent{Caller: dev.Email, Purpose: PurposeMobileRefresh, Status: ReasonNotAdmitted}); err != nil {
+		m.log.Error("credsvc: a refused mobile call could not be audited", "error", err)
+	}
+	m.refuseMobile(w, http.StatusForbidden, mobilesession.CodeMobileDisabled, mobileOffSentence)
+	return false
+}
+
 // membership re-checks the node's address against the roster (O14) and answers
 // the role this refresh must report and rewrite.
 //
@@ -581,13 +609,6 @@ func (m *MobileSession) membership(ctx context.Context, w http.ResponseWriter, u
 // step, which is a screen that offers less than the project asks for. And a
 // project that has published nothing is refused for the same reason — a session
 // only exists where the pairing that made it read a policy (P3).
-//
-// mobile.enabled is deliberately NOT re-checked here. It is the switch that
-// admits a PAIRING (F40, O9: the routes that answer mobile_disabled are the
-// ones that make a session), and a session already made ends by the roster's
-// answer above, by an admin's revoke, or by the deployment switch that serves
-// these routes at all — never by a key whose absence a re-publish could produce
-// under a phone that is holding a working token.
 func (m *MobileSession) sessionPolicy(ctx context.Context, w http.ResponseWriter) (mobilesession.SessionPolicy, bool) {
 	p, found, err := m.cfg.Policy.Shared(ctx)
 	if err != nil {

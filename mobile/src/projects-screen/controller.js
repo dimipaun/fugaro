@@ -81,7 +81,7 @@ const REFUSALS = Object.freeze({
   // Also a person who is on the project and whom it has never seen sign in this way.
   [RESTORE_CODES.NOT_A_MEMBER]: refusal('This account no longer has access to the project. Ask an admin for a new invitation.'),
   [RESTORE_CODES.STRICT_NEW_DEVICE_NEEDS_QR]: refusal('This project needs an admin to approve each phone. Ask your admin for a code.'),
-  [RESTORE_CODES.MOBILE_DISABLED]: refusal('This project has turned the mobile app off. Ask an admin to turn it on, then try again.'),
+  [RESTORE_CODES.MOBILE_DISABLED]: refusal('Phone access is turned off for this project. Ask an admin.'),
   [RESTORE_CODES.PROVIDER_NOT_ACCEPTED]: refusal('This project doesn’t accept the way this account signs in. Ask an admin which accounts it accepts.'),
   [RESTORE_CODES.AUTH_TOO_OLD]: SIGN_IN,
   [RESTORE_CODES.SIGN_IN_AGAIN]: SIGN_IN,

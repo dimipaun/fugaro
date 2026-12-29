@@ -1,0 +1,33 @@
+# Phone access
+
+One switch decides whether phones may join a project and connect to it. It is off until an admin turns it on, and it holds for every machine.
+
+## Turn it on (**per installation**)
+
+```bash
+fugaro settings set mobile.enabled true
+fugaro update
+```
+
+The first command records the choice. The second starts the project's public mobile service, a public address that phones sign in to. A coding agent's session cannot turn it on; it can run the update.
+
+## Turn it off (**per installation**)
+
+```bash
+fugaro settings set mobile.enabled false
+```
+
+- At once, no phone can join: pairings, codes, invitations and restores are refused.
+- Within about an hour, paired phones lose access. The app says phone access is turned off and keeps its place.
+- Nothing of theirs is deleted. Turn it on again and they reconnect with no new invitation, unless it was off for more than 30 days.
+- The next `fugaro update` removes the public service and its access.
+
+Any admin can turn it off, from any session. To cut off one phone for good, run `fugaro pair revoke`.
+
+## Check it (**per installation**)
+
+```bash
+fugaro settings mobile.enabled
+```
+
+The state says when the next `fugaro update` has yet to apply the switch. `fugaro doctor` says so too.

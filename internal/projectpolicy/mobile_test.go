@@ -22,17 +22,15 @@ func mobileNode(block string) []byte {
 
 // TestProjectPolicyMobileDefaults pins the value `fugaro update` publishes when
 // it writes the block (O9): every member is written, and each carries the
-// default the plan's P6 states. The default on is a member and not an absence,
-// because the block's own presence is what turns the surface on — a node that
-// was published before this key existed carries no block at all, and reads as
-// off (TestProjectPolicyMobileAbsentBlockIsOff).
+// default the plan's P6 states. The project's own on or off is
+// not one of them (mobilesession.EnabledPath).
 func TestProjectPolicyMobileDefaults(t *testing.T) {
 	m := DefaultMobile()
 	if m == nil {
 		t.Fatal("DefaultMobile() = nil, want the block update publishes")
 	}
-	if m.Enabled == nil || !*m.Enabled {
-		t.Errorf("DefaultMobile().Enabled = %v, want true: a project update publishes is a project whose phones may pair", m.Enabled)
+	if m.Enabled != nil {
+		t.Errorf("DefaultMobile().Enabled = %v, want none: the project's switch lives elsewhere and nobody has set it", *m.Enabled)
 	}
 	if m.Sync == nil || !*m.Sync {
 		t.Errorf("DefaultMobile().Sync = %v, want true", m.Sync)
@@ -89,15 +87,15 @@ func TestProjectPolicyMobileDefaultsRoundTrip(t *testing.T) {
 		t.Fatalf("the block update writes is not an object: %v", err)
 	}
 	slices.Sort(names)
-	if want := []string{"accepted_providers", "biometric_on_costly", "costly_modes", "enabled", "max_auth_age", "strict_new_device", "sync"}; !slices.Equal(names, want) {
+	if want := []string{"accepted_providers", "biometric_on_costly", "costly_modes", "max_auth_age", "strict_new_device", "sync"}; !slices.Equal(names, want) {
 		t.Errorf("the published block names %v, want %v: the plan's P6 acceptance is that the node carries every member the block has, and the app's crash-report switch is a top-level key beside it and not one of them (D731, D738)", names, want)
 	}
 	p, found, err := Decode(mobileNode(string(block)))
 	if err != nil || !found || p == nil {
 		t.Fatalf("the block update writes does not decode = (%v, %v, %v)", p, found, err)
 	}
-	if !p.MobileEnabled() || !p.MobileSync() {
-		t.Errorf("the published default reads back as enabled=%v sync=%v, want true and true", p.MobileEnabled(), p.MobileSync())
+	if !p.MobileSync() {
+		t.Error("the published default reads back as sync off, want on")
 	}
 	if got := p.MobileAcceptedProviders(); !slices.Equal(got, []string{ProviderGoogle, ProviderPassword, ProviderMicrosoft, ProviderApple}) {
 		t.Errorf("MobileAcceptedProviders() = %v", got)
@@ -133,9 +131,7 @@ func TestProjectPolicyMobileDefaultsRoundTrip(t *testing.T) {
 
 // TestProjectPolicyMobileAbsentBlockIsOff is the red step's second half and the
 // global constraint's own row: a policy published before the mobile key existed
-// reads mobile.enabled as off, never as the default on. Deployment alone
-// switches nothing on (F40); what switches it on is update publishing the block
-// (O9).
+// stores nothing in the identity project.
 func TestProjectPolicyMobileAbsentBlockIsOff(t *testing.T) {
 	for _, tc := range []struct{ name, node string }{
 		{name: "no member at all", node: `{"version": 10, "budget": {"mode": "observe"}}`},
@@ -149,9 +145,6 @@ func TestProjectPolicyMobileAbsentBlockIsOff(t *testing.T) {
 			if p.Mobile != nil {
 				t.Errorf("Mobile = %+v, want nil: the key is absent, and a written null is the absent key here", p.Mobile)
 			}
-			if p.MobileEnabled() {
-				t.Error("MobileEnabled() = true for a node with no mobile block, want false: deployment alone switches nothing on (F40, O9)")
-			}
 			if p.MobileSync() {
 				t.Error("MobileSync() = true for a node with no mobile block, want false: nothing is stored in the identity project")
 			}
@@ -160,8 +153,8 @@ func TestProjectPolicyMobileAbsentBlockIsOff(t *testing.T) {
 	// A policy the caller does not hold at all answers the same way, which is
 	// what lets the pairing route ask before it has read anything.
 	var none *Policy
-	if none.MobileEnabled() || none.MobileSync() {
-		t.Error("a nil Policy reads as enabled: the pairing route must refuse with mobile_disabled, not admit")
+	if none.MobileSync() {
+		t.Error("a nil Policy reads as sync on")
 	}
 }
 
@@ -231,8 +224,8 @@ func TestProjectPolicyMobileAbsentMembersTakeTheDefaults(t *testing.T) {
 	if err != nil || p == nil || p.Mobile == nil {
 		t.Fatalf("Decode = (%v, %v), want the block read", p, err)
 	}
-	if !p.MobileEnabled() || !p.MobileSync() {
-		t.Errorf("an empty block reads enabled=%v sync=%v, want true and true", p.MobileEnabled(), p.MobileSync())
+	if !p.MobileSync() {
+		t.Error("an empty block reads sync off, want on")
 	}
 	if p.MobileStrictNewDevice() || p.MobileBiometricOnCostly() {
 		t.Errorf("an empty block reads strict=%v biometric=%v, want both false", p.MobileStrictNewDevice(), p.MobileBiometricOnCostly())
@@ -252,8 +245,8 @@ func TestProjectPolicyMobileAbsentMembersTakeTheDefaults(t *testing.T) {
 	if err != nil || off == nil {
 		t.Fatalf("Decode = (%v, %v)", off, err)
 	}
-	if off.MobileEnabled() || off.MobileSync() {
-		t.Errorf("a written false reads enabled=%v sync=%v, want both false", off.MobileEnabled(), off.MobileSync())
+	if off.MobileSync() {
+		t.Error("a written false reads sync on, want off")
 	}
 }
 
@@ -393,8 +386,8 @@ func TestProjectPolicyMobileCrashReportsToleratedByAReaderThatPredatesIt(t *test
 		t.Fatalf("the block is not an object: %v", err)
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, previousMembers) {
-		t.Errorf("the mobile block a publish writes names %v, want %v: a member beside them would be refused by the release behind's decodeMobile, which returns that error for the whole policy", names, previousMembers)
+	if slices.ContainsFunc(names, func(n string) bool { return !slices.Contains(previousMembers, n) }) {
+		t.Errorf("the mobile block a publish writes names %v, want none beside %v: such a member would be refused by the release behind's decodeMobile, which returns that error for the whole policy", names, previousMembers)
 	}
 	if err := checkMemberNames("mobile", names, mobileMembers); err != nil {
 		t.Errorf("the block a publish writes is refused by this Fugaro's own member set as well: %v", err)
@@ -414,8 +407,8 @@ func TestProjectPolicyMobileCrashReportsToleratedByAReaderThatPredatesIt(t *test
 	}
 	// The rest of the policy stays in force beside a key the reader does not
 	// know, which is the whole point of P8: the run keeps running.
-	if !q.MobileEnabled() {
-		t.Error("the reader that predates the key reads the mobile block as disabled: the block it knows is there, and only the new key is unknown")
+	if q.Mobile == nil {
+		t.Error("the reader that predates the key drops the mobile block: the block it knows is there, and only the new key is unknown")
 	}
 	if q.Budget.Mode != "observe" {
 		t.Errorf("Budget.Mode = %q, want observe: the rest of the policy stays in force beside a key the reader does not know", q.Budget.Mode)
@@ -466,9 +459,7 @@ func TestProjectPolicyMobileToleratedByAReaderThatPredatesIt(t *testing.T) {
 	// The seam models the older reader's *key list* and not its body, so the
 	// block it does not know is still decoded here (decodeWithKeys' own note);
 	// what the reader of that age does with the node is `update`'s business and
-	// not this test's. The row the global constraint states — a policy
-	// published before the key existed reads mobile.enabled as off — is the
-	// node with no block at all, which
+	// not this test's. A node with no block at all is what
 	// TestProjectPolicyMobileAbsentBlockIsOff reads.
 }
 
@@ -777,7 +768,7 @@ func TestProjectPolicyMobileCompactionThresholdToleratedByAReaderThatPredatesIt(
 	// a phone is none (the release behind's session policy carries no percent
 	// for it): a project that sets one compacts automatically again once the
 	// installation is updated, and never while the agent is busy either way.
-	if !q.MobileEnabled() {
-		t.Error("the reader that predates the key reads the mobile block as disabled: the block it knows is there, and only the new key is unknown")
+	if q.Mobile == nil {
+		t.Error("the reader that predates the key drops the mobile block: the block it knows is there, and only the new key is unknown")
 	}
 }

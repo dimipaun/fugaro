@@ -22,10 +22,8 @@ import (
 // The six checks, in the order they are made, and each one is the answer to a
 // different question:
 //
-//   - is mobile on for this project at all (D2796, O9)? A policy published
-//     before the `mobile` key existed reads as off, so an installation that has
-//     not run `fugaro update` answers mobile_disabled rather than admitting a
-//     phone into a project nobody switched on.
+//   - is phone access on for this project at all (MobileSwitch, R18)? A switch
+//     nobody set is off, so no phone enters a project nobody switched on.
 //   - does this project accept the provider the assertion names (D2785)? The
 //     list is the published policy's, and the refusal carries it, so the phone
 //     can offer a sign-in that will work.
@@ -49,8 +47,10 @@ import (
 // role the invitation carries is a copy for its audit line, which is why a
 // pairing that finds a different roster role writes the roster's (C1's Invite).
 type MobilePolicyConfig struct {
-	// Policy is the published policy (P6), read for `mobile.*`: whether the
-	// surface is on, the accepted providers and the maximum authentication age.
+	// Switch is the project's switch for phone access.
+	Switch MobileSwitch
+	// Policy is the published policy (P6), read for `mobile.*`: the accepted
+	// providers and the maximum authentication age.
 	Policy PolicyReader
 	// Records is the installation's roster (internal/access), read exactly as
 	// the launch gate reads it. nil is an installation whose grants cannot be
@@ -101,17 +101,19 @@ type mobilePolicy struct{ cfg MobilePolicyConfig }
 // not_a_member for a database that timed out would send its owner to ask an
 // admin for a grant they already hold.
 func (p mobilePolicy) Allow(ctx context.Context, project string, claims mobilesession.Claims) (mobilesession.Verdict, error) {
+	on, err := p.cfg.Switch.On(ctx)
+	if err != nil {
+		return mobilesession.Verdict{}, err
+	}
+	if !on {
+		return mobilesession.Verdict{Code: mobilesession.CodeMobileDisabled}, nil
+	}
 	pol, found, err := p.cfg.Policy.Shared(ctx)
 	if err != nil {
 		return mobilesession.Verdict{}, fmt.Errorf("credsvc: the published policy could not be read for a mobile call: %w", err)
 	}
-	// A policy node that is not there at all, and one whose mobile block is not
-	// there, are one answer: this project has not turned the surface on. The
-	// block's absence is the switch (projectpolicy.MobileEnabled), so a node
-	// published before the key existed refuses a phone rather than admitting it
-	// to a default nobody chose (O9).
-	if !found || !pol.MobileEnabled() {
-		return mobilesession.Verdict{Code: mobilesession.CodeMobileDisabled}, nil
+	if !found {
+		return mobilesession.Verdict{}, errMobileUnpublished
 	}
 	accepted := pol.MobileAcceptedProviders()
 	if !slices.Contains(accepted, claims.Provider) {
@@ -141,6 +143,10 @@ func (p mobilePolicy) Allow(ctx context.Context, project string, claims mobilese
 	}
 	return mobilesession.Verdict{Allowed: true, Role: role, Email: email}, nil
 }
+
+// errMobileUnpublished is a project with no published policy: phone access is on and
+// nothing says whom it admits, which is this project's state and no refusal.
+var errMobileUnpublished = errors.New("credsvc: the project's published policy is absent")
 
 // mobileEmailTrusted reports whether this project may believe the address the
 // assertion carries. Two things make it one an admin never granted:

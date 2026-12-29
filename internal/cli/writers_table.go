@@ -52,6 +52,13 @@ func init() {
 	}); err != nil {
 		panic(err)
 	}
+	if err := settings.RegisterWriter(mobileEnabledKey, settings.Writer{
+		Command: "fugaro settings set",
+		Argv:    []string{"settings", "set", mobileEnabledKey, writersValueWord},
+		Store:   settings.StoreBudget,
+	}); err != nil {
+		panic(err)
+	}
 	if err := settings.RegisterWriter("issue_sync", settings.Writer{
 		Command: "fugaro project issue-sync",
 		Argv:    []string{"project", "issue-sync", "on", writersValueWord},

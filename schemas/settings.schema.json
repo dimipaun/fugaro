@@ -215,6 +215,11 @@
           "type": "string",
           "description": "The layer a write with no --layer lands in: the narrowest of `repo`, `project` and `local` the key may be set in, and the empty string for a key none of the three holds, which is a row no edit may target (D1102, D1105). A consumer that shows an operator the file an edit reaches passes it back as --layer, because what the window shows is what is spawned. Written on every row by this CLI; absent from a document an older CLI wrote, where it means the same as the empty string."
         },
+        "pending": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What has yet to apply the value, where the project does not run it yet: `mobile.enabled` waits for the next `fugaro update`. Absent when nothing is pending; `state` says nothing about it."
+        },
         "levels": {
           "type": "array",
           "items": {
@@ -1614,6 +1619,9 @@
         },
         "merge.tests": {
           "default": "unset = ci"
+        },
+        "mobile.enabled": {
+          "default": "unset = false: no phone can join or connect, and no public mobile service runs"
         },
         "mobile_allow.*.uid": {
           "default": "unset = no uid: an entry that names one seeds no device node, and the node is what admits a phone (D231)"

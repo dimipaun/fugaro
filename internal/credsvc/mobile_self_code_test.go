@@ -162,7 +162,10 @@ func TestMobileSelfCodeRefusals(t *testing.T) {
 		"removed from the roster":        {func(f *mobileE2EFixture) { f.grant("") }, nil, mobileRefusalStatus, mobilesession.CodeNotAMember, ReasonNotAdmitted},
 		"a strict project":               {func(f *mobileE2EFixture) { f.publishPolicy(true) }, nil, mobileRefusalStatus, mobilesession.CodeStrictNeedsAdmin, ReasonNotAdmitted},
 		"a stranger to a strict project": {func(f *mobileE2EFixture) { f.publishPolicy(true) }, claim("email", "other@e2e.test"), mobileRefusalStatus, mobilesession.CodeNotAMember, ReasonNotAdmitted},
-		"mobile is off":                  {func(f *mobileE2EFixture) { f.db.Set(projectpolicy.PathShared(), nil) }, nil, mobileRefusalStatus, mobilesession.CodeMobileDisabled, ReasonNotAdmitted},
+		"mobile is off":                  {func(f *mobileE2EFixture) { f.db.Set(mobilesession.EnabledPath, false) }, nil, mobileRefusalStatus, mobilesession.CodeMobileDisabled, ReasonNotAdmitted},
+		"nobody turned mobile on":        {func(f *mobileE2EFixture) { f.db.Set(mobilesession.EnabledPath, nil) }, nil, mobileRefusalStatus, mobilesession.CodeMobileDisabled, ReasonNotAdmitted},
+		"the switch cannot be read":      {func(f *mobileE2EFixture) { f.db.Set(mobilesession.EnabledPath, "maybe") }, nil, StatusUnavailable, mobilesession.CodeNotAMember, ErrorStateUnavailable},
+		"no published policy":            {func(f *mobileE2EFixture) { f.db.Set(projectpolicy.PathShared(), nil) }, nil, StatusUnavailable, mobilesession.CodeNotAMember, ErrorStateUnavailable},
 		"no consumer key":                {func(f *mobileE2EFixture) { f.db.Set(mobileConsumerKeyPath, nil) }, nil, StatusUnavailable, mobilesession.CodeNotAMember, ErrorStateUnavailable},
 		"two spellings":                  {func(f *mobileE2EFixture) { f.rosterSpells("Owner@e2e.test", mobileE2EEmail) }, nil, StatusUnavailable, mobilesession.CodeNotAMember, ErrorStateUnavailable},
 		"the write fails": {func(f *mobileE2EFixture) {

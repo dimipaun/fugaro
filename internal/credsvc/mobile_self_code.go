@@ -64,13 +64,22 @@ func (s *Server) mobileSelfCode(ctx context.Context, w http.ResponseWriter, r *h
 		refuse(mobilesession.CodeNotAMember, "a service account has no phone to pair")
 		return
 	}
+	on, err := deps.Switch.On(ctx)
+	if err != nil {
+		fault(err)
+		return
+	}
+	if !on {
+		refuse(mobilesession.CodeMobileDisabled, mobileOffSentence)
+		return
+	}
 	policy, published, err := deps.Policy.Shared(ctx)
 	if err != nil {
 		fault(err)
 		return
 	}
-	if !published || !policy.MobileEnabled() {
-		refuse(mobilesession.CodeMobileDisabled, mobilePolicySentence(mobilesession.CodeMobileDisabled))
+	if !published {
+		fault(errMobileUnpublished)
 		return
 	}
 	email, role, err := mobileRosterMember(ctx, deps.Records, deps.ImplicitAdmins, caller)

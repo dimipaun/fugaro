@@ -546,6 +546,7 @@ func newMobileFixture(t *testing.T, opts ...func(*mobileFixture)) *mobileFixture
 		Devices: f.devices,
 		Roster:  f.roster,
 		Policy:  f.policy,
+		Switch:  mobileSwitchOn{},
 		Audit:   a,
 		Log:     slog.New(slog.NewJSONHandler(io.Discard, nil)),
 	})
@@ -560,6 +561,10 @@ func newMobileFixture(t *testing.T, opts ...func(*mobileFixture)) *mobileFixture
 	f.live = grant.Token
 	return f
 }
+
+type mobileSwitchOn struct{}
+
+func (mobileSwitchOn) On(context.Context) (bool, error) { return true, nil }
 
 func boolPtrMobile(v bool) *bool { return &v }
 
@@ -907,7 +912,7 @@ func TestMobileSessionRefreshAuditFailureWithholdsTheAct(t *testing.T) {
 	}
 	session, err := NewMobileSession(MobileSessionConfig{
 		Project: "a-project", Refresh: f.refresh, Mint: f.minter, Devices: f.devices,
-		Roster: f.roster, Policy: f.policy, Audit: failing,
+		Roster: f.roster, Policy: f.policy, Switch: mobileSwitchOn{}, Audit: failing,
 		Log: slog.New(slog.NewJSONHandler(io.Discard, nil)),
 	})
 	if err != nil {
@@ -1053,7 +1058,7 @@ func TestMobileSessionConstructionRefusesAMissingSeam(t *testing.T) {
 	f := newMobileFixture(t)
 	full := MobileSessionConfig{
 		Project: "a-project", Refresh: f.refresh, Mint: f.minter, Devices: f.devices,
-		Roster: f.roster, Policy: fakeMobilePolicy{found: true}, Audit: mustAuditor(t),
+		Roster: f.roster, Policy: fakeMobilePolicy{found: true}, Switch: mobileSwitchOn{}, Audit: mustAuditor(t),
 	}
 	if _, err := NewMobileSession(full); err != nil {
 		t.Fatalf("NewMobileSession on the whole config: %v", err)
@@ -1065,6 +1070,7 @@ func TestMobileSessionConstructionRefusesAMissingSeam(t *testing.T) {
 		"no devices": func(c *MobileSessionConfig) { c.Devices = nil },
 		"no roster":  func(c *MobileSessionConfig) { c.Roster = nil },
 		"no policy":  func(c *MobileSessionConfig) { c.Policy = nil },
+		"no switch":  func(c *MobileSessionConfig) { c.Switch = nil },
 		"no auditor": func(c *MobileSessionConfig) { c.Audit = nil },
 	}
 	for name, break_ := range cases {

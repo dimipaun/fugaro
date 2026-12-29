@@ -58,7 +58,7 @@ Inputs and failure modes the spec implies; each is pinned by a named task.
 | A costly start asks the phone's read-back; a modified client launching a costly mode without one is refused by the mailbox gate | J3, J5a |
 | A device node with a public key accepts signatures only and refuses a MAC; a node without one accepts a MAC only; a message signed by another device's key is refused | J5b |
 | A newly paired phone verifies replies and heartbeats with the pinned consumer key; a re-pairing that presents the old device's ID token deletes the old device node, and the sweep removes the MAC key items of uids with no node from the keychain, the Secret Manager copy and the local config | P3, J5c, UP1 |
-| A policy published before the `mobile` key existed reads `mobile.enabled` as off (`mobile_disabled`), never as the default on | P3, K2, P6 |
+| A policy published before the `mobile` key existed reads `mobile.enabled` as off (`mobile_disabled`), never as the default on (since 2026-12-29 the switch is no policy member: R18 of pairing-rules.md) | P3, K2, P6 |
 | Running jobs: no `outcomes` entry means running within a bounded window; a run past the repository's total timeout or from an earlier day shows as stale, not running; an unreachable project shows as such | J1, J2 |
 
 ## Slices and tasks

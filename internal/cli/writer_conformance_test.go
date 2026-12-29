@@ -18,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/mobilesession"
 	"github.com/dimipaun/fugaro/internal/settings"
 
 	"gopkg.in/yaml.v3"
@@ -501,6 +502,8 @@ func writerBudgetValue(rig *writerRig, key string) (string, error) {
 		node, field = budget.PathLimits, "maxReserveMicros"
 	case "kill.global.on":
 		node, field = budget.PathKillGlobal, "on"
+	case mobileEnabledKey:
+		node = mobilesession.EnabledPath
 	default:
 		return "", fmt.Errorf("no budget node is known for %s: the caps reader (settings_cloud.go) is the table this one mirrors", key)
 	}

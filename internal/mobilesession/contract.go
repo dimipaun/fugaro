@@ -740,8 +740,9 @@ const (
 	// replayed token or a membership re-check that failed (F32, D2794). The
 	// screen signs the project out.
 	CodeDeviceRevoked Code = "device_revoked"
-	// CodeMobileDisabled is a project whose published policy has mobile off,
-	// including a policy published before the mobile key existed (O9, O14).
+	// CodeMobileDisabled is a project whose phone access is switched off
+	// (EnabledPath). It ends nothing: a refresh refused with it keeps its session,
+	// and the same refresh token works again once the switch is on (R18).
 	CodeMobileDisabled Code = "mobile_disabled"
 
 	// The invitation codes. Expired and used are answered only to the account the
@@ -1037,6 +1038,11 @@ const RefreshRoot = "config/admin/mobile/refresh"
 // for a family by uid, the device node is keyed by it, and an admin revoke
 // names the family it ends from the uid alone.
 func RefreshFamilyPath(deviceUID string) string { return RefreshRoot + "/" + deviceUID }
+
+// EnabledPath is the project's one switch for phone access, a bare bool that
+// `fugaro settings set mobile.enabled` writes (pairing-rules.md, R18). Absent is a
+// project where nobody chose, which is off.
+const EnabledPath = "config/admin/mobile/enabled"
 
 // RestoreClosedRoot holds one node per person whose phone an admin disconnected.
 // While it is there no phone of theirs can restore the project, and the next

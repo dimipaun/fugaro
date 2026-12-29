@@ -158,6 +158,7 @@ var settingsGenericKeys = map[string]bool{
 	"merge.tests":           true,
 	"merge.method":          true,
 	"update_check":          true,
+	mobileEnabledKey:        true,
 	"commit_name":           true,
 	"commit_email":          true,
 	"layer.default_profile": true,
@@ -3057,6 +3058,9 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	if err := settingsExecutableAgentRefusal(o); err != nil {
 		return err
 	}
+	if len(args) > 0 && args[0] == mobileEnabledKey {
+		return runSetMobileEnabled(cmd, o, args[1:])
+	}
 	var err error
 	if o.repoPath, err = repoArgPath(cmd.Context(), o.repo); err != nil {
 		return err
@@ -3582,6 +3586,9 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 	}
 	if err := settingsExecutableAgentRefusal(o); err != nil {
 		return err
+	}
+	if len(args) > 0 && args[0] == mobileEnabledKey {
+		return userErr("%s has no unset: fugaro settings set %s false", mobileEnabledKey, mobileEnabledKey)
 	}
 	var err error
 	if o.repoPath, err = repoArgPath(cmd.Context(), o.repo); err != nil {

@@ -33,7 +33,7 @@ const WORDS = Object.freeze({
   [PROJECT_STATES.OK]: ['Connected', null, null],
   [PROJECT_STATES.SIGNED_OUT]: ['Account signed out', 'This project still works, but its account is signed out on this phone.', 'Sign in again'],
   [PROJECT_STATES.ENDED]: ['Access ended', 'This phone has no working session for this project. If you’re still on it, try to bring it back.', 'Bring it back'],
-  [PROJECT_STATES.MOBILE_OFF]: ['Mobile access is off', 'This project has turned the mobile app off. Ask an admin to turn it on, then try again.', 'Try again'],
+  [PROJECT_STATES.MOBILE_OFF]: ['Phone access is off', 'Phone access is turned off for this project. Ask an admin.', 'Try again'],
   [PROJECT_STATES.NO_ANSWER]: ['Can’t reach it', 'The project didn’t answer. Check your connection and try again.', 'Try again'],
   [PROJECT_STATES.UNAVAILABLE]: ['Not available', 'The project’s service isn’t working right now. Try again later.', 'Try again'],
   [PROJECT_STATES.LOCKED]: ['Couldn’t read it', 'The phone couldn’t read this project’s keys. Unlock the phone and try again.', 'Try again'],

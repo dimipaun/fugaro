@@ -4704,8 +4704,8 @@ func TestProjectPolicyPublishKeepsTheMobileBlock(t *testing.T) {
 	if p.Mobile == nil {
 		t.Fatal("the published node carries no mobile block: the publish dropped the project's own switches rather than keeping them")
 	}
-	if !p.MobileEnabled() {
-		t.Error("MobileEnabled() = false, want true: the publish turned pairing off over a written true")
+	if p.Mobile.Enabled == nil || !*p.Mobile.Enabled {
+		t.Error("the publish dropped a release behind's member before the update has read it")
 	}
 	if p.MobileSync() {
 		t.Error("MobileSync() = true, want false: the publish turned sync back on over a written false")
@@ -4732,7 +4732,7 @@ func TestProjectPolicyPublishKeepsTheMobileBlock(t *testing.T) {
 		t.Errorf("MobileCompactionThresholdPercent() = %d, want the 70 the node wrote: the publish dropped the project's own threshold", got)
 	}
 	for _, want := range []string{
-		"mobile kept: pairing on, sync off, providers google.com, auth age 6h, a new device needs a QR code, costly modes critical, biometric on a costly start",
+		"mobile kept: sync off, providers google.com, auth age 6h, a new device needs a QR code, costly modes critical, biometric on a costly start",
 		"mobile_crash_reports kept: false",
 	} {
 		if !strings.Contains(out, want) {
