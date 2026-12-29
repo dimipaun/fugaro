@@ -449,6 +449,40 @@ func TestStageEndWaitsForARunningCheckpoint(t *testing.T) {
 	}
 }
 
+// TestStageEndDuringALandingCheckpointOpensTheDraft: the stage ends once the
+// host has the commit but before git returns; the boundary still opens the
+// draft.
+func TestStageEndDuringALandingCheckpointOpensTheDraft(t *testing.T) {
+	g := newCkptRig(t, prCfg(t, 2, ""))
+	mark := filepath.Join(t.TempDir(), "landed")
+	hook := "#!/bin/sh\n[ -e " + mark + " ] && exit 0\ntouch " + mark + "\nexec sleep 3 >/dev/null 2>&1\n"
+	if err := os.WriteFile(filepath.Join(g.remote, "hooks", "post-receive"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	long := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		commitWIP(t, req, "wip")
+		g.tick()
+		g.clock.advance(runner.CheckpointQuiet)
+		go g.tick()
+		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if _, err := os.Stat(mark); err == nil {
+				return agent.Result{}, nil
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the checkpoint never landed")
+			}
+		}
+	}
+	opened := func(t *testing.T) {
+		if n := len(g.provider.State.PRs); n != 1 {
+			t.Errorf("%d pull requests open after the stage, want the early draft", n)
+		}
+	}
+	if _, err := g.run(t, long, probe(opened, review("ship", 0))); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestCheckpointWarningsAreRedacted: a failed push's error, and a refusal's
 // reason, can carry text the host or the agent chose; neither reaches the
 // log with a value the run redacts.

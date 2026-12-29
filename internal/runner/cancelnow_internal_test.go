@@ -5,9 +5,11 @@ package runner
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -53,6 +55,29 @@ func TestCutOffPushIsSettledFromTheRemote(t *testing.T) {
 				t.Fatalf("pushed_head = %q, pushing_head = %q", rec.PushedHead, rec.PushingHead)
 			}
 		})
+	}
+}
+
+// TestCutOffPushThatLandsLateIsRecorded: the host applies the push after the
+// first read of the branch.
+func TestCutOffPushThatLandsLateIsRecorded(t *testing.T) {
+	g := newRORig(t)
+	sha := g.commit(t, map[string]string{"feature.txt": "feature\n"})
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	landed := make(chan error, 1)
+	err := g.r.push(ctx, sha, func() error {
+		time.AfterFunc(2*settlePoll, func() {
+			landed <- exec.Command("git", "-C", g.dir, "push", "--quiet", g.origin, "HEAD:refs/heads/"+roBranch).Run()
+		})
+		stop()
+		return ctx.Err()
+	})
+	if perr := <-landed; perr != nil {
+		t.Fatal(perr)
+	}
+	if rec := g.r.rec; !errors.Is(err, context.Canceled) || rec.PushedHead != sha || rec.PushingHead != "" {
+		t.Fatalf("err = %v, pushed_head = %q, pushing_head = %q", err, rec.PushedHead, rec.PushingHead)
 	}
 }
 
