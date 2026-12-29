@@ -852,6 +852,11 @@ step_state_before() {
   say "reading the repository job's environment names"
   read_jobs jobs
   local job=$JOB_NAME envs=${JOB_ENVS:-unread}
+  if [ -n "$JOB_ERR" ]; then
+    unmeasured state-before "'gcloud run jobs list' for ${GCP_PROJECT} failed: ${JOB_ERR}"
+    PREMISES=no
+    return 0
+  fi
   if [ -z "$job" ]; then
     unmeasured state-before "no job of ${REPO} is in 'gcloud run jobs list' for ${GCP_PROJECT}: the job's environment is what prices the routed ID, and a repository with no job has none to read. Run 'fugaro update' in ${SANDBOX} once, then run this check"
     PREMISES=no
@@ -1452,11 +1457,15 @@ on_signal() {
 read_jobs() { # read_jobs KEY
   JOB_NAME=""
   JOB_ENVS=""
+  JOB_ERR=""
   run_bounded "$CLI_TIMEOUT" "$1" "$SANDBOX" gcloud run jobs list \
     --project="${GCP_PROJECT:?}" --region="${REGION_USED:-$REGION}" --format=json
   if [ "$BOUNDED_STATUS" = 0 ] && read_json jobs "$SCRATCH/$1.out" "$SCRATCH/$1.txt" "$REPO"; then
     JOB_NAME=$(field "$SCRATCH/$1.txt" job)
     JOB_ENVS=$(field "$SCRATCH/$1.txt" envs)
+  elif [ "$BOUNDED_STATUS" != 0 ]; then
+    JOB_ERR=$(head -n 1 "$SCRATCH/$1.err")
+    JOB_ERR=${JOB_ERR:-exit $BOUNDED_STATUS}
   fi
 }
 
