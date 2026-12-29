@@ -34,6 +34,8 @@ export function start(document, { apiKey, listUrl, fetch }) {
   const at = (id) => document.getElementById(id)
   let idToken = null
   let busy = false
+  /** Moves on when the page is left, so that an answer that comes later signs nobody in. */
+  let visit = 0
 
   /** `{ status, body, reason }`, or null when no answer came. */
   async function send(url, init) {
@@ -83,10 +85,12 @@ export function start(document, { apiKey, listUrl, fetch }) {
   // Accounts from Google, Microsoft or Apple are to get their own way to an
   // `idToken` here, once the app has them; what follows is the same for all.
   async function signIn() {
+    const mine = visit
     const email = at('email').value.trim()
     const password = at('password').value
     at('password').value = ''
     const answer = await ask('signInWithPassword', { email, password, returnSecureToken: true })
+    if (mine !== visit) return null
     if (answer?.status !== 200 && answer?.status !== 400) return NOTICES.OFFLINE
     if (typeof answer.body?.idToken !== 'string') return NOTICES.NOT_SIGNED_IN
     idToken = answer.body.idToken
@@ -105,15 +109,16 @@ export function start(document, { apiKey, listUrl, fetch }) {
 
   async function erase() {
     if (idToken === null) return null
+    const token = idToken
     // First: only the account can have its list deleted.
-    if (isConfirmed(idToken)) {
-      const emptied = await send(listUrl, { method: 'PUT', headers: { Authorization: `Bearer ${idToken}` }, body: '{"entries":[]}' })
+    if (isConfirmed(token)) {
+      const emptied = await send(listUrl, { method: 'PUT', headers: { Authorization: `Bearer ${token}` }, body: '{"entries":[]}' })
       if (emptied?.status !== 200) {
         if (emptied?.status === 401) forget()
         return NOTICES.LIST_LEFT
       }
     }
-    const gone = await ask('delete', { idToken })
+    const gone = await ask('delete', { idToken: token })
     // No such account: the answer of an earlier try was lost.
     if (gone?.status === 200 || gone?.reason === 'USER_NOT_FOUND') {
       forget()
@@ -133,5 +138,13 @@ export function start(document, { apiKey, listUrl, fetch }) {
   at('reset').addEventListener('click', () => run(reset))
   at('delete').addEventListener('click', () => run(erase))
   at('cancel').addEventListener('click', () => run(async () => forget()))
+  // The browser may keep the page as it is, and show it again on Back.
+  document.defaultView.addEventListener('pagehide', () => {
+    visit += 1
+    forget()
+    at('email').value = ''
+    at('password').value = ''
+    at('notice').textContent = ''
+  })
   show('sign-in')
 }

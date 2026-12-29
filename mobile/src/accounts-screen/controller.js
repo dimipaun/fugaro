@@ -84,7 +84,7 @@ export function createAccounts({ identities, projects, forgetProjects, endProjec
   for (const method of ['list', 'idToken', 'remove', 'deleteAccount']) {
     if (typeof identities?.[method] !== 'function') throw new TypeError(`createAccounts: the identity store must provide ${method}`);
   }
-  for (const [name, port] of [['projects', projects], ['forgetProjects', forgetProjects], ['endProject', endProject], ['saved.read', saved?.read], ['saved.erase', saved?.erase], ['fetch', fetch], ['onAdd', onAdd], ['onSignInAgain', onSignInAgain], ['onChanged', onChanged]]) {
+  for (const [name, port] of [['projects', projects], ['forgetProjects', forgetProjects], ['endProject', endProject], ['saved.read', saved?.read], ['saved.erase', saved?.erase], ['saved.hold', saved?.hold], ['fetch', fetch], ['onAdd', onAdd], ['onSignInAgain', onSignInAgain], ['onChanged', onChanged]]) {
     if (typeof port !== 'function') throw new TypeError(`createAccounts needs ${name}`);
   }
 
@@ -240,10 +240,20 @@ export function createAccounts({ identities, projects, forgetProjects, endProjec
     try {
       const removed = await identities.remove(id);
       if (!removed.ok && removed.code !== IDENTITY_CODES.UNKNOWN_IDENTITY) return NOTICES.DELETE_KEPT_HERE;
-      // One paired meanwhile. Another can't follow: its account is gone.
-      return (await endProjects(id)) === null ? NOTICES.DELETED : NOTICES.DELETE_KEPT_HERE;
+      return NOTICES.DELETED;
     } catch {
       return NOTICES.DELETE_KEPT_HERE;
+    }
+  }
+
+  /** `erase`, with no pairing under way and none that starts. */
+  async function eraseAlone(id) {
+    const release = saved.hold();
+    if (release === null) return NOTICES.DELETE_PAIRING;
+    try {
+      return await erase(id);
+    } finally {
+      release();
     }
   }
 
@@ -251,10 +261,10 @@ export function createAccounts({ identities, projects, forgetProjects, endProjec
     publish({ deleting: id, notice: null });
     let notice;
     try {
-      notice = await erase(id);
+      notice = await eraseAlone(id);
       if (notice === null) {
         const again = await onSignInAgain(id);
-        notice = (again && again.ok !== false ? await erase(id) : null) ?? NOTICES.DELETE_SIGN_IN;
+        notice = (again && again.ok !== false ? await eraseAlone(id) : null) ?? NOTICES.DELETE_SIGN_IN;
       }
     } catch {
       // A store refused, or a sign-in threw. Not carried: it may quote a token.

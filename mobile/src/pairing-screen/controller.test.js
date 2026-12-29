@@ -68,7 +68,7 @@ async function pairs({ pairing }, over) {
 }
 const restart = (t, first) => build(t, { port: first.port, project: first.project });
 /** No sign-out reads or erases an account's saved list. */
-const SAVED = { read: () => assert.fail('read'), erase: () => assert.fail('erased') };
+const SAVED = { read: () => assert.fail('read'), erase: () => assert.fail('erased'), hold: () => assert.fail('held') };
 
 /** Press "Sign out everywhere", and answer what the screen then says. */
 async function signsOut({ identities, projects, fetch }) {

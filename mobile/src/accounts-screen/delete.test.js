@@ -73,7 +73,7 @@ async function build(t, { onSignInAgain, refresh } = {}) {
     projects: projects.all,
     forgetProjects: projects.clear,
     endProject: projects.remove,
-    saved: { read: projects.offered, erase: projects.deleteSaved },
+    saved: { read: projects.offered, erase: projects.deleteSaved, hold: projects.hold },
     fetch,
     onAdd() {},
     onSignInAgain: async (id) => {
@@ -201,6 +201,36 @@ test('a pairing under way stops the deletion before anything is gone', async (t)
   assert.equal(EMAIL in it.account.people, true);
   assert.equal((await it.projects.all()).length, 3);
   end();
+});
+
+test('a pairing or a restore that starts meanwhile waits until the account is gone', async (t) => {
+  const it = await build(t);
+  const order = [];
+  const started = [];
+  const { deleteAccount } = it.identities;
+  it.identities.deleteAccount = async (id) => {
+    started.push(
+      it.projects.begin('https://new.example.test').then(({ end }) => { order.push('pairing'); end(); }),
+      it.projects.restore('one').then(() => order.push('restore')),
+    );
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    order.push('account');
+    return deleteAccount.call(it.identities, id);
+  };
+  assert.equal(await it.presses(), NOTICES.DELETED);
+  await Promise.all(started);
+  assert.equal(order[0], 'account');
+  assert.equal(order.length, 3, 'and both go on after it');
+});
+
+test('a pairing under way stops the deletion of an account with no project too', async (t) => {
+  const it = await build(t);
+  for (const id of ['one', 'two']) await it.projects.remove(id);
+  const { end } = await it.projects.begin('https://new.example.test');
+  assert.equal(await it.presses(), NOTICES.DELETE_PAIRING);
+  assert.equal(EMAIL in it.account.people, true);
+  end();
+  assert.equal(await it.presses(), NOTICES.DELETED);
 });
 
 test('a project’s late answer does not save the deleted list again', async (t) => {

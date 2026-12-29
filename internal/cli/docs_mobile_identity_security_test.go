@@ -152,6 +152,8 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		"**Revoking a person's last roster grant ends their mobile access (O14).**",
 		"deletes the member record, every device node of that address and every refresh family",
 		"and any invitation still open for it",
+		"An account deleted and made again under the same address is a new identity",
+		"`fugaro user revoke user:EMAIL --role ROLE --scope SCOPE` for each pair of theirs that `fugaro user ls` shows, then `fugaro invite EMAIL --role ROLE`",
 		"`mobile.enabled: false`",
 		"`mobile_disabled`",
 		// The strict switch, which is the per-project answer to F8.

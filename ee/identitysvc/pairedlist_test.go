@@ -901,6 +901,10 @@ func TestPairedListAnswersABrowserOnlyForTheAccountPage(t *testing.T) {
 	if rec := call(http.MethodPut, accountPageOrigin); rec.Code != http.StatusUnauthorized || rec.Header().Get("Access-Control-Allow-Origin") == "" {
 		t.Errorf("the account page with no token = %d %v, want a readable refusal", rec.Code, rec.Header())
 	}
+	// A GET needs no preflight's leave, so only a missing grant hides its answer.
+	if got := call(http.MethodGet, accountPageOrigin).Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Errorf("the account page may read a list: Access-Control-Allow-Origin = %q", got)
+	}
 	for _, origin := range []string{"https://fugaro.dev", "https://join.fugaro.dev.example", "http://join.fugaro.dev", "null"} {
 		for _, method := range []string{http.MethodOptions, http.MethodPut} {
 			rec := call(method, origin)

@@ -75,7 +75,7 @@ const (
 
 	// accountPageOrigin is the page a person deletes their account on (join/),
 	// the one page of another origin that may call this route. It writes and never
-	// reads: what a browser may ask for is in ServeHTTP.
+	// reads: ServeHTTP grants a GET nothing, which no preflight could refuse.
 	accountPageOrigin = "https://join.fugaro.dev"
 
 	// maxPairedEntries bounds one person's list. It is generous beside what a
@@ -530,7 +530,7 @@ func (h *PairedListHandler) Mount(mux *http.ServeMux) {
 // ServeHTTP answers one call: GET reads the caller's list, PUT replaces it.
 func (h *PairedListHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Add("Vary", "Origin")
-	if r.Header.Get("Origin") == accountPageOrigin {
+	if r.Header.Get("Origin") == accountPageOrigin && r.Method != http.MethodGet {
 		w.Header().Set("Access-Control-Allow-Origin", accountPageOrigin)
 		if r.Method == http.MethodOptions {
 			w.Header().Set("Access-Control-Allow-Methods", http.MethodPut)

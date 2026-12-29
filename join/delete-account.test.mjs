@@ -32,10 +32,12 @@ function open(answers = {}) {
     const [status, body] = reply[name]
     return { status, json: async () => body }
   }
-  start({ getElementById: at }, { apiKey: 'synthetic-key', listUrl: LIST_URL, fetch })
+  const view = {}
+  start({ getElementById: at, defaultView: { addEventListener: (event, act) => { view[event] = act } } }, { apiKey: 'synthetic-key', listUrl: LIST_URL, fetch })
   return {
     at,
     parts,
+    leave: () => view.pagehide(),
     calls,
     reply,
     names: () => calls.map(({ name }) => name),
@@ -74,6 +76,23 @@ test('signing in deletes nothing: the question comes first, and Cancel forgets t
   assert.equal(page.parts['sign-in'].hidden, false)
   await page.parts.delete.click()
   assert.deepEqual(page.names(), ['signInWithPassword'])
+})
+
+test('leaving the page forgets the session and the form, for whoever presses Back', async () => {
+  const page = open()
+  await page.signIn()
+  page.parts.password.value = WORD
+  page.leave()
+  assert.deepEqual([page.parts.email.value, page.parts.password.value, page.parts.who.textContent, page.said()], ['', '', '', ''])
+  assert.deepEqual([page.parts.question.hidden, page.parts['sign-in'].hidden], [true, false])
+  await page.parts.delete.click()
+  assert.deepEqual(page.names(), ['signInWithPassword'])
+
+  const signing = page.signIn()
+  page.leave()
+  await signing
+  await page.parts.delete.click()
+  assert.deepEqual(page.names(), ['signInWithPassword', 'signInWithPassword'], 'an answer that comes after signs nobody in')
 })
 
 test('it deletes the list, then the account, and sends the password once, in a body', async () => {
