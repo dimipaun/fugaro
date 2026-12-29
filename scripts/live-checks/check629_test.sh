@@ -363,7 +363,7 @@ TXT
     cat >"$1/pools-none.txt" <<TXT
 pools for project $installation (offline)
 
-no pools are defined: a craft's access may name a credential on its own, or a pool you declare with fugaro accounts pool add
+shared pools: none
 TXT
     ;;
   esac

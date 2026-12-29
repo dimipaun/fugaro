@@ -654,6 +654,28 @@ func TestPoolLsReadsAPoolAnEarlierReleaseWrote(t *testing.T) {
 	}
 }
 
+// A config with no shared pool is told to declare one only where its routing
+// names one.
+func TestPoolLsWithNoSharedPools(t *testing.T) {
+	const launcher = "\nmodel_routing:\n  - match: claude-*\n    chain:\n      - kind: launcher-pool\n"
+	for name, c := range map[string]struct{ routing, want string }{
+		"no routing":          {"", "shared pools: none\n"},
+		"launcher-pool only":  {launcher, "shared pools: none (each run uses its launcher's own pool)\n"},
+		"a pool that is gone": {launcher + "      - kind: pool\n        pool: subs\n", "shared pools: none, but the routing names subs: declare it with fugaro accounts pool add --shared\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			accountsPoolHomeWith(t, accountsPoolCredentials+c.routing)
+			out, _, err := execute(t, "accounts", "pool", "ls")
+			if err != nil {
+				t.Fatalf("accounts pool ls: %v\n%s", err, out)
+			}
+			if !strings.Contains(out, "\n"+c.want) {
+				t.Errorf("want %q:\n%s", c.want, out)
+			}
+		})
+	}
+}
+
 // TestPoolLsSaysWhenNobodySelectedAProject: the read is the same selected
 // config `fugaro craft ls` reads, and a machine with no selection says so
 // rather than printing an empty table nobody can tell from "no pools".
