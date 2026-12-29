@@ -17965,9 +17965,9 @@ reads that they arrive, not that they are interesting.
 **Method.** One build, one device, one launch and three reads; nothing is created in any cloud
 project, and no script of this work's exists for any of it.
 
-1. **Build the app that carries the reporters.** `eas build --profile internal` from `mobile/`, with
-   the two identity variables exported and the two file variables set in the EAS environment the
-   profile reads (`mobile/README.md`, "Building for internal testing"). **FACT:** the build ends
+1. **Build the app that carries the reporters.** `eas build --profile internal` from `mobile/`;
+   the app's name and its Firebase config files are in the repository (`mobile/README.md`,
+   "Building for internal testing"). **FACT:** the build ends
    without an error and the artifact for your device's platform is produced. **What failing looks
    like:** the build stops in the config, naming one of the two native config variables and the
    platform — that is the guard doing its job, and it is a stop before a build rather than an SDK
