@@ -27,7 +27,7 @@ func doctorCensusFiles(t *testing.T) (all, emitting []string) {
 		if strings.HasSuffix(f, "_test.go") {
 			continue
 		}
-		if strings.HasPrefix(f, "doctor") || f == "breaker_notice.go" || f == "claude_gate.go" ||
+		if strings.HasPrefix(f, "doctor") || f == "breaker_notice.go" ||
 			f == "project_status.go" || f == "tempxdg.go" {
 			emitting = append(emitting, f)
 		}

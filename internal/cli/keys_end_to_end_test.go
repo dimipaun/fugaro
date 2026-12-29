@@ -23,10 +23,8 @@ package cli
 //   - the call is served and charged what it cost: the provider's own reported
 //     figure plus the route's fee, charged to the run and counted under the
 //     route that served it.
-//   - the same run with a Claude model through the provider is refused, and
-//     refused by the gate D150 put there (Check 50): the service's own log
-//     names it, the provider's endpoint is never reached, and the run is
-//     charged nothing.
+//   - the same run with a Claude model through the provider is served by the
+//     same key and charged the same way.
 //
 // # What is faked, and why that is the whole of it
 //
@@ -640,62 +638,36 @@ func TestAProviderModelIsServedEndToEndFromACopiedKey(t *testing.T) {
 	assertNoValue(t, w.svcLog.String(), w.value)
 }
 
-// TestAClaudeModelThroughAProviderEndToEnd is I1's second half: the same run,
-// the same route, the same copied key, and a Claude model. Release A ships
-// D150's gate, so the service refuses the call — the provider's endpoint is
-// never reached, the run is charged nothing, and the run is HALTED rather than
-// told to retry (the refusal is a verdict about the route, not an outage).
-//
-// The refusal's own sentence names Check 50 in the service's operator log and
-// nowhere the agent can read: the halt's detail is the gateway's constant for
-// the class (D143), which is what the agent is shown.
+// TestAClaudeModelThroughAProviderEndToEnd: the same run, route and copied key,
+// and a Claude model. The call names its provider, so it is served by that key.
 func TestAClaudeModelThroughAProviderEndToEnd(t *testing.T) {
 	w := newKeyE2EWorld(t)
 	g := w.gateway(t, keyE2EClaude)
+	// The answer names the model asked for.
+	w.provider.Script = []anthropicfake.Reply{anthropicfake.Compat{Cost: keyE2EReportedUSD}.MessageOK(keyE2EClaude, keyE2EUsage)}
 
 	resp, answer := w.modelCall(t, g, keyE2EClaude)
-	if resp.StatusCode == http.StatusOK {
-		t.Fatalf("a Claude model through a provider key is served (%d), and this release's gate refuses it: %s", resp.StatusCode, answer)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the run's Claude call is answered %d, want 200: %s", resp.StatusCode, answer)
 	}
-	h := w.halt(t, g)
-	if !strings.Contains(h.Detail, gateway.ErrorStateUnavailable) {
-		t.Errorf("the halt names %q, want the class of the refusal the service answered (%s)", h.Detail, gateway.ErrorStateUnavailable)
+	if got := w.provider.Count(); got != 1 {
+		t.Fatalf("the provider was called %d times, want exactly once", got)
 	}
-	if strings.Contains(answer, "Check 50") || strings.Contains(h.Detail, "Check 50") {
-		t.Errorf("the agent is told the service's own sentence (%q), and D143 keeps it in the service's log:\n%s", h.Detail, answer)
+	if got, want := w.provider.Seen()[0].Header.Get("Authorization"), "Bearer "+w.value; got != want {
+		t.Error("the provider's call did not carry the copied key")
 	}
-
-	// Nothing was spent and nothing was reached: the provider's endpoint was
-	// never called, and the stage holds money for nothing.
-	//
-	// The refusal IS a call the stage counted (one that carried no report and
-	// cost nothing): the gateway did send it, and a stage that hid it would
-	// report a run whose calls and whose answers do not add up. What must be
-	// empty is every figure money is written from.
-	if got := w.provider.Count(); got != 0 {
-		t.Errorf("the provider was called %d times, and the gate refuses before the key is ever attached", got)
+	if body := string(w.provider.Body(0)); !strings.Contains(body, keyE2EClaude) {
+		t.Errorf("the body the provider received does not name the Claude model: %s", body)
 	}
 	rep := g.EndStage()
-	if rep.Used != 0 || rep.Notional != 0 || rep.Reported != 0 || rep.Overrun != 0 || rep.Unreconciled != 0 {
-		t.Errorf("the refused stage reports %+v, want nothing charged, nothing notional and no figure from the provider", rep)
+	// The fake reports less than the table's figure for the tokens (1000 in at
+	// $3/M, 500 out at $15/M), so the table's is what is charged.
+	want := pricing.WithFee(10500, keyE2EFee)
+	if rep.Used != want || rep.ByRoute[keyE2EProvider] != want {
+		t.Errorf("the stage charged %d (route %d), want %d", rep.Used, rep.ByRoute[keyE2EProvider], want)
 	}
-	if len(rep.ByTier) != 0 || len(rep.ByRoute) != 0 || len(rep.ByModel) != 0 {
-		t.Errorf("the refused stage wrote money counters: by tier %v, by route %v, by model %v", rep.ByTier, rep.ByRoute, rep.ByModel)
-	}
-	if rep.UnreportedCalls != 1 {
-		t.Errorf("the refused stage counts %d unreported calls, want the one call it sent and got no report for", rep.UnreportedCalls)
-	}
-
-	// The refusal is the service's, it is about Check 50, and the operator —
-	// and not the agent — is who reads it.
-	log := w.svcLog.String()
-	if !strings.Contains(log, "Check 50") {
-		t.Errorf("the service's own log line does not name the gate that refused the call:\n%s", log)
-	}
-	if got := w.svc.reached(); len(got) != 1 || got[0] != "POST "+credsvc.ProviderRoutePath {
-		t.Errorf("the credentials service was reached with %v, want one POST to %s", got, credsvc.ProviderRoutePath)
-	}
-	assertNoValue(t, log, w.value)
+	noHalt(t, g)
+	assertNoValue(t, w.svcLog.String(), w.value)
 }
 
 // noHalt fails the test if the gateway halted the stage: a served call is not a

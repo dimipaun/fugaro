@@ -48,6 +48,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
@@ -529,6 +530,40 @@ func TestAnHonestRoutedModelIsNotRefusedAsUnpinned(t *testing.T) {
 			}
 			if got, want := req.URL.Path, strings.TrimPrefix(tc.path, ProviderRoutePrefix); got != "/api"+want {
 				t.Errorf("the provider was called at %q, want the entry's own base and the endpoint the route serves", got)
+			}
+		})
+	}
+}
+
+// TestASwitchedClaudeModelIsAdmittedUnderTheProvidersSpelling: the allow-list
+// holds the canonical ID, the call carries the route's. Without the switch
+// naming the model the spelling stays unadmitted.
+func TestASwitchedClaudeModelIsAdmittedUnderTheProvidersSpelling(t *testing.T) {
+	const claim, canonical = "anthropic/claude-sonnet-5.5", "claude-sonnet-5-5"
+	for _, tc := range []struct {
+		what  string
+		names []string
+		want  int
+	}{
+		{"the switch names it", []string{canonical}, http.StatusOK},
+		{"the switch names another", []string{"claude-opus-5-5"}, http.StatusBadRequest},
+		{"no switch", nil, http.StatusBadRequest},
+	} {
+		t.Run(tc.what, func(t *testing.T) {
+			s, _ := auditSvc(t, func(s *svc, cfg *Config) {
+				routedInstall(t, s, cfg)
+				shared := decodeTestPolicy(t, routedPolicyDoc(t, routedBudget(canonical)))
+				p := shared.Providers[routedProvider]
+				p.Models = []string{claim}
+				shared.Providers[routedProvider] = p
+				if tc.names != nil {
+					shared.Routing = &config.Routing{Claude: &config.RoutingClaude{Via: "openrouter", Models: tc.names}}
+				}
+				s.policy.shared = shared
+			})
+			resp, body := s.callPath(t, ProviderRoutePath, routedCallBody(claim), routedName(routedProvider))
+			if resp.StatusCode != tc.want {
+				t.Fatalf("the call is answered %d, want %d: %s", resp.StatusCode, tc.want, body)
 			}
 		})
 	}

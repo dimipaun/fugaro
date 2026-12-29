@@ -22,22 +22,11 @@ const (
 	TierB Tier = "b"
 	// TierC is the third-party route (an OpenRouter key): a provider's own key,
 	// held by the credentials service, that serves a model the provider runs.
-	// It is selected only for a model that is not a Claude one, and that is the
-	// whole of D3000: a CLAUDE model through a provider key waits for Check 50,
-	// which measures Claude's prompt-cache markers through that route (D150,
-	// C3.6, R3), while a non-Claude provider model is served without waiting —
-	// and, the same fact read backwards, by this tier alone: a model that is not
-	// Claude's cannot be run by a subscription token or the project's key, so
-	// those candidates are dropped for it (checkCandidates, D3007).
+	// It is selected for a model that is not a Claude one, and for a Claude
+	// model only on a call that names its provider (ProviderServes); such a call
+	// is served by this tier alone (checkCandidates, D3007).
 	// Which models are Claude's is config.IsClaudeModel — the pin vocabulary
 	// every reader already shares (R3), never a list of this package's.
-	//
-	// Since AK6b a bundle really can hold such a credential — the project's
-	// provider key is in the document (F15, D1418), and KS1 adds one entry per
-	// repository and provider beside it (R2, D3008) — so what keeps the Claude
-	// case unserved is checkCandidates' refusal below and not the absence of a
-	// credential, which is why a call whose only credential is one is answered
-	// a typed refusal naming Check 50 rather than served by another tier.
 	TierC Tier = "c"
 )
 
@@ -134,21 +123,11 @@ type Selector struct {
 	// (Strategy). It never outranks the tier: the strategy decides which member
 	// of a tier a run goes to and never which tier (F7).
 	Strategy Strategy
-	// Model is the model this call is for, as the request names it, and it is
-	// what tells a Claude model from any other: a tier-C candidate — a named
-	// provider key — is served for any model that is not a Claude one, and a
-	// Claude model through one waits for Check 50 (D3000, R3, TierC). It is the
-	// same fact read the other way for the tiers below it: a model that is not
-	// Claude's is served by a provider's key alone, and the Anthropic tiers a
-	// provider's model cannot run are dropped from the list (D3007).
+	// Model is the model this call is for, as the request names it. With
+	// Provider it says which classes of credential may run the call
+	// (ProviderServes). "" reads as a Claude model, the fail-closed direction.
 	//
-	// It is the CALLER's answer and not this package's: a selection knows no
-	// model ids and reads no request, so the side that parsed the call hands
-	// the model it names (the credentials service's provider route and its
-	// cascade route, KS4 and KS5), and "" means a caller that named none —
-	// which reads as a Claude model, the fail-closed direction this gate has
-	// always had. A caller that never sets it therefore selects exactly what it
-	// selected before this field existed.
+	// It is the CALLER's answer: a selection reads no request.
 	Model string
 	// Provider is the provider that runs this call's model — the name the
 	// published policy's providers block gives it (R2) — and it is what a
@@ -220,12 +199,8 @@ type Selector struct {
 //     the call anyway (a broken one, one whose mark carries no time) is not this
 //     error: it is ErrNoCredential, because a routing change would not make the
 //     call succeed.
-//   - ("", 0, the Check 50 refusal) — every candidate left is a tier-C one and
-//     this call is a Claude model's (or names no model): a Claude model through
-//     a provider key waits for Check 50 (D3000, D150). A refusal, and the one
-//     sentence that says which check and which decision: the caller named a
-//     provider credential and this release does not select that route for a
-//     Claude model yet.
+//   - ("", 0, the class refusal) — every candidate left is a tier-C one and this
+//     call is a Claude model's that names no provider (or names no model).
 //   - ("", 0, the model's own refusal) — every candidate left is of a tier this
 //     call's model cannot be run on, the other way round: the two Anthropic
 //     tiers offered for a model that is not Claude's (D3000, D3007). A refusal,
@@ -513,7 +488,7 @@ func (s *Selector) selectCredential(ctx context.Context, run Run, candidates []C
 	// what serves it, whatever tier that is. The class rule (checkCandidates) is
 	// asked above and is not suspended: a credential this call's model cannot be
 	// run on is still refused, so a caller that named a provider's key for a
-	// Claude model meets the Check 50 sentence rather than the key.
+	// Claude model that names no provider is refused rather than given the key.
 	for _, c := range cs {
 		if s.Exclusive == "" || c.Name != s.Exclusive || !free(c, marks, leases, run, now, set) {
 			continue
@@ -1060,9 +1035,10 @@ func groupOf(cs []Credential, tier Tier) []Credential {
 //     in a tie, which is a worse round robin for a reason nobody could see;
 //   - a tier C candidate — a named provider key — is refused unless this call's
 //     model is one it may be served by, and a list that leaves nothing but such
-//     candidates is refused with the sentence naming Check 50 (D3000, D150);
-//   - a tier A or tier B candidate is refused when this call's model is NOT a
-//     Claude one, which is the same rule read the other way (D3000, D3007): a
+//     candidates is refused (D3000);
+//   - a tier A or tier B candidate is refused when this call is a provider's
+//     (ProviderServes), which is the same rule read the other way (D3000,
+//     D3007): a
 //     provider's key runs a model that is not Claude's, and a shared
 //     subscription token or the project's key cannot. A list that leaves
 //     nothing but those is refused rather than run on one;
@@ -1076,12 +1052,8 @@ func groupOf(cs []Credential, tier Tier) []Credential {
 // # Which tier-C candidates this call may be served by, and why the list is the
 // # answer (D3000, R3, F5)
 //
-// A tier C credential is a third-party provider's key, and this release serves
-// it for every model but a Claude one: a CLAUDE model through a provider key
-// waits for Check 50, which measures Claude's prompt-cache markers on that route
-// and nothing about another model (D150, D3000). So the model decides, and the
-// model is the caller's (Selector.Model) — an empty one reads as a Claude model
-// and keeps this gate exactly as wide as it was before the model arrived.
+// The model and the named provider decide (ProviderServes). An empty model, or
+// a Claude one on a call naming no provider, gets no tier-C credential.
 //
 // The rule cuts the other way for the tiers below it, and by the same fact: a
 // call whose model is not Claude's is a call neither a subscription token nor
@@ -1128,7 +1100,7 @@ func checkCandidates(cs []Credential, model, provider string) ([]Credential, err
 	// wrong class is dropped here rather than offered to the cascade — a model a
 	// provider runs sent to Anthropic is a call that route cannot serve, made on
 	// quota somebody donated for a Claude model.
-	byProvider := ProviderServes(model)
+	byProvider := ProviderServes(model, provider)
 	out := make([]Credential, 0, len(cs))
 	seen := make(map[string]bool, len(cs))
 	var refused, wrongProvider []Credential
@@ -1186,48 +1158,29 @@ func checkCandidates(cs []Credential, model, provider string) ([]Credential, err
 		}
 		if byProvider {
 			// Nothing is left but the tiers a Claude call runs on, and this
-			// call's model is not Claude's. As above, the answer is not "no
-			// credential is offered" — the caller offered some, and the mistake
-			// is which — and it is not the Check 50 sentence, which is about the
-			// other direction.
-			return nil, fmt.Errorf("creds: %q is tier %s, and a call whose model is not Claude's is served by a provider's own key: neither a shared subscription token nor the project's key can run it (D3000, D3007)", refused[0].Name, refused[0].Tier)
+			// call is a provider's. As above, the answer is not "no credential is
+			// offered": the caller offered some, and the mistake is which.
+			return nil, fmt.Errorf("creds: %q is tier %s, and this call is served by its provider's own key alone, never by a shared subscription token or the project's key (D3000, D3007)", refused[0].Name, refused[0].Tier)
 		}
 		// Nothing is left but provider keys this call's model may not be served
-		// by, and that is the refusal D150's gate is: the answer is not "no
-		// credential is offered" (which would send the caller to the bundle for
+		// by: the answer is not "no credential
+		// is offered" (which would send the caller to the bundle for
 		// a call the bundle answered) and not "everything is exhausted" (which
 		// would idle a run on a credential that is not coming).
-		return nil, fmt.Errorf("creds: %q is tier C, and this release does not select a third-party route for a Claude model: it waits for Check 50 (D150, C3.6)", refused[0].Name)
+		return nil, fmt.Errorf("creds: %q is tier C, and a provider's key serves a Claude model only for a call that names the provider", refused[0].Name)
 	}
 	return out, nil
 }
 
-// ProviderServes reports whether a call for this model may be served by a
-// provider's own key: every model but a Claude one (D3000, R3). A caller that
-// named no model is not one of them — the fail-closed direction, and the one
-// every caller had before a selection could be told the model at all.
+// ProviderServes reports whether a call is served by a provider's own key: one
+// that names its provider, and any call for a model that is not Claude's
+// (D3000). A named Claude call is the provider route (owner, 2026-12-29); one
+// naming no provider runs on the Anthropic tiers, and so does no model at all.
 //
-// It is the whole of the class question, which is why it answers both
-// directions of it: a call it answers true for is a call the Anthropic tiers
-// cannot run, so checkCandidates drops them, and a call it answers false for is
-// one a provider's key cannot (D3007). It says nothing about WHICH provider's
-// key: a call may be served by a provider's and still not by the one offered,
-// which is the tie Selector.Provider decides beside this one (checkCandidates).
-//
-// The vocabulary is config's own (IsClaudeModel over ClaudePatterns): which
-// models are Claude's is the pin ladder the config, the mount and the launch
-// already share (R3), and a second list here would be a second answer to a
-// question that has one.
-//
-// It is exported because the rule has a second reader outside this package: the
-// credentials service decides which candidates a probe may run on, and a probe
-// sends the call's OWN model through the credential it asks about — so a probe
-// on a provider key for a Claude model would be exactly the route Check 50
-// gates, made by the service rather than by the agent
-// (internal/credsvc's probeCandidates). A caller that restated the rule instead
-// would be a second answer to it.
-func ProviderServes(model string) bool {
-	return model != "" && !config.IsClaudeModel(model)
+// True also drops the Anthropic tiers (checkCandidates, D3007): a call to a
+// provider is never served by a shared or project Anthropic credential.
+func ProviderServes(model, provider string) bool {
+	return model != "" && (provider != "" || !config.IsClaudeModel(model))
 }
 
 func (s *Selector) now() time.Time {

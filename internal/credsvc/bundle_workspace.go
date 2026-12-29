@@ -51,7 +51,7 @@ import (
 // the model arm, and the arm asks each kind's own accessor for them
 // (modelEntryOf) rather than the model index, which holds neither. What they
 // carry is the reserved tier C, which is what has the selection refuse a Claude
-// model through one until Check 50 has passed (creds.checkCandidates, D3000) —
+// call naming no provider (creds.checkCandidates, D3000) —
 // the pool offers the credential and the selection decides the call, as it does
 // for every other entry.
 

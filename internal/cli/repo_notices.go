@@ -123,13 +123,7 @@ func (e *initEngine) noticeRepoValues(ctx context.Context) {
 		return
 	}
 	views, _ := e.repos(ctx)
-	// KS20's finding rides this step (claude_gate.go): the repositories this
-	// release's credentials service stops, one line each, off the same read of
-	// the enrolled list. It is here rather than in the step list because this
-	// step is the same thing — one pass, one line per repository, needs-you —
-	// and because that list is KS12's file in this plan's own order.
-	e.noticeClaudeGate(views)
-	// And CV2's: the version a repository's file is still written at, while the
+	// CV2's notice: the version a repository's file is still written at, while the
 	// window that version is inside is open (D3423). It rides this turn for the
 	// reason the line above does — one pass over the enrolled list, one line per
 	// repository — and it is a notice for the same reason the two dead values

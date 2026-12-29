@@ -99,7 +99,9 @@ credentials service serves all of them. It reverses D1634 and D1670. It is wider
 and needs its own spec. **D150's gate is narrowed** (owner, 2026-11-19; D3000 of
 [keys-through-service](../keys-through-service/reconciliation.md)): the service refuses a **Claude**
 model through a provider key until Check 50 has run and passed, and serves any other provider model
-without waiting — so no provider key's move waits on that check.
+without waiting — so no provider key's move waits on that check. *(Lifted by the owner, 2026-12-29,
+for a call that names its provider: the `routing.claude` route is served; a routing-table chain to it
+is still refused until Check 50.)*
 
 The first option of each is the recommendation.
 
