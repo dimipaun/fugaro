@@ -191,6 +191,7 @@ func NewNode(opts NodeOptions) (*Node, error) {
 	if opts.DB == nil {
 		return nil, errors.New("orchestrator: a state node needs a store to be read and written through")
 	}
+	opts.AgentID = shardOwner(opts.AgentID, opts.Shard)
 	path, err := shardPath(opts.AgentID, opts.Shard)
 	if err != nil {
 		return nil, err
@@ -269,6 +270,7 @@ func ReadState(ctx context.Context, db Reader, agentID, role string) (State, err
 // this orchestrator's empty state rather than an error, and a document another
 // id or role wrote is refused (ErrNotThisNode).
 func ReadShard(ctx context.Context, db Reader, agentID, role string, shard Shard) (State, error) {
+	agentID = shardOwner(agentID, shard)
 	path, err := shardPath(agentID, shard)
 	if err != nil {
 		return State{}, err

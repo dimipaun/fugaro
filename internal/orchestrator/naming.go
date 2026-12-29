@@ -21,6 +21,7 @@
 package orchestrator
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"regexp"
 	"strings"
@@ -155,6 +156,43 @@ func NamedOrchestratorID(project, name string) (string, error) {
 			ErrInvalid, safetext.OneLine(name), MaxOrchestratorNameLength)
 	}
 	return project + NameSeparator + name, nil
+}
+
+// PersonalOrchestratorID is one person's own orchestrator of a project, which a
+// command acts on when nobody names one (#7364): `<project>~<name>`, the name
+// made from the address the person works under. An address the name rule cannot
+// carry whole ends in a digest, so two people never share a queue by spelling.
+func PersonalOrchestratorID(project, person string) (string, error) {
+	person = strings.ToLower(strings.TrimSpace(person))
+	if person == "" {
+		return "", fmt.Errorf("%w: an empty name is nobody's orchestrator", ErrInvalid)
+	}
+	whole := true
+	name := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			return r
+		case r != '@' && r != '.':
+			whole = false
+		}
+		return '-'
+	}, person)
+	name = strings.TrimLeft(name, "-")
+	if !whole || !orchestratorNameRE.MatchString(name) {
+		const digest = 8
+		sum := fmt.Sprintf("%x", sha256.Sum256([]byte(person)))[:digest]
+		name = strings.TrimLeft(name[:min(len(name), MaxOrchestratorNameLength-digest-1)]+"-"+sum, "-")
+	}
+	return NamedOrchestratorID(project, name)
+}
+
+// projectOf is the default orchestrator of the project an id belongs to, and
+// the id itself where the rule refuses it.
+func projectOf(id string) string {
+	if project, _, ok := ParseOrchestratorID(id); ok {
+		return project
+	}
+	return id
 }
 
 // Driver is the document at `orchestrator/<id>/driver`: who is driving the

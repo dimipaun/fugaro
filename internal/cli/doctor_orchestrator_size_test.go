@@ -20,7 +20,7 @@ func orchestratorSizeNode(t *testing.T, bytes int) orchestrator.State {
 	s := orchestrator.State{
 		SchemaVersion: orchestrator.SchemaVersion,
 		Rev:           3,
-		AgentID:       "aurora",
+		AgentID:       orchestratorTestID,
 		Role:          orchestrator.RoleOrchestrator,
 		Goal:          "keep the repository's pull requests moving without a person watching",
 		Facts:         map[string]orchestrator.Fact{},
@@ -46,7 +46,7 @@ func twoDigits(i int) string {
 // not be read is an unknown rather than a pass.
 func TestDoctorNamesAStateNodeCloseToItsCap(t *testing.T) {
 	ctx := context.Background()
-	path, err := orchestrator.PathState("aurora")
+	path, err := orchestrator.PathState(orchestratorTestID)
 	if err != nil {
 		t.Fatal(err)
 	}

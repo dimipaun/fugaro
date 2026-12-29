@@ -106,7 +106,17 @@ func PathPlan(agentID, plan string) (string, error) {
 	return parent + "/" + PlansNode + "/" + name, nil
 }
 
-func PathBacklog(agentID string) (string, error) { return pathOf(agentID, BacklogNode) }
+// PathBacklog is the project's: every orchestrator of a project works one
+// standing backlog, and the approver's daemon is the one that starts an item.
+func PathBacklog(agentID string) (string, error) { return pathOf(projectOf(agentID), BacklogNode) }
+
+// shardOwner is the orchestrator id a node's document carries.
+func shardOwner(agentID string, shard Shard) string {
+	if shard == ShardBacklog {
+		return projectOf(agentID)
+	}
+	return agentID
+}
 
 // PathPlans is the parent of the plan nodes, `orchestrator/<id>/plans`: what a
 // reader lists to find every plan the project has imported. It carries no
@@ -168,7 +178,10 @@ func ReadShards(ctx context.Context, db ShardDB, agentID, role string) ([]State,
 		return nil, err
 	}
 	shards := make([]Shard, 0, len(names)+2)
-	shards = append(shards, ShardState, ShardBacklog)
+	shards = append(shards, ShardState)
+	if projectOf(agentID) == agentID {
+		shards = append(shards, ShardBacklog)
+	}
 	for _, name := range names {
 		shards = append(shards, PlanShard(name))
 	}

@@ -543,7 +543,7 @@ func TestAnInstallationWithoutTheOrchestratorBlockGetsNoIdentity(t *testing.T) {
 	f.seed(t, orchestrator.State{
 		SchemaVersion: orchestrator.SchemaVersion,
 		Rev:           1,
-		AgentID:       "aurora",
+		AgentID:       orchestratorTestID,
 		Role:          orchestrator.RoleOrchestrator,
 		WorkItems:     []orchestrator.WorkItem{running},
 		Intents:       []orchestrator.Intent{labelAttempt(running, 1, labelRunA, "")},
@@ -643,7 +643,7 @@ func TestTheDaemonMintsForItsOwnAccountAndAudience(t *testing.T) {
 	f.seed(t, orchestrator.State{
 		SchemaVersion: orchestrator.SchemaVersion,
 		Rev:           1,
-		AgentID:       "aurora",
+		AgentID:       orchestratorTestID,
 		Role:          orchestrator.RoleOrchestrator,
 		WorkItems:     []orchestrator.WorkItem{running},
 		Intents:       []orchestrator.Intent{labelAttempt(running, 1, labelRunA, "")},
@@ -678,7 +678,7 @@ func TestLabelRouteRefusesWhenTheMintRefuses(t *testing.T) {
 	f.seed(t, orchestrator.State{
 		SchemaVersion: orchestrator.SchemaVersion,
 		Rev:           1,
-		AgentID:       "aurora",
+		AgentID:       orchestratorTestID,
 		Role:          orchestrator.RoleOrchestrator,
 		WorkItems:     []orchestrator.WorkItem{running},
 		Intents:       []orchestrator.Intent{labelAttempt(running, 1, labelRunA, "")},

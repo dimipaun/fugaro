@@ -253,7 +253,7 @@ func TestOrchestratorFollowUpRefusesEditedTicket(t *testing.T) {
 	f.service.put(7, issueTitle, issueBody+"\nedited")
 	item := issueItem(t, 7, issueBody)
 	f.putState(t, orchestrator.State{
-		SchemaVersion: orchestrator.SchemaVersion, AgentID: "aurora", Role: orchestrator.RoleOrchestrator,
+		SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
 		Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{item},
 	})
 	l := *d.tick.Launcher.(*orchestratorLauncher)

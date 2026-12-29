@@ -83,7 +83,7 @@ func newEscalationLsCmd() *cobra.Command {
 			"--json prints a versioned document (schemas/escalation.schema.json). An item\n" +
 			"whose runs this machine cannot all read has no age and no cost, which the\n" +
 			"document writes as null and the table as unknown.\n\n" +
-			"--name reads one of the project's named orchestrators instead of the project's\n" +
+			"--name reads one of the project's named orchestrators instead of your\n" +
 			"own: `--name night` reads the ledger of `<project>~night`'s items.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runEscalationLs(cmd, &o) },
@@ -108,7 +108,7 @@ func newEscalationShowCmd() *cobra.Command {
 			"--json prints a versioned document (schemas/escalation.schema.json). An item\n" +
 			"whose runs this machine cannot all read has no age and no cost, which the\n" +
 			"document writes as null and the table as unknown.\n\n" +
-			"--name reads one of the project's named orchestrators instead of the project's\n" +
+			"--name reads one of the project's named orchestrators instead of your\n" +
 			"own: `--name night` reads an item of `<project>~night`.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return runEscalationShow(cmd, &o, args[0]) },
@@ -294,7 +294,7 @@ func openEscalation(ctx context.Context, o cloudOptions, name string) (*escalati
 	if err != nil {
 		return nil, err
 	}
-	id, err := orchestratorIDFor(lc, name)
+	id, err := orchestratorIDFor(ctx, lc, name)
 	if err != nil {
 		return nil, err
 	}

@@ -1648,8 +1648,16 @@ type identityOrchestratorRecord struct {
 	id string
 }
 
-func (r identityOrchestratorRecord) State(ctx context.Context) (orchestrator.State, error) {
-	return orchestrator.ReadState(ctx, r.db, r.id, orchestrator.RoleOrchestrator)
+// State is the state node that records the run: each person has their own queue
+// (#7364), and an attempt is judged against the one it was committed in.
+func (r identityOrchestratorRecord) State(ctx context.Context, run string) (orchestrator.State, error) {
+	states, err := orchestrator.ReadProjectStates(ctx, r.db, r.id, orchestrator.RoleOrchestrator)
+	for _, s := range states {
+		if slices.ContainsFunc(s.Intents, func(it orchestrator.Intent) bool { return it.RunID == run }) {
+			return s, nil
+		}
+	}
+	return orchestrator.State{}, err
 }
 
 // identityPauses is this service's own record of the pauses it wrote

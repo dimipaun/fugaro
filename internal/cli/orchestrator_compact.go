@@ -45,8 +45,8 @@ func newOrchestratorCompactCmd() *cobra.Command {
 			"--plan compacts one imported plan's node — `--plan job-model` is the node the\n" +
 			"plan's items live in — and --backlog the standing backlog's, each beside the\n" +
 			"state node and each with its own size target (D2735). Give at most one of them.\n\n" +
-			"--name compacts one of the project's named orchestrators instead of the\n" +
-			"project's own: `--name night` compacts `<project>~night`.",
+			"--name compacts one of the project's named orchestrators instead of your\n" +
+			"own: `--name night` compacts `<project>~night`.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runOrchestratorCompact(cmd, &o) },
 	}

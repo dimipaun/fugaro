@@ -301,8 +301,8 @@ func TestBacklogListJSONCarriesTheItems(t *testing.T) {
 	if doc.Version != backlogOutputVersion || doc.Kind != "backlog" {
 		t.Errorf("the document says version %d, kind %q; want %d and backlog", doc.Version, doc.Kind, backlogOutputVersion)
 	}
-	if doc.Project != orchestratorTestID {
-		t.Errorf("project = %q, want %q: the document says which project's backlog it read", doc.Project, orchestratorTestID)
+	if doc.Project != orchestratorTestProject {
+		t.Errorf("project = %q, want %q: the document says which project's backlog it read", doc.Project, orchestratorTestProject)
 	}
 	if doc.Waiting != 3 {
 		t.Errorf("waiting = %d, want 3: every item here arrived unapproved (D2717)", doc.Waiting)

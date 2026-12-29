@@ -141,7 +141,7 @@ func TestHealthEndToEndNeedsThePerson(t *testing.T) {
 // node carries a field this release does not know.
 func TestHealthEndToEndLeaseFromALaterRelease(t *testing.T) {
 	f := newBudgetFixture(t, "")
-	f.db.Set("orchestrator/aurora/lease", map[string]any{"holder": "20261002-090000-aaaa", "at": "2026-01-01T00:00:00Z", "later": true})
+	f.db.Set("orchestrator/"+orchestratorTestID+"/lease", map[string]any{"holder": "20261002-090000-aaaa", "at": "2026-01-01T00:00:00Z", "later": true})
 	out, _, err := execute(t, "watch", "--once", "--json")
 	if err != nil || !strings.Contains(out, `"orchestrator":{"state":"down"`) {
 		t.Fatalf("%v: %s", err, out)
@@ -161,7 +161,7 @@ func TestHealthEndToEndTakeover(t *testing.T) {
 	ctx := context.Background()
 	d, _ := f.daemon(t, "")
 	h := orchestrator.NewDaemonHealth(d.db, d.id, takenOver{func() {
-		f.db.Set("orchestrator/aurora/health", map[string]any{"last_error": "the new holder's"})
+		f.db.Set("orchestrator/"+orchestratorTestID+"/health", map[string]any{"last_error": "the new holder's"})
 	}}, d.db.ServerNow)
 	if err := h.Cycle(ctx, errors.New("stale"), nil, nil, nil); !errors.Is(err, rtdb.ErrPrecondition) {
 		t.Fatalf("the stale write: %v", err)

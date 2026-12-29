@@ -30,6 +30,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -88,15 +89,36 @@ func (d *orchestratorDaemon) orchestratorIssueSeams(ctx context.Context) (orches
 	if err := auditNode(d.db, d.id, backlog, d.warn); err != nil {
 		return orchestrator.IssueSyncSeams{}, err
 	}
+	if d.syncLease == nil {
+		driver, _ := d.lc.Me(ctx)
+		if d.syncLease, err = orchestrator.NewLease(d.db, d.lc.Name, d.holder, driver, d.db.ServerNow); err != nil {
+			return orchestrator.IssueSyncSeams{}, userErr("%v", err)
+		}
+	}
 	log := orchestratorDaemonLog{id: d.id, w: d.warn}
 	d.issueSyncBuilt = published.IssueSync
 	return orchestrator.IssueSyncSeams{
-		Sync: &issuesync.Runner{
+		Sync: oneSync{lease: d.syncLease, next: &issuesync.Runner{
 			Adapters: adapters, AppIDs: appIDs, Mirror: blk.MirrorOn(), Log: log,
-		},
+		}},
 		Backlog: backlog,
 		Log:     log,
 	}, nil
+}
+
+// oneSync has one daemon of the project sync the issues: two of them would open
+// two issues for one backlog item.
+type oneSync struct {
+	lease *orchestrator.Lease
+	next  orchestrator.IssueSyncer
+}
+
+func (s oneSync) Sync(ctx context.Context, backlog orchestrator.State, others []orchestrator.State, now time.Time) (orchestrator.Patch, error) {
+	state, err := s.lease.Acquire(ctx)
+	if err != nil || !state.Held {
+		return orchestrator.Patch{}, err
+	}
+	return s.next.Sync(ctx, backlog, others, now)
 }
 
 // refreshIssueSeams rebuilds the seams when the project changed its issue_sync,

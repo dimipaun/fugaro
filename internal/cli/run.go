@@ -1401,9 +1401,15 @@ func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, war
 	if !tier.Known(spec.Tier) {
 		tierName = string(tier.Medium)
 	}
+	// The queue is this person's, so the approval is under the name their
+	// daemon knows, whatever email this checkout sets.
+	by, err := queuePerson(ctx, t.lc)
+	if err != nil {
+		by = spec.RequestedBy
+	}
 	item := orchestrator.LaunchItem{
 		RunID: spec.RunID, Title: spec.TitleLine(), Repo: spec.Repo, Brief: spec.Task,
-		Recipe: recipeName, RigorTier: tierName, PlanTask: spec.PlanTask, By: spec.RequestedBy,
+		Recipe: recipeName, RigorTier: tierName, PlanTask: spec.PlanTask, By: by,
 	}
 	next, _, err := orchestrator.RegisterLaunch(state, item, now)
 	if err != nil {

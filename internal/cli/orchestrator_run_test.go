@@ -74,7 +74,7 @@ func (f *daemonFixture) daemon(t *testing.T, binary string) (*orchestratorDaemon
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = env.bucket.Close() })
-	id, err := orchestratorID(lc)
+	id, err := orchestratorID(t.Context(), lc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ const (
 // statePath is where the fixture's daemon reads its node.
 func (f *daemonFixture) statePath(t *testing.T) string {
 	t.Helper()
-	path, err := orchestrator.PathState("aurora")
+	path, err := orchestrator.PathState(orchestratorTestID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestMigrateRunsAtDaemonStart(t *testing.T) {
 
 // prevReleaseState is a state node as the previous release wrote it:
 // schema_version 0 and nothing this release added since.
-const prevReleaseState = `{"schema_version":0,"rev":3,"agent_id":"aurora","role":"orchestrator",
+const prevReleaseState = `{"schema_version":0,"rev":3,"agent_id":"` + orchestratorTestID + `","role":"orchestrator",
 	"goal":"keep the work moving","work_items":[],"decisions":[],"facts":{},"archived":[],"intents":[]}`
 
 // TestRunReportsUpdateDueAndDoesNothingElse: a state node this release does not
@@ -241,7 +241,7 @@ func TestRunStopsWhenTheLeaseIsLost(t *testing.T) {
 	}
 	d.tick = tick
 
-	leasePath, err := orchestrator.PathLease("aurora")
+	leasePath, err := orchestrator.PathLease(orchestratorTestID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +292,7 @@ func TestDaemonNeverPassesYes(t *testing.T) {
 	f := newDaemonFixture(t)
 	d, out := f.daemon(t, "")
 	// An item nobody approved: starting it would mean confirming for a person.
-	f.setState(t, `{"schema_version":1,"rev":1,"agent_id":"aurora","role":"orchestrator",
+	f.setState(t, `{"schema_version":1,"rev":1,"agent_id":"`+orchestratorTestID+`","role":"orchestrator",
 		"goal":"keep the work moving","work_items":[{"id":"wi-1","title":"land it","repo":"acme/app",
 		"recipe":"standard","rigor_tier":"medium","brief":"Do the thing.","phase":"queued"}],
 		"decisions":[],"facts":{},"archived":[],"intents":[]}`)
@@ -393,7 +393,7 @@ func TestOrchestratorRunIsRegistered(t *testing.T) {
 // daemon reads — the node would migrate, and the test would pass while
 // measuring nothing.
 func newerReleaseState() string {
-	return fmt.Sprintf(`{"schema_version":%d,"rev":9,"agent_id":"aurora","role":"orchestrator",
+	return fmt.Sprintf(`{"schema_version":%d,"rev":9,"agent_id":"`+orchestratorTestID+`","role":"orchestrator",
 		"goal":"from a newer release","work_items":[],"decisions":[],"facts":{},"archived":[],"intents":[]}`,
 		orchestrator.SchemaVersion+1)
 }
@@ -804,7 +804,7 @@ func TestBeatRestampsTheClaimsTheDaemonHolds(t *testing.T) {
 	// The item the claim is taken on, as the daemon's own node carries it: a
 	// plan task approved and started, so the cycle's reading names it (and
 	// nothing else) as work this daemon holds.
-	f.setState(t, `{"schema_version":1,"rev":1,"agent_id":"aurora","role":"orchestrator",
+	f.setState(t, `{"schema_version":1,"rev":1,"agent_id":"`+orchestratorTestID+`","role":"orchestrator",
 		"goal":"keep the work moving","work_items":[{"id":"wi-1","title":"land demo/A","repo":"acme/app",
 		"recipe":"standard","rigor_tier":"medium","brief":"Do the thing.","plan_task":"demo/A",
 		"phase":"running","run_id":"20261109-101500-abcd","attempts":1}],
@@ -895,7 +895,7 @@ func TestAFirstBeatAfterARestartRestampsNoClaim(t *testing.T) {
 	// the case a claim outlives a clean exit for (Lease.Release) — and the claim
 	// was taken by the daemon an earlier process was, so nothing about this one
 	// has read the node yet.
-	f.setState(t, `{"schema_version":1,"rev":1,"agent_id":"aurora","role":"orchestrator",
+	f.setState(t, `{"schema_version":1,"rev":1,"agent_id":"`+orchestratorTestID+`","role":"orchestrator",
 		"goal":"keep the work moving","work_items":[{"id":"wi-1","title":"land demo/A","repo":"acme/app",
 		"recipe":"standard","rigor_tier":"medium","brief":"Do the thing.","plan_task":"demo/A",
 		"phase":"running","run_id":"20261109-101500-abcd","attempts":1}],
@@ -1151,7 +1151,7 @@ func TestRunOnceTakesOneCycleAndReleasesTheLease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lease, err := orchestrator.NewLease(db, "aurora", daemonHolder, daemonDriver, db.ServerNow)
+	lease, err := orchestrator.NewLease(db, orchestratorTestID, daemonHolder, daemonDriver, db.ServerNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1178,7 +1178,7 @@ func TestDaemonSeesTheGuardrailsMoveUnderIt(t *testing.T) {
 	now := f.serverNow(t)
 	item := approvedItem("wi-1", now)
 	f.putState(t, orchestrator.State{
-		SchemaVersion: orchestrator.SchemaVersion, AgentID: "aurora", Role: orchestrator.RoleOrchestrator,
+		SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
 		Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{item},
 	})
 	d.tick.Launcher = f.launcher(t)
@@ -1217,7 +1217,7 @@ func TestDaemonStartsNothingWhenItsGuardrailsCannotBeRead(t *testing.T) {
 	now := f.serverNow(t)
 	item := approvedItem("wi-1", now)
 	f.putState(t, orchestrator.State{
-		SchemaVersion: orchestrator.SchemaVersion, AgentID: "aurora", Role: orchestrator.RoleOrchestrator,
+		SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
 		Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{item},
 	})
 	d.tick.Launcher = f.launcher(t)
@@ -1279,7 +1279,7 @@ func TestDisabledPolicyLaunchesNothing(t *testing.T) {
 	now := f.serverNow(t)
 	item := approvedItem("wi-1", now)
 	f.putState(t, orchestrator.State{
-		SchemaVersion: orchestrator.SchemaVersion, AgentID: "aurora", Role: orchestrator.RoleOrchestrator,
+		SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
 		Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{item},
 	})
 	d.tick.Launcher = f.launcher(t)
@@ -1364,7 +1364,7 @@ func TestRunOnceReportsAFailedCycle(t *testing.T) {
 	now := f.serverNow(t)
 	item := approvedItem("wi-1", now)
 	f.putState(t, orchestrator.State{
-		SchemaVersion: orchestrator.SchemaVersion, AgentID: "aurora", Role: orchestrator.RoleOrchestrator,
+		SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
 		Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{item},
 	})
 
@@ -1389,7 +1389,7 @@ func TestRunOnceReportsAFailedCycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lease, err := orchestrator.NewLease(db, "aurora", daemonHolder, daemonDriver, db.ServerNow)
+	lease, err := orchestrator.NewLease(db, orchestratorTestID, daemonHolder, daemonDriver, db.ServerNow)
 	if err != nil {
 		t.Fatal(err)
 	}

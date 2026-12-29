@@ -286,7 +286,7 @@ func TestDaemonOnceBelowTheStampExits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lease, err := orchestrator.NewLease(db, "aurora", daemonHolder, daemonDriver, db.ServerNow)
+	lease, err := orchestrator.NewLease(db, orchestratorTestID, daemonHolder, daemonDriver, db.ServerNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +316,7 @@ func TestDaemonRaisedMidRunStopsClaiming(t *testing.T) {
 	d.stamp = st
 	getenv, dir := endpointState(t)
 	d.registryGetenv, d.registryGOOS = getenv, "linux"
-	registry := filepath.Join(dir, "aurora.json")
+	registry := filepath.Join(dir, orchestratorTestID+".json")
 	d.serve(f.ctx)
 	t.Cleanup(func() { d.unserve(context.Background()) })
 	if _, err := os.Stat(registry); err != nil {

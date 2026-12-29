@@ -46,7 +46,7 @@ func TestDaemonLeavesATeammatesItemQueued(t *testing.T) {
 		t.Run(login, func(t *testing.T) {
 			f := newDaemonFixture(t)
 			f.putState(t, orchestrator.State{
-				SchemaVersion: orchestrator.SchemaVersion, AgentID: "aurora", Role: orchestrator.RoleOrchestrator,
+				SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
 				Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{approvedItem("wi-1", f.serverNow(t))},
 			})
 			d, out := f.running(t, "")
@@ -107,5 +107,60 @@ func TestAResumeOfATeammatesRunTakesNoPersonalToken(t *testing.T) {
 				t.Errorf("asked for %d personal token(s), want %d", asked, grants)
 			}
 		})
+	}
+}
+
+// Two people's daemons share one backlog, so one of them syncs the issues.
+func TestOnlyOneDaemonSyncsTheIssues(t *testing.T) {
+	f := newDaemonFixture(t)
+	d, _ := f.daemon(t, "")
+	turns := map[string]int{}
+	daemon := func(holder string) oneSync {
+		l, err := orchestrator.NewLease(d.db, orchestratorTestProject, holder, "", d.db.ServerNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return oneSync{lease: l, next: countSync{turns, holder}}
+	}
+	a, b := daemon("20261109-101500-aaaa"), daemon("20261109-101500-bbbb")
+	turn := func(s oneSync) {
+		t.Helper()
+		if _, err := s.Sync(t.Context(), orchestrator.State{}, nil, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	turn(a)
+	turn(b)
+	turn(a)
+	if _, err := a.lease.Release(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	turn(b)
+	if turns["20261109-101500-aaaa"] != 2 || turns["20261109-101500-bbbb"] != 1 {
+		t.Errorf("the turns are %v", turns)
+	}
+}
+
+type countSync struct {
+	turns map[string]int
+	who   string
+}
+
+func (c countSync) Sync(context.Context, orchestrator.State, []orchestrator.State, time.Time) (orchestrator.Patch, error) {
+	c.turns[c.who]++
+	return orchestrator.Patch{}, nil
+}
+
+// A teammate's run in flight is their daemon's to adopt.
+func TestARunIsAdoptedByItsOwnPersonsDaemon(t *testing.T) {
+	f, d, cs := crashDaemon(t, true, true)
+	for _, tc := range []struct {
+		mine []string
+		want bool
+	}{{d.approvers(t.Context()), true}, {[]string{"teammate@example.com"}, false}} {
+		l := &orchestratorRunLister{lc: d.env.lc, env: d.env, mine: tc.mine, now: func() time.Time { return f.now }}
+		if _, got := l.runInFlight(t.Context(), "acme/app", appSlug, cs.runID); got != tc.want {
+			t.Errorf("a daemon of %v lists the run: %v, want %v", tc.mine, got, tc.want)
+		}
 	}
 }

@@ -2201,7 +2201,9 @@ func doctorPolicyChecks(ctx context.Context, lc *localcfg.Config, retired []stri
 	// And the orchestrator state node's own size: a node close to its cap is the
 	// state the daemon stalls in, and the one line that says where the room has
 	// to come from is `fugaro orchestrator state --sizes` (doctor_orchestrator_size.go).
-	checks = append(checks, doctorOrchestratorSize(ctx, db, lc.Name))
+	if id, err := orchestratorID(ctx, lc); err == nil {
+		checks = append(checks, doctorOrchestratorSize(ctx, db, id))
+	}
 	// The node is read through projectpolicy.Read, the reader a run uses
 	// (design §5(3)), not with a plain Get: with no marker, or one below
 	// PolicyRulesVersion, no run reads the policy however the node is written, and a

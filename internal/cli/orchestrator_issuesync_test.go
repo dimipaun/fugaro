@@ -496,7 +496,7 @@ func TestTickMirrorsAnItemThroughTheRoute(t *testing.T) {
 	f.seedBacklog(t, d, orchestrator.State{
 		SchemaVersion: orchestrator.SchemaVersion,
 		Rev:           1,
-		AgentID:       "aurora",
+		AgentID:       orchestratorTestID,
 		Role:          orchestrator.RoleOrchestrator,
 		WorkItems: []orchestrator.WorkItem{{
 			ID: "wi-1", Title: "the widget", Repo: issueRepo,
@@ -607,7 +607,11 @@ func TestIssueSeamsFollowTheInstallationAndThePolicy(t *testing.T) {
 		if !seams.Set() {
 			t.Fatalf("a project that published issue_sync has no issue seams: %+v", seams)
 		}
-		runner, ok := seams.Sync.(*issuesync.Runner)
+		one, ok := seams.Sync.(oneSync)
+		if !ok {
+			t.Fatalf("the sync is %T, and only one daemon of the project may sync", seams.Sync)
+		}
+		runner, ok := one.next.(*issuesync.Runner)
 		if !ok {
 			t.Fatalf("the sync is %T, want the runner the wiring builds", seams.Sync)
 		}

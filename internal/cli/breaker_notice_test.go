@@ -58,7 +58,7 @@ func doctorBreakerAt(t *testing.T, f *budgetFixture, at time.Time) []doctorCheck
 	old := budgetNow
 	budgetNow = func() time.Time { return at }
 	t.Cleanup(func() { budgetNow = old })
-	lc := &localcfg.Config{Name: orchestratorTestID, Budget: &localcfg.Budget{RTDBURL: f.db.URL}, Endpoints: localcfg.Endpoints{NoAuth: true}}
+	lc := &localcfg.Config{Name: orchestratorTestProject, User: "someone@example.com", Budget: &localcfg.Budget{RTDBURL: f.db.URL}, Endpoints: localcfg.Endpoints{NoAuth: true}}
 	return doctorOrchestratorBreaker(context.Background(), lc)
 }
 
@@ -266,7 +266,7 @@ func TestRunsLsPrintsTheBreakerLineBesideAPausedRun(t *testing.T) {
 	lsNow = func() time.Time { return at }
 
 	pausedRunFor(t, f, "20261207-090000-abcd")
-	id := seedBreakerBrief(t, "aurora", at, at.Add(-14*24*time.Hour))
+	id := seedBreakerBrief(t, orchestratorTestID, at, at.Add(-14*24*time.Hour))
 
 	_, errOut, err := execute(t, "runs", "ls")
 	if err != nil {

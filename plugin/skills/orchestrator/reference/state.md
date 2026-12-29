@@ -5,7 +5,7 @@
 
 ## What the document holds
 
-One document per orchestrator, in the project's Firebase Realtime Database, under `orchestrator/<id>/` — the project's own orchestrator's id is the project's name, so its node is `orchestrator/<project>/`, and a named one's is `<project>~<name>` (D3206, D3207):
+One document per orchestrator, in the project's Firebase Realtime Database, under `orchestrator/<id>/` — each person's own orchestrator is `<project>~<their email, with - for @ and .>`, and a named one is `<project>~<name>` (D3206, D3207). The standing backlog is the project's one, at `orchestrator/<project>/backlog`:
 
 | Path | What it is | Who writes it |
 |---|---|---|
@@ -15,7 +15,7 @@ One document per orchestrator, in the project's Firebase Realtime Database, unde
 | `lease` | the daemon's claim, so two daemons cannot tick one orchestrator at once | the daemon |
 | `audit` | the append-only log `fugaro orchestrator events` reads | the daemon; a project whose daemon has never ticked has an empty log |
 
-`<id>` is the orchestrator's id: the project's own name, or `<project>~<name>` for one of its named ones, which no command ever takes as a whole id of its own, because the project half is always the project this session is in. The callers that take `--name` are `fugaro orchestrator install`, `fugaro orchestrator uninstall`, `fugaro orchestrator status`, `fugaro orchestrator run`, `state`, `patch` and `import`, and `fugaro escalation ls` and `show`; the backlog takes none in this release and reads or writes the project's own orchestrator's node only, so the document a session patches is the one `--name` named and, with no flag, the project's own. A node is one orchestrator's: the plan an item belongs to is what decides which of its documents holds it, and a dependency stays inside one of them or crosses to another orchestrator — a bare entry names an item of the same document and is resolved there, and an entry written `<orchestrator>/<item>` reaches another orchestrator's item (D3208). The document itself carries:
+`<id>` is the orchestrator's id: the person's own, or `<project>~<name>` for a named one, which no command ever takes as a whole id of its own, because the project half is always the project this session is in. The callers that take `--name` are `fugaro orchestrator install`, `fugaro orchestrator uninstall`, `fugaro orchestrator status`, `fugaro orchestrator run`, `state`, `patch` and `import`, and `fugaro escalation ls` and `show`; the backlog takes none in this release and reads or writes the project's one shared node, so the document a session patches is the one `--name` named and, with no flag, the person's own. A node is one orchestrator's: the plan an item belongs to is what decides which of its documents holds it, and a dependency stays inside one of them or crosses to another orchestrator — a bare entry names an item of the same document and is resolved there, and an entry written `<orchestrator>/<item>` reaches another orchestrator's item (D3208). The document itself carries:
 
 - `schema_version` and `rev` — the version of the shape, and the revision a patch is built against.
 - `goal` — the standing aim the loop measures its work against. A person's own word sets it, whether they type the patch or a session carries it for them.
@@ -63,7 +63,7 @@ Facts are free key and value pairs, and four keys are written on purpose for a r
 
 ## The session-start cache
 
-The daemon writes its brief after every tick to one file per orchestrator id, `<id>.json` under `$XDG_CACHE_HOME/fugaro/orchestrator/`, or the platform's cache directory in the same `fugaro/orchestrator/` shape: the project's own orchestrator's brief is `$XDG_CACHE_HOME/fugaro/orchestrator/<project>.json`, and a named one's is the same file name with its `<project>~<name>` in it. The file holds the version of its own format, the generated brief, and the server time the tick wrote it; the write is atomic and the mode is private to the person. A reader refuses a file whose version this release does not read, a file with no stamp, and a file that is not the shape it expects, and says what to run instead — it never falls back to the network, which is the whole of what the offline print promises.
+The daemon writes its brief after every tick to one file per orchestrator id, `<id>.json` under `$XDG_CACHE_HOME/fugaro/orchestrator/`, or the platform's cache directory in the same `fugaro/orchestrator/` shape: the name is the id, `<project>~<name>.json`. The file holds the version of its own format, the generated brief, and the server time the tick wrote it; the write is atomic and the mode is private to the person. A reader refuses a file whose version this release does not read, a file with no stamp, and a file that is not the shape it expects, and says what to run instead — it never falls back to the network, which is the whole of what the offline print promises.
 
 That stamp is the only thing in the print that is not the brief: it says how current the copy is, so an old one is visible rather than silent. A daemon that has stopped leaves a cache that ages, which is what the print is telling a session when it shows a stamp from hours ago.
 
