@@ -2433,6 +2433,13 @@ type FollowUp struct {
 	UntrustedAuthorCount int `json:"untrusted_author_count,omitempty"`
 	// Omitted counts the comments left out, by reason.
 	Omitted map[string]int `json:"omitted,omitempty"`
+	// PersonCommits are the branch's commits no run made, full names, oldest
+	// first; after a rewrite the old names and the new. [] is none, and absent
+	// is unknown: the next run then walks back through PreviousRun.
+	PersonCommits []string `json:"person_commits,omitzero"`
+	// PersonCommitsUnsure is set when the list rests on a doubt, so it may name
+	// a run's own commits. Later runs inherit it.
+	PersonCommitsUnsure bool `json:"person_commits_unsure,omitempty"`
 }
 
 // ImageInfo says what the run's image was built from, read at bootstrap

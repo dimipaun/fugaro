@@ -2,8 +2,10 @@ package followup
 
 import (
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -390,6 +392,44 @@ func TestSystemPromptLines(t *testing.T) {
 		if !strings.HasPrefix(l, "- ") || strings.Contains(l, "\n") {
 			t.Fatalf("line %q is not one list item", l)
 		}
+	}
+}
+
+func TestSystemPromptNamesPersonCommits(t *testing.T) {
+	before := SystemPromptLines(baseData())
+	d := baseData()
+	for i := range MaxMovedCommits + 3 {
+		d.PersonCommits = append(d.PersonCommits, fmt.Sprintf("%040x", i+1))
+	}
+	lines := SystemPromptLines(d)
+	if len(lines) != len(before)+1 || !slices.Equal(lines[:len(before)], before) {
+		t.Fatalf("want one line added to %q, got %q", before, lines)
+	}
+	got := lines[len(before)]
+	for _, want := range []string{d.PersonCommits[0], d.PersonCommits[MaxMovedCommits-1], " and 3 more", "part of the change and not judged against the brief",
+		"Change them forward if you must; never restore the code they replaced, or nothing is pushed."} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in %q", want, got)
+		}
+	}
+	if strings.Contains(got, d.PersonCommits[MaxMovedCommits]) || strings.Contains(got, "\n") || !strings.HasPrefix(got, "- ") {
+		t.Errorf("want one list item of at most %d commits: %q", MaxMovedCommits, got)
+	}
+}
+
+func TestPersonCommitsAddendum(t *testing.T) {
+	one := []string{strings.Repeat("a", 40)}
+	if got := PersonCommitsAddendum(nil, true, keep); got != "" {
+		t.Fatalf("no commits: %q", got)
+	}
+	const exempts = "do not report them as beyond the brief"
+	sure, unsure := PersonCommitsAddendum(one, false, keep), PersonCommitsAddendum(one, true, keep)
+	if !strings.Contains(sure, one[0]) || !strings.Contains(sure, exempts) {
+		t.Errorf("addendum = %q", sure)
+	}
+	// An unsure list may name a run's own commits: it exempts none of them.
+	if !strings.Contains(unsure, one[0]) || strings.Contains(unsure, exempts) {
+		t.Errorf("unsure addendum = %q", unsure)
 	}
 }
 

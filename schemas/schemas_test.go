@@ -2635,6 +2635,7 @@ func TestResultSchemaFollowUp(t *testing.T) {
 			PR: 12, PreviousRun: "20260929-100000-0a1b", StartSHA: "0123456789abcdef0123456789abcdef01234567",
 			Session: "resumed", SessionNote: "resumed", Comments: 2,
 			Authors: map[string]int{"Ada": 2}, UntrustedAuthors: []string{"mallory"}, UntrustedAuthorCount: 1, Omitted: map[string]int{"self": 1},
+			PersonCommits: []string{}, PersonCommitsUnsure: true,
 		},
 	}
 	data, err := json.Marshal(rec)
@@ -2660,6 +2661,19 @@ func TestResultSchemaFollowUp(t *testing.T) {
 	}
 	if err := sch.Validate(inst); err != nil {
 		t.Fatalf("schema rejects a minimal follow_up: %v\n%s", err, minimal)
+	}
+	// An empty list is written, since an absent one means unknown.
+	if !bytes.Contains(data, []byte(`"person_commits":[]`)) || bytes.Contains(minimal, []byte("person_commits")) {
+		t.Fatalf("person_commits: empty and absent are not told apart:\n%s\n%s", data, minimal)
+	}
+	for list, ok := range map[string]bool{`["0123456789abcdef0123456789abcdef01234567"]`: true, `["0123456"]`: false} {
+		named := bytes.Replace(data, []byte(`"person_commits":[]`), []byte(`"person_commits":`+list), 1)
+		if inst, err = jsonschema.UnmarshalJSON(bytes.NewReader(named)); err != nil {
+			t.Fatal(err)
+		}
+		if err := sch.Validate(inst); (err == nil) != ok {
+			t.Fatalf("person_commits %s: %v, want accepted %v", list, err, ok)
+		}
 	}
 	bad := bytes.Replace(data, []byte(`"session":"resumed"`), []byte(`"session":"maybe"`), 1)
 	if bytes.Equal(bad, data) {

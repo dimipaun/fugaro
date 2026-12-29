@@ -27,6 +27,7 @@ func (r *run) push(ctx context.Context, sha string, do func() error) error {
 	if r.cancelNow(ctx) {
 		return errCancelNow
 	}
+	r.recordCarried(ctx, sha)
 	r.rec.PushingHead = sha
 	r.save(ctx)
 	err := do()
