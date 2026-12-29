@@ -9,20 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"gocloud.dev/blob/memblob"
-
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
-
-func newPushRig(t *testing.T) *roRig {
-	t.Helper()
-	g := newRORig(t)
-	b := memblob.OpenBucket(nil)
-	t.Cleanup(func() { _ = b.Close() })
-	g.r.d.Store = runstore.Open(b, "acme-app", "20260101-000000-abcd")
-	return g
-}
 
 // TestCutOffPushIsSettledFromTheRemote: a push whose context ended is on the
 // record as what the remote says it was, and as unknown only when unreadable.
@@ -37,7 +26,7 @@ func TestCutOffPushIsSettledFromTheRemote(t *testing.T) {
 		{name: "remote unreadable", unread: true, pushing: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g := newPushRig(t)
+			g := newRORig(t)
 			sha := g.commit(t, map[string]string{"feature.txt": "feature\n"})
 			ctx, stop := context.WithCancel(t.Context())
 			defer stop()
@@ -75,7 +64,7 @@ func TestCancelNowStopsEveryMidRunPush(t *testing.T) {
 		"early draft": (*run).pushBranch,
 	} {
 		t.Run(name, func(t *testing.T) {
-			g := newPushRig(t)
+			g := newRORig(t)
 			sha := g.commit(t, map[string]string{"feature.txt": "feature\n"})
 			if err := errors.Join(g.r.d.Store.RequestCancelNow(t.Context()), g.r.d.Store.RequestCancel(t.Context())); err != nil {
 				t.Fatal(err)
@@ -93,7 +82,7 @@ func TestCancelNowStopsEveryMidRunPush(t *testing.T) {
 // TestCancelNowReasonNamesAnUnsettledPush: the reason does not deny a push
 // the record still holds as unknown.
 func TestCancelNowReasonNamesAnUnsettledPush(t *testing.T) {
-	g := newPushRig(t)
+	g := newRORig(t)
 	sha := g.commit(t, map[string]string{"feature.txt": "feature\n"})
 	g.r.rec.PushingHead, g.r.rec.HeadSHA = sha, sha
 	g.r.endCancelNow(t.Context(), nil)
