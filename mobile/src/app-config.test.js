@@ -15,21 +15,15 @@
 //     the app; an app that shipped with a Firebase project baked into its
 //     config would not be "the list is owner-maintained, not discovered" -- it
 //     would be an installation every build of the app has, including one
-//     somebody else builds. The check is that no field of the tuple appears,
-//     and that the release identities (the iOS bundle identifier and the
-//     Android package) are absent too: those are the owner's, and they differ
-//     per installation (D125's release path, check 89 is owner-run).
+//     somebody else builds. The check is that no field of the tuple appears.
+//     The app's store name is not in it either: it is `APP_ID` in
+//     `app.config.js`, once for both stores.
 //
 // The property the checks are walked with is tested against a planted secret
 // first, so a green run means the walk can fail.
 //
-// **P4.4's half (added 2026-10-19).** "No identity in `app.json`" is only half
-// a fence: a store build cannot exist without the two identities, so the file
-// below it -- `mobile/app.config.js`, Expo's dynamic config -- resolves them
-// from EAS environment variables at build time. The last test here reads the
-// RESOLVED config through that file in both modes: a build carries the two
-// identities and nothing else new, a dev/lint run gets the static config
-// unchanged. `src/app-config.ids.test.js` owns the refusals, and
+// `app.config.js` adds that name to it, and nothing a build could not publish.
+// `src/app-config.ids.test.js` owns its refusals, and
 // `src/eas-config.test.js` owns the profiles the build is made from. What
 // `app.json` must **point at** -- the two icons and the splash, the fields a
 // build resolves and no test here reads -- is `src/app-config.icons.test.js`'s.
@@ -42,7 +36,7 @@ import { join } from 'node:path';
 import test, { after } from 'node:test';
 
 import { secretShaped } from './accounts/index.js';
-import { IDENTITY_API_KEY_VARIABLE, ID_VARIABLES, INVITE_HOST, NATIVE_CONFIG_VARIABLES, resolveConfig } from '../app.config.js';
+import { APP_ID, IDENTITY_API_KEY_VARIABLE, ID_VARIABLES, INVITE_HOST, NATIVE_CONFIG_VARIABLES, resolveConfig } from '../app.config.js';
 
 const HERE = import.meta.dirname;
 const APP_JSON = join(HERE, '..', 'app.json');
@@ -101,8 +95,8 @@ const INVITE_INTENT_FILTER = {
  * `ios.infoPlist` (the owner's ruling of 2026-10-20, below). Written out field
  * for field rather than by calling the file's own merge, so this is a statement
  * about what a resolved config should carry and not a second copy of the code
- * that produces it. The identities are the only thing a resolution adds that is
- * not here, because they come from the environment and are per-installation.
+ * that produces it. The store name is the only thing a resolution adds that is
+ * not here.
  */
 const DECLARED = Object.freeze({
   ...CONFIG.expo,
@@ -203,75 +197,26 @@ test('the config ships with no installation in it', () => {
   for (const field of ['id', 'firebaseProjectId', 'authUid', 'fugaroProject']) {
     assert.equal(keys.some((key) => key.split('.').at(-1) === field), false, field);
   }
-  // ... and the release identities are the owner's (check 89 is owner-run):
-  // they are per-installation and per-store, and nothing here guesses one.
+  // ... and the store name has one home, `APP_ID` in `app.config.js`.
   assert.equal('bundleIdentifier' in (CONFIG.expo.ios ?? {}), false);
   assert.equal('package' in (CONFIG.expo.android ?? {}), false);
   assert.equal(RAW.includes('com.'), false, 'no reverse-DNS identity is committed here');
 });
 
-// --- ... and the same rule on the files the app's own tasks hold -------------
-//
-// The line above is `app.json`'s half of D125's fence. The fence itself is
-// wider than one file -- the identity is the owner's, it is set in the EAS
-// project (`eas env:set`) and resolved at build time by `app.config.js`
-// precisely so that no copy of the app built from this tree ships with one
-// baked in -- and a *source* file is the other place an identity would sit
-// without anything looking wrong (an App Links host, a store package named in a
-// comment, a deep link's scheme). So the task that adds the first screen's
-// ask-your-admin state and the pairing payload's refusal of an identity
-// (docs/mobile-auth, Task P4; D228's refusal is cheap partly because no
-// reverse-DNS string is committed for App Links) holds its own files to the
-// rule it asserts of the config.
-//
-// **Two questions, deliberately not one.** `src/app-config.ids.test.js` walks
-// every tracked file under `mobile/` and `docs/mobile/` for the OWNER'S exact
-// value, assembled from parts; this is the SHAPE, on the files this part
-// touches. The first catches the real identity wherever it is pasted; the
-// second is what fails the moment one of these files grows a plausible-looking
-// one that is nobody's yet -- and it can therefore be pinned by a mutation in
-// the file it is about.
+/** An account's email address, Apple's ten-character ids (a team's, an API key's), and a path to a key. */
+const ACCOUNT_SHAPES = [/\S+@\S+\.\S+/, /^[A-Z0-9]{10}$/, /\.(p8|p12|pem|cer|keystore|jks|mobileprovision)$/i];
 
-/** A reverse-DNS identity: the shape iOS's bundle identifier and Android's
- * package name share, and the one a store account or an App Links host is
- * written in. It is the tree's own pattern for the phrase
- * (`internal/cli/docs_mobile_auth_test.go` scans the mobile-auth documents for
- * exactly this shape), with one character of context added: the store prefix
- * has to START a name, so a hostname that happens to carry one inside it --
- * `…firebaseio.com.evil.example`, which `payload.test.js` refuses a URL for --
- * is not read as an identity. */
-const REVERSE_DNS = /(?<![\w.])(?:com|org|net|io|ai|dev|co)\.[A-Za-z0-9]/;
-
-/** The files this part adds or changes, app-relative. `src/app-config.ids.test.js`
- * is deliberately not one of them: it is that walk's own file, and it writes
- * the owner's value nowhere. */
-const PART_FILES = Object.freeze([
-  'src/app/first-screen.js',
-  'src/app/first-screen.test.js',
-  'src/boundary.test.js',
-  'src/pairing/payload.test.js',
-]);
-
-test('no reverse-DNS identity in the files this part holds (D125, P4)', () => {
-  /** The files whose text carries an identity-shaped literal. */
-  const identities = (files) => files.filter(([, text]) => REVERSE_DNS.test(text)).map(([path]) => path);
-  // The positive control: a planted identity is flagged, so the walk below is
-  // not an assertion every file satisfies.
-  assert.deepEqual(identities([['src/app/x.js', "const store = 'com.example.sample';"]]), ['src/app/x.js']);
-  // ... and a database host is not an identity, including one that carries the
-  // string inside it (`…firebaseio.com.evil.example`, which `payload.test.js`
-  // refuses a URL for): the prefix has to start a name.
+test('the committed store name is the only identity a resolution adds', () => {
+  const findings = (config) => stringsIn(config)
+    .filter(([path, value]) => secretShaped(value) !== null || CREDENTIAL_NAMES.test(path) || ACCOUNT_SHAPES.some((shape) => shape.test(value)))
+    .map(([path]) => path);
   assert.deepEqual(
-    identities([['src/pairing/x.js', "const url = 'https://fp-1234-default-rtdb.firebaseio.com.evil.example';"]]),
-    [],
+    findings({ ios: { appleTeamId: 'AB12XYZ34S', key: './asc-api-key.p8' }, owner: 'owner@example.com', extra: { apiKey: 'x' }, id: APP_ID }),
+    ['$.ios.appleTeamId', '$.ios.key', '$.owner', '$.extra.apiKey'],
   );
-
-  // ... and the tree: the files this part owns, read from disk, carry none.
-  // Mutation: paste any reverse-DNS identity into one of them and this fails
-  // naming it.
-  const files = PART_FILES.map((path) => [path, readFileSync(join(HERE, '..', path), 'utf8')]);
-  for (const [path, text] of files) assert.ok(text.length > 0, `${path} was read, not skipped`);
-  assert.deepEqual(identities(files), [], 'the identity is set in the EAS project, not in this app’s source');
+  const resolved = resolveConfig(CONFIG.expo, {});
+  assert.deepEqual(findings(resolved), []);
+  assert.deepEqual([resolved.ios.bundleIdentifier, resolved.android.package], ['dev.fugaro.app', 'dev.fugaro.app']);
 });
 
 test('the config is a config, and the entry it needs exists', () => {
@@ -287,21 +232,7 @@ test('the config is a config, and the entry it needs exists', () => {
   assert.equal(existsSync(join(HERE, 'app', 'root.js')), true, 'the root the entry imports exists');
 });
 
-// --- ... and the one file the identities come from (P4.4, D120, D125) -------
-//
-// The three tests above are what keeps the identities OUT of `app.json`. This
-// one is the other half of the same fence: a build still needs them, so
-// `mobile/app.config.js` -- Expo's dynamic config, the `({ config }) => ...`
-// form Expo calls with the `expo` object it read from `app.json` -- resolves
-// them from the environment at build time, and from nowhere else. Read
-// together: `app.json` carries no identity, a build carries both, and the two
-// facts are exactly one file apart.
-//
-// `app.config.js` and its own tests (`src/app-config.ids.test.js`) own the
-// refusals (a missing or malformed variable under `EAS_BUILD`); what is pinned
-// here is the boundary -- that the static config is what a dev/lint run gets
-// back, the two identities apart, and that resolving a build config changes
-// those two fields and nothing else.
+// --- what app.config.js adds (P4.4, D120, D125) ------------------------------
 //
 // **The export-compliance answer (added 2026-10-20).** `eas build` printed that
 // it cannot write `ITSAppUsesNonExemptEncryption` into a **dynamic** config --
@@ -315,11 +246,8 @@ test('the config is a config, and the entry it needs exists', () => {
 // an installation) and what the config a build reads must.
 
 test('the identities are resolved through app.config.js, in both modes', () => {
-  // A build: `EAS_BUILD` is what EAS's build servers set, and the two
-  // variables are the ones the owner sets in the project's environments. The
-  // value below is a **fictional sample** -- the owner's own identity is set in
-  // the EAS project and is committed nowhere (the pin in `app-config.ids.test.js`
-  // walks the tree for it).
+  // A build: `EAS_BUILD` is what EAS's build servers set. The sample is an
+  // override, so that it can be told from the committed name.
   const SAMPLE = 'com.example.sample';
   const resolved = resolveConfig(CONFIG.expo, {
     EAS_BUILD: 'true',
@@ -340,19 +268,17 @@ test('the identities are resolved through app.config.js, in both modes', () => {
     android: { ...DECLARED.android, package: SAMPLE },
   });
 
-  // A dev/lint run (a developer's `expo start`, and this suite): neither
-  // switch is set, so the resolved config is the static one, with no identity
-  // resolved onto it -- `npm test` needs no store account, and this is where
-  // that is asserted rather than assumed. The declaration is there too: it is
-  // the app's answer and not the environment's.
-  assert.deepEqual(resolveConfig(CONFIG.expo, {}), DECLARED);
+  // A dev/lint run (a developer's `expo start`, and this suite): the committed
+  // name, and nothing else the environment could give.
+  assert.deepEqual(withoutNativeConfig(resolveConfig(CONFIG.expo, {})), {
+    ...DECLARED,
+    ios: { ...DECLARED.ios, bundleIdentifier: APP_ID },
+    android: { ...DECLARED.android, package: APP_ID },
+  });
   assert.equal('bundleIdentifier' in CONFIG.expo.ios, false, 'and the static file never grew one');
   assert.equal('package' in CONFIG.expo.android, false);
-  // ... a value that is set is used without being required: this is the state
-  // `eas-cli` resolves the file in when it runs locally (`EAS_BUILD` is set by
-  // the build worker, not by the CLI, and the CLI needs the identity to
-  // configure credentials and to submit), so the switch decides whether the
-  // identities are **required**, not whether they are read.
+  // ... and a value that is set is used without a switch, which is how
+  // `eas-cli` resolves the file locally.
   assert.deepEqual(
     withoutNativeConfig(
       resolveConfig(CONFIG.expo, { [ID_VARIABLES.ios]: SAMPLE, [ID_VARIABLES.android]: SAMPLE }),

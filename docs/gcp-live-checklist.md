@@ -7651,7 +7651,7 @@ echo "Check 85 ready: measuring the same fixed prompts through every engine on t
 
 **What this check does not cover (F17's other half).** F17's list of what 86 does **not** name is the voice-session work's, so those run **once**, in the checks **113–118** the voice-session plan's **D219** takes: *"a call arriving mid-session, an unplug **mid-response**, the Live Activity's buttons, the Android notification's actions, and what a force-kill leaves behind"*. This check records the **route change itself** and the **pause** it produces, and hands the **unplug mid-response** — the assistant audibly cut off by the headset leaving — to the voice-session checks (113–118). It also re-runs none of the mailbox checks: **check 100** pairs a phone, and 86 pairs nothing and writes nothing.
 
-**What the committed config carries today (read from the files, not assumed).** `mobile/app.json`'s `expo.ios` is `{ "supportsTablet": false }` and its `expo.android` carries only `adaptiveIcon`; `mobile/app.config.js` adds the export-compliance plist key (`ITSAppUsesNonExemptEncryption: false`), the Firebase plugin entries, the two identity fields resolved from `FUGARO_IOS_BUNDLE_ID`/`FUGARO_ANDROID_PACKAGE`, the camera plugin with its microphone half turned off, and `android.blockedPermissions` (the advertising-id and `RECORD_AUDIO` removals). **Neither file carries `UIBackgroundModes` or `NSMicrophoneUsageDescription`, and `RECORD_AUDIO` is there only to be removed** — the declarations are **VS2**'s (`docs/mobile/voice-session/implementation-plan.md`, VS2.1 the iOS four, VS2.2 the Android four, marked *"still owed"*; D207 gates VS2.1), which is **why the guard below stops today**.
+**What the committed config carries today (read from the files, not assumed).** `mobile/app.json`'s `expo.ios` is `{ "supportsTablet": false }` and its `expo.android` carries only `adaptiveIcon`; `mobile/app.config.js` adds the export-compliance plist key (`ITSAppUsesNonExemptEncryption: false`), the Firebase plugin entries, the app's store name in the two identity fields (`APP_ID`), the camera plugin with its microphone half turned off, and `android.blockedPermissions` (the advertising-id and `RECORD_AUDIO` removals). **Neither file carries `UIBackgroundModes` or `NSMicrophoneUsageDescription`, and `RECORD_AUDIO` is there only to be removed** — the declarations are **VS2**'s (`docs/mobile/voice-session/implementation-plan.md`, VS2.1 the iOS four, VS2.2 the Android four, marked *"still owed"*; D207 gates VS2.1), which is **why the guard below stops today**.
 
 **Guard block — re-run this before every step.** It stops unless the checkout carries the voice screen, the audio pipeline and the session this check drives — and unless the config declares the background audio mode and the microphone ask, which it does not.
 
@@ -7973,7 +7973,7 @@ change, no commit.
 
 The app is **its own artifact at `mobile/`, outside the Go module** (plan C2), versioned with **its own** tag (`mobile-vX.Y.Z`) since the owner's ruling of 2026-10-22 — C6 said the CLI's tag, and that half is superseded ([release.md](release.md), "Mobile releases") — but released on the stores' cadence (C6). This check is the plan's row 89 and P4.4's verification: a build of the app **signed with your distribution credentials**, reaching **the store's internal track and nothing else** (C8 — a public release is not reversible and the spec does not ask for one). **No agent runs `eas build` or `eas submit`, and none touches a signing key or a store credential** (D120, Global Constraint 9): every step below is yours, at your own terminal, with your own Apple and Google accounts, your own signing keys and your own EAS project. A coding agent's session must not be given an Expo token, an App Store Connect API key or a Play service-account key for it, and nothing in this repository holds one.
 
-**What the app carries, and what stops the check now.** P3.1's `mobile/` (`app.json`, the skeleton, the account store) and P4.4's `mobile/eas.json` and `mobile/app.config.js` are all in the tree, so the guard's file tests pass — and **the store identity is what it stops on**: `ios.bundleIdentifier` and `android.package` are **not** in `app.json` and never will be (P3.1's boundary test asserts the committed config carries no release identity, and the identity is the owner's — the app's release path is its own, D125, which is why this check is owner-run at all). It reaches a build from two environment variables through `mobile/app.config.js`, the dynamic config the build is made from, so **the guard resolves that file** and stops until you have exported the two variables in your shell — the same two the local `eas-cli` phase needs (see `mobile/README.md`, "Building for internal testing"). That is the honest stopping point today, not a failure: the check is in the register (P4.2a) and P4.4 runs it. **Until then the row stays NOT RUN and the app's live behaviour is unverified** (the plan's open item 5).
+**What the app carries, and what stops the check now.** P3.1's `mobile/` (`app.json`, the skeleton, the account store) and P4.4's `mobile/eas.json` and `mobile/app.config.js` are all in the tree, so the guard's file tests pass. The store identity, `dev.fugaro.app` on both stores, is not in `app.json`: `mobile/app.config.js`, the dynamic config the build is made from, holds it, so **the guard resolves that file**. Nothing has to be exported (see `mobile/README.md`, "Building for internal testing"). The check is in the register (P4.2a) and P4.4 runs it. **Until then the row stays NOT RUN and the app's live behaviour is unverified** (the plan's open item 5).
 
 **Guard block — re-run this before every step.** It refuses to start unless there is an app to build, the checkout is the commit a tag names, the working tree is clean, and the store identity resolves through the app's own `app.config.js` — a store build records the commit it was made from, a build from a dirty tree is not the artifact this release is, and a build with no identity cannot reach a track. It needs `node` on `PATH` for that last read (the `eas-cli` you installed with npm brought it) and a Python 3; it prints the identity it resolved, which is public and reaches the built app.
 
@@ -7999,19 +7999,10 @@ TAG=$(git describe --tags --exact-match 2>/dev/null || true)
 SHA=$(git rev-parse HEAD)
 git status --porcelain | grep -q . && { echo "Check 89 stopped: the working tree is dirty; a store build must be made from the tagged commit" >&2; exit 1; }
 APP=$(python3 - <<'PY'
-import json, os, subprocess, sys
-# The store identity is NOT in app.json -- P3.1's boundary test keeps a release
-# identity out of the committed config, and the identity is the owner's (D125
-# gives the app its own release path, whose identities and store credentials are
-# the owner's). It reaches a build from two environment variables through
-# mobile/app.config.js, so this guard resolves **that file** -- the config a
-# build is actually made from -- rather than reading a key app.json does not
-# have, and it does not repeat the identity's pattern here: the shape is
-# app.config.js's rule, and a value it refuses stops this guard with that file's
-# own reason.
-for v in ("FUGARO_IOS_BUNDLE_ID", "FUGARO_ANDROID_PACKAGE"):
-    if not os.environ.get(v):
-        sys.exit("Check 89 stopped: %s is not set in this shell, and a store build cannot be made or submitted without it. Export both identities for this check (each is the public reverse-DNS name the app is released under -- the same name for both stores; it is not committed to this repository), or set them in the EAS project's environment the profile names for the build job, and re-run this block" % v)
+import json, subprocess, sys
+# The store identity is not in app.json: mobile/app.config.js holds it, so this
+# guard resolves **that file**, the config a build is actually made from. A
+# value it refuses stops this guard with that file's own reason.
 resolve = (
     "import cfg from './app.config.js'; import fs from 'node:fs';"
     "const config = JSON.parse(fs.readFileSync('app.json', 'utf8')).expo;"
@@ -17933,8 +17924,7 @@ reads that they arrive, not that they are interesting.
 
 **What has to exist before it runs, and two of these are not true of this tree.**
 
-- **A build that carries the reporters and the native config.** The two identity variables
-  (`FUGARO_IOS_BUNDLE_ID`, `FUGARO_ANDROID_PACKAGE`) exported in your shell, and
+- **A build that carries the reporters and the native config.**
   `EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY` and the two **file**
   variables (`GOOGLE_SERVICES_JSON`, `GOOGLE_SERVICE_INFO_PLIST`) set in the EAS environment the
   profile names — a build whose resolved config carries no readable native config file stops in the

@@ -295,7 +295,7 @@ var mobileReleaseNumberWords = map[string]int{"one": 1, "two": 2, "three": 3, "f
 
 // mobileReleaseIdentityNames are the two EAS environment variables that hold the
 // store identity. They are the exception that proves the rule below: the
-// identity's *value* is nowhere in this repository, but the mask step cannot
+// workflow never holds the *value*, but the mask step cannot
 // hide a value it cannot name, so each of these appears exactly once per job --
 // as the argument of a `mask` call -- and nowhere else.
 var mobileReleaseIdentityNames = []string{"FUGARO_IOS_BUNDLE_ID", "FUGARO_ANDROID_PACKAGE"}

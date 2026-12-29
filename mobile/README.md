@@ -30,8 +30,7 @@ says "Demo mode: sample data" with an always-visible way out (the shell,
 
 **The store path is here too (Task P4.4, added 2026-10-19).** The MVP is
 voice-less and goes to **internal testing** first, so `app.config.js` (the
-build-time config that resolves the two release identities from EAS
-environment variables) and `eas.json` (the `development`, `preview` and
+build-time config, which holds the app's store name) and `eas.json` (the `development`, `preview` and
 `internal` profiles) are in the tree, with their tests — see "Building for
 internal testing". **Nothing is built or submitted by any of this**: Check 89
 is owner-run, and no `eas` command has been run here. (The owner's own first
@@ -165,8 +164,8 @@ fences, are `src/demo/`'s; the words the owner pastes into the Play form are
 | `index.js` | The entry. The one file that knows what a device is: it imports `expo`, `expo-secure-store`, `@react-native-async-storage/async-storage`, `react` and `react-native`, builds the two ports (the Keychain one with `Platform.OS`, the constant that decides its rule being iOS's), the store and the demo controller, wires the two screens, and registers the root **inside the guarded startup**. No decisions of its own, and no test (see "What is not verified"). |
 | `package.json`, `package-lock.json` | The manifest and the tree `npm ci` installs. The dependencies are the packages `index.js` and `src/` actually import — `expo`, `react`, `react-native`, `expo-secure-store`, `expo-camera`, `expo-crypto` and `@react-native-async-storage/async-storage` among them — plus `expo-splash-screen`, which nothing imports and which `app.json` names as a **config plugin** (a plugin that is not installed is a prebuild that stops): `src/dependencies.test.js` fails on an undeclared import and on a manifest that lacks `expo`, `react` or `react-native`. |
 | `metro.config.cjs` | Metro's config, and the one entry in it that matters: `watchFolders` includes the **repository root**, because the app imports `shared/` (`../../../shared/confirm/index.js` and its siblings) and Metro's project root is `mobile/`. Without it the bundle fails to resolve them — `npx expo export` stops at `Unable to resolve module ../../../shared/confirm/index.js` — so it is not removable, and `src/dependencies.test.js` fails if it goes. `.cjs`, because `package.json` is `"type": "module"`. |
-| `app.json` | The Expo config. No credential, no installation, no bundle identifier, no Android package — see `src/app-config.test.js`. Three fields are what SDK 58 needs: `icon` and `android.adaptiveIcon` (`./assets/icon.png` and `./assets/adaptive-icon.png`, the two brand masters copied in — see `assets/` below and `src/app-config.icons.test.js`), `plugins: ["expo-secure-store", ["expo-splash-screen", …]]` (the module that holds D111's two items, whose config plugin is what configures it for a native build — `npx expo install` asks for it — and the splash SDK 58 has no top-level key for) and **no `edgeToEdgeEnabled` and no `newArchEnabled`**: `npx expo-doctor` reports each of the two as `Additional property "…" is not allowed` against the SDK 58 schema (one error per run, so removing the first is what makes the second visible — 19/20, then 19/20, then 20/20). Both flags ask for what SDK 58 builds anyway: edge-to-edge is mandatory from Android 16 (Expo's own `withEdgeToEdge` says so), and the new architecture is the only architecture. |
-| `app.config.js` | **The build-time config** (P4.4), and the one place the two release identities come from: it resolves `FUGARO_IOS_BUNDLE_ID` and `FUGARO_ANDROID_PACKAGE` from the environment over `app.json`'s `expo` object — see "Building for internal testing" and `src/app-config.ids.test.js`. It also names `join.fugaro.dev`, the one host whose links open the app ([the runbook](../docs/mobile-identity-pairing/join-page.md)). |
+| `app.json` | The Expo config. No credential, no installation, and no store name, which is `app.config.js`'s — see `src/app-config.test.js`. Three fields are what SDK 58 needs: `icon` and `android.adaptiveIcon` (`./assets/icon.png` and `./assets/adaptive-icon.png`, the two brand masters copied in — see `assets/` below and `src/app-config.icons.test.js`), `plugins: ["expo-secure-store", ["expo-splash-screen", …]]` (the module that holds D111's two items, whose config plugin is what configures it for a native build — `npx expo install` asks for it — and the splash SDK 58 has no top-level key for) and **no `edgeToEdgeEnabled` and no `newArchEnabled`**: `npx expo-doctor` reports each of the two as `Additional property "…" is not allowed` against the SDK 58 schema (one error per run, so removing the first is what makes the second visible — 19/20, then 19/20, then 20/20). Both flags ask for what SDK 58 builds anyway: edge-to-edge is mandatory from Android 16 (Expo's own `withEdgeToEdge` says so), and the new architecture is the only architecture. |
+| `app.config.js` | **The build-time config** (P4.4), and the one home of the app's store name, `APP_ID`: it puts it over `app.json`'s `expo` object, and `FUGARO_IOS_BUNDLE_ID` and `FUGARO_ANDROID_PACKAGE` override it — see "Building for internal testing" and `src/app-config.ids.test.js`. It also names `join.fugaro.dev`, the one host whose links open the app ([the runbook](../docs/mobile-identity-pairing/join-page.md)). |
 | `eas.json` | The EAS profiles: `development`, `preview` and `internal` (the store profile Check 89 builds and submits with). It carries exactly one store-side **identifier** — `ascAppId`, the App Store Connect app record's own public number, so EAS is never asked for it (the submit track, the store distribution and the AAB build type are store-side *settings*, not identifiers, and "Building for internal testing" below is where the track is called C8's whole content) — and no credential path, no credential value and no identity value — see `src/eas-config.test.js`. |
 | `assets/` | The app's icons (the owner's task of 2026-10-21): `icon.png` and `adaptive-icon.png` are **byte copies** of `brand/app-icon-1024.png` (the opaque master — iOS refuses an icon with transparency) and `brand/app-icon-android-foreground-1024.png` (the transparent adaptive-icon foreground), which `scripts/gen-brand-icons.py` writes from `brand/fugaro-logo.png` alone — the masters are never edited by hand, and neither is this copy: change an icon by re-running the script and copying again, and `src/app-config.icons.test.js` fails on the bytes if it is forgotten. The splash shows the same `icon.png` over the masters' own ground colour, so the app's first screen is the logo on the brand's dark ground. |
 | `src/accounts/` | The account store: the installation tuple (`account.js`), the two items (`secret.js`), the secure store (`secure-store.js`), the settings store and its fences (`settings.js`), the per-account listeners and caches (`resources.js`), the store itself (`store.js`), and the two device ports (`expo-secure-store.js`, `expo-async-storage.js`). `index.js` is the one door. |
@@ -229,68 +228,48 @@ both platforms, see the pull request that added this paragraph — and what is
 **not** is a native build or a submission: those need the owner's accounts, and
 the list is at the end of this file ("What is not verified here").
 
-**The two identities, and where they are not.** The iOS bundle identifier and
-the Android package name are one public reverse-DNS name each — the same name
-for both stores, per the ruling. They are **not in `app.json`** (the identity
-is the owner's and the app's release path is its own, D125; `src/app-config.test.js`
-is the boundary test that refuses them there) and **not in `eas.json`**
-(`src/eas-config.test.js` refuses them there too). A build reads them from two
-**EAS environment variables**, through
-`mobile/app.config.js`, Expo's dynamic config — the `({ config }) => ({ ...config, ... })`
-form Expo calls with the `expo` object it read from `app.json`:
+**The store name.** The app is `dev.fugaro.app` on both stores: the iOS bundle
+identifier and the Android package name. It is committed once, as `APP_ID` in
+`app.config.js` (the owner's ruling of 2026-12-29), so `eas credentials`,
+`eas build` and `eas submit` need nothing exported. **It can never change** once
+the app exists on Play. Two variables override it, for a build under another
+name, and each is checked against its store's own rule:
 
 | Variable | What it is |
 | --- | --- |
 | `FUGARO_IOS_BUNDLE_ID` | the iOS bundle identifier (`expo.ios.bundleIdentifier`): letters (either case), digits and hyphens in two or more dot-separated segments — Apple allows **no underscore** |
-| `FUGARO_ANDROID_PACKAGE` | the Android package name (`expo.android.package`): an application id — two or more dot-separated segments, each **starting with a letter**, letters/digits/underscores only (**no hyphen**). **It can never change** once the app exists on Play, which is why a shape Play would refuse is refused here, while the fix is still free |
+| `FUGARO_ANDROID_PACKAGE` | the Android package name (`expo.android.package`): two or more dot-separated segments, each **starting with a letter**, letters/digits/underscores only (**no hyphen**) |
 
-A third variable holds a value that is public too, and that a build also
-requires: `EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY`, the identity project's Firebase
-web API key (`src/identity/config.js` reads it).
-
-**The owner sets them, once per environment, in the EAS project** — the Expo
-account that owns it, which is the owner's. Both values are the one public
-reverse-DNS name the ruling gives; the commands below write it as
-`<reverse-dns-name>`, because the identity is **not a value this repository
-commits** — not in a build file, and not here — and the pull request that added
-this section carries the two commands with the name in them for the owner to
-paste.
+**The API key.** A build also requires `EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY`, the
+identity project's Firebase web API key (`src/identity/config.js` reads it). It is
+public, but it has the shape secret scanners refuse, so it stays an EAS
+environment variable. `eas credentials` and `eas submit` do not ask for it.
 
 ```sh
 # --- as the owner, signed in as the Expo account that owns the EAS project ---
-IDENTITY='<the reverse-DNS identity>'   # one name for both stores (the 2026-10-19 ruling)
 IDENTITY_API_KEY='<the identity project web API key>'
-# All three environments: each build profile names the one it reads (eas.json),
-# so whichever profile is built, the variables are there.
+# All three environments: each build profile names the one it reads (eas.json).
 for env in development preview production; do
-  eas env:set --environment "$env" --name FUGARO_IOS_BUNDLE_ID --value "$IDENTITY" --visibility plaintext
-  eas env:set --environment "$env" --name FUGARO_ANDROID_PACKAGE --value "$IDENTITY" --visibility plaintext
   eas env:set --environment "$env" --name EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY --value "$IDENTITY_API_KEY" --visibility plaintext
+done
+# The release workflow masks these two names, and stops when `production` lacks one.
+for name in FUGARO_IOS_BUNDLE_ID FUGARO_ANDROID_PACKAGE; do
+  eas env:set --environment production --name "$name" --value dev.fugaro.app --visibility plaintext
 done
 ```
 
 `eas env:set` is the current EAS CLI command; `eas env:create` and
-`eas env:update` are hidden and print a deprecation warning, so they are not
-named here (the refusal messages in `app.config.js` name the same command).
+`eas env:update` are hidden and print a deprecation warning.
 
-`--visibility plaintext` is deliberate and is not a mistake to correct: these
-are public identifiers, not credentials, and a value that is not secret gains
-nothing from being hidden and loses the readability that makes a wrong one
-obvious. **No credential goes into an environment variable, a profile or a
-file of this repository** — the signing keys and the store credentials stay on
+`--visibility plaintext` is deliberate: these values are public, and a wrong one
+is easier to see. **No credential goes into an environment variable, a profile or
+a file of this repository** — the signing keys and the store credentials stay on
 the EAS project (server-side, under the owner's account) or on the owner's own
 machine, and `eas.json` names no key, no key path and no credential file
 (`src/eas-config.test.js` walks it for exactly that).
 
 ```sh
 # --- as the owner, at your own terminal: Check 89 (P4.4), owner-run ---
-# `eas-cli` resolves app.config.js LOCALLY before it uploads anything, and it
-# needs both identities there (to configure credentials and to submit) --
-# `EAS_BUILD` is set by the build worker, not by the CLI. So export them for
-# these commands; the value is the public identity, and the EAS environment of
-# the profile carries it again on the worker.
-export FUGARO_IOS_BUNDLE_ID='<the reverse-DNS identity>'
-export FUGARO_ANDROID_PACKAGE="$FUGARO_IOS_BUNDLE_ID"
 eas build --platform all --profile internal --non-interactive
 eas submit --platform ios --profile internal --latest
 eas submit --platform android --profile internal --latest
@@ -334,33 +313,21 @@ made from). `development` is a dev client on internal distribution and
 `preview` is an internal-distribution build — neither reaches a store — and
 each profile
 names the EAS environment it builds with (`development`, `preview`, and
-`production` for `internal`), which is why the variables are created in all
+`production` for `internal`), which is why the API key is created in all
 three above: a profile that named none would resolve EAS's default environment
 instead.
 
 **The submit step, on your own machine.** `eas build` uploads nothing to a
-store: the submission is `eas submit`, and **it needs the two identities in that
-shell as well**. `eas submit` resolves `app.config.js` in its own process, where
-`EAS_BUILD` is unset (above), and on your machine it reads no EAS environment at
-all — the `internal` profile's variables live in the EAS project's `production`
-environment, which EAS loads for a *build job* and not for a local command. So
-without them the submit stops before it uploads anything, with
-`Specify ios.bundleIdentifier`; the owner's first submission (2026-10-20) hit
-exactly that. Two ways to run it, and they are the same command:
+store: the submission is `eas submit`, and it needs nothing exported.
 
 ```sh
-# --- as the owner, at your own terminal: the submit, two ways ---
-FUGARO_IOS_BUNDLE_ID=<the reverse-DNS identity> \
-FUGARO_ANDROID_PACKAGE=<the reverse-DNS identity> \
-  eas submit --profile internal --platform ios            # ... and --platform android
-# or, with the environment the profile names loaded into this one command:
-eas env:exec production 'eas submit --profile internal --platform ios'
+# --- as the owner, at your own terminal ---
+eas submit --profile internal --platform ios            # ... and --platform android
 ```
 
 `--latest` — the flag the Check 89 block above uses — submits the profile's most
-recent finished build instead of asking which build; the two forms just above
-are the same command without it. **Neither form has been run from this
-repository**, and no agent runs either: the submission is the owner's (D120,
+recent finished build instead of asking which build. **Neither form has been run
+from this repository**, and no agent runs either: the submission is the owner's (D120,
 Check 89). What follows is what the stores do with the upload.
 
 **After the iOS upload: TestFlight.** The submission is not the install — Apple
@@ -400,22 +367,15 @@ wording and whether the internal-testing track needs anything else are read off
 Google's documentation and from the owner's console, **not observed here**, and
 they are on the unverified list below with the rest of the store path.
 
-**What `app.config.js` refuses, and what it does not ask for.** Under a build —
-`EAS_BUILD` is set on EAS's build servers, or the owner asks for the same check
-locally with `FUGARO_REQUIRE_IDS=1` — a variable that is missing or malformed
-is a **thrown error naming the variable and the fix**, so a build cannot
-quietly produce an artifact with no identity or with a typo'd one; the message
-describes the shape **that store** requires and **never repeats the value** (a
-build log is the last place a mistyped variable should print). With neither
-switch set — a developer's `expo start`, and `npm test` — **nothing is
-required**, so no store account is needed to run anything here; a variable that
-is set is still validated and used (that is the state `eas-cli` resolves the
-file in, above), and a static identity planted in `app.json` is dropped rather
-than passed through, so the file stays the single site for them. **The native
-config files are required by the same two switches**, with one difference: when
-that check runs, `EAS_BUILD_PLATFORM` narrows it to the platform EAS named — so
-`FUGARO_REQUIRE_IDS=1` on its own, and any build whose environment names no
-platform (which is what `eas-cli`'s local resolution looks like), requires
+**What `app.config.js` refuses, and what it does not ask for.** A store name
+variable that is set and malformed is a **thrown error naming the variable and
+the fix**, in every state; the message describes the shape **that store**
+requires and **never repeats the value**. Under a build — `EAS_BUILD` is set on
+EAS's build servers, or the owner asks for the same checks locally with
+`FUGARO_REQUIRE_IDS=1` — the API key and the native config files are required
+too. With neither switch set (`expo start`, `npm test`, and `eas-cli`'s own local
+resolution) **nothing is required**. `EAS_BUILD_PLATFORM` narrows the file check
+to the platform EAS named: a build whose environment names no platform requires
 **both** files, while one naming `android` requires only Android's. The file
 reads the two identities, the identity project's API key (checked, never written
 to the config), the two native config variables, the two switches and that
@@ -1740,24 +1700,18 @@ because a phrase was expected.
   no device. So a **native** iOS or Android build — the pods, the Gradle
   modules, the config plugins, the signing — is unverified, and so is a
   submission to either store: both need the owner's Expo, Apple and Google
-  accounts, and no agent runs them (D120, Check 89 is owner-run). The two
-  identities, too, are exercised only as values this repository validates: a
-  bundle was exported here with **test** values in the shell, and no build has
-  ever read the owner's real ones.
+  accounts, and no agent runs them (D120, Check 89 is owner-run).
   **This includes P4.4's two files**: `app.config.js` is exercised as a
   function of a base config and an environment (which is what its tests call
   it with), and **Expo's own loader has read it — as of this task, and only with
-  the CLI's own reads**: with both variables exported in the shell,
-  `npx expo config --type public --json` returns
-  `ios.bundleIdentifier = com.example.testapp` and
-  `android.package = com.example.testapp` — the values the two variables held,
-  resolved through this file, which is what proves the `({ config }) =>` form
+  the CLI's own reads**: with neither variable set,
+  `npx expo config --type public --json` returns `dev.fugaro.app` for
+  `ios.bundleIdentifier` and `android.package`, which is what proves the `({ config }) =>` form
   and the ESM `export default` are what `@expo/config`'s `evalConfig` calls (it
   resolves `result.default` and calls it with the `app.json` `expo` object as
   `config`, `Config.ts`). `npx expo export` reads the same file the same way.
   What is still unverified is the rest of the path: **no `expo start` and no
-  `eas build`** have resolved it, and the value that has been through the loader
-  is a shell test value, never the owner's own identity.
+  `eas build`** have resolved it.
   `eas.json` is parsed and asserted as JSON; **no `eas` command
   has been run**, so the profiles are as correct as the register's text says
   they must be and not as correct as a build would show — including the two
@@ -1765,9 +1719,9 @@ because a phrase was expected.
   `app.config.js` in its own process before uploading, and that a profile's
   `environment` is the environment its build job reads). The first of the two
   **was observed on 2026-10-20**, by the owner's first submission: `eas submit`
-  stopped with `Specify ios.bundleIdentifier` until the two variables were in the
-  shell, which is the CLI resolving the config locally with `EAS_BUILD` unset
-  ("the submit step", above) — the values, the builds and the submission itself
+  stopped with `Specify ios.bundleIdentifier`, before the name was committed,
+  which is the CLI resolving the config locally with `EAS_BUILD` unset — the
+  builds and the submission itself
   are still the owner's, and none of that ran here. The second (a profile's
   `environment` reaches its build job) is read off Expo's documentation and has
   not been observed anywhere.

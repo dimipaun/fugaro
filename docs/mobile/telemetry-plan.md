@@ -1416,9 +1416,7 @@ line below is a claim this plan makes **without** a source in this tree:
    `FUGARO_REQUIRE_IDS` guard, and the three build profiles — and P7.1 re-reads both files when
    it starts, since a later change to either moves under this plan's sentences.
 5. **The first internal build's environment.** The brief's name for it is the owner's own dev
-   identity, and this plan does not write that value down — the identity fence the app keeps
-   (`mobile/src/app-config.ids.test.js`) reads every file under `docs/mobile/` too. It is
-   not in this tree. Nothing in this plan is built on it, and no task names it as a file.
+   identity, and this plan does not write that value down. Nothing in this plan is built on it, and no task names it as a file.
 6. **The website's privacy statement is quoted, not pinned.** PRs **#689** (`89fecab4`) and
    **#705** (`190b8476`) are merged and the page is read here on `main` at `4d619273`. §8.3
    quotes the two sentences it turns on and describes the page by its parts and its headings

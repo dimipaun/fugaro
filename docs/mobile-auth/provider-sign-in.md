@@ -106,11 +106,9 @@ nothing in this tree checks for and no convergence repairs.
 
 ### 2.4 The email link, the action URL and the link artifacts
 
-This is the row D228 refused by name, and the refusal is cheap for one reason: **the app commits no
-identity**, and the artifacts need one. `mobile/app.json` carries no `ios.bundleIdentifier` and no
-`android.package`; `mobile/app.config.js`'s `resolveConfig` builds both from `ID_VARIABLES` at build
-time; and `mobile/src/app-config.test.js` asserts that no reverse-DNS identity is committed
-(D125 — the app is its own artifact and the identity is the owner's).
+This is the row D228 refused by name. When it did, the app committed no identity, and the artifacts
+need one. Since 2026-12-29 `mobile/app.config.js` commits the app's one store name; `resolveConfig` uses it, and
+`ID_VARIABLES` override it.
 
 So an email link's action URL and its App Links/Universal Links artifacts are **per-project public
 artifacts keyed by an identity this repository deliberately does not hold**: `assetlinks.json` and

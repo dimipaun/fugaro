@@ -1,11 +1,11 @@
 // Builds join.fugaro.dev into dist/: the invitation page, the two files that let
 // the iPhone and Android apps open its links, and the page that deletes an
-// account. The app's identifiers and the identity project's API key are never
-// committed, so they come from the environment and a bad one stops the build.
+// account. The values that are not committed come from the environment, and a
+// missing or malformed one stops the build.
 import { cpSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-import { API_KEY_PATTERN, IDENTITY_API_KEY_VARIABLE, ID_VARIABLES, isIdentifier } from '../mobile/app.config.js'
+import { API_KEY_PATTERN, IDENTITY_API_KEY_VARIABLE, storeId } from '../mobile/app.config.js'
 import { IDENTITY_SERVICE } from '../mobile/src/identity/config.js'
 
 const TEAM_ID = /^[A-Z0-9]{10}$/
@@ -21,8 +21,8 @@ function read(env, name, valid, shape) {
 /** The two association files, by the path each is served at. */
 export function associationFiles(env) {
   const team = read(env, 'FUGARO_APPLE_TEAM_ID', (v) => TEAM_ID.test(v), 'the 10-character Apple team id')
-  const bundle = read(env, ID_VARIABLES.ios, (v) => isIdentifier(v, 'ios'), 'the iOS bundle identifier')
-  const pkg = read(env, ID_VARIABLES.android, (v) => isIdentifier(v, 'android'), 'the Android package name')
+  const bundle = storeId('ios', env)
+  const pkg = storeId('android', env)
   const fingerprints = read(
     env,
     'FUGARO_ANDROID_CERT_SHA256',
