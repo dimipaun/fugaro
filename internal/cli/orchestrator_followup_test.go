@@ -78,6 +78,9 @@ func TestOrchestratorFollowUpTask(t *testing.T) {
 		got.CompressionOff || got.OwnerRuled != "" || got.RunBranch != "" || got.External != "" {
 		t.Fatalf("task carries a chain field: %+v", got)
 	}
+	if launchRecordOf(t, f.cloudFixture, fuID).PersonInstructed {
+		t.Error("the daemon's launch says a person's own words asked for it")
+	}
 	if n := len(f.run.Executions()); n != 1 {
 		t.Fatalf("%d executions", n)
 	}
