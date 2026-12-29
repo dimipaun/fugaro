@@ -61,6 +61,7 @@
      "internal/runner/followup.go",
      "internal/runner/session.go",
      "internal/runner/rebase.go",
+     "internal/runner/runner.go",
      "internal/runstore/runstore.go",
      "schemas/result.schema.json",
      "schemas/schemas_test.go",
@@ -87,6 +88,8 @@
      "internal/runner/followup.go",
      "internal/runner/rebase.go",
      "internal/runner/prflow.go",
+     "internal/runner/suspend.go",
+     "internal/runner/runner.go",
      "plugin/skills/working/reference/followup.md"
     ]
    }
@@ -105,10 +108,11 @@
      "internal/runner/personfindings_test.go",
      "internal/runner/triage_stage.go",
      "internal/runner/outcome.go",
-     "internal/runner/runner.go",
      "internal/runstore/runstore.go",
      "internal/runstore/runstore_test.go",
-     "schemas/result.schema.json"
+     "schemas/result.schema.json",
+     "internal/cli/followups.go",
+     "internal/cli/followups_test.go"
     ]
    }
   }
@@ -117,7 +121,7 @@
   {
    "task": "T4",
    "needs": "T3",
-   "reason": "it checks the list T3 builds, and shares followup.go and rebase.go"
+   "reason": "it checks the list T3 builds, and shares followup.go, rebase.go and runner.go"
   },
   {
    "task": "T4",
