@@ -160,8 +160,8 @@ const CONTRACT_SCREENS = Object.freeze({
   ),
   mobile_disabled: screen(
     'mobile_disabled',
-    'Mobile access is off',
-    'This project hasn’t switched the mobile app on. Ask an admin to enable it.',
+    'Phone access is off',
+    'Phone access is turned off for this project. Ask an admin.',
   ),
   invite_expired: screen('invite_expired', 'Invitation expired', 'This invitation has expired. Ask your admin for a new one.'),
   invite_used: screen(

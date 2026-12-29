@@ -520,8 +520,8 @@ const (
 // C1 of docs/craft-model-lists/ adds seven rows and none of the named half: a
 // craft's `models`, in `crafts` and in an engine.
 const (
-	cfmRegistryRows   = 624
-	cfmAllowlistNamed = 151
+	cfmRegistryRows   = 625
+	cfmAllowlistNamed = 152
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {
@@ -832,6 +832,8 @@ func TestDocsConfigManagementRelativeCitationsResolve(t *testing.T) {
 //
 // The ladder's switch adds two rows, both by prefix: `escalation.enabled` and
 // `escalation.merge_rules`.
+//
+// Phone access adds one row and one named: `mobile.enabled`.
 //
 // It counts through the same predicate the write path uses, so the test and the
 // command cannot disagree about what "the allowlist carries" means: the three

@@ -1715,13 +1715,10 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// The mobile block is the project's own answers to the pairing surface (P6
 	// of docs/mobile-identity-pairing, D2796, O9), and no key of this machine's
 	// config states them: the node is the only place they live, so a publish
-	// keeps the block it finds — a project whose owner turned pairing off, or
-	// chose to store nothing in the identity project, keeps that decision
-	// through a publish from any machine. A node that carries no block is one
+	// keeps the block it finds — a project whose owner chose to store nothing in
+	// the identity project keeps that decision through a publish from any machine. A node that carries no block is one
 	// published before the key existed, and O9's answer is that the update
-	// writes the default on when it publishes: MobileForPublish is that rule,
-	// and it is the whole of what makes the pairing route answer after `fugaro
-	// update` and answer `mobile_disabled` before it (F40). It is written
+	// writes the default when it publishes: MobileForPublish is that rule. It is written
 	// outside the `old != nil` guard above for the craft members' reason: the
 	// node's own block is one of its two sources, and the other is the default
 	// a node that carries none is written with, so a first publish and an
@@ -3337,7 +3334,7 @@ func printPolicyDiff(out io.Writer, old, new *projectpolicy.Policy, sources map[
 	// The mobile block is kept too (P6 of docs/mobile-identity-pairing,
 	// D2796), and the line is the two above it: no key of this machine's config
 	// states it, so a block the node carries is unchanged and no +/- line above
-	// mentions it — and a person who turned pairing on, or off, or chose to
+	// mentions it — and a person who chose to
 	// store nothing in the identity project, would read that silence as "it is
 	// gone". A node that carries none is written the default block (O9), and
 	// that is the diff's own `mobile` row above: `kept` would be false of a
@@ -3476,11 +3473,10 @@ func issueSyncText(b *projectpolicy.IssueSync) string {
 	return repos
 }
 
-// mobileText is the mobile block as one line, the two above it: the two
-// switches and the members a project that narrowed them writes. Only what the
+// mobileText is the mobile block as one line, the two above it: sync and the members a project that narrowed them writes. Only what the
 // block writes is printed, and each member is printed as the reader answers it
 // (projectpolicy's accessors), so the line says what the pairing route will do
-// and not what a node happens to spell — an absent `enabled` inside a written
+// and not what a node happens to spell — an absent `sync` inside a written
 // block is on, and an absent `accepted_providers` is the default four.
 //
 // The app's crash-report switch is not a member of this block and is not printed
@@ -3491,14 +3487,11 @@ func mobileText(b *projectpolicy.Mobile) string {
 	if b == nil {
 		return "none"
 	}
-	enabled, sync := "off", "off"
-	if b.Enabled == nil || *b.Enabled {
-		enabled = "on"
-	}
+	sync := "off"
 	if b.Sync == nil || *b.Sync {
 		sync = "on"
 	}
-	parts := []string{"pairing " + enabled, "sync " + sync}
+	parts := []string{"sync " + sync}
 	if len(b.AcceptedProviders) > 0 {
 		parts = append(parts, "providers "+strings.Join(b.AcceptedProviders, ", "))
 	}

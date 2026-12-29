@@ -46,7 +46,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
 	"github.com/dimipaun/fugaro/internal/mobileauth"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // The pairing fixture: a project config whose budget backend is the RTDB fake,
@@ -166,14 +165,9 @@ func newPairFixture(t *testing.T, me string, edit ...func(*string, *pairFixture)
 	return f
 }
 
-// pairSeedMobile publishes a policy with the mobile service on or off.
+// pairSeedMobile sets the project's phone-access switch.
 func (f *pairFixture) pairSeedMobile(on bool) {
-	f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.PolicyRulesVersion)
-	f.db.Set(projectpolicy.PathShared(), map[string]any{
-		"version": projectpolicy.Version,
-		"budget":  map[string]any{"mode": "observe", "per_run_usd": 5},
-		"mobile":  map[string]any{"enabled": on},
-	})
+	f.db.Set(mobilesession.EnabledPath, on)
 }
 
 // pairGrant is one stored grant, written as the node holds it: the member the

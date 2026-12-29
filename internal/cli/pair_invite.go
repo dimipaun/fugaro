@@ -20,6 +20,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/mobileauth"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
 	"github.com/dimipaun/fugaro/internal/rtdb"
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // The invitation as a code: `fugaro pair --email <somebody else>` writes a
@@ -193,7 +194,7 @@ func pairConsumerKey(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) 
 		return nil, dbErr(lc, err, false)
 	}
 	if !found || node.V != pairConsumerKeyVersion {
-		return nil, errMobileOff(lc)
+		return nil, userErr("the mobile service of %s is not running yet: run `fugaro update`", safetext.Field(lc.Name))
 	}
 	key, err := base64.RawURLEncoding.Strict().DecodeString(node.PublicKey)
 	if err != nil || len(key) != 32 {

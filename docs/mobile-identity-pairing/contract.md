@@ -87,7 +87,7 @@ which is what an Apple subject id needs.
 | `nonce_expired` | the restore's challenge is already spent, or past its life | the restore route |
 | `strict_new_device_needs_qr` | the project is in strict mode and the device is not one it knows | the restore route |
 | `device_revoked` | the refresh family or the device was revoked | the refresh and restore routes |
-| `mobile_disabled` | mobile is off for this project | the policy |
+| `mobile_disabled` | phone access is off for this project (R18); a refresh refused with it ends nothing, and the phone keeps its session | the policy, and the refresh route |
 | `invite_expired` | the invitation is past its life | the pair and lookup routes |
 | `invite_used` | a phone has already paired with it | the pair and lookup routes |
 | `invite_wrong_account` | it is for another address; it stays usable | the pair and lookup routes |

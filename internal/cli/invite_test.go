@@ -241,8 +241,8 @@ func TestInviteRefusalsWriteNothing(t *testing.T) {
 		want  string
 	}{
 		"closed release":     {func(*testing.T, *pairFixture) { pairInvitesOpen = false }, []string{inviteNew, "--role", "viewer"}, "nobody can be invited"},
-		"mobile off":         {func(_ *testing.T, f *pairFixture) { f.pairSeedMobile(false) }, []string{inviteNew, "--role", "viewer"}, "the mobile service is off for aurora"},
-		"no reply key":       {func(_ *testing.T, f *pairFixture) { f.db.Set(pairConsumerKeyPath, nil) }, []string{inviteNew, "--role", "viewer"}, "the mobile service is off for aurora"},
+		"mobile off":         {func(_ *testing.T, f *pairFixture) { f.pairSeedMobile(false) }, []string{inviteNew, "--role", "viewer"}, "phone access is off for aurora: run `fugaro settings set mobile.enabled true`"},
+		"no reply key":       {func(_ *testing.T, f *pairFixture) { f.db.Set(pairConsumerKeyPath, nil) }, []string{inviteNew, "--role", "viewer"}, "the mobile service of aurora is not running yet"},
 		"new with no role":   {nil, []string{inviteNew}, "add --role"},
 		"unknown role":       {nil, []string{inviteNew, "--role", "owner"}, "must be one of"},
 		"not an address":     {nil, []string{"nobody", "--role", "viewer"}, "nothing was written"},

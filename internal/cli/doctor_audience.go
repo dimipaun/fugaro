@@ -37,7 +37,7 @@ var doctorAudiences = map[string]string{
 		batch-* workspace-* orchestrator-identity* docker orchestrator-state-size default-service-accounts
 		managed-audit run-index-incomplete orphan-project-accounts pools-legacy-open review-signing-orphan
 		base-image cosign build-budget shared-image-cap shared-image-unread spend-drift policy-unknown-keys
-		project-layer* layer-* local-layer-file locations routing-* reviews-due* mobile-sync`,
+		project-layer* layer-* local-layer-file locations routing-* reviews-due* mobile-sync mobile-access`,
 }
 
 // doctorAudienceOf is the audience of a check ID. An unlisted ID is everyone's,

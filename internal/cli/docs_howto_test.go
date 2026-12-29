@@ -21,6 +21,7 @@ var gcpSetupHowTos = []string{
 	"offboarding.md",
 	"retiring-a-workflow.md",
 	"teammates.md",
+	"phone-access.md",
 	"orchestrator-cutover.md",
 	"model-ab-testing.md",
 	"project-skills.md",

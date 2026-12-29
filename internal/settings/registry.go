@@ -601,6 +601,7 @@ func scopeLayers(in config.Scope) []string {
 // names it in full.
 const (
 	docSetup     = "docs/gcp-setup.md"
+	docPhones    = "docs/how-to/phone-access.md"
 	docLayer     = "docs/repo-settings.md"
 	docLocalRuns = "docs/local-runs/reconciliation.md"
 	// docLocations is the record's own document (LP0 of
@@ -1997,6 +1998,9 @@ var cloudRows = []Row{
 	{Key: "caps.defaults.per_day_usd", Layers: []string{LayerCaps}, Merge: Replace, Default: unset("no default cap"), Owner: "budget", Doc: docSetup},
 	{Key: "caps.max_reserve_usd", Layers: []string{LayerCaps}, Merge: Replace, Default: unset("no reserve limit"), Owner: "budget", Doc: docSetup},
 	{Key: "kill.global.on", Layers: []string{LayerCaps}, Merge: Replace, Default: unset("false: no run is stopped"), Owner: "budget", Doc: docSetup},
+	// The phone-access switch is no cap: it is in the same database because the mobile
+	// service reads it on every call.
+	{Key: "mobile.enabled", Layers: []string{LayerCaps}, Merge: Replace, Default: unset("false: no phone can join or connect, and no public mobile service runs"), Owner: "settings set", Doc: docPhones},
 }
 
 // policyRows are the published policy node's own keys (spec §2.1, §2.2): the

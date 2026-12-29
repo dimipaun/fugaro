@@ -43,11 +43,14 @@ type settingsTestSrc struct {
 }
 
 type settingsTestRow struct {
-	Key     string  `json:"key"`
-	Scope   string  `json:"scope"`
-	Value   *string `json:"value"`
-	Wins    string  `json:"wins"`
-	Default struct {
+	Writable bool    `json:"writable"`
+	Owner    string  `json:"owner"`
+	Pending  string  `json:"pending"`
+	Key      string  `json:"key"`
+	Scope    string  `json:"scope"`
+	Value    *string `json:"value"`
+	Wins     string  `json:"wins"`
+	Default  struct {
 		Value  string `json:"value"`
 		Source string `json:"source"`
 		Unset  string `json:"unset"`

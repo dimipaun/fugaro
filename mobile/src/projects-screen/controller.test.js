@@ -229,11 +229,11 @@ test('each project comes back or says why on its own, and can be tried again', a
   await Promise.all([all, again]);
   assert.match(paired.state().notice, /good is back.*unsaved is back, but/);
   assert.match(offers(paired)[0][2], /connection/);
-  assert.match(offers(paired)[1][2], /turned the mobile app off/);
+  assert.match(offers(paired)[1][2], /Phone access is turned off for this project\. Ask an admin\./);
 
   world.back = {};
   await paired.refresh();
-  assert.match(offers(paired)[1][2], /turned the mobile app off/, 'a refresh does not hide it');
+  assert.match(offers(paired)[1][2], /Phone access is turned off for this project\. Ask an admin\./, 'a refresh does not hide it');
   await paired.restore(paired.state().offers[0].key);
   assert.deepEqual(offers(paired).map(([id]) => id), ['off']);
 });
@@ -242,7 +242,7 @@ test('each refusal has its own true sentence, short enough to read', async () =>
   const says = {
     not_a_member: /no longer has access/,
     strict_new_device_needs_qr: /admin to approve each phone/,
-    mobile_disabled: /turned the mobile app off/,
+    mobile_disabled: /Phone access is turned off for this project\. Ask an admin\./,
     provider_not_accepted: /way this account signs in/,
     network: /connection/,
     'unknown-code': /isn’t working right now/,

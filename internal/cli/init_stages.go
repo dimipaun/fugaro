@@ -1170,6 +1170,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 		}
 	}
 	e.revokeMobileSigner(ctx)
+	e.finishMobileChoice(ctx)
 	e.tailStep(macSweepStep, func() { e.retireOrphanedMACKeys(ctx) })
 	// And D3325's: every workflow secret's project copy moves into the
 	// `fugaro_p_` grammar the intake writes and the credentials service serves,

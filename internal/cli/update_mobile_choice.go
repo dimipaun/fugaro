@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"cloud.google.com/go/kms/apiv1"
 	"cloud.google.com/go/kms/apiv1/kmspb"
@@ -19,34 +18,32 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox"
+	"github.com/dimipaun/fugaro/internal/mobilesession"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
-// Whether the project runs the public mobile service is one fact of the project,
-// and an owner records it in one machine's tfvars. It is shared as a bool in the
-// installation's database, which every updater already reads and writes, so an
-// off holds on every machine. This machine also keeps the value it last agreed
-// on, beside its tfvars: a switch that differs from it is one its owner edited
-// since, and one that does not is only a copy.
+// Whether the project runs the public mobile service is its phone-access switch
+// (mobile_switch.go). This machine's tfvars only carry what the switch says to the
+// apply. Until 0.53.0 the choice was the tfvars', with a separate off in the
+// published policy: the first update that finds no switch turns those into one.
 
-// mobileWantedPath is the project's shared record: true, false, or absent for
-// nobody having chosen. No client reads config/admin; an updater does by IAM.
-const mobileWantedPath = "config/admin/mobile/service/wanted"
+// The two places an older release kept an off, deleted once the switch is written.
+const (
+	oldMobileWantedPath = "config/admin/mobile/service/wanted"
+	oldMobilePolicyPath = "config/policy/shared/mobile/enabled"
+)
 
-// mobileAgreedFile is this machine's last agreed value, in the installation's
-// workdir and so exactly as old as the tfvars it is compared with.
-const mobileAgreedFile = "mobile-service-agreed.json"
-
-// mobileChoice is a run's reading of the record, made before its first plan and
+// mobileChoice is a run's reading of the switch, made before its first plan and
 // again before the service's own step.
 type mobileChoice struct {
 	settled bool
-	// unread is why the record could not be read: the run then neither creates
+	// unread is why the switch could not be read: the run then neither creates
 	// nor removes the service.
 	unread error
 	// wanted is nil where nobody has chosen.
 	wanted *bool
-	// publish is a choice of this machine's owner the record does not hold yet.
+	// publish is a wanted taken from an older release, which no switch holds yet.
 	publish bool
 	etag    string
 }
@@ -54,30 +51,24 @@ type mobileChoice struct {
 // off reports a service the project is known to want off.
 func (c mobileChoice) off() bool { return c.unread == nil && c.wanted != nil && !*c.wanted }
 
-func (c mobileChoice) word() string {
-	if *c.wanted {
-		return "on"
+// importedMobileChoice is an older release's choice: any off anyone wrote wins, and
+// an on counts only where the public service already runs, so an update never opens
+// one that nobody chose with the switch.
+func importedMobileChoice(running bool, choices ...*bool) *bool {
+	for _, c := range choices {
+		if c != nil && !*c {
+			return c
+		}
 	}
-	return "off"
+	if running {
+		return &running
+	}
+	return nil
 }
 
-// decideMobileChoice is the one rule: an edit since the last agreement wins, then
-// the shared record, then what this machine alone records.
-func decideMobileChoice(local, agreed, shared *bool) (wanted *bool, publish bool) {
-	edited := local != nil && agreed != nil && *local != *agreed
-	firstWord := local != nil && agreed == nil && shared == nil
-	if edited || firstWord {
-		return local, shared == nil || *shared != *local
-	}
-	if shared != nil {
-		return shared, false
-	}
-	return local, false
-}
-
-// settleMobileChoice puts the project's choice in the root's tfvars before
-// anything is planned from them. An installation with no database of its own has
-// nowhere to share one and goes by its tfvars.
+// settleMobileChoice puts the switch in the root's tfvars before anything is
+// planned from them. An installation with no database of its own has no switch and
+// goes by its tfvars.
 func (r *initRun) settleMobileChoice(ctx context.Context, wd *infra.Workdir, lc *localcfg.Config) error {
 	fail := func(err error) error {
 		return userErr("settling the mobile service in the installation's %s: %v", infra.VarsFile, err)
@@ -86,114 +77,142 @@ func (r *initRun) settleMobileChoice(ctx context.Context, wd *infra.Workdir, lc 
 	if err != nil {
 		return fail(err)
 	}
+	local, err := infra.MobileServiceSwitch(doc)
+	if err != nil {
+		return fail(err)
+	}
 	c := &r.mobileChoice
-	agreedPath := filepath.Join(wd.Dir, mobileAgreedFile)
 	if !c.settled {
 		if lc == nil || rulesUnavailable(lc) != "" {
 			return nil
 		}
-		local, err := infra.MobileServiceSwitch(doc)
+		running, err := infra.MobileServiceRunning(doc)
 		if err != nil {
 			return fail(err)
 		}
 		c.settled = true
-		shared, etag, err := r.sharedMobileChoice(ctx, lc)
-		if err != nil {
-			c.unread = err
+		if c.unread = r.readMobileChoice(ctx, lc, local, running); c.unread != nil {
 			return nil
 		}
-		agreed := readMobileAgreed(agreedPath)
-		c.etag = etag
-		c.wanted, c.publish = decideMobileChoice(local, agreed, shared)
-		if agreed == nil && local != nil && *local != *c.wanted {
-			r.warn(fmt.Sprintf("the project's mobile service is %s, so this machine's %s: %t was replaced; set it again to change it for all",
-				c.word(), infra.MobileServiceKey, *local))
-		}
 	}
-	if c.wanted == nil {
+	if c.unread != nil {
 		return nil
 	}
-	next, err := infra.SetMobileServiceSwitch(doc, *c.wanted)
-	if err != nil {
+	next, err := infra.SetMobileServiceSwitch(doc, c.wanted)
+	if err != nil || bytes.Equal(next, doc) {
+		if err != nil {
+			return fail(err)
+		}
+		return nil
+	}
+	if local != nil && *local {
+		if c.wanted == nil {
+			fmt.Fprintf(r.w, "%s no longer starts the mobile service: fugaro settings set %s true\n", infra.MobileServiceKey, mobileEnabledKey)
+		} else {
+			fmt.Fprintln(r.w, "phone access is off, so this update removes the public mobile service")
+		}
+	}
+	if err := wd.WriteVars(next); err != nil {
 		return fail(err)
-	}
-	if !bytes.Equal(next, doc) {
-		if err := wd.WriteVars(next); err != nil {
-			return fail(err)
-		}
-	}
-	// A choice still to publish is agreed on once it is.
-	if !c.publish {
-		if err := writeMobileAgreed(agreedPath, *c.wanted); err != nil {
-			return fail(err)
-		}
 	}
 	return nil
 }
 
-// sharedMobileChoice reads the project's record, nil for none.
-func (r *initRun) sharedMobileChoice(ctx context.Context, lc *localcfg.Config) (*bool, string, error) {
+// readMobileChoice reads the switch, or what an older release left where the
+// project has none. Any of it that cannot be read fails the whole reading: a missed
+// off would leave the service running.
+func (r *initRun) readMobileChoice(ctx context.Context, lc *localcfg.Config, local *bool, running bool) error {
 	db, err := r.ownMobileDatabase(ctx, lc)
 	if err != nil {
-		return nil, "", err
+		return err
 	}
-	var raw json.RawMessage
-	etag, found, err := db.GetETag(ctx, mobileWantedPath, &raw)
-	if err != nil || !found {
-		return nil, etag, err
+	c := &r.mobileChoice
+	s, err := readMobileSwitch(ctx, db)
+	if err != nil {
+		return err
 	}
-	var on *bool
-	if err := json.Unmarshal(raw, &on); err != nil {
-		return nil, "", fmt.Errorf("%s is not true or false", mobileWantedPath)
+	c.etag, c.wanted = s.etag, s.chosen
+	if c.wanted != nil {
+		return nil
 	}
-	return on, etag, nil
+	older := []*bool{local, nil, nil}
+	for i, path := range []string{oldMobileWantedPath, oldMobilePolicyPath} {
+		if _, err := db.Get(ctx, path, &older[i+1]); err != nil {
+			return err
+		}
+	}
+	c.wanted = importedMobileChoice(running, older...)
+	c.publish = c.wanted != nil
+	return nil
 }
 
-// landMobileChoice publishes this machine's own choice, before the apply that
-// acts on it so that no other machine undoes that apply meanwhile. A failure is a
-// warning: the next update finds the same edit.
-func (r *initRun) landMobileChoice(ctx context.Context, wd *infra.Workdir, lc *localcfg.Config) {
+// landMobileChoice writes the switch an older release's choice became, before the
+// apply that acts on it. A failure is a warning: the next update finds it again.
+func (r *initRun) landMobileChoice(ctx context.Context, lc *localcfg.Config) {
 	c := &r.mobileChoice
 	if !c.publish || r.o.planOnly || r.ungatedAgent() {
 		return
 	}
-	c.publish = false
 	db, err := r.ownMobileDatabase(ctx, lc)
 	if err == nil {
-		err = db.PutIfMatch(ctx, mobileWantedPath, c.etag, *c.wanted)
-	}
-	if err == nil {
-		err = writeMobileAgreed(filepath.Join(wd.Dir, mobileAgreedFile), *c.wanted)
+		err = db.PutIfMatch(ctx, mobilesession.EnabledPath, c.etag, *c.wanted)
 	}
 	if err != nil {
-		r.warn(fmt.Sprintf("turning the mobile service %s was not shared with other machines; the next update tries again: %s", c.word(), safetext.FieldErr(err)))
+		r.warn(fmt.Sprintf("the project's phone-access switch was not written; the next update tries again: %s", safetext.FieldErr(err)))
+		return
 	}
+	c.publish = false
+}
+
+// finishMobileChoice deletes what older releases kept beside the switch, and
+// records a service the update removed. It runs after the applies: a mobile service
+// of 0.52.0 still obeys the policy's own off until it is gone.
+func (e *initEngine) finishMobileChoice(ctx context.Context) {
+	c := e.r.mobileChoice
+	if e.mobileTailHeld() || e.r.declined != "" || !c.settled || c.unread != nil || c.publish {
+		return
+	}
+	err := func() error {
+		db, err := e.r.ownMobileDatabase(ctx, e.lc)
+		if err != nil {
+			return err
+		}
+		for _, path := range []string{oldMobileWantedPath, oldMobilePolicyPath} {
+			var old json.RawMessage
+			etag, found, err := db.GetETag(ctx, path, &old)
+			if err == nil && found {
+				err = db.PutIfMatch(ctx, path, etag, nil)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		if !c.off() {
+			return nil
+		}
+		return setMobileServing(ctx, db, false)
+	}()
+	if err != nil {
+		e.r.warn(oneLineCLI("the records of an older phone-access choice stay until the next update: " + err.Error()))
+	}
+}
+
+// setMobileServing records on the deployment node whether the service runs, for a
+// reader that compares it with the switch. An installation that never deployed it
+// has no node, and gets none.
+func setMobileServing(ctx context.Context, db *rtdb.Client, on bool) error {
+	node := map[string]any{}
+	etag, found, err := db.GetETag(ctx, mobileDeploymentPath, &node)
+	if err != nil || !found || node["serving"] == on {
+		return err
+	}
+	node["serving"] = on
+	return db.PutIfMatch(ctx, mobileDeploymentPath, etag, node)
 }
 
 // ungatedAgent reports an agent's session on a project that is not managed.
 func (r *initRun) ungatedAgent() bool {
 	return agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway()
-}
-
-// readMobileAgreed is the value at path, nil for none: a file nobody can read is
-// a machine that has agreed on nothing yet.
-func readMobileAgreed(path string) *bool {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	var on *bool
-	if json.Unmarshal(b, &on) != nil {
-		return nil
-	}
-	return on
-}
-
-func writeMobileAgreed(path string, on bool) error {
-	if have := readMobileAgreed(path); have != nil && *have == on {
-		return nil
-	}
-	return writeFileAtomic(path, fmt.Appendln(nil, on))
 }
 
 // keepNewerMobile returns the installation's tfvars doc with the service running

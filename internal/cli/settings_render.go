@@ -62,6 +62,7 @@ type settingsJSON struct {
 	Writable    bool              `json:"writable"`
 	Owner       string            `json:"owner"`
 	TargetLayer string            `json:"target_layer"`
+	Pending     string            `json:"pending,omitempty"`
 	Levels      []settingsLevelJS `json:"levels,omitempty"`
 
 	// The eight metadata members (D2908): what a person calls the setting, what
@@ -138,7 +139,11 @@ func writeSettingsTable(w io.Writer, rows []setting, why, name bool) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "KEY\tSCOPE\tVALUE\tWINS\tDEFAULT\tSTATE")
 	for _, s := range rows {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", s.Key, s.Scope, s.Value, s.Wins, s.Default, s.State)
+		state := s.State
+		if s.Pending != "" {
+			state = s.Pending
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", s.Key, s.Scope, s.Value, s.Wins, s.Default, state)
 		if why {
 			for _, l := range s.Levels {
 				layer := l.Layer
@@ -173,6 +178,7 @@ func writeSettingsJSON(w io.Writer, r *settingsRead, rows []setting, now time.Ti
 			Writable:    s.Writable,
 			Owner:       s.Owner,
 			TargetLayer: s.TargetLayer,
+			Pending:     s.Pending,
 		}
 		switch {
 		case s.DefaultValue != "":

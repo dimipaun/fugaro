@@ -14,7 +14,7 @@ import (
 // spec's, so every rewrite of the document carries them (CarriedMobileService)
 // and every plan settles them against the state first (SettleMobileService).
 const (
-	// MobileServiceKey is the switch, the owner's: no run changes a recorded one.
+	// MobileServiceKey carries the project's phone-access switch to the apply.
 	MobileServiceKey    = "enable_mobile_service"
 	mobileServiceHeld   = "mobile_service_held"
 	mobileServiceConfig = "mobile_service_config"
@@ -78,24 +78,41 @@ func MobileServiceSwitch(vars []byte) (*bool, error) {
 	return nil, nil
 }
 
-// SetMobileServiceSwitch returns vars with the switch at on, and vars itself
-// where it already is.
-func SetMobileServiceSwitch(vars []byte, on bool) ([]byte, error) {
+// SetMobileServiceSwitch returns vars with the switch at on, or with none where on
+// is nil, and vars itself where it already is.
+func SetMobileServiceSwitch(vars []byte, on *bool) ([]byte, error) {
 	doc, err := varsDoc(vars)
 	if err != nil {
 		return nil, err
 	}
-	if have, recorded := doc[MobileServiceKey].(bool); recorded && have == on {
+	have, recorded := doc[MobileServiceKey].(bool)
+	switch {
+	case on == nil && !recorded, on != nil && recorded && have == *on:
 		return vars, nil
+	case on == nil:
+		delete(doc, MobileServiceKey)
+	default:
+		doc[MobileServiceKey] = *on
 	}
-	doc[MobileServiceKey] = on
 	return sortedJSON(doc)
 }
 
+// MobileServiceRunning reports whether vars show a public service already deployed:
+// one the last apply made whole, or one the state held at the last plan. A switch
+// someone only typed in shows neither.
+func MobileServiceRunning(vars []byte) (bool, error) {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return false, err
+	}
+	on, _ := doc[MobileServiceKey].(bool)
+	_, held := doc[mobileServiceHeld]
+	return on && !held && doc[mobileServiceConfig] != nil || slices.Contains(mobileHeld(doc), "public"), nil
+}
+
 // MobileServiceWanted reports whether an installation with these vars runs the
-// mobile service: the switch, which the update has set to the project's shared
-// record of it, or, where nothing is recorded, a public service the state
-// already holds. byDefault answers for an installation with neither.
+// mobile service: the switch, which the update has set to the project's own, or,
+// where nobody has chosen, a public service the state already holds. byDefault answers for an installation with neither.
 func MobileServiceWanted(vars []byte, byDefault bool) (bool, error) {
 	doc, err := varsDoc(vars)
 	if err != nil {
@@ -263,7 +280,7 @@ type MobileFacts struct {
 	Prior   InstallationOutputs
 	// OrchestratorStays is a resident orchestrator that keeps the mailbox key.
 	OrchestratorStays bool
-	// Undecided is a project whose shared record could not be read: this
+	// Undecided is a project whose switch could not be read: this
 	// machine's own off then removes nothing.
 	Undecided bool
 }

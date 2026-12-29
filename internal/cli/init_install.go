@@ -2059,7 +2059,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		// A root that is not planned still lands the roles step's writes, as an
 		// empty plan does: a list naming someone just revoked is the list the
 		// last apply carried, so nothing moved here while the node did.
-		r.landMobileChoice(ctx, wd, lc)
+		r.landMobileChoice(ctx, lc)
 		return outs, false, r.landFlaggedLists(ctx)
 	}
 
@@ -2182,7 +2182,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 			// a run whose apply has nothing to do. A pure rename is exactly this run:
 			// the module's variables are unchanged, so the plan is empty, and the
 			// node is the record the migration exists to leave.
-			r.landMobileChoice(ctx, wd, lc)
+			r.landMobileChoice(ctx, lc)
 			return nil, r.landFlaggedLists(ctx)
 		}
 		plan, err := t.Show(ctx, infra.PlanFile)
@@ -2308,7 +2308,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		if err := r.landFlaggedLists(ctx); err != nil {
 			return plan, err
 		}
-		r.landMobileChoice(ctx, wd, lc)
+		r.landMobileChoice(ctx, lc)
 		// Set BEFORE the apply, so a run that fails inside it is one that
 		// reached an apply: what it may have created is state, and the
 		// document that names it must stay the one that is planned.

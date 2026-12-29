@@ -29,6 +29,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
+	"github.com/dimipaun/fugaro/internal/mobilesession"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
@@ -116,7 +117,7 @@ func mobileDeploymentOf(t *testing.T, r *imagesRig) mobileDeployment {
 func TestUpdateMobileConvergesThePreviousVersion(t *testing.T) {
 	r := mobileConvergeRig(t)
 	r.db.Set(rules.PathDevices+"/m~phone", map[string]any{"name": "Pixel", "email": "a@example.com", "role": "admin"})
-	recordMobileService(t, r.imagesRig, true)
+	r.db.Set(mobilesession.EnabledPath, true)
 	run := startRunInFlight(t, r)
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
@@ -124,10 +125,8 @@ func TestUpdateMobileConvergesThePreviousVersion(t *testing.T) {
 	if on := r.tfvars(t)[infra.MobileServiceKey]; on != true {
 		t.Fatalf("%s = %v after the update, want true:\n%s", infra.MobileServiceKey, on, out)
 	}
-	// The choice was in this machine's tfvars alone, as the previous release
-	// kept it, and now the project holds it.
-	if got := r.db.Value(mobileWantedPath); got != true {
-		t.Errorf("the project's record is %v after the update, want true", got)
+	if node, _ := r.db.Value(mobileDeploymentPath).(map[string]any); node["serving"] != true {
+		t.Errorf("the deployment node does not say the service runs: %v", node)
 	}
 	d := mobileDeploymentOf(t, r.imagesRig)
 	if d.Endpoint != mobileTestURL || d.APIKey != fpAPIKey || d.SignerAccount != "fugaro-device-signer@"+initProject+".iam.gserviceaccount.com" {
@@ -159,7 +158,7 @@ func TestUpdateMobileConvergesThePreviousVersion(t *testing.T) {
 	}
 }
 
-// recordMobileService writes the owner's choice into the installation's tfvars.
+// recordMobileService writes the switch into this machine's tfvars, as 0.52.0 did.
 func recordMobileService(t *testing.T, r *imagesRig, on bool) {
 	t.Helper()
 	path := filepath.Join(r.root(), infra.VarsFile)
@@ -240,7 +239,7 @@ func mobileRig(t *testing.T) *imagesRig {
 	r := orchestratorRig(t)
 	rewriteRigConfig(t, r, func(lc *localcfg.Config) { lc.Budget.FirebaseAPIKey = fpAPIKey })
 	mobileOutputs(t, r)
-	recordMobileService(t, r, true)
+	r.db.Set(mobilesession.EnabledPath, true)
 	return r
 }
 
@@ -343,7 +342,7 @@ func TestUpdateMobileCreatesNothingUnasked(t *testing.T) {
 			if off {
 				want = false
 			}
-			if got := r.db.Value(mobileWantedPath); got != want {
+			if got := r.db.Value(mobilesession.EnabledPath); got != want {
 				t.Errorf("the project's record is %v, want %v", got, want)
 			}
 		})
@@ -362,7 +361,8 @@ func TestUpdateMobileSaysWhyItWasNotDeployed(t *testing.T) {
 		"a node that cannot be written": {func(t *testing.T, r *imagesRig) { r.db.Deny(mobileDeploymentPath) }, "its deployment node was not published"},
 		"a database that is not this installation's": {func(t *testing.T, r *imagesRig) {
 			r.db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": "borealis", "gcp_project": "proj-9999", "version": 1})
-		}, "the project's record of it could not be read"},
+			recordMobileService(t, r, true)
+		}, "its switch could not be read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := mobileRig(t)
@@ -468,7 +468,7 @@ func TestUpdateMobileFailureCostsOnlyTheService(t *testing.T) {
 // move in the update whose mobile apply is refused.
 func TestUpdateMobileFailureStopsNoOtherStage(t *testing.T) {
 	r := mobileConvergeRig(t)
-	recordMobileService(t, r.imagesRig, true)
+	r.db.Set(mobilesession.EnabledPath, true)
 	refuseMobileApply(t, r.imagesRig)
 	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 	if !strings.Contains(out, "the organisation policy refuses allUsers") {
@@ -486,9 +486,7 @@ func TestUpdateMobileInTheRunThatFirstDeploysTheCredentialsService(t *testing.T)
 	if err := os.MkdirAll(r.root(), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(r.root(), infra.VarsFile), []byte(`{"enable_mobile_service": true}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	r.db.Set(mobilesession.EnabledPath, true)
 	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{"history_service_account": historyAccount, "history_job": nil})}
 	r.save(t)
 	resolve := resolvePinnedBase
