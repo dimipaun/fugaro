@@ -45,7 +45,10 @@
 #     evidence), `serving_model`, `priced_as` and the token counts — and each
 #     run's record for `cost.model_usd`. THE NUMBER is the routed run's
 #     `cache_read`, recorded first in its own row with the supporting facts
-#     beside it.
+#     beside it. The number is measured only against a baseline: the direct
+#     run's reviewer stage made 2 or more model calls with cache_read > 0, or
+#     the routed run is not launched. The runner puts the diff in the review
+#     prompt, so the task asks for what only other files can show.
 #
 # Usage:      bash scripts/live-checks/check50.sh --sandbox <the sandbox repository checkout>
 #             bash scripts/live-checks/check50.sh --sandbox <path> --dry-run
@@ -71,7 +74,9 @@
 #             before anything was written — and the runs' own branches and pull
 #             requests are left for YOU to decline: this check merges nothing.
 # Costs:      real money on both sides of the comparison — Anthropic tokens on
-#             the direct run and provider credit on the routed one.
+#             the direct run and provider credit on the routed one. The pass of
+#             2026-12-28 recorded model_usd 0.16 (direct) and 0.01 (routed), with
+#             one reviewer call each; expect under 1 USD now (an estimate).
 # Runs:       by YOU. No agent runs any step of it: what it measures is a live
 #             installation, a live policy and live model calls, and it spends
 #             money and writes configuration to measure them. Its own test
@@ -181,6 +186,7 @@ PUBLISHED=no
 PREMISES=yes
 RESTORED=no
 RUN_ID=""
+NO_BASELINE=""
 RUN_REF=""
 RUN_STATUS=""
 RUN_STAGE=""
@@ -1030,6 +1036,12 @@ step_direct_routed() {
     return 0
   fi
   fact direct-run PASS "${RUN_ID} ran the committing task with the switch written via: direct, and NOT ONE of its reviewer stage's ${dcount} model call line(s) carries a route attribute — that absence is the evidence that the call went to Anthropic, and not a missing field: serving_model=${dserved:-unknown}, priced_as=${dpriced:-unpriced}, cache_read=${direct_cache_read:-0}, cache_write_5m=${direct_cache_write:-0}, charged_micros=$(field "$SCRATCH/$key-calls.txt" charged_micros), and the record's cost.model_usd=${direct_model_usd:-0}, cost.reported_usd=$(field "$SCRATCH/$key-record.txt" reported_usd)"
+  if [ "$dcount" -lt 2 ] || [ "${direct_cache_read:-0}" = 0 ]; then
+    NO_BASELINE="the direct run's reviewer stage made ${dcount} model call(s) with cache_read=${direct_cache_read:-0}, and a baseline needs 2 or more calls with cache_read above 0"
+    fact routed-run INFO "not launched: ${NO_BASELINE}"
+    UNMEASURED_KEYS="${UNMEASURED_KEYS:+$UNMEASURED_KEYS }routed-run"
+    return 0
+  fi
   say "the routed run: the switch written via: ${ROUTE} --models ${PIN_ID} and published"
   run_bounded "$CLI_TIMEOUT" routing-routed "$SANDBOX" "$FUGARO_BIN" project routing set claude \
     --via "$ROUTE" --models "$PIN_ID"
@@ -1067,6 +1079,10 @@ step_the_number() {
   local routed_read direct_read
   # A cache_read is the routed run's only if that run carried a route.
   local routed=0
+  if [ -n "$NO_BASELINE" ]; then
+    fact the-number INFO "not measured: ${NO_BASELINE}"
+    return 0
+  fi
   [ "$(field "$SCRATCH/routed-calls.txt" routed)" = "" ] || routed=$(field "$SCRATCH/routed-calls.txt" routed)
   if [ "$routed" = 0 ] || [ ! -f "$SCRATCH/direct-calls.txt" ]; then
     unmeasured the-number "no number was measured: there is no routed run with a routed reviewer line (the rows above say why)"
@@ -1079,17 +1095,20 @@ step_the_number() {
   direct_write=$(field "$SCRATCH/direct-calls.txt" cache_write_5m)
   routed_usd=$(field "$SCRATCH/routed-record.txt" model_usd)
   direct_usd=$(field "$SCRATCH/direct-record.txt" model_usd)
+  local calls
+  calls=$(field "$SCRATCH/routed-calls.txt" count)
+  if [ "${routed_read:-0}" = 0 ] && [ "${calls:-0}" -lt 2 ]; then
+    fact the-number INFO "not measured: the routed run's reviewer stage made ${calls:-0} model call(s), and a cache_read of 0 means something only from 2 or more"
+    UNMEASURED_KEYS="${UNMEASURED_KEYS:+$UNMEASURED_KEYS }the-number"
+    return 0
+  fi
   local conclusion=""
   if [ "${routed_read:-0}" = 0 ] || [ -z "$routed_read" ]; then
     conclusion="the routed run reports NO cache_read at all: a routed Claude senior that never reports one is charged at the full input rate for every token it re-sends, which is the difference between list price and several times list price (docs/project-centric/spec.md §6.2). Task 1b.3's paragraph in docs/multi-model.md gains this number and the switch's help text says what it costs, which is a patch and the owner's call"
   else
     conclusion="the routed run DOES report cache reads: ${routed_read} tokens of its reviewer call came out of the cache rather than being re-sent at the full input rate"
   fi
-  local baseline=""
-  if [ -z "$direct_read" ] || [ "${direct_read:-0}" = 0 ]; then
-    baseline=" The direct run reports ${direct_read:-no} cache_read of its own, and a direct run that reports none is NOT a baseline: that is Claude Code's own behaviour with no rewrite in the path, so a zero there is not the route's doing — the comparison needs a task long enough to make a second call in the same session, which is why both runs carry the committing task"
-  fi
-  fact the-number INFO "THE NUMBER: the routed run's reviewer-stage cache_read = ${routed_read:-0} — ${conclusion}. Supporting facts: the direct run's cache_read=${direct_read:-0} and cache_write_5m=${direct_write:-0}, the routed run's cache_write_5m=${routed_write:-0}, the two records' cost.model_usd ${direct_usd:-0} (direct) and ${routed_usd:-0} (routed), the same committing task both times (${TASK50}), the engine ${ENGINE} pinning ${PIN_ID} and the switch via: ${ROUTE} --models ${PIN_ID}, and the route ${ROUTE_FOUND:-unknown}.${baseline}"
+  fact the-number INFO "THE NUMBER: the routed run's reviewer-stage cache_read = ${routed_read:-0} — ${conclusion}. Supporting facts: the direct run's cache_read=${direct_read:-0} and cache_write_5m=${direct_write:-0}, the routed run's cache_write_5m=${routed_write:-0}, the two records' cost.model_usd ${direct_usd:-0} (direct) and ${routed_usd:-0} (routed), the same committing task both times (${TASK50}), the engine ${ENGINE} pinning ${PIN_ID} and the switch via: ${ROUTE} --models ${PIN_ID}, and the route ${ROUTE_FOUND:-unknown}."
 }
 
 # put_config_back: the operator's config from the copy, checked byte for byte.
@@ -1365,7 +1384,7 @@ finish() {
   done <<<"$facts"
   if [ "$failed" = yes ] && [ "$status" = 0 ]; then status=1; fi
   if [ -n "$UNMEASURED_KEYS" ] && [ "$status" = 0 ]; then
-    say "this run could NOT measure ${UNMEASURED_KEYS// /, }: read the FAIL row(s) above, settle it, and run the check again"
+    say "this run could NOT measure ${UNMEASURED_KEYS// /, }: read the row(s) above, settle it, and run the check again"
     status=2
   fi
   print_block "$facts" "$status"
@@ -1594,7 +1613,7 @@ WORKFLOW=${CHECK50_WORKFLOW:-}
 CLAIM_ID=${CHECK50_CLAIM_ID:-anthropic/claude-sonnet-5.5}
 PIN_ID=${CHECK50_PIN_ID:-claude-sonnet-5-5}
 TASK=${CHECK50_TASK:-'Do not change any file and do not open a pull request. Reply with the single word ok.'}
-TASK50=${CHECK50_TASK50:-'Add a line to README.md that reads "check 50: routed senior probe", and commit it. Do not open a pull request. Reply with the commit hash.'}
+TASK50=${CHECK50_TASK50:-'Add a file check50.md with one line for each of up to five other tracked files (the first in git ls-files order): its path, its line count and its last line. Commit it. Do not open a pull request. Acceptance: every count and line matches the file as it is now; the diff cannot show this, so the reviewer must open each of those files with the Read tool, one call per file, before its verdict.'}
 LOG_VIEW=${CHECK50_LOG_VIEW:-}
 RUN_TIMEOUT=${CHECK50_RUN_TIMEOUT_SECONDS:-3600}
 POLL_SECONDS=${CHECK50_POLL_SECONDS:-15}
