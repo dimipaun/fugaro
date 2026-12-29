@@ -2,6 +2,8 @@ package orchestrator_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -144,6 +146,119 @@ func TestSupersededNoteFitsItsLimit(t *testing.T) {
 	h.tick.Upstream = func(context.Context, string, []string) (*runstore.Record, error) { return runningRecord(pubs...), nil }
 	pair := func(name string) string { return name + " " + long("a") + " is superseded by " + long("b") }
 	wantNote(t, h, pair("one")+", "+pair("two")+"; the release bump will replace it")
-	pubs = pubs[:1]
+	pubs[1].Version, pubs[2].Version = long("a"), long("a")
 	wantNote(t, h, pair("one")+"; the release bump will replace it")
+}
+
+// An optional note must cost a nearly full node neither a question a person
+// needs nor a warning every cycle.
+func TestSupersededNoteYieldsToADeadUpstream(t *testing.T) {
+	// The first size leaves the notes no room at all, the second only past the
+	// target every cycle warns of.
+	for name, size := range map[string]int{
+		"by the cap":    orchestrator.MaxStateBytes - 700,
+		"by the target": orchestrator.CompactTarget - 100,
+	} {
+		t.Run(name, func(t *testing.T) {
+			now := o6Now()
+			a, ai := o6OpenItem("a", upRun, now, now)
+			gone := workItemOf("gone")
+			gone.Phase = orchestrator.PhaseCancelled
+			items, intents := []orchestrator.WorkItem{a, gone}, []orchestrator.Intent{ai}
+			reports := []orchestrator.RunReport{{RunID: upRun, Started: true, PRNumber: 7}}
+			for i := range 8 {
+				id, run := fmt.Sprintf("b%d", i), fmt.Sprintf("20261107-09000%d-bbbb", i)
+				b, bi := o6OpenItem(id, run, now, now)
+				byPublication(&b)
+				bi.PublicationInputs = []orchestrator.PublicationInput{{Name: "lib", Version: "1.0.0-abc", Run: upRun}}
+				items, intents = append(items, b), append(intents, bi)
+				reports = append(reports, orchestrator.RunReport{RunID: run, Started: true})
+			}
+			c := workItemOf("c")
+			c.Context = []string{"owner/repo@item:gone"}
+			s := tickState(t, now, append(items, c), intents)
+			for i := 0; size-orchestrator.StateBytes(s) > 600; i++ {
+				held := workItemOf(fmt.Sprintf("held-%02d", i))
+				held.Phase, held.Brief = orchestrator.PhaseBlocked, "f"
+				s.WorkItems = append(s.WorkItems, held)
+				s.WorkItems[len(s.WorkItems)-1].Brief += strings.Repeat("f", min(size-orchestrator.StateBytes(s), 1000))
+			}
+			s.WorkItems[len(s.WorkItems)-1].Brief += strings.Repeat("f", size-orchestrator.StateBytes(s))
+			h := newHarness(t, s, now)
+			h.reader.reports = reports
+			h.tick.Upstream = func(context.Context, string, []string) (*runstore.Record, error) {
+				return runningRecord(libVersion("1.0.0-def")), nil
+			}
+			for range 2 {
+				if rep := h.step(); len(rep.Overflow) != 0 || rep.Outcome == orchestrator.CycleFailed {
+					t.Fatalf("the cycle ended %q, overflow %+v", rep.Outcome, rep.Overflow)
+				}
+			}
+			got := h.state()
+			if len(got.Decisions) != 1 || itemPhase(t, got, "c") != orchestrator.PhaseBlocked {
+				t.Fatalf("decisions %+v, c is %s, want the question asked", got.Decisions, itemPhase(t, got, "c"))
+			}
+			if b, _ := got.Item("b0"); b.Note != "" {
+				t.Errorf("the note took the node's last room: %q", b.Note)
+			}
+		})
+	}
+}
+
+func TestSupersededNoteStandsWhileAnUpstreamIsUnread(t *testing.T) {
+	now := o6Now()
+	a, ai := o6OpenItem("a", upRun, now, now)
+	a2, a2i := o6OpenItem("a2", "20261107-080000-cccc", now, now)
+	a2.Repo = "owner/second"
+	b, bi := o6OpenItem("b", downRun, now, now)
+	b.PublicationsFrom = []string{"a:lib", "a2:other"}
+	bi.PublicationInputs = []orchestrator.PublicationInput{{Name: "lib", Version: "1.0", Run: upRun}, {Name: "other", Version: "2.0", Run: upRun}}
+	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{a, a2, b}, []orchestrator.Intent{ai, a2i, bi}), now)
+	h.reader.reports = []orchestrator.RunReport{{RunID: upRun, Started: true}, {RunID: a2.RunID, Started: true}, {RunID: downRun, Started: true}}
+	second := func() (*runstore.Record, error) {
+		return runningRecord(runstore.Publication{Name: "other", Version: "2.1", Status: runstore.PublicationPublished}), nil
+	}
+	read := second
+	h.tick.Upstream = func(_ context.Context, repo string, _ []string) (*runstore.Record, error) {
+		if repo == "owner/second" {
+			return read()
+		}
+		return runningRecord(libVersion("1.1")), nil
+	}
+	const both = "lib 1.0 is superseded by 1.1, other 2.0 is superseded by 2.1; the release bump will replace it"
+	wantNote(t, h, both)
+	rev := h.rev()
+	for name, answer := range map[string]func() (*runstore.Record, error){
+		"a failed read":           func() (*runstore.Record, error) { return nil, errors.New("bucket unavailable") },
+		"no record":               func() (*runstore.Record, error) { return nil, nil },
+		"a run not yet published": func() (*runstore.Record, error) { return runningRecord(), nil },
+	} {
+		read = answer
+		wantNote(t, h, both)
+		if h.rev() != rev {
+			t.Errorf("%s: the note was written again", name)
+		}
+	}
+}
+
+func TestSupersededNoteIsCleared(t *testing.T) {
+	bumped := func(w *orchestrator.WorkItem) {
+		w.Phase, w.Bump = orchestrator.PhaseReview, &orchestrator.BumpState{Done: true, Bumped: true}
+	}
+	for name, tc := range map[string]struct {
+		edit func(*orchestrator.WorkItem)
+		now  string
+		note string
+		want string
+	}{
+		"after a bump":                {bumped, "1.0.0-def", noteSecond, ""},
+		"on the newer version":        {func(*orchestrator.WorkItem) {}, "1.0.0-abc", "lib 0.9 is superseded by 1.0.0-abc; the release bump will replace it", ""},
+		"another's note after a bump": {bumped, "1.0.0-def", "ask Ann first", "ask Ann first"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, publish := supersededHarness(t, func(w *orchestrator.WorkItem) { tc.edit(w); w.Note = tc.note })
+			publish(libVersion(tc.now))
+			wantNote(t, h, tc.want)
+		})
+	}
 }

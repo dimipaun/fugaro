@@ -171,12 +171,15 @@ const supersededEnd = "; the release bump will replace it"
 var supersededNoteRE = regexp.MustCompile(`^[a-z0-9-]+ \S+ is superseded by \S+(, [a-z0-9-]+ \S+ is superseded by \S+)*` + supersededEnd + `$`)
 
 // supersededNote names the versions w's launch pinned that its upstreams have
-// since replaced, "" where there is nothing to say or another note stands
-// (R8 of docs/early-publish). It reads only what upstreamState read this cycle.
-func supersededNote(s State, w WorkItem, read map[string]upstreamAnswer) string {
-	if w.Phase != PhaseRunning && w.Phase != PhaseReview || w.Bump != nil && w.Bump.Done ||
-		w.Note != "" && !supersededNoteRE.MatchString(w.Note) {
-		return ""
+// since replaced, "" where none is (R8 of docs/early-publish). It answers false
+// where the note is to be left alone: another's, or an upstream's record does
+// not tell. It reads only what upstreamState read this cycle.
+func supersededNote(s State, w WorkItem, read map[string]upstreamAnswer) (string, bool) {
+	if w.Phase != PhaseRunning && w.Phase != PhaseReview || w.Note != "" && !supersededNoteRE.MatchString(w.Note) {
+		return "", false
+	}
+	if w.Bump != nil && w.Bump.Done {
+		return "", true
 	}
 	pinned := map[string]PublicationInput{}
 	for _, it := range s.Intents {
@@ -191,18 +194,21 @@ func supersededNote(s State, w WorkItem, read map[string]upstreamAnswer) string 
 	for _, e := range w.PublicationsFrom {
 		id, name, _ := strings.Cut(e, ":")
 		in, ok := pinned[name]
-		up, found := s.Item(id)
-		if !ok || !found {
+		if !ok {
 			continue
 		}
+		up, found := s.Item(id)
 		rec := usableIn(up.Phase, read[id].rec)
 		// A run id starts with its time: an older run's version replaces nothing.
-		if rec == nil || rec.RunID < in.Run {
-			continue
+		if !found || rec == nil || rec.RunID < in.Run {
+			return "", false
 		}
 		p, found, err := rec.FindPublication(name)
 		if err != nil || !found || p.Status != runstore.PublicationPublished && p.Status != runstore.PublicationReused ||
-			p.Version == in.Version || !publicationVersionRE.MatchString(p.Version) {
+			!publicationVersionRE.MatchString(p.Version) {
+			return "", false
+		}
+		if p.Version == in.Version {
 			continue
 		}
 		pair := name + " " + in.Version + " is superseded by " + p.Version
@@ -216,9 +222,29 @@ func supersededNote(s State, w WorkItem, read map[string]upstreamAnswer) string 
 		pairs += pair
 	}
 	if pairs == "" {
-		return ""
+		return "", true
 	}
-	return cleanLine(pairs+supersededEnd, MaxNoteRunes)
+	return cleanLine(pairs+supersededEnd, MaxNoteRunes), true
+}
+
+// writeNotes writes the notes the bound node has room for. One is optional, so
+// a refused note is dropped, and none grows the node past the compaction target,
+// where it would take the room of a write that matters.
+func (c *cycle) writeNotes(ctx context.Context, notes []Op) error {
+	next := c.state
+	var kept []Op
+	for _, op := range notes[:min(len(notes), MaxOps)] {
+		ops := append(slices.Clone(kept), op)
+		got, err := Apply(c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
+		if err != nil || stateBytes(got) > max(CompactTarget, stateBytes(next)) {
+			continue
+		}
+		next, kept = got, ops
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	return c.commit(ctx, next)
 }
 
 // upstream holds the bound node's items until their upstreams can be built on,
@@ -231,7 +257,7 @@ func (c *cycle) upstream(ctx context.Context) error {
 		}
 	}
 	read := map[string]upstreamAnswer{}
-	var ops []Op
+	var ops, notes []Op
 	var told []Notification
 	for _, w := range c.state.WorkItems {
 		if w.Phase.Done() || len(w.Upstreams()) == 0 {
@@ -247,15 +273,15 @@ func (c *cycle) upstream(ctx context.Context) error {
 		for _, id := range early {
 			c.cross[earlyKey(w.ID, id)] = ""
 		}
+		if dead == "" {
+			if note, ok := supersededNote(c.state, w, read); ok && note != w.Note {
+				notes = append(notes, Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: w.ID, Note: &note}})
+			}
+			continue
+		}
 		// A full patch leaves the rest to the next cycle; their wait keys above
 		// still hold them.
 		if len(ops) >= MaxOps-1 {
-			continue
-		}
-		if dead == "" {
-			if note := supersededNote(c.state, w, read); note != "" && note != w.Note {
-				ops = append(ops, Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: w.ID, Note: &note}})
-			}
 			continue
 		}
 		id := upstreamDecisionID(w.ID)
@@ -281,7 +307,7 @@ func (c *cycle) upstream(ctx context.Context) error {
 	}
 	c.nodeCross[c.at] = maps.Clone(c.cross)
 	if len(ops) == 0 {
-		return nil
+		return c.writeNotes(ctx, notes)
 	}
 	next, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
 	if err != nil || !ok {
@@ -293,7 +319,7 @@ func (c *cycle) upstream(ctx context.Context) error {
 	for _, n := range told {
 		c.say(ctx, n)
 	}
-	return nil
+	return c.writeNotes(ctx, notes)
 }
 
 func upstreamDecisionID(itemID string) string {
