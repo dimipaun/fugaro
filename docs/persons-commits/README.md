@@ -9,7 +9,7 @@ The daemon does not retry on a pull request that has moved on, and no run undoes
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as approved |
-| [reconciliation.md](reconciliation.md) | Findings F1–F19, decisions D5490–D5492 with the owner's answers, resolutions R1–R10, U1. It wins over the spec |
+| [reconciliation.md](reconciliation.md) | Findings F1–F22, decisions D5490–D5492 with the owner's answers, resolutions R1–R10, U1. It wins over the spec |
 | [implementation-plan.md](implementation-plan.md) | 5 tasks in two slices and two levels |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 

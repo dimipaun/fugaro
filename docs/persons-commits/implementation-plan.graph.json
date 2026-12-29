@@ -60,7 +60,7 @@
      "internal/runner/personcommits_test.go",
      "internal/runner/followup.go",
      "internal/runner/session.go",
-     "internal/runner/rebase.go",
+     "internal/runner/cancelnow.go",
      "internal/runner/runner.go",
      "internal/runstore/runstore.go",
      "schemas/result.schema.json",
@@ -108,6 +108,7 @@
      "internal/runner/personfindings_test.go",
      "internal/runner/triage_stage.go",
      "internal/runner/outcome.go",
+     "internal/runner/report.go",
      "internal/runstore/runstore.go",
      "internal/runstore/runstore_test.go",
      "schemas/result.schema.json",
@@ -121,7 +122,7 @@
   {
    "task": "T4",
    "needs": "T3",
-   "reason": "it checks the list T3 builds, and shares followup.go, rebase.go and runner.go"
+   "reason": "it checks the list T3 builds, and shares followup.go, cancelnow.go and runner.go"
   },
   {
    "task": "T4",
