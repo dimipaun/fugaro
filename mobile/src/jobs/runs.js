@@ -38,7 +38,7 @@
 // what it is -- this phone could not read this project, and "nothing is running
 // here" is the one thing the view must not say about one.
 
-import { assertSessionPort } from '../../../shared/mobile-session/port.js';
+import { assertSessionPort, isEndpoint } from '../../../shared/mobile-session/port.js';
 import { measured, unavailable, usd } from '../feed/index.js';
 import { runDay } from './running.js';
 
@@ -81,14 +81,6 @@ export const RUNS_CODES = Object.freeze({
  * and this read composes the one path the gate would refuse. */
 const SLUG_RE = /^[a-z0-9-]{1,63}$/;
 
-/** The longest database URL, in characters: `shared/mobile-session/port.js`'s
- * own bound for an endpoint, and a URL longer than it names no project. */
-const MAX_DATABASE_URL_LENGTH = 2048;
-
-/** The scheme a database URL must spell: the token is a credential, and one
- * sent over a cleartext scheme is a credential disclosed. */
-const SCHEME = 'https://';
-
 /** A frozen refusal, in the shape the app's modules use. */
 function refuse(code, field) {
   return Object.freeze({ ok: false, code, field });
@@ -100,11 +92,7 @@ function isNode(value) {
 
 /** A project's database URL, one trailing slash removed, or a refusal. */
 function judgeDatabaseUrl(url) {
-  if (typeof url !== 'string' || url.length === 0 || url.length > MAX_DATABASE_URL_LENGTH || /\s/.test(url)) {
-    return refuse(RUNS_CODES.BAD_DATABASE_URL, 'databaseUrl');
-  }
-  const host = url.startsWith(SCHEME) ? url.slice(SCHEME.length) : '';
-  if (host.length === 0 || host.startsWith('/')) return refuse(RUNS_CODES.BAD_DATABASE_URL, 'databaseUrl');
+  if (!isEndpoint(url)) return refuse(RUNS_CODES.BAD_DATABASE_URL, 'databaseUrl');
   return Object.freeze({ ok: true, url: url.endsWith('/') ? url.slice(0, -1) : url });
 }
 

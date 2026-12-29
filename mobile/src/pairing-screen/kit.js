@@ -34,14 +34,14 @@ export function createKit({ React, View, Text, Pressable, status }) {
     const C = scheme === 'light' ? LIGHT : DARK;
     return {
       C,
-      button: (type, label, onPress, primary = false) => h(
+      button: (type, label, onPress, primary = false, spoken = label) => h(
         Pressable,
         {
           type,
           key: type,
           onPress,
           accessibilityRole: 'button',
-          accessibilityLabel: label,
+          accessibilityLabel: spoken,
           style: [STYLES.button, primary ? STYLES.primary : { backgroundColor: C.card, borderColor: C.line }],
         },
         h(Text, { style: [STYLES.label, { color: primary ? '#04121c' : C.ink }] }, label),

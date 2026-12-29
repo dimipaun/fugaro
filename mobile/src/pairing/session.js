@@ -40,6 +40,7 @@
 // the project, and the new seed is written over it there.
 
 import { REFUSAL_CODES, ROUTES, audienceOf } from '../../../shared/mobile-session/index.js';
+import { isEndpoint } from '../../../shared/mobile-session/port.js';
 import { consumerKeyFingerprint, isHttpsEndpoint, isPairedProjectId } from '../continuity/index.js';
 import { ASSERTION_REFUSALS, HTTP_CODES, bounded } from '../identity/index.js';
 import { SESSION_CODES, createProjectSession } from '../session/index.js';
@@ -281,7 +282,7 @@ export function parsePairResponse({ status, body, consumerKeyFingerprint: pinned
   }
   if (!isHttpsEndpoint(parsed.endpoint)) return refuse(PAIR_CODES.BAD_RESPONSE, 'endpoint');
   if (typeof parsed.api_key !== 'string' || parsed.api_key === '') return refuse(PAIR_CODES.BAD_RESPONSE, 'api_key');
-  if (typeof parsed.database_url !== 'string' || parsed.database_url === '') {
+  if (!isEndpoint(parsed.database_url)) {
     return refuse(PAIR_CODES.BAD_RESPONSE, 'database_url');
   }
   if (typeof parsed.role !== 'string' || parsed.role === '') return refuse(PAIR_CODES.BAD_RESPONSE, 'role');

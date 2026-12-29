@@ -99,8 +99,9 @@ async function build(t, { signedIn = [EMAIL], scanner, port = new MemorySecureSt
   const deviceKey = new DeviceKeyStore({ port, ed25519 });
   const projectStore = new ProjectSessionStore(port);
   const list = new PairedListStore({ port });
-  const projects = createPairedProjects({ identities, list, projectStore, deviceKey, fetch });
-  const ports = { identities, assertionFor: createAssertionFor({ identities, fetch }), deviceKey, projectStore, ed25519, fetch };
+  const assertionFor = createAssertionFor({ identities, fetch });
+  const projects = createPairedProjects({ identities, list, projectStore, deviceKey, assertionFor, fetch });
+  const ports = { identities, assertionFor, deviceKey, projectStore, ed25519, fetch };
   const pairing = createPairing({ ports, projects, scanner });
   const seen = [];
   pairing.subscribe(() => seen.push(pairing.state()));
@@ -558,7 +559,7 @@ test('a restart opens the session again from the phone, with no sign-in and one 
   assert.equal(held.session, again.session, 'one session, or the second rotation would end the first');
   assert.equal(held.session.role, 'operator');
   now.routes.refresh = () => ({ status: 200, text: async () => refreshAnswer({ role: 'admin' }) });
-  assert.deepEqual(await now.projects.check(PROJECT), { ok: true, role: 'admin' });
+  assert.equal((await now.projects.check(PROJECT)).role, 'admin');
   assert.deepEqual(now.names(), ['refresh', 'accounts:signInWithCustomToken?key=synthetic-api-key']);
   const [later] = await (await restart(t, now)).projects.all();
   assert.equal(later.session.role, 'admin', 'the next start shows what the project last said');

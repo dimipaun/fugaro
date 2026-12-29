@@ -185,18 +185,20 @@ function checkProjectId(id) {
   if (id.length > MAX_PROJECT_ID_LENGTH || !PRINTABLE_RE.test(id)) refuse(PORT_CODES.BAD_PROJECT_ID, 'project_id');
 }
 
-// The scheme, and then a host: `https://` alone, or `https:///a`, is a string
-// that names no project, and the host's own rules (labels, no userinfo, no IP
-// literal) belong to the pairing payload's parser (M2), which reads a QR as
-// hostile input.
-const SCHEME = 'https://';
+// `https`, a host, a port and a plain path, spelled so that every URL parser reads
+// the same host. An allow-list, because the parsers differ exactly on the rest:
+// in `https://a\@b` one reads the host `a` and Apple's reads `b`.
+const ENDPOINT_RE = /^https:\/\/[A-Za-z0-9][A-Za-z0-9.-]{0,252}(:[0-9]{1,5})?(\/[A-Za-z0-9._~/-]*)?$/;
+const DOT_SEGMENT_RE = /\/\.\.?(\/|$)/;
+
+/** May a project's or a service's `endpoint` be stored, read or sent to? The one rule for all of them. */
+export function isEndpoint(endpoint) {
+  return typeof endpoint === 'string' && endpoint.length <= MAX_ENDPOINT_LENGTH && ENDPOINT_RE.test(endpoint) && !DOT_SEGMENT_RE.test(endpoint);
+}
 
 function checkEndpoint(endpoint) {
   if (typeof endpoint !== 'string') refuse(PORT_CODES.BAD_TYPE, 'endpoint');
-  const host = endpoint.startsWith(SCHEME) ? endpoint.slice(SCHEME.length) : '';
-  if (host.length === 0 || host.startsWith('/') || endpoint.length > MAX_ENDPOINT_LENGTH || !PRINTABLE_RE.test(endpoint)) {
-    refuse(PORT_CODES.BAD_ENDPOINT, 'endpoint');
-  }
+  if (!isEndpoint(endpoint)) refuse(PORT_CODES.BAD_ENDPOINT, 'endpoint');
 }
 
 function checkRole(role) {

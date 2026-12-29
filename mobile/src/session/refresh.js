@@ -42,6 +42,7 @@
 // allow-list, deliberately, because this is where a device-bound refresh token
 // leaves the phone.
 
+import { isEndpoint } from '../../../shared/mobile-session/port.js';
 import { REFUSAL_CODES, ROUTES, SECURE_STORE_ITEMS, SIGNATURE_PURPOSES, signatureMessage } from '../../../shared/mobile-session/index.js';
 import { SECURE_STORE_CODES } from '../accounts/secure-store.js';
 import { SECRET_VALUE_MAX } from '../accounts/secret.js';
@@ -162,13 +163,6 @@ export function projectSessionItem(projectId) {
   return `${PROJECT_SESSION_PREFIX}${projectId}`;
 }
 
-/** Is `endpoint` one a device-bound token may be presented at? */
-function isSecureEndpoint(endpoint) {
-  if (typeof endpoint !== 'string') return false;
-  const host = endpoint.startsWith('https://') ? endpoint.slice('https://'.length) : '';
-  return host.length > 0 && !host.startsWith('/');
-}
-
 /**
  * The refresh request: the token and the device key's signature over it. The
  * signature is C1's `signatureMessage(PurposeRefresh, the token)`, spelled in
@@ -176,7 +170,7 @@ function isSecureEndpoint(endpoint) {
  * signature, and the one the service decodes strictly.
  */
 export function buildRefreshRequest({ endpoint, refreshToken, signature }) {
-  if (!isSecureEndpoint(endpoint)) return refuse(REFRESH_CODES.BAD_ENDPOINT, 'endpoint');
+  if (!isEndpoint(endpoint)) return refuse(REFRESH_CODES.BAD_ENDPOINT, 'endpoint');
   if (typeof refreshToken !== 'string' || refreshToken === '') return refuse(REFRESH_CODES.BAD_TOKEN, 'refreshToken');
   if (typeof signature !== 'string' || signature === '') return refuse(REFRESH_CODES.BAD_SIGNATURE, 'signature');
   return Object.freeze({
@@ -197,7 +191,7 @@ export function buildRefreshRequest({ endpoint, refreshToken, signature }) {
  * somebody holding a copied token.
  */
 export function buildRevokeSelfRequest({ endpoint, refreshToken, signature }) {
-  if (!isSecureEndpoint(endpoint)) return refuse(REFRESH_CODES.BAD_ENDPOINT, 'endpoint');
+  if (!isEndpoint(endpoint)) return refuse(REFRESH_CODES.BAD_ENDPOINT, 'endpoint');
   if (typeof refreshToken !== 'string' || refreshToken === '') return refuse(REFRESH_CODES.BAD_TOKEN, 'refreshToken');
   if (typeof signature !== 'string' || signature === '') return refuse(REFRESH_CODES.BAD_SIGNATURE, 'signature');
   return Object.freeze({
@@ -238,6 +232,14 @@ export function sessionPolicyOf(policy) {
     compaction_threshold: Number.isInteger(percent) && percent > 0 ? percent / 100 : null,
     crash_reports: policy?.crash_reports ?? false,
   });
+}
+
+/**
+ * The project's `mobile.sync` as an answer carries it, or null for "not told".
+ * It is not a member of the port's policy: no surface acts on it.
+ */
+export function syncSwitchOf(policy) {
+  return typeof policy?.sync === 'boolean' ? policy.sync : null;
 }
 
 /** `sessionPolicyOf` undone, for a policy that is written down and read again. */
@@ -320,6 +322,7 @@ export function parseRefreshResponse({ status, body } = {}) {
     // The session's to judge: refusing the answer over it would lose the successor.
     role: parsed.role,
     policy: read.policy,
+    sync: syncSwitchOf(parsed.policy),
   });
 }
 
@@ -426,6 +429,7 @@ export async function refreshSession({ endpoint, refreshToken, sign, apiKey, fet
     expiresIn: exchanged.expiresIn,
     role: parsed.role,
     policy: parsed.policy,
+    sync: parsed.sync,
   });
 }
 
@@ -544,7 +548,7 @@ export class ProjectSessionStore {
     }
     if (stored === null || stored === undefined) return refuse(REFRESH_CODES.ABSENT, 'details');
     const parsed = safeJson(stored);
-    if (typeof parsed?.api_key !== 'string' || typeof parsed.database_url !== 'string') return refuse(REFRESH_CODES.UNREADABLE, 'details');
+    if (typeof parsed?.api_key !== 'string' || !isEndpoint(parsed.database_url)) return refuse(REFRESH_CODES.UNREADABLE, 'details');
     return Object.freeze({ ok: true, details: Object.freeze(parsed) });
   }
 

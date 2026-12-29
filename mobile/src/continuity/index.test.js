@@ -25,10 +25,12 @@ test('the door exports the list, the restore and the two vocabularies, and no re
     'consumerKeyFingerprint',
     'isHttpsEndpoint',
     'isPairedProjectId',
+    'readPairedList',
     'recordPairing',
     'restoreAll',
     'restoreIdentity',
     'restoreProject',
+    'syncEntry',
   ]);
   // The egress belongs to the module that carries a token: a builder or a
   // parser on the door would be a second place a byte could leave from.
@@ -40,7 +42,6 @@ test('the door exports the list, the restore and the two vocabularies, and no re
     'parsePairedListResponse',
     'parseChallengeResponse',
     'parseRestoreResponse',
-    'readPairedList',
     'writePairedList',
     'readEntries',
     'wireEntry',

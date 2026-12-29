@@ -44,7 +44,7 @@
 import { PORT_CODES, SESSION_EVENTS, SESSION_ROLES, SessionPortError, assertSessionPort } from '../../../shared/mobile-session/port.js';
 
 import { DEVICE_KEY_ALGORITHM } from './devicekey.js';
-import { REFRESH_CODES, REFRESH_SKEW_MS, readSessionPolicy, refreshSession, revokeSelf } from './refresh.js';
+import { REFRESH_CODES, REFRESH_SKEW_MS, readSessionPolicy, refreshSession, revokeSelf, syncSwitchOf } from './refresh.js';
 
 export { DEVICE_KEY_ALGORITHM };
 
@@ -103,6 +103,8 @@ class ProjectSession {
   #refreshToken;
   #idToken;
   #expiresAt;
+  /** Whether the project may be named in the identity project, or null while it has not said. */
+  #sync;
   /** When the project last answered with a session. */
   #renewedAt = -Infinity;
   #pending = null;
@@ -122,6 +124,7 @@ class ProjectSession {
     this.#now = now;
     this.#role = role;
     this.#policy = policy;
+    this.#sync = options.sync;
     this.#refreshToken = refreshToken;
     // A session is built before its first refresh: the pairing exchange that
     // yielded the custom token is the caller's (M2), so the ID token it already
@@ -268,6 +271,7 @@ class ProjectSession {
     // A role is drawn as the app's own word, so one outside the contract is not taken.
     if (Object.values(SESSION_ROLES).includes(refreshed.role)) this.#role = refreshed.role;
     this.#policy = refreshed.policy;
+    this.#sync = refreshed.sync;
     return this.#idToken;
   }
 
@@ -356,6 +360,11 @@ class ProjectSession {
     return this.#role;
   }
 
+  /** `mobile.sync` as of the last answer. Not a port member: `syncOf` reads it. */
+  get sync() {
+    return this.#sync;
+  }
+
   /** The project's policy as of the last refresh. */
   get policy() {
     return this.#policy;
@@ -405,7 +414,7 @@ export function createProjectSession(options = {}) {
   const read = readSessionPolicy(options.policy);
   if (!read.ok) return refuse(read.code, read.field);
 
-  const built = new ProjectSession({ ...options, store, deviceKey, fetch, now, policy: read.policy });
+  const built = new ProjectSession({ ...options, store, deviceKey, fetch, now, policy: read.policy, sync: syncSwitchOf(options.policy) });
   const members = built.members();
   try {
     assertSessionPort(members);
@@ -423,6 +432,11 @@ export function createProjectSession(options = {}) {
  */
 export function renewSession(session, maxAgeMs) {
   return LIVE_SESSIONS.get(session).renew(maxAgeMs);
+}
+
+/** The project's `mobile.sync` by its last answer, or null while it has not said. */
+export function syncOf(session) {
+  return LIVE_SESSIONS.get(session)?.sync ?? null;
 }
 
 /**
