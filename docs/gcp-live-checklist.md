@@ -17951,7 +17951,8 @@ reads that they arrive, not that they are interesting.
 **What has to exist before it runs, and two of these are not true of this tree.**
 
 - **A build that carries the reporters and the native config.** The two identity variables
-  (`FUGARO_IOS_BUNDLE_ID`, `FUGARO_ANDROID_PACKAGE`) exported in your shell, and the two **file**
+  (`FUGARO_IOS_BUNDLE_ID`, `FUGARO_ANDROID_PACKAGE`) exported in your shell, and
+  `EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY` and the two **file**
   variables (`GOOGLE_SERVICES_JSON`, `GOOGLE_SERVICE_INFO_PLIST`) set in the EAS environment the
   profile names — a build whose resolved config carries no readable native config file stops in the
   guard rather than building an app with dead reporting (P7.1b). Check 89's command is the build.

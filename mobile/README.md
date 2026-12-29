@@ -232,6 +232,10 @@ form Expo calls with the `expo` object it read from `app.json`:
 | `FUGARO_IOS_BUNDLE_ID` | the iOS bundle identifier (`expo.ios.bundleIdentifier`): letters (either case), digits and hyphens in two or more dot-separated segments — Apple allows **no underscore** |
 | `FUGARO_ANDROID_PACKAGE` | the Android package name (`expo.android.package`): an application id — two or more dot-separated segments, each **starting with a letter**, letters/digits/underscores only (**no hyphen**). **It can never change** once the app exists on Play, which is why a shape Play would refuse is refused here, while the fix is still free |
 
+A third variable holds a value that is public too, and that a build also
+requires: `EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY`, the identity project's Firebase
+web API key (`src/identity/config.js` reads it).
+
 **The owner sets them, once per environment, in the EAS project** — the Expo
 account that owns it, which is the owner's. Both values are the one public
 reverse-DNS name the ruling gives; the commands below write it as
@@ -243,11 +247,13 @@ paste.
 ```sh
 # --- as the owner, signed in as the Expo account that owns the EAS project ---
 IDENTITY='<the reverse-DNS identity>'   # one name for both stores (the 2026-10-19 ruling)
+IDENTITY_API_KEY='<the identity project web API key>'
 # All three environments: each build profile names the one it reads (eas.json),
 # so whichever profile is built, the variables are there.
 for env in development preview production; do
   eas env:set --environment "$env" --name FUGARO_IOS_BUNDLE_ID --value "$IDENTITY" --visibility plaintext
   eas env:set --environment "$env" --name FUGARO_ANDROID_PACKAGE --value "$IDENTITY" --visibility plaintext
+  eas env:set --environment "$env" --name EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY --value "$IDENTITY_API_KEY" --visibility plaintext
 done
 ```
 
@@ -399,8 +405,9 @@ that check runs, `EAS_BUILD_PLATFORM` narrows it to the platform EAS named — s
 `FUGARO_REQUIRE_IDS=1` on its own, and any build whose environment names no
 platform (which is what `eas-cli`'s local resolution looks like), requires
 **both** files, while one naming `android` requires only Android's. The file
-reads the two identities, the two native config variables, the two switches and
-that platform name, and **nothing else in the environment reaches the config**:
+reads the two identities, the identity project's API key (checked, never written
+to the config), the two native config variables, the two switches and that
+platform name, and **nothing else in the environment reaches the config**:
 it holds no credential, and it cannot.
 
 **The export-compliance answer is declared, not asked again.** `app.config.js`

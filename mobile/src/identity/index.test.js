@@ -4,7 +4,8 @@
 //
 // The exchanges' request builders and parsers stay off the door: a screen
 // holds the store, and the store holds the exchange. What a screen may name is
-// the store, the provider table, the relay question and the two code sets.
+// the store, the provider table, the relay question, the two code sets, the
+// `assertionFor` port and the identity project's public values.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -15,9 +16,11 @@ test('the door exports the store, the providers and the relay question, and no p
   assert.deepEqual(Object.keys(identity).sort(), [
     'APPLE_RELAY_DOMAIN',
     'IDENTITY_CODES',
+    'IDENTITY_SERVICE',
     'IdentityStore',
     'PROVIDERS',
     'PROVIDER_CODES',
+    'createAssertionFor',
     'isProvider',
     'isRelayAddress',
   ]);
@@ -25,4 +28,5 @@ test('the door exports the store, the providers and the relay question, and no p
   // reachable from the door, so a screen cannot hand a token to a URL itself.
   assert.equal('signInWithIdp' in identity, false);
   assert.equal('buildSignInWithIdp' in identity, false);
+  assert.equal('requestAssertion' in identity, false);
 });
