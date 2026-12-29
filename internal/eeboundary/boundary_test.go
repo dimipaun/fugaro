@@ -742,6 +742,10 @@ func noticeStyleFor(base string, shebang bool) (noticeStyle, bool) {
 	if shebang {
 		return hashStyle, true
 	}
+	// The Firebase console's own output, committed unchanged.
+	if base == "GoogleService-Info.plist" {
+		return noticeStyle{}, false
+	}
 	if st, ok := noticeStyles[strings.ToLower(filepath.Ext(base))]; ok {
 		return st, true
 	}

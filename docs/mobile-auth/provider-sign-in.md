@@ -85,8 +85,8 @@ through three `@react-native-firebase` packages (`mobile/package.json`: `app`, `
 `messaging` — four until the owner's ruling of 2026-10-30, D731, dropped Analytics from the app),
 `mobile/app.config.js` registers their config plugins and points them at the two
 native config files, and those files — `google-services.json` for Android and
-`GoogleService-Info.plist` for iOS — are **the owner's**, written by the Firebase console, named in
-`mobile/.gitignore` and delivered to a build as EAS **file** environment variables.
+`GoogleService-Info.plist` for iOS — are Fugaro's own, written by the Firebase console and
+committed since 2026-12-29 (`mobile/.gitignore` ignores only the copies prebuild makes).
 
 So the delta is precise, and it is not "register the app": the app is **already registered** in the
 project the owner chose, and what a provider session adds is the **OAuth client** half — a client per

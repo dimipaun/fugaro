@@ -47,7 +47,8 @@ export const LIST_URL = `${IDENTITY_SERVICE.url}/paired-list`
 
 /** The account page's entry, which carries the API key. The key is public: the app ships it too. */
 export function accountPageEntry(env) {
-  const apiKey = read(env, IDENTITY_API_KEY_VARIABLE, (v) => API_KEY_PATTERN.test(v), "the identity project's web API key")
+  const key = { [IDENTITY_API_KEY_VARIABLE]: env[IDENTITY_API_KEY_VARIABLE] || IDENTITY_SERVICE.apiKey }
+  const apiKey = read(key, IDENTITY_API_KEY_VARIABLE, (v) => API_KEY_PATTERN.test(v), "the identity project's web API key")
   const options = `{ apiKey: ${JSON.stringify(apiKey)}, listUrl: ${JSON.stringify(LIST_URL)}, fetch: window.fetch.bind(window) }`
   return `import { start } from './page.js'\n\nstart(document, ${options})\n`
 }

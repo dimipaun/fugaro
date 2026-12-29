@@ -136,8 +136,8 @@ test('a missing or malformed value is refused by name and never echoed', () => {
     EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY: ['short', `${ENV.EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY}x`, `${ENV.EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY}"`],
   }
   for (const [name, values] of Object.entries(bad)) {
-    // The two store names have a committed default.
-    const unset = name in ENV ? [undefined, ''] : []
+    // The store names and the API key have a committed default.
+    const unset = name in ENV && name !== 'EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY' ? [undefined, ''] : []
     for (const value of [...unset, ...values]) {
       assert.throws(
         () => [associationFiles, accountPageEntry].map((make) => make({ ...ENV, [name]: value })),

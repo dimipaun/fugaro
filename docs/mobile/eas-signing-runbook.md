@@ -513,8 +513,9 @@ reaches a store:
   and the fix while **never repeating the value**. The release workflow masks both
   names, so they must exist in the EAS project's `production` environment
   ([mobile/README.md](../../mobile/README.md), "Building for internal testing");
-- **one value must still be set**: `EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY`,
-  in each EAS environment. A build stops without it, and `eas credentials` does not;
+- **a build needs nothing else set**: the two Firebase config files and the
+  identity project's public API key are committed too, each with an override
+  ([mobile/README.md](../../mobile/README.md));
 - **the `preview` profile is the one CI could build without a store account**, if
   that is ever wanted: internal distribution, no `submit` section, no credential
   of any kind. It is not the profile Check 89 uses, and it is **not** the one the
@@ -738,8 +739,7 @@ the internal track and no public release; the install and the version; and no
 store credential anywhere it should not be.
 
 **The three commands steps 2 and 3 run**, with the profile `internal` that §8
-settles. The profile's environment, `production`, must hold `EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY`
-([mobile/README.md](../../mobile/README.md)), or the build stops:
+settles:
 
 ```bash
 eas build --platform all --profile internal --non-interactive

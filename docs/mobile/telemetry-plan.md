@@ -57,7 +57,7 @@ website), **D255** (**always on** — no consent switch and no first-launch shee
 this plan's opt-in recommendation**, which stays visible as the recommendation it was),
 **D256**, **D257**, **D258** and **D260** (each as recommended), and **D259**, which the
 owner **accepted** — the *telemetry* project's two native config files are **built into the
-app** as EAS file secrets, while **each installation's own** Firebase connection cannot be,
+app** (committed since 2026-12-29), while **each installation's own** Firebase connection cannot be,
 because it differs per installation and is unknown at build time: it arrives in the
 **encrypted pairing payload** and lives in the phone's **secure storage**. **That acceptance
 was amended on 2026-10-29** — the owner ruled that D232 stands, so D111's record stays two items (idToken, macKey) plus the pairing-delivered configuration (the installation's database URL and web API key, ordinary configuration, not secret) — and §4.4 states the record
@@ -95,7 +95,8 @@ date and the same condition.
   build-time guard for the native config files (**D260**) and the ad-ID walk
   are in the tree, so **P7.1 is built** and this document's status lines say so;
   the native config files themselves are still absent, and are ignored by
-  `mobile/.gitignore` so they stay absent. **Still to come, in P7.2–P7.5**:
+  `mobile/.gitignore` so they stay absent. **Amended 2026-12-29: both are
+  committed (§4.3).** **Still to come, in P7.2–P7.5**:
   `mobile/src/telemetry/`, the always-on
   statement and the link, the closed event allow-list and the scan that holds
   it, and the store labels and the website's privacy paragraph. **Amended
@@ -328,7 +329,7 @@ step **7b** records that date beside the answers.
 | **D257** | **The store labels and the privacy page: which categories, and when do the website's words change?** The owner has already ticked Play's Data safety form: **Crash logs · Diagnostics · Other app performance data · Device or other IDs · User IDs · Other in-app messages**. The site's privacy page (`website/src/pages/privacy.astro`) describes the website's GA4 and says nothing about an app; PR **#689** (merged) keeps the site free of an analytics SDK claim. | **Answer the labels from what the SDKs actually collect, and change the website's page in the same release that ships the SDKs — not before, and not after.** The ticked set stays as it is (§8 explains, category by category, which of the six the app's own traffic justifies), the **App Store** label is answered from the same list, and the site's privacy page gains **the app's paragraph** in the same commit as the first build that carries a telemetry SDK. Reason: a label written before the traffic has been read is a guess, and a privacy page that promises "no analytics SDK" while a store build carries one is a false statement on the owner's own domain. | **Change the website page first, then ship the SDKs.** Cost: between the two commits the site says the app sends telemetry and the app sends none — the safe direction, but the page must then be honest about a build that does not exist. **Or ship the SDKs and change the page later.** Cost: the exact falsehood the brief warns about, published on `fugaro.dev/privacy/` for as long as the gap lasts. **Or narrow the ticked set before shipping.** Cost: a form re-answered twice, against a policy risk in the direction that matters (under-declaring). | **Owner answered 2026-10-19: as recommended** — the two store forms are answered from what the SDKs actually collect (§8.1, §8.2), and the website's words move with the release that ships the SDKs. **One fact has moved under that answer, and the plan records it rather than smoothing it over:** the privacy statement **already carries the app's paragraph and already says the reports are always on** (read on `main` at this change's base, PRs **#689** and **#705**, both merged), so **the page is AHEAD of the SDKs by design and says so itself** (*"Earlier builds of the app send nothing at all."*). §8.3 is therefore rewritten from *"change the page in the same release"* to *"hold the live page's sentences true of the build that ships"*, and P7.4 follows §8.3. **This row approves no task and allocates no phase.** |
 | **D258** | **Which build carries the SDKs: the first, voice-less internal build on both stores, or the second?** | **The second build.** The first internal build ships **neither SDK**: its job is to prove the store path (P4.4, check 89), the development build, and the app's own wiring on a real device, and every one of those is easier to read without a native config plugin in the same change. The consent sheet, the allow-list scan, the redaction rule, the labels and the privacy page ship as **one unit** with the SDKs, and a first build that carried the SDKs without the website's paragraph would be D257's own failure mode, one release early. | **Crashlytics alone in the first build, Analytics in the second.** Cost: the labels and the privacy page are answered twice, and the first build still needs the consent gate (D255 defers both SDKs the same way), so the "one unit" is already split. **Or both in the first build.** Cost: the store path, the native project and the telemetry contract all change in one release, and a failure in any of the three is hard to attribute; it also puts the labels and the website paragraph under the first build's deadline. | **Owner answered 2026-10-19: the SECOND build carries the SDKs; the first internal build ships neither**, as recommended. §9 says what that means now that D255 is always-on: the first build's job is still the store path, and it carries **no** telemetry and **no** native config plugin. **This row approves no task and allocates no phase.** |
 | **D259** | **Which Firebase project do the app's native config files name, and where does the app's *other* Firebase configuration come from?** A build carries **one** `google-services.json` and **one** `GoogleService-Info.plist`, and whichever project they name is the app's **default** Firebase app. The app serves several installations (D114), and the tuple it stores carries **no** connection values (`ACCOUNT_FIELDS`), while the settings store **refuses an `AIza…` value** — `SECRET_SHAPES`'s `google-api-key` entry, applied by `judge`'s `SECRET_VALUE` branch. | **The native files name the Fugaro-operated telemetry project** (D254), so the **default app is the telemetry app** — the only project that can be compiled into one build serving every installation. **Every installation's Firebase becomes a named app** (`firebase.app(<account id>)`), built at runtime from the account. **The consequence was the owner's to accept, and it is the point of this row — the owner accepted it on 2026-10-19:** the tuple must gain the two connection values it does not carry today — the installation's Realtime Database URL and its web API key (`init_firebase.go` records both; G18 already reads them for the QR) — and they **cannot** live in the settings entry, because `SettingsStore` refuses that value shape. They therefore go to **secure storage**, which widens **D111**'s list from two items to **four**. D111's own cell says why this is a row and not a detail: *"D54b's precedent is to list every item held, not only the obvious one."* | **Name an installation's project in the native files.** Cost: one build serves one installation, which is exactly what D114 refuses (*"several, non-overlapping"*), and a second installation needs a second build and a second store submission. **Or exempt the `AIza…` shape in the settings store** so the tuple can carry it. Cost: it weakens a fence (`settings.js`) that protects the *whole* app, to hold a value the repository already documents as *not* a secret — the wrong trade: move the value, not the fence. **Or keep the default app as the installation's and give telemetry a named app** built from a JS config object. Cost: the JS config object is where the apiKey would have to be written — which is D253's rule broken in the one place the repository's own test (the planted `apiKey` control in `mobile/src/app-config.test.js`) exists to catch. | **Owner answered 2026-10-19: ACCEPTED.** The row was first answered with a question — *"firebase config should be built into the app, no?"* — and the question and its clarification are kept visible below (D129's habit); **the owner then accepted the recommendation**, consequence and all, and this cell is the record. **What the answer settles, in three parts — §4.4 states it item by item, and D111's record carries the amendment:** **(1) Built into the app:** the *telemetry* project's two native config files, naming **`fugaro-prod`** (D254), delivered as **EAS file secrets** and applied at prebuild (§4.3, D260), so the default Firebase app **every** build carries **is** the Fugaro project's. **(2) In the pairing payload:** **each installation's own** Firebase connection — its Realtime Database URL and its web API key. They differ per installation and **are not known at build time**, so no build can carry them: they arrive **inside the encrypted pairing payload from the user's own installation** (the CLI records both, `init_firebase.go`; G18 already reads them for the QR) and travel under **D113b**'s pairing key. **(3) In secure storage:** those same two values, per account, joined to D111's **ID token** and **per-pairing MAC key** — **four items per account**, never in git, never a fixture, never the settings entry, never a log line. **The consequence the owner accepted with the answer:** **D111's *two items per account* is now four**, and the settings store's refusal of API-key-shaped values protects **less than it did** — `SECRET_SHAPES` is **not** relaxed and a settings entry may still never carry an `AIza…` value, but this plan's stronger sentence, that the app stores no such value *anywhere*, no longer holds once the installation's own key lives in secure storage by design. **What the answer does not do:** it approves no task, and it does not settle whether the *product* uses the value — the app still wires **no** Firebase SDK until a task is approved. **The row is ANSWERED, and P7.1's *Depends on* line names a ruling rather than a question.** **Amended 2026-10-29 — the owner chose D232 over D259's four-item list.** The answer above stays visible as written, and its part (3), the four items in secure storage, is superseded: the phone's secure-store items stay **two** (idToken, macKey), and the installation's database URL and web API key are **ordinary configuration, not secret**, delivered in the pairing payload. The code still allows only the two `SECRET_ITEMS` in `mobile/src/accounts/secret.js`, and where the configuration is stored is the choice of task P6.8 of [pairing-cli-plan.md](pairing-cli-plan.md). Parts (1) and (2) stand. |
-| **D260** | **Expo Go, the development build, and how the native config files reach a build.** `@react-native-firebase`'s config plugin changes the **native** project, which Expo Go cannot carry. | **The app's development workflow becomes a development build; Expo Go stops being a supported way to run it, and the change is stated in `mobile/README.md` in the same commit that adds the plugin.** The native config files are **never committed** and reach a build as **EAS file secrets** (§4.3), named in `eas.json` by environment variable; a CI/EAS build that cannot see them **fails loudly** rather than building an app with no Firebase. Reason: silently building without the config produces an app whose crash reporting is dead in a way nobody notices until a crash is missing — the worst possible failure for a telemetry feature. | **Keep Expo Go working by making the plugin optional.** Cost: two native projects, two code paths, and a plugin whose presence depends on how the app was started — the configuration matrix is where telemetry bugs live. **Or commit the native config files.** Cost: forbidden. They name the project, and `.gitignore` plus the scan in §4.3 exist to make that structural rather than a matter of discipline. | **Owner answered 2026-10-19: yes, as recommended.** The app's development workflow becomes a **development build** and **Expo Go stops being a supported way to run the app**, stated in `mobile/README.md` in the same commit that adds the plugin; the two native config files are **never committed** and reach a build as **EAS file secrets**; and a build that cannot see them **fails loudly** rather than shipping an app with no Firebase. **This row approves no task and allocates no phase.** |
+| **D260** | **Expo Go, the development build, and how the native config files reach a build.** `@react-native-firebase`'s config plugin changes the **native** project, which Expo Go cannot carry. | **The app's development workflow becomes a development build; Expo Go stops being a supported way to run it, and the change is stated in `mobile/README.md` in the same commit that adds the plugin.** The native config files are **never committed** and reach a build as **EAS file secrets** (§4.3), named in `eas.json` by environment variable; a CI/EAS build that cannot see them **fails loudly** rather than building an app with no Firebase. Reason: silently building without the config produces an app whose crash reporting is dead in a way nobody notices until a crash is missing — the worst possible failure for a telemetry feature. | **Keep Expo Go working by making the plugin optional.** Cost: two native projects, two code paths, and a plugin whose presence depends on how the app was started — the configuration matrix is where telemetry bugs live. **Or commit the native config files.** Cost: forbidden. They name the project, and `.gitignore` plus the scan in §4.3 exist to make that structural rather than a matter of discipline. | **Owner answered 2026-10-19: yes, as recommended.** The app's development workflow becomes a **development build** and **Expo Go stops being a supported way to run the app**, stated in `mobile/README.md` in the same commit that adds the plugin; the two native config files are **never committed** and reach a build as **EAS file secrets**; and a build that cannot see them **fails loudly** rather than shipping an app with no Firebase. **This row approves no task and allocates no phase.** **Superseded by the owner on 2026-12-29: both files are committed**, with an override each (§4.3); the rest stands. |
 
 ---
 
@@ -353,7 +354,7 @@ moment. The three consequences that decide half this plan:
    the planted `apiKey` control in `mobile/src/app-config.test.js` refuses today.
 3. **The native files are per-build artifacts, not source.** They are generated in the
    Firebase console for a specific project, they name that project, and they carry its API
-   key. §4.3 is how they are kept out of git and how a build gets them. **They ARE built into
+   key. §4.3 is how a build gets them. **They ARE built into
    the app** — that is what the plugin does, and it is the answer to the owner's question on
    D259: the *telemetry* project's config is compiled in. **An installation's own** Firebase
    connection is the one thing that cannot be, and D259 is where that was decided — **the
@@ -451,67 +452,21 @@ with no prebuilt native project the test checks the plugin options and `mobile/f
 and says which half it could not see**, rather than passing quietly: the same rule §4.3's
 tracked-file test follows.
 
-### 4.3 The native config files are never committed, and how a build gets them
+### 4.3 The native config files are committed, and how a build gets them
 
-**The two paths are `mobile/google-services.json` and `mobile/GoogleService-Info.plist`** —
-that is where the Firebase console's own output goes and where the plugin looks for it by
-default. They are **never** committed. The mechanism is four parts, and every one of them is
-a test or a guard rather than a sentence:
+**The two paths are `mobile/google-services.json` and `mobile/GoogleService-Info.plist`**,
+committed by the owner's ruling of **2026-12-29**, which replaces D260's "never committed" and
+its EAS file secrets. They are public: every copy of the app carries them, and Firebase's own
+rules, not the file, protect the project. Three parts hold it:
 
-1. **`.gitignore`, the app's own.** Both paths are ignored at **`mobile/.gitignore`** — the
-   app's own ignore file, which P4.4 left in place and which P7.1 **appends to** so the rule
-   travels with the app. **The repository root's `.gitignore` is not touched, and does not
-   need to be**: both paths are under `mobile/`, where the app's own file governs them, so a
-   second entry at the root would be a rule written twice and corrected once. **Neither path
-   is ignored anywhere today** — the two entries are P7.1's to add, and this is a plan, not a
-   statement about the tree — and **a path under `mobile/` that names `google-services` or
-   `GoogleService-Info` is never tracked once P7.1 lands.**
-2. **A scan with a positive control.** P7.1 extends `mobile/src/app-config.test.js` (whose
-   "no credential, no installation" walk already exists, with a planted `AIza…` value as its
-   control) with a **tracked-files** rule: for each of the two paths, the test fails if the
-   file is tracked by git, and fails if it is **not** ignored. A planted entry in a temp
-   index proves the rule can fail.
-3. **A build-time guard that fails loudly.** `app.config.js` resolves the two file paths
-   **from the environment** — `process.env.GOOGLE_SERVICES_JSON` and
-   `process.env.GOOGLE_SERVICE_INFO_PLIST` — and a build whose **resolved config carries no
-   readable file** for a platform it is building is a **stop**, not a build. **Amended
-   2026-10-30 (P7.1b): the earlier sentence here, "a profile that carries neither", was the
-   check as planned and is retired with the `eas.json` wiring** — the guard reads the resolved
-   config, not a profile's `env` key, so a path that arrives as a static `googleServicesFile`
-   or under any variable name is a file like any other, and `EAS_BUILD_PLATFORM` narrows the
-   check to the platform EAS named. The guard's shape is check 89's own (`jq` reads the submit
-   track *before* anything is built; a profile naming a public track is a stop the owner takes
-   there), and its text says what is missing by **name** and never prints a value.
-4. **EAS file secrets deliver them** — **renamed 2026-10-30 (P7.1b): what delivers them is
-   EAS environment variables with file visibility**; the commands below are one way to create
-   such a file-valued variable, and the paragraph after them is the resolution. The owner
-   creates them once, at their own terminal,
-   with their own Expo account — **no agent runs this and no agent reads either file**:
-
-   ```
-   eas secret:create --scope project --name GOOGLE_SERVICES_JSON \
-       --type file --value ./google-services.json
-   eas secret:create --scope project --name GOOGLE_SERVICE_INFO_PLIST \
-       --type file --value ./GoogleService-Info.plist
-   ```
-
-   **RESOLVED 2026-10-30 (P7.1b): the mechanism is EAS environment variables with file
-   visibility**, set once in the **EAS environments** each build profile names through
-   `eas.json`'s `environment` key — on the worker each variable's value is the **path** EAS
-   wrote the file to, which is what the plugin's `googleServicesFile` wants and what the
-   owner's builds already do. **The `eas.json` `env` entries the sentence above names are
-   retired**: an `env` block there would *override* the EAS environment and replace that path
-   with a literal string, breaking the owner's builds, so `mobile/eas.json` carries **no**
-   `env`, `mobile/src/eas-config.test.js` refuses one per profile, and `eas.json` is not in
-   P7.1's diff at all (§14 item 2, P7.1's Files line).
-
-**Why the file-secret route rather than a committed template.** A committed template either
-carries the project's real apiKey (refused: `SECRET_SHAPES`'s `google-api-key` entry and the planted `apiKey` control in `mobile/src/app-config.test.js`) or
-carries placeholders and produces a build whose crash reporting is silently dead (refused:
-D260). The EAS file secret is the one route where the file exists **only** on the build
-machine, is scoped to the project's own build profiles, and is never in a checkout, a
-fixture, a log or a pull request — the same property `docs/pending-workflows/README.md`
-describes for the jobs that must not hold material on every pull request.
+1. **`app.json` names them**, so a build needs nothing set in EAS. `GOOGLE_SERVICES_JSON` and
+   `GOOGLE_SERVICE_INFO_PLIST` override them with a path, for a build of another project's app.
+   `mobile/.gitignore` still ignores the copies prebuild writes under `android/` and `ios/`.
+2. **A pin.** `mobile/src/app-config.test.js` holds the project, both app ids and the store name,
+   and refuses a service account, a private key, or a Google key anywhere else in the app.
+3. **A build-time guard that fails loudly.** A build whose **resolved config names no readable
+   file** for a platform it is building is a **stop**, not a build (`EAS_BUILD_PLATFORM` narrows
+   it). Its text names the variable and never prints a value.
 
 ### 4.4 What is built in, what arrives in the pairing payload, and what is in secure storage (D259, accepted)
 
@@ -523,7 +478,7 @@ path into the phone's secure storage.**
 
 | | What it is | How it gets there | Where it is written down |
 |---|---|---|---|
-| **Built into the build** | **The telemetry project's two native config files** — `mobile/google-services.json` and `mobile/GoogleService-Info.plist`, naming **`fugaro-prod`** (D254). The plugin applies them at prebuild, so the app's **default** Firebase app is the Fugaro telemetry project for every installation, and no `apiKey` is ever written in JavaScript (§4.1). | **EAS environment variables with file visibility** — the mechanism P7.1b chose on 2026-10-30 — set once in the **EAS environments** `eas.json`'s profiles name through its `environment` key and applied on the build machine; **not** an `env` block in `eas.json`, which would override the EAS environment (§4.3 step 4). §4.3's four-part rule: ignored at `mobile/.gitignore`, the two paths untracked and ignored, refused by `app.config.js`'s D260 guard when a built platform's resolved file is missing, and never read by an agent. | **Nowhere in this repository.** Never committed, never a fixture, never a log line, never a pull request. |
+| **Built into the build** | **The telemetry project's two native config files** — `mobile/google-services.json` and `mobile/GoogleService-Info.plist`, naming **`fugaro-prod`** (D254). The plugin applies them at prebuild, so the app's **default** Firebase app is the Fugaro telemetry project for every installation, and no `apiKey` is ever written in JavaScript (§4.1). | **Committed** since 2026-12-29, named in `app.json`, with an override each; refused by the D260 guard when a built platform's file is missing (§4.3). | **`mobile/`**, the two files. |
 | **Inside the pairing payload** | **The installation's own Firebase connection** — its **Realtime Database URL** and its **web API key**. They differ per installation and **are not known at build time**, so no build can carry them. | **The encrypted pairing payload** the user's own installation hands over when an account is added by hand. The CLI already records both (`init_firebase.go`), and **G18** already reads them for the QR. They travel under **D113b**'s pairing key — the same key D111's item (2) is. | **Nowhere in this repository**, and nowhere on the wire unencrypted. |
 | **In the phone's secure storage** | **Two items per account (D232 stands)** — **(1)** the Firebase Auth **ID token** and **(2)** the **per-pairing MAC key** (D113b's option (a)) — **plus the pairing-delivered configuration**: the installation's **Realtime Database URL** and **web API key**, which are ordinary configuration and not secret. | **Platform secure storage** (Keychain / Keystore) for the two items. **Where the configuration is stored is task P6.8's choice** ([pairing-cli-plan.md](pairing-cli-plan.md)). Never logged, never a fixture — `SettingsStore`'s `SECRET_SHAPES` and `FORBIDDEN_KEY_SEGMENTS` are unchanged. | **D111's row** in [mobile/reconciliation.md](reconciliation.md) and **Global Constraint 4** in [mobile/implementation-plan.md](implementation-plan.md), each carrying a **dated amendment of 2026-10-22** that records the owner's acceptance of 2026-10-19 and keeps the original *two items* text visible, and a second of **2026-10-29** that records the owner's choice of D232. |
 
@@ -598,8 +553,8 @@ Named plainly, because every step below is the owner's and none is an agent's:
 2. **Register the two apps** in it. One Android app (the package id the app's `app.config.js`,
    merged as PR #675, gives the store build) and one iOS app (its bundle identifier). *Owner
    step.*
-3. **Download the two native config files.** They are the artifacts §4.3 delivers. They go to
-   the EAS project's file secrets and **nowhere else**. *Owner step.*
+3. **Download the two native config files.** They are the artifacts §4.3 delivers. They are
+   committed at §4.3's two paths (since 2026-12-29). *Owner step.*
 4. **Turn on Analytics and Crashlytics** in the project, and note the property's **retention**
    setting — the plan requires the shortest retention the console offers, and **this step is
    where the owner notes which it is**: **no decision records it today**, D254's row answers
@@ -1060,7 +1015,7 @@ rather than a question — as does every other dependency: D260 answered yes, an
 the day the owner registers the two apps in it. **PR #675 is not a dependency**: it is merged, and P7.1 modifies `app.config.js` where it stands.
 **Verification.** `cd mobile && npm test` — the extended `app-config.test.js`, the new
 `native-config-guard.test.js` and the ad-ID walk: both native
-paths are untracked and ignored; `app.config.js` contains no `AIza…`-shaped value (planted
+files name `fugaro-prod` and are committed (since 2026-12-29); `app.config.js` contains no `AIza…`-shaped value (planted
 control); **a build whose resolved native config file is missing is refused (D260) — corrected
 2026-10-30: the guard checks the resolved *file*, not a profile's `env` key, so the planned
 "no `GOOGLE_SERVICES_JSON` in its `env`" sentence is retired with the `eas.json` wiring above**;
@@ -1313,7 +1268,7 @@ either, and 123 onward is left free.**
 | Path | What it is |
 |---|---|
 | `docs/mobile/telemetry-plan.md` | **This document — the plan, and the only deliverable of the work the brief asks for.** |
-| `internal/cli/docs_mobile_telemetry_test.go` | The pin, seven tests: this document's own claims — the D-block it takes (D253–D260) and the statement that it is the next free block, the check numbers it takes (120–122), the reserved block it takes none of (105–109) and 110 left alone, the flag names it states exactly, the never-commit rule for the two native config files, the registration of this plan in `docs/mobile/`'s two documents, **that every relative link in the four documents this change edits resolves from its own directory**, and **that `SECRET_ITEMS` is still the two-item list D232's standing keeps**. It writes no code and asserts no behaviour of an app that does not exist: the app-side facts it reads (`mobile/package.json`, `mobile/src/accounts/secret.js`, `mobile/src/accounts/secure-store.js`, `website/test/privacy.mjs`) are read **as text**, and the two it tests for absence are **committed paths**, not files on disk. |
+| `internal/cli/docs_mobile_telemetry_test.go` | The pin, seven tests: this document's own claims — the D-block it takes (D253–D260) and the statement that it is the next free block, the check numbers it takes (120–122), the reserved block it takes none of (105–109) and 110 left alone, the flag names it states exactly, that the two native config files are committed at their two paths and no other, the registration of this plan in `docs/mobile/`'s two documents, **that every relative link in the four documents this change edits resolves from its own directory**, and **that `SECRET_ITEMS` is still the two-item list D232's standing keeps**. It writes no code and asserts no behaviour of an app that does not exist: the app-side facts it reads (`mobile/package.json`, `mobile/src/accounts/secret.js`, `mobile/src/accounts/secure-store.js`, `website/test/privacy.mjs`) are read **as text**, and the two native config files are read as **committed paths**, not files on disk. |
 
 **Edited:**
 
@@ -1359,13 +1314,13 @@ here rather than hidden: this repository's convention is that a planned document
 Go test (over forty such pins exist, and both the mailbox plan and the push design landed with
 theirs), and a plan whose claims nothing holds is a plan whose numbers can drift silently. The
 new file asserts **nothing about an app's behaviour** — every assertion is about the documents
-this change edits, the register, the two native config files' committed absence, and the two
+this change edits, the register, the two native config files' committed paths, and the two
 fences D232's standing keeps shut, each read as text or as a path git lists and never
 run. **Four mutations were run and
 restored**, each recorded in the comment of the test it mutates rather than in a header above
 them: two on the headline test (widening the block to D252, and deleting a row from this
-document's own §13 table), one on the never-committed test (`git add -f` on an empty
-`mobile/google-services.json`), and one on the link test (pointing a link back at the wrong
+document's own §13 table), one on the native-config test (a second
+`google-services.json`, tracked elsewhere), and one on the link test (pointing a link back at the wrong
 prefix — the mistake this change made five times).
 
 ---
@@ -1394,7 +1349,7 @@ line below is a claim this plan makes **without** a source in this tree:
    `AndroidManifest.xml`'s absent permission are read at the first store build that carries the
    SDKs (check 120), not here. Neither is a live action and neither
    reads a credential.
-2. **EAS file secrets.** The `eas secret:create --type file` mechanism and the `eas.json`
+2. **EAS file secrets (replaced 2026-12-29: the files are committed, §4.3).** The `eas secret:create --type file` mechanism and the `eas.json`
    `env` reference of §4.3 are described from memory. **RESOLVED 2026-10-30 (P7.1b): the
    mechanism actually chosen is EAS environment variables with file visibility**, set in the
    EAS environments each build profile names through `eas.json`'s `environment` key; the
@@ -1466,7 +1421,7 @@ Analytics, reporting to **`fugaro-prod`**, a Firebase project Fugaro operates), 
 **D255** (**always on** — no switch, no sheet, against this plan's opt-in recommendation,
 which stays visible in the row), **D256**, **D257** and **D258** (each as
 recommended), **D259 — accepted** (the telemetry project's two native config files are
-**built into the app** as EAS file secrets; **each installation's own** Firebase connection
+**built into the app** (committed since 2026-12-29); **each installation's own** Firebase connection
 cannot be, so it arrives in the **encrypted pairing payload** and lives in **secure storage**,
 which the owner's ruling of 2026-10-29 left at two items per account, D232 standing — §4.4 states the record), and
 **D260** (as recommended). **The owner then passed the approval gate on 2026-10-22**, on the

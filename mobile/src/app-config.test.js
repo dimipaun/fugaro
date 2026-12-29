@@ -48,8 +48,7 @@ const MANIFEST = JSON.parse(readFileSync(join(HERE, '..', 'package.json'), 'utf8
  * A real file for each native config variable, in a temp directory: the
  * build-time guard (D260) asks whether the path a build resolved names a file,
  * and only the filesystem can answer that. The paths are synthetic and are
- * removed after the suite; neither is the owner's own file, which is never in a
- * checkout.
+ * removed after the suite; both are overrides of the committed files.
  */
 const NATIVE_DIR = mkdtempSync(join(tmpdir(), 'fugaro-app-config-'));
 const NATIVE_FILES = {
@@ -98,7 +97,7 @@ const INVITE_INTENT_FILTER = {
  * that produces it. The store name is the only thing a resolution adds that is
  * not here.
  */
-const DECLARED = Object.freeze({
+const DECLARED = Object.freeze(withoutNativeConfig({
   ...CONFIG.expo,
   // The Firebase wiring every resolution carries (P7.1a): the plugin entries
   // `app.config.js` appends to the two `app.json` already lists, and Android's
@@ -136,7 +135,7 @@ const DECLARED = Object.freeze({
     blockedPermissions: ['com.google.android.gms.permission.AD_ID', 'android.permission.RECORD_AUDIO'],
     intentFilters: [INVITE_INTENT_FILTER],
   },
-});
+}));
 
 /** Every string in a JSON value, with the path it was found at. */
 function stringsIn(value, path = '$') {
@@ -345,32 +344,38 @@ test('a resolved config declares that the app uses only exempt encryption', () =
 
 // --- the Firebase config plugin, and the two native files (P7.1a) ------------
 //
-// The app gains Firebase (the mobile plan's Phase 7): `@react-native-firebase/app`
-// puts the SDK in the app, `crashlytics` is the reporter it carries (T3.1
-// removed `analytics` with D731, so it is the only one), P5.2.8's `messaging`
-// is the third (the one that mints the push token
-// an installation registers with), and the native config file that names the
-// Firebase project is the
-// **owner's** -- registered in the console, delivered to the build as an EAS file
-// environment variable, and never committed (D259, §4.3). Two things follow, and
-// both are checkable from the tree alone:
-//
-//   * **the two paths are ignored.** `mobile/google-services.json` (Android) and
-//     `mobile/GoogleService-Info.plist` (iOS) are where the console's own output
-//     goes and where the plugin looks for them, so they are the two paths a
-//     later `git add -A` would commit. `mobile/.gitignore` names them; this test
-//     reads that through `git check-ignore` rather than by reading the file, so
-//     it asserts the rule git actually applies -- and proves the question can
-//     answer "no" with a path that is not ignored.
-//   * **the resolved config wires the plugin.** `app.config.js` is the one file
-//     the three packages' config plugins are registered in, and a resolution is
-//     what a build reads. What the plugin *options* mean -- the Android ad-ID
-//     removal, the iOS dynamic frameworks -- is the build-time walk's (§7.4,
-//     P7.1b); what is pinned here is that the entries exist, in both modes, once
-//     each, and that the plugins `app.json` already lists survive.
+//   * **the two files are the app's own.** `mobile/google-services.json` and
+//     `mobile/GoogleService-Info.plist` are committed, and name Fugaro's project
+//     and app (the owner's ruling of 2026-12-29). They are public: every copy of
+//     the app carries them. What must still never be committed is a service
+//     account, a private key, or a config of another project.
+//   * **the resolved config wires the plugin**, in both modes, once each.
 
-/** The two native config files, by the names the Firebase console writes. */
-const NATIVE_CONFIG_FILES = Object.freeze(['google-services.json', 'GoogleService-Info.plist']);
+/** Fugaro's Firebase project, and its two registered apps. */
+const FIREBASE_PROJECT = 'fugaro-prod';
+const FIREBASE_APPS = Object.freeze({
+  android: '1:764432650196:android:926c05bdd09e1fbf09d041',
+  ios: '1:764432650196:ios:9a66aca228a1cc6d09d041',
+});
+
+/** One string of a property list. */
+function plistString(text, key) {
+  return text.match(new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`))?.[1];
+}
+
+/** The app a native config file configures: its project, its registration and its store name. */
+function configured(platform, text) {
+  if (platform === 'ios') return [plistString(text, 'PROJECT_ID'), plistString(text, 'GOOGLE_APP_ID'), plistString(text, 'BUNDLE_ID')];
+  const { project_info: project, client } = JSON.parse(text);
+  assert.equal(client?.length, 1, 'one app');
+  return [project.project_id, client[0].client_info.mobilesdk_app_id, client[0].client_info.android_client_info.package_name];
+}
+
+/** A Google API key anywhere in a text. */
+const KEY_IN_TEXT = /AIza[0-9A-Za-z_-]{35}/g;
+
+/** What no file here may hold: a private key, or a service account's. */
+const PRIVATE_MATERIAL = /-----BEGIN [A-Z ]*PRIVATE KEY-----|"private_key(_id)?"\s*:|"type"\s*:\s*"service_account"/;
 
 /** The three packages, in the order the config registers them. The Analytics
  * entry that sat second here left the app with its package (T3.1, D731), so
@@ -391,36 +396,25 @@ function repositoryRoot() {
   return execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
 }
 
-/** Is `path` (from the repository root) matched by an ignore rule? */
-function ignoredByGit(path, root) {
-  try {
-    execFileSync('git', ['check-ignore', '-q', '--', path], { cwd: root, stdio: 'pipe' });
-    return true;
-  } catch {
-    return false;
+test('the two committed Firebase config files are Fugaro’s own, and app.json names them', () => {
+  for (const platform of ['android', 'ios']) {
+    const text = readFileSync(join(HERE, '..', CONFIG.expo[platform].googleServicesFile), 'utf8');
+    assert.deepEqual(configured(platform, text), [FIREBASE_PROJECT, FIREBASE_APPS[platform], APP_ID]);
+    // The control: another project's file is told apart.
+    assert.notEqual(configured(platform, text.replaceAll(FIREBASE_PROJECT, 'another-project'))[0], FIREBASE_PROJECT);
   }
-}
+});
 
-test('the two native Firebase config files are untracked and ignored', () => {
+test('three public Google keys are committed, each in its one file, and no private material is', () => {
+  assert.equal(PRIVATE_MATERIAL.test('{ "type": "service_account" }'), true, 'the control');
+  assert.equal(PRIVATE_MATERIAL.test(`-----BEGIN ${'PRIVATE'} KEY-----`), true, 'the control');
   const root = repositoryRoot();
-  // The control: the predicate below answers "no" for a file that is in the tree
-  // and not ignored. Without it, an `ignoredByGit` that always returned true
-  // would satisfy the assertions under it.
-  assert.equal(ignoredByGit('mobile/app.json', root), false, 'the control: a tracked file is not ignored');
-
-  for (const name of NATIVE_CONFIG_FILES) {
-    const path = join('mobile', name);
-    // Not tracked. `--error-unmatch` is the question "is this path in the index",
-    // asked of git: an untracked file is what a checkout without the owner's
-    // console output looks like, and a tracked one is the failure this rule is
-    // about (a committed project id, a committed api key).
-    assert.throws(
-      () => execFileSync('git', ['ls-files', '--error-unmatch', '--', path], { cwd: root, stdio: 'pipe' }),
-      `${path} is tracked: the native config file is the owner's, and it is never committed`,
-    );
-    // ... and ignored, so the next `git add -A` does not pick it up either.
-    assert.equal(ignoredByGit(path, root), true, `${path} is not matched by mobile/.gitignore`);
-  }
+  const tracked = execFileSync('git', ['ls-files', '-z', '--', 'mobile', 'join', 'shared'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
+  const read = (path) => (existsSync(join(root, path)) ? readFileSync(join(root, path), 'latin1') : '');
+  const keys = tracked.flatMap((path) => (read(path).match(KEY_IN_TEXT) ?? []).map(() => path));
+  assert.deepEqual(keys.sort(), ['mobile/GoogleService-Info.plist', 'mobile/google-services.json', 'mobile/src/identity/config.js']);
+  assert.deepEqual(tracked.filter((path) => !path.endsWith('.test.js') && PRIVATE_MATERIAL.test(read(path))), []);
+  assert.deepEqual(tracked.filter((path) => /\.(p8|p12|pem|key|keystore|jks|mobileprovision)$/i.test(path)), []);
 });
 
 test('a resolved config registers the three @react-native-firebase plugins', () => {
@@ -463,15 +457,11 @@ test('only the invitation host opens the app, and it is the one the links are wr
 
 // --- the two native config files, and the advertising-id settings (P7.1a) ----
 //
-// The tests above are about the *entries*: the plugins are registered and the
-// two paths are ignored. These are about the **values** those entries carry,
-// which is where the plan's structural promises live: the app's builds point at
-// the owner's Firebase project through a path the environment hands over, and
-// the app links no advertising-id support at all. The build-time walk of §7.4
-// -- the generated `AndroidManifest.xml`, the `Podfile.lock`, the planted
-// controls -- is P7.1b's and is not here.
+// The tests above are about the *entries*. These are about the **values** they
+// carry: the native config paths, and no advertising-id support at all. The
+// build-time walk of the generated manifest is `src/ad-id.test.js`'s.
 
-test('the native config paths come from the environment, and only when set', () => {
+test('the native config paths are app.json’s, and the environment overrides them', () => {
   const SAMPLE = 'com.example.sample';
   // Two real files with synthetic names: this file holds no path the owner's
   // machine has, and the value is copied through unread anyway.
@@ -502,39 +492,10 @@ test('the native config paths come from the environment, and only when set', () 
   delete android.package;
   assert.deepEqual({ ...bare, ios, android }, DECLARED);
 
-  // Unset, and no switch: the field is **absent**, and nothing throws -- a
-  // developer's `expo start`, this suite, and the local `eas-cli` resolution
-  // all run on a machine that has neither file. Mutation: make the field
-  // unconditional (or default it to a path) and the assertions below find one.
-  for (const env of [{}, { [ID_VARIABLES.ios]: SAMPLE, [ID_VARIABLES.android]: SAMPLE }]) {
-    for (const platform of ['ios', 'android']) {
-      assert.equal('googleServicesFile' in resolveConfig(CONFIG.expo, env)[platform], false, platform);
-    }
-  }
-  // ... and an **empty** value is the same as an unset one in the dev/lint
-  // state too: an EAS variable set to nothing is a variable nobody set, so the
-  // field stays absent rather than becoming `''`. Mutation: test `=== undefined`
-  // alone in `nativeConfigFile` and the assertions below find
-  // `googleServicesFile: ''`.
-  for (const env of [
-    { [NATIVE_CONFIG_VARIABLES.android]: '', [NATIVE_CONFIG_VARIABLES.ios]: '' },
-    { [ID_VARIABLES.ios]: SAMPLE, [ID_VARIABLES.android]: SAMPLE, [NATIVE_CONFIG_VARIABLES.android]: '', [NATIVE_CONFIG_VARIABLES.ios]: '' },
-  ]) {
-    for (const platform of ['ios', 'android']) {
-      assert.equal('googleServicesFile' in resolveConfig(CONFIG.expo, env)[platform], false, `${platform} carries no empty path`);
-    }
-  }
-  // ... while in a build the same unset-or-empty state is the stop D260 asks
-  // for, not a resolution: prebuild would refuse a config whose
-  // `googleServicesFile` is unset or `''`, from the plugin's own code and after
-  // the upload, and this is the earlier stop on the same fact. That refusal is
-  // `src/native-config-guard.test.js`'s own; what is pinned here is that this
-  // file hands the guard nothing to pass on either value.
-  for (const unset of [
-    { [NATIVE_CONFIG_VARIABLES.android]: undefined, [NATIVE_CONFIG_VARIABLES.ios]: undefined },
-    { [NATIVE_CONFIG_VARIABLES.android]: '', [NATIVE_CONFIG_VARIABLES.ios]: '' },
-  ]) {
-    assert.throws(() => resolveConfig(CONFIG.expo, { ...build, ...unset }));
+  // Unset or empty, in a build or not, the committed files stand.
+  for (const env of [{}, { EAS_BUILD: 'true' }, { EAS_BUILD: 'true', [NATIVE_CONFIG_VARIABLES.android]: '', [NATIVE_CONFIG_VARIABLES.ios]: '' }]) {
+    const { android: a, ios: i } = resolveConfig(CONFIG.expo, env);
+    assert.deepEqual([a.googleServicesFile, i.googleServicesFile], ['./google-services.json', './GoogleService-Info.plist']);
   }
 });
 

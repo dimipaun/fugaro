@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { IDENTITY_API_KEY_VARIABLE } from '../../app.config.js';
+import { API_KEY_PATTERN, IDENTITY_API_KEY_VARIABLE } from '../../app.config.js';
 
 test('the service and the project are the ones every project pins', async () => {
   const { IDENTITY_SERVICE } = await import('./config.js');
@@ -15,11 +15,13 @@ test('the service and the project are the ones every project pins', async () => 
   assert.ok(pins.includes(`"https://securetoken.google.com/${IDENTITY_SERVICE.projectId}"`));
 });
 
-test('the API key is the one the build was given, and null without one', async () => {
+test('the API key is the committed one, and the variable overrides it', async () => {
   const saved = process.env[IDENTITY_API_KEY_VARIABLE];
   try {
     delete process.env[IDENTITY_API_KEY_VARIABLE];
-    assert.equal((await import('./config.js?unset')).IDENTITY_SERVICE.apiKey, null);
+    assert.match((await import('./config.js?unset')).IDENTITY_SERVICE.apiKey, API_KEY_PATTERN);
+    process.env[IDENTITY_API_KEY_VARIABLE] = '';
+    assert.match((await import('./config.js?empty')).IDENTITY_SERVICE.apiKey, API_KEY_PATTERN);
     process.env[IDENTITY_API_KEY_VARIABLE] = 'synthetic';
     assert.equal((await import('./config.js?set')).IDENTITY_SERVICE.apiKey, 'synthetic');
   } finally {

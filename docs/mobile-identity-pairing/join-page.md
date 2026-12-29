@@ -22,7 +22,7 @@ A browser never sends the part of a link after the `#`, so Hosting's request log
 
    If the zone has `CAA` records, they must allow the authorities the console names. Wait until the console says **Connected**.
 
-## The three values
+## The two values
 
 None is a secret, and none is committed. The build refuses a missing or malformed one.
 
@@ -30,11 +30,12 @@ None is a secret, and none is committed. The build refuses a missing or malforme
 | --- | --- |
 | `FUGARO_APPLE_TEAM_ID` | developer.apple.com, Membership details, Team ID |
 | `FUGARO_ANDROID_CERT_SHA256` | the SHA-256 fingerprint of each key the app is signed with, comma-separated and with no spaces: Play Console's app signing key, and for builds installed outside Play the one `eas credentials --platform android` shows |
-| `EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY` | the key the app's builds use: `terraform -chdir=ee/identitysvc/terraform output -raw web_api_key` ([key-ceremony.md](key-ceremony.md), step 7) |
+
+The identity project's API key is committed, in `mobile/src/identity/config.js`. `EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY` overrides it.
 
 ## Deploy
 
-From the repository root, with `firebase login` done and the three values exported in the shell:
+From the repository root, with `firebase login` done and the two values exported in the shell:
 
 ```sh
 firebase deploy --only hosting --config join/firebase.json --project fugaro-prod
@@ -64,7 +65,7 @@ curl -sSi https://join.fugaro.dev/delete-account/
 1. Build and push the identity service's image and apply its Terraform with the new `image` ([key-ceremony.md](key-ceremony.md)). Expect `0 to add, 1 to change, 0 to destroy`. The service as it is refuses the page, and keeps an empty sealed node where a list was.
 2. In the Google Cloud console, project `fugaro-identity`, **Identity Platform → Settings → User actions**, check that **Enable delete** is on. Terraform leaves it at Google's default, which is on.
 3. Under **APIs & Services → Credentials**, the key must allow the Identity Toolkit API. A restriction to apps or websites would refuse the page.
-4. Export the three values and deploy, as above.
+4. Export the two values and deploy, as above.
 
 **Check it**, with an account made for this in the app:
 

@@ -14,7 +14,6 @@
 //   * **no value leaks.** The messages describe the shape a value must have and
 //     **never repeat the value**, and no environment value other than the two
 //     identities reaches the resolved config.
-//   * **only a build requires the API key**, so `eas credentials` runs without it.
 //
 // And one thing this file adds that is **not** an environment value: the
 // export-compliance declaration the owner ruled on 2026-10-20
@@ -60,9 +59,8 @@ const GUARD_SOURCE = readFileSync(new URL('../native-config-guard.js', import.me
 /**
  * A real file for each native config variable, in a temp directory: the
  * build-time guard (D260) asks whether the path a build resolved names a file,
- * and only the filesystem can answer that. The paths are synthetic, they are
- * removed after the suite, and neither is the owner's own file -- which is
- * never in a checkout (see `src/app-config.test.js`).
+ * and only the filesystem can answer that. The paths are synthetic
+ * overrides, and are removed after the suite.
  */
 const NATIVE_DIR = mkdtempSync(join(tmpdir(), 'fugaro-app-config-ids-'));
 const NATIVE_FILES = {
@@ -88,7 +86,7 @@ const ANDROID = 'com.example.sample';
  * the "a key that is already there survives the merge" case is
  * `src/app-config.test.js`'s (it needs a config that sets one).
  */
-const DECLARED = {
+const DECLARED = withoutNativeConfig({
   ...EXPO,
   // The Firebase wiring is the second thing a resolution carries in every state
   // (P7.1a, and P5.2.8 for `messaging`): `app.config.js` appends the three
@@ -135,7 +133,7 @@ const DECLARED = {
       },
     ],
   },
-};
+});
 
 /** The identity project's web API key: a synthetic value of the shape a build requires. */
 const API_KEY = `AIza${'x'.repeat(35)}`;
@@ -415,12 +413,8 @@ test('the config resolution names exactly the variables it reads, as literals', 
   assert.match(code(SOURCE), /isBuild/);
 });
 
-test('a build requires the identity project’s API key, and no message or config carries it', () => {
-  for (const unset of [undefined, '']) {
-    const message = refusal(() => resolveConfig(EXPO, build({ [IDENTITY_API_KEY_VARIABLE]: unset })));
-    assert.match(message, /EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY is not set/);
-    assert.match(message, /eas env:set/);
-  }
+test('an API key override is checked, and no message or config carries it', () => {
+  for (const unset of [undefined, '']) assert.doesNotThrow(() => resolveConfig(EXPO, build({ [IDENTITY_API_KEY_VARIABLE]: unset })));
   // A malformed one is refused outside a build too: the bundle would carry it.
   for (const bad of ['not-a-key', `${API_KEY}x`, `${API_KEY}\n`]) {
     for (const env of [build({ [IDENTITY_API_KEY_VARIABLE]: bad }), { [IDENTITY_API_KEY_VARIABLE]: bad }]) {
@@ -433,7 +427,7 @@ test('a build requires the identity project’s API key, and no message or confi
   assert.deepEqual(resolveConfig(EXPO, { [IDENTITY_API_KEY_VARIABLE]: API_KEY }), resolveConfig(EXPO, {}));
 });
 
-test('the switches add the requirement, and only the requirement', () => {
+test('a build with nothing set resolves, and the switch changes no value', () => {
   // The same variables, the switch apart, resolve to the same config, which is
   // what the local eas-cli phase depends on.
   const asked = resolveConfig(EXPO, { EAS_BUILD: 'true', ...build() });
@@ -443,8 +437,7 @@ test('the switches add the requirement, and only the requirement', () => {
     ...NATIVE_FILES,
   });
   assert.deepEqual(asked, local);
-  assert.doesNotThrow(() => resolveConfig(EXPO, {}), 'no switch, no variables: nothing is required');
-  assert.match(refusal(() => resolveConfig(EXPO, { EAS_BUILD: 'true' })), /GOOGLE_SERVICE/, 'a build stops on what it still lacks');
+  assert.deepEqual(resolveConfig(EXPO, { EAS_BUILD: 'true' }), resolveConfig(EXPO, {}));
 });
 
 test("Expo's entry reads process.env, and refuses a call with no static config", () => {

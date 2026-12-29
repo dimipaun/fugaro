@@ -7857,8 +7857,7 @@ echo "Check 88 ready: a push per category, the payload read at the provider, the
 ```
 
 1. **Build, install, pair, register.** *(Guard block, run by you.)* Build the app with its push configuration 
-on (`mobile/app.config.js`'s `googleServicesFile`, fed from the EAS file env var — the file is never 
-committed), install it on your phone, and pair it (`fugaro pair`). Have the app register: it writes its 
+on (`mobile/app.config.js`'s `googleServicesFile`, the committed file), install it on your phone, and pair it (`fugaro pair`). Have the app register: it writes its 
 registration-and-preferences message, and the registration principal applies it. **FACT:** the node 
 `config/admin/push/$uid` now exists — the token, the platform, the preferences and the sender's ledger — 
 read back with **your own** admin credentials over IAM; **FACT:** the uid is the **device**'s (the one 
@@ -8068,12 +8067,12 @@ echo "Check 89 ready: $TAG at $SHA — $APP"
    ```bash
    git -C .. ls-files mobile | grep -E '\.(p12|mobileprovision|keystore|jks|pem|key)$' ||
      echo "nothing credential-shaped: no key, certificate or keystore is tracked under mobile/"
-   git -C .. ls-files mobile | grep -E '\.json$' | grep -Ev '^mobile/(app|package|package-lock|eas)\.json$' ||
+   git -C .. ls-files mobile | grep -E '\.json$' | grep -Ev '^mobile/(app|package|package-lock|eas|firebase|google-services)\.json$' ||
      echo "and no JSON beyond the app's own files: a google-play-service-account.json or a credentials.json would print on the line above"
    git -C .. log --oneline -1 -- mobile/eas.json
    gh secret list --repo dimipaun/fugaro 2>/dev/null || echo "no gh, or no access: skip this line and say so"
    ```
-   **FACT:** the two file lists — **nothing credential-shaped** (no `*.p12`, no `*.mobileprovision`, no `*.jks`/`*.keystore`, no key) and, of the JSON under `mobile/`, **only the app's own four files** (`app.json`, `package.json`, `package-lock.json`, and `eas.json`, which P4.4 added: the `|| echo` lines are the empty lists, and a JSON that survives the second grep is the finding, e.g. a `google-play-service-account.json` or a `credentials.json` holding a key — the scan names types, it never opens a file) — and the secret names in CI — **the names only, never a value**. EAS needs no credential in this repository's CI for this check (nothing here builds the app in CI: P4.3's job is the shared package's tests, and it holds no store credential); if a secret whose name suggests a store or signing key exists, record it and its purpose — a store credential in CI is the finding this step exists to produce. **An agent never reads that secret's value**: this step lists names and stops there.
+   **FACT:** the two file lists — **nothing credential-shaped** (no `*.p12`, no `*.mobileprovision`, no `*.jks`/`*.keystore`, no key) and, of the JSON under `mobile/`, **only the app's own six files** (`app.json`, `package.json`, `package-lock.json`, `eas.json`, `firebase.json` and `google-services.json`, the public Firebase config: the `|| echo` lines are the empty lists, and a JSON that survives the second grep is the finding, e.g. a `google-play-service-account.json` or a `credentials.json` holding a key — the scan names types, it never opens a file) — and the secret names in CI — **the names only, never a value**. EAS needs no credential in this repository's CI for this check (nothing here builds the app in CI: P4.3's job is the shared package's tests, and it holds no store credential); if a secret whose name suggests a store or signing key exists, record it and its purpose — a store credential in CI is the finding this step exists to produce. **An agent never reads that secret's value**: this step lists names and stops there.
 
 **Passes when:** step 1 finds the `internal` profile with `distribution: store` and `submit.internal.android.track` **`internal`**; step 2's builds finish, both signed with your distribution credentials, each recording the tagged commit `$SHA`; step 3's two submissions land on the internal testing tracks with no public release and no external group; step 4's install reports the release's version; and step 5 finds no credential-shaped file under `mobile/` and no store credential in CI.
 
@@ -17924,11 +17923,9 @@ reads that they arrive, not that they are interesting.
 
 **What has to exist before it runs, and two of these are not true of this tree.**
 
-- **A build that carries the reporters and the native config.**
-  `EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY` and the two **file**
-  variables (`GOOGLE_SERVICES_JSON`, `GOOGLE_SERVICE_INFO_PLIST`) set in the EAS environment the
-  profile names — a build whose resolved config carries no readable native config file stops in the
-  guard rather than building an app with dead reporting (P7.1b). Check 89's command is the build.
+- **A build that carries the reporters and the native config.** Both config files are committed, so a
+  build needs nothing set. One whose config file is missing stops in the guard rather than building an
+  app with dead reporting (P7.1b). Check 89's command is the build.
 - **The project and its two apps.** `fugaro-prod` exists and the owner creates the two Firebase apps
   in it by hand (§5) — no step here creates a project, a member or a key, and no service account may
   be granted any Analytics or Crashlytics read.

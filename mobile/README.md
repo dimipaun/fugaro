@@ -203,18 +203,16 @@ service-account key goes into an agent's session (D120, Global Constraint 9).
 the app reads its Firebase configuration from native config files, so **Expo Go
 cannot run this app** — every build below is a **development build** made by
 EAS, and `npx expo start` against Expo Go is not a way to run it. The two native
-files (`google-services.json` for Android, `GoogleService-Info.plist` for iOS)
-reach the build as **EAS file environment variables**: on the worker each
-variable's value is the path EAS wrote the file to, and the build's config
-resolves that path onto `ios.googleServicesFile` / `android.googleServicesFile`
-for the `@react-native-firebase` config plugin. **Neither file is ever
-committed** — `mobile/.gitignore` names both — so an EAS build whose environment
-carries no such file (or a path that names no file) **fails at config time, by
-design**: the failure names the platform, the variable `mobile/app.config.js`
-reads for it, and this section. Prebuild refuses a missing file as well, from
-the plugin's own code and once the upload has already happened; this check is
-the earlier and plainer stop on the same fact. The guard is
-`native-config-guard.js`, and `src/native-config-guard.test.js` is its test.
+files, `google-services.json` for Android and `GoogleService-Info.plist` for iOS,
+are committed here and named in `app.json` (the owner's ruling of 2026-12-29).
+They name Fugaro's project, `fugaro-prod`, and they are public: every copy of the
+app carries them. `GOOGLE_SERVICES_JSON` and `GOOGLE_SERVICE_INFO_PLIST` override
+them with the path of another file. A build whose file is missing **stops at
+config time** (`native-config-guard.js`), because an app with no config would
+report no crash and nobody would notice.
+
+**If you build your own copy, set those two variables and the store names below, or
+its crash reports go to Fugaro's project.**
 
 **Prerequisites: run `npm install` in `mobile/` first; the SDK is Expo SDK 58.**
 The manifest declares the app's runtime packages (`expo` 58.x, `react-native`
@@ -240,19 +238,15 @@ name, and each is checked against its store's own rule:
 | `FUGARO_IOS_BUNDLE_ID` | the iOS bundle identifier (`expo.ios.bundleIdentifier`): letters (either case), digits and hyphens in two or more dot-separated segments — Apple allows **no underscore** |
 | `FUGARO_ANDROID_PACKAGE` | the Android package name (`expo.android.package`): two or more dot-separated segments, each **starting with a letter**, letters/digits/underscores only (**no hyphen**) |
 
-**The API key.** A build also requires `EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY`, the
-identity project's Firebase web API key (`src/identity/config.js` reads it). It is
-public, but it has the shape secret scanners refuse, so it stays an EAS
-environment variable. `eas credentials` and `eas submit` do not ask for it.
+**The API key.** `src/identity/config.js` holds the identity project's Firebase web
+API key. It is public. `EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY` overrides it, and a
+malformed one is refused.
+
+So a build needs nothing set in EAS. The release workflow still does: it masks two
+names, and stops when `production` lacks one.
 
 ```sh
 # --- as the owner, signed in as the Expo account that owns the EAS project ---
-IDENTITY_API_KEY='<the identity project web API key>'
-# All three environments: each build profile names the one it reads (eas.json).
-for env in development preview production; do
-  eas env:set --environment "$env" --name EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY --value "$IDENTITY_API_KEY" --visibility plaintext
-done
-# The release workflow masks these two names, and stops when `production` lacks one.
 for name in FUGARO_IOS_BUNDLE_ID FUGARO_ANDROID_PACKAGE; do
   eas env:set --environment production --name "$name" --value dev.fugaro.app --visibility plaintext
 done
@@ -313,8 +307,8 @@ made from). `development` is a dev client on internal distribution and
 `preview` is an internal-distribution build — neither reaches a store — and
 each profile
 names the EAS environment it builds with (`development`, `preview`, and
-`production` for `internal`), which is why the API key is created in all
-three above: a profile that named none would resolve EAS's default environment
+`production` for `internal`), which is where an override
+has to be set: a profile that named none would resolve EAS's default environment
 instead.
 
 **The submit step, on your own machine.** `eas build` uploads nothing to a
@@ -372,9 +366,7 @@ variable that is set and malformed is a **thrown error naming the variable and
 the fix**, in every state; the message describes the shape **that store**
 requires and **never repeats the value**. Under a build — `EAS_BUILD` is set on
 EAS's build servers, or the owner asks for the same checks locally with
-`FUGARO_REQUIRE_IDS=1` — the API key and the native config files are required
-too. With neither switch set (`expo start`, `npm test`, and `eas-cli`'s own local
-resolution) **nothing is required**. `EAS_BUILD_PLATFORM` narrows the file check
+`FUGARO_REQUIRE_IDS=1` — the native config files must exist. `EAS_BUILD_PLATFORM` narrows the file check
 to the platform EAS named: a build whose environment names no platform requires
 **both** files, while one naming `android` requires only Android's. The file
 reads the two identities, the identity project's API key (checked, never written

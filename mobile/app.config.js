@@ -16,9 +16,7 @@
 //
 // **What only a build requires.** `EAS_BUILD` is set on EAS's build servers, or
 // the owner asks for the same checks locally with `FUGARO_REQUIRE_IDS=1`: the
-// native config files and the identity project's API key must then be there.
-// `eas-cli` resolves this file locally with neither switch set, so
-// `eas credentials` and `eas submit` ask for none of them.
+// native config files must then be there.
 //
 // **No secret is read, and no value is printed.** The only environment this
 // file looks at is the two identity variables above, the identity project's
@@ -60,33 +58,16 @@
 // Analytics package).** The app carries
 // Firebase through three `@react-native-firebase` packages -- and this file is where their
 // config plugins are registered and where the two **native config files** are
-// pointed at. The files themselves are the owner's: the console writes
-// `google-services.json` (Android) and `GoogleService-Info.plist` (iOS), they
-// are registered in the project the owner chose, and they are **never
-// committed** -- `mobile/.gitignore` names both paths and `src/app-config.test.js`
-// reads that through git. A build gets them from the EAS environment, as **file**
-// variables:
+// pointed at. The two files are committed beside this one, and `app.json` names
+// them (the owner's ruling of 2026-12-29): they name `fugaro-prod` and are public,
+// because every copy of the app carries them. Two variables override them, for a
+// build of another project's app:
 //
-//   GOOGLE_SERVICES_JSON        the path of google-services.json on the worker
-//   GOOGLE_SERVICE_INFO_PLIST   the path of GoogleService-Info.plist on it
+//   GOOGLE_SERVICES_JSON        the path of another google-services.json
+//   GOOGLE_SERVICE_INFO_PLIST   the path of another GoogleService-Info.plist
 //
-// On a build worker the value of a file variable is the **path** the file was
-// written to, which is exactly what the plugin's `googleServicesFile` field
-// wants, so the variable is copied through and never inspected. **Nothing is
-// required in the dev/lint state**: an unset variable leaves the field absent
-// and nothing throws, because `eas-cli` resolves this file locally (see
-// `resolveConfig`) on a machine that has neither file. **In a build it is the
-// other way round (D260, P7.1b)**: `resolveConfig` refuses -- naming the
-// platform, the variable, where to change that name and README's section, and
-// never a value -- when a platform being built resolves to no readable file.
-// Prebuild refuses a missing file too, from the plugin's own code and after the
-// upload; this is the earlier and plainer stop on the same fact.
-// `native-config-guard.js` is that guard, and
-// `mobile/README.md`'s "Building for internal testing" says the same to the
-// owner. **The delivery mechanism is EAS environment variables with file
-// visibility**, set in the EAS environments the profiles name: `eas.json`
-// carries no `env`, because one would override them and replace the path with a
-// literal.
+// A build whose file is missing is refused by `native-config-guard.js` (D260):
+// an app with no config would report no crash, and nobody would notice.
 //
 // The **advertising-id** ban is the other half, and it is structural rather than
 // promised: Android's `com.google.android.gms.permission.AD_ID` is removed from
@@ -98,11 +79,9 @@
 // them from `mobile/firebase.json` at build time (see that file).
 
 // **The identity project's web API key (mobile plan, S1).** The app signs people
-// in with it (`src/identity/config.js`). It is public but has the shape secret
-// scanners refuse, so it is not committed: it arrives as an EAS environment
-// variable, required in a build and optional outside one. Metro inlines an
-// `EXPO_PUBLIC_` variable into the bundle, so it is checked here and never
-// written to the config.
+// in with it (`src/identity/config.js`, which holds it). Metro inlines an
+// `EXPO_PUBLIC_` variable into the bundle, so an override is checked here and
+// never written to the config.
 
 import {
   GOOGLE_SERVICES_FIELD,
@@ -230,18 +209,10 @@ export function storeId(platform, env) {
   return value;
 }
 
-/** Refuses a build with no identity API key, and any run with a malformed one. The value is not repeated. */
+/** Refuses an override that is not a key: the bundle would carry it. The value is not repeated. */
 function checkIdentityApiKey(env) {
   const value = env[IDENTITY_API_KEY_VARIABLE];
-  if (value === undefined || value === '') {
-    if (!isBuild(env)) return;
-    throw new Error(
-      `${IDENTITY_API_KEY_VARIABLE} is not set, and a build cannot be made without the identity project's Firebase ` +
-        `web API key. Set it in the EAS project's environment variables (eas env:set --name ${IDENTITY_API_KEY_VARIABLE} ` +
-        `--value <value> --environment development --environment preview --environment production) and re-run the build.`,
-    );
-  }
-  if (!API_KEY_PATTERN.test(value)) {
+  if (value && !API_KEY_PATTERN.test(value)) {
     throw new Error(
       `${IDENTITY_API_KEY_VARIABLE} is not a Firebase web API key. Copy the identity project's key and set it with ` +
         `eas env:set --name ${IDENTITY_API_KEY_VARIABLE} --value <value>. The value is not repeated here.`,
@@ -304,9 +275,9 @@ export const FIREBASE_PACKAGES = Object.freeze([
 ]);
 
 /**
- * The two variables that carry the native config files, by platform. On a build
- * worker each holds the **path** EAS wrote the file to -- the file itself is a
- * project file variable, so it is never in a checkout and never in a log.
+ * The two variables that override the committed native config files, by
+ * platform. Each holds a **path**: an EAS file variable's value is where EAS
+ * wrote the file.
  */
 export const NATIVE_CONFIG_VARIABLES = Object.freeze({
   ios: 'GOOGLE_SERVICE_INFO_PLIST',
@@ -424,13 +395,8 @@ function appendingPlugins(list, extra = []) {
 }
 
 /**
- * The native config file the build reads, as the one field it goes in -- or
- * **nothing at all** when the variable is unset or empty. An absent field is the
- * state `eas-cli` resolves this file in locally, and the state `expo start` and
- * `npm test` run in: no store account, no console output, no throw. A variable
- * that *is* set is copied through unread; **its value is a path, and this file
- * never prints it** (see `missing` for why an error message here repeats no
- * value).
+ * The override of the native config file, or nothing: `app.json`'s path then
+ * stands. The value is a path, and this file never prints it.
  */
 function nativeConfigFile(platform, env) {
   const value = env[NATIVE_CONFIG_VARIABLES[platform]];
@@ -462,7 +428,7 @@ function blocking(permissions) {
  * The two platform sections with the Firebase, share and camera wiring merged in:
  * the plugin list (the Firebase entries, the share target's entry, whose iOS
  * names come from the resolved identity, and the camera's), each native config
- * file that the environment supplied, Android's permission removals, and the
+ * file that the environment overrides, Android's permission removals, and the
  * invitation host on both platforms.
  */
 function withFirebase(config, ios, android, env) {
