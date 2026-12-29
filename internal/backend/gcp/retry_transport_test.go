@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/oauth2"
 	iam "google.golang.org/api/iam/v1"
@@ -56,6 +57,17 @@ func TestRetryTransport(t *testing.T) {
 				t.Errorf("waited %d times for %d requests", len(*slept), c.seen)
 			}
 		})
+	}
+}
+
+func TestRetryTransportKeepsTheAnswerADeadlineWouldHide(t *testing.T) {
+	slept := recordSleeps(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://x.invalid/", nil)
+	resp, err := (&RetryTransport{Base: &answering{statuses: []int{503}}}).RoundTrip(req)
+	if err != nil || resp.StatusCode != 503 || len(*slept) != 0 {
+		t.Fatalf("got %v, %v after %d waits, want the 503 at once", resp, err, len(*slept))
 	}
 }
 

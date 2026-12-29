@@ -56,7 +56,7 @@ func checkGoogleLogin(ctx context.Context, lc *localcfg.Config) error {
 	var refused *oauth2.RetrieveError
 	if errors.As(err, &refused) && refused.Response != nil {
 		switch refused.Response.StatusCode {
-		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden:
+		case http.StatusBadRequest, http.StatusUnauthorized:
 			err = errNoGoogleLogin
 		}
 	}

@@ -748,8 +748,11 @@ func serviceReadRefusal(repo, ref string, cause error) error {
 	// a read's failure because it is the read's own first step
 	// (serviceReadAtTheForge). Re-wording it would report an agent's session as
 	// a remote failure and drop the way out it names.
+	// The identity mint's refusal is the exception: it names the login and not
+	// the read, so it is worded below.
 	var refusal *ExitError
-	if errors.As(cause, &refusal) {
+	unidentified := errors.Is(cause, github.ErrServiceReadIdentity) || errors.Is(cause, bitbucket.ErrServiceReadIdentity)
+	if errors.As(cause, &refusal) && !unidentified {
 		return cause
 	}
 	var se *httpjson.StatusError
@@ -779,13 +782,17 @@ func serviceReadRefusal(repo, ref string, cause error) error {
 		// own text (spec.md §7). It is the whole installation's, not this
 		// repository's, so it is not a skip a cycle may take.
 		return userErr("cannot read %s's fugaro.yaml at %s: the installation's credentials service minted a token that cannot read a file; redeploy it with fugaro update", repo, oneLineCLI(ref))
-	case errors.Is(cause, github.ErrServiceReadIdentity), errors.Is(cause, bitbucket.ErrServiceReadIdentity):
+	case unidentified:
 		// This machine could not present what a read mint is verified by: no
 		// gcloud, no Google account, an identity token that is not one header
 		// value. The refusal says so and names the fix; it is a local
 		// condition, not a remote one — and it is the caller's, not this
 		// repository's, so it is not a skip a cycle may take.
-		return userErr("cannot read %s's fugaro.yaml at %s as yourself: %s. Run it from %s's checkout", repo, oneLineCLI(ref), oneLineCLI(cause.Error()), repo)
+		why := cause
+		if refusal != nil {
+			why = refusal
+		}
+		return userErr("cannot read %s's fugaro.yaml at %s as yourself: %s. Run it from %s's checkout", repo, oneLineCLI(ref), oneLineCLI(why.Error()), repo)
 	}
 	// Everything else is the service or the forge failing to answer — an
 	// unreachable service, a 5xx, a repository the installation does not hold

@@ -13,8 +13,8 @@ import (
 	htransport "google.golang.org/api/transport/http"
 )
 
-// briefBackoff is how long a read waits before each repeat. Its sum stays well
-// under the 30 s the budget database's client gives one call.
+// briefBackoff is how long a read waits before each repeat, about 15 s in all.
+// A Retry-After may ask for longer waits, up to the last of these each.
 var briefBackoff = []time.Duration{1 * time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second}
 
 // Unavailable reports whether status is Google's service failing or refusing
@@ -55,6 +55,11 @@ func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 				return resp, nil
 			}
 			wait = time.Duration(s) * time.Second
+		}
+		// A wait the caller's deadline cuts short would hide this answer behind
+		// "deadline exceeded".
+		if d, ok := req.Context().Deadline(); ok && time.Until(d) <= wait && !t.NoWait {
+			return resp, nil
 		}
 		// Drained, so the connection is reused.
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))

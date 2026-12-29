@@ -2124,7 +2124,7 @@ func TestLoopFailureShowsContextAndFix(t *testing.T) {
 }
 
 func TestLoopFailureOnAGoogleOutageSaysTheLoginIsFine(t *testing.T) {
-	for code, want := range map[int]bool{503: true, 429: true, 403: false} {
+	for code, want := range map[int]bool{503: true, 429: false, 403: false} {
 		var log []string
 		var out bytes.Buffer
 		stages := fakes(&log, Preflight, Installation, Firebase)

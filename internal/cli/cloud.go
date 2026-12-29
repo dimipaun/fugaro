@@ -305,10 +305,10 @@ var openCloudBucket = blobx.Open
 // same question itself (requireManaged); one whose clients are opened here gets
 // the fence by construction, and cannot forget it.
 func openCloudFor(ctx context.Context, lc *localcfg.Config) (*cloudEnv, error) {
-	if err := requireManaged(ctx, managedCommandFrom(ctx), lc); err != nil {
+	if err := checkGoogleLogin(ctx, lc); err != nil {
 		return nil, err
 	}
-	if err := checkGoogleLogin(ctx, lc); err != nil {
+	if err := requireManaged(ctx, managedCommandFrom(ctx), lc); err != nil {
 		return nil, err
 	}
 	opts := gcp.Options{GCPProject: lc.GCPProject, Region: lc.Region, LogView: lc.LogView, Endpoints: gcp.Endpoints{
@@ -480,6 +480,9 @@ func openBudgetFor(ctx context.Context, lc *localcfg.Config) (*rtdb.Client, erro
 // (requireManaged), which is what makes this safe to ask at a seam the
 // read-only commands open too.
 func budgetDBFor(ctx context.Context, lc *localcfg.Config) (*localcfg.Config, *rtdb.Client, error) {
+	if err := checkGoogleLogin(ctx, lc); err != nil {
+		return nil, nil, err
+	}
 	if err := requireManaged(ctx, managedCommandFrom(ctx), lc); err != nil {
 		return nil, nil, err
 	}

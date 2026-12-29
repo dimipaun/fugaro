@@ -137,3 +137,35 @@ func TestUpdateChecksTheGoogleLoginFirst(t *testing.T) {
 		t.Errorf("%d refreshes and output %q, want one refresh and nothing printed", *calls, out)
 	}
 }
+
+func TestCloudClientsCheckTheGoogleLoginFirst(t *testing.T) {
+	t.Setenv(personADCPathEnv, "")
+	stubGoogleToken(t, errNoGoogleLogin)
+	lc := &localcfg.Config{Name: "aurora", GCPProject: "proj-1234"}
+	_, cloudErr := openCloudFor(t.Context(), lc)
+	_, _, dbErr := budgetDBFor(t.Context(), lc)
+	for name, err := range map[string]error{"openCloudFor": cloudErr, "budgetDBFor": dbErr} {
+		if err == nil || !strings.HasPrefix(err.Error(), "not signed in to Google") {
+			t.Errorf("%s: err = %v, want the login refused first", name, err)
+		}
+	}
+}
+
+// A launch's read that could not be identified names the read, the login and
+// the way out, and stays the user's error.
+func TestServiceReadRefusalKeepsTheMintsFix(t *testing.T) {
+	for name, cause := range map[string]error{
+		"expired": gcloudReauthRefusal(nil),
+		"timeout": remote(fmt.Errorf("a read asks: %w", context.DeadlineExceeded)),
+	} {
+		err := serviceReadRefusal("acme/app", "main", fmt.Errorf("%w: not minted: %w", github.ErrServiceReadIdentity, cause))
+		if ExitCode(err) != ExitUserError {
+			t.Errorf("%s: exit %d", name, ExitCode(err))
+		}
+		for _, want := range []string{"cannot read acme/app's fugaro.yaml at main as yourself", cause.Error(), "Run it from acme/app's checkout"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: %q does not say %q", name, err, want)
+			}
+		}
+	}
+}
