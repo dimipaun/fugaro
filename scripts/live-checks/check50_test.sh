@@ -73,8 +73,8 @@ write_statectl() { # dir
   cat >"$1/bin/statectl" <<'STATE_EOF'
 #!/usr/bin/env python3
 """The mutable state behind this test's fake fugaro. Commands:
-price, claim, unclaim, allow, routing-set, publish, project-show, launch,
-show, update-env, jobs."""
+price, claim, unclaim, allow, routing-set, engine-set, engine-rm, publish,
+project-show, launch, show, update-env, jobs."""
 import json
 import os
 import re
@@ -254,9 +254,35 @@ def read_routing():
     return {"claude": claude}
 
 
+def config_engines():
+    """The config's engines: (name -> senior-review model) and engines_removed."""
+    engines, removed, block, name = {}, set(), None, None
+    for line in open(cfg).read().split("\n"):
+        if line and not line.startswith(" "):
+            block = line.rstrip(":")
+        elif block == "engines" and re.match(r"^  [^ ].*:$", line):
+            name = line.strip()[:-1]
+        elif block == "engines" and line.strip().startswith("model:"):
+            engines[name] = line.split(":", 1)[1].strip()
+        elif block == "engines_removed":
+            removed.add(line.split(":")[0].strip())
+    return engines, removed
+
+
 cmd = sys.argv[1]
 
-if cmd == "price":
+if cmd == "engine-set":
+    with open(cfg, "a") as fh:
+        fh.write("engines:\n  %s:\n    crafts:\n      senior-review:\n        model: %s\n"
+                 % (sys.argv[2], sys.argv[3]))
+elif cmd == "engine-rm":
+    held = (load("policy.json", None) or {}).get("engines") or {}
+    if sys.argv[2] not in held and sys.argv[2] not in config_engines()[0]:
+        sys.stderr.write("fugaro: error: no engine named %s here or in the published policy\n" % sys.argv[2])
+        sys.exit(1)
+    with open(cfg, "a") as fh:
+        fh.write("engines_removed:\n  %s: true\n" % sys.argv[2])
+elif cmd == "price":
     doc = load("models.json", {"routes": [], "models": []})
     want = sys.argv[2]
     found = False
@@ -346,6 +372,16 @@ elif cmd == "publish":
         policy["routing"] = routing
     else:
         policy.pop("routing", None)
+    stated, removed = config_engines()
+    engines = dict(policy.get("engines") or {})
+    for name, model in stated.items():
+        engines[name] = {"crafts": {"senior-review": {"model": model}}}
+    for name in removed:
+        engines.pop(name, None)
+    if engines:
+        policy["engines"] = engines
+    else:
+        policy.pop("engines", None)
     save("policy.json", policy)
     print("fugaro: published the project policy (sources: %s)" % ",".join(policy.get("sources") or []))
     print("fugaro: + routing.claude" if routing else "fugaro: 0 routing changes")
@@ -419,6 +455,13 @@ elif cmd == "launch":
     mode = wanted[n - 1] if n <= len(wanted) else (sys.argv[2] or "direct")
     bend = fake_mode if bent.get(fake_mode) == mode else ""
     run_id = "run-%d-20261120" % n
+    # The reviewer is served the published engine's model only when the launch
+    # names that engine: the repository's own pin is dropped by a real run.
+    engine = sys.argv[4] if len(sys.argv) > 4 else ""
+    held = (load("policy.json", None) or {}).get("engines") or {}
+    reviewer = "claude-opus-5-5"
+    if engine in held and fake_mode != "engine-ignored":
+        reviewer = held[engine]["crafts"]["senior-review"]["model"]
     execution = "projects/%s/locations/us-east5/jobs/%s/executions/%s" % (
         os.environ.get("FAKE_GCP_PROJECT", "fugaro-dev"), slug, "exec-%d" % n)
     route_by = {"openrouter": 0.31} if mode == "routed" else {}
@@ -464,6 +507,10 @@ elif cmd == "launch":
     if bend == "routed-carries-no-route":
         for entry in calls:
             entry["jsonPayload"].pop("route", None)
+    for entry in calls:
+        payload = entry["jsonPayload"]
+        if payload["stage"] == "review" and reviewer != "claude-sonnet-5-5":
+            payload["model"] = payload["serving_model"] = reviewer
     os.makedirs(os.path.join(state, "calls"), exist_ok=True)
     with open(os.path.join(state, "calls", run_id + ".json"), "w") as fh:
         json.dump(calls, fh)
@@ -571,6 +618,12 @@ project)
     ;;
   esac
   ;;
+engines)
+  case "${2:-}" in
+  set) statectl engine-set "$3" "$(printf '%s' "$5" | cut -d= -f2)" ;;
+  rm) statectl engine-rm "$3" ;;
+  esac
+  ;;
 models)
   case "${2:-}" in
   ls) statectl models-doc ;;
@@ -624,7 +677,12 @@ budget)
       printf 'model prices, US dollars per million tokens\n'
       ;;
     *)
+      # The real output's two header lines: longer than any short head of it.
+      printf 'model prices, US dollars per million tokens (source https://platform.claude.com/docs/en/about-claude/pricing, checked 2026-12-25)\n'
+      printf 'provider price catalog: https://openrouter.ai/api/v1/models, checked 2026-12-25 (4 days ago)\n'
       printf 'MODEL  INPUT  OUTPUT\n'
+      printf 'anthropic/claude-haiku-4.5  $1  $5\n'
+      printf 'anthropic/claude-opus-5.5  $5  $25\n'
       printf 'anthropic/claude-sonnet-5.5  $3  $15\n'
       ;;
     esac
@@ -661,7 +719,13 @@ settings)
 run)
   shift 1
   cat "${FAKE_CONFIG%.yaml}.local.yaml" >>"$FAKE_LOG_DIR/fugaro.calls" 2>/dev/null || true
-  statectl launch "" "${1:-}"
+  engine=""
+  prev=""
+  for arg in "$@"; do
+    [ "$prev" != --engine ] || engine=$arg
+    prev=$arg
+  done
+  statectl launch "" "${1:-}" "$engine"
   ;;
 update)
   statectl update-env
@@ -1019,6 +1083,10 @@ test_happy_path() {
   # The premise this check was rewritten for: NO job mounts a model key any
   # more, and this check moves no secret version to prove anything.
   expect_absent "$gcloud_calls" "secrets" "the happy path: no secret is read or moved"
+  expect_contains "$fugaro_calls" "fugaro engines set check50 --craft senior-review=claude-sonnet-5-5" "the happy path: the reviewer is pinned by an engine"
+  expect_contains "$fugaro_calls" "--engine check50" "the happy path: the compared runs name the engine"
+  expect_contains "$out" "the engine check50 is off the published policy" "the happy path: the engine is removed"
+  expect_absent "$(cat "$dir/state/policy.json")" "check50" "the happy path: the node keeps no engine"
   assert_config_restored "$dir" "the happy path"
   assert_scratch_removed "the happy path"
 }
@@ -1053,7 +1121,22 @@ test_a_routed_run_that_carries_no_route_is_a_finding() {
   expect_contains "$out" "FACT routed-run: FAIL" "a routed run with no routed line: the row"
   expect_contains "$out" "did not reach the run, or the run resolved it away" "a routed run with no routed line: why it is a finding"
   expect_contains "$out" "there is no routed number to record" "a routed run with no routed line: the number is not a zero"
+  expect_contains "$out" "FACT the-number: FAIL — no number was measured" "a routed run with no routed line: no number"
+  expect_absent "$out" "THE NUMBER" "a routed run with no routed line: no cache_read is reported as the routed one"
   assert_config_restored "$dir" "a routed run with no routed line"
+}
+
+test_a_reviewer_not_served_the_pin_stops_before_the_routed_run() {
+  local dir=$work/engine-ignored
+  prepare "$dir"
+  save_config_before "$dir"
+  run_check "$dir" FAKE_MODE=engine-ignored
+  expect_status "$status" 1 "a reviewer not served the pin"
+  expect_contains "$out" "reviewer was served claude-opus-5-5, not the pinned claude-sonnet-5-5" "not the pin: why"
+  expect_contains "$out" "FACT the-number: FAIL — no number was measured" "not the pin: no number"
+  [ "$(printf '%s\n' "$fugaro_calls" | grep -c '^fugaro run ')" = 2 ] || fail "not the pin: the routed run was launched"
+  expect_absent "$(cat "$dir/state/policy.json")" "check50" "not the pin: the node keeps no engine"
+  assert_config_restored "$dir" "not the pin"
 }
 
 test_a_reviewer_that_produced_no_line_is_not_measured() {
@@ -1194,6 +1277,7 @@ test_a_policy_routing_installation_is_republished() {
   expect_status "$status" 0 "an installation whose policy already routed Claude"
   expect_contains "$out" "FACT state-before: PASS" "policy routing: the state before is recorded"
   expect_contains "$out" "policy: republished from the operator's config" "policy routing: the node is put back from the config"
+  expect_absent "$(cat "$dir/state/policy.json")" "check50" "policy routing: the node keeps no engine"
   assert_config_restored "$dir" "policy routing"
 }
 
@@ -1413,6 +1497,7 @@ cases=(
   test_the_number_reports_a_routed_cache_read
   test_a_direct_run_that_carries_a_route_is_a_finding
   test_a_routed_run_that_carries_no_route_is_a_finding
+  test_a_reviewer_not_served_the_pin_stops_before_the_routed_run
   test_a_reviewer_that_produced_no_line_is_not_measured
   test_a_job_without_the_price_table_passes
   test_local_runs_are_off_for_the_runs_and_put_back
