@@ -25,6 +25,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -57,7 +58,9 @@ const (
 type wu8FakeMemberOps struct {
 	// mobile is every RemoveMobile call, as "project address".
 	mobile []string
-	t      *testing.T
+	// mobileErr is what RemoveMobile answers.
+	mobileErr error
+	t         *testing.T
 
 	mirror workspace.MemberDoc
 	grants workspace.MemberDoc
@@ -151,7 +154,7 @@ func (f *wu8FakeMemberOps) Offboard(context.Context, workspace.MemberTarget, str
 
 func (f *wu8FakeMemberOps) RemoveMobile(_ context.Context, m workspace.MemberTarget, address string) error {
 	f.mobile = append(f.mobile, m.Project+" "+address)
-	return nil
+	return f.mobileErr
 }
 
 func (f *wu8FakeMemberOps) RecordRemoval(context.Context, workspace.MemberTarget, string) error {
@@ -852,5 +855,18 @@ func TestWorkspaceRevokeOfTheLastGrantEndsMobileAccess(t *testing.T) {
 	}
 	if want := []string{wu8Member + " " + wu8Alice}; !slices.Equal(ops.mobile, want) {
 		t.Errorf("mobile removals = %v, want %v", ops.mobile, want)
+	}
+}
+
+// A revoke that could not end the phones says how to finish that alone, never a
+// command that takes the person off their other projects.
+func TestWorkspaceRevokeSaysHowToFinishTheMobileRemoval(t *testing.T) {
+	ops := wu8Rig(t, []workspace.MirrorEntry{wu8Person(wu8Alice), wu8Person(wu8Bob)},
+		wu8Stored(t, wu8Alice, accesslib.RoleOperator, "project"),
+		wu8Stored(t, wu8Bob, accesslib.RoleAdmin, "project"))
+	ops.mobileErr = errors.New("the invitations could not be deleted")
+	_, err := wu8Run(t, ops, wu8As(t, wu8Bob), "revoke", wu8Alice, wu8Member, "operator")
+	if !errors.Is(err, ops.mobileErr) || !strings.HasSuffix(err.Error(), userMobileRevokeAgain) {
+		t.Errorf("err = %v, want the failed removal and how to finish it", err)
 	}
 }

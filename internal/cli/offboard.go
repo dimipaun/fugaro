@@ -260,7 +260,7 @@ func userOffboard(cmd *cobra.Command, o cloudOptions, email string) error {
 	// Run even when no grant was there to drop, so that offboarding again
 	// finishes a removal that failed part way. A failure does not stop the sweep:
 	// the person's secrets are the other half of what they leave behind.
-	mobileErr := userMobileRemoval(ctx, w, lc, db, member, nil, "user offboard")
+	mobileErr := userMobileRemoval(ctx, w, lc, db, member, nil, userMobileRunAgain("user offboard", address))
 
 	deleted, err := offboardSweep(ctx, lc, address)
 	if err != nil {

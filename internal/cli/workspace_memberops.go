@@ -237,7 +237,7 @@ func (o *WorkspaceMemberOps) RemoveMobile(ctx context.Context, m workspace.Membe
 	} else if applied {
 		lc.Name = outs.ProjectName
 	}
-	return userMobileRemoval(ctx, io.Discard, lc, db, "user:"+address, nil, "workspace user rm")
+	return userMobileRemoval(ctx, io.Discard, lc, db, "user:"+address, nil, "")
 }
 
 // ReadMirror reads the member's mirror at PathMemberMirror. An absent node is a

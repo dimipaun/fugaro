@@ -403,7 +403,10 @@ func workspaceGrantWrite(ctx context.Context, cmd *cobra.Command, ops workspace.
 			if grant || slices.ContainsFunc(next, func(g accesslib.Grant) bool { return accesslib.SameAddress(g.User, member) }) {
 				return err
 			}
-			return errors.Join(err, ops.RemoveMobile(ctx, target, address))
+			if mobileErr := ops.RemoveMobile(ctx, target, address); mobileErr != nil {
+				err = errors.Join(err, fmt.Errorf("%w%s", mobileErr, userMobileRevokeAgain))
+			}
+			return err
 		case errors.Is(err, rtdb.ErrPrecondition):
 			// Another writer landed between the read and this write: the node
 			// has moved, so the picture this change was judged against is not

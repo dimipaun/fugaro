@@ -164,6 +164,10 @@ func TestUserRevokeMobileReportsWhatItLeft(t *testing.T) {
 	if !strings.Contains(err.Error(), rules.PathDevices+"/"+pairDevC) {
 		t.Errorf("the refusal does not name the node it could not delete: %v", err)
 	}
+	// Offboarding takes away more than this revoke was asked to.
+	if !strings.HasSuffix(err.Error(), userMobileRevokeAgain) || strings.Contains(err.Error(), "offboard") {
+		t.Errorf("the refusal does not say how to finish this revoke alone: %v", err)
+	}
 	if !strings.Contains(out, "no longer holds operator at project") {
 		t.Errorf("the refusal reads as if nothing had happened: the grants write landed first\n%s", out)
 	}
@@ -191,6 +195,8 @@ func TestUserRevokeMobileReachesTheRecordOfASpelledAddress(t *testing.T) {
 		pairGrant(t, spelled, accesslib.RoleOperator, "project"),
 	)
 	f.pairSeedDeviceFor(pairDevC, "phone-c", canonical, "operator")
+	// A phone paired since the service keeps the roster's own spelling.
+	f.pairSeedDeviceFor(pairDevB, "phone-b", spelled, "operator")
 	f.pairSeedItem(t, pairDevC)
 	f.db.Set(mobilesession.RefreshFamilyPath(pairDevC), map[string]any{"token": pairRefreshTokenC})
 	key := pairAddressKey(t, canonical)
@@ -202,6 +208,7 @@ func TestUserRevokeMobileReachesTheRecordOfASpelledAddress(t *testing.T) {
 	}
 	for _, path := range []string{
 		rules.PathDevices + "/" + pairDevC,
+		rules.PathDevices + "/" + pairDevB,
 		mobilesession.RefreshFamilyPath(pairDevC),
 		pairMemberRoot + "/" + key,
 	} {

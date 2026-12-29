@@ -209,6 +209,9 @@ func (o *memberOffboarder) Offboard(ctx context.Context, m workspace.MemberTarge
 		return err
 	}
 	mobileErr := o.ops.RemoveMobile(ctx, m, address)
+	if mobileErr != nil {
+		mobileErr = fmt.Errorf("%w%s", mobileErr, userMobileRunAgain("workspace user rm", address))
+	}
 	if _, err := o.sweep.Sweep(ctx, m, address); err != nil {
 		err = remote(fmt.Errorf("%s's grants are off %s's roster (%d removed) and the offboarding is recorded in that member's audit trail, but its intake did not sweep the secrets %s stored under their own prefix: %w",
 			safetext.Field(person), offboardMemberNamed(m), dropped, safetext.Field(address), err))

@@ -489,7 +489,7 @@ func userPairWrite(ctx context.Context, out io.Writer, lc *localcfg.Config, db *
 			if grant {
 				return nil
 			}
-			return userMobileRemoval(ctx, out, lc, db, member, next, "user offboard")
+			return userMobileRemoval(ctx, out, lc, db, member, next, userMobileRevokeAgain)
 		case errors.Is(err, rtdb.ErrPrecondition):
 			// Another writer landed between the read and this write: the node
 			// has moved, so the picture this change was judged against is not
@@ -898,7 +898,7 @@ func userPairDone(out io.Writer, lc *localcfg.Config, member string, role access
 // gone and the address is off the roster, so what the operator is owed is what
 // was left behind and that it is theirs to delete, which is the sentence P7's
 // error carries.
-func userMobileRemoval(ctx context.Context, out io.Writer, lc *localcfg.Config, db *rtdb.Client, member string, next []accesslib.Grant, again string) error {
+func userMobileRemoval(ctx context.Context, out io.Writer, lc *localcfg.Config, db *rtdb.Client, member string, next []accesslib.Grant, finish string) error {
 	canonical, ok := userMobileAddress(member)
 	if !ok {
 		// The mobile side refuses the address, so it can hold no device node and no
@@ -919,8 +919,7 @@ func userMobileRemoval(ctx context.Context, out io.Writer, lc *localcfg.Config, 
 	}
 	removal, err := pairRemoveMember(ctx, lc, db, canonical)
 	if err != nil {
-		return userErr("%s is off the roster, but their mobile access could not be removed: %v; run `%s %s %s` to finish",
-			safetext.Field(canonical), err, selfCommand(), again, shellword.Quote(canonical))
+		return userErr("%s is off the roster, but their mobile access could not be removed: %v%s", safetext.Field(canonical), err, finish)
 	}
 	if len(removal.Devices) == 0 {
 		fmt.Fprintf(out, "their mobile access went with their last role: deleted the member record %s; the address held no paired device\n", safetext.Field(removal.Member))
@@ -929,6 +928,16 @@ func userMobileRemoval(ctx context.Context, out io.Writer, lc *localcfg.Config, 
 	fmt.Fprintf(out, "their mobile access went with their last role: deleted the member record %s and %d paired device(s) (%s) with their refresh families\n",
 		safetext.Field(removal.Member), len(removal.Devices), safetext.FieldListLine(removal.Devices))
 	return nil
+}
+
+// userMobileRevokeAgain is how a revoke whose mobile removal failed is finished.
+// It names no wider command: offboarding would take away more than was asked, and
+// it refuses a revoker who holds no grant of their own.
+const userMobileRevokeAgain = "; to finish, grant them the role again and revoke it"
+
+// userMobileRunAgain is how a command that repeats its own removal is finished.
+func userMobileRunAgain(command, address string) string {
+	return fmt.Sprintf("; run `%s %s %s` to finish", selfCommand(), command, shellword.Quote(address))
 }
 
 // userMobileAddress is a roster member's address in the form the mobile side

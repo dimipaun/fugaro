@@ -582,8 +582,8 @@ func TestOffboardMemberEndsMobileAccess(t *testing.T) {
 	o, ops, sweep := wu9Rig(t)
 	ops.mobileErr = errors.New("the invitations could not be deleted")
 	err := o.Offboard(context.Background(), wu9Member, strings.ToUpper(wu9Person[:1])+wu9Person[1:])
-	if !errors.Is(err, ops.mobileErr) {
-		t.Errorf("err = %v, want the failed removal", err)
+	if !errors.Is(err, ops.mobileErr) || !strings.Contains(err.Error(), "workspace user rm ") {
+		t.Errorf("err = %v, want the failed removal and the command that finishes it", err)
 	}
 	if len(ops.mobile) != 1 || !strings.HasPrefix(ops.mobile[0], wu9Member.Project+" ") || len(sweep.calls) != 1 {
 		t.Errorf("mobile removals %v, sweeps %v", ops.mobile, sweep.calls)
