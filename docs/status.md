@@ -59,7 +59,7 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 | issue-6687 | 7/7 | Check 1770 failed on 0.51.0: a paused run that reads another repository is not resumed; docs/issue-6687 |
 | issue-mine | not counted | owner re-runs of Checks 470 (its issue-record read and two human steps), 471 (its cache-cleared row) and 472 (at size) |
 | job-launch-grant | 16/16 | owner-run Check 1451 (steps 1 and 2 passed 2026-12-22, run 43e3, owner launcher; step 3 and a non-owner launcher owed; 1452 waived 2026-12-27); CL3, DOC1 and DOC2 are on `main` (0.46.0); the rest is released in 0.45.0; docs/job-launch-grant |
-| keys-through-service | 17/17 | owner-run Check 50 (failed 2026-12-29: the credentials service refuses a switched Claude model's provider spelling), then the change that lifts the Claude-through-a-provider refusal (KS3, D3013); `R-entry-name` is a conditional amendment, not counted |
+| keys-through-service | 17/17 | owner-run Check 50 again, after the release carrying #7356, which serves a switched Claude model through a provider; `R-entry-name` is a conditional amendment, not counted |
 | licence-key-v2 | 22/24 | owner-run K0.1 (counsel and the privacy text: the packet is drafted for the owner to send), K0.2 (the production signing keys, the same step as subscriptions S3.8 and portal P0.4; the services half of P0.4 is not applied) and K5.2 (the Paddle account); owner Checks 560–564 |
 | licensing | 23/24 | owner-run L0.2 (confirm the CLA bot's allow-list); the next Terms version is a redline with counsel |
 | local-runs | 20/20 | owner-run Checks 1420, 1421 and the second half of 1422 (first half passed 2026-12-22), after 0.47.0 and `fugaro update`; docs/local-runs |
