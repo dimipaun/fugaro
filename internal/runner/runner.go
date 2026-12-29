@@ -7985,22 +7985,25 @@ func (r *run) stageReason(ctx context.Context, name, reason string) string {
 	if !strings.HasPrefix(reason, interruptedPrefix) {
 		return reason
 	}
-	if r.cancelMarked(ctx) {
-		return cancelNowPrefix + " during " + name
+	if by := r.cancelledBy(ctx); by != "" {
+		return by + " during " + name
 	}
 	return reason
 }
 
-// cancelMarked reports whether the run was cancelled, reading the marker when
-// the watcher has not seen it, on a context a SIGTERM has not ended.
-func (r *run) cancelMarked(ctx context.Context) bool {
-	if r.isCancelled() {
-		return true
-	}
+// cancelledBy is how the reason of a run a cancel stopped starts, or "" for a
+// run nobody cancelled. The marker is read here, on a context a SIGTERM has not
+// ended, because the watcher may not have seen it.
+func (r *run) cancelledBy(ctx context.Context) string {
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statusCallTimeout)
 	defer cancel()
-	marked, _ := r.d.Store.CancelRequested(cctx)
-	return marked
+	if now, _ := r.d.Store.CancelNowRequested(cctx); now {
+		return cancelNowPrefix
+	}
+	if marked, _ := r.d.Store.CancelRequested(cctx); marked || r.isCancelled() {
+		return cancelPrefix
+	}
+	return ""
 }
 
 // keepTail remembers the failing stage's output for the draft PR (design

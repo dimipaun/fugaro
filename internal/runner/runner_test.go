@@ -1115,27 +1115,33 @@ func TestSigtermWithoutMarkerSaysInterrupted(t *testing.T) {
 
 // TestCancelNowSaysCancelled: cancel --now writes the marker and stops the
 // execution at once, so the runner's context is cancelled before its poll
-// reads the marker. The reason says the run was cancelled.
+// reads the marker. The reason says the run was cancelled, and by which cancel:
+// a plain one stops the execution too, once its grace is over.
 func TestCancelNowSaysCancelled(t *testing.T) {
-	h := newHarness(t, "", nil)
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
-	h.agent.steps = []step{func(t *testing.T, sctx context.Context, req agent.Request) (agent.Result, error) {
-		if err := h.store.RequestCancel(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		stop()
-		return blockUntilDone(t, sctx, req)
-	}}
-	rec, err := runner.Run(ctx, h.deps)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(rec.Reason, "cancelled") || strings.Contains(rec.Reason, "context canceled") || strings.Contains(rec.Reason, "failed") {
-		t.Fatalf("record = %+v", rec)
-	}
-	if rec.Reason != "cancelled during implement" && rec.Reason != "cancelled (stopped by fugaro cancel --now) during implement" {
-		t.Fatalf("reason = %q", rec.Reason)
+	for _, tc := range []struct {
+		mark func(*runstore.Store, context.Context) error
+		by   string
+	}{
+		{(*runstore.Store).RequestCancelNow, "fugaro cancel --now"},
+		{(*runstore.Store).RequestCancel, "fugaro cancel"},
+	} {
+		t.Run(tc.by, func(t *testing.T) {
+			h := newHarness(t, "", nil)
+			h.deps.CancelPoll = time.Hour
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+			h.agent.steps = []step{func(t *testing.T, sctx context.Context, req agent.Request) (agent.Result, error) {
+				if err := tc.mark(h.store, context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				stop()
+				return blockUntilDone(t, sctx, req)
+			}}
+			rec, err := runner.Run(ctx, h.deps)
+			if err != nil || !strings.HasPrefix(rec.Reason, "cancelled (stopped by "+tc.by+")") {
+				t.Fatalf("rec = %+v, err = %v", rec, err)
+			}
+		})
 	}
 }
 

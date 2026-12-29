@@ -1904,6 +1904,23 @@ func TestRemoteTip(t *testing.T) {
 	}
 }
 
+// TestRemoteTipRefusesAnUnsafeOriginURL: the agent's .git/config cannot make
+// the read run a command, and the error does not call the read a push.
+func TestRemoteTipRefusesAnUnsafeOriginURL(t *testing.T) {
+	repo, _ := setup(t)
+	marker := filepath.Join(t.TempDir(), "ran")
+	testutil.Git(t, repo.Dir, "config", "protocol.ext.allow", "always")
+	for _, url := range []string{"--upload-pack=touch " + marker, "ext::sh -c 'touch " + marker + "'"} {
+		testutil.Git(t, repo.Dir, "config", "remote.origin.url", url)
+		if tip, err := repo.RemoteTip(ctx, "main"); tip != "" || !errors.Is(err, errUnsafeURL) || strings.Contains(err.Error(), "push") {
+			t.Errorf("url %q: RemoteTip = %q, %v", url, tip, err)
+		}
+	}
+	if exists(marker) {
+		t.Fatal("a command from origin's URL ran")
+	}
+}
+
 func TestTreeEntryMode(t *testing.T) {
 	repo, remote := setup(t)
 	other := filepath.Join(t.TempDir(), "other")

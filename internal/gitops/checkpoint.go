@@ -199,16 +199,16 @@ var errUnsafeURL = errors.New("origin's URL looks like an option or holds a newl
 
 func checkPushURL(url string) error {
 	if url == "" || strings.HasPrefix(url, "-") || strings.ContainsAny(url, "\n\r\x00") {
-		return fmt.Errorf("refusing to push: %w", errUnsafeURL)
+		return fmt.Errorf("refusing to use it: %w", errUnsafeURL)
 	}
 	if i := strings.Index(url, "::"); i > 0 && transportName(url[:i]) {
-		return fmt.Errorf("refusing to push: %w: a transport helper", errUnsafeURL)
+		return fmt.Errorf("refusing to use it: %w: a transport helper", errUnsafeURL)
 	}
 	if scheme, _, ok := strings.Cut(url, "://"); ok && !strings.ContainsAny(scheme, "/@") {
 		switch strings.ToLower(scheme) {
 		case "https", "http", "ssh", "git", "file":
 		default:
-			return fmt.Errorf("refusing to push: %w: scheme %q", errUnsafeURL, scheme)
+			return fmt.Errorf("refusing to use it: %w: scheme %q", errUnsafeURL, scheme)
 		}
 	}
 	return nil
