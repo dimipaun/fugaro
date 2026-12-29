@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -99,6 +100,119 @@ func TestUpdateMobileOffHoldsOnEveryMachine(t *testing.T) {
 	mobileRunning(t, r, r.credentialsRef(), "google_service_account.mobile")
 	if out := mobileUpdate(t); r.tfvars(t)[infra.MobileServiceKey] != true || !strings.Contains(out, "deployed the mobile service") {
 		t.Errorf("the project turned it back on and this machine did not follow:\n%s", out)
+	}
+}
+
+// The record moves while this update is in its shared apply: the service's own
+// step goes by what it says then, and creates nothing on an off or on a record it
+// cannot read.
+func TestUpdateMobileRecordMovesDuringTheRun(t *testing.T) {
+	for name, tc := range map[string]struct {
+		record any
+		says   string
+		local  bool
+	}{
+		"off":        {false, "the project turned the mobile service off, so it was not deployed", false},
+		"unreadable": {"maybe", "the project's record of it could not be read", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := mobileRig(t)
+			r.db.Set(mobileWantedPath, true)
+			applies := r.captureApplies(t)
+			duringFirstApply(t, r, func() { r.db.Set(mobileWantedPath, tc.record) })
+
+			out := mobileUpdate(t)
+
+			if got := r.db.Value(mobileWantedPath); got != tc.record {
+				t.Fatalf("the record is %v, want %v left alone", got, tc.record)
+			}
+			if !strings.Contains(out, tc.says) {
+				t.Errorf("the run does not say %q:\n%s", tc.says, out)
+			}
+			ran := capturedApplies(t, applies, "installation")
+			if len(ran) == 0 {
+				t.Fatalf("no shared apply:\n%s", out)
+			}
+			for _, doc := range ran {
+				if _, held := doc["mobile_service_held"]; doc[infra.MobileServiceKey] == true && !held {
+					t.Error("an apply created the service")
+				}
+			}
+			if got := r.tfvars(t)[infra.MobileServiceKey]; got != tc.local {
+				t.Errorf("this machine records %v, want %v", got, tc.local)
+			}
+			if r.db.Value(mobileDeploymentPath) != nil || r.db.Value(mailbox.ConsumerKeyNodePath) != nil {
+				t.Error("a node was published for a service nobody deployed")
+			}
+		})
+	}
+}
+
+// duringFirstApply runs do while the first terraform apply is under way, which
+// waits for it.
+func duringFirstApply(t *testing.T, r *imagesRig, do func()) {
+	t.Helper()
+	dir := t.TempDir()
+	started, moved := filepath.Join(dir, "started"), filepath.Join(dir, "moved")
+	path := filepath.Join(r.dir, "bin", "terraform")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, rest, _ := strings.Cut(string(b), "\n")
+	wait := `if [ "$1" = apply ]; then touch "` + started + `"; while [ ! -e "` + moved + `" ]; do sleep 0.05; done; fi`
+	if err := os.WriteFile(path, []byte(first+"\n"+wait+"\n"+rest), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for t.Context().Err() == nil {
+			if _, err := os.Stat(started); err == nil {
+				do()
+				if err := os.WriteFile(moved, nil, 0o600); err != nil {
+					t.Error(err)
+				}
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	t.Cleanup(func() { <-done })
+}
+
+// Neither a plan nor an agent's session on a project that is not managed shares
+// this machine's choice.
+func TestLandMobileChoiceIsTheOwnersRunAlone(t *testing.T) {
+	for name, tc := range map[string]struct {
+		planOnly, agent bool
+		want            any
+	}{
+		"the owner's update":            {want: true},
+		"a plan":                        {planOnly: true},
+		"an agent, project not managed": {agent: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := mobileRig(t)
+			if tc.agent {
+				t.Setenv("CLAUDECODE", "1")
+			}
+			e := rigEngine(t, r.initRig, &initOptions{door: updateDoor.name, planOnly: tc.planOnly})
+			_, etag, err := e.r.sharedMobileChoice(t.Context(), e.lc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			on := true
+			e.r.mobileChoice = mobileChoice{settled: true, wanted: &on, publish: true, etag: etag}
+			wd := &infra.Workdir{Dir: t.TempDir()}
+			e.r.landMobileChoice(t.Context(), wd, e.lc)
+			if got := r.db.Value(mobileWantedPath); got != tc.want {
+				t.Errorf("the project's record is %v, want %v; warnings %q", got, tc.want, e.r.res.Warnings)
+			}
+			if agreed := readMobileAgreed(filepath.Join(wd.Dir, mobileAgreedFile)); (agreed != nil) != (tc.want != nil) {
+				t.Errorf("this machine agreed on %v", agreed)
+			}
+		})
 	}
 }
 

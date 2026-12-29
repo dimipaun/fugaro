@@ -109,6 +109,9 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 		leftOff("the installation's outputs could not be read: " + err.Error())
 		return
 	}
+	// Read again: another machine may have turned the service off since this run
+	// began, and this is the one step that creates it.
+	r.mobileChoice = mobileChoice{}
 	if err := r.settleMobileChoice(ctx, e.wd, e.lc); err != nil {
 		leftOff(err.Error())
 		return
@@ -118,6 +121,7 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 		return
 	}
 	if r.mobileChoice.off() {
+		fmt.Fprintln(r.w, "the project turned the mobile service off, so it was not deployed")
 		return
 	}
 	r.landMobileChoice(ctx, e.wd, e.lc)

@@ -37,7 +37,8 @@ const mobileWantedPath = "config/admin/mobile/service/wanted"
 // workdir and so exactly as old as the tfvars it is compared with.
 const mobileAgreedFile = "mobile-service-agreed.json"
 
-// mobileChoice is one run's reading of the record.
+// mobileChoice is a run's reading of the record, made before its first plan and
+// again before the service's own step.
 type mobileChoice struct {
 	settled bool
 	// unread is why the record could not be read: the run then neither creates
