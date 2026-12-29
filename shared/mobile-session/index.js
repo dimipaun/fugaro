@@ -52,6 +52,11 @@ export const REFUSAL_CODES = Object.freeze([
   'strict_new_device_needs_qr',
   'device_revoked',
   'mobile_disabled',
+  'invite_expired',
+  'invite_used',
+  'invite_wrong_account',
+  'invite_void',
+  'strict_needs_admin',
 ]);
 
 /** The routes of the public mobile service, under its one version prefix. */
@@ -88,6 +93,7 @@ const KEYCHAIN_SAFE = /^[A-Za-z0-9_.-]+$/;
 export const LIFETIMES_SECONDS = Object.freeze({
   ASSERTION: 120,
   INVITE: 600,
+  INVITE_LINK: 604800,
   CHALLENGE: 600,
   CUSTOM_TOKEN: 3600,
   IDLE: 2592000,

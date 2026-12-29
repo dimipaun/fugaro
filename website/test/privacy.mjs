@@ -67,10 +67,11 @@
 //      Tests are not scanned — a Go test that spells the host in a fixture is testing a rule
 //      rather than reaching anywhere — and the files in the tree that name it today are recorded
 //      below, one by one, so that every exception is written down rather than inferred: the Go
-//      test, and the three files that hold a link a reader may follow — the console's
+//      test, and the four files that hold a link a reader may follow — the console's
 //      `onboarding.ts`, which holds the project's own link, and `window.ts`, which carries only
 //      the host in `ALLOWED_EXTERNAL_HOSTS` so that link may open, and the phone app's
-//      `mobile/src/telemetry/notice.js`, which holds the privacy page's URL — none of them a
+//      `mobile/src/telemetry/notice.js`, which holds the privacy page's URL, and the mobile
+//      contract, which holds the address invitation links open — none of them a
 //      service the software reports to (the note below `HOST_NAMING_LINKS` gives each reason and
 //      the ruling, and the case that plants another file proves the rule still holds for every
 //      other source). What the `ee/` half adds is recorded in the same way, and in three kinds
@@ -726,8 +727,8 @@ export function updateCheckFailures({ page, updatecheckSource, updatewarnSource,
 // mistaken for it. The production files that name it are `HOST_NAMING_LINKS`, below.
 export const HOST_NAMING_TEST = 'internal/cli/docs_website_boundary_test.go'
 
-// The three production files in the tree that name the site's canonical host and are NOT a
-// finding, and the reason the rule above does not reach them. All three name the site's canonical
+// The four production files in the tree that name the site's canonical host and are NOT a
+// finding, and the reason the rule above does not reach them. All four name the site's canonical
 // host, the one `site.yaml`'s `canonical_url` states and the owner ruled canonical on 2026-10-17
 // (`docs/website/implementation-plan.md` Task W2.2, D92), as a link a reader may follow:
 //
@@ -739,18 +740,22 @@ export const HOST_NAMING_TEST = 'internal/cli/docs_website_boundary_test.go'
 //     P7.2): `PRIVACY_URL` is the page a reader of that app is owed, and the app hands it to
 //     `shared/url`'s validator before anything may open it (D124). The host list that validator
 //     consults ships empty until the owner answers D124, so the app draws the URL **as text** and
-//     opens nothing at all today.
+//     opens nothing at all today;
+//   - the mobile contract's invitation link (`internal/mobilesession/contract.go`, the owner's
+//     ruling of 2026-12-28): `InviteLinkBase` is the page an invited person opens in their own
+//     browser. The CLI prints the link and requests nothing, and the invitation is after the `#`,
+//     which a browser never sends.
 //
 // This rule exists for the page's sentence "They talk to your own Google Cloud project, ... and to
 // nothing the Fugaro project operates. Nothing is reported anywhere": a source that names the
-// host has found a service to *report to*. None of these three reports anywhere, and none makes a
+// host has found a service to *report to*. None of these four reports anywhere, and none makes a
 // request: what the reader loads after one of these links is the project's own website, which the
 // page's part one describes rather than a host the software reaches. The sentence's subject is the
 // software's own traffic, and a link the reader chooses to follow is not that; a console that could
 // not link to its own site would be a page the onboarding ruling could not be written about, and an
 // app whose statement could not carry the page it is quoting would be quoting nothing.
 //
-// They are named one by one, with their full paths, so the exemption is exactly these three files
+// They are named one by one, with their full paths, so the exemption is exactly these four files
 // and nothing else: the rule stays in force for every other source, and the case below plants
 // another file under the console's own directory and watches it refused. What is exempt is the
 // link and not the file: the scan cannot see the host inside an allow-listed file, so the gate also
@@ -759,6 +764,7 @@ export const HOST_NAMING_TEST = 'internal/cli/docs_website_boundary_test.go'
 export const HOST_NAMING_LINKS = Object.freeze([
   'console/src/main/onboarding.ts',
   'console/src/main/window.ts',
+  'internal/mobilesession/contract.go',
   'mobile/src/telemetry/notice.js',
 ])
 
@@ -1427,7 +1433,7 @@ test('no production source names the host this project operates', () => {
   )
   assert.ok(existsSync(path.join(REPO, HOST_NAMING_TEST)), `the recorded exception ${HOST_NAMING_TEST} is gone: delete the constant and its note in website/test/privacy.mjs`)
 
-  // What the selector reads before the allow-list takes its three files out. An entry that the scan
+  // What the selector reads before the allow-list takes its four files out. An entry that the scan
   // would never read anyway exempts nothing, and the `every` below would not say so: it is true of
   // every path outside `SOFTWARE_ROOTS` — `console/package.json` names the host today and is not
   // read — and of every test. So the check is the selector's own reading and not a prefix test.
@@ -1479,7 +1485,7 @@ test('no production source names the host this project operates', () => {
   )
   // The exemption is the file's own link and not a licence to reach: the scan cannot see the
   // host inside an allow-listed file, so a request grown there would be invisible to the rule
-  // this file exists for. All three are read for the ways a source reaches a service.
+  // this file exists for. All four are read for the ways a source reaches a service.
   const reaching = allowListedReachFailures(HOST_NAMING_LINKS.map((rel) => ({ rel, text: repoFile(rel) })))
   assert.deepEqual(reaching, [], reaching.join('\n'))
   const failures = reachFailures(files, FACTS.canonicalHost)
