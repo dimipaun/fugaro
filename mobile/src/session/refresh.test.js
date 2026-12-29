@@ -59,6 +59,9 @@ test('the refresh request is the token and the device key’s signature over it'
   // The endpoint is where a device-bound token is presented, so a cleartext
   // scheme is refused before the token leaves.
   assert.equal(buildRefreshRequest({ endpoint: 'http://x.invalid', refreshToken: TOKEN, signature: SIGNATURE }).code, REFRESH_CODES.BAD_ENDPOINT);
+  for (const build of [buildRefreshRequest, buildRevokeSelfRequest]) {
+    assert.equal(build({ endpoint: 'https://good.example\\@evil.example/x', refreshToken: TOKEN, signature: SIGNATURE }).code, REFRESH_CODES.BAD_ENDPOINT);
+  }
   assert.equal(buildRefreshRequest({ endpoint: ENDPOINT, refreshToken: '', signature: SIGNATURE }).code, REFRESH_CODES.BAD_TOKEN);
   assert.equal(buildRefreshRequest({ endpoint: ENDPOINT, refreshToken: TOKEN, signature: '' }).code, REFRESH_CODES.BAD_SIGNATURE);
 });

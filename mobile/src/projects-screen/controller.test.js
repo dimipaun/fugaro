@@ -192,7 +192,7 @@ test('coming back to the front reads again, once a minute at most', async () => 
   assert.equal(world.asked.length, 2);
 });
 
-const listed = (...ids) => ({ [ID]: { ok: true, entries: ids.map((id) => ({ project_id: id })) } });
+const listed = (...ids) => ({ [ID]: { ok: true, entries: ids.map((id) => ({ project_id: id, endpoint: `https://${id}.example.test/mobile` })) } });
 const offers = (paired) => paired.state().offers.map(({ id, busy, refusal }) => [id, busy, refusal?.sentence ?? null]);
 
 test('an account’s projects are offered, and none comes back without a tap', async () => {
@@ -201,10 +201,11 @@ test('an account’s projects are offered, and none comes back without a tap', a
   await paired.refresh();
   assert.deepEqual(offers(paired), [['one', false, null], ['two', false, null]]);
   assert.equal(paired.state().offers[0].account, EMAIL);
+  assert.equal(paired.state().offers[0].host, 'one.example.test');
   assert.deepEqual(world.restores, []);
 
   await paired.restore(paired.state().offers[0].key);
-  assert.deepEqual(world.restores, [['one', { project_id: 'one' }]]);
+  assert.deepEqual(world.restores, [['one', { project_id: 'one', endpoint: 'https://one.example.test/mobile' }]]);
   assert.deepEqual(offers(paired), [['two', false, null]], 'a project on this phone is not offered');
   assert.equal(paired.state().notice, NOTICES.restored('one'));
   assert.deepEqual(paired.state().rows.map(({ id }) => id), ['one']);
@@ -340,4 +341,16 @@ test('a project removed here is offered again, and not called missing', async ()
   await paired.confirm();
   assert.deepEqual(offers(paired), [['one', false, null]]);
   assert.equal(paired.state().unchecked, null);
+});
+
+test('a list an older read asked for is not drawn over a newer one', async () => {
+  let answerOld;
+  const { world, paired } = build({ held: [], lists: { [ID]: new Promise((resolve) => { answerOld = resolve; }) } });
+  const old = paired.refresh();
+  await new Promise((resolve) => setImmediate(resolve));
+  world.lists = listed('new');
+  await paired.refresh();
+  answerOld(listed('old')[ID]);
+  await old;
+  assert.deepEqual(offers(paired).map(([id]) => id), ['new']);
 });

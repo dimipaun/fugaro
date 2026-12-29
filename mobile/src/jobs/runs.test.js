@@ -88,6 +88,7 @@ test('the read is built from the paired projects, and refuses what is not one', 
   refused([{ databaseUrl: FAKE_DATABASE_URL, runs: [] }], RUNS_CODES.BAD_PROJECT);
   refused([{ projectId: FAKE_PROJECT_ID, databaseUrl: 'http://plain.invalid', runs: [] }], RUNS_CODES.BAD_DATABASE_URL);
   refused([{ projectId: FAKE_PROJECT_ID, databaseUrl: 'https:///a', runs: [] }], RUNS_CODES.BAD_DATABASE_URL);
+  refused([{ projectId: FAKE_PROJECT_ID, databaseUrl: 'https://good.example\\@evil.example', runs: [] }], RUNS_CODES.BAD_DATABASE_URL);
   refused([{ projectId: FAKE_PROJECT_ID, databaseUrl: FAKE_DATABASE_URL }], RUNS_CODES.BAD_RUNS);
   refused([{ projectId: FAKE_PROJECT_ID, databaseUrl: FAKE_DATABASE_URL, runs: [{ slug: SLUG }] }], RUNS_CODES.BAD_RUN);
   refused([{ projectId: FAKE_PROJECT_ID, databaseUrl: FAKE_DATABASE_URL, runs: [{ run: 'not-a-run', slug: SLUG }] }], RUNS_CODES.BAD_RUN);

@@ -45,6 +45,7 @@
 // about is a list that reads back as a different one. What is *not* bounded
 // here is the identity project's copy: that is K1's 200 entries and 48 KiB.
 
+import { isEndpoint } from '../../../shared/mobile-session/port.js';
 import { SECURE_STORE_CODES, SECRET_VALUE_MAX } from '../accounts/index.js';
 import { HTTP_CODES, bounded } from '../identity/http.js';
 
@@ -123,6 +124,8 @@ export const SYNC_CODES = Object.freeze({
   BAD_CONFIG: 'bad-config',
   /** A 200 whose body is not the shape this module reads. */
   BAD_RESPONSE: 'bad-response',
+  /** The list holds the project's id for another endpoint or key. */
+  OTHER_PROJECT: 'other-project',
   /** A list past what one keychain item, or the identity project, holds. */
   LIST_TOO_BIG: 'list-too-big',
   /** The request could not be made at all. */
@@ -185,16 +188,12 @@ export function isPairedProjectId(projectId) {
 }
 
 /**
- * Is `endpoint` one this app may call: `https` with a host behind it, and
- * nothing else. It is the rule `port.js` applies to a session's endpoint and
- * `refresh.js` to the one a token is presented at, and the same rule covers the
- * identity project's base URL -- the one difference between them is which
- * routes are appended.
+ * Is `endpoint` one this app may call and list: `port.js`'s rule, and short
+ * enough for the identity project to keep. The same rule covers the identity
+ * project's base URL -- the one difference is which routes are appended.
  */
 export function isHttpsEndpoint(endpoint) {
-  if (typeof endpoint !== 'string' || endpoint.length > ENDPOINT_MAX || !PRINTABLE_RE.test(endpoint)) return false;
-  const host = endpoint.startsWith('https://') ? endpoint.slice('https://'.length) : '';
-  return host.length > 0 && !host.startsWith('/');
+  return isEndpoint(endpoint) && endpoint.length <= ENDPOINT_MAX;
 }
 
 /**
@@ -592,6 +591,10 @@ export class PairedListStore {
  * other entries, another device's among them, go back as they came. `sent` is
  * whether anything had to be written.
  *
+ * A project names itself, so its id alone proves nothing: an entry held with
+ * another endpoint or key is another project's, and is never written over or
+ * taken out.
+ *
  * shortcut: the service has no compare-and-set, so of two phones writing at once
  * one is lost until its app next starts; upgrade when it has one.
  */
@@ -602,6 +605,9 @@ export async function syncEntry({ entry, sync, identityEndpoint, idToken, fetch 
   const remote = await readPairedList({ identityEndpoint, idToken, fetch });
   if (!remote.ok) return remote;
   const held = remote.entries.find((one) => one.project_id === wire.entry.project_id);
+  if (held !== undefined && (held.endpoint !== wire.entry.endpoint || held.consumer_key_fingerprint !== wire.entry.consumer_key_fingerprint)) {
+    return refuse(SYNC_CODES.OTHER_PROJECT, 'project_id');
+  }
   const said = sync ? held !== undefined && WIRE_ENTRY_FIELDS.every((field) => held[field] === wire.entry[field]) : held === undefined;
   if (said) return Object.freeze({ ok: true, sent: false });
   const entries = sync ? upsertPairedEntry(remote.entries, wire.entry) : remote.entries.filter((one) => one !== held);

@@ -127,7 +127,7 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain, now
     /** Whether its removal is being asked about. */
     confirming: false,
     notice: null,
-    /** What the signed-in accounts have and this phone has not: `{ key, id, account, busy, refusal }`. */
+    /** What the signed-in accounts have and this phone has not: `{ key, id, host, account, busy, refusal }`. */
     offers: Object.freeze([]),
     /** Why the list of an account with nothing on this phone is not known: a `RESTORE_CODES`, or null. */
     unchecked: null,
@@ -168,7 +168,7 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain, now
       for (const entry of answer.entries) {
         const { project_id: id } = entry;
         const key = keyOf(identity, id);
-        if (rowOf(id) === undefined) offers.push(Object.freeze({ key, id, identity, entry, account: titles.get(identity), busy: restoring.has(key), refusal: refusals.get(key) ?? null }));
+        if (rowOf(id) === undefined) offers.push(Object.freeze({ key, id, host: entry.endpoint.slice('https://'.length).split('/')[0], identity, entry, account: titles.get(identity), busy: restoring.has(key), refusal: refusals.get(key) ?? null }));
       }
     }
     publish({ offers: Object.freeze(offers), unchecked });

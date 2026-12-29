@@ -421,8 +421,9 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
       if (pairings.size > 0) return { ok: false, code: REMOVALS.PAIRING };
       const listed = (await read()).find((one) => one.project_id === projectId);
       if ((listed ?? offered)?.endpoint === undefined) return { ok: false, code: REFRESH_CODES.UNREADABLE };
-      // Opened, so that a device an interrupted try left is ended first.
-      const held = listed ?? await open({ ...offered, name: '' });
+      // A token left here that no list names goes with the key below, and is sent
+      // nowhere: the offer's host was not the one it was paired with, for all that is known.
+      const held = listed ?? { ...offered, name: '' };
       const answered = await stillHeld(held);
       if (answered !== null) return answered;
       const { endpoint, identity, consumer_key_fingerprint, name } = held;

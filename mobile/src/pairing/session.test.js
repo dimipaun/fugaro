@@ -503,3 +503,11 @@ test('a project id or a host that could read as a sentence is refused', async ()
     assert.equal((await pairProject(harness({ text: qr({ endpoint: `https://${host}` }) }).options)).code, PAIR_CODES.BAD_ENDPOINT);
   }
 });
+
+test('a pair answer or a request that names an endpoint two parsers read apart is refused', () => {
+  const endpoint = 'https://good.example\\@evil.example/x';
+  const read = (over) => parsePairResponse({ status: 200, body: sessionBody(over), consumerKeyFingerprint: CONSUMER_FINGERPRINT });
+  assert.deepEqual([read({ endpoint }).code, read({ endpoint }).field], [PAIR_CODES.BAD_RESPONSE, 'endpoint']);
+  assert.deepEqual([read({ database_url: endpoint }).code, read({ database_url: endpoint }).field], [PAIR_CODES.BAD_RESPONSE, 'database_url']);
+  assert.equal(buildPairRequest({ endpoint, assertion: 'a', nonce: NONCE, devicePublicKey: 'k' }).code, PAIR_CODES.BAD_ENDPOINT);
+});

@@ -29,7 +29,7 @@ const WORDS = Object.freeze({
   [PROJECT_STATES.CHECKING]: ['Checking…', null, null],
   [PROJECT_STATES.OK]: ['Connected', null, null],
   [PROJECT_STATES.SIGNED_OUT]: ['Account signed out', 'This project still works, but its account is signed out on this phone.', 'Sign in again'],
-  [PROJECT_STATES.ENDED]: ['Access ended', 'This phone has no working session for this project. If you’re still on it, you can bring it back.', 'Bring it back'],
+  [PROJECT_STATES.ENDED]: ['Access ended', 'This phone has no working session for this project. If you’re still on it, try to bring it back.', 'Bring it back'],
   [PROJECT_STATES.MOBILE_OFF]: ['Mobile access is off', 'This project has turned the mobile app off. Ask an admin to turn it on, then try again.', 'Try again'],
   [PROJECT_STATES.NO_ANSWER]: ['Can’t reach it', 'The project didn’t answer. Check your connection and try again.', 'Try again'],
   [PROJECT_STATES.UNAVAILABLE]: ['Not available', 'The project’s service isn’t working right now. Try again later.', 'Try again'],
@@ -37,7 +37,7 @@ const WORDS = Object.freeze({
   [PROJECT_STATES.DAMAGED]: ['Damaged', 'This phone’s record of the project is damaged. Remove it, then ask your admin for a new invitation.', null],
 });
 
-const ENDED_SIGNED_OUT = ['Access ended', 'This phone has no working session for this project. Sign in again, then bring it back if you’re still on it.', 'Sign in again'];
+const ENDED_SIGNED_OUT = ['Access ended', 'This phone has no working session for this project. Sign in again, then try to bring it back.', 'Sign in again'];
 
 /** The words of one row's state. */
 const wordsOf = (row) => (row.session === PROJECT_STATES.ENDED && row.signedOut ? ENDED_SIGNED_OUT : WORDS[stateOf(row)]);
@@ -51,7 +51,7 @@ const OFFLINE = 'No project could be reached. You may be offline; this is what t
 const LOST = 'Part of the project list on this phone is damaged. To clear it, sign out everywhere in Accounts.';
 /** What removing does, and whether it can be undone here: only a project the account's list has can come back by itself. */
 const removeQuestion = ({ id, remembered }) => `Remove ${id} from this phone only? ${remembered === REMEMBERED.KEPT
-  ? 'Your account keeps it, so you can bring it back.'
+  ? 'It stays in your account. You can bring it back, unless an admin must approve each phone.'
   : 'To use it here again, you may need a new invitation or code.'}`;
 
 /** Build the two trees, as functions of the controller's state and the phone's scheme. */
@@ -117,6 +117,7 @@ export function createProjectsScreen({ React, View, Text, Pressable, ScrollView,
       View,
       { key: offer.key, style: [STYLES.card, { backgroundColor: C.card, borderColor: C.line }] },
       h(Text, { style: [STYLES.value, { color: C.ink }] }, offer.id),
+      h(Text, { style: [STYLES.name, { color: C.muted }] }, offer.host),
       h(Text, { style: [STYLES.name, { color: C.muted }] }, offer.account),
       ...said(offer.refusal === null ? [] : [offer.refusal.sentence], announce),
       end,
@@ -125,7 +126,7 @@ export function createProjectsScreen({ React, View, Text, Pressable, ScrollView,
 
   /** The offers, for iOS: told on a phone with nothing yet, and otherwise only what did not come back. */
   const spokenOffers = ({ offers, rows }) => (offers.length === 0 ? [] : [
-    ...(rows.length === 0 ? [`${OFFERS} ${offers.map(({ id }) => id).join(', ')}.`] : []),
+    ...(rows.length === 0 ? [`${OFFERS} ${offers.map(({ id, host }) => `${id} at ${host}`).join(', ')}.`] : []),
     ...offers.filter((offer) => offer.refusal !== null).map((offer) => `${offer.id}: ${offer.refusal.sentence}`),
   ]);
 

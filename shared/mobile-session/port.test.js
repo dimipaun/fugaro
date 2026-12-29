@@ -50,6 +50,7 @@ import {
   SESSION_ROLES,
   SessionPortError,
   assertSessionPort,
+  isEndpoint,
 } from './port.js';
 
 /** A session built here rather than by the app, so the port's own shape is
@@ -331,4 +332,20 @@ test('session-port.md documents every member, role, policy value and code', () =
   // The page described the deleted stub in its own section; I2 takes that with
   // the file, and a page still naming it would send a reader looking for it.
   assert.equal(doc.includes('stubSession'), false, 'session-port.md still describes the deleted stub');
+});
+
+test('an endpoint is https, a plain host, a port and a plain path, and nothing two parsers could read apart', () => {
+  for (const good of ['https://mobile-example.a.run.app', 'https://Example.com/', 'https://example.com:8443/mobile', 'https://a.example/x~y_z.1']) {
+    assert.equal(isEndpoint(good), true, good);
+  }
+  for (const bad of [
+    'https://good.example\\@evil.example/x', 'https://good.example\\.evil.example', 'https://good.example/\\evil.example',
+    'https://user@evil.example', 'https://user:pass@evil.example', 'https://good.example:443@evil.example',
+    ' https://good.example', 'https://good.example ', 'https://good.example\n', 'https://good\t.example', 'https://good.example/a b', 'https://good.example\u0000',
+    'https://good%2eexample', 'https://%65vil.example', 'https://good.example/%2e%2e',
+    'https://g\u00f6\u00f6d.example', 'https://good\u3002example', 'https://good.example/\u00e9',
+    'http://good.example', 'HTTPS://good.example', 'https:good.example', 'https:/good.example', 'https:///good.example', 'https://',
+    'https://good.example?x', 'https://good.example#x', 'https://good.example/a/../b', 'https://good.example/..', 'https://[::1]', 'https://.example', 'https://good.example:', 'https://good.example:123456',
+    `https://good.example/${'a'.repeat(2048)}`, undefined, null, ['https://good.example'],
+  ]) assert.equal(isEndpoint(bad), false, String(bad));
 });

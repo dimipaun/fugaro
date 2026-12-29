@@ -25,6 +25,8 @@ import { ProjectSessionStore } from '../session/refresh.js';
 import {
   CONSUMER_KEY_BYTES,
   RESTORE_CODES,
+  buildChallengeRequest,
+  buildRestoreRequest,
   consumerKeyFingerprint,
   parseChallengeResponse,
   parseRestoreResponse,
@@ -502,4 +504,10 @@ test('a switch that is not a boolean restores from nowhere', async () => {
   }
   // And the wiring is checked before any project is reached either.
   assert.equal((await restoreIdentity({ identityId: IDENTITY, sync: false })).code, RESTORE_CODES.BAD_CONFIG);
+});
+
+test('no challenge, and no assertion, goes to an endpoint two parsers read apart', () => {
+  const endpoint = 'https://good.example\\@evil.example/x';
+  assert.equal(buildChallengeRequest({ endpoint }).code, RESTORE_CODES.BAD_ENDPOINT);
+  assert.equal(buildRestoreRequest({ endpoint, assertion: ASSERTION, challenge: CHALLENGE, devicePublicKey: 'k' }).code, RESTORE_CODES.BAD_ENDPOINT);
 });

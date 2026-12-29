@@ -11,6 +11,7 @@ import { ed25519 } from '@noble/curves/ed25519.js';
 
 import { MemorySecureStore } from '../accounts/index.js';
 import { PairedListStore } from '../continuity/index.js';
+import { pairedListItem } from '../continuity/sync.js';
 import { passwordProject } from '../identity/fake.js';
 import { createAssertionFor } from '../identity/index.js';
 import { encodeBase64url } from '../pairing/base64url.js';
@@ -19,6 +20,7 @@ import { FAKE_POLICY, refreshAnswer } from '../session/fake.js';
 import { ProjectSessionStore } from '../session/refresh.js';
 import { createPairedProjects } from './index.js';
 
+const PAIRED_LISTS_ITEM = 'fugaro.paired-lists';
 const EMAIL = 'dana@example.test';
 const ID = 'password.uid-0';
 const PROJECT = 'fugaro-example';
@@ -63,7 +65,7 @@ async function build(t, { port = new MemorySecureStore(), person } = {}) {
   };
   const fetch = async (url, init) => {
     const route = url.split('/').at(-1);
-    asked.push({ route, method: init.method, body: init.body });
+    asked.push({ route, url, method: init.method, body: init.body, redirect: init.redirect });
     return routes[route](init);
   };
   const deviceKey = new DeviceKeyStore({ port, ed25519 });
@@ -80,7 +82,7 @@ async function build(t, { port = new MemorySecureStore(), person } = {}) {
 /** Bring back what a new phone's account has. */
 async function bringBack({ projects }) {
   const { entries } = await projects.offered(ID);
-  return projects.restore(PROJECT, entries[0]);
+  return projects.restore(PROJECT, entries.find((one) => one.project_id === PROJECT));
 }
 
 test('a new phone is told what the account has, and brings it back with a key of its own', async (t) => {
@@ -163,14 +165,28 @@ test('a session that ended comes back in its own place, and one that works is le
 
 test('what an interrupted try left is ended at the project first, and kept while it cannot be', async (t) => {
   const phone = await build(t);
+  await phone.list.put(ID, [{ ...ENTRY, name: '' }]);
   await phone.deviceKey.create(PROJECT);
   await phone.projectStore.put(PROJECT, 'synthetic-left-refresh');
   phone.routes['revoke-self'] = offline;
-  assert.equal((await bringBack(phone)).code, 'network');
+  assert.equal((await phone.projects.restore(PROJECT)).code, 'network');
   assert.equal((await phone.projectStore.get(PROJECT)).token, 'synthetic-left-refresh');
   phone.routes['revoke-self'] = () => answer(200, {});
-  assert.deepEqual(await bringBack(phone), { ok: true, saved: true });
+  assert.deepEqual(await phone.projects.restore(PROJECT), { ok: true, saved: true });
   assert.equal((await phone.projectStore.get(PROJECT)).token, SESSION.refresh_token);
+});
+
+test('a token that no readable list names is never sent to an offered host', async (t) => {
+  const phone = await build(t);
+  await phone.list.put(ID, [{ ...ENTRY, name: '' }]);
+  await phone.deviceKey.create(PROJECT);
+  await phone.projectStore.put(PROJECT, 'synthetic-left-refresh');
+  await phone.port.setItem(PAIRED_LISTS_ITEM, 'damaged');
+  await phone.port.setItem(pairedListItem(ID), 'damaged');
+  await bringBack(phone);
+  assert.ok(phone.names().includes('restore'));
+  assert.equal(phone.names().includes('revoke-self'), false);
+  assert.equal(phone.asked.some(({ body }) => body?.includes('synthetic-left-refresh')), false);
 });
 
 test('an account that leaves while its project comes back takes the project with it', async (t) => {
@@ -321,4 +337,80 @@ test('sync off also takes the project out of the other accounts on this phone', 
   await bringBack(phone);
   await (await phone.projects.check(PROJECT)).remembered;
   assert.deepEqual([...lists.values()], [[OTHER], [OTHER]]);
+});
+
+test('sync writes over and takes out only the entry of the same project, whatever id one claims', async (t) => {
+  const others = [
+    { ...ENTRY, endpoint: 'https://real.example.test' },
+    { ...ENTRY, consumer_key_fingerprint: 'A'.repeat(43) },
+  ];
+  for (const sync of [true, false]) {
+    for (const real of others) {
+      const phone = await syncing(t, { sync, entries: [OTHER, real] });
+      assert.equal(await phone.said(), null);
+      assert.deepEqual(phone.service.entries, [OTHER, real]);
+      assert.equal(phone.puts(), 0);
+    }
+  }
+});
+
+test('an endpoint two parsers read differently is not listed, restored or asked', async (t) => {
+  const endpoint = 'https://mobile.example.test\\@evil.example.test/x';
+  const phone = await build(t);
+  phone.routes['paired-list'] = () => answer(200, { entries: [{ ...ENTRY, endpoint }] });
+  assert.equal((await phone.projects.offered(ID)).code, 'bad-response');
+  assert.equal((await phone.projects.restore(PROJECT, { ...ENTRY, endpoint })).ok, false);
+  phone.routes['paired-list'] = () => answer(200, { entries: [ENTRY] });
+  phone.routes.restore = () => answer(200, { ...SESSION, endpoint });
+  assert.equal((await bringBack(phone)).code, 'bad-response');
+  phone.routes.restore = () => answer(200, { ...SESSION, database_url: endpoint });
+  assert.equal((await bringBack(phone)).code, 'bad-response');
+
+  // One an earlier build stored.
+  await phone.list.name(ID, [PROJECT]);
+  await phone.projectStore.put(PROJECT, 'synthetic-left-refresh');
+  await phone.port.setItem(pairedListItem(ID), JSON.stringify({ v: 1, entries: [{ ...ENTRY, name: '', endpoint }] }));
+  await phone.projectStore.putDetails(PROJECT, { api_key: 'synthetic-api-key', database_url: endpoint, role: 'operator', policy: SESSION.policy });
+  assert.equal((await phone.projectStore.details(PROJECT)).code, 'unreadable');
+  const [stored] = await phone.projects.all();
+  assert.equal(stored.session, undefined);
+  assert.equal(stored.endpoint, undefined);
+  await phone.projects.remove(PROJECT);
+  assert.equal(phone.asked.some(({ url }) => url.includes('evil')), false);
+});
+
+test('an answer from another host is not followed to', async (t) => {
+  const phone = await syncing(t, { sync: true, entries: [] });
+  await phone.said();
+  for (const name of ['paired-list', 'challenge', 'restore']) {
+    const sent = phone.asked.filter(({ route }) => route === name);
+    assert.ok(sent.length > 0 && sent.every(({ redirect }) => redirect === 'error'), name);
+  }
+  assert.ok(phone.puts() > 0);
+});
+
+test('an offer is the account’s whose list it is, whatever the entry says', async (t) => {
+  const phone = await build(t);
+  phone.routes['paired-list'] = () => answer(200, { entries: [{ ...ENTRY, identity: 'google.somebody' }] });
+  assert.deepEqual((await phone.projects.offered(ID)).entries, [ENTRY]);
+});
+
+test('a project is named before its token is saved, and not saved when it can’t be', async (t) => {
+  const port = new MemorySecureStore();
+  const written = [];
+  let full = false;
+  const setItem = port.setItem.bind(port);
+  port.setItem = async (key, value, options) => {
+    if (full && key === PAIRED_LISTS_ITEM) throw new Error('full');
+    written.push([key, value.includes(SESSION.refresh_token)]);
+    return setItem(key, value, options);
+  };
+  const phone = await build(t, { port });
+  full = true;
+  assert.equal((await bringBack(phone)).code, 'store-failed');
+  assert.equal(written.some(([, token]) => token), false);
+  assert.equal(await phone.keyOf(), 'absent');
+  full = false;
+  assert.equal((await bringBack(phone)).ok, true);
+  assert.ok(written.findIndex(([key]) => key === PAIRED_LISTS_ITEM) < written.findIndex(([, token]) => token));
 });

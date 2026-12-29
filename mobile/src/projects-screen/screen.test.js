@@ -23,7 +23,7 @@ function walk(node, found = []) {
 
 const ROW = { id: 'fugaro-example', role: 'operator', account: 'dana@example.test', signedOut: false, session: P.OK, busy: false };
 const STATE = { status: 'ready', rows: [ROW], lost: false, offline: false, open: ROW.id, confirming: false, notice: null, offers: [], unchecked: null };
-const OFFER = { key: 'k one', id: 'one', account: 'dana@example.test', busy: false, refusal: null };
+const OFFER = { key: 'k one', id: 'one', host: 'one.example.test', account: 'dana@example.test', busy: false, refusal: null };
 
 function draw(tree, over = {}, scheme = 'dark') {
   const calls = [];
@@ -67,7 +67,7 @@ test('removing is asked about on the screen first, and says what it does', () =>
   const asked = draw('page', { confirming: true });
   assert.match(asked.spoken, /from this phone only\?.*may need a new invitation/);
   const kept = draw('page', { confirming: true, rows: [{ ...ROW, remembered: REMEMBERED.KEPT }] });
-  assert.match(kept.spoken, /from this phone only\? Your account keeps it, so you can bring it back/);
+  assert.match(kept.spoken, /from this phone only\? It stays in your account\. You can bring it back, unless an admin must approve/);
   for (const name of [S.CONFIRM, S.CANCEL, S.BACK]) asked.of(name)[0].props.onPress();
   assert.deepEqual(asked.calls, [['confirm'], ['cancel'], ['close']]);
   assert.equal(asked.of(S.REMOVE).length, 0);
@@ -105,7 +105,8 @@ test('an offer names the project and its account, and only a tap brings it back'
   of(S.RESTORE_ALL)[0].props.onPress();
   assert.deepEqual(calls, [['restore', 'k two'], ['restoreAll']]);
   assert.ok(texts.includes('Why.'));
-  assert.match(spoken, /one, two, three\. two: Why\. three: Over\./);
+  assert.ok(texts.includes('one.example.test'), 'whose server it is');
+  assert.match(spoken, /one at one\.example\.test, two at .*, three at .*\. two: Why\. three: Over\./);
 
   const one = draw('home', { rows: [], open: null, offers: [{ ...OFFER, busy: true }, refused] });
   assert.equal(one.of(S.RESTORE_ALL).length, 0);

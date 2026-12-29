@@ -45,6 +45,7 @@
 // token are taken back again -- a key left behind would refuse the next attempt
 // `already-held` and cost the person a QR pairing.
 
+import { isEndpoint } from '../../../shared/mobile-session/port.js';
 import { REFUSAL_CODES, ROUTES, audienceOf } from '../../../shared/mobile-session/index.js';
 import { SECURE_STORE_CODES } from '../accounts/index.js';
 import { HTTP_CODES, bounded } from '../identity/http.js';
@@ -169,13 +170,6 @@ function refusalOf(status, parsed) {
   return REFUSAL_CODES.includes(code) ? refuse(code, 'response') : refuse(RESTORE_CODES.REFUSED, 'code');
 }
 
-/** The endpoint a challenge may be asked of: `https` with a host behind it, and nothing else. */
-function isSecureEndpoint(endpoint) {
-  if (typeof endpoint !== 'string') return false;
-  const host = endpoint.startsWith('https://') ? endpoint.slice('https://'.length) : '';
-  return host.length > 0 && !host.startsWith('/');
-}
-
 /**
  * The challenge request: the project's own route and nothing else. C1's
  * `RestoreChallengeRequest` is an empty object -- a challenge is a value an
@@ -183,7 +177,7 @@ function isSecureEndpoint(endpoint) {
  * sending whatever a caller would have attached.
  */
 export function buildChallengeRequest({ endpoint }) {
-  if (!isSecureEndpoint(endpoint)) return refuse(RESTORE_CODES.BAD_ENDPOINT, 'endpoint');
+  if (!isEndpoint(endpoint)) return refuse(RESTORE_CODES.BAD_ENDPOINT, 'endpoint');
   return Object.freeze({
     ok: true,
     request: Object.freeze({
@@ -226,7 +220,7 @@ export async function requestRestoreChallenge({ endpoint, fetch } = {}) {
  * the challenge value before it reads anything else (K2).
  */
 export function buildRestoreRequest({ endpoint, assertion, challenge, devicePublicKey }) {
-  if (!isSecureEndpoint(endpoint)) return refuse(RESTORE_CODES.BAD_ENDPOINT, 'endpoint');
+  if (!isEndpoint(endpoint)) return refuse(RESTORE_CODES.BAD_ENDPOINT, 'endpoint');
   if (typeof assertion !== 'string' || assertion === '') return refuse(RESTORE_CODES.ASSERTION_ABSENT, 'assertion');
   if (typeof challenge !== 'string' || challenge === '') return refuse(RESTORE_CODES.BAD_CHALLENGE, 'challenge');
   if (typeof devicePublicKey !== 'string' || devicePublicKey === '') {
@@ -268,7 +262,7 @@ export function parseRestoreResponse({ status, body, consumerKeyFingerprint: pin
   if (!isPairedProjectId(parsed.project_id)) return refuse(RESTORE_CODES.BAD_RESPONSE, 'project_id');
   if (!isHttpsEndpoint(parsed.endpoint)) return refuse(RESTORE_CODES.BAD_RESPONSE, 'endpoint');
   if (typeof parsed.api_key !== 'string' || parsed.api_key === '') return refuse(RESTORE_CODES.BAD_RESPONSE, 'api_key');
-  if (typeof parsed.database_url !== 'string' || parsed.database_url === '') {
+  if (!isEndpoint(parsed.database_url)) {
     return refuse(RESTORE_CODES.BAD_RESPONSE, 'database_url');
   }
   if (typeof parsed.role !== 'string' || parsed.role === '') return refuse(RESTORE_CODES.BAD_RESPONSE, 'role');
