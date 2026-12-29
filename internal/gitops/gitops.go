@@ -759,13 +759,37 @@ func (r *Repo) Worktree(ctx context.Context, rev, dir string) error {
 	if _, err := r.git(ctx, withLFSFiltersOff("fetch", "--quiet", "origin", rev)...); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(dir); err != nil {
-		return fmt.Errorf("removing %s before adding it as a worktree: %w", dir, err)
+	return r.addWorktree(ctx, "FETCH_HEAD", dir)
+}
+
+// LocalWorktree adds sha, a commit already in the checkout, as a detached
+// worktree at dir, replacing what is there. It fetches nothing, and LFS files
+// stay pointers.
+func (r *Repo) LocalWorktree(ctx context.Context, sha, dir string) error {
+	if !ValidCommitSHA(sha) {
+		return fmt.Errorf("adding a worktree at %s: not a full commit hash", safetext.OneLine(sha))
 	}
-	if _, err := r.git(ctx, "worktree", "prune"); err != nil {
+	return r.addWorktree(ctx, sha, dir)
+}
+
+func (r *Repo) addWorktree(ctx context.Context, rev, dir string) error {
+	if err := r.RemoveWorktree(ctx, dir); err != nil {
 		return err
 	}
-	_, err := r.git(ctx, withLFSFiltersOff("worktree", "add", "--quiet", "--detach", dir, "FETCH_HEAD")...)
+	// The agent can write refs/replace, which would check out another tree.
+	_, err := r.git(ctx, withLFSFiltersOff("--no-replace-objects", "worktree", "add", "--quiet", "--detach", dir, rev)...)
+	return err
+}
+
+// RemoveWorktree removes the worktree at dir and its administration. A dir
+// that is no worktree, or is not there, is no error.
+func (r *Repo) RemoveWorktree(ctx context.Context, dir string) error {
+	if err := os.RemoveAll(dir); err != nil {
+		return fmt.Errorf("removing the worktree %s: %w", dir, err)
+	}
+	// A git killed inside `worktree add` leaves its entry locked, and prune skips those; unlock fails when there is none.
+	_, _ = r.git(ctx, "worktree", "unlock", dir)
+	_, err := r.git(ctx, "worktree", "prune")
 	return err
 }
 
