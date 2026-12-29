@@ -7,9 +7,8 @@
 # all, what it authenticates AS (the `x-token-auth` username git needs, and the
 # identity `GET /2.0/user` answers with), what the project it was created in
 # admits (the repositories of that project, present ones and one added
-# afterwards), whether approve and merge are within its scopes, whether a
-# rotation is picked up by the next run, and what a second operator's machine
-# without the allow-list entry plans. The register's row and section are
+# afterwards), whether approve and merge are within its scopes, and whether a
+# rotation is picked up by the next run. The register's row and section are
 # docs/gcp-live-checklist.md, "Check 180"; the plan is
 # docs/bitbucket-workspace-token/implementation-plan.md, its task T1.3 (which
 # wrote this script) and T1.4 (which runs it).
@@ -21,14 +20,18 @@
 #               --repo <owner/name>=<checkout path> \
 #               --probe-repo <owner/name> \
 #               [--workspace <workspace>] [--new-token-file <path>]
-#               [--source <fugaro checkout>] [--merge] [--gcloud-config <dir>]
+#               [--source <fugaro checkout>] [--merge]
 #             --dry-run  prints the plan and touches nothing.
 #             The token file holds the project access token and nothing else —
 #             one line, no quotes, no JSON — at mode 0600. It is the ONE place
 #             the value lives: this script never holds it in a variable, never
 #             puts it on a command line and never prints it. It is handed to
-#             `fugaro secrets set` on stdin, and to the two requests and the git
-#             call below through 0600 config FILES a python3 reader writes.
+#             `fugaro creds set` on stdin, and to the requests and the git
+#             call below through 0600 config FILES a python3 reader writes. It
+#             ends up in the credentials service's bundle: a run's job holds no
+#             token, the service's git proxy puts it on the run's requests.
+#             The FIRST --repo needs a `master` branch: the live test
+#             (TestLiveBitbucket) opens its pull requests against it.
 #             The two --repo pairs are the repositories the allow-list entry
 #             covers (owner/name) and their checkouts, one pair each. Every
 #             `fugaro update` and `fugaro run` below runs with the working
@@ -64,24 +67,6 @@
 #             new one, so the row reads UNVERIFIED rather than PASS. `--merge`
 #             is what lets the check measure U4's merge, and without it the
 #             approve is measured and the merge reads UNVERIFIED.
-#             --gcloud-config names the directory the SECOND MACHINE reads its
-#             Application Default Credentials from (U5). That step runs the CLI
-#             in a scratch home, so without credentials named for it the seeded
-#             `fugaro update --config-only` cannot read the installation's
-#             outputs and the step measures nothing. The owner's own ADC is
-#             handed to it BY PATH and never copied anywhere: this flag if it is
-#             given, else $GOOGLE_APPLICATION_CREDENTIALS, else $CLOUDSDK_CONFIG,
-#             else `~/.config/gcloud`. The flag is the one that wins, and the
-#             check clears the inherited $GOOGLE_APPLICATION_CREDENTIALS for the
-#             two commands it is about, which the CLI would otherwise read first
-#             (internal/cli/adcpath.go). When the directory named holds gcloud's
-#             own `application_default_credentials.json` — where `gcloud auth
-#             application-default login` writes it — the check names that FILE,
-#             because the CLI reads $GOOGLE_APPLICATION_CREDENTIALS before the
-#             directory: a directory without the file is a machine with no ADC,
-#             so run the login or pass --gcloud-config at the directory that has
-#             it. Pass the flag only if your ADC is somewhere else than those
-#             name.
 # Needs:      bash, mktemp, python3 (the reader), curl, git, gcloud, fugaro,
 #             and `go` with a Fugaro checkout for the live test. Nothing is
 #             installed and nothing is fetched.
@@ -131,10 +116,7 @@
 #                                                      that measures it, the
 #                                                      rotation whose old token is
 #                                                      still accepted by
-#                                                      Bitbucket, the second
-#                                                      machine without credentials
-#                                                      it can read the installation
-#                                                      with).
+#                                                      Bitbucket).
 #
 #             ONLY an all-PASS block is a PASS: a check that measured most of its
 #             criteria and left one unmeasured is INCOMPLETE, not a pass, and the
@@ -888,7 +870,7 @@ step_inputs() {
   proj_p=$(field_of project "$(reader repo "$SCRATCH/probe.json" 2>/dev/null || true)")
   code=$(field_of error "$(reader error "$SCRATCH/repo-a.json" 2>/dev/null || true)")
   if [ "$status_a" != 200 ] || [ "$status_b" != 200 ]; then
-    stop "the token did not read the two repositories it was stored for: ${REPO_A} answered ${status_a} and ${REPO_B} answered ${status_b}${code:+ (${code#error=})}$(curl_note). Both are sandbox repositories of one Bitbucket project, and the token has to reach them before anything else here is a reading. Check the token, its scopes and that the two names are right, then run again. No value from an answer is printed"
+    stop "the token did not read the two repositories it is to be stored for: ${REPO_A} answered ${status_a} and ${REPO_B} answered ${status_b}${code:+ (${code#error=})}$(curl_note). Both are sandbox repositories of one Bitbucket project, and the token has to reach them before anything else here is a reading. Check the token, its scopes and that the two names are right, then run again. No value from an answer is printed"
   fi
   if [ -n "$proj_a" ] && [ -n "$proj_b" ] && [ "$proj_a" != "$proj_b" ]; then
     fact inputs FAIL "the two repositories are in DIFFERENT Bitbucket projects (${REPO_A} in '${proj_a}', ${REPO_B} in '${proj_b}'), and a project access token serves the repositories of one project: this run measures a wider token than the check is about. Use two repositories of one project, or a workspace access token and the register's account of it"
@@ -938,26 +920,21 @@ step_identity() {
 
 # The store: `creds set` reads no allow-list, so accepted here says only that the
 # bundle took the token; the local config's project_secrets.bitbucket-token entry
-# decides what the service serves it to. The command is the one the register documents — a value
-# write, with the value on stdin — and it takes no --yes: --dry-run and --yes
-# are the POLICY write's flags and the CLI refuses them on a value write
-# (D1171), so passing one would stop the check here and leave step_rotation
-# with nothing it could ever read.
+# decides what the service serves it to. The value goes in on stdin.
 step_store() {
   local rc=0
   fugaro creds set bitbucket-token --project "$INSTALLATION" \
     <"$TOKEN_FILE" >"$SCRATCH/store.out" 2>"$SCRATCH/store.err" || rc=$?
   if [ "$rc" -eq 0 ]; then
-    fact store PASS "fugaro creds set bitbucket-token accepted the token for installation ${INSTALLATION} (exit 0), reading the value from ${TOKEN_FILE} on stdin — the store reads no allow-list: the local config's project_secrets.bitbucket-token.allow_data_to entry decides which repositories the service serves it to (every Bitbucket repository of the project when absent). Nothing about the value is printed, and no confirmation flag is passed: a value write refuses --dry-run and --yes (D1171), and the value path reads stdin to EOF, so no prompt can read the token file as its answer"
+    fact store PASS "fugaro creds set bitbucket-token accepted the token for installation ${INSTALLATION} (exit 0), reading the value from ${TOKEN_FILE} on stdin — the store reads no allow-list: the local config's project_secrets.bitbucket-token.allow_data_to entry decides which repositories the service serves it to (every Bitbucket repository of the project when absent). Nothing about the value is printed"
   else
     stop "fugaro creds set bitbucket-token was REFUSED (exit ${rc}): $(last_line "$SCRATCH/store.err"). The store is the first half of the path this check measures, and the likely reason is that --project ${INSTALLATION} is not the installation you meant. Nothing was written and no value is printed"
   fi
 }
 
-# D462's second half: with the name covered, `fugaro update` asks
+# D462's second half: with the token in the bundle, `fugaro update` asks
 # NOTHING. The reading is the transcript: the update must print no `fugaro
-# secrets set bitbucket-token` line and no "still missing" line for a repository
-# the allow-list covers. It runs at YOUR terminal, the way the rest of the check
+# creds set bitbucket-token` line and no "Still missing" line. It runs at YOUR terminal, the way the rest of the check
 # does: a step the update would need confirmed is taken with the person sitting
 # here, and no flag stands in for them.
 update_one() { # update_one NAME PATH
@@ -967,16 +944,22 @@ update_one() { # update_one NAME PATH
   ( cd "$path" && fugaro update --project "$INSTALLATION" >"$out" 2>&1 ) || rc=$?
   # The two readings come before the exit code: a run that named a token to
   # store asked for it whatever it exited with.
-  if grep -qE '(secrets|creds) set bitbucket-token' "$out"; then
-    printf 'ASKED-FOR-A-TOKEN: %s\n' "$(grep -E '(secrets|creds) set bitbucket-token' "$out" | head -n 1 | tr -d '\r' | head -c 200)"
+  if grep -q 'creds set bitbucket-token' "$out"; then
+    printf 'ASKED-FOR-A-TOKEN: %s\n' "$(grep 'creds set bitbucket-token' "$out" | head -n 1 | tr -d '\r' | head -c 200)"
     return 0
   fi
-  if grep -qE 'Still missing|not covered' "$out"; then
+  if grep -q 'Still missing' "$out"; then
     printf 'MISSING: %s\n' "$(last_line "$out")"
     return 0
   fi
   if [ "$rc" -ne 0 ]; then
     printf 'FAILED (exit %s): %s\n' "$rc" "$(last_line "$out")"
+    return 0
+  fi
+  # The update reports a git credential as stored when it could not read the
+  # bundle, so that line leaves this criterion unmeasured.
+  if grep -q 'git credential not checked' "$out"; then
+    printf 'UNCHECKED: %s\n' "$(grep 'git credential not checked' "$out" | head -n 1 | tr -d '\r' | head -c 200)"
     return 0
   fi
   printf 'OK\n'
@@ -988,10 +971,13 @@ step_update() {
   b=$(update_one "$REPO_B" "$PATH_B")
   case "$a$b" in
   *FAILED* | *ASKED-FOR-A-TOKEN* | *MISSING*)
-    fact update FAIL "fugaro update did not come out clean on both repositories: ${REPO_A} → $(printf '%s' "$a" | cut -c1-140), ${REPO_B} → $(printf '%s' "$b" | cut -c1-140). It has to ASK NOTHING for a repository the allow-list covers, and a run that names a token to store means the name is not covered (D462). This is the reading the whole project-wide store exists for"
+    fact update FAIL "fugaro update did not come out clean on both repositories: ${REPO_A} → $(printf '%s' "$a" | cut -c1-140), ${REPO_B} → $(printf '%s' "$b" | cut -c1-140). It has to ASK NOTHING once the bundle holds the token, and a run that names a token to store means the update does not see it (D462)"
+    ;;
+  *UNCHECKED*)
+    fact update UNVERIFIED "fugaro update could not read the credentials bundle, so its asking nothing proves nothing: ${REPO_A} → $(printf '%s' "$a" | cut -c1-140), ${REPO_B} → $(printf '%s' "$b" | cut -c1-140)"
     ;;
   *)
-    fact update PASS "fugaro update ran to completion on both repositories with the project-wide token in place and named no missing secret and no 'fugaro secrets set bitbucket-token' line for either: with the name covered the update asks NOTHING, which is the second half of D462. Both ran at your own terminal, and neither asked it for anything"
+    fact update PASS "fugaro update ran to completion on both repositories with the project-wide token in place and named no missing secret and no 'fugaro creds set bitbucket-token' line for either: with the token in the bundle the update asks NOTHING, which is the second half of D462. Both ran at your own terminal, and neither asked it for anything"
     ;;
   esac
 }
@@ -1194,7 +1180,7 @@ step_probe() {
   code=$(field_of error "$(reader error "$SCRATCH/probe.json" 2>/dev/null || true)")
   case "$status" in
   200)
-    fact U3 PASS "the token READ ${PROBE_REPO} (HTTP 200), a repository of the Bitbucket project '${PROBE_PROJECT:-unread}' that this run stored for only two other repositories: a repository added to the project afterwards is reachable with the SAME token and no new entry (D464's 'present and future'). Whether it is admitted by the allow-list entry is the reading you confirm in the register's section — if the entry names repositories one by one, this read still shows the TOKEN's reach and not what a run would be launched for"
+    fact U3 PASS "the token READ ${PROBE_REPO} (HTTP 200), a repository of the Bitbucket project '${PROBE_PROJECT:-unread}' that neither --repo pair names: a repository added to the project afterwards is reachable with the SAME token and no new entry (D464's 'present and future'). Whether it is admitted by the allow-list entry is the reading you confirm in the register's section — if the entry names repositories one by one, this read still shows the TOKEN's reach and not what a run would be launched for"
     ;;
   401 | 403 | 404)
     fact U3 FAIL "the token could NOT read ${PROBE_REPO} (HTTP ${status}${code:+, ${code#error=}}): a repository added to the Bitbucket project afterwards is NOT reachable with this token, which contradicts the project scope the plan's U3 rests on. Record it before any task builds on it"
@@ -1239,7 +1225,7 @@ step_live_test() {
 # the step says what to pass rather than guessing.
 step_rotation() {
   if [ -z "$NEW_TOKEN_FILE" ]; then
-    fact rotation UNVERIFIED "the rotation was NOT measured: pass --new-token-file <path> with the token created in step 8 of the register's section (stored as a new version of the same secret). Without it, what a rotation does to the next run is an assumption this check does not make"
+    fact rotation UNVERIFIED "the rotation was NOT measured: pass --new-token-file <path> with the token created in step 8 of the register's section (stored as a new version of the credentials bundle). Without it, what a rotation does to the next run is an assumption this check does not make"
     return 0
   fi
   # The container is the credentials bundle `fugaro creds set` writes: it carries
@@ -1263,12 +1249,12 @@ step_rotation() {
   local before_n
   before_n=$(field_of versions "$before")
   local rc2=0
-  # The same store as step_store's, and for the same reason without --yes: the
-  # new value is a new version of the same secret, written by a value write.
+  # The same store as step_store's: the new value is a new bundle version, and
+  # creds set disables the version it replaced.
   fugaro creds set bitbucket-token --project "$INSTALLATION" \
     <"$NEW_TOKEN_FILE" >"$SCRATCH/store-new.out" 2>"$SCRATCH/store-new.err" || rc2=$?
   if [ "$rc2" -ne 0 ]; then
-    fact rotation FAIL "the new token was NOT stored (fugaro creds set exited ${rc2}): $(last_line "$SCRATCH/store-new.err"). The rotation's first half is storing the new value as a new version of the same secret; nothing about the next run can be read until it is"
+    fact rotation FAIL "the new token was NOT stored (fugaro creds set exited ${rc2}): $(last_line "$SCRATCH/store-new.err"). The rotation's first half is storing the new value as a new bundle version; nothing about the next run can be read until it is"
     return 0
   fi
   local after after_n enabled latest
@@ -1279,8 +1265,8 @@ step_rotation() {
 
   # F3's second half, and the reason the run launched below is a reading at all:
   # while the OLD value is still accepted by Bitbucket, a run that
-  # pushed proves NOTHING about the new version — a job still mounting the old
-  # value, or a pinned version, pushes exactly the same way. The register's step
+  # pushed proves NOTHING about the new version — a service still serving the
+  # old value pushes exactly the same way. The register's step
   # 8 has the owner revoke the old token before the run after the rotation, and
   # this is where the check waits for it: GET /2.0/repositories/${REPO_A} with
   # the OLD value — the config step_inputs wrote from ${TOKEN_FILE}, and the very
@@ -1308,7 +1294,7 @@ step_rotation() {
     esac
     if [ "$waited" -ge "$ROTATION_WAIT_SECONDS" ]; then
       code=$(field_of error "$(reader error "$SCRATCH/old-token.json" 2>/dev/null || true)")
-      fact rotation UNVERIFIED "the new version IS stored (${before_n:-?} version(s) before, ${after_n:-?} after; ${enabled:-?} enabled, highest number ${latest:-?}), but the OLD value is still ACCEPTED by Bitbucket after ${waited}s (GET /2.0/repositories/${REPO_A} with it answered ${old_status}${code:+, ${code#error=}}), so the run after the rotation was NOT launched and F3 is NOT measured by this run. With the old value live, a run that pushed would prove nothing about the new version: a job still mounting the old value, or a pinned version, pushes exactly the same way — which is why the register's step 8 revokes the old token BEFORE that run. Revoke it in the sandbox workspace's settings (the project access token you replaced) and run this check again with the same arguments: storing the same new value again only adds a version, and one more run is all this criterion needs. Nothing was changed by this step beyond that version, and no run was billed to it"
+      fact rotation UNVERIFIED "the new version IS stored (${before_n:-?} version(s) before, ${after_n:-?} after; ${enabled:-?} enabled, highest number ${latest:-?}), but the OLD value is still ACCEPTED by Bitbucket after ${waited}s (GET /2.0/repositories/${REPO_A} with it answered ${old_status}${code:+, ${code#error=}}), so the run after the rotation was NOT launched and F3 is NOT measured by this run. With the old value live, a run that pushed would prove nothing about the new version: a service still serving the old value pushes exactly the same way — which is why the register's step 8 revokes the old token BEFORE that run. Revoke it in the sandbox workspace's settings (the project access token you replaced) and run this check again with the same arguments: storing the same new value again only adds a version, and one more run is all this criterion needs. Nothing was changed by this step beyond that version, and no run was billed to it"
       return 0
     fi
     sleep "$ROTATION_POLL_SECONDS"
@@ -1340,107 +1326,11 @@ TASK_EOF
   status=$(field_of status "$row")
   poll=$(field_of poll "$row")
   if [ "$pushed" = yes ] && [ -n "$pr" ] && [ "$pr" != 0 ]; then
-    fact rotation PASS "the new token is a new ENABLED version of the project-wide container (${before_n:-?} version(s) before, ${after_n:-?} after; ${enabled:-?} enabled, highest number ${latest:-?}), Bitbucket REFUSES the old value (GET /2.0/repositories/${REPO_A} with it answered ${old_status} BEFORE the launch, so the run below cannot have used it), and a run launched AFTER the store pushed its branch and opened pull request #${pr} (status=${status:-unread}, terminal=$(field_of terminal "$row"), run ${run_id}): the next run uses the new version, which is what F3's order is written for — the old value is revoked before that run, which is what makes its push a reading of the new version rather than of a live credential of either kind"
+    fact rotation PASS "the new token is a new version of the credentials bundle (${before_n:-?} version(s) before, ${after_n:-?} after; ${enabled:-?} enabled, highest number ${latest:-?}; the store disables the one it replaced), Bitbucket REFUSES the old value (GET /2.0/repositories/${REPO_A} with it answered ${old_status} BEFORE the launch, so the run below cannot have used it), and a run launched AFTER the store pushed its branch and opened pull request #${pr} (status=${status:-unread}, terminal=$(field_of terminal "$row"), run ${run_id}): the next run uses the new version, which is what F3's order is written for — the old value is revoked before that run, which is what makes its push a reading of the new version rather than of a live credential of either kind"
   elif [ "$poll" != terminal ]; then
-    fact rotation FAIL "the new version was stored (${before_n:-?} version(s) before, ${after_n:-?} after) and Bitbucket refuses the old value (GET /2.0/repositories/${REPO_A}: ${old_status}), but the run launched after it never reached a final status within ${RUN_SECONDS}s (poll=${poll:-nolisting}, run_id=${run_id:-none}, the last row read: status=${status:-unread}, pushed=${pushed:-unread}, pr=${pr:-unread}; fugaro run exited ${run_rc}): $(last_line "$SCRATCH/rotation.log"). The rotation is not settled by the secret's versions alone — the reading is that the NEXT RUN uses the new value, and a run still going at the cap has not been read"
+    fact rotation FAIL "the new version was stored (${before_n:-?} version(s) before, ${after_n:-?} after) and Bitbucket refuses the old value (GET /2.0/repositories/${REPO_A}: ${old_status}), but the run launched after it never reached a final status within ${RUN_SECONDS}s (poll=${poll:-nolisting}, run_id=${run_id:-none}, the last row read: status=${status:-unread}, pushed=${pushed:-unread}, pr=${pr:-unread}; fugaro run exited ${run_rc}): $(last_line "$SCRATCH/rotation.log"). The rotation is not settled by the bundle's versions alone — the reading is that the NEXT RUN uses the new value, and a run still going at the cap has not been read"
   else
-    fact rotation FAIL "the new version was stored (${before_n:-?} version(s) before, ${after_n:-?} after) and Bitbucket refuses the old value (GET /2.0/repositories/${REPO_A}: ${old_status}), but the run after it did not push and open a pull request (pushed=${pushed:-unread}, pr=${pr:-unread}, status=${status:-unread}, fugaro run exited ${run_rc}): $(last_line "$SCRATCH/rotation.log"). The rotation is not settled by the secret's versions alone — the reading is that the NEXT RUN uses the new value"
-  fi
-}
-
-# The seeded machine's Application Default Credentials, named BY PATH and never
-# copied: `fugaro update --config-only` reads the installation's outputs out of
-# the state bucket, so it needs the owner's own ADC, and this step replaces HOME
-# with a scratch home — with nothing said, the CLI would look for ADC inside the
-# scratch home, find none, and the step would measure nothing at all. What is
-# named for it, in order: --gcloud-config if it was given, else
-# $GOOGLE_APPLICATION_CREDENTIALS, else $CLOUDSDK_CONFIG, else
-# $HOME/.config/gcloud. The CLI's own order is the same (internal/cli/adcpath.go)
-# except that it reads $GOOGLE_APPLICATION_CREDENTIALS BEFORE the gcloud config
-# directory, so the flag only decides anything with that variable cleared, which
-# is what step_second_machine does for the one command the flag is about.
-#
-# A directory is not a credential: the CLI looks inside it for gcloud's own
-# application_default_credentials.json, where `gcloud auth application-default
-# login` writes it, and a directory without that file is a machine the seeded
-# command cannot read the installation from — the "could not find default
-# credentials" failure this helper exists to avoid. So when the chosen directory
-# holds the file, the FILE is named (as $GOOGLE_APPLICATION_CREDENTIALS, which
-# the CLI reads first and from anywhere); only a directory that has no file in
-# it is handed as $CLOUDSDK_CONFIG, unchanged, because that is still where the
-# CLI would look. Nothing is copied into the scratch home, so no credential of
-# the owner's is left lying in a directory this check created.
-second_machine_adc() {
-  local dir=""
-  if [ -n "$GCLOUD_CONFIG" ]; then
-    dir=$GCLOUD_CONFIG
-  elif [ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]; then
-    printf 'GOOGLE_APPLICATION_CREDENTIALS=%s\n' "$GOOGLE_APPLICATION_CREDENTIALS"
-    return 0
-  elif [ -n "${CLOUDSDK_CONFIG:-}" ]; then
-    dir=$CLOUDSDK_CONFIG
-  elif [ -n "${HOME:-}" ]; then
-    dir=$HOME/.config/gcloud
-  fi
-  [ -n "$dir" ] || return 0
-  if [ -f "$dir/application_default_credentials.json" ]; then
-    printf 'GOOGLE_APPLICATION_CREDENTIALS=%s\n' "$dir/application_default_credentials.json"
-    return 0
-  fi
-  printf 'CLOUDSDK_CONFIG=%s\n' "$dir"
-}
-
-# U5 and D467: a second machine, seeded from the shared config, has no
-# project_secrets entry, and what it plans is a per-repository token. The whole
-# machine is a scratch home — its own HOME, its own XDG config, its own git
-# config — so nothing of the owner's fugaro config is read or written; the one
-# thing it borrows is the ADC above, by path, because a machine with no
-# credentials cannot read an installation at all.
-step_second_machine() {
-  local home="$SCRATCH/home"
-  mkdir -p "$home/.config/fugaro"
-  chmod 700 "$home"
-  local adc
-  adc=$(second_machine_adc)
-  local env=(HOME="$home" XDG_CONFIG_HOME="$home/.config" GIT_CONFIG_GLOBAL="$home/.gitconfig")
-  # --gcloud-config names a gcloud config DIRECTORY, and the CLI reads
-  # $GOOGLE_APPLICATION_CREDENTIALS before it, so an inherited file would win
-  # over the flag and the flag would decide nothing — the owner would be measuring
-  # with credentials they did not name. Clearing it for these two commands is what
-  # makes the directory above the one the CLI reads.
-  [ -z "$GCLOUD_CONFIG" ] || env+=("GOOGLE_APPLICATION_CREDENTIALS=")
-  [ -z "$adc" ] || env+=("$adc")
-  # The seed is a WRITE, not a read: it writes the scratch home's local config
-  # from the installation's outputs, and the CLI confirms that write at a real
-  # terminal (internal/cli/init.go: writeLocalConfig -> confirmOrdinary). This
-  # check runs at YOUR terminal, so the person sitting here is what covers it,
-  # and the step inherits that terminal rather than closing it: with stdin at
-  # /dev/null the write would be left for you and the seed would refuse on every
-  # run, so the second-machine row could never be anything but UNVERIFIED. The
-  # write lands in the scratch home's own config, which this check creates and
-  # removes; the owner's config is never the target. `--plan-only` below is the
-  # opposite: it creates nothing, so it confirms nothing and keeps stdin closed.
-  local rc=0
-  env "${env[@]}" fugaro update --gcp-project "$GCP_PROJECT" --region "$REGION" --name "$INSTALLATION" --config-only \
-    >"$SCRATCH/second-seed.log" 2>&1 || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    fact second-machine UNVERIFIED "the second machine was NOT seeded (fugaro update --gcp-project ... --config-only exited ${rc}): $(last_line "$SCRATCH/second-seed.log"). U5 is NOT measured by this run, and the block's last line says so, so this settles nothing about the token either way. The seed is both a READ and a WRITE. The read takes the installation's outputs, and it needs the owner's own Application Default Credentials: this step hands them to it by path (${adc:-none was found in this environment}), and if yours are somewhere else, pass --gcloud-config <dir> or set CLOUDSDK_CONFIG or GOOGLE_APPLICATION_CREDENTIALS. A 'could not find default credentials' here means the directory named holds no application_default_credentials.json: run gcloud auth application-default login, or pass the directory that has the file. The write is the scratch home's local config, which the CLI confirms at a real terminal: run the check in your own terminal window, and a refusal naming credentials or the state bucket is the read. Nothing was copied into the scratch home either way"
-    return 0
-  fi
-  # The path the seeded machine is asked about is one of the checkouts this run
-  # uses: the directory the plan is taken in is the hint plain `update` reads,
-  # so running it anywhere else would plan against another repository and the
-  # reading below would be about the wrong one.
-  local rc2=0
-  ( cd "$PATH_A" && exec env "${env[@]}" fugaro update --plan-only </dev/null ) \
-    >"$SCRATCH/second-plan.log" 2>&1 || rc2=$?
-  local plan="$SCRATCH/second-plan.log"
-  if grep -qE "secrets set bitbucket-token --repo|per-repository token|bitbucket-token.*--repo" "$plan"; then
-    fact second-machine PASS "a machine seeded from the shared config with fugaro update --gcp-project ... --config-only, holding no project_secrets.bitbucket-token entry, plans a PER-REPOSITORY token: 'fugaro update --plan-only', run in the checkout, printed a fugaro secrets set bitbucket-token --repo line (D467's sentence is exactly this — copy the project_secrets entry to every operator machine, or that machine types a per-repository token). The whole machine was a scratch home inside this run's scratch directory"
-  elif [ "$rc2" -ne 0 ]; then
-    fact second-machine UNVERIFIED "the plan did not run (exit ${rc2}): $(last_line "$plan"), so U5 stays UNVERIFIED"
-  else
-    fact second-machine FAIL "the second machine's 'fugaro update --plan-only', run in the checkout, planned NO per-repository token, and a machine seeded from the shared config must have no project_secrets.bitbucket-token entry: either the entry reached the shared config (which D467 says it must not) or the plan hides the prompt. $(last_line "$plan")"
+    fact rotation FAIL "the new version was stored (${before_n:-?} version(s) before, ${after_n:-?} after) and Bitbucket refuses the old value (GET /2.0/repositories/${REPO_A}: ${old_status}), but the run after it did not push and open a pull request (pushed=${pushed:-unread}, pr=${pr:-unread}, status=${status:-unread}, fugaro run exited ${run_rc}): $(last_line "$SCRATCH/rotation.log"). The rotation is not settled by the bundle's versions alone — the reading is that the NEXT RUN uses the new value"
   fi
 }
 
@@ -1449,14 +1339,13 @@ step_second_machine() {
 # FAIL — not reached, the loud way of saying nothing measured it. Any other
 # recorded key follows in the order the run recorded it.
 BLOCK_KEYS=(installation checkouts inputs xtrace U1 U2 store update run-a run-b author-a author-b
-  U4-approve-a U4-merge-a U4-approve-b U4-merge-b U3 live-test rotation second-machine
+  U4-approve-a U4-merge-a U4-approve-b U4-merge-b U3 live-test rotation
   restore)
 
 # criteria_unmet FACTS — the block's criteria that are not a PASS row, one name
 # per line. A criterion is one of BLOCK_KEYS, the rows the owner reads back: a
 # row reading UNVERIFIED (the step could not verify its criterion — the merge
-# without --merge, the rotation without --new-token-file, the second machine
-# without credentials it can read the installation with, a pull request that
+# without --merge, the rotation without --new-token-file, a pull request that
 # could not be read) and a key no step wrote at all (the block prints those as
 # "not reached", and such a run already ends on a FAIL or on the stop that made
 # the step return early — the branch is here so that a run which finished
@@ -1520,9 +1409,6 @@ print_block() { # print_block FACTS STATUS — always on the owner's own stdout
 
 # ------------------------------------------------------------------- the plan
 print_plan() {
-  local adc
-  adc=${GCLOUD_CONFIG:+--gcloud-config ${GCLOUD_CONFIG}}
-  [ -n "$adc" ] || adc="from this environment: $(second_machine_adc)"
   cat <<PLAN_EOF
 Check 180 — one Bitbucket project or workspace access token serving many repositories.
 This is the PLAN. --dry-run touches nothing: no installation is read, no secret is
@@ -1536,8 +1422,7 @@ stored, no run is launched, no request is made and no credential is written.
   token file     ${TOKEN_FILE}
   rotation       ${NEW_TOKEN_FILE:-not given}   (without it the rotation's row reads UNVERIFIED)
   merge          ${MERGE}   (--merge lets the check measure U4's merge; a merge cannot be undone)
-  gcloud config  ${adc}   (the second machine's ADC, by path, never copied)
-  source tree    ${SOURCE}
+  source tree    ${SOURCE}   (its live test needs a master branch in ${REPO_A})
   API root       ${API_ROOT}
   run cap        ${RUN_SECONDS}s per run
   rotation wait  ${ROTATION_WAIT_SECONDS}s for the revoked old token (polled every ${ROTATION_POLL_SECONDS}s)
@@ -1551,7 +1436,7 @@ What the run will do, in this order:
   3. git ls-remote ${REPO_A} as 'x-token-auth' with the token (U1, a read that changes nothing);
   4. GET /2.0/user with the token (U2, U7);
   5. 'fugaro creds set bitbucket-token' with the token on stdin (the store;
-     the allow-list entry decides what the service serves it to) — a value write, which takes no --yes (D1171);
+     the allow-list entry decides what the service serves it to);
   6. 'fugaro update' in ${PATH_A} and ${PATH_B} at your terminal, each with the working directory
      set to its own checkout (so it reads that repository's provider and fugaro.yaml), expecting
      NO token line;
@@ -1566,20 +1451,14 @@ What the run will do, in this order:
      to revoke the OLD token in the workspace's settings — the check re-reads ${REPO_A} with the old
      value every ${ROTATION_POLL_SECONDS}s until Bitbucket refuses it (up to ${ROTATION_WAIT_SECONDS}s,
      then the rotation's row reads UNVERIFIED and no run is launched) — and one more run, in the
-     first repository's checkout;
- 11. a scratch home seeded with 'fugaro update --gcp-project ... --config-only', then
-     'fugaro update --plan-only' there, expecting a per-repository token (U5, D467).
-     Both commands are given the owner's own Application Default Credentials by path
-     (--gcloud-config, else GOOGLE_APPLICATION_CREDENTIALS, else CLOUDSDK_CONFIG, else
-     $HOME/.config/gcloud); when the directory holds gcloud's application_default_credentials.json
-     that FILE is named, and no credential is copied into the scratch home.
+     first repository's checkout.
 It removes its scratch directory and every file a credential was written into on the way out,
 however it ends, and says so in the block's restore row.
 PLAN_EOF
 }
 
 # ----------------------------------------------------------------------- main
-USAGE="check180.sh --installation <sandbox> --token-file <path> --repo <owner/name>=<checkout> --repo <owner/name>=<checkout> --probe-repo <owner/name> [--workspace <workspace>] [--new-token-file <path>] [--source <path>] [--gcloud-config <dir>] [--merge] [--dry-run]"
+USAGE="check180.sh --installation <sandbox> --token-file <path> --repo <owner/name>=<checkout> --repo <owner/name>=<checkout> --probe-repo <owner/name> [--workspace <workspace>] [--new-token-file <path>] [--source <path>] [--merge] [--dry-run]"
 HELP="usage: $USAGE
 Every --repo pair's fugaro update and fugaro run run with the working directory set to that pair's checkout, so the repository's provider and fugaro.yaml are read from it. A checkout with no fugaro.yaml, or whose origin does not name the pair's owner/name, stops the check before the token is stored."
 
@@ -1590,7 +1469,6 @@ parse_args() {
   NEW_TOKEN_FILE=""
   PROBE_REPO=""
   SOURCE=""
-  GCLOUD_CONFIG=""
   MERGE=no
   DRY_RUN=no
   REPO_A=""
@@ -1634,16 +1512,6 @@ parse_args() {
     --source)
       [ $# -ge 2 ] || die "--source needs a path. usage: $USAGE"
       SOURCE=$2
-      shift 2
-      ;;
-    --gcloud-config)
-      # The owner's own gcloud config directory, named BY PATH. The second
-      # machine's step replaces HOME with a scratch home, so without this the CLI
-      # would look for the owner's Application Default Credentials inside that
-      # scratch home, find none, and the step would measure nothing; the check
-      # never copies a credential anywhere.
-      [ $# -ge 2 ] || die "--gcloud-config needs a directory. usage: $USAGE"
-      GCLOUD_CONFIG=$2
       shift 2
       ;;
     --repo)
@@ -1754,7 +1622,6 @@ main() {
   step_probe
   step_live_test
   step_rotation
-  step_second_machine
 
   REACHED_END=yes
   trap - ERR

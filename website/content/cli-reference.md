@@ -11248,20 +11248,18 @@ for the project only through such an entry: with no workflow_secrets entry
 it stays in the repository's own container as before, and an entry present
 with an empty allow_data_to is refused, since it would mount nowhere.
 
-bitbucket-token has no project-wide default: a Bitbucket credential is
-normally a repository access token, issued for one repository and usable for
-no other, so it is stored in this repository's own container and every
-repository is asked for its own value (docs/git-providers.md). An operator
-who holds one workspace or project access token instead -- the credential
-that reaches many repositories -- stores it once for the project by
-allow-listing the repositories it serves in project_secrets.bitbucket-token,
-usually the whole workspace (myworkspace/*). Storing it for the project is
-refused unless that allow-list names the repositories it is meant for. That
-path is not yet live-checked with a workspace or project token (Check 180).
+bitbucket-token is not stored by this command: fugaro creds set
+bitbucket-token puts it in the credentials service's bundle. An operator
+who holds one workspace or project access token -- the credential that
+reaches many repositories -- names the repositories it serves in
+project_secrets.bitbucket-token, usually the whole workspace
+(myworkspace/*); with no entry, every Bitbucket repository of the project.
+That path is not yet live-checked with a workspace or project token
+(Check 180).
 
-Copy the project_secrets.bitbucket-token entry to every operator machine's
-local config: the shared config never carries it, and without it
-fugaro update asks for a per-repository token.
+Another machine needs no token typed. The entry stays in the local config:
+where your list is narrower than every Bitbucket repository, copy it to
+every operator machine that publishes, or that machine derives a wider one.
 
 An allow_data_to entry may use * inside a segment, never across /: a
 workspace's whole list is written myworkspace/* (and myworkspace/api-* names
