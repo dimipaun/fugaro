@@ -1,0 +1,432 @@
+package cli
+
+//fugaro:labels invite
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/budget/rules"
+	"github.com/dimipaun/fugaro/internal/mobilesession"
+)
+
+const inviteNew = "person-3@example.com"
+
+// inviteRig is the pairing fixture with everything an invitation needs, run by
+// its admin.
+func inviteRig(t *testing.T) *pairFixture {
+	t.Helper()
+	f := newPairFixture(t, pairMe, pairInviteEndpoint)
+	f.pairSeedConsumerKey(t)
+	userRevokeMobileAs(t)
+	return f
+}
+
+func inviteRun(t *testing.T, args ...string) (string, string, error) {
+	t.Helper()
+	noAgentSession(t)
+	noTerminal(t)
+	cmd := newInviteCmd()
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	var out, errOut bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	cmd.SetIn(strings.NewReader(""))
+	cmd.SetArgs(args)
+	err := cmd.ExecuteContext(context.Background())
+	return out.String(), errOut.String(), err
+}
+
+func inviteMust(t *testing.T, args ...string) string {
+	t.Helper()
+	out, errOut, err := inviteRun(t, args...)
+	if err != nil {
+		t.Fatalf("invite %v: %v\n%s%s", args, err, out, errOut)
+	}
+	return out
+}
+
+// inviteLinkIn reads the one link out of a command's output.
+func inviteLinkIn(t *testing.T, out string) mobilesession.InviteLink {
+	t.Helper()
+	_, doc, ok := strings.Cut(out, mobilesession.InviteLinkBase+"#")
+	if !ok || strings.Contains(doc, mobilesession.InviteLinkBase) {
+		t.Fatalf("the output does not carry exactly one link:\n%s", out)
+	}
+	doc = strings.FieldsFunc(doc, func(r rune) bool { return r == '\n' || r == '"' })[0]
+	raw, err := base64.RawURLEncoding.DecodeString(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var link mobilesession.InviteLink
+	if err := json.Unmarshal(raw, &link); err != nil {
+		t.Fatal(err)
+	}
+	return link
+}
+
+// inviteSlot is the admin's slot of one address as the database holds it.
+func (f *pairFixture) inviteSlot(t *testing.T, email string) map[string]any {
+	t.Helper()
+	node, _ := f.db.Value(mobilesession.InvitePath(pairAddressKey(t, email), mobilesession.InviteSlotAdmin)).(map[string]any)
+	return node
+}
+
+func inviteHas(t *testing.T, f *pairFixture, line string) bool {
+	t.Helper()
+	return containsLine(userNodeLines(t, f.db), line)
+}
+
+func TestInviteAddsThePersonAndPrintsTheLinkOnce(t *testing.T) {
+	f := inviteRig(t)
+	out := inviteMust(t, "Person-3@Example.com", "--role", "operator")
+
+	link := inviteLinkIn(t, out)
+	if link.Email != inviteNew || link.Endpoint != pairInviteEndpointURL || link.ProjectID != "aurora" || link.ConsumerKeyFingerprint == "" {
+		t.Errorf("the link carries %+v", link)
+	}
+	if !inviteHas(t, f, "user:"+inviteNew+" (operator) at project") {
+		t.Errorf("the roster holds %v", userNodeLines(t, f.db))
+	}
+	slot := f.inviteSlot(t, inviteNew)
+	if slot["nonce_hash"] != mobilesession.InviteNonceHash(link.Nonce) || slot["added"] != true || slot["issued_by"] != pairMe {
+		t.Errorf("the slot holds %v", slot)
+	}
+	if want := pairT0.Add(7 * 24 * time.Hour).Format(time.RFC3339); slot["expires_at"] != want {
+		t.Errorf("the link expires at %v, want %s", slot["expires_at"], want)
+	}
+	whole, err := json.Marshal(f.db.Value(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(whole), link.Nonce) {
+		t.Error("the database holds the nonce")
+	}
+
+	ls := inviteMust(t, "ls")
+	for _, want := range []string{inviteNew, "operator", "2026-11-05T12:00:00Z", pairMe} {
+		if !strings.Contains(ls, want) {
+			t.Errorf("ls does not show %q:\n%s", want, ls)
+		}
+	}
+	for _, out := range []string{ls, inviteMust(t, "ls", "--json")} {
+		for _, secret := range []string{link.Nonce, mobilesession.InviteNonceHash(link.Nonce), mobilesession.InviteLinkBase} {
+			if strings.Contains(out, secret) {
+				t.Errorf("ls shows %q:\n%s", secret, out)
+			}
+		}
+	}
+}
+
+func TestInviteAnExistingPersonKeepsTheirRole(t *testing.T) {
+	f := inviteRig(t)
+	if out := inviteMust(t, pairLauncher); !strings.Contains(out, "invited "+pairLauncher+" as operator") {
+		t.Errorf("the output does not state the roster's role:\n%s", out)
+	}
+	if f.inviteSlot(t, pairLauncher)["added"] != nil {
+		t.Error("the invitation claims it added a person who was there")
+	}
+	inviteMust(t, pairLauncher, "--role", "admin")
+	if !inviteHas(t, f, "user:"+pairLauncher+" (admin) at project") {
+		t.Errorf("the roster holds %v, want the role that was named", userNodeLines(t, f.db))
+	}
+	if f.inviteSlot(t, pairLauncher)["added"] != nil {
+		t.Error("a role change reads as adding the person")
+	}
+}
+
+// An address is one person whatever its case.
+func TestInviteFoldsTheAddress(t *testing.T) {
+	f := inviteRig(t)
+	f.pairSeedGrants(t, pairGrant(t, pairMe, accesslib.RoleAdmin, "project"), pairGrant(t, "Alice@example.com", accesslib.RoleViewer, "project"))
+	inviteMust(t, "alice@example.com")
+	inviteMust(t, "ALICE@example.com", "--role", "operator")
+	got := userNodeLines(t, f.db)
+	if len(got) != 2 || !containsLine(got, "user:Alice@example.com (operator) at project") {
+		t.Errorf("the roster holds %v, want Alice once with the new role", got)
+	}
+	// Her nodes are keyed by the roster's spelling, which is the one the service
+	// uses, and a removal finds them whatever case it is asked in.
+	if slot := f.inviteSlot(t, "Alice@example.com"); slot["email"] != "Alice@example.com" {
+		t.Errorf("the slot under the roster's spelling holds %v", slot)
+	}
+	if out, _, err := userRevokeMobileRun(t, "user:alicE@example.com", "operator", "project"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, root := range []string{mobilesession.InviteRoot, pairMemberRoot} {
+		if v := f.db.Value(root + "/" + pairAddressKey(t, "Alice@example.com")); v != nil {
+			t.Errorf("%s still holds %v", root, v)
+		}
+	}
+}
+
+// The service admits neither spelling of an address the roster holds twice, so
+// neither is invited.
+func TestInviteRefusesAPersonOnTheRosterTwice(t *testing.T) {
+	f := inviteRig(t)
+	f.pairSeedGrants(t, pairGrant(t, pairMe, accesslib.RoleAdmin, "project"),
+		pairGrant(t, "Alice@example.com", accesslib.RoleViewer, "project"), pairGrant(t, "alice@example.com", accesslib.RoleViewer, "project"))
+	if _, _, err := inviteRun(t, "alice@example.com"); !errors.Is(err, accesslib.ErrAmbiguousMember) {
+		t.Errorf("err = %v", err)
+	}
+	if code := pairRefusedCode(t, f, "--email", "alice@example.com"); code != pairRefusedInviteMember {
+		t.Errorf("code = %q", code)
+	}
+	if f.db.Value(mobilesession.InviteRoot) != nil {
+		t.Error("a refused invitation was written")
+	}
+}
+
+func TestInviteAgainReplacesTheLink(t *testing.T) {
+	f := inviteRig(t)
+	self := mobilesession.InvitePath(pairAddressKey(t, inviteNew), mobilesession.InviteSlotSelf)
+	first := inviteLinkIn(t, inviteMust(t, inviteNew, "--role", "viewer"))
+	f.db.Set(self, map[string]any{"v": 2, "nonce_hash": "their-own"})
+
+	out := inviteMust(t, inviteNew)
+	second := inviteLinkIn(t, out)
+	if !strings.Contains(out, inviteReplacedText) {
+		t.Errorf("the output does not say the old link is dead:\n%s", out)
+	}
+	slot := f.inviteSlot(t, inviteNew)
+	if first.Nonce == second.Nonce || slot["nonce_hash"] != mobilesession.InviteNonceHash(second.Nonce) {
+		t.Error("the slot does not hold the new link")
+	}
+	if slot["added"] != true {
+		t.Error("the replacement lost the record that inviting added the person")
+	}
+	if v, _ := f.db.Value(self).(map[string]any); v["nonce_hash"] != "their-own" {
+		t.Error("the person's own code was touched")
+	}
+	// The 10-minute code shares the slot, and keeps the record too.
+	if _, _, err := pairRun(t, "--email", inviteNew); err != nil {
+		t.Fatal(err)
+	}
+	if f.inviteSlot(t, inviteNew)["added"] != true {
+		t.Error("the code lost the record that inviting added the person")
+	}
+}
+
+func TestInviteJSONCarriesTheLinkInOneField(t *testing.T) {
+	inviteRig(t)
+	out, errOut, err := inviteRun(t, inviteNew, "--role", "viewer", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc inviteDocument
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("stdout is not one document: %v\n%s", err, out)
+	}
+	if doc.Email != inviteNew || doc.Role != "viewer" || !doc.Added || doc.Replaced {
+		t.Errorf("the document is %+v", doc)
+	}
+	link := inviteLinkIn(t, out)
+	if strings.Contains(errOut, link.Nonce) || strings.Contains(errOut, mobilesession.InviteLinkBase) {
+		t.Errorf("stderr carries the link:\n%s", errOut)
+	}
+}
+
+// A refused invitation writes nothing at all: no grant, no record, no slot.
+func TestInviteRefusalsWriteNothing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		setup func(*testing.T, *pairFixture)
+		args  []string
+		want  string
+	}{
+		"closed release":     {func(*testing.T, *pairFixture) { pairInvitesOpen = false }, []string{inviteNew, "--role", "viewer"}, "nobody can be invited"},
+		"mobile off":         {func(_ *testing.T, f *pairFixture) { f.pairSeedMobile(false) }, []string{inviteNew, "--role", "viewer"}, "the mobile service is off for aurora"},
+		"no reply key":       {func(_ *testing.T, f *pairFixture) { f.db.Set(pairConsumerKeyPath, nil) }, []string{inviteNew, "--role", "viewer"}, "the mobile service is off for aurora"},
+		"new with no role":   {nil, []string{inviteNew}, "add --role"},
+		"unknown role":       {nil, []string{inviteNew, "--role", "owner"}, "must be one of"},
+		"not an address":     {nil, []string{"nobody", "--role", "viewer"}, "nothing was written"},
+		"caller is no admin": {func(t *testing.T, _ *pairFixture) { userPairAs(t, "user:"+pairLauncher) }, []string{inviteNew, "--role", "viewer"}, "only an admin"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := inviteRig(t)
+			if tc.setup != nil {
+				tc.setup(t, f)
+			}
+			before := userNodeLines(t, f.db)
+			out, _, err := inviteRun(t, tc.args...)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+			if len(userNodeLines(t, f.db)) != len(before) || f.db.Value(mobilesession.InviteRoot) != nil || f.db.Value(pairMemberRoot) != nil {
+				t.Error("a refused invitation wrote something")
+			}
+			if strings.Contains(out, mobilesession.InviteLinkBase) {
+				t.Errorf("a refused invitation printed a link:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestInviteRefusesInAgentSession(t *testing.T) {
+	f := inviteRig(t)
+	for _, args := range [][]string{{inviteNew, "--role", "viewer"}, {"cancel", inviteNew}} {
+		cmd := newInviteCmd()
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		cmd.SetIn(strings.NewReader(""))
+		cmd.SetArgs(args)
+		noAgentSession(t)
+		t.Setenv("CLAUDECODE", "1")
+		err := cmd.ExecuteContext(context.Background())
+		if err == nil || !strings.Contains(err.Error(), selfCommand()+" invite "+strings.Join(args, " ")) {
+			t.Errorf("invite %v in an agent session: %v", args, err)
+		}
+	}
+	if f.db.Value(mobilesession.InviteRoot) != nil {
+		t.Error("an agent session wrote an invitation")
+	}
+}
+
+// The grant lands and the slot does not: the error says so, names both ways on,
+// and carries nothing of the link.
+func TestInviteSaysWhatAPartialFailureLeft(t *testing.T) {
+	f := inviteRig(t)
+	f.db.Deny(mobilesession.InviteRoot)
+	out, _, err := inviteRun(t, inviteNew, "--role", "viewer")
+	if err == nil {
+		t.Fatal("the denied write passed")
+	}
+	for _, want := range []string{"is on the project as viewer but has no invitation", "invite " + inviteNew, "user revoke user:" + inviteNew + " --role viewer --scope project"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error does not say %q: %v", want, err)
+		}
+	}
+	if strings.Contains(out+err.Error(), mobilesession.InviteLinkBase) || strings.Contains(err.Error(), "nonce") {
+		t.Errorf("a link that was not written was shown:\n%s%v", out, err)
+	}
+}
+
+func TestInviteLsShowsOnlyOpenInvitations(t *testing.T) {
+	f := inviteRig(t)
+	open := map[string]any{"v": 2, "email": pairLauncher, "nonce_hash": "h", "expires_at": pairT0.Add(time.Hour).Format(time.RFC3339)}
+	with := func(email, field string, v any) {
+		node := map[string]any{}
+		for k, was := range open {
+			node[k] = was
+		}
+		node["email"], node[field] = email, v
+		f.db.Set(mobilesession.InvitePath(pairAddressKey(t, email), mobilesession.InviteSlotAdmin), node)
+	}
+	with(pairLauncher, "v", 2)
+	with("used@example.com", "used_by", "m~A")
+	with("expired@example.com", "expires_at", pairT0.Add(-time.Second).Format(time.RFC3339))
+	with("newer@example.com", "v", 3)
+	f.db.Set(mobilesession.InviteRoot+"/"+pairAddressKey(t, "older@example.com"), map[string]any{"v": 1, "email": "older@example.com"})
+
+	var doc inviteListDocument
+	if err := json.Unmarshal([]byte(inviteMust(t, "ls", "--json")), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Invitations) != 1 || doc.Invitations[0].Email != pairLauncher || doc.Invitations[0].Role != "operator" {
+		t.Errorf("ls lists %+v, want the open one alone", doc.Invitations)
+	}
+	f.db.Set(mobilesession.InviteRoot, nil)
+	if out := inviteMust(t, "ls"); !strings.Contains(out, "no open invitation") {
+		t.Errorf("an empty list prints:\n%s", out)
+	}
+}
+
+// Cancelling undoes only what inviting did.
+func TestInviteCancel(t *testing.T) {
+	member := pairMemberRoot + "/" + pairAddressKey(t, inviteNew)
+	self := mobilesession.InvitePath(pairAddressKey(t, inviteNew), mobilesession.InviteSlotSelf)
+	grant := "user:" + inviteNew + " (viewer) at project"
+	for name, tc := range map[string]struct {
+		after func(*testing.T, *pairFixture)
+		stays bool
+	}{
+		"added and never paired": {nil, false},
+		"added, then replaced":   {func(t *testing.T, _ *pairFixture) { inviteMust(t, inviteNew) }, false},
+		// A removal in the middle of a pairing can leave the identity recorded
+		// with no phone (#7313): the record alone proves nothing.
+		"a leftover member record": {func(_ *testing.T, f *pairFixture) {
+			f.db.Set(member, map[string]any{"v": 1, "email": inviteNew, "provider": "google.com", "sub": "subject-for-tests"})
+		}, false},
+		"a paired phone": {func(_ *testing.T, f *pairFixture) {
+			f.pairSeedDeviceFor(pairDevC, "phone-c", strings.ToUpper(inviteNew), "viewer")
+		}, true},
+		"a used code of their own": {func(_ *testing.T, f *pairFixture) {
+			f.db.Set(self, map[string]any{"v": 2, "used_by": "m~A"})
+		}, true},
+		"an unreadable code of their own": {func(_ *testing.T, f *pairFixture) {
+			f.db.Set(self, map[string]any{"v": 3})
+		}, true},
+		"a device with no readable address": {func(_ *testing.T, f *pairFixture) {
+			f.db.Set(rules.PathDevices+"/"+pairDevC, map[string]any{"name": "phone-c"})
+		}, true},
+		// The phone was revoked since, so the used mark was the only proof.
+		"paired with a link since replaced": {func(t *testing.T, f *pairFixture) {
+			f.db.Set(mobilesession.InvitePath(pairAddressKey(t, inviteNew), mobilesession.InviteSlotAdmin)+"/used_by", "m~A")
+			inviteMust(t, inviteNew)
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := inviteRig(t)
+			inviteMust(t, inviteNew, "--role", "viewer")
+			if tc.after != nil {
+				tc.after(t, f)
+			}
+			out := inviteMust(t, "cancel", strings.ToUpper(inviteNew))
+			if !strings.Contains(out, "the invitation of "+inviteNew+" no longer works") {
+				t.Errorf("the output does not say the link is void:\n%s", out)
+			}
+			if f.inviteSlot(t, inviteNew) != nil {
+				t.Error("the slot survived the cancel")
+			}
+			if got := inviteHas(t, f, grant); got != tc.stays {
+				t.Errorf("on the roster = %v, want %v:\n%s", got, tc.stays, out)
+			}
+			if gone := f.db.Value(member) == nil; gone == tc.stays {
+				t.Errorf("the member record gone = %v, want %v", gone, !tc.stays)
+			}
+		})
+	}
+}
+
+func TestInviteCancelKeepsAPersonItDidNotAdd(t *testing.T) {
+	f := inviteRig(t)
+	inviteMust(t, pairLauncher)
+	inviteMust(t, "cancel", pairLauncher)
+	if !inviteHas(t, f, "user:"+pairLauncher+" (operator) at project") {
+		t.Error("cancelling removed a person who was there before the invitation")
+	}
+}
+
+func TestInviteCancelRefusesWhatIsNotThere(t *testing.T) {
+	f := inviteRig(t)
+	if _, _, err := inviteRun(t, "cancel", inviteNew); err == nil || !strings.Contains(err.Error(), "has no invitation") {
+		t.Errorf("cancelling nothing: %v", err)
+	}
+	inviteMust(t, inviteNew, "--role", "viewer")
+	f.db.Set(mobilesession.InvitePath(pairAddressKey(t, inviteNew), mobilesession.InviteSlotAdmin)+"/used_by", "m~A")
+	if _, _, err := inviteRun(t, "cancel", inviteNew); err == nil || !strings.Contains(err.Error(), "already used it") {
+		t.Errorf("cancelling a used invitation: %v", err)
+	}
+	if !inviteHas(t, f, "user:"+inviteNew+" (viewer) at project") || f.inviteSlot(t, inviteNew) == nil {
+		t.Error("a refused cancel changed something")
+	}
+}
+
+// The link is void and the removal is not done: the error says both.
+func TestInviteCancelSaysWhatAPartialFailureLeft(t *testing.T) {
+	f := inviteRig(t)
+	inviteMust(t, inviteNew, "--role", "viewer")
+	f.db.Deny(accesslib.PathNode)
+	_, _, err := inviteRun(t, "cancel", inviteNew)
+	if err == nil || !strings.Contains(err.Error(), "the invitation is void") || !strings.Contains(err.Error(), "user offboard "+inviteNew) {
+		t.Errorf("err = %v", err)
+	}
+	if f.inviteSlot(t, inviteNew) != nil {
+		t.Error("the link still works")
+	}
+}

@@ -114,9 +114,9 @@ func newPairCmd() *cobra.Command {
 			"pairing leaves the project exactly as it was.\n" +
 			"\n" +
 			"--email naming somebody other than you is an INVITATION rather than a\n" +
-			"pairing. An admin may name another member's email with a --role at or\n" +
-			"below the role the roster grants them, and the command writes an invite\n" +
-			"that person's phone presents when it pairs, creates the member record, and\n" +
+			"pairing: an admin's 10-minute code for a person on the roster, at the role\n" +
+			"the roster gives them (`fugaro invite` sends a link, and can add them). It\n" +
+			"writes the invite their phone presents and the member record, and\n" +
 			"draws a code carrying the project's mobile endpoint, that address, a\n" +
 			"one-time nonce and the fingerprint of the consumer key the phone pins. An\n" +
 			"invitation carries no credential and writes no device node: it waits for\n" +
@@ -140,7 +140,7 @@ func newPairCmd() *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&o.name, "name", "", "the device's name, for pair ls and the device node's own field (refused when --email invites somebody else: the phone's node is written when it pairs)")
 	f.StringVar(&o.email, "email", "", "the administered email for the device (default, and normally the value: your own verified address); somebody else's address is an invitation, refused until the mobile app can read one")
-	f.StringVar(&o.role, "role", "", "the device's role: viewer, operator or admin (default for your own address: the role the allowlist resolves, or your own when it names none; required for an invitation, where it must be at or below the role the roster grants that address; --role may only lower it)")
+	f.StringVar(&o.role, "role", "", "the device's role: viewer, operator or admin (default for your own address: the role the allowlist resolves, or your own when it names none; an invitation always carries the role the roster gives that address; --role may only lower your own)")
 	f.DurationVar(&o.timeout, "timeout", pairDefaultTimeout, "how long to wait for the phone's key and the typed code (refused above "+pairMaxTimeout.String()+")")
 	f.BoolVar(&o.asJSON, "json", false, "stream the pairing as newline-delimited JSON events on stdout")
 	addCloudFlags(cmd, &o.cloudOptions)

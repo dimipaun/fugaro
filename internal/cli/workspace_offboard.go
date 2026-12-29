@@ -193,7 +193,7 @@ func (o *memberOffboarder) Offboard(ctx context.Context, m workspace.MemberTarge
 	// and for the same reason: the caller holds the admin grant that admitted
 	// them, so this is the one act from here that can empty the member's
 	// published admin list, and F17.2 gives it `fugaro user rm`'s answer.
-	if me == person {
+	if accesslib.SameAddress(me, person) {
 		return userErr("nothing was offboarded on %s: %s is the identity this invocation is running as, and an admin does not take themselves off a member's roster — the roster is who can be told to settle the member (run its update, add a member, offboard one), so another admin has to offboard you, or a project Owner from outside the roster (F17.2): nothing was written to %s's grants node, and none of your stored secrets were swept there",
 			offboardMemberNamed(m), safetext.Field(address), offboardMemberNamed(m))
 	}
@@ -208,11 +208,16 @@ func (o *memberOffboarder) Offboard(ctx context.Context, m workspace.MemberTarge
 	if err := o.offboardRecord(ctx, m, me, person, dropped); err != nil {
 		return err
 	}
-	if _, err := o.sweep.Sweep(ctx, m, address); err != nil {
-		return remote(fmt.Errorf("%s's grants are off %s's roster (%d removed) and the offboarding is recorded in that member's audit trail, but its intake did not sweep the secrets %s stored under their own prefix: %w",
-			safetext.Field(person), offboardMemberNamed(m), dropped, safetext.Field(address), err))
+	mobileErr := o.ops.RemoveMobile(ctx, m, address)
+	if mobileErr != nil {
+		mobileErr = fmt.Errorf("%w%s", mobileErr, userMobileRunAgain("workspace user rm", address))
 	}
-	return nil
+	if _, err := o.sweep.Sweep(ctx, m, address); err != nil {
+		err = remote(fmt.Errorf("%s's grants are off %s's roster (%d removed) and the offboarding is recorded in that member's audit trail, but its intake did not sweep the secrets %s stored under their own prefix: %w",
+			safetext.Field(person), offboardMemberNamed(m), dropped, safetext.Field(address), err))
+		return errors.Join(err, mobileErr)
+	}
+	return mobileErr
 }
 
 // offboardWorkspacePerson is one person's removal from a workspace as the two
@@ -295,7 +300,7 @@ func (o *memberOffboarder) offboardMemberPending(ctx context.Context, m workspac
 	if err != nil {
 		return offboardMemberRemote(m, "comparing the member's derived admin list with the grants its roster states", err)
 	}
-	if !slices.Contains(pending.Admins, strings.TrimPrefix(me, "user:")) {
+	if !slices.ContainsFunc(pending.Admins, func(a string) bool { return accesslib.SameAddress(a, strings.TrimPrefix(me, "user:")) }) {
 		return nil
 	}
 	return userErr("nothing was offboarded on %s: %s is a stored project-scope admin of its roster, but that grant has not reached %s's derived admin list yet (%s), and the member's own `%s update` is what publishes it from the roster (D2818, D1940) — so the member's intake would not admit the sweep this offboarding makes, and nothing on %s was written or swept: run `%s update` on %s, and run this again",
