@@ -176,7 +176,7 @@ gcloud billing accounts remove-iam-policy-binding "$BILLING" --member="user:$ROO
 it is published. `identity-2` started on 2026-12-29, so sign and switch to `identity-3` before **2027-03-29**
 (step 5). Fetch `jwks-1.json` again first with step 4's `curl`, then use version 3, `identity-3` and `-seq 3`:
 the old file lacks `identity-2`, and the service stops signing if the set omits its key. The alert address gets
-a daily mail from 14 days before the 90 are up.
+a daily mail from 14 days before the 90 are up. If the app is not registered yet, do step 7 first.
 
 The root identity's grant on the key-set bucket stays: the next rotation needs it. A signed set lasts 180
 days, and the alert address hears 30 days before it ends.
@@ -209,10 +209,13 @@ terraform -chdir=ee/identitysvc/terraform plan -var-file="$HOME/.fugaro-ceremony
 ```
 
 Expect `Plan: 2 to add, 0 to change, 0 to destroy`: `google_firebase_apple_app.fugaro` and
-`google_firebase_android_app.fugaro`, plus the new output `web_api_key`. If the rotation reminder was never
-applied, its alert policy and uptime check are added too and the expiry alert changes: `4 to add, 1 to change,
-0 to destroy`. A new `image` is one more change. Anything else, or any destroy, means stop. Then apply that
-plan, delete it (it holds the secrets) and read the app's public API key:
+`google_firebase_android_app.fugaro`, plus the new output `web_api_key`. A new `image` is one more change.
+
+**Check `bundle_id` and `package_name` in the plan letter by letter.** Neither can be changed after the apply: a
+mistyped one makes every later plan fail, the key rotation's included.
+
+Anything else, or any destroy, means stop, and delete the plan (it holds the secrets):
+`rm "$HOME/.fugaro-ceremony/app.tfplan"`. Otherwise apply it, delete it and read the app's public API key:
 
 ```sh
 terraform -chdir=ee/identitysvc/terraform apply "$HOME/.fugaro-ceremony/app.tfplan"
@@ -220,16 +223,21 @@ rm "$HOME/.fugaro-ceremony/app.tfplan"
 terraform -chdir=ee/identitysvc/terraform output -raw web_api_key
 ```
 
+In the Google Cloud console, under **APIs & Services → Credentials** in `fugaro-identity`, check that this key is
+restricted to Firebase's APIs. If the output is empty, that page has the key too.
+
 **The Android signing fingerprint** comes later: `npx eas-cli credentials --platform android`, run in `mobile/`,
 prints it. Add it to `identity.tfvars` as `android_sha1_fingerprints = ["AA:BB:..."]` (and
 `android_sha256_fingerprints`), then plan and apply again: `0 to add, 1 to change, 0 to destroy`.
+If Google Play signs the store build with its own key, add that SHA-1 as well: Play Console, **App integrity →
+App signing**. Google refuses a package and SHA-1 pair that another project's OAuth client already uses.
 
 **What registration does for each provider:**
 
-- **Apple:** enough. Firebase takes the native sheet's token, whose audience is the bundle id.
+- **Apple:** should be enough: the native sheet's token names the bundle id. Check 733 confirms it.
 - **Google:** not enough. The token's audience is an OAuth client id. In project `fugaro-identity`, under
   **Google Auth Platform → Clients**, check for an iOS client with the bundle id and an Android client with the
-  package and SHA-1, and create what is missing. A client from another project works only once its id is in the
+  package and SHA-1, and create what is missing. The app also needs the **Web** client's id. A client from another project works only once its id is in the
   Firebase console, under **Authentication → Sign-in method → Google**, in the list of client IDs from external
   projects. Terraform has no field for that list.
 - **Microsoft:** changes nothing. Firebase does not document taking a Microsoft token from a native sign-in;

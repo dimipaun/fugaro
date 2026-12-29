@@ -1582,6 +1582,9 @@ func TestInfraTheServiceSignsWithThisKeyAndServesTheJWKS(t *testing.T) {
 			}
 		}
 	}
+	if auth := tfSource(t, "auth.tf"); !strings.Contains(auth, "one(google_identity_platform_config.identity.client[*].api_key)") {
+		t.Error("auth.tf's web_api_key is not the identity project's own client key, so the app would be built with a key Firebase Auth refuses")
+	}
 	if len(seen) != len(outputs) {
 		t.Errorf("the root declares %d outputs, want exactly %d:\n%s", len(seen), len(outputs), tfList(outputs))
 	}
