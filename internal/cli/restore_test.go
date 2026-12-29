@@ -1961,6 +1961,11 @@ func TestRestorePreflightRefusesEachBadInputWithoutASideEffect(t *testing.T) {
 				tc.setup(t, r, checkout)
 			}
 			cfg, yaml := mustRead(t, r.cfg), mustRead(t, filepath.Join(checkout, "fugaro.yaml"))
+			// A --config selection records its project beside the config: do it
+			// first, so only the preflight's own writes are counted.
+			if err := localcfg.TrustTokenProject(os.Getenv, initProject); err != nil {
+				t.Fatal(err)
+			}
 			entries, _ := os.ReadDir(filepath.Dir(r.cfg))
 			in := &ttyLines{rest: initProjectName + "\n"}
 			if tc.noTTY {
