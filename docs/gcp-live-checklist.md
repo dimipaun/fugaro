@@ -1276,7 +1276,7 @@ probe account carries predefined grants only).
 | 1500 | **The person calls reach the credentials service** ([`docs/person-identity-header/`](person-identity-header/implementation-plan.md), task **D1**): on the release carrying C1, a pattern `repos add`, `doctor --check-bitbucket-token` and `config publish` pass the front end with no `not a bearer token` refusal | See "Check 1500" below; **you** run it, at your own terminal; **no agent runs any step of it** | A few API calls. **OWNER-RUN, WAIVED by the owner 2026-12-27.** |
 | 1490 | **A catalog image built from one of the project's own repositories comes up in three commands** ([`docs/catalog-build-converge-cycle/`](catalog-build-converge-cycle/implementation-plan.md), task **D1**): on the real 0.45.0, `fugaro update`, `project repos add`, `image build` and a second `fugaro update` deploy the profile jobs, on a fresh project and on one where 0.44.x failed with `Image … not found` | See "Check 1490" below; **you** run it, at your own terminal; **no agent runs any step of it** | One Cloud Build. **OWNER-RUN, WAIVED by the owner 2026-12-27.** |
 | 1431 | **A run pushes a changed LFS object through the Bitbucket proxy** ([`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md), its **Check 1431**, tasks **G3** and **G5**): a run on a proxied Bitbucket repository changes an LFS-tracked file and its pull request holds the new object | See "Check 1431" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
-| 1430 | **A run uses a published project skill** ([`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md), its **Check 1430**, task **I1**): a run on a project with a published skill invokes it and commits what it writes | See "Check 1430" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
+| 1430 | **A run uses a published project skill** ([`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md), its **Check 1430**, task **I1**): a run on a project with a published skill invokes it and commits what it writes | See "Check 1430" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One paid run. **RUN 2026-12-28: PASS.** |
 | 1451 | **A launcher who is not an owner starts a run through the credentials service** ([`docs/job-launch-grant/`](job-launch-grant/implementation-plan.md), its **Check 1451**; U1, U2): on a build of `main` after **I-launch** and **TF1**, with `fugaro update` from that build, `fugaro run` starts, `launch-route` reads admitted, and the first launch after an update that added a profile job also starts. **Steps 1–2 PASSED on 2026-12-22 (run 43e3, the launcher an owner), accepted for CL3's landing; step 3 and a launcher who is not an owner are still owed, and do not gate it.** | See "Check 1451" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One paid run. **OWNER-RUN, PARTLY RUN.** |
 | 1452 | **The resident orchestrator starts a queued attempt with no hand grant** ([`docs/job-launch-grant/`](job-launch-grant/implementation-plan.md), its **Check 1452**): after the release and `fugaro update`, the daemon starts an approved item's attempt, and `orchestrator-identity` shows no extra row | See "Check 1452" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One run the item launches anyway. **OWNER-RUN, WAIVED by the owner 2026-12-27.** |
 | 1432 | **The run token reads published skills and nothing else of `fugaro/`** ([`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md), its **Check 1432** and task **S5**; U6): after the release carrying S5, a run's storage token reads `fugaro/skills/objects/<sha>`, and Cloud Storage refuses it a write there and a read of any other `fugaro/` object | See "Check 1432" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: three storage calls. **OWNER-RUN, NOT RUN.** |
@@ -30322,9 +30322,11 @@ gcloud storage cat gs://<bucket>/runs/<slug>/<run>/result.json
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
-## Check 1430: a run uses a published project skill (a sandbox installation and one of its repositories, never `belong`; run by you; NOT RUN)
+## Check 1430: a run uses a published project skill (a sandbox installation and one of its repositories, never `belong`; run by you; **RUN 2026-12-28: PASS**)
 
-**NOT RUN.** [`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md) task **I1**. **Owner-run**, after the release carrying C1 to S5 and `fugaro update`, which applies the skills read grant.
+**RUN 2026-12-28: PASS.** Owner-run on 0.51.0 (`sandbox`, `dimipaun/fugarosandbox2`), run `20261228-230958-1430`, PR #27: the run loaded the project skill set, invoked `project:chk1430`, the PR holds `CHECK1430.txt` with `chk1430-used`, and the log names no MCP server. The skill set was emptied afterwards.
+
+[`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md) task **I1**. **Owner-run**, after the release carrying C1 to S5 and `fugaro update`, which applies the skills read grant.
 
 ```bash
 # === Check 1430: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -30352,7 +30354,7 @@ fugaro run --title "Check 1430 use the chk1430 skill" --task-file /tmp/chk1430-b
 
 **Restore.** Close the run's pull request; publish an empty folder or your real set; `rm -rf /tmp/chk1430 /tmp/chk1430-brief.md`.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1431: a run pushes a changed LFS object through the Bitbucket proxy (a proxied Bitbucket repository with an LFS-tracked file, never `belong`; run by you; NOT RUN)
 
