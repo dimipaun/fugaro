@@ -57,6 +57,7 @@ export const REFUSAL_CODES = Object.freeze([
   'invite_wrong_account',
   'invite_void',
   'strict_needs_admin',
+  'restore_needs_code',
 ]);
 
 /** The routes of the public mobile service, under its one version prefix. */

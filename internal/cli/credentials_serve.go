@@ -1608,21 +1608,28 @@ const identityMaxRuntime = gcp.MaxTaskTimeout
 // ask with no scope judged would issue a launcher a run's identity from a
 // repository nothing admitted.
 func credentialsIdentityScope(db *rtdb.Client, implicitAdmins []string, orchestratorID string) (credsvc.ScopeCheck, error) {
-	members := make([]string, 0, len(implicitAdmins))
-	for _, addr := range implicitAdmins {
-		if member, err := accesslib.Member(addr); err == nil {
-			members = append(members, member)
-		}
-	}
 	return credsvc.NewOrchestratedScope(
 		credsvc.NewLaunchScope(credsvc.LaunchScopeConfig{
 			Records:        credsvc.RTDBAccess{DB: db},
 			Policy:         credsvc.RTDBPolicy{DB: db},
-			ImplicitAdmins: members,
+			ImplicitAdmins: credentialsImplicitMembers(implicitAdmins),
 		}),
 		identityOrchestratorRecord{db: db, id: orchestratorID},
 		identityPauses{db: db},
 	)
+}
+
+// credentialsImplicitMembers is the environment's bare addresses as the members
+// internal/access matches, for both modes of the service. An address that cannot be a
+// member places nobody.
+func credentialsImplicitMembers(addresses []string) []string {
+	members := make([]string, 0, len(addresses))
+	for _, addr := range addresses {
+		if member, err := accesslib.Member(addr); err == nil {
+			members = append(members, member)
+		}
+	}
+	return members
 }
 
 // identityOrchestratorRecord is the resident orchestrator's own state node as

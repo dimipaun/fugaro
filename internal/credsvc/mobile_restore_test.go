@@ -243,6 +243,19 @@ const restoreEndpoint = "https://mobile.example.invalid/p"
 // and the address the roster holds.
 const restoreEmail = "member@example.invalid"
 
+// fakeClosures answers closed from its closedFrom'th read on; 0 is never.
+type fakeClosures struct {
+	closedFrom, reads int
+	err               error
+}
+
+func (f *fakeClosures) Closed(context.Context, string) (string, bool, error) {
+	f.reads++
+	return "tag", f.closedFrom > 0 && f.reads >= f.closedFrom, f.err
+}
+
+func (f *fakeClosures) Open(context.Context, string, string) error { return nil }
+
 // restoreFixture is one MobileRestore with every side it calls replaced. The
 // fields are the doubles themselves so a test can read what the route did and
 // set what a side answers before it is called.
@@ -257,6 +270,7 @@ type restoreFixture struct {
 	minter     *fakeMinter
 	devices    *fakeDeviceStore
 	projects   *fakePolicy
+	closures   *fakeClosures
 
 	// challenge is the challenge this fixture's service issued: the value a
 	// test posts to the restore, built once so that a test which posts it twice
@@ -293,6 +307,7 @@ func newRestoreFixture(t *testing.T) *restoreFixture {
 		refresh:    &fakeRefreshStore{},
 		minter:     &fakeMinter{},
 		devices:    &fakeDeviceStore{consumer: "the-consumer-key"},
+		closures:   &fakeClosures{},
 		projects:   &fakePolicy{shared: &projectpolicy.Policy{Version: projectpolicy.Version}, sharedFound: true},
 	}
 	auditor, buf := newAudit(t)
@@ -315,6 +330,7 @@ func newRestoreFixture(t *testing.T) *restoreFixture {
 		Refresh:      f.refresh,
 		Minter:       f.minter,
 		Devices:      f.devices,
+		Closures:     f.closures,
 		Audit:        auditor,
 		Log:          slog.New(slog.NewJSONHandler(&logs, nil)),
 	})
@@ -1065,8 +1081,8 @@ func TestMobileRestoreRefusesAMemberWithNoRecordedIdentity(t *testing.T) {
 			if rec.Code != http.StatusForbidden {
 				t.Fatalf("a member with no recorded identity is answered %d, want %d: %s", rec.Code, http.StatusForbidden, rec.Body.String())
 			}
-			if code := refusalCode(t, rec); code != mobilesession.CodeNotAMember {
-				t.Errorf("the refusal is %q, want %q: the assertion's sub is not the one this project first recorded, because it recorded none", code, mobilesession.CodeNotAMember)
+			if code := refusalCode(t, rec); code != mobilesession.CodeRestoreNeedsCode {
+				t.Errorf("the refusal is %q, want %q: a member who never paired needs a code, not an admin's grant", code, mobilesession.CodeRestoreNeedsCode)
 			}
 			if len(f.devices.written) != 0 || len(f.refresh.issued) != 0 || len(f.minter.reqs) != 0 {
 				t.Errorf("the refused restore reached the allow path: %d nodes, %v families, %d mints", len(f.devices.written), f.refresh.issued, len(f.minter.reqs))
@@ -1081,6 +1097,36 @@ func TestMobileRestoreRefusesAMemberWithNoRecordedIdentity(t *testing.T) {
 			}
 			if got := auditField(lines[0], "status"); got != ReasonNotAdmitted {
 				t.Errorf("the line's status is %q, want %q", got, ReasonNotAdmitted)
+			}
+		})
+	}
+}
+
+// TestMobileRestoreClosedByAnAdmin: a person whose phone an admin disconnected is
+// told to get a new code, before a device is written or while one is, and no
+// phone or family is left either way.
+func TestMobileRestoreClosedByAnAdmin(t *testing.T) {
+	for name, closures := range map[string]*fakeClosures{
+		"before the restore": {closedFrom: 1},
+		"during the restore": {closedFrom: 2},
+		"unreadable":         {err: errors.New("the database is down")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newRestoreFixture(t)
+			f.h.Closures = closures
+			rec := f.restore(t, restoreBody(f.challenge))
+			code, status := mobilesession.CodeRestoreNeedsCode, http.StatusForbidden
+			if closures.err != nil {
+				code, status = mobilesession.CodeNotAMember, http.StatusServiceUnavailable
+			}
+			if got := refusalCode(t, rec); got != code || rec.Code != status {
+				t.Errorf("answered %d %q, want %d %q", rec.Code, got, status, code)
+			}
+			if len(f.devices.retired) != len(f.devices.written) || len(f.refresh.revoked) != len(f.refresh.issued) || len(f.minter.reqs) != 0 {
+				t.Errorf("left nodes %v retired %v, families %v revoked %v, mints %d", f.devices.written, f.devices.retired, f.refresh.issued, f.refresh.revoked, len(f.minter.reqs))
+			}
+			if lines := auditLines(t, f.audit); len(lines) != 1 {
+				t.Errorf("%d audit lines, want one: %v", len(lines), lines)
 			}
 		})
 	}
@@ -1310,17 +1356,15 @@ func TestMobileRestoreRefusesAChallengeItDidNotIssue(t *testing.T) {
 //
 // Each row is one step failing after the node was written, and the assertion is
 // what the route took back and what it left: the device node is gone in every
-// row, the family is revoked once it exists, and the caller is answered the
+// row, the family is revoked, and the caller is answered the
 // service's unavailable state with one line.
 func TestMobileRestoreLeavesNothingBehindWhenItCannotAnswer(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		mutate    func(*restoreFixture)
-		wantNode  bool // the refused call wrote a node (and so must take it back)
-		wantRevok bool // the refused call issued a family (and so must revoke it)
+		name   string
+		mutate func(*restoreFixture)
 	}{
-		{"the family cannot start", func(f *restoreFixture) { f.refresh.issueErr = errors.New("the family store is down") }, true, false},
-		{"the token cannot be minted", func(f *restoreFixture) { f.minter.err = errors.New("the signer grant is gone") }, true, true},
+		{"the family cannot start", func(f *restoreFixture) { f.refresh.issueErr = errors.New("the family store is down") }},
+		{"the token cannot be minted", func(f *restoreFixture) { f.minter.err = errors.New("the signer grant is gone") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRestoreFixture(t)
@@ -1333,18 +1377,11 @@ func TestMobileRestoreLeavesNothingBehindWhenItCannotAnswer(t *testing.T) {
 			if e := restoreRefusal(t, rec); e.Code != mobilesession.CodeNotAMember {
 				t.Errorf("the refusal is %q, want the contract's %q: a failure of the service is answered in the phone's own shape", e.Code, mobilesession.CodeNotAMember)
 			}
-			if tc.wantNode {
-				uid := deviceUID(t, f)
-				if !slices.Contains(f.devices.retired, uid) {
-					t.Errorf("the node %q is still there: a device with no session is one nobody can revoke (F32)", uid)
-				}
-			}
-			if tc.wantRevok {
-				if len(f.refresh.revoked) != 1 {
-					t.Errorf("the revoked families are %v, want the one this call issued", f.refresh.revoked)
-				}
-			} else if len(f.refresh.revoked) != 0 {
-				t.Errorf("the route revoked %v, want none: no family was issued", f.refresh.revoked)
+			// The family is revoked even when its issue answered an error: the write
+			// may have landed.
+			uid := deviceUID(t, f)
+			if !slices.Contains(f.devices.retired, uid) || !slices.Contains(f.refresh.revoked, uid) {
+				t.Errorf("retired %v and revoked %v, want %q in both", f.devices.retired, f.refresh.revoked, uid)
 			}
 			lines := auditLines(t, f.audit)
 			if len(lines) != 1 {
@@ -1358,9 +1395,9 @@ func TestMobileRestoreLeavesNothingBehindWhenItCannotAnswer(t *testing.T) {
 }
 
 // TestMobileRestoreLeavesNothingWhenTheDeviceCannotBeWritten is the first step
-// of the allow path failing: the node is not there, so there is nothing to take
-// back and nothing to revoke — and the answer is the service's, not a refusal
-// of a member the policy had already allowed.
+// of the allow path failing. The write may still have landed, so the node is taken
+// back, and the answer is the service's, not a refusal of a member the policy had
+// already allowed.
 func TestMobileRestoreLeavesNothingWhenTheDeviceCannotBeWritten(t *testing.T) {
 	f := newRestoreFixture(t)
 	f.devices.writeErr = errors.New("the device store is down")
@@ -1369,8 +1406,8 @@ func TestMobileRestoreLeavesNothingWhenTheDeviceCannotBeWritten(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("a device that could not be written is answered %d, want %d: %s", rec.Code, http.StatusServiceUnavailable, rec.Body.String())
 	}
-	if len(f.devices.retired) != 0 {
-		t.Errorf("the route removed %v, want nothing: no node was written", f.devices.retired)
+	if len(f.devices.retired) != 1 {
+		t.Errorf("the route removed %v, want the node whose write may have landed", f.devices.retired)
 	}
 	if len(f.refresh.issued) != 0 {
 		t.Errorf("the route issued %v, want no family for a device it could not write", f.refresh.issued)
@@ -1520,7 +1557,7 @@ func TestNewMobileRestoreRefusesAnIncompleteConfiguration(t *testing.T) {
 			Project: f.h.Project, ChallengeKey: f.h.ChallengeKey,
 			Policy: f.h.Policy, Verifier: f.h.Verifier,
 			Membership: f.h.Membership, Members: f.h.Members, Claims: f.h.Claims, Refresh: f.h.Refresh,
-			Minter: f.h.Minter, Devices: f.h.Devices, Audit: f.h.Audit,
+			Minter: f.h.Minter, Devices: f.h.Devices, Closures: f.h.Closures, Audit: f.h.Audit,
 		}
 	}
 	if _, err := NewMobileRestore(valid()); err != nil {
@@ -1544,6 +1581,7 @@ func TestNewMobileRestoreRefusesAnIncompleteConfiguration(t *testing.T) {
 		{"no refresh store", func(c *MobileRestore) { c.Refresh = nil }},
 		{"no minter", func(c *MobileRestore) { c.Minter = nil }},
 		{"no device store", func(c *MobileRestore) { c.Devices = nil }},
+		{"no closures", func(c *MobileRestore) { c.Closures = nil }},
 		{"no auditor", func(c *MobileRestore) { c.Audit = nil }},
 		{"an endpoint no audience comes from", func(c *MobileRestore) { c.Project.Endpoint = "not-a-url" }},
 	} {

@@ -43,7 +43,7 @@ func newPairRevokeCmd() *cobra.Command {
 			"The order is the command (M4): the device node under config/admin/devices\n" +
 			"goes first, because the node's existence is what the rules read and its\n" +
 			"deletion revokes at once, without waiting for an ID token to expire; then\n" +
-			"the device's refresh family under config/admin/refresh, because the node\n" +
+			"the device's refresh family under config/admin/mobile/refresh, because the node\n" +
 			"ends the phone's database reads while the family is the session it holds,\n" +
 			"so a stolen phone loses that session at its next refresh and cannot refresh\n" +
 			"again (D2794); then the account's push node under config/admin/push, the\n" +
@@ -60,6 +60,9 @@ func newPairRevokeCmd() *cobra.Command {
 			"Deleting the cloud copy un-reads nothing: whoever held the key keeps it, a\n" +
 			"project Owner or Editor among them, and what the step ends is the\n" +
 			"installation's own service's ability to verify a message and to forge one.\n" +
+			"\n" +
+			"The person cannot restore the project on any phone until they pair again\n" +
+			"with an invitation or a code. Their other paired phones keep working.\n" +
 			"\n" +
 			"The member record is not deleted here. Revoking a DEVICE must not hand the\n" +
 			"address back to whoever signs in with it next (F34), so the record stays and\n" +
@@ -121,7 +124,7 @@ func runPairRevoke(cmd *cobra.Command, o *pairRevokeOptions) error {
 		return pairRefuseIn(ev, o.asJSON, code, err)
 	}
 
-	fp := pairDeleteDeviceFootprint(ctx, lc, db, pairDatabaseRefreshStore{db: db}, device.UID)
+	fp := pairDeleteDeviceFootprint(ctx, lc, db, pairDatabaseRefreshStore{db: db}, device.UID, device.Email)
 
 	// The device node's own failure stops the act: nothing below it has happened
 	// yet, so there is no partial deletion to report and the refusal is the
@@ -235,6 +238,9 @@ func runPairRevoke(cmd *cobra.Command, o *pairRevokeOptions) error {
 	fmt.Fprintf(out, ": deleted %s, so the phone is off %s's allowlist from its next request on\n", fp.Node, lc.Name)
 	fmt.Fprintf(out, "ended the device's refresh family %s with it, so its session is revoked and a token it still holds cannot refresh again\n", fp.Family)
 	fmt.Fprintf(out, "deleted its push node %s with it, so the registration this installation made for that account — its token, its platform and its preferences — is gone with the pairing\n", fp.Push)
+	if fp.Closed {
+		fmt.Fprintf(out, "%s needs a new code or invitation before another phone can restore this project\n", pairCell(device.Email))
+	}
 	if fp.Destroyed > 0 {
 		fmt.Fprintf(out, "destroyed the installation's own cloud copy of the pairing's key at %s, so the pairing's messages stop verifying in the cloud as well as on this laptop\n", pairCloudCopyName(lc))
 	}
@@ -359,6 +365,8 @@ type pairDeviceFootprint struct {
 	// caller can be told to delete — Item is empty in exactly that case.
 	ItemName  string
 	Destroyed int
+	// Closed is whether the act also closed the person's restores.
+	Closed bool
 	// Wrote is every path deleted, in the order it was deleted: the same order
 	// the document reports (M4).
 	Wrote     []string
@@ -379,7 +387,10 @@ type pairDeviceFootprint struct {
 // for the one device an operator names, and `fugaro user revoke`'s member
 // removal (P7's pairRemoveMember) for every device of an address. A second copy
 // of the order would be a second place it could drift.
-func pairDeleteDeviceFootprint(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, refresh mobilesession.RefreshStore, deviceUID string) pairDeviceFootprint {
+//
+// closeFor is the person whose restores the act closes until they pair again, and
+// empty for a member's removal, which deletes the record a restore needs.
+func pairDeleteDeviceFootprint(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, refresh mobilesession.RefreshStore, deviceUID, closeFor string) pairDeviceFootprint {
 	fp := pairDeviceFootprint{UID: deviceUID}
 
 	// M4, and the order is the command: the node first. It is what the rules
@@ -387,7 +398,14 @@ func pairDeleteDeviceFootprint(ctx context.Context, lc *localcfg.Config, db *rtd
 	// reaches is refused from the next request on — while the steps below it are
 	// the phone's session, the sender's registration, the cloud's copy of the
 	// key and this laptop's own item.
-	if err := db.Patch(ctx, rules.PathDevices, map[string]any{deviceUID: nil}); err != nil {
+	updates := map[string]any{"devices/" + deviceUID: nil}
+	if path, err := mobilesession.RestoreClosedPath(closeFor); err == nil {
+		// One write with the deletion, so no phone is disconnected and restored in
+		// between. A node with no usable address names nobody to close.
+		updates[strings.TrimPrefix(path, "config/admin/")] = mobilesession.RestoreClosed{At: pairNow().UTC()}
+		fp.Closed = true
+	}
+	if err := db.Patch(ctx, "config/admin", updates); err != nil {
 		fp.NodeErr = err
 		return fp
 	}
@@ -531,7 +549,7 @@ func pairRemoveMember(ctx context.Context, lc *localcfg.Config, db *rtdb.Client,
 		if err != nil || !accesslib.SameAddress(got, want) {
 			continue
 		}
-		fp := pairDeleteDeviceFootprint(ctx, lc, db, pairDatabaseRefreshStore{db: db}, r.UID)
+		fp := pairDeleteDeviceFootprint(ctx, lc, db, pairDatabaseRefreshStore{db: db}, r.UID, "")
 		out.Devices = append(out.Devices, r.UID)
 		out.Wrote = append(out.Wrote, fp.Wrote...)
 		out.Failed = append(out.Failed, pairFootprintFailures(fp)...)

@@ -26,7 +26,8 @@
     "invite_used",
     "invite_wrong_account",
     "invite_void",
-    "strict_needs_admin"
+    "strict_needs_admin",
+    "restore_needs_code"
   ],
   "routes": [
     "/mobile/v1/pair",
@@ -219,7 +220,8 @@
         "costly_modes": ["pro", "critical"],
         "biometric_on_costly": false,
         "compact_threshold_percent": 40,
-        "crash_reports": true
+        "crash_reports": true,
+        "sync": true
       },
       "consumer_public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
       "refresh_token": "not-a-credential-test-refresh-token",
@@ -239,7 +241,8 @@
         "costly_modes": ["pro", "critical"],
         "biometric_on_costly": false,
         "compact_threshold_percent": 40,
-        "crash_reports": true
+        "crash_reports": true,
+        "sync": false
       }
     },
     "restore_challenge_request": {},

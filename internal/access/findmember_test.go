@@ -18,7 +18,8 @@ func TestFindMemberIgnoresCaseAndNeverChooses(t *testing.T) {
 		"an implicit admin":           {in: Input{Implicit: []string{"user:ALICE@corp.com"}}, want: "user:ALICE@corp.com"},
 		"one person's several grants": {in: Input{Grants: []Grant{grant("user:Alice@corp.com"), grant("user:Alice@corp.com")}}, want: "user:Alice@corp.com"},
 		"two spellings":               {in: Input{Grants: []Grant{grant("user:alice@corp.com"), grant("user:Alice@corp.com")}}, err: ErrAmbiguousMember},
-		"two spellings, one implicit": {in: Input{Implicit: []string{"user:alice@corp.com"}, Grants: []Grant{grant("user:Alice@corp.com")}}, err: ErrAmbiguousMember},
+		"two spellings, one implicit": {in: Input{Implicit: []string{"user:alice@corp.com"}, Grants: []Grant{grant("user:Alice@corp.com")}}, want: "user:Alice@corp.com"},
+		"two implicit spellings":      {in: Input{Implicit: []string{"user:alice@corp.com", "user:Alice@corp.com"}}, err: ErrAmbiguousMember},
 		"a long s that folds to s":    {in: Input{Grants: []Grant{grant("user:alice@corp.com\u017f")}}},
 	} {
 		got, err := FindMember(c.in, "user:alice@corp.com")

@@ -97,45 +97,153 @@ func TestMobileSessionRefreshStoreRotatesWithinOneFamily(t *testing.T) {
 		t.Fatalf("the successor does not name its family: %q, %v", owner, ok)
 	}
 
-	// The presented token is dead the moment its successor is written: it is
-	// no longer the family's live one, and the family is not revoked by that
-	// alone (a stale token is refused and never admitted, and it is not a way
-	// to end a session).
+	// The successor is used, so the issued token is two behind and ends the family.
+	if _, err := store.Rotate(ctx, "a-project", next.Token); err != nil {
+		t.Fatalf("Rotate of the successor: %v", err)
+	}
 	if _, err := store.Rotate(ctx, "a-project", grant.Token); !errors.Is(err, errMobileRefreshReplayed) {
-		t.Fatalf("Rotate of the spent token = %v, want errMobileRefreshReplayed", err)
+		t.Fatalf("Rotate of a token whose successor was used = %v, want errMobileRefreshReplayed", err)
 	}
 }
 
-// TestMobileSessionRefreshStoreReplayRevokesTheFamily is P4's red step: the
-// second use of a presented token revokes the WHOLE family, so the successor
-// the honest phone is holding is dead too — which is what a stolen token's
-// replay must cost the thief and the device alike (D2783, F32).
-func TestMobileSessionRefreshStoreReplayRevokesTheFamily(t *testing.T) {
-	db, store := mobileStoreFixture(t)
-	uid := mobileTestUID(t)
-	ctx := context.Background()
+// TestMobileSessionRefreshStoreOldTokenRevokesTheFamily: a token that is neither
+// the live one nor the unused live one's predecessor ends the WHOLE family, so the
+// token the honest phone holds is dead too (D2783, F32).
+func TestMobileSessionRefreshStoreOldTokenRevokesTheFamily(t *testing.T) {
+	for name, old := range map[string]func(t *testing.T, rotate func(string) string, first string) (old, live string){
+		"its successor was used": func(t *testing.T, rotate func(string) string, first string) (string, string) {
+			return first, rotate(rotate(first))
+		},
+		"it was voided by a retry": func(t *testing.T, rotate func(string) string, first string) (string, string) {
+			lost := rotate(first)
+			return lost, rotate(first)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, store := mobileStoreFixture(t)
+			uid := mobileTestUID(t)
+			ctx := context.Background()
+			first, err := store.Issue(ctx, "a-project", uid)
+			if err != nil {
+				t.Fatalf("Issue: %v", err)
+			}
+			old, live := old(t, func(token string) string {
+				t.Helper()
+				next, err := store.Rotate(ctx, "a-project", token)
+				if err != nil {
+					t.Fatalf("Rotate: %v", err)
+				}
+				return next.Token
+			}, first.Token)
 
-	first, err := store.Issue(ctx, "a-project", uid)
+			if _, err := store.Rotate(ctx, "a-project", old); !errors.Is(err, errMobileRefreshReplayed) {
+				t.Fatalf("the old token = %v, want errMobileRefreshReplayed", err)
+			}
+			if _, err := store.Rotate(ctx, "a-project", live); !errors.Is(err, errMobileRefreshRevoked) {
+				t.Fatalf("the live token after a replay = %v, want errMobileRefreshRevoked", err)
+			}
+			if got := db.Value(mobilesession.RefreshFamilyPath(uid)); got != nil {
+				t.Fatalf("the family node outlived its replay: %#v", got)
+			}
+		})
+	}
+}
+
+// TestMobileSessionRefreshStoreTakesThePreviousTokenAgain: an answer that was lost
+// costs the phone nothing, however often it is lost and however late it asks.
+func TestMobileSessionRefreshStoreTakesThePreviousTokenAgain(t *testing.T) {
+	_, store := mobileStoreFixture(t)
+	ctx := context.Background()
+	now := time.Now()
+	store.Now = func() time.Time { return now }
+	held, err := store.Issue(ctx, "a-project", mobileTestUID(t))
 	if err != nil {
 		t.Fatalf("Issue: %v", err)
 	}
-	second, err := store.Rotate(ctx, "a-project", first.Token)
+	seen := map[string]bool{held.Token: true}
+	var last mobilesession.RefreshGrant
+	for range 3 {
+		if last, err = store.Rotate(ctx, "a-project", held.Token); err != nil {
+			t.Fatalf("Rotate of the held token: %v", err)
+		}
+		if seen[last.Token] {
+			t.Fatal("a successor was handed out twice")
+		}
+		seen[last.Token] = true
+		now = now.Add(mobilesession.IdleLifetime - time.Hour)
+	}
+	if _, err := store.Rotate(ctx, "a-project", last.Token); err != nil {
+		t.Fatalf("Rotate of the last successor: %v", err)
+	}
+}
+
+// TestMobileSessionRefreshStoreRotatesAFamilyStoredBefore: a node written before
+// the previous token was recorded rotates, and has one from then on.
+func TestMobileSessionRefreshStoreRotatesAFamilyStoredBefore(t *testing.T) {
+	db, store := mobileStoreFixture(t)
+	uid := mobileTestUID(t)
+	ctx := context.Background()
+	secret, err := mobileRefreshSecret()
 	if err != nil {
-		t.Fatalf("Rotate: %v", err)
+		t.Fatal(err)
 	}
+	held := mobileRefreshToken(secret, uid)
+	db.Set(mobilesession.RefreshFamilyPath(uid), map[string]any{
+		"live": mobileRefreshHash(held), "expires": time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
+	})
+	for range 2 {
+		if _, err := store.Rotate(ctx, "a-project", held); err != nil {
+			t.Fatalf("Rotate: %v", err)
+		}
+	}
+}
 
-	// The replay: the token the first Rotate already spent.
-	if _, err := store.Rotate(ctx, "a-project", first.Token); !errors.Is(err, errMobileRefreshReplayed) {
-		t.Fatalf("the replayed token = %v, want errMobileRefreshReplayed", err)
-	}
+// refreshRace makes another instance's rotation land between this one's read and
+// its write.
+type refreshRace struct {
+	MobileRefreshDB
+	other func()
+}
 
-	// The family is gone, so the successor the honest phone holds is refused
-	// as a family that is no longer there.
-	if _, err := store.Rotate(ctx, "a-project", second.Token); !errors.Is(err, errMobileRefreshRevoked) {
-		t.Fatalf("the successor after a replay = %v, want errMobileRefreshRevoked", err)
+func (r *refreshRace) PutIfMatch(ctx context.Context, path, etag string, v any) error {
+	if other := r.other; other != nil {
+		r.other = nil
+		other()
 	}
-	if got := db.Value("config/admin/mobile/refresh/" + uid); got != nil {
-		t.Fatalf("the family node outlived its replay: %#v", got)
+	return r.MobileRefreshDB.PutIfMatch(ctx, path, etag, v)
+}
+
+// TestMobileSessionRefreshStoreTwoInstancesLeaveOneLive: two instances handed the
+// same token at once leave one live successor, whichever of the two it is.
+func TestMobileSessionRefreshStoreTwoInstancesLeaveOneLive(t *testing.T) {
+	for _, retry := range []bool{false, true} {
+		_, other := mobileStoreFixture(t)
+		ctx := context.Background()
+		held, err := other.Issue(ctx, "a-project", mobileTestUID(t))
+		if err != nil {
+			t.Fatalf("Issue: %v", err)
+		}
+		if retry {
+			if _, err := other.Rotate(ctx, "a-project", held.Token); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var first mobilesession.RefreshGrant
+		race := &refreshRace{MobileRefreshDB: other.DB, other: func() {
+			if first, err = other.Rotate(ctx, "a-project", held.Token); err != nil {
+				t.Fatalf("the other instance: %v", err)
+			}
+		}}
+		second, err := RTDBRefreshStore{DB: race}.Rotate(ctx, "a-project", held.Token)
+		if err != nil {
+			t.Fatalf("this instance: %v", err)
+		}
+		if _, err := other.Rotate(ctx, "a-project", second.Token); err != nil {
+			t.Fatalf("the later successor is not live: %v", err)
+		}
+		if _, err := other.Rotate(ctx, "a-project", first.Token); !errors.Is(err, errMobileRefreshReplayed) {
+			t.Fatalf("the earlier successor = %v, want it voided", err)
+		}
 	}
 }
 
@@ -175,7 +283,7 @@ func TestMobileSessionRefreshStoreKeepsNoTokenAtRest(t *testing.T) {
 		t.Fatalf("Rotate: %v", err)
 	}
 
-	raw, err := json.Marshal(db.Value("config/admin/mobile/refresh/" + uid))
+	raw, err := json.Marshal(db.Value(mobilesession.RefreshFamilyPath(uid)))
 	if err != nil {
 		t.Fatalf("the family node: %v", err)
 	}
@@ -225,7 +333,7 @@ func TestMobileSessionRefreshStoreRevokeIsIdempotent(t *testing.T) {
 	if err := store.Revoke(ctx, "a-project", uid); err != nil {
 		t.Fatalf("Revoke again: %v", err)
 	}
-	if got := db.Value("config/admin/mobile/refresh/" + uid); got != nil {
+	if got := db.Value(mobilesession.RefreshFamilyPath(uid)); got != nil {
 		t.Fatalf("the family node survived its revoke: %#v", got)
 	}
 	if _, err := store.Rotate(ctx, "a-project", grant.Token); !errors.Is(err, errMobileRefreshRevoked) {
@@ -236,7 +344,7 @@ func TestMobileSessionRefreshStoreRevokeIsIdempotent(t *testing.T) {
 // --- the routes over fakes ---------------------------------------------------
 
 // fakeMobileRefresh is C1's RefreshStore plus Owner, over one map per device.
-// Its rules are the store's (a second use of a presented token ends the
+// Its rules are simpler than the store's (any second use of a token ends the
 // family), so a route's ORDER is what a test reads off it and not the rules,
 // which the store's own tests above read off a database.
 type fakeMobileRefresh struct {
@@ -316,6 +424,7 @@ type fakeMobileDevices struct {
 	deleted []string
 	roles   map[string]access.Role
 	readErr error
+	roleErr error
 }
 
 func newFakeMobileDevices(nodes map[string]MobileSessionDevice) *fakeMobileDevices {
@@ -332,7 +441,7 @@ func (f *fakeMobileDevices) Device(_ context.Context, uid string) (MobileSession
 
 func (f *fakeMobileDevices) SetRole(_ context.Context, uid string, role access.Role) error {
 	f.roles[uid] = role
-	return nil
+	return f.roleErr
 }
 
 func (f *fakeMobileDevices) Delete(_ context.Context, uid string) error {
@@ -590,6 +699,21 @@ func TestMobileSessionRefreshRewritesARoleThatMoved(t *testing.T) {
 	}
 	if got := f.devices.roles[f.uid]; got != access.RoleOperator {
 		t.Fatalf("the node's role was rewritten to %q, want %q", got, access.RoleOperator)
+	}
+}
+
+// TestMobileSessionRefreshRacingADisconnect: a phone disconnected before its new role
+// is written gets no session, and its family goes.
+func TestMobileSessionRefreshRacingADisconnect(t *testing.T) {
+	f := newMobileFixture(t)
+	f.roster.roles[f.person] = access.RoleViewer
+	f.devices.roleErr = errMobileDeviceGone
+	rec := f.post(t, mobilesession.RouteRefresh, f.refreshRequest(t, f.live))
+	if code := refusalCode(t, rec); rec.Code != http.StatusForbidden || code != mobilesession.CodeDeviceRevoked {
+		t.Fatalf("answered %d %q, want 403 device_revoked", rec.Code, code)
+	}
+	if len(f.refresh.revoked) != 1 || f.minter.calls != 0 || len(auditLines(t, f.audit)) != 1 {
+		t.Fatalf("revoked %v, mints %d, audit %s", f.refresh.revoked, f.minter.calls, f.audit)
 	}
 }
 
@@ -1039,6 +1163,29 @@ func TestMobileSessionRTDBDevicesReadsAndWritesTheNode(t *testing.T) {
 	if err := devices.SetRole(ctx, "not-a-uid", access.RoleViewer); err == nil {
 		t.Fatal("SetRole accepted a uid this tree did not mint")
 	}
+
+	// A node deleted before or during the write stays deleted.
+	db.Set("config/admin/devices/"+uid, map[string]any{"email": testPersonAccount, "role": "admin"})
+	racing := RTDBDevices{DB: racingDevices{client, func() { db.Set("config/admin/devices/"+uid, nil) }}}
+	for range 2 {
+		if err := racing.SetRole(ctx, uid, access.RoleViewer); !errors.Is(err, errMobileDeviceGone) {
+			t.Fatalf("SetRole of a deleted node = %v, want errMobileDeviceGone", err)
+		}
+		if got := db.Value("config/admin/devices/" + uid); got != nil {
+			t.Fatalf("SetRole put back a deleted node: %#v", got)
+		}
+	}
+}
+
+// racingDevices is a database a disconnect reaches just before each conditional write.
+type racingDevices struct {
+	*rtdb.Client
+	disconnect func()
+}
+
+func (r racingDevices) PutIfMatch(ctx context.Context, path, etag string, v any) error {
+	r.disconnect()
+	return r.Client.PutIfMatch(ctx, path, etag, v)
 }
 
 // TestMobileSessionPolicyCarriesTheProjectsSwitches: the session policy is the
@@ -1050,6 +1197,7 @@ func TestMobileSessionPolicyCarriesTheProjectsSwitches(t *testing.T) {
 		Mobile: &projectpolicy.Mobile{
 			CostlyModes:       []rigor.Rigor{rigor.Critical, rigor.Hotfix},
 			BiometricOnCostly: boolPtrMobile(true),
+			Sync:              boolPtrMobile(true),
 		},
 		MobileCompactionThreshold: intPtr(40),
 	}
@@ -1059,6 +1207,9 @@ func TestMobileSessionPolicyCarriesTheProjectsSwitches(t *testing.T) {
 	}
 	if !got.BiometricOnCostly {
 		t.Fatal("BiometricOnCostly is false though the project wrote it")
+	}
+	if !got.Sync {
+		t.Fatal("Sync is false though the project wrote it")
 	}
 	if got.CompactThresholdPercent != 40 {
 		t.Fatalf("CompactThresholdPercent = %d, want the node's 40: the phone's automatic compaction fires on the project's own threshold", got.CompactThresholdPercent)
