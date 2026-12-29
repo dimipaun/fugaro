@@ -22,45 +22,47 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 | `on_request` with a `file: true` secret is refused | P1 |
 | A publication's secret is registered for redaction before the first agent stage starts | R2 |
 | Nothing is published early without a pull request, or from a commit the checkpoint guards refuse | R2 |
-| A build goroutine never writes the run's record | R2 |
-| An early build survives its stage's end, and stops on a halt, a cancel or 15 minutes | R2 |
+| A build goroutine reads and writes no mutable field of the run | R2 |
+| Every ending of a run stops and collects a build before the last save | R2 |
+| An early build survives its stage's end, and stops on a halt, a cancel, a pause or 15 minutes | R2 |
 | One record entry per name; a failed end publish never removes a good early one | R1 |
 | A failed early publish makes a downstream item wait, never go to a person, while the upstream runs | O1 |
+| A running upstream unlocks nothing without a positive key, and never through an earlier attempt's record | O1 |
 | An `@item:` edge never unlocks before `review`, and never pins a running run's commit | O1 |
-| The superseded note is written once and over no other note | O2 |
+| The superseded note replaces only its own earlier text | O2 |
 
 ## Slice 1: the key and the runner
 
 ### P1: `publish_at`
 - Acceptance: `config.Publication.PublishAt` (`publish_at,omitempty`) takes `on_request` or `ready`, absent meaning `ready` (`Publication.OnRequest() bool`); validation refuses another value, and `on_request` with a `file: true` secret, naming both keys, in a workflow and in a profile (R1).
-- Files: `internal/config/config.go`, `internal/config/validate.go`, `internal/settings/registry.go`, `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`, `schemas/settings.schema.json`, `internal/cli/writers_labels.go`, `internal/cli/docs_config_management_test.go`, `docs/config-management/README.md`, `docs/config-management/reconciliation.md`, `internal/config/publish_at_test.go` (new). Past five: a registry row forces the schema, label and pinned-count edits, as it did for `released` (#6501).
+- Files: `internal/config/config.go`, `internal/config/validate.go`, `internal/settings/registry.go`, `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`, `schemas/settings.schema.json`, `internal/cli/writers_labels.go`, `internal/cli/testdata/writer_gaps.golden` (regenerated), `internal/cli/docs_config_management_test.go`, `docs/config-management/README.md`, `docs/config-management/reconciliation.md`, `internal/config/publish_at_test.go` (new). Past five: a registry row forces the schema, label and pinned-count edits, as it did for `released` (#6501, and #6541 for the golden).
 - Reuses: the `released` key's path through the same files.
 - Interfaces: produces `PublishAt` and `OnRequest()`; consumed by R2.
 - Tests: `TestPublishAt`, `TestPublishAtRefused`, `TestPublishAtFileSecretRefused`, and the docs count test.
-- Command: `go test ./internal/config/ ./internal/settings/ ./schemas/ -run 'PublishAt|Publication|Registry|Schema' -count=1 && go test ./internal/cli/ -run 'DocsConfigManagement|Writer' -count=1`.
+- Command: `go test ./internal/config/ ./internal/settings/ ./schemas/ -run 'PublishAt|Publication|Registry|Schema' -count=1 && go test ./internal/cli/ -run 'DocsConfigManagement|Writer' -count=1`; the golden is rewritten with `go test ./internal/cli -run 'TestWriterConformanceTheOwnerWritesTheKey' -update-writers`.
 - Red step: a config with `publish_at` is refused as an unknown key.
 - Depends on: none.
 - Commit: `feat(config): a publication may say when it is published (D5500, D5501)`.
 - Reviewer tier: standard.
 
 ### R1: publish takes a directory and a commit, and records one entry per name
-- Acceptance: the `version` and `build` steps take the directory and commit they run on and return entries instead of appending to `r.rec`; a recorder replaces a name's entry in place; at the end, a recorded `published` or `reused` entry with the version just computed is left as it is, and a failed publish keeps an earlier `published` or `reused` entry and adds its `reason` (R6). A run with no early entry records what it does today.
-- Files: `internal/runner/publish.go`, `internal/runner/publish_record_internal_test.go` (new).
+- Acceptance: the `version` and `build` steps take the directory, commit, environment and limit wording they run with, read and write no mutable field of the run, and return entries (and whether a secret was built with) instead of appending to `r.rec`; a recorder replaces a name's entry in place; at the end, a recorded `published` or `reused` entry with the version just computed is left as it is, and a failed publish keeps an earlier `published` or `reused` entry and adds its `reason`, which `PublicationLines` prints for a `published` or `reused` entry (R6). A run with no early entry records what it does today.
+- Files: `internal/runner/publish.go`, `internal/runner/report.go`, `internal/runner/report_publications_test.go`, `internal/runner/publish_record_internal_test.go` (new).
 - Reuses: `publishEntry`, `publicationVersion`, `buildPublication`, `publishedBefore`.
-- Interfaces: produces the entry build (directory, commit, publication in; entries out) and the recorder; consumed by R2.
-- Tests: `TestPublishKeepsEarlySameVersion`, `TestPublishReplacesEarlyEntry`, `TestPublishFailedKeepsEarlyEntry`, and the existing `TestPublish*`.
-- Command: `go test ./internal/runner/ -run 'TestPublish' -count=1`.
+- Interfaces: produces the entry build (directory, commit, environment, limit wording, publication in; entries out) and the recorder; consumed by R2.
+- Tests: `TestPublishKeepsEarlySameVersion`, `TestPublishReplacesEarlyEntry`, `TestPublishFailedKeepsEarlyEntry`, `TestReportPublicationKeptReason`, and the existing `TestPublish*`.
+- Command: `go test ./internal/runner/ -run 'TestPublish|TestReportPublication' -count=1`.
 - Red step: a second publish of a name leaves two entries, which `FindPublication` refuses.
 - Depends on: none.
 - Commit: `refactor(runner): publish records one entry per name, for a given commit (R6)`.
 - Reviewer tier: standard.
 
 ### G1: a worktree of a local commit
-- Acceptance: `Repo.LocalWorktree(ctx, sha, dir)` adds a detached worktree of a full commit ID with no fetch and LFS filters off, replacing a leftover `dir`; `Repo.RemoveWorktree(ctx, dir)` removes it and its administration; neither moves the checkout's branch, index or working tree.
+- Acceptance: `Repo.LocalWorktree(ctx, sha, dir)` adds a detached worktree of a full commit ID with no fetch, LFS filters off and `--no-replace-objects`, replacing a leftover `dir`; `Repo.RemoveWorktree(ctx, dir)` removes it and its administration; neither moves the checkout's branch, index or working tree.
 - Files: `internal/gitops/gitops.go`, `internal/gitops/local_worktree_test.go` (new).
 - Reuses: `Repo.Worktree`, whose steps after the fetch it shares.
 - Interfaces: produces the two methods; consumed by R2.
-- Tests: `TestLocalWorktree`, `TestLocalWorktreeReplacesLeftover`, `TestLocalWorktreeLeavesCheckoutAlone`.
+- Tests: `TestLocalWorktree`, `TestLocalWorktreeReplacesLeftover`, `TestLocalWorktreeLeavesCheckoutAlone`, `TestLocalWorktreeIgnoresReplaceRefs`.
 - Command: `go test ./internal/gitops/ -run 'LocalWorktree' -count=1`.
 - Red step: `Worktree` of an unpushed commit fails at its fetch.
 - Depends on: none.
@@ -68,12 +70,12 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: standard.
 
 ### R2: take a request and publish while the agent works
-- Acceptance: R2 to R6 of the reconciliation. `publish.json` is read at each poll and at the boundary of an `implement` or `fix` stage; a valid request pushes its commit through `checkpointPush`, waits for the pull request, then builds in a `LocalWorktree` on a goroutine under the run's context, capped by the constant `earlyPublishLimit` (15 minutes); the poll, the boundary or finalize records and saves the result; `clearStateDir` removes the file; secrets are fetched and registered before the first agent stage; an unfenced run takes no request.
+- Acceptance: R2 to R6 of the reconciliation. `publish.json` is read at each poll and at the boundary of an `implement` or `fix` stage; a valid request pushes its commit through `checkpointPush`, waits for the pull request, then builds in a `LocalWorktree` on a goroutine under the run's context, capped by the constant `earlyPublishLimit` (15 minutes); the poll of any stage, the boundary (in `afterStage`, after every branch) or finalize records and saves the result, before any check of whether a checkpoint may be pushed; one step on every ending of the run stops and collects a build before the last save; `clearStateDir` removes the file; secrets are fetched and registered before the first agent stage; an unfenced run takes no request.
 - Files: `internal/runner/publish_early.go` (new), `internal/runner/checkpoint.go`, `internal/runner/publish.go`, `internal/runner/runner.go`, `internal/runner/prflow.go`, `internal/runner/publish_early_test.go` (new), `internal/runner/publish_early_internal_test.go` (new). Past five: the hooks sit in the poll, the boundary and finalize, and none works alone.
 - Reuses: `checkpointPush`, `checkpointAhead`, `openNoFollow` and the strict read of `readDiscovered`, `publicationSecret`, `publishUnfenced`, `DriveCheckpoints` in tests.
 - Interfaces: consumes `OnRequest()` (P1), the entry build and recorder (R1), `LocalWorktree` and `RemoveWorktree` (G1); produces `publishRequestFile` and `earlyPublishNames() []string` (the names R3's prompt lists, none when no request could be taken), and a running record with a publication, consumed by E1.
-- Tests: `TestEarlyPublishMidStage`, `TestEarlyPublishWaitsForPR`, `TestEarlyPublishSurvivesStageEnd`, `TestEarlyPublishStopsOnHaltAndCancel`, `TestEarlyPublishTimesOut`, `TestEarlyPublishBadRequestIgnored`, `TestEarlyPublishRefusedCommitNotPublished`, `TestEarlyPublishSecretRedactedInTranscript`, `TestEarlyPublishUnfencedTakesNone`, `TestEarlyPublishFollowUpAtEnd`, `TestEarlyPublishNewRequestReplaces`, `TestEarlyPublishFinalCommitDiffers`, `TestEarlyPublishDraftKeepsEntry`, `TestClearStateDirRemovesPublishRequest`.
-- Command: `go test -race ./internal/runner/ -run 'EarlyPublish|ClearStateDir|TestPublish|TestStageEnd' -count=1`.
+- Tests: `TestEarlyPublishMidStage`, `TestEarlyPublishWaitsForPR`, `TestEarlyPublishSurvivesStageEnd`, `TestEarlyPublishStopsOnHaltCancelAndPause`, `TestEarlyPublishCollectedOnEveryEnding`, `TestEarlyPublishAtTheBoundaryThatOpensTheDraft`, `TestEarlyPublishDuringCredentialRefresh` (under `-race`), `TestEarlyPublishTimesOut`, `TestEarlyPublishBadRequestIgnored`, `TestEarlyPublishRefusedCommitNotPublished`, `TestEarlyPublishSecretRedactedInTranscript`, `TestEarlyPublishUnfencedTakesNone`, `TestEarlyPublishFollowUpAtEnd`, `TestEarlyPublishNewRequestReplaces`, `TestEarlyPublishFinalCommitDiffers`, `TestEarlyPublishDraftKeepsEntry`, `TestClearStateDirRemovesPublishRequest`.
+- Command: `go test -race ./internal/runner/ -run 'EarlyPublish|ClearStateDir|TestPublish|TestStageEnd|Checkpoint' -count=1`.
 - Red step: a run whose agent writes `publish.json` mid-stage records no publication until it ends.
 - Depends on: P1 (the key), R1 (the entry build and `publish.go`), G1 (the worktree).
 - Commit: `feat(runner): publish on the agent's request, while it works (D5500, D5501, D5503)`.
@@ -94,11 +96,11 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 ## Slice 2: the consumers
 
 ### O1: `publications_from` unlocks on a running upstream
-- Acceptance: R7. `upstreamRecord` falls back to the newest running record with a pull request; `dependenciesMet`, `upstreamState` and `Starter.pins` take an upstream in `running` for an item's `publications_from` entries when every name is usable, wait when one is missing or `failed`, and refuse it for an `@item:` entry; outside `running`, a record that is not ready is read as none, by the bump too.
+- Acceptance: R7. `upstreamRecord` falls back to the running record, with a pull request, of the item's newest run or a later run on its pull request, never an earlier attempt's; the cycle sets a positive key for an item its running upstreams satisfy, and a missing key or a nil map means wait; `dependenciesMet`, `upstreamState` and `Starter.pins` take an upstream in `running` for an item's `publications_from` entries when every name is usable, wait when one is missing or `failed`, and refuse it for an `@item:` entry; outside `running`, a record that is not ready is read as none, by the bump too.
 - Files: `internal/orchestrator/upstream.go`, `internal/orchestrator/intent.go`, `internal/orchestrator/launch.go`, `internal/cli/orchestrator_run.go`, `internal/orchestrator/upstream_running_test.go` (new), `internal/cli/orchestrator_upstream_running_test.go` (new). One past five: the two test files are in two packages.
 - Reuses: the `upstreamWait` key of `crossPhases`; `Record.FindPublication`.
 - Interfaces: consumes the record shape as it is today; produces the unlock E1 tests, and `upstream.go` for O2.
-- Tests: `TestRunningUpstreamUnlocksPublication`, `TestRunningUpstreamFailedPublicationWaits`, `TestRunningUpstreamNeverUnlocksItemContext`, `TestRunningUpstreamWithoutPRWaits`, `TestReviewUpstreamIgnoresRunningRecord`, `TestUpstreamRecordFallsBackToRunning`, and the existing upstream tests.
+- Tests: `TestRunningUpstreamUnlocksPublication`, `TestRunningUpstreamFailedPublicationWaits`, `TestRunningUpstreamNeverUnlocksItemContext`, `TestRunningUpstreamWithoutPRWaits`, `TestRunningUpstreamNilMapWaits`, `TestUpstreamRecordIgnoresAnEarlierAttempt`, `TestReviewUpstreamIgnoresRunningRecord`, `TestUpstreamRecordFallsBackToRunning`, and the existing upstream tests.
 - Command: `go test ./internal/orchestrator/ -run 'Upstream|ReadyUnlock|PlainDepends|Bump' -count=1 && go test ./internal/cli/ -run 'UpstreamRecord|RunningUpstream' -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1`.
 - Red step: a downstream of a running upstream whose record shows the name `published` is not launched.
 - Depends on: none (the record shape exists).
@@ -106,11 +108,11 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: opus, independent review and the owner's word (what starts a run).
 
 ### O2: the superseded note
-- Acceptance: R8's daemon half: a launched item whose intent pinned a version its upstream's record no longer holds gets the note once; an item with another note, in a final phase or already bumped gets none.
+- Acceptance: R8's daemon half: a launched item whose intent pinned a version its upstream's record no longer holds gets the note once, and a newer version replaces that note; an item with another note, in a final phase or already bumped gets none.
 - Files: `internal/orchestrator/upstream.go`, `internal/orchestrator/superseded_test.go` (new).
 - Reuses: the note op of `cycle.upstream`; `Intent.PublicationInputs`.
 - Interfaces: none produced.
-- Tests: `TestSupersededNoteOnce`, `TestSupersededKeepsAnotherNote`, `TestSupersededNotAfterBump`.
+- Tests: `TestSupersededNoteOnce`, `TestSupersededNoteFollowsAThirdVersion`, `TestSupersededKeepsAnotherNote`, `TestSupersededNotAfterBump`.
 - Command: `go test ./internal/orchestrator/ -run 'Superseded|Upstream' -count=1`.
 - Red step: the item's note stays empty after the upstream publishes a second version.
 - Depends on: O1 (`upstream.go`, and the record of a running upstream).
@@ -118,14 +120,14 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: standard.
 
 ### V1: `runs show` says superseded
-- Acceptance: R8's display half: for each `waits_on` entry, `runs show` reads that run's record and prints one line when it holds another version of the name; `--json` carries `superseded: [{publication, version, by}]`, redacted as `waits_on` is; an unreadable record adds nothing and fails nothing.
+- Acceptance: R8's display half: for each `waits_on` entry, `runs show` reads the upstream through `upstreamRecord` and prints one line when it holds another version of the name; `--json` carries `superseded: [{publication, version, by}]`, redacted as `waits_on` is; an unreadable record adds nothing and fails nothing.
 - Files: `internal/cli/runs_show.go`, `schemas/runs-show.schema.json`, `internal/cli/runs_show_superseded_test.go` (new).
-- Reuses: `runstore.Locate`, `waitsOnOf`.
+- Reuses: `orchestratorRunView.upstreamRecord`, `waitsOnOf`.
 - Interfaces: produces the JSON field.
-- Tests: `TestRunsShowSuperseded`, `TestRunsShowSupersededUnreadable`.
+- Tests: `TestRunsShowSuperseded`, `TestRunsShowSupersededByAFollowUp`, `TestRunsShowSupersededUnreadable`.
 - Command: `go test ./internal/cli/ ./schemas/ -run 'RunsShow' -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1`.
 - Red step: a downstream of a republished upstream shows no line.
-- Depends on: none.
+- Depends on: O1 (`upstreamRecord` answering for a running upstream).
 - Commit: `feat(cli): runs show says when a version is superseded (D5502)`.
 - Reviewer tier: standard.
 
@@ -159,8 +161,8 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 
 | Level | Tasks, side by side |
 | --- | --- |
-| L0 | P1, R1, G1, O1, V1 |
-| L1 | R2, O2 |
+| L0 | P1, R1, G1, O1 |
+| L1 | R2, O2, V1 |
 | L2 | R3, E1 |
 | L3 | D1 |
 
@@ -181,6 +183,7 @@ Decoupling is on. **No edge is broken by a contract.** The edge that would have 
 Kept, with the reason:
 - R2 on P1, R1 and G1: small real code it calls; a contract and an integration around each would add tasks and shorten nothing.
 - R3 on R2, O2 on O1: one file each, and what the first one computes.
+- V1 on O1: the read it calls answers for a running upstream only then.
 - E1 on R2 and O1: it tests their behaviour.
 - D1 on R3, O2 and V1: it describes them.
 
