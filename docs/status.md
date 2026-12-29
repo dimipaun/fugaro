@@ -114,7 +114,7 @@ As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `6584d4
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
+| mobile-identity-pairing | about 44/59 | S0 (pairing rules), S1, S3 and S4 in local builds; S0a to S0d and S2 follow them; S5 waits on Check 733, then S6 to S9; owner-run M0 (the two-phone spike) and Checks 731 to 736; items 1 and 2 of #7300 before the mobile service is on by default |
 
 ## Work in progress (WIP)
 
