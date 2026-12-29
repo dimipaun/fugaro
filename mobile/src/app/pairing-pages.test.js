@@ -4,6 +4,7 @@
 // the screens are the real ones, and only the device and the network are fakes.
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
@@ -22,13 +23,14 @@ import { ProjectSessionStore } from '../session/refresh.js';
 import { createPairingPages } from './pairing-pages.js';
 
 const ENDPOINT = 'https://mobile.example.test';
+const CONSUMER_KEY = new Uint8Array(32).fill(3);
 const LINK = `https://join.fugaro.dev/#${encodeBase64url(Buffer.from(JSON.stringify({
   v: 1,
   project_id: 'fugaro-other',
   endpoint: 'https://other.example.test',
   email: 'dana@example.test',
   nonce: encodeBase64url(new Uint8Array(32).fill(7)),
-  consumer_key_fingerprint: encodeBase64url(new Uint8Array(32).fill(3)),
+  consumer_key_fingerprint: createHash('sha256').update(CONSUMER_KEY).digest('base64url'),
 })))}`;
 
 /** React's hooks and a tree of what is drawn: components mount, run effects and unmount by their place. */
@@ -112,6 +114,8 @@ async function build({ paired = true, os = 'ios', fetch = fakeFetch(), camera } 
     await store.putDetails('fugaro-example', { api_key: 'synthetic-api-key', database_url: 'https://db.example.test', role: 'operator', policy: FAKE_POLICY });
     await new PairedListStore({ port: keychain }).put('google.com.g', [{ project_id: 'fugaro-example', endpoint: ENDPOINT, identity: 'google.com.g', consumer_key_fingerprint: 'Zm9vYmFyYmF6cXV1eC1ub3QtYS1jcmVkZW50aWFsLXRlc3Q', name: '' }]);
   }
+  // The identity store renews an account with the platform's own.
+  globalThis.fetch = fetch;
   const { React, draw } = renderer();
   const world = { keychain, guarded: [], spoken: [], back: [], active: [], links: null };
   const listen = (listeners) => (event, listener) => {
@@ -144,7 +148,10 @@ async function build({ paired = true, os = 'ios', fetch = fakeFetch(), camera } 
     loadCamera: () => camera ?? assert.fail('no camera'),
   });
   world.empty = null;
+  world.demo = false;
   const Root = () => {
+    // The demo is drawn in place of the first screen and of every page.
+    if (world.demo) return null;
     world.empty = pages.useEmpty();
     const page = pages.usePage();
     return React.createElement(native.View, null, pages.home(), page);
@@ -216,6 +223,65 @@ test('a scan draws the camera, and a build without one offers none', async () =>
   (await build({ paired: false })).gone(PAIRING_SCREEN.SCAN);
 });
 
+/** `fakeFetch`, and the service's answers to an invitation for `fugaro-other`. */
+function invitingFetch(asked = []) {
+  const others = fakeFetch();
+  const answers = {
+    token: { id_token: 'synthetic-id-token', refresh_token: 'synthetic-refresh', expires_in: '3600' },
+    assertion: { assertion: 'synthetic.assertion.jws' },
+    invite: { project_id: 'fugaro-other', role: 'operator', expires_at: '2026-12-05T09:00:00Z' },
+    pair: {
+      project_id: 'fugaro-other',
+      endpoint: 'https://other.example.test',
+      database_url: 'https://db.example.test',
+      api_key: 'synthetic-api-key',
+      role: 'operator',
+      policy: FAKE_POLICY,
+      consumer_public_key: encodeBase64url(CONSUMER_KEY),
+      refresh_token: 'synthetic-other-refresh',
+      custom_token: 'synthetic-custom',
+      expires_in: 3600,
+    },
+  };
+  return async (url, init) => {
+    const route = url.split('?')[0].split('/').at(-1);
+    asked.push(route);
+    return answers[route] === undefined ? others(url, init) : { status: 200, text: async () => JSON.stringify(answers[route]) };
+  };
+}
+
+test('a finished pairing leads to the project it paired', async () => {
+  const world = await build({ fetch: invitingFetch() });
+  (await world.find(PROJECTS_SCREEN.BACK)).props.onPress();
+  world.gone(PROJECTS_SCREEN.ROOT);
+  world.links({ url: LINK });
+  for (const type of [PAIRING_SCREEN.PROCEED, PAIRING_SCREEN.ACCEPT, PAIRING_SCREEN.DONE]) (await world.find(type)).props.onPress();
+  assert.equal((await world.find(PROJECTS_SCREEN.TITLE)).props.children, 'fugaro-other');
+});
+
+test('signing out everywhere tells the project and leaves nothing stored', async () => {
+  const asked = [];
+  const world = await build({ fetch: invitingFetch(asked) });
+  (await world.find(PROJECTS_SCREEN.BACK)).props.onPress();
+  for (const type of [PAIRING_SCREEN.ACCOUNTS, ACCOUNTS_SCREEN.SIGN_OUT, ACCOUNTS_SCREEN.CONFIRM]) (await world.find(type)).props.onPress();
+  await world.find(ACCOUNTS_SCREEN.NOTICE);
+  assert.ok(asked.includes('revoke-self'));
+  assert.deepEqual(world.keychain.keys(), []);
+});
+
+test('leaving for the demo drops the invitation in hand and every listener', async () => {
+  const world = await build({ paired: false });
+  world.draw();
+  world.links({ url: LINK });
+  await world.find(PAIRING_SCREEN.PROCEED);
+  assert.deepEqual([world.active.length, world.back.length], [1, 1]);
+  world.demo = true;
+  world.draw();
+  assert.deepEqual([world.active.length, world.back.length], [0, 0]);
+  world.demo = false;
+  world.gone(PAIRING_SCREEN.PROCEED);
+});
+
 test('every controller a press reaches is guarded', async () => {
   const world = await build();
   const says = async (what, type) => {
@@ -262,6 +328,7 @@ test('coming back to the front asks the project again, once a minute at most', a
   assert.equal(refreshes, 1);
   t.mock.timers.tick(1_000);
   world.active[0]('background');
+  await new Promise((resolve) => setTimeout(resolve, 5));
   assert.equal(refreshes, 1);
   world.active[0]('active');
   await until('Access ended');
