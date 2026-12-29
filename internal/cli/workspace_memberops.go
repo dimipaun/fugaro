@@ -221,8 +221,9 @@ func (o *WorkspaceMemberOps) RecordRemoval(ctx context.Context, m workspace.Memb
 
 // RemoveMobile is `user revoke`'s own removal, run on the member's database
 // under a config that carries what the removal reads: the member's name, its
-// project and this workspace's endpoints.
-func (o *WorkspaceMemberOps) RemoveMobile(ctx context.Context, m workspace.MemberTarget, address string) error {
+// project and this workspace's endpoints. It says what it removed on the running
+// command's output.
+func (o *WorkspaceMemberOps) RemoveMobile(ctx context.Context, m workspace.MemberTarget, address string, keepAdmin bool) error {
 	db, err := o.memberDatabase(ctx, m)
 	if err != nil {
 		return err
@@ -231,13 +232,35 @@ func (o *WorkspaceMemberOps) RemoveMobile(ctx context.Context, m workspace.Membe
 	if err != nil {
 		return remote(err)
 	}
-	lc := &localcfg.Config{Name: m.Project, GCPProject: m.Project, Endpoints: o.endpoints}
-	if outs, applied, err := o.memberInstallationOutputs(ctx, c, m); err != nil {
+	outs, applied, err := o.memberInstallationOutputs(ctx, c, m)
+	if err != nil {
 		return err
-	} else if applied {
+	}
+	lc := &localcfg.Config{Name: m.Project, GCPProject: m.Project, Endpoints: o.endpoints}
+	if applied {
 		lc.Name = outs.ProjectName
 	}
-	return userMobileRemoval(ctx, io.Discard, lc, db, "user:"+address, nil, "")
+	var kept []accesslib.Grant
+	if keepAdmin && len(outs.MobileServiceConfig) > 0 {
+		// The service's own list, so this keeps exactly whom that service admits.
+		var config struct {
+			ImplicitAdmins []string `json:"implicit_admins"`
+		}
+		if err := json.Unmarshal(outs.MobileServiceConfig, &config); err != nil {
+			return userErr("member project %s's budget admins cannot be read, so no phone was disconnected: %v", safetext.Field(m.Project), err)
+		}
+		for _, a := range config.ImplicitAdmins {
+			kept = append(kept, accesslib.Grant{User: "user:" + a})
+		}
+	}
+	var gone strings.Builder
+	if err := userMobileRemoval(ctx, &gone, lc, db, "user:"+address, kept, ""); err != nil {
+		return err
+	}
+	if cmd := managedCommandFrom(ctx); cmd != nil && gone.Len() > 0 {
+		fmt.Fprintf(cmd.OutOrStdout(), "ended the mobile access of %s to %s\n", safetext.Field(address), safetext.Field(m.Project))
+	}
+	return nil
 }
 
 // ReadMirror reads the member's mirror at PathMemberMirror. An absent node is a

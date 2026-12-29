@@ -726,4 +726,9 @@ func TestOffboardEndsMobileAccess(t *testing.T) {
 			t.Errorf("%s survived: %v", path, v)
 		}
 	}
+
+	// Nothing is left to delete, and the command does not say it deleted anything.
+	if out, _, err := execute(t, "user", "offboard", offboardMemberAddress); err != nil || strings.Contains(out, "member record") {
+		t.Errorf("offboarding a person with no record: %v\n%s", err, out)
+	}
 }

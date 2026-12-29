@@ -347,11 +347,16 @@ func TestInviteCancel(t *testing.T) {
 	}{
 		"added and never paired": {nil, false},
 		"added, then replaced":   {func(t *testing.T, _ *pairFixture) { inviteMust(t, inviteNew) }, false},
-		// A removal in the middle of a pairing can leave the identity recorded
-		// with no phone (#7313): the record alone proves nothing.
-		"a leftover member record": {func(_ *testing.T, f *pairFixture) {
-			f.db.Set(member, map[string]any{"v": 1, "email": inviteNew, "provider": "google.com", "sub": "subject-for-tests"})
+		"invited, with a code of their own": {func(_ *testing.T, f *pairFixture) {
+			f.db.Set(member, map[string]any{"v": 1, "email": inviteNew})
+			f.db.Set(self, map[string]any{"v": 2})
 		}, false},
+		// Their phone was disconnected and their code replaced: the sign-in on the
+		// record is all that is left of it.
+		"paired with a code of their own since replaced": {func(_ *testing.T, f *pairFixture) {
+			f.db.Set(self, map[string]any{"v": 2})
+			f.db.Set(member, map[string]any{"v": 1, "email": inviteNew, "provider": "google.com", "sub": "subject-for-tests"})
+		}, true},
 		"a paired phone": {func(_ *testing.T, f *pairFixture) {
 			f.pairSeedDeviceFor(pairDevC, "phone-c", strings.ToUpper(inviteNew), "viewer")
 		}, true},
@@ -423,10 +428,19 @@ func TestInviteCancelSaysWhatAPartialFailureLeft(t *testing.T) {
 	inviteMust(t, inviteNew, "--role", "viewer")
 	f.db.Deny(accesslib.PathNode)
 	_, _, err := inviteRun(t, "cancel", inviteNew)
-	if err == nil || !strings.Contains(err.Error(), "the invitation is void") || !strings.Contains(err.Error(), "user offboard "+inviteNew) {
+	if err == nil || !strings.Contains(err.Error(), "the invitation is void") || !strings.Contains(err.Error(), "user revoke user:"+inviteNew+" --role viewer --scope project") || strings.Contains(err.Error(), "offboard") {
 		t.Errorf("err = %v", err)
 	}
 	if f.inviteSlot(t, inviteNew) != nil {
 		t.Error("the link still works")
+	}
+
+	// The role went and their phones did not: the error names one way to finish.
+	f = inviteRig(t)
+	inviteMust(t, inviteNew, "--role", "viewer")
+	f.db.Deny(pairMemberRoot)
+	_, _, err = inviteRun(t, "cancel", inviteNew)
+	if err == nil || !strings.HasSuffix(err.Error(), userMobileRevokeAgain) || strings.Contains(err.Error(), "removes them") {
+		t.Errorf("err = %v", err)
 	}
 }

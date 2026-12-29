@@ -170,6 +170,9 @@ type wu13FakeOps struct {
 	// reads counts the ReadGrants calls, which is how the retry is asserted.
 	reads  int
 	member workspace.MemberTarget
+	// mobile is who RemoveMobile was asked about, and mobileErr what it answers.
+	mobile    []string
+	mobileErr error
 }
 
 func (o *wu13FakeOps) ReadGrants(_ context.Context, m workspace.MemberTarget) (workspace.MemberDoc, error) {
@@ -227,9 +230,12 @@ func (o *wu13FakeOps) Offboard(context.Context, workspace.MemberTarget, string) 
 	return nil
 }
 
-func (o *wu13FakeOps) RemoveMobile(context.Context, workspace.MemberTarget, string) error {
-	o.t.Error("reconcile ended a person's mobile access")
-	return nil
+func (o *wu13FakeOps) RemoveMobile(_ context.Context, _ workspace.MemberTarget, address string, keepAdmin bool) error {
+	if !keepAdmin {
+		o.t.Error("reconcile did not keep the member's budget admins")
+	}
+	o.mobile = append(o.mobile, address)
+	return o.mobileErr
 }
 
 func (o *wu13FakeOps) RecordRemoval(context.Context, workspace.MemberTarget, string) error {
@@ -362,6 +368,30 @@ func TestReconcileRemovesExtra(t *testing.T) {
 	}
 	if !strings.Contains(out, "remove bob@example.com admin") {
 		t.Errorf("the run does not print the removal:\n%s", out)
+	}
+}
+
+// TestReconcileEndsMobileAccess: a person the write leaves with no grant loses their
+// mobile access, one who keeps any grant does not, and a failure is said once the
+// change is filed.
+func TestReconcileEndsMobileAccess(t *testing.T) {
+	for _, mobileErr := range []error{nil, errors.New("carol's phones are still there")} {
+		ops := &wu13FakeOps{t: t, etag: "wu13-etag-1", found: true, mobileErr: mobileErr,
+			raw: wu13Grants(t,
+				wu13Grant("alice@example.com", "operator"),
+				wu13GrantAt("Alice@example.com", "viewer", accesslib.Scope{Kind: accesslib.ScopeAllRepos}),
+				wu13Grant("carol@example.com", "operator"))}
+		audit := &wu13FakeAudit{t: t}
+		_, err := wu13Run(t, wu13Deps(t, workspace.DriftReport{Extra: []workspace.DriftBinding{
+			wu13Extra("alice@example.com", "operator", workspace.PrincipalPerson),
+			wu13Extra("carol@example.com", "operator", workspace.PrincipalPerson),
+		}}, ops, audit), wu13Member.Project)
+		if !slices.Equal(ops.mobile, []string{"carol@example.com"}) || len(audit.events) != 2 {
+			t.Errorf("mobile access ended for %v with %d events filed, want carol's alone and two events", ops.mobile, len(audit.events))
+		}
+		if !errors.Is(err, mobileErr) || (mobileErr != nil && !strings.HasSuffix(err.Error(), userMobileRevokeAgain)) {
+			t.Errorf("err = %v, want %v and how to finish", err, mobileErr)
+		}
 	}
 }
 

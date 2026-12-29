@@ -169,7 +169,7 @@ func (o *wu11FakeOps) Offboard(context.Context, workspace.MemberTarget, string) 
 	return nil
 }
 
-func (o *wu11FakeOps) RemoveMobile(context.Context, workspace.MemberTarget, string) error {
+func (o *wu11FakeOps) RemoveMobile(context.Context, workspace.MemberTarget, string, bool) error {
 	o.writes.note("MemberOps.RemoveMobile")
 	return nil
 }

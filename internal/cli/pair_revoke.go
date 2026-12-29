@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -479,8 +480,12 @@ func pairFamilyLeftover(err error, deviceUID string) string {
 // the installation's cloud copy of its pairing key and this laptop's keychain
 // item. It is a summary and not a refusal stream: the command that asks for it
 // (P9's `fugaro user revoke`) reports it its own way.
+//
+// Invited and Member say what was there: a node already gone is deleted all the same,
+// for a pairing in flight may be writing it, and is not reported.
 type pairMemberRemoval struct {
 	Email   string
+	Invited bool
 	Member  string
 	Devices []string
 	Wrote   []string
@@ -517,7 +522,7 @@ func pairRemoveMember(ctx context.Context, lc *localcfg.Config, db *rtdb.Client,
 	// Both slots before the devices are listed: with the grant already gone, a
 	// pairing in flight either finds no invitation, or wrote its device before the
 	// listing below, or sees the missing grant and undoes itself.
-	inviteKeys, err := pairAddressKeys(ctx, db, mobilesession.InviteRoot, key, email)
+	inviteKeys, invited, err := pairAddressKeys(ctx, db, mobilesession.InviteRoot, key, email)
 	if err != nil {
 		out.Failed = append(out.Failed, fmt.Sprintf("%s could not be read for another spelling of the address: %s", mobilesession.InviteRoot, oneLine(err.Error())))
 	}
@@ -525,7 +530,8 @@ func pairRemoveMember(ctx context.Context, lc *localcfg.Config, db *rtdb.Client,
 		invites := mobilesession.InviteRoot + "/" + key
 		if err := db.Patch(ctx, mobilesession.InviteRoot, map[string]any{key: nil}); err != nil {
 			out.Failed = append(out.Failed, fmt.Sprintf("the invitations %s could not be deleted: %s", invites, oneLine(err.Error())))
-		} else {
+		} else if slices.Contains(invited, key) {
+			out.Invited = true
 			out.Wrote = append(out.Wrote, invites)
 		}
 	}
@@ -561,7 +567,7 @@ func pairRemoveMember(ctx context.Context, lc *localcfg.Config, db *rtdb.Client,
 	// (pairAddressNodeKey, the one writer's rule), so a caller passes the address
 	// as the invitation named it; the devices are matched on canonical forms
 	// because their email is what whoever paired wrote there.
-	memberKeys, err := pairAddressKeys(ctx, db, pairMemberRoot, key, email)
+	memberKeys, recorded, err := pairAddressKeys(ctx, db, pairMemberRoot, key, email)
 	if err != nil {
 		out.Failed = append(out.Failed, fmt.Sprintf("%s could not be read for another spelling of the address: %s", pairMemberRoot, oneLine(err.Error())))
 	}
@@ -569,7 +575,7 @@ func pairRemoveMember(ctx context.Context, lc *localcfg.Config, db *rtdb.Client,
 		path := pairMemberRoot + "/" + key
 		if err := db.Patch(ctx, pairMemberRoot, map[string]any{key: nil}); err != nil {
 			out.Failed = append(out.Failed, fmt.Sprintf("the member record %s could not be deleted: %s", path, oneLine(err.Error())))
-		} else {
+		} else if slices.Contains(recorded, key) {
 			out.Member = path
 			out.Wrote = append(out.Wrote, path)
 		}
@@ -584,19 +590,21 @@ func pairRemoveMember(ctx context.Context, lc *localcfg.Config, db *rtdb.Client,
 // pairAddressKeys is key and every other key under root that is the same address
 // in another case. The nodes are keyed by the roster's spelling, which is gone
 // once the person is off the roster, so it is looked for and not guessed. key is
-// answered even with an error.
-func pairAddressKeys(ctx context.Context, db *rtdb.Client, root, key, email string) ([]string, error) {
-	keys := []string{key}
+// answered even with an error. there is the ones that hold a node.
+func pairAddressKeys(ctx context.Context, db *rtdb.Client, root, key, email string) (keys, there []string, err error) {
+	keys = []string{key}
 	var tree map[string]json.RawMessage
 	if _, err := db.Get(ctx, root, &tree); err != nil {
-		return keys, err
+		return keys, nil, err
 	}
 	for k := range tree {
-		if address, err := mobileauth.DecodeNodeKey(k); k != key && err == nil && accesslib.SameAddress(address, email) {
-			keys = append(keys, k)
+		if k == key {
+			there = append(there, k)
+		} else if address, err := mobileauth.DecodeNodeKey(k); err == nil && accesslib.SameAddress(address, email) {
+			keys, there = append(keys, k), append(there, k)
 		}
 	}
-	return keys, nil
+	return keys, there, nil
 }
 
 // pairFootprintFailures is one device's remembered failures as the sentences a

@@ -813,12 +813,12 @@ func (s workspaceSides) RecordRemoval(ctx context.Context, m workspace.MemberTar
 	return ops.RecordRemoval(ctx, m, member)
 }
 
-func (s workspaceSides) RemoveMobile(ctx context.Context, m workspace.MemberTarget, address string) error {
+func (s workspaceSides) RemoveMobile(ctx context.Context, m workspace.MemberTarget, address string, keepAdmin bool) error {
 	ops, err := s.memberOps(ctx)
 	if err != nil {
 		return err
 	}
-	return ops.RemoveMobile(ctx, m, address)
+	return ops.RemoveMobile(ctx, m, address, keepAdmin)
 }
 
 // Sweep is the WORKSPACE's own intake (F21): the containers a person stored at
