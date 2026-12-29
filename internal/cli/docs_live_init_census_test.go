@@ -476,6 +476,8 @@ var censusOutputDirs = []string{
 	// website/.gitignore
 	websiteBuildDir,
 	"website/.astro",
+	// join/.gitignore
+	"join/dist",
 	// The console's own .gitignore, spelled through consoleDirName rather than
 	// as one literal: the boundary's mention rule (docs_console_boundary_test.go)
 	// counts that directory's name followed by a slash anywhere in a Go file,
@@ -1181,6 +1183,7 @@ var censusIgnored = []struct {
 	{"website/.gitignore", "node_modules/", "website/node_modules/react/index.js", false, ""},
 	{"website/.gitignore", "dist/", "website/dist/index.html", false, ""},
 	{"website/.gitignore", ".astro/", "website/.astro/types.d.ts", false, ""},
+	{"join/.gitignore", "dist/", "join/dist/index.html", false, ""},
 	{consoleDirName + "/.gitignore", "node_modules/", consoleDirName + "/node_modules/electron/index.js", false, ""},
 	{consoleDirName + "/.gitignore", "dist/", consoleDirName + "/dist/renderer/index.html", false, ""},
 	{consoleDirName + "/.gitignore", "release/", consoleDirName + "/release/fugaro-console.AppImage", false, ""},
