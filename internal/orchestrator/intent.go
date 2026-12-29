@@ -81,7 +81,9 @@ func dependenciesDone(s State, w WorkItem) bool {
 // direction that starts nothing.
 //
 // An item named by `@item:` or publications_from is a dependency whether or not
-// depends_on says so, met at review (D4871); a cancelled one is not (D4872).
+// depends_on says so, met at review (D4871); a cancelled one is not (D4872). A
+// running one is met only by the cycle's own key for it (earlyKey), so a caller
+// with no reading of the records waits (R7 of docs/early-publish).
 //
 // A reference to this node's own orchestrator is a cross reference by shape and
 // resolves like any other, which is what keeps one rule for both spellings: the
@@ -89,7 +91,9 @@ func dependenciesDone(s State, w WorkItem) bool {
 func dependenciesMet(s State, other crossPhases, w WorkItem) bool {
 	upstreams := w.Upstreams()
 	for _, id := range upstreams {
-		if item, ok := s.Item(id); !ok || (item.Phase != PhaseReview && item.Phase != PhaseDone) {
+		item, ok := s.Item(id)
+		_, early := other[earlyKey(w.ID, id)]
+		if !ok || item.Phase != PhaseReview && item.Phase != PhaseDone && !(early && item.Phase == PhaseRunning) {
 			return false
 		}
 	}

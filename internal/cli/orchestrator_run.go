@@ -2082,7 +2082,9 @@ func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orch
 // upstreamRecord is orchestrator.UpstreamRead over the runs bucket (F21). The
 // pull request is the one the newest of the item's runs that names one names;
 // the pull-request index adds the runs on it the state never recorded, and each
-// is believed only as far as its own record agrees (D2963).
+// is believed only as far as its own record agrees (D2963). With no ready run
+// there it answers the running one of the item's newest run, or of a later run
+// on that run's pull request: an earlier attempt's may be a killed run's (R7).
 //
 // shortcut: a run whose index entry is gone is not seen (D2964); scan the
 // recent runs beside the index if that ever picks a stale record.
@@ -2119,7 +2121,7 @@ func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, r
 		rec.RunID = id
 		return rec, nil
 	}
-	slug, pr := "", 0
+	slug, pr, from := "", 0, ""
 	for _, id := range ids {
 		s, run, err := runstore.Locate(ctx, v.bucket, id)
 		if errors.Is(err, runstore.ErrNotFound) || err == nil && s != wantSlug {
@@ -2133,13 +2135,14 @@ func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, r
 			return nil, err
 		}
 		if rec != nil {
-			slug, pr = s, rec.PR.Number
+			slug, pr, from = s, rec.PR.Number, id
 			break
 		}
 	}
 	if pr == 0 {
 		return nil, nil
 	}
+	newest := ids[0]
 	entries, err := runstore.ListPRIndex(ctx, v.bucket, slug, pr, func(format string, a ...any) {
 		fmt.Fprintf(v.warn, format+"\n", a...)
 	})
@@ -2151,16 +2154,23 @@ func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, r
 	}
 	slices.Sort(ids)
 	slices.Reverse(ids)
+	var running *runstore.Record
 	for _, id := range slices.Compact(ids) {
 		rec, err := record(slug, id)
 		if err != nil {
 			return nil, err
 		}
-		if rec != nil && rec.PR.Number == pr && rec.Status == runstore.StatusSucceeded && rec.Outcome == runstore.OutcomeReady {
+		if rec == nil || rec.PR.Number != pr {
+			continue
+		}
+		if rec.Status == runstore.StatusSucceeded && rec.Outcome == runstore.OutcomeReady {
 			return rec, nil
 		}
+		if running == nil && from == newest && id >= newest && rec.Status == runstore.StatusRunning {
+			running = rec
+		}
 	}
-	return nil, nil
+	return running, nil
 }
 
 // pauseNode reads the node the credentials service recorded for a run that
