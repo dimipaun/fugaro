@@ -8443,16 +8443,16 @@ func (r *run) finalize(ctx context.Context) error {
 		}
 	} else if rej := r.workflowGuard(ctx); rej != nil {
 		return r.endRefused(ctx, rej, r.prNumber(), records)
-	} else if err := r.repo.Push(ctx, r.rec.Branch); err != nil {
+	} else if err := r.push(ctx, sha, func() error { return r.repo.Push(ctx, r.rec.Branch) }); err != nil {
+		if errors.Is(err, errCancelNow) {
+			r.endCancelNow(ctx, records)
+			return nil
+		}
 		if rejected := r.asRefusal(err); rejected != nil {
 			return r.endRefused(ctx, rejected, r.prNumber(), records)
 		}
 		return fmt.Errorf("pushing %s: %w", r.rec.Branch, err)
 	}
-	// Saved at once, before anything is posted, so a run killed after
-	// posting still records that it updated its pull request.
-	r.rec.PushedHead = sha
-	r.save(ctx)
 	// What the run pushed is final from here: the commits are all made, and
 	// the count of the ones without the trailer is logged beside them (D603).
 	r.logUnstampedCommits(ctx)

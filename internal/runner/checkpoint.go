@@ -386,13 +386,13 @@ func (r *run) pushCheckpoint(ctx context.Context, sha string) error {
 	}
 	pctx, cancel := context.WithTimeout(ctx, pushTimeout)
 	defer cancel()
-	if err := r.repo.PushFastForward(pctx, r.rec.Branch, sha); err != nil {
-		return err
-	}
-	if checkpointPushedSeam != nil {
-		checkpointPushedSeam()
-	}
-	r.rec.PushedHead = sha
-	r.save(ctx)
-	return nil
+	return r.push(pctx, sha, func() error {
+		if err := r.repo.PushFastForward(pctx, r.rec.Branch, sha); err != nil {
+			return err
+		}
+		if checkpointPushedSeam != nil {
+			checkpointPushedSeam()
+		}
+		return nil
+	})
 }

@@ -217,13 +217,7 @@ func (r *run) pushBranch(ctx context.Context, sha string) error {
 	}
 	pctx, cancel := context.WithTimeout(ctx, pushTimeout)
 	defer cancel()
-	if err := r.repo.Push(pctx, r.rec.Branch); err != nil {
-		return err
-	}
-	// Saved at once, as finalize does: a run killed later still says it pushed.
-	r.rec.PushedHead = sha
-	r.save(ctx)
-	return nil
+	return r.push(pctx, sha, func() error { return r.repo.Push(pctx, r.rec.Branch) })
 }
 
 // refreshForPush refreshes the git credentials for a mid-run push, on a

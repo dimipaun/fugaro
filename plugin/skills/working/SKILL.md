@@ -83,7 +83,7 @@ On a retargeted pull request, check the base its runs recorded before a fix roun
 
 - `fugaro tell RUN "text"` steers a run going the wrong way before you cancel it: it never waits for delivery; `--now` asks for the message at the agent's next quiet point, where `cancel --now` stops at once, and `--wrap-up` asks the run to commit what it has and stop. The run's record shows what became of it.
 - `fugaro pause RUN` asks a running run to suspend itself at its next safe point: it pushes what it has and ends paused, resumed at the instant `--for DURATION` or `--until TIME` names (an hour by default). Only the launcher may ask.
-- `fugaro cancel <run>` stops a run: the runner stops the current stage and opens a draft pull request with what it has. Run it only on the user's word. `--now` stops the execution at once, without waiting for the draft. Neither hard-stops a run opening its pull request (`finalize`): `cancel` waits 10 more minutes, then exits 1. A run writing back its cache counts as finalized.
+- `fugaro cancel <run>` stops a run: the runner stops the current stage and opens a draft pull request with what it has. Run it only on the user's word. `--now` stops the execution at once, no draft, nothing more pushed. Neither hard-stops a run opening its pull request (`finalize`): `cancel` waits 10 more minutes, then exits 1. A run writing back its cache counts as finalized.
 - `fugaro run --retry <run>` launches a stored task that never started (`unlaunched`); a run that already started is refused with `nothing launched`. A repeated `--run-id` reports `already-launched`, so an unsure launch is safe to repeat.
 - A run that failed after starting is not retried by hand: read `fugaro diagnose`; a stalled pull request is followed up by the rule above.
 

@@ -32,6 +32,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/verify"
@@ -1135,6 +1136,59 @@ func TestCancelNowSaysCancelled(t *testing.T) {
 	}
 	if rec.Reason != "cancelled during implement" && rec.Reason != "cancelled (stopped by fugaro cancel --now) during implement" {
 		t.Fatalf("reason = %q", rec.Reason)
+	}
+}
+
+// TestCancelNowPushesNothing: a SIGTERM after cancel --now leaves the remote
+// without the run's commits, says so on the record and keeps the work.
+func TestCancelNowPushesNothing(t *testing.T) {
+	h := newHarness(t, "", nil)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	h.agent.steps = []step{func(t *testing.T, sctx context.Context, req agent.Request) (agent.Result, error) {
+		commitWIP(t, req, "unwanted")
+		if err := h.store.RequestCancelNow(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		stop()
+		return blockUntilDone(t, sctx, req)
+	}}
+	rec, err := runner.Run(ctx, h.deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if remoteHasBranch(t, h) {
+		t.Fatal("the run pushed its branch after cancel --now")
+	}
+	if rec.Status != runstore.StatusCancelled || rec.Outcome != runstore.OutcomeNone || rec.PushedHead != "" || rec.PushingHead != "" ||
+		!strings.Contains(rec.Reason, "nothing more was pushed") {
+		t.Fatalf("record = %+v", rec)
+	}
+	if _, err := h.store.ReadFile(context.Background(), "work.bundle"); err != nil {
+		t.Fatalf("the work was not saved: %v (reason %q)", err, rec.Reason)
+	}
+}
+
+// TestPushIsOnTheRecordBeforeItIsMade: a run killed during finalize's push
+// leaves a record that reads as pushed.
+func TestPushIsOnTheRecordBeforeItIsMade(t *testing.T) {
+	h := newHarness(t, prCfg(t, 2, ", early_draft: false"), nil)
+	announced := false
+	runner.SetWriteRecord(t, func(s *runstore.Store, ctx context.Context, rec *runstore.Record) error {
+		if rec.PushingHead != "" && !remoteHasBranch(t, h) {
+			announced = true
+			if head, ok := runview.Pushed(nil, rec); !ok || head != rec.PushingHead {
+				t.Errorf("Pushed = %q, %v", head, ok)
+			}
+		}
+		return s.WriteRecord(ctx, rec)
+	})
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !announced || rec.PushingHead != "" || rec.PushedHead == "" {
+		t.Fatalf("announced = %v, record = %+v", announced, rec)
 	}
 }
 

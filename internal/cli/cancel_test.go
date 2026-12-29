@@ -204,6 +204,52 @@ func TestCancelNowHardCancelsAtOnce(t *testing.T) {
 	}
 }
 
+// cancel --now says when the run's record shows a push after it, or cannot
+// rule one out.
+func TestCancelNowReportsAPush(t *testing.T) {
+	const id = "20260927-100000-abcd"
+	old, head := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	for _, tc := range []struct {
+		name            string
+		pushed, pushing string
+		status          runstore.Status
+		stage           string
+		stopped         bool
+		wantHead        string
+		wantUnknown     bool
+	}{
+		{"pushed", head, "", runstore.StatusCancelled, "writeback", true, head, false},
+		{"killed during the push", old, head, runstore.StatusRunning, "finalize", true, head, true},
+		{"nothing new", old, "", runstore.StatusCancelled, "writeback", true, "", false},
+		{"killed in a stage", old, "", runstore.StatusRunning, "fix", true, "", false},
+		{"killed in finalize", old, "", runstore.StatusRunning, "finalize", true, "", true},
+		{"not stopped yet", old, "", runstore.StatusRunning, "fix", false, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			writeRecord(t, f, id, &runstore.Record{Version: 1, RunID: id, Status: tc.status, Stage: tc.stage,
+				Outcome: runstore.OutcomeNone, Branch: "fugaro/" + id, PushedHead: tc.pushed, PushingHead: tc.pushing})
+			b, err := blob.OpenBucket(context.Background(), f.bucket)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer b.Close()
+			r := cancelResult{Run: appSlug + "/" + id, Status: cancelCancelled, Hard: true}
+			r.notePush(context.Background(), runstore.Open(b, appSlug, id), old, tc.stopped)
+			if r.PushedHead != tc.wantHead || r.PushUnknown != tc.wantUnknown {
+				t.Fatalf("result = %+v", r)
+			}
+			var out strings.Builder
+			if err := printCancel(&out, r, &cancelOptions{now: true}); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(out.String(), "warning:"); got != (tc.wantHead != "" || tc.wantUnknown) {
+				t.Fatalf("output = %q", out.String())
+			}
+		})
+	}
+}
+
 // Note 8: not even --now stops a run mid-finalize.
 func TestCancelNowStillWaitsOutFinalize(t *testing.T) {
 	f := newCloudFixture(t)
