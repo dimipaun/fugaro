@@ -722,7 +722,7 @@ func TestWatchJSONHostileJobNameIsTextOnly(t *testing.T) {
 	f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
 	f.db.Set(projectpolicy.PathShared(), map[string]any{
 		"version": projectpolicy.Version,
-		"profiles": map[string]any{
+		"job_shapes": map[string]any{
 			"standard": map[string]any{"provider": "github", "cpu": 2, "memory": "8Gi", "timeout_class": "6h"},
 		},
 	})

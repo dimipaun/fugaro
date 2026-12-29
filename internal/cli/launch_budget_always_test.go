@@ -39,7 +39,7 @@ func launchFixtureForMode(t *testing.T, mode string) *launchBudgetFixture {
 	f.appendConfig(t, "budget: { mode: "+mode+", per_run_usd: 5, firebase_project: proj-1234, rtdb_url: "+f.db.URL+
 		", token_signer: "+testSigner+", firebase_api_key: "+settingsFakeAPIKey+" }\n")
 	f.db.Set("config/mode", "enforce")
-	publishPolicy(t, f, `{"version":9,"allow_repos":["github/acme/*"]}`)
+	publishPolicy(t, f, `{"version":16,"allow_repos":["github/acme/*"]}`)
 	return f
 }
 
@@ -55,7 +55,7 @@ func launchFixtureForMode(t *testing.T, mode string) *launchBudgetFixture {
 // make the ask depend on a published policy (the old decision) — the cases
 // with nothing published ask for nothing and fail here.
 func TestEveryLaunchAsks(t *testing.T) {
-	policy := `{"version":9,"budget":{"mode":"enforce","per_run_usd":5},"allow_repos":["github/acme/*"]}`
+	policy := `{"version":16,"budget":{"mode":"enforce","per_run_usd":5},"allow_repos":["github/acme/*"]}`
 	for _, mode := range []string{"", "off", "observe", "enforce"} {
 		for _, published := range []bool{false, true} {
 			name := "mode " + mode

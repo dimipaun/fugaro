@@ -67,7 +67,7 @@ const (
 func refusedRepoNode(t *testing.T) map[string]any {
 	t.Helper()
 	node := currentNode()
-	node["profiles"] = map[string]any{
+	node["job_shapes"] = map[string]any{
 		projectpolicy.DefaultProfileName: map[string]any{
 			"provider": "github", "cpu": 2, "memory": "8Gi", "timeout_class": "6h",
 			"allow_repos": []string{"github/" + anywhereApp},

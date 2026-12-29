@@ -194,7 +194,7 @@ func TestEveryWrittenNodeDecodesUnderTheMergeBaseReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	var doc struct {
-		Profiles map[string]map[string]json.RawMessage `json:"profiles"`
+		Profiles map[string]map[string]json.RawMessage `json:"job_shapes"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)

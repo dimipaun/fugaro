@@ -88,7 +88,7 @@ func chainPolicyDoc(t *testing.T, pools ...config.Pool) string {
 			"` + testPoolCredential + `": {"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"]},
 			"` + testSecondPoolCredential + `": {"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"]}`
 	return `{
-		"version": 9,
+		"version": 16,
 		"budget": ` + testBudgetDoc + `,
 		"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"],
 		"accounts": {
@@ -137,7 +137,7 @@ func chainProfileDoc(t *testing.T, accounts []string, pools ...config.Pool) stri
 	if err != nil {
 		t.Fatalf("the test's own profiles block does not marshal: %v", err)
 	}
-	node["profiles"] = profiles
+	node["job_shapes"] = profiles
 	doc, err := json.Marshal(node)
 	if err != nil {
 		t.Fatalf("the test's own policy document does not marshal: %v", err)

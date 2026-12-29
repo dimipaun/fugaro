@@ -52,7 +52,7 @@ func routedPolicyNodeFor(via string, allow []string, models ...string) string {
 	for i, a := range allow {
 		repos[i] = `"` + a + `"`
 	}
-	return `{"version":9,` +
+	return `{"version":16,` +
 		`"providers":{"openrouter":{"kind":"anthropic-compat","base_url":"https://openrouter.ai/api/v1",` +
 		`"auth":"bearer","secret":"openrouter-key","models":["` + claimedSenior + `"],"allow_data_to":[` + strings.Join(repos, ",") + `]}},` +
 		`"routing":{"claude":{"via":"` + via + `","models":[` + strings.Join(quoted, ",") + `]}}}`

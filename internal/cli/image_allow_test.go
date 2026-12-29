@@ -207,7 +207,7 @@ func TestImageAllowAddRefusesWithNoCatalog(t *testing.T) {
 func TestImageAllowAddCarriesThePublishedCatalogIn(t *testing.T) {
 	f := newCloudFixture(t)
 	f.budget.DB.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":11,
+	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":16,
 		"image_catalog":{"entries":[{"name":"tools","tags":["node"],"source":{"kind":"image","image":"ghcr.io/acme/tools:1.2"}}]},
 		"image_services":{"tools":["redis"]},
 		"image_scan_allow":[{"rule":"fugaro-netrc","path":"^home/fugaro/\\.netrc$"}]}`))

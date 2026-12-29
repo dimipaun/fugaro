@@ -248,7 +248,7 @@ func servicesNode() map[string]any {
 		"image_services":  map[string]any{projectJobMappedEntry: []any{"postgres", "redis"}, "tools": []any{"firebase"}},
 		"allow_repos":     []any{"*"},
 		"workflow_images": map[string]any{projectJobMappedKey: projectJobMappedEntry},
-		"profiles":        map[string]any{"standard": map[string]any{"provider": "github", "cpu": 2, "memory": "4Gi", "timeout_class": "6h"}},
+		"job_shapes":      map[string]any{"standard": map[string]any{"provider": "github", "cpu": 2, "memory": "4Gi", "timeout_class": "6h"}},
 	}
 }
 

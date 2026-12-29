@@ -82,7 +82,7 @@ func (p pjPolicy) Shared(ctx context.Context) (*projectpolicy.Policy, bool, erro
 		}
 		profiles[name] = map[string]any{"provider": prov, "cpu": 1, "memory": "2Gi", "timeout_class": "1h", "allow_repos": byProvider[prov]}
 	}
-	doc["profiles"] = profiles
+	doc["job_shapes"] = profiles
 	doc["image_catalog"] = map[string]any{"entries": []any{map[string]any{
 		"name": pjEntry, "default": true,
 		"source": map[string]any{"kind": "dockerfile", "repo": "acme/app", "path": ".fugaro/app.Dockerfile"},

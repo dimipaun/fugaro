@@ -270,7 +270,7 @@ func (p *proxyUpstream) answerWith(status int, body string) {
 func proxyPolicyDoc(t *testing.T) string {
 	t.Helper()
 	return `{
-		"version": 9,
+		"version": 16,
 		"budget": ` + testBudgetDoc + `,
 		"allow_repos": ["` + testCanonical(t, testBitbucketRepo) + `"],
 		"accounts": {"default": {"allow_repos": ["` + testCanonical(t, testBitbucketRepo) + `"]}},
@@ -1846,7 +1846,7 @@ func proxyRecordedHostPolicyDoc(t *testing.T) string {
 	canonical := testCanonical(t, testBitbucketRepo)
 	host := "bitbucket/" + proxyHostLikeWorkspace + "/*"
 	return `{
-		"version": 9,
+		"version": 16,
 		"budget": ` + testBudgetDoc + `,
 		"allow_repos": ["` + canonical + `"],
 		"accounts": {"default": {"allow_repos": ["` + canonical + `"]}},
@@ -1912,7 +1912,7 @@ func proxyReviewPolicyDoc(t *testing.T) string {
 	t.Helper()
 	both := `["` + testCanonical(t, testBitbucketRepo) + `", "` + testCanonical(t, proxySiblingRepo) + `"]`
 	return `{
-		"version": 9,
+		"version": 16,
 		"budget": ` + testBudgetDoc + `,
 		"allow_repos": ` + both + `,
 		"accounts": {
@@ -1949,14 +1949,14 @@ func proxySharedCodingPolicyDoc(t *testing.T) string {
 		profiles += `, "` + sharedCodingProfile + `": ` + body
 	}
 	return `{
-		"version": 9,
+		"version": 16,
 		"budget": ` + testBudgetDoc + `,
 		"allow_repos": ` + both + `,
 		"accounts": {
 			"default": {"allow_repos": ` + both + `},
 			"` + testReviewAccount + `": {"allow_repos": ` + both + `}
 		},
-		"profiles": {` + profiles + `},
+		"job_shapes": {` + profiles + `},
 		"credentials": {"fallback": "auto"},
 		"bitbucket_token": {"allow_repos": ` + both + `, "proxy": true}
 	}`
@@ -2772,7 +2772,7 @@ func TestBitbucketProxyRechecksThePublishedAdmission(t *testing.T) {
 			// top-level list is the one thing that dropped it, so what refuses
 			// the call below is this check and not another gate of the route.
 			s.policy.shared = decodeTestPolicy(t, `{
-				"version": 9,
+				"version": 16,
 				"budget": `+testBudgetDoc+`,
 				"allow_repos": [],
 				"accounts": {"default": {"allow_repos": ["`+canonical+`"]}},

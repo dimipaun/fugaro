@@ -243,7 +243,7 @@ func TestImageMapSetWritesProviderKey(t *testing.T) {
 func TestImageMapSetTakesAnAdmittedOtherProvider(t *testing.T) {
 	f := catalogFixture(t)
 	f.budget.DB.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"allow_repos":["bitbucket/acme/app"]}`))
+	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":16,"allow_repos":["bitbucket/acme/app"]}`))
 
 	if _, _, err := execute(t, "image", "map", "set", "bitbucket/acme/app", "tools"); err != nil {
 		t.Fatalf("image map set bitbucket/acme/app: %v", err)
@@ -264,7 +264,7 @@ func TestImageMapSetMigratesALegacyMapFirst(t *testing.T) {
 	f := newCloudFixture(t)
 	// The harness admits every repository; the name nothing carries over is one the allow-list leaves out.
 	f.budget.DB.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"allow_repos":["bitbucket/acme/sandbox","github/acme/app"]}`))
+	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":16,"allow_repos":["bitbucket/acme/sandbox","github/acme/app"]}`))
 	f.appendConfig(t, "  acme/sandbox: { provider: bitbucket, workflows: [web] }\n")
 	f.appendConfig(t, catalogYAML)
 	f.appendConfig(t, "image_map:\n  acme/sandbox: base\n  acme/ghost: base\n")
@@ -297,7 +297,7 @@ func TestImageMapSetMigratesALegacyMapFirst(t *testing.T) {
 func TestImageMapSetCarriesThePublishedMapIn(t *testing.T) {
 	f := catalogFixture(t)
 	f.budget.DB.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":11,"repo_images":{"bitbucket/acme/sandbox":"base"}}`))
+	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":16,"repo_images":{"bitbucket/acme/sandbox":"base"}}`))
 
 	_, errOut, err := execute(t, "image", "map", "set", "acme/app", "tools")
 	if err != nil {
@@ -372,7 +372,7 @@ func TestImageMapSetRefusesUnenrolled(t *testing.T) {
 	f := catalogFixture(t)
 	// The harness admits every repository; the key at another provider is one the allow-list leaves out.
 	f.budget.DB.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"allow_repos":["github/acme/app"]}`))
+	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":16,"allow_repos":["github/acme/app"]}`))
 	path := os.Getenv("FUGARO_CONFIG")
 	before := readFileString(t, path)
 	for _, arg := range []string{"acme/other", "gitlab/acme/app", "bitbucket/acme/app"} {

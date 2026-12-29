@@ -107,6 +107,11 @@ func TestMigrateFromTheOldestNodePreservesHandEditedAllowList(t *testing.T) {
 	}
 }
 
+// renamedProfiles is a fixture's node with the key version 16 renames, by hand.
+func renamedProfiles(raw []byte) []byte {
+	return bytes.Replace(raw, []byte(`"profiles":`), []byte(`"job_shapes":`), 1)
+}
+
 // TestMigrateEditsOnlyTheBytesItWrites: the steps edit the node in place,
 // so the migration is the owner's document with one field written and not a
 // re-encoding of it. Decoding into a map and marshalling it again would sort
@@ -122,9 +127,9 @@ func TestMigrateEditsOnlyTheBytesItWrites(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate = %v", err)
 	}
-	want := bytes.Replace(raw, []byte(`"version": 3`), []byte(fmt.Sprintf(`"version": %d`, Version)), 1)
+	want := renamedProfiles(bytes.Replace(raw, []byte(`"version": 3`), []byte(fmt.Sprintf(`"version": %d`, Version)), 1))
 	if !bytes.Equal(migrated, want) {
-		t.Errorf("the migrated node is not the node with its version rewritten:\n got %s\nwant %s", migrated, want)
+		t.Errorf("the migrated node is not the node with its version and the renamed key rewritten:\n got %s\nwant %s", migrated, want)
 	}
 	// The unmodelled block comes back with its own bytes, including the & and
 	// < a re-encoding would write as escapes: that is the difference between
@@ -159,9 +164,9 @@ func TestMigrateRoundTripsThroughTheStrictReader(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("the migrated node does not decode: (%v, %v)", found, err)
 	}
-	// The fixture with its version rewritten by hand is what "nothing but the
-	// version changed" means, and the strict reader is the judge of it.
-	hand := bytes.Replace(raw, []byte(`"version": 3`), []byte(fmt.Sprintf(`"version": %d`, Version)), 1)
+	// The fixture with its version and key rewritten by hand is what "nothing
+	// else changed" means, and the strict reader is the judge of it.
+	hand := renamedProfiles(bytes.Replace(raw, []byte(`"version": 3`), []byte(fmt.Sprintf(`"version": %d`, Version)), 1))
 	want, found, err := Decode(hand)
 	if err != nil || !found {
 		t.Fatalf("the hand-rewritten fixture does not decode: (%v, %v)", found, err)
@@ -270,8 +275,8 @@ func TestMigrateRefusesAMalformedNodeUntouched(t *testing.T) {
 // and not its own.
 func TestMigrateCurrentIsANoOp(t *testing.T) {
 	for _, raw := range [][]byte{
-		[]byte(`{"version":15,"budget":{"mode":"enforce"},"allow_repos":["github/owner/repo-a"]}`),
-		[]byte(`{"version":15,"allow_repos":["nope"]}`),
+		[]byte(`{"version":16,"budget":{"mode":"enforce"},"allow_repos":["github/owner/repo-a"]}`),
+		[]byte(`{"version":16,"allow_repos":["nope"]}`),
 	} {
 		migrated, changes, err := Migrate(raw)
 		if err != nil {
@@ -513,7 +518,7 @@ func TestMigrateWritesTheMarkerOnlyWhereItIsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate = %v", err)
 	}
-	if len(changes) != 11 || changes[0].Changed != "the version field: 4 to 5" || changes[1].Changed != "the version field: 5 to 6" || changes[2].Changed != "the version field: 6 to 7" || changes[3].Changed != "the version field: 7 to 8" || changes[4].Changed != "the version field: 8 to 9" || changes[5].Changed != "the version field: 9 to 10" || changes[6].Changed != "the version field: 10 to 11" || changes[7].Changed != "the version field: 11 to 12" || changes[8].Changed != "the version field: 12 to 13" || changes[9].Changed != "the version field: 13 to 14" || changes[10].Changed != "the version field: 14 to 15" {
+	if len(changes) != 12 || changes[0].Changed != "the version field: 4 to 5" || changes[1].Changed != "the version field: 5 to 6" || changes[2].Changed != "the version field: 6 to 7" || changes[3].Changed != "the version field: 7 to 8" || changes[4].Changed != "the version field: 8 to 9" || changes[5].Changed != "the version field: 9 to 10" || changes[6].Changed != "the version field: 10 to 11" || changes[7].Changed != "the version field: 11 to 12" || changes[8].Changed != "the version field: 12 to 13" || changes[9].Changed != "the version field: 13 to 14" || changes[10].Changed != "the version field: 14 to 15" || changes[11].Changed != "the version field: 15 to 16" {
 		t.Fatalf("changes = %+v, want the step to report the version field alone: no pool of this node needed a marker, and none of them crosses the two halves", changes)
 	}
 	if !slices.Contains(changes[0].Kept, "craft_pools") {
@@ -581,16 +586,13 @@ func TestShapeFreeStepsOnlyMoveTheNumber(t *testing.T) {
 // walk that carries an installation's published node across it must be what
 // `fugaro update`'s policy stage runs rather than a republish.
 //
-// Three things are pinned, and each is one the release's safety turns on:
+// Two things are pinned, and each is one the release's safety turns on:
 // the step's own bytes (a version-10 node carrying members of every kind comes
 // back with the number moved and no other byte touched, so nothing the owner
 // edited into the node is lost and no member a version-10 release wrote changes
-// meaning), the walk (Migrate carries a version-10 node all the way to this
-// release's Version, which is what the update's policy stage does in place),
-// and the tolerance the shape-free step buys (ReadsVersion(10): a reader of
-// this release reads a node one version behind as it stands, so the image
-// builds and the stages between them cannot leave a launcher reading a node it
-// refuses). The version-11 node also names its release, because the refusal an
+// meaning) and the walk (Migrate carries a version-10 node all the way to this
+// release's Version, which is what the update's policy stage does in place).
+// The version-11 node also names its release, because the refusal an
 // older CLI prints quotes it: a bump with no row sends an operator to a release
 // they already run.
 func TestMigrateToTheIdentityVersionIsShapeFree(t *testing.T) {
@@ -599,9 +601,6 @@ func TestMigrateToTheIdentityVersionIsShapeFree(t *testing.T) {
 	}
 	if !shapeFreeSteps[10] {
 		t.Fatal("shapeFreeSteps has no row for version 10: version 11 adds no member, so the step from 10 moves the number and nothing else")
-	}
-	if !ReadsVersion(10) {
-		t.Error("ReadsVersion(10) = false: a version-10 node is a version-11 node in everything but the number, so a reader of this release reads it as it stands and the update's window is not a refusal")
 	}
 	if rel, ok := VersionRelease(11); !ok || rel != "0.30.0" {
 		t.Errorf("VersionRelease(11) = (%q, %v), want 0.30.0: an older CLI's refusal names the release that introduced the version on the node", rel, ok)
@@ -629,10 +628,10 @@ func TestMigrateToTheIdentityVersionIsShapeFree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate(a version-10 node) = %v, want the walk to carry it: the update's policy stage rewrites the node in place", err)
 	}
-	if len(changes) != 5 || changes[0].From != 10 || changes[0].To != 11 || changes[1].From != 11 || changes[1].To != 12 || changes[2].From != 12 || changes[2].To != 13 || changes[3].From != 13 || changes[3].To != 14 || changes[4].From != 14 || changes[4].To != 15 {
-		t.Fatalf("Migrate(a version-10 node) reported %+v, want the walk to this release: the step from 10, the step from 11, the step from 12, the step from 13 and the step from 14", changes)
+	if len(changes) != 6 || changes[0].From != 10 || changes[0].To != 11 || changes[1].From != 11 || changes[1].To != 12 || changes[2].From != 12 || changes[2].To != 13 || changes[3].From != 13 || changes[3].To != 14 || changes[4].From != 14 || changes[4].To != 15 || changes[5].From != 15 || changes[5].To != 16 {
+		t.Fatalf("Migrate(a version-10 node) reported %+v, want the walk to this release: the step from 10, the step from 11, the step from 12, the step from 13, the step from 14 and the step from 15", changes)
 	}
-	wantWalk := []byte(strings.Replace(strings.Replace(strings.Replace(strings.Replace(string(want), `"version": 11`, `"version": 12`, 1), `"version": 12`, `"version": 13`, 1), `"version": 13`, `"version": 14`, 1), `"version": 14`, `"version": 15`, 1))
+	wantWalk := []byte(strings.Replace(string(want), `"version": 11`, fmt.Sprintf(`"version": %d`, Version), 1))
 	if !bytes.Equal(migrated, wantWalk) {
 		t.Errorf("Migrate(a version-10 node) = %s, want the node with its number moved", migrated)
 	}
@@ -660,19 +659,14 @@ func TestMigrateToTheIdentityVersionIsShapeFree(t *testing.T) {
 // one a step meets, and the test pins both sides of that: the step's own bytes
 // (a version-11 node carrying a pause block and members of every kind comes
 // back with the number moved and the block untouched, so nothing the owner set
-// changes), the walk, the tolerance the shape-free step buys (ReadsVersion(11):
-// the image builds and the stages between them cannot leave a reader of this
-// release meeting a node it refuses), and the row a refusal quotes for the
-// version the step writes (`VersionSince[12]`).
+// changes), the walk, and the row a refusal quotes for the version the step
+// writes (`VersionSince[12]`).
 func TestMigrateToThePauseVersionIsShapeFree(t *testing.T) {
 	if Version < 12 {
 		t.Fatalf("Version = %d, below the version 12 this test is about (the pause switch, R11)", Version)
 	}
 	if !shapeFreeSteps[11] {
 		t.Fatal("shapeFreeSteps has no row for version 11: version 12 adds a member a node need not state, so the step from 11 moves the number and nothing else")
-	}
-	if !ReadsVersion(11) {
-		t.Error("ReadsVersion(11) = false: a version-11 node is a version-12 node in everything but the number, so a reader of this release reads it as it stands and the update's window is not a refusal")
 	}
 	if rel, ok := VersionRelease(12); !ok || rel != "0.36.0" {
 		t.Errorf("VersionRelease(12) = (%q, %v), want 0.36.0: the refusal a service of the release behind prints names the release that introduced the version on the node", rel, ok)
@@ -707,7 +701,7 @@ func TestMigrateToThePauseVersionIsShapeFree(t *testing.T) {
 	if len(changes) < 1 || changes[0].From != 11 || changes[0].To != 12 || changes[len(changes)-1].To != Version {
 		t.Fatalf("Migrate(a version-11 node) reported %+v, want the walk to this release: the step from 11 and every step above it to %d", changes, Version)
 	}
-	wantWalk := []byte(strings.Replace(strings.Replace(strings.Replace(string(want), `"version": 12`, `"version": 13`, 1), `"version": 13`, `"version": 14`, 1), `"version": 14`, `"version": 15`, 1))
+	wantWalk := []byte(strings.Replace(string(want), `"version": 12`, fmt.Sprintf(`"version": %d`, Version), 1))
 	if !bytes.Equal(migrated, wantWalk) {
 		t.Errorf("Migrate(a version-11 node) = %s, want the node with its number moved", migrated)
 	}
@@ -725,5 +719,50 @@ func TestMigrateToThePauseVersionIsShapeFree(t *testing.T) {
 	}
 	if p.Pause.WaitInJob != "2m" {
 		t.Errorf("wait_in_job = %q, want the written 2m: the step must not touch the block", p.Pause.WaitInJob)
+	}
+}
+
+// TestMigrateV15ToV16RenamesProfiles: the step renames the one top-level key
+// and moves the number; every other byte is the owner's, a nested "profiles"
+// and a profile named profiles included (docs/rename-profile, P1).
+func TestMigrateV15ToV16RenamesProfiles(t *testing.T) {
+	const tail = `"allow_repos": ["github/acme/app"], "future_release_block": {"profiles": "a & b <c>"}}`
+	const shapes = `{"standard": {"cpu": 2, "memory": "4Gi"},  "profiles": {"cpu": 4, "memory": "8Gi"}}`
+	for _, tc := range []struct{ name, raw, want string }{
+		{"a node with profiles", `{ "version": 15, "profiles" : ` + shapes + `, ` + tail, `{ "version": 16, "job_shapes" : ` + shapes + `, ` + tail},
+		{"the key before the version", `{"profiles": ` + shapes + `, "version": 15, ` + tail, `{"job_shapes": ` + shapes + `, "version": 16, ` + tail},
+		{"an escaped key", `{"version": 15, "pro\u0066iles": ` + shapes + `, ` + tail, `{"version": 16, "job_shapes": ` + shapes + `, ` + tail},
+		{"a node with none", `{"version": 15, ` + tail, `{"version": 16, ` + tail},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, changes, err := Migrate([]byte(tc.raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tc.want {
+				t.Errorf("got\n%s\nwant\n%s", got, tc.want)
+			}
+			if len(changes) != 1 || changes[0].From != 15 || changes[0].To != 16 || changes[0].Note != "" {
+				t.Errorf("changes = %+v, want the one step from 15 to 16 with no note", changes)
+			}
+			// What the credentials service serves until the node itself is moved.
+			p, _, err := DecodeCarriedForwardShapeFree([]byte(tc.raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := strings.Contains(tc.want, "job_shapes"); want != (len(p.Profiles) == 2) {
+				t.Errorf("the carried node has job shapes %v, want both of them: %v", p.ProfileNames(), want)
+			}
+		})
+	}
+	if ReadsVersion(15) {
+		t.Error("ReadsVersion(15) = true: a strict reader would find no job shapes in a node that says profiles")
+	}
+	both := []byte(`{"version": 15, "profiles": ` + shapes + `, "job_shapes": ` + shapes + `}`)
+	if got, _, err := Migrate(both); err == nil || !strings.Contains(err.Error(), "profiles") || !strings.Contains(err.Error(), "job_shapes") || !bytes.Equal(got, both) {
+		t.Errorf("a node with both keys: %s, %v, want it untouched and refused naming both", got, err)
+	}
+	if _, _, err := Migrate([]byte(`{"version": 15, "Profiles": ` + shapes + `}`)); err == nil {
+		t.Error("a node that spells the key Profiles was migrated: its job shapes would be read as none")
 	}
 }

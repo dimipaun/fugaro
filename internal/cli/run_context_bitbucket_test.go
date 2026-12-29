@@ -25,9 +25,9 @@ func bbPolicy(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return `{"version":9,"allow_repos":["bitbucket/workspace-a/*"],"bitbucket_token":{"allow_repos":["bitbucket/workspace-a/*"],"proxy":true},"workflow_images":{"` +
+	return `{"version":16,"allow_repos":["bitbucket/workspace-a/*"],"bitbucket_token":{"allow_repos":["bitbucket/workspace-a/*"],"proxy":true},"workflow_images":{"` +
 		strings.ReplaceAll(key, "/", "%2F") + `":"` + projectJobMappedEntry + `"},` +
-		`"profiles":{"standard":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
+		`"job_shapes":{"standard":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
 }
 
 func bbContextSpec(entries ...string) *task.Spec {
@@ -76,7 +76,7 @@ func TestContextReposRefusalBitbucketNeedsTheProxy(t *testing.T) {
 // allow_repos.
 func TestContextReposRefusalBitbucketMustBeAdmitted(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
-	publishPolicy(t, f, `{"version":9,"allow_repos":["bitbucket/workspace-a/repo-a"],"bitbucket_token":{"allow_repos":["bitbucket/workspace-a/*"],"proxy":true}}`)
+	publishPolicy(t, f, `{"version":16,"allow_repos":["bitbucket/workspace-a/repo-a"],"bitbucket_token":{"allow_repos":["bitbucket/workspace-a/*"],"proxy":true}}`)
 	env := fileEnv(t, f.cloudFixture)
 	slug, spec := mustSlug("bitbucket", proxiedRepo), bbContextSpec(bbContextRepo)
 	err := launchPolicyGates(context.Background(), env, slug, spec, "app", false, false, io.Discard)
@@ -136,7 +136,7 @@ func TestContextReposRefusalBitbucketNeedsTheBlock(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newLaunchBudget(t, "enforce")
-			publishPolicy(t, f, `{"version":9,`+w+tc.block+`}`)
+			publishPolicy(t, f, `{"version":16,`+w+tc.block+`}`)
 			env := fileEnv(t, f.cloudFixture)
 			err := launchPolicyGates(context.Background(), env, mustSlug("bitbucket", proxiedRepo), bbContextSpec(bbContextRepo), "app", false, false, io.Discard)
 			fits(t, err)
@@ -263,7 +263,7 @@ func TestRunContextRefBitbucketLaunchResolvesOnBitbucket(t *testing.T) {
 func TestFanOutMixedProvidersReadNoContextRef(t *testing.T) {
 	f := changeSetFixture(t)
 	addProxiedRepo(t, f, releasePolicy, proxiedBlock, true)
-	publishPolicy(t, f, `{"version":9,"allow_repos":["github/acme/*","bitbucket/workspace-a/*"]}`)
+	publishPolicy(t, f, `{"version":16,"allow_repos":["github/acme/*","bitbucket/workspace-a/*"]}`)
 	setMaxParallel(t, 5)
 	kinds := fanOutKinds(t)
 	_, _, err := fanOutRun(t, "--repo", "acme/app", "--repo", proxiedRepo, "--context", "acme/lib@main", "# Task: T")

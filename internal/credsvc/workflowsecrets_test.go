@@ -1951,7 +1951,7 @@ func TestRepoFilesReadsWithATypedBitbucketToken(t *testing.T) {
 				client:  srv.Client(),
 				baseURL: srv.URL + "/2.0",
 			}
-			pol := decodeTestPolicy(t, `{"version": 9, "budget": `+testBudgetDoc+`,
+			pol := decodeTestPolicy(t, `{"version": 16, "budget": `+testBudgetDoc+`,
 				"allow_repos": ["`+bitbucketRepo+`"],
 				"bitbucket_tokens": {"entries": [{"name": "`+config.BitbucketTokenKey("ws")+`", "type": "workspace", "coverage": ["`+tc.coverage+`"]}]}}`)
 			_, err := r.Read(context.Background(), RepoFileQuery{
@@ -1990,7 +1990,7 @@ func readBitbucketFileWith(t *testing.T, legacy, typed bool, status bbtokens.Sta
 		client:  srv.Client(),
 		baseURL: srv.URL + "/2.0",
 	}
-	pol := decodeTestPolicy(t, `{"version": 9, "budget": `+testBudgetDoc+`,
+	pol := decodeTestPolicy(t, `{"version": 16, "budget": `+testBudgetDoc+`,
 		"allow_repos": ["`+bitbucketRepo+`"],
 		"bitbucket_tokens": {"entries": [`+entries+`]}}`)
 	if _, err := r.Read(context.Background(), RepoFileQuery{

@@ -139,7 +139,7 @@ func personCheckSvc(t *testing.T, mutate ...func(*svc, *Config)) (*svc, *checkFa
 		t.Fatal(err)
 	}
 	bbc := testCanonical(t, checkBBRepo)
-	doc := `{"version": 9, "budget": ` + testBudgetDoc + `,
+	doc := `{"version": 16, "budget": ` + testBudgetDoc + `,
 		"allow_repos": ["` + gh + `", "` + bbc + `"],
 		"accounts": {"default": {"allow_repos": ["` + gh + `"]}},
 		"credentials": {"fallback": "auto"},
@@ -227,7 +227,7 @@ func TestPersonCheckReportsAppPermissions(t *testing.T) {
 	}
 	// An App that is not installed is an answer.
 	s3, _, _ := personCheckSvc(t, func(_ *svc, cfg *Config) {
-		cfg.Policy = &fakePolicy{shared: decodeTestPolicy(t, `{"version":9,"budget":`+testBudgetDoc+`,"allow_repos":["github/acme/ghost"],"credentials":{"fallback":"auto"}}`), sharedFound: true}
+		cfg.Policy = &fakePolicy{shared: decodeTestPolicy(t, `{"version":16,"budget":`+testBudgetDoc+`,"allow_repos":["github/acme/ghost"],"credentials":{"fallback":"auto"}}`), sharedFound: true}
 	})
 	resp, body = s3.personCheckCall(t, appCheckReq("acme/ghost"), s3.personToken(testPersonAccount))
 	if in := checkAnswer(t, resp, body).Installation; in == nil || in.Installed || !strings.Contains(in.Problem, "not installed") {
@@ -409,7 +409,7 @@ func bbListSvc(t *testing.T, allow string, tokens ...[2]string) (*svc, *checkFak
 		if err != nil {
 			t.Fatal(err)
 		}
-		doc := `{"version": 9, "budget": ` + testBudgetDoc + `,
+		doc := `{"version": 16, "budget": ` + testBudgetDoc + `,
 			"allow_repos": ["` + allow + `"],
 			"credentials": {"fallback": "auto"},
 			"bitbucket_tokens": ` + string(raw) + legacy + `}`

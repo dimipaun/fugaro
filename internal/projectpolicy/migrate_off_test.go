@@ -25,7 +25,7 @@ import (
 // offNode is such a node, written with the spacing and the members a published
 // node carries: the block no release of this CLI models is there so the step's
 // byte-for-byte promise can be pinned rather than argued.
-const offNode = `{"version": 15, "budget": {"mode": "off", "per_run_usd": 5}, "allow_repos": ["github/owner/repo-a"], "future_release_block": {"escaped": "a & b <c>"}}`
+const offNode = `{"version": 16, "budget": {"mode": "off", "per_run_usd": 5}, "allow_repos": ["github/owner/repo-a"], "future_release_block": {"escaped": "a & b <c>"}}`
 
 // TestThePolicyMigrationRewritesOffInPlace: a published node that says the word
 // is the node of F22 — the migration used to key on the version, so nothing
@@ -142,7 +142,7 @@ func TestAMigratedNodeIsAValidVersion10Node(t *testing.T) {
 // member and nothing beside it: a migration that re-derived a budget block would
 // be writing a policy the owner did not publish.
 func TestAnOffNodeStillLoadsForTheMigration(t *testing.T) {
-	raw := []byte(`{"version": 15, "budget": {"mode": "off", "per_run_usd": 5, "allowed_models": ["claude-sonnet-5"]}, "allow_repos": ["github/owner/repo-a"]}`)
+	raw := []byte(`{"version": 16, "budget": {"mode": "off", "per_run_usd": 5, "allowed_models": ["claude-sonnet-5"]}, "allow_repos": ["github/owner/repo-a"]}`)
 
 	migrated, changes, err := Migrate(raw)
 	if err != nil {
@@ -169,7 +169,7 @@ func TestAnOffNodeStillLoadsForTheMigration(t *testing.T) {
 // pauseOffNode is the other spelling the step above reaches: a node whose pause
 // block turns pausing off the way version 12 spelled it. The unmodelled block is
 // there for the byte-for-byte promise, as in offNode.
-const pauseOffNode = `{"version": 15, "pause": {"mode": "off", "wait_in_job": "5m"}, "allow_repos": ["github/owner/repo-a"], "future_release_block": {"escaped": "a & b <c>"}}`
+const pauseOffNode = `{"version": 16, "pause": {"mode": "off", "wait_in_job": "5m"}, "allow_repos": ["github/owner/repo-a"], "future_release_block": {"escaped": "a & b <c>"}}`
 
 // TestThePauseSwitchIsRewrittenInPlace: `mode: off` and `on_exhausted: [halt]`
 // are one policy — the service halts rather than suspends either way (D3853) —
@@ -245,7 +245,7 @@ func TestThePauseSwitchIsRewrittenInPlace(t *testing.T) {
 // the member out and leaves the block's other members where they are. The block
 // then reads exactly as OnExhaustedSteps answers for one that states nothing.
 func TestThePauseSwitchIsDroppedWhereItSaidOn(t *testing.T) {
-	raw := []byte(`{"version": 15, "pause": {"mode": "on", "min_pause": "10m", "max_pause": "2h"}, "allow_repos": ["github/owner/repo-a"]}`)
+	raw := []byte(`{"version": 16, "pause": {"mode": "on", "min_pause": "10m", "max_pause": "2h"}, "allow_repos": ["github/owner/repo-a"]}`)
 
 	migrated, changes, err := Migrate(raw)
 	if err != nil {
@@ -277,7 +277,7 @@ func TestThePauseSwitchIsDroppedWhereItSaidOn(t *testing.T) {
 // version behind, because Migrate runs the at-version steps after the chain has
 // carried it over. A node the middle of the walk leaves at an earlier version is
 // the case the at-version step exists for rather than a step across two: the
-// step from 13 is shape-free (shapeFreeSteps), so the switch travels over it
+// steps from 14 leave the pause block alone, so the switch travels over it
 // untouched and is retired here.
 func TestThePauseSwitchIsReachedThroughTheWalk(t *testing.T) {
 	raw := []byte(`{"version": 14, "pause": {"mode": "off"}, "allow_repos": ["github/owner/repo-a"]}`)
@@ -286,8 +286,8 @@ func TestThePauseSwitchIsReachedThroughTheWalk(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate = %v", err)
 	}
-	if len(changes) != 2 {
-		t.Fatalf("changes = %+v, want the version move and the step that retires the switch", changes)
+	if len(changes) != Version-14+1 {
+		t.Fatalf("changes = %+v, want the version moves and the step that retires the switch", changes)
 	}
 	if last := changes[len(changes)-1]; last.From != Version || last.To != Version {
 		t.Errorf("the last step is reported as %d to %d, want the one that runs at version %d", last.From, last.To, Version)

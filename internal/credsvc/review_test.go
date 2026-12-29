@@ -636,7 +636,7 @@ func testPolicyDocOneProfile(name string, accounts ...string) string {
 		profiles += `, "` + name + `": ` + body
 	}
 	return `{
-		"version": 9,
+		"version": 16,
 		"budget": ` + testBudgetDoc + `,
 		"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"],
 		"accounts": {
@@ -644,7 +644,7 @@ func testPolicyDocOneProfile(name string, accounts ...string) string {
 			"` + testAccount + `": {"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"]},
 			"` + config.AnthropicKeyAccount + `": {"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"]}
 		},
-		"profiles": {` + profiles + `},
+		"job_shapes": {` + profiles + `},
 		"credentials": {"fallback": "auto"}
 	}`
 }
@@ -737,14 +737,14 @@ func testPolicyDocProfilesNameBoth(project string) string {
 		profiles += `, "` + sharedCodingProfile + `": ` + body
 	}
 	return `{
-		"version": 9,
+		"version": 16,
 		"budget": ` + testBudgetDoc + `,
 		"allow_repos": ` + project + `,
 		"accounts": {
 			"default": {"allow_repos": ` + both + `},
 			"` + testAccount + `": {"allow_repos": ` + both + `}
 		},
-		"profiles": {` + profiles + `},
+		"job_shapes": {` + profiles + `},
 		"credentials": {"fallback": "auto"}
 	}`
 }

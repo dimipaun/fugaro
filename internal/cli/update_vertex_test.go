@@ -115,7 +115,7 @@ func vertexPolicyNode(t *testing.T, repos ...string) map[string]any {
 	return map[string]any{
 		"version":     projectpolicy.Version,
 		"allow_repos": canon,
-		"profiles": map[string]any{
+		"job_shapes": map[string]any{
 			projectpolicy.DefaultProfileName: map[string]any{
 				"provider": "bitbucket", "cpu": 2, "memory": "8Gi", "timeout_class": "6h",
 				"allow_repos": canon,

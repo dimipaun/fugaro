@@ -44,7 +44,7 @@ func enginesOtherProject(t *testing.T) (aurora *cloudFixture, other *testutil.Bu
 }
 
 func publishEnginesTo(b *testutil.Budget, body string) {
-	b.DB.Set(projectpolicy.PathShared(), json.RawMessage(withLaunchJob(`{"version":9,"allow_repos":["*"],`+body+`}`)))
+	b.DB.Set(projectpolicy.PathShared(), json.RawMessage(withLaunchJob(`{"version":16,"allow_repos":["*"],`+body+`}`)))
 }
 
 func TestEnginesSetReadsTheEditedProjectsNode(t *testing.T) {

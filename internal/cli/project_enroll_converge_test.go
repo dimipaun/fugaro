@@ -1016,7 +1016,7 @@ func TestReposAddNeedsNoTerminal(t *testing.T) {
 	n := addPolicyNode()
 	reach := map[string]any{"allow_repos": []string{"github/owner/repo-a"}}
 	n["accounts"] = map[string]any{config.AnthropicKeyAccount: reach, config.ProviderKeyAccount: reach}
-	n["profiles"] = map[string]any{"standard": map[string]any{"cpu": 2, "memory": "8Gi"}}
+	n["job_shapes"] = map[string]any{"standard": map[string]any{"cpu": 2, "memory": "8Gi"}}
 	r.db.Set(projectpolicy.PathShared(), n)
 	enrolAsksNothing(t, r)
 	// The run writes verifier_accounts into the config itself: not the

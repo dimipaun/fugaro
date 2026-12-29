@@ -79,7 +79,7 @@ func newLaunchBudgetWith(t *testing.T, mode string, members ...string) *launchBu
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releasePolicy)
 	// The seeds above replace the config subtree newCloudFixture published the
 	// migrated project's policy into.
-	publishPolicy(t, f, `{"version":9,"allow_repos":["github/acme/*"]}`)
+	publishPolicy(t, f, `{"version":16,"allow_repos":["github/acme/*"]}`)
 	return f
 }
 
@@ -261,7 +261,7 @@ func TestLaunchReadsThePolicyOnce(t *testing.T) {
 	f := newOffModeBudget(t)
 	setBudgetBlock(t, os.Getenv("FUGARO_CONFIG"), "budget: { mode: off, per_run_usd: 5, rtdb_url: "+f.db.URL+", token_signer: "+testSigner+
 		", firebase_api_key: "+settingsFakeAPIKey+" }\n")
-	publishPolicy(t, f, `{"version":9,"budget":{"mode":"enforce","per_run_usd":5},"allow_repos":["*"]}`)
+	publishPolicy(t, f, `{"version":16,"budget":{"mode":"enforce","per_run_usd":5},"allow_repos":["*"]}`)
 	if _, _, err := runBudget(t); err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestLaunchRefusesADeniedPolicyRead(t *testing.T) {
 	setBudgetBlock(t, os.Getenv("FUGARO_CONFIG"), "budget: { mode: off, per_run_usd: 5, rtdb_url: "+f.db.URL+", token_signer: "+testSigner+
 		", firebase_api_key: "+settingsFakeAPIKey+" }\n")
 	f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	f.db.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"budget":{"mode":"enforce","per_run_usd":5}}`))
+	f.db.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":16,"budget":{"mode":"enforce","per_run_usd":5}}`))
 	f.db.DenyRead(projectpolicy.PathShared())
 	_, _, err := runBudget(t)
 	if err == nil || ExitCode(err) != ExitUserError {
@@ -324,7 +324,7 @@ func TestLaunchNamesAMisspeltAllowListAndAdmitsNothing(t *testing.T) {
 	setBudgetBlock(t, os.Getenv("FUGARO_CONFIG"), "budget: { mode: off, per_run_usd: 5, rtdb_url: "+f.db.URL+", token_signer: "+testSigner+
 		", firebase_api_key: "+settingsFakeAPIKey+" }\n")
 	f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	f.db.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"allow_repo":["acme/*"]}`))
+	f.db.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":16,"allow_repo":["acme/*"]}`))
 	_, errOut, err := runBudget(t)
 	if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "allow_repos is empty") {
 		t.Fatalf("err = %v, want the empty allow-list refused", err)
@@ -346,7 +346,7 @@ func TestLaunchNamesAMisspeltAllowListAndAdmitsNothing(t *testing.T) {
 // for a policy he wrote himself.
 func TestLaunchClassifiesAMalformedPolicyAsTheUsersOwnError(t *testing.T) {
 	for name, node := range map[string]string{
-		"a budget the decoder refuses": `{"version":9,"budget":{"mode":"nonsense"}}`,
+		"a budget the decoder refuses": `{"version":16,"budget":{"mode":"nonsense"}}`,
 		"a node with no version":       `{"budget":{"mode":"enforce"}}`,
 		"not a JSON object":            `["budget"]`,
 	} {
@@ -913,15 +913,15 @@ const proxiedServiceURL = "https://fugaro-credentials-abc-uc.a.run.app"
 // proxy: true — the ONE source of that half (G15), and the pair that makes a
 // run of the repository proxied.
 const proxiedBlock = "credentials_service: { url: " + proxiedServiceURL + " }\n"
-const proxiedPolicy = `{"version":9,"allow_repos":["bitbucket/workspace-a/repo-a"],"bitbucket_token":{"allow_repos":["bitbucket/workspace-a/repo-a"],"proxy":true}}`
-const notProxiedPolicy = `{"version":9,"allow_repos":["bitbucket/workspace-a/repo-a"],"bitbucket_token":{"allow_repos":["bitbucket/workspace-a/repo-a"],"proxy":false}}`
+const proxiedPolicy = `{"version":16,"allow_repos":["bitbucket/workspace-a/repo-a"],"bitbucket_token":{"allow_repos":["bitbucket/workspace-a/repo-a"],"proxy":true}}`
+const notProxiedPolicy = `{"version":16,"allow_repos":["bitbucket/workspace-a/repo-a"],"bitbucket_token":{"allow_repos":["bitbucket/workspace-a/repo-a"],"proxy":false}}`
 
 // proxiedPolicyOtherRepo is a node that brokers Bitbucket access (proxy: true)
 // but names another repository in its bitbucket_token block: the launch's own
 // allow-list admits proxiedRepo, so nothing else refuses it, and what the two
 // halves of proxiedness disagree about is only whether THIS repository's runs
 // are brokered (G15's AdmitRepo, proxiedRepo's last check).
-const proxiedPolicyOtherRepo = `{"version":9,"allow_repos":["bitbucket/workspace-a/repo-a"],"bitbucket_token":{"allow_repos":["bitbucket/workspace-b/repo-b"],"proxy":true}}`
+const proxiedPolicyOtherRepo = `{"version":16,"allow_repos":["bitbucket/workspace-a/repo-a"],"bitbucket_token":{"allow_repos":["bitbucket/workspace-b/repo-b"],"proxy":true}}`
 
 // addProxiedRepo enrolls proxiedRepo in a launch fixture: the local config
 // entry (inside the repos block the fixture writes, which is why the file is

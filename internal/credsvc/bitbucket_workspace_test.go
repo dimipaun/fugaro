@@ -404,7 +404,7 @@ func wsMemberPolicyDoc(t *testing.T, repos ...string) string {
 	}
 	list := `[` + strings.Join(quoted, ", ") + `]`
 	return `{
-		"version": 9,
+		"version": 16,
 		"budget": ` + testBudgetDoc + `,
 		"allow_repos": ` + list + `,
 		"accounts": {"default": {"allow_repos": ` + list + `}},

@@ -36,7 +36,7 @@ func autoNode(t *testing.T, auto string, names ...string) string {
 	for _, name := range names {
 		block[name] = map[string]any{"allow_repos": []string{"github/acme/app"}}
 	}
-	doc := map[string]any{"version": projectpolicy.Version, "accounts": block, "allow_repos": []string{"github/acme/app"}, "profiles": policyProfiles()}
+	doc := map[string]any{"version": projectpolicy.Version, "accounts": block, "allow_repos": []string{"github/acme/app"}, "job_shapes": policyProfiles()}
 	if auto != "" {
 		doc["claude_account_auto"] = json.RawMessage(auto)
 	}
@@ -94,7 +94,7 @@ func autoNodeAdmitting(t *testing.T, auto string, repos map[string][]string) str
 	for name, list := range repos {
 		block[name] = map[string]any{"allow_repos": list}
 	}
-	doc := map[string]any{"version": projectpolicy.Version, "accounts": block, "allow_repos": []string{"github/acme/app"}, "profiles": policyProfiles()}
+	doc := map[string]any{"version": projectpolicy.Version, "accounts": block, "allow_repos": []string{"github/acme/app"}, "job_shapes": policyProfiles()}
 	if auto != "" {
 		doc["claude_account_auto"] = json.RawMessage(auto)
 	}

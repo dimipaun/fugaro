@@ -39,7 +39,7 @@ func projectEntryProvider(name, allowDataTo string) string {
 // and providers block.
 func projectEntryPolicy(budget, providers string) string {
 	return `{
-		"version": 9,
+		"version": 16,
 		"budget": ` + budget + `,
 		"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"],
 		"accounts": {
@@ -169,7 +169,7 @@ func TestTheProjectEntryIsNotReadForASlugTheAllowListDoesNotHold(t *testing.T) {
 	// The project admits only the other repository: the run's own slug no longer
 	// resolves through allow_repos, which is the state `project repos rm` leaves.
 	policyDoc := `{
-		"version": 9,
+		"version": 16,
 		"budget": ` + routedBudget(testModel, routedModel) + `,
 		"allow_repos": ["` + testOtherRepo + `"],
 		"accounts": {

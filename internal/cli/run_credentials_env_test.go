@@ -70,7 +70,7 @@ func switchPolicy(t *testing.T, mode string) string {
 		budget = `"budget":{"mode":"` + mode + `"},`
 	}
 	return mappedPolicy(t, fmt.Sprintf(`{"version":%d,"allow_repos":["*"],%s`+
-		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`,
+		`"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`,
 		projectpolicy.Version, budget), "github", "acme/app")
 }
 

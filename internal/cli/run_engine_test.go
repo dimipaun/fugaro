@@ -31,7 +31,7 @@ import (
 func publishEngines(t *testing.T, f *cloudFixture, body string) {
 	t.Helper()
 	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(withLaunchJob(
-		`{"version":9,"allow_repos":["*"],`+body+`}`)))
+		`{"version":16,"allow_repos":["*"],`+body+`}`)))
 }
 
 // runEngineRepoYAML is the file the engine launch tests check out: a
