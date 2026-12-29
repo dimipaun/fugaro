@@ -288,7 +288,7 @@ type options struct {
 // Verifier takes the assertion and the expected binding and nothing else.
 type Option func(*options)
 
-// WithPins replaces the build's pins. Tests and P8 use it; a service does not.
+// WithPins replaces the build's pins. Tests use it; a service passes DefaultPins.
 func WithPins(p Pins) Option { return func(o *options) { o.pins = p } }
 
 // WithHTTPClient is the client the key set is read with. It exists so that a
