@@ -70,8 +70,8 @@ const shutdownGrace = 20 * time.Second
 // before the bytes are in memory.
 const maxKeySetBytes = 64 << 10
 
-// expiryWarnEvery is how often one container repeats the expiry warning. The
-// alert it feeds has the same rate limit (terraform/main.tf).
+// expiryWarnEvery is how often one container repeats a warning. The alerts it
+// feeds mail once a day (terraform/main.tf).
 const expiryWarnEvery = time.Hour
 
 // rotationWarnDays is how long before the signing key's 90 days are up the
@@ -193,10 +193,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	handler := http.Handler(routes(identitysvc.NewHandler(mint), published, lists))
-	handler = warnBefore(handler, keySetExpiring(published.DaysLeft, cfg.AlertDays), os.Stdout)
-	handler = warnBefore(handler, rotationDue(current.NotBefore, time.Now), os.Stdout)
-	return serve(handler)
+	return serve(withWarnings(routes(identitysvc.NewHandler(mint), published, lists), os.Stdout,
+		keySetExpiring(published.DaysLeft, cfg.AlertDays), rotationDue(current.NotBefore, time.Now)))
 }
 
 // routes is every route this program answers.
@@ -283,6 +281,12 @@ func rotationDue(started time.Time, now func() time.Time) deadline {
 		return int(math.Floor(due.Sub(now()).Hours() / 24)), nil
 	}
 	return deadline{"rotation_due", left, rotationWarnDays, "the signing key's 90 days end in %d day(s): rotate it (docs/mobile-identity-pairing/key-ceremony.md)"}
+}
+
+// withWarnings warns of both deadlines: each is a parameter, so neither can be
+// left out.
+func withWarnings(next http.Handler, out io.Writer, keySet, rotation deadline) http.Handler {
+	return warnBefore(warnBefore(next, keySet, out), rotation, out)
 }
 
 // warnBefore writes the line a deadline's alert matches while the deadline is

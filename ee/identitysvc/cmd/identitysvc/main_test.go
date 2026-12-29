@@ -541,3 +541,32 @@ func TestRotationDueWarnsBeforeTheKeysPeriodEnds(t *testing.T) {
 		})
 	}
 }
+
+// TestBothWarningsAreWritten: one request writes both lines, and an unreadable
+// key set does not silence the rotation's.
+func TestBothWarningsAreWritten(t *testing.T) {
+	due := rotationDue(time.Now().Add(-identitysvc.RotationPeriod), time.Now)
+	for _, tc := range []struct {
+		name   string
+		err    error
+		events []string
+	}{
+		{"both due", nil, []string{"keyset_expiring", "rotation_due"}},
+		{"the key set unreadable", errors.New("absent"), []string{"rotation_due"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			set := keySetExpiring(func(context.Context) (int, error) { return 1, tc.err }, 30)
+			withWarnings(http.NotFoundHandler(), &out, set, due).
+				ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+			for _, event := range tc.events {
+				if strings.Count(out.String(), event) != 1 {
+					t.Errorf("want one %s line, got %s", event, out.String())
+				}
+			}
+			if got := strings.Count(out.String(), "\n"); got != len(tc.events) {
+				t.Errorf("%d lines were written, want %d: %s", got, len(tc.events), out.String())
+			}
+		})
+	}
+}

@@ -1421,7 +1421,7 @@ func TestInfraTheRotationIsAlertedAndSomethingCallsTheService(t *testing.T) {
 	matched := tfNested(t, tfNested(t, policy, "conditions"), "condition_matched_log")
 	filter, _ := tfAttr(matched, "filter")
 	filter = strings.ReplaceAll(filter, `\"`, `"`)
-	for _, want := range []string{`resource.labels.service_name="${var.service}"`, `jsonPayload.event="rotation_due"`} {
+	for _, want := range []string{`resource.labels.service_name="${var.service}"`, `jsonPayload.event="rotation_due"`, "severity>=WARNING"} {
 		if !strings.Contains(filter, want) {
 			t.Errorf("the rotation alert's filter does not name %s (it is %s), so the signer's line reaches nobody", want, filter)
 		}
