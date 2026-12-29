@@ -34,7 +34,8 @@
     "/mobile/v1/restore/challenge",
     "/mobile/v1/restore",
     "/mobile/v1/revoke-self",
-    "/mobile/v1/invite"
+    "/mobile/v1/invite",
+    "/mobile/v1/self-code"
   ],
   "secure_store_items": [
     "fugaro.identity-session.",

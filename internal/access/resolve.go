@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -306,6 +307,37 @@ func scopeWidth(kind ScopeKind) int {
 		return 1
 	}
 	return 0
+}
+
+// ErrAmbiguousMember is a roster that spells one address two ways.
+var ErrAmbiguousMember = errors.New("the roster names one address in two spellings that differ only in case, so neither is used: remove one with `fugaro user revoke`")
+
+// FindMember returns the roster's own spelling of member ("user:<address>"),
+// whatever the case of either, and "" when the roster does not name it. Two
+// spellings of one address are ErrAmbiguousMember and never a choice between them.
+func FindMember(in Input, member string) (string, error) {
+	named := slices.Clone(in.Implicit)
+	for _, grant := range in.Grants {
+		named = append(named, grant.User)
+	}
+	found := ""
+	for _, name := range named {
+		if !SameAddress(name, member) {
+			continue
+		}
+		if found != "" && found != name {
+			return "", ErrAmbiguousMember
+		}
+		found = name
+	}
+	return found, nil
+}
+
+// SameAddress reports whether two addresses differ in case alone. One of them must
+// be ASCII, as Member's result is: the lengths then keep a character that only
+// folds to a letter from passing for it.
+func SameAddress(a, b string) bool {
+	return len(a) == len(b) && strings.EqualFold(a, b)
 }
 
 // isImplicit reports whether caller is one of the implicit project admins.

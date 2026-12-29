@@ -12,7 +12,8 @@
     { "$ref": "#/$defs/refused" },
     { "$ref": "#/$defs/listed" },
     { "$ref": "#/$defs/revoked" },
-    { "$ref": "#/$defs/invited" }
+    { "$ref": "#/$defs/invited" },
+    { "$ref": "#/$defs/selfCode" }
   ],
   "$defs": {
     "envelope": {
@@ -141,6 +142,21 @@
         "payload": { "type": "string", "minLength": 1, "description": "The JSON the QR encodes (pairQRVersion is its own version, deliberately not the stream's)." },
         "expires_at": { "type": "string", "format": "date-time" },
         "invite": { "$ref": "#/$defs/inviteDocument" }
+      }
+    },
+    "selfCode": {
+      "description": "`fugaro pair` with no --email: a code for the caller's own phone, given by the project's mobile service. The payload is the invitation's own code and carries no credential.",
+      "type": "object",
+      "additionalProperties": false,
+      "allOf": [{ "$ref": "#/$defs/envelope" }],
+      "required": ["event", "payload", "expires_at"],
+      "properties": {
+        "v": true,
+        "at": true,
+        "project": true,
+        "event": { "const": "self_code" },
+        "payload": { "type": "string", "minLength": 1, "description": "The JSON the QR encodes, the invited event's payload." },
+        "expires_at": { "type": "string", "format": "date-time" }
       }
     },
     "inviteDocument": {

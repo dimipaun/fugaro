@@ -37,7 +37,8 @@ import (
 // it starts the public service (internal/cli's `credentials serve --mobile`),
 // and the default service hands in nil, which mounts the mobile routes nowhere.
 type MobileConfig struct {
-	// Pair is the pairing and invitation lookup routes' dependencies (mobile_pair.go).
+	// Pair is the pairing, invitation lookup and self-code routes' dependencies
+	// (mobile_pair.go, mobile_self_code.go).
 	Pair MobilePairDeps
 	// Session serves the refresh and revoke-self routes (mobile_session.go).
 	Session *MobileSession
@@ -80,6 +81,8 @@ func (m MobileConfig) validate() error {
 		return errors.New("credsvc: the mobile service cannot read the published policy, so no pairing could judge a member")
 	case m.Pair.Admit == nil:
 		return errors.New("credsvc: the mobile service has no membership policy, so no pairing could admit a person")
+	case m.Pair.GoogleKeys == nil:
+		return errors.New("credsvc: the mobile service cannot verify a Google sign-in, so no member could get a code")
 	case m.Pair.Project.ProjectID == "":
 		return errors.New("credsvc: the mobile service has no project id, so no session answer could name the project")
 	}
@@ -146,15 +149,16 @@ func mobileNotFound() string {
 //
 // The route is decided first and the whole set is closed: a path outside
 // mobilesession.Routes() is a 404 and reaches no handler. Every route of the set
-// then takes the same caller shape (mobileCallShape): no bearer, no run identity
-// and no job header — the three ways an existing caller class presents itself —
+// then takes the same caller shape (mobileCallShape): no bearer (but on the
+// self-code route), no run identity and no job header — the three ways an existing caller class presents itself —
 // and a POST. That shape check is asked here, once for the set, so that a route
 // that forgot to ask it in its own handler is still fenced: it is the mount's
 // property, not a handler's to remember.
 func (s *Server) serveMobile(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case mobilesession.RoutePair, mobilesession.RouteRefresh, mobilesession.RouteRestoreChallenge,
-		mobilesession.RouteRestore, mobilesession.RouteRevokeSelf, mobilesession.RouteInvite:
+		mobilesession.RouteRestore, mobilesession.RouteRevokeSelf, mobilesession.RouteInvite,
+		mobilesession.RouteSelfCode:
 	default:
 		s.refuse(w, http.StatusNotFound, "not_found", mobileNotFound())
 		return
@@ -167,6 +171,8 @@ func (s *Server) serveMobile(w http.ResponseWriter, r *http.Request) {
 		s.mobilePair(r.Context(), w, r, s.mobile.pair)
 	case mobilesession.RouteInvite:
 		s.mobileInviteLookup(r.Context(), w, r, s.mobile.pair)
+	case mobilesession.RouteSelfCode:
+		s.mobileSelfCode(r.Context(), w, r, s.mobile.pair)
 	case mobilesession.RouteRefresh:
 		s.mobile.session.ServeRefresh(w, r)
 	case mobilesession.RouteRevokeSelf:

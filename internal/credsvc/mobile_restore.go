@@ -536,7 +536,7 @@ func (m *MobileRestore) ServeRestore(w http.ResponseWriter, r *http.Request) {
 	// QR, so admitting one here would be the first device of F8's paragraph —
 	// and the address's recorded sub would stay empty for every restore after
 	// it, which is the check that keeps a reassigned address out.
-	record, has, err := m.Members.Member(ctx, m.Project.ProjectID, email)
+	record, has, err := m.Members.Member(ctx, m.Project.ProjectID, verdict.Email)
 	if err != nil {
 		m.unavailable(ctx, w, email, mobileMemberUnread)
 		return
@@ -589,7 +589,7 @@ func (m *MobileRestore) ServeRestore(w http.ResponseWriter, r *http.Request) {
 	// (D2791 as amended), so this route neither writes them nor keeps a second
 	// copy of them.
 	device := MobileDeviceNode{
-		Email:     email,
+		Email:     verdict.Email,
 		Role:      string(verdict.Role),
 		PublicKey: req.DevicePublicKey,
 		At:        time.Now().UTC().Format(time.RFC3339),

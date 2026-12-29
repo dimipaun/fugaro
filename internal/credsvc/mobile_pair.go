@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -222,6 +223,18 @@ func (s rtdbInviteStore) PutBack(ctx context.Context, _ string, invite mobileses
 	return s.update(ctx, invite, func(cur mobilesession.Invite, found bool) (string, bool) {
 		return "", found && cur.UsedBy == attempt
 	})
+}
+
+func (s rtdbInviteStore) Issue(ctx context.Context, _ string, invite mobilesession.Invite) error {
+	path, err := mobileInvitePath(invite)
+	if err != nil {
+		return err
+	}
+	slot := strings.TrimPrefix(path, mobilesession.InviteRoot+"/")
+	if err := s.db.Patch(ctx, mobilesession.InviteRoot, map[string]any{slot: invite}); err != nil {
+		return &mobileStoreFault{Path: path, Err: err}
+	}
+	return nil
 }
 
 // update is one compare-and-set on one invitation's node. decide is asked about
@@ -451,6 +464,11 @@ type MobilePairDeps struct {
 	Policy PolicyReader
 	// Project is the project's own half of the answer.
 	Project MobileProjectConfig
+	// GoogleKeys verifies the Google ID token a self-service code is asked for with.
+	GoogleKeys KeySource
+	// Records and ImplicitAdmins are the roster, as MobilePolicyConfig reads it.
+	Records        AccessRecords
+	ImplicitAdmins []string
 }
 
 // MobilePairConfig is what the deployment configures: the dependencies only it
@@ -464,6 +482,7 @@ type MobilePairConfig struct {
 	Records        AccessRecords
 	ImplicitAdmins []string
 	Project        MobileProjectConfig
+	GoogleKeys     KeySource
 	Now            func() time.Time
 }
 
@@ -490,6 +509,8 @@ func NewMobilePairDeps(db creds.DB, cfg MobilePairConfig) MobilePairDeps {
 		Nodes:        NewMobileDevices(db),
 		Policy:       cfg.Policy,
 		Project:      cfg.Project,
+		GoogleKeys:   cfg.GoogleKeys,
+		Records:      cfg.Records, ImplicitAdmins: cfg.ImplicitAdmins,
 		Admit: NewMobilePolicy(MobilePolicyConfig{
 			Policy:         cfg.Policy,
 			Records:        cfg.Records,
@@ -579,7 +600,7 @@ func (s *Server) mobileInvitation(ctx context.Context, w http.ResponseWriter, de
 		switch {
 		case !found:
 			return mobilesession.CodeInviteVoid
-		case invite.Email != email:
+		case !accesslib.SameAddress(invite.Email, email):
 			return mobilesession.CodeInviteWrongAccount
 		case invite.UsedBy != "":
 			return mobilesession.CodeInviteUsed
@@ -724,7 +745,7 @@ func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.
 	// before the device: it is the fact that outlives every device of it, and a
 	// pairing that could not write it must deliver nothing.
 	if err := deps.Members.Record(ctx, deps.Project.ProjectID, mobilesession.Member{
-		Email: email, Provider: claims.Provider, Sub: claims.Subject,
+		Email: verdict.Email, Provider: claims.Provider, Sub: claims.Subject,
 	}); err != nil {
 		undo()
 		if errors.Is(err, errMobileReassigned) {
@@ -748,7 +769,7 @@ func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.
 		}
 	}
 	node := MobileDeviceNode{
-		Email:     email,
+		Email:     verdict.Email,
 		Role:      string(verdict.Role),
 		PublicKey: req.DevicePublicKey,
 		At:        s.now().UTC().Format(time.RFC3339),
@@ -823,7 +844,8 @@ func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.
 // a body is read: a bearer token, a run identity and a job name are how the
 // service's OTHER caller classes present themselves, and a mobile route takes
 // none of them (F31's cross-class rule, which I1's mount pins for the whole route
-// set). It answers the refusal itself and reports whether the call may go on.
+// set). The one exception is a person's token on the self-code route, whose caller
+// is a computer (pairing-rules.md). It answers the refusal itself and reports whether the call may go on.
 //
 // These refusals are the WIRE contract's and not the mobile contract's, and that
 // is the honest split: a run's gateway reads the wire's error types and halts on
@@ -832,7 +854,8 @@ func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.
 // a run to show a phone screen. No audit line is written: nothing was verified,
 // so there is no caller to name.
 func (s *Server) mobileCallShape(w http.ResponseWriter, r *http.Request) bool {
-	if bearer := r.Header.Get("Authorization"); bearer != "" {
+	person := r.Header.Get("Authorization") != "" || r.Header.Get(HeaderPersonIdentity) != ""
+	if person && r.URL.Path != mobilesession.RouteSelfCode {
 		s.refuse(w, StatusUnverified, ErrorUnverifiedJobIdentity,
 			"this route takes no bearer token: a phone proves an identity project's assertion in the body and holds no service credential, and a job's ID token is a caller of another route")
 		return false
@@ -872,7 +895,7 @@ func (s *Server) mobilePriorDevice(ctx context.Context, w http.ResponseWriter, e
 			"the device token this call carries is not one this project issued to a device that still holds it: sign in again on the phone you are replacing, or pair this one without naming it")
 		return nil, false
 	}
-	if prior.Email != email {
+	if !accesslib.SameAddress(prior.Email, email) {
 		s.mobileRefuse(ctx, w, email, PurposeMobilePair, ReasonNotAdmitted,
 			mobilesession.CodeNotAMember, nil,
 			"the device token this call carries belongs to another address, so it names no device of this pairing's member")

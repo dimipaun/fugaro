@@ -56,6 +56,8 @@ const (
 	pairEventListed  = "listed"  // the pairings this installation holds (§4.2)
 	pairEventRevoked = "revoked" // what a revocation deleted, in its order (§4.3)
 	pairEventInvited = "invited" // an invitation written for a named person (P2)
+	// a code the project's service gave the caller for their own phone
+	pairEventSelfCode = "self_code"
 )
 
 // The stable refusal codes, one per refusal §4.6 classes as exit 1, plus the
@@ -111,6 +113,15 @@ const (
 	pairRefusedInviteEndpoint = "invite_endpoint_unknown"
 	pairRefusedInviteKey      = "invite_consumer_key_missing"
 	pairRefusedInviteWrite    = "invite_write_failed"
+	// The refusals of a member's own code.
+	pairRefusedSelfFlag     = "self_code_takes_no_flag"
+	pairRefusedSelfEndpoint = "self_code_service_unknown"
+	pairRefusedSelfSignIn   = "self_code_needs_google_sign_in"
+	pairRefusedSelfMember   = "self_code_not_a_member"
+	pairRefusedSelfStrict   = "self_code_strict_needs_admin"
+	pairRefusedSelfOff      = "self_code_mobile_disabled"
+	pairRefusedSelfService  = "self_code_service_not_updated"
+	pairRefusedSelfAnswer   = "self_code_service_answer"
 )
 
 // pairEvent is one line of the stream. Every event carries the version, its

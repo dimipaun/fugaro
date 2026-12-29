@@ -123,14 +123,14 @@ func (p mobilePolicy) Allow(ctx context.Context, project string, claims mobilese
 	if p.cfg.Now().Sub(time.Unix(claims.AuthTime, 0)) > pol.MobileMaxAuthAge() {
 		return mobilesession.Verdict{Code: mobilesession.CodeAuthTooOld}, nil
 	}
-	role, err := p.role(ctx, claims.Email)
+	email, role, err := mobileRosterMember(ctx, p.cfg.Records, p.cfg.ImplicitAdmins, claims.Email)
 	if err != nil {
 		return mobilesession.Verdict{}, err
 	}
 	if role == accesslib.RoleNone {
 		return mobilesession.Verdict{Code: mobilesession.CodeNotAMember}, nil
 	}
-	if err := p.recorded(ctx, project, claims); err != nil {
+	if err := p.recorded(ctx, project, email, claims); err != nil {
 		// The recorded-identity mismatch is the one refusal this step makes, and
 		// it is the caller's: everything else it can answer is a node nobody
 		// could read, which is the service's own state.
@@ -139,7 +139,7 @@ func (p mobilePolicy) Allow(ctx context.Context, project string, claims mobilese
 		}
 		return mobilesession.Verdict{}, err
 	}
-	return mobilesession.Verdict{Allowed: true, Role: role}, nil
+	return mobilesession.Verdict{Allowed: true, Role: role, Email: email}, nil
 }
 
 // mobileEmailTrusted reports whether this project may believe the address the
@@ -193,7 +193,7 @@ func (p mobilePolicy) CrashReports(ctx context.Context, _ string) (bool, error) 
 	return pol.MobileCrashReportsOn(), nil
 }
 
-// role resolves the roster's role for an address at project scope, which is the
+// mobileRosterMember resolves the roster's role for an address at project scope, which is the
 // role a device node carries (a node records a role and no scope, so a grant at
 // one repository is not one a phone can hold).
 //
@@ -209,25 +209,33 @@ func (p mobilePolicy) CrashReports(ctx context.Context, _ string) (bool, error) 
 // applies at all (accessInput's third arm), and this policy reads no repo list —
 // so the two states it separates are one state here, and a second database read
 // per pairing would buy nothing.
-func (p mobilePolicy) role(ctx context.Context, email string) (accesslib.Role, error) {
-	member, err := accesslib.Member(email)
+//
+// An address matches whatever its case (pairing-rules.md, R14), and what is
+// answered beside the role is the roster's own spelling. A roster that spells one
+// address two ways is an error, so nobody is admitted by either.
+func mobileRosterMember(ctx context.Context, records MobileRecords, implicit []string, address string) (string, accesslib.Role, error) {
+	member, err := accesslib.Member(address)
 	if err != nil {
 		// An address no member can be built from is one the roster can never
 		// name, which is not_a_member and not a failure: it is the answer for a
 		// provider that mints addresses this installation's grants cannot hold.
-		return accesslib.RoleNone, nil
+		return "", accesslib.RoleNone, nil
 	}
-	in := accesslib.Input{Implicit: p.cfg.ImplicitAdmins}
-	if p.cfg.Records != nil {
-		node, err := p.cfg.Records.Read(ctx)
+	in := accesslib.Input{Implicit: implicit}
+	if records != nil {
+		node, err := records.Read(ctx)
 		if err != nil {
-			return accesslib.RoleNone, fmt.Errorf("credsvc: the roster could not be read for a mobile call: %w", err)
+			return "", accesslib.RoleNone, fmt.Errorf("credsvc: the roster could not be read for a mobile call: %w", err)
 		}
 		if node.Found {
 			in.Grants = node.Grants
 		}
 	}
-	return accesslib.EffectiveAtProject(in, member), nil
+	found, err := accesslib.FindMember(in, member)
+	if err != nil {
+		return "", accesslib.RoleNone, fmt.Errorf("credsvc: a mobile caller could not be matched: %w", err)
+	}
+	return strings.TrimPrefix(found, "user:"), accesslib.EffectiveAtProject(in, found), nil
 }
 
 // recorded refuses an identity that is not the one this project accepted first
@@ -242,8 +250,8 @@ func (p mobilePolicy) role(ctx context.Context, email string) (accesslib.Role, e
 // must match BOTH halves — a provider that changed while the sub stayed the
 // same is a different identity under the same address, and matching on either
 // half alone would admit one of the two.
-func (p mobilePolicy) recorded(ctx context.Context, project string, claims mobilesession.Claims) error {
-	rec, found, err := p.cfg.Members.Member(ctx, project, claims.Email)
+func (p mobilePolicy) recorded(ctx context.Context, project, email string, claims mobilesession.Claims) error {
+	rec, found, err := p.cfg.Members.Member(ctx, project, email)
 	if err != nil {
 		return fmt.Errorf("credsvc: the member record could not be read for a mobile call: %w", err)
 	}
