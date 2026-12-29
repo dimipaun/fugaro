@@ -37,10 +37,12 @@
 // **The relay flag is a fact about the address, not about the pairing.** An
 // Apple private-relay address is not the address an admin invited (D2785), so
 // `forPairing` refuses it here -- before a QR is scanned -- and an identity
-// with no address at all is refused for the same reason.
+// with no address at all is refused for the same reason. A password identity is
+// held only once its address is confirmed.
 
 import { identityId } from '../../../shared/mobile-session/index.js';
 import { SECURE_STORE_CODES, isIdentitySessionId } from '../accounts/secure-store.js';
+import { openPassword, renewedPassword, sendPasswordReset, sendVerification } from './password.js';
 import { isProvider, isRelayAddress, refreshTokens, signInWithIdp } from './providers.js';
 
 /** The settings key the identity records are stored under. */
@@ -75,6 +77,8 @@ export const IDENTITY_CODES = Object.freeze({
   NO_EMAIL: 'no-email',
   /** The records document is not one this store wrote. */
   UNREADABLE_RECORDS: 'unreadable-records',
+  /** The person left before the account was held (`signal`). */
+  CANCELLED: 'cancelled',
   /** The item is gone from the platform store. */
   SESSION_ABSENT: 'session-absent',
   /** A store operation failed; what the platform said is not carried. */
@@ -279,38 +283,49 @@ export class IdentityStore {
     return this.#serial(async () => {
       const signed = await this.#signIn({ apiKey: this.#apiKey, provider, idToken, nonce });
       if (!signed.ok) return signed;
-      const { session } = signed;
-      const id = identityId(session.provider, session.sub);
-      // `identityId` refuses a part the keychain cannot hold; the predicate
-      // adds the length bound, so an id no item could be named for is refused
-      // here rather than by the store's write.
-      if (id === null || !isIdentitySessionId(id)) return refuse(IDENTITY_CODES.BAD_IDENTITY, 'sub');
-      const read = await this.#read();
-      if (!read.ok) return read;
-      const records = read.records;
-      if (records.some((record) => record.id === id)) return refuse(IDENTITY_CODES.DUPLICATE_IDENTITY, 'id');
-      const record = Object.freeze({
-        id,
-        provider: session.provider,
-        sub: session.sub,
-        email: session.email,
-        authTime: session.authTime,
-      });
-      const written = await this.#write([...records, record]);
-      if (!written.ok) return written;
-      const stored = await this.#sessions.put(id, session.refreshToken);
-      if (!stored.ok) {
-        // The record goes back: an identity without its item lists a session
-        // the phone does not have. A rollback that fails too leaves the record
-        // behind -- its item is missing, so it fails closed, and `remove`
-        // clears it -- and the refusal that comes back names the records rather
-        // than saying a write that did not happen had.
-        const rolledBack = await this.#write(records);
-        return rolledBack.ok ? refuse(IDENTITY_CODES.STORE_FAILED, 'session') : rolledBack;
-      }
-      this.#cacheToken(id, session);
-      return Object.freeze({ ok: true, identity: entry(record) });
+      return this.#hold(signed.session);
     });
+  }
+
+  /** Hold a new session as an identity. Runs on the queue, as its callers do. */
+  async #hold(session, signal) {
+    const id = identityId(session.provider, session.sub);
+    // `identityId` refuses a part the keychain cannot hold; the predicate
+    // adds the length bound, so an id no item could be named for is refused
+    // here rather than by the store's write.
+    if (id === null || !isIdentitySessionId(id)) return refuse(IDENTITY_CODES.BAD_IDENTITY, 'sub');
+    const read = await this.#read();
+    if (!read.ok) return read;
+    const records = read.records;
+    if (records.some((record) => record.id === id)) return refuse(IDENTITY_CODES.DUPLICATE_IDENTITY, 'id');
+    const record = Object.freeze({
+      id,
+      provider: session.provider,
+      sub: session.sub,
+      email: session.email,
+      authTime: session.authTime,
+    });
+    const written = await this.#write([...records, record]);
+    if (!written.ok) return written;
+    const stored = await this.#sessions.put(id, session.refreshToken);
+    if (!stored.ok) {
+      // The record goes back: an identity without its item lists a session
+      // the phone does not have. A rollback that fails too leaves the record
+      // behind -- its item is missing, so it fails closed, and `remove`
+      // clears it -- and the refusal that comes back names the records rather
+      // than saying a write that did not happen had.
+      const rolledBack = await this.#write(records);
+      return rolledBack.ok ? refuse(IDENTITY_CODES.STORE_FAILED, 'session') : rolledBack;
+    }
+    if (signal?.aborted) {
+      // The person left while it was written. The item goes first, as in
+      // `remove`: one that will not go keeps its record, so it can be removed.
+      if (!(await this.#sessions.delete(id)).ok) return refuse(IDENTITY_CODES.STORE_FAILED, 'session');
+      const undone = await this.#write(records);
+      return undone.ok ? refuse(IDENTITY_CODES.CANCELLED, 'signal') : undone;
+    }
+    this.#cacheToken(id, session);
+    return Object.freeze({ ok: true, identity: entry(record) });
   }
 
   /**
@@ -347,19 +362,83 @@ export class IdentityStore {
     return this.#serial(async () => {
       const read = await this.#read();
       if (!read.ok) return read;
-      const records = read.records;
-      const record = records.find((candidate) => candidate.id === id);
+      const record = read.records.find((candidate) => candidate.id === id);
       if (record === undefined) return refuse(IDENTITY_CODES.UNKNOWN_IDENTITY, 'id');
       const signed = await this.#signIn({ apiKey: this.#apiKey, provider: record.provider, idToken, nonce });
       if (!signed.ok) return signed;
-      if (signed.session.sub !== record.sub) return refuse(IDENTITY_CODES.IDENTITY_CHANGED, 'sub');
-      const stored = await this.#sessions.put(id, signed.session.refreshToken);
-      if (!stored.ok) return stored;
-      const updated = Object.freeze({ ...record, email: signed.session.email, authTime: signed.session.authTime });
-      const written = await this.#write(records.map((candidate) => (candidate.id === id ? updated : candidate)));
-      if (!written.ok) return written;
-      this.#cacheToken(id, signed.session);
-      return Object.freeze({ ok: true, identity: entry(updated) });
+      return this.#replace(id, signed.session);
+    });
+  }
+
+  /** Replace one identity's session with a new one of the same person. Runs on the queue. */
+  async #replace(id, session) {
+    const read = await this.#read();
+    if (!read.ok) return read;
+    const records = read.records;
+    const record = records.find((candidate) => candidate.id === id);
+    if (record === undefined) return refuse(IDENTITY_CODES.UNKNOWN_IDENTITY, 'id');
+    if (session.provider !== record.provider || session.sub !== record.sub) return refuse(IDENTITY_CODES.IDENTITY_CHANGED, 'sub');
+    const stored = await this.#sessions.put(id, session.refreshToken);
+    if (!stored.ok) return stored;
+    const updated = Object.freeze({ ...record, email: session.email, authTime: session.authTime });
+    const written = await this.#write(records.map((candidate) => (candidate.id === id ? updated : candidate)));
+    if (!written.ok) return written;
+    this.#cacheToken(id, session);
+    return Object.freeze({ ok: true, identity: entry(updated) });
+  }
+
+  /**
+   * Sign in with an address and a password, or with `create` make the account.
+   * `again` names the identity to sign in again; without it a new one is held.
+   *
+   * A confirmed address answers `{ ok, identity }`. An unconfirmed one is not
+   * held, since the identity service signs nothing for it: it answers
+   * `{ ok, identity: null, unconfirmed }`, and the session lives in
+   * `unconfirmed` alone, which is gone when the app closes.
+   *
+   * The requests run outside the queue, so no other account waits on them. An
+   * aborted `signal` ends them, and leaves no new account behind.
+   */
+  async signInWithPassword({ email, password, create = false, again, signal }) {
+    const signed = await openPassword({ apiKey: this.#apiKey, email, password, create, signal });
+    return signed.ok ? this.#admit(signed.session, again, signal) : signed;
+  }
+
+  /** Mail a reset link. An address with no account answers the same. */
+  async resetPassword({ email, signal }) {
+    return sendPasswordReset({ apiKey: this.#apiKey, email, signal });
+  }
+
+  async #admit(session, again, signal) {
+    if (!session.emailVerified) {
+      return Object.freeze({ ok: true, identity: null, unconfirmed: this.#unconfirmed(session, again) });
+    }
+    return this.#serial(async () => {
+      if (signal?.aborted) return refuse(IDENTITY_CODES.CANCELLED, 'signal');
+      return again === undefined ? this.#hold(session, signal) : this.#replace(again, session);
+    });
+  }
+
+  /** What a person with an unconfirmed address can do. It shows no token. */
+  #unconfirmed(first, again) {
+    let session = first;
+    const renew = async (signal) => {
+      const answer = await this.#refresh({ apiKey: this.#apiKey, refreshToken: session.refreshToken, signal });
+      const renewed = renewedPassword(session, answer);
+      if (renewed.ok) session = renewed.session;
+      return renewed;
+    };
+    return Object.freeze({
+      /** Ask whether the address is confirmed by now. Answers as `signInWithPassword`. */
+      recheck: async ({ signal } = {}) => {
+        const renewed = await renew(signal);
+        return renewed.ok ? this.#admit(renewed.session, again, signal) : renewed;
+      },
+      /** Mail the link. Renewed first: the mail may be asked for after the token's hour. */
+      sendMail: async ({ signal } = {}) => {
+        const renewed = await renew(signal);
+        return renewed.ok ? sendVerification({ apiKey: this.#apiKey, idToken: renewed.session.idToken, signal }) : renewed;
+      },
     });
   }
 
