@@ -22,6 +22,7 @@ func TestAuditMobilePurposesAreThePurposesTheMobileRoutesAnswerUnder(t *testing.
 		{PurposeMobileRestore, "mobile_restore"},
 		{PurposeMobileRevoke, "mobile_revoke"},
 		{PurposeMobileInvite, "mobile_invite"},
+		{PurposeMobileSelfCode, "mobile_self_code"},
 	} {
 		if c.got != c.want {
 			t.Errorf("the mobile purpose is spelled %q, want %q: it is a word an operator greps", c.got, c.want)
@@ -251,8 +252,8 @@ func TestAuditMobilePurposesKeptTheRulesTheRestOfTheFileHolds(t *testing.T) {
 	})
 }
 
-// mobilePurposes is the five purposes the mobile routes answer under, in the
-// order the plan names them (pair, refresh, restore, revoke, invite).
+// mobilePurposes is the purposes the mobile routes answer under, in the
+// order the plan names them (pair, refresh, restore, revoke, invite, self-code).
 func mobilePurposes() []string {
-	return []string{PurposeMobilePair, PurposeMobileRefresh, PurposeMobileRestore, PurposeMobileRevoke, PurposeMobileInvite}
+	return []string{PurposeMobilePair, PurposeMobileRefresh, PurposeMobileRestore, PurposeMobileRevoke, PurposeMobileInvite, PurposeMobileSelfCode}
 }

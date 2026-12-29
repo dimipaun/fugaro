@@ -191,6 +191,7 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 		Records:        records,
 		ImplicitAdmins: implicit,
 		Project:        project,
+		GoogleKeys:     credsvc.NewGoogleKeys(credsvc.WithKeysEndpoint(credsvc.GoogleOAuthCertsURL)),
 	})
 	session, err := credsvc.NewMobileSession(credsvc.MobileSessionConfig{
 		Project: env[envProject],

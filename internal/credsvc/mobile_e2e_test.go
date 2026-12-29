@@ -65,6 +65,8 @@ type mobileE2EFixture struct {
 	pins     assertion.Pins
 	signKey  ed25519.PrivateKey
 	implicit []string
+	// googleKeys verifies the Google ID token of the self-code route.
+	googleKeys KeySource
 	// hook, audit and logs are what the pairing's own tests drive and read.
 	hook  *hookedDB
 	audit *bytes.Buffer
@@ -104,15 +106,16 @@ func newMobileE2E(t *testing.T) *mobileE2EFixture {
 	}
 
 	f := &mobileE2EFixture{
-		t:        t,
-		db:       db,
-		client:   client,
-		now:      time.Now,
-		pins:     pins,
-		signKey:  signKey,
-		implicit: []string{"user:" + mobileE2EEmail},
-		hook:     &hookedDB{DB: client},
-		logs:     &bytes.Buffer{},
+		t:          t,
+		db:         db,
+		client:     client,
+		now:        time.Now,
+		pins:       pins,
+		signKey:    signKey,
+		implicit:   []string{"user:" + mobileE2EEmail},
+		googleKeys: staticKeys{testJobKid: &testKey().PublicKey},
+		hook:       &hookedDB{DB: client},
+		logs:       &bytes.Buffer{},
 	}
 	f.publishPolicy(false)
 	f.publishConsumerKey()
@@ -167,6 +170,7 @@ func (f *mobileE2EFixture) buildServer() *Server {
 		Records:        records,
 		ImplicitAdmins: f.implicit,
 		Project:        project,
+		GoogleKeys:     f.googleKeys,
 	})
 	session, err := NewMobileSession(MobileSessionConfig{
 		Project: mobileE2EProjectID,

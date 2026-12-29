@@ -172,6 +172,9 @@ func runPair(cmd *cobra.Command, o *pairOptions) error {
 		return pairRefuse(ev, o, pairRefusalCode(err, pairRefusedProject), err)
 	}
 	ev.project = lc.Name
+	if pairSelfCodesOpen && o.email == "" {
+		return pairRunSelfCode(ctx, cmd, o, ev, lc)
+	}
 	lc, db, err := budgetDBFor(ctx, lc)
 	if err != nil {
 		return pairRefuse(ev, o, pairRefusalCode(err, pairRefusedBudget), err)
