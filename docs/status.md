@@ -60,7 +60,6 @@ As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `4f9be6
 | issue-6687 | 7/7 | Check 1770 failed on 0.51.0: a paused run that reads another repository is not resumed; docs/issue-6687 |
 | issue-mine | not counted | owner re-runs of Checks 470 (its issue-record read and two human steps), 471 (its cache-cleared row) and 472 (at size) |
 | job-launch-grant | 16/16 | owner-run Check 1451 (steps 1 and 2 passed 2026-12-22, run 43e3, owner launcher; step 3 and a non-owner launcher owed; 1452 waived 2026-12-27); CL3, DOC1 and DOC2 are on `main` (0.46.0); the rest is released in 0.45.0; docs/job-launch-grant |
-| keys-through-service | 17/17 | owner-run Check 50 (781 passed, 780 waived 2026-12-26; Check 50 flips the Claude-through-a-provider refusal, release A; its script fixes are on `main`, #4470, #4472); `R-entry-name` is a conditional amendment, not counted; KS6, KS9 and KS10 withdrawn (2026-11-20, replaced by model-credentials-routing); D3000–D3015 answered 2026-11-19 and 2026-11-20; two releases |
 | licence-key-v2 | 22/24 | owner-run K0.1 (counsel and the privacy text: the packet is drafted for the owner to send), K0.2 (the production signing keys, the same step as subscriptions S3.8 and portal P0.4; the services half of P0.4 is not applied) and K5.2 (the Paddle account); owner Checks 560–564 |
 | licensing | 23/24 | owner-run L0.2 (confirm the CLA bot's allow-list); the next Terms version is a redline with counsel |
 | local-runs | 20/20 | owner-run Checks 1420, 1421 and the second half of 1422 (first half passed 2026-12-22), after 0.47.0 and `fugaro update`; docs/local-runs |
@@ -83,7 +82,7 @@ As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `4f9be6
 | prerelease-wait | 24/24 | owner-run Checks 1610 and 1611; D4940–D4955 answered; docs/prerelease-wait |
 | project-config-publishing | 25/25 | owner Checks 1180 and 1181 (K1) and Check 1182 (the mirror); decisions D4090–D4105; docs/project-config-publishing |
 | project-repos-add-shared-jobs | 4/4 | owner decision: the T1 `shared` marker fails closed; docs/project-repos-add-shared-jobs |
-| release-safety-audit | 19/19 | owner: TF2's `ci.yml` copy-in, Check 990 (on the first release carrying the canary) and the Check 50 rerun; docs/release-safety-audit |
+| release-safety-audit | 19/19 | owner: TF2's `ci.yml` copy-in and Check 990 (on the first release carrying the canary); docs/release-safety-audit |
 | required-version-stamp | 12/12 | lift L1 of the repo-coupling audit, then L8 |
 | review-levels-ab-jobmax | about 31/34 | owner T3.2 (the store privacy forms) and T4 (Terms §7.3, with counsel); owner-run Checks 270 (a Critical run whose L3 rejects once), 271 (a scrubbed console crash report) and 272 (the app's crash reports before pairing; its paired half waits on mobile-identity-pairing M2 and M3); model-ab-testing's Check 211, until which U4's miss rate stays `unreliable` |
 | rigor-modes | about 46/48 | owner-run T7.3 (this repository's own rigor block) and T8.2 (Check 127) |
@@ -113,6 +112,7 @@ As of 2026-12-28 (US Eastern), after release 0.51.0: read from `main` at `4f9be6
 
 | Spec | Merged | Left |
 | --- | --- | --- |
+| keys-through-service | 17/17 | the change that lifts the Claude-through-a-provider refusal (KS3, D3013), waiting on the owner's word (Check 50 passed 2026-12-28; its cache figure is inconclusive); `R-entry-name` is a conditional amendment, not counted |
 | mobile-identity-pairing | about 44/59 | S0 (pairing rules), S1, S3 and S4 in local builds; S0a to S0d and S2 follow them; S5 waits on Check 733, then S6 to S9; owner-run M0 (the two-phone spike) and Checks 731 to 736; items 1 and 2 of #7300 before the mobile service is on by default |
 
 ## Work in progress (WIP)
