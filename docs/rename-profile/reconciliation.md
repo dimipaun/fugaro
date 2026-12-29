@@ -44,6 +44,8 @@ One capability, so no capability map: neither half can ship without the other an
 - **F19 Gap.** A machine with no local config, in a checkout, reads the published config through `takeCheckoutInstallation` and `parseProjectDoc`. While the bucket is old it would be told to run the command it is running → R2.
 - **F20 Gap.** Repo settings with no recorded generation go through `publishedLayerRefusal`, which advises a rollback → R12.
 - **F21 Gap.** `config show` names its always-present keys in strings (`ensure("profile")`), which neither the compiler nor a search for a field name finds → T1.
+- **F22 Gap.** The project config is published before the policy is raised and the required CLI stamped. If the update stops in between, someone still on 0.52 reads the new config as having no job shapes, and their own `update` or publish would drop them. The update lease covers the normal case; the release notes cover a stopped one (After-deploy steps, 2).
+- **F23 Gap.** An installation from before 0.45.0 still has the repo settings under their old name, and `moveObject` merges that raw text → U1 covers `update_repos_move.go`.
 
 ## Decisions
 
@@ -76,7 +78,7 @@ One capability, so no capability map: neither half can ship without the other an
 - **R11.** Every read of the policy node that `update` makes before its policy stage carries the node forward (`DecodeCarriedForward`).
 - **R12.** `restore` renames like `update`. `config rollback` to a generation of either document with an old key is refused: `generation N is from before the rename: choose a later one`. When no later one exists the way out is `fugaro update`, and the messages that advise a rollback over an old key say that instead.
 - **R13.** A task stored before the update and started after it ends `config_invalid` if its repo settings hold an old key, and is launched again. The spec accepts this for paused runs; it holds for every stored task.
-- **R14.** The merge base is history, not a config in use: `cfgSession.base` and the publish's own base read always rename it in memory, in every command. Otherwise a second machine sees both keys added on both sides, and a one-sided change becomes a conflict.
+- **R14.** The merge base is history, not a config in use: `cfgSession.base` and the publish's own base read always rename it in memory, in every command. The rename sits in `cfgSession.base` and `readBaseGeneration`, never in `cfgReadGeneration`, which `config rollback` reads through (R12). Otherwise a second machine sees both keys added on both sides, and a one-sided change becomes a conflict.
 - **R15.** The agent's check of the published documents reads the default bucket of the GCP project, never the file's own `bucket_url`, which the agent can edit (as `readAgentView` does).
 
 ## Open tensions
@@ -86,7 +88,7 @@ One capability, so no capability map: neither half can ship without the other an
 
 ## Open items
 
-None.
+- The window of F22 is documented, not closed. Closing it means raising the required CLI before the config is published, which is a change to the update's order.
 
 ## UNVERIFIED
 

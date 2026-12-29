@@ -49,6 +49,9 @@
      "internal/cli/project_cmd.go",
      "internal/cli/update_engines_move.go",
      "docs/release.md",
+     "docs/repo-settings.md",
+     "internal/cli/docs_project_layer_test.go",
+     "internal/cli/update_in_flight.go",
      "internal/credsvc/*_test.go",
      "internal/runner/*_test.go",
      "ee/ab/launch_test.go"
@@ -149,7 +152,8 @@
      "internal/cli/sharedcfg.go",
      "internal/cli/agentview.go",
      "internal/cli/config_status.go",
-     "internal/cli/update_layer_routing.go"
+     "internal/cli/update_layer_routing.go",
+     "internal/cli/update_repos_move.go"
     ]
    }
   },
@@ -188,6 +192,7 @@
    "footprint": {
     "prediction": true,
     "paths": [
+     "internal/cli/docs_project_wide_git_test.go",
      "README.md",
      "docs/artifact-runs.md",
      "website/src/pages/docs.astro",
@@ -215,6 +220,7 @@
    "footprint": {
     "prediction": true,
     "paths": [
+     "internal/cli/docs_project_wide_git_test.go",
      "SECURITY.md",
      "website/content/security.md"
     ]
@@ -231,7 +237,12 @@
     "prediction": true,
     "paths": [
      "scripts/live-checks/*.sh",
-     "docs/gcp-live-checklist.md"
+     "scripts/live-checks/lib/allow/**",
+     "scripts/live-checks/lib/test-selector.sh",
+     "scripts/live_checks_test.go",
+     "docs/gcp-live-checklist.md",
+     "docs/periodic-reviews/README.md",
+     "docs/coordinator/README.md"
     ]
    }
   },
@@ -283,8 +294,8 @@
   },
   {
    "task": "D2",
-   "needs": "S1",
-   "reason": "the documents tests check commands that must exist"
+   "needs": "D1",
+   "reason": "docs_project_wide_git_test.go pins sentences of both documents"
   },
   {
    "task": "K1",

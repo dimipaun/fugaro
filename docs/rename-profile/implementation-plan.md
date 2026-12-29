@@ -49,11 +49,11 @@ Shaped by: the policy is renamed too (D5492), no compatibility (D5493), `job_sha
 
 ### P1: the policy's member is `job_shapes`, version 16
 - Acceptance: a version-15 node migrates to 16 with `profiles` renamed `job_shapes` and every other byte kept; a node with no `profiles` moves its number only; a version-16 node that holds `profiles` is refused naming `job_shapes`; `ReadsVersion(15)` is false; the engines move reads a version-15 node.
-- Files: internal/projectpolicy/version.go (`VersionSince[16]` is the next release to be cut, `0.53.0` when this was written), docs/release.md (its list of policy versions), internal/projectpolicy/migrate.go, internal/projectpolicy/policy.go, internal/projectpolicy/migrate_test.go, internal/projectpolicy/version_test.go, internal/cli/project_cmd.go (`project policy show`), internal/cli/update_engines_move.go (R11, with any other strict `projectpolicy.Decode` that `update` reaches before its policy stage); and every test and fixture that writes a policy node's `"profiles"`, among those `git grep -lE '"profiles\\?"' -- internal ee` lists. **Only policy nodes change.** The same grep finds the project config and the repo settings, which are T1's and S1's and would be switched off with no compile error: leave `internal/config/`, `project_profile.go`, `project_repos_set.go`, `unadmitted_repos.go`, `settings_read.go`, `settings_write.go` and `update_profile_keys.go` alone. `internal/projectpolicy/testdata/policy-v3-hand-edited.json` keeps the old key: it is an old node.
+- Files: internal/projectpolicy/version.go (`VersionSince[16]` is the next release to be cut, `0.53.0` when this was written), docs/release.md (its list of policy versions), docs/repo-settings.md and internal/cli/docs_project_layer_test.go (the pinned sentence that names the policy's version), internal/cli/update_in_flight.go (`profileProviderGoes` hands the raw node to `RemoveRetiredProfileKeys`: carry it forward first, or the in-flight warning is lost), internal/projectpolicy/migrate.go, internal/projectpolicy/policy.go, internal/projectpolicy/migrate_test.go, internal/projectpolicy/version_test.go, internal/cli/project_cmd.go (`project policy show`), internal/cli/update_engines_move.go (R11: `publishedNode` alone; `repo_images_retire.go` and `update_effort_publish_stage.go` skip an older node on purpose, so leave them); and every test and fixture that writes a policy node's `"profiles"`, among those `git grep -lE '"profiles\\?"' -- internal ee` lists. **Only policy nodes change.** The same grep finds the project config and the repo settings, which are T1's and S1's and would be switched off with no compile error: leave `internal/config/`, `project_profile.go`, `project_repos_set.go`, `unadmitted_repos.go`, `settings_read.go`, `settings_write.go` and `update_profile_keys.go` alone. `internal/projectpolicy/testdata/policy-v3-hand-edited.json` keeps the old key: it is an old node.
 - Reuses: `migrateV14ToV15`, `memberBytes`, `writeVersionField`.
 - Interfaces: produces the wire member `job_shapes` and `Version = 16`. Go identifiers stay until S1.
-- Tests: `TestMigrateV15ToV16RenamesProfiles`, `TestVersion16RefusesProfiles`, `TestEnginesMoveReadsAVersion15Node`, and the existing `TestEveryOlderVersionHasAMigratorOrARefusal`, `TestVersionSinceCoversEveryVersion`, `TestShapeFreeStepsOnlyMoveTheNumber`.
-- Command: `go test ./internal/projectpolicy/ -count=1 && go vet ./...`, then the renamed tests in `internal/cli`, `internal/credsvc`, `internal/runner`, `internal/infra` and `ee/ab` by name.
+- Tests: `TestMigrateV15ToV16RenamesProfiles`, `TestVersion16RefusesProfiles`, `TestEnginesMoveReadsAVersion15Node`, `TestProfileProviderGoesOnAVersion15Node`, and the existing `TestEveryOlderVersionHasAMigratorOrARefusal`, `TestVersionSinceCoversEveryVersion`, `TestShapeFreeStepsOnlyMoveTheNumber`.
+- Command: `go test ./internal/projectpolicy/ -count=1 && go vet ./... && go test ./internal/cli/ -run 'Docs|EnginesMoveReadsAVersion15Node|ProfileProviderGoes' -count=1`, then the renamed tests in `internal/cli`, `internal/credsvc`, `internal/runner`, `internal/infra` and `ee/ab` by name.
 - Red step: `TestMigrateV15ToV16RenamesProfiles` gets version 15 back.
 - Depends on: none.
 - Commit: `policy: version 16 says job_shapes`
@@ -67,7 +67,7 @@ Shaped by: the policy is renamed too (D5492), no compatibility (D5493), `job_sha
 - Reuses: `yamlProblems`' line numbers in `internal/config/config.go`; `newRetiredInitCmd`'s pattern for the flag.
 - Interfaces: produces the names of R7's first sentence.
 - Tests: `TestOldTemplateKeysAreRefusedByName` (config: every key at once), `TestOldRepoSettingsKeysAreRefusedByName`, `TestConfigInitProfileFlagNamesTemplate`, `TestInvalidRepoSettingsFixturesFailForTheirOwnReason`, `TestConfigShowNamesTemplate`, `TestEveryConsumerResolvesTheSameBytes`, the Docs filter.
-- Command: `go vet ./... && go test ./internal/config/ ./internal/settings/ ./schemas/ -count=1 && go test ./internal/cli/ -run 'OldRepoSettings|ConfigInit|EveryConsumer|Docs' -count=1 && go test ./scripts -run TestLiveCheckCLISurface -count=1`
+- Command: `go vet ./... && go test ./internal/config/ ./internal/settings/ ./schemas/ -count=1 && go test ./internal/cli/ -run 'OldRepoSettings|ConfigInit|ConfigShow|EveryConsumer|Docs' -count=1 && go test ./scripts -run TestLiveCheckCLISurface -count=1`
 - Red step: `TestOldTemplateKeysAreRefusedByName` parses the old file without a problem.
 - Depends on: P1 (shared files: `internal/cli/project_cmd.go`, `ee/ab/launch_test.go` and the `internal/credsvc` and `internal/runner` policy fixtures).
 - Commit: `config: a workflow starts from a template`
@@ -88,11 +88,11 @@ Shaped by: the policy is renamed too (D5492), no compatibility (D5493), `job_sha
 ### Slice C: the upgrade
 
 ### U1: `fugaro update` renames this machine's files
-- Acceptance: the project config and the repo settings on this machine are renamed after the version fence and before the pin, with a backup, one line each, and no old key left; a second run writes nothing. `--check` and `--plan-only` succeed and write nothing. The fence still refuses an older binary when the file holds an old key. A person whose role cannot converge gets their files renamed. An agent's session stops before any change, naming the owner's terminal, while a published document has an old key; once none has, it renames this machine's files. A file with both keys is refused as R2 says. `restore` renames too. The pin accepts old published documents in memory; a second machine whose merge base is old and whose teammate changed one shape updates and pulls with no conflict (R14). A checkout with no local config updates while the bucket is old (F19). Repo settings with no recorded generation, against an old published copy, update (F20). Outside `update`, `setup` and `restore` an old key is still refused.
-- Files: internal/cli/update_rename_profiles.go (new), internal/cli/update_rename_profiles_test.go (new), internal/cli/init.go, internal/cli/update.go, internal/cli/update_stamp_guard.go, internal/cli/update_pin.go, internal/cli/update_check.go, internal/cli/init_stages.go, internal/cli/restore.go, internal/localcfg/configfile.go and internal/localcfg/localcfg.go (the switch, R2), internal/cli/project.go, internal/cli/init_install.go, internal/cli/init_inputs.go, internal/cli/sharedcfg.go, internal/cli/agentview.go (R15), internal/cli/config_status.go (R14), internal/cli/update_layer_routing.go (F20). Past five because each is a place that reads one of the two documents before a stage runs (F3, F14, F18, F19).
+- Acceptance: the project config and the repo settings on this machine are renamed after the version fence and before the pin, with a backup, one line each, and no old key left; a second run writes nothing. `--check` and `--plan-only` succeed and write nothing. The fence still refuses an older binary when the file holds an old key. A person whose role cannot converge gets their files renamed. An agent's session stops before any change, naming the owner's terminal, while a published document has an old key or cannot be read; once none has, it renames this machine's files. This rule comes before the machine-only path: an agent whose person cannot converge also stops, and is told that someone who can converge runs the update. An installation still on the repo settings' old file name (before 0.45.0) updates too. A file with both keys is refused as R2 says. `restore` renames too. The pin accepts old published documents in memory; a second machine whose merge base is old and whose teammate changed one shape updates and pulls with no conflict (R14). A checkout with no local config updates while the bucket is old (F19). Repo settings with no recorded generation, against an old published copy, update (F20). Outside `update`, `setup` and `restore` an old key is still refused.
+- Files: internal/cli/update_rename_profiles.go (new), internal/cli/update_rename_profiles_test.go (new), internal/cli/init.go, internal/cli/update.go, internal/cli/update_stamp_guard.go, internal/cli/update_pin.go, internal/cli/update_check.go, internal/cli/init_stages.go, internal/cli/restore.go, internal/localcfg/configfile.go and internal/localcfg/localcfg.go (the switch, R2), internal/cli/project.go, internal/cli/init_install.go, internal/cli/init_inputs.go, internal/cli/sharedcfg.go, internal/cli/agentview.go (R15), internal/cli/config_status.go (R14), internal/cli/update_layer_routing.go (F20), internal/cli/update_repos_move.go (F23). Past five because each is a place that reads one of the two documents before a stage runs (F3, F14, F18, F19).
 - Reuses: H1's `RenameKey`, `backupConfigFile`, `localcfg.WriteConfigFile` (safe after S1's R9), the shape of `rewriteLocalBudgetMode`.
 - Interfaces: consumes H1, T1, S1. Produces `func renamedProjectConfig(data []byte) (out []byte, changed bool, err error)` and `func renamedReposSettings(data []byte) (out []byte, changed bool, err error)`, and the switch of R2, off by default, which U2 calls.
-- Tests: `TestUpdateRenamesThisMachinesFiles`, `TestUpdateRenamesOnce`, `TestUpdateCheckReadsOldNamesAndWritesNothing`, `TestStampGuardReadsAnOldConfig`, `TestMachineOnlyUpdateRenames`, `TestAgentUpdateStopsOnOldPublishedNames`, `TestAgentUpdateRenamesLocalFilesOnceThePublishedOnesAre`, `TestRestoreRenames`, `TestPinAcceptsOldPublishedDocuments`, `TestPullWithAnOldMergeBaseHasNoConflict`, `TestUpdateFromACheckoutWithAnOldBucket`, `TestUpdateUnrecordedRepoSettingsOldBucket`, `TestOtherCommandsStillRefuseOldNames`, `TestAgentCheckIgnoresTheFilesBucketURL`.
+- Tests: `TestUpdateRenamesThisMachinesFiles`, `TestUpdateRenamesOnce`, `TestUpdateCheckReadsOldNamesAndWritesNothing`, `TestStampGuardReadsAnOldConfig`, `TestMachineOnlyUpdateRenames`, `TestAgentUpdateStopsOnOldPublishedNames`, `TestAgentUpdateRenamesLocalFilesOnceThePublishedOnesAre`, `TestRestoreRenames`, `TestPinAcceptsOldPublishedDocuments`, `TestPullWithAnOldMergeBaseHasNoConflict`, `TestUpdateFromACheckoutWithAnOldBucket`, `TestUpdateUnrecordedRepoSettingsOldBucket`, `TestOtherCommandsStillRefuseOldNames`, `TestAgentCheckIgnoresTheFilesBucketURL`, `TestAgentUpdateStopsBeforeTheMachineOnlyPath`, `TestUpdateRenamesUnderTheOldRepoSettingsName`.
 - Command: `go test ./internal/cli/ -run 'UpdateRenames|UpdateCheckReadsOldNames|StampGuardReads|MachineOnlyUpdateRenames|AgentUpdate|RestoreRenames|PinAcceptsOld|PullWithAnOldMergeBase|UpdateFromACheckout|UpdateUnrecorded|OtherCommandsStillRefuse|AgentCheckIgnores' -count=1`
 - Red step: `TestUpdateRenamesThisMachinesFiles` stops at the config load.
 - Depends on: H1 (it calls `RenameKey`), S1 (the readers must refuse the old names before the update can be proved to clear them).
@@ -125,23 +125,23 @@ Shaped by: the policy is renamed too (D5492), no compatibility (D5493), `job_sha
 
 ### D2: SECURITY.md
 - Acceptance: `SECURITY.md` says job shape or template for each, no claim changes its meaning, and `website/content/security.md` is its generated copy.
-- Files: SECURITY.md, website/content/security.md (generated), and the `internal/cli/docs_*security*_test.go` and `website/test/*.mjs` files that pin a changed sentence.
+- Files: SECURITY.md, website/content/security.md (generated), and every `internal/cli/docs_*_test.go` (docs_project_wide_git_test.go among them) and `website/test/*.mjs` files that pin a changed sentence.
 - Reuses: the regeneration step in `.claude/rules/credentials-service.md`.
 - Interfaces: the names of the spec's table.
 - Tests: the Docs filter; the website's own check.
 - Command: `go test ./internal/cli/ -run Docs -count=1` and `cd website && npm run check`
 - Red step: none; N1 holds the result.
-- Depends on: S1 (the documents tests check commands that must exist).
+- Depends on: D1 (`docs_project_wide_git_test.go` pins sentences of both `docs/git-providers.md` and `SECURITY.md`).
 - Commit: `security: the job shape is the boundary's name`
 - Reviewer tier: opus: it states the security boundary.
 
 ### K1: the live-check scripts, and Check 1820
 - Acceptance: no script writes or reads an old key, in a file or in a policy node, or calls an old command (checks 580, 582, 197, 330, 610 and 611 read a missing `profiles` as an empty one, so an unrenamed read passes silently); `check1820.sh --dry-run` prints its steps and calls nothing; it refuses `belong`.
-- Files: scripts/live-checks/check-1120-command-lists.sh, check-580.sh, check-582.sh, check-lc4.sh, check191.sh, check197.sh, check330.sh, check610.sh, check611.sh and their `_test.sh` files, scripts/live-checks/check1820.sh (new), scripts/live-checks/check1820_test.sh (new), docs/gcp-live-checklist.md
+- Files: scripts/live-checks/check-1120-command-lists.sh, check-580.sh, check-582.sh, check-lc4.sh, check191.sh, check197.sh, check330.sh, check610.sh, check611.sh and their `_test.sh` files, scripts/live-checks/check1820.sh (new), scripts/live-checks/check1820_test.sh (new), scripts/live-checks/lib/allow/check1820.* (new: `strict.sh` refuses a script without one), scripts/live-checks/lib/test-selector.sh, scripts/live_checks_test.go (`liveCheckScripts`: an unlisted script never runs), docs/gcp-live-checklist.md, docs/periodic-reviews/README.md (its highest check number is tested), docs/coordinator/README.md
 - Reuses: `scripts/live-checks/check1810.sh` for the shape, the refusals and the restore.
 - Interfaces: consumes the commands of T1 and S1.
 - Tests: the scripts' own `_test.sh`, run by Go.
-- Command: `go test ./scripts -count=1`
+- Command: `go test ./scripts -timeout 30m -count=1 && go test ./internal/cli/ -run Docs -count=1`
 - Red step: `check1820_test.sh` finds no script.
 - Depends on: S1 (the scripts call its commands).
 - Commit: `live-checks: the new names, and Check 1820`
@@ -166,11 +166,11 @@ Shaped by: the policy is renamed too (D5492), no compatibility (D5493), `job_sha
 | 1 | H1, C1, P1 |
 | 2 | T1 |
 | 3 | S1 |
-| 4 | U1, D1, D2, K1 |
-| 5 | U2 |
+| 4 | U1, D1, K1 |
+| 5 | U2, D2 |
 | 6 | N1 |
 
-Critical path: P1, T1, S1, U1, U2, N1.
+Critical path: P1, T1, S1, U1, U2, N1 (D1, D2 in place of U1, U2 is as long).
 
 P1, T1 and S1 are a chain because they edit the same files, not because they need each other's results. By the owner's rule of 2026-12-04 the later one may be launched early and its conflicts resolved, at the price of a wide rebase. I advise against it here: the three share dozens of files.
 
@@ -181,7 +181,9 @@ P1, T1 and S1 are a chain because they edit the same files, not because they nee
 | internal/cli/project_cmd.go and the policy fixtures | P1, T1, S1 | 1, 2, 3 |
 | internal/config/config.go, scope.go, validate.go; internal/settings/registry.go; schemas/fugaro.schema.json, settings.schema.json | T1, S1 | 2, 3 |
 | plugin/skills/setup/reference/discovery.md, website/content/cli-reference.md, scripts/live-checks/lib/fugaro-surface.tsv | T1, S1 | 2, 3 |
-| docs/repo-settings.md | T1, D1 | 2, 4 |
+| docs/repo-settings.md | P1, T1, D1 | 1, 2, 4 |
+| internal/cli/docs_project_wide_git_test.go | D1, D2 | 4, 5 |
+| internal/cli/update_in_flight.go | P1, U2 | 1, 5 |
 | internal/cli/projectcfg_publish.go | S1, U2 | 3, 5 |
 | internal/localcfg/configfile.go, localcfg.go; internal/cli/project.go, config_status.go | S1, U1 | 3, 4 |
 | internal/cli/update_layer_routing.go | U1, U2 | 4, 5 |
@@ -196,7 +198,7 @@ The contract-first pass is on (`planning.decoupling`), and this repository's mod
 
 Broken: none. The interface every task needs is the spec's table of names, already settled, so a contract task would hold nothing. That is what lets C1 and H1 start at once.
 
-Kept: P1 to T1 and T1 to S1 (shared files); H1 to U1 and S1 to U1 (it calls the helper, and proves the old names are refused and then gone); S1 to D1, D2 and K1 (tests that check the commands exist); U1 to U2 (it calls its functions); C1, U2, D1, D2 and K1 to N1 (it reads their results).
+Kept: P1 to T1 and T1 to S1 (shared files); H1 to U1 and S1 to U1 (it calls the helper, and proves the old names are refused and then gone); S1 to D1 and K1 (tests that check the commands exist); D1 to D2 (one test file pins both); U1 to U2 (it calls its functions); C1, U2, D1, D2 and K1 to N1 (it reads their results).
 
 ## Estimate
 
@@ -211,9 +213,10 @@ Not quoted: in an agent's session `fugaro plan graph` prints only JSON, which le
 For the release notes' `### For operators`:
 
 1. Everyone upgrades the CLI, and one operator runs `fugaro update` **in their own terminal**: an agent's session cannot do this one.
-2. In each repository it lists, change the lines it prints: the default branch first, then open branches. Until then that repository's runs are refused.
-3. Run `fugaro update` again, to refresh those repositories' jobs and images.
-4. A run paused or stored before the update may end `config_invalid` on resume: launch it again.
+2. If it stops halfway, run it again before anyone still on 0.52 updates or publishes (F22).
+3. In each repository it lists, change the lines it prints: the default branch first, then open branches. Until then that repository's runs are refused.
+4. Run `fugaro update` again, to refresh those repositories' jobs and images.
+5. A run paused or stored before the update may end `config_invalid` on resume: launch it again.
 
 ## Considered and declined
 
