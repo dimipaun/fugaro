@@ -1229,6 +1229,10 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 			}
 			text = findings + text
 		}
+		// A review's findings and --promote's text are not the person's words.
+		if o.reviewRun == "" && (o.ownerRuled != "" || text != "" && o.promote == "") {
+			ctx = withPersonInstructed(ctx)
+		}
 		slug, spec, reused, err = prSpec(ctx, env, o, text, total, cmd.ErrOrStderr())
 		// A stored task that is this same launch keeps what it was launched
 		// with, and a fresh one carries the two fields now: a follow-up
@@ -1420,6 +1424,7 @@ func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, war
 		failed(err)
 		return
 	}
+	fmt.Fprintln(warn, "If it fails, a running orchestrator retries it once, unless the pull request has moved on.")
 	appendAudit(ctx, t.db, t.id, orchestrator.ChangeEntries(t.node.Path(), state, next, orchestrator.ActorPerson), warn)
 }
 
@@ -5645,6 +5650,19 @@ func unservedProfileFix(ctx context.Context, env *cloudEnv, spec *task.Spec) str
 	return projectpolicy.ProfileToAdd(p.Profiles)
 }
 
+type personInstructedKey struct{}
+
+// withPersonInstructed marks this one launch as asked for in a person's own
+// words. On the context, so that a launcher that says nothing writes no mark.
+func withPersonInstructed(ctx context.Context) context.Context {
+	return context.WithValue(ctx, personInstructedKey{}, true)
+}
+
+func personInstructed(ctx context.Context) bool {
+	marked, _ := ctx.Value(personInstructedKey{}).(bool)
+	return marked
+}
+
 // launchRun starts spec's execution, stored under slug, at most once, however many CLIs race
 // on the same run ID (design §4.7, Review Focus 1):
 //
@@ -6223,7 +6241,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	}
 	// The backend the launch actually used, from the seam, as above: be is
 	// env.be, or this machine's Docker for a local launch.
-	l := &runstore.Launch{Version: 1, RunID: spec.RunID, Backend: launchBackend(be), Execution: ref.Name, Job: ref.Job, LogURL: ref.LogURL, LaunchedBy: spec.RequestedBy, PlanTask: spec.PlanTask, LaunchedAt: now.UTC()}
+	l := &runstore.Launch{Version: 1, RunID: spec.RunID, Backend: launchBackend(be), Execution: ref.Name, Job: ref.Job, LogURL: ref.LogURL, LaunchedBy: spec.RequestedBy, PlanTask: spec.PlanTask, LaunchedAt: now.UTC(), PersonInstructed: personInstructed(ctx)}
 	if err := s.WriteLaunch(hctx, l); errors.Is(err, runstore.ErrExists) {
 		theirs, rerr := s.ReadLaunch(hctx)
 		if rerr != nil {
