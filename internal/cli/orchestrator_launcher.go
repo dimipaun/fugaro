@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -651,10 +652,10 @@ type orchestratorLauncher struct {
 	// ticket cannot be read is started on its own brief, which is the launch
 	// every item had before the route existed.
 	issues *orchestratorIssueReads
-	// nodes are the nodes this daemon works, and they are read for one thing
-	// only: the write that puts an item whose issue was edited back to queued
-	// and unapproved (requeueBodyChanged, D2720). A launcher that finds the item
-	// in none of them refuses rather than guessing.
+	// nodes are the nodes this daemon works. They are read for the runs an
+	// escalate's item records, and for the write that puts an item whose issue
+	// was edited back to queued and unapproved (requeueBodyChanged, D2720),
+	// which refuses rather than guesses for an item in none of them.
 	nodes []orchestrator.Store
 	// now is the database server's clock (D1230), which is what that write is
 	// stamped with: it is a write under the subtree like any other, and a
@@ -663,6 +664,8 @@ type orchestratorLauncher struct {
 	// chain is set on the copy a follow-up launches with
 	// (orchestratorFollowUpLauncher), and nil for an item's own launch.
 	chain *prChain
+	// pullRequest reads a pull request from its host. With none, a retry waits.
+	pullRequest func(ctx context.Context, repo string, pr int) (gitprov.PRInfo, error)
 	// engine is set on the copy the ladder's escalate launches with.
 	engine string
 	// ciReads and ciLeft are one cycle's (newCycle), shared by its follow-ups.
