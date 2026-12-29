@@ -15,7 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/craft"
-	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
@@ -773,6 +773,9 @@ func (e *cloudEnv) chainRoutingGate(ctx context.Context, spec *task.Spec) error 
 // only empty pools to go to, or, where no table serves the run, a craft's
 // access names one (a credential wins over a pool of its name). It reads every
 // model and craft, not only those the recipe calls, so a spare line is possible.
+// A route naming the launcher's pool warns only for a launcher known to have
+// none. Where no file names a model the run takes one at run time, so every route of
+// the table is judged, as chainNamesTheLaunchersPool does.
 func (e *cloudEnv) warnEmptyPools(ctx context.Context, spec *task.Spec, warn io.Writer) {
 	if e.lc == nil {
 		return
@@ -780,16 +783,33 @@ func (e *cloudEnv) warnEmptyPools(ctx context.Context, spec *task.Spec, warn io.
 	var empty []string
 	if infra.ChainPlanFor(e.lc, spec.Repo).Serves {
 		table := e.routes(ctx)
-		for _, model := range launchRunModels(ctx, e, spec) {
-			sources := chainGrantSources(table, []string{model}, spec.Repo)
-			if slices.ContainsFunc(sources, func(s creds.GrantSource) bool {
-				return routing.Kind(s.Kind) != routing.KindPool || !e.emptyPool(ctx, s.Pool)
-			}) {
+		mine := sync.OnceValue(func() bool { return e.mayHavePool(ctx) })
+		models := launchRunModels(ctx, e, spec)
+		if len(models) == 0 {
+			// A pattern resolves to its own entry.
+			for _, entry := range table {
+				models = append(models, entry.Match)
+			}
+		}
+		for _, model := range models {
+			var pools []string
+			served, launchers := false, false
+			for _, s := range chainGrantSources(table, []string{model}, spec.Repo) {
+				switch routing.Kind(s.Kind) {
+				case routing.KindLauncherPool:
+					launchers = true
+				case routing.KindPool:
+					pools = append(pools, s.Pool)
+					served = served || !e.emptyPool(ctx, s.Pool)
+				default:
+					served = true
+				}
+			}
+			// Asked last: it is a call to the service.
+			if len(pools) == 0 || served || launchers && mine() {
 				continue
 			}
-			for _, s := range sources {
-				empty = append(empty, s.Pool)
-			}
+			empty = append(empty, pools...)
 		}
 	} else if cfg := launchLevelsConfig(ctx, e, spec); cfg != nil {
 		eff, _ := craft.Resolve(launchCraftModelLayers(e, cfg), false)
@@ -804,6 +824,19 @@ func (e *cloudEnv) warnEmptyPools(ctx context.Context, spec *task.Spec, warn io.
 	for _, pool := range slices.Compact(empty) {
 		fmt.Fprintf(warn, "warning: pool %s is empty: add an account\n", oneLineCLI(pool))
 	}
+}
+
+// mayHavePool is whether the launcher's-pool source may serve this launcher:
+// true where that cannot be known (an agent's session, a failed read).
+func (e *cloudEnv) mayHavePool(ctx context.Context) bool {
+	if e.runPool != "" {
+		return !e.emptyPool(ctx, e.runPool)
+	}
+	ctx, cancel := context.WithTimeout(ctx, slipGrantTimeout)
+	defer cancel()
+	// shortcut: a designated shared pool is not read, so its holder may get a spare line.
+	pools, why := personalPoolsRead(ctx, e.lc)
+	return why != "" || slices.ContainsFunc(pools, func(p credsvc.PersonalPoolRecord) bool { return len(p.Members) > 0 })
 }
 
 // emptyPool reads the published pool first: it is what the service serves from.
