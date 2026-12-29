@@ -114,7 +114,7 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| mobile-identity-pairing | about 56/59 | S9 (not started); S5 waits on owner-run Check 733; owner-run M0 (the two-phone spike) and Checks 731 to 736; items 1 and 2 of #7300 before the mobile service is on by default |
+| mobile-identity-pairing | about 58/59 | S5 (Google, Microsoft and Apple sign-in) waits on owner-run Check 733; owner-run Checks 731 to 736; pairing opens in the release that ships the app |
 
 ## Work in progress (WIP)
 
