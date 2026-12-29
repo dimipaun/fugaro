@@ -500,7 +500,7 @@ func sourceProblem(in Checks, i, j int, s Source, asked string) (Problem, bool) 
 				Path:    at,
 				Entry:   i,
 				Code:    CodeCheck50,
-				Message: fmt.Sprintf("%s carries the Claude model %q, and a Claude model through a provider key is refused until Check 50 has been recorded as passed: the check measures whether the route reports the prompt-cache markers a Claude call is charged by, and until it has run a routed Claude is charged at a rate nobody measured (D3000, D3013, R3). Run Check 50 and record it, or point the entry at a source that reaches Anthropic itself (a pool, the project's Anthropic key or Vertex)", sourceName(s), served),
+				Message: fmt.Sprintf("%s carries the Claude model %q, and a chain that reaches a Claude model through a provider key is refused until Check 50 has been recorded as passed: the check measures whether the route reports the prompt-cache markers a Claude call is charged by, and until it has run a routed Claude is charged at a rate nobody measured (D3000, D3013, R3). Run Check 50 and record it, or point the entry at a source that reaches Anthropic itself (a pool, the project's Anthropic key or Vertex)", sourceName(s), served),
 			}, true
 		}
 	}

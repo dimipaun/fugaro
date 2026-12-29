@@ -38,8 +38,8 @@ package credsvc
 //     a probe sends the call's own model through the credential it asks about,
 //     so a provider's key may be probed only for a model a provider may serve,
 //     and the Anthropic tiers only for one it may not — the whole of D3000 read
-//     both ways (creds.ProviderServes). Neither the route Check 50 gates nor a
-//     route that cannot run the call is one the service makes on its own.
+//     both ways (creds.ProviderServes). No route the call itself could not take
+//     is one the service makes on its own.
 //   - One probe per credential at a time, and one per credential per call. The
 //     prober first takes a lease under creds/, conditionally, so two instances
 //     that notice the same backed-off credential at the same instant do not
@@ -490,14 +490,9 @@ func probeCandidatesFor(cl *call, cands []creds.Credential, sel *creds.Selector)
 // (tier B) is not in it: a tier B credential reaches a call only through the
 // routing chain, so a probe on one could only clear a mark for a credential the
 // cascade will never use. The model is the other
-// half, and it is the same rule the selection applies (creds.ProviderServes,
-// D3000, D3007), read in both directions: a provider's key is admitted only for
-// a model a provider may serve, and the Anthropic tiers only for a model it may
-// not. A probe sends this call's own model through the credential it asks
-// about, so a tier-C candidate probed for a CLAUDE model would make the very
-// call Check 50 gates, and a shared token or the project's key probed for a
-// provider's model would ask about a route that cannot run it — and would clear
-// the mark that hands the next selection exactly that credential.
+// half, and it is the same rule the selection applies (creds.ProviderServes):
+// a probe sends this call's own model through the credential it asks about, so
+// it asks only about a credential the call could be served by.
 //
 // Tier C is admitted whenever the policy admits it, which a backed-off one
 // needs as much as any other: a backed-off credential waits for a probe rather
@@ -519,7 +514,7 @@ func probeCandidatesFor(cl *call, cands []creds.Credential, sel *creds.Selector)
 // direction is the one to answer a list this service cannot read the way it
 // answers every other one.
 func probeCandidates(cands []creds.Credential, model, provider string) []creds.Credential {
-	byProvider := creds.ProviderServes(model)
+	byProvider := creds.ProviderServes(model, provider)
 	out := make([]creds.Credential, 0, len(cands))
 	for _, c := range cands {
 		switch {

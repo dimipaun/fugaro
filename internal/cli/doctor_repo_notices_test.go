@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dimipaun/fugaro/internal/config"
 )
 
 // doctor_repo_notices_test.go is U6b's tests: doctor's two per-repository
@@ -203,5 +205,26 @@ func TestDoctorRetiresCheckoutChecks(t *testing.T) {
 	}
 	if _, ok := checks[repoBudgetModeCheckID]; !ok {
 		t.Errorf("doctor reports the retired pair and not %s: %+v", repoBudgetModeCheckID, checks)
+	}
+}
+
+// TestDoctorReadsTheEnrolledListOnce: the per-repository checks share one read
+// of every enrolled repository.
+func TestDoctorReadsTheEnrolledListOnce(t *testing.T) {
+	r := newDoctorRig(t)
+	// Keeps doctor's layer reads off the rig's real bucket.
+	addLocalLines(t, r, "bucket_url: file://"+t.TempDir()+"\n")
+	root := repoCheckout(t, githubOrigin, refreshYAML)
+	t.Chdir(root)
+
+	reads := 0
+	stubEnrolledRepos(t, func(context.Context, enrolledIn) ([]repoView, []string) {
+		reads++
+		cfg, _, _ := config.Resolve([]byte(refreshYAML), nil)
+		return []repoView{{Repo: "acme/app", Provider: "github", Branch: "main", Head: "0f1e2d", YAML: []byte(refreshYAML), Cfg: cfg}}, nil
+	})
+	repoNoticeDoctorChecks(t, root)
+	if reads != 1 {
+		t.Errorf("doctor read the enrolled list %d times, want 1", reads)
 	}
 }

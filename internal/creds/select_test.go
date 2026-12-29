@@ -604,7 +604,7 @@ func TestSelectRefusesReservedTierC(t *testing.T) {
 	// Refused by name, and for the reason it was not built: a caller that
 	// offered a tier C route is told that, and not merely that its tier is
 	// unrecognised — a name that reaches the operator must say what to change.
-	for _, want := range []string{"tier C", "openrouter", "D150"} {
+	for _, want := range []string{"tier C", "openrouter", "names the provider"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("the refusal %q does not say %q", err, want)
 		}
@@ -1725,11 +1725,11 @@ func TestMayServeAnswersWithoutPlacingTheRun(t *testing.T) {
 	// The judgement itself is Select's, and the refusals are the same two a
 	// selection of one answers with: the class gate for a Claude model, and the
 	// wait a mark that will lift is answered with.
-	s.Model = claudeModel
-	if err := s.MayServe(ctx, run, openrouter); err == nil || !strings.Contains(err.Error(), "Check 50") {
-		t.Fatalf("MayServe on a provider key for a Claude model = %v; want Check 50's refusal", err)
+	s.Model, s.Provider = claudeModel, ""
+	if err := s.MayServe(ctx, run, openrouter); err == nil || !strings.Contains(err.Error(), "names") {
+		t.Fatalf("MayServe on a provider key for a Claude call naming no provider = %v; want a refusal", err)
 	}
-	s.Model = otherModel
+	s.Model, s.Provider = otherModel, openrouter.Provider
 	st.setMark(openrouter.Name, Mark{State: StateExhausted, Since: now, Until: now.Add(5 * time.Minute)})
 	_, _, err := s.Select(ctx, run, []Credential{openrouter})
 	if err == nil {

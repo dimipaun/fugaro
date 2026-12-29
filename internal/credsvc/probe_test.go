@@ -1034,10 +1034,10 @@ func TestAProbeAsksOnlyTheCredentialsTheModelAdmits(t *testing.T) {
 			t.Errorf("%s: the candidates open to a probe are [%s], want [%s]", tc.name, strings.Join(names, ", "), tc.want)
 		}
 		for _, c := range got {
-			if c.Tier == creds.TierC && (!creds.ProviderServes(tc.model) || c.Provider != tc.provider) {
+			if c.Tier == creds.TierC && (!creds.ProviderServes(tc.model, tc.provider) || c.Provider != tc.provider) {
 				t.Errorf("%s: the provider credential %q is open to a probe, and a probe would send %q through it (the call named %q)", tc.name, c.Name, tc.model, tc.provider)
 			}
-			if c.Tier != creds.TierC && creds.ProviderServes(tc.model) {
+			if c.Tier != creds.TierC && creds.ProviderServes(tc.model, tc.provider) {
 				t.Errorf("%s: %q of tier %s is open to a probe, and a probe would send %q, which it cannot run", tc.name, c.Name, c.Tier, tc.model)
 			}
 		}

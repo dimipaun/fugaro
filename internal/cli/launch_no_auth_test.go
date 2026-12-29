@@ -19,9 +19,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
-// launch_no_auth_test.go is plan task RA4 of docs/retire-agent-auth: the four
-// launch gates — claudeAccountFor and claudeAccountAllowed (run.go),
-// claudeGatePins (claude_gate.go) and projectJobAgentAuth (project_job.go) —
+// launch_no_auth_test.go is plan task RA4 of docs/retire-agent-auth: the
+// launch gates — claudeAccountFor and claudeAccountAllowed (run.go) and
+// projectJobAgentAuth (project_job.go) —
 // read no auth beyond the `""` arm the owner kept (R1, D3762, F21). The
 // credentials-service switch (`credentialsServiceLaunchEnv`) is the sibling
 // guard, and it is the one place a shared job's answer changed: it reads no
@@ -39,7 +39,6 @@ import (
 // is caught by that function's own task and not mistaken for this one's.
 var ra4GateFuncs = map[string][]string{
 	"run.go":         {"claudeAccountFor", "claudeAccountAllowed", "contextReposRefusal"},
-	"claude_gate.go": {"claudeGatePins"},
 	"project_job.go": {"projectJobAgentAuth"},
 }
 

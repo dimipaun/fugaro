@@ -143,7 +143,7 @@ func providerRoutes(p *projectpolicy.Policy) []gateway.Route {
 // about which rules exist or about which of them a body meets.
 func (s *Server) providerRequestRefusal(shared *projectpolicy.Policy, body []byte) (typ string, refusal string, err error) {
 	routes := providerRoutes(shared)
-	refusal, err = s.requestRefusal(shared, body, requestPin(shared), routes)
+	refusal, err = s.requestRefusal(shared, body, routedPin(shared), routes)
 	if err != nil || refusal == "" {
 		return "", refusal, err
 	}
@@ -155,6 +155,25 @@ func (s *Server) providerRequestRefusal(shared *projectpolicy.Policy, body []byt
 		return ErrorRequestRefused, shape, nil
 	}
 	return ErrorProviderNotAllowed, refusal, nil
+}
+
+// routedPin is requestPin for a provider route. A Claude model the published
+// switch routes goes out under its provider's spelling, so an allow-list that
+// admits the model admits that spelling too.
+func routedPin(p *projectpolicy.Policy) gateway.RequestPin {
+	pin := requestPin(p)
+	if len(pin.Models) == 0 || p.Routing == nil {
+		return pin
+	}
+	allowed := pin.Models
+	pin.Models = slices.Clone(allowed)
+	providers := p.ProviderCarrier()
+	for _, m := range allowed {
+		if route, sent, ok := config.RoutingClaudeFor(p.Routing.Claude, m, providers); ok && route != config.RouteDirect {
+			pin.Models = append(pin.Models, sent)
+		}
+	}
+	return pin
 }
 
 // requestPin is the model rule this service holds a call to: the models the
