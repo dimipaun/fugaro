@@ -45,6 +45,7 @@
 import { REFUSAL_CODES, ROUTES, SECURE_STORE_ITEMS, SIGNATURE_PURPOSES, signatureMessage } from '../../../shared/mobile-session/index.js';
 import { SECURE_STORE_CODES } from '../accounts/secure-store.js';
 import { SECRET_VALUE_MAX } from '../accounts/secret.js';
+import { bounded } from '../identity/http.js';
 import { encodeBase64url } from '../pairing/base64url.js';
 
 /** The Firebase custom-token exchange, which the ID token is obtained from. */
@@ -57,6 +58,12 @@ export const CUSTOM_TOKEN_ENDPOINT = 'https://identitytoolkit.googleapis.com/v1/
  * a refresh takes.
  */
 export const REFRESH_SKEW_MS = 60_000;
+
+/**
+ * How long a refresh may take. Longer than the other requests: giving up on one
+ * the project did answer loses the successor token, and with it the session.
+ */
+const REFRESH_TIMEOUT_MS = 30_000;
 
 /** The longest project id: `shared/mobile-session/port.js`'s own bound. */
 export const PROJECT_ID_MAX = 128;
@@ -80,6 +87,9 @@ export const COMPACT_THRESHOLD_PERCENT_MAX = 99;
 
 /** The prefix every project session key carries, read from C1 rather than spelled again. */
 export const PROJECT_SESSION_PREFIX = SECURE_STORE_ITEMS.PROJECT_SESSION;
+
+/** The prefix of a project's details, which are this phone's own and not C1's. */
+const PROJECT_DETAILS_PREFIX = 'fugaro.project-details.';
 
 // The service's refusals are C1's closed set, read rather than respelled: a
 // code the app spelled its own way would be a refusal it cannot name, and
@@ -230,6 +240,16 @@ export function sessionPolicyOf(policy) {
   });
 }
 
+/** `sessionPolicyOf` undone, for a policy that is written down and read again. */
+export function wirePolicyOf(policy) {
+  return Object.freeze({
+    costly_modes: policy.costly_modes,
+    biometric_on_costly: policy.biometric_on_costly,
+    compact_threshold_percent: Math.round((policy.compaction_threshold ?? 0) * 100),
+    crash_reports: policy.crash_reports,
+  });
+}
+
 /** The member of a policy outside C1's shape, or null when it is one. */
 function policyDefect(policy) {
   if (!isPlainObject(policy)) return 'policy';
@@ -290,7 +310,6 @@ export function parseRefreshResponse({ status, body } = {}) {
   if (typeof customToken !== 'string' || customToken === '') return refuse(REFRESH_CODES.BAD_RESPONSE, 'custom_token');
   const expiresIn = countOf(parsed.expires_in);
   if (expiresIn === null) return refuse(REFRESH_CODES.BAD_RESPONSE, 'expires_in');
-  if (typeof parsed.role !== 'string' || parsed.role === '') return refuse(REFRESH_CODES.BAD_RESPONSE, 'role');
   const read = readSessionPolicy(parsed.policy);
   if (!read.ok) return read;
   return Object.freeze({
@@ -298,6 +317,7 @@ export function parseRefreshResponse({ status, body } = {}) {
     refreshToken,
     customToken,
     expiresIn,
+    // The session's to judge: refusing the answer over it would lose the successor.
     role: parsed.role,
     policy: read.policy,
   });
@@ -342,20 +362,10 @@ export function parseCustomTokenExchange({ status, body } = {}) {
  * The platform's own error is never carried: a URL in it would name the API
  * key, and the caller cannot act on a message anyway. What it gets is a code.
  */
-async function post(request, fetch) {
-  let response;
-  try {
-    response = await fetch(request.url, { method: request.method, headers: request.headers, body: request.body });
-  } catch {
-    return refuse(REFRESH_CODES.NETWORK, 'network');
-  }
-  let body;
-  try {
-    body = await response.text();
-  } catch {
-    return refuse(REFRESH_CODES.NETWORK, 'network');
-  }
-  return Object.freeze({ ok: true, status: response.status, body });
+async function post({ url, method, headers, body }, fetch, options) {
+  // Another host's answer is not this project's, and no cookie goes with a token.
+  const answer = await bounded((signal) => fetch(url, { method, headers, body, redirect: 'error', credentials: 'omit', signal }), options);
+  return answer.ok ? answer : refuse(REFRESH_CODES.NETWORK, 'network');
 }
 
 /** The signature over `value` for `purpose`, or a refusal. */
@@ -400,7 +410,7 @@ export async function refreshSession({ endpoint, refreshToken, sign, apiKey, fet
   if (!signed.ok) return signed;
   const built = buildRefreshRequest({ endpoint, refreshToken, signature: signed.signature });
   if (!built.ok) return built;
-  const answer = await post(built.request, fetch);
+  const answer = await post(built.request, fetch, { timeoutMs: REFRESH_TIMEOUT_MS });
   if (!answer.ok) return answer;
   const parsed = parseRefreshResponse(answer);
   if (!parsed.ok) {
@@ -508,7 +518,38 @@ export class ProjectSessionStore {
   }
 
   /**
-   * Forget one project's token. **The delete is never gated on a read**, for
+   * Write what a session needs besides its token to be opened again after a
+   * restart: the pairing answer's API key, database URL, role and policy.
+   */
+  async putDetails(projectId, { api_key, database_url, role, policy }) {
+    if (!isProjectKeyId(projectId)) return refuse(REFRESH_CODES.BAD_TOKEN, 'projectId');
+    const document = JSON.stringify({ api_key, database_url, role, policy });
+    if (document.length > SECRET_VALUE_MAX || !/^[\x20-\x7e]+$/.test(document)) return refuse(REFRESH_CODES.BAD_CONFIG, 'details');
+    try {
+      await this.#port.setItem(`${PROJECT_DETAILS_PREFIX}${projectId}`, document);
+    } catch {
+      return refuse(REFRESH_CODES.STORE_FAILED, 'details');
+    }
+    return Object.freeze({ ok: true });
+  }
+
+  /** Read them back. The role and the policy are the session's to judge when it is built. */
+  async details(projectId) {
+    if (!isProjectKeyId(projectId)) return refuse(REFRESH_CODES.BAD_TOKEN, 'projectId');
+    let stored;
+    try {
+      stored = await this.#port.getItem(`${PROJECT_DETAILS_PREFIX}${projectId}`);
+    } catch {
+      return refuse(REFRESH_CODES.STORE_FAILED, 'details');
+    }
+    if (stored === null || stored === undefined) return refuse(REFRESH_CODES.ABSENT, 'details');
+    const parsed = safeJson(stored);
+    if (typeof parsed?.api_key !== 'string' || typeof parsed.database_url !== 'string') return refuse(REFRESH_CODES.UNREADABLE, 'details');
+    return Object.freeze({ ok: true, details: Object.freeze(parsed) });
+  }
+
+  /**
+   * Forget one project's token, and its details. **The delete is never gated on a read**, for
    * the reason `SecretStore.forget` gives: a read fails exactly when the device
    * is locked, and skipping then would leave a credential with no owner. A
    * delete that fails is a `store-failed` refusal, and the caller keeps the
@@ -518,6 +559,7 @@ export class ProjectSessionStore {
     if (!isProjectKeyId(projectId)) return refuse(REFRESH_CODES.BAD_TOKEN, 'projectId');
     try {
       await this.#port.deleteItem(projectSessionItem(projectId));
+      await this.#port.deleteItem(`${PROJECT_DETAILS_PREFIX}${projectId}`);
     } catch {
       return refuse(REFRESH_CODES.STORE_FAILED, 'token');
     }

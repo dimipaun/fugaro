@@ -6,13 +6,12 @@
 //
 // **What a sign-out can honestly claim.** `signOutEverywhere` clears the phone
 // whatever a project answers, so a project that was offline can never be asked
-// again: its token is gone. Pressing the control a second time then answers
-// `ok` for that session, because it is already over *here*. So a project that
-// did not confirm is kept by name for as long as the app runs, and nothing says
-// "signed out" while one is.
+// again: its token is gone. So a project that did not confirm stays on the
+// phone's list, every sign-out names it until it is removed or paired again, and
+// nothing says "signed out" while one is there.
 
 import { IDENTITY_CODES, PROVIDERS, isLapsed } from '../identity/index.js';
-import { signOutEverywhere } from '../session/index.js';
+import { SESSION_CODES, signOutEverywhere } from '../session/index.js';
 
 /** What a row says about its account. */
 export const ACCOUNT_STATES = Object.freeze({
@@ -27,12 +26,24 @@ export const NOTICES = Object.freeze({
   REMOVE_FAILED: 'The account couldn’t be removed. Unlock the phone and try again.',
   PROJECTS_UNREADABLE: 'The project list couldn’t be read, so nothing was signed out. Unlock the phone and try again.',
   SIGN_OUT_INCOMPLETE: 'The sign-out didn’t finish. Unlock the phone and try again.',
+  SIGN_IN_OPEN: 'A sign-in is still open. Finish or close it, then sign out.',
   SIGNED_OUT: 'This phone is signed out everywhere.',
 });
 
-function titleOf(identity) {
+function plainTitle(identity) {
   if (identity.relay) return 'Hidden Apple address';
   return identity.email ?? 'No email address';
+}
+
+/** What each account is called, by id. No two are called the same. */
+export function accountTitles(identities) {
+  return new Map(identities.map((one) => {
+    const title = plainTitle(one);
+    const twins = identities.filter((other) => other !== one && plainTitle(other) === title);
+    if (twins.length === 0) return [one.id, title];
+    if (twins.every(({ provider }) => provider !== one.provider)) return [one.id, `${title} (${PROVIDERS[one.provider].label})`];
+    return [one.id, `${title} (${one.relay ? one.email.split('@')[0] : one.sub})`];
+  }));
 }
 
 /**
@@ -46,17 +57,20 @@ function titleOf(identity) {
  *   `name` and `project_id` from the paired list. It must include a project
  *   whose identity was removed, or a sign-out would miss it.
  * @param {Function} options.forgetProjects clears every paired project from the
- *   phone, or throws. Called by a sign-out, after the projects were told.
+ *   phone, or throws. Called by a sign-out, after the projects were told, with
+ *   the projects that were asked and the set of ids that did not confirm: those
+ *   must stay in `projects`, and so must one that was paired meanwhile.
  * @param {Function} options.fetch the platform's `fetch`
  * @param {Function} options.onAdd opens the sign-in for a new account
  * @param {Function} options.onSignInAgain opens it for one identity id. Both
  *   settle when the sign-in is over; `{ ok: false }` or a throw is a failure.
+ * @param {Function} [options.onChanged] called after a sign-in, a removal or a sign-out
  */
-export function createAccounts({ identities, projects, forgetProjects, fetch, onAdd, onSignInAgain }) {
+export function createAccounts({ identities, projects, forgetProjects, fetch, onAdd, onSignInAgain, onChanged = () => {} }) {
   for (const method of ['list', 'idToken', 'remove']) {
     if (typeof identities?.[method] !== 'function') throw new TypeError(`createAccounts: the identity store must provide ${method}`);
   }
-  for (const [name, port] of [['projects', projects], ['forgetProjects', forgetProjects], ['fetch', fetch], ['onAdd', onAdd], ['onSignInAgain', onSignInAgain]]) {
+  for (const [name, port] of [['projects', projects], ['forgetProjects', forgetProjects], ['fetch', fetch], ['onAdd', onAdd], ['onSignInAgain', onSignInAgain], ['onChanged', onChanged]]) {
     if (typeof port !== 'function') throw new TypeError(`createAccounts needs ${name}`);
   }
 
@@ -104,11 +118,12 @@ export function createAccounts({ identities, projects, forgetProjects, fetch, on
       return;
     }
     const held = new Map(snapshot.rows.map((row) => [row.id, row]));
+    const titles = accountTitles(listed.identities);
     publish({
       status: 'ready',
       rows: Object.freeze(listed.identities.map((identity) => Object.freeze({
         id: identity.id,
-        title: titleOf(identity),
+        title: titles.get(identity.id),
         provider: PROVIDERS[identity.provider].label,
         projects: paired === null ? null : paired.filter((project) => project.identity === identity.id).length,
         state: identity.usableForPairing ? held.get(identity.id)?.state ?? ACCOUNT_STATES.OK : ACCOUNT_STATES.CANNOT_PAIR,
@@ -117,8 +132,15 @@ export function createAccounts({ identities, projects, forgetProjects, fetch, on
     });
     await Promise.all(listed.identities.filter((identity) => identity.usableForPairing).map(async ({ id }) => {
       const answer = await identities.idToken(id);
-      if (mine === reading) setRow(id, { state: isLapsed(answer) ? ACCOUNT_STATES.SIGN_IN_AGAIN : ACCOUNT_STATES.OK });
+      // Any other refusal, an offline phone's among them, says nothing about the session.
+      if (mine === reading && (answer.ok || isLapsed(answer))) setRow(id, { state: answer.ok ? ACCOUNT_STATES.OK : ACCOUNT_STATES.SIGN_IN_AGAIN });
     }));
+  }
+
+  /** After an action: the rows, and whoever else shows the accounts. */
+  async function changed() {
+    onChanged();
+    await refresh();
   }
 
   /** Run one of the caller's sign-ins, once at a time per account. */
@@ -136,7 +158,7 @@ export function createAccounts({ identities, projects, forgetProjects, fetch, on
       signingIn.delete(key);
     }
     if (failed) publish({ notice: NOTICES.SIGN_IN_FAILED });
-    await refresh();
+    await changed();
   }
 
   async function remove(id) {
@@ -144,13 +166,11 @@ export function createAccounts({ identities, projects, forgetProjects, fetch, on
     const removed = await identities.remove(id);
     setRow(id, { busy: false });
     if (!removed.ok && removed.code !== IDENTITY_CODES.UNKNOWN_IDENTITY) publish({ notice: NOTICES.REMOVE_FAILED });
-    await refresh();
+    await changed();
   }
 
-  /** Forget every project and identity. Throws when one stayed, which is how `signOutEverywhere` is told. */
+  /** Remove every identity. Throws when one stayed. */
   async function removeAll() {
-    // First, because the projects are found through the identities.
-    await forgetProjects();
     const listed = await identities.list();
     if (!listed.ok) throw new Error(listed.code);
     let kept = false;
@@ -160,6 +180,19 @@ export function createAccounts({ identities, projects, forgetProjects, fetch, on
     if (kept) throw new Error(IDENTITY_CODES.STORE_FAILED);
   }
 
+  /** Ask `paired` to end this phone's access: the ones that did not confirm, and whether every answer is known. */
+  async function tell(paired) {
+    try {
+      const { failed } = await signOutEverywhere({ projects: paired, fetch });
+      const endpointOf = (project) => project.endpoint ?? project.session?.endpoint;
+      return { known: true, failed: paired.filter((project) => failed.some(({ endpoint, code }) => code !== SESSION_CODES.DEVICE_REVOKED && endpoint === endpointOf(project))) };
+    } catch {
+      // A surface's `signedOut` listener threw, which stops the loop: which
+      // projects had answered by then is lost, so none is claimed.
+      return { known: false, failed: paired };
+    }
+  }
+
   async function signOut() {
     publish({ signingOut: true });
     const paired = await readProjects();
@@ -167,23 +200,33 @@ export function createAccounts({ identities, projects, forgetProjects, fetch, on
       publish({ signingOut: false, notice: NOTICES.PROJECTS_UNREADABLE });
       return;
     }
-    let result;
+    const idsOf = (some) => new Set(some.map((project) => project.project_id));
+    let { known: cleared, failed } = await tell(paired);
     try {
-      result = await signOutEverywhere({ projects: paired, identities: removeAll, fetch });
+      if (cleared) {
+        // First, because the projects are found through the identities.
+        await forgetProjects(paired, idsOf(failed));
+        await removeAll();
+        // A pairing that was under way. Another can't follow: its account is gone.
+        const known = idsOf(failed);
+        const late = (await projects()).filter((project) => !paired.includes(project) && (project.session !== undefined || !known.has(project.project_id)));
+        if (late.length > 0) {
+          const again = await tell(late);
+          cleared = again.known;
+          failed = [...failed, ...again.failed];
+          if (cleared) await forgetProjects(late, idsOf(failed));
+        }
+      }
     } catch {
-      // A surface's `signedOut` listener threw, which stops the loop: which
-      // projects had answered by then is lost, so none is claimed.
-      result = null;
+      // Shown as a sign-out that did not finish, which can be pressed again.
+      cleared = false;
     }
-    const endpointOf = (project) => project.endpoint ?? project.session?.endpoint;
-    const failed = result === null ? paired : paired.filter((project) => result.failed.some(({ endpoint }) => endpoint === endpointOf(project)));
-    const unconfirmed = [...new Set([...snapshot.unconfirmed, ...failed.map((project) => project.name || project.project_id)])];
-    const cleared = result !== null && (result.ok || (await identities.list()).identities?.length === 0);
+    const unconfirmed = [...new Set(failed.map((project) => project.name || project.project_id))];
     let notice = null;
     if (!cleared) notice = NOTICES.SIGN_OUT_INCOMPLETE;
     else if (unconfirmed.length === 0) notice = NOTICES.SIGNED_OUT;
     publish({ signingOut: false, unconfirmed: Object.freeze(unconfirmed), notice });
-    await refresh();
+    await changed();
   }
 
   function ask(confirming) {
@@ -200,7 +243,11 @@ export function createAccounts({ identities, projects, forgetProjects, fetch, on
     add: () => signIn(null, onAdd),
     signInAgain: (id) => signIn(id, () => onSignInAgain(id)),
     askRemove: (id) => ask({ what: 'remove', id }),
-    askSignOut: () => ask({ what: 'sign-out' }),
+    askSignOut() {
+      // It could finish afterwards, and add an account to a phone that says it is signed out.
+      if (signingIn.size > 0) publish({ notice: NOTICES.SIGN_IN_OPEN });
+      else ask({ what: 'sign-out' });
+    },
     cancel: () => publish({ confirming: null }),
     /** Do what was asked about. Nothing destructive has another way in. */
     async confirm() {

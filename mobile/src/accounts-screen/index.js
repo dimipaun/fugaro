@@ -6,5 +6,5 @@
 // `src/accounts/` is something else: D114's installations. The accounts here
 // are the signed-in identities of `src/identity/` (D2790).
 
-export { ACCOUNT_STATES, NOTICES, createAccounts } from './controller.js';
+export { ACCOUNT_STATES, NOTICES, accountTitles, createAccounts } from './controller.js';
 export { ACCOUNTS_SCREEN, createAccountsScreen } from './screen.js';

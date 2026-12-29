@@ -150,6 +150,11 @@ const RULES = [
     pattern: /(require\s*\(|import\s*\()/,
     control: "const x = require('./somewhere.js');",
   },
+  {
+    name: 'a device permission',
+    pattern: /(expo-camera|expo-crypto|CameraView|PermissionsAsync)/,
+    control: 'await Camera.requestCameraPermissionsAsync();',
+  },
 ];
 
 /** The files a rule judges: everything here that is not this file or a test. */
@@ -229,12 +234,13 @@ test('the scan reads code and not prose: a token in a comment is not an offence'
   for (const rule of RULES) assert.equal(rule.pattern.test(rule.control), true, rule.name);
 });
 
-test('nothing in the demo touches the network, storage, a logger, a clock or a random source', () => {
+test('nothing in the demo touches the network, storage, a logger, a clock, a random source or a permission', () => {
   assert.deepEqual(offenders(RULES[0], production()), []);
   assert.deepEqual(offenders(RULES[1], production()), []);
   assert.deepEqual(offenders(RULES[2], production()), []);
   assert.deepEqual(offenders(RULES[3], production()), []);
   assert.deepEqual(offenders(RULES[4], production()), []);
+  assert.deepEqual(offenders(RULES[5], production()), []);
 });
 
 test('entering the demo with the network poisoned is still the whole demo', async () => {

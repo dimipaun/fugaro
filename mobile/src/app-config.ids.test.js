@@ -149,6 +149,12 @@ const DECLARED = {
       iosShareExtensionName: 'Fugaro Share',
       androidIntentFilters: ['text/*'],
     }],
+    ['expo-camera', {
+      cameraPermission: 'Fugaro uses the camera to scan a pairing code.',
+      microphonePermission: false,
+      recordAudioAndroid: false,
+    }],
+    './with-optional-camera.js',
   ],
   ios: {
     ...EXPO.ios,
@@ -157,7 +163,7 @@ const DECLARED = {
   },
   android: {
     ...EXPO.android,
-    blockedPermissions: ['com.google.android.gms.permission.AD_ID'],
+    blockedPermissions: ['com.google.android.gms.permission.AD_ID', 'android.permission.RECORD_AUDIO'],
     intentFilters: [
       {
         action: 'VIEW',

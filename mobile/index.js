@@ -70,11 +70,14 @@
 // throws the owner's typing away.
 //
 // **The pairing's wiring (mobile sign-in plan, S6).** The identity store, the
-// pairing flow and their screens are built here. Invitation links are taken
+// pairing flow and their screens are put together in `src/app/pairing-pages.js`,
+// which is handed the device from here. Invitation links are taken
 // straight from Expo's linking module, and the share hook is given only the
 // share extension's own links: it looks for its text anywhere in one (#7318).
 // The module is reached through `expo`, because `expo-linking` is not a
-// dependency of this app but of `expo-share-intent`.
+// dependency of this app but of `expo-share-intent`. `expo-crypto` and
+// `expo-camera` are required inside the guard and not imported: each one's import
+// throws in a build that lacks its native half, and that build must still open.
 //
 // **The voice session's wiring, added 2026-11-13 (VS1.3).** The session is
 // built here too, and *only* here: §5's port is handed in and never imported
@@ -91,7 +94,9 @@ import { useShareIntent } from 'expo-share-intent';
 import React, { createElement, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   AccessibilityInfo,
+  AppState,
   BackHandler,
+  Linking,
   Platform,
   Pressable,
   SafeAreaView,
@@ -107,30 +112,19 @@ import { asyncStoragePort } from './src/accounts/expo-async-storage.js';
 import { expoSecureStorePort } from './src/accounts/expo-secure-store.js';
 import {
   AccountStore,
-  IdentitySessionStore,
   ResourceRegistry,
   SecretStore,
   SettingsStore,
 } from './src/accounts/index.js';
-import { createAccounts, createAccountsScreen } from './src/accounts-screen/index.js';
 import { createFirstScreen } from './src/app/first-screen.js';
+import { createPairingPages } from './src/app/pairing-pages.js';
 import { createRoot } from './src/app/root.js';
+import { ensureSecureRandom } from './src/app/secure-random.js';
 import { createGuardedStartup } from './src/app/startup.js';
 import { FakeAudioIn, FakeStt, FakeTts, createVoicePipeline } from './src/audio/index.js';
-import { PairedListStore } from './src/continuity/index.js';
 import { createDemoMode } from './src/demo/index.js';
 import { createDemoScreen } from './src/demo/screen.js';
-import { IDENTITY_SERVICE, IdentityStore, createAssertionFor } from './src/identity/index.js';
-import {
-  createPairedProjects,
-  createPairing,
-  createPairingScreen,
-  isPageOpen,
-  watchInviteLinks,
-} from './src/pairing-screen/index.js';
-import { createPasswordScreen } from './src/password-screen/index.js';
-import { DeviceKeyStore } from './src/session/devicekey.js';
-import { ProjectSessionStore } from './src/session/refresh.js';
+import { IDENTITY_SERVICE } from './src/identity/index.js';
 import { createShareReceiver, isShareLink } from './src/share/index.js';
 import { createComposer, createTextScreen } from './src/text/index.js';
 import { createVoiceScreen } from './src/voice/index.js';
@@ -246,96 +240,25 @@ registerRootComponent(startup.root(() => {
     });
   };
 
-  /** The controller as a screen calls it: what a press throws, now or later, is drawn. */
-  const guarded = (what, controller) => Object.fromEntries(
-    Object.entries(controller).map(([name, member]) => [
-      name,
-      // `startup.guard` runs its step with no arguments, and a press has some.
-      typeof member === 'function' ? (...args) => startup.guard(what, () => member(...args))() : member,
-    ]),
-  );
-
-  /** The pairing, the accounts and the sign-in: the first screen's part, and the open page. */
-  const createPairingPages = () => {
-    const identities = new IdentityStore({
+  // A device key needs a secure random source, which is set up here, before
+  // anything can create a key, and the identity store needs the build's API key.
+  // Without either, the first screen says that this build cannot pair.
+  const canPair = IDENTITY_SERVICE.apiKey !== null
+    && ensureSecureRandom(globalThis, () => require('expo-crypto').getRandomValues);
+  const pairingPages = canPair
+    ? createPairingPages({
+      React: { createElement, useEffect, useMemo, useState, useSyncExternalStore },
+      native: { AccessibilityInfo, AppState, BackHandler, Linking, Platform, Pressable, SafeAreaView, ScrollView, StatusBar, Text, TextInput, View, useColorScheme },
+      guard: startup.guard,
+      keychain,
       settings,
-      sessions: new IdentitySessionStore(keychain),
+      linking,
+      ed25519,
       apiKey: IDENTITY_SERVICE.apiKey,
-    });
-    const deviceKey = new DeviceKeyStore({ port: keychain, ed25519 });
-    const projectStore = new ProjectSessionStore(keychain);
-    const projects = createPairedProjects({ identities, list: new PairedListStore({ port: keychain }), projectStore, deviceKey });
-    const { fetch } = globalThis;
-    // No `scanner`: the app has no camera package, so no scan is offered.
-    const pairing = createPairing({
-      ports: { identities, assertionFor: createAssertionFor({ identities, fetch }), deviceKey, projectStore, ed25519, fetch },
-      projects,
-    });
-    const accounts = createAccounts({
-      identities,
-      projects: projects.all,
-      forgetProjects: projects.clear,
-      fetch,
-      onAdd: () => pairing.signIn(),
-      onSignInAgain: pairing.signInAgain,
-    });
-    watchInviteLinks({ linking, onLink: pairing.open });
-
-    const primitives = { React: { createElement }, View, Text, TextInput, Pressable, ScrollView };
-    const pairingScreen = createPairingScreen({ ...primitives, pairing: guarded('pairing this phone', pairing) });
-    const accountsScreen = createAccountsScreen({ ...primitives, accounts: guarded('the accounts', accounts), onBack: pairing.back });
-    const refreshAccounts = startup.guard('reading the accounts', accounts.refresh);
-
-    const Accounts = () => {
-      useEffect(() => {
-        refreshAccounts();
-      }, []);
-      return accountsScreen(useSyncExternalStore(accounts.subscribe, accounts.state));
-    };
-    const SignIn = ({ visit }) => {
-      const screen = useMemo(() => createPasswordScreen({ ...primitives, signIn: guarded('signing in', visit) }), [visit]);
-      return screen(useSyncExternalStore(visit.subscribe, visit.state));
-    };
-    const Page = ({ state }) => {
-      const scheme = useColorScheme();
-      useEffect(() => {
-        const pressed = BackHandler.addEventListener('hardwareBackPress', () => {
-          pairing.back();
-          return true;
-        });
-        return () => {
-          pressed.remove();
-          pairing.leave();
-        };
-      }, []);
-      const spoken = state.visit === null ? pairingScreen.spoken(state) : '';
-      useEffect(() => {
-        if (Platform.OS === 'ios' && spoken !== '') AccessibilityInfo.announceForAccessibility(spoken);
-      }, [spoken]);
-      let page;
-      if (state.visit !== null) page = createElement(SignIn, { visit: state.visit });
-      else if (isPageOpen({ ...state, accounts: false })) page = pairingScreen.page(state, scheme);
-      else page = createElement(Accounts);
-      // shortcut: react-native's own SafeAreaView is deprecated, replace it when a safe-area package is added.
-      return Platform.OS === 'ios'
-        ? createElement(SafeAreaView, { style: { flex: 1 } }, page)
-        : createElement(View, { style: { flex: 1, paddingTop: StatusBar.currentHeight } }, page);
-    };
-    const Home = () => pairingScreen.home(useColorScheme());
-
-    return {
-      home: () => createElement(Home, { key: 'pairing' }),
-      usePage: () => {
-        const state = useSyncExternalStore(pairing.subscribe, pairing.state);
-        return isPageOpen(state) ? createElement(Page, { state }) : null;
-      },
-    };
-  };
-  // A device key needs a secure random source, which the phone's engine lacks
-  // until a package supplies it, and the identity store needs the build's API
-  // key. Without either, the first screen says that this build cannot pair.
-  const canPair = IDENTITY_SERVICE.apiKey !== null && typeof globalThis.crypto?.getRandomValues === 'function';
-  const pairingPages = canPair ? createPairingPages() : { home: null };
+      fetch: globalThis.fetch,
+      loadCamera: () => require('expo-camera'),
+    })
+    : { home: null };
 
   // **The voice session (VS1.3), and every stand-in it is built from.** VS1.2's
   // fake answers §5's port where a phone will, exactly as P3.4's three fakes
@@ -452,6 +375,7 @@ registerRootComponent(startup.root(() => {
     useDemo,
     screens,
     usePage: pairingPages.usePage,
+    useEmpty: pairingPages.useEmpty,
     onLeaveDemo: () => demo.leave(),
   });
 }));

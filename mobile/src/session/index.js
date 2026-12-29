@@ -41,7 +41,7 @@
 // rather than the one it paired with, and nothing here treats either as a
 // grant. What a role may do is decided at the consumer.
 
-import { PORT_CODES, SESSION_EVENTS, SessionPortError, assertSessionPort } from '../../../shared/mobile-session/port.js';
+import { PORT_CODES, SESSION_EVENTS, SESSION_ROLES, SessionPortError, assertSessionPort } from '../../../shared/mobile-session/port.js';
 
 import { DEVICE_KEY_ALGORITHM } from './devicekey.js';
 import { REFRESH_CODES, REFRESH_SKEW_MS, readSessionPolicy, refreshSession, revokeSelf } from './refresh.js';
@@ -103,8 +103,12 @@ class ProjectSession {
   #refreshToken;
   #idToken;
   #expiresAt;
+  /** When the project last answered with a session. */
+  #renewedAt = -Infinity;
   #pending = null;
   #signedOut = false;
+  /** What the project answered when the session ended, as a promise. */
+  #ended = null;
   #listeners = new Set();
 
   constructor(options) {
@@ -180,6 +184,17 @@ class ProjectSession {
   async idToken() {
     this.#assertLive('idToken');
     if (this.#idToken !== null && this.#now() < this.#expiresAt - REFRESH_SKEW_MS) return this.#idToken;
+    return this.#renewed();
+  }
+
+  /** Ask the project again whether it still answers this phone, unless it did within `maxAgeMs`. */
+  async renew(maxAgeMs) {
+    this.#assertLive('idToken');
+    return this.#now() - this.#renewedAt < maxAgeMs ? this.idToken() : this.#renewed();
+  }
+
+  /** The token of the rotation under way, or of a new one. */
+  async #renewed() {
     if (this.#pending === null) this.#pending = this.#rotate();
     const pending = this.#pending;
     try {
@@ -212,6 +227,8 @@ class ProjectSession {
       apiKey: this.#apiKey,
       fetch: this.#fetch,
     });
+    // It ended while this was out: the successor is not written over the delete.
+    this.#assertLive('idToken');
     if (!refreshed.ok) {
       if (refreshed.revoked === true) {
         await this.#end();
@@ -243,11 +260,13 @@ class ProjectSession {
     const stored = await this.#store.put(this.#projectId, refreshed.refreshToken);
     if (!stored.ok) this.#refuse(stored.code, 'idToken');
     this.#idToken = refreshed.idToken;
+    this.#renewedAt = this.#now();
     this.#expiresAt = this.#now() + refreshed.expiresIn * 1000;
     // The roster's role and the project's policy are rewritten at every
     // refresh (O14, D2791): a person whose membership changed learns it here,
     // and a surface reads them through the getters below.
-    this.#role = refreshed.role;
+    // A role is drawn as the app's own word, so one outside the contract is not taken.
+    if (Object.values(SESSION_ROLES).includes(refreshed.role)) this.#role = refreshed.role;
     this.#policy = refreshed.policy;
     return this.#idToken;
   }
@@ -292,16 +311,17 @@ class ProjectSession {
    * is gone.
    *
    * The revoke's answer is returned, so a caller can name the families it could
-   * not end; the local teardown does not depend on it.
+   * not end; the local teardown does not depend on it. A session that is over
+   * answers the same again: a project that never heard still has not.
    */
   async #end({ revoke = false } = {}) {
-    if (this.#signedOut) return Object.freeze({ ok: true });
+    if (this.#ended !== null) return this.#ended;
     this.#signedOut = true;
     this.#idToken = null;
     this.#expiresAt = 0;
-    let ended = Object.freeze({ ok: true });
+    this.#ended = Promise.resolve(Object.freeze({ ok: true }));
     if (revoke) {
-      ended = await revokeSelf({
+      this.#ended = revokeSelf({
         endpoint: this.#endpoint,
         refreshToken: this.#refreshToken,
         sign: async (message) => {
@@ -312,6 +332,7 @@ class ProjectSession {
         fetch: this.#fetch,
       });
     }
+    const ended = await this.#ended;
     this.#refreshToken = null;
     await this.#store.delete(this.#projectId);
     await this.#deviceKey.delete(this.#projectId);
@@ -394,6 +415,14 @@ export function createProjectSession(options = {}) {
   }
   LIVE_SESSIONS.set(members, built);
   return Object.freeze({ ok: true, session: Object.freeze(members) });
+}
+
+/**
+ * `session.idToken()`, with an answer from the project no older than `maxAgeMs`:
+ * a held token outlives the access it was given for by up to an hour.
+ */
+export function renewSession(session, maxAgeMs) {
+  return LIVE_SESSIONS.get(session).renew(maxAgeMs);
 }
 
 /**

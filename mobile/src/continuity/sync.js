@@ -62,6 +62,13 @@ export const PAIRED_LIST_ROUTE = '/paired-list';
 /** The keychain prefix of one identity's list. See the header on why it is not C1's set. */
 export const PAIRED_LIST_PREFIX = 'fugaro.paired-list.';
 
+/**
+ * The item that names every list on this phone and the projects in it. The
+ * keychain cannot be listed, so without it a list is lost with its account, and
+ * a damaged one takes the names of its projects along.
+ */
+const PAIRED_LISTS_ITEM = 'fugaro.paired-lists';
+
 /** The most entries one list may hold: K1's own bound, so a write is never refused by the service. */
 export const PAIRED_LIST_MAX_ENTRIES = 200;
 
@@ -448,6 +455,16 @@ export function mergeHeldNames(entries, held) {
   });
 }
 
+const listDocument = (entries) => JSON.stringify({ v: PAIRED_LIST_VERSION, entries });
+const indexDocument = (lists) => JSON.stringify({ v: PAIRED_LIST_VERSION, lists: Object.fromEntries(lists) });
+
+/** `lists` with `projectIds` named for one identity, or null when they all are. */
+function withNames(lists, identityId, projectIds) {
+  const held = lists.get(identityId) ?? [];
+  const ids = [...new Set([...held, ...projectIds])];
+  return ids.length === held.length ? null : new Map(lists).set(identityId, ids);
+}
+
 /**
  * The phone's own list, one keychain item per signed-in identity.
  *
@@ -500,7 +517,10 @@ export class PairedListStore {
     if (!isIdentityKeyId(identityId)) return refuse(SYNC_CODES.BAD_IDENTITY, 'identityId');
     const read = readEntries(entries, 'local');
     if (!read.ok) return read;
-    const document = JSON.stringify({ v: PAIRED_LIST_VERSION, entries: read.entries });
+    // Named before it is judged or written, so nothing is ever on the phone unnamed.
+    const named = await this.name(identityId, read.entries.map((entry) => entry.project_id));
+    if (!named.ok) return named;
+    const document = listDocument(read.entries);
     if (byteLength(document) > PAIRED_LIST_MAX_BYTES) return refuse(SYNC_CODES.LIST_TOO_BIG, 'entries');
     try {
       await this.#port.setItem(pairedListItem(identityId), document, { synced });
@@ -509,6 +529,58 @@ export class PairedListStore {
       return refuse(SYNC_CODES.STORE_FAILED, 'identityId');
     }
     return Object.freeze({ ok: true, entries: read.entries });
+  }
+
+  /** Add `projectIds` to what the index names for one identity. */
+  async name(identityId, projectIds) {
+    const index = await this.indexed();
+    // A damaged index stops no pairing: until it is cleared, a sign-out says
+    // that something on the phone is no longer named.
+    if (!index.ok) return index.code === SYNC_CODES.UNREADABLE ? Object.freeze({ ok: true }) : index;
+    const more = withNames(index.lists, identityId, projectIds);
+    return more === null ? Object.freeze({ ok: true }) : this.setIndexed(more);
+  }
+
+  /** Whether `put` could hold `entries`: the platform bounds a value, so a list has an end. */
+  async hasRoom(identityId, entries) {
+    if (byteLength(listDocument(entries)) > PAIRED_LIST_MAX_BYTES) return false;
+    const index = await this.indexed();
+    const more = index.ok ? withNames(index.lists, identityId, entries.map((entry) => entry.project_id)) : null;
+    return more === null || byteLength(indexDocument(more)) <= PAIRED_LIST_MAX_BYTES;
+  }
+
+  /** The project ids of every list on this phone, by identity id: `{ ok, lists }`. */
+  async indexed() {
+    let stored;
+    try {
+      stored = await this.#port.getItem(PAIRED_LISTS_ITEM);
+    } catch {
+      return refuse(SYNC_CODES.STORE_FAILED, 'index');
+    }
+    if (stored === null || stored === undefined) return Object.freeze({ ok: true, lists: new Map() });
+    const parsed = safeJson(stored);
+    if (!isPlainObject(parsed) || parsed.v !== PAIRED_LIST_VERSION || !isPlainObject(parsed.lists)) return refuse(SYNC_CODES.UNREADABLE, 'index');
+    const lists = new Map(Object.entries(parsed.lists));
+    for (const [id, ids] of lists) {
+      if (!isIdentityKeyId(id) || !Array.isArray(ids) || !ids.every(isPairedProjectId)) return refuse(SYNC_CODES.UNREADABLE, 'index');
+    }
+    return Object.freeze({ ok: true, lists });
+  }
+
+  /** Replace what `indexed` answers. `put` only adds to it; taking a project off is the caller's. */
+  async setIndexed(lists) {
+    const named = new Map([...lists].filter(([, ids]) => ids.length > 0));
+    const document = indexDocument(named);
+    if (byteLength(document) > PAIRED_LIST_MAX_BYTES) return refuse(SYNC_CODES.LIST_TOO_BIG, 'index');
+    try {
+      // About this phone, so it never rides the platform's backup.
+      await (named.size === 0
+        ? this.#port.deleteItem(PAIRED_LISTS_ITEM)
+        : this.#port.setItem(PAIRED_LISTS_ITEM, document, { synced: false }));
+    } catch {
+      return refuse(SYNC_CODES.STORE_FAILED, 'index');
+    }
+    return Object.freeze({ ok: true });
   }
 
   /**

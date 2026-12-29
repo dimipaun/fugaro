@@ -69,7 +69,22 @@ export const PAIRING_SCREENS = Object.freeze({
   held_elsewhere: screen(
     'held_elsewhere',
     'Already paired elsewhere',
-    'This phone has this project at another address. To switch, sign out everywhere in Accounts, then ask for a new invitation.',
+    'This phone has this project at another address. To switch, remove the project from this phone, then ask for a new invitation.',
+  ),
+  list_full: screen(
+    'list_full',
+    'No room for another project',
+    'This phone can’t list more projects for this account. Remove one from this phone, then open the invitation again.',
+  ),
+  signed_out_meanwhile: screen(
+    'signed_out_meanwhile',
+    'Not paired',
+    'You signed out while this phone was pairing, so it didn’t keep the project. Sign in, then ask your admin for a new invitation.',
+  ),
+  held_damaged: screen(
+    'held_damaged',
+    'Damaged on this phone',
+    'This phone’s record of the project is damaged, so nothing was sent. Remove the project from this phone, then open the invitation again.',
   ),
   held_unreadable: screen(
     'held_unreadable',

@@ -28,7 +28,7 @@ const REFUSAL = { title: 'T', body: 'B', action: ACTIONS.RETRY };
 
 function draw(tree, { canScan = true, scheme = 'dark', ...over } = {}) {
   const calls = [];
-  const names = ['scan', 'scanned', 'openSettings', 'openAccounts', 'proceed', 'addAccount', 'accept', 'act', 'back'];
+  const names = ['scan', 'scanned', 'cameraFailed', 'openSettings', 'openAccounts', 'proceed', 'addAccount', 'accept', 'act', 'back'];
   const pairing = { canScan, ...Object.fromEntries(names.map((name) => [name, (...args) => calls.push([name, ...args])])) };
   const screen = createPairingScreen({ React, View, Text, Pressable, ScrollView, pairing, Camera });
   const nodes = walk(tree === 'home' ? screen.home(scheme) : screen.page({ ...STATE, ...over }, scheme));
@@ -43,6 +43,7 @@ function draw(tree, { canScan = true, scheme = 'dark', ...over } = {}) {
 const PAGES = [
   [{ step: STEPS.SCAN }, []],
   [{ step: STEPS.CAMERA_OFF }, [[S.SETTINGS, 'openSettings'], [S.SCAN, 'scan']]],
+  [{ step: STEPS.CAMERA_FAILED }, [[S.SCAN, 'scan']]],
   [{ step: STEPS.OFFER }, [[S.PROCEED, 'proceed']]],
   [{ step: STEPS.ACCOUNT, held: ['lee@example.test'] }, [[S.ADD, 'addAccount']]],
   [{ step: STEPS.CHECKING }, []],
@@ -92,8 +93,10 @@ test('a scan is offered only by a build with a camera, whose codes reach the con
   assert.equal(draw('home').of(S.SCAN).length, 1);
   assert.equal(draw('home', { canScan: false }).of(S.SCAN).length, 0);
   const { nodes, calls } = draw('page', { step: STEPS.SCAN });
-  nodes.find((node) => node.type === Camera).props.onCode('text');
-  assert.deepEqual(calls, [['scanned', 'text']]);
+  const { props } = nodes.find((node) => node.type === Camera);
+  props.onCode('text');
+  props.onFail();
+  assert.deepEqual(calls, [['scanned', 'text'], ['cameraFailed']]);
 });
 
 test('what changes is announced, every control is a labelled button, in light and dark', () => {

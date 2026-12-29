@@ -105,10 +105,13 @@ export const NO_ACCOUNT = 'No account yet. Add an installation to begin.';
  * @param {Function} [options.usePage] a hook returning the full page to draw
  *   over the first screen (a pairing step, the accounts, a sign-in), or null.
  *   The demo is drawn whatever it returns.
+ * @param {Function} [options.useEmpty] a hook answering whether the phone is known
+ *   to have no paired project, which is when the shell says that nothing is there.
+ *   Left out by a build that cannot pair, where that is always so.
  * @param {Function} options.onLeaveDemo what the banner's way out does (the
  *   demo controller's `leave`)
  */
-export function createRoot({ React, store, View, Text, Pressable, useDemo, screens, usePage = () => null, onLeaveDemo }) {
+export function createRoot({ React, store, View, Text, Pressable, useDemo, screens, usePage = () => null, useEmpty = () => true, onLeaveDemo }) {
   if (React === null || typeof React !== 'object' || typeof React.createElement !== 'function') {
     throw new TypeError('createRoot needs React (with createElement)');
   }
@@ -133,6 +136,9 @@ export function createRoot({ React, store, View, Text, Pressable, useDemo, scree
   if (typeof usePage !== 'function') {
     throw new TypeError('createRoot needs a hook for the open page, or none');
   }
+  if (typeof useEmpty !== 'function') {
+    throw new TypeError('createRoot needs a hook for whether a project is paired, or none');
+  }
   if (typeof onLeaveDemo !== 'function') {
     throw new TypeError('createRoot needs what leaving the demo does');
   }
@@ -147,6 +153,7 @@ export function createRoot({ React, store, View, Text, Pressable, useDemo, scree
     const demo = useDemo();
     const active = demo !== null && demo.active === true;
     const opened = usePage();
+    const empty = useEmpty();
     const page = active ? null : opened;
 
     const children = [
@@ -177,7 +184,7 @@ export function createRoot({ React, store, View, Text, Pressable, useDemo, scree
       ? [screens.demo(demo)]
       : [
         screens.first(demo),
-        React.createElement(
+        current === null && !empty ? null : React.createElement(
           Text,
           { type: SHELL.BODY, key: 'account' },
           current === null ? NO_ACCOUNT : `Account: ${current}`,

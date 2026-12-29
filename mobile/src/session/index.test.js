@@ -109,6 +109,7 @@ test('the door exports the port’s factory and the vocabulary, and no transport
     'DEVICE_KEY_ALGORITHM',
     'SESSION_CODES',
     'createProjectSession',
+    'renewSession',
     'signOutEverywhere',
   ]);
   // The network is the refresh's to open: a screen cannot reach a builder or a
@@ -370,4 +371,90 @@ test('a session this module did not build is revoked and not ended', async () =>
   // the paired list kept: there is nothing on the phone to end.
   assert.equal(result.ok, true);
   assert.deepEqual(result.revoked, [ENDPOINT]);
+});
+
+test('a session that ended while it was refreshing writes no successor over the delete', async () => {
+  const port = new MemorySecureStore();
+  const store = new ProjectSessionStore(port);
+  const deviceKey = new DeviceKeyStore({ port, ed25519 });
+  await deviceKey.create(PROJECT);
+  await store.put(PROJECT, TOKEN);
+  const answers = fetchOf();
+  let release;
+  const fetch = async (url, options) => {
+    if (url.includes('/mobile/v1/refresh')) await new Promise((resolve) => { release = resolve; });
+    return answers(url, options);
+  };
+  const built = session.createProjectSession({ projectId: PROJECT, endpoint: ENDPOINT, role: 'operator', policy: POLICY, refreshToken: TOKEN, store, deviceKey, apiKey: API_KEY, fetch });
+  const asking = built.session.idToken();
+  while (release === undefined) await new Promise((resolve) => setImmediate(resolve));
+  await session.signOutEverywhere({ projects: [{ session: built.session }], fetch });
+  release();
+  await assert.rejects(asking, (error) => error.code === 'signed-out');
+  assert.deepEqual(port.keys(), []);
+});
+
+test('a refresh that gets no answer gives up, and the next one can work', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const port = new MemorySecureStore();
+  const deviceKey = new DeviceKeyStore({ port, ed25519 });
+  await deviceKey.create(PROJECT);
+  const answers = fetchOf();
+  let stalled = 0;
+  const fetch = (url, options) => {
+    if (stalled > 0) return answers(url, options);
+    stalled += 1;
+    return new Promise(() => {});
+  };
+  const built = session.createProjectSession({ projectId: PROJECT, endpoint: ENDPOINT, role: 'operator', policy: POLICY, refreshToken: TOKEN, store: new ProjectSessionStore(port), deviceKey, apiKey: API_KEY, fetch });
+  const asking = assert.rejects(built.session.idToken(), (error) => error.code === 'network');
+  while (stalled === 0) await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(30_000);
+  await asking;
+  assert.equal(typeof (await built.session.idToken()), 'string');
+});
+
+test('a role outside the contract is not shown, and the successor is still kept', async () => {
+  for (const role of ['Your phone is at risk: call this number', '', undefined, 7]) {
+    const { built, store } = await build({ fetch: fetchOf({ status: 200, body: refreshAnswer({ role }) }) });
+    await built.session.idToken();
+    assert.equal(built.session.role, 'operator');
+    assert.equal((await store.get(PROJECT)).token, 'not-a-credential-test-next-refresh-token');
+  }
+  const { built } = await build({ fetch: fetchOf({ status: 200, body: refreshAnswer({ role: 'admin' }) }) });
+  await built.session.idToken();
+  assert.equal(built.session.role, 'admin');
+});
+
+test('a renewal asks the project although a token is held, unless it answered just now', async () => {
+  let now = 1_764_000_000_000;
+  let refreshes = 0;
+  const answers = fetchOf();
+  const { built } = await build({
+    now: () => now,
+    fetch: (url, options) => {
+      if (url.includes('/mobile/v1/refresh')) refreshes += 1;
+      return answers(url, options);
+    },
+  });
+  await built.session.idToken();
+  now += 59_999;
+  await session.renewSession(built.session, 60_000);
+  assert.equal(refreshes, 1);
+  now += 1;
+  await Promise.all([session.renewSession(built.session, 60_000), session.renewSession(built.session, 60_000)]);
+  assert.equal(refreshes, 2);
+});
+
+test('no request follows a redirect or carries a cookie', async () => {
+  const sent = [];
+  const answers = fetchOf();
+  const fetch = (url, options) => {
+    sent.push([options.redirect, options.credentials]);
+    return answers(url, options);
+  };
+  const { built } = await build({ fetch });
+  await built.session.idToken();
+  await session.signOutEverywhere({ projects: [{ session: built.session }], fetch });
+  assert.deepEqual(sent, Array(3).fill(['error', 'omit']));
 });

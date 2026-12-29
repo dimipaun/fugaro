@@ -4,6 +4,7 @@
 // step (`page`), in the accounts screen's style and in the phone's own scheme.
 
 import { ACTIONS, STEPS } from './controller.js';
+import { STYLES, createKit } from './kit.js';
 
 /** The element names, in one place so a test can look them up. */
 export const PAIRING_SCREEN = Object.freeze({
@@ -24,33 +25,10 @@ export const PAIRING_SCREEN = Object.freeze({
   DONE: 'pairing-done',
 });
 
-const DARK = Object.freeze({ page: '#0a0e16', card: '#121a26', line: '#24303f', ink: '#e6eef5', muted: '#9fb2c4', accent: '#6fd8f5' });
-const LIGHT = Object.freeze({ page: '#f4f7fa', card: '#ffffff', line: '#c3ced9', ink: '#0d1722', muted: '#4a5a69', accent: '#00607f' });
-
-// Plain objects and not `StyleSheet`, which this file could not import: no
-// module under `src/` imports react-native.
-const STYLES = Object.freeze({
-  page: { flex: 1 },
-  content: { flexGrow: 1, padding: 16, gap: 10 },
-  home: { padding: 16, gap: 10 },
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  // The smallest target both platforms' guidelines accept.
-  target: { minWidth: 48, minHeight: 48, justifyContent: 'center' },
-  back: { fontSize: 26 },
-  title: { flexShrink: 1, fontSize: 17, fontWeight: '700', textAlign: 'center' },
-  card: { gap: 8, borderRadius: 13, borderWidth: 1, padding: 12 },
-  name: { fontSize: 13 },
-  value: { fontSize: 15, fontWeight: '600' },
-  text: { fontSize: 14, lineHeight: 20 },
-  camera: { minHeight: 320 },
-  button: { minHeight: 48, borderRadius: 13, borderWidth: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
-  primary: { backgroundColor: '#17a8e6', borderColor: '#17a8e6' },
-  label: { fontSize: 15, fontWeight: '600' },
-});
-
 const TITLES = Object.freeze({
   [STEPS.SCAN]: 'Scan a code',
   [STEPS.CAMERA_OFF]: 'The camera is off',
+  [STEPS.CAMERA_FAILED]: 'The camera didn’t start',
   [STEPS.OFFER]: 'You have an invitation',
   [STEPS.ACCOUNT]: 'Add the invited account',
   [STEPS.CHECKING]: 'Checking the invitation',
@@ -82,43 +60,7 @@ export function createPairingScreen({ React, View, Text, Pressable, ScrollView, 
 
   const S = PAIRING_SCREEN;
   const h = React.createElement;
-
-  /** The pieces both trees are made of, in one scheme's colours. */
-  function kit(scheme) {
-    const C = scheme === 'light' ? LIGHT : DARK;
-    return {
-      C,
-      button: (type, label, onPress, primary = false) => h(
-        Pressable,
-        {
-          type,
-          key: type,
-          onPress,
-          accessibilityRole: 'button',
-          accessibilityLabel: label,
-          style: [STYLES.button, primary ? STYLES.primary : { backgroundColor: C.card, borderColor: C.line }],
-        },
-        h(Text, { style: [STYLES.label, { color: primary ? '#04121c' : C.ink }] }, label),
-      ),
-      say: (key, sentence) => h(Text, { key, style: [STYLES.text, { color: C.ink }] }, sentence),
-      /** A sentence that appears on its own, so a screen reader is told of it. */
-      announce: (sentence) => h(
-        Text,
-        { type: S.STATUS, key: S.STATUS, accessibilityRole: 'alert', accessibilityLiveRegion: 'polite', style: [STYLES.text, { color: C.ink }] },
-        sentence,
-      ),
-      facts: (rows) => h(
-        View,
-        { key: 'facts', style: [STYLES.card, { backgroundColor: C.card, borderColor: C.line }] },
-        ...rows.map(([name, value]) => h(
-          View,
-          { key: name, accessible: true, accessibilityLabel: `${name}: ${value}` },
-          h(Text, { style: [STYLES.name, { color: C.muted }] }, name),
-          h(Text, { style: [STYLES.value, { color: C.ink }] }, value),
-        )),
-      ),
-    };
-  }
+  const kit = createKit({ React, View, Text, Pressable, status: S.STATUS });
 
   /** What a step says on its own, or null. */
   function statusOf({ step, invite, refusal, paired }) {
@@ -144,7 +86,7 @@ export function createPairingScreen({ React, View, Text, Pressable, ScrollView, 
       case STEPS.SCAN:
         return [
           say('how', 'Point the camera at the code your admin shows you.'),
-          h(View, { type: S.CAMERA, key: S.CAMERA, style: STYLES.camera }, h(Camera, { onCode: (text) => pairing.scanned(text) })),
+          h(View, { type: S.CAMERA, key: S.CAMERA, style: STYLES.camera }, h(Camera, { onCode: (text) => pairing.scanned(text), onFail: () => pairing.cameraFailed() })),
           cancel,
         ];
       case STEPS.CAMERA_OFF:
@@ -152,6 +94,12 @@ export function createPairingScreen({ React, View, Text, Pressable, ScrollView, 
           status(),
           button(S.SETTINGS, 'Open Settings', () => pairing.openSettings(), true),
           button(S.SCAN, 'Try again', () => pairing.scan()),
+          cancel,
+        ];
+      case STEPS.CAMERA_FAILED:
+        return [
+          announce('Try again, or open the invitation link instead.'),
+          button(S.SCAN, 'Try again', () => pairing.scan(), true),
           cancel,
         ];
       case STEPS.OFFER:
@@ -188,7 +136,7 @@ export function createPairingScreen({ React, View, Text, Pressable, ScrollView, 
       default:
         return [
           status(),
-          paired.saved ? null : say('unsaved', 'The phone couldn’t save it to its list. If the project is missing after a restart, pair again.'),
+          paired.saved ? null : say('unsaved', 'The phone couldn’t save all of it. If the project doesn’t work after a restart, remove it and pair again.'),
           button(S.DONE, 'Done', () => pairing.back(), true),
         ];
     }
@@ -211,23 +159,11 @@ export function createPairingScreen({ React, View, Text, Pressable, ScrollView, 
     /** The page of the step the state is at. */
     page(state, scheme) {
       const pieces = kit(scheme);
-      const { C, announce } = pieces;
-      const busy = state.sent;
+      const { C, announce, header } = pieces;
       return h(
         ScrollView,
         { type: S.ROOT, key: S.ROOT, style: [STYLES.page, { backgroundColor: C.page }], contentContainerStyle: STYLES.content },
-        h(
-          View,
-          { key: 'top', style: STYLES.top },
-          busy ? h(View, { style: STYLES.target }) : h(
-            Pressable,
-            { type: S.BACK, onPress: () => pairing.back(), accessibilityRole: 'button', accessibilityLabel: 'Back', style: STYLES.target },
-            h(Text, { style: [STYLES.back, { color: C.accent }] }, '‹'),
-          ),
-          h(Text, { type: S.TITLE, accessibilityRole: 'header', style: [STYLES.title, { color: C.ink }] }, titleOf(state)),
-          // As wide as the back control, so the title is centred.
-          h(View, { style: STYLES.target }),
-        ),
+        header({ back: S.BACK, title: S.TITLE }, titleOf(state), state.sent ? null : () => pairing.back()),
         state.notice === null ? null : h(View, { key: 'notice' }, announce(state.notice)),
         ...bodyOf(state, pieces),
       );
