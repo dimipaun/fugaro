@@ -21,7 +21,7 @@
 // The operations are generic: a path of mapping keys, and sequence items.
 // SetScalar, SetSequence, SetEmptyMapping, ExpandEmptyMapping, RemoveKey,
 // AddListItem, RemoveListItem, UpsertSeqItemByKey, UpsertSeqItemListByKey,
-// RemoveSeqItemByKey and RemoveSeqItemFieldByKey return new bytes and
+// RemoveSeqItemByKey, RemoveSeqItemFieldByKey and RenameKey return new bytes and
 // never write a file. An operation that
 // changes nothing returns the input unchanged, byte for byte — Changed tells
 // that apart from a write of the same bytes — and a refusal returns the input
@@ -78,6 +78,8 @@
 //     what is written in it.
 //   - ReasonDuplicateKey: a key on the path is written twice, so which of the
 //     two the edit changed would not be visible in the result.
+//   - ReasonBothKeys: a key to rename is written beside one that already has the
+//     new name.
 //   - ReasonAnchorOrAlias: the node to change carries an anchor, is an alias,
 //     or is written with a tag. Replacing it would drop that and leave any
 //     `*alias` pointing at nothing.
@@ -121,6 +123,7 @@ const (
 	ReasonFlowCollection     Reason = "a flow collection the edit cannot splice into"
 	ReasonReplacesCollection Reason = "a mapping or sequence the value would replace"
 	ReasonDuplicateKey       Reason = "a key on the path is written twice"
+	ReasonBothKeys           Reason = "both the old and the new key are written"
 	ReasonAnchorOrAlias      Reason = "an anchor, alias or tag on the node to change"
 	ReasonNotAMapping        Reason = "the path crosses a node that is not a mapping"
 	ReasonNotASequence       Reason = "the path crosses a node that is not a sequence"
