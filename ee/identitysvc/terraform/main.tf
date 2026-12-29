@@ -251,13 +251,68 @@ resource "google_monitoring_alert_policy" "keyset_expiry" {
 
   notification_channels = [google_monitoring_notification_channel.email[0].id]
 
-  # Log-match conditions require a notification rate limit.
+  # Log-match conditions require a notification rate limit: one mail a day.
   alert_strategy {
     notification_rate_limit {
-      period = "3600s"
+      period = "86400s"
     }
     auto_close = "604800s"
   }
+}
+
+# A build refuses the signing key it pins one overlap after the key's 90 days
+# (P8), so the signer writes a warning line from 14 days before they end, and
+# this policy mails it.
+resource "google_monitoring_alert_policy" "rotation_due" {
+  count = var.alert_email == null ? 0 : 1
+
+  project      = var.project
+  display_name = "Fugaro identity signing key due for rotation"
+  combiner     = "OR"
+
+  conditions {
+    display_name = "The signing key is near the end of its 90 days"
+    condition_matched_log {
+      filter = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"${var.service}\" AND jsonPayload.event=\"rotation_due\" AND severity>=WARNING"
+    }
+  }
+
+  notification_channels = [google_monitoring_notification_channel.email[0].id]
+
+  alert_strategy {
+    notification_rate_limit {
+      period = "86400s"
+    }
+    auto_close = "604800s"
+  }
+}
+
+# The signer writes both warnings while it answers a request, so a service nobody
+# calls would warn nobody. This is the call.
+resource "google_monitoring_uptime_check_config" "signer" {
+  count = var.alert_email == null ? 0 : 1
+
+  project      = var.project
+  display_name = "Fugaro identity service"
+  timeout      = "10s"
+  period       = "900s"
+
+  http_check {
+    path         = "/.well-known/jwks.json"
+    port         = 443
+    use_ssl      = true
+    validate_ssl = true
+  }
+
+  monitored_resource {
+    type = "uptime_url"
+    labels = {
+      project_id = var.project
+      host       = trimprefix(google_cloud_run_v2_service.signer.uri, "https://")
+    }
+  }
+
+  depends_on = [google_project_service.this]
 }
 
 variable "project" {
@@ -337,7 +392,7 @@ variable "keyset_alert_days" {
 }
 
 variable "alert_email" {
-  description = "The address the expiry alert is sent to. Null creates no channel and no policy, so a project that names no address is a project with no alert rather than one that notifies nobody."
+  description = "The address the expiry and rotation alerts are sent to. Null creates no channel and no policy, so a project that names no address is a project with no alert rather than one that notifies nobody."
   type        = string
   default     = null
 }
