@@ -47,7 +47,7 @@
     "paths": [
      "internal/projectpolicy/**",
      "internal/cli/project_cmd.go",
-     "internal/cli/update_profile_keys.go",
+     "internal/cli/update_engines_move.go",
      "internal/credsvc/*_test.go",
      "internal/runner/*_test.go",
      "ee/ab/launch_test.go"
@@ -79,7 +79,8 @@
      "ee/governance/runner_test.go",
      "plugin/skills/setup/**",
      "docs/repo-settings.md",
-     "website/content/cli-reference.md"
+     "website/content/cli-reference.md",
+     "scripts/live-checks/lib/fugaro-surface.tsv"
     ]
    }
   },
@@ -107,31 +108,57 @@
      "schemas/**",
      "plugin/skills/**",
      "plugin/setup_skill_test.go",
-     "website/content/cli-reference.md"
+     "internal/cli/projectcfg_publish.go",
+     "internal/cli/update_profile_keys.go",
+     "internal/cli/settings_read.go",
+     "internal/cli/settings_write.go",
+     "internal/cli/config_rollback.go",
+     "website/content/cli-reference.md",
+     "scripts/live-checks/lib/fugaro-surface.tsv"
     ]
    }
   },
   {
    "id": "U1",
-   "title": "`fugaro update` renames the project's own documents",
+   "title": "`fugaro update` renames this machine's files",
    "run": null,
    "version": null,
-   "size": 5,
+   "size": 4,
    "tier": "large",
    "footprint": {
     "prediction": true,
     "paths": [
      "internal/cli/update_rename_profiles.go",
      "internal/cli/update_rename_profiles_test.go",
-     "internal/cli/project.go",
+     "internal/cli/init.go",
+     "internal/cli/update.go",
      "internal/cli/update_stamp_guard.go",
+     "internal/cli/update_pin.go",
+     "internal/cli/update_check.go",
      "internal/cli/init_stages.go",
+     "internal/cli/restore.go"
+    ]
+   }
+  },
+  {
+   "id": "U2",
+   "title": "`fugaro update` publishes the renamed documents",
+   "run": null,
+   "version": null,
+   "size": 4,
+   "tier": "large",
+   "footprint": {
+    "prediction": true,
+    "paths": [
      "internal/cli/projectcfg_publish.go",
      "internal/cli/config_publish.go",
+     "internal/cli/config_publish_managed.go",
      "internal/cli/init_layer_stage.go",
-     "internal/cli/update_check.go",
+     "internal/cli/update_layer_routing.go",
+     "internal/cli/update_repos_read.go",
      "internal/cli/update_in_flight.go",
      "internal/cli/update_in_flight_test.go",
+     "internal/cli/update_publish_renamed_test.go",
      "docs/design/update-in-flight.md"
     ]
    }
@@ -184,7 +211,7 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "scripts/live-checks/**",
+     "scripts/live-checks/*.sh",
      "docs/gcp-live-checklist.md"
     ]
    }
@@ -226,6 +253,11 @@
    "reason": "it proves the refused old names are gone after the update"
   },
   {
+   "task": "U2",
+   "needs": "U1",
+   "reason": "it calls its functions and starts from its renamed files"
+  },
+  {
    "task": "D1",
    "needs": "S1",
    "reason": "the CLI must have the names the docs tests check"
@@ -247,7 +279,7 @@
   },
   {
    "task": "N1",
-   "needs": "U1",
+   "needs": "U2",
    "reason": "it reads what this task changes"
   },
   {

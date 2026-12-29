@@ -7,10 +7,10 @@ Owner: Dimi Paun. Issue filed by Paul Korepanov. Reconciled and planned on 2026-
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received |
-| [reconciliation.md](reconciliation.md) | Findings F1–F12, decisions D5490–D5494 with the owner's answers, resolutions R1–R8. It wins over the spec |
-| [implementation-plan.md](implementation-plan.md) | 10 tasks in three slices and five levels |
+| [reconciliation.md](reconciliation.md) | Findings F1–F17, decisions D5490–D5495 with the owner's answers, resolutions R1–R13. It wins over the spec |
+| [implementation-plan.md](implementation-plan.md) | 11 tasks in three slices and six levels |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 
-Numbers taken: decisions D5490–D5499 (D5490–D5494 used), Checks 1820–1829 (1820 used).
+Numbers taken: decisions D5490–D5499 (D5490–D5495 used), Checks 1820–1829 (1820 used).
 
 No typo was fixed in `spec.md`.
