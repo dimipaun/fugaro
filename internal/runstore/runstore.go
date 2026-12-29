@@ -1899,7 +1899,7 @@ type Record struct {
 	PushedHead string `json:"pushed_head,omitempty"`
 	// PushingHead is the commit a push was about to send, saved before it and
 	// cleared once its result is known: a record that still has one is of a run
-	// that stopped during the push, which may have landed.
+	// that stopped during the push, or could not tell its result: it may have landed.
 	PushingHead string `json:"pushing_head,omitempty"`
 	// Halt is set when Status is halted.
 	Halt *Halt `json:"halt,omitempty"`
@@ -2760,9 +2760,14 @@ func (s *Store) ReadRecord(ctx context.Context) (*Record, error) {
 	return &r, nil
 }
 
-// RequestCancel asks the running runner to stop and finalize.
+// RequestCancel asks the running runner to stop and finalize. A marker already
+// there stands: replacing a RequestCancelNow one would let the run push.
 func (s *Store) RequestCancel(ctx context.Context) error {
-	return s.PutFile(ctx, "cancel", []byte(time.Now().UTC().Format(time.RFC3339)), "text/plain")
+	err := s.create(ctx, "cancel", []byte(time.Now().UTC().Format(time.RFC3339)), "text/plain")
+	if errors.Is(err, ErrExists) {
+		return nil
+	}
+	return err
 }
 
 // cancelNowWord is the marker's second line when the cancel was --now.

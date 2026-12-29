@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -11,6 +12,10 @@ import (
 
 // errCancelNow is a push not made because of fugaro cancel --now.
 var errCancelNow = errors.New("not pushed: " + cancelNowPrefix)
+
+// settleTimeout bounds the read of the remote after a push was cut short: a
+// stopped container has seconds left, and its ending is still to be saved.
+const settleTimeout = 5 * time.Second
 
 // push is the one way a run's commits leave it: refused after a cancel --now,
 // and on the record before and after, so a run killed at any point of it does
@@ -22,11 +27,22 @@ func (r *run) push(ctx context.Context, sha string, do func() error) error {
 	r.rec.PushingHead = sha
 	r.save(ctx)
 	err := do()
+	landed := err == nil
 	if err != nil && ctx.Err() != nil {
-		return err // cut short: whether it landed is not known
+		// Cut short: only the remote knows whether it landed.
+		// shortcut: a push the host is still applying reads as not landed;
+		// read again after a pause if a record is ever seen to miss one.
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+		defer cancel()
+		tip, terr := r.repo.RemoteTip(sctx, r.rec.Branch)
+		if terr != nil {
+			r.d.Log.Warn("reading the branch after a push was cut short failed; it may have landed", "err", r.redact(terr.Error()))
+			return err
+		}
+		landed = tip == sha
 	}
 	r.rec.PushingHead = ""
-	if err == nil {
+	if landed {
 		r.rec.PushedHead = sha
 	}
 	r.save(ctx)
@@ -65,6 +81,9 @@ func (r *run) endCancelNow(ctx context.Context, records []verify.Record) {
 		r.recordEnd(runstore.StatusCancelled, outcome, failure.Cancelled, reason)
 	}
 	reason := cancelNowPrefix + "; nothing more was pushed"
+	if h := r.rec.PushingHead; h != "" {
+		reason += ", but an earlier push of " + shortSHA(h) + " may have landed"
+	}
 	end(reason)
 	r.save(ctx)
 	if r.follow == nil || r.rec.HeadSHA != r.follow.startSHA {

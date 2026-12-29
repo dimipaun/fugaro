@@ -976,3 +976,26 @@ func TestHaltBeforeTheStageIsRegisteredStopsIt(t *testing.T) {
 		t.Fatalf("stopped = %v, record = %+v", stopped, rec)
 	}
 }
+
+// TestCancelNowAfterHaltPushesNothing: a halted run cancelled with --now stays
+// halted, and its branch is not pushed.
+func TestCancelNowAfterHaltPushesNothing(t *testing.T) {
+	b := newHandleBox(t)
+	h := newHarness(t, "", nil)
+	haltThenCancel := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		commitWIP(t, req, "unwanted")
+		b.h.HaltNow(runCapHalt)
+		if err := h.store.RequestCancelNow(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		return blockUntilDone(t, ctx, req)
+	}
+	rec, err := h.run(t, haltThenCancel)
+	if err != nil || rec.Status != runstore.StatusHalted || rec.Halt == nil || rec.PushedHead != "" ||
+		!strings.Contains(rec.Reason, "nothing more was pushed") {
+		t.Fatalf("rec = %+v, err = %v", rec, err)
+	}
+	if remoteHasBranch(t, h) {
+		t.Fatal("the run pushed its branch after cancel --now")
+	}
+}

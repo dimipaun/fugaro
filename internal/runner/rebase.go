@@ -273,6 +273,11 @@ func (r *run) endRebase(ctx context.Context, status runstore.Status, class failu
 		r.endCancelled(ctx, "cancelled during the rebase step")
 		return
 	}
+	// The SIGTERM of a cancel can land before the watcher reads the marker.
+	if errors.Is(ctx.Err(), context.Canceled) && r.cancelMarked(ctx) && r.markCancelled() {
+		r.endCancelled(ctx, cancelNowPrefix+" during the rebase step")
+		return
+	}
 	r.recordEnd(status, runstore.OutcomeNone, class, r.redact(reason))
 	r.skipPR = true
 	r.d.Log.Warn("the rebase run ended without pushing", "status", string(status), "reason", r.rec.Reason)
