@@ -141,7 +141,7 @@ const CONTRACT_SCREENS = Object.freeze({
   not_a_member: screen(
     'not_a_member',
     'Not a member',
-    'This address isn’t a member of the project. Ask an admin to grant it a role and send a new invitation.',
+    'This address isn’t a member, or had another account before. Ask an admin to remove it from the project if it’s there, then invite it again.',
   ),
   nonce_expired: screen(
     'nonce_expired',

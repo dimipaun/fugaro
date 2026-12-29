@@ -185,7 +185,7 @@ export const ID_PATTERNS = Object.freeze({
 export const IDENTITY_API_KEY_VARIABLE = 'EXPO_PUBLIC_FUGARO_IDENTITY_API_KEY';
 
 /** A Firebase web API key's shape: anything else pasted here would ship in the app. */
-const API_KEY_PATTERN = /^AIza[0-9A-Za-z_-]{35}$/;
+export const API_KEY_PATTERN = /^AIza[0-9A-Za-z_-]{35}$/;
 
 /** The field of `expo` each identity is written to, and the words the messages use. */
 const FIELDS = Object.freeze({

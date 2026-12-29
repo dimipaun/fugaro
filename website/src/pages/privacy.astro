@@ -164,6 +164,9 @@ const portal = portalOrigin(site.facts.canonicalURL)
 // (W1.7): the issue tracker and the reporting route are links a reader acts on, so they are
 // built rather than typed.
 const repo = site.facts.repository
+
+// The address the app shows (`mobile/src/pairing/link.js`); the page is `join/site/delete-account/`.
+const DELETE_ACCOUNT_PAGE = 'https://join.fugaro.dev/delete-account/'
 ---
 
 <Base title="Privacy" alwaysOffer>
@@ -519,10 +522,12 @@ const repo = site.facts.repository
           Uninstalling the app stops the sending, and the project can stop it by publishing its
           switch off. It does not take a report already sent out of
           Google's hands. Your sign-in account and its list of projects: deleting the app does not
-          remove them either, and the app cannot delete the account yet; Forget takes one project
-          off the list. And what you give the licence service when you ask for a key: that is the
+          remove them either. Delete account in the app does, and so does{' '}
+          <a href={DELETE_ACCOUNT_PAGE} rel="noopener">join.fugaro.dev/delete-account</a>, which
+          needs no app. Each project keeps what it recorded about you until its admin removes
+          you. And what you give the licence service when you ask for a key: that is the
           service's own, and the key sign-up card above says what it collects. The issue tracker is
-          where to ask about a report already sent, about deleting your sign-in account, or about
+          where to ask about a report already sent, or about
           what the licence service still holds of yours.
         </p>
       </div>

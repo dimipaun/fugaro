@@ -19,6 +19,6 @@
 // (`errors.js`).
 
 export { PAYLOAD_VERSION, PAYLOAD_CODES, readPairingPayload } from './payload.js';
-export { isInviteUrl, readInvite } from './link.js';
+export { DELETE_ACCOUNT_PAGE, isInviteUrl, readInvite } from './link.js';
 export { PAIR_CODES, lookupInvite, pairProject } from './session.js';
 export { PAIRING_SCREENS, screenFor } from './errors.js';

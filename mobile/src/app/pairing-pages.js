@@ -62,6 +62,8 @@ export function createPairingPages({ React, native, guard, keychain, settings, l
     identities,
     projects: projects.all,
     forgetProjects: projects.clear,
+    endProject: projects.remove,
+    saved: { read: projects.offered, erase: projects.deleteSaved, hold: projects.hold },
     fetch,
     ...signIns,
     onChanged: () => paired.refresh(),

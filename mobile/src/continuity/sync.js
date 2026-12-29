@@ -432,6 +432,9 @@ export async function writePairedList({ identityEndpoint, idToken, entries, fetc
   return parsePairedListResponse(answer);
 }
 
+/** Delete one identity's list. The identity project keeps no node for an empty one. */
+export const deletePairedList = (options) => writePairedList({ ...options, entries: [] });
+
 /** The list with `entry` replacing the entry for its project, or added after the ones held. */
 export function upsertPairedEntry(entries, entry) {
   const kept = entries.filter((held) => held.project_id !== entry.project_id);

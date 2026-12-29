@@ -38,6 +38,24 @@ ol ~ p { color: var(--muted); }
   text-decoration: none;
 }
 .button:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+form { margin-top: 2rem; }
+label { display: block; margin-top: 1rem; font-weight: 600; }
+input {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0.375rem 0 0;
+  padding: 0.75rem;
+  border: 1px solid var(--muted);
+  border-radius: 10px;
+  background: var(--ground);
+  color: var(--text);
+  font: inherit;
+}
+button { margin: 1.25rem 0.75rem 0 0; border: 0; font: inherit; cursor: pointer; }
+.danger { background: #b3261e; color: #ffffff; }
+.quiet { padding: 0.875rem 0; background: none; color: var(--text); text-decoration: underline; }
+input:focus-visible, .quiet:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+[role="status"] { min-height: 1.55em; font-weight: 600; }
 .computer { display: none; }
 @media (hover: hover) and (pointer: fine) {
   .computer { display: block; }

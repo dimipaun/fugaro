@@ -15,7 +15,7 @@
 // phone: the account still has it, and can bring it back.
 
 import { audienceOf } from '../../../shared/mobile-session/index.js';
-import { RESTORE_CODES, SYNC_CODES, readPairedList, restoreProject, syncEntry } from '../continuity/index.js';
+import { RESTORE_CODES, SYNC_CODES, deletePairedList, readPairedList, restoreProject, syncEntry } from '../continuity/index.js';
 import { IDENTITY_SERVICE, isLapsed } from '../identity/index.js';
 import { PAIR_CODES } from '../pairing/index.js';
 import { REFRESH_CODES, wirePolicyOf } from '../session/refresh.js';
@@ -72,6 +72,8 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
   const live = new Map();
   /** Projects whose key was found on the phone and whose entry was not. */
   const strays = new Set();
+  /** Resolves as the deletion of an account ends, or null while none runs. */
+  let holding = null;
   /** The pairings under way: each its endpoint's `audience`, and `over`, which resolves as it ends. */
   const pairings = new Set();
   /** The newest `check` of each project, by project id. */
@@ -248,6 +250,8 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
     const run = syncs.then(async () => {
       const sync = syncOf(held.session);
       if (sync === null) return null;
+      // Removed meanwhile. Saving it now would bring back a list its account's deletion took away.
+      if (sync && live.get(held.project_id) !== held) return null;
       const now = JSON.stringify([held.identity, held.endpoint, held.consumer_key_fingerprint, sync]);
       if (synced.get(held.project_id) !== now) {
         const code = await syncOne(held.identity, held, sync);
@@ -324,6 +328,40 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
     return failed.some(({ code }) => code === REFRESH_CODES.NETWORK) ? { ok: false, code: REFRESH_CODES.NETWORK } : null;
   }
 
+  /** `restore`'s own work, in its turn. */
+  async function bringBack(projectId, offered) {
+    if (pairings.size > 0) return { ok: false, code: REMOVALS.PAIRING };
+    const listed = (await read()).find((one) => one.project_id === projectId);
+    if ((listed ?? offered)?.endpoint === undefined) return { ok: false, code: REFRESH_CODES.UNREADABLE };
+    // A token left here that no list names goes with the key below, and is sent
+    // nowhere: the offer's host was not the one it was paired with, for all that is known.
+    const held = listed ?? { ...offered, name: '' };
+    const answered = await stillHeld(held);
+    if (answered !== null) return answered;
+    const { endpoint, identity, consumer_key_fingerprint, name } = held;
+    const entry = { project_id: projectId, endpoint, identity, consumer_key_fingerprint, name };
+    // Before anything is sent, or the project would admit a device this phone can't list.
+    if (!(await list.hasRoom(identity, await withEntry(identity, entry)))) return { ok: false, code: PAIR_CODES.LIST_FULL };
+    must(await projectStore.delete(projectId));
+    must(await deviceKey.delete(projectId));
+    const restored = await restoreProject({
+      entry,
+      identityId: identity,
+      assertionFor,
+      deviceKey,
+      projectStore,
+      fetch,
+      onSaving: async () => must(await list.name(identity, [projectId])),
+    });
+    if (!restored.ok) {
+      // It may have been named, and is not on this phone after all.
+      if (listed === undefined) await unlist(projectId);
+      return restored;
+    }
+    const saved = await save({ ...restored, identityId: identity });
+    return saved === null ? { ok: false, code: PAIR_CODES.SIGNED_OUT_MEANWHILE } : { ok: true, saved };
+  }
+
   return Object.freeze({
     /**
      * Every paired project once, as `signOutEverywhere` and the screens take it,
@@ -359,11 +397,27 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
     }),
 
     /**
+     * An account is about to be deleted: until the returned function is called, a
+     * pairing or a restore that begins waits, or it would save the list again. Null
+     * when a pairing is under way.
+     */
+    hold() {
+      if (pairings.size > 0) return null;
+      let over;
+      holding = new Promise((resolve) => { over = resolve; });
+      return () => {
+        holding = null;
+        over();
+      };
+    },
+
+    /**
      * A pairing at `endpoint` begins. Until `end()` is called the project is not
      * asked and nothing is removed. `priorDeviceIdToken` is the ID token of the
      * device it replaces, or undefined.
      */
     async begin(endpoint) {
+      while (holding !== null) await holding;
       const audience = audienceOf(endpoint);
       let over;
       const pairing = { audience, over: new Promise((resolve) => { over = resolve; }) };
@@ -433,6 +487,24 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
     },
 
     /**
+     * Delete one account's synced list, for all the phones of the account. Resolves
+     * to null once it is gone, or to the code that says why it still may not be.
+     */
+    deleteSaved(identityId) {
+      const run = syncs.then(async () => {
+        const token = await identities.idToken(identityId);
+        if (!token.ok) return isLapsed(token) ? RESTORE_CODES.SIGN_IN_AGAIN : token.code;
+        const answer = await deletePairedList({ identityEndpoint: IDENTITY_SERVICE.url, idToken: token.idToken, fetch });
+        if (!answer.ok) return answer.code;
+        // The account may stay after all, and its projects are then to be saved again.
+        synced.clear();
+        return null;
+      });
+      syncs = run.catch(() => null);
+      return run;
+    },
+
+    /**
      * Bring one project back as a new device with a key of its own: one this
      * phone lists and has no working session for, or one of `offered`'s entries.
      * Resolves to `{ ok, saved }`, `saved` being `keep`'s, or to `{ ok, code }`.
@@ -441,38 +513,10 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
      * The whole of it is one turn, so that a pairing or a sign-out that comes
      * meanwhile waits for it and then finds the project.
      */
-    restore: (projectId, offered) => serial(async () => {
-      if (pairings.size > 0) return { ok: false, code: REMOVALS.PAIRING };
-      const listed = (await read()).find((one) => one.project_id === projectId);
-      if ((listed ?? offered)?.endpoint === undefined) return { ok: false, code: REFRESH_CODES.UNREADABLE };
-      // A token left here that no list names goes with the key below, and is sent
-      // nowhere: the offer's host was not the one it was paired with, for all that is known.
-      const held = listed ?? { ...offered, name: '' };
-      const answered = await stillHeld(held);
-      if (answered !== null) return answered;
-      const { endpoint, identity, consumer_key_fingerprint, name } = held;
-      const entry = { project_id: projectId, endpoint, identity, consumer_key_fingerprint, name };
-      // Before anything is sent, or the project would admit a device this phone can't list.
-      if (!(await list.hasRoom(identity, await withEntry(identity, entry)))) return { ok: false, code: PAIR_CODES.LIST_FULL };
-      must(await projectStore.delete(projectId));
-      must(await deviceKey.delete(projectId));
-      const restored = await restoreProject({
-        entry,
-        identityId: identity,
-        assertionFor,
-        deviceKey,
-        projectStore,
-        fetch,
-        onSaving: async () => must(await list.name(identity, [projectId])),
-      });
-      if (!restored.ok) {
-        // It may have been named, and is not on this phone after all.
-        if (listed === undefined) await unlist(projectId);
-        return restored;
-      }
-      const saved = await save({ ...restored, identityId: identity });
-      return saved === null ? { ok: false, code: PAIR_CODES.SIGNED_OUT_MEANWHILE } : { ok: true, saved };
-    }),
+    async restore(projectId, offered) {
+      while (holding !== null) await holding;
+      return serial(() => bringBack(projectId, offered));
+    },
 
     /**
      * Ask one project to end this phone's access, then forget it on the phone
