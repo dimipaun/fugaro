@@ -871,6 +871,7 @@ func (d Starter) pins(ctx context.Context, s State, w WorkItem) ([]string, []Pub
 		if err != nil {
 			return nil, err
 		}
+		rec = usableIn(up.Phase, rec)
 		records[up.ID] = rec
 		return rec, nil
 	}
@@ -924,7 +925,7 @@ func (d Starter) pins(ctx context.Context, s State, w WorkItem) ([]string, []Pub
 		if !ok {
 			return nil, nil, fmt.Errorf("its upstream %s is not an item", id)
 		}
-		if up.Phase != PhaseReview && up.Phase != PhaseDone {
+		if up.Phase != PhaseRunning && up.Phase != PhaseReview && up.Phase != PhaseDone {
 			return nil, nil, fmt.Errorf("its upstream %s is %s", id, up.Phase)
 		}
 		if slices.ContainsFunc(inputs, func(in PublicationInput) bool { return in.Name == name }) {
@@ -935,7 +936,7 @@ func (d Starter) pins(ctx context.Context, s State, w WorkItem) ([]string, []Pub
 			return nil, nil, err
 		}
 		if rec == nil {
-			return nil, nil, fmt.Errorf("its upstream %s has no ready run", id)
+			return nil, nil, fmt.Errorf("its upstream %s has no run to take %s from", id, name)
 		}
 		p, found, err := rec.FindPublication(name)
 		if err != nil {

@@ -12,13 +12,32 @@ import (
 )
 
 // UpstreamRead is upstreamRecord: the newest ready, succeeded run record of
-// repo on the pull request the runs of one item opened or followed, and nil
-// where there is none (F21). It warns of its own errors.
+// repo on the pull request the runs of one item opened or followed, else the
+// running one of the item's newest run, and nil where there is none (F21, R7 of
+// docs/early-publish). Read it through usableIn. It warns of its own errors.
 type UpstreamRead func(ctx context.Context, repo string, runIDs []string) (*runstore.Record, error)
 
 // upstreamWait prefixes the crossPhases key of an item whose upstream is at
 // review or done but has nothing to build on yet. No reference holds a colon.
 const upstreamWait = "upstream:"
+
+// upstreamEarly prefixes the crossPhases key of one item and one running
+// upstream whose record already shows every publication the item takes from it.
+const upstreamEarly = "early:"
+
+func earlyKey(itemID, upstreamID string) string { return upstreamEarly + itemID + ":" + upstreamID }
+
+// usableIn is rec as an upstream in phase may be built on: a running one with a
+// pull request while the item runs, a ready one after, and otherwise none.
+func usableIn(phase Phase, rec *runstore.Record) *runstore.Record {
+	if rec == nil || (rec.Status == runstore.StatusRunning) != (phase == PhaseRunning) {
+		return nil
+	}
+	if phase == PhaseRunning && (rec.PR == nil || rec.PR.Number <= 0) {
+		return nil
+	}
+	return rec
+}
 
 const upstreamTransition = "-upstream"
 
@@ -62,8 +81,10 @@ func attemptLeft(s State, w WorkItem) bool {
 }
 
 // upstreamState reads what w's `@item:` and publications_from upstreams allow:
-// dead is why one never will be built on, and wait that one is not yet.
-func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]upstreamAnswer) (dead string, wait bool) {
+// dead is why one never will be built on, wait that one is not yet, and early
+// the running ones that already published all w takes from them.
+func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]upstreamAnswer) (dead string, wait bool, early []string) {
+	byItem := WorkItem{Context: w.Context}.Upstreams()
 	for _, id := range w.Upstreams() {
 		up, ok := c.state.Item(id)
 		if !ok {
@@ -71,12 +92,17 @@ func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]u
 		}
 		switch up.Phase {
 		case PhaseCancelled:
-			return id + " was cancelled", false
+			return id + " was cancelled", false, nil
 		case PhaseFailed:
 			if !attemptLeft(c.state, up) {
-				return id + " failed with no attempt left", false
+				return id + " failed with no attempt left", false, nil
 			}
 			continue
+		case PhaseRunning:
+			// A running run's head still moves, so `@item:` waits for review.
+			if slices.Contains(byItem, id) {
+				continue
+			}
 		case PhaseReview, PhaseDone:
 		default:
 			continue
@@ -105,10 +131,11 @@ func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]u
 			wait = true
 			continue
 		}
-		rec := got.rec
+		rec := usableIn(up.Phase, got.rec)
 		if rec == nil && len(names) == 0 {
 			wait = true
 		}
+		usable := true
 		for _, name := range names {
 			var p runstore.Publication
 			found := false
@@ -119,22 +146,29 @@ func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]u
 					found = false
 				}
 			}
+			published := found && (p.Status == runstore.PublicationPublished || p.Status == runstore.PublicationReused)
+			usable = usable && published
 			switch {
+			case up.Phase == PhaseRunning:
+				// Missing or failed is not dead: the run may still publish it.
 			case !found || p.Status == runstore.PublicationFailed:
-				return id + " has no publication " + name, false
-			case p.Status != runstore.PublicationPublished && p.Status != runstore.PublicationReused:
+				return id + " has no publication " + name, false, nil
+			case !published:
 				wait = true
 			}
 		}
+		if up.Phase == PhaseRunning && usable {
+			early = append(early, id)
+		}
 	}
-	return "", wait
+	return "", wait, early
 }
 
 // upstream holds the bound node's items until their upstreams can be built on,
 // and hands an item with a dead upstream to a person (D4871, D4872).
 func (c *cycle) upstream(ctx context.Context) error {
 	for k := range c.cross {
-		if strings.HasPrefix(k, upstreamWait) {
+		if strings.HasPrefix(k, upstreamWait) || strings.HasPrefix(k, upstreamEarly) {
 			delete(c.cross, k)
 		}
 	}
@@ -145,12 +179,15 @@ func (c *cycle) upstream(ctx context.Context) error {
 		if w.Phase.Done() || len(w.Upstreams()) == 0 {
 			continue
 		}
-		dead, wait := c.upstreamState(ctx, w, read)
+		dead, wait, early := c.upstreamState(ctx, w, read)
+		if c.cross == nil {
+			c.cross = crossPhases{}
+		}
 		if wait || dead != "" {
-			if c.cross == nil {
-				c.cross = crossPhases{}
-			}
 			c.cross[upstreamWait+w.ID] = ""
+		}
+		for _, id := range early {
+			c.cross[earlyKey(w.ID, id)] = ""
 		}
 		// A full patch leaves the rest to the next cycle; their wait keys above
 		// still hold them.
