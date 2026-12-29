@@ -1,6 +1,6 @@
 # Early publish: implementation plan
 
-Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Status: plan only; nothing is implemented; no task is approved.** Each task needs the owner's own explicit go. Answers that shaped it: D5500 (`on_request` and `ready` only), D5501 (secrets as variables, never files), D5502 (a superseded downstream keeps its pin and shows a note), D5503 (a request file on the checkpoint poll, first runs only).
+Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Status: all 10 tasks approved by the owner 2026-12-29; nothing is merged yet.** Answers that shaped it: D5500 (`on_request` and `ready` only), D5501 (secrets as variables, never files), D5502 (a superseded downstream keeps its pin and shows a note), D5503 (a request file on the checkpoint poll, first runs only).
 
 ## Conventions
 
@@ -195,12 +195,12 @@ No contract change is anticipated.
 
 ## Checks the plan takes
 
-Block reserved: Checks 1820 to 1829.
+Block reserved: Checks 1830 to 1839.
 
 | Check | What | Who |
 | --- | --- | --- |
-| 1820 | In a sandbox repository, a run launched with `--publish` on an `on_request` entry with a registry secret publishes while its agent works; a second run launched with `--publication-from` starts before the first ends; neither the first run's transcript nor its log holds the secret; the job does not run out of memory (U1) | the owner |
-| 1821 | On the live daemon: item B with `publications_from` starts while A runs; A's fix round publishes a new version and B shows the superseded note; after A merges, the bump replaces B's pin through `released` (U2) | the owner |
+| 1830 | In a sandbox repository, a run launched with `--publish` on an `on_request` entry with a registry secret publishes while its agent works; a second run launched with `--publication-from` starts before the first ends; neither the first run's transcript nor its log holds the secret; the job does not run out of memory (U1) | the owner |
+| 1831 | On the live daemon: item B with `publications_from` starts while A runs; A's fix round publishes a new version and B shows the superseded note; after A merges, the bump replaces B's pin through `released` (U2) | the owner |
 
 ## After-deploy steps
 

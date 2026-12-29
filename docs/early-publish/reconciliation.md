@@ -77,5 +77,5 @@ None.
 
 ## UNVERIFIED
 
-- U1. Whether a job has the memory and CPU for a build beside a working agent. Check 1820 shows it on a real repository; a team that runs short raises `resources`.
-- U2. Whether a team's `released` command answers for a superseded prerelease, whose commit the release may hold only squashed. The usage doc tells the author; Check 1821 runs it.
+- U1. Whether a job has the memory and CPU for a build beside a working agent. Check 1830 shows it on a real repository; a team that runs short raises `resources`.
+- U2. Whether a team's `released` command answers for a superseded prerelease, whose commit the release may hold only squashed. The usage doc tells the author; Check 1831 runs it.
