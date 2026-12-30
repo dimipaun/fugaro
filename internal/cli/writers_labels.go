@@ -62,7 +62,7 @@ var settingsUnwrittenOwners = map[string]bool{
 
 // settingsUnwrittenKeys are the rows no command writes although their Owner
 // names a command family. An owner token is a family's claim on a key and not a
-// statement that the family writes it, and the three rows where the two come
+// statement that the family writes it, and the rows where the two come
 // apart are these:
 //
 //   - F21's `batch.secrets`: `secrets` owns the block naming the Secret Manager
@@ -75,6 +75,8 @@ var settingsUnwrittenOwners = map[string]bool{
 //     name the writer of each key's new home.
 //   - T3c's six level-effort rows: `models` owns them, the key is ignored and
 //     the craft's effort decides, so no command writes them.
+//   - `workflows.*.env`: a repository's file may not hold it, so its value
+//     comes from the project layer's two env rows.
 var settingsUnwrittenKeys = map[string]bool{
 	"batch.secrets":                         true,
 	"agent.levels.l1.effort":                true,
@@ -85,6 +87,7 @@ var settingsUnwrittenKeys = map[string]bool{
 	"layer.defaults.agent.levels.l3.effort": true,
 	"rigor.areas":                           true,
 	"rigor.default":                         true,
+	"workflows.*.env":                       true,
 }
 
 // Two task-scoped exemptions have stood here and are gone, both because the
@@ -150,6 +153,8 @@ const (
 	// reader, which names the entry it does not find).
 	reasonWorkflowImages = "`fugaro update` writes it as it maps each workflow with an image definition onto a catalog entry (IM7): no settings command writes an entry"
 )
+
+const reasonPlainEnv = "the project layer file's plain settings, one per variable name: `fugaro config env` writes them and no generic path does"
 
 const reasonPublications = "a template's publications in the project layer file: a person writes them and `fugaro config publish` carries them; no command writes one"
 
@@ -261,6 +266,9 @@ var settingsLabelRows = []settingsLabelRow{
 	{"layer.templates.*.publications.*.publish_at", labelFile, reasonPublications},
 	{"layer.templates.*.publications.*.released", labelFile, reasonPublications},
 	{"layer.templates.*.publications.*.version", labelFile, reasonPublications},
+	{"layer.templates.*.env", labelFile, reasonPlainEnv},
+	{"layer.env", labelFile, reasonPlainEnv},
+	{"workflows.*.env", labelFile, reasonPlainEnv},
 	{"layer.gcp_project", labelFile, "the project layer file's GCP project: the layer is published from a file a person writes, and no command sets it"},
 	{"layer.preflight", labelFile, "the project layer file's preflight list: a person writes it and `fugaro config publish` carries it"},
 	{"layer.project", labelFile, "the project layer file's project name: the layer is published from a file a person writes, and no command sets it"},

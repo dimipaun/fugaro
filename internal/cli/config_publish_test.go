@@ -181,8 +181,41 @@ func TestConfigPublishSkewLineForTemplateSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config publish: %v\n%s", err, errOut)
 	}
-	if !strings.Contains(errOut, layerTemplateSecretsSkew) {
+	if !strings.Contains(errOut, layerSecretsOrEnvSkew) {
 		t.Fatalf("no skew line for template secrets: %q", errOut)
+	}
+}
+
+func TestPublishPlainEnvNeedsTheFlag(t *testing.T) {
+	for name, tc := range map[string]struct{ layer, line string }{
+		"project":  {testProjectLayer + "env: { REGISTRY_URL: https://registry.example.com }\n", `project: env.REGISTRY_URL: unset -> "https://registry.example.com"`},
+		"template": {layerWithTemplates(t, "    env: { REGISTRY_USERNAME: ci-user }\n"), `env.REGISTRY_USERNAME: unset -> "ci-user"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			isolateCache(t)
+			publishedLayer(t, f, testProjectLayer)
+			noAgentSession(t)
+			_, errOut, err := execute(t, "config", "publish", layerFile(t, tc.layer))
+			if !errors.Is(err, errExecutableRefused) || !strings.Contains(errOut, tc.line) {
+				t.Fatalf("without the flag: stderr %q, err %v", errOut, err)
+			}
+			t.Setenv("CLAUDECODE", "1")
+			if _, _, err := execute(t, "config", "publish", "--executable-changes", layerFile(t, tc.layer)); ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "your own terminal") {
+				t.Fatalf("in an agent's session: err = %v", err)
+			}
+			if bucketText(t, f, config.ReposKey) != testProjectLayer {
+				t.Fatal("a refused publish changed the layer")
+			}
+			noAgentSession(t)
+			_, errOut, err = execute(t, "config", "publish", "--executable-changes", layerFile(t, tc.layer))
+			if err != nil || bucketText(t, f, config.ReposKey) != tc.layer {
+				t.Fatalf("with the flag: stderr %q, err %v", errOut, err)
+			}
+			if !strings.Contains(errOut, layerSecretsOrEnvSkew) {
+				t.Errorf("no skew line: %q", errOut)
+			}
+		})
 	}
 }
 

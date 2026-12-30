@@ -153,10 +153,11 @@ func RefusesRenamedKeys(ps []Problem) bool {
 // document says profiles.
 var renamedLayerKeys = map[string]string{"profiles": "templates", "default_profile": "default_template"}
 
-// renamedKeyProblems refuses every old key name a fugaro.yaml still writes, one
-// problem per key and all at once, each at its own line. A document it cannot
-// read answers none: the strict decode refuses that one.
-func renamedKeyProblems(data []byte) []Problem {
+// misplacedKeyProblems refuses every old key name a fugaro.yaml still writes,
+// and an env: block, which only the project layer may hold: one problem per key
+// and all at once, each at its own line. A document it cannot read answers none:
+// the strict decode refuses that one.
+func misplacedKeyProblems(data []byte) []Problem {
 	var doc yaml.Node
 	if yaml.Unmarshal(data, &doc) != nil || len(doc.Content) == 0 {
 		return nil
@@ -172,7 +173,13 @@ func renamedKeyProblems(data []byte) []Problem {
 			ps = append(ps, Problem{Path: path + old, Line: keyLine(n, old), Message: "is now " + now + ": rename it in fugaro.yaml", Code: CodeRenamedKey})
 		}
 	}
+	plain := func(path string, m map[string]any, n *yaml.Node) {
+		if _, ok := m["env"]; ok {
+			ps = append(ps, Problem{Path: path + "env", Line: keyLine(n, "env"), Message: "belongs in the project's shared config: set it with fugaro config env"})
+		}
+	}
 	root := doc.Content[0]
+	plain("", tree, root)
 	check("", tree, root, "profile", "template")
 	wm, _ := tree["workflows"].(map[string]any)
 	for _, name := range sortedKeys(wm) {
@@ -180,6 +187,7 @@ func renamedKeyProblems(data []byte) []Problem {
 			path, n := "workflows."+showKey(name)+".", mappingValue(mappingValue(root, "workflows"), name)
 			check(path, w, n, "profile", "template")
 			check(path, w, n, "job_profile", "job_shape")
+			plain(path, w, n)
 		}
 	}
 	return ps

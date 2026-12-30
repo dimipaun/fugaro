@@ -261,6 +261,7 @@ func resolve(data []byte, l *ProjectRepos, refuseLifted, keepRetired bool) (*Con
 	if len(ps) > 0 {
 		return nil, nil, ps
 	}
+	dropHeldEnv(c, res.Sources)
 	c.Layer = l
 	// The repository's own rigor: block, kept beside the merged one: the
 	// project layer's area rules stay in effect next to the repository's
@@ -290,6 +291,7 @@ func resolve(data []byte, l *ProjectRepos, refuseLifted, keepRetired bool) (*Con
 		if out, ps = decodeTree(droppedMerged); len(ps) > 0 {
 			return nil, nil, ps
 		}
+		dropHeldEnv(out, m.sources)
 		out.Layer = l
 		res.Sources = m.sources
 		res.Ignored, res.Unchecked = m.record()
@@ -458,6 +460,7 @@ func resolveWorkflows(tree map[string]any, repo *Config, l *ProjectRepos, m *mer
 		delete(q, "description")
 		return q, true
 	}
+	projectEnv := map[string]any{"env": l.tree["env"]}
 	out, templateOf := map[string]any{}, map[string]string{}
 	wm, _ := tree["workflows"].(map[string]any)
 	if len(wm) == 0 {
@@ -474,6 +477,7 @@ func resolveWorkflows(tree map[string]any, repo *Config, l *ProjectRepos, m *mer
 		}
 		path := "workflows." + ImplicitWorkflow
 		w := map[string]any{}
+		overlay(w, projectEnv, path, SourceProject, m)
 		overlay(w, p, path, SourceTemplate(name), m)
 		w["template"] = name
 		m.sources[path+".template"] = from
@@ -492,6 +496,7 @@ func resolveWorkflows(tree map[string]any, repo *Config, l *ProjectRepos, m *mer
 		// character in it.
 		path := "workflows." + showKey(name)
 		w := map[string]any{}
+		overlay(w, projectEnv, path, SourceProject, m)
 		if pname := repo.Workflows[name].Template; pname != "" {
 			p, ok := templateTree(pname)
 			if !ok {
