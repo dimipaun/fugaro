@@ -55,8 +55,8 @@ export function buttonOf({ sent }) {
 
 const COMPUTERS = Object.freeze({
   [COMPUTER.CHECKING]: 'Checking for a computer that can cancel it…',
-  [COMPUTER.NONE]: 'No computer is listening. To cancel from here, run “fugaro mailbox” on a computer.',
-  [COMPUTER.CLOCK]: 'This phone’s clock is wrong. Set it, then try again.',
+  [COMPUTER.NONE]: 'No computer seems to be listening. To cancel from here, run “fugaro mailbox” on a computer.',
+  [COMPUTER.CLOCK]: 'The clocks of this phone and the computer differ. Set them, then try again.',
 });
 
 /** Why a listed run can't be cancelled now, or null when it can. `aged` is whether its data is old. */

@@ -19,9 +19,9 @@ import { createProjectStore } from './connection.js';
 /** Where a cancel is. */
 export const CANCEL = Object.freeze({
   SENDING: 'sending',
-  /** It did not leave the phone, or the project refused it: nothing was asked. */
+  /** It did not leave the phone: nothing was asked. */
   FAILED: 'failed',
-  /** No answer came to the sending, so it may have arrived. */
+  /** The sending was not answered, or was denied as one that had arrived is: it may have arrived. */
   UNKNOWN: 'unknown',
   /** The project has it, and no computer has answered yet. */
   WAITING: 'waiting',
@@ -49,8 +49,8 @@ const AWAITED = Object.freeze([CANCEL.WAITING, CANCEL.UNKNOWN]);
 /**
  * How often the mailbox is read, and how often while an answer is awaited.
  *
- * shortcut: every message in the outbox is read and verified each time, until a
- * phone gets more there than the answers to its cancels.
+ * shortcut: the whole outbox is fetched each time, though only an awaited answer
+ * is verified, until a phone gets more there than the answers to its cancels.
  */
 const POLL_MS = 15_000;
 const AWAITED_POLL_MS = 5_000;
@@ -146,13 +146,19 @@ export function createRunCancels({ projects, ed25519, fetch, AppState, newId = r
     return gate.code === GATE_CODES.CONSUMER_CLOCK_DIFFERS ? COMPUTER.CLOCK : COMPUTER.NONE;
   }
 
+  /** Whether a cancel that is not answered was confirmed too long ago to be sent, or to be waited for. */
+  const isLate = ({ phase, action }) => (phase === CANCEL.FAILED || AWAITED.includes(phase)) && now() - action.confirmation.at > CONFIRMED_FOR_MS;
+
+  /** The messages an answer may still come to. */
+  const awaitedIds = (projectId) => [...sentOf(projectId).values()].filter(({ id, phase }) => id !== null && phase !== CANCEL.ANSWERED).map(({ id }) => id);
+
   /** Take the answers that were read, and end what is too old to be answered. */
   function settle(projectId, answers) {
     for (const [run, one] of sentOf(projectId)) {
-      if (one.id === null || one.phase === CANCEL.ANSWERED) continue;
+      if (one.phase === CANCEL.ANSWERED) continue;
       const answer = answers.find(({ reply_to: to }) => to === one.id);
       if (answer !== undefined) set(projectId, run, { ...one, phase: CANCEL.ANSWERED, code: actionAnswerCode(answer, one.id) });
-      else if (AWAITED.includes(one.phase) && now() - one.action.confirmation.at > CONFIRMED_FOR_MS) set(projectId, run, { ...one, phase: CANCEL.UNCONFIRMED });
+      else if (isLate(one)) set(projectId, run, { ...one, phase: CANCEL.UNCONFIRMED });
     }
   }
 
@@ -163,7 +169,7 @@ export function createRunCancels({ projects, ed25519, fetch, AppState, newId = r
     let read = { ok: false };
     try {
       const box = await boxOf(mine.projectId);
-      const answer = await box?.client.poll();
+      const answer = await box?.client.poll({ awaited: awaitedIds(mine.projectId) });
       if (answer?.ok && !box.over) read = answer;
     } catch {
       // Not carried: it may quote the token.
@@ -260,10 +266,11 @@ export function createRunCancels({ projects, ed25519, fetch, AppState, newId = r
       const action = Object.freeze({ id: ids.action, verb: 'cancel', target: Object.freeze({ run }), confirmation: Object.freeze({ id: ids.confirmation, at: now() }) });
       return send(projectId, run, { action, id: null, maybe: false, code: null });
     },
-    /** Send again what failed, or may have. */
+    /** Send again what failed, or may have. One confirmed too long ago is to be asked about afresh. */
     retry(projectId, run) {
       const one = sentOf(projectId).get(run);
-      return [CANCEL.FAILED, CANCEL.UNKNOWN].includes(one?.phase) ? send(projectId, run, one) : undefined;
+      if (![CANCEL.FAILED, CANCEL.UNKNOWN].includes(one?.phase)) return undefined;
+      return isLate(one) ? set(projectId, run, { ...one, phase: CANCEL.UNCONFIRMED }) : send(projectId, run, one);
     },
     /** Forget a project that is leaving the phone, or them all. */
     drop(projectId) {

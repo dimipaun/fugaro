@@ -2948,6 +2948,32 @@ test('a session-paired phone drops a reply the pinned key does not vouch for, an
   }
 });
 
+test('a read for awaited answers verifies those alone, and still believes only a signed one', async () => {
+  let verified = 0;
+  const verifySignature = (...asked) => { verified += 1; return consumerVerify(...asked); };
+  const h = await harness({ session: signingSession().session, verifySignature });
+  const answer = (id, over = {}) => ({ id, sender: UID, text: 'done', at: T0 - 1_000, kind: 'answer', reply_to: 'm-1', ...over });
+  for (let i = 0; i < 50; i += 1) await h.db.write(`${OUTBOX}/other-${i}`, consumerSigned(answer(`other-${i}`, { reply_to: 'm-9' }), 'outbox'));
+  await h.db.write(`${OUTBOX}/r-a`, consumerSigned(answer('r-a', { sender: 'another' }), 'outbox'));
+  await h.db.write(`${OUTBOX}/r-b`, { ...consumerSigned(answer('r-b'), 'outbox'), extra: 1 });
+  await h.db.write(`${OUTBOX}/r-c`, consumerSigned({ id: 'r-c', sender: UID, text: 'done', at: T0 - 1_000 }, 'outbox'));
+  const checks = async (options) => {
+    verified = 0;
+    return [(await h.client.poll(options)).answers.map(({ id }) => id), verified];
+  };
+  // The heartbeat is the one that is left.
+  assert.deepEqual(await checks({ awaited: ['m-1'] }), [[], 1]);
+  assert.deepEqual(await checks({ awaited: [] }), [[], 1]);
+  await h.db.write(`${OUTBOX}/r-d`, consumerSigned(answer('r-d'), 'outbox', OTHER_CONSUMER));
+  assert.deepEqual(await checks({ awaited: ['m-1'] }), [[], 2]);
+  await h.db.write(`${OUTBOX}/r-1`, consumerSigned(answer('r-1'), 'outbox'));
+  assert.deepEqual(await checks({ awaited: ['m-1'] }), [['r-1'], 3]);
+  // A read of everything checks everything, as before.
+  const [all, checked] = await checks();
+  assert.equal(all.length, 51);
+  assert.ok(checked > 50);
+});
+
 test('a heartbeat the pinned key does not vouch for leaves a session-paired phone unverified', async () => {
   // Presence is the other record the consumer writes, so it is the other one the
   // pinned key has to cover: an orchestrator that could announce itself without

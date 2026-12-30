@@ -105,6 +105,7 @@ async function build({ paired = true, os = 'ios', fetch = fakeFetch(), camera, c
     loadCamera: () => camera ?? assert.fail('no camera'),
   });
   world.connections = pages.connections;
+  world.cancels = pages.cancels;
   world.asked = asked;
   worlds.push(world);
   world.openAccounts = pages.openAccounts;
@@ -289,7 +290,8 @@ test('a run opens over its project, and back leaves only the run', async () => {
   assert.equal(world.connections.state('fugaro-example').status, 'live');
 });
 
-test('a run is cancelled from its page, by the project’s signed answer alone', async () => {
+/** A phone on the page of a run it has cancelled, and what it `wrote`. */
+async function cancelled() {
   const seed = new Uint8Array(32).fill(5);
   const uid = 'm~phone-one';
   const signed = (record, direction) => ({ ...record, sig: encodeBase64url(ed25519.sign(Buffer.from(canonicalBytes(record, direction)), seed)) });
@@ -316,6 +318,11 @@ test('a run is cancelled from its page, by the project’s signed answer alone',
   (await world.find(RUN_SCREEN.CANCEL)).props.onPress();
   (await world.find(RUN_SCREEN.CONFIRM)).props.onPress();
   await says('Cancelled. The run has stopped.');
+  return { world, wrote, uid, says };
+}
+
+test('a run is cancelled from its page, by the project’s signed answer alone', async () => {
+  const { world, wrote, uid, says } = await cancelled();
   world.gone(RUN_SCREEN.CANCEL);
   assert.equal(wrote.length, 1);
   const [[path, record]] = wrote;
@@ -334,6 +341,25 @@ test('a run is cancelled from its page, by the project’s signed answer alone',
   world.back.at(-1)();
   world.draw();
   assert.equal(world.active.length, 1, 'only the home screen listens on');
+});
+
+test('a project that is removed, and a sign-out, forget the cancels at once', async () => {
+  const leaving = {
+    removal: [PROJECTS_SCREEN.REMOVE, PROJECTS_SCREEN.CONFIRM],
+    'sign-out': [ACCOUNTS_SCREEN.SIGN_OUT, ACCOUNTS_SCREEN.CONFIRM],
+  };
+  for (const [way, controls] of Object.entries(leaving)) {
+    const { world } = await cancelled();
+    const sent = () => world.cancels.state('fugaro-example', '20261229-120000-1f2a').sent;
+    world.back.at(-1)();
+    if (way === 'sign-out') world.openAccounts();
+    const [ask, confirm] = controls;
+    (await world.find(ask)).props.onPress();
+    const control = await world.find(confirm);
+    assert.equal(sent().code, 'cancelled', way);
+    control.props.onPress();
+    assert.equal(sent(), null, way);
+  }
 });
 
 test('access that ends takes an open run off the screen, and it does not come back by itself', async () => {

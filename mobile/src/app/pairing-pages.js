@@ -209,6 +209,8 @@ export function createPairingPages({ React, native, first, shell, guard, keychai
   return Object.freeze({
     /** The paired projects' connections, which a project's page starts and stops. */
     connections,
+    /** The cancels that were sent, which a removal and a sign-out forget. */
+    cancels,
     home: ({ onMenu }) => createElement(Home, { key: 'home', onMenu }),
     openAccounts: () => pairing.openAccounts(),
     /** The open pairing step, sign-in or accounts page, or null. */

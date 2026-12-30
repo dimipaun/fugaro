@@ -45,7 +45,7 @@
 export const STORE_CODES = Object.freeze({
   /** The write did not land. A real adapter reports its own code here. */
   WRITE_FAILED: 'write-failed',
-  /** No answer came to the write, so it may have landed. */
+  /** The write may have landed: no answer came, or a denial, which a node that is there gets too. */
   UNKNOWN: 'unknown',
   /** The read did not land. */
   READ_FAILED: 'read-failed',

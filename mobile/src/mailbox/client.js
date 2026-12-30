@@ -1258,9 +1258,11 @@ export function createMailboxClient(options = {}) {
    * `heartbeat-unreadable` -- never `live`, because a heartbeat nobody could
    * read is not evidence that anything is running.
    *
+   * @param {object} [options]
+   * @param {string[]} [options.awaited] read only the answers to these messages
    * @returns {Promise<object>} the poll report (see `README.md`), or a refusal
    */
-  async function poll() {
+  async function poll({ awaited } = {}) {
     const nowMs = clock();
     if (nowMs === null) return refuse(CLIENT_CODES.BAD_CLOCK, 'now');
     // **No connection, no pass at all** (P6.10): the re-sends would go into the
@@ -1276,7 +1278,10 @@ export function createMailboxClient(options = {}) {
 
     const out = await store.read(paths.outbox);
     if (!out.ok) return refuse(out.code, 'outbox');
-    const listed = readOutbox(out.value);
+    // A signature is slow to check, and a full outbox would hold the app: a read
+    // for the answers to `awaited` leaves out what can't be one before any is checked.
+    const listed = readOutbox(out.value).filter(({ record, valid }) => awaited === undefined
+      || (valid.ok && record.sender === from && record.kind === 'answer' && awaited.includes(record.reply_to)));
 
     const beat = await store.read(paths.heartbeat);
     const heartbeat = beat.ok ? validateHeartbeat(beat.value) : null;
@@ -1535,7 +1540,7 @@ export function createMailboxClient(options = {}) {
     register: (options) => serial(() => register(options)),
     licenceRefusal: (text, options) => serial(() => licenceRefusal(text, options)),
     flush: () => serial(() => flush()),
-    poll: () => serial(() => poll()),
+    poll: (options) => serial(() => poll(options)),
     pending,
     unsent: unsentText,
   });

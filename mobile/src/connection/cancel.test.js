@@ -205,7 +205,9 @@ test('a cancel that never left says so, and may be sent again', async () => {
   await world.cancels.retry(ONE, RUN);
   assert.deepEqual([world.phase(), world.writes.length], [CANCEL.WAITING, 1]);
   assert.deepEqual(world.inbox['message-1'].action.confirmation, { id: 'confirmation-1', at: NOW });
-  // Refused by the project twice, the second time with a new token.
+});
+
+test('a cancel the project denied twice may be one that had arrived, and is not said to have failed', async () => {
   const refused = await build();
   const asked = [];
   refused.access = (options) => {
@@ -214,8 +216,40 @@ test('a cancel that never left says so, and may be sent again', async () => {
   };
   refused.put = () => ({ status: 401, text: async () => '{"error":"Permission denied"}' });
   await refused.press();
-  assert.deepEqual([refused.phase(), refused.writes.length], [CANCEL.FAILED, 2]);
-  assert.ok(asked.includes(true));
+  assert.deepEqual([refused.phase(), refused.writes.length], [CANCEL.UNKNOWN, 2]);
+  assert.ok(asked.includes(true), 'the second time with a new token');
+  // Nor when the phone gets no new token after the first denial.
+  const ended = await build();
+  ended.access = (options) => (options?.fresh ? { ok: false, code: 'device_revoked' } : { ok: true });
+  ended.put = refused.put;
+  await ended.press();
+  assert.deepEqual([ended.phase(), ended.writes.length], [CANCEL.UNKNOWN, 1]);
+});
+
+test('a cancel that never left is asked about afresh once its confirmation is too old', async () => {
+  const failed = async () => {
+    const world = await build();
+    world.access = () => ({ ok: false, code: 'network' });
+    await world.press();
+    assert.equal(world.phase(), CANCEL.FAILED);
+    world.access = () => ({ ok: true });
+    return world;
+  };
+  const read = await failed();
+  await read.tick(CONFIRMED_FOR_MS);
+  assert.equal(read.phase(), CANCEL.FAILED);
+  await read.tick();
+  assert.equal(read.phase(), CANCEL.UNCONFIRMED);
+  // Pressed before the next read has noticed.
+  const pressed = await failed();
+  pressed.at += CONFIRMED_FOR_MS + 1;
+  pressed.beat();
+  await pressed.cancels.retry(ONE, RUN);
+  assert.deepEqual([pressed.phase(), pressed.writes.length], [CANCEL.UNCONFIRMED, 0]);
+  await settle();
+  await pressed.tick();
+  await pressed.press({ action: 'action-2', confirmation: 'confirmation-2' });
+  assert.equal(pressed.inbox['message-1'].action.confirmation.at, pressed.at);
 });
 
 test('nothing is sent to a computer that went silent since the last read', async () => {

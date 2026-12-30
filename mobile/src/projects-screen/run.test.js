@@ -165,9 +165,9 @@ test('the cancel button is off, with the reason, unless a cancel can be sent and
     return props.disabled ? texts.at(-1) : null;
   };
   assert.equal(offers({}), null);
-  assert.equal(offers({ computer: 'none' }), 'No computer is listening. To cancel from here, run “fugaro mailbox” on a computer.');
+  assert.equal(offers({ computer: 'none' }), 'No computer seems to be listening. To cancel from here, run “fugaro mailbox” on a computer.');
   assert.equal(offers({ computer: 'checking' }), 'Checking for a computer that can cancel it…');
-  assert.equal(offers({ computer: 'clock' }), 'This phone’s clock is wrong. Set it, then try again.');
+  assert.equal(offers({ computer: 'clock' }), 'The clocks of this phone and the computer differ. Set them, then try again.');
   assert.equal(offers({ may: false }), 'Your role can’t cancel runs. Ask an admin of the project.');
   assert.equal(offers({ canSign: false }), 'Pair this phone again to cancel runs.');
   assert.equal(offers({}, { halted: 'run_cap' }), 'This run is already stopped.');

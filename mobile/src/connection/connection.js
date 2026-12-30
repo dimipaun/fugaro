@@ -99,33 +99,36 @@ async function readRound({ projectId, access, fetch, now, signal }) {
 
 /**
  * One project's database as the mailbox client's store. A node the rules let the
- * phone create once is denied when it is there, and the phone cannot tell that
- * from another refusal, so `exists` is never answered.
+ * phone create once is denied when it is there, as when the network layer resent a
+ * write that had landed, and the phone cannot tell that from another refusal: so a
+ * denied write is `unknown`, and only one that was never asked for has failed.
  *
  * @param {object} options
  * @param {Function} options.access asks for `{ ok, databaseUrl, idToken }`, as `createPairedProjects`' does for one project
  * @param {Function} options.fetch the platform's `fetch`
  */
 export function createProjectStore({ access, fetch }) {
+  /** The last answer, or null when no request could be made. */
   async function ask(path, write) {
+    let answer = null;
     for (const fresh of [false, true]) {
       const held = await access({ fresh });
       if (!held.ok || !DATABASE_RE.test(held.databaseUrl)) break;
-      const answer = await askNode(held, path, fetch, undefined, write);
-      if (!answer.denied) return answer;
+      answer = await askNode(held, path, fetch, undefined, write);
+      if (!answer.denied) break;
     }
-    return { denied: true };
+    return answer;
   }
   const refuse = (code) => Object.freeze({ ok: false, code, field: 'store' });
   return Object.freeze({
     async read(path) {
       const answer = await ask(path);
-      return 'value' in answer ? { ok: true, value: answer.value } : refuse(STORE_CODES.READ_FAILED);
+      return answer !== null && 'value' in answer ? { ok: true, value: answer.value } : refuse(STORE_CODES.READ_FAILED);
     },
     async write(path, value) {
-      const { denied, status } = await ask(path, { method: 'PUT', body: JSON.stringify(value) });
-      if (denied) return refuse(STORE_CODES.WRITE_FAILED);
-      return status === undefined ? { ok: true } : refuse(STORE_CODES.UNKNOWN);
+      const answer = await ask(path, { method: 'PUT', body: JSON.stringify(value) });
+      if (answer === null) return refuse(STORE_CODES.WRITE_FAILED);
+      return 'value' in answer ? { ok: true } : refuse(STORE_CODES.UNKNOWN);
     },
   });
 }

@@ -180,6 +180,9 @@ with three mutations in the proof.
 
 ## Presence, and the one mapping between two modules
 
+`poll({ awaited })` reads only the answers to those message ids, and checks no
+other record's signature; what it returns is verified as ever.
+
 `poll()` returns `presence: { state, verified, reason, ageMs, agents }`. A
 heartbeat that is signed and fresh is `live`; stale and offline follow P1.4's
 bands. A heartbeat that is **unsigned, wrongly signed or signed for another
@@ -570,7 +573,7 @@ cost of the false refusal is a phone that cannot speak.
 ## The mutation proof
 
 ```sh
-mobile/src/mailbox/mutation-proof.sh     # 75 guards, one planted bug each
+mobile/src/mailbox/mutation-proof.sh     # 76 guards, one planted bug each
 ```
 
 Every mutation disables exactly one guard and must make that guard's own suite
@@ -622,6 +625,7 @@ than a claim.
 | D118's TTL check drops | `a message still pending at D118's TTL is dropped and reported` |
 | the outbox tag is not verified | the six tamper cases and `a tag made for another node` |
 | the heartbeat tag is not verified | `an unsigned heartbeat ... is offline with no agents` |
+| a read for awaited answers checks every record | `a read for awaited answers verifies those alone, and still believes only a signed one` |
 | the sender is not checked | `a record whose key and id disagree, or whose sender is another mailbox` |
 | a failed speak still acks (the `continue` drops) | `it acks nothing it has not spoken` |
 | the `spoken` set stops suppressing a second speak | `an ack that did not land is retried, and the message is not spoken a second time` |
