@@ -34,8 +34,8 @@
 //   * `internal/watch/build.go`'s `if len(b.Runs) == 0 { b.Burn = Burn{} }`
 //     (and `v.Project.Runs == 0` for the project) **clears** the burn when no
 //     run is live, because a trailing value that decays is not a rate. "Is a run
-//     live" is `agents/<slug>/<run>` -- `State.Agents` -- and the grant does not
-//     cover `agents/**`, so the phone has no way to know. It reports the
+//     live" is `agents/<slug>/<run>` -- `State.Agents` -- and the reader
+//     does not read `agents`, so it has no way to know. It reports the
 //     window's slope whenever the window can speak, which is what the CLI does
 //     while runs are live; the divergence is a rate that outlives its runs by up
 //     to `BurnWindow` on a screen that cannot see the runs.

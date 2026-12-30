@@ -65,6 +65,9 @@ test('the door exports the reader, the view, the document rules and the vocabula
     'measured',
     'notional',
     'percent',
+    // The project page's: a fixed plan and its reading, and no way to compose a path.
+    'projectPlan',
+    'readProject',
     'recompute',
     // Added by P3.3: `availability.js` names `shown` as the one function a
     // screen prints a figure with, and the job list is the first screen that

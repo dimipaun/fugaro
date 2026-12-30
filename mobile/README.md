@@ -176,7 +176,8 @@ into the Play form are `docs/mobile/play-review-access.md`.
 | `src/app/first-screen.js` | The first screen of a phone with no project: scan a code, the "Try the demo" control, and what the phone's accounts have to bring back. |
 | `src/demo/` | Demo mode (the owner's ruling of 2026-10-19): the fixed sample data (`sample.js`), the placeholder key source (`keys.js`), the transport that plants the consumer's side in the port double (`transport.js`), the controller (`index.js`) and the screen (`screen.js`). `safety.test.js` is the scan that holds the three fences (no network, no secure storage, no credential). |
 | `src/mailbox/` | The mailbox client: the write paths and their key rules (`paths.js`), the app's SHA-256 and HMAC (`sha256.js`, `mac.js`), the redactor's seam (`redact.js`), the database port and its double (`store.js`), the connection port and its double and the offline gate's decision (`connection.js`, `gate.js` — P6.10/D167), the audio stub (`speaker.js`) and the client itself (`client.js`). `index.js` is the one door; `write-path.test.js` is the scan that enforces the one-write-path claim; `mutation-proof.sh` proves the guards; `README.md` is the module's own rule sheet. |
-| `src/feed/` | The feed reader: the four granted families and the gate every read passes (`paths.js`), the wire node shapes (`nodes.js`), the contract's document rules (`document.js`) and the two figures the phone recomputes (`recompute.js`), the screen's rules (`view.js`) and the reader itself (`reader.js`). `index.js` is the one door; `fixtures/nodes.js` is the synthetic recording the tests read. |
+| `src/feed/` | The feed reader: the four granted families and the gate every read passes (`paths.js`), the wire node shapes (`nodes.js`), the contract's document rules (`document.js`) and the two figures the phone recomputes (`recompute.js`), the screen's rules (`view.js`), the reader itself (`reader.js`) and a paired project's four nodes (`project.js`). `index.js` is the one door; `fixtures/nodes.js` is the synthetic recording the tests read. |
+| `src/connection/` | One connection per paired project: polls its database while the app is in front, and hands a screen a snapshot. `index.js` is the one door. |
 | `src/jobs/` | The job list (P3.3): the field table (`fields.js`), the project's row (`row.js`), the heartbeat line (`heartbeat.js`), the list and its wiring (`list.js`), what the screen says (`lines.js`) and the scope scan (`scope.test.js`). `index.js` is the one door; the section below is the rule sheet. |
 | `src/audio/` | The voice ports and their fakes (P3.4): the capture path (`audio-in.js`), transcription (`stt.js`), speech output (`tts.js`), the transcript-to-message rule (`message.js`) and the pipeline that wires them (`pipeline.js`). **No engine, no device, no SDK**: `index.js` is the one door, and its test scans the directory for exactly that. |
 | `src/voice-session/` | The voice session (VS0.1–VS0.3 and VS1.1–VS1.3 of `docs/mobile/voice-session/implementation-plan.md`; only VS0 is approved, and VS1.1's controller is written ahead of its gate — the row's last sentence is where that stands): the event contract — the six kinds, their fields and the audio routes exactly as the spec's §5 writes them, plus the one field P8 adds (`interruptionBegan.suspended`, so a suspension notification is not read as a call) (`events.js`) — the machine that reduces it (`machine.js`) — §4's table as one pure function, `reduce(state, event, ctx)`, with `ctx` carrying `{ now, resumeTimeoutMs, pipeline }` — and the controller the app talks to (`session.js`, VS1.1): `createVoiceSession({ machine, screen, pipeline, native, now, resumeTimeoutMs, title })` drives the port first and then P3.5's screen on `start()`, pushes one `updateStatus` per state or mute change (D217), and runs the teardown every way of ending the session needs. **No clock, no timer, no I/O and no stored `speaking`**: `listening`/`speaking` are asked of P3.4's pipeline on every call that enters the pair (D205, D206, F3), §8's three minutes is a `tick` the caller injects, and D201 is open so the timeout is the caller's value with no default here. `index.js` is the one door, and its test scans the directory for exactly that — including two fences of its own: a paused session reaches no credential and no mailbox call (F24: nothing here resolves into `src/accounts/` or `src/mailbox/`, and the module's own code imports nothing outside its directory) and no file here carries words the user said (F9, D213). The controller is on that door now — VS1.3 widened its export list by exactly that one file, and the test's literal widened with it — and `mobile/index.js` is the app's one construction site for it: the session is built there, next to the account store and the demo, over **VS1.2's fake port** where a phone answers on a store build, so the app runs unchanged and nothing is shown yet (nothing starts the session and no control is wired to it). The native port that emits §5's events is VS1.2's; the two platform halves behind it are VS3's Kotlin and VS4's Swift, and the values no task has given the app yet — the writing identity, this installation's lease holder, the mailbox client, the id source and the clock — are named stand-ins in that wiring, each with the task that replaces it. Approved by the owner on 2026-10-22 (D205 answered as recommended; **VS0.1–VS0.3 and nothing else**). **VS1.1–VS1.3 are not approved**: the plan's OWNER APPROVAL GATE is passed for VS0 and for nothing else, VS1 still waits on **D213** (VS1.2's reporting shape), and `session.js`, `port.js`, `fake.js` and the wiring in `mobile/index.js` are written ahead of that gate rather than under it — so this row describes what is in the tree, not a task the owner has approved. |
@@ -530,9 +531,12 @@ mailbox — `outbox` and `heartbeat`). D124 is kept as the **reader rules and th
 document shapes**, not as the `watch --json` transport: there is no child
 process on a phone, and no iOS or Android build of the Go CLI to be one.
 
-**What the phone therefore cannot show, and does not try to.** `agents/$slug/$run`
-and `outcomes/**` carry no read for a user claim, so **there are no run titles,
-no run rows and no PR link** anywhere in the app. `config/caps/repos` (the
+**One more path, and nothing under it.** `agents`, the live runs, is read whole by
+a paired project's connection (`src/connection/`), never by the feed reader.
+
+**What the feed therefore cannot show, and does not try to.** It reads neither
+`agents` nor `outcomes/**`, so **there are no run titles, no run rows and no PR
+link** in it. `config/caps/repos` (the
 *parent* of `$slug`) carries no grant either, so the phone **cannot enumerate
 repositories**: the list is the owner's, typed in, exactly as D114's account
 list is. `config/mode` is not granted, so a document this app assembles carries
@@ -577,8 +581,8 @@ here because a reviewer has to be able to disagree with them:
    "From the CLI's constants", not "exactly as the CLI computes it", because
    there are **two places this app cannot follow** and a reviewer should be able
    to see both without reading the Go: `Build` blanks the burn block when
-   `len(b.Runs) == 0` (`internal/watch/build.go:332`), and this app is not
-   granted `agents/**`, so it has no runs to count; and `burnOf` prefers
+   `len(b.Runs) == 0` (`internal/watch/build.go:332`), and the feed
+   does not read `agents`, so it has no runs to count; and `burnOf` prefers
    `cfg.BurnAlertPerHour` — the operator's local
    `watch.burn_alert_usd_per_hour` (`internal/localcfg/localcfg.go:146`), which
    is not in the database — so the phone only ever computes the `daily/8`
@@ -964,7 +968,7 @@ so a mistyped pattern cannot pass for a clean tree, and with test files exempt
 
 | Rule | Why |
 | --- | --- |
-| `agents` / `outcomes` | the two families the read grant does not name (tension (b1)) |
+| `agents` / `outcomes` | the two families the job list does not read (tension (b1)) |
 | `repos` | the resolution's "no repositories" |
 | `pr_url`, `prUrl`, `pr_number`, `prNumber`, `Linking`, `openURL`, `openExternal`, `WebBrowser` | the runs bucket's fields, and every way of opening a link |
 | `../feed/` other than `../feed/index.js` | the feed is reached through its **door**: `paths.js`'s gate and `nodes.js`'s raw readers are the feed's business, and a screen that composed a path would be composing a read |
