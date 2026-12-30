@@ -174,7 +174,9 @@ func (e *cloudEnv) forLaunch(ctx context.Context) (*cloudEnv, error) {
 }
 
 // readConfig is e's config as it stands now, in the region the clients were
-// opened for. One that names another installation than they serve is refused.
+// opened for. One that names another installation than they serve is refused,
+// and so is a published one whose credentials service is not this
+// installation's own: checked at every read, as the address may change again.
 func (e *cloudEnv) readConfig(ctx context.Context) (*localcfg.Config, error) {
 	var lc *localcfg.Config
 	var err error
@@ -188,13 +190,26 @@ func (e *cloudEnv) readConfig(ctx context.Context) (*localcfg.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	if lc.Name != e.lc.Name || lc.GCPProject != e.lc.GCPProject || lc.BucketURL() != e.lc.BucketURL() || lc.Backend() != e.lc.Backend() {
+	if lc.Name != e.lc.Name || lc.GCPProject != e.lc.GCPProject || lc.BucketURL() != e.lc.BucketURL() || lc.Backend() != e.lc.Backend() || budgetDatabaseURL(lc) != budgetDatabaseURL(e.lc) {
 		return nil, userErr("the config of project %s now names another installation: restart this command", e.lc.Name)
 	}
 	if err := lc.Override("", e.lc.Region); err != nil {
 		return nil, userErr("%v", err)
 	}
+	if lc.Published() {
+		if err := verifyInstallationServiceAddress(ctx, lc, launchWarn); err != nil {
+			return nil, err
+		}
+	}
 	return lc, nil
+}
+
+// budgetDatabaseURL is the database lc's budget lives in, "" for none.
+func budgetDatabaseURL(lc *localcfg.Config) string {
+	if lc.Budget == nil {
+		return ""
+	}
+	return lc.Budget.RTDBURL
 }
 
 // withConfig is e over lc, with no policy read yet. It is built field by field,

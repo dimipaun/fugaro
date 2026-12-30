@@ -1789,6 +1789,25 @@ func TestDaemonBeatsTheLeaseDuringACycle(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("not for ever", func(t *testing.T) {
+		f := newDaemonFixture(t)
+		d, _ := f.running(t, "")
+		prev := cycleBeatLimit
+		t.Cleanup(func() { cycleBeatLimit = prev })
+		d.beat, cycleBeatLimit = 100*time.Millisecond, 10*time.Millisecond
+		d.tick.Runs = slowRuns{d.tick.Runs, func(ctx context.Context) error {
+			was := stamp(t, d)
+			// Past a second, the stamp's own resolution.
+			time.Sleep(1200 * time.Millisecond)
+			if now := stamp(t, d); now.After(was) {
+				t.Errorf("beaten at %s, past the limit", now)
+			}
+			return nil
+		}}
+		if _, err := d.step(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("lost", func(t *testing.T) {
 		f := newDaemonFixture(t)
 		d, _ := f.running(t, "")

@@ -334,7 +334,7 @@ func TestRunGoingLooksHereAfterALocalLaunch(t *testing.T) {
 	}
 	prev := localDocker
 	t.Cleanup(func() { localDocker = prev })
-	for name, env := range map[string]*cloudEnv{"the sweep": l.env, "a launch": fresh.env} {
+	for name, env := range map[string]*cloudEnv{"the sweep": l.env, "a launch": fresh.env, "a resume": (&orchestratorPauseLauncher{env: fresh.env}).resumeEnv(fresh.env.lc)} {
 		asked := false
 		localDocker = func(context.Context, []string, io.Writer, io.Writer, ...string) error {
 			asked = true

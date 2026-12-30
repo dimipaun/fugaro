@@ -601,7 +601,7 @@ func (l *orchestratorPauseLauncher) resumeEnv(lc *localcfg.Config) *cloudEnv {
 		lc: lc, bucket: e.bucket, be: e.be, gcp: e.gcp, records: e.records,
 		noBudgetCheck: e.noBudgetCheck, noPersonalToken: e.noPersonalToken,
 		runPool: e.runPool, stageAccountNote: e.stageAccountNote,
-		launchService: e.launchService, identity: l.identity,
+		launchService: e.launchService, identity: l.identity, ranLocal: e.ranLocal,
 	}
 }
 

@@ -210,7 +210,7 @@ func TestDaemonLaunchesReadTheConfigEachTime(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), path) || errors.Is(err, orchestrator.ErrFollowUpRefused) {
 			t.Errorf("%s over an unreadable config answered %v, want it to wait for the file", name, err)
 		}
-		if name == "check" || name == "launch" {
+		if name == "check" || name == "launch" || name == "follow-up" {
 			if held := new(orchestrator.LaunchHeld); !errors.As(err, &held) || !held.CycleGoesOn {
 				t.Errorf("%s answered %v, want it held", name, err)
 			}
@@ -219,6 +219,7 @@ func TestDaemonLaunchesReadTheConfigEachTime(t *testing.T) {
 	if err := os.WriteFile(path, bytes.Replace(good, []byte("proj-1234"), []byte("proj-9999"), 1), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	l.base.newCycle()
 	if err := launches["launch"](); err == nil {
 		t.Error("a config of another installation started a run")
 	}

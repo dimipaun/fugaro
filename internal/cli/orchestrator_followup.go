@@ -32,7 +32,8 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 	ctx = withServiceReadCache(withoutCheckout(ctx))
 	l, err := f.base.forLaunch(ctx)
 	if err != nil {
-		return followUpBusy(err)
+		// Held, not busy: a config nobody could read must not block the item at 24h.
+		return err
 	}
 	slug, err := l.env.repoSlug(req.Spec.Repo, checkoutOf(ctx, req.Spec.Repo))
 	if err != nil {

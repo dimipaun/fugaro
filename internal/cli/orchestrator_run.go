@@ -148,8 +148,8 @@ func runOrchestratorRun(cmd *cobra.Command, o *orchestratorRunOptions) error {
 		}
 		return newOrchestratorSupervisor(cmd, o).run(ctx)
 	}
-	lc, db, err := openBudget(ctx, o.cloudOptions)
-	if err != nil {
+	lc, db, err := openDaemonBudget(ctx, o)
+	if err != nil || lc == nil {
 		return err
 	}
 	d, err := orchestratorDaemonFor(ctx, o, lc, db, cmd.OutOrStdout(), cmd.ErrOrStderr())
@@ -157,6 +157,40 @@ func runOrchestratorRun(cmd *cobra.Command, o *orchestratorRunOptions) error {
 		return err
 	}
 	return d.start(ctx)
+}
+
+// openDaemonBudget is openBudget with a published config's credentials service
+// checked before the daemon sends it anything: this command is exempt from the
+// fence, whose verdict selectProject asks (required_cli.go). A refused config
+// holds the daemon until it is right, and --once returns the refusal. A nil
+// config is a context that ended first.
+func openDaemonBudget(ctx context.Context, o *orchestratorRunOptions) (*localcfg.Config, *rtdb.Client, error) {
+	opts, warn, said := o.cloudOptions, o.errw(), ""
+	for {
+		lc, db, err := openBudget(ctx, opts)
+		if err != nil && said == "" {
+			return nil, nil, err
+		}
+		if err == nil && lc.Published() {
+			if err = verifyInstallationServiceAddress(ctx, lc, warn); err != nil {
+				db.Close()
+			}
+		}
+		if err == nil || o.once {
+			return lc, db, err
+		}
+		if err.Error() != said {
+			said = err.Error()
+			fmt.Fprintf(warn, "orchestrator: nothing is started until the config is right: %s\n", safetext.OneLine(said))
+		}
+		select {
+		case <-ctx.Done():
+			return nil, nil, nil
+		case <-time.After(o.interval):
+		}
+		// The selection was announced once, and the cache may hold the refused one.
+		opts.stderr, opts.launch = func() io.Writer { return io.Discard }, true
+	}
 }
 
 // desktopGOOS is runtime.GOOS; the package's tests clear it, so that none posts
@@ -1488,8 +1522,8 @@ func (d *orchestratorDaemon) loop(ctx context.Context) error {
 }
 
 // cycleBeatLimit is how long one cycle keeps its lease: a cycle that hangs must
-// lose it in the end, so another daemon can take the id.
-const cycleBeatLimit = 15 * time.Minute
+// lose it in the end, so another daemon can take the id. A test shortens it.
+var cycleBeatLimit = 15 * time.Minute
 
 // step is one tick with the lease beaten while it runs, since a cycle that waits
 // on slow reads can outlast the lease. A beat that finds the lease lost ends the

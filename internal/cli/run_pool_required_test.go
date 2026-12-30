@@ -20,6 +20,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
@@ -362,6 +363,7 @@ func TestAReviewIsNotRefusedOverItsCodersGonePool(t *testing.T) {
 func TestARefusedSlipIsAskedAgainOverTheNewRouting(t *testing.T) {
 	r := gonePoolRig(t, gonePoolTable)
 	r.env.lc.MarkPublished()
+	r.f.run.AddServiceURI(infra.CredentialsServiceName, launchCredsURL)
 	prev := sharedFetch
 	t.Cleanup(func() { sharedFetch = prev })
 	reads := 0
@@ -386,6 +388,7 @@ func TestARefusedSlipIsAskedAgainOverTheNewRouting(t *testing.T) {
 func TestARefusedSlipIsAskedAgainOverTheNewCrafts(t *testing.T) {
 	r := gonePoolRig(t, gonePoolTable)
 	r.env.lc.MarkPublished()
+	r.f.run.AddServiceURI(infra.CredentialsServiceName, launchCredsURL)
 	prev := sharedFetch
 	t.Cleanup(func() { sharedFetch = prev })
 	sharedFetch = func(context.Context, func(string) string, time.Time, string, string) (*localcfg.Config, string, error) {

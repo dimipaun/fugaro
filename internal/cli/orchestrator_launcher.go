@@ -677,16 +677,22 @@ type orchestratorLauncher struct {
 	// ciReads and ciLeft are one cycle's (newCycle), shared by its follow-ups.
 	ciReads map[string]ciRead
 	ciLeft  *time.Duration
-	// checkEnv is the environment one cycle's checks share (newCycle).
-	checkEnv *cloudEnv
+	// checkEnv is the environment one cycle's checks share, and configErr why the
+	// config could not be used in it, so it is read once (newCycle).
+	checkEnv  *cloudEnv
+	configErr error
 }
 
 // forLaunch is a copy of l for one launch, over the config as it stands now. A
-// config that cannot be read holds the launch: it is no item's fault.
+// config that cannot be used holds the launch: it is no item's fault.
 func (l *orchestratorLauncher) forLaunch(ctx context.Context) (*orchestratorLauncher, error) {
+	if l.configErr != nil {
+		return nil, l.configErr
+	}
 	env, err := l.env.forLaunch(ctx)
 	if err != nil {
-		return nil, &orchestrator.LaunchHeld{By: "the project's config, which cannot be read", Err: fmt.Errorf("the project's config cannot be read: %w", err), CycleGoesOn: true}
+		l.configErr = &orchestrator.LaunchHeld{By: "the project's config, which cannot be used", Err: fmt.Errorf("the project's config cannot be used: %w", err), CycleGoesOn: true}
+		return nil, l.configErr
 	}
 	c := *l
 	c.env = env
@@ -697,7 +703,7 @@ var _ orchestrator.LaunchChecker = (*orchestratorLauncher)(nil)
 
 // CheckLaunch is orchestrator.LaunchChecker: CI is read before the intent
 // (D5416), and so is the routing table: a held item takes no room. Only those
-// two and an unreadable config hold; Launch meets and reports the rest.
+// two and an unusable config hold; Launch meets and reports the rest.
 func (l *orchestratorLauncher) CheckLaunch(ctx context.Context, spec orchestrator.Spec) error {
 	ctx = withServiceReadCache(withoutCheckout(ctx))
 	runID, err := task.NewRunID(time.Now(), crand.Reader)
@@ -756,7 +762,7 @@ const ciCycleBudget = 20 * time.Second
 // repository's CI is read once a cycle, a failed read included.
 func (l *orchestratorLauncher) newCycle() {
 	left := ciCycleBudget
-	l.ciReads, l.ciLeft, l.checkEnv = map[string]ciRead{}, &left, nil
+	l.ciReads, l.ciLeft, l.checkEnv, l.configErr = map[string]ciRead{}, &left, nil, nil
 }
 
 // shareCI hands o this cycle's reads and what is left of their budget.
