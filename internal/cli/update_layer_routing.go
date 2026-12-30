@@ -511,7 +511,7 @@ func layerRecorded(lc *localcfg.Config) bool {
 // keys and the two ways on. The retired keys are set aside on both sides.
 func unrecordedLayerDiffers(lc *localcfg.Config, ours, theirs []byte) error {
 	ours, _, _ = retiredKeysRemoved(ours, config.InProject)
-	theirs, _, _ = retiredKeysRemoved(theirs, config.InProject)
+	theirs, _, _ = retiredKeysRemoved(currentRepos(theirs), config.InProject)
 	if err := publishedLayerRefusal(theirs, lc); err != nil {
 		return err
 	}
@@ -529,6 +529,12 @@ func unrecordedLayerDiffers(lc *localcfg.Config, ours, theirs []byte) error {
 // settings, and what to do; nil when it can.
 func publishedLayerRefusal(theirs []byte, lc *localcfg.Config) error {
 	if _, ps := config.ParseProjectRepos(theirs, config.ReposAnchor{Project: lc.Name, GCPProject: lc.GCPProject}); len(ps) > 0 {
+		if why := renamedRefusal(theirs, ps); why != "" {
+			if !strings.Contains(why, "run fugaro update") {
+				why += "; else fugaro config rollback GEN --document layer"
+			}
+			return userErr("published repo settings: %s", why)
+		}
 		// A newer release's key reads the same as a mistake here.
 		return userErr("published repo settings: %s; upgrade fugaro, else run fugaro config rollback GEN --document layer", clipped(ps[0].String(), 45))
 	}

@@ -12,12 +12,12 @@ import (
 	"strings"
 	"sync"
 
-	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 	"google.golang.org/api/storage/v1"
 	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -156,7 +156,7 @@ func (r *initRun) pinDoc(ctx context.Context, s *cfgSession, d *cfgDoc, pin *con
 	if d.name == docProject {
 		if err := checkProjectDocument(d.theirs, s.anchor); err != nil {
 			if !errors.Is(err, errProjectNewer) {
-				r.warn("the published project config is invalid; it is not pinned")
+				r.warn("not pinned: the published project config" + publishedProjectWhy(err))
 				return nil
 			}
 			base, known, rerr := s.base(ctx, d)
@@ -170,7 +170,7 @@ func (r *initRun) pinDoc(ctx context.Context, s *cfgSession, d *cfgDoc, pin *con
 			return nil
 		}
 	} else if err := s.check(d, d.theirs); err != nil {
-		r.warn("the published project layer is invalid; it is not pinned")
+		r.warn("not pinned: " + cappedLine(err.Error()))
 		return nil
 	}
 	if r.agentPub == nil {
@@ -202,24 +202,8 @@ func readAgentView(ctx context.Context, lc *localcfg.Config) (pub *localcfg.Conf
 	if err != nil {
 		return nil, 0, nil, false, err
 	}
-	o, err := svc.Objects.Get(bucket, infra.ProjectConfigObject).Context(ctx).Do()
-	var ae *googleapi.Error
-	if errors.As(err, &ae) && ae.Code == 404 {
-		return nil, 0, nil, false, nil
-	}
-	if err != nil {
-		return nil, 0, nil, false, err
-	}
-	if o.Size > projectConfigMaxBytes {
-		return nil, 0, nil, false, fmt.Errorf("it is over %d KiB", projectConfigMaxBytes>>10)
-	}
-	resp, err := svc.Objects.Get(bucket, infra.ProjectConfigObject).Generation(o.Generation).Context(ctx).Download()
-	if err != nil {
-		return nil, 0, nil, false, err
-	}
-	defer resp.Body.Close()
-	data, err = io.ReadAll(io.LimitReader(resp.Body, projectConfigMaxBytes+1))
-	if err != nil {
+	o, data, err := defaultBucketObject(ctx, svc, lc, infra.ProjectConfigObject, projectConfigMaxBytes)
+	if err != nil || o == nil {
 		return nil, 0, nil, false, err
 	}
 	pub, err = parseProjectDoc(data, SharedAnchor{Name: lc.Name, GCPProject: lc.GCPProject, Bucket: bucket, ImageSource: lc.ImageSource})
@@ -229,6 +213,9 @@ func readAgentView(ctx context.Context, lc *localcfg.Config) (pub *localcfg.Conf
 		}
 		if errors.Is(err, localcfg.ErrOldJobShapes) {
 			return nil, 0, nil, false, localcfg.ErrOldJobShapes
+		}
+		if old := new(config.OldNameError); errors.As(err, &old) {
+			return nil, 0, nil, false, old
 		}
 		// The published text is unvalidated: no part of it is echoed.
 		return nil, 0, nil, false, errors.New("it is invalid")

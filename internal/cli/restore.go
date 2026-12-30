@@ -154,6 +154,7 @@ command that publishes each. The deployer account is the one thing that is
 re-created rather than lost, and the output says so.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			defer config.ReadOldNames()()
 			return runRestore(cmd, o, args[0], args[1])
 		},
 	}
@@ -366,6 +367,13 @@ func restoreSteps(cmd *cobra.Command, o restoreOptions, newID, rootArg string) (
 	// amount, the new project, the root and the two files before any of them
 	// changes.
 	rr.say("%s\n", rr.whatToDo())
+	if err := renameThisMachinesFiles(sayThrough(rep, cmd.OutOrStdout()), rr.path, rr.lc.Name); err != nil {
+		return err
+	}
+	// What putBack puts back is the file the next command can read.
+	if rr.own, err = os.ReadFile(rr.path); err != nil {
+		return userErr("reading the project config %s: %v", rr.path, err)
+	}
 	if err := rr.writeConfig(); err != nil {
 		return err
 	}

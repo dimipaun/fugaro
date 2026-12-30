@@ -203,6 +203,10 @@ func runUpdateMachineOnly(r *initRun) (done bool, err error) {
 			return true, err
 		}
 	}
+	// Before the role: an agent whose person cannot converge stops too.
+	if err := r.refuseOldPublishedNames(ctx, lc); err != nil {
+		return true, err
+	}
 	who := callerRole(ctx, lc)
 	if who.Converges {
 		return false, nil
@@ -216,6 +220,10 @@ func runUpdateMachineOnly(r *initRun) (done bool, err error) {
 		safetext.Field(who.Member), who.Role, lc.Name)
 	r.res.Notices = []initflow.Notice{{Step: "update", Detail: line}}
 	fmt.Fprintln(r.w, line)
+
+	if err := renameThisMachinesFiles(r.w, sel.Path, lc.Name); err != nil {
+		return true, err
+	}
 
 	e := &initEngine{r: r, lc: lc}
 	pluginErr := updatePlugin(ctx, e)

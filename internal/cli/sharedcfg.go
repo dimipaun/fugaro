@@ -579,6 +579,9 @@ func parseSharedDoc(data []byte, a SharedAnchor, project bool) (*localcfg.Config
 	if errors.Is(err, localcfg.ErrOldJobShapes) {
 		return nil, fmt.Errorf("%s: %w", what, localcfg.ErrOldJobShapes)
 	}
+	if old := new(config.OldNameError); errors.As(err, &old) {
+		return nil, fmt.Errorf("%s: %w", what, old)
+	}
 	if err != nil {
 		// Parse and yaml.v3 echo keys and values as written: quoted, so
 		// the writer's text can't carry terminal escapes or newlines.

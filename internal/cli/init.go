@@ -485,6 +485,7 @@ func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
 		Long:  d.long,
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			defer config.ReadOldNames()()
 			f := cmd.Flags()
 			o.operatorsChanged, o.adminsChanged = f.Changed("operator"), f.Changed("admin")
 			o.alertEmailChanged, o.baseImageChanged = f.Changed("alert-email"), f.Changed("base-image")

@@ -1,6 +1,9 @@
 package yamledit
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestRenameSeqItem(t *testing.T) {
 	src := []byte("pools:\n  # mine\n  - name: a   # old\n    members:\n      - x\n  - name: b\n")
@@ -35,6 +38,8 @@ func TestRenameKey(t *testing.T) {
 		{name: "document markers", src: "---\nprofiles: 1\n...\n", want: "---\njob_shapes: 1\n...\n"},
 		{name: "anchored value and its alias", src: "profiles: &p {a: 1}\nb: *p\n", want: "job_shapes: &p {a: 1}\nb: *p\n"},
 		{name: "a tab the reader accepts", src: "profiles: {\n\ta: 1}\nb: 2\n", want: "job_shapes: {\n\ta: 1}\nb: 2\n"},
+
+		{name: "non-ASCII text before the key on its line", src: "{é: ü, profiles: 1}\n", want: "{é: ü, job_shapes: 1}\n"},
 
 		{name: "absent", src: "a:\n  profiles: 1\nb: [\n\tprofiles]\n# profiles:\n", want: "a:\n  profiles: 1\nb: [\n\tprofiles]\n# profiles:\n"},
 		{name: "already renamed", src: "job_shapes: 1\n", want: "job_shapes: 1\n"},
@@ -71,5 +76,15 @@ func TestRenameKeyNamesBothKeys(t *testing.T) {
 	_, err := RenameKey([]byte("profiles: 1\njob_shapes: 2\n"), "profiles", "job_shapes")
 	if want := "yamledit: RenameKey: both the old and the new key are written (at profiles, job_shapes)"; err == nil || err.Error() != want {
 		t.Errorf("got %v, want %s", err, want)
+	}
+}
+
+// The last check reads the result back: a key too long for YAML's one-line form
+// would give a document that no longer parses.
+func TestRenameKeyReadsItsResultBack(t *testing.T) {
+	src := "profiles: 1\n"
+	got, err := RenameKey([]byte(src), "profiles", strings.Repeat("k", 1100))
+	if err == nil || string(got) != src {
+		t.Errorf("got %.40q, %v, want the source and a refusal", got, err)
 	}
 }
