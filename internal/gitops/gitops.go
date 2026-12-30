@@ -175,6 +175,9 @@ type Repo struct {
 	StripEnv []string
 	// WaitDelay replaces gitWaitDelay when it is set.
 	WaitDelay time.Duration
+	// sent is every commit a push of this Repo moved a run branch to, or may
+	// have: it is noted before the push, whose answer can be lost.
+	sent []string
 	// fence and confined are set by confine alone.
 	fence    []string
 	confined bool
@@ -1914,9 +1917,13 @@ func cleanRelPath(p string) bool {
 	return true
 }
 
-// ErrForeignTip means the remote branch's tip is a commit this run never
-// had: someone else pushed to it. Push leaves it alone.
+// ErrForeignTip means the remote branch's tip is a commit this run did not
+// push: someone else pushed to it. Push leaves it alone.
 var ErrForeignTip = errors.New("something else pushed to the branch")
+
+// ErrMayHaveLanded comes with ErrForeignTip when the push was sent and nobody
+// refused it: it may have landed under what is at the tip now.
+var ErrMayHaveLanded = errors.New("the push may have landed first")
 
 // ErrBranchGone means PushExisting found no remote branch to update.
 var ErrBranchGone = errors.New("the branch no longer exists on origin")
@@ -1940,8 +1947,8 @@ func (r *Repo) RemoteTip(ctx context.Context, branch string) (string, error) {
 }
 
 // Push pushes sha, the full ID of the commit the caller checked, to the run
-// branch on origin: HEAD can have moved since. The agent may already have
-// pushed the branch and then amended or rebased it, so the push is forced,
+// branch on origin: HEAD can have moved since. The agent may have amended or
+// rebased what an earlier push sent, so the push is forced,
 // but under a lease: the remote branch is overwritten only if it is absent
 // or its tip is a commit that belongs to this run (see tipBelongsToRun). A
 // tip pushed from anywhere else is left alone and Push fails. Only
@@ -1961,16 +1968,19 @@ func (r *Repo) Push(ctx context.Context, branch, sha string) error {
 		return fmt.Errorf("reading %s on origin: %w", branch, err)
 	}
 	if tip != "" {
-		ours, err := r.tipBelongsToRun(ctx, tip)
+		ours, err := r.tipBelongsToRun(ctx, tip, sha)
 		if err != nil {
 			return fmt.Errorf("checking whether %s's tip on origin belongs to this run: %w", branch, err)
 		}
 		if !ours {
-			return fmt.Errorf("%s on origin is at %s, a commit this run never had: %w, so it is not overwritten", branch, tip, ErrForeignTip)
+			return fmt.Errorf("%s on origin is at %s, a commit this run did not push: %w, so it is not overwritten", branch, tip, ErrForeignTip)
 		}
 	}
 	if err := r.pushLFS(ctx, ref, sha, tip); err != nil {
 		return err
+	}
+	if tip != sha { // else somebody else put it there
+		r.sent = append(r.sent, sha)
 	}
 	return classified(r.pushCommit(ctx, ref, sha, tip))
 }
@@ -2097,7 +2107,11 @@ func (r *Repo) PushExisting(ctx context.Context, branch, sha, expected string) e
 		case rerr == nil && now == "":
 			return fmt.Errorf("%s was deleted from origin during the push; not recreating it: %w", branch, ErrBranchGone)
 		case rerr == nil && now != tip:
-			return fmt.Errorf("%s on origin moved to %s during the push: %w, so it is not overwritten (%v)", branch, now, ErrForeignTip, err)
+			// Both git's refusals name the ref so: the lost lease's and the host's.
+			if m := err.Error(); !strings.Contains(m, "[rejected]") && !strings.Contains(m, "[remote rejected]") {
+				err = fmt.Errorf("%w: %v", ErrMayHaveLanded, err)
+			}
+			return fmt.Errorf("%s on origin moved to %s during the push: %w, so it is not overwritten (%w)", branch, now, ErrForeignTip, err)
 		}
 		return classified(err)
 	}
@@ -2130,27 +2144,15 @@ func (r *Repo) remoteTip(ctx context.Context, ref string) (string, error) {
 	return "", nil
 }
 
-// tipBelongsToRun reports whether tip is a commit this run's checkout
-// produced: either HEAD still descends from it (a plain amend or a rebase
-// that keeps it as a parent), or it is in HEAD's own reflog (a rebase that
-// drops it as a parent still records it there, since every commit and
-// checkout in this checkout's history appends to HEAD's reflog). A commit
-// that is merely present in the local object store — for instance because
-// something else's push to the branch was later brought in with a plain
-// `git fetch origin` — is neither, and must not be mistaken for this run's
-// own tip.
-func (r *Repo) tipBelongsToRun(ctx context.Context, tip string) (bool, error) {
-	if _, err := r.git(ctx, "cat-file", "-e", tip+"^{commit}"); err != nil {
-		return false, nil
-	}
-	if _, err := r.git(ctx, "merge-base", "--is-ancestor", tip, "HEAD"); err == nil {
+// tipBelongsToRun reports whether a push of sha may replace tip: the runner
+// sent tip there itself, or sha has it in its true history. The rest of the
+// checkout, HEAD and its reflog included, is the agent's to write, and proves
+// nothing.
+func (r *Repo) tipBelongsToRun(ctx context.Context, tip, sha string) (bool, error) {
+	if slices.Contains(r.sent, tip) {
 		return true, nil
 	}
-	reflog, err := r.git(ctx, "reflog", "show", "--format=%H", "HEAD")
-	if err != nil {
-		return false, err
-	}
-	return slices.Contains(strings.Split(reflog, "\n"), tip), nil
+	return r.isAncestor(ctx, tip, sha)
 }
 
 // BakedGitOrigin is the origin a checkout the image baked records, read from

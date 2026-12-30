@@ -25,7 +25,6 @@ import (
 	iam "google.golang.org/api/iam/v1"
 	"google.golang.org/api/option"
 
-	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/basepin"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
@@ -1353,9 +1352,8 @@ func projectSecretEnabled(list []gcp.SecretInfo) map[string]bool {
 // checks read off the checkout, computed through the same infra.Workflow the
 // rest of the CLI builds a job's spec with (jobConfigCopyNote,
 // internal/cli/upgrade_cloud.go): the logical names this repository's jobs
-// mount, the repository secret ID each of them is stored under, the
-// project-wide ID of every name the local config allow-lists it for, and
-// each workflow's default-account job name.
+// mount, the repository secret ID each of them is stored under, and the
+// project-wide ID of every name the local config allow-lists it for.
 //
 // infra.Repo would answer all of this in one call too, but it also builds
 // the daily image check's own spec, which refuses a local config with no
@@ -1365,9 +1363,7 @@ func projectSecretEnabled(list []gcp.SecretInfo) map[string]bool {
 type doctorRepoSecrets struct {
 	repo       string
 	candidates map[string]string // logical -> the project-wide ID it resolves to
-	logical    map[string]string // a secret ID either scope stores this name under -> logical name
 	repoIDs    map[string]string // logical -> the repository's own secret ID
-	jobs       map[string]string // workflow name -> its default-account job
 	// keyNeeded is whether this checkout's config needs the optional Anthropic
 	// key at all (needsAnthropicKey, the CLI's one rule for it). False is the
 	// provider-only repository: every call routes to a provider, and its job
@@ -1385,24 +1381,16 @@ type doctorRepoSecrets struct {
 func doctorRepoSecretsOf(lc *localcfg.Config, rf *resolvedFile, repo string) (doctorRepoSecrets, bool) {
 	cfg := rf.Cfg
 	facts := doctorRepoSecrets{repo: repo,
-		candidates: map[string]string{}, logical: map[string]string{}, repoIDs: map[string]string{}, jobs: map[string]string{}}
+		candidates: map[string]string{}, repoIDs: map[string]string{}}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Workflows)) {
 		ws, err := infra.Workflow(infra.Inputs{LC: lc, Repo: repo, Cfg: cfg, FileSetsBaseBranch: fileSetsBaseBranch(*rf)}, name)
 		if err != nil {
 			return doctorRepoSecrets{}, false
 		}
-		facts.jobs[name] = ws.Job
 		for logical, id := range ws.SecretIDs {
-			// ws.SecretIDs is the repository-scoped ID wherever the name is
-			// stored (infra.Workflow), so the reverse lookup has to hold
-			// the project-wide ID as well: a deployed job may mount either
-			// scope's container, and both directions are a scope the
-			// project-secret-scope-stale check exists to compare.
-			facts.logical[id] = logical
 			facts.repoIDs[logical] = id
 			if projectID, ok := infra.ProjectSecretCandidate(lc, logical, repo); ok {
 				facts.candidates[logical] = projectID
-				facts.logical[projectID] = logical
 			}
 		}
 	}
@@ -1580,102 +1568,6 @@ func printableNames(names []string) []string {
 	return out
 }
 
-// doctorProjectSecretScopeCheck is doctor's "project-secret-scope-stale"
-// check: a deployed job of this repository still mounts a secret from one
-// scope while the copy Readiness resolves for it now is the other one --
-// typically the repository's own copy lost its last version after the job
-// was applied, or the project's copy was stored after a job applied while
-// only the repository's own existed. The deployed job's own mounted
-// references are read (metadata only), never the secret's value.
-//
-// A warning (design §7's own reasoning): the next fugaro update fixes
-// it, and a repository mid-move is the expected, transient case. Best
-// effort: a job that could not be read, a name that resolves to nothing, or
-// no Cloud Run endpoint at all says nothing.
-//
-// Only each workflow's default-account job is read, the same limitation
-// jobConfigCopyNote documents (internal/cli/upgrade_cloud.go): the one
-// fugaro update that refreshes the default job refreshes every named
-// account's variant of it too, so a finding here is never the only one.
-//
-// An installation that does not run on Cloud Run says nothing, and that is
-// Task 10's step 5 disposition for the gcp.New this function builds by hand
-// rather than through the seam: the check is about an APPLIED job's mounted
-// references, and on `backend: cloud-batch` there is no applied job to be
-// stale. Batch creates a job per run and a job is single-use
-// (internal/backend/batch/batch.go's Timeouts, design compute-backend.md
-// §2.3), so the config a launch reads is the config that run's job is built
-// from, at the moment it launches -- there is no earlier apply whose mounted
-// reference could have moved since, which is the whole of what this check
-// finds on Cloud Run. Reading the Cloud Run API on the other backend would
-// list the installation's internal jobs (the history job, the reaper) and no
-// workflow job at all, so the loop below would find nothing whatever the
-// state of the secrets; naming the backend is what makes that explicit rather
-// than incidental.
-func doctorProjectSecretScopeCheck(ctx context.Context, lc *localcfg.Config, facts doctorRepoSecrets, listed []secretEntry, project []gcp.SecretInfo) *doctorCheck {
-	if lc.Backend() != backend.CloudRun {
-		return nil
-	}
-	if lc.Endpoints.NoAuth && lc.Endpoints.Run == "" {
-		// Fakes only, and no fake for Cloud Run: there is nothing to read,
-		// and an empty endpoint would send the call to Google.
-		return nil
-	}
-	be, err := gcp.New(ctx, gcp.Options{GCPProject: lc.GCPProject, Region: lc.Region, LogView: lc.LogView,
-		Endpoints: gcp.Endpoints{Run: lc.Endpoints.Run, NoAuth: lc.Endpoints.NoAuth}})
-	if err != nil {
-		return nil
-	}
-	repoEnabled := projectSecretEnabledFromEntries(listed)
-	projEnabled := projectSecretEnabled(project)
-	var stale []string
-	for _, key := range slices.Sorted(maps.Keys(facts.jobs)) {
-		refs, exists, err := be.JobSecretRefs(ctx, facts.jobs[key])
-		if err != nil || !exists {
-			continue
-		}
-		for _, env := range slices.Sorted(maps.Keys(refs)) {
-			id := refs[env]
-			name, known := facts.logical[id]
-			if !known {
-				continue // a name this repository does not compute (a stranger's, or a hand-written reference)
-			}
-			projectID, isCandidate := facts.candidates[name]
-			if !isCandidate {
-				continue // not a name this repository may use project-wide, so there is no other scope to move to
-			}
-			// What Readiness resolves for this name now, asked of the one place
-			// that decides it (infra.SecretCandidates, D2313's door): the
-			// project's copy where it has an enabled version, else the
-			// repository's own. It is compared against the ID the job actually
-			// mounts, never against the repository-scoped ID: the warning has
-			// to fire whichever of the two scopes the job was applied with.
-			repoID := facts.repoIDs[name]
-			preferred, fallback := infra.SecretCandidates(repoID, projectID)
-			want := ""
-			for _, id := range []string{preferred, fallback} {
-				if id != "" && ((id == repoID && repoEnabled[name]) || (id == projectID && projEnabled[name])) {
-					want = id
-					break
-				}
-			}
-			if want == "" {
-				continue // nothing resolves to anything: project-secret-stored's own business
-			}
-			if want != id {
-				stale = append(stale, fmt.Sprintf("workflow %s's job mounts %s from %s, but the copy Fugaro resolves for it now is %s (%s)",
-					pluginwire.Printable(key), pluginwire.Printable(name), pluginwire.Printable(id), pluginwire.Printable(want), pluginwire.Printable(env)))
-			}
-		}
-	}
-	if len(stale) == 0 {
-		return nil
-	}
-	return &doctorCheck{ID: "project-secret-scope-stale", Severity: "warning",
-		Problem: strings.Join(stale, "; ") + ": the deployed job was applied before the secret's scope changed",
-		Fix:     "run " + selfCommand() + " update in " + quoteWord(facts.repo) + "'s checkout, in your own terminal, to reapply the repository, so the next run mounts the copy Fugaro resolves"}
-}
-
 // doctorSecretScopeChecks are doctor's "secret-scope" pair (plan Task 2.3
 // step 1): what this checkout's jobs mount, and from where — the surface
 // the cross-cutting list asks for next to the launcher grants, since under
@@ -1683,7 +1575,7 @@ func doctorProjectSecretScopeCheck(ctx context.Context, lc *localcfg.Config, fac
 // them is the one a job reads.
 //
 // "secret-scope" is the info line: for every name this checkout's jobs
-// mount, the copy Fugaro resolves for it (facts.logical, facts.repoIDs,
+// mount, the copy Fugaro resolves for it (facts.repoIDs,
 // facts.candidates, and the two listings doctor already fetched), naming
 // the scope rather than either container's ID — "project scope", "repository
 // copy", or "no enabled copy this repository can resolve" for a name neither
@@ -1705,9 +1597,7 @@ func doctorProjectSecretScopeCheck(ctx context.Context, lc *localcfg.Config, fac
 // copy is disabled by hand or by the update that retires it, and doctor
 // without --strict still passes.
 //
-// It is the stored copies it compares, not a deployed job's mounts: that is
-// project-secret-scope-stale's own question, and a job that is merely behind
-// its repository's stored copies is already named there.
+// It is the stored copies it compares, not a deployed job's mounts.
 //
 // Both read metadata only — names and version state — and never a value.
 // The pair says nothing when the listings could not be read (listed == nil,

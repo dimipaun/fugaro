@@ -3,6 +3,7 @@
 package infra
 
 import (
+	"encoding/json"
 	"io/fs"
 	"maps"
 	"regexp"
@@ -346,6 +347,10 @@ func TestMailboxKeyAdminsMaySign(t *testing.T) {
 		return out
 	}
 	both := []string{group, admin}
+	operators, err := json.Marshal(map[string]any{"operators": spec.Operators})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, tc := range map[string]struct {
 		vars map[string]any
 		want []string
@@ -362,6 +367,25 @@ func TestMailboxKeyAdminsMaySign(t *testing.T) {
 			plan, rows := installationPlanWith(t, spec, tc.vars)
 			if got := signers(rows); !slices.Equal(got, tc.want) {
 				t.Errorf("the people who may sign are %v, want %v", got, tc.want)
+			}
+			// The rows an adopted key may already hold are these and no others.
+			var planned []string
+			for _, rc := range rows {
+				if rc.Type == mailboxGrantType {
+					planned = append(planned, str(rc.After["member"]))
+				}
+			}
+			known, err := MailboxSigners(operators, spec.Project)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range planned {
+				if !slices.Contains(known, m) {
+					t.Errorf("MailboxSigners leaves out %s, whom the module lets sign: %v", m, known)
+				}
+			}
+			if len(known) != len(both)+1 {
+				t.Errorf("MailboxSigners is %v, want the admins and the orchestrator", known)
 			}
 			for _, item := range theRunsConfirmation(t, spec).NotCovered(plan, nil) {
 				if strings.Contains(item, prefix) {

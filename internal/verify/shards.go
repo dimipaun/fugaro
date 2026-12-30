@@ -497,6 +497,7 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 		anyUnfinished = anyUnfinished || shUnfinished
 		otherFailure = otherFailure || namesFailure(cases) || code != 0 && !shUnfinished
 		rec.OwnFailure = rec.OwnFailure || ownFailure(cases)
+		rec.Named = append(rec.Named, namedTests(cases)...)
 		if rec.Incomplete == "" && (shUnfinished || !o.Rerun && len(sr.Failed) > 0 && !finished(p.command, code, cases)) {
 			rec.Incomplete = unnamedFailure
 		}
@@ -527,6 +528,7 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 	rec.Failures = len(rec.Failed)
 	rec.TimedOut = timedOut
 	rec.Unfinished = !timedOut && anyUnfinished && !otherFailure
+	rec.Named = namedOrEarlier(rec.Named, o, sha)
 	rec.Passed = !timedOut
 	// Excused: every shard that did not pass is excused, and no timeout.
 	rec.Excused = !timedOut

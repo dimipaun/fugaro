@@ -138,6 +138,7 @@ func (r *Repo) PushFastForward(ctx context.Context, branch, sha string) error {
 	// remote itself refuses a non-fast-forward. trueHistory: git sends the
 	// commits it walks, so they must be the ones ScanRange read.
 	env, prefix := r.trueHistory()
+	r.sent = append(r.sent, sha)
 	err = r.withHistory(ctx, func() error {
 		return r.gitRun(ctx, env, prefix, nil, nil, "-c", "protocol.ext.allow=never", "push", "--quiet", "--", url, sha+":"+ref)
 	})

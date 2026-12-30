@@ -2083,6 +2083,8 @@ func storedSize(files []string) int {
 // record of a run's last test verify, so a run whose budget left it unrun is
 // known to have made none.
 func (r *run) noteRunnerVerify(rec verify.Record, final bool) {
+	// The reason clips a name, and a cut secret no longer matches.
+	rec.Named = r.redactAll(rec.Named)
 	r.verifiesMu.Lock()
 	r.runnerVerifies = append(r.runnerVerifies, rec)
 	r.verifiesMu.Unlock()
@@ -8482,6 +8484,9 @@ func (r *run) finalize(ctx context.Context) error {
 		}
 		if rejected := r.asRefusal(err); rejected != nil {
 			return r.endRefused(ctx, rejected, r.prNumber(), records)
+		}
+		if errors.Is(err, gitops.ErrForeignTip) {
+			return r.endRefused(ctx, &gitops.PushRejected{Kind: gitops.RejectForeignTip}, r.prNumber(), records)
 		}
 		return fmt.Errorf("pushing %s: %w", r.rec.Branch, err)
 	}
