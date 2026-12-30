@@ -92,11 +92,17 @@ func newPairCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "pair",
 		Short: "Pair a phone with this installation",
-		Long: "Pair a phone with this installation: the operator shows a QR code, the\n" +
-			"phone scans it, writes its public key and shows a code derived from that\n" +
-			"key, and the operator types the code back to bind the two.\n" +
+		Long: "Show a one-time code for your own phone: scan it in the mobile app, signed\n" +
+			"in with the same address. Any member of the project can, with no database\n" +
+			"access. An admin turns phone access on first, with\n" +
+			"`fugaro settings set mobile.enabled true` and then `fugaro update`.\n" +
 			"\n" +
-			"Pairing is an admin act, and it needs both of the installation's two role\n" +
+			"--email naming your own address pairs at the terminal instead, for a mobile\n" +
+			"app older than this release: the operator shows a QR code, the phone scans\n" +
+			"it, writes its public key and shows a code derived from that key, and the\n" +
+			"operator types the code back to bind the two.\n" +
+			"\n" +
+			"Pairing at the terminal is an admin act, and it needs both of the installation's two role\n" +
 			"sets: the signer account's fugaroTokenMinter role to mint the pairing\n" +
 			"token and the device token, and roles/firebasedatabase.admin to write the\n" +
 			"device node and the delivery node.\n" +
@@ -139,7 +145,7 @@ func newPairCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&o.name, "name", "", "the device's name, for pair ls and the device node's own field (refused when --email invites somebody else: the phone's node is written when it pairs)")
-	f.StringVar(&o.email, "email", "", "the administered email for the device (default, and normally the value: your own verified address); somebody else's address is an invitation, refused until the mobile app can read one")
+	f.StringVar(&o.email, "email", "", "your own verified address pairs at the terminal (default: a code from the mobile service); somebody else's address is an invitation")
 	f.StringVar(&o.role, "role", "", "the device's role: viewer, operator or admin (default for your own address: the role the allowlist resolves, or your own when it names none; an invitation always carries the role the roster gives that address; --role may only lower your own)")
 	f.DurationVar(&o.timeout, "timeout", pairDefaultTimeout, "how long to wait for the phone's key and the typed code (refused above "+pairMaxTimeout.String()+")")
 	f.BoolVar(&o.asJSON, "json", false, "stream the pairing as newline-delimited JSON events on stdout")
