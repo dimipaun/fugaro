@@ -373,7 +373,7 @@ func (o *secretsOptions) checkScope(cmd *cobra.Command) error {
 func newSecretsSetCmd() *cobra.Command {
 	var o secretsOptions
 	cmd := &cobra.Command{
-		Use:   "set NAME",
+		Use:   "set NAME [NAME...]",
 		Short: "Store a secret's value, read from stdin or a hidden prompt, as a new version",
 		Long: `Store the value of the repository's secret NAME as a new version in Secret
 Manager, creating the secret if it doesn't exist.
@@ -391,6 +391,13 @@ a flag or the environment, and never printed. One trailing newline (\n or
 64 KiB, on one line except for github-app-key (a PEM, which must be
 redirected from a file), and a one-line value may not start or end with
 whitespace (a copy-and-paste slip, so it is refused rather than stored). Ctrl-C at the prompt stores nothing and restores the terminal.
+
+Several names replace several workflow secrets together, such as a login's
+username and password (fugaro secrets set registry-username registry-password).
+Every value is read and checked first, one hidden prompt or one line of stdin
+per NAME, in order; then they are stored one right after the other. Each NAME
+must be in the local config's workflow_secrets with at least one repository. A
+run that starts in the second or two between two stores can still get a mix.
 
 Scope: with neither flag, a NAME that has a project-wide meaning is stored
 once for the whole Fugaro project, in the project's own Secret Manager --
@@ -514,12 +521,13 @@ a value no plan shows.`,
 					return nil
 				}
 				return userErr("secrets set needs the secret's NAME")
-			case len(args) > 1:
-				return userErr("pass the value on stdin, never as an argument: arguments land in shell history and process lists")
 			}
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 1 {
+				return secretsSetTogether(cmd, o, args)
+			}
 			name := ""
 			if len(args) > 0 {
 				name = args[0]
@@ -1898,28 +1906,7 @@ func secretsSetProjectWide(run *stepRun, cmd *cobra.Command, st *report.Step, en
 		fmt.Fprint(cmd.ErrOrStderr(), providerKeyProjectWrittenLine(env.lc, credential, overrides, version))
 		return id, version, nil, nil
 	}
-	// A repository that still holds its own copy is named, and it is named to
-	// say the opposite of what it once did: a shared job mounts only the
-	// project's copy (projectJobSecrets), so this version is the one those
-	// repositories read and the repository's own copy is ignored, not the
-	// other way round (D2313). Said before the value is read, so the person
-	// knows the reach before typing it, and on stderr, so --json's stdout
-	// stays the document alone. Names only, never a value: the check is a
-	// listing.
-	if repos, err := repoCopiesWithVersions(cmd.Context(), env, name); err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(),
-			"note: a repository's own copy of %s could not be read (%s); a shared job mounts only the project's copy, which every run reads (D2313)\n",
-			pluginwire.Printable(name), oneLine(err.Error()))
-	} else if len(repos) > 0 {
-		// The list is the local config's repositories (repoCopiesWithVersions
-		// matches a copy by the ID its own slug derives, and a slug cannot be
-		// turned back into an owner/name), so a repository this local config
-		// does not list is not named here and reads this copy all the same --
-		// said, because the note is read as "these and no others".
-		fmt.Fprintf(cmd.ErrOrStderr(),
-			"note: %s is also stored in a repository's own copy in %s, which a shared job ignores: those repositories read this project copy (D2313)\n",
-			pluginwire.Printable(name), pluginwire.Printable(strings.Join(repos, ", ")))
-	}
+	noteRepoCopies(cmd, env, name)
 	// A workflow's own secret is the project's second class of shared value,
 	// and it is stored through the installation's intake as fugaro_p_<name>
 	// (IS4, D3323, D3324) rather than in the project-wide container this
@@ -1956,6 +1943,33 @@ func secretsSetProjectWide(run *stepRun, cmd *cobra.Command, st *report.Step, en
 	fmt.Fprintf(cmd.ErrOrStderr(), "note: %s is stored project-wide for %s, where %s. Inside a shared job there is no IAM boundary between repositories: the job shape is the boundary.\n",
 		pluginwire.Printable(name), pluginwire.Printable(env.lc.Name), projectReach(env.lc, name, nil))
 	return id, version, value, nil
+}
+
+// noteRepoCopies says, before a project copy's value is read, which repositories
+// still hold their own copy of name.
+func noteRepoCopies(cmd *cobra.Command, env *cloudEnv, name string) {
+	// A repository that still holds its own copy is named, and it is named to
+	// say the opposite of what it once did: a shared job mounts only the
+	// project's copy (projectJobSecrets), so this version is the one those
+	// repositories read and the repository's own copy is ignored, not the
+	// other way round (D2313). Said before the value is read, so the person
+	// knows the reach before typing it, and on stderr, so --json's stdout
+	// stays the document alone. Names only, never a value: the check is a
+	// listing.
+	if repos, err := repoCopiesWithVersions(cmd.Context(), env, name); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(),
+			"note: a repository's own copy of %s could not be read (%s); a shared job mounts only the project's copy, which every run reads (D2313)\n",
+			pluginwire.Printable(name), oneLine(err.Error()))
+	} else if len(repos) > 0 {
+		// The list is the local config's repositories (repoCopiesWithVersions
+		// matches a copy by the ID its own slug derives, and a slug cannot be
+		// turned back into an owner/name), so a repository this local config
+		// does not list is not named here and reads this copy all the same --
+		// said, because the note is read as "these and no others".
+		fmt.Fprintf(cmd.ErrOrStderr(),
+			"note: %s is also stored in a repository's own copy in %s, which a shared job ignores: those repositories read this project copy (D2313)\n",
+			pluginwire.Printable(name), pluginwire.Printable(strings.Join(repos, ", ")))
+	}
 }
 
 // secretsSetWorkflowSecret stores a secret a workflow declares, once for the
@@ -1997,18 +2011,8 @@ func secretsSetWorkflowSecret(run *stepRun, cmd *cobra.Command, env *cloudEnv, o
 		return "", "", err
 	}
 	defer clear(value)
-	var answer intake.SecretAnswer
-	if err := secretsIntakeDo(ctx, serviceURL, secretsIntakeCall{
-		Path: intake.CreatePath,
-		What: "a workflow's secret is stored",
-		Body: intake.CreateRequest{
-			Scope:          intake.ScopeShared,
-			Name:           name,
-			Value:          base64.StdEncoding.EncodeToString(value),
-			WorkflowSecret: true,
-		},
-		Out: &answer,
-	}); err != nil {
+	answer, err := storeWorkflowSecret(ctx, serviceURL, name, value)
+	if err != nil {
 		return "", "", err
 	}
 	intakeWriteWaitsForService(cmd, env.lc)
@@ -2022,10 +2026,27 @@ func secretsSetWorkflowSecret(run *stepRun, cmd *cobra.Command, env *cloudEnv, o
 			return "", "", err
 		}
 	}
+	noteWorkflowSecretStored(cmd, env, name, answer.ID)
+	return answer.ID, answer.Version, nil
+}
+
+// storeWorkflowSecret stores one value under the project's shared prefix, marked
+// as a workflow's own secret.
+func storeWorkflowSecret(ctx context.Context, serviceURL, name string, value []byte) (intake.SecretAnswer, error) {
+	return secretsIntakeStore(ctx, serviceURL, intake.CreateRequest{
+		Scope:          intake.ScopeShared,
+		Name:           name,
+		Value:          base64.StdEncoding.EncodeToString(value),
+		WorkflowSecret: true,
+	}, "a workflow's secret is stored")
+}
+
+// noteWorkflowSecretStored says which container holds the value and who may
+// mount it.
+func noteWorkflowSecretStored(cmd *cobra.Command, env *cloudEnv, name, id string) {
 	fmt.Fprintf(cmd.ErrOrStderr(),
 		"note: %s is a workflow's own secret, stored once for the project as %s through the installation's secrets intake, where %s. Inside a shared job there is no IAM boundary between repositories: the job shape is the boundary. A workflow's own secret (workflows.<n>.secrets) is shared this way only through its workflow_secrets entry, and that entry's allow_data_to is what decides which repositories mount the copy: with no entry, or with an entry that lists nothing, the name stays a repository copy instead.\n",
-		pluginwire.Printable(name), pluginwire.Printable(answer.ID), projectReach(env.lc, name, nil))
-	return answer.ID, answer.Version, nil
+		pluginwire.Printable(name), pluginwire.Printable(id), projectReach(env.lc, name, nil))
 }
 
 // projectReach words who may mount a project copy of logical, for the note

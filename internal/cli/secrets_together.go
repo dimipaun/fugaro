@@ -1,0 +1,154 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/report"
+)
+
+// secretsSetTogether is `secrets set` with several names (#7528): every value is
+// read and checked first, then all are stored back to back, so a login's two
+// halves differ for a second or two rather than for as long as typing takes.
+//
+// Workflow secrets only: they are all stored one way, so what refuses one name
+// is known for every name before a value is asked for.
+func secretsSetTogether(cmd *cobra.Command, o secretsOptions, names []string) error {
+	for _, f := range []string{"repo", "allow-data-to", "dry-run", "expires", "rotation-days", "bitbucket-api-root", "remove-bitbucket-api-root", "layer"} {
+		if cmd.Flags().Changed(f) {
+			return userErr("--%s takes one NAME at most; nothing was stored", f)
+		}
+	}
+	ctx := cmd.Context()
+	env, err := openCloud(ctx, o.cloud)
+	if err != nil {
+		return err
+	}
+	defer env.Close()
+	for i, name := range names {
+		// The word is not quoted: a value typed in a name's place must not be echoed.
+		if len(env.lc.WorkflowSecrets[name].AllowDataTo) == 0 {
+			return userErr("name %d is not in workflow_secrets with a repository; pass values on stdin, never as an argument", i+1)
+		}
+		if slices.Contains(names[:i], name) {
+			return userErr("name %d is given twice; nothing was stored", i+1)
+		}
+	}
+	if err := accessGateProject(ctx, env.lc, nil, "nothing was written", "storing the project's copy of a secret"); err != nil {
+		return err
+	}
+	if err := secretsIntakeRefusal(os.Getenv, "stored"); err != nil {
+		return err
+	}
+	serviceURL, err := secretsIntakeServiceURL(ctx, o.cloud, "stored")
+	if err != nil {
+		return err
+	}
+	run := stepRunFor(cmd, "secrets-set", cmd.OutOrStdout())
+	defer run.close()
+	for _, name := range names {
+		noteRepoCopies(cmd, env, name)
+	}
+	values, err := readValuesTogether(run, cmd, names)
+	defer func() {
+		for _, v := range values {
+			clear(v)
+		}
+	}()
+	if err != nil {
+		return err
+	}
+
+	type storedSecret struct {
+		Secret  string `json:"secret"`
+		Version string `json:"version"`
+	}
+	stored := []storedSecret{}
+	var failed error
+	for i, name := range names {
+		_, failed = secretsStoreStep(run, name, func(*report.Step) (string, string, error) {
+			a, err := storeWorkflowSecret(ctx, serviceURL, name, values[i])
+			if err == nil {
+				stored = append(stored, storedSecret{a.ID, a.Version})
+			}
+			return a.ID, a.Version, err
+		})
+		if failed != nil {
+			break
+		}
+	}
+	n := len(stored)
+	if n > 0 {
+		intakeWriteWaitsForService(cmd, env.lc)
+	}
+	for i, s := range stored {
+		noteWorkflowSecretStored(cmd, env, names[i], s.Secret)
+	}
+	if o.asJSON {
+		enc := json.NewEncoder(cmd.OutOrStdout())
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(map[string]any{"project": env.lc.Name, "secrets": stored}); err != nil {
+			return err
+		}
+	}
+	if failed == nil {
+		return nil
+	}
+	did := "none"
+	if n > 0 {
+		did = strings.Join(names[:n], ", ")
+	}
+	left := names[n]
+	if n+1 < len(names) {
+		left += "; not tried: " + strings.Join(names[n+1:], ", ")
+	}
+	return fmt.Errorf("stored: %s; failed: %s; run the same command again: %w", did, left, failed)
+}
+
+// readValuesTogether reads one value per name: a hidden prompt each at a
+// terminal, otherwise one line of stdin each, in the order of names.
+func readValuesTogether(run *stepRun, cmd *cobra.Command, names []string) ([][]byte, error) {
+	var values [][]byte
+	if in := cmd.InOrStdin(); stdinIsTerminal(in) {
+		for _, name := range names {
+			v, err := readStoreValue(run, cmd, name)
+			if err != nil {
+				return values, err
+			}
+			values = append(values, v)
+		}
+		return values, nil
+	}
+	// Room for every value at its largest, its line's "\r\n", and one byte more.
+	raw, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), int64(len(names)*(maxSecretBytes+2)+1)))
+	if err != nil {
+		return nil, userErr("reading the values from stdin: %v", err)
+	}
+	run.hold(raw)
+	if len(raw) > 0 {
+		values = bytes.Split(bytes.TrimSuffix(raw, []byte("\n")), []byte("\n"))
+	}
+	if len(values) != len(names) {
+		lines := "lines"
+		if len(values) == 1 {
+			lines = "line"
+		}
+		return values, userErr("stdin has %d %s for %d names: give one value per line, in order; nothing was stored", len(values), lines, len(names))
+	}
+	for i, v := range values {
+		values[i] = bytes.TrimSuffix(v, []byte("\r"))
+		run.hold(values[i])
+		if err := validateSecret(values[i], false); err != nil {
+			return values, userErr("%s: %w", pluginwire.Printable(names[i]), err)
+		}
+	}
+	return values, nil
+}
