@@ -201,6 +201,7 @@ func (e *initEngine) flushWarnRepeats() {
 	}
 	r.warnMu.Unlock()
 	for _, n := range notes {
+		defer r.warnOutage(n.first)
 		if len(n.repos) == 1 {
 			fmt.Fprintln(r.screen(), r.qs.Warning(n.first))
 			continue

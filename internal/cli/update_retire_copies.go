@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -298,7 +299,8 @@ func (r *initRun) workflowSecretsCopiedForPlan(ctx context.Context, lc *localcfg
 //     retire a project copy.
 //   - the container holds an ENABLED version. The record is IS5's report, and
 //     this is the container itself: an operator who disabled the version would
-//     otherwise lose the value with the copy that still holds it.
+//     otherwise lose the value with the copy that still holds it. Its newest
+//     version must be readable too while the project copy stands (inGrammar).
 //
 // The container names are derived (secretname.Project), never listed, so this
 // reads two metadata calls per name and no value.
@@ -343,7 +345,11 @@ func (r *initRun) copiedWorkflowSecrets(ctx context.Context, lc *localcfg.Config
 	}
 	out := []string{}
 	for _, name := range slices.Sorted(maps.Keys(rec.Secrets)) {
-		ok, err := inGrammar(ctx, svc, name)
+		ok, err := inGrammar(ctx, svc, lc.Name, name)
+		if errors.Is(err, errNewestOff) {
+			r.warnOnce("newest off "+name, newestOffKeepsLine(name))
+			continue
+		}
 		if err != nil {
 			r.warn(fmt.Sprintf("workflow secret %s was left as it is: its value in the %s grammar could not be read (%s); a later update retries", name, secretname.ProjectPrefix, safetext.FieldErr(err)))
 			continue
@@ -359,7 +365,11 @@ func (r *initRun) copiedWorkflowSecrets(ctx context.Context, lc *localcfg.Config
 // container exists, it is marked as a workflow's own, and it holds an enabled
 // version. The two marked facts are the whole of the answer, and a name that
 // fails either is not one anything may be retired for.
-func inGrammar(ctx context.Context, svc *gcp.Secrets, name string) (bool, error) {
+//
+// While the project copy still stands, a newest version the service cannot read
+// is errNewestOff: that copy is the one a run can still use. With the copy gone
+// there is nothing to keep, and the answer stays the enabled version's.
+func inGrammar(ctx context.Context, svc *gcp.Secrets, fugaroProject, name string) (bool, error) {
 	id, err := secretname.Project(name)
 	if err != nil {
 		return false, err
@@ -372,10 +382,26 @@ func inGrammar(ctx context.Context, svc *gcp.Secrets, name string) (bool, error)
 		return false, nil
 	}
 	version, err := svc.LatestEnabled(ctx, id)
-	if err != nil {
+	if err != nil || version == "" {
 		return false, err
 	}
-	return version != "", nil
+	off, err := svc.NewestOff(ctx, id)
+	if err != nil || !off {
+		return err == nil, err
+	}
+	_, standing, err := svc.Container(ctx, gcp.ProjectSecretID(fugaroProject, name))
+	if err == nil && standing {
+		err = errNewestOff
+	}
+	return err == nil, err
+}
+
+// errNewestOff is a name whose newest version is disabled or destroyed.
+var errNewestOff = errors.New("the newest version is disabled or destroyed")
+
+// newestOffKeepsLine is the one line such a name gets.
+func newestOffKeepsLine(name string) string {
+	return "project copy kept: " + newestOffLine(name)
 }
 
 // projectCopyMarks is the label set a container must carry to BE the

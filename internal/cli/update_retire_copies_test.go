@@ -345,3 +345,33 @@ func TestUpdateRetiresNothingBeforeTheReleaseDropsTheKeys(t *testing.T) {
 		t.Fatalf("the record after the run: %+v (found %v, err %v)", rec, found, err)
 	}
 }
+
+// The credentials service reads a name's newest version whatever its state, so
+// a project copy whose grammar container's newest version is off is the one a
+// run can still use: it stays, and update carries on (#7433). With the copy
+// already gone there is nothing to keep, and the name stays the service's.
+func TestUpdateKeepsACopyWhoseNewestVersionIsOff(t *testing.T) {
+	r, _, goneID, keptID, _ := retiredCopiesRig(t)
+	dropProjectCopies(t, true)
+	for _, name := range []string{"gone-token", "kept-token"} {
+		r.sm.AddVersion(grammarID(t, name), []byte("newer"))
+		retireVersion(t, r.sm, grammarID(t, name), "2", "disable")
+	}
+	r.sm.Remove(keptID)
+
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if d := r.sm.Deleted(); slices.Contains(d, goneID) {
+		t.Errorf("deleted = %v; want the copy kept", d)
+	}
+	if p := r.sm.LabelPatches(); slices.Contains(p, goneID) {
+		t.Errorf("marked = %v; want the copy left unmarked", p)
+	}
+	line := "project copy kept: the newest version of gone-token is disabled or destroyed: run `fugaro secrets set gone-token --project-wide`"
+	if !strings.Contains(out, line) {
+		t.Errorf("the run did not say %q:\n%s", line, out)
+	}
+	if strings.Contains(out, "newest version of kept-token") {
+		t.Errorf("a name with no copy left was held back:\n%s", out)
+	}
+}

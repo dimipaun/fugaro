@@ -894,20 +894,20 @@ type secretLister struct {
 	projectOut []gcp.SecretInfo
 	projectRun bool
 	// workflowOut is the project's workflow secrets (fugaro_p_<name>), read
-	// once for the run like projectOut.
+	// once for the run like projectOut. A failure is kept too: every name of
+	// every repository asks. It lasts one reading of the stage and no longer,
+	// because a first setup enables Secret Manager between two of them.
 	workflowOut map[string]gcp.SecretInfo
+	workflowErr error
 	workflowRun bool
 }
 
 func (l *secretLister) workflowList(ctx context.Context) (map[string]gcp.SecretInfo, error) {
 	if !l.workflowRun {
-		var err error
-		if l.workflowOut, err = workflowSecretContainers(ctx, l.st); err != nil {
-			return nil, err
-		}
+		l.workflowOut, l.workflowErr = workflowSecretContainers(ctx, l.st)
 		l.workflowRun = true
 	}
-	return l.workflowOut, nil
+	return l.workflowOut, l.workflowErr
 }
 
 // projectList is the installation's own containers, read once.
@@ -987,7 +987,11 @@ func (s *secretsStage) warnNewestOff(name string, w gcp.SecretInfo) {
 		s.offSaid = map[string]bool{}
 	}
 	s.offSaid[name] = true
-	s.e.r.warn(fmt.Sprintf("%s: run `%s secrets set %s --project-wide`", newestOffText([]string{pluginwire.Printable(name)}), selfCommand(), quoteWord(name)))
+	s.e.r.warn(newestOffLine(name))
+}
+
+func newestOffLine(name string) string {
+	return fmt.Sprintf("%s: run `%s secrets set %s --project-wide`", newestOffText([]string{pluginwire.Printable(name)}), selfCommand(), quoteWord(name))
 }
 
 // bundleHoldsGit is whether a git credential is stored in the credentials
