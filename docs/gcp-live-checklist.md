@@ -31717,16 +31717,20 @@ sh scripts/live-checks/check1820.sh --dry-run   # calls NOTHING
 sh scripts/live-checks/check1820.sh
 ```
 
-**Before you start.** Every other project on this machine needs its own `fugaro update` once the CLI is upgraded. Pause no run of `sandbox` first: one paused before the update is refused when it resumes, which is expected (D5497).
+**Before you start.** Every other project on this machine has its commands refused, once the CLI is upgraded, until its own `fugaro update`. Pause no run of `sandbox` first: one paused before the update is refused when it resumes, which is expected (D5497).
 
-**Setup** and **Restore** are the script's own: it adds a job shape and a template named `check1820`, pushes two `check1820-<stamp>` branches of the sandbox repository, and removes them all with a last `fugaro update`. `main` is not touched. The upgraded CLI and the updated installation stay. Where it cannot restore, its `restore` rows are the commands to run.
+**Setup** and **Restore** are the script's own: it adds a job shape and a template named `check1820`, pushes two `check1820-<stamp>` branches of the sandbox repository, and removes them all with a last `fugaro update`. No command removes a template, so the script takes its block out of `~/.config/fugaro/projects/sandbox.repos.yaml`. It then reads the config, the policy, both published documents and the jobs: while any still names `check1820`, `restore` is FAIL and the rows after it are the steps to run. `main` is not touched. The upgraded CLI and the updated installation stay.
 
-**Passes when** every row reads PASS:
+**Passes when** no row reads FAIL or UNVERIFIED:
 
 - `renamed`: the policy, both published documents and the local config hold `check1820` under the new names, and no old one.
 - `again`: the second update changed neither the policy nor the documents.
-- `in-flight`, `calls`: the run started before the update ended `ready` or `draft`, and its model calls were served again after the last refusal.
+- `in-flight`: the run started before the update made a call after the policy was raised, and ended `ready` or `draft`.
+- `calls`: its model calls were served again after the last refusal, or none was refused though some fell while the service was behind the policy.
 - `both`: the run that sets `template` and `job_shape` ended well on the job of `check1820`.
+- `restore`: nothing named `check1820` is left.
+
+**The first run must outlast the update's policy stage.** It makes about seventy calls half a minute apart, so it lasts 35 minutes or more, and the upgrade starts at its first call. If images are rebuilt first and the update takes longer, `in-flight` reads UNVERIFIED: U2 is then not settled.
 
 **Record** `window` (how long the service refused calls), `refused` (how many of that run's calls, from when to when, and why) and both run IDs: they settle U2. It ends `CHECK 1820 RESULT: <verdict> (exit N)`: 0 PASS, 1 FAIL, 2 stopped, 3 UNVERIFIED.
 

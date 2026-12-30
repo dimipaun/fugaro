@@ -6,7 +6,7 @@
 # On 0.52.0 it adds a job shape and a template named check1820 and starts a run that
 # calls its model every half minute. It then runs `brew upgrade` and `fugaro update`
 # twice, reads what was renamed, and runs once on a branch whose fugaro.yaml sets
-# both. It removes the job shape, the template and its branches.
+# both. It removes the job shape, the template and its branches, and reads that they went.
 # Usage:      sh scripts/live-checks/check1820.sh [--checkout <a sandbox checkout>]
 #               [--workflow <name>] [--base-ref main] [--dry-run]
 #             --checkout defaults to ../fugarosandbox2 beside this repository.
@@ -31,30 +31,93 @@ PLAN="[read]      fugaro doctor --json, git: refuses every project but sandbox
 [write]     fugaro update again: it must publish nothing
 [read]      gcloud logging read: the calls of that run that were refused
 [PAID RUN]  fugaro run on a branch check1820-<stamp>-after that sets template and job_shape
-[cleanup]   fugaro project job-shape rm, settings unset, update, and git push --delete of the branches"
+[cleanup]   fugaro project job-shape rm, the template out of sandbox.repos.yaml, update, git push --delete of the branches"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/test-selector.sh"
 
 SANDBOX="" STAMP="" PROBE="" LAUNCHED="" ENDED="" WATCHER=""
-ADDED=""    # what restore takes back: shape, or both
+ADDING=""   # set before the first write: from then on there is something to restore
 NAMES=old   # the names this CLI reads: old, moving (upgraded, not updated) or new
 ON_SHAPE="" # a run may be going on the job of the shape
 
 in_sandbox() { (cd "$SANDBOX" && fugaro "$@"); }
+cli() { fugaro version | head -n 1; }
+# drop_template: takes the check1820 block, and a parent it leaves empty, out of the
+# repo settings. No fugaro command removes a template.
+drop_template() {
+  [ -f "$REPOS_FILE" ] || return 0
+  python3 - "$REPOS_FILE" <<'PY'
+import re, sys
+lines = open(sys.argv[1], encoding="utf-8", newline="").read().splitlines(keepends=True)
+out, i = [], 0
+while i < len(lines):
+    if not re.match(r"(profiles|templates):\s*(#.*)?$", lines[i]):
+        out.append(lines[i])
+        i += 1
+        continue
+    end = i + 1
+    while end < len(lines) and re.match(r"[ \t#\r\n]", lines[end]):
+        end += 1
+    kept, depth = [], None
+    for line in lines[i + 1:end]:
+        indent = len(line) - len(line.lstrip(" "))
+        if depth is not None and line.strip() and indent <= depth:
+            depth = None
+        if depth is None and re.match(r" +check1820:", line):
+            depth = indent
+        if depth is None or not line.strip():
+            kept.append(line)
+    if kept == lines[i + 1:end] or any(line.strip() for line in kept):
+        out.append(lines[i])
+    out += kept
+    i = end
+open(sys.argv[1], "w", encoding="utf-8", newline="").write("".join(out))
+PY
+}
+# left_behind: what still names check1820, or could not be read. Nothing: all is gone.
+left_behind() {
+  local f
+  for f in "$CONFIG_FILE" "$REPOS_FILE"; do
+    ! grep -qs '^ *check1820:' "$f" || printf '%s; ' "$f"
+  done
+  if ! in_sandbox project policy show --project sandbox --json >"$SCRATCH/left" 2>/dev/null; then
+    printf 'the policy (unread); '
+  elif grep -q check1820 "$SCRATCH/left"; then printf 'the policy; '; fi
+  for f in project-config project-repos; do
+    if ! gcloud storage cat "gs://fugaro-runs-$GCP/fugaro/$f.yaml" --project="$GCP" >"$SCRATCH/left" 2>/dev/null; then
+      printf '%s.yaml (unread); ' "$f"
+    elif grep -q '^ *check1820:' "$SCRATCH/left"; then printf '%s.yaml; ' "$f"; fi
+  done
+  if ! gcloud run jobs list --project="$GCP" --region="$REGION" --format='value(metadata.name)' >"$SCRATCH/left" 2>/dev/null; then
+    printf 'the jobs (unread); '
+  elif grep -q '^fugaro-p-check1820-' "$SCRATCH/left"; then printf 'the job; '; fi
+}
 restore_settings() {
-  local rm="project job-shape rm check1820" unset="settings unset layer.templates.check1820.description --layer project --project sandbox"
-  [ -n "$ADDED" ] || return 0
-  if [ "$NAMES" = old ]; then rm=${rm/job-shape/profile} unset=${unset/templates/profiles}; fi
+  local rm="project job-shape rm check1820" left="the job shape and the template check1820"
+  [ -n "$ADDING" ] || return 0
+  # An upgrade that failed or was interrupted may have left the old CLI in place.
+  [ "$NAMES" != moving ] || [ "$(cli)" != "$OLD_CLI" ] || NAMES=old
+  [ "$NAMES" != old ] || rm=${rm/job-shape/profile}
   if [ "$NAMES" != moving ] && [ -z "$ON_SHAPE" ]; then
     say "removing the job shape and the template check1820"
-    # Unquoted on purpose: no word of either holds a space.
-    if in_sandbox $rm >&2 && { [ "$ADDED" = shape ] || in_sandbox $unset >&2; } &&
-      in_sandbox update --project sandbox >&2; then return 0; fi
+    # Unquoted on purpose: no word of it holds a space.
+    ! grep -qs '^ *check1820:' "$CONFIG_FILE" || in_sandbox $rm >&2
+    drop_template
+    in_sandbox update --project sandbox >&2
+    left=$(left_behind)
+    if [ -n "$left" ]; then
+      # An update keeps a job whose last execution is still ending.
+      sleep "$POLL_SECONDS"
+      in_sandbox update --project sandbox >&2
+      left=$(left_behind)
+    fi
+    [ -n "$left" ] || { fact restore PASS "no check1820 is left in the config, the policy, the documents or the jobs"; return 0; }
   fi
+  fact restore FAIL "left behind: ${left%; }"
   [ "$NAMES" != moving ] || fact restore INFO "first: fugaro update --project sandbox"
-  [ -z "$ON_SHAPE" ] || fact restore INFO "first wait for run $RUN to end"
+  [ -z "$ON_SHAPE" ] || fact restore INFO "first wait for ${RUN:-the run just launched (fugaro runs ls)} to end"
   fact restore INFO "in $SANDBOX: fugaro $rm"
-  [ "$ADDED" = shape ] || fact restore INFO "then: fugaro $unset"
+  fact restore INFO "delete the check1820 block under profiles or templates in $REPOS_FILE"
   fact restore INFO "then: fugaro update --project sandbox"
 }
 cleanup() {
@@ -73,7 +136,7 @@ cleanup() {
   for b in $ENDED; do
     git -C "$SANDBOX" ls-remote --exit-code --heads origin "$b" >/dev/null 2>&1 || continue
     git -C "$SANDBOX" push -q origin --delete "$b" >/dev/null 2>&1 ||
-      fact cleanup INFO "still on origin: git -C $SANDBOX push origin --delete $b"
+      fact cleanup FAIL "still on origin: git -C $SANDBOX push origin --delete $b"
   done
   restore_settings
 }
@@ -97,7 +160,13 @@ REGION=$(jget "$SCRATCH/doctor.json" project.region)
 export FUGARO_PROJECT=sandbox
 
 SANDBOX=$(cd "$CHECKOUT" && pwd) MAIN_REF=$BASE_REF
-OLD_CLI=$(fugaro version | head -n 1)
+OLD_CLI=$(cli)
+case "${XDG_CONFIG_HOME:-}" in /*) PROJECTS=$XDG_CONFIG_HOME ;; *) PROJECTS=$HOME/.config ;; esac
+PROJECTS=$PROJECTS/fugaro/projects
+CONFIG_FILE=$PROJECTS/sandbox.yaml REPOS_FILE=$PROJECTS/sandbox.repos.yaml
+[ -f "$CONFIG_FILE" ] || stop "there is no $CONFIG_FILE: this check edits the config of project sandbox there"
+! grep -qs '^ *check1820:' "$CONFIG_FILE" "$REPOS_FILE" ||
+  stop "check1820 is already in $PROJECTS: remove what an earlier run left, then fugaro update"
 in_sandbox project profile ls >/dev/null 2>&1 ||
   stop "$OLD_CLI already has the new names: this check starts from fugaro 0.52.0"
 git -C "$SANDBOX" fetch -q origin "$MAIN_REF" || stop "origin/$MAIN_REF of $SANDBOX could not be fetched"
@@ -132,17 +201,17 @@ service() { # the credentials service's image, its newest revision and the one t
     --format='value(spec.template.spec.containers[0].image,status.latestCreatedRevisionName,status.latestReadyRevisionName)' </dev/null 2>/dev/null
 }
 
+say "this upgrades fugaro for every project on this machine: each other one is refused until its own fugaro update"
 say "on $OLD_CLI: adding the job shape and the template check1820"
+ADDING=yes
 in_sandbox project profile add check1820 --cpu 2 --memory 4Gi >&2 || stop "the job shape check1820 could not be added on $OLD_CLI"
-ADDED=shape
 in_sandbox settings set layer.profiles.check1820.description "Check 1820" --layer project --project sandbox >&2 ||
   stop "the template check1820 could not be added on $OLD_CLI"
-ADDED=both
 in_sandbox update --project sandbox >&2 || stop "fugaro update on $OLD_CLI did not finish: read what it left above"
 
 # The sandbox gives a run 20 minutes, less than the updates may take.
 probe before 's/^( +)timeouts: \{.*\}/$1timeouts: { total: 75m, stage: 60m, verify: 5m, finalize_reserve: 3m }/m' 'total: 75m'
-LIVE_CHECK_TASK="Run \`date -u >> check1820.txt; sleep 30\` fifty times, each as its own shell call: never in a loop, in the background or two at once. Then commit check1820.txt. Change nothing else."
+LIVE_CHECK_TASK="Run \`date -u >> check1820.txt; sleep 30\` seventy times, each as its own shell call: never in a loop, in the background or two at once. Then commit check1820.txt. Change nothing else."
 # Set before the call: a launch that fails may still have started a run.
 LAUNCHED=yes
 launch
@@ -161,12 +230,11 @@ done
 IFS=$'\t' read -r OLD_IMAGE _ < <(service) || stop "the credentials service of $GCP could not be read"
 # From here until the update ends, this CLI refuses the config it would restore.
 NAMES=moving
-brew upgrade dimipaun/tap/fugaro >&2 || stop "brew upgrade dimipaun/tap/fugaro failed"
-NEW_CLI=$(fugaro version | head -n 1)
-if [ "$NEW_CLI" = "$OLD_CLI" ]; then
-  NAMES=old
-  stop "brew upgrade left $OLD_CLI on PATH: there is no newer release, or this fugaro is not brew's"
-fi
+BREW=ok
+brew upgrade dimipaun/tap/fugaro >&2 || BREW=failed
+NEW_CLI=$(cli)
+[ "$BREW" = ok ] || stop "brew upgrade dimipaun/tap/fugaro failed, and left ${NEW_CLI:-no fugaro}"
+[ "$NEW_CLI" != "$OLD_CLI" ] || stop "brew upgrade left $OLD_CLI on PATH: there is no newer release, or this fugaro is not brew's"
 fact upgrade PASS "$OLD_CLI -> $NEW_CLI"
 
 # The new CLI reads the policy only once it is raised, so its first answer dates that.
@@ -235,15 +303,19 @@ else
 fi
 
 end_probe
-if ended_well; then
-  fact in-flight PASS "run $BEFORE, started before the update, ended $OUTCOME"
-else
-  fact in-flight FAIL "run $BEFORE, started before the update, ended $OUTCOME: fugaro logs $RUN"
-fi
 gcloud logging read "$FILTER" --project="$GCP" --freshness=1d --limit=5000 --format=json >"$SCRATCH/lines.json" 2>/dev/null ||
   stop "the credentials service's lines of run $BEFORE could not be read"
-python3 - "$SCRATCH/lines.json" >"$SCRATCH/rows" <<'PY'
-import collections, json, sys
+WELL=""
+! ended_well || WELL=yes
+python3 - "$SCRATCH/lines.json" "$SCRATCH/raised" "$SCRATCH/moved" "$BEFORE" "$OUTCOME" "$WELL" >"$SCRATCH/rows" <<'PY'
+import calendar, collections, json, sys, time
+def seen(path):  # when the watcher saw it, or None
+    try:
+        return int(open(path).read())
+    except (OSError, ValueError):
+        return None
+raised, moved = seen(sys.argv[2]), seen(sys.argv[3])
+run, outcome, well = sys.argv[4:]
 served, refused = [], []
 for e in json.load(open(sys.argv[1])):
     p = e.get("jsonPayload") or {}
@@ -252,10 +324,24 @@ for e in json.load(open(sys.argv[1])):
         refused.append((at, p.get("read") or p.get("type") or "?"))
     elif msg == "credsvc: audit" and p.get("purpose") == "forward" and p.get("status") == "ok":
         served.append(at)
+def since(at):  # seconds from the raise to a call
+    return calendar.timegm(time.strptime(at[:19], "%Y-%m-%dT%H:%M:%S")) - raised
+offsets = [] if raised is None else [since(at) for at in served + [r[0] for r in refused]]
+met = sum(o >= 0 for o in offsets)
+inside = 0 if moved is None else sum(0 <= o <= moved - raised for o in offsets)
+if not well:
+    print("in-flight|FAIL|run %s, started before the update, ended %s: read it with fugaro logs" % (run, outcome))
+elif raised is None:
+    print("in-flight|UNVERIFIED|run %s ended %s, but the policy's raise was not seen: nothing says it met the update" % (run, outcome))
+elif not met:
+    print("in-flight|UNVERIFIED|run %s ended %s, but made no call after the policy was raised: it never met the update" % (run, outcome))
+else:
+    print("in-flight|PASS|run %s, started before the update, made %d calls after the raise and ended %s" % (run, met, outcome))
 if not served:
     print("calls|UNVERIFIED|no served model call of the run was found")
 elif not refused:
-    print("calls|INFO|none of the run's calls was refused; %d model calls were served" % len(served))
+    state = "INFO" if inside else "UNVERIFIED"
+    print("calls|%s|none of the run's calls was refused; %d fell while the service was behind the policy" % (state, inside))
 else:
     first, last = min(refused)[0], max(refused)[0]
     why = ", ".join("%s %d" % kv for kv in sorted(collections.Counter(r for _, r in refused).items()))
