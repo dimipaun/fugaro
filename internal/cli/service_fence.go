@@ -22,16 +22,18 @@
 // service passes; one that names another installation's, or a host of the
 // writer's own, is refused by name.
 //
-// WHEN IT RUNS. selectProject, on a selection that fell back to the shared
-// config alone, and only for a command this CLI fence would itself fence: a
-// console read (runs ls, watch) presents no token, and a teammate whose whole
-// reach is the bucket must not meet a Cloud Run read it never needed. A config
-// that names no credentials service has no address to send anything to, and the
-// command refuses in its own words later.
+// WHEN IT RUNS. Where a person's token is about to be minted for the address
+// (personIdentity), whatever the command: doctor and the console reads (runs ls,
+// watch) send one only for some lookups, and a teammate whose whole reach is the
+// bucket must not meet a Cloud Run read the command never needed. The answer is
+// kept for the process (sharedAddress). selectProject asks sooner for a command
+// this CLI fence would itself fence, so that one is refused before it starts. A
+// config that names no credentials service has no address to send anything to,
+// and the command refuses in its own words later.
 //
-// Two callers ask it themselves, whatever the verdict: the daemon before it uses
-// a published config (openDaemonBudget), and a launch of a long process each
-// time it reads that config again (cloudEnv.readConfig).
+// Two callers ask it again on each config they read, as the address may have
+// changed: the daemon before it uses a published config (openDaemonBudget), and
+// a launch of a long process (cloudEnv.readConfig).
 //
 // WHAT AN UNREADABLE ANSWER DOES. An answer that could not be read at all -- a
 // permission the caller lacks, a transport the network dropped -- is one stderr
@@ -64,6 +66,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
+	"time"
 
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
@@ -130,6 +134,100 @@ func verifyInstallationServiceAddress(ctx context.Context, lc *localcfg.Config, 
 		return nil
 	}
 	return userErr(serviceFenceMismatch, safetext.Field(hostOf(named)), safetext.Field(hostOf(own)))
+}
+
+// sharedAddressTimeout bounds the check: an answer later than this is one that
+// could not be read.
+const sharedAddressTimeout = 10 * time.Second
+
+// sharedAddress is the check of the service one published config names, made
+// once, when a token is first wanted for it.
+type sharedAddress struct {
+	lc    *localcfg.Config
+	errw  func() io.Writer
+	start sync.Once
+	done  chan struct{}
+	err   error
+	note  strings.Builder
+	noted sync.Once
+}
+
+// sharedAddresses are the checks of this process by host: the service's own, and
+// the intake's, which is read from the same config. A config that is a file of
+// this machine is never in it.
+var (
+	sharedAddressesMu sync.Mutex
+	sharedAddresses   = map[string]*sharedAddress{}
+)
+
+// newSharedAddress puts lc, a published config, in sharedAddresses. Its check's
+// note goes to errw.
+func newSharedAddress(lc *localcfg.Config, errw func() io.Writer) *sharedAddress {
+	a := &sharedAddress{lc: lc, errw: errw, done: make(chan struct{})}
+	sharedAddressesMu.Lock()
+	defer sharedAddressesMu.Unlock()
+	if named := configuredCredentialsServiceURL(lc); named != "" {
+		sharedAddresses[addressHost(named)] = a
+		if intake, err := intakeURLOf(lc); err == nil {
+			sharedAddresses[addressHost(intake)] = a
+		}
+	}
+	return a
+}
+
+// noteSharedAddress is newSharedAddress for a selection, which a command may
+// make more than once: the same service is not checked again.
+func noteSharedAddress(lc *localcfg.Config, errw func() io.Writer) {
+	sharedAddressesMu.Lock()
+	was := sharedAddresses[addressHost(configuredCredentialsServiceURL(lc))]
+	sharedAddressesMu.Unlock()
+	if was == nil || was.lc.GCPProject != lc.GCPProject || was.lc.Region != lc.Region || was.lc.Endpoints != lc.Endpoints {
+		newSharedAddress(lc, errw)
+	}
+}
+
+// checkSharedAddress refuses an address a published config named that is not the
+// installation's own. An address no published config named is not asked about.
+func checkSharedAddress(ctx context.Context, address string) error {
+	sharedAddressesMu.Lock()
+	a := sharedAddresses[addressHost(address)]
+	sharedAddressesMu.Unlock()
+	if a == nil {
+		return nil
+	}
+	return a.check(ctx)
+}
+
+// check answers from the one read. The read outlives the caller that started it,
+// so a caller with little time left neither cuts it short nor passes unchecked.
+func (a *sharedAddress) check(ctx context.Context) error {
+	a.start.Do(func() {
+		go func() {
+			defer close(a.done)
+			rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sharedAddressTimeout)
+			defer cancel()
+			a.err = verifyInstallationServiceAddress(rctx, a.lc, &a.note)
+		}()
+	})
+	select {
+	case <-a.done:
+	case <-ctx.Done():
+		return remote(fmt.Errorf("the credentials service's address was not checked: %w", ctx.Err()))
+	}
+	a.noted.Do(func() {
+		if a.note.Len() != 0 {
+			fmt.Fprint(a.errw(), a.note.String())
+		}
+	})
+	return a.err
+}
+
+// addressHost is where a token sent to address goes, as sameHost compares it.
+func addressHost(address string) string {
+	if u, err := url.Parse(address); err == nil && u.Host != "" {
+		return strings.ToLower(u.Host)
+	}
+	return address
 }
 
 // installationCredentialsServiceURI is the address Cloud Run serves this
